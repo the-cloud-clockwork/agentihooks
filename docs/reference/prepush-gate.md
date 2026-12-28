@@ -642,7 +642,7 @@ that. The stage is left out of a push that adds or changes no Python file under 
 The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
 landing, and is judged and left out in the same way.
 
-## Fresh session checks notice
+## Fresh session checks proof
 
 Each fresh session check registers in a file of its own in `scripts/feature_checks/registered`. The file is named after
 the check, with underscores for dashes, so `lane-cap-at-hub-claim` stands in `lane_cap_at_hub_claim.py`:
@@ -670,7 +670,12 @@ A check with `--landing`, as `agentihooks swarm <id> land` runs it, asks GitHub 
 Any other landing asks nothing. It reads the last 30 `proofs.yml` runs of the branch and takes the test paths of a run
 from its `proof-reports` artifact, which GitHub keeps for 7 days. A run counts when this clone holds its commit, it ran
 the whole file, named itself or by its folder, and the commit makes the same change to those files as `HEAD`. The change
-is compared without the lines around it, so a rebase on a `dev` that registered another check keeps the proof.
+is compared without the lines around it, so a rebase on a `dev` that registered another check keeps the proof. A file
+already taken by `dev` also keeps the proof when its content still matches. If the branch run list omits the pushed
+commit, its check record supplies the missing runs. A red run counts as green for this test when its legs reached every
+collected case and none of this test's cases broke, even when another test failed. For older reports without broken
+file names, the exact run attempt logs supply the failure summary for the matching leg, with counts checked against
+the report. Missing or unreadable GitHub evidence remains a warning.
 
 Four more lists are asked for in the same way. Each is read whole by one test, and a landing that extends one without
 the other turns `dev` red:
@@ -689,7 +694,8 @@ A landing that changes several lists gets one command with every test it still l
 gh workflow run proofs.yml --ref BRANCH -f proof=tests -f tests='tests/swarm/test_hold_registry.py tests/test_docs_tick.py'
 ```
 
-Without a green run the landing prints one warning with the command:
+Without a green run the landing prints the reason and the command. An unproven fresh session test refuses the landing
+while its hold is live; the other four lists print a warning:
 
 | Opening words | Action |
 |---|---|
@@ -699,14 +705,16 @@ Without a green run the landing prints one warning with the command:
 | `stale run <link> of <test>: it held another change to <list>` | Push the branch and run the command again. |
 | `GitHub did not answer whether <tests> ran green: <reason>` | Check `gh auth status` and the network. |
 
-It is no hold: it never refuses the landing. Each landing it would have refused adds one row to the gate log of the swarm
-on the machine it ran on, `~/.agentihooks/swarm/<id>/gates/log.jsonl`, with the branch, the head and the reason:
+A GitHub that does not answer prints a warning and lets the landing go. A grader failure also lets it go. The fresh
+session hold is registered as `_fresh_checks_step`: it retires to a warning if red dev runs per landing do not fall in
+48 hours. A refusal writes no passing stamp. Every refusal or warning adds one row to the gate log of the swarm on the
+machine it ran on, `~/.agentihooks/swarm/<id>/gates/log.jsonl`, with the branch, the head and the reason:
 
 ```bash
 grep '"gate": "fresh-checks"' ~/.agentihooks/swarm/<id>/gates/log.jsonl
 ```
 
-`tool` is `landing` for a check with `--landing`. A landing that starts again because `dev` moved adds a row for each head
+`kind` is `deny` for a refusal and `observe` for a warning. `tool` is `landing` for a check with `--landing`. A landing that starts again because `dev` moved adds a row for each head
 it checked, so count the heads that are on `dev`. A check without `--landing` asks nothing: it prints the command and
 writes the head to `ci_prepush.owed` beside the stamp, so `land` runs the check again. A typed `git push origin HEAD:dev`
 of such a head goes too and adds a row with the tool `typed push`.

@@ -46,6 +46,7 @@ class HoldSpec:
 
 
 HOLDS: dict[str, HoldSpec] = {
+    "_fresh_checks_step": HoldSpec("_fresh_checks_step", RED_PER_LANDING, DOWN, GITHUB),
     "_untested_step": HoldSpec("_untested_step", RED_PER_LANDING, DOWN, GITHUB),
     "_module_page_step": HoldSpec("_module_page_step", RED_PER_LANDING, DOWN, GITHUB),
     "_dead_names_step": HoldSpec("_dead_names_step", RED_PER_LANDING, DOWN, GITHUB),

@@ -65,6 +65,7 @@ WALL_CLOCK_GRADER = "scripts/ci_wall_clock.py"
 WALL_CLOCK_HOLD = "_wall_clock_step"
 RELEASED_MAP_HOLD = "_released_map_step"
 FRESH_CHECKS_GRADER = "scripts/ci_prepush/fresh_checks_proof.py"
+FRESH_CHECKS_HOLD = "_fresh_checks_step"
 OWED = "ci_prepush.owed"
 
 
@@ -528,7 +529,7 @@ def _wall_clock_step(root: Path, own: set[str]) -> list[tuple[str, list[str]]]:
 def _fresh_checks_command(root: Path, base: str, branch: str) -> list[str]:
     """Return the command that asks GitHub for the green run of the test of each changed list, the fresh session checks
     among them, or nothing when the push changes none, dev holds HEAD already or the repository holds no such check or
-    no GitHub origin. It only warns and logs, so it is no step of the plan, whose steps are holds."""
+    no GitHub origin. The landing asks it to refuse an unproven fresh session check while that hold is live."""
     from scripts.ci_prepush import fresh_checks_proof
     from scripts.swarm import publish_queue
 
@@ -657,6 +658,27 @@ def _took(label: str, since: float) -> None:
     print(f"ci_prepush: {label} took {time.monotonic() - since:.2f}s")
 
 
+def _fresh_checks_step(
+    root: Path,
+    proof: list[str],
+    landing: bool,
+    execute: Callable[..., subprocess.CompletedProcess],
+    env: dict[str, str],
+) -> bool:
+    from scripts.ci_prepush import fresh_checks_proof
+    from scripts.swarm import hold_expiry
+
+    if not proof:
+        return True
+    if not landing:
+        print(f"{WARNED}{_fresh_checks_notice(proof)}")
+        return True
+    print("ci_prepush: fresh session checks")
+    sys.stdout.flush()
+    command = [*proof, "--refuse"] if hold_expiry.live(_redis(), FRESH_CHECKS_HOLD) else proof
+    return execute(command, cwd=root, env=env).returncode != fresh_checks_proof.REFUSED
+
+
 def run(
     root: Path,
     base: str,
@@ -704,12 +726,9 @@ def run(
         return 1
     head = _git(root, "rev-parse", "HEAD")
     proof = _fresh_checks_command(root, base, branch)
-    if proof and landing:
-        print("ci_prepush: fresh session checks")
-        sys.stdout.flush()
-        execute(proof, cwd=root, env=env)
-    elif proof:
-        print(f"{WARNED}{_fresh_checks_notice(proof)}")
+    if not _fresh_checks_step(root, proof, landing, execute, env):
+        print("ci_prepush: fresh session proof is missing; follow the command above and land again.")
+        return 1
     stamp.with_name(OWED).write_text(head if proof and not landing else "")
     stamp.write_text(head)
     _record(root, base, merge_base, branch, head)

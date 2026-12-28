@@ -23,7 +23,8 @@ agentihooks init --profile anton                                       # global 
 `ruff check` and `ruff format --check` fail independently — CI runs both, so run
 both. Tests and mutation runs execute in CI. To observe red or green on a branch, with no
 pull request, run `gh workflow run proofs.yml --ref BRANCH -f proof=tests -f tests="PATHS"`;
-no landing waits for it. Local test runs are blocked by default;
+Landings that change fresh session checks require that whole-file proof; see
+`docs/reference/prepush-gate.md`. Local test runs are blocked by default;
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true` explicitly opts in and adds touched tests
 to the prepush gate; troubleshooting mode does not open them. CI runs the whole
 suite, not `-m unit`.
