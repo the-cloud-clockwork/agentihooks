@@ -57,12 +57,12 @@ def _cleaned(message: str, worktree: bool = False) -> str:
         return CompletedProcess(argv, 0, stdout=f"{SHA} {message}" if "log" in argv else "", stderr="")
 
     here, agent = Path("/probe"), AgentRecord(naming.build("engineer", "a1b2c3", 1), "eng", BRANCH)
-    left = [(here, {}, here)] if worktree else []
+    left: list[tuple[Path, dict[str, Any], Path]] = [(here, {}, here)] if worktree else []
     with (
         patch.object(stack, "shell", git),
-        patch.object(publish, "current_worktree", lambda: None),
-        patch.object(publish, "task_repositories", lambda repo, task: [here]),
-        patch.object(publish, "task_worktrees", lambda repo, task, agent: iter(left)),
+        patch.object(publish, "current_worktree", return_value=None),
+        patch.object(publish, "task_repositories", return_value=[here]),
+        patch.object(publish, "task_worktrees", return_value=iter(left)),
     ):
         try:
             found = cast(Any, stack)._landed({"id": BRANCH}, agent, "")
