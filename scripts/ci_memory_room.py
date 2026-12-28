@@ -13,14 +13,14 @@ def free_reads(tree: ast.AST) -> list[tuple[str, int]]:
     parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
 
     def owner(node: ast.AST) -> str:
-        names = []
+        names: list[str] = []
         while node in parents:
             node = parents[node]
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 names.append(node.name)
         return ".".join(reversed(names))
 
-    aliases = {}
+    aliases: dict[str, str] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             aliases.update((alias.asname or alias.name, alias.name) for alias in node.names)
@@ -42,7 +42,7 @@ def free_reads(tree: ast.AST) -> list[tuple[str, int]]:
             and (owner(node), ast.unparse(node.args[0])) in directories
         )
 
-    assigned = set()
+    assigned: set[tuple[str, str]] = set()
     for node in ast.walk(tree):
         if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
             if any(disk_call(child) for child in ast.walk(node.value)):
@@ -62,13 +62,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, required=True)
     root = parser.parse_args(argv).root.resolve()
     files = sorted((root / "tests").rglob("*.py"))
-    problems = []
+    problems: list[str] = []
     if not files:
         problems.append("no Python test files found")
     for file in files:
         relative = file.relative_to(root).as_posix()
         try:
-            tree = ast.parse(file.read_text(), filename=relative)
+            source = file.read_text()
+            if "disk_usage" not in source:
+                continue
+            tree = ast.parse(source, filename=relative)
         except (OSError, UnicodeError, SyntaxError) as error:
             problems.append(f"{relative}: {error}")
             continue
