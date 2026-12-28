@@ -8645,8 +8645,11 @@ The green, red and unmergeable cases count from the latest of these moments:
 - the start of the owner's current session on the task,
 - the moment the tick last ended the owner's wait.
 
-A green or unmergeable mark lives only from one pass to the next: a pass that does not see the case, or skips the
-task because something holds it, drops the mark, and the next sighting starts a fresh clock.
+The start of a green, unmergeable or owner not live case is a mark that lives only from one pass to the next. A pass
+that does not see the case drops the mark, and the next sighting starts a fresh clock. A pass that skips the task
+because something holds it drops the mark too, unless that stall already sent its alert, open or answered, and the
+pass still sees the same case: then the mark keeps its start, so the end of the hold alone never makes it a new stall.
+A stall that had not alerted, or that began after the task's last alert, gets its full limit once the hold ends.
 
 The last moment gives a woken owner the full limit. The tick ends the owner's waits, such as a wait on checks, merge
 or intent, in the same pass that runs the watchdog, so without it the pass that ended an owner's wait on checks
@@ -8753,7 +8756,7 @@ A pull request case past its limit sends the alert only; its action reads `alert
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| The green limit seems to restart | A push, a new owner session, the tick ending the owner's wait, or a pass that skipped or did not see the case restarted the clock | Queue the pull request once its checks pass |
+| The green limit seems to restart | A push, a new owner session, the tick ending the owner's wait, a pass that did not see the case, or a pass that skipped the held task before this stall had alerted restarted the clock | Queue the pull request once its checks pass |
 | A requeued request is reported as dropped | The decision may use an older installation or GitHub state different from the observed queue entry | Compare queue events, current head and required check state with the alert; verify the running controller includes the safeguards from #4597 |
 | A red alert follows a reopen or requeue | A failing check started after the latest event, its start time is unknown, or the controller predates the correction | Compare the current head's check start times with the latest reopen or queue entry, then fix any fresh failure |
 | Pending checks hold a queue drop but the owner still receives a stall alert | A conflict or absent owner can qualify independently | Read the alert's case; resolve the conflict or restore a live claimant |
