@@ -8,7 +8,7 @@ import pytest
 
 from scripts.profiles import render
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("session-injection-measure")]
+pytestmark = pytest.mark.unit
 FIXTURES = Path(__file__).parent / "fixtures" / "injections"
 GROUPS = {
     "banner": "=== CONTEXT INJECTION ===\nagentihooks active\n",
@@ -22,6 +22,7 @@ GROUPS = {
 
 
 @pytest.mark.parametrize("harness,calls", [("claude", 2), ("codex", 3)])
+@pytest.mark.feature("session-injection-measure")
 def test_fixture_reports_every_group_and_tool_calls(
     harness: str, calls: int, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -34,6 +35,7 @@ def test_fixture_reports_every_group_and_tool_calls(
 
 
 @pytest.mark.parametrize("harness", ["claude", "codex"])
+@pytest.mark.feature("session-injection-measure")
 def test_session_id_resolves_configured_transcripts(
     harness: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -55,6 +57,7 @@ def test_session_id_resolves_configured_transcripts(
     assert session["groups"]["doctrine"] == len(GROUPS["doctrine"])
 
 
+@pytest.mark.feature("session-injection-measure")
 def test_text_report_includes_groups_and_calls(capsys: pytest.CaptureFixture[str]) -> None:
     assert render.main(["injections", str(FIXTURES / "claude.jsonl")]) == 0
     text = capsys.readouterr().out
@@ -63,6 +66,7 @@ def test_text_report_includes_groups_and_calls(capsys: pytest.CaptureFixture[str
         assert f"{group}: {len(content)} characters" in text
 
 
+@pytest.mark.feature("session-injection-measure")
 def test_json_repeat_failure_stays_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     row = {"type": "attachment", "attachment": {"type": "hook_success", "content": "same"}}
     path = tmp_path / "repeat.jsonl"
