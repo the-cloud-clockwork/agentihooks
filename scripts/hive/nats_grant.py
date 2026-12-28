@@ -98,6 +98,7 @@ CONTROLLER_BUCKETS = (
     "hub-timers",
     "hub-github",
     "hub-reconciler",
+    "hub-outages",
     "inbox",
     "inbox-wake",
     "inbox_legacy",
