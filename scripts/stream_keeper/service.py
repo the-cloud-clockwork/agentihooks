@@ -47,6 +47,7 @@ MOST_OWED = 50
 LEFT_OUT = "alert lines left out"
 FOR_GOOD = ("HTTP Error 400", "HTTP Error 413")
 KNOWN = "kept.json"
+LOOKS = "looks.json"
 UNSEEN = "copies out of sight"
 SHORT = "short of the newest copy"
 TOO_LARGE = "too large to repair"
@@ -197,6 +198,7 @@ class Keeper:
         self.since, self.unready = dict[str, float](), dict[str, float]()
         self.said = dict[str, str]()
         self.failed, self.changed, self.looked = "", False, False
+        self.looks = dict[str, Any]()
         self.settled_at, self.unanswered = set[str](), dict[str, str]()
         self.amiss, self.named = dict[tuple[str, str], float](), set[tuple[str, str]]()
         self.owed, self.left_out, self.unsent, self.unleft = deque[dict[str, Any]](), 0, "", ""
@@ -346,6 +348,20 @@ class Keeper:
         except (FileNotFoundError, ValueError):
             return {}
         return found
+
+    def before(self) -> dict[str, Any]:
+        try:
+            found: dict[str, Any] = json.loads((self.settings.rescue / LOOKS).read_text())
+        except (FileNotFoundError, ValueError):
+            return {}
+        return found
+
+    def look_kept(self) -> None:
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+        self.looks = {"first": self.looks.get("first", now), "last": now, "count": self.looks.get("count", 0) + 1}
+        fresh = self.settings.rescue / f"{LOOKS}.new"
+        fresh.write_text(json.dumps(self.looks))
+        fresh.replace(self.settings.rescue / LOOKS)
 
     def secure(self, stream: watch.Stream, folder: Path) -> dict[str, Path]:
         """Copy the stream's folder of every server that holds a copy; a copy that can not be made stops everything.
@@ -776,6 +792,7 @@ class Keeper:
         would repair."""
         settings = self.settings
         view = await asyncio.to_thread(watch.read, settings.monitors)
+        self.look_kept()
         if not self.looked:
             self.looked = True
             leaders = {one.name: one.leader for one in kept(view)}
@@ -841,7 +858,8 @@ async def run(settings: Settings, tell: Callable[[dict[str, Any]], None] = print
     room = shutil.disk_usage(settings.rescue)
     said: dict[str, Any] = {"look_only": settings.look_only, "keeps": KEEPS}
     said |= {"machine": settings.machine, "rescue": str(settings.rescue)}
-    keeper.note("", "started", said | {"rescue_bytes": room.total, "rescue_free": room.free})
+    said |= {"rescue_bytes": room.total, "rescue_free": room.free, "looked_before": keeper.before()}
+    keeper.note("", "started", said)
     sending = asyncio.create_task(keeper.sends())
     try:
         client = await connected(keeper)

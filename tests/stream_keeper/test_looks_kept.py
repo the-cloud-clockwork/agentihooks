@@ -22,7 +22,6 @@ class Connection:
 
 
 def lived(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, looks: int) -> dict[str, object]:
-    """One life of a keeper that only looks: its start line after `looks` looks at a stream that leads."""
     told, waits = list[dict[str, object]](), list[float]()
 
     async def wait(delay: float, *, start_scheduler: bool) -> None:

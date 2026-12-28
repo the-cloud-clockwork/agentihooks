@@ -193,9 +193,15 @@ Every line is JSON on the pod's standard output. Lines about a stream are also
 kept in `journal.jsonl` of the rescue volume, with the hour, the stream and the
 step.
 
+A look that finds nothing writes no line. Each look that read the servers' pages
+leaves its hour in `looks.json` of the rescue volume: the first and the last look
+of the running keeper and their count. The next `started` line carries that file
+as `looked_before`, so the journal alone shows every stretch in which no keeper
+looked, also after the pod and its log are gone.
+
 | Line | Meaning |
 |---|---|
-| `started` | The keeper began: `look_only`, `keeps` with what it keeps, the machine it runs on, its rescue folder and the room that holds; kept in the journal |
+| `started` | The keeper began: `look_only`, `keeps` with what it keeps, the machine it runs on, its rescue folder and the room that holds, and `looked_before` with the `first` and the `last` look of the keeper before it and their `count`, empty when none looked; kept in the journal |
 | `first look` | The leader of each kept stream, the kept streams that keep a history as `history`, and the servers that gave no page, once after each start; a server that is not clustered has no raft page and is named silent |
 | `would repair` | Look only: the stream is due |
 | `would refuse` | Look only: the stream is due, keeps a history and the settings do not carry `mends_history`, so a keeper that acts would refuse it; carries `alert`; or it is one the keeper would repair and needs more memory than the keeper may hold, with `why` `too large to repair` |
