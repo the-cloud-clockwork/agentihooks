@@ -125,6 +125,15 @@ def local() -> int:
     return STEP + ONCE
 
 
+def a_nested_block_is_still_local(flag: bool) -> int:
+    if flag:
+        STEP = 1
+        # ok: module-constant-assigned-twice
+        STEP = 2
+        return STEP
+    return 0
+
+
 async def later() -> int:
     STEP = 1
     # ok: module-constant-assigned-twice
