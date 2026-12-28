@@ -509,7 +509,7 @@ class RecordStore:
                 rows = list((table.inline or {}).items())
                 end = cursor + count
                 return (end if end < len(rows) else 0), dict(rows[cursor:end])
-            names, after = cast(Records, self.records).stored(cursor)
+            names, after = cast(Records, self.records).stored(cursor, root=table.parts.root, count=count)
             prefix = f"{table.parts.root}."
             selected = [
                 (key.removeprefix(prefix), sequence)
