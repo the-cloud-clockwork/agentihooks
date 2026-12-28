@@ -10,6 +10,7 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError, distribution, version
 from pathlib import Path
 
@@ -178,7 +179,7 @@ def run_update(
     check_only: bool = False,
     index_url: str | None = None,
     source_checkout: bool = False,
-    echo=print,
+    echo: Callable[[str], None] = print,
 ) -> int:
     current = installed_version()
     mode = install_mode(source_checkout)
