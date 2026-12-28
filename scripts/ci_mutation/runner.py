@@ -280,6 +280,9 @@ def prepare_git_inputs(root: Path, work: Path) -> list[str]:
         if source.is_file():
             shutil.copy2(source, target / source.name)
     shutil.copytree(common / "refs", target / "refs", dirs_exist_ok=True)
+    if (moves := metadata / "logs/HEAD").is_file():
+        (target / "logs").mkdir(exist_ok=True)
+        shutil.copy2(moves, target / "logs/HEAD")
     owner = _remote_owner(root)
     if owner != "":
         origin = f"https://github.com/{owner}/mutation-sandbox.git" if owner else "unresolved"
