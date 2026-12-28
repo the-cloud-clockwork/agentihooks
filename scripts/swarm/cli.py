@@ -1448,9 +1448,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
             changes["lanes"] = templates.lane_map(templates.parse({"name": "set", "lanes": lanes}))
             continue
         if key in lane_settings.KEYS:
-            by = _master_or_operator(store, args, lane_settings.REFUSED)
-            if by != "operator" and not slave_seats.sets_lanes(by, lambda: store.redis):
-                raise SwarmError(lane_settings.REFUSED)
+            _lane_setter(store, args)
             changes.update(lane_settings.change(key, value, store.config(args.slug).lane_intents, changes))
             continue
         if key == "autonomy":
@@ -1881,6 +1879,13 @@ def _master_or_operator(
     if agent is None or agent.lane not in lanes:
         raise SwarmError(message)
     return name
+
+
+def _lane_setter(store: RedisStore, args: argparse.Namespace) -> None:
+    """Refuse a caller that is not the operator, a master of the swarm or the slave of its front door."""
+    by = _master_or_operator(store, args, lane_settings.REFUSED)
+    if by != "operator" and not slave_seats.sets_lanes(by, lambda: store.redis):
+        raise SwarmError(lane_settings.REFUSED)
 
 
 def cmd_verdict(store, args):
