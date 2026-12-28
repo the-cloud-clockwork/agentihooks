@@ -1,8 +1,4 @@
-"""Lead the bare names a released replay imports to the ledger modules of the replayed tree's package.
-
-The release comparison installs this in the environment of the graded head alone. A replay released before the ledger
-loaded through its package patches the clock and the ledger folder on the bare modules, which the head never reads.
-"""
+"""A replay released before the ledger loaded through its package patches modules it imports by their bare names."""
 
 import importlib
 import sys

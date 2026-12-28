@@ -69,7 +69,8 @@ revision's own copy of the check grades, and a copy that cannot run turns the jo
 A released copy can be older than the head's own way to load its modules. It then imports the ledger core, the server
 and the ledger maker by their bare names and freezes the clock there, while the head reads them through its package. The
 job puts `tests/swarm_ledger/package_names.py` into the environment of the head alone: those three names lead to the
-modules of the package, and a package from another tree than the replayed one is refused.
+modules of the package, and a package from another tree than the replayed one is refused. Once the released
+revision has that file its replay uses the package itself, and the step does nothing.
 
 ### Declare a wanted ledger change
 
