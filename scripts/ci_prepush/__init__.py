@@ -651,8 +651,19 @@ def refresh_types(
 ) -> int:
     """Refresh the type baseline entries the pull request type gate grades against the merge base.
 
-    The head's own type gate measures them in the CI matched environment against a snapshot of the merge base.
+    The head's own type gate measures them in the CI matched environment against a snapshot of the merge base. Without
+    the opt in for local runs no checker starts.
     """
+    from hooks.context.local_test_guard import local_tests_allowed
+
+    if not local_tests_allowed():
+        print(
+            "ci_prepush: local type checks are disabled, so the baseline is not refreshed. Push the branch and run the "
+            "type proof: gh workflow run proofs.yml --ref BRANCH -f proof=type-gate. "
+            "Set AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true to opt in to local runs.",
+            file=sys.stderr,
+        )
+        return 1
     if base == BASE:
         _git(root, "fetch", "--no-tags", "origin", "dev")
     with tempfile.TemporaryDirectory() as grade:
