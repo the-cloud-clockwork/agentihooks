@@ -2,7 +2,7 @@
   "id": "drill-work-ledger",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/drill-work-ledger",
-  "behaviour": "Read only live work snapshots follow authoritative records without Redis, fail by source name without partial output, compare every earlier work item as present, settled, reclaimed or lost and fail on lost work, duplicate starts or new dead letters without publishing work or changing any state or record. State keys and claims are read many in one request, by a login that may not confirm what a consumer sends too, and each step says when it starts and how long it took.",
+  "behaviour": "Read only live work snapshots follow authoritative records without Redis, fail by source name without partial output, compare every earlier work item as present, settled, reclaimed or lost and fail on lost work, duplicate starts or new dead letters without publishing work or changing any state or record. A state bucket of many keys is read through one consumer at a rate the server keeps, by a login that may not confirm what a consumer sends too, claims are read many in one request, and each step says when it starts and how long it took.",
   "seam": "scripts.drills.work_ledger.snapshot, compare and main",
   "tests": [
     "tests/drills/test_work_records.py::test_live_capture_reads_nats_records_without_redis",
@@ -92,6 +92,7 @@
     "tests/drills/test_work_sources_reads.py::test_inbox_items_come_once_each_in_batches_outside_a_transaction",
     "tests/swarm/test_fresh_checks.py::test_the_work_sources_check_fails_once_a_page_or_an_entry_is_lost_or_a_missing_total_passes",
     "tests/drills/test_work_snapshot_requests.py::test_many_state_keys_take_few_requests_and_read_the_same",
+    "tests/drills/test_work_snapshot_requests.py::test_a_state_bucket_takes_one_consumer_however_many_keys_it_holds",
     "tests/drills/test_work_snapshot_requests.py::test_a_key_deleted_during_a_read_of_many_is_left_out",
     "tests/drills/test_work_snapshot_requests.py::test_a_listed_key_that_a_read_of_many_never_answers_fails_the_capture",
     "tests/drills/test_work_snapshot_requests.py::test_claims_are_read_in_batches",
