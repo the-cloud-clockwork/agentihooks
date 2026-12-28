@@ -29,6 +29,7 @@ def mark(found: RedisStore, slug: str, name: str) -> None:
     found.redis.hset(key, name, json.dumps(row))
 
 
+@pytest.mark.feature("expert-workstation-lineage")
 def test_start_keeps_the_workstation_mark_with_the_mission(
     store: RedisStore, mission_file: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -41,6 +42,7 @@ def test_start_keeps_the_workstation_mark_with_the_mission(
     assert expert_lineage.mission(store, "sw", lineage) == GOOD
 
 
+@pytest.mark.feature("expert-workstation-lineage")
 def test_set_marks_a_running_lineage_without_a_second_session(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -57,6 +59,7 @@ def test_set_marks_a_running_lineage_without_a_second_session(
     assert runtime.tasks[-1]["workstation"] is True
 
 
+@pytest.mark.feature("expert-workstation-lineage")
 def test_an_engineer_cannot_mark_an_expert_lineage(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
     lineage = started(store)
     acting(monkeypatch, ENGINEER)
@@ -64,6 +67,7 @@ def test_an_engineer_cannot_mark_an_expert_lineage(store: RedisStore, monkeypatc
     assert not expert_lineage.get(store, "sw", lineage.id).workstation
 
 
+@pytest.mark.feature("expert-workstation-lineage")
 def test_legacy_lineages_keep_their_unmarked_placement(store: RedisStore) -> None:
     lineage = started(store)
     key = store.key("sw", expert_lineage.LINEAGES)
@@ -76,6 +80,7 @@ def test_legacy_lineages_keep_their_unmarked_placement(store: RedisStore) -> Non
     assert not runtime.tasks[0].get("workstation")
 
 
+@pytest.mark.feature("expert-workstation-lineage")
 def test_the_first_session_and_handoff_successor_keep_the_workstation_mark(store: RedisStore) -> None:
     lineage, runtime = started(store), Placing()
     mark(store, "sw", lineage.id)
@@ -90,6 +95,7 @@ def test_the_first_session_and_handoff_successor_keep_the_workstation_mark(store
 
 
 @pytest.mark.parametrize("live", [19, 20])
+@pytest.mark.feature("expert-workstation-lineage")
 def test_only_workstation_room_can_start_a_marked_expert(
     setup: Any, monkeypatch: pytest.MonkeyPatch, live: int
 ) -> None:
@@ -116,6 +122,7 @@ def test_only_workstation_room_can_start_a_marked_expert(
 
 
 @pytest.mark.parametrize("marked", [False, True])
+@pytest.mark.feature("expert-workstation-lineage")
 def test_a_workstation_wait_leaves_remote_hub_workers_free(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, marked: bool
 ) -> None:
@@ -130,6 +137,7 @@ def test_a_workstation_wait_leaves_remote_hub_workers_free(
     assert rig.admitter._expert_rooms_kept().get("hive-a", False) is not marked
 
 
+@pytest.mark.feature("expert-workstation-lineage")
 def test_a_new_workstation_mark_releases_an_existing_remote_hive_hold(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
