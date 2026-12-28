@@ -8,6 +8,8 @@ from fastmcp.server.providers.skills import SkillsDirectoryProvider
 from fastmcp.server.transforms import GetResourceNext, GetResourceTemplateNext, Transform
 from fastmcp.utilities.versions import VersionSpec
 
+__all__ = ["skills_provider"]
+
 PACKAGE_FEATURES_DIR = Path(__file__).resolve().parents[3] / "profiles" / "package"
 
 
