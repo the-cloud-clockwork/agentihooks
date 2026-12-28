@@ -420,7 +420,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Masters on hives
 
-- `scripts/hive`: `front_beat`, `login_screens`, `master_hive_findings`, `master_login_recovery`, `master_notice`
+- `scripts/hive`: `front_beat`, `login_screens`, `master_hive_findings`, `master_login_recovery`, `master_notice`, `refused_logins`
 
 ### Scheduled workflow runs on hives
 
