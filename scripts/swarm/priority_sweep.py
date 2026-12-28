@@ -63,19 +63,22 @@ def priority_pass(
     """Clear the stale priorities of ``doc`` and those an earlier pass was refused in one batched write, then those a
     new write resolves; return what it did, without the clears the ledger refused."""
     judge, github = judge or decide, github or ledger_events.view
-    rows = doc.get("priorities", [])
+    rows, key = doc.get("priorities", []), store.key(slug, REFUSED)
     stale = list(sweep(doc, rows, github))
     gone = {row["id"] for row, _ in stale}
-    again = [kept for kept in _refused(store, slug, doc, rows) if kept[0]["id"] not in gone]
+    kept: dict[str, dict[str, Any]] = json.loads(store.redis.get(key) or "{}")
+    again = [found for found in _refused(doc, rows, kept) if found[0]["id"] not in gone]
     clears = [*stale, *((row, reason) for row, _, reason in again)]
     refused: set[str] = set()
     if clears:
         refused = ledger.clear_priorities(slug, [(row["id"], reason) for row, reason in clears])
     actions = [_cleared(row, reason) for row, reason in clears if row["id"] not in refused]
+    left = {row["id"]: kept[row["id"]] for row, _, _ in again if row["id"] in refused}
+    if left != kept:
+        store.redis.set(key, json.dumps(left))
     for row, write, reason in again:
-        if row["id"] not in refused:
+        if row["id"] not in left:
             gone.add(row["id"])
-            store.redis.hdel(store.key(slug, REFUSED), row["id"])
             _settle(slug, doc, ledger, row, write, reason)
     judged = set()
     for row, write in _writes(doc, rows, ledger_events.new_events(store, slug, doc, CURSOR, JUDGED)):
@@ -87,8 +90,13 @@ def priority_pass(
             reason = (
                 f"the classifier judged that the {write.kind} from {write.who} resolves it, at probability {yes:.2f}"
             )
-            if _resolve(store, slug, doc, ledger, row, write, reason):
+            if _resolve(slug, doc, ledger, row, write, reason):
                 actions.append(_cleared(row, reason))
+                changed = left.pop(row["id"], None)
+            else:
+                changed = left[row["id"]] = {"write": asdict(write), "reason": reason}
+            if changed:
+                store.redis.set(key, json.dumps(left))
             gone.add(row["id"])
     return actions
 
@@ -217,34 +225,27 @@ def _verdicts(definition, state, params, answers):
 RULE = code_rules.CodeRule(code_rules.asked, _verdicts, {"resolves": (True, False)}, {"resolves": False})
 
 
-def _resolve(
-    store: Any, slug: str, doc: dict[str, Any], ledger: Any, row: dict[str, Any], write: Write, reason: str
-) -> bool:
-    """Clear ``row`` and settle its item; when the ledger refuses, name it in the log, keep the clear for the next pass
-    and return False."""
+def _resolve(slug: str, doc: dict[str, Any], ledger: Any, row: dict[str, Any], write: Write, reason: str) -> bool:
+    """Clear ``row`` and settle its item, or name it in the log and return False when the ledger refuses the clear."""
     try:
         ledger.clear_priority(slug, row["id"], reason)
     except LedgerRefused as exc:
         print(f"priority {row['id']} not cleared, the ledger refused it: {exc}", file=sys.stderr)
-        store.redis.hset(store.key(slug, REFUSED), row["id"], json.dumps({"write": asdict(write), "reason": reason}))
         return False
     _settle(slug, doc, ledger, row, write, reason)
     return True
 
 
 def _refused(
-    store: Any, slug: str, doc: dict[str, Any], rows: list[dict[str, Any]]
+    doc: dict[str, Any], rows: list[dict[str, Any]], kept: dict[str, dict[str, Any]]
 ) -> Iterator[tuple[dict[str, Any], Write, str]]:
-    """Yield each clear the ledger refused in an earlier pass as its row, write and reason, forgetting one whose
-    priority is gone, was raised again after the write or no longer counts it."""
-    key, waiting = store.key(slug, REFUSED), {row["id"]: row for row in rows}
-    for row_id, kept in store.redis.hgetall(key).items():
-        found = json.loads(kept)
-        row, write = waiting.get(row_id), Write(**found["write"])
-        if row and row["at"] <= write.at and _counts(doc, row, write):
-            yield row, write, found["reason"]
-        else:
-            store.redis.hdel(key, row_id)
+    """Yield each clear of ``kept`` as its row, write and reason, without one whose priority is gone, was raised again
+    after the write or no longer counts it."""
+    for row in rows:
+        if found := kept.get(row["id"]):
+            write = Write(**found["write"])
+            if row["at"] <= write.at and _counts(doc, row, write):
+                yield row, write, found["reason"]
 
 
 def _settle(slug: str, doc: dict[str, Any], ledger: Any, row: dict[str, Any], write: Write, reason: str) -> None:

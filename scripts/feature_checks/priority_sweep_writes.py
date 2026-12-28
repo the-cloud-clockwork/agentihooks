@@ -7,7 +7,9 @@ COUNT = 250
 
 
 def _store() -> Mock:
-    return Mock(**{"redis.hgetall.return_value": {}})
+    store = Mock()
+    store.redis.get.return_value = None
+    return store
 
 
 def every_one_cleared() -> bool:
