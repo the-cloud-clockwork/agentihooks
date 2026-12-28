@@ -336,7 +336,7 @@ def test_another_name_given_the_second_time_asks_no_server() -> None:
 
 @pytest.mark.feature("a-stopped-nats-server-leaves-the-group")
 @pytest.mark.parametrize("change", [_split, _leads])
-def test_a_group_without_an_agreed_leader_is_shown_as_such(change: Callable[[Reading], None]) -> None:
+def test_a_group_that_no_staying_server_leads_for_all_is_shown_as_such(change: Callable[[Reading], None]) -> None:
     reading = level()
     change(reading)
     nobody_leads = "the group: none of the servers that stay is named as its leader by all of them"
@@ -347,12 +347,12 @@ def test_a_group_without_an_agreed_leader_is_shown_as_such(change: Callable[[Rea
 @pytest.mark.parametrize(
     ("answer", "why"),
     [
-        (None, "TimeoutError"),
+        (TimeoutError(), "TimeoutError"),
         ({"error": {"code": 503, "description": "no leader"}}, "STREAM.NAMES is refused: no leader"),
     ],
 )
 def test_names_that_cannot_be_read_are_missing_and_the_rest_is_read(
-    monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any] | None, why: str
+    monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any] | TimeoutError, why: str
 ) -> None:
     held = level()
 
@@ -362,8 +362,8 @@ def test_names_that_cannot_be_read_are_missing_and_the_rest_is_read(
             done({"server": {"name": name}, "data": data})
 
     async def request(subject: str, payload: bytes, timeout: float) -> SimpleNamespace:
-        if answer is None:
-            raise TimeoutError
+        if isinstance(answer, TimeoutError):
+            raise answer
         return SimpleNamespace(data=json.dumps(answer).encode())
 
     monkeypatch.setattr(account_push, "ask", ask)
