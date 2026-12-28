@@ -3,6 +3,7 @@ installs nothing when all is current."""
 
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -13,16 +14,23 @@ from pathlib import Path
 import pytest
 from uv import find_uv_bin
 
-from scripts import tool_deps
+from scripts import install, tool_deps
 
 REPO = Path(__file__).resolve().parents[1]
 GH_CONFIG = os.environ.get("GH_CONFIG_DIR", str(Path.home() / ".config" / "gh"))
 HEAD = "5e8b4c2e0b" + "0" * 30
 OWN = "2.1.dev3+g5e8b4c2e0b"
+COMMAND = "[console_scripts]\nagentihooks = scripts.entry:main\n"
 SERVES = """
-import sys
+import json, time
 from scripts import mcp_daemon
-print(mcp_daemon.serves_current("streamable-http", sys.argv[1], sys.argv[2]))
+
+deadline = time.monotonic() + 60
+while mcp_daemon.pid_alive(mcp_daemon.read_pidfile().get("pid")) and time.monotonic() < deadline:
+    if answer := mcp_daemon._answer("GET", mcp_daemon.STATE_PATH):
+        print(json.loads(answer)["python"])
+        break
+    time.sleep(0.2)
 """
 
 
@@ -45,8 +53,9 @@ class Machine:
         code = "import importlib.metadata, sys; print(importlib.metadata.version(sys.argv[1]))"
         return self.run(self.python, "-c", code, package).stdout.strip()
 
-    def serves(self) -> str:
-        return self.run(self.python, "-c", SERVES, self.python, REPO).stdout.strip()
+    def server(self) -> str:
+        """The Python of the server that answers on this machine's port, empty once its process is gone."""
+        return self.run(self.python, "-c", SERVES).stdout.strip()
 
 
 @pytest.fixture
@@ -89,11 +98,11 @@ def test_init_over_an_old_package_names_it_and_ends_with_a_server_that_answers(m
     old = machine.version("mcp")
     assert old != current
     machine.run(machine.command, "mcp", "start")
-    assert machine.serves() == "False"
+    assert machine.server() == ""
 
     printed = machine.init()
 
-    assert machine.serves() == "True", printed
+    assert machine.server() == str(machine.python), printed
     assert f"Updated mcp {old} -> {current}" in printed
 
 
@@ -109,17 +118,17 @@ def test_init_over_current_packages_installs_nothing_and_needs_no_download(machi
     after = receipt.stat()
     assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns), printed
     assert "Updated" not in printed
-    assert machine.serves() == "True", printed
+    assert machine.server() == str(machine.python), printed
 
 
-Package = Callable[..., None]
+Package = Callable[..., Path]
 
 
 @pytest.fixture
 def package(tmp_path: Path) -> Package:
     """Put one package beside a linked command, in place of any other version of it."""
     tool = tmp_path / "tools" / "agentihooks"
-    site = tool / "lib" / "python3.12" / "site-packages"
+    site = tool / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
     site.mkdir(parents=True)
     (tool / "bin").mkdir()
     (tool / "bin" / "agentihooks").touch()
@@ -128,17 +137,19 @@ def package(tmp_path: Path) -> Package:
     link.parent.mkdir(parents=True, exist_ok=True)
     link.symlink_to(tool / "bin" / "agentihooks")
 
-    def put(name: str, version: str, *requires: str, checkout: Path | None = None) -> None:
+    def put(name: str, version: str, *requires: str, checkout: Path | None = None, offers: str = "") -> Path:
         for old in site.glob(f"{name}-*.dist-info"):
-            old.rename(tmp_path / f"{old.name}.gone")
+            shutil.rmtree(old)
         info = site / f"{name}-{version}.dist-info"
         info.mkdir()
         needs = "".join(f"Requires-Dist: {need}\n" for need in requires)
         (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n{needs}")
+        (info / "entry_points.txt").write_text(offers)
         if checkout:
             (info / "direct_url.json").write_text(
                 json.dumps({"url": checkout.as_uri(), "dir_info": {"editable": True}})
             )
+        return info
 
     return put
 
@@ -172,9 +183,10 @@ def checkout(tmp_path: Path, package: Package, monkeypatch: pytest.MonkeyPatch) 
     path.mkdir()
     (path / "pyproject.toml").write_text(
         '[project]\nname = "agentihooks"\ndependencies = ["mcp>=2.4.1", "gone>=1; python_version < \'3\'"]\n'
+        '[project.scripts]\nagentihooks = "scripts.entry:main"\n'
         '[project.optional-dependencies]\nnats = ["nats-py>=2.9"]\n'
     )
-    package("agentihooks", OWN, checkout=path)
+    package("agentihooks", OWN, checkout=path, offers=COMMAND)
     package("mcp", "2.4.1", "mcp-types==2.4.1", "rich>=13; extra == 'cli'")
     package("mcp_types", "2.4.1")
     package("nats_py", "2.9")
@@ -184,53 +196,94 @@ def checkout(tmp_path: Path, package: Package, monkeypatch: pytest.MonkeyPatch) 
 
 @pytest.mark.feature("installer-names-updated-packages")
 def test_a_command_with_every_declared_package_of_this_commit_is_current(checkout: Path) -> None:
-    assert tool_deps.command_is_current(checkout, []) is True
+    assert tool_deps.command_is_current(checkout) is True
+
+
+@pytest.mark.feature("installer-names-updated-packages")
+def test_a_current_command_is_not_reinstalled(checkout: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    printed: list[str] = []
+    monkeypatch.setattr(install, "AGENTIHOOKS_ROOT", checkout)
+    monkeypatch.setattr(install, "_cprint", printed.append)
+    monkeypatch.setattr(install.shutil, "which", lambda _name: "/bin/uv")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **_k: pytest.fail(f"unexpected subprocess {a}"))
+
+    install._install_cli_tool()  # pyright: ignore[reportPrivateUsage]
+
+    assert printed == ["  [OK] CLI already has every declared package of this commit; nothing installed"]
 
 
 @pytest.mark.feature("installer-names-updated-packages")
 @pytest.mark.parametrize(
     ("name", "version"),
-    [("mcp", "2.4.0"), ("mcp_types", "2.4.0"), ("nats_py", "2.8"), ("agentihooks", "2.1.dev2+g1111111111")],
-    ids=["below its floor", "a package of a package", "of the extra", "another commit"],
+    [("mcp", "2.4.0"), ("mcp_types", "2.4.0"), ("nats_py", "2.8")],
+    ids=["below its floor", "a package of a package", "of the extra"],
 )
 def test_a_command_with_one_old_package_is_not_current(
     checkout: Path, package: Package, name: str, version: str
 ) -> None:
-    package(name, version, checkout=checkout if name == "agentihooks" else None)
-    assert tool_deps.command_is_current(checkout, []) is False
+    package(name, version, *(["mcp-types==2.4.1"] if name == "mcp" else []))
+    assert tool_deps.command_is_current(checkout) is False
 
 
 @pytest.mark.feature("installer-names-updated-packages")
-def test_a_command_without_a_newly_declared_package_is_not_current(checkout: Path) -> None:
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [('"mcp>=2.4.1"', '"mcp>=2.4.1", "lz4>=4.4"'), ("scripts.entry:main", "scripts.other:main")],
+    ids=["a new package", "another command target"],
+)
+def test_a_command_is_not_current_once_its_project_file_declares_more(checkout: Path, old: str, new: str) -> None:
     project = checkout / "pyproject.toml"
-    project.write_text(project.read_text().replace('"mcp>=2.4.1"', '"mcp>=2.4.1", "lz4>=4.4"'))
-    assert tool_deps.command_is_current(checkout, []) is False
+    project.write_text(project.read_text().replace(old, new))
+    assert tool_deps.command_is_current(checkout) is False
 
 
 @pytest.mark.feature("installer-names-updated-packages")
-def test_a_command_installed_from_another_folder_or_a_release_is_not_current(checkout: Path, package: Package) -> None:
-    package("agentihooks", OWN, checkout=checkout.parent)
-    assert tool_deps.command_is_current(checkout, []) is False
-    package("agentihooks", "2.1", checkout=checkout)
-    assert tool_deps.command_is_current(checkout, []) is False
+@pytest.mark.parametrize("version", ["2.1.dev2+g1111111111", "2.1"], ids=["another commit", "a release"])
+def test_a_command_whose_version_does_not_name_this_commit_is_not_current(
+    checkout: Path, package: Package, version: str
+) -> None:
+    package("agentihooks", version, checkout=checkout, offers=COMMAND)
+    assert tool_deps.command_is_current(checkout) is False
+
+
+@pytest.mark.feature("installer-names-updated-packages")
+def test_a_command_installed_from_another_folder_is_not_current(checkout: Path, package: Package) -> None:
+    package("agentihooks", OWN, checkout=checkout.parent, offers=COMMAND)
+    assert tool_deps.command_is_current(checkout) is False
+
+
+@pytest.mark.feature("installer-names-updated-packages")
+@pytest.mark.parametrize("file", ["direct_url.json", "METADATA"])
+def test_a_command_whose_packages_cannot_be_read_is_not_current(checkout: Path, package: Package, file: str) -> None:
+    broken = package("mcp", "2.4.1", "mcp-types==2.4.1")
+    (broken / file).write_text("Name: mcp\nVersion: 2.4.1\nRequires-Dist: ==\n" if file == "METADATA" else "{")
+    assert tool_deps.command_is_current(checkout) is False
 
 
 @pytest.mark.feature("installer-names-updated-packages")
 def test_a_command_is_current_only_with_exactly_the_linked_connectors(
-    checkout: Path, package: Package, tmp_path: Path
+    checkout: Path, package: Package, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     brain = tmp_path / "brain"
     brain.mkdir()
-    (brain / "pyproject.toml").write_text('[project]\nname = "agentibrain"\ndependencies = ["anyio>=4"]\n')
-    linked = ["--with-editable", str(brain)]
-    assert tool_deps.command_is_current(checkout, linked) is False
-    package("agentibrain", "1.0", checkout=brain)
-    assert tool_deps.command_is_current(checkout, linked) is False
+    (brain / "pyproject.toml").write_text(
+        '[project]\nname = "agentibrain"\ndependencies = ["anyio>=4"]\n'
+        '[project.entry-points."agentihooks.connectors"]\nbrain = "agentibrain:brain"\n'
+    )
+    offers = "[agentihooks.connectors]\nbrain = agentibrain:brain\n"
+    monkeypatch.setattr(tool_deps, "connector_packages", lambda: ["--with-editable", str(brain)])
+    assert tool_deps.command_is_current(checkout) is False
+    package("agentibrain", "1.0", checkout=brain, offers=offers)
+    assert tool_deps.command_is_current(checkout) is False
     package("anyio", "4.1")
-    assert tool_deps.command_is_current(checkout, linked) is True
-    assert tool_deps.command_is_current(checkout, []) is False
+    assert tool_deps.command_is_current(checkout) is True
+    package("agentibrain", "1.0", checkout=brain)
+    assert tool_deps.command_is_current(checkout) is False
+    package("agentibrain", "1.0", checkout=brain, offers=offers)
+    monkeypatch.setattr(tool_deps, "connector_packages", list)
+    assert tool_deps.command_is_current(checkout) is False
 
 
 @pytest.mark.feature("installer-names-updated-packages")
 def test_without_an_installed_command_nothing_is_current(tmp_path: Path) -> None:
-    assert tool_deps.command_is_current(tmp_path, []) is False
+    assert tool_deps.command_is_current(tmp_path) is False

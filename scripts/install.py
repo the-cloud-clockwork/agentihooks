@@ -3105,20 +3105,20 @@ def _install_cli_tool() -> None:
     """Install the agentihooks CLI globally via ``uv tool install --editable .[nats]``, unless it is current."""
     if not _is_source_checkout():
         return _link_cli_tool()
-
     if not (uv := shutil.which("uv")):
         _cprint("  [!!] uv not found — install uv first: https://docs.astral.sh/uv/getting-started/installation/")
         print("       Then re-run: uv run agentihooks init")
         return
 
     cmd = [uv, "tool", "install", "--editable", "--force", ".[nats]", *tool_deps.connector_packages()]
-    if tool_deps.command_is_current(AGENTIHOOKS_ROOT, cmd[6:]):
+    if tool_deps.command_is_current(AGENTIHOOKS_ROOT):
         return _cprint("  [OK] CLI already has every declared package of this commit; nothing installed")
     before = tool_deps.command_packages()
     label = " ".join(["uv tool install --editable", *cmd[5:]])
     result = subprocess.run(cmd, cwd=str(AGENTIHOOKS_ROOT), capture_output=True, text=True)
     if result.returncode == 0:
-        _cprint("\n".join([f"  [OK] CLI installed via: {label}", *tool_deps.updated(before)]))
+        for line in (f"  [OK] CLI installed via: {label}", *tool_deps.updated(before)):
+            _cprint(line)
     else:
         _cprint(f"  [!!] uv tool install failed: {result.stderr.strip()}")
 

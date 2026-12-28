@@ -86,30 +86,49 @@ def _editable(package: importlib.metadata.Distribution) -> str | None:
     return origin.get("url") if origin.get("dir_info", {}).get("editable") else None
 
 
-def command_is_current(checkout: Path, connectors: list[str]) -> bool:
-    """Whether a reinstall of the command from *checkout* with these uv options would change nothing.
+def _offered(project: dict[str, Any]) -> set[tuple[str, str, str]]:
+    groups = {"console_scripts": project.get("scripts", {}), **project.get("entry-points", {})}
+    return {(group, name, target) for group, entries in groups.items() for name, target in entries.items()}
+
+
+def _unchanged(site: Path, checkout: Path) -> bool:
+    packages = importlib.metadata.distributions(path=[str(site)])
+    found: dict[str, importlib.metadata.Distribution] = {
+        canonicalize_name(name): package for package in packages if (name := package.name)
+    }
+    installed = {url: package for package in found.values() if (url := _editable(package))}
+    folders = {folder.absolute().as_uri(): folder for folder in (checkout, *map(Path, connector_packages()[1::2]))}
+    own = installed.get(checkout.absolute().as_uri())
+    commit = _COMMIT.search(own.version) if own else None
+    if commit is None or installed.keys() != folders.keys():
+        return False
+    projects = {
+        url: tomllib.loads((folder / "pyproject.toml").read_text())["project"] for url, folder in folders.items()
+    }
+    if any(
+        _offered(project) != {(entry.group, entry.name, entry.value) for entry in installed[url].entry_points}
+        for url, project in projects.items()
+    ):
+        return False
+    specs = [spec for project in projects.values() for spec in project.get("dependencies", [])]
+    specs += projects[checkout.absolute().as_uri()].get("optional-dependencies", {}).get("nats", [])
+    return call(["git", "-C", str(checkout), "rev-parse", "HEAD"]).startswith(commit[1]) and _holds(found, specs)
+
+
+def command_is_current(checkout: Path) -> bool:
+    """Whether a reinstall of the command from *checkout* would change nothing; False when that cannot be read.
 
     Our own version names the commit it was installed from, and the hub reads that version, so another commit counts
-    as a change; so does a release, whose version names none.
+    as a change; so does a release, whose version names none. Markers are judged by the running Python, so a command
+    on another one counts as changed as well.
     """
     site = _command_site()
-    if site is None:
-        return False
-    packages = importlib.metadata.distributions(path=[str(site)])
-    found = {canonicalize_name(name): package for package in packages if (name := package.name)}
-    folders = [checkout, *map(Path, connectors[1::2])]
-    installed = {url for package in found.values() if (url := _editable(package))}
-    own = found.get(canonicalize_name("agentihooks"))
-    commit = _COMMIT.search(own.version) if own else None
-    if commit is None or installed != {folder.absolute().as_uri() for folder in folders}:
+    if site is None or site.parent.name != f"python{sys.version_info.major}.{sys.version_info.minor}":
         return False
     try:
-        head = call(["git", "-C", str(checkout), "rev-parse", "HEAD"])
-    except (OSError, RuntimeError):
+        return _unchanged(site, checkout)
+    except (OSError, RuntimeError, ValueError, KeyError, AttributeError):
         return False
-    texts = [(folder / "pyproject.toml").read_text() for folder in folders]
-    nats = tomllib.loads(texts[0]).get("project", {}).get("optional-dependencies", {}).get("nats", [])
-    return head.startswith(commit[1]) and _holds(found, [*nats, *(spec for text in texts for spec in declared(text))])
 
 
 def servers_run_elsewhere() -> bool:

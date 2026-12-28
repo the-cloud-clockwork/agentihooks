@@ -195,6 +195,7 @@ def test_previous_install_rejects_role_only_state(target):
         ("\x1b[31mERROR: required\x1b[0m", False, False, "\x1b[31mERROR: required\x1b[0m"),
         ("detail\nERROR: required\nremediation\n", False, False, "ERROR: required remediation\n"),
         ("\x1b[31mERROR: required\x1b[0m\n", False, False, "\x1b[31mERROR: required\x1b[0m\n"),
+        ("  [OK] Updated env\n  [OK] Updated mcp 1 -> 2\n", False, False, "  [OK] Updated mcp 1 -> 2\n"),
     ],
 )
 def test_output_fragments(text, tty, verbose, expected, monkeypatch):
