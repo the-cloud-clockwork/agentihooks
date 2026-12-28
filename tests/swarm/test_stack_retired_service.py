@@ -14,11 +14,7 @@ import pytest
 from scripts.swarm import stack_init
 
 pytest_plugins = ["tests.compose_images"]
-pytestmark = [
-    pytest.mark.docker,
-    pytest.mark.usefixtures("compose_images"),
-    pytest.mark.feature("stack-retired-service-removed"),
-]
+pytestmark = pytest.mark.usefixtures("compose_images")
 
 SERVICE: dict[str, Any] = {
     "image": "mirror.gcr.io/library/nginx:1.27-alpine",
@@ -60,6 +56,8 @@ def project() -> Iterator[str]:
     docker("compose", "--project-name", name, "down", "--remove-orphans", "--timeout", "1")
 
 
+@pytest.mark.feature("stack-retired-service-removed")
+@pytest.mark.docker
 @pytest.mark.timeout(180)
 @pytest.mark.parametrize("adopted", [True, False], ids=["adopted", "plain"])
 def test_one_apply_removes_a_retired_service_and_keeps_every_declared_one(
