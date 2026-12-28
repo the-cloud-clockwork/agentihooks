@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from scripts.stream_keeper.service import REPAIR_STEPS
 from tests.chaos import gate, power, tasks
 from tests.events.nats_server import binary
 
@@ -160,3 +161,24 @@ def test_with_synced_writes_both_record_streams_are_back_by_themselves_or_by_the
 
     assert report["back"], power.told(report)
     assert report["gate"].split()[:1] == ["records"], power.told(report)
+
+
+@pytest.mark.timeout(500)
+@pytest.mark.feature("records-outlast-one-host")
+@pytest.mark.parametrize("scene", ["fast-worker-lost", "fast-anton-lost", "fast-apart"])
+def test_with_the_lead_on_the_synced_drive_the_record_streams_outlast_one_host_lost_or_out_of_reach(
+    tmp_path: Path, scene: str
+) -> None:
+    """Worker 001 alone loses power, Anton alone loses power, or the two do not reach each other for five seconds:
+    every stream leads again before the keeper would step in and without its repair, holds every acknowledged write,
+    and the lead of both record streams is back on the server whose drive takes every write."""
+    report = asyncio.run(power.play(tmp_path / scene, power.SCENES[scene], within_s=120, binary=binary()))
+
+    said = power.told(report)
+    assert report["back"] and report["gate"].split()[:1] == ["records"], said
+    assert {one["way"] for one in report["streams"].values()} == {"by itself"}, said
+    assert not any(one["lost"] or one["unheld"] or one["revived"] for one in report["streams"].values()), said
+    assert not [line for line in report["keeper"] if line["step"] in REPAIR_STEPS], said
+    assert set(report["home"].values()) == {power.SERVERS[3]}, said
+    assert report["leaderless"] == [] and report["short_of_copies"] == {}, said
+    assert max(one["led_after_s"] for one in report["streams"].values()) < power.LIVE_WAITS_S, said

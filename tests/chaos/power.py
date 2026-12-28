@@ -54,6 +54,7 @@ RECORD, RECORD_S = f"$KV.{BUCKET}._keeper", 15.0
 OPEN = b"records"
 KEEPER_WAITS_S, KEEPER_LOOKS_S, KEEPER_HELD_S, COPIES_S, EARLY_S = 8.0, 2.0, 20.0, 60.0, 30.0
 MOST_WRITE_S, LEAST_RECORDS, COMPACTED_S = 40.0, 12_000, 20.0
+LIVE_WAITS_S, HOME_S = 20.0, 90.0
 MOST_NAMED = 4
 GONE, DELETED, ENDS = 100, "KV-Operation", "Nats-TTL"
 RECORDS_ONLY = {"allow_atomic": True, "allow_direct": True, "allow_msg_ttl": True}
@@ -78,7 +79,10 @@ class Scene:
     `starters` the swarm's own hub, hive endpoint, controller and worker run on the servers, end with them and start
     again with them, and the keeper starts `keeper_after_s` later, longer than a starter that gives up waits. The
     server `early` names ends some seconds before the others with all it wrote on its disk: its copy then stands,
-    older than theirs, as one did on 26 December 2026."""
+    older than theirs, as one did on 26 December 2026. `lost` names the machines the scene takes away, every machine
+    when it names none. With `apart_s` they lose no power: their servers stand still for that long and go on, as two
+    hosts that do not reach each other. The keeper of a scene counts a stream as without a leader after
+    `keeper_waits_s`."""
 
     name: str
     machines: tuple[str, ...]
@@ -94,6 +98,9 @@ class Scene:
     starters: bool = False
     keeper_after_s: float = 0.0
     early: int | None = None
+    lost: tuple[str, ...] = ()
+    apart_s: float = 0.0
+    keeper_waits_s: float = KEEPER_WAITS_S
 
 
 NIGHT = Scene(
@@ -120,6 +127,7 @@ FAST = replace(
     lead=3,
     loss_s=1.5,
 )
+ONE_HOST = replace(FAST, keeper=True, loss_s=0.0, keeper_waits_s=LIVE_WAITS_S)
 SCENES = {
     "night": NIGHT,
     "night-keeper": replace(NIGHT, name=f"{NIGHT.name}, with the stream keeper", keeper=True),
@@ -158,6 +166,16 @@ SCENES = {
         KEPT, name="synced every second, the copies on three machines", sync="1s", sync_takes_s=DRIVES
     ),
     "fast": FAST,
+    "fast-worker-lost": replace(ONE_HOST, name=f"{FAST.name}, worker 001 alone loses power", lost=("worker-001",)),
+    "fast-anton-lost": replace(
+        ONE_HOST, name=f"{FAST.name}, Anton alone loses power", lost=("k8s-worker-1", "k8s-worker-2")
+    ),
+    "fast-apart": replace(
+        ONE_HOST,
+        name=f"{FAST.name}, Anton and worker 001 do not reach each other for five seconds",
+        lost=("worker-001",),
+        apart_s=5.0,
+    ),
     "fast-drives": replace(FAST, sync_takes_s=DRIVES),
     "night-drives": replace(NIGHT, sync_takes_s=DRIVES),
     "kept-drives": replace(KEPT, sync_takes_s=DRIVES),
@@ -191,6 +209,7 @@ class Server:
         self.client, self.route, self.monitor, self.files = own_port(), own_port(), own_port(), own_port()
         self.data, self.journal, self.log = folder / "data", folder / "journal", folder / "server.log"
         self.before = folder / "before"
+        self.plain = False
         self.process: subprocess.Popen[bytes] | None = None
 
     def settings(self, routes: list[str], sync: str) -> dict[str, Any]:
@@ -208,9 +227,10 @@ class Server:
 
     def start(self) -> None:
         """Start the server under the disk watch, after the copy of its record streams that the step before a
-        live server's start takes."""
+        live server's start takes. A plain server, which never loses power, runs without the watch, so it can be
+        held still."""
         files.keep(self.data, self.before, COPIED, time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
-        watch = [sys.executable, "-m", "tests.chaos.disk", str(self.journal)]
+        watch = [] if self.plain else [sys.executable, "-m", "tests.chaos.disk", str(self.journal)]
         with self.log.open("a") as out:
             self.process = subprocess.Popen(
                 [*watch, self.binary, "-c", str(self.folder / "server.conf")],
@@ -221,7 +241,7 @@ class Server:
         wait_listening(self.client, self.process, 30, self.log)
 
     def pid(self) -> int:
-        return disk.synced(self.journal)[0]
+        return self.process.pid if self.plain and self.process else disk.synced(self.journal)[0]
 
     def end(self) -> None:
         """End the server as a power cut does, without a word to it."""
@@ -272,6 +292,7 @@ class Cluster:
         routes = [f"nats://127.0.0.1:{one.route}" for one in self.servers]
         for one in self.servers:
             one.sync_takes_s = scene.sync_takes_s.get(one.machine, 0.0)
+            one.plain = bool(scene.apart_s) and one.machine in scene.lost
             one.folder.mkdir(parents=True)
             sync = scene.sync_on.get(one.machine, scene.sync)
             (one.folder / "server.conf").write_text(json.dumps(one.settings(routes, sync)))
@@ -280,9 +301,16 @@ class Cluster:
     def urls(self) -> list[str]:
         return [f"nats://127.0.0.1:{one.client}" for one in self.servers]
 
+    @property
+    def taken(self) -> list[Server]:
+        """The servers of the machines the scene takes away, every server when it names none."""
+        return [one for one in self.servers if not self.scene.lost or one.machine in self.scene.lost]
+
     def start(self) -> None:
+        """Start every server that does not run."""
         for one in self.servers:
-            one.start()
+            if one.process is None or one.process.poll() is not None:
+                one.start()
 
     def end(self) -> None:
         for one in self.servers:
@@ -290,7 +318,7 @@ class Cluster:
 
     def settle(self, machine: str) -> None:
         for one in self.servers:
-            if one.machine == machine:
+            if one.machine == machine and not one.plain:
                 disk.settle(one.data, one.journal)
 
     def end_early(self) -> bool:
@@ -302,12 +330,27 @@ class Cluster:
         return True
 
     def cut(self) -> dict[str, dict[str, int]]:
-        """End every server at once and take away what each had not synced; the bytes each file of each server
-        lost."""
-        for pid in [one.pid() for one in self.servers if one.process is not None and one.process.poll() is None]:
+        """End every server the scene takes away at once and take away what each had not synced; the bytes each
+        file of each server lost."""
+        taken = self.taken
+        for pid in [one.pid() for one in taken if one.process is not None and one.process.poll() is None]:
             os.kill(pid, signal.SIGKILL)
-        self.end()
-        return {one.name: disk.cut(one.data, one.journal) for one in self.servers}
+        for one in taken:
+            one.end()
+        return {one.name: disk.cut(one.data, one.journal) for one in taken}
+
+    async def away(self) -> dict[str, dict[str, int]]:
+        """Take the scene's machines away: cut from power, or with `apart_s` only held still for that long, with
+        nothing of their disks lost; the bytes each file of each server lost."""
+        if not self.scene.apart_s:
+            return self.cut()
+        pids = [one.pid() for one in self.taken]
+        for pid in pids:
+            os.kill(pid, signal.SIGSTOP)
+        await asyncio.sleep(self.scene.apart_s)
+        for pid in pids:
+            os.kill(pid, signal.SIGCONT)
+        return {}
 
 
 @dataclass
@@ -527,6 +570,19 @@ async def record(client: Client, folder: Path, within_s: float = RECORD_S) -> li
     return found
 
 
+async def home(client: Client, scene: Scene, within_s: float = HOME_S) -> dict[str, str]:
+    """The leader of each record stream once the scene's leading server leads both again, or as they stand when the
+    time is over; nothing for a scene that takes every machine away or names no leading server."""
+    if not scene.lost or scene.lead is None:
+        return {}
+    stop = time.monotonic() + within_s
+    while True:
+        found = {stream(bucket): await led(client, stream(bucket), 0.0) for bucket in BUCKETS}
+        if set(found.values()) == {SERVERS[scene.lead]} or time.monotonic() > stop:
+            return found
+        await asyncio.sleep(0.5)
+
+
 async def revived(client: Client, bucket: str) -> list[str]:
     """The keys deleted long before the cut that hold a value again; a stream that gives no answer is not asked for
     the rest."""
@@ -620,7 +676,7 @@ def keeper(cluster: Cluster, folder: Path) -> subprocess.Popen[bytes]:
         "streams": [stream(bucket) for bucket in BUCKETS],
         "rescue": str(folder / "rescue"),
         "binary": cluster.servers[0].binary,
-        "leaderless_s": KEEPER_WAITS_S,
+        "leaderless_s": cluster.scene.keeper_waits_s,
         "tick_s": KEEPER_LOOKS_S,
         "lead_on": SERVERS[cluster.scene.lead] if cluster.scene.lead is not None else "",
         "mends_history": True,
@@ -781,7 +837,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
         copies = await asyncio.to_thread(copies_set, cluster)
         if starting is not None:
             starting.cut()
-        cut_at, cut_at_ms, lost = time.monotonic(), tasks.now_ms(), cluster.cut()
+        cut_at, cut_at_ms, lost = time.monotonic(), tasks.now_ms(), await cluster.away()
         for writer in writers:
             writer.cancel()
         stages["cut"] = since(began)
@@ -799,7 +855,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
         streams = await came_back(client, owed, within_s)
         stages["read back"] = since(began)
         said = streams.pop("gate")
-        left = await record(client, folder)
+        left, homes = await record(client, folder), await home(client, scene)
         await client.close()
         report |= {
             "acknowledged": {stream(bucket): one.writes for bucket, one in written.items()},
@@ -814,6 +870,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
             "gate": said,
             "keeper": journal(folder),
             "record": left,
+            "home": homes,
             "servers": {one.name: one.holds() | {"log": one.stuck(marks[one.name])} for one in cluster.servers},
         }
         for name, one in streams.items():
