@@ -8,6 +8,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -1002,7 +1003,7 @@ def test_a_failed_join_names_its_server_and_status_without_retrying_or_exposing_
     def urlopen(request: urllib.request.Request, timeout: float) -> contextlib.nullcontext[io.BytesIO]:
         sent.append(request.get_method())
         if request.get_method() == method:
-            raise urllib.error.HTTPError(request.full_url, status, "Not available", {}, io.BytesIO(body))
+            raise urllib.error.HTTPError(request.full_url, status, "Not available", Message(), io.BytesIO(body))
         return contextlib.nullcontext(io.BytesIO(b'{"revision": "r1", "data": {}}'))
 
     monkeypatch.setattr(ledger_link, "urlopen", urlopen)
@@ -1027,7 +1028,7 @@ def test_a_failed_request_omits_query_values_from_its_diagnostic(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     def urlopen(request: urllib.request.Request, timeout: float) -> None:
-        raise urllib.error.HTTPError(request.full_url, 404, "private reason", {}, io.BytesIO(b"private body"))
+        raise urllib.error.HTTPError(request.full_url, 404, "private reason", Message(), io.BytesIO(b"private body"))
 
     monkeypatch.setattr(ledger_link, "urlopen", urlopen)
     writer = ledger_load.Front("http://api", "http://ledger", {})
