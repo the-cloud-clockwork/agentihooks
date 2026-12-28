@@ -30,7 +30,7 @@ VARIABLE = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
 ASSIGNMENT = re.compile(r"([A-Za-z_]\w*)=(.*)", re.DOTALL)
 
 
-def log(message):
+def log(message: object) -> None:
     from scripts.swarm_ledger import ledger_core as core
 
     try:
@@ -119,7 +119,7 @@ def bind(payload, sid):
         write_session(SESSIONS / f"{sid}.json", new_session(*found))
 
 
-def context_text(session, owed, extra=""):
+def context_text(session: dict[str, Any], owed: list[dict[str, Any]], extra: str = "") -> str:
     from scripts.swarm_ledger import watch_ledger
 
     lines = [watch_ledger.line(e) for e in owed[:SHOWN]]
@@ -238,7 +238,7 @@ def on_tool(payload: dict[str, Any], session: dict[str, Any], state: dict[str, A
     write_session(sfile, session)
 
 
-def on_prompt(payload, session, state, sfile):
+def on_prompt(payload: dict[str, Any], session: dict[str, Any], state: dict[str, Any], sfile: Path) -> None:
     from scripts.swarm_ledger import ledger_gate
 
     owed = first_shown(session, ledger_gate.unhandled_for(state["_meta"], session["name"], state.get("tasks", [])))
@@ -290,7 +290,7 @@ def on_stop(payload, session, state, sfile):
 HANDLERS = {"PostToolUse": on_tool, "UserPromptSubmit": on_prompt, "Stop": on_stop}
 
 
-def serve_ledgers():
+def serve_ledgers() -> None:
     from scripts.swarm_ledger import ledger_link, server_lifetime, storage
 
     if (

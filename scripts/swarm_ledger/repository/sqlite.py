@@ -547,7 +547,7 @@ class SQLiteLedgerRepository:
         weakref.finalize(self, close_all, self._held)
 
     @property
-    def domain(self):
+    def domain(self) -> Any:
         if self._domain is None:
             from scripts.swarm_ledger import ledger_core
 

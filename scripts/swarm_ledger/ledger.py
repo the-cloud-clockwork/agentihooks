@@ -876,7 +876,7 @@ def swarm_autonomy(slug):
         return ""
 
 
-def cmd_answer(args):
+def cmd_answer(args: argparse.Namespace) -> None:
     from scripts.swarm_ledger import ledger_answer
 
     reason = ledger_answer.refusal(swarm_autonomy(args.slug))

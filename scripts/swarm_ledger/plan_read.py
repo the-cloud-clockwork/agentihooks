@@ -24,8 +24,8 @@ ANCHOR = re.compile(r'<a id="[\w.-]+"></a>')
 MARKER = re.compile(r"^(?:[-*+]|#{1,6}|\d+[.)])\s+")
 
 
-def _ledger(name: str):
-    # Loaded lazily, ledger_core stays out of hook processes.
+def _ledger(name: str) -> Any:
+    """A ledger module, loaded at the call so that ledger_core stays out of hook processes."""
     return import_module(f"scripts.swarm_ledger.{name}")
 
 

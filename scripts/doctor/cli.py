@@ -54,6 +54,7 @@ from collections import Counter
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
+from types import ModuleType
 from typing import cast
 
 from scripts.doctor import (
@@ -125,7 +126,7 @@ def linked_bundle():
     return _get_bundle_path()
 
 
-def _new_ledger():
+def _new_ledger() -> ModuleType:
     if str(LEDGER_DIR) not in sys.path:
         sys.path.insert(0, str(LEDGER_DIR))
     from scripts.swarm_ledger import new_ledger

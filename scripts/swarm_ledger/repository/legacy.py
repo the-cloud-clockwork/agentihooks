@@ -7,6 +7,7 @@ import shutil
 import sys
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_ledger import request_metrics
@@ -167,7 +168,7 @@ def import_once(repository, name: str, found: list) -> None:
         raise
 
 
-def create(repository, slug: str, content: dict, size: str = "small") -> bool:
+def create(repository: Any, slug: str, content: dict, size: str = "small") -> bool:
     from scripts.swarm_ledger import new_ledger
 
     if repository.exists(slug):
