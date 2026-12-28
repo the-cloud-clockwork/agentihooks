@@ -25,7 +25,7 @@ HALTED = Event()
 SYSTEM = Path("/proc")
 LONGEST_SECONDS = 660
 DRAIN_SECONDS = 10
-FOLLOWED: list[tuple[str, subprocess.Popen[bytes]]] = []
+FOLLOWED: list[tuple[str, subprocess.Popen[bytes], Path]] = []
 
 
 def docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -279,13 +279,21 @@ def fault_run(network: str, image: str, case: int, fault: str) -> dict[str, str]
 
 def finish_logs() -> None:
     while FOLLOWED:
-        container, follower = FOLLOWED.pop()
+        container, follower, kept = FOLLOWED.pop()
         try:
-            subprocess.run(["docker", "kill", container], check=False, capture_output=True, timeout=DRAIN_SECONDS)
-            follower.wait(timeout=DRAIN_SECONDS)
-        except subprocess.TimeoutExpired:
-            follower.kill()
-            print("the kept message server log may miss its last lines", file=sys.stderr)
+            try:
+                subprocess.run(["docker", "kill", container], check=False, capture_output=True, timeout=DRAIN_SECONDS)
+                follower.wait(timeout=DRAIN_SECONDS)
+            except subprocess.TimeoutExpired:
+                follower.kill()
+                follower.wait(timeout=DRAIN_SECONDS)
+                print("the kept message server log may miss its last lines", file=sys.stderr)
+            from hooks.secrets import redact
+
+            kept.write_text(redact(redact(kept.read_text(), mode="strict"), mode="memory"))
+        except Exception:
+            kept.unlink(missing_ok=True)
+            print("message server log removed: could not safely retain its contents", file=sys.stderr)
 
 
 def cleanup_resources(name: str) -> None:
@@ -319,7 +327,7 @@ def follow_log(container: str, kept: Path) -> None:
         follower = subprocess.Popen(
             ["docker", "logs", "--follow", "--timestamps", container], stdout=log, stderr=subprocess.STDOUT
         )
-    FOLLOWED.append((container, follower))
+    FOLLOWED.append((container, follower, kept))
 
 
 def machine_load() -> dict[str, str]:
