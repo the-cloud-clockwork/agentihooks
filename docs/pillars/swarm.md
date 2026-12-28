@@ -4935,6 +4935,12 @@ picks its prompt and the proof `done` must carry, and the ledger refuses `done` 
 | `troubleshoot` | the root cause shown by evidence, and a fix or a proposed follow-up | `--root-cause R --evidence E`, `--fix URL` or `--filed FOLLOWUP`, and for a task that landed by a commit `--commit URL` |
 | `research` | a written finding | `--finding URL` |
 
+The ledger also closes a `troubleshoot` task whose cause was refuted. Its proof then holds the claim as `refuted` and
+one link as `evidence`, with no root cause, `fix` or `filed`. The newest comment that starts with `Cause refuted:` or
+`Cause stands:` decides, from the operator, a master or a slave who does not hold the task: it must refute the cause
+and carry the same link. The ledger stores its author as `judged_by` and refuses a write that names one. Such a close
+waits for no fresh session check, and a reopen clears the claim and the judge and keeps the evidence.
+
 The ledger also accepts kind `review`, paired exclusively with lane `review`. Supply both when adding a
 task; selecting only the lane leaves the default code kind and is refused. See
 [Add and inspect a review task](../reference/swarm-review-lane.md#add-and-inspect-a-review-task) for the API
