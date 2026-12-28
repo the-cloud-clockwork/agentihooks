@@ -104,6 +104,41 @@ def test_the_keeper_looks_again_after_each_wait_of_the_scheduler_whatever_fails_
     assert journal(tmp_path) == [("", "started"), refused, ("", "look failed")]
 
 
+def test_the_keeper_waits_between_looks_without_starting_a_scheduler(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    looks, starts, closed = list[float](), list[bool](), list[bool]()
+    held = replace(settings(tmp_path), tick_s=0.01)
+
+    class Connection:
+        async def connect(self, url: str, **options: object) -> None:
+            pass
+
+        async def close(self) -> None:
+            closed.append(True)
+
+    async def look(self: Keeper, client: Connection, now: float) -> list[object]:
+        looks.append(now)
+        if len(looks) == 3:
+            raise asyncio.CancelledError
+        return []
+
+    def start() -> bool:
+        starts.append(True)
+        return True
+
+    monkeypatch.setattr(service, "Client", Connection)
+    monkeypatch.setattr(Keeper, "tick", look)
+    monkeypatch.setattr("scripts.scheduler.service.ensure_running", start)
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(service.run(held, lambda line: None))
+
+    assert len(looks) == 3 and closed == [True]
+    assert all(later - earlier >= held.tick_s for earlier, later in zip(looks, looks[1:]))
+    assert starts == []
+
+
 GATE_WAS = mend.Record("$KV.swarm-records._gate", {}, b"records since the start")
 
 
