@@ -1,1 +1,3 @@
-from scripts.feature_checks.keeper_wait import kept as check
+from scripts.feature_checks import keeper_wait
+
+check = keeper_wait.kept
