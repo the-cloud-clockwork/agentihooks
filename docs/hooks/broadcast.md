@@ -217,6 +217,15 @@ agentihooks broadcast emit "sonarqube is back up"
 
 ## Architecture
 
+Text delivery lives in `hooks/context/broadcast_text.py`. The broadcast store and session registry remain in
+`hooks/context/broadcast.py`, which reexports the working delivery functions only while that file is available.
+Removing the delivery file leaves registration, inbox addressing and account counting available. Disabling
+`BROADCAST_ENABLED` also leaves session registration and retirement active.
+
+The empty-master critical notice uses the ledger's seat alert inbox route, without a separate broadcast. Emit and
+the remaining channel, scheduler, connector and fleet senders retain delivery until their inbox migration removes
+the delivery file. Brain feed and emergency signal retirement are separate sender changes.
+
 ### Broadcast File
 
 Location: `~/.agentihooks/broadcast.json`
@@ -409,7 +418,7 @@ Mid-session subscription change requires a session restart — same constraint a
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BROADCAST_ENABLED` | `true` | Enable/disable the broadcast system entirely |
+| `BROADCAST_ENABLED` | `true` | Enable/disable broadcast text delivery; session registration and inbox addressing remain active |
 | `BROADCAST_FILE` | `~/.agentihooks/broadcast.json` | Path to the broadcast file. Point to a shared mount for multi-node. |
 | `BROADCAST_MAX_MESSAGES` | `50` | Maximum concurrent active broadcasts (oldest expire first at the limit) |
 | `BROADCAST_CRITICAL_ON_PRETOOL` | `true` | Inject critical broadcasts on PreToolUse via additionalContext |

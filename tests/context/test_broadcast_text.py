@@ -11,13 +11,14 @@ pytestmark = pytest.mark.unit
 def test_a_session_can_register_and_prompt_without_the_delivery_file(tmp_path: Path) -> None:
     script = """
 import importlib.util
+from importlib.machinery import ModuleSpec
 import os
 import sys
 from pathlib import Path
 
 original = importlib.util.find_spec
 
-def without_delivery(name, package=None):
+def without_delivery(name: str, package: str | None = None) -> ModuleSpec | None:
     return None if name == "hooks.context.broadcast_text" else original(name, package)
 
 importlib.util.find_spec = without_delivery
@@ -41,3 +42,20 @@ print("registered without broadcast delivery")
     )
     assert result.returncode == 0, result.stderr
     assert "registered without broadcast delivery" in result.stdout
+
+
+@pytest.mark.feature("broadcast-delivery-file-keeps-session-registry")
+def test_remaining_operator_broadcast_text_uses_the_delivery_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from hooks.context import broadcast, broadcast_text
+
+    monkeypatch.setattr(broadcast, "_broadcast_path", lambda: tmp_path / "broadcasts.json")
+    monkeypatch.setattr(broadcast, "_delivery_state_path", lambda: tmp_path / "delivery.json")
+    monkeypatch.setattr(broadcast, "BROADCAST_ENABLED", True)
+    broadcast.create_broadcast("remaining operator text", severity="info", source="operator")
+
+    broadcast_text.check_and_inject_broadcasts("operator-session")
+
+    assert "remaining operator text" in capsys.readouterr().out
+    assert broadcast.check_and_inject_broadcasts is broadcast_text.check_and_inject_broadcasts

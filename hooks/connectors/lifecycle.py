@@ -82,11 +82,15 @@ def tool_call(payload: dict[str, Any], session: str) -> list[Text]:
 
     def step(caller: Caller) -> list[Text]:
         from hooks.connectors import contract, host
-        from hooks.context.broadcast import get_broadcast_context
+        from hooks.context.broadcast import HAS_TEXT
 
         said = host.ask(caller, contract.REFRESH, host.due(caller))
         texts = _counted(caller, said, "refresh")
-        published = get_broadcast_context(caller.session, said.created) if said.created else None
+        published = None
+        if said.created and HAS_TEXT:
+            from hooks.context.broadcast import get_broadcast_context
+
+            published = get_broadcast_context(caller.session, said.created)
         return [*texts, (host.KIND, published)] if published else texts
 
     speaker = str(payload.get("agent_id") or session)

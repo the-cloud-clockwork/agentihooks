@@ -433,15 +433,10 @@ def on_session_start(payload: dict[str, Any]) -> None:
     except Exception as e:
         log("brain_adapter session_start failed", {"error": str(e)})
 
-    from hooks.config import BROADCAST_ENABLED
-
-    if BROADCAST_ENABLED and sys.platform != "win32":
+    if sys.platform != "win32":
         try:
             from hooks.context.account_sessions import agent_pid, session_account
-            from hooks.context.broadcast import (
-                check_and_inject_broadcasts,
-                register_session,
-            )
+            from hooks.context.broadcast import HAS_TEXT, register_session
 
             _agent_pid = agent_pid()
             register_session(
@@ -452,7 +447,10 @@ def on_session_start(payload: dict[str, Any]) -> None:
                 account=session_account(_agent_pid),
                 name=os.environ.get("AGENTIHOOKS_AGENT_NAME", ""),
             )
-            check_and_inject_broadcasts(session_id)
+            if HAS_TEXT:
+                from hooks.context.broadcast import check_and_inject_broadcasts
+
+                check_and_inject_broadcasts(session_id)
         except Exception as e:
             log("broadcast session_start failed", {"error": str(e)})
 
@@ -592,9 +590,7 @@ def on_session_end(payload: dict[str, Any]) -> None:
     except Exception:
         pass
 
-    from hooks.config import BROADCAST_ENABLED
-
-    if BROADCAST_ENABLED and sys.platform != "win32":
+    if sys.platform != "win32":
         try:
             from hooks.context.account_sessions import agent_pid
             from hooks.context.broadcast import heartbeat_sessions, mark_session_closed
@@ -606,6 +602,10 @@ def on_session_end(payload: dict[str, Any]) -> None:
 
 
 def _prompt_broadcasts(session_id: str) -> None:
+    from hooks.context.broadcast import HAS_TEXT
+
+    if not HAS_TEXT:
+        return
     try:
         from hooks.context.broadcast import _get_session_channels
         from scripts.swarm_v2 import broadcast_bridge
@@ -1858,9 +1858,12 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
         except Exception as e:
             log("quota usage pretool failed", {"error": str(e)})
 
-    from hooks.context.broadcast import pretool_blocks, record_told
+    from hooks.context.broadcast import HAS_TEXT, record_told
 
-    _pretool_blocks.extend(pretool_blocks(payload, session_id, _can_inject_pretool))
+    if HAS_TEXT:
+        from hooks.context.broadcast import pretool_blocks
+
+        _pretool_blocks.extend(pretool_blocks(payload, session_id, _can_inject_pretool))
 
     if _can_inject_pretool:
         _pretool_blocks.extend(_session_blocks(payload, session_id))
@@ -2009,11 +2012,12 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
         if not can_inject_context("PreToolUse"):
             from hooks.common import inject_context
             from hooks.config import BROADCAST_ENABLED
+            from hooks.context.broadcast import HAS_TEXT
 
             recycle_context = _recycle_directive(_trace_session_id, payload.get("agent_id", ""))
             if recycle_context:
                 inject_context(recycle_context, also_log=False, skip_compression=True)
-            if BROADCAST_ENABLED:
+            if BROADCAST_ENABLED and HAS_TEXT:
                 from hooks.context.broadcast import get_posttool_context, record_told
                 from hooks.targets import emitter
 
@@ -2492,14 +2496,9 @@ def on_subagent_start(payload: dict[str, Any]) -> None:
         log("brain_adapter subagent_start failed", {"error": str(e)})
 
     try:
-        from hooks.config import BROADCAST_ENABLED
-
-        if BROADCAST_ENABLED and agent_id:
+        if agent_id:
             from hooks.context.account_sessions import agent_pid, session_account
-            from hooks.context.broadcast import (
-                check_and_inject_broadcasts,
-                register_session,
-            )
+            from hooks.context.broadcast import HAS_TEXT, register_session
 
             _agent_pid = agent_pid()
             register_session(
@@ -2510,7 +2509,10 @@ def on_subagent_start(payload: dict[str, Any]) -> None:
                 account=session_account(_agent_pid),
                 supersede=False,
             )
-            check_and_inject_broadcasts(agent_id)
+            if HAS_TEXT:
+                from hooks.context.broadcast import check_and_inject_broadcasts
+
+                check_and_inject_broadcasts(agent_id)
     except Exception as e:
         log("broadcast subagent_start failed", {"error": str(e)})
 

@@ -176,7 +176,7 @@ periodic re-injection.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BROADCAST_ENABLED` | `true` | Enable/disable the broadcast system. |
+| `BROADCAST_ENABLED` | `true` | Enable/disable broadcast text delivery; the session registry and inbox addressing remain active. |
 | `BROADCAST_FILE` | `~/.agentihooks/broadcast.json` | Path to the broadcast file. Set to a shared mount for multi-node deployments. |
 | `BROADCAST_MAX_MESSAGES` | `50` | Maximum concurrent broadcasts. Oldest expire first when limit is reached. |
 | `BROADCAST_CRITICAL_ON_PRETOOL` | `true` | Inject critical broadcasts on `PreToolUse` via `additionalContext` JSON. |

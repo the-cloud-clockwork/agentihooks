@@ -1,10 +1,3 @@
-"""Broadcast system — real-time fleet messaging for Claude Code sessions.
-
-File-based pub/sub: operator writes messages, all active sessions receive them.
-Severity levels: critical (every turn + every tool call), alert (once, again when changed or after a compaction),
-info (once).
-"""
-
 import contextlib
 import hashlib
 import json
@@ -14,9 +7,9 @@ import sys
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
-from functools import partial
+from importlib.util import find_spec
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 try:
     import fcntl
@@ -60,14 +53,20 @@ from hooks.config import (
     BROADCAST_DELIVERY_STATE_FILE,
     BROADCAST_ENABLED,
     BROADCAST_FILE,
-    BROADCAST_MAX_BYTES_PRETOOL,
-    BROADCAST_MAX_BYTES_PROMPT,
     BROADCAST_MAX_MESSAGES,
-    BROADCAST_MAX_PER_PROMPT,
     BROADCAST_MIN_INTERVAL_SEC,
     BROADCAST_PERSISTENT_THROTTLE,
 )
-from hooks.context import injection_trace, quarantine, worker_mode
+from hooks.config import (
+    BROADCAST_MAX_BYTES_PRETOOL as BROADCAST_MAX_BYTES_PRETOOL,
+)
+from hooks.config import (
+    BROADCAST_MAX_BYTES_PROMPT as BROADCAST_MAX_BYTES_PROMPT,
+)
+from hooks.config import (
+    BROADCAST_MAX_PER_PROMPT as BROADCAST_MAX_PER_PROMPT,
+)
+from hooks.context import quarantine, worker_mode
 
 _SEVERITY_RANK = {"nuclear": 0, "critical": 1, "alert": 2, "warning": 3, "info": 4, "resolved": 5}
 
@@ -1207,169 +1206,30 @@ def get_active_sessions(cleanup: bool = False, include_all: bool = False) -> dic
     return {sid: info for sid, info in sessions.items() if info.get("status") == "alive"}
 
 
-def format_broadcast_banner(msg: dict) -> str:
-    severity_raw = msg.get("severity", "alert")
-    severity = _display_label(severity_raw)
-    source = msg.get("source", "unknown")
-    message = _truncate_body(msg.get("message", ""), BROADCAST_MAX_BYTES_PROMPT)
-    msg_id = msg.get("id", "")
+HAS_TEXT = find_spec("hooks.context.broadcast_text") is not None
 
-    lines = [
-        f"=== BROADCAST [{severity}] ===",
-        f"From: {source}",
-    ]
-    if msg_id:
-        lines.append(f"ID: {msg_id}")
-    lines.extend([message, "=" * 30])
-    return "\n".join(lines)
-
-
-def format_critical_context(msgs: list[dict], session_id: str = "") -> str:
-    """Format broadcasts, dropping empty bodies and keeping the newest message per content hash."""
-    if not msgs:
-        return ""
-    msgs = [m for m in msgs if not _body_is_empty(m)]
-    if not msgs:
-        return ""
-    seen: dict[str, dict] = {}
-    for m in msgs:
-        h = m.get("content_hash") or _msg_hash(m)
-        prev = seen.get(h)
-        if prev is None or (m.get("created_at", "") > prev.get("created_at", "")):
-            seen[h] = m
-    deduped = list(seen.values())
-    deduped.sort(key=lambda m: _SEVERITY_RANK.get(m.get("severity", "info"), 9))
-
-    header = "BROADCAST ALERTS (PreToolUse):"
-    lines = [header]
-    if BROADCAST_MAX_BYTES_PRETOOL <= 0:
-        for m in deduped:
-            msg_id = m.get("id", "")
-            sev = _display_label(m.get("severity", "alert"))
-            lines.append(f"  - [{sev}] (id:{msg_id}) {m.get('message', '')}")
-            injection_trace.record_broadcast(session_id, m)
-    else:
-        budget = max(0, BROADCAST_MAX_BYTES_PRETOOL - len(header.encode("utf-8")) - 1)
-        for m in deduped:
-            msg_id = m.get("id", "")
-            sev = _display_label(m.get("severity", "alert"))
-            body = _truncate_body(m.get("message", ""), max(0, budget // max(1, len(deduped))))
-            line = f"  - [{sev}] (id:{msg_id}) {body}"
-            line_bytes = len(line.encode("utf-8")) + 1
-            if line_bytes > budget:
-                break
-            lines.append(line)
-            injection_trace.record_broadcast(session_id, m)
-            budget -= line_bytes
-    if len(lines) == 1:
-        return ""
-    return "\n".join(lines)
-
-
-def check_and_inject_broadcasts(session_id: str) -> None:
-    if not BROADCAST_ENABLED or worker_mode.active():
-        return
-
-    try:
-        from hooks.common import inject_context
-        from hooks.targets import emitter
-        from hooks.telemetry import emit_span
-
-        pending = get_pending_broadcasts(session_id)
-        now_ts = time.time()
-        state = _load_delivery_state()
-        sess_state = state.get(session_id, {})
-
-        pending.sort(key=lambda m: _SEVERITY_RANK.get(m.get("severity", "info"), 9))
-
-        injected = 0
-        for msg in pending:
-            skip_reason = _should_skip(msg, sess_state, now_ts)
-            if not skip_reason and _body_is_empty(msg):
-                skip_reason = "empty"
-            if not skip_reason and injected >= BROADCAST_MAX_PER_PROMPT:
-                skip_reason = "cap"
-
-            span_attrs = {
-                "session_id": session_id,
-                "message_id": msg.get("id", ""),
-                "channel": msg.get("channel") or "_global",
-                "severity": msg.get("severity", "info"),
-                "source": msg.get("source", ""),
-                "bytes": len(msg.get("message", "")),
-                "persistent": bool(msg.get("persistent")),
-                "skipped": bool(skip_reason),
-                "skip_reason": skip_reason or "",
-            }
-
-            if skip_reason:
-                emit_span("brain.delivery", span_attrs)
-                continue
-
-            first_delivery = claim_delivery(session_id, msg["id"])
-            if not msg.get("persistent") and not first_delivery:
-                continue
-
-            banner = format_broadcast_banner(msg)
-            inject_context(banner, kind="alert" if msg.get("severity") in ("critical", "nuclear") else "brain")
-            injection_trace.record_broadcast(session_id, msg)
-            emit_span("brain.delivery", span_attrs)
-            emitter.when_last_sent(partial(_record_delivery, session_id, msg, now_ts))
-            injected += 1
-    except Exception:
-        pass
-
-
-def context_kind(context: str) -> str:
-    """Budget kind of a formatted broadcast block: an alert only when it carries a critical or nuclear message."""
-    labels = "|".join(_SEVERITY_DISPLAY_LABEL[s] for s in ("nuclear", "critical"))
-    return "alert" if re.search(rf"^  - \[(?:{labels})\] \(id:", context, re.MULTILINE) else "brain"
-
-
-def get_pretool_context(session_id: str, *, claim_unseen: bool = True, agent_id: str = "") -> str | None:
-    """Return PreToolUse broadcast context without what the session, or the sub agent that made the call, holds;
-    get_pretool_broadcasts owns the BROADCAST_CRITICAL_ON_PRETOOL gate."""
-    if not BROADCAST_ENABLED or worker_mode.active():
-        return None
-
-    try:
-        if agent_id:
-            _reopen_sub_agent(agent_id)
-        unseen = get_unseen_broadcasts(session_id, claim=claim_unseen)
-        msgs = {msg["id"]: msg for msg in unseen}
-        for msg in get_pretool_broadcasts(session_id):
-            if session_id in msg.get("delivered_to", []) or claim_unseen:
-                msgs[msg["id"]] = msg
-        msgs = _not_held(agent_id or session_id, list(msgs.values()))
-        if not msgs:
-            return None
-        return format_critical_context(msgs, session_id if claim_unseen else "")
-    except Exception:
-        return None
-
-
-def pretool_blocks(payload: dict[str, Any], session_id: str, can_inject: bool) -> list[tuple[str, str]]:
-    context = get_pretool_context(session_id, claim_unseen=can_inject, agent_id=payload.get("agent_id", ""))
-    return [(context_kind(context), context)] if context else []
-
-
-def get_posttool_context(session_id: str) -> str | None:
-    return get_pretool_context(session_id, claim_unseen=True)
-
-
-def get_broadcast_context(session_id: str, message_ids: list[str]) -> str | None:
-    wanted = set(message_ids)
-    if not wanted or worker_mode.active():
-        return None
-    pending = [message for message in get_pending_broadcasts(session_id) if message.get("id") in wanted]
-    pending.sort(key=lambda message: _SEVERITY_RANK.get(message.get("severity", "info"), 9))
-    fresh = {message["id"] for message in _not_held(session_id, pending)}
-    banners = []
-    for message in pending:
-        if _body_is_empty(message) or len(banners) >= BROADCAST_MAX_PER_PROMPT:
-            continue
-        if not claim_delivery(session_id, message["id"]) or message["id"] not in fresh:
-            continue
-        banners.append(format_broadcast_banner(message))
-        injection_trace.record_broadcast(session_id, message)
-    return "\n\n".join(banners) or None
+if TYPE_CHECKING or HAS_TEXT:
+    from hooks.context.broadcast_text import (
+        check_and_inject_broadcasts as check_and_inject_broadcasts,
+    )
+    from hooks.context.broadcast_text import (
+        context_kind as context_kind,
+    )
+    from hooks.context.broadcast_text import (
+        format_broadcast_banner as format_broadcast_banner,
+    )
+    from hooks.context.broadcast_text import (
+        format_critical_context as format_critical_context,
+    )
+    from hooks.context.broadcast_text import (
+        get_broadcast_context as get_broadcast_context,
+    )
+    from hooks.context.broadcast_text import (
+        get_posttool_context as get_posttool_context,
+    )
+    from hooks.context.broadcast_text import (
+        get_pretool_context as get_pretool_context,
+    )
+    from hooks.context.broadcast_text import (
+        pretool_blocks as pretool_blocks,
+    )
