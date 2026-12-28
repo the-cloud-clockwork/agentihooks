@@ -1368,7 +1368,7 @@ class Scheduler:
 
     def _grades_another(self, request: GradeRequest, lane: str) -> bool:
         """Whether the grade a request's lane names is live and grades another head."""
-        origin = self._origins().get(self.client.get(f"{LANES}{request.repo}|{lane}|{int(request.tier)}") or "")
+        origin = self._origins().get(self.client.get(f"{LANES}{request.repo}|{lane}|{int(request.tier)}"))
         return origin is not None and origin["head"] != request.head
 
     @pass_times.step("release")
