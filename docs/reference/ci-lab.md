@@ -2008,6 +2008,27 @@ reads the secret from its environment, so the value never appears in a process a
 Each request also logs `github-webhook: delivery <X-GitHub-Delivery> event <X-GitHub-Event> answered <code>`
 on standard error; a notice carries neither header, so both print `None`.
 
+Requests carrying `X-GitHub-Delivery` also retain one short answer record in the existing
+`hub-github` bus state store. The record contains only delivery, event, repository, head,
+answer and time (Unix seconds). Payloads and signatures are never stored. Repository and head
+are empty when the body has no recognized repository name or commit hash. The collection keeps
+at most the latest 1,024 delivery names; another answer for the same name replaces its record.
+Lookup excludes records seven days old, and each write prunes expired records. The backing
+bucket retains its existing history policy; this is a bound on the searchable collection,
+not a physical erasure promise for old bus revisions. Notices without a delivery header keep
+the standard error log only. A failed audit write returns `503` so GitHub can retry.
+
+Read an answer after a receiver replacement with its existing bus configuration and credentials:
+
+```bash
+agentihooks github-webhook --delivery <X-GitHub-Delivery>
+```
+
+This command starts no HTTP listener and needs no webhook signing secret. It prints the
+six fields as JSON and exits zero when found; an absent or expired delivery prints `null`
+and exits one. Storage failures fail the command. No old pod log is needed once the delivery
+was received by a version that retains answers.
+
 The deployment's public ingress routes only `/github`. A notice reaches the receiver's Service on
 port 8790 from inside the cluster, where the receiver's network policy admits the pod network.
 

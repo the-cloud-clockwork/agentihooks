@@ -1,0 +1,92 @@
+import json
+import re
+import time
+from collections.abc import Callable, Mapping
+from typing import TypedDict, cast
+
+from scripts.events.bus import Bus, StateConflict
+from scripts.hub.pulls import BUCKET
+
+KEY = "delivery-answers"
+MAX_AGE_S = 7 * 86400
+MAX_RECORDS = 1024
+ATTEMPTS = 16
+
+
+class Delivery(TypedDict):
+    delivery: str
+    event: str
+    repository: str
+    head: str
+    answer: int
+    time: float
+
+
+def metadata(body: bytes) -> tuple[str, str]:
+    try:
+        payload = json.loads(body)
+    except (ValueError, UnicodeError):
+        return "", ""
+    if not isinstance(payload, dict):
+        return "", ""
+    repository = payload.get("repository", {})
+    repository = repository.get("full_name", "") if isinstance(repository, dict) else ""
+    if not isinstance(repository, str) or re.fullmatch(r"[\w.-]{1,100}/[\w.-]{1,100}", repository) is None:
+        repository = ""
+    candidates = [payload.get("after"), payload.get("head")]
+    for name in ("pull_request", "merge_group", "check_suite", "check_run"):
+        event = payload.get(name)
+        if isinstance(event, dict):
+            head = event.get("head")
+            candidates.extend([head.get("sha") if isinstance(head, dict) else None, event.get("head_sha")])
+    head = next(
+        (value for value in candidates if isinstance(value, str) and re.fullmatch(r"[0-9a-fA-F]{40,64}", value)),
+        "",
+    )
+    return repository, head
+
+
+class DeliveryLog:
+    def __init__(self, bus: Bus, clock: Callable[[], float] = time.time) -> None:
+        self._bus = bus
+        self._clock = clock
+
+    def _live(self, value: bytes, now: float) -> list[Delivery]:
+        records = cast(list[Delivery], json.loads(value))
+        return [record for record in records if now - MAX_AGE_S < record["time"]]
+
+    def record(self, headers: Mapping[str, str], body: bytes, answer: int) -> None:
+        delivery = str(headers.get("X-GitHub-Delivery", ""))[:64]
+        if not delivery:
+            return
+        repository, head = metadata(body)
+        now = self._clock()
+        record = Delivery(
+            delivery=delivery,
+            event=str(headers.get("X-GitHub-Event", ""))[:64],
+            repository=repository,
+            head=head,
+            answer=answer,
+            time=now,
+        )
+        store = self._bus.state(BUCKET)
+        for _ in range(ATTEMPTS):
+            entry = store.get(KEY)
+            records = [] if entry is None else self._live(entry.value, now)
+            records = [item for item in records if item["delivery"] != delivery]
+            records.append(record)
+            value = json.dumps(records[-MAX_RECORDS:], separators=(",", ":")).encode()
+            try:
+                if entry is None:
+                    store.create(KEY, value)
+                else:
+                    store.update(KEY, value, entry.revision)
+                return
+            except StateConflict:
+                continue
+        raise StateConflict("webhook delivery answers remained busy")
+
+    def find(self, delivery: str) -> Delivery | None:
+        entry = self._bus.state(BUCKET).get(KEY)
+        records = [] if entry is None else self._live(entry.value, self._clock())
+        return next((record for record in records if record["delivery"] == delivery), None)

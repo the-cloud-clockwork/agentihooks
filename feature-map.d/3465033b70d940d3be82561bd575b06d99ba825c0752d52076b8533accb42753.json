@@ -9,6 +9,7 @@
     "tests/hub/test_github_webhook_deliveries.py::test_records_expire_and_the_collection_is_bounded",
     "tests/hub/test_github_webhook_deliveries.py::test_rejected_answers_retain_only_safe_metadata",
     "tests/hub/test_github_webhook_deliveries.py::test_compare_and_swap_retries_without_losing_another_delivery",
-    "tests/hub/test_github_webhook_deliveries.py::test_a_store_outage_returns_a_retryable_answer"
+    "tests/hub/test_github_webhook_deliveries.py::test_a_store_outage_returns_a_retryable_answer",
+    "tests/hub/test_github_webhook_deliveries.py::test_delivery_lookup_does_not_start_a_receiver"
   ]
 }

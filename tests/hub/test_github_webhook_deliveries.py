@@ -3,13 +3,13 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
-from scripts.hub.webhook_deliveries import MAX_AGE_S, MAX_RECORDS, DeliveryLog
 
 from scripts.ci_lab.head_notice import signature
 from scripts.events import memory, nats
 from scripts.events.bus import Bus, StateConflict
 from scripts.events.config import BusConfig
 from scripts.hub import github_webhooks
+from scripts.hub.webhook_deliveries import MAX_AGE_S, MAX_RECORDS, DeliveryLog
 from tests.events.test_nats import url as url
 from tests.hub.test_github_webhooks import request
 
@@ -127,3 +127,23 @@ def test_a_store_outage_returns_a_retryable_answer(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(bus, "state", unavailable)
     assert ("status", 503) in deliver(bus, "retry-me")
     bus.close()
+
+
+@pytest.mark.feature("github-webhook-delivery-audit")
+def test_delivery_lookup_does_not_start_a_receiver(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bus = memory.open_bus(BusConfig())
+    DeliveryLog(bus).record(headers("lookup"), BODY, 200)
+    monkeypatch.setattr(github_webhooks, "open_bus", lambda config: bus)
+    monkeypatch.delenv(github_webhooks.SECRET_ENV, raising=False)
+
+    def listening(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("lookup must not listen")
+
+    monkeypatch.setattr(github_webhooks, "ThreadingHTTPServer", listening)
+    assert github_webhooks.main(["--delivery", "lookup"]) == 0
+    record = json.loads(capsys.readouterr().out)
+    assert record["delivery"] == "lookup"
+    assert record["answer"] == 200
+    assert isinstance(record["time"], float)
