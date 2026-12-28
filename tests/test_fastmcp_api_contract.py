@@ -2,6 +2,7 @@
 
 import asyncio
 import importlib
+import inspect
 import re
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
@@ -91,7 +92,7 @@ CONTRACT: dict[str, tuple[str, tuple[str, ...]]] = {
 
 def _runs_on(installed: str) -> bool:
     """Whether the contract applies to this FastMCP version."""
-    return bool(installed)
+    return int(installed.split(".")[0]) >= 4
 
 
 def _installed() -> str:
@@ -129,7 +130,14 @@ def _found(dotted: str) -> object:
 
 def _lacks(dotted: str, arguments: Sequence[str]) -> list[str]:
     """The name when nothing answers to it, else the arguments it does not take."""
-    return [] if dotted or arguments else [dotted]
+    try:
+        found: Any = _found(dotted)
+    except (ImportError, AttributeError):
+        return [dotted]
+    if not arguments:
+        return []
+    taken = getattr(found, "model_fields", None) or inspect.signature(found).parameters
+    return [name for name in arguments if name not in taken]
 
 
 def _answers() -> dict[str, str]:
