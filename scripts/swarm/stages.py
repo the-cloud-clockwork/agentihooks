@@ -7,6 +7,7 @@ became claimable and is reported as seat wait or queue wait.
 """
 
 import json
+from bisect import bisect_right
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
@@ -58,9 +59,8 @@ class Timeline:
     seats: tuple = ()
 
 
-def _ready(task: dict, marks: list, before: float, ready: "Claim") -> float | None:
-    opens = ready.opens(task)
-    return max((mark.at for mark in marks if mark.at <= before and opens(mark)), default=None)
+def _ready(task: dict, marks: "Marks", before: float, ready: "Claim") -> float | None:
+    return marks.newest(*ready.opens(task), before)
 
 
 def _lives(task_id: str, rows: dict, end: float) -> list[tuple[tuple, Span]]:
@@ -139,7 +139,7 @@ def _rounds(task_id: str, rows: dict, green: float, end: float) -> list[Span]:
     ]
 
 
-def _claimed(task: dict, rows: dict, now_ms: int, live: bool, ready: "Claim", marks: list) -> Timeline:
+def _claimed(task: dict, rows: dict, now_ms: int, live: bool, ready: "Claim", marks: "Marks") -> Timeline:
     task_id = task["id"]
     mine = [event for event in rows["agent_events"] if event["task"] == task_id]
     claimed = min(event["ts_ms"] for event in mine if event["kind"] == "claim")
@@ -175,9 +175,7 @@ def _claimed(task: dict, rows: dict, now_ms: int, live: bool, ready: "Claim", ma
     return Timeline(start, end, base, overlays, task_id, task.get("lane", LANE), seats)
 
 
-def _waiting(task: dict, marks: list, ready: "Claim", now_ms: int) -> Timeline | None:
-    if not ready(task):
-        return None
+def _waiting(task: dict, marks: "Marks", ready: "Claim", now_ms: int) -> Timeline | None:
     start = _ready(task, marks, now_ms, ready)
     if start is None:
         return None
@@ -193,36 +191,34 @@ class Claim:
         self.rows = {task["id"]: task for task in doc.get("tasks", [])}
         self.graph = hierarchy.project(doc)[0]
 
-    def __call__(self, task: dict) -> bool:
+    def __call__(self, task: dict, admitted_queue: Any = freeze.UNCACHED) -> bool:
         from scripts.swarm import readiness
 
-        return readiness.ready(task, self.rows, self.doc, self.graph, self.fix_phase, slug=self.slug)
+        return readiness.ready(task, self.rows, self.doc, self.graph, self.fix_phase, admitted_queue, self.slug)
 
-    def opens(self, task: dict) -> Callable[["Mark"], bool]:
+    def opens(self, task: dict) -> tuple[list[tuple[str, str | None]], Callable[["Mark"], bool]]:
+        """The kinds and targets of the events that open the task, and whether a focus or unfreeze mark opens it."""
         chain = freeze.ancestry(task, self.graph)
         phase = next((row for row in self.doc.get("phases", []) if row["id"] == task.get("phase")), {})
         node = f"phases/{phase['id']}" if phase else None
-        before = {f"phases/{name}" for name in phase.get("depends_on") or []}
-        needed = {f"tasks/{name}" for name in task.get("depends_on") or []}
+        keys = [
+            *((kind, chain[0]) for kind in READY),
+            *((DONE, f"tasks/{name}") for name in task.get("depends_on") or []),
+            *((CHECKED, f"phases/{name}") for name in phase.get("depends_on") or []),
+            *((kind, node) for kind in PHASE_OPENS),
+        ]
 
         def covers(target: str) -> bool:
             return freeze.covers(target, task, chain)
 
-        def opens(mark: Mark) -> bool:
-            kind, target = mark.event["kind"], mark.event["target"]
-            return (
-                (target == chain[0] and kind in READY)
-                or (kind == DONE and target in needed)
-                or (kind == CHECKED and target in before)
-                or (target == node and kind in PHASE_OPENS)
-                or (kind == FOCUSED and covers(target))
-                or (
-                    (any(map(covers, mark.cleared)) or bool(mark.released))
-                    and (not mark.focus or any(map(covers, mark.focus)))
-                )
+        def refocused(mark: Mark) -> bool:
+            if mark.event["kind"] == FOCUSED:
+                return covers(mark.event["target"])
+            return (any(map(covers, mark.cleared)) or bool(mark.released)) and (
+                not mark.focus or any(map(covers, mark.focus))
             )
 
-        return opens
+        return keys, refocused
 
 
 @dataclass(frozen=True)
@@ -255,8 +251,60 @@ def _cleared(event: dict) -> list:
     return json.loads(event.get("payload") or "{}").get("cleared") or [event["target"]]
 
 
+class Marks:
+    """The marks of one walk: the ascending times of each kind and target, and the focus marks, newest first."""
+
+    def __init__(self, events: list[dict[str, Any]]) -> None:
+        self.times: dict[tuple[str, str | None], list[float]] = {}
+        self.focus: list[Mark] = []
+        for mark in history(events):
+            kind = mark.event["kind"]
+            if kind in (FOCUSED, UNFROZEN):
+                self.focus.append(mark)
+            else:
+                self.times.setdefault((kind, mark.event["target"]), []).append(mark.at)
+        self.focus.reverse()
+
+    def newest(
+        self, keys: list[tuple[str, str | None]], refocused: Callable[[Mark], bool], before: float
+    ) -> float | None:
+        ends = ((times, bisect_right(times, before)) for times in (self.times.get(key, []) for key in keys))
+        found = max((times[end - 1] for times, end in ends if end), default=None)
+        for mark in self.focus:
+            if found is not None and mark.at <= found:
+                break
+            if mark.at <= before and refocused(mark):
+                return mark.at
+        return found
+
+
 def claimable(doc: dict, fix_phase: str, seats: Mapping[str, int] | None = None, slug: str = "") -> Claim:
     return Claim(doc, fix_phase, seats, slug)
+
+
+def _grouped(events: list[dict[str, Any]], key: str) -> dict[str, list[dict[str, Any]]]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for event in events:
+        groups.setdefault(event[key], []).append(event)
+    return groups
+
+
+def _own_rows(rows: dict[str, Any]) -> Callable[[str], dict[str, Any]]:
+    """The rows one task's timeline reads: its agent and delivery events and the joins of its agents, in their order."""
+    agents, deliveries = _grouped(rows["agent_events"], "task"), _grouped(rows["delivery_events"], "task")
+    joins = _grouped([event for event in rows["ledger_events"] if event["kind"] == JOINED], "by")
+
+    def own(task_id: str) -> dict[str, Any]:
+        mine = agents.get(task_id, [])
+        joined = [event for name in {event["agent"] for event in mine} for event in joins.get(name, [])]
+        return {
+            **rows,
+            "agent_events": mine,
+            "delivery_events": deliveries.get(task_id, []),
+            "ledger_events": joined,
+        }
+
+    return own
 
 
 def timelines(
@@ -265,11 +313,13 @@ def timelines(
     claimed = {event["task"] for event in rows["agent_events"] if event["kind"] == "claim"}
     by_id = {task["id"]: task for task in tasks}
     ready = ready or claimable({"tasks": tasks}, NO_FIX_PHASE)
-    marks = history(rows["ledger_events"])
+    marks = Marks(rows["ledger_events"])
+    own = _own_rows(rows)
+    queue = freeze.admitted(ready.doc, ready.graph)
     found = [
         _claimed(
             by_id.get(task_id, {"id": task_id}),
-            rows,
+            own(task_id),
             now_ms,
             by_id.get(task_id, {}).get("state") in bottleneck.OPEN,
             ready,
@@ -277,7 +327,9 @@ def timelines(
         )
         for task_id in sorted(claimed)
     ]
-    waiting = [_waiting(task, marks, ready, now_ms) for task in tasks if task["id"] not in claimed]
+    waiting = [
+        _waiting(task, marks, ready, now_ms) for task in tasks if task["id"] not in claimed and ready(task, queue)
+    ]
     return found + [timeline for timeline in waiting if timeline is not None]
 
 
