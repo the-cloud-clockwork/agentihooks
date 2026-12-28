@@ -177,6 +177,18 @@ def test_batched_transport_reads_answer_what_the_single_reads_answer(store: Redi
     assert live_binding.transports(store, []) == {}
 
 
+@pytest.mark.feature("swarm-tick-observe-verify")
+@pytest.mark.parametrize("kind", ["alias", "legacy", "unknown"])
+def test_transport_batch_preserves_name_fallbacks(store: RedisStore, kind: str) -> None:
+    agent = _managed(store, SLUG, 1)
+    _bind(store, SLUG, agent)
+    name = {"alias": "verify-alias", "legacy": f"{SLUG}-eng-91", "unknown": "unregistered"}[kind]
+    if kind == "alias":
+        store.names.alias(name, agent.name)
+    found = replace(agent, name=name)
+    assert live_binding.transports(store, [found]) == {name: live_binding.transport(store, found)}
+
+
 def _matching(agent: AgentRecord) -> dict[str, Any]:
     """The facts a runtime observes for an agent that runs as assigned."""
     return {**live_binding.assignment(agent), "hooks": True}
@@ -267,8 +279,35 @@ def test_a_heartbeat_landed_after_the_snapshot_keeps_an_agent_another_hive_runs(
 
 
 @pytest.mark.feature("swarm-tick-observe-verify")
-def test_the_reports_judged_before_a_failing_agent_are_stored(
+def test_an_expired_snapshot_heartbeat_does_not_keep_a_mismatched_agent(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = _agent(store, SLUG, 1, hive="m1")
+    rows = {agent.task: {"id": agent.task, "state": "claimed", "claimed_by": agent.name}}
+    retired: list[str] = []
+    monkeypatch.setattr(
+        tick, "_retire_or_stop", lambda slug, runtime, found, why, store: not retired.append(found.name)
+    )
+    monkeypatch.setattr(tick, "_drop", lambda *a, **k: "")
+    monkeypatch.setattr(tick, "_stop_hive", lambda slug, store, found, why, dropped: dropped)
+    read = agent_reads.load
+    idle.beat(store.redis, SLUG, agent.name, idle.WORKING, NOW)
+
+    def load(of: Any, slug: str) -> None:
+        read(of, slug)
+        idle.beat(store.redis, SLUG, agent.name, idle.WORKING, 1)
+
+    monkeypatch.setattr(agent_reads, "load", load)
+    with scope.one_pass():
+        actions = observe._verify(SLUG, store, _Ledger(), _Runtime({agent.name: {"process": False}}), rows, NOW)
+    assert retired == [agent.name]
+    assert actions == [f"retired {agent.name} after mismatched process"]
+
+
+@pytest.mark.feature("swarm-tick-observe-verify")
+@pytest.mark.parametrize("flush_fails", [False, True])
+def test_the_reports_judged_before_a_failing_agent_are_stored(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, flush_fails: bool
 ) -> None:
     listed = [_agent(store, SLUG, index) for index in range(2)]
     rows = {agent.task: {"id": agent.task, "state": "claimed", "claimed_by": agent.name} for agent in listed}
@@ -280,11 +319,17 @@ def test_the_reports_judged_before_a_failing_agent_are_stored(
         judged.append(agent.name)
         return single(of, slug, agent, *rest)
 
+    def write(*args: Any) -> None:
+        raise OSError("report store unavailable")
+
     monkeypatch.setattr(live_binding, "record", record)
+    if flush_fails:
+        monkeypatch.setattr(live_binding, "write", write)
     bound = _Runtime({agent.name: _matching(agent) for agent in listed})
-    with pytest.raises(RuntimeError), scope.one_pass():
+    with pytest.raises(RuntimeError, match=listed[1].name), scope.one_pass():
         observe._verify(SLUG, store, _Ledger(), bound, rows, NOW)
-    assert list(store.redis.hgetall(store.key(SLUG, "live-bindings"))) == judged
+    if not flush_fails:
+        assert list(store.redis.hgetall(store.key(SLUG, "live-bindings"))) == judged
 
 
 @pytest.mark.feature("swarm-tick-observe-verify")
