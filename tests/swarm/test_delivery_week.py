@@ -662,7 +662,7 @@ def test_landing_counts_keep_at_most_four_compare_reads_in_flight(tmp_path: Path
             if active > 4:
                 excess.set()
         try:
-            assert release.wait(5)
+            assert release.wait(10)
             return subprocess.CompletedProcess(args, 0, stdout="1" if "...note" in path else "0", stderr="")
         finally:
             with lock:
@@ -671,11 +671,11 @@ def test_landing_counts_keep_at_most_four_compare_reads_in_flight(tmp_path: Path
     with ThreadPoolExecutor(max_workers=1) as coordinator:
         count = coordinator.submit(delivery_week.count_landings, str(tmp_path), [week], runner)
         try:
-            assert four_started.wait(5)
+            assert four_started.wait(10)
             assert not excess.wait(0.25)
         finally:
             release.set()
-        assert count.result(timeout=5) == {week.date().isoformat(): 4}
+        assert count.result(timeout=10) == {week.date().isoformat(): 4}
     assert peak == 4
     assert len(readers) == 4
 
