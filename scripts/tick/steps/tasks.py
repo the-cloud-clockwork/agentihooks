@@ -469,6 +469,8 @@ STEPS = (
         budgets.SPAWN_NEEDS | {"dispatch seat"},
         frozenset({AGENTS, TASKS, SWARM}) | pass_domains("config", "rows", "doc"),
         frozenset({AGENTS, TASKS, SWARM}),
+        completing=True,
+        feature="tick-settle-after-finished-prerequisites",
     ),
     CallStep("close space", CLOSE, held(_close_space), RESUMED, pass_domains("config")),
 )

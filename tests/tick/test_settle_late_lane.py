@@ -30,7 +30,13 @@ def test_settle_runs_after_the_lane_only_when_its_required_steps_finished(
         monkeypatch.setattr(step, "needs", frozenset())
         monkeypatch.setitem(step.__dict__, "run", lambda ctx: Result())
     monkeypatch.setattr(dispatch, "needs", frozenset(step.name for step in needs))
-    monkeypatch.setitem(settle.__dict__, "run", lambda ctx: called.append("settle") or Result())
+
+    def completes(ctx: Context) -> Result:
+        assert 0.0 < ctx.deadline.live() <= settle.budget_s
+        called.append("settle")
+        return Result()
+
+    monkeypatch.setitem(settle.__dict__, "run", completes)
     if handed:
         monkeypatch.setattr(named["orphans"], "lane", Lane("slow"))
 
@@ -47,9 +53,12 @@ def test_settle_runs_after_the_lane_only_when_its_required_steps_finished(
             current.critical.expires_at = 0.0
         first = engine.run_graph((*needs, dispatch, settle), Context(View(), deadline), finished=later.append)
     records = {row.name: row for rows in (first, *later) for row in rows}
-    assert records[dispatch.name].outcome == engine.OK
+    if not pass_ended:
+        assert records[dispatch.name].outcome == engine.OK
     assert called == ([] if dropped or pass_ended else ["settle"])
     assert records[settle.name].skipped is (dropped or pass_ended)
+    if not dropped and not pass_ended:
+        assert records[settle.name].outcome == engine.OK
     if dropped:
         assert records["reap"].skipped
 
