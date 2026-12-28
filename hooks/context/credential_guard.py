@@ -340,9 +340,7 @@ def shell_redirect_text(node: Node) -> str:
     if opener is None or line_end < 0:
         return text.decode()
     redirects = b" ".join(child.text or b"" for child in node.named_children if child.type == "file_redirect")
-    return (
-        text[: opener.end_byte - node.start_byte] + b" " + redirects + b"\n" + text[body.start_byte - node.start_byte :]
-    ).decode()
+    return (text[: opener.end_byte - node.start_byte] + b" " + redirects + text[line_end:]).decode()
 
 
 def shell_nodes(
