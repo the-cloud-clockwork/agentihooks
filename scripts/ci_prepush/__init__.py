@@ -33,6 +33,10 @@ FEATURE_GRADER = "scripts/feature_map.py"
 FRAGMENTS = "changelog.d"
 FRAGMENT_GRADER = "scripts/ci_changelog_fragments.py"
 FRAGMENT_STEP = "changelog fragments"
+SIZE_STEP = "size limits"
+COMMENT_STEP = "Python comments"
+ENTRY_STEP = "changed feature entries"
+ENTRY_READS = (FEATURE_MAP, FEATURE_GRADER, "scripts/locked_tests.py", "scripts/__init__.py", ".semgrep")
 PULL_READ_TIMEOUT = 3
 RELEASED = "origin/main"
 EXCEPTIONS = "tests/SWALLOWED_EXCEPTIONS_ALLOWLIST.json"
@@ -130,7 +134,7 @@ def _comment_step(root: Path, revision: str, grade: Path) -> list[tuple[str, lis
     grader = snapshot / "scripts/no_comments.py"
     if not grader.is_file():
         grader = root / "scripts/no_comments.py"
-    return [("Python comments", [sys.executable, "-I", str(grader), "--base", str(snapshot), "--head", str(root)])]
+    return [(COMMENT_STEP, [sys.executable, "-I", str(grader), "--base", str(snapshot), "--head", str(root)])]
 
 
 def _fragment_branch(root: Path, base: str) -> str:
@@ -299,7 +303,7 @@ def _size_step(root: Path, revision: str, grade: Path, own: set[str]) -> list[tu
     command = [sys.executable, "-I", str(grade / GRADER), "--base", str(grade), "--head", str(root)]
     if "--files" in (grade / GRADER).read_text():
         command += ["--files", *sorted(_size_files(root, grade, own))]
-    return [("size limits", command)]
+    return [(SIZE_STEP, command)]
 
 
 def _lint_steps(root: Path) -> list[tuple[str, list[str]]]:
@@ -412,19 +416,23 @@ def _gate_lint_step(root: Path, base: str, grade: Path) -> list[tuple[str, list[
     return [("gate lint", [*command, *names])]
 
 
-def _released_map_step(root: Path, merge_base: str, grade: Path) -> list[tuple[str, list[str]]]:
+def _released_map_step(
+    root: Path, merge_base: str, grade: Path, entries_stand: bool = False
+) -> list[tuple[str, list[str]]]:
     """Return the steps over the feature map, or none when the branch leaves the map alone or the repository holds no
-    validator. The entries the branch adds or changes are always checked, and that check does not retire. The comparison
-    with the released map is left out when this clone names no release or the hold is retired. The hold's number is the
-    red dev push runs per landing, a weak sign: a fault the comparison finds turns lint of the full gate red, not a dev
-    push run."""
+    validator. The entries the branch adds or changes are checked unless their last green check stands, and that check
+    does not retire. The comparison with the released map is left out when this clone names no release or the hold is
+    retired. The hold's number is the red dev push runs per landing, a weak sign: a fault the comparison finds turns
+    lint of the full gate red, not a dev push run."""
     parts = (FEATURE_MAP, FEATURE_FRAGMENTS)
     touched = _git(root, "diff", "--name-only", "--no-renames", merge_base, "HEAD", "--", *parts)
     if not touched or not (root / FEATURE_GRADER).is_file():
         return []
     grader = [sys.executable, "-m", "scripts.feature_map", "--root", str(root)]
-    before = _snapshot(root, merge_base, grade / "merge-base-map", *parts)
-    steps = [("changed feature entries", [*grader, "--changed", str(before)])]
+    steps: list[tuple[str, list[str]]] = []
+    if not entries_stand:
+        before = _snapshot(root, merge_base, grade / "merge-base-map", *parts)
+        steps.append((ENTRY_STEP, [*grader, "--changed", str(before)]))
     if (release := _release(root)) and hold_expiry.live(_redis(), RELEASED_MAP_HOLD):
         released = _snapshot(root, release, grade / "released-map", *parts)
         steps.append(("released feature map", [*grader, "--released", str(released)]))
@@ -561,10 +569,38 @@ def _moved(root: Path, merge_base: str) -> set[str] | None:
     return moved
 
 
-def _comments_stand(root: Path, moved: set[str], own: set[str]) -> bool:
-    """Whether the comment grade of the last green head holds: no moved file is one the branch changes, none is gone,
-    and the branch leaves the comment free list alone."""
-    return not moved & own and COMMENT_FREE not in own and all((root / name).exists() for name in moved)
+def _fragment_stands(root: Path, base: str, merge_base: str, branch: str, moved: set[str]) -> bool:
+    """Whether the fragment grade holds: its grader did not move and the branch adds only the fragment named after it,
+    which no pull request, new branch name or merged dependency can turn red."""
+    listing = ("diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", merge_base, "HEAD", "--", FRAGMENTS)
+    added = set(_git(root, *listing).split("\0")) - {""}
+    branch = branch or _fragment_branch(root, base)
+    return FRAGMENT_GRADER not in moved and bool(branch) and added == {expected_name(branch)}
+
+
+def _entries_stand(root: Path, own: set[str], moved: set[str]) -> bool:
+    """Whether the check of the changed feature entries holds: the validator, the map file and the rules did not move
+    and the entries the branch changes name no file that did."""
+    entries = [root / name for name in own if name.startswith(f"{FEATURE_FRAGMENTS}/")]
+    if not entries or FEATURE_MAP in own or any(name.startswith(ENTRY_READS) for name in moved):
+        return False
+    text = "".join(entry.read_text() for entry in entries if entry.is_file())
+    return not any(name in text for name in moved)
+
+
+def _standing(root: Path, base: str, merge_base: str, branch: str, own: set[str], moved: set[str] | None) -> set[str]:
+    """Return the steps whose verdict at the last green head holds for HEAD, none once a moved file is one the branch
+    changes. Each reads only the branch's files and what is named here; a step that reads the whole tree never stands."""
+    if moved is None or moved & own:
+        return set()
+    whole = all((root / name).exists() for name in moved)
+    stands = {
+        SIZE_STEP: ALLOWLIST not in own,
+        COMMENT_STEP: whole and COMMENT_FREE not in own,
+        FRAGMENT_STEP: _fragment_stands(root, base, merge_base, branch, moved),
+        ENTRY_STEP: whole and _entries_stand(root, own, moved),
+    }
+    return {step for step, held in stands.items() if held}
 
 
 def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = False) -> list[tuple[str, list[str]]]:
@@ -572,14 +608,19 @@ def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = F
     python = sys.executable
     moved = _moved(root, merge_base) if landing else None
     own = _differing(root, merge_base, "HEAD")
+    standing = _standing(root, base, merge_base, branch, own, moved)
+    if standing:
+        print(f"ci_prepush: left out, green since the last check: {', '.join(sorted(standing))}")
     steps = _lint_steps(root)
     steps.extend(_feature_step(root, base))
-    steps.extend(_size_step(root, merge_base, grade, own))
-    if moved is None or not _comments_stand(root, moved, own):
+    if SIZE_STEP not in standing:
+        steps.extend(_size_step(root, merge_base, grade, own))
+    if COMMENT_STEP not in standing:
         steps.extend(_comment_step(root, merge_base, grade))
-    steps.extend(_fragment_step(root, base, merge_base, grade, branch))
+    if FRAGMENT_STEP not in standing:
+        steps.extend(_fragment_step(root, base, merge_base, grade, branch))
     steps.extend(_gate_lint_step(root, base, grade))
-    steps.extend(_released_map_step(root, merge_base, grade))
+    steps.extend(_released_map_step(root, merge_base, grade, ENTRY_STEP in standing))
     steps.extend(_untested_step(root, base))
     steps.extend(_module_page_step(root, base))
     steps.extend(_dead_names_step(root, merge_base, own))

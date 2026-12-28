@@ -100,13 +100,27 @@ A pass also writes the graded commit and its merge base to `ci_prepush.graded` b
 gate reads that record and lists the files that differ between the recorded head and `HEAD`, and between the recorded
 merge base and the new one. Then:
 
-- the size stage grades the files the branch changes, as in a full check;
-- the Python comment stage is left out when the branch changes none of those files, none of them is gone and the branch
-  leaves `tests/COMMENT_FREE_PATHS.json` alone, since every other file then equals its copy at the merge base;
-- every other stage runs as in a full check.
+- when one of those files is one the branch changes, the whole check runs;
+- otherwise a stage in the table below is left out, and its last green result stands, unless the condition beside it asks
+  for it;
+- every other stage always runs, since it reads more of the tree than the pushed files or takes about a tenth of a second.
 
-The comment stage also runs when no record exists, or when one of those files is under `scripts/ci_prepush/` or is
-`scripts/size_limits.py`, `scripts/no_comments.py` or one of the two lists.
+| Stage | Runs again when |
+|---|---|
+| size limits | the branch changes `tests/SIZE_ALLOWLIST.json` |
+| Python comments | one of those files is gone, or the branch changes `tests/COMMENT_FREE_PATHS.json` |
+| changelog fragments | `scripts/ci_changelog_fragments.py` is one of those files, or the branch adds anything under `changelog.d` but the fragment named after it |
+| changed feature entries | one of those files is gone, is `feature-map.json`, a module of its validator or a Semgrep rule, or is named by an entry the branch changes |
+
+The check names what it left out:
+
+```text
+ci_prepush: left out, green since the last check: Python comments, changelog fragments, size limits
+```
+
+All of them also run when no record exists, or when one of those files is under `scripts/ci_prepush/` or is
+`scripts/size_limits.py`, `scripts/no_comments.py` or one of the two lists. Only `land` passes `--landing`; `publish` and
+a check by hand run every stage.
 
 On the workstation on 24 December, at a load of 11 to 14, a landing by hand took a 2.1 second fetch, a 0.1 second
 rebase, a 13 second check and a 3 second push, while `dev` took a push every 50 seconds at the median.
