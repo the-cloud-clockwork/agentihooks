@@ -155,7 +155,7 @@ def test_unknown_managed_server_identity_is_not_a_live_census_entry(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, missing: str
 ) -> None:
     if missing == "record":
-        monkeypatch.setattr(BindingStore, "get", Mock(return_value=None))
+        rig.store.redis.hdel(rig.store.key(SLUG, "codex-transport"), rig.agent.execution_id)
     else:
         field = "server_pid" if missing == "pid" else "server_start_identity"
         rig.bindings.put(SLUG, replace(rig.record, **{field: 0}))
