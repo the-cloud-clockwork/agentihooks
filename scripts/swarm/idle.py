@@ -175,6 +175,10 @@ def declare_wait(redis, slug, name, until, reason, at, on=None):
             pipe.set(key(slug, "waited", name, prefix), until, px=until - at + BEAT_TTL_S * 1000)
 
     redis.transaction(update, active)
+    if named(entry):
+        from scripts.gates import quiet
+
+        quiet.lift(redis, slug, name)
 
 
 def named(entry):

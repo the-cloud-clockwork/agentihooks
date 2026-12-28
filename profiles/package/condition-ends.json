@@ -19,7 +19,7 @@
     "post-read-first_read_mark.py": {"at": "2026-12-24"},
     "prompt_guard.py": {"at": "2026-12-24"},
     "push_stop.py": {"at": "2026-12-24"},
-    "quiet_claim.sh": {"at": "2026-12-24"},
+    "quiet_claim.sh": {"at": "2026-12-24", "renewed_at": "2026-12-28"},
     "relevance.filter.yaml": {"at": "2026-12-24"},
     "rerun_budget.py": {"at": "2026-12-24"},
     "subagent_budget.py": {"at": "2026-12-24"},

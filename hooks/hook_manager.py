@@ -1083,11 +1083,12 @@ def _swarm_outcome(payload: dict) -> None:
     if sys.platform == "win32":
         return
     try:
-        from hooks.context.swarm_heartbeat import outcome
+        from hooks.context.swarm_heartbeat import outcome, worked
         from hooks.observability.consultation import search
 
         search(payload)
         outcome(payload)
+        worked(payload)
     except Exception as e:
         log("swarm outcome record failed", {"error": str(e)})
 
