@@ -8,6 +8,7 @@
     "tests/swarm_ledger/test_modules_load_alone.py::test_a_ledger_module_loads_alone_in_a_fresh_python",
     "tests/swarm_ledger/test_modules_load_alone.py::test_the_server_the_command_and_the_hook_together_hold_one_copy_of_each_ledger_module",
     "tests/swarm_ledger/test_modules_load_alone.py::test_no_module_names_a_ledger_module_without_its_package",
-    "tests/swarm_ledger/test_modules_load_alone.py::test_a_bare_import_is_found_at_the_top_and_inside_a_function"
+    "tests/swarm_ledger/test_modules_load_alone.py::test_a_bare_import_is_found_at_the_top_and_inside_a_function",
+    "tests/swarm_ledger/test_modules_load_alone.py::test_every_form_of_a_bare_import_is_found_and_a_source_without_one_is_not_parsed"
   ]
 }

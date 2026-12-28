@@ -83,3 +83,20 @@ def test_a_bare_import_is_found_at_the_top_and_inside_a_function() -> None:
     source = "import ledger_core as core\ndef f():\n    from ledger_gate import plural\n"
     assert bare_imports(source) == ["ledger_core", "ledger_gate"]
     assert bare_imports("from scripts.swarm_ledger import ledger_core\nfrom . import ledger_gate\n") == []
+
+
+@pytest.mark.feature("ledger-modules-load-alone")
+def test_every_form_of_a_bare_import_is_found_and_a_source_without_one_is_not_parsed() -> None:
+    forms = (
+        "import os, ledger_core\n",
+        "import os, \\\n    ledger_core\n",
+        "from \\\n    ledger_core import HERE\n",
+        "from ledger_core import (\n    HERE,\n)\n",
+        "import os; import ledger_core as core\n",
+        "if True: import ledger_core\n",
+        "if True:\\\n    import ledger_core\n",
+        "try:\n\timport ledger_core\nexcept ImportError: from ledger_core import HERE\n",
+    )
+    assert {form: bare_imports(form)[:1] for form in forms} == {form: ["ledger_core"] for form in forms}
+    unparsable = "from scripts.swarm_ledger import ledger_core\nimport scripts.swarm_ledger.ledger_gate\n("
+    assert bare_imports(unparsable) == []
