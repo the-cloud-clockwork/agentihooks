@@ -31,10 +31,7 @@ if TYPE_CHECKING:
 
 CALLER = "swarm.dev_push_watch"
 RUNS = f"repos/{{owner}}/{{repo}}/actions/workflows/{SHORT_RUN}/runs?branch=dev&event=push&per_page=100"
-RUNS_JQ = (
-    '.workflow_runs[] | select(.status == "in_progress" or .conclusion == "success" or .conclusion == "failure")'
-    " | {id, status, conclusion, head_sha, html_url, run_attempt} | @json"
-)
+RUNS_JQ = ".workflow_runs[] | {id, status, conclusion, head_sha, html_url, run_attempt} | @json"
 NEWER_JQ = ".workflow_runs[] | {id, conclusion} | @json"
 FAILED_JQ = (
     '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out")'
@@ -338,7 +335,7 @@ def _round(
     slug: str, store: RedisStore, doc: dict[str, Any], repo: str, last: dict[str, Any], earlier: list[Any], run: Any
 ) -> tuple[list[str], bool]:
     """Tell the new errors of a round, given the rounds before it from the newest, and say whether the round is
-    finished with every failed job read."""
+    finished with every failed job read. A cancelled round with no failed job is not finished: it can start again."""
     redis = store.redis
     read, errors = key(slug, f"read:{last['id']}"), key(slug, f"errors:{last['id']}")
     gone = key(slug, f"lost:{last['id']}:{last['run_attempt']}")
@@ -366,11 +363,12 @@ def _round(
     if found:
         redis.sadd(errors, *found)
         redis.expire(errors, KEEP_S)
-    if last["status"] != "completed" or len(unread) > len(now):
+    cancelled = last["conclusion"] == "cancelled"
+    if last["status"] != "completed" or len(unread) > len(now) or (cancelled and not failed):
         return actions, False
     held: set[str] = redis.smembers(errors)
     lost: set[str] = redis.smembers(gone)
-    if not lost:
+    if not lost and not cancelled:
         redis.delete(key(slug, "open"))
     if held:
         redis.sadd(key(slug, "open"), *held)
@@ -384,11 +382,23 @@ def _round(
     return actions, True
 
 
+def _followed(listed: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The rounds to read, oldest first: those that run or ended with a verdict, and the newest one though cancelled."""
+    rounds = sorted(listed, key=lambda found: found["id"])
+    return [
+        found
+        for found in rounds
+        if found["status"] == "in_progress"
+        or found["conclusion"] in ("success", "failure")
+        or (found["conclusion"] == "cancelled" and found is rounds[-1])
+    ]
+
+
 def _refresh(slug: str, config: SwarmConfig, store: RedisStore, doc: dict[str, Any], run: Any) -> list[str]:
     actions: list[str] = []
     try:
         repo = cast(Any, release_wait).named_repository(config)
-        rounds = sorted(_read(repo, RUNS, RUNS_JQ, run), key=lambda found: found["id"])
+        rounds = _followed(_read(repo, RUNS, RUNS_JQ, run))
         done = int(store.redis.get(key(slug, "done")) or 0)
         for at, last in enumerate(rounds):
             if last["id"] <= done or (not done and at < len(rounds) - 1):
