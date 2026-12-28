@@ -423,6 +423,9 @@ def mutate_files(
     stats: SharedStats | None,
     first: tuple[str, ...] = (),
 ) -> tuple[dict[str, list[dict]], str]:
+    from scripts.ci_mutation.continuation import REPORT_SECONDS, completed
+
+    finished = completed(root)
     tests = sorted({test for _, chosen in selected.values() for test in chosen})
     started, begun = time.monotonic(), time.time()
     prepare_workspace(root, work, list(selected), tests)
@@ -437,6 +440,11 @@ def mutate_files(
                     "tests": chosen,
                     "direct": direct.get(path, []),
                     "first": list(first),
+                    **(
+                        {"kept": sorted(name for name in finished if name.rpartition(".")[0] == kept.module(path))}
+                        if any(name.rpartition(".")[0] == kept.module(path) for name in finished)
+                        else {}
+                    ),
                 }
                 for path, (lines, chosen) in selected.items()
             }
@@ -459,28 +467,35 @@ def mutate_files(
                 return {}, reason
             stats_args = ["reuse", str(shared)]
     command = [sys.executable, "-m", "scripts.ci_mutation.selection", str(selection), *shard_args, *stats_args]
-    status = run_selection(command, work, deadline, stats, (root / kept.PLAN).is_file())
-    if status is None:
+    reserve = min(REPORT_SECONDS, max(0.0, deadline - started - 10.0)) if not (stats and stats.part) else 0.0
+    status = run_selection(command, work, deadline - reserve, stats, (root / kept.PLAN).is_file())
+    reason = "over budget" if status is None else ""
+    recover = not (stats and stats.part) and any((work / "mutants").rglob("*.py.meta"))
+    if status is None and not recover:
         return {}, "over budget"
-    if status != 0:
+    if status is not None and status != 0:
         if failing := failing_tests(log):
             return {}, f"mutmut failed with exit {status}; failing tests: {'; '.join(failing)}; see {log}"
-        return {}, f"mutmut failed with exit {status}; see {log}"
+        reason = f"mutmut failed with exit {status}; see {log}"
+        if not recover:
+            return {}, reason
     if stats and stats.part:
         echo_cache_report(log)
         return {path: [] for path in selected}, ""
     result_path = work / "results.json"
+    reporting = time.monotonic()
     status = run_process(
         [sys.executable, "-m", "scripts.ci_mutation.report", str(result_path), *shard_args, *selected],
         work,
         deadline - time.monotonic(),
         work / "report.log",
     )
+    print(f"Mutation report seconds: {time.monotonic() - reporting:.3f}", flush=True)
     if status is None:
         return {}, "over budget"
     if status != 0:
         return {}, f"report failed with exit {status}; see {work / 'report.log'}"
-    return timed(work, mark_probe_results(work, json.loads(result_path.read_text())), shard[0], begun), ""
+    return timed(work, mark_probe_results(work, json.loads(result_path.read_text())), shard[0], begun), reason
 
 
 def record_shard_measurement(
@@ -603,11 +618,11 @@ def run_gate(
             stats and stats.group(index),
             first,
         )
+        for path, found in results.items():
+            rows[path] = [*rows.get(path, []), *found]
         if reason:
             reasons.update(dict.fromkeys(group, reason))
             failing += failing_tests(work / "run.log") if reason.startswith("mutmut failed") else []
-        else:
-            rows.update(results)
     told = named_by_plan(stats)
     reasons.update(
         {path: told[name] for path in share.todo if path not in reasons and (name := kept.module(path)) in told}
@@ -618,7 +633,8 @@ def run_gate(
             report["not_mutated"].append({"path": path, "reason": reasons[path]})
             print(f"{path}: not mutated, {reasons[path]}", flush=True)
             report["failed"] = True
-            continue
+            if path not in rows:
+                continue
         result = grade_shard_rows(report, path, rows[path], lines, cleared, split)
         report["files"].append(result)
         if path in selected:

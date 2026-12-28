@@ -56,6 +56,7 @@ def whole_files(reports: list[dict[str, Any]], missing: bool) -> dict[str, list[
         path: [whole_row(rows) for _, rows in sorted(names.items())]
         for path, names in found.items()
         if (sum(map(len, names.values())) == planned[path] if path in planned else not missing and path not in refused)
+        and all(row["status"] in kept.SETTLED for rows in names.values() for row in rows)
     }
 
 

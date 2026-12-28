@@ -67,8 +67,8 @@ def test_partial_results_remain_visible_when_the_file_is_unfinished(
 @pytest.mark.feature("mutation-gate-keeps-results")
 def test_split_mutant_is_kept_only_after_every_unit_arrives(tmp_path: Path) -> None:
     name = "scripts.a.x_f__mutmut_1"
-    report = {
-        "keys": {"scripts/a.py": "exact:a"},
+    report: dict[str, Any] = {
+        "keys": {"scripts/a.py": f"{kept.EXACT}a"},
         "expected": {name: {"path": "scripts/a.py", "units": 2}},
         "planned": {"scripts/a.py": 2},
         "units": [{"path": "scripts/a.py", "rows": [row(name, "survived")]}],
@@ -76,10 +76,10 @@ def test_split_mutant_is_kept_only_after_every_unit_arrives(tmp_path: Path) -> N
     }
     target = tmp_path / "kept.json"
     kept.save(tmp_path, target, [report], {})
-    assert not kept.settled(json.loads(target.read_text())["exact:a"]["rows"])
+    assert not kept.settled(json.loads(target.read_text())[f"{kept.EXACT}a"]["rows"])
     report["units"][0]["rows"].append(row(name, "survived"))
     kept.save(tmp_path, target, [report], {})
-    assert kept.settled(json.loads(target.read_text())["exact:a"]["rows"])
+    assert kept.settled(json.loads(target.read_text())[f"{kept.EXACT}a"]["rows"])
 
 
 @pytest.mark.feature("mutation-gate-keeps-results")
@@ -91,3 +91,148 @@ def test_partial_artifacts_union_without_losing_a_finished_mutant() -> None:
     kept.merge_record(store, archive({"key": {"path": "scripts/a.py", "partial": True, "rows": [row(a)]}}))
     assert {item["name"] for item in store["key"]} == {a, b}
     assert kept.settled(store["key"])
+
+
+@pytest.mark.feature("mutation-gate-keeps-results")
+def test_one_missing_statistics_part_and_shard_resume_only_missing_mutants(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    from scripts.ci_mutation import continuation, measured, merge, selection, stats
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("mutmut.configuration._config", None)
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "pyproject.toml").write_text('[tool.mutmut]\nsource_paths = ["scripts/"]\n')
+    paths = [f"scripts/{name}.py" for name in "abc"]
+    for path in paths:
+        (tmp_path / path).write_text("def f(x):\n    return x + 1\n")
+    scope = {path: ({2}, [f"tests/test_{Path(path).stem}.py"]) for path in paths}
+    divided = [["tests/test_b.py::test_f", "tests/test_c.py::test_f"], ["tests/test_a.py::test_f"]]
+    folder = tmp_path / "stats"
+    stats.write_part(folder / "part-0.json", "key", (0, 2), [], "split", divided)
+    gone = stats.lost_parts(folder)
+    assert set(gone) == {1}
+    left = measured.LeftOut()
+    names = measured.graded_names(tmp_path, scope, [], gone, left)
+    assert left.lost == {"scripts.a": [1]}
+    b = sorted(name for name in names if name.startswith("scripts.b."))
+    c = sorted(name for name in names if name.startswith("scripts.c."))
+    assert b and len(c) > 1
+    expected = {
+        name: {"path": path, "units": 1} for path, group in zip(paths[1:], [b, c], strict=True) for name in group
+    }
+    report: dict[str, Any] = {
+        "keys": {path: f"{kept.EXACT}{path}" for path in paths[1:]},
+        "planned": {paths[1]: len(b), paths[2]: len(c)},
+        "expected": expected,
+        "files": [],
+        "not_mutated": [],
+        "failed": False,
+        "graded": [{"path": paths[1], "rows": [row(name) for name in b]}, {"path": paths[2], "rows": [row(c[0])]}],
+    }
+    reports = tmp_path / "reports"
+    (reports / "mutation-report-0").mkdir(parents=True)
+    (reports / "mutation-report-0/report.json").write_text(json.dumps(report))
+    output = tmp_path / "joined"
+    assert merge.main([str(reports), "--shards", "2", "--output", str(output)]) == 1
+    stored = json.loads((output / kept.RECORD).read_text())
+    assert kept.settled(stored[report["keys"][paths[1]]]["rows"])
+    assert not kept.settled(stored[report["keys"][paths[2]]]["rows"])
+    store: dict[str, list[dict[str, Any]]] = {}
+    kept.merge_record(store, archive(stored))
+    held = {path: store[key] for path, key in report["keys"].items()}
+    kept.write_plan(tmp_path, report["keys"], held, [paths[2]])
+    finished = continuation.completed(tmp_path)
+    assert finished == {*b, c[0]}
+    todo = kept.take(tmp_path, {path: {2} for path in paths[1:]}, 0, None)
+    assert set(todo.todo) == {paths[2]}
+
+    def collect(*, mutant_names: Any) -> tuple[list[Any], dict[str, Any]]:
+        return [(None, name, None) for name in names], {}
+
+    missing, _ = selection.shard_collector(collect, (0, 1), finished)(mutant_names=None)
+    assert {name for _, name, _ in missing} == set(c[1:])
+    counts = {
+        "lost_statistics_parts": 1,
+        "lost_shards": 1,
+        "retained_mutants": len(finished),
+        "next_run_mutants": len(missing),
+    }
+    request.node.user_properties.append(("recovery_counts", json.dumps(counts)))
+    print(json.dumps(counts))
+
+
+@pytest.mark.feature("mutation-gate-keeps-results")
+def test_a_plan_fills_the_shards_and_leaves_every_other_mutant_unfinished() -> None:
+    from scripts.ci_mutation.continuation import REPORT_SECONDS, bounded
+    from scripts.ci_mutation.plan import shard_capacity
+
+    capacity = shard_capacity(2, 1080 - REPORT_SECONDS)
+    a, b = "scripts.a.x_f__mutmut_1", "scripts.a.x_f__mutmut_2"
+    plan = {"workers": 2, "shards": 1, "assignments": {a: 0, b: 0}, "costs": {a: capacity, b: 1.0}}
+    fitted = bounded(plan, 1080)
+    assert fitted["assignments"] == {a: 0, b: []}
+    assert fitted["left"] == ["scripts.a"]
+    assert fitted["shard_worker_seconds"] == [capacity]
+    assert fitted["estimated_worker_seconds"] == capacity
+
+
+@pytest.mark.feature("mutation-gate-keeps-results")
+def test_deadline_recovery_times_a_real_report_with_a_full_shard_of_mutants(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    import shutil
+    import time
+
+    count = 401
+    source = Path(__file__).parents[1] / "scripts/ci_mutation"
+    measured: dict[str, float] = {}
+
+    def prepare(root: Path, work: Path, paths: list[str], tests: list[str]) -> None:
+        (work / "hooks").mkdir()
+        (work / "mutants/hooks").mkdir(parents=True)
+        (work / "scripts").mkdir()
+        (work / "scripts/__init__.py").touch()
+        shutil.copytree(source, work / "scripts/ci_mutation", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        (work / "setup.cfg").write_text("[mutmut]\nsource_paths=hooks/\n")
+        (work / "hooks/sample.py").write_text("def value():\n    return 7\n")
+        original = "def x_value__mutmut_orig():\n    return 7\n"
+        mutants = "".join(f"def x_value__mutmut_{index}():\n    return 8\n" for index in range(1, count + 1))
+        (work / "mutants/hooks/sample.py").write_text(original + mutants)
+        meta = {
+            "exit_code_by_key": {
+                f"hooks.sample.x_value__mutmut_{index}": 0 if index < count else None for index in range(1, count + 1)
+            },
+            "durations_by_key": {},
+            "estimated_durations_by_key": {},
+        }
+        (work / "mutants/hooks/sample.py.meta").write_text(json.dumps(meta))
+
+    real_process = runner.run_process
+
+    def process(command: list[str], cwd: Path, timeout: float, log: Path) -> int | None:
+        started = time.perf_counter()
+        status = real_process(command, cwd, min(timeout, 60), log)
+        measured["seconds"] = time.perf_counter() - started
+        return status
+
+    monkeypatch.setattr(runner, "prepare_workspace", prepare)
+    monkeypatch.setattr(runner, "run_selection", lambda *args: None)
+    monkeypatch.setattr(runner, "run_process", process)
+    work = tmp_path / "work"
+    work.mkdir()
+    rows, reason = runner.mutate_files(
+        tmp_path, work, {"hooks/sample.py": ({2}, ["tests/test_sample.py"])}, time.monotonic() + 1080, (0, 1), None
+    )
+    assert reason == "over budget"
+    assert len(rows["hooks/sample.py"]) == count
+    assert sum(row["status"] == "survived" for row in rows["hooks/sample.py"]) == count - 1
+    assert rows["hooks/sample.py"][-1]["status"] == "not checked"
+    evidence = {
+        "mutants": count,
+        "survivors": count - 1,
+        "report_seconds": measured["seconds"],
+        "report_bytes": (work / "results.json").stat().st_size,
+    }
+    request.node.user_properties.append(("recovery_report", json.dumps(evidence)))
+    print(json.dumps(evidence))
