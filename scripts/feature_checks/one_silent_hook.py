@@ -15,7 +15,8 @@ def kept() -> bool:
     settings = config.BusConfig(backend="nats", url=url, connect_s=hook_records.CONNECT_S)
     now = [0.0]
     tried: list[config.BusConfig] = []
-    bus = object()
+    bus = SimpleNamespace(_config=settings)
+    unanswered: set[str] = set()
 
     def open_bus(opening: config.BusConfig) -> object:
         tried.append(opening)
@@ -38,23 +39,23 @@ def kept() -> bool:
         patch.dict(os.environ, {"AGENTIHOOKS_HOME": home}),
         patch.object(config, "store_environ", return_value={config.BACKEND_ENV: "nats", config.URL_ENV: url}),
         patch.object(hook_records, "_settings", return_value=settings),
-        patch.object(hook_records, "_unanswered", set()),
-        patch.object(hook_records, "_opened", hook_records._opened.__wrapped__),
+        patch.object(hook_records, "_unanswered", unanswered),
+        patch.object(hook_records, "_opened", getattr(hook_records, "_opened").__wrapped__),
         patch.object(nats, "open_bus", open_bus),
         patch.object(tls_first, "time", SimpleNamespace(time=time.time, monotonic=lambda: now[0])),
     ):
-        if not refused() or hook_records._recently(url) or not refused() or len(tried) != 2:
+        if not refused() or tls_first.recently(url, hook_records.SILENT_S) or not refused() or len(tried) != 2:
             return False
-        hook_records._unanswered.clear()
+        unanswered.clear()
         try:
             if hook_records.open_briefly().bus is not bus:
                 return False
         except StoreGone:
             return False
-        hook_records._unanswered.clear()
-        if not refused() or not hook_records._recently(url):
+        unanswered.clear()
+        if not refused() or not tls_first.recently(url, hook_records.SILENT_S):
             return False
-        hook_records._unanswered.clear()
+        unanswered.clear()
         if not refused() or len(tried) != 4:
             return False
         remaining = tried[1].connect_s
