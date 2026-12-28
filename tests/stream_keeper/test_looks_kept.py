@@ -63,6 +63,7 @@ def test_a_start_names_the_first_and_the_last_look_of_the_keeper_before_it_and_h
     assert [one["looked_before"] for one in started] == [{}, before]
 
 
+@pytest.mark.feature("keeper-leaves-each-look-on-its-disk")
 def test_a_look_that_fails_leaves_no_hour_and_a_file_that_was_cut_off_reads_as_no_look(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

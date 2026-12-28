@@ -188,6 +188,7 @@ def test_every_store_the_hub_s_own_code_opens_is_one_its_login_may_write():
     assert not {place: names for place, names in opened.items() if not set(names) <= granted}
 
 
+@pytest.mark.feature("hub-grant-names-every-reactor-store")
 def test_every_store_of_a_swarm_s_scope_is_opened_on_that_swarm_s_own_bus() -> None:
     opened = _hub_scoped()
     read = {name for names, _ in opened.values() for name in names}
