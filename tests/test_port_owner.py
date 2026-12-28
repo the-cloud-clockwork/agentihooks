@@ -262,8 +262,9 @@ def two_ports(home: Path, monkeypatch: pytest.MonkeyPatch) -> list[int]:
 
 
 def _hold() -> "subprocess.Popen[str]":
-    pipes = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
-    return subprocess.Popen([sys.executable, "-m", "scripts.local_secret", "hold"], cwd=ROOT, text=True, **pipes)
+    command = [sys.executable, "-m", "scripts.local_secret", "hold"]
+    pipe = subprocess.PIPE
+    return subprocess.Popen(command, cwd=ROOT, text=True, stdin=pipe, stdout=pipe, stderr=pipe)
 
 
 @pytest.mark.feature("own-servers-port-owner")
