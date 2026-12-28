@@ -103,9 +103,9 @@ async def test_a_culture_refusal_still_names_what_is_missing(monkeypatch: pytest
     from hooks.mcp import build_server, culture
 
     monkeypatch.setattr(culture, "_store", object)
-    async with caller(build_server(["culture"]), None) as client:
-        with pytest.raises(Exception, match="swarm_culture needs engine, swarm, seat"):
-            await client.get_prompt("swarm_culture")
+    async with caller(build_server(["culture"]), None, sent={"x-agentihooks-swarm": "demo"}) as client:
+        with pytest.raises(Exception, match="swarm_culture needs engine"):
+            await client.get_prompt("swarm_culture", {"seat": "eng-1"})
         with pytest.raises(Exception, match="x@other is not a seat of swarm demo"):
             await client.read_resource("swarm://demo/seats/x@other")
 

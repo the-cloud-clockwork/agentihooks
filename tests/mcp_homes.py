@@ -57,11 +57,13 @@ def skill(name: str, body: str = "Do it.") -> str:
     return f"---\nname: {name}\ndescription: Does {name}\n---\n\n{body}\n"
 
 
-def caller(server: FastMCP[Any], home: Path | None, **options: Any) -> AbstractAsyncContextManager[Client[Any]]:
-    """A client whose requests name this home, over the whole HTTP stack without a port."""
+def caller(
+    server: FastMCP[Any], home: Path | None, *, sent: Mapping[str, str] | None = None, **options: Any
+) -> AbstractAsyncContextManager[Client[Any]]:
+    """A client whose requests name this home and carry these headers, over the whole HTTP stack without a port."""
     from fastmcp.utilities.tests import asgi_client
 
-    headers = {HEADER: str(home)} if home else {}
+    headers = {**({HEADER: str(home)} if home else {}), **(sent or {})}
     return asgi_client(server, headers=headers, cache=False, **options)
 
 

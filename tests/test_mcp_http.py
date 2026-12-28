@@ -129,6 +129,7 @@ async def test_the_server_keeps_every_tool_template_and_prompt_of_the_frozen_inv
 
     for name in ("ALLOWED_TOOLS", "AGENTIHOOKS_SESSION_CATALOG"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "demo")
     for category, tools in INVENTORY["tools"].items():
         async with Client(build_server([category])) as client:
             listed = {tool.name: tool for tool in await client.list_tools()}

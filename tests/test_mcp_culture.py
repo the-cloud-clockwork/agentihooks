@@ -168,6 +168,7 @@ def test_the_server_serves_the_templates_and_the_prompt(monkeypatch: pytest.Monk
 
     from hooks.mcp import build_server
 
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", SLUG)
     monkeypatch.setattr(culture, "_store", _store)
     _correct(f"culture:{SLUG}#2", f"- {BAD}", {"swarm": SLUG, "line": 2})
     server = build_server(["culture"])
@@ -268,6 +269,7 @@ def test_the_server_skips_an_unknown_category(
     from hooks.mcp import build_server
 
     monkeypatch.setenv("MCP_CATEGORIES", "culture,unknown")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", SLUG)
 
     assert [prompt.name for prompt in asyncio.run(build_server().list_prompts())] == ["swarm_culture"]
     assert "['unknown']" in capsys.readouterr().err
