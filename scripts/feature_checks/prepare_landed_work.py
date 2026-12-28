@@ -11,9 +11,13 @@ from scripts.swarm import naming, publish
 from scripts.swarm.store import AgentRecord, SwarmError
 
 
-def _start(work: Path, branch: str) -> str:
+def _start(work: Path, branch: str, *, source: str = "") -> str:
     """The start point prepare asks the worktree script for, or '' for dev."""
-    task: dict[str, Any] = {"id": "probe", "branch": branch}
+    task: dict[str, Any] = {"id": "probe"}
+    if source:
+        task[source] = {"continue_from": f"origin/{branch}"}
+    else:
+        task["branch"] = branch
     asked: list[list[str]] = []
     native = publish.execute
 
