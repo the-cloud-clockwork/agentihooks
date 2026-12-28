@@ -9,7 +9,7 @@ from scripts.tick.steps import budgets
 def check() -> bool:
     def probe() -> bool:
         step = next(step for step in registry.steps() if step.name == "expert seats")
-        for live, expected in (({}, 20.0), ({"expert seats": 3.0}, 20.0), ({"expert seats": 60.0}, 60.0)):
+        for live, expected in (({}, 30.0), ({"expert seats": 3.0}, 30.0), ({"expert seats": 60.0}, 60.0)):
             budgets.LIVE.set(MappingProxyType(live))
             if budgets.budget_of(step.name) != expected or step.budget_s != expected:
                 return False
