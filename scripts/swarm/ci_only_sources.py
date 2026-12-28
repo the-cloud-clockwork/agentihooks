@@ -10,7 +10,9 @@ import contextlib
 import io
 import json
 import re
+import sys
 import tarfile
+import zlib
 from collections.abc import Callable, Iterator, Mapping
 from functools import cached_property
 from hashlib import sha256
@@ -20,8 +22,7 @@ from typing import Any, NamedTuple, cast
 
 import yaml
 
-from scripts.swarm import done_gate, github_reads, merge_queue
-from scripts.swarm.store import SwarmError
+from scripts.swarm import done_gate, merge_queue, store
 from scripts.tick.deadline import Deadline
 
 CI, WORKFLOWS = ".github/", ".github/workflows/"
@@ -56,7 +57,8 @@ READ_S = 60
 FILES, TEXT_BYTES, TREE_BYTES = 200_000, 8_000_000, 400_000_000
 UNSTARTED = "no workflow step starts it"
 NAMED = "it is also named in {by}"
-RULE = sha256(Path(__file__).read_bytes()).hexdigest()[:12]
+JUDGE = sha256(Path(__file__).read_bytes() + sys.version.encode()).hexdigest()
+KEPT_S = 30 * 24 * 60 * 60
 
 
 class Step(NamedTuple):
@@ -346,46 +348,76 @@ class Tree:
 
 def _tree(repo: str, sha: str, paths: frozenset[str]) -> Tree:
     content = merge_queue.READER.download(f"repos/{repo}/tarball/{sha}", deadline=Deadline.after(READ_S))
+    try:
+        texts, packed = _texts(content, paths)
+    except (tarfile.TarError, EOFError, zlib.error) as exc:
+        raise store.SwarmError(f"GitHub sent a broken archive of {sha}: {exc}") from exc
+    if not paths <= packed:
+        raise store.SwarmError(f"the archive GitHub sent of {sha} lacks {min(paths - packed)}")
+    return Tree(paths, texts)
+
+
+def _texts(content: bytes, paths: frozenset[str]) -> tuple[dict[str, str], set[str]]:
+    """The text of each file of an archive that can start something, and every path the archive holds."""
     texts: dict[str, str] = {}
+    packed: set[str] = set()
     expanded = 0
     with tarfile.open(fileobj=io.BytesIO(content)) as archive:  # NOSONAR
         for count, entry in enumerate(archive):
             expanded += entry.size
             if count > FILES or expanded > TREE_BYTES:
-                raise SwarmError(f"the tree of {sha} is larger than this rule reads")
+                raise store.SwarmError("the archive is larger than this rule reads")
             path = entry.name.partition("/")[2]
+            packed.add(path)
             wanted = path in paths and (path.startswith(CI) or done_gate.visible(path))
             held = archive.extractfile(entry) if wanted and entry.isfile() else None
             if held is not None:
                 texts[path] = held.read(TEXT_BYTES).decode(errors="replace")
-    return Tree(paths, texts)
+    return texts, packed
 
 
-def _judged(repo: str, sha: str, scripts: list[str], paths: frozenset[str]) -> str:
+def _judged(repo: str, sha: str, scripts: list[str], read: Callable[[str], Any]) -> Placed | Held:
+    listed = read(f"repos/{repo}/git/trees/{sha}?recursive=1")
+    if listed["truncated"]:
+        return Held(scripts[0], "its commit holds more files than GitHub lists at once")
+    paths = frozenset(row["path"] for row in listed["tree"] if row["type"] == "blob")
+    if absent := [script for script in scripts if script not in paths]:
+        return Held(absent[0], UNSTARTED)
     tree = _tree(repo, sha, paths)
-    placed: dict[str, list[Step]] = {}
+    placed: Placed = {}
     for script in scripts:
         found = tree.place(script)
         if isinstance(found, Held):
-            return json.dumps({"held": found})
-        placed[script] = sorted(found)
-    return json.dumps({"placed": placed})
+            return found
+        placed[script] = found
+    return placed
 
 
-def place(repo: str, sha: str, scripts: set[str], read: Callable[[str], Any]) -> Placed | Held:
-    """The steps that start each script in the tree of the commit, or the first one that keeps its check. What the
-    texts of a commit say is kept on the host, since they never change."""
-    asked = sorted(scripts)
-    listed = read(f"repos/{repo}/git/trees/{sha}?recursive=1")
-    if listed["truncated"]:
-        return Held(asked[0], "its commit holds more files than GitHub lists at once")
-    paths = frozenset(row["path"] for row in listed["tree"] if row["type"] == "blob")
-    if absent := [script for script in asked if script not in paths]:
-        return Held(absent[0], UNSTARTED)
-    key = sha256("\n".join(asked).encode()).hexdigest()
-    answer = json.loads(
-        github_reads.job_log(f"repos/{repo}/started/{sha}/{RULE}/{key}", lambda: _judged(repo, sha, asked, paths))
-    )
+def _packed(found: Placed | Held) -> str:
+    if isinstance(found, Held):
+        return json.dumps({"held": found})
+    return json.dumps({"placed": {path: sorted(steps) for path, steps in found.items()}})
+
+
+def _unpacked(kept: str | bytes) -> Placed | Held:
+    answer = json.loads(kept)
     if "held" in answer:
         return Held(*answer["held"])
     return {path: frozenset(Step(*step) for step in steps) for path, steps in answer["placed"].items()}
+
+
+def place(repo: str, sha: str, scripts: set[str], read: Callable[[str], Any]) -> Placed | Held:
+    """The steps that start each script in the tree of the commit, or the first one that keeps its check. The answer
+    is read from GitHub once and kept in the swarm store; a read that failed raises and keeps nothing."""
+    asked = sorted(scripts)
+    named = sha256("\n".join(asked).encode()).hexdigest()
+    key, client = f"{store.PREFIX}:ci-only-sources:{JUDGE}:{repo}:{sha}:{named}", store.shared_client()
+    if client is not None:
+        with contextlib.suppress(*store.store_errors()):
+            if (kept := client.get(key)) is not None:
+                return _unpacked(kept)
+    found = _judged(repo, sha, asked, read)
+    if client is not None:
+        with contextlib.suppress(*store.store_errors()):
+            client.set(key, _packed(found), ex=KEPT_S)
+    return found
