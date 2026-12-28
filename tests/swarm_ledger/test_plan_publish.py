@@ -134,7 +134,7 @@ def test_a_move_into_an_anchored_phase_is_never_refused_for_a_missing_slice(monk
 
     assert [ledger_tasks.update_refusal(doc, move(item)) for item in ("mine", "ghost", "home")] == ["", "", ""]
     assert ledger_tasks.update_refusal(doc, move("mine", by="swarm")) == ""
-    assert ledger_tasks.unsliced_refusal(doc, {"id": "new", "phase": "p1"}, "planner").startswith(
+    assert ledger_tasks.unsliced_refusal(doc, {"id": "new", "phase": "p1"}, "planner@abcdef-0001").startswith(
         "phase p1 has a plan with slice anchors"
     )
     assert ledger_tasks.unsliced_refusal({}, {"phase": "p1"}, "planner") == ""

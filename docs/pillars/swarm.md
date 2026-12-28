@@ -9608,6 +9608,10 @@ A phase whose plan is a ledger artifact marked as a plan (`plan_ref` or a `plan_
 plan text from this store when a task add checks the phase's slice anchors or resolves `--plan-slice`, so the task add
 no longer depends on the server that took the upload.
 
+A task added to a phase whose plan has slice anchors names its slice, or is marked as a follow up. A shared phase is
+the exception: when it already holds a task without a slice that is neither a plan task nor a follow up, it takes
+another one from anyone but a planner.
+
 Before pull request #5819 artifact bytes lived only on the disk of the server that took the upload. A task add on
 another server, such as the hosted ledger, was refused:
 
