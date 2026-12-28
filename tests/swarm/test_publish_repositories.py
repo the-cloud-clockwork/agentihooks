@@ -286,7 +286,9 @@ def test_prepare_takes_up_a_branch_whose_work_is_not_shown_on_dev(
     result = publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)
 
     assert git(result["worktree"], "rev-parse", "HEAD") == tip
-    assert git(p.swarm, "for-each-ref", "--format=%(upstream:short)", "refs/heads/engineer-test") == "origin/predecessor"
+    assert (
+        git(p.swarm, "for-each-ref", "--format=%(upstream:short)", "refs/heads/engineer-test") == "origin/predecessor"
+    )
     assert result["branch"] == p.task["branch"] == "engineer-test"
 
 
