@@ -359,7 +359,6 @@ SILENT = {
 }
 
 
-@pytest.mark.feature("condition-must-answer")
 class TestMustAnswer:
     @pytest.fixture(params=SILENT)
     def silent(self, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str, str]:
@@ -367,6 +366,7 @@ class TestMustAnswer:
             monkeypatch.setattr("hooks.config.CONDITIONS_TIMEOUT_SEC", 1)
         return SILENT[request.param]
 
+    @pytest.mark.feature("condition-must-answer")
     def test_a_silent_guard_refuses_the_calls_it_names_and_no_other(
         self, layers: tuple[Path, Path, Path], silent: tuple[str, str, str]
     ) -> None:
@@ -381,6 +381,7 @@ class TestMustAnswer:
         assert passed is not None and passed.block is None
         assert "— skipped" in passed.contexts[0]
 
+    @pytest.mark.feature("condition-must-answer")
     def test_a_silent_guard_without_the_word_is_skipped(
         self, layers: tuple[Path, Path, Path], silent: tuple[str, str, str]
     ) -> None:
@@ -390,6 +391,7 @@ class TestMustAnswer:
         assert passed is not None and passed.block is None
         assert reason in passed.contexts[0] and passed.contexts[0].endswith("— skipped")
 
+    @pytest.mark.feature("condition-must-answer")
     @pytest.mark.parametrize("line", ['MUST_ANSWER=""', "MUST_ANSWER=''"])
     def test_a_shell_guard_that_names_no_word_refuses_every_call_it_matches(
         self, layers: tuple[Path, Path, Path], line: str
@@ -400,6 +402,7 @@ class TestMustAnswer:
         assert "(exit 3: )" in refused.block
         assert conditions.pre_effect({**_bash("ls"), "tool_name": "Read"}) is None
 
+    @pytest.mark.feature("condition-must-answer")
     @pytest.mark.parametrize(
         ("command", "blocked"),
         [
@@ -421,6 +424,7 @@ class TestMustAnswer:
         effect = conditions.pre_effect(_bash(command))
         assert effect is not None and (effect.block is not None) is blocked
 
+    @pytest.mark.feature("condition-must-answer")
     def test_the_words_are_read_in_a_tool_name_and_in_nested_input(self, layers: tuple[Path, Path, Path]) -> None:
         _write(layers[1], "pre-mcp-guard.sh", 'MUST_ANSWER="github mirror"\nexit 3\n')
         named = {**_bash(""), "tool_name": "mcp__gateway-tools__github-fork_repository", "tool_input": {}}
@@ -429,23 +433,27 @@ class TestMustAnswer:
         effects = [conditions.pre_effect(call) for call in (named, nested, other)]
         assert [effect is not None and effect.block is not None for effect in effects] == [True, True, False]
 
+    @pytest.mark.feature("condition-must-answer")
     def test_a_guard_that_answers_is_obeyed(self, layers: tuple[Path, Path, Path]) -> None:
         _write(layers[1], "pre-bash-guard.sh", 'MUST_ANSWER="gh"\nexit 0\n')
         passed = conditions.pre_effect(_bash("gh pr list"))
         assert passed is not None and passed.block is None and passed.contexts == []
 
+    @pytest.mark.feature("condition-must-answer")
     def test_output_that_is_no_text_leaves_the_other_guards_standing(self, layers: tuple[Path, Path, Path]) -> None:
         _write(layers[1], "pre-bash-bytes.sh", "printf '\\377'")
         _write(layers[1], "pre-bash-no.sh", "echo no >&2; exit 2")
         refused = conditions.pre_effect(_bash("ls"))
         assert refused is not None and refused.block == "[condition pre-bash-no.sh] no"
 
+    @pytest.mark.feature("condition-must-answer")
     def test_a_post_condition_is_skipped_as_before(self, layers: tuple[Path, Path, Path]) -> None:
         _write(layers[1], "post-bash-guard.sh", 'MUST_ANSWER=""\nexit 3\n')
         result = conditions.run_step("post", {**_bash("ls"), "tool_response": {"stdout": ""}})
         assert result is not None and result.decision is None
         assert "— skipped" in result.contexts[0]
 
+    @pytest.mark.feature("condition-must-answer")
     def test_the_refusal_leaves_the_hook_and_is_recorded_once(
         self, isolated_hook: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
     ) -> None:
