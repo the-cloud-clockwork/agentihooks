@@ -1,0 +1,11 @@
+{
+  "id": "memory-mcp-server-removed",
+  "origin": "inventory",
+  "behaviour": "An install for Claude Code or Codex registers the shared agentihooks server alone. The old memory server has no entry, no module and no mention in the shipped code.",
+  "seam": "scripts.install.install_global through the client files it writes",
+  "tests": [
+    "tests/memory/test_registration.py::test_an_install_writes_no_memory_mcp_entry",
+    "tests/memory/test_registration.py::test_no_shipped_file_names_memory_mcp",
+    "tests/memory/test_registration.py::test_the_server_module_is_gone"
+  ]
+}

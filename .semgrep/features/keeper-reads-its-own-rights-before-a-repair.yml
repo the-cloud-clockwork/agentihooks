@@ -1,0 +1,24 @@
+rules:
+  - id: keeper-reads-its-own-rights-before-a-repair
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The play of the power cut signs the keeper's login from the keeper's own list, so no play sees a login of
+      the live servers that lacks one subject of a repair. Such a repair takes copies out and then stops in the
+      middle with the gate held. Start a repair in Keeper.tried only after Keeper.lacks named no subject the
+      login is short of for that stream, and refuse the stream before anything is changed when it names one.
+    paths:
+      include:
+        - /scripts/stream_keeper/service.py
+        - keeper-reads-its-own-rights-before-a-repair.test.py
+    patterns:
+      - pattern: self.repair(...)
+      - pattern-inside: |
+          async def tried(...):
+              ...
+      - pattern-not-inside: |
+          $LACKS = self.lacks(...)
+          if $LACKS:
+              ...
+              return None
+          ...

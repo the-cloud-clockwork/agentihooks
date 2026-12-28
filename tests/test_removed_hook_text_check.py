@@ -1,6 +1,7 @@
 """The fresh session check that no hook of the installed build speaks the text of the removed modules."""
 
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -11,12 +12,17 @@ from scripts.swarm import fresh_proof
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("removed_hook_text")]
 
 
+def told_together(home: Path) -> dict[str, str]:
+    targets = removed_hook_text.TARGETS
+    with ThreadPoolExecutor(len(targets)) as pool:
+        texts = pool.map(removed_hook_text.told, [home / target for target in targets], targets)
+        return dict(zip(targets, texts, strict=True))
+
+
 @pytest.fixture(scope="module")
 def clean_sessions(tmp_path_factory: pytest.TempPathFactory) -> dict[str, tuple[str, Path]]:
     home = tmp_path_factory.mktemp("removed-hook-clean")
-    return {
-        target: (removed_hook_text.told(home / target, target), home / target) for target in removed_hook_text.TARGETS
-    }
+    return {target: (text, home / target) for target, text in told_together(home).items()}
 
 
 @pytest.fixture(scope="module")
@@ -25,7 +31,7 @@ def removed_sessions(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]
     with pytest.MonkeyPatch.context() as patch:
         prints = "".join(f"\nprint({text!r})" for text in removed_hook_text.REMOVED)
         patch.setattr(removed_hook_text, "SESSION", removed_hook_text.SESSION + prints)
-        return {target: removed_hook_text.told(home / target, target) for target in removed_hook_text.TARGETS}
+        return told_together(home)
 
 
 @pytest.fixture(scope="module")
@@ -34,7 +40,7 @@ def planted_sessions(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]
     planted = "".join(SPEAKER.format(text=text, when=when) for text, when in SPEAKERS)
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(removed_hook_text, "SESSION", planted + PUBLISHER + removed_hook_text.SESSION)
-        return {target: removed_hook_text.told(home / target, target) for target in removed_hook_text.TARGETS}
+        return told_together(home)
 
 
 @pytest.mark.feature("hook-modules-marked")

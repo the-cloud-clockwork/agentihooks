@@ -1,0 +1,9 @@
+{
+  "id": "memory-stop-auto-save",
+  "origin": "inventory",
+  "behaviour": "When a Claude Code or Codex session stops, its first task, last answer and turn count are saved as one entry in the memory store.",
+  "seam": "hooks.hook_manager.EVENT_HANDLERS Stop through hooks.memory.store.MemoryStore",
+  "tests": [
+    "tests/memory/test_stop_auto_save.py::test_a_stop_saves_the_session_digest"
+  ]
+}

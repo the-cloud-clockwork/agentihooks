@@ -51,6 +51,7 @@
   "proofs.yml/mutation-replan": "light",
   "proofs.yml/mutation-shard": "batch",
   "proofs.yml/mutation-stats-seed": "light",
+  "proofs.yml/outage-patterns": "standard",
   "proofs.yml/planner-sandbox": "hosted",
   "proofs.yml/queue-evidence": "light",
   "proofs.yml/tests": "light",

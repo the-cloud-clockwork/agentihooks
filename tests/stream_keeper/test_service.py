@@ -9,7 +9,7 @@ import pytest
 from nats.aio.client import Client
 
 from scripts.events import nkey
-from scripts.stream_keeper import alone, lead, mend, service, watch
+from scripts.stream_keeper import alone, lead, mend, rights, service, watch
 from scripts.stream_keeper.service import REPAIR_STEPS, STOPPED, Keeper, Settings
 
 
@@ -151,6 +151,8 @@ class Answers:
         self.headers = list[object]()
 
     async def request(self, subject: str, data: bytes, **options: object) -> SimpleNamespace:
+        if subject == rights.OWN:
+            return SimpleNamespace(data=b"{}")
         self.written.append((subject, data))
         self.headers.append(options.get("headers"))
         return SimpleNamespace(data=b'{"seq": 9}')
@@ -390,7 +392,7 @@ def test_once_every_stream_leads_each_file_server_is_told_once_and_one_that_give
     assert asked == ["http://files-0", "http://files-1", "http://files-2", "http://files-2"]
     leaderless = watch.View({"KV_kept": watch.Stream("KV_kept", "$G", 3, ())}, "nats-0")
     monkeypatch.setattr(watch, "read", lambda monitors: leaderless)
-    asyncio.run(keeper.tick(cast(Client, None), 0.0))
+    asyncio.run(keeper.tick(cast(Client, Answers()), 0.0))
     asked.clear()
 
     keeper.settled()
