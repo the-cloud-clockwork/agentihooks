@@ -53,7 +53,7 @@ def arm(which, seconds):
     return real(which, seconds)
 
 
-collected = []
+collected, moments = [], []
 stacks = os.fdopen(os.dup(2), "w")
 
 
@@ -69,11 +69,13 @@ class Litter:
 
 def collect(which, seconds):
     left = real(which, seconds)
-    if not seconds and not collected:
+    if bool(seconds) not in moments:
+        moments.append(bool(seconds))
         Litter()
         faulthandler.dump_traceback_later(10, exit=True, file=stacks)
         gc.collect()
         faulthandler.cancel_dump_traceback_later()
+        collected.append(signal.getitimer(which)[0] > 0)
     return left
 
 
@@ -133,6 +135,6 @@ def test_the_reconnect_alarm_still_fires_on_a_stall_outside_imports():
     assert report["code"] == 1 and "recovery loop exceeded its deadline" in output, output
 
 
-def test_an_object_collected_while_the_alarm_is_paused_may_import():
+def test_an_object_collected_as_the_alarm_is_paused_or_restarted_may_import_and_leaves_the_alarm_as_it_was():
     report, output = _probe(PUMP, COLLECT_UNDER_LOCK="1")
-    assert report["code"] == 0 and report["collected"] == ["json"], output
+    assert report["code"] == 0 and report["collected"] == ["json", False, "json", True], output
