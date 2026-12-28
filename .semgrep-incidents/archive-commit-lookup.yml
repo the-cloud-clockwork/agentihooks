@@ -11,5 +11,5 @@ rules:
           run: $SCRIPT
       - metavariable-regex:
           metavariable: $SCRIPT
-          regex: (?s).*gh api [^\n]*/commits/[^\n]*\.sha\b.*gh api [^\n]*/tarball/.*
+          regex: (?s).*gh api [^\n]*/commits/[^\n]*\.sha\b.*gh api [^\n]*/(tarball|zipball)/.*
       - focus-metavariable: $SCRIPT

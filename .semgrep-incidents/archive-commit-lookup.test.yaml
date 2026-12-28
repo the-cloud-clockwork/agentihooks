@@ -10,6 +10,12 @@ jobs:
           revision=$(gh api "repos/$REPOSITORY/commits/$REF" --jq .sha)
           gh api "repos/$REPOSITORY/tarball/$revision" | tar -xz --strip-components=1 -C files
 
+      - name: Look the commit up and download its zip archive
+        # ruleid: archive-commit-lookup
+        run: |
+          revision=$(gh api "repos/$REPOSITORY/commits/$REF" --jq .sha)
+          gh api "repos/$REPOSITORY/zipball/$revision" > files.zip
+
       - name: Download the archive of the branch once
         # ok: archive-commit-lookup
         run: |
