@@ -106,7 +106,8 @@ async def raised(client: Client, stream: watch.Stream, lowered: bool, tell: Told
     if not lowered:
         return
     answer = await ask(client, f"STREAM.UPDATE.{stream.name}", dict(stream.settings))
-    holds = (answer.get("config") or {}).get("num_replicas")
+    config: Mapping[str, Any] = answer.get("config") or {}
+    holds = config.get("num_replicas")
     if holds != stream.wanted:
         raise Refused(f"{stream.name} holds {holds} of its {stream.wanted} copies after it was set back to them")
     tell("raised", {"copies": stream.wanted})
