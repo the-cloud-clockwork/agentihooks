@@ -197,9 +197,19 @@ class Client:
         return [_lease(grant) for grant in self._send("/lease", body)["leases"]]
 
     def heartbeat(self, job: str, token: str) -> int | None:
-        """Extend the lease and return its new expiry, or None when the token no longer holds it."""
-        reply = self._held("/heartbeat", {"job": job, "token": token})
-        return None if reply is None else reply["expires_ms"]
+        """Extend the lease and return its new expiry, or None when the token no longer holds it; ValueError when the
+        answer is no JSON object with an expiry."""
+        try:
+            reply = self._send("/heartbeat", {"job": job, "token": token})
+        except urllib.error.HTTPError as error:
+            if error.code != REFUSED:
+                raise
+            return None
+        match reply:
+            case {"expires_ms": int(expires_ms)}:
+                return expires_ms
+            case _:
+                raise ValueError("a heartbeat answer without an expiry")
 
     def upload_url(self, job: str, token: str, name: str) -> str | None:
         """Return the presigned URL of the job's report or log, or None when the token no longer holds the lease."""
@@ -401,15 +411,21 @@ class Worker:
                     root.rmdir()
 
     def _beat(self, lease: Lease, lost: threading.Event) -> None:
-        """Heartbeat the lease, skipping a beat that cannot reach the scheduler or whose reply is cut short; raise Lost
-        to end its heartbeats once run abandoned the unit, or mark the lease lost first when the scheduler refuses the
-        token."""
+        """Heartbeat the lease, skipping a beat that cannot reach the scheduler or whose reply is cut short, and one
+        whose answer is malformed with a line that says so; raise Lost to end its heartbeats once run abandoned the
+        unit, or mark the lease lost first when the scheduler refuses the token."""
         if self.abandoned.is_set():
             raise Lost
-        with contextlib.suppress(OSError, http.client.HTTPException):
-            if self.client.heartbeat(lease.job, lease.token) is None:
-                lost.set()
-                raise Lost
+        try:
+            expires_ms = self.client.heartbeat(lease.job, lease.token)
+        except (OSError, http.client.HTTPException):
+            return
+        except ValueError:
+            print(f"ci-lab worker: heartbeat of {lease.job} skipped, its answer is malformed", file=sys.stderr)
+            return
+        if expires_ms is None:
+            lost.set()
+            raise Lost
 
     def _deliver(self, lease: Lease, finished: Finished | None, lost: threading.Event) -> None:
         """Upload the unit's report and log through their presigned URLs and complete its lease, stopping at the
