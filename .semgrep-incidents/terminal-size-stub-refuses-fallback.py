@@ -48,6 +48,17 @@ def names_a_function_that_refuses_it(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(shutil, "get_terminal_size", narrow)
 
 
+def a_closure_keeps_the_narrow_terminal_function(monkeypatch: pytest.MonkeyPatch) -> None:
+    def narrow() -> os.terminal_size:
+        return SIZE
+
+    def swap() -> None:
+        # ruleid: terminal-size-stub-refuses-fallback
+        monkeypatch.setattr(shutil, "get_terminal_size", narrow)
+
+    swap()
+
+
 def takes_what_the_real_function_takes(monkeypatch: pytest.MonkeyPatch) -> None:
     def typed(fallback: tuple[int, int] = (80, 24)) -> os.terminal_size:
         return SIZE
