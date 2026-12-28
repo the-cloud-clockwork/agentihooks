@@ -3,11 +3,11 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      Swarm code reads messages from one inbox only. On the controller that inbox holds no mail of an agent on a hive,
+      Swarm code reads, closes or moves messages in one inbox only. On the controller that inbox holds no mail of an agent on a hive,
       so an open message there reads as gone or answered: on 23 December a stall alert to a master on another hive
       never reached the operator, and on 24 December five more modules were found with the same read. Read one message
       with InboxStore.receiving or find, list messages with each inbox of InboxStore.worlds(), and close one with
-      settle_everywhere.
+      settle_everywhere or the inbox that listed the message. Move it through that holding inbox as well.
     paths:
       include:
         - /scripts/swarm/
@@ -27,7 +27,7 @@ rules:
               - pattern: $INBOX.$READ(...)
       - metavariable-regex:
           metavariable: $READ
-          regex: ^(get|inbox|open_items|open_mail|pending_items|pending_mail|mailbox|unsettled)$
+          regex: ^(get|inbox|open_items|open_mail|pending_items|pending_mail|mailbox|unsettled|close|settle|redirect|withdraw|move_world)$
       - pattern-not-inside: |
           for $INBOX in $WORLDS:
               ...

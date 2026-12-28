@@ -123,3 +123,16 @@ def close_recorded_world(redis: Any, request: dict[str, str]) -> None:
     inbox = InboxStore(redis, world=request.get("world"))
     # ok: swarm-reads-one-inbox-world
     inbox.close(request["item"], "swarm", "done")
+
+
+def close_listed(held: InboxStore, item: Item) -> None:
+    # ok: swarm-reads-one-inbox-world
+    held.close(item.id, "operator", "done")
+    # ok: swarm-reads-one-inbox-world
+    held.settle(item.id, "operator", "cancel", "refused")
+
+
+def renamed_default_close(redis: Any, item_id: str) -> None:
+    held = InboxStore(redis)
+    # ruleid: swarm-reads-one-inbox-world
+    held.close(item_id, "swarm", "done")
