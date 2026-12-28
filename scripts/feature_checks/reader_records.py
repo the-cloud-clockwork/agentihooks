@@ -19,17 +19,23 @@ def returned() -> bool:
     def update(
         slug: str, task: str, fields: dict[str, Any], *, by: str, if_match: dict[str, Any] | None = None
     ) -> dict[str, Any]:
-        if all(row.get(key, []) == value for key, value in (if_match or {}).items()):
+        if all(
+            row.get(key, {} if key == "review_reader_launches" else []) == value
+            for key, value in (if_match or {}).items()
+        ):
             row.update(fields)
         return dict(row)
 
-    ledger = SimpleNamespace(task=lambda *args: dict(row), update_task=update)
+    def task(slug: str, task_id: str) -> dict[str, Any]:
+        return dict(row)
+
+    ledger = SimpleNamespace(task=task, update_task=update)
 
     def after(tool_use_id: str, reader: str, refused: bool) -> list[str]:
         launch = {"tool_name": "Agent", "tool_input": {"name": reader}, "tool_use_id": tool_use_id}
         SubagentBudget().decide(Call.from_payload(launch), who, Verdicts(who.swarm, SubagentBudget.name))
         if refused:
-            hook_manager._denied_tool_end(launch)
+            hook_manager._denied_tool_end(launch)  # pyright: ignore[reportPrivateUsage]
         return list(row.get("review_readers", []))
 
     with (

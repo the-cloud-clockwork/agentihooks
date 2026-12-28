@@ -73,6 +73,7 @@ UPDATABLE = (
     "swarm_lane",
     "recovery",
     "review_rounds",
+    "review_reader_launches",
     "review_readers",
     "pending_scope",
     "pending_comments",
@@ -98,6 +99,7 @@ MATCHED: dict[str, Any] = {
     "group_members": [],
     "review_readers": [],
     "review_rounds": {},
+    "review_reader_launches": {},
     "pending_scope": [],
     "pending_comments": {},
     "pending_release": {},
@@ -129,6 +131,7 @@ OBJECT_FIELDS = (
     "pull_scopes",
     "watchdog",
     "review_rounds",
+    "review_reader_launches",
     "pending_comments",
     "pending_release",
     "batching_oversize",
@@ -451,6 +454,8 @@ def check_review_rounds(fields: dict[str, Any]) -> None:
     """Refuse review rounds that are not round counter names mapped to the stamps of the rounds spent on each."""
     if not _rounds(fields.get("review_rounds", {})):
         raise ValueError("review_rounds must map round counter names to lists of round stamps")
+    if not _rounds(fields.get("review_reader_launches", {})):
+        raise ValueError("review_reader_launches must map reader names to lists of launch ids")
 
 
 def check_pending_comments(fields: dict[str, Any]) -> None:
@@ -463,6 +468,8 @@ def check_review_guards(expected: dict[str, Any]) -> None:
         raise ValueError("if_match review_readers must list reader names")
     if not _rounds(expected.get("review_rounds", {})):
         raise ValueError("if_match review_rounds must map round counter names to lists of round stamps")
+    if not _rounds(expected.get("review_reader_launches", {})):
+        raise ValueError("if_match review_reader_launches must map reader names to lists of launch ids")
 
 
 def check_pending_guards(expected: dict[str, Any]) -> None:

@@ -201,7 +201,7 @@ def record_on_ledger(who: Who, readers: list[str], tool_use_id: str = "", home: 
     added: list[str] = []
     for reader in readers:
         try:
-            if review_rounds.record_reader(who.swarm, who.task, reader, ledger, who.name):
+            if review_rounds.record_reader(who.swarm, who.task, reader, ledger, who.name, launch=tool_use_id):
                 added.append(reader)
         except (SwarmError, OSError) as exc:
             print(
@@ -227,6 +227,6 @@ def release_readers(who: Who, tool_use_id: str, home: Path | None = None) -> Non
     ledger = LedgerClient()
     for reader in record["readers"]:
         try:
-            review_rounds.remove_reader(who.swarm, record["task"], reader, ledger, who.name)
+            review_rounds.remove_reader(who.swarm, record["task"], reader, ledger, who.name, launch=tool_use_id)
         except (SwarmError, OSError) as exc:
             print(f"refused reader launch record not taken back: {exc}", file=sys.stderr)
