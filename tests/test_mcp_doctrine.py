@@ -41,6 +41,7 @@ def server() -> Any:
     return build_server(["doctrine", "disclosure"])
 
 
+@pytest.mark.feature("mcp-doctrine-contract")
 async def test_index_lists_canonical_resources_and_role_tags(home: Path) -> None:
     async with caller(server(), home) as client:
         index = json.loads((await client.read_resource("doctrine://index"))[0].text)
@@ -54,6 +55,7 @@ async def test_index_lists_canonical_resources_and_role_tags(home: Path) -> None
 
 
 @pytest.mark.parametrize("format", ["md", "json", "digest"])
+@pytest.mark.feature("mcp-doctrine-contract")
 async def test_resource_and_tool_formats_obey_depth(home: Path, format: str) -> None:
     async with caller(server(), home) as client:
         resource = (await client.read_resource(f"doctrine://ci/3.1?format={format}&depth=0"))[0]
@@ -75,6 +77,7 @@ async def test_resource_and_tool_formats_obey_depth(home: Path, format: str) -> 
         assert len(resource.text) < len(deeper.text)
 
 
+@pytest.mark.feature("mcp-doctrine-contract")
 async def test_lookup_returns_ranked_metadata_and_preserves_words(home: Path) -> None:
     async with caller(server(), home) as client:
         found = await reply(client, "doctrine_lookup", query="Branches")
@@ -91,6 +94,7 @@ async def test_lookup_returns_ranked_metadata_and_preserves_words(home: Path) ->
         assert "doctrine" in tools[name].meta["fastmcp"]["tags"]
 
 
+@pytest.mark.feature("mcp-doctrine-contract")
 async def test_completion_uses_index_for_tool_and_template(home: Path) -> None:
     async with caller(server(), home) as client:
         ids = await client.complete(PromptReference(name="doctrine_read"), {"name": "id", "value": "ci.3"})
@@ -104,6 +108,7 @@ async def test_completion_uses_index_for_tool_and_template(home: Path) -> None:
     assert {"3.1", "3.1.1"} <= set(sections.values)
 
 
+@pytest.mark.feature("mcp-doctrine-contract")
 async def test_unknown_tool_id_names_lookup(home: Path) -> None:
     async with caller(server(), home) as client:
         with pytest.raises(ToolError, match="unknown id; call doctrine_lookup"):
@@ -111,6 +116,7 @@ async def test_unknown_tool_id_names_lookup(home: Path) -> None:
 
 
 @pytest.mark.parametrize("id", ["..", "../one", "/etc/passwd", "%2e%2e", "%2fetc%2fpasswd"])
+@pytest.mark.feature("mcp-doctrine-contract")
 async def test_unsafe_tool_identifiers_are_rejected(home: Path, id: str) -> None:
     async with caller(server(), home) as client:
         with pytest.raises(ToolError):
@@ -118,12 +124,14 @@ async def test_unsafe_tool_identifiers_are_rejected(home: Path, id: str) -> None
 
 
 @pytest.mark.parametrize("uri", ["doctrine://ci/..", "doctrine://ci/%2e%2e", "doctrine://ci/%2fetc%2fpasswd"])
+@pytest.mark.feature("mcp-doctrine-contract")
 async def test_default_resource_security_rejects_paths(home: Path, uri: str) -> None:
     async with caller(server(), home) as client:
         with pytest.raises(Exception):
             await client.read_resource(uri)
 
 
+@pytest.mark.feature("mcp-doctrine-contract")
 async def test_provider_invalidation_refreshes_index(home: Path) -> None:
     from scripts.mcp_serving.content import DoctrineProvider
 
