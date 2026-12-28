@@ -22,7 +22,6 @@ from tests.swarm.test_tests_only_proof import proof
 from tests.swarm_ledger.test_warm_writer import TASK, Twins, commented, paced, twins, writer
 
 _fixture = proof, twins, writer, paced
-pytestmark = [pytest.mark.feature("close-proof-gathered-first")]
 WRITE_S = 1.0
 SLOW_S = 2.0
 UNPROVEN = "needs a green dev run that executed its changed tests"
@@ -105,6 +104,8 @@ def started(work: Callable[[], object]) -> tuple[threading.Thread, list[object]]
     return thread, ended
 
 
+@pytest.mark.feature("close-proof-gathered-first")
+@pytest.mark.wall_clock
 def test_a_small_write_beside_a_slow_proof_is_quick_and_the_close_is_answered(host: Host) -> None:
     host.release.clear()
     thread, ended = started(host.close)
@@ -119,11 +120,13 @@ def test_a_small_write_beside_a_slow_proof_is_quick_and_the_close_is_answered(ho
     assert host.task()["state"] == "done"
 
 
+@pytest.mark.feature("close-proof-gathered-first")
 def test_the_closing_write_asks_github_nothing(host: Host) -> None:
     assert host.close()["rejected"] == []
     assert set(host.asked) == {writer_client.LANDINGS}
 
 
+@pytest.mark.feature("close-proof-gathered-first")
 def test_a_refusal_names_its_reason_and_the_next_try_asks_afresh(
     host: Host,
     proof: dict[str, Any],  # noqa: F811
@@ -138,6 +141,7 @@ def test_a_refusal_names_its_reason_and_the_next_try_asks_afresh(
     assert set(host.asked) == {writer_client.LANDINGS}
 
 
+@pytest.mark.feature("close-proof-gathered-first")
 def test_a_product_landing_is_still_refused_without_its_check(
     host: Host,
     proof: dict[str, Any],  # noqa: F811
@@ -148,6 +152,7 @@ def test_a_product_landing_is_still_refused_without_its_check(
     assert any(NAMELESS in text for text in refused["_meta"]["warnings"])
 
 
+@pytest.mark.feature("close-proof-gathered-first")
 def test_a_proof_that_never_ends_writes_nothing_and_says_so(host: Host, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(writer_client, "LANDINGS_S", 0.3)
     host.release.clear()
@@ -157,12 +162,14 @@ def test_a_proof_that_never_ends_writes_nothing_and_says_so(host: Host, monkeypa
     assert host.task()["state"] != "done"
 
 
+@pytest.mark.feature("close-proof-gathered-first")
 def test_a_writer_that_knows_no_landings_request_closes_as_before(host: Host, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(writer_client, "LANDINGS", "unknown")
     assert host.close()["rejected"] == []
     assert set(host.asked) == {"operations"}
 
 
+@pytest.mark.feature("close-proof-gathered-first")
 def test_a_kept_answer_serves_its_own_ledger_and_landing_until_it_is_old(
     host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -181,6 +188,7 @@ def test_a_kept_answer_serves_its_own_ledger_and_landing_until_it_is_old(
     assert host.asked[""] > asked
 
 
+@pytest.mark.feature("close-proof-gathered-first")
 @pytest.mark.parametrize("fields", [{"title": "Another title"}, {"state": "claimed", "claimed_by": "eng@ab-1"}])
 def test_a_write_that_closes_nothing_sends_one_request(
     host: Host, fields: dict[str, str], monkeypatch: pytest.MonkeyPatch
