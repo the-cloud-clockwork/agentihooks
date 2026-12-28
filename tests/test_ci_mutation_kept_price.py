@@ -141,6 +141,32 @@ def test_the_recorded_files_fill_the_same_room_with_more_files(
     assert sum(planned for _, planned, _ in RECORDED.values()) < price <= ROOM
 
 
+@pytest.mark.feature("mutation-gate-prices-from-kept-results")
+def test_files_without_earlier_rows_take_the_mean_of_all_kept_rows(
+    recorded: Gate, store: Store, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store.add(packed({name: {"path": f"scripts/gone_{name}.py", "rows": recorded_rows(name)} for name in RECORDED}))
+    files, price, earlier = batch(recorded, capsys)
+    charged = sum(planned for _, planned, _ in RECORDED.values())
+    assert (files, earlier) == (59, 0)
+    assert charged < price < 2 * charged
+
+
+@pytest.mark.feature("mutation-gate-prices-from-kept-results")
+def test_a_file_with_its_own_rows_keeps_its_price_beside_the_rows_of_others(
+    recorded: Gate, store: Store, capsys: pytest.CaptureFixture[str]
+) -> None:
+    own, new = "scripts/arrival.py", "scripts/hand_start_smoke.py"
+    recorded.changes = {own: {2}, new: {2}}
+    mine = {**row("scripts.arrival.x_f__mutmut_1"), "planned": 10.0}
+    others = [{**row("scripts.other.x_f__mutmut_1"), "planned": 40.0}, row("scripts.other.x_f__mutmut_2")]
+    store.add(packed({"own": {"path": own, "rows": [mine]}, "other": {"path": "scripts/other.py", "rows": others}}))
+    assert plan.main() == 0
+    said = capsys.readouterr().out
+    assert "Files of this gate: 2, 3 mutants priced at 45 seconds\n" in said
+    assert "Files of this gate priced from earlier results: 1\n" in said
+
+
 def by_file(plan_: dict[str, Any], budget: float) -> dict[str, Any]:
     return {**measured.files_together(plan_, budget), "by_file": True, "keys": ["key"], "head": "revision"}
 
