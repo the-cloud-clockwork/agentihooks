@@ -1,7 +1,7 @@
 """The one place that shows a hive's masters member, a member of its own to placement and the hub, inside its hive."""
 
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Generator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -24,7 +24,7 @@ _RUN: ContextVar[_Run | None] = ContextVar("hive_fold_run", default=None)
 
 
 @contextmanager
-def one_refusal() -> Iterator[None]:
+def one_refusal() -> Generator[None]:
     """Ask a store that refuses the links once per client until the block ends. Never for the life of a process: the
     store can name a timeout a refusal, and a service would then hide links its login may read."""
     token = _RUN.set(_Run())
