@@ -17,6 +17,8 @@
     "tests/swarm/test_refuted_cause_holds_fix.py::test_the_ledger_takes_the_claim_only_on_a_proven_cause",
     "tests/swarm/test_refuted_cause_holds_fix.py::test_a_claimed_fix_keeps_its_agent_when_its_cause_is_refuted",
     "tests/swarm/test_refuted_cause_holds_fix.py::test_the_ranking_worker_gets_the_refuted_mark_and_no_other_proof",
-    "tests/swarm/test_refuted_cause_holds_fix.py::test_the_hub_reads_the_proof_of_the_tasks_a_task_names"
+    "tests/swarm/test_refuted_cause_holds_fix.py::test_the_hub_reads_the_proof_of_the_tasks_a_task_names",
+    "tests/swarm/test_refuted_cause_holds_fix_check.py::test_the_registered_check_passes_on_the_installed_ledger",
+    "tests/swarm/test_refuted_cause_holds_fix_check.py::test_the_check_fails_once_the_rule_is_broken"
   ]
 }
