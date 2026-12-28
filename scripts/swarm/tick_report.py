@@ -111,7 +111,6 @@ def lane_shares(steps: list[dict[str, Any]], cpu: float) -> list[dict[str, Any]]
 
 
 def history(store: Any, slug: str, stream: str, limit: int, since: str = "-") -> list[dict[str, Any]]:
-    """Return up to ``limit`` records of ``stream``, newest first, none stored before the row id ``since``."""
     records: list[dict[str, Any]] = []
     cursor = "+"
     for offset in range(0, limit, PAGE_SIZE):
@@ -137,10 +136,9 @@ def running(store: Any, slug: str, steps: list[dict[str, Any]], since: str) -> d
 
 
 def read(store: Any, slug: str, passes: int) -> dict[str, Any]:
-    """Report the newest ``passes``, reading step and record rows back to the start of the oldest one only."""
     selected = history(store, slug, "tick:passes", passes)
     identities = {row["pass_id"] for row in selected}
-    since = str(max(0, min(row["start_ms"] for row in selected) - CLOCK_APART_MS)) if selected else "-"
+    since = str(max(0, min(row["start_ms"] for row in selected) - CLOCK_APART_MS)) if selected else "+"
     steps = history(store, slug, "tick:steps", HISTORY_LIMIT, since)
     others = [row for row in steps if row.get("pass_id") not in identities]
     kept = [row for row in steps if row.get("pass_id") in identities]

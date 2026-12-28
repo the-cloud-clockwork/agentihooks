@@ -401,9 +401,7 @@ def printed(store: Any, passes: int, capsys: pytest.CaptureFixture[str]) -> str:
     return capsys.readouterr().out
 
 
-@pytest.mark.feature("tick-report-reads-asked-passes")
-def test_the_report_reads_only_the_rows_of_the_passes_it_is_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
-    store = store_of(range(300))
+def counting_rows(store: Any, monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
     read, rows = store.redis.xrevrange, dict[str, int]()
 
     def counted(name: str, **bounds: Any) -> Any:
@@ -413,8 +411,21 @@ def test_the_report_reads_only_the_rows_of_the_passes_it_is_asked_for(monkeypatc
         return found
 
     monkeypatch.setattr(store.redis, "xrevrange", counted)
+    return rows
+
+
+def test_the_report_reads_only_the_rows_of_the_passes_it_is_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = store_of(range(300))
+    rows = counting_rows(store, monkeypatch)
     assert tick_report.read(store, "sw", 2)["steps"][0]["count"] == 2 * ROWS
     assert rows == {"passes": 2, "steps": 2 * ROWS, "records": 2 * ROWS}
+
+
+def test_a_report_with_no_recorded_pass_reads_no_step_or_record_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = store_of(range(0), running=0)
+    rows = counting_rows(store, monkeypatch)
+    assert tick_report.read(store, "sw", 2)["pass_count"] == 0
+    assert rows == {"passes": 0, "steps": 0, "records": 0}
 
 
 @pytest.mark.feature("tick-report-reads-asked-passes")
