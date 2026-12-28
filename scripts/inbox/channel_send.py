@@ -21,6 +21,7 @@ class Notice:
     delivery: str = ""
 
 
+@dataclass(frozen=True)
 class Reached:
     sent: tuple[str, ...]
     queued: tuple[str, ...]
