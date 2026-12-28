@@ -64,6 +64,28 @@ def test_an_agent_write_through_the_server_sends_nothing(inbox):
     assert api_service.relay_to_inbox(SLUG, state) == []
 
 
+@pytest.mark.feature("inbox-master-task-comments")
+def test_a_masters_comments_through_the_server_reach_the_holder_each_with_its_whole_text(inbox: InboxStore) -> None:
+    from scripts.swarm.store import MASTER, AgentRecord
+
+    boss, holder = "master@a1b2c3-0001", "engineer@a1b2c3-0002"
+    store = RedisStore(inbox.redis)
+    for name, lane, seat in ((boss, MASTER, f"master@{SLUG}"), (holder, "eng", f"eng-1@{SLUG}")):
+        store.put_agent(SLUG, AgentRecord(name, lane, lane, seat=seat))
+        store.seats.occupy(seat, name, 1)
+    phase = make_ledger()
+    task = {"op": "task_add", "id": "a", "by": boss, "task": "t1", "title": "Work", "lane": "eng", "phase": phase}
+    claim = {"state": "claimed", "claimed_by": holder}
+    core.sync(SLUG, ops=[{"op": "join", "id": "j", "by": boss, "role": "orchestrator"}, task])
+    core.sync(SLUG, ops=[{"op": "task_update", "id": "u", "by": "swarm", "item": "tasks/t1", "fields": claim}])
+    for entry, text in (("c-1", "Rebase on dev first"), ("c-2", "Rebase on dev first, then land")):
+        op = {"op": "add", "id": entry, "by": boss, "thread": "tasks/t1/comments", "text": text}
+        state, _ = core.sync(SLUG, ops=[op])
+        [item] = api_service.relay_to_inbox(SLUG, state)
+        assert (item.address, item.sender) == (f"eng-1@{SLUG}", boss) and json.dumps(text) in item.text
+        assert api_service.relay_to_inbox(SLUG, state) == []
+
+
 @pytest.mark.wall_clock
 def test_an_operator_write_relays_its_item_at_once_while_the_bus_connect_hangs(
     inbox: InboxStore, monkeypatch: pytest.MonkeyPatch

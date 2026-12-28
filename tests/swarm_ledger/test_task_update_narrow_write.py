@@ -569,6 +569,19 @@ def test_hook_state_reads_the_rows_operator_events_and_open_alerts_name_since_th
     assert found == {**state, "tasks": [{"id": "t1"}, {"id": "t5"}, {"id": "t8"}]}
 
 
+@pytest.mark.feature("inbox-master-task-comments")
+def test_hook_state_reads_the_row_a_masters_comment_names_and_no_other_agents() -> None:
+    kind, boss, worker = "comment added", "master@a1b2c3-0001", "engineer@a1b2c3-0002"
+    events = [
+        {"rev": 9, "by": boss, "kind": kind, "target": "tasks/t5"},
+        {"rev": 9, "by": boss, "kind": "task claimed", "target": "tasks/t6"},
+        {"rev": 9, "by": worker, "kind": kind, "target": "tasks/t7"},
+    ]
+    state = {"_meta": {"rev": 9, "events": events}, "alerts": [], "tasks": []}
+    _, reads = hooked(state, {})
+    assert reads == [("demo", "tasks/t5")]
+
+
 @pytest.mark.feature("ledger-task-update-narrow-write")
 def test_hook_state_leaves_the_written_state_alone_when_nothing_it_names_is_missing() -> None:
     state = {"_meta": {"rev": 3, "events": []}, "alerts": [{"state": "open", "item": "tasks/t11"}], "tasks": []}

@@ -175,8 +175,8 @@ def test_flush_preserves_comment_order_authors_timestamps_and_records_once() -> 
         {"id": "c2", "by": "master", "at": 42, "text": "two"},
     ]
     assert ctx.record.call_args_list == [
-        (("operator", "comment added", "tasks/t1"), {"id": "c1", "text": "one"}),
-        (("master", "comment added", "tasks/t1"), {"id": "c2", "text": "two"}),
+        (("operator", "comment added", "tasks/t1"), {"id": "c1", "text": "one", "released": True}),
+        (("master", "comment added", "tasks/t1"), {"id": "c2", "text": "two", "released": True}),
     ]
     ctx.record.reset_mock()
     scope.flush_pending_comments(task, {"pending_comments": {}}, ctx)
