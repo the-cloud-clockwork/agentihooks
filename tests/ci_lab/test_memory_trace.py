@@ -225,3 +225,96 @@ def test_note_metadata_follows_nested_work_and_never_a_later_work() -> None:
         assert root.notes.manifest == "b"
     with trace.watching("later") as later:
         assert later.notes is None
+
+
+@pytest.mark.feature("lab-memory-readings-hold-no-step")
+def test_no_step_waits_for_a_memory_reading_of_another_thread() -> None:
+    reading, finish, passed = threading.Event(), threading.Event(), threading.Event()
+    reads: list[str] = []
+
+    def read() -> memory_trace.Reading:
+        reads.append(threading.current_thread().name)
+        reading.set()
+        assert finish.wait(20)
+        return memory_trace.Reading(900 * MIB, 0, 900 * MIB)
+
+    trace = memory_trace.Trace(read)
+
+    def lease() -> None:
+        with trace.watching("lease") as work, trace.part("order"):
+            trace.note(memory_trace.NoteStats("a", 1, 2, 3, 4))
+        assert trace.line(work) == ""
+        passed.set()
+
+    slow = threading.Thread(target=trace.sample, name="slow")
+    beside = threading.Thread(target=lease, name="beside")
+    now_active = memory_trace.Work("pass")
+    trace.active[id(now_active)] = now_active
+    slow.start()
+    try:
+        assert reading.wait(20)
+        beside.start()
+        assert passed.wait(5), "a step waited for the memory reading of another thread"
+        assert reads == ["slow"]
+    finally:
+        finish.set()
+        slow.join(20)
+        beside.join(20)
+    assert now_active.peak == memory_trace.Reading(900 * MIB, 0, 900 * MIB)
+
+
+@pytest.mark.feature("lab-memory-readings-hold-no-step")
+def test_a_long_memory_reading_is_followed_by_a_pause_ten_times_as_long() -> None:
+    now, reads = [0.0], []
+
+    def read() -> memory_trace.Reading:
+        reads.append(now[0])
+        now[0] += 0.5
+        return memory_trace.Reading(MIB, 0, MIB)
+
+    trace = memory_trace.Trace(read, lambda: now[0])
+    with trace.watching("pass"):
+        assert reads == [0.0]
+        now[0] = 5.4
+        trace.sample()
+        assert reads == [0.0]
+        now[0] = 5.6
+        trace.sample()
+        assert reads == [0.0, 5.6]
+
+
+@pytest.mark.feature("lab-memory-readings-hold-no-step")
+def test_a_reading_counts_for_no_step_that_started_or_ended_while_it_was_taken() -> None:
+    trace = memory_trace.Trace()
+    before, after = memory_trace.Work("before"), memory_trace.Work("after")
+    stays = memory_trace.Work("stays")
+
+    def read() -> memory_trace.Reading:
+        del trace.active[id(before)]
+        trace.active[id(after)] = after
+        return memory_trace.Reading(MIB, 0, MIB)
+
+    trace.reader = read
+    trace.active.update({id(before): before, id(stays): stays})
+    trace.sample()
+    assert (before.peak, after.peak) == (None, None)
+    assert stays.peak == memory_trace.Reading(MIB, 0, MIB)
+
+
+@pytest.mark.feature("lab-memory-readings-hold-no-step")
+def test_a_failed_memory_reading_leaves_the_next_one_free() -> None:
+    now, failing = [0.0], [True]
+
+    def read() -> memory_trace.Reading:
+        if failing[0]:
+            raise ValueError("no reading")
+        return memory_trace.Reading(MIB, 0, MIB)
+
+    trace = memory_trace.Trace(read, lambda: now[0])
+    work = memory_trace.Work("pass")
+    trace.active[id(work)] = work
+    with pytest.raises(ValueError):
+        trace.sample()
+    failing[0], now[0] = False, 1.0
+    trace.sample()
+    assert work.peak == memory_trace.Reading(MIB, 0, MIB)
