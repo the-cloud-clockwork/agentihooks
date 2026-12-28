@@ -46,7 +46,7 @@ def _silent(url: str, step: str, budget_s: float | None, error: BaseException) -
         current = describe(step, budget_s, error)
         if _recently(first):
             _remember(url)
-            report(current, *previous(first))
+            report(current, *previous(first, SILENT_S))
         else:
             _remember(first)
             keep(first, current)

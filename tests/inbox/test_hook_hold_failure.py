@@ -125,7 +125,7 @@ def test_a_hold_keeps_unknown_legacy_evidence_out_of_its_line(
     facts = json.loads(lines[0][len(PREFIX) :])
     assert facts["previous"] == "unknown"
     assert facts["current"]["program"] == "python"
-    assert 0 <= facts["previous_age_s"] < hook_records.SILENT_S
+    assert facts["previous_age_s"] is None
     assert hook_records._recently(URL)
     assert all(value not in lines[0] for value in ("password", "forged", "private", "\n", "://"))
 
@@ -155,7 +155,7 @@ def test_the_first_failure_evidence_write_has_a_measured_cost(tmp_path: Path, mo
     evidence = Path(os.environ.get("CI_LEG_EVIDENCE", str(tmp_path)))
     evidence.mkdir(parents=True, exist_ok=True)
     (evidence / "hook-hold-write-cost.json").write_text(json.dumps(metrics))
-    assert json.loads(mark(first).read_text()) == failure
+    assert json.loads(mark(first).read_text())["failure"] == failure
     assert mark(first).stat().st_size < 1024
 
 
