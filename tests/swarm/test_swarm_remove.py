@@ -75,7 +75,8 @@ def test_removal_reads_no_foreign_records(url: str, monkeypatch: pytest.MonkeyPa
         store.create(SwarmConfig("sw", "/repo", 1, 0))
         own = {ledger_workspace.task_files_key(hive, "sw", "t1"): "own" for hive in ("h1", "h2")}
         foreign = {ledger_workspace.task_files_key(f"h{number}", "swx", "t1"): "foreign" for number in range(300)}
-        redis.mset({**own, **foreign})
+        for key, value in {**own, **foreign}.items():
+            redis.set(key, value)
         records = redis.opens()
         foreign_subjects = {".".join((HEADS, *(key_of(part) for part in key.split(":")))) for key in foreign}
         foreign_reads: list[str] = []
@@ -169,6 +170,6 @@ def test_removal_interrupted_after_a_delete_batch_finishes_on_retry(monkeypatch:
     assert "sw" in store.slugs()
     store.remove("sw")
     assert store.slugs() == ["swx"]
-    assert redis.key_names(store.key("sw", "*")) == []
+    assert list(redis.scan_iter(match=store.key("sw", "*"))) == []
     assert all(redis.get(key) is None for key in own)
     assert redis.get(foreign) == "foreign"
