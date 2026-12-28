@@ -257,6 +257,86 @@ def test_a_run_red_for_another_test_alone_proves_the_landing(
 
 
 @pytest.mark.feature("prepush-fresh-checks-proof")
+@pytest.mark.parametrize("broken", ["tests/test_alpha.py", TEST])
+@pytest.mark.parametrize("job", ["1_tests leg 1.txt", "23_tests leg 1 _ execute_job.txt"])
+def test_old_reports_read_the_failed_files_from_their_run_attempt_logs(
+    push: Path, land: Land, refuse: Land, monkeypatch: pytest.MonkeyPatch, broken: str, job: str
+) -> None:
+    record = {"paths": [TEST, "tests/test_alpha.py"], "items": 5, "counts": {"failed": 1, "passed": 4}}
+    _github(monkeypatch, [(1, _head(push), "failure", [record])])
+    read = fresh_checks_proof._read
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w") as archive:
+        archive.writestr(
+            job,
+            f"2026-12-28T00:00:00Z FAILED {broken}::test_one - assert False\n2026-12-28T00:00:01Z ==== 1 failed, 4 passed in 1.00s ====\n",
+        )
+
+    def legacy(path: str) -> bytes:
+        return packed.getvalue() if path.endswith("/attempts/1/logs") else read(path)
+
+    monkeypatch.setattr(fresh_checks_proof, "_read", legacy)
+    if broken == TEST:
+        assert f"red run {RUNS}/1 of {TEST}" in refuse(push)
+    else:
+        assert land(push) == ""
+
+
+@pytest.mark.feature("prepush-fresh-checks-proof")
+@pytest.mark.parametrize("job", ["1_tests leg 2.txt", "1_tests leg 1 _ admission.txt"])
+def test_old_reports_never_borrow_failure_names_from_another_leg(
+    push: Path, refuse: Land, monkeypatch: pytest.MonkeyPatch, job: str
+) -> None:
+    record = {"paths": [TEST], "items": 5, "counts": {"failed": 1, "passed": 4}}
+    _github(monkeypatch, [(1, _head(push), "failure", [record])])
+    read = fresh_checks_proof._read
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w") as archive:
+        archive.writestr(job, "FAILED tests/test_alpha.py::test_one\n==== 1 failed, 4 passed in 1.00s ====\n")
+    monkeypatch.setattr(
+        fresh_checks_proof, "_read", lambda path: packed.getvalue() if path.endswith("/attempts/1/logs") else read(path)
+    )
+    assert f"red run {RUNS}/1 of {TEST}" in refuse(push)
+
+
+@pytest.mark.feature("prepush-fresh-checks-proof")
+@pytest.mark.parametrize("summary", ["==== 1 failed, 3 passed in 1.00s ====", "==== 1 failed, 4 passed in 1.00s ===="])
+def test_old_reports_without_complete_failure_names_cannot_prove_a_test_green(
+    push: Path, land: Land, refuse: Land, monkeypatch: pytest.MonkeyPatch, summary: str
+) -> None:
+    record = {"paths": [TEST], "items": 5, "counts": {"failed": 1, "passed": 4}}
+    _github(monkeypatch, [(1, _head(push), "failure", [record])])
+    read = fresh_checks_proof._read
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w") as archive:
+        archive.writestr("1_tests leg 1.txt", summary)
+    monkeypatch.setattr(
+        fresh_checks_proof, "_read", lambda path: packed.getvalue() if path.endswith("/attempts/1/logs") else read(path)
+    )
+    if "3 passed" in summary:
+        assert "GitHub did not answer" in land(push)
+    else:
+        assert f"red run {RUNS}/1 of {TEST}" in refuse(push)
+
+
+@pytest.mark.feature("prepush-fresh-checks-proof")
+def test_a_legacy_log_that_github_cannot_read_never_holds_a_landing(
+    push: Path, land: Land, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = {"paths": [TEST], "items": 5, "counts": {"failed": 1, "passed": 4}}
+    _github(monkeypatch, [(1, _head(push), "failure", [record])])
+    read = fresh_checks_proof._read
+
+    def legacy(path: str) -> bytes:
+        if path.endswith("/attempts/1/logs"):
+            raise OSError("old log unavailable")
+        return read(path)
+
+    monkeypatch.setattr(fresh_checks_proof, "_read", legacy)
+    assert "GitHub did not answer" in land(push)
+
+
+@pytest.mark.feature("prepush-fresh-checks-proof")
 @pytest.mark.parametrize(
     "legs",
     [
