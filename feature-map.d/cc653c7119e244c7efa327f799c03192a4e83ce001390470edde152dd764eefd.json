@@ -1,0 +1,11 @@
+{
+  "id": "front-door-token-rule-protected",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-front-door-token-rule-protected",
+  "behaviour": "The front door login Semgrep rule rejects forced, expired and drained login token fallbacks and passes its clean fixtures.",
+  "seam": ".semgrep/features/front-door-login.yml and its fixture executed by the real Semgrep engine in the feature job",
+  "semgrep_rule": "feature-front-door-no-token",
+  "tests": [
+    "tests/features/test_front_door_token_rule.py::test_front_door_token_rule_rejects_fallbacks"
+  ]
+}

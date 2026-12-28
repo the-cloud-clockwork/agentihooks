@@ -315,6 +315,13 @@ jobs:
       - name: Install PyYAML
         run: python -m pip install --constraint .github/ci-tools/semgrep.lock pyyaml==6.0.2
 
+      - name: Front door token rule regression
+        env:
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+        run: |
+          python -m pip install pytest==9.1.1
+          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -o 'markers=feature(name): mapped feature' tests/features/test_front_door_token_rule.py -v
+
       - name: Operator feature regressions and passing fixtures
         env:
           BASH_ENV: .github/scripts/semgrep-concurrency.sh
