@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts.feature_checks import own_rules_unreadable
 from scripts.swarm import fresh_proof
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -9,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.mark.feature("type-proof-names-static-findings")
 def test_the_unreadable_scan_fresh_check_is_registered_and_passes() -> None:
+    assert fresh_proof.CHECKS["own-rules-unreadable"] is own_rules_unreadable.check
     assert fresh_proof.CHECKS["own-rules-unreadable"]()
 
 
