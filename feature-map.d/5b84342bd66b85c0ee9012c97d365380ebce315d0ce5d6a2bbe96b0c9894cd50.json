@@ -16,6 +16,7 @@
     "tests/stream_keeper/test_room.py::test_a_kept_stream_with_no_copy_in_sight_needs_no_memory_and_is_never_told_too_large",
     "tests/stream_keeper/test_room.py::test_a_stream_with_a_history_too_large_for_the_memory_of_a_keeper_that_mends_it_is_told_by_its_records",
     "tests/stream_keeper/test_room.py::test_a_lone_server_that_does_not_start_is_started_again_by_the_write_back_as_after_a_refusal",
-    "tests/chaos/test_keeper_room.py::test_a_repair_of_a_stream_with_a_history_needs_no_more_memory_for_every_record_than_the_keeper_counts"
+    "tests/chaos/test_keeper_room.py::test_a_repair_of_a_stream_with_a_history_needs_no_more_memory_for_every_record_than_the_keeper_counts",
+    "tests/chaos/test_keeper_room.py::test_the_measure_sees_a_keeper_that_holds_more_for_every_key_than_it_counts"
   ]
 }
