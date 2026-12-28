@@ -90,6 +90,7 @@ def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Landing:
     return work
 
 
+@pytest.mark.feature("build-gate-shell-edits-at-landing")
 def test_an_outside_shell_edit_is_named_and_observed_even_when_build_is_enforced(work: Landing) -> None:
     work.shell_edit("power/generator.txt")
     work.judge()
@@ -101,6 +102,7 @@ def test_an_outside_shell_edit_is_named_and_observed_even_when_build_is_enforced
     assert "light/lamp.txt" not in rows[0]["reason"]
 
 
+@pytest.mark.feature("build-gate-shell-edits-at-landing")
 def test_a_named_shell_edit_passes_even_if_the_landing_gate_is_later_enforced(
     work: Landing, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -110,6 +112,7 @@ def test_a_named_shell_edit_passes_even_if_the_landing_gate_is_later_enforced(
     assert work.rows() == []
 
 
+@pytest.mark.feature("build-gate-shell-edits-at-landing")
 def test_enforcement_can_only_be_enabled_for_the_new_gate_explicitly(
     work: Landing, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -120,6 +123,7 @@ def test_enforcement_can_only_be_enabled_for_the_new_gate_explicitly(
     assert work.rows()[0]["kind"] == "deny"
 
 
+@pytest.mark.feature("build-gate-shell-edits-at-landing")
 def test_a_master_lift_allows_an_ordered_repair_and_keeps_its_observation(
     work: Landing, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -133,6 +137,7 @@ def test_a_master_lift_allows_an_ordered_repair_and_keeps_its_observation(
     assert "power/generator.txt" in observed[0]["reason"]
 
 
+@pytest.mark.feature("build-gate-shell-edits-at-landing")
 def test_a_retraced_repair_and_repository_named_area_pass(work: Landing, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENTIHOOKS_GATE_BUILD_LANDING", "enforce")
     work.shell_edit("power/generator.txt")
@@ -141,6 +146,7 @@ def test_a_retraced_repair_and_repository_named_area_pass(work: Landing, monkeyp
     assert work.rows() == []
 
 
+@pytest.mark.feature("build-gate-shell-edits-at-landing")
 def test_dev_content_is_not_attributed_to_the_shell_edit(work: Landing) -> None:
     work.shell_edit("power/generator.txt")
     git(work.root, "update-ref", "refs/remotes/origin/dev", "HEAD")
@@ -149,6 +155,7 @@ def test_dev_content_is_not_attributed_to_the_shell_edit(work: Landing) -> None:
     assert work.rows() == []
 
 
+@pytest.mark.feature("build-gate-shell-edits-at-landing")
 def test_a_rename_out_of_an_unplanned_area_names_the_source(work: Landing) -> None:
     git(work.root, "mv", "power/generator.txt", "light/moved.txt")
     git(work.root, "commit", "-qm", "rename")
@@ -156,6 +163,7 @@ def test_a_rename_out_of_an_unplanned_area_names_the_source(work: Landing) -> No
     assert "power/generator.txt" in work.rows()[0]["reason"]
 
 
+@pytest.mark.feature("build-gate-shell-edits-at-landing")
 def test_a_deleted_unplanned_file_is_named(work: Landing) -> None:
     git(work.root, "rm", "power/generator.txt")
     git(work.root, "commit", "-qm", "delete")
@@ -163,6 +171,7 @@ def test_a_deleted_unplanned_file_is_named(work: Landing) -> None:
     assert "power/generator.txt" in work.rows()[0]["reason"]
 
 
+@pytest.mark.feature("build-gate-shell-edits-at-landing")
 def test_an_unreadable_dev_diff_is_visible_in_the_log(work: Landing) -> None:
     git(work.root, "update-ref", "-d", "refs/remotes/origin/dev")
     work.shell_edit("light/lamp.txt")
