@@ -792,7 +792,10 @@ def test_the_ready_pass_closes_a_waiting_fix_only_once_its_receipt_passes(monkey
 
 @pytest.mark.feature("lab-batch-text-fresh-check")
 def test_the_compact_batch_text_check_is_registered_and_passes() -> None:
-    assert fresh_proof.CHECKS["lab-batch-text-compact"]()
+    from scripts.feature_checks.registered import lab_batch_text_compact
+
+    assert "lab-batch-text-compact" in fresh_proof.CHECKS
+    assert lab_batch_text_compact.check()
 
 
 @pytest.mark.feature("lab-batch-text-fresh-check")
