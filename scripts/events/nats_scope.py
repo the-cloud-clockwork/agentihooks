@@ -86,20 +86,17 @@ class NatsScopedBus:
             swarm,
             STOPS.lower(),
         )
-        self.events = ScopedLog(
-            NatsEventLog(
-                root._loop,
-                root._js,
-                root._config.queue,
-                streams["EVENTS"],
-                root._config.provision,
-                swarm,
-                root._config.credentials,
-                readers=root._readers,
-            ),
+        events = NatsEventLog(
+            root._loop,
+            root._js,
+            root._config.queue,
+            streams["EVENTS"],
+            root._config.provision,
             swarm,
-            "events",
+            root._config.credentials,
         )
+        events.select_readers(root._readers)
+        self.events = ScopedLog(events, swarm, "events")
         self.dead = ScopedLog(
             NatsEventLog(
                 root._loop,

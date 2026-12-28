@@ -24,10 +24,10 @@ def selected(bus: nats.NatsBus, states: dict[str, str]) -> None:
     select(lambda swarms: {swarm: states.get(swarm) for swarm in swarms}, (DURABLE,))
 
 
-def information(bus: nats.NatsBus, swarm: str, durable: str = DURABLE) -> ConsumerInfo | None:
+def information(bus: nats.NatsBus, swarm: str, durable: str | None = None) -> ConsumerInfo | None:
     raw = cast(Any, bus)
     try:
-        return raw._loop.run(raw._js.consumer_info(stream_name(swarm, "EVENTS"), consumer_name(durable)))
+        return raw._loop.run(raw._js.consumer_info(stream_name(swarm, "EVENTS"), consumer_name(durable or DURABLE)))
     except NotFoundError:
         return None
 
@@ -61,12 +61,16 @@ def test_a_hub_start_opens_running_readers_only_and_reopen_restores_them(signer:
                 delivery.ack()
 
 
+@pytest.mark.parametrize("durable", [DURABLE, "hub-proof/encoded"])
 @pytest.mark.feature("hub-readers-running-swarms")
-def test_ending_removes_only_hub_readers_and_restart_replays_pending_events(signer: Any) -> None:
+def test_ending_removes_only_hub_readers_and_restart_replays_pending_events(
+    signer: Any, durable: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(f"{__name__}.DURABLE", durable)
     states = {"active": "running", "ending": "running"}
     with closing(started(signer)) as old:
         publish(old, "ending", "acknowledged")
-        outsider = old.for_swarm("ending").events.consumer("archive-reader", TOPIC)
+        outsider = old.for_swarm("ending").events.consumer("hub_reader_proof", TOPIC)
         assert outsider.fetch(1, 2000)
         with closing(started(signer)) as hub:
             selected(hub, states)
@@ -78,12 +82,14 @@ def test_ending_removes_only_hub_readers_and_restart_replays_pending_events(sign
             assert acknowledged is not None
             assert acknowledged.ack_floor.stream_seq == 1
             publish(old, "ending", "pending")
+            for delivery in outsider.fetch(10, 2000):
+                delivery.ack()
             pending = reader.fetch(10, 2000)
             assert [delivery.event.id for delivery in pending] == ["pending"]
             states["ending"] = "stopped"
             assert reader.fetch(10, 2000) == []
             assert information(hub, "ending") is None
-            assert information(hub, "ending", "archive-reader") is not None
+            assert information(hub, "ending", "hub_reader_proof") is not None
             raw = cast(Any, hub)
             assert raw._loop.run(raw._js.stream_info(stream_name("ending", "EVENTS"))).state.messages == 2
         publish(old, "ending", "while-ended")
@@ -130,7 +136,7 @@ def test_generic_archive_access_still_reads_ended_streams(signer: Any) -> None:
     with closing(started(signer)) as old:
         publish(old, "archive", "saved")
         with closing(started(signer)) as reader:
-            deliveries = reader.events.consumer("archive-reader", TOPIC).fetch(10, 2000)
+            deliveries = reader.events.consumer("hub_reader_proof", TOPIC).fetch(10, 2000)
             assert [delivery.event.id for delivery in deliveries] == ["saved"]
             deliveries[0].ack()
 

@@ -76,7 +76,7 @@ class Readers:
     def resume(self, stream: str, durable: str) -> int | None:
         if durable not in self._durables:
             return None
-        saved = self._positions.get(self._key(stream, consumer_name(durable)))
+        saved = self._positions.get(self._key(stream, durable))
         return None if saved is None else int(saved.value) + 1
 
     @staticmethod
@@ -108,7 +108,7 @@ class Readers:
             existing_stream(raw._js, stream_name(swarm, "EVENTS"), legacy_stream_name(swarm, "EVENTS"))
         )
         for durable in self._durables:
-            for name in {durable, consumer_name(durable), durable.replace("-", "_")}:
+            for name in {durable, consumer_name(durable)}:
                 info: ConsumerInfo
                 try:
                     info = raw._loop.run(raw._js.consumer_info(stream, name))

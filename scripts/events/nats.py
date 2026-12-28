@@ -370,11 +370,9 @@ async def _pull(
     policy: QueuePolicy,
     provision: bool,
     legacy: str | None = None,
-    *,
-    start_sequence: int | None = None,
 ) -> tuple[JetStreamContext.PullSubscription, int | None]:
     durable = await existing_consumer(js, stream, durable, durable if legacy is None else legacy)
-    info = await _ensure_consumer(js, stream, durable, subject, policy, provision, start_sequence)
+    info = await _ensure_consumer(js, stream, durable, subject, policy, provision)
     subscription = await js.pull_subscribe_bind(durable=durable, stream=stream)
     return subscription, None if info is None else int(info.created.timestamp() * 1000)
 
@@ -591,10 +589,8 @@ class NatsEventLog:
         provision: bool,
         swarm: str | None = None,
         credentials: str | None = None,
-        *,
-        readers: Readers | None = None,
     ) -> None:
-        self._readers = readers
+        self._readers: Readers | None = None
         self._loop, self._js, self._policy = loop, js, policy
         self._credentials = credentials
         self._stream, self._provision, self._swarm = stream, provision, swarm
@@ -604,6 +600,9 @@ class NatsEventLog:
         self._policies: dict[str, QueuePolicy] = {}
         self._consumers: dict[tuple[str, str], NatsConsumer] = {}
         self._lock = threading.Lock()
+
+    def select_readers(self, readers: Readers | None) -> None:
+        self._readers = readers
 
     def publish(self, subject: str, event: Envelope) -> bool:
         target = (
@@ -625,17 +624,14 @@ class NatsEventLog:
             if bound is not None:
                 self._loop.run(self._recover(bound, subject, policy, start))
                 return bound
-            subscription, created = self._loop.run(
-                _pull(
-                    self._js,
-                    self._stream,
-                    consumer_name(durable),
-                    subject,
-                    policy,
-                    self._provision,
-                    durable,
-                    start_sequence=start,
+            if start is not None:
+                self._loop.run(
+                    _ensure_consumer(
+                        self._js, self._stream, consumer_name(durable), subject, policy, self._provision, start
+                    )
                 )
+            subscription, created = self._loop.run(
+                _pull(self._js, self._stream, consumer_name(durable), subject, policy, self._provision, durable)
             )
             consumer = NatsConsumer(
                 self._loop, subscription, self._js, policy, f"events.{durable}", self._swarm, self._credentials
