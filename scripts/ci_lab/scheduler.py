@@ -106,6 +106,7 @@ from scripts.ci_lab.manifest_cache import NOTES, Bases, Note, Notes, keep_manife
 from scripts.ci_lab.manifests import (
     Background,
     Fetcher,
+    FetchLimited,
     FetchPending,
     FetchUnanswered,
     Nearest,
@@ -1140,16 +1141,23 @@ class Scheduler:
             if request is None:
                 actions.append(f"untrusted {head.event.actor} head {head.event.head}")
                 continue
-            request = head_bases.resolved(request, self.ports.expander, actions)
-            if request is None:
+            limit: dict[str, int] = {}
+            try:
+                resolved = head_bases.resolved(request, self.ports.expander, actions)
+            except FetchLimited as error:
+                actions.append(str(error))
+                resolved = replace(request, base="")
+                limit = limit_of(error, now_ms)
+            if resolved is None:
                 reconciled = [taken for taken in reconciled if taken is not head]
                 continue
+            request = resolved
             if head.lane in fixes or head.event.head in fixes:
                 request = replace(request, tier=Priority.HOTFIX)
             if stale_heads.branchless(request.tier, head.lane, request.head, head.ref):
                 actions.append(f"ignored {request.head}: a push that named no branch asks for no grade")
                 continue
-            actions.append(self._hold(request, head.lane, DEV_REF if request.gate else head.ref, now_ms))
+            actions.append(self._hold(request, head.lane, DEV_REF if request.gate else head.ref, now_ms, limit))
             head_order.taken(self.client, head.event, head.lane)
         self.ports.inbox.confirm()
         self._reconciled(reconciled, now_ms)
@@ -1190,7 +1198,9 @@ class Scheduler:
         return any(not grade.get("error") if head == name else grade.get("lane") == name for grade in grades)
 
     @pass_times.step("hold")
-    def _hold(self, request: GradeRequest, lane: str, ref: str, now_ms: int) -> str:
+    def _hold(
+        self, request: GradeRequest, lane: str, ref: str, now_ms: int, limit: dict[str, int] | None = None
+    ) -> str:
         """Hold a head and its grade ref in its lane's quiet window; a new head of the lane restarts the window, but a
         newer push to dev keeps the start of the window of the push it replaces, so pushes that come in at every pass
         do not hold dev ungraded. The held head arriving again with a grade ref keeps its window and takes that ref,
@@ -1208,11 +1218,11 @@ class Scheduler:
         same_base = request.bypass_negative or request.named_base == held_base
         if waiting is not None and waiting["request"]["head"] == request.head and same_base:
             if ref:
-                self.client.hset(WAITING, name, json.dumps({**waiting, "ref": ref}))
+                self.client.hset(WAITING, name, json.dumps({**waiting, "ref": ref, **(limit or {})}))
             return f"holding {request.head}"
         dev_push = lane == DEV and request.tier == Priority.PROMOTION
         since = waiting["since"] if waiting is not None and dev_push else now_ms
-        waiting = {"request": asdict(request), "lane": lane, "ref": ref, "since": since}
+        waiting = {"request": asdict(request), "lane": lane, "ref": ref, "since": since, **(limit or {})}
         self.client.hset(WAITING, name, json.dumps(waiting))
         return f"received {request.head} on {lane}"
 
