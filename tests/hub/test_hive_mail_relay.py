@@ -275,3 +275,69 @@ def test_the_closed_message_check_rejects_a_relay_that_ends_at_a_gone_message(
     assert goes_on()
     monkeypatch.setattr(relay, "suppress", lambda *errors: nullcontext())
     assert not goes_on()
+
+
+@pytest.mark.parametrize("kind", ["done", "handoff"])
+@pytest.mark.feature("relay-looks-again-before-send")
+def test_a_message_settled_after_listing_is_not_copied_and_live_mail_still_arrives(
+    mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    last = hive_sends(mail, monkeypatch, "sender", "eng-2@sw")
+    pending = InboxStore.pending_items
+
+    def listed(store: InboxStore, address: str) -> list[Item]:
+        items = pending(store, address)
+        if store.world == "hive":
+            store.close(mail.item.id, mail.item.address, kind, "passed to another reader" if kind == "handoff" else "")
+        return items
+
+    monkeypatch.setattr(InboxStore, "pending_items", listed)
+    assert relay.relay(mail.source.redis) == [last.id]
+    with pytest.raises(Gone):
+        mail.rig.inbox.get(mail.item.id)
+    assert [item.id for item in mail.rig.inbox.open_items("eng-2@sw")] == [last.id]
+    assert relay.relay(mail.source.redis) == []
+
+
+@pytest.mark.feature("relay-looks-again-before-send")
+def test_a_message_redirected_after_listing_is_not_sent_to_its_old_address(mail: SimpleNamespace) -> None:
+    listed = mail.source.get(mail.item.id)
+    mail.source.redirect(listed.id, relay.RELAYER, "eng-3@sw", "passed on")
+    assert relay.relay_item(mail.source, listed) == ""
+    assert mail.rig.inbox.open_items("eng-2@sw") == []
+    assert [item.id for item in mail.rig.inbox.open_items("eng-3@sw")] == [listed.id]
+
+
+@pytest.mark.parametrize("failure", [Gone, StoreGone])
+@pytest.mark.feature("relay-looks-again-before-send")
+def test_the_fresh_read_skips_only_a_gone_message(
+    mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, failure: type[Exception]
+) -> None:
+    def get(item_id: str) -> Item:
+        raise failure(item_id)
+
+    monkeypatch.setattr(mail.source, "get", get)
+    if failure is Gone:
+        assert relay.relay_item(mail.source, mail.item) == ""
+    else:
+        with pytest.raises(failure):
+            relay.relay_item(mail.source, mail.item)
+    with pytest.raises(Gone):
+        mail.rig.inbox.get(mail.item.id)
+
+
+@pytest.mark.feature("relay-looks-again-before-send")
+def test_the_relay_reads_the_current_item_once_before_its_copy(
+    mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    get = mail.source.get
+    reads: list[str] = []
+
+    def current(item_id: str) -> Item:
+        reads.append(item_id)
+        return get(item_id)
+
+    monkeypatch.setattr(mail.source, "get", current)
+    assert relay.relay_item(mail.source, mail.item) == mail.item.id
+    assert reads == [mail.item.id]
+    assert mail.rig.inbox.get(mail.item.id).state == "pending"
