@@ -1,14 +1,18 @@
 """The home page and the Hives table show a hive with a masters member as one hive with one agent number."""
 
 import json
+import threading
 import time
+from collections.abc import Callable
 from typing import Any, cast
 
 import pytest
 
-from scripts.feature_checks import one_agent_count
-from scripts.hive import auth, cli, headroom, registry
-from scripts.swarm import commands
+from scripts.events.redis_state import RedisStateStore
+from scripts.feature_checks import hives_links_beside_reads, one_agent_count
+from scripts.hive import auth, cli, headroom, launch, registry
+from scripts.storage.errors import NotPermitted
+from scripts.swarm import commands, fresh_proof
 from scripts.swarm import store as stores
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger.api import hives, monitor
@@ -174,3 +178,140 @@ def test_the_live_count_check_passes_with_a_part_and_fails_once_a_place_leaves_i
     assert one_agent_count.equal() is True
     monkeypatch.setattr(one_agent_count, "listed", lambda: {HIVE: 2})
     assert one_agent_count.equal() is False
+
+
+class Rounds:
+    """Answers the store requests that wait at the same moment together, and counts how often it did."""
+
+    def __init__(self) -> None:
+        self.count = 0
+        self._lock = threading.Lock()
+        self._open: threading.Event | None = None
+
+    def wait(self) -> None:
+        with self._lock:
+            held, first = self._open or threading.Event(), self._open is None
+            self._open = held
+            self.count += first
+        if not first:
+            assert held.wait(10)
+            return
+        time.sleep(0.03)
+        with self._lock:
+            self._open = None
+        held.set()
+
+
+@pytest.fixture
+def rounds_of(monkeypatch: pytest.MonkeyPatch) -> Callable[[Callable[[], object]], int]:
+    """How many store rounds a read waits for, the fewest of three tries, so a thread that starts late adds none."""
+    from scripts.inbox.record_client import StoreClient
+    from tests.store_double_client import MemoryRecords
+
+    rounds: list[Rounds] = []
+    run = MemoryRecords._run  # pyright: ignore[reportPrivateUsage]
+
+    def waited(self: Any, call: Any) -> Any:
+        if rounds:
+            rounds[-1].wait()
+        return run(self, call)
+
+    monkeypatch.setattr(MemoryRecords, "_run", waited)
+    monkeypatch.setattr(StoreClient, "on_records", lambda *_: True)
+
+    def counted(read: Callable[[], object]) -> int:
+        read()
+        found: list[int] = []
+        for _ in range(3):
+            rounds.append(Rounds())
+            read()
+            found.append(rounds[-1].count)
+        rounds.clear()
+        return min(found)
+
+    return counted
+
+
+@pytest.mark.feature("hives-links-beside-first-reads")
+def test_the_member_links_add_no_store_round_to_the_hives_answer(
+    store: RedisStore, now: int, rounds_of: Callable[[Callable[[], object]], int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    [logins, *_] = RedisStateStore(store.redis, "credentials", auth.PREFIX).keys
+    other = json.dumps({"revision": 1, "value": ""})
+    store.redis.hset(logins, mapping={f"member.other{number}": other for number in range(500)})
+    links = auth.parts(store.redis)
+    assert links == {PART: HIVE}
+    alone = rounds_of(lambda: auth.parts(store.redis))
+    whole = rounds_of(lambda: hives.view(store, now))
+    rows = hives.view(store, now)
+    monkeypatch.setattr(auth, "parts", lambda _: links)
+    without = rounds_of(lambda: hives.view(store, now))
+    print("store rounds: links", alone, "answer", whole, "answer with the links at hand", without)
+    assert alone > 1
+    assert whole == without
+    assert rows == hives.view(store, now)
+
+
+@pytest.mark.feature("hives-links-beside-first-reads")
+def test_a_login_that_may_not_read_the_links_still_gets_every_row(
+    store: RedisStore, now: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refused(_: object) -> dict[str, str]:
+        raise NotPermitted("no permission to read the links")
+
+    monkeypatch.setattr(auth, "parts", refused)
+    assert {row["id"]: (row["agents"], row["parts"]) for row in hives.view(store, now)} == {
+        HIVE: (2, []),
+        PART: (2, []),
+    }
+
+
+@pytest.mark.feature("hives-links-beside-first-reads")
+def test_links_that_do_not_come_in_time_fail_the_answer(
+    store: RedisStore, now: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def late(_: object) -> dict[str, str]:
+        raise TimeoutError("the links came too late")
+
+    monkeypatch.setattr(auth, "parts", late)
+    with pytest.raises(TimeoutError, match="the links came too late"):
+        hives.view(store, now)
+
+
+@pytest.mark.feature("hives-links-beside-first-reads")
+def test_an_answer_that_failed_does_not_wait_for_the_links(
+    store: RedisStore, now: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answered = threading.Event()
+
+    def slow(_: object) -> dict[str, str]:
+        answered.wait(10)
+        return {}
+
+    def failed(*_: object) -> None:
+        raise ConnectionError("the store is gone")
+
+    monkeypatch.setattr(auth, "parts", slow)
+    monkeypatch.setattr(launch, "in_few_rounds", failed)
+    began = time.monotonic()
+    with pytest.raises(ConnectionError, match="the store is gone"):
+        hives.view(store, now)
+    took = time.monotonic() - began
+    answered.set()
+    assert took < 5
+
+
+@pytest.mark.feature("hives-links-beside-first-reads")
+def test_the_registered_check_fails_once_the_links_wait_for_the_first_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    check = fresh_proof.CHECKS["hives-links-beside-reads"]
+    assert check is hives_links_beside_reads.beside
+    assert check() is True
+
+    def after(store: Any, _: int) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = launch.in_few_rounds(store, {}, lambda _: [])
+        auth.parts(store.redis)
+        return rows
+
+    monkeypatch.setattr(hives_links_beside_reads, "WAIT_S", 0.1)
+    monkeypatch.setattr(hives, "view", after)
+    assert check() is False
