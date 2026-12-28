@@ -1536,7 +1536,3 @@ def test_the_retire_command_writes_only_a_signed_retirement_the_floor_admits(
         {"head": files},
     )
     assert result.returncode == (0 if written else 1), result.stdout + result.stderr
-
-
- = "c" * 40
- = {".github/CODEOWNERS": "/tests/ @engineer\n/test-retirements/ @Retirement-Owner\n"}
