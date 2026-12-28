@@ -122,13 +122,15 @@ def test_independent_modes_keep_protected_inputs_and_failure_status(tmp_path: Pa
 def test_workflow_keeps_the_scans_separate_and_always_retains_the_thread_report() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/semgrep.yml").read_text())
     steps = workflow["jobs"]["gates"]["steps"]
-    thread = next(step for step in steps if step.get("name") == "Shared Thread patches keep an exact shrinking baseline")
+    thread = next(
+        step for step in steps if step.get("name") == "Shared Thread patches keep an exact shrinking baseline"
+    )
     outage = next(step for step in steps if step.get("name") == "Outage rules for tests hold on every test file")
     assert thread["env"] == {"BASE": "${{ inputs.base }}"}
-    assert 'grader=scripts/ci_thread_patches.py' in thread["run"]
+    assert "grader=scripts/ci_thread_patches.py" in thread["run"]
     assert '--report "$RUNNER_TEMP/thread-patches.json"' in thread["run"]
     assert len(outage["env"]["RULES"].split()) >= 10
-    assert 'semgrep scan --error --strict --timeout 30' in outage["run"]
+    assert "semgrep scan --error --strict --timeout 30" in outage["run"]
     report = next(step for step in steps if step.get("name") == "Retain every shared Thread patch identity")
     assert report["if"] == "always()"
     assert report["with"]["if-no-files-found"] == "error"
