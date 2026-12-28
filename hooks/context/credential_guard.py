@@ -19,6 +19,8 @@ used by the standalone launcher. The module has no intra-package imports so it a
 file path as the bundle's second, independent PreToolUse process.
 """
 
+from __future__ import annotations
+
 import fnmatch
 import json
 import os
@@ -26,12 +28,12 @@ import re
 import shlex
 import subprocess
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from glob import glob as matching_paths
 from typing import NamedTuple
 
 import tree_sitter_bash
-from tree_sitter import Language, Parser
+from tree_sitter import Language, Node, Parser
 
 SAFE_SUFFIXES = (".example", ".sample", ".template", ".dist", ".tpl")
 
@@ -216,21 +218,47 @@ NEUTRAL_STAGE = re.compile(r"^\s*(sort|uniq|column|tr)\b")
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n(.*?)^\s*\2\s*$", re.S | re.M)
 HEREDOC_TOKEN = re.compile(r"<<AHHEREDOC(\d+)([^\n]*)")
 SCRIPT_RUNNERS = SHELLS | SOURCERS | {"eval", "su", "ksh", "mksh", "ash", "fish", "csh", "tcsh"}
-LAUNCHERS = {
-    "sudo",
-    "doas",
-    "env",
-    "command",
-    "exec",
-    "time",
-    "nohup",
-    "nice",
-    "timeout",
-    "xargs",
-    "stdbuf",
-    "setsid",
-    "busybox",
+WRAPPER_VALUE_FLAGS: dict[str, set[str]] = {
+    "sudo": {
+        "-u",
+        "--user",
+        "-g",
+        "--group",
+        "-h",
+        "--host",
+        "-p",
+        "--prompt",
+        "-C",
+        "--close-from",
+        "-D",
+        "--chdir",
+        "-R",
+        "--chroot",
+        "-T",
+        "--command-timeout",
+        "-r",
+        "--role",
+        "-t",
+        "--type",
+        "-U",
+        "--other-user",
+    },
+    "env": {"-u", "--unset", "-C", "--chdir"},
+    "doas": {"-u", "-C"},
+    "command": set(),
+    "exec": {"-a"},
+    "time": {"-f", "--format", "-o", "--output"},
+    "nohup": set(),
+    "nice": {"-n", "--adjustment"},
+    "ionice": {"-c", "--class", "-n", "--classdata", "-p", "--pid", "-P", "--pgid", "-u", "--uid"},
+    "timeout": {"-k", "--kill-after", "-s", "--signal"},
+    "stdbuf": {"-i", "--input", "-o", "--output", "-e", "--error"},
+    "setsid": set(),
+    "busybox": set(),
+    "xargs": set("-a -d -E -I -L -n -P -s".split())
+    | set("--arg-file --delimiter --max-args --max-procs --max-chars --process-slot-var".split()),
 }
+LAUNCHERS = frozenset(WRAPPER_VALUE_FLAGS)
 SEGMENT_DELIM = re.compile(r"&&|\|\||;|\n")
 STAGE_DELIM = re.compile(r"(?<!\|)\|(?!\|)")
 SUBSTITUTION_OPEN = re.compile(r"\$\(|<\(|`")
@@ -303,40 +331,86 @@ def split_outside_quotes(delim, text):
     return parts
 
 
-def command_spans(command: str) -> list[tuple[int, int]] | None:
+def shell_nodes(
+    node: Node,
+    ctx: Context,
+    downstream: tuple[str, ...] = (),
+    redirects: tuple[str, ...] = (),
+) -> Iterator[tuple[Node, Context, tuple[str, ...], tuple[str, ...]]]:
+    if node.type in {"function_definition", "subshell", "pipeline"}:
+        ctx = Context(ctx.cwd, ctx.recursive, ctx.allow_rewrite)
+    if node.type == "redirected_statement":
+        body = node.child_by_field_name("body")
+        if body:
+            redirects += tuple((child.text or b"").decode() for child in node.named_children if child != body)
+            yield from shell_nodes(body, ctx, downstream, redirects)
+            return
+    if node.type == "pipeline":
+        stages = node.named_children
+        for i, stage in enumerate(stages):
+            following = tuple((child.text or b"").decode() for child in stages[i + 1 :])
+            yield from shell_nodes(stage, ctx, following + downstream, redirects)
+    elif node.type in {
+        "command",
+        "declaration_command",
+        "unset_command",
+        "test_command",
+        "variable_assignment",
+        "redirected_statement",
+    }:
+        yield node, ctx, downstream, redirects
+    else:
+        for child in node.named_children:
+            ctx.find_filters = None
+            ctx.find_roots = []
+            yield from shell_nodes(child, ctx, downstream, redirects)
+
+
+def shell_command_verdict(text: str, ctx: Context, downstream: tuple[str, ...]) -> Verdict:
+    masked, heredocs = mask_heredocs(text)
+    reason = env_dump_verdict(" | ".join((masked, *downstream)))
+    if reason:
+        return Verdict(block=reason)
+    v = heredoc_verdict(masked, heredocs, ctx)
+    if v.block:
+        return v
+    toks = tokens_of(bare_stage(masked))
+    redirect_end = past_redirects(toks, 0)
+    normalized = shlex.join([*toks[redirect_end:], *toks[:redirect_end]]) if redirect_end else masked
+    v = script_verdict(normalized, ctx)
+    if v.block:
+        return v
+    v = search_verdict(masked, ctx)
+    if v.rewrite:
+        return Verdict(rewrite=unmask_heredocs(str(v.rewrite), heredocs))
+    return v
+
+
+def shell_verdict(command: str, ctx: Context) -> Verdict | None:
     source = command.encode()
     root = Parser(Language(tree_sitter_bash.language())).parse(source).root_node
-    pending = [root]
-    spans: list[tuple[int, int]] = []
-    while pending:
-        node = pending.pop()
-        if node.is_missing and first_sensitive(SENSITIVE_FRAGMENT.findall(command))[1]:
-            return None
-        pending.extend(reversed(node.children))
     if root.has_error:
-        at = 0
-        for i, part in enumerate(split_outside_quotes(SEGMENT_DELIM, command)):
-            if i % 2 == 0:
-                spans.append((at, at + len(part)))
-            at += len(part)
-        return spans
-    pending = [root]
-    while pending:
-        node = pending.pop()
-        if node.type in {
-            "command",
-            "declaration_command",
-            "unset_command",
-            "test_command",
-            "pipeline",
-            "variable_assignment",
-        }:
-            if node.parent and node.parent.type == "redirected_statement":
-                node = node.parent
-            spans.append((len(source[: node.start_byte].decode()), len(source[: node.end_byte].decode())))
-        else:
-            pending.extend(reversed(node.named_children))
-    return spans
+        pending = [root]
+        while pending:
+            node = pending.pop()
+            if node.is_missing and first_sensitive(SENSITIVE_FRAGMENT.findall(command))[1]:
+                return Verdict(block="BLOCKED: incomplete shell syntax near a credential path.")
+            pending.extend(node.children)
+        return None
+    edits: list[tuple[int, int, str]] = []
+    for node, inner, downstream, redirects in shell_nodes(root, ctx):
+        text = (node.text or b"").decode()
+        suffix = " " + " ".join(redirects) if redirects else ""
+        v = shell_command_verdict(text + suffix, inner, downstream)
+        if v.block:
+            return v
+        if v.rewrite:
+            rewritten = str(v.rewrite)
+            edits.append((node.start_byte, node.end_byte, rewritten[: -len(suffix)] if suffix else rewritten))
+        inner.track_cd(text)
+    for start, end, rewritten in reversed(edits):
+        source = source[:start] + rewritten.encode() + source[end:]
+    return Verdict(rewrite=source.decode()) if edits else ALLOW
 
 
 def scan_step(stack: list[str], text: str, i: int) -> int:
@@ -456,48 +530,6 @@ def tokens_of(text):
         return text.split()
 
 
-WRAPPER_VALUE_FLAGS: dict[str, set[str]] = {
-    "sudo": {
-        "-u",
-        "--user",
-        "-g",
-        "--group",
-        "-h",
-        "--host",
-        "-p",
-        "--prompt",
-        "-C",
-        "--close-from",
-        "-D",
-        "--chdir",
-        "-R",
-        "--chroot",
-        "-T",
-        "--command-timeout",
-        "-r",
-        "--role",
-        "-t",
-        "--type",
-        "-U",
-        "--other-user",
-    },
-    "env": {"-u", "--unset", "-C", "--chdir"},
-    "doas": {"-u", "-C"},
-    "command": set(),
-    "exec": {"-a"},
-    "time": {"-f", "--format", "-o", "--output"},
-    "nohup": set(),
-    "nice": {"-n", "--adjustment"},
-    "ionice": {"-c", "--class", "-n", "--classdata", "-p", "--pid", "-P", "--pgid", "-u", "--uid"},
-    "timeout": {"-k", "--kill-after", "-s", "--signal"},
-    "stdbuf": {"-i", "--input", "-o", "--output", "-e", "--error"},
-    "setsid": set(),
-    "busybox": set(),
-    "xargs": set("-a -d -E -I -L -n -P -s".split())
-    | set("--arg-file --delimiter --max-args --max-procs --max-chars --process-slot-var".split()),
-}
-
-
 def wrapper_option_takes_value(wrapper: str, option: str) -> bool:
     flags = WRAPPER_VALUE_FLAGS[wrapper]
     if option.startswith("--"):
@@ -545,10 +577,6 @@ def bare_stage(stage_text: str) -> str:
         depth += (part == "(") - (part == ")")
         parts.append(" " if depth < 0 else part)
         depth = max(depth, 0)
-    toks = tokens_of("".join(parts))
-    redirect_end = past_redirects(toks, 0)
-    if redirect_end:
-        return " ".join(shlex.quote(tok) for tok in [*toks[redirect_end:], *toks[:redirect_end]])
     return "".join(parts)
 
 
@@ -2296,60 +2324,67 @@ def body_verdict(body: str, ctx: Context, depth: int) -> Verdict:
     v = substitutions_verdict(body, inner, depth=depth)
     if v.block:
         return v
-    spans = command_spans(body)
-    if spans is None:
-        return Verdict(block="BLOCKED: incomplete shell syntax near a credential path.")
-    for start, end in spans:
-        segment = body[start:end]
-        reason = checks_verdict(segment, SUBSTITUTION_CHECKS)
+    for segment in split_outside_quotes(SEGMENT_DELIM, body)[::2]:
+        reason = checks_verdict(segment, tuple(check for check in SUBSTITUTION_CHECKS if check is not env_dump_verdict))
         if reason:
             return Verdict(block=reason)
         v = segment_verdict(segment, inner)
         if v.block:
             return v
-        inner.track_cd(segment)
-    return ALLOW
+    structured = shell_verdict(body, Context(ctx.cwd, ctx.recursive))
+    if structured is not None:
+        return structured
+    reason = next(
+        (reason for segment in split_outside_quotes(SEGMENT_DELIM, body)[::2] if (reason := env_dump_verdict(segment))),
+        None,
+    )
+    return Verdict(block=reason) if reason else ALLOW
 
 
 def decide_bash(tool_input: Mapping[str, object], ctx: Context | None = None) -> Verdict:
-    command = str(tool_input.get("command") or "")
-    if not command:
+    original = str(tool_input.get("command") or "")
+    if not original:
         return ALLOW
     ctx = ctx or Context()
-    reason = proc_environ_verdict(command, ctx.cwd)
+    reason = proc_environ_verdict(original, ctx.cwd)
     if reason:
         return Verdict(block=reason)
-    command, heredocs = mask_heredocs(command)
+    command, heredocs = mask_heredocs(original)
     v = substitutions_verdict(command, ctx)
     if not v.block:
-        v = remote_search_verdict(str(tool_input["command"]))
+        v = remote_search_verdict(original)
     if v.block:
         return v
-    spans = command_spans(command)
-    if spans is None:
-        return Verdict(block="BLOCKED: incomplete shell syntax near a credential path.")
-    parts: list[str] = []
-    previous = 0
-    changed = False
-    for start, end in spans:
-        seg = command[start:end]
-        reason = checks_verdict(seg)
+    parts = split_outside_quotes(SEGMENT_DELIM, command)
+    for seg in parts[::2]:
+        reason = checks_verdict(seg, tuple(check for check in SEGMENT_CHECKS if check is not env_dump_verdict))
         if reason:
             return Verdict(block=reason)
         v = heredoc_verdict(seg, heredocs, ctx)
-        if not v.block:
-            v = segment_verdict(seg, ctx)
         if v.block:
             return v
-        parts.extend((command[previous:start], str(v.rewrite) if v.rewrite else seg))
-        previous = end
-        changed |= bool(v.rewrite)
+    structured = shell_verdict(original, ctx)
+    if structured is not None:
+        return (
+            Verdict(rewrite={"command": structured.rewrite}, note=EXCLUDED_NOTE) if structured.rewrite else structured
+        )
+    changed = False
+    for i in range(0, len(parts), 2):
+        seg = parts[i]
+        if not seg.strip():
+            continue
+        reason = env_dump_verdict(seg)
+        if reason:
+            return Verdict(block=reason)
+        v = segment_verdict(seg, ctx)
+        if v.block:
+            return v
+        if v.rewrite:
+            parts[i] = v.rewrite
+            changed = True
         ctx.track_cd(seg)
     if changed:
-        return Verdict(
-            rewrite={"command": unmask_heredocs("".join(parts) + command[previous:], heredocs)},
-            note=EXCLUDED_NOTE,
-        )
+        return Verdict(rewrite={"command": unmask_heredocs("".join(parts), heredocs)}, note=EXCLUDED_NOTE)
     return ALLOW
 
 

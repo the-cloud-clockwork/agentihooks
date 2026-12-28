@@ -12,6 +12,11 @@
     "tests/test_credential_guard_shell_forms.py::test_a_shell_form_keeps_complete_count_pipelines",
     "tests/test_credential_guard_shell_forms.py::test_a_parse_error_near_a_credential_read_stays_refused",
     "tests/test_credential_guard_shell_forms.py::test_shell_syntax_inside_quoted_data_stays_data",
-    "tests/test_credential_guard_shell_forms.py::test_a_search_rewrite_keeps_the_shell_form_and_background_separator"
+    "tests/test_credential_guard_shell_forms.py::test_a_search_rewrite_keeps_the_shell_form_and_background_separator",
+    "tests/test_credential_guard_shell_forms.py::test_a_group_keeps_its_redirects_and_each_command_in_its_pipeline",
+    "tests/test_credential_guard_shell_forms.py::test_a_count_still_protects_the_dump_in_a_compound_pipeline",
+    "tests/test_credential_guard_shell_forms.py::test_a_group_or_launcher_keeps_the_script_its_input_runs",
+    "tests/test_credential_guard_shell_forms.py::test_an_uncalled_function_cannot_change_the_directory_of_a_later_search",
+    "tests/test_credential_guard_shell_forms.py::test_ionice_keeps_the_recursive_search_scan_and_rewrite"
   ]
 }
