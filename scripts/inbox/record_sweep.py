@@ -176,11 +176,11 @@ class Sweeper:
             for name in names:
                 if name.startswith(f"{PARTS}."):
                     owned.setdefault(_key_of(name), []).append(name)
-            heads = self.records.many([f"{HEADS}.{key}" for key in owned])
             page: list[Unused] = []
             for key, held in owned.items():
                 try:
-                    unused_ones = _unused_of(key, held, _head(heads[f"{HEADS}.{key}"].value))
+                    head = self.records.get(f"{HEADS}.{key}")
+                    unused_ones = _unused_of(key, held, _head(head.value))
                     found = [self._whole(unused) for unused in unused_ones if unused.root not in judged]
                 except Exception as error:
                     self._leave_out(key, error)
