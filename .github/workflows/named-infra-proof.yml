@@ -1,0 +1,74 @@
+name: Named infrastructure timing proof
+on:
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: Commit carrying the one request archive checkout
+        required: true
+        default: b072ff3aa9
+permissions:
+  contents: read
+jobs:
+  measure:
+    if: contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor)
+    runs-on: anton-oss-light
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --constraint .github/ci-tools/parser.lock PyYAML==6.0.3
+      - uses: actions/create-github-app-token@v3.2.0
+        id: app-token
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          repositories: antoncore
+          permission-contents: read
+      - name: Measure both checkout steps at the same infrastructure commit
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BASELINE: ${{ inputs.baseline }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import shutil
+          import subprocess
+          import time
+          import yaml
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "infra-timing"
+          root.mkdir()
+          tools = root / "bin"
+          tools.mkdir()
+          gh = tools / "gh"
+          gh.write_text('#!/usr/bin/env bash\nset -euo pipefail\nprintf "%s %s\\n" "$1" "$2" >> "$REQUESTS"\nexec "$REAL_GH" "$@"\n')
+          gh.chmod(0o755)
+          revision = None
+          for label, ref in (("before", os.environ["BASELINE"]), ("after", "HEAD")):
+              workflow = yaml.safe_load(subprocess.check_output(["git", "show", f"{ref}:.github/workflows/test.yml"], text=True))
+              step = next(s for s in workflow["jobs"]["lint-actions"]["steps"] if s.get("id") == "antoncore-checkout")
+              work = root / label
+              work.mkdir()
+              output = work / "output"
+              requests = work / "requests"
+              env = {**os.environ, **{k: v for k, v in step["env"].items() if k != "GH_TOKEN"}, "PATH": f"{tools}:{os.environ['PATH']}", "REAL_GH": shutil.which("gh"), "REQUESTS": str(requests), "GITHUB_OUTPUT": str(output)}
+              if revision:
+                  env["REF"] = revision
+              started = time.perf_counter()
+              subprocess.run(["bash", "-c", step["run"]], cwd=work, env=env, check=True)
+              seconds = time.perf_counter() - started
+              observed = output.read_text().strip().removeprefix("revision=")
+              assert revision is None or revision == observed
+              revision = observed
+              files = [p for p in (work / env["DESTINATION"]).rglob("*") if p.is_file()]
+              calls = requests.read_text().splitlines()
+              assert len(calls) == 1, calls
+              print(json.dumps({"mode": label, "revision": revision, "seconds": round(seconds, 3), "requests": len(calls), "api": calls, "files": len(files), "file_bytes": sum(p.stat().st_size for p in files)}), flush=True)
+          PY
