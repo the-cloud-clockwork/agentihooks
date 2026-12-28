@@ -35,10 +35,15 @@ def docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["docker", *args], check=check, text=True, capture_output=True, timeout=180)
 
 
-def due_wait(recovered: dict[str, Any]) -> float:
+def due_wait(recovered: dict[str, Any], phase: float) -> float:
     waited = recovered.get("due_wait")
-    if isinstance(waited, bool) or not isinstance(waited, int | float) or not 0 <= waited <= DUE_SECONDS:
-        raise EvidenceError(f"impossible wait for a due minute: {waited!r}")
+    if (
+        isinstance(waited, bool)
+        or not isinstance(waited, int | float)
+        or not 0 <= waited <= DUE_SECONDS
+        or waited > phase
+    ):
+        raise EvidenceError(f"impossible wait for a due minute: {waited!r} in a recovery of {phase:.1f}s")
     return waited
 
 
@@ -161,7 +166,8 @@ class Drill:
                 self.stop(workstation)
                 time.sleep(1.2)
             recovered = self.call("vm", "dispatch" if scenario == "scheduler-death" else "recover")
-        phases, due_waits = [time.monotonic() - start], [due_wait(recovered)]
+        phases = [time.monotonic() - start]
+        due_waits = [due_wait(recovered, phases[0])]
         if scenario == "fallback":
             self.call("vm", "receive")
             start = time.monotonic()
@@ -169,7 +175,7 @@ class Drill:
             time.sleep(1.2)
             recovered = self.call("fallback", "recover")
             phases.append(time.monotonic() - start)
-            due_waits.append(due_wait(recovered))
+            due_waits.append(due_wait(recovered, phases[1]))
         target = "fallback" if scenario == "fallback" else "vm"
         received = self.call(target, "receive")
         isolation = self.isolation(workstation)
