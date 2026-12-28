@@ -594,7 +594,8 @@ def test_a_landing_that_changes_two_lists_is_told_one_run_of_the_tests_it_still_
 
     said = land(push)
 
-    assert said.count("gh workflow run") == len(reads) == 1
+    assert said.count("gh workflow run") == 1
+    assert len(reads) == 2
     assert said.endswith(f"-f tests='{HOLDS} {TICK}'")
     _github(monkeypatch, [(3, _head(push), "success", [HOLDS])])
     assert land(push).endswith(f"-f tests={TICK}")
