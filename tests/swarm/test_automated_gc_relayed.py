@@ -56,6 +56,9 @@ def test_a_relayed_copy_does_not_hide_or_supply_an_activity_answer(copied: str) 
     answer = held.reply(asked.id, agent.name, automated_gc.IDLE_ANSWER)
     controller = InboxStore(store.redis)
     actual = next(world for world in controller.worlds() if world.redis.exists(world.key("item", answer.id)))
+    if copied == "answer":
+        assert actual.move_world(answer.id, held, "swarm", "answer held on another hive")
+        actual = held
     shadow(controller, held if copied == "question" else actual, held.get(asked.id) if copied == "question" else answer)
 
     assert automated_gc.run(SLUG, store, Mock(), runtime, ASKED_AT + 1) == [
