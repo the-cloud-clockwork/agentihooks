@@ -121,10 +121,10 @@ def _steps(tools: Tools, options: Options) -> str:
 
 
 def _placing(tools: Tools) -> None:
+    from scripts.swarm import readable_swarms
     from scripts.swarm.store import RedisStore
 
-    store = RedisStore(tools.redis)
-    configs = [store.config(slug) for slug in store.slugs()]
+    configs = readable_swarms.configs(RedisStore(tools.redis)).values()
     if not any(config.hive_placement and config.state == "running" for config in configs):
         raise auth.HiveError(
             "no running swarm places engineers on hives, so the new hive would wait for one forever: "
@@ -455,10 +455,10 @@ def _live(tools: Tools, options: Options) -> str:
 def _swarm_repos(tools: Tools) -> list[str]:
     """The repos of every swarm the new hive joins, as origin identities where a path has one."""
     from scripts.hive.daemon import origin
+    from scripts.swarm import readable_swarms
     from scripts.swarm.store import RedisStore
 
-    store: Any = RedisStore(tools.redis)
-    configs = [store.config(slug) for slug in store.slugs()]
+    configs = readable_swarms.configs(RedisStore(tools.redis)).values()
     repos = [origin(Path(config.repo)) if Path(config.repo).is_absolute() else config.repo for config in configs]
     return sorted(set(filter(None, repos)))
 
