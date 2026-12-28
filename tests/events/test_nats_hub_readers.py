@@ -12,7 +12,7 @@ from tests.events.test_nats_open_swarms import started
 from tests.events.test_scoped_nats import event
 from tests.hive.test_nats_grant import signer as signer
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hub-readers-running-swarms")]
+pytestmark = pytest.mark.unit
 DURABLE = "hub-reader-proof"
 TOPIC = "swarm.*.execution.started"
 
@@ -35,6 +35,7 @@ def publish(bus: nats.NatsBus, swarm: str, identity: str) -> None:
 
 
 @pytest.mark.parametrize("terminal", ["stopped", "drained"])
+@pytest.mark.feature("hub-readers-running-swarms")
 def test_a_hub_start_opens_running_readers_only_and_reopen_restores_them(signer: Any, terminal: str) -> None:
     states = {"running": "running", "ended": terminal}
     with closing(started(signer)) as old:
@@ -58,6 +59,7 @@ def test_a_hub_start_opens_running_readers_only_and_reopen_restores_them(signer:
                 delivery.ack()
 
 
+@pytest.mark.feature("hub-readers-running-swarms")
 def test_ending_removes_only_hub_readers_and_restart_replays_pending_events(signer: Any) -> None:
     states = {"active": "running", "ending": "running"}
     with closing(started(signer)) as old:
@@ -93,6 +95,7 @@ def test_ending_removes_only_hub_readers_and_restart_replays_pending_events(sign
 
 
 @pytest.mark.parametrize("state", ["running", "paused", "stopping", "unknown"])
+@pytest.mark.feature("hub-readers-running-swarms")
 def test_eligible_readers_keep_their_cursor_when_another_swarm_ends(signer: Any, state: str) -> None:
     states = {"kept": state, "ending": "running"}
     with closing(started(signer)) as old:
@@ -120,6 +123,7 @@ def test_eligible_readers_keep_their_cursor_when_another_swarm_ends(signer: Any,
                 delivery.ack()
 
 
+@pytest.mark.feature("hub-readers-running-swarms")
 def test_generic_archive_access_still_reads_ended_streams(signer: Any) -> None:
     with closing(started(signer)) as old:
         publish(old, "archive", "saved")
