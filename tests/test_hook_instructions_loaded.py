@@ -88,6 +88,7 @@ def test_base_settings_deliver_startup_loads() -> None:
 def test_profile_loaded_summarizes_only_the_requested_session(
     state_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    from scripts.profiles import loaded
     from scripts.select_profile import dispatch
 
     path = state_home / "logs/instructions.jsonl"
@@ -104,6 +105,7 @@ def test_profile_loaded_summarizes_only_the_requested_session(
     ]
     path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
 
+    assert loaded.totals("session-one") == {"compact": (1, 0), "include": (2, 7), "session_start": (1, 2)}
     assert dispatch(["profile", "loaded", "session-one"]) == 0
     assert capsys.readouterr().out == "Reason\tFiles\tChars\ncompact\t1\t0\ninclude\t2\t7\nsession_start\t1\t2\n"
 
