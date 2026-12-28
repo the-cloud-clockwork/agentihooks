@@ -1,0 +1,16 @@
+{
+  "id": "inbox-idle-look-asks-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-idle-inbox-look-one-question",
+  "behaviour": "A look of the inbox reader with nothing waiting asks the message servers one question, whether anything it depends on moved since the last look, and reads the items only then. Mail comes with its ring, for the name as for the seat, and at the next look when the ring was missed; a change no question names is found within one minute; an unconfirmed item waits again when its window ends, a pool that holds items keeps every look whole, and the receipt of a seat item is settled.",
+  "seam": "The inbox channel push loop in scripts.inbox over a NATS server",
+  "tests": [
+    "tests/inbox/test_idle_look_nats.py::test_ten_idle_looks_ask_ten_questions",
+    "tests/inbox/test_idle_look_nats.py::test_mail_comes_with_its_ring_and_not_at_the_next_look",
+    "tests/inbox/test_idle_look_nats.py::test_mail_for_another_agent_starts_no_look",
+    "tests/inbox/test_idle_look_nats.py::test_mail_whose_ring_was_missed_comes_at_the_next_look",
+    "tests/inbox/test_idle_look_nats.py::test_a_change_no_question_names_is_found_by_the_timed_look",
+    "tests/inbox/test_idle_look_nats.py::test_an_unconfirmed_item_waits_again_when_its_window_ends",
+    "tests/inbox/test_idle_look_nats.py::test_the_receipt_of_a_seat_item_is_settled_once_the_item_is_confirmed"
+  ]
+}
