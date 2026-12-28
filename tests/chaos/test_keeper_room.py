@@ -9,8 +9,9 @@ allocation found the same, 31 MiB against 30 to 35 for 40 thousand keys, and too
 The sizes lie far enough apart that one run of each holds the slope: over 90 pairings of runs on 28 December 2026 a
 larger size of 40 thousand keys gave 1474 to 1904 bytes a record of a stream with a history, ten of them above the
 1800 the keeper counts, and the least of three runs still 1821 once; 80 thousand gave 1411 to 1650, and 1255 to 1417 a
-key without a history, against the 900 to 1800 the tests hold. The time grows with the keys and the copies and little with what the stream lacks, an eighth here with two
-copies, which changes neither the lists the keeper holds nor how many lone servers run at once."""
+key without a history, against the 900 to 1800 the tests hold. The time grows with the keys and the copies and little
+with what the stream lacks, an eighth here with two copies, which changes neither the lists the keeper holds nor how
+many lone servers run at once."""
 
 import asyncio
 import multiprocessing
