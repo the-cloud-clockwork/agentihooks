@@ -58,6 +58,7 @@ class Ended(Exception):
     """Ends the keeper's run from inside a wait."""
 
 
+@pytest.mark.feature("keeper-waits-without-scheduler")
 def test_the_keeper_looks_again_after_each_wait_of_the_scheduler_whatever_fails_in_between(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -104,6 +105,7 @@ def test_the_keeper_looks_again_after_each_wait_of_the_scheduler_whatever_fails_
     assert journal(tmp_path) == [("", "started"), refused, ("", "look failed")]
 
 
+@pytest.mark.feature("keeper-waits-without-scheduler")
 def test_the_keeper_waits_between_looks_without_starting_a_scheduler(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
