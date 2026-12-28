@@ -448,6 +448,13 @@ class LedgerClient:
     def comment(self, slug, task_id, text, by):
         self._write(slug, _op("add", by, thread=f"tasks/{task_id}/comments", text=text))
 
+    def comment_beside(self, slug: str, task_id: str, text: str, by: str) -> None:
+        """Post ``text`` as an entry of its own, which replaces no comment of ``by`` and is replaced by none. The same
+        text again on the task adds nothing."""
+        entry = uuid.uuid5(uuid.NAMESPACE_URL, f"{task_id} {by} {text}").hex
+        op = _op("add", by, thread=f"tasks/{task_id}/comments", text=text, notice=True)
+        self._write(slug, {**op, "id": f"add-{entry}"})
+
     def comment_tasks(self, slug: str, texts: dict[str, str], by: str) -> None:
         """Comment each task of ``texts`` in plain words, ``OPS_LIMIT`` a write, going on after a refused write."""
         ops = [

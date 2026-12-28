@@ -2392,10 +2392,11 @@ def cmd_block(store: RedisStore, args: argparse.Namespace) -> None:
     if pushed:
         ledger.update_task(args.slug, agent.task, pushed, by=agent.name)
     named = {} if args.dev_red else prerequisite_wait.named(args.slug, args.note, ledger, row)
-    left = block_agent(store, args.slug, agent, args.note, ledger, red_run, after_save.AfterBlock(named))
+    saved = HELD_NOTE.format(count=sum(p["commits"] for p in held)) if held else ""
+    after = after_save.AfterBlock(named, held=saved)
+    left = block_agent(store, args.slug, agent, args.note, ledger, red_run, after)
     cause: dict[str, Any] = {**({"dev_red_run": red_run} if red_run is not None else {}), **left}
     if held:
-        ledger.comment(args.slug, agent.task, HELD_NOTE.format(count=sum(p["commits"] for p in held)), by=agent.name)
         cause["held_patch"] = held
     print(
         json.dumps({"task": agent.task, "state": "blocked", **cause, "next": "stop now; the swarm closes this session"})
