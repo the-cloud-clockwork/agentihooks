@@ -94,6 +94,9 @@ runs:
     - uses: actions/setup-python@v5
       with:
         python-version: '3.12'
+    - name: Refuse a named test that does not exist
+      shell: bash -e {0}
+      run: python -m scripts.ci_proof_names
     - name: Set up uv
       uses: ./.github/actions/setup-uv
       with:

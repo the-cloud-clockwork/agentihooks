@@ -51,6 +51,9 @@ runs:
     - uses: actions/setup-python@v5
       with:
         python-version: '3.12'
+    - name: Refuse a named test that does not exist
+      shell: bash -e {0}
+      run: python -m scripts.ci_proof_names
     - name: Split the requested tests into legs by recorded durations
       id: plan
       shell: bash -e {0}
