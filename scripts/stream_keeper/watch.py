@@ -23,7 +23,7 @@ Reading = tuple[str, dict[tuple[str, str], Said], dict[str, Said]]
 @dataclass(frozen=True)
 class Copy:
     """What one server holds of a stream. A copy that is `waiting` paused its raft group to fetch records from a
-    leader: it never stands for election, though it still votes."""
+    leader: it never stands for election, though it still votes. `peers` are the other servers its group counts."""
 
     server: str
     messages: int
@@ -32,6 +32,7 @@ class Copy:
     paused: bool = False
     applied: int = 0
     committed: int = 0
+    peers: tuple[str, ...] = ()
 
     @property
     def waiting(self) -> bool:
@@ -96,6 +97,7 @@ def of_server(monitor: str) -> Reading:
 def copy_of(server: str, held: Said, groups: Mapping[str, Said]) -> Copy:
     state: Said = held["state"]
     group = groups.get(str(group_of(held).get("raft_group", "")), {})
+    peers: Mapping[str, Said] = group.get("peers") or {}
     return Copy(
         server,
         int(state["messages"]),
@@ -104,6 +106,7 @@ def copy_of(server: str, held: Said, groups: Mapping[str, Said]) -> Copy:
         bool(group.get("paused")),
         int(group.get("applied", 0)),
         int(group.get("committed", 0)),
+        tuple(sorted(str(one.get("name", "")) for one in peers.values())),
     )
 
 

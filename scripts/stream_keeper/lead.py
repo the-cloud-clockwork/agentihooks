@@ -48,9 +48,18 @@ async def seen(monitors: Mapping[str, str], name: str) -> watch.Stream | None:
     return (await asyncio.to_thread(watch.read, monitors)).streams.get(name)
 
 
+def counted(found: watch.Stream, server: str) -> bool:
+    """Whether a copy that stands with records still counts the server in its group. It drops the server some moments
+    after the removal; a next removal before that lets the servers give the next copy's place to this server, the
+    standing copy then never drops it and can never lead."""
+    stand = [one for one in found.copies if one.server != server and not one.waiting and one.last > 0]
+    return any(server in one.peers for one in stand)
+
+
 async def gone(monitors: Mapping[str, str], name: str, server: str, before: watch.Copy | None) -> watch.Stream | None:
     """Wait until the server's copy left the group or the stream leads: its copy is gone from its page, or it is a new
-    copy that no longer waits. A server whose page does not answer has not said that its copy is gone."""
+    copy that no longer waits, and no copy that stands with records counts the server any more. A server whose page
+    does not answer has not said that its copy is gone."""
     stop, found = time.monotonic() + LED_S, None
     while time.monotonic() < stop:
         view = await asyncio.to_thread(watch.read, monitors)
@@ -58,7 +67,7 @@ async def gone(monitors: Mapping[str, str], name: str, server: str, before: watc
         now = next((one for one in found.copies if one.server == server), None) if found else None
         left = now is None and server not in view.silent
         anew = now is not None and before is not None and now != before and not now.waiting
-        if found is not None and (found.leader or left or anew):
+        if found is not None and (found.leader or ((left or anew) and not counted(found, server))):
             return found
         await asyncio.sleep(AGAIN_S)
     return found

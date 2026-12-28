@@ -28,7 +28,8 @@ and every copy is in sight. For a due stream it:
 2. Reads each secured copy with a lone `nats-server` and takes, for every
    subject, the record with the highest sequence.
 3. Takes the waiting copies out of the stream's group, one at a time, until the
-   stream leads.
+   stream leads. The next one goes only when no copy that stands with records
+   counts the server of the last one in its group any more.
 4. Holds the gate of the swarm, so no process works on records that are still
    being written back.
 5. Writes back what the leading stream lacks and reads every subject back.
