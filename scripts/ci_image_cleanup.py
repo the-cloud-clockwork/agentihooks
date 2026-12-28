@@ -117,34 +117,88 @@ def repository_heads() -> dict[str, str]:
         page += 1
 
 
-def repository_pins() -> tuple[set[str], set[str], dict[str, str]]:
-    root = f"repos/{ORG}/antoncore"
+def repository_pins(root: Path = Path("antoncore-source")) -> tuple[set[str], set[str], dict[str, str]]:
+    started = time.monotonic()
     snapshots = repository_heads()
+    environment = {
+        **os.environ,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_TRACE": "0",
+        "GIT_TRACE_CURL": "0",
+        "GIT_CURL_VERBOSE": "0",
+    }
+    index = int(environment.get("GIT_CONFIG_COUNT", "0"))
+    login = base64.b64encode(f"x-access-token:{os.environ['READ_TOKEN']}".encode()).decode()
+    environment.update(
+        {
+            "GIT_CONFIG_COUNT": str(index + 1),
+            f"GIT_CONFIG_KEY_{index}": "http.https://github.com/.extraheader",
+            f"GIT_CONFIG_VALUE_{index}": f"AUTHORIZATION: basic {login}",
+        }
+    )
+    subprocess.run(
+        [
+            "git",
+            "fetch",
+            "--no-tags",
+            "--no-recurse-submodules",
+            "--depth=1",
+            "origin",
+            *sorted(set(snapshots.values())),
+        ],
+        cwd=root,
+        env=environment,
+        capture_output=True,
+        check=True,
+        timeout=180,
+    )
     blobs: set[str] = set()
     for commit in set(snapshots.values()):
-        tree = json.loads(gh(f"{root}/git/trees/{commit}?recursive=1"))
-        if tree["truncated"]:
-            raise RuntimeError(f"antoncore tree {commit} is truncated")
-        if any(row["type"] == "commit" for row in tree["tree"]):
-            raise RuntimeError("antoncore submodule references were not inventoried")
-        blobs.update(row["sha"] for row in tree["tree"] if row["type"] == "blob")
-
-    def read(sha: str) -> str:
-        row = json.loads(gh(f"{root}/git/blobs/{sha}"))
-        if row["encoding"] != "base64":
-            raise RuntimeError("antoncore blob has an unsupported encoding")
-        return base64.b64decode(row["content"], validate=False).decode(errors="ignore")
-
+        tree = subprocess.run(
+            ["git", "ls-tree", "-r", "-z", "--full-tree", commit],
+            cwd=root,
+            capture_output=True,
+            check=True,
+        ).stdout
+        for row in tree.split(b"\0")[:-1]:
+            metadata, _ = row.split(b"\t", 1)
+            _, kind, sha = metadata.split()
+            if kind != b"blob":
+                raise RuntimeError("antoncore submodule references were not inventoried")
+            blobs.add(sha.decode())
+    ordered = sorted(blobs)
+    packed = subprocess.run(
+        ["git", "cat-file", "--batch"],
+        cwd=root,
+        input="".join(f"{sha}\n" for sha in ordered).encode(),
+        capture_output=True,
+        check=True,
+    ).stdout
     pins: set[str] = set()
     tags: set[str] = set()
-    with ThreadPoolExecutor(max_workers=READERS) as pool:
-        for text in pool.map(read, sorted(blobs)):
-            pins.update(DIGEST.findall(text))
-            tags.update(
-                re.findall(
-                    r"(?<![A-Za-z0-9_-])(?:dev-(?:[0-9a-f]{40}|[0-9a-f]{7})|sha-[0-9a-f]{40})(?![A-Za-z0-9_-])", text
-                )
+    offset = 0
+    for sha in ordered:
+        end = packed.index(b"\n", offset)
+        header = packed[offset:end].split()
+        if len(header) != 3 or header[:2] != [sha.encode(), b"blob"]:
+            raise RuntimeError("antoncore source blob could not be read")
+        size = int(header[2])
+        offset = end + 1
+        body = packed[offset : offset + size]
+        if len(body) != size or packed[offset + size : offset + size + 1] != b"\n":
+            raise RuntimeError("antoncore source blob was incomplete")
+        text = body.decode(errors="ignore")
+        pins.update(DIGEST.findall(text))
+        tags.update(
+            re.findall(
+                r"(?<![A-Za-z0-9_-])(?:dev-(?:[0-9a-f]{40}|[0-9a-f]{7})|sha-[0-9a-f]{40})(?![A-Za-z0-9_-])",
+                text,
             )
+        )
+        offset += size + 1
+    print(
+        f"Read {len(blobs)} source blobs through git from {len(set(snapshots.values()))} commits in {time.monotonic() - started:.1f}s"
+    )
     return pins, tags, snapshots
 
 
