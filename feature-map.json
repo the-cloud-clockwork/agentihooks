@@ -6037,6 +6037,10 @@
         "tests/swarm/test_tick_lock_release.py::test_a_pass_whose_stack_close_raises_still_releases_its_tick_lock",
         "tests/swarm/test_tick_lock.py::test_a_pass_whose_release_failed_leaves_a_lock_the_next_pass_replaces",
         "tests/swarm/test_tick_lock.py::test_a_released_lock_that_redis_brings_back_is_replaced_by_the_next_pass",
+        "tests/swarm/test_tick_lock.py::test_a_pass_whose_store_read_fails_right_after_the_lock_gives_it_back",
+        "tests/swarm/test_tick_lock.py::test_a_pass_that_cannot_give_the_lock_back_raises_the_first_error_and_the_next_pass_begins",
+        "tests/swarm/test_tick_lock.py::test_a_pass_whose_lease_renewal_does_not_start_gives_the_lock_back",
+        "tests/swarm/test_tick_lock.py::test_a_failing_pass_leaves_the_lock_of_another_live_holder",
         "tests/swarm/test_tick_lock.py::test_a_lock_naming_this_process_with_another_start_is_judged_by_its_process",
         "tests/swarm/test_tick_lock_release.py::test_a_pass_whose_lock_release_fails_leaves_a_lock_the_next_pass_of_this_process_takes"
       ]
