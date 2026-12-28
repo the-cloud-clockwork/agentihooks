@@ -54,6 +54,9 @@
     "tests/swarm_ledger/test_comment_relay_marks.py::test_a_comment_the_operator_types_on_the_page_is_stored_as_his",
     "tests/swarm_ledger/test_comment_relay_marks.py::test_the_worker_route_takes_no_marks_with_a_progress_comment",
     "tests/swarm/test_comment_relay_marks_check.py::test_the_registered_check_passes_on_the_installed_ledger",
-    "tests/swarm/test_comment_relay_marks_check.py::test_the_check_fails_once_the_refusal_is_broken"
+    "tests/swarm/test_comment_relay_marks_check.py::test_the_check_fails_once_the_refusal_is_broken",
+    "tests/swarm_ledger/test_task_pending_scope.py::test_a_cleared_description_is_refused_and_the_task_behind_it_gets_its_release",
+    "tests/swarm_ledger/test_task_pending_scope.py::test_an_engineer_takes_no_held_piece_out",
+    "tests/swarm_ledger/test_task_pending_scope.py::test_the_swarm_a_master_and_a_slave_take_a_held_piece_out"
   ]
 }

@@ -1,10 +1,15 @@
-from typing import Any
+from collections.abc import Callable
+from types import SimpleNamespace
+from typing import Any, cast
+from unittest.mock import Mock
+from uuid import uuid4
 
 import pytest
 
 from hooks.context import operator_words
 from scripts.swarm import trace_plan
 from scripts.swarm_ledger import ledger_core as core
+from scripts.tick.steps import pending_scope
 from tests.swarm_ledger.test_task_split import ENGINEER, MASTER, SLUG, ledger_dir, row, update  # noqa: F401
 
 pytestmark = pytest.mark.unit
@@ -155,6 +160,61 @@ def test_a_stale_consume_is_refused_and_a_later_addition_is_kept() -> None:
     held = row(state, "t1")
     assert [piece["text"] for piece in held["pending_scope"]] == ["first piece", "second piece"]
     assert held["description"] == ""
+
+
+def swarm_update(task_id: str, fields: dict[str, Any], *, if_match: dict[str, Any], deadline: object) -> dict[str, Any]:
+    """The write of the delivery step: checked as the ledger service checks it, then applied."""
+    op = {"op": "task_update", "id": uuid4().hex, "by": "swarm", "item": f"tasks/{task_id}", "fields": fields}
+    core.check_body({"ops": [{**op, "if_match": if_match}]})
+    state, _ = core.sync(SLUG, ops=[{**op, "if_match": if_match}])
+    found: dict[str, Any] = row(state, task_id)
+    return found
+
+
+def deliver() -> list[str]:
+    """What one run of the delivery step released, with the checks of every pull request ended."""
+    tools = SimpleNamespace(ledger=SimpleNamespace(update_task=swarm_update), inbox=Mock())
+    ended = SimpleNamespace(running=False, checks_pending=False)
+    values = {"doc": core.sync(SLUG)[0], "view": lambda url: ended, "tools": tools, "deadline": Mock()}
+    step = cast(Callable[..., list[str]], vars(pending_scope)["_deliver_pending_scope"])
+    return step(None, values.__getitem__)
+
+
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
+@pytest.mark.parametrize("by", [MASTER, ENGINEER])
+@pytest.mark.parametrize("cleared", ["", " \n"])
+def test_a_cleared_description_is_refused_and_the_task_behind_it_gets_its_release(cleared: str, by: str) -> None:
+    update("t1", {"description": "first scope"})
+    claim_in_pr()
+    update("r1", {"state": "pr", "claimed_by": "engineer@abcdef-0004", "pr_url": f"{URL}9"})
+    state, rejected = update("t1", {"description": cleared}, by=by)
+    update("r1", {"description": "scope behind it"})
+    assert deliver() == ["released pending scope on tasks/r1"]
+    assert rejected == ["u-t1-1"]
+    assert (row(state, "t1")["description"], row(state, "t1").get("pending_scope", [])) == ("first scope", [])
+    assert any("description cannot be cleared" in warning for warning in state["_meta"]["warnings"])
+
+
+def drop_held(by: str, kept: int) -> tuple[list[str], list[str]]:
+    """The refused writes and the texts still held once ``by`` sent the held list with only its last pieces."""
+    claim_in_pr()
+    update("t1", {"description": "first piece"})
+    first, _ = update("t1", {"description": "second piece"})
+    pieces = row(first, "t1")["pending_scope"]
+    state, rejected = update("t1", {"pending_scope": pieces[len(pieces) - kept :], "awaiting": ""}, by=by)
+    return rejected, [piece["text"] for piece in row(state, "t1")["pending_scope"]]
+
+
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
+@pytest.mark.parametrize("kept", [0, 1])
+def test_an_engineer_takes_no_held_piece_out(kept: int) -> None:
+    assert drop_held(ENGINEER, kept) == (["u-t1-2"], ["first piece", "second piece"])
+
+
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
+@pytest.mark.parametrize("by", ["swarm", MASTER, SLAVE])
+def test_the_swarm_a_master_and_a_slave_take_a_held_piece_out(by: str) -> None:
+    assert drop_held(by, 1) == ([], ["second piece"])
 
 
 def send_held(entries: dict[str, dict[str, str]], by: str) -> dict[str, dict[str, str]]:
