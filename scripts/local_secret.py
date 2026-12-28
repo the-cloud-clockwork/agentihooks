@@ -53,8 +53,10 @@ def refusal(*ports: int) -> str:
     """
     if not configured():
         return ""
-    asked = ports or (mcp_daemon.configured_port(), router_port())
-    return next(filter(None, map(port_owner.foreign, asked)), "")
+    for port in ports or (mcp_daemon.configured_port(), router_port()):
+        if held := port_owner.foreign(port):
+            return held
+    return ""
 
 
 def carried(port: int) -> dict[str, str]:
