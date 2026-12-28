@@ -1,0 +1,10 @@
+{
+  "id": "state-admin-grant-short",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
+  "behaviour": "The login of a state admin that is scoped to swarms names the info of streams and of consumers once each by wildcard, not once for every stream of every swarm, so the grant that each of its routed store requests carries to every message server stays under 20000 bytes for two swarms. It covers every stream subject a plain member of the same swarms holds. Of a swarm it does not list and of another member's stop stream it may ask the info and nothing else: it reads no message there, pulls from no consumer and confirms nothing.",
+  "seam": "scripts.hive.nats_grant.member_claims and mint",
+  "tests": [
+    "tests/hive/test_nats_grant.py::test_a_state_admin_s_grant_names_info_once_and_opens_nothing_else"
+  ]
+}
