@@ -65,8 +65,14 @@ def fresh(home: Path, code: str, *argv: str) -> str:
         capture_output=True,
         text=True,
         timeout=SECONDS,
-        check=True,
+        check=False,
     )
+    if done.returncode:
+        from hooks.secrets import redact
+
+        stdout = redact(done.stdout, mode="strict")[-2048:]
+        stderr = redact(done.stderr, mode="strict")[-2048:]
+        raise AssertionError(f"Child interpreter exited with {done.returncode}\nstdout:\n{stdout}\nstderr:\n{stderr}")
     return done.stdout
 
 
