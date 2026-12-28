@@ -257,6 +257,7 @@ def test_a_claim_line_names_the_store_requests_of_each_step_and_those_made_one_a
         return read(*args, **fields)
 
     monkeypatch.setattr(rig.ledger, "task", read_task)
+    monkeypatch.setattr(rig.admitter, "_lists_ahead", Mock())
 
     assert rig.admitter.admit(SLUG, ask()) is not None
 
