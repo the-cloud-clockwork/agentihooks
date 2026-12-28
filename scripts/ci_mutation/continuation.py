@@ -2,7 +2,7 @@ import json
 from collections import defaultdict
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 REPORT_SECONDS = 60.0
 
@@ -11,7 +11,7 @@ def completed(root: Path) -> set[str]:
     from scripts.ci_mutation.kept import PLAN, SETTLED
 
     path = root / PLAN
-    rows = json.loads(path.read_text()).get("rows", {}) if path.is_file() else {}
+    rows: dict[str, list[dict[str, Any]]] = json.loads(path.read_text()).get("rows", {}) if path.is_file() else {}
     return {row["name"] for found in rows.values() for row in found if row["status"] in SETTLED}
 
 
@@ -40,8 +40,9 @@ def retained(
                 found[row["name"]].append(row)
     rows: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for name, entry in expected.items():
+        result: dict[str, Any]
         units = found[name]
-        if len(units) == entry["units"] and all(row["status"] in SETTLED for row in units):
+        if entry["units"] > 0 and len(units) == entry["units"] and all(row["status"] in SETTLED for row in units):
             result = whole_row(units)
         else:
             result = {"name": name, "status": "not checked", "pending": True, "lines": [], "fingerprint": ""}
@@ -50,9 +51,37 @@ def retained(
 
 
 def bounded(plan: dict[str, Any], budget: float) -> dict[str, Any]:
-    from scripts.ci_mutation.plan import shard_capacity
+    from scripts.ci_mutation.measured import assign_units, files_together
+    from scripts.ci_mutation.plan import MAX_SHARD_CEILING, shard_capacity
 
     room = max(0.0, shard_capacity(plan["workers"], budget - REPORT_SECONDS))
+    active: dict[str, float] = {name: cost for name, cost in plan["costs"].items() if plan["assignments"][name] != []}
+    unit_costs: dict[str, list[float]] = {
+        name: found for name, found in plan.get("unit_costs", {}).items() if name in active
+    }
+    if plan.get("by_file") and room > 0 and max(plan["shard_worker_seconds"]) > room:
+        items: list[tuple[float, str, int | None]] = [
+            (cost, name, None) for name, cost in active.items() if name not in unit_costs
+        ]
+        items += [(cost, name, position) for name, found in unit_costs.items() for position, cost in enumerate(found)]
+        idle: dict[str, list[int]] = {name: [] for name, owner in plan["assignments"].items() if owner == []}
+        for count in range(plan["shards"], MAX_SHARD_CEILING + 1):
+            placed, loads = assign_units(items, unit_costs, count)
+            if max(loads) <= room:
+                packed = files_together(
+                    {
+                        **plan,
+                        "shards": count,
+                        "assignments": placed,
+                        "costs": active,
+                        "unit_costs": unit_costs,
+                        "shard_worker_seconds": loads,
+                        "estimated_worker_seconds": sum(active.values()),
+                    },
+                    budget - REPORT_SECONDS,
+                )
+                plan = {**packed, "assignments": {**idle, **packed["assignments"]}}
+                break
     loads = [0.0] * plan["shards"]
     assignments: dict[str, Any] = {}
     chosen: set[str] = set()
@@ -62,7 +91,7 @@ def bounded(plan: dict[str, Any], budget: float) -> dict[str, Any]:
         if owner == []:
             assignments[name] = []
             continue
-        owners = owner if isinstance(owner, list) else [owner]
+        owners: list[int] = cast("list[int]", owner) if isinstance(owner, list) else [owner]
         costs = units.get(name, [plan["costs"][name]])
         added = list(loads)
         for index, cost in zip(owners, costs, strict=True):

@@ -453,13 +453,20 @@ def module(path: str) -> str:
 
 
 def planned(report: Report, plan: Mapping[str, Any] | None) -> Report:
+    from typing import cast
+
     if plan is None or "keys" not in report:
         return {}
+    if "expected" not in report:
+        owed = Counter[str]()
+        for name, owner in plan["assignments"].items():
+            owed[name.rpartition(".")[0]] += len(cast("list[int]", owner)) if isinstance(owner, list) else 1
+        return {"planned": {**{path: owed[module(path)] for path in report["keys"]}, **report["planned"]}}
     paths = {module(path): path for path in report["keys"]}
     expected = dict(report.get("expected", {}))
     for name, owner in plan["assignments"].items():
         if (path := paths.get(name.rpartition(".")[0])) is not None:
-            expected[name] = {"path": path, "units": len(owner) if isinstance(owner, list) and owner else 1}
+            expected[name] = {"path": path, "units": len(cast("list[int]", owner)) if isinstance(owner, list) else 1}
     owed = Counter[str]()
     for entry in expected.values():
         owed[entry["path"]] += entry["units"]

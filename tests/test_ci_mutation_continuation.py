@@ -1,5 +1,6 @@
 import io
 import json
+import warnings
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,13 @@ def archive(entries: dict[str, Any]) -> bytes:
     with zipfile.ZipFile(output, "w") as packed:
         packed.writestr(kept.RECORD, json.dumps(entries))
     return output.getvalue()
+
+
+def record_evidence(request: pytest.FixtureRequest, name: str, values: dict[str, Any]) -> None:
+    request.node.user_properties.append((name, json.dumps(values)))
+    with warnings.catch_warnings():
+        warnings.simplefilter("always", pytest.PytestWarning)
+        warnings.warn(json.dumps({name: values}), pytest.PytestWarning, stacklevel=2)
 
 
 @pytest.mark.feature("mutation-gate-keeps-results")
@@ -97,7 +105,7 @@ def test_partial_artifacts_union_without_losing_a_finished_mutant() -> None:
 def test_one_missing_statistics_part_and_shard_resume_only_missing_mutants(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> None:
-    from scripts.ci_mutation import continuation, measured, merge, selection, stats
+    from scripts.ci_mutation import continuation, measured, merge, plan, selection, stats
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("mutmut.configuration._config", None)
@@ -115,51 +123,73 @@ def test_one_missing_statistics_part_and_shard_resume_only_missing_mutants(
     left = measured.LeftOut()
     names = measured.graded_names(tmp_path, scope, [], gone, left)
     assert left.lost == {"scripts.a": [1]}
-    b = sorted(name for name in names if name.startswith("scripts.b."))
-    c = sorted(name for name in names if name.startswith("scripts.c."))
-    assert b and len(c) > 1
-    expected = {
-        name: {"path": path, "units": 1} for path, group in zip(paths[1:], [b, c], strict=True) for name in group
+    assert {name.rpartition(".")[0] for name in names} == {"scripts.b", "scripts.c"}
+    all_names = measured.graded_names(tmp_path, scope, [], {}, measured.LeftOut())
+    groups = {
+        path: sorted(name for name in all_names if name.rpartition(".")[0] == kept.module(path)) for path in paths
     }
+    assert groups[paths[1]] and len(groups[paths[2]]) > 1
+    wanted = {path: f"{kept.EXACT}{path}" for path in paths}
     report: dict[str, Any] = {
-        "keys": {path: f"{kept.EXACT}{path}" for path in paths[1:]},
-        "planned": {paths[1]: len(b), paths[2]: len(c)},
-        "expected": expected,
+        "keys": wanted,
+        "planned": {path: len(group) for path, group in groups.items()},
+        "expected": {name: {"path": path, "units": 1} for path, group in groups.items() for name in group},
         "files": [],
-        "not_mutated": [],
-        "failed": False,
-        "graded": [{"path": paths[1], "rows": [row(name) for name in b]}, {"path": paths[2], "rows": [row(c[0])]}],
+        "not_mutated": [{"path": paths[0], "reason": "missing statistics"}],
+        "failed": True,
+        "graded": [
+            {"path": paths[1], "rows": [row(name) for name in groups[paths[1]]]},
+            {"path": paths[2], "rows": [row(groups[paths[2]][0])]},
+        ],
     }
     reports = tmp_path / "reports"
     (reports / "mutation-report-0").mkdir(parents=True)
     (reports / "mutation-report-0/report.json").write_text(json.dumps(report))
     output = tmp_path / "joined"
     assert merge.main([str(reports), "--shards", "2", "--output", str(output)]) == 1
-    stored = json.loads((output / kept.RECORD).read_text())
-    assert kept.settled(stored[report["keys"][paths[1]]]["rows"])
-    assert not kept.settled(stored[report["keys"][paths[2]]]["rows"])
     store: dict[str, list[dict[str, Any]]] = {}
-    kept.merge_record(store, archive(stored))
-    held = {path: store[key] for path, key in report["keys"].items()}
-    kept.write_plan(tmp_path, report["keys"], held, [paths[2]])
-    finished = continuation.completed(tmp_path)
-    assert finished == {*b, c[0]}
-    todo = kept.take(tmp_path, {path: {2} for path in paths[1:]}, 0, None)
-    assert set(todo.todo) == {paths[2]}
+    kept.merge_record(store, archive(json.loads((output / kept.RECORD).read_text())))
+    held = {path: store[key] for path, key in wanted.items()}
+    assert kept.settled(held[paths[1]])
+    assert not kept.settled(held[paths[0]]) and not kept.settled(held[paths[2]])
+    stats.write_part(folder / "part-1.json", "key", (1, 2), [], "split", divided)
+    assert stats.lost_parts(folder) == {}
+    monkeypatch.setattr(kept, "keys", lambda *args: wanted)
+    monkeypatch.setattr(kept, "load", lambda *args: held)
+    monkeypatch.setattr(plan, "file_seconds", lambda root, tests: dict.fromkeys(tests, 1.0))
+    rounds = []
+    reused = len(groups[paths[1]]) + 1
+    for target in (paths[0], paths[2]):
+        chosen = {path: list(tests) for path, (_, tests) in scope.items()}
+        plan.plan_rest(tmp_path, "repository", {path: {2} for path in paths}, chosen, dict.fromkeys(paths, []), {})
+        assert {path for path, tests in chosen.items() if tests} == {target}
+        finished = continuation.completed(tmp_path)
 
-    def collect(*, mutant_names: Any) -> tuple[list[Any], dict[str, Any]]:
-        return [(None, name, None) for name in names], {}
+        def collect(*, mutant_names: Any) -> tuple[list[Any], dict[str, Any]]:
+            return [(None, name, None) for name in groups[target]], {}
 
-    missing, _ = selection.shard_collector(collect, (0, 1), finished)(mutant_names=None)
-    assert {name for _, name, _ in missing} == set(c[1:])
-    counts = {
-        "lost_statistics_parts": 1,
-        "lost_shards": 1,
-        "retained_mutants": len(finished),
-        "next_run_mutants": len(missing),
-    }
-    request.node.user_properties.append(("recovery_counts", json.dumps(counts)))
-    print(json.dumps(counts))
+        missing, _ = selection.shard_collector(collect, (0, 1), finished)(mutant_names=None)
+        expected = set(groups[target]) - finished
+        assert {name for _, name, _ in missing} == expected
+        assert measured.graded_names(tmp_path, {target: scope[target]}, [], {}, measured.LeftOut()) == sorted(expected)
+        rounds.append(len(missing))
+        kept.merge_record(
+            store, archive({wanted[target]: {"path": target, "rows": [row(name) for name in groups[target]]}})
+        )
+        held[target] = store[wanted[target]]
+    assert sum(rounds) == len(all_names) - reused
+    assert all(kept.settled(found) for found in held.values())
+    record_evidence(
+        request,
+        "recovery_counts",
+        {
+            "lost_statistics_parts": 1,
+            "lost_shards": 1,
+            "retained_mutants": reused,
+            "next_gate_mutants": rounds[0],
+            "following_gate_mutants": rounds[1],
+        },
+    )
 
 
 @pytest.mark.feature("mutation-gate-keeps-results")
@@ -234,8 +264,7 @@ def test_deadline_recovery_times_a_real_report_with_a_full_shard_of_mutants(
         "report_seconds": measured["seconds"],
         "report_bytes": (work / "results.json").stat().st_size,
     }
-    request.node.user_properties.append(("recovery_report", json.dumps(evidence)))
-    print(json.dumps(evidence))
+    record_evidence(request, "recovery_report", evidence)
 
 
 @pytest.mark.feature("mutation-gate-keeps-results")

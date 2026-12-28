@@ -158,7 +158,12 @@ def test_the_report_names_the_lost_job_and_the_graded_files_and_stays_red(
     printed = capsys.readouterr().out
     assert "Mutation files graded beside those left out: scripts/a.py, scripts/c.py\n" in printed
     stored = json.loads((gate.root / "gate-1/kept.json").read_text())
-    assert {entry["path"] for entry in stored.values()} == {"scripts/a.py", "scripts/c.py"}
+    assert {entry["path"] for entry in stored.values() if kept.settled(entry["rows"])} == {
+        "scripts/a.py",
+        "scripts/c.py",
+    }
+    pending = next(entry for entry in stored.values() if entry["path"] == "scripts/b.py")
+    assert pending["partial"] and all(row["status"] == "not checked" for row in pending["rows"])
     assert runner.named_by_plan(SharedStats(gate.root / "stats", "head")) == {"scripts.b": told}
 
 

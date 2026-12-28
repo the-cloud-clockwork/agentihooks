@@ -525,7 +525,13 @@ def record_shard_measurement(
             for status, count in file["counts"].items()
             if status != "not checked"
         )
-        + sum(row["status"] != "not checked" for entry in report.get("units", []) for row in entry["rows"]),
+        + sum(row["status"] != "not checked" for entry in report.get("units", []) for row in entry["rows"])
+        + sum(
+            row["status"] != "not checked"
+            for entry in report.get("graded", [])
+            if entry["path"] not in {file["path"] for file in report["files"]}
+            for row in entry["rows"]
+        ),
     )
     exhausted = any(entry["reason"] == "over budget" for entry in report["not_mutated"])
     report["shard"] = {
@@ -632,8 +638,9 @@ def run_gate(
             report["not_mutated"].append({"path": path, "reason": reasons[path]})
             print(f"{path}: not mutated, {reasons[path]}", flush=True)
             report["failed"] = True
-            if path not in rows:
-                continue
+            if rows.get(path):
+                grade_shard_rows(report, path, rows[path], lines, cleared, split)
+            continue
         result = grade_shard_rows(report, path, rows[path], lines, cleared, split)
         report["files"].append(result)
         print(json.dumps(result) if path in selected else f"{path}: {kept.note(report, path)}", flush=True)

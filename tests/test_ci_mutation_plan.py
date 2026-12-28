@@ -1107,7 +1107,9 @@ def test_every_consumer_uses_the_same_measured_assignment(tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize("reason", ["", "over budget"])
-def test_reports_distinguish_complete_survivor_grades_from_budget_exhaustion(tmp_path, monkeypatch, reason):
+def test_reports_distinguish_complete_survivor_grades_from_budget_exhaustion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
     from scripts.ci_mutation.runner import run_gate
     from scripts.ci_mutation.stats import SharedStats
 
@@ -1125,7 +1127,7 @@ def test_reports_distinguish_complete_survivor_grades_from_budget_exhaustion(tmp
     assert report["failed"] is True
     assert report["shard"]["budget_seconds"] == 1080
     assert report["shard"]["expected"] == 1
-    assert report["shard"]["graded"] == (0 if reason else 1)
+    assert report["shard"]["graded"] == 1
     assert report["shard"]["complete"] is (not bool(reason))
     assert report["shard"]["budget_exhausted"] is bool(reason)
     assert report["shard"]["estimated_worker_seconds"] == 10

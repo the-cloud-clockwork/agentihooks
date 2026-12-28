@@ -233,7 +233,8 @@ def test_a_plan_the_early_stage_left_too_little_time_leaves_files_and_keeps_ever
     assert found["left"] == ["scripts.c"]
     assert measured.budget_overrun(found, plan.SHARD_BUDGET - 360.0) == ""
     assert found["assignments"].keys() == early["assignments"].keys()
-    assert found["assignments"]["scripts.c.x_f__mutmut_1"] == found["assignments"]["scripts.c.x_h__mutmut_1"] == []
+    assert found["assignments"]["scripts.c.x_h__mutmut_1"] == []
+    assert found["assignments"]["scripts.c.x_f__mutmut_1"] != []
     assert probe_results(found) == (early["probe"]["results"], 360.0)
 
 
@@ -248,7 +249,12 @@ def test_a_file_the_measured_plan_left_is_named_for_the_next_gate_and_keeps_no_r
     assert report["not_mutated"] == [{"path": "scripts/b.py", "reason": kept.LEFT}]
     assert sorted(entry["path"] for entry in report["files"]) == ["scripts/a.py", "scripts/c.py"]
     record = json.loads((gate.root / "gate-1/kept.json").read_text())
-    assert sorted(entry["path"] for entry in record.values()) == ["scripts/a.py", "scripts/c.py"]
+    assert sorted(entry["path"] for entry in record.values() if kept.settled(entry["rows"])) == [
+        "scripts/a.py",
+        "scripts/c.py",
+    ]
+    pending = next(entry for entry in record.values() if entry["path"] == "scripts/b.py")
+    assert pending["partial"] and all(row["status"] == "not checked" for row in pending["rows"])
 
 
 @pytest.mark.parametrize(
