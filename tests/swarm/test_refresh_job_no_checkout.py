@@ -17,6 +17,7 @@ from scripts.swarm.store import RedisStore, SwarmConfig
 CI_SPEED_READ = True
 NOW_MS = int(datetime(2026, 12, 24, 12, 0, tzinfo=UTC).timestamp() * 1000)
 FLAKY = "tests/swarm/test_page.py::test_reload"
+GITHUB_STEPS = ("ci speed", "defects", "flakes")
 GH = """
 import io, json, os, sys, zipfile
 
@@ -102,8 +103,8 @@ def test_the_job_reads_speed_overruns_and_flaky_tests_with_no_checkout_folder(
 
 @pytest.mark.feature("refresh-job-no-checkout")
 @pytest.mark.parametrize("remote", ["git@github.com:o/r.git", "git@gitlab.com:o/r.git"])
-def test_a_swarm_with_no_stored_origin_reads_by_its_checkout_origin_else_by_its_path(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, remote: str
+def test_a_swarm_with_no_stored_origin_reads_by_its_checkout_origin_and_never_by_its_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], remote: str
 ) -> None:
     from tests.store_double import StoreDouble
 
@@ -112,6 +113,7 @@ def test_a_swarm_with_no_stored_origin_reads_by_its_checkout_origin_else_by_its_
     store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", str(tmp_path), 2, 1))
     seen: list[str] = []
+    others: list[str] = []
 
     def refresh(slug: str, config: SwarmConfig, *rest: object) -> list[str]:
         seen.append(config.repo)
@@ -119,9 +121,16 @@ def test_a_swarm_with_no_stored_origin_reads_by_its_checkout_origin_else_by_its_
 
     for module in (ci_speed, defects, flakes):
         monkeypatch.setattr(module, "refresh", refresh)
-    for step in refresh_job.refreshes(store, "sw", cast(Any, Ledger()), NOW_MS)[1:4]:
-        step()
-    assert seen == ["o/r" if "github" in remote else str(tmp_path)] * 3
+    for name, module in {"queue": queue_priority, "langfuse": langfuse, "grafana": grafana_alerts}.items():
+        monkeypatch.setattr(module, "refresh", lambda *args, name=name: others.append(name) or [])
+    for step in refresh_job.refreshes(store, "sw", cast(Any, Ledger()), NOW_MS):
+        assert step() == []
+    named = "github" in remote
+    assert seen == (["o/r"] * 3 if named else [])
+    assert others == ["queue", "langfuse", "grafana"]
+    said = [line for line in capsys.readouterr().err.splitlines() if "names no GitHub repository" in line]
+    skipped = [f"sw: step {name} skipped: {tmp_path} names no GitHub repository" for name in GITHUB_STEPS]
+    assert said == ([] if named else skipped)
 
 
 @pytest.mark.feature("lab-flakes-reach-tick-budget")
@@ -131,7 +140,7 @@ def test_the_flake_step_reads_the_lab_its_swarm_names_with_the_token_of_this_hos
     from tests.store_double import StoreDouble
 
     store = RedisStore(StoreDouble())
-    store.create(SwarmConfig("sw", str(tmp_path), 2, 1, lab_url="http://lab:8800"))
+    store.create(SwarmConfig("sw", str(tmp_path), 2, 1, lab_url="http://lab:8800", repo_origin="github.com/o/r"))
     asked: list[tuple[str, bool]] = []
 
     def rows(url: str, environ: Mapping[str, str]) -> list[dict[str, str]]:

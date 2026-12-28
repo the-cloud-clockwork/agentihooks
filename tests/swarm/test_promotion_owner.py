@@ -68,13 +68,19 @@ class SchemaLedger(LedgerClient):
             return deepcopy(doc)
 
 
+@pytest.fixture(autouse=True)
+def no_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The repository shows no release tag, so a green run announces none and reads GitHub for none."""
+    monkeypatch.setattr(promotion_watch.release_wait, "lookup", lambda _config: ([], ""))
+
+
 @pytest.fixture
 def linked():
     from tests.store_double import StoreDouble
 
     store = RedisStore(StoreDouble())
     for slug in (WATCHED, DOCTOR):
-        store.create(SwarmConfig(slug, "/repo", 1, 1))
+        store.create(SwarmConfig(slug, "/repo", 1, 1, repo_origin="github.com/o/r"))
     store.set_peer(WATCHED, DOCTOR)
     store.set_peer(DOCTOR, WATCHED)
     return store, SchemaLedger((WATCHED, DOCTOR))
@@ -247,7 +253,7 @@ def test_concurrent_linked_observers_share_one_intake_and_retry_after_lock_conte
 def test_independent_repositories_each_retain_their_own_failed_check_intake(linked):
     store, ledger = linked
     other = "other-owner"
-    store.create(SwarmConfig(other, "/other-repo", 1, 1))
+    store.create(SwarmConfig(other, "/other-repo", 1, 1, repo_origin="github.com/o/other"))
     ledger.docs[other] = new_ledger.build_doc({"title": "Other promotion"}, "swarm")
     observe(store, ledger, WATCHED)
     observe(store, ledger, other)
@@ -279,7 +285,7 @@ def test_initial_owner_prefers_the_watched_swarm_even_when_its_doctor_sorts_firs
     doctor = doctor_slug(watched)
     assert doctor < watched
     for slug in (watched, doctor):
-        store.create(SwarmConfig(slug, "/repo", 1, 1))
+        store.create(SwarmConfig(slug, "/repo", 1, 1, repo_origin="github.com/o/r"))
     store.set_peer(watched, doctor)
     store.set_peer(doctor, watched)
     ledger = SchemaLedger((watched, doctor))
@@ -460,8 +466,8 @@ def test_only_doctors_remaining_elect_one_stable_owner_instead_of_the_current_ob
     watchers = ("a-watch", "z-watch")
     doctors = tuple(doctor_slug(watched) for watched in watchers)
     for watched, doctor in zip(watchers, doctors, strict=True):
-        store.create(SwarmConfig(watched, "/repo", 1, 1, state="stopped"))
-        store.create(SwarmConfig(doctor, "/repo", 1, 1))
+        store.create(SwarmConfig(watched, "/repo", 1, 1, repo_origin="github.com/o/r", state="stopped"))
+        store.create(SwarmConfig(doctor, "/repo", 1, 1, repo_origin="github.com/o/r"))
         store.set_peer(doctor, watched)
         store.set_peer(watched, doctor)
     ledger = SchemaLedger((*watchers, *doctors))
@@ -477,7 +483,7 @@ def test_proof_swarm_cannot_own_intake_that_it_is_exempt_from_running(linked):
     store.remove(DOCTOR)
     proof, watched = "proof-323133-cxc9-1", "z-watch"
     for slug in (proof, watched):
-        store.create(SwarmConfig(slug, "/repo", 1, 1))
+        store.create(SwarmConfig(slug, "/repo", 1, 1, repo_origin="github.com/o/r"))
     ledger = SchemaLedger((proof, watched))
     observe(store, ledger, proof)
     observe(store, ledger, watched)

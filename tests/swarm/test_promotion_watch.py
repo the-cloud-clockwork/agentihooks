@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 import yaml
@@ -123,9 +123,15 @@ def store():
     return RedisStore(StoreDouble())
 
 
+def named() -> dict[str, str]:
+    """The environment that points a gh read at the repository by its name."""
+    return {**os.environ, "GH_REPO": "o/r"}
+
+
 def refresh(store, ledger, run, now=NOW):
-    config = SimpleNamespace(repo="/repo", repo_origin="")
-    return promotion_watch.refresh(SLUG, config, store, ledger, ledger.doc(), now, run)
+    config = SimpleNamespace(repo="/repo", repo_origin="github.com/o/r")
+    with patch.object(release_wait, "lookup", return_value=([], "")):
+        return promotion_watch.refresh(SLUG, config, store, ledger, ledger.doc(), now, run)
 
 
 def filed(store):
@@ -149,7 +155,7 @@ def sonar_run(message, extra_jobs=(), extra_steps=()):
     found = [sonar, {"name": "Gate — Required", "conclusion": "failure"}, *extra_jobs]
 
     def run(argv, **kwargs):
-        assert kwargs["cwd"] == "/repo"
+        assert kwargs["env"] == named()
         if "/annotations" in argv[2]:
             assert argv == [
                 "gh",
@@ -297,7 +303,7 @@ def test_the_watch_of_a_registered_swarm_uses_the_pass_document_without_a_ledger
 def test_a_red_run_files_one_urgent_ci_task_per_failed_job_with_run_and_sha(store):
     calls, ledger = [], Ledger()
     actions = refresh(store, ledger, gh([RED], JOBS, calls))
-    kwargs = {"cwd": "/repo", "capture_output": True, "text": True, "check": True, "timeout": 60}
+    kwargs = {"env": named(), "capture_output": True, "text": True, "check": True, "timeout": 60}
     assert calls == [
         (["gh", "api", RUNS, "--jq", promotion_watch.dev_red.JQ], kwargs),
         (["gh", "api", GREEN_RUNS, "--jq", promotion_watch.dev_red.JQ], kwargs),
@@ -397,7 +403,7 @@ PASSED = [{"name": "helm-kind", "conclusion": "success"}, {"name": "unit (3.11, 
 def test_an_older_red_run_files_nothing_for_checks_a_newer_run_containing_its_head_already_passed(store, newer):
     calls, ledger = [], Ledger()
     actions = refresh(store, ledger, history(newer, {900: JOBS, 902: PASSED}, calls=calls))
-    kwargs = {"cwd": "/repo", "capture_output": True, "text": True, "check": True, "timeout": 60}
+    kwargs = {"env": named(), "capture_output": True, "text": True, "check": True, "timeout": 60}
     compare = f"repos/{{owner}}/{{repo}}/compare/{SHA}...{NEWER['head_sha']}"
     assert (["gh", "api", compare, "--jq", "{status} | @json"], kwargs) in calls
     jobs = "repos/{owner}/{repo}/actions/runs/902/jobs?per_page=50"
@@ -635,7 +641,7 @@ def test_a_former_owner_closed_alert_for_the_run_holds_it_too(store, monkeypatch
 @pytest.mark.parametrize("slug", ["proof-323133-cxc9-1", "proof-ed3ec8-t12-3"])
 def test_a_proof_swarm_never_reads_promotion_runs_or_files_fixers(store, slug):
     calls, ledger = [], Ledger()
-    config = SimpleNamespace(repo="/repo", repo_origin="")
+    config = SimpleNamespace(repo="/repo", repo_origin="github.com/o/r")
     actions = promotion_watch.refresh(slug, config, store, ledger, ledger.doc(), NOW, gh([RED], JOBS, calls))
     assert (actions, calls, ledger.added, ledger.raised) == ([], [], [], [])
     assert store.redis.keys("*") == []
@@ -643,7 +649,7 @@ def test_a_proof_swarm_never_reads_promotion_runs_or_files_fixers(store, slug):
 
 def test_a_slug_that_only_resembles_a_proof_swarm_still_files_fixers(store):
     calls, ledger = [], Ledger()
-    config = SimpleNamespace(repo="/repo", repo_origin="")
+    config = SimpleNamespace(repo="/repo", repo_origin="github.com/o/r")
     promotion_watch.refresh("proof-323133-cxc9", config, store, ledger, ledger.doc(), NOW, gh([RED], JOBS, calls))
     assert calls and ledger.added
 
@@ -843,7 +849,8 @@ def test_the_room_of_a_pass_is_shared_with_the_ledger_of_a_former_owner(
     watch: Any = promotion_watch
     monkeypatch.setattr(watch.promotion_owner, "history", lambda *_args: {SLUG, "former"})
     monkeypatch.setattr(watch, "pass_state", lambda _ledger, _slug: {"tasks": ledger.tasks[30:]})
-    config = SimpleNamespace(repo="/repo", repo_origin="")
+    monkeypatch.setattr(release_wait, "lookup", lambda _config: ([], ""))
+    config = SimpleNamespace(repo="/repo", repo_origin="github.com/o/r")
     closed: list[int] = []
     for at in (1, 2):
         own = {"tasks": ledger.tasks[:30]}
@@ -904,6 +911,20 @@ def test_a_failed_read_skips_the_pass_and_leaves_the_run_unhandled(store, capsys
     assert capsys.readouterr().err == "promotion watch skipped, reading dev gate runs failed: gh: rate limited\n"
 
 
+@pytest.mark.feature("repository-name-one-place")
+def test_a_swarm_that_names_no_github_repository_is_said_so_and_never_read_by_its_folder(
+    store: RedisStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[Any] = []
+    ledger: Any = Ledger()
+    config: Any = SimpleNamespace(repo="/repo", repo_origin="")
+    actions = promotion_watch.refresh(SLUG, config, store, ledger, ledger.doc(), NOW, gh([RED], JOBS, calls))
+    assert (actions, calls, ledger.added, ledger.raised) == ([], [], [], [])
+    assert store.redis.get(promotion_watch.key(SLUG, "seen")) is None
+    said = "promotion watch skipped, reading dev gate runs failed: /repo names no GitHub repository\n"
+    assert capsys.readouterr().err == said
+
+
 def test_a_ledger_refusal_leaves_the_run_unhandled_for_the_next_pass(store):
     ledger = Ledger()
 
@@ -937,8 +958,9 @@ def test_the_tick_hands_the_watch_its_ledger_state_and_clock(store, monkeypatch)
     assert "watched" in actions
 
 
-def test_a_ledger_without_task_or_alert_lists_still_files_and_closes(store):
-    config = SimpleNamespace(repo="/repo", repo_origin="")
+def test_a_ledger_without_task_or_alert_lists_still_files_and_closes(store, monkeypatch):
+    monkeypatch.setattr(release_wait, "lookup", lambda config: ([], ""))
+    config = SimpleNamespace(repo="/repo", repo_origin="github.com/o/r")
     red = promotion_watch.refresh(SLUG, config, store, Ledger(), {}, NOW, gh([RED], JOBS))
     assert red[-2] == "raised the promotion alert for dev gate run 900"
     green = promotion_watch.refresh(SLUG, config, store, Ledger(), {}, NOW * 2, gh([GREEN]))
@@ -1660,7 +1682,7 @@ def recorded_test_failure(
                 f"repos/{{owner}}/{{repo}}/actions/jobs/{job_id}/logs",
                 "--allow-escape-sequences",
             ]
-            assert kwargs == {"cwd": "/repo", "capture_output": True, "text": True, "check": True, "timeout": 60}
+            assert kwargs == {"env": named(), "capture_output": True, "text": True, "check": True, "timeout": 60}
             output = "\n".join(f"2026-10-20T12:47:13Z FAILED {test} - AssertionError: failure" for test in tests)
             return subprocess.CompletedProcess(argv, 0, output, "")
         if "/annotations" in argv[2]:

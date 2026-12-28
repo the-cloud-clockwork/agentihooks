@@ -1,0 +1,17 @@
+{
+  "id": "repository-name-one-place",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-repository-name-one-helper",
+  "behaviour": "The swarm reads GitHub by the repository name of its settings, else of its checkout's origin remote; a swarm neither names is said so and is never read by its checkout folder, and no module in scripts holds a second fallback to that folder.",
+  "seam": "scripts.swarm.release_wait.named_repository and a walk of scripts",
+  "tests": [
+    "tests/swarm/test_repository_name_one_place.py::test_no_module_falls_back_from_the_repository_name_to_the_checkout_folder",
+    "tests/swarm/test_repository_name_one_place.py::test_a_planted_copy_is_named",
+    "tests/swarm/test_repository_name_one_place.py::test_a_lookup_or_a_folder_label_alone_is_no_copy",
+    "tests/swarm/test_release_wait.py::test_a_stored_github_origin_names_the_repository_with_no_checkout",
+    "tests/swarm/test_release_wait.py::test_git_names_the_repository_of_a_short_form_remote_or_a_subfolder",
+    "tests/swarm/test_release_wait.py::test_a_swarm_no_place_names_is_said_so_and_not_named_after_its_folder",
+    "tests/swarm/test_dev_push_watch.py::test_a_swarm_that_names_no_github_repository_is_said_so_and_never_read_by_its_folder",
+    "tests/swarm/test_promotion_watch.py::test_a_swarm_that_names_no_github_repository_is_said_so_and_never_read_by_its_folder"
+  ]
+}

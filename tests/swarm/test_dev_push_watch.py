@@ -144,14 +144,27 @@ class Swarm:
         return [item.text for item in InboxStore(self.store.redis).inbox(address)]
 
 
-def _no_repository(_: SwarmConfig) -> str:
-    return ""
+def _repository(_: SwarmConfig) -> str:
+    return "o/r"
 
 
 @pytest.fixture
 def swarm(monkeypatch: pytest.MonkeyPatch) -> Swarm:
-    monkeypatch.setattr(watch.release_wait, "repository", _no_repository)
+    monkeypatch.setattr(watch.release_wait, "repository", _repository)
     return Swarm()
+
+
+@pytest.mark.feature("repository-name-one-place")
+def test_a_swarm_that_names_no_github_repository_is_said_so_and_never_read_by_its_folder(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    unnamed = Swarm()
+    unnamed.lander("a", "t-one")
+    unnamed.github.round(900, {7: TYPE_LOG})
+    assert unnamed.refresh() == []
+    assert unnamed.github.asked == []
+    said = "dev push watch skipped, reading Dev push runs failed: /repo names no GitHub repository\n"
+    assert capsys.readouterr().err == said
 
 
 @pytest.mark.feature("dev-push-red-round-tells-its-landers")
