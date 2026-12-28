@@ -172,7 +172,7 @@ def build_parser() -> argparse.ArgumentParser:
     landing = done.add_mutually_exclusive_group()
     landing.add_argument("--pr", default="")
     landing.add_argument("--commit", default="", help="GitHub link of the commit on dev that landed the task directly")
-    for key in ledger_kinds.PROOF_KEYS:
+    for key in (key for key in ledger_kinds.PROOF_KEYS if key != "judged_by"):
         done.add_argument("--" + key.replace("_", "-"), dest=f"proof_{key}", default="")
     block = sub.add_parser("block")
     block.add_argument("note")
