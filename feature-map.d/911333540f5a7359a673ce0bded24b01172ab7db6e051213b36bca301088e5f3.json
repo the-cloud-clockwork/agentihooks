@@ -95,6 +95,7 @@
     "tests/drills/test_work_snapshot_requests.py::test_a_key_deleted_during_a_read_of_many_is_left_out",
     "tests/drills/test_work_snapshot_requests.py::test_a_listed_key_that_a_read_of_many_never_answers_fails_the_capture",
     "tests/drills/test_work_snapshot_requests.py::test_claims_are_read_in_batches",
-    "tests/drills/test_work_snapshot_requests.py::test_a_step_says_when_it_starts_and_how_long_it_took_also_when_it_fails"
+    "tests/drills/test_work_snapshot_requests.py::test_a_step_says_when_it_starts_and_how_long_it_took_also_when_it_fails",
+    "tests/drills/test_work_snapshot_requests.py::test_the_session_check_passes_and_fails_once_a_read_asks_for_each_record"
   ]
 }

@@ -5,6 +5,7 @@ import sys
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
+from itertools import batched
 from typing import Any
 
 from nats.js.errors import APIError, NotFoundError
@@ -39,8 +40,8 @@ FIELDS = (
 )
 LIST_S = 30
 OVERLAP = 1_000
-PAGE = 1_024
 ROUNDS = 3
+RUNS = 8
 SPAN = 4_096
 
 
@@ -141,8 +142,23 @@ async def listed(js: Any, stream: str, wanted: str) -> tuple[dict[str, int], int
 
 
 async def readable(js: Any, stream: str, names: list[str]) -> dict[str, nats_batch.Last]:
-    found = zip(names, await nats_batch.one_by_one(js, stream, names), strict=True)
-    return {name: last for name, last in found if last is not None}
+    """The last message of each of names that holds one, in their order. More than READERS are read in runs of WIDE
+    names, whose messages the server sends without a confirmation, which the hub's login may not give on these streams.
+    A page of a large value is asked for by itself, so what waits for the connection stays far below 64 MiB."""
+    many = len(names) > nats_batch.READERS
+    singly = [name for name in names if not many or "._chunks." in name]
+    found = zip(singly, await nats_batch.one_by_one(js, stream, singly), strict=True)
+    result = {name: last for name, last in found if last is not None}
+    gate = asyncio.Semaphore(RUNS)
+
+    async def run(some: tuple[str, ...]) -> dict[str, nats_batch.Last]:
+        async with gate:
+            return await nats_batch.last_per_subject(js, stream, [*some])
+
+    rest = (name for name in names if many and "._chunks." not in name)
+    for part in await asyncio.gather(*(run(some) for some in batched(rest, nats_batch.WIDE))):
+        result |= part
+    return {name: result[name] for name in names if name in result}
 
 
 async def latest(js: Any, stream: str) -> dict[str, nats_batch.Last]:
@@ -150,9 +166,7 @@ async def latest(js: Any, stream: str) -> dict[str, nats_batch.Last]:
     is read again and then looked up in a new listing: gone, it ended during the read; still listed after every round,
     it is lost."""
     subjects = list((await listed(js, stream, ">"))[0])
-    result: dict[str, nats_batch.Last] = {}
-    for begin in range(0, len(subjects), PAGE):
-        result.update(await readable(js, stream, subjects[begin : begin + PAGE]))
+    result = await readable(js, stream, subjects)
     unread: list[str] = [name for name in subjects if name not in result and "._chunks." not in name]
     for _ in range(ROUNDS):
         if not unread:
@@ -366,11 +380,16 @@ def state_fields(name: str, value: bytes) -> tuple[Record, Record | None]:
 def redis_tasks(redis: Any, swarm: str, tasks: list[Record]) -> tuple[list[Record], Record]:
     prefix = f"{PREFIX}:{swarm}:claim:"
     claims: dict[str, Record] = {}
-    for key in redis.scan_iter(match=prefix + "*"):
-        if key.endswith(":generation"):
-            continue
-        if owner := redis.get(key):
-            claims[key[len(prefix) :]] = {"owner": owner, "generation": int(redis.get(key + ":generation") or 0)}
+    held = (key for key in redis.scan_iter(match=prefix + "*") if not key.endswith(":generation"))
+    for some in batched(held, ROW_BATCH):
+        with redis.pipeline(transaction=False) as pipe:
+            for key in some:
+                pipe.get(key)
+                pipe.get(key + ":generation")
+            answers = pipe.execute()
+        for key, owner, generation in zip(some, answers[::2], answers[1::2], strict=True):
+            if owner:
+                claims[key[len(prefix) :]] = {"owner": owner, "generation": int(generation or 0)}
     indexed = {task["id"]: task for task in tasks}
     result: list[Any] = []
     for key in sorted(indexed.keys() | claims.keys()):

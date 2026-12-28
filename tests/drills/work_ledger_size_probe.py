@@ -17,10 +17,11 @@ import os
 import subprocess
 import sys
 import time
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from itertools import batched
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 import pytest
 
@@ -86,7 +87,13 @@ def with_requests(step):
     finally:
         print(f"{step}: {sent[0] - before} requests", file=sys.stderr, flush=True)
 
+async def singly(js, stream, names):
+    found = zip(names, await work_sources.nats_batch.one_by_one(js, stream, names), strict=True)
+    return {name: last for name, last in found if last is not None}
+
 Client.publish, work_sources.timed = counted, with_requests
+if "PROBE_SINGLY" in os.environ:
+    work_sources.readable = singly
 tasks = json.loads(Path(sys.argv[1]).read_text())
 work_ledger.ledger.resource = lambda *_, **__: tasks
 sys.exit(work_ledger.main(sys.argv[2:]))
@@ -256,6 +263,35 @@ def environment(url: str, home: Path) -> dict[str, str]:
     }
 
 
+def snapshot(url: str, folder: Path, name: str, lines: TextIO, **settings: str) -> tuple[str, Path]:
+    """How a snapshot in a process of its own ended, whose lines go to the report as they come, and its file."""
+    out = folder / f"{name}.json"
+    command = [sys.executable, "-c", RUN, str(folder / "tasks.json"), "snapshot", "--swarm", SWARM, "--out", str(out)]
+    begun = time.monotonic()
+    try:
+        done = subprocess.run(
+            command,
+            env=environment(url, folder) | settings,
+            cwd=Path(__file__).resolve().parents[2],
+            stdout=lines,
+            stderr=lines,
+            timeout=CUT_S,
+            check=False,
+        )
+        ended = f"exit {done.returncode}"
+    except subprocess.TimeoutExpired:
+        ended = "cut"
+    print(f"snapshot {name}: {ended} after {time.monotonic() - begun:.1f} s", file=lines, flush=True)
+    return ended, out
+
+
+def content(path: Path) -> dict[str, Any]:
+    """A snapshot without its moment and without the counters of the records, which each listing moves."""
+    held = json.loads(path.read_text())
+    del held["captured_ms"], held["streams"][f"KV_{BUCKET}"]
+    return held
+
+
 @pytest.mark.wall_clock
 @pytest.mark.timeout(840)
 @pytest.mark.parametrize("part", PARTS)
@@ -267,35 +303,19 @@ def test_the_steps_of_a_snapshot(tmp_path: Path, part: str) -> None:
         for number in range(ASSUMED_TASKS if "registry" in PARTS[part] else 0)
     ]
     (tmp_path / "tasks.json").write_text(json.dumps(tasks))
-    out = tmp_path / "snapshot.json"
     with running(tmp_path / "jetstream", on_disk=True) as url, report.open("w") as lines:
         begun = time.monotonic()
         seed(url, PARTS[part])
         print(f"seeded in {time.monotonic() - begun:.0f} s", file=lines, flush=True)
-        command = [sys.executable, "-c", RUN, str(tmp_path / "tasks.json"), "snapshot", "--swarm", SWARM]
-        begun = time.monotonic()
-        try:
-            done = subprocess.run(
-                [*command, "--out", str(out)],
-                env=environment(url, tmp_path),
-                cwd=Path(__file__).resolve().parents[2],
-                stdout=lines,
-                stderr=lines,
-                timeout=CUT_S,
-                check=False,
-            )
-            ended = f"exit {done.returncode}"
-        except subprocess.TimeoutExpired:
-            ended = "cut"
-        print(f"snapshot: {ended} after {time.monotonic() - begun:.1f} s", file=lines, flush=True)
-    said = report.read_text()
-    print(said)
-    assert ended == "exit 0", said
-    kinds: dict[str, int] = {}
-    for row in json.loads(out.read_text())["work"]:
-        kinds[row["kind"]] = kinds.get(row["kind"], 0) + 1
-    with report.open("a") as lines:
-        print(f"work: {json.dumps(kinds, sort_keys=True)}", file=lines)
+        ended, out = snapshot(url, tmp_path, "waiting", lines)
+        assert ended == "exit 0", report.read_text()
+        again, singly = snapshot(url, tmp_path, "singly", lines, PROBE_SINGLY="1", PROBE_ANSWER_S="0")
+        assert again == "exit 0", report.read_text()
+        found = content(out)
+        same = found == content(singly)
+        kinds = Counter(row["kind"] for row in found["work"])
+        print(f"same records as one request a key: {same}\nwork: {json.dumps(kinds, sort_keys=True)}", file=lines)
+    assert same
     if "state" in PARTS[part]:
         assert kinds["spoke-work"] == STATE["spoke-work"][1]
     if "store" in PARTS[part]:

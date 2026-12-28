@@ -12,6 +12,8 @@ import pytest
 
 from scripts.drills import work_sources
 from scripts.events import nats_batch
+from scripts.feature_checks import snapshot_reads_many
+from scripts.swarm import fresh_proof
 from scripts.swarm.store import PREFIX
 from tests.events.nats_server import running
 
@@ -134,3 +136,12 @@ def test_a_step_says_when_it_starts_and_how_long_it_took_also_when_it_fails(
     assert started == "second source: started"
     assert re.fullmatch(r"first source: \d+\.\d s, \d+\.\d s of processor", first)
     assert re.fullmatch(r"second source: \d+\.\d s, \d+\.\d s of processor", second)
+
+
+@pytest.mark.unit
+@pytest.mark.feature("drill-work-ledger")
+def test_the_session_check_passes_and_fails_once_a_read_asks_for_each_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert fresh_proof.CHECKS["snapshot-reads-many"] is snapshot_reads_many.told
+    assert snapshot_reads_many.told() is True
+    monkeypatch.setattr(nats_batch, "WIDE", 1)
+    assert snapshot_reads_many.told() is False
