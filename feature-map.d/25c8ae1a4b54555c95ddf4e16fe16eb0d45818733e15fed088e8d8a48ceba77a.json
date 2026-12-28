@@ -1,0 +1,19 @@
+{
+  "id": "proof-commands-own-ledger",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-proof-swarm-commands-own-ledger",
+  "behaviour": "Starting, pausing, stopping or restoring a proof swarm by hand works on the ledger folder named in LEDGER_DIR and never on the live ledger the env files or the shell lead to, from the first note of a master to the last notice. A proof that names no folder of its own is refused before anything changes, with the names of the settings and never a value. A restore of a proof whose store is lost reads its kind from the snapshot. A real swarm, a proof the controller made, one made in the shared ledger folder and one that says AGENTIHOOKS_PROOF_LEDGER=served open the live ledger as before, and the services and seat crons of the computer keep the settings of the shell.",
+  "seam": "scripts.swarm.proof_tick.begin and outside, called by scripts.swarm.cli.dispatch, _state, cmd_start and cmd_stop, over scripts.swarm.proof_tick.settle",
+  "tests": [
+    "tests/test_proof_commands_ledger.py::test_a_command_on_a_proof_opens_the_ledger_folder_of_the_proof",
+    "tests/test_proof_commands_ledger.py::test_a_command_on_every_other_swarm_opens_the_live_ledger",
+    "tests/test_proof_commands_ledger.py::test_a_command_on_a_proof_that_names_no_ledger_refuses_and_changes_nothing",
+    "tests/test_proof_commands_ledger.py::test_the_note_of_a_master_that_stops_a_proof_now_goes_to_the_ledger_of_the_proof",
+    "tests/test_proof_commands_ledger.py::test_what_a_command_does_for_the_whole_computer_keeps_the_settings_of_the_shell",
+    "tests/test_proof_commands_ledger.py::test_the_settings_of_the_proof_return_after_the_work_for_the_whole_computer_failed",
+    "tests/test_proof_commands_ledger.py::test_a_restore_of_a_proof_whose_store_is_lost_reads_its_kind_from_the_snapshot",
+    "tests/test_proof_commands_ledger.py::test_a_restore_of_a_lost_proof_that_names_no_ledger_is_refused_and_writes_nothing",
+    "tests/test_proof_commands_ledger.py::test_a_start_of_a_proof_with_no_config_says_why_and_reads_no_ledger",
+    "tests/test_proof_commands_ledger.py::test_a_proof_of_the_controller_is_marked_before_a_step_that_can_fail"
+  ]
+}
