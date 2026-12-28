@@ -456,10 +456,9 @@ def _master_mail_stamp(item: "Item", world: str) -> dict[str, str]:
     return {"id": item.id, "world": world, "digest": hashlib.sha256(json.dumps(content).encode()).hexdigest()}
 
 
-def master_mail_from_occupant(world: "InboxStore", item: "Item") -> bool:
+def master_mail_from_occupant(world: "InboxStore", item: "Item", history: list[dict[str, Any]]) -> bool:
     from scripts.hive import scope
 
-    history = world.seats.history(item.address)
     stamp = _master_mail_stamp(item, world.world)
     if any(entry.get("event") == "mail-moved" and entry.get("detail") == stamp for entry in history):
         return True
@@ -487,16 +486,19 @@ def _move_seat_mail(inbox: "InboxStore", worlds: "_WorldPass", live: list) -> No
 
 def _move_world_mail(world: "InboxStore", candidates: list) -> None:
     quiet = world.quiet([agent.seat for agent, _ in candidates])
+    masters = [agent.seat for agent, _ in candidates if MASTER_SEAT.fullmatch(agent.seat)]
+    histories = world.seats.histories(masters) if masters else {}
     for agent, home in candidates:
         if agent.seat in quiet:
             continue
         where = f"hive {home.world}" if home.world else "the controller"
+        history = histories.get(agent.seat, [])
         for item in world.open_items(agent.seat):
             if (
                 MASTER_SEAT.fullmatch(item.address)
                 and world.world
                 and world.home(item.sender) != world.world
-                and not master_mail_from_occupant(world, item)
+                and not master_mail_from_occupant(world, item, history)
             ):
                 world.withdraw(item.id, BY, FOREIGN_SENDER)
                 continue
@@ -504,11 +506,9 @@ def _move_world_mail(world: "InboxStore", candidates: list) -> None:
                 from scripts.inbox.store import now_ms
 
                 stamp = _master_mail_stamp(item, home.world)
-                if not any(
-                    entry.get("event") == "mail-moved" and entry.get("detail") == stamp
-                    for entry in world.seats.history(item.address)
-                ):
+                if not any(entry.get("event") == "mail-moved" and entry.get("detail") == stamp for entry in history):
                     world.seats.note(item.address, "mail-moved", stamp, now_ms())
+                    history.append({"event": "mail-moved", "detail": stamp})
             world.move_world(item.id, home, BY, f"moved to {where}, where {agent.name} runs {agent.seat}")
 
 

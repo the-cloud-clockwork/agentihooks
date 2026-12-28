@@ -1,4 +1,3 @@
-from dataclasses import replace
 from itertools import product
 from typing import Any, cast
 from unittest.mock import patch
@@ -9,7 +8,7 @@ def _case(hive: str, taken: bool, relay_first: bool, forged: bool, altered: bool
     from scripts.inbox import bus, exits, record_bell, relay
     from scripts.inbox.seats import seat_address
     from scripts.inbox.store import InboxStore
-    from scripts.swarm import fresh_proof
+    from scripts.swarm import fresh_proof, operator_grace
     from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
 
     records = cast(Any, fresh_proof)._LabRecords()
@@ -18,9 +17,8 @@ def _case(hive: str, taken: bool, relay_first: bool, forged: bool, altered: bool
         patch.object(scope, "member", return_value=""),
         patch.object(bus, "publish"),
         patch.object(record_bell, "publish"),
-        patch.object(redis, "scan_iter", return_value=()),
     ):
-        store = RedisStore(redis)
+        store: Any = RedisStore(redis)
         store.create(SwarmConfig("probe", "agentihooks", 1, 0))
         for member in ("m1", "m2"):
             redis.hset(f"{auth.PREFIX}:member:{member}", mapping={"name": member, "ledger": "digest"})
@@ -33,8 +31,8 @@ def _case(hive: str, taken: bool, relay_first: bool, forged: bool, altered: bool
         with patch.object(scope, "member", return_value="m1" if forged else ""):
             line = InboxStore(redis).send("operator", seat, "are you there")
         if taken:
-            InboxStore(redis, world="m1").deliver(line.id, first.name)
-        store.put_agent("probe", replace(first, state="finished"))
+            cast(Any, InboxStore(redis, world="m1")).deliver(line.id, first.name)
+        operator_grace.end(store, "probe", first)
 
         def sweep() -> None:
             cast(Any, exits).sweep(inbox, "probe", store, dict[str, Any])
@@ -50,20 +48,20 @@ def _case(hive: str, taken: bool, relay_first: bool, forged: bool, altered: bool
         store.seats.occupy(seat, successor.name, line.created_at + 1)
         for step in steps:
             step()
-        held = [item.id for item in InboxStore(redis, world=hive).pending_mail(successor.name)]
+        held = [item.id for item in cast(Any, InboxStore(redis, world=hive)).pending_mail(successor.name)]
         if forged or held != [line.id]:
             return held == [] if forged else False
         source = InboxStore(redis, world=hive)
         if altered:
             redis.hset(source.key("item", line.id), "text", "forged replacement")
-        store.put_agent("probe", replace(successor, state="finished"))
+        operator_grace.end(store, "probe", successor)
         destination = "" if hive else "m2"
         third = AgentRecord(store.next_name("probe", MASTER), MASTER, MASTER, seat=seat, hive=destination)
         store.start_execution("probe", third, successor.execution_id)
         store.seats.occupy(seat, third.name, line.created_at + 2)
         for step in steps:
             step()
-        held = [item.id for item in InboxStore(redis, world=destination).pending_mail(third.name)]
+        held = [item.id for item in cast(Any, InboxStore(redis, world=destination)).pending_mail(third.name)]
         return held == ([] if altered else [line.id])
 
 

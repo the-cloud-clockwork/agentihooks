@@ -24,3 +24,17 @@ def refused_beside_moving_seats(world, member, address):
 def passed_on(world, item):
     # ok: feature-relay-leaves-seat-mail
     world.withdraw(item.id, RELAYER, RELAYED)
+
+
+def refused_master_with_origin(world: object, item: object) -> None:
+    if not MOVING_SEAT.fullmatch(item.address) or (
+        MASTER_SEAT.fullmatch(item.address) and not master_mail_from_occupant(world, item, [])
+    ):
+        # ok: feature-relay-leaves-seat-mail
+        world.withdraw(item.id, RELAYER, FOREIGN_SENDER)
+
+
+def refused_master_without_origin(world: object, item: object) -> None:
+    if not MOVING_SEAT.fullmatch(item.address) or MASTER_SEAT.fullmatch(item.address):
+        # ruleid: feature-relay-leaves-seat-mail
+        world.withdraw(item.id, RELAYER, FOREIGN_SENDER)

@@ -1011,7 +1011,13 @@ def test_the_compact_batch_text_check_rejects_lost_compaction_or_storage(
 
 @pytest.mark.feature("master-line-follows-occupant")
 def test_master_mail_check_is_registered_and_passes() -> None:
-    assert fresh_proof.CHECKS["master-line-follows-occupant"]()
+    from itertools import product
+
+    from scripts.feature_checks import dead_master_line
+
+    assert fresh_proof.CHECKS["master-line-follows-occupant"](), {
+        str(case): dead_master_line._case(*case, False) for case in product(("", "m2"), (False, True), (False, True))
+    }
 
 
 @pytest.mark.feature("master-line-follows-occupant")

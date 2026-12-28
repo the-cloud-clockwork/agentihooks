@@ -28,7 +28,8 @@ def relay_item(world: InboxStore, item: Item) -> str:
         return ""
     if world.home(item.sender) != world.world:
         if not MOVING_SEAT.fullmatch(item.address) or (
-            MASTER_SEAT.fullmatch(item.address) and not master_mail_from_occupant(world, item)
+            MASTER_SEAT.fullmatch(item.address)
+            and not master_mail_from_occupant(world, item, world.seats.histories([item.address])[item.address])
         ):
             with suppress(Gone):
                 world.withdraw(item.id, RELAYER, FOREIGN_SENDER)
