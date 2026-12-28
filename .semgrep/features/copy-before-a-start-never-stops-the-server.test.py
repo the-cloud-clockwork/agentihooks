@@ -15,9 +15,15 @@ if __name__ == "__main__":
             print(keep(Path(sys.argv[2]), Path(sys.argv[3]), [], stamp))
         except ValueError as error:
             print(f"no copy: {error!r}")
+    elif sys.argv[1] == "only the drive":
+        try:
+            # ruleid: copy-before-a-start-never-stops-the-server
+            print(keep(Path(sys.argv[2]), Path(sys.argv[3]), [], stamp))
+        except OSError as error:
+            print(f"no copy: {error!r}")
     else:
         try:
             # ok: copy-before-a-start-never-stops-the-server
             print(keep(Path(sys.argv[2]), Path(sys.argv[3]), [], stamp))
-        except OSError as error:
+        except Exception as error:
             print(f"no copy: {error!r}")

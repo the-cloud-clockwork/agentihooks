@@ -5,7 +5,7 @@ rules:
     message: >-
       The copy step runs before the message server in the same pod: an error that leaves it ends the start of the
       server, and the swarm stays without its records for a copy nobody may ever need. Call keep from the command
-      line only inside a try that takes OSError, says why no copy was made and ends well.
+      line only inside a try that takes every Exception, says why no copy was made and ends well.
     paths:
       include:
         - /scripts/stream_keeper/files.py
@@ -18,5 +18,5 @@ rules:
       - pattern-not-inside: |
           try:
               ...
-          except OSError as $WHY:
+          except Exception as $WHY:
               ...
