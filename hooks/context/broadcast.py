@@ -94,7 +94,7 @@ _HEADING_STAMP = re.compile(
 )
 
 
-def _body_is_empty(msg: dict) -> bool:
+def _body_is_empty(msg: dict[str, Any]) -> bool:
     """Return True for messages whose body conveys no signal, a leading title line ignored.
 
     A feed with nothing to report still writes its heading, which repeats the title and carries the date."""
@@ -158,7 +158,7 @@ def _save_delivery_state(state: dict[str, dict[str, Any]], path: Path | None = N
     os.replace(str(tmp), str(p))
 
 
-def _msg_hash(msg: dict) -> str:
+def _msg_hash(msg: dict[str, Any]) -> str:
     """Hash channel, severity and message, omitting the regenerated id and expiry.
 
     The second field is always empty and stays as a slot: dropping it would reshape every
@@ -214,7 +214,7 @@ def _should_skip(msg: dict[str, Any], sess_state: dict[str, Any], now_ts: float)
     return "throttle" if persistent else ""
 
 
-def _record_delivery(sid: str, msg: dict, now_ts: float) -> None:
+def _record_delivery(sid: str, msg: dict[str, Any], now_ts: float) -> None:
     with _file_lock(_delivery_state_path()):
         state = _load_delivery_state()
         sess = state.setdefault(sid, {})
@@ -700,7 +700,7 @@ def _as_read(msg: dict[str, Any]) -> dict[str, Any]:
     return {**msg, "message": as_read(msg.get("message", ""))}
 
 
-def get_pending_broadcasts(session_id: str) -> list[dict]:
+def get_pending_broadcasts(session_id: str) -> list[dict[str, Any]]:
     """Return broadcasts the session has not yet seen.
 
     Filters out: expired messages, messages already acknowledged by the
@@ -748,7 +748,7 @@ def get_critical_broadcasts(session_id: str) -> list[dict]:
     return [_as_read(m) for m in _admitted(session_id, critical)]
 
 
-def get_unseen_broadcasts(session_id: str, *, claim: bool = False) -> list[dict]:
+def get_unseen_broadcasts(session_id: str, *, claim: bool = False) -> list[dict[str, Any]]:
     def select(msgs: list[dict]) -> list[dict]:
         channels = _get_session_channels(session_id)
         session = _load_sessions().get(session_id, {})
@@ -775,7 +775,7 @@ def get_unseen_broadcasts(session_id: str, *, claim: bool = False) -> list[dict]
         return [_as_read(m) for m in unseen]
 
 
-def get_pretool_broadcasts(session_id: str) -> list[dict]:
+def get_pretool_broadcasts(session_id: str) -> list[dict[str, Any]]:
     """Return persistent broadcasts at or above the configured severity threshold.
 
     Used by PreToolUse to inject alerts mid-tool-chain. Respects acknowledgment
@@ -1205,6 +1205,18 @@ def get_active_sessions(cleanup: bool = False, include_all: bool = False) -> dic
         return sessions
     return {sid: info for sid, info in sessions.items() if info.get("status") == "alive"}
 
+
+SEVERITY_RANK = _SEVERITY_RANK
+SEVERITY_DISPLAY_LABEL = _SEVERITY_DISPLAY_LABEL
+body_is_empty = _body_is_empty
+truncate_body = _truncate_body
+display_label = _display_label
+message_hash = _msg_hash
+load_delivery_state = _load_delivery_state
+should_skip = _should_skip
+record_delivery = _record_delivery
+reopen_sub_agent = _reopen_sub_agent
+not_held = _not_held
 
 HAS_TEXT = find_spec("hooks.context.broadcast_text") is not None
 

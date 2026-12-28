@@ -95,7 +95,7 @@ def record_enforcements(session_id: str, entries: list[dict[str, Any]]) -> None:
         record(session_id, layer, entry.get("id", ""), enforcement_text(entry), locator)
 
 
-def record_broadcast(session_id: str, msg: dict) -> None:
+def record_broadcast(session_id: str, msg: dict[str, Any]) -> None:
     if msg.get("source") == "brain-adapter":
         layer, locator = "brain", msg.get("origin") or {}
     else:

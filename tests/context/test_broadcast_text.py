@@ -85,8 +85,8 @@ def test_a_stopped_subagent_closes_with_broadcast_text_disabled(
     payload = {"session_id": "parent-lifecycle", "agent_id": "child-lifecycle", "cwd": str(tmp_path)}
 
     hook_manager.on_subagent_start(payload)
-    assert broadcast.session_status("child-lifecycle") == "alive"
+    assert broadcast.session_status("child-lifecycle")["status"] == "alive"
     hook_manager.on_subagent_stop(payload)
 
-    assert broadcast.session_status("child-lifecycle") == "closed"
-    assert broadcast.session_status("parent-lifecycle") == "alive"
+    assert broadcast.session_status("child-lifecycle")["status"] == "closed"
+    assert broadcast.session_status("parent-lifecycle")["status"] == "alive"
