@@ -1774,6 +1774,16 @@
    "fd37bf1af22cbd24"
   ]
  },
+ "tests/test_credential_guard.py::test_unparsed_shell_fallback_keeps_an_environment_refusal": {
+  "assertions": 3,
+  "calls": 3,
+  "cases": 1,
+  "texts": [
+   "55cfe73c514232ba",
+   "c38b86c5607353eb",
+   "fd37bf1af22cbd24"
+  ]
+ },
  "tests/test_credential_guard.py::test_unparsed_shell_fallback_keeps_rewrites_and_command_separators": {
   "assertions": 2,
   "calls": 2,
