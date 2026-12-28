@@ -13,7 +13,7 @@ from scripts.swarm.health import hive_writes, missing_pods, quiet_hives, slow_li
 from scripts.swarm.health.findings import MINUTE_MS, Finding
 from scripts.swarm.store import RedisStore, SwarmConfig
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-masters-part")]
+pytestmark = pytest.mark.unit
 
 SLUG, HIVE, PART = "sw", "main", "part"
 NAME, CODE = "hive-ab23", "hive-cd45"
@@ -60,6 +60,7 @@ def room(hive_id: str, name: str, free: int) -> dict[str, Any]:
     return {"id": hive_id, "name": name, "room": free, "limit": FULL, "refusal": "" if free else FULL}
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_the_status_line_shows_one_hive_with_its_own_room(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
     rooms(monkeypatch, room(HIVE, NAME, 0), room(PART, CODE, 2))
 
@@ -72,6 +73,7 @@ def test_the_status_line_shows_one_hive_with_its_own_room(store: RedisStore, mon
     }
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_a_live_masters_member_of_a_hive_that_is_down_shows_as_that_hive(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -82,6 +84,7 @@ def test_a_live_masters_member_of_a_hive_that_is_down_shows_as_that_hive(
     assert (shown["id"], shown["name"], shown["room"], refused) == (HIVE, NAME, 2, {})
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_a_refused_count_of_the_masters_member_is_named_on_its_hive_unless_the_hive_is_read(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -92,10 +95,12 @@ def test_a_refused_count_of_the_masters_member_is_named_on_its_hive_unless_the_h
     assert status.shown_hives(store) == ([hive], {})
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_placement_still_reads_the_two_members_apart(store: RedisStore) -> None:
     assert {hive["id"] for hive in status.readable_hives(store)[0]} == {HIVE, PART}
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_the_urgent_hold_names_the_full_hive_once_whatever_room_its_masters_member_has(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -104,12 +109,14 @@ def test_the_urgent_hold_names_the_full_hive_once_whatever_room_its_masters_memb
     assert urgent_hold.hives_full(store) == f"no hive has admission room: {NAME} cpu"
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_a_quiet_masters_member_is_found_and_named_inside_its_live_hive(store: RedisStore, now: int) -> None:
     beat(store, PART, heartbeat_at=now - QUIET)
 
     assert found(store, quiet_hives.KIND) == [(f"{HIVE}/{PART}", f"{MEMBER} has sent no heartbeat for 61 minutes")]
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_a_quiet_hive_and_its_quiet_masters_member_are_one_finding_that_names_both(store: RedisStore, now: int) -> None:
     beat(store, HIVE, heartbeat_at=now - QUIET)
     beat(store, PART, heartbeat_at=now - QUIET - 1)
@@ -123,6 +130,7 @@ def test_a_quiet_hive_and_its_quiet_masters_member_are_one_finding_that_names_bo
     )
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_a_masters_member_short_of_a_pod_is_found_and_named_inside_its_hive(
     store: RedisStore, now: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -135,6 +143,7 @@ def test_a_masters_member_short_of_a_pod_is_found_and_named_inside_its_hive(
     ]
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_a_slow_link_and_a_failing_write_of_a_masters_member_are_named_inside_its_hive(
     store: RedisStore, now: int
 ) -> None:
@@ -147,6 +156,7 @@ def test_a_slow_link_and_a_failing_write_of_a_masters_member_are_named_inside_it
     assert (write.subject, write.summary) == (f"{HIVE}/{PART}/config", f"{MEMBER} keeps failing its config step")
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_a_masters_member_without_a_headroom_reading_is_named_inside_its_hive(store: RedisStore, now: int) -> None:
     measure(store, HIVE, now)
 
@@ -161,6 +171,7 @@ def measure(store: RedisStore, hive_id: str, at: int, **limits: float) -> None:
     store.redis.set(headroom.key(hive_id), json.dumps(reading))
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_the_hive_metric_has_one_row_that_is_the_hives_own(store: RedisStore, now: int) -> None:
     beat(store, HIVE, heartbeat_at=now - 30_000)
 
@@ -169,6 +180,7 @@ def test_the_hive_metric_has_one_row_that_is_the_hives_own(store: RedisStore, no
     assert (row["hive"], row["name"], row["live"], row["heartbeat_age_s"]) == (HIVE, NAME, 1, 30.0)
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_the_headroom_metric_counts_the_server_once_and_adds_the_limits_of_the_two(store: RedisStore, now: int) -> None:
     measure(store, HIVE, now, pod_cpus=8, pod_load=3.0, pod_total_mb=20_000, pod_available_mb=5_000)
     measure(store, PART, now - 1, pod_cpus=2, pod_load=0.5, pod_total_mb=4_000, pod_available_mb=1_000)
@@ -184,6 +196,7 @@ def test_the_headroom_metric_counts_the_server_once_and_adds_the_limits_of_the_t
     ]
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_without_a_link_each_member_reads_as_the_hive_it_is(store: RedisStore, now: int) -> None:
     auth.link(store.redis, {PART: ""})
     for hive_id in (HIVE, PART):
