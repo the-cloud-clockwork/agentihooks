@@ -6,7 +6,7 @@ description: Builds, extends, migrates and tests MCP servers and clients with th
 # FastMCP Build
 
 1. **Read the contract and installed release.** Read `doctrine://fastmcp/1` with
-   the resource reader or its `doctrine_read` equivalent. Read other numbered
+   the resource reader or its doctrine reader tool equivalent. Read other numbered
    sections only for the component being changed. Print the installed FastMCP
    and MCP versions and every signature you will use with the server interpreter.
    Older releases require [references/migration.md](references/migration.md).
@@ -38,7 +38,7 @@ description: Builds, extends, migrates and tests MCP servers and clients with th
 
 5. **Inspect and enforce.** Run `fastmcp inspect --help`, then `fastmcp inspect`
    against the actual composition root using the installed CLI's export options.
-   Compare the catalog with the contract fixture. Add `fastmcp_lint` to the
+   Compare the catalog with the contract fixture. Add **fastmcp_lint** to the
    project's gates using `doctrine://fastmcp/15`; prove a planted violation turns
    each applicable check red. If the project has no lint implementation, build
    that gate before claiming enforcement. Done when inspection agrees and the
