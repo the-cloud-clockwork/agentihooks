@@ -168,7 +168,7 @@ class BusInbox:
             return []
         except (FetchRefused, KeyError, TypeError) as error:
             logging.getLogger(LOGGER_NAME).warning(
-                "terminated lab check %s unreadable: %s", delivery.event.id, type(error).__name__
+                "terminated lab check %s unreadable: %s: %s", delivery.event.id, type(error).__name__, error
             )
             delivery.term()
             return []

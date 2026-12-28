@@ -159,7 +159,8 @@ def test_a_check_github_refuses_for_any_other_reason_is_ended(
     lab = Lab(github)
     lab.finished()
     assert lab.heads() == []
-    assert "unreadable: FetchRefused" in caplog.text
+    assert "unreadable: FetchRefused: GET actions/runs/71 " in caplog.text
+    assert f"answered {refusal.status}" in caplog.text
     setattr(github, refused, None)
     github.at = START + 2 * REDELIVERY_S
     assert (lab.heads(), lab.recorded, lab.dropped()) == ([], [], 0)
