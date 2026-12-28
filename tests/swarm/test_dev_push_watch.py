@@ -3,6 +3,7 @@
 import json
 import subprocess
 import time
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -19,6 +20,12 @@ TEST_LOG = "2026-12-24T12:00:00Z FAILED tests/test_two.py::test_it[a] - Assertio
 SELECT_JOB = 100_000
 SELECT_LOG = "2026-12-24T12:00:00Z files_1=tests/test_one.py tests/test_two.py\n"
 TYPE_ERROR, TEST_ERROR = "type errors in scripts/one.py", "tests/test_two.py::test_it"
+LOST_ROUNDS = Path(__file__).parents[1] / "fixtures" / "dev_push" / "lost_runner_rounds.json"
+FAILED_LEG = 161043975611
+LEG_ERROR = (
+    "tests/swarm/test_close_silent_store.py::test_a_step_the_server_missed_once_is_tried_again_and_nothing_is_left"
+)
+LEG_LOG = f"2026-12-27T08:44:51Z FAILED {LEG_ERROR}[waiting-miss5] - AssertionError: assert (2 >= 2 and 507 == 1)\n"
 
 
 class GitHub:
@@ -36,6 +43,18 @@ class GitHub:
         self.ranged = False
         self.landed: dict[str, int] = {}
         self.selected: dict[int, str | None] = {}
+        self.notes: dict[str, list[dict[str, str]]] = {}
+        self.started: list[str] = []
+        self.refused = False
+
+    def saved(self, at: int) -> dict[str, Any]:
+        """Add one of the two rounds of 27 December that lost runners, as GitHub listed its failed jobs."""
+        found = json.loads(LOST_ROUNDS.read_text())[at]
+        self.failed[found["id"]] = found.pop("jobs")
+        self.notes.update(found.pop("notes"))
+        self.logs.update({job["id"]: None for job in self.failed[found["id"]]})
+        self.runs.append(found)
+        return found
 
     def round(self, run_id: int, jobs: dict[int, str], status: str = "completed", conclusion: str = "") -> None:
         ended = conclusion or ("failure" if jobs else "success")
@@ -47,6 +66,7 @@ class GitHub:
                 "conclusion": ended if status == "completed" else None,
                 "head_sha": f"head{run_id}",
                 "html_url": URL.format(run_id),
+                "run_attempt": 1,
             }
         )
         self.failed[run_id] = [{"id": 1, "name": "Short set"}] + [
@@ -65,7 +85,15 @@ class GitHub:
             if log is None:
                 raise subprocess.CalledProcessError(1, argv, stderr="HTTP 404")
             return subprocess.CompletedProcess(argv, 0, log, "")
-        if "/actions/runs?event=" in path:
+        if path.endswith("/rerun-failed-jobs"):
+            self.started += [path] if "POST" in argv else []
+            if self.refused:
+                raise subprocess.CalledProcessError(1, argv, stderr="HTTP 403")
+        elif path.endswith("/annotations"):
+            rows = self.notes.get(path.split("/")[-2], [])
+        elif "/runs?" in path and "select" not in jq:
+            rows = self.runs
+        elif "/actions/runs?event=" in path:
             if self.scheduled is None:
                 raise subprocess.CalledProcessError(1, argv, stderr="HTTP 502")
             runs = self.scheduled if "/antoncore/" in path else self.own_scheduled
@@ -421,6 +449,112 @@ def test_a_round_with_many_failed_jobs_is_read_over_several_passes(swarm: Swarm)
     swarm.refresh()
     assert sum(path.endswith("/logs") for path in swarm.github.asked) == len(logs)
     assert all(f"::test_{n}" in "".join(swarm.mail(seat)) for n in logs)
+
+
+SLAVE = f"slave@{SLUG}"
+AGAIN = "repos/{{owner}}/{{repo}}/actions/runs/{}/rerun-failed-jobs"
+
+
+def _passes(swarm: Swarm, count: int = 4) -> list[str]:
+    return [action for _ in range(count) for action in swarm.refresh()]
+
+
+@pytest.mark.feature("dev-push-lost-runner-blames-nobody")
+def test_a_round_that_lost_its_runner_asks_no_landing_and_starts_again_once(swarm: Swarm) -> None:
+    seat = swarm.lander("a", "t-one")
+    lost = swarm.github.saved(0)
+    told = _passes(swarm)
+    assert swarm.mail(seat) == [] and len(told) == 1
+    (text,) = swarm.mail(SLAVE)
+    assert text.startswith("Runner lost") and lost["html_url"] in text
+    assert "worker-image on anton-oss-rsw6s-runner-lfvgj" in text and "started again" in text
+    assert swarm.github.started == [AGAIN.format(lost["id"])]
+
+
+@pytest.mark.feature("dev-push-lost-runner-blames-nobody")
+def test_only_the_failed_test_of_a_mixed_round_asks_its_landings(swarm: Swarm) -> None:
+    seat = swarm.lander("a", "t-one")
+    lost = swarm.github.saved(1)
+    swarm.github.logs[FAILED_LEG] = LEG_LOG
+    _passes(swarm)
+    (asked,) = swarm.mail(seat)
+    assert LEG_ERROR in asked and "the job" not in asked
+    (text,) = swarm.mail(SLAVE)
+    legs = [f"short / tests leg {leg} on anton-oss-rsw6s-runner-" for leg in (7, 12, 14, 15, 17, 18)]
+    assert all(name in text for name in [*legs, "short / type-gate-tree on anton-oss-rsw6s-runner-z6vxs"])
+    assert "7 jobs" in text and "leg 16" not in text and "Short set" not in text
+    assert swarm.github.started == [AGAIN.format(lost["id"])]
+
+
+@pytest.mark.feature("dev-push-lost-runner-blames-nobody")
+@pytest.mark.parametrize(
+    ("status", "conclusion", "starts"),
+    [("queued", None, 0), ("completed", "success", 0), ("completed", "cancelled", 1)],
+)
+def test_a_lost_round_behind_a_newer_one_is_not_started_again(
+    swarm: Swarm, status: str, conclusion: str | None, starts: int
+) -> None:
+    lost = swarm.github.saved(0)
+    swarm.github.runs.append({**lost, "id": lost["id"] + 1, "status": status, "conclusion": conclusion})
+    swarm.github.failed[lost["id"] + 1] = []
+    swarm.store.redis.set(watch.key(SLUG, "done"), 1)
+    _passes(swarm)
+    (text,) = swarm.mail(SLAVE)
+    assert len(swarm.github.started) == starts and ("newer round" in text) == (not starts)
+
+
+@pytest.mark.feature("dev-push-lost-runner-blames-nobody")
+def test_the_second_attempt_of_a_lost_round_is_read_and_not_started_again(swarm: Swarm) -> None:
+    seat = swarm.lander("a", "t-one")
+    lost = swarm.github.saved(0)
+    _passes(swarm)
+    again = {**swarm.github.failed[lost["id"]][0], "id": 5}
+    failed = {"id": 6, "name": "short / job 6 / execute_job"}
+    swarm.github.failed[lost["id"]] = [again, failed]
+    swarm.github.notes["5"] = [{"message": "The self-hosted runner lost communication with the server."}]
+    swarm.github.logs[6] = TEST_LOG
+    lost["run_attempt"] = 2
+    _passes(swarm)
+    (asked,) = swarm.mail(seat)
+    assert TEST_ERROR in asked and len(swarm.github.started) == 1
+    assert ["before" in text for text in sorted(swarm.mail(SLAVE), key=lambda text: "before" in text)] == [False, True]
+
+
+@pytest.mark.feature("dev-push-lost-runner-blames-nobody")
+def test_a_refused_start_is_told_and_the_round_is_done(swarm: Swarm) -> None:
+    swarm.github.refused = True
+    lost = swarm.github.saved(0)
+    _passes(swarm)
+    (text,) = swarm.mail(SLAVE)
+    assert "by hand" in text and len(swarm.github.started) == 1
+    assert int(swarm.store.redis.get(watch.key(SLUG, "done")) or 0) == lost["id"]
+
+
+@pytest.mark.feature("dev-push-lost-runner-blames-nobody")
+@pytest.mark.parametrize("told", ["failed step", "other note"])
+def test_a_job_whose_step_failed_or_whose_runner_is_not_known_lost_asks_its_landings(swarm: Swarm, told: str) -> None:
+    seat = swarm.lander("a", "t-one")
+    lost = swarm.github.saved(0)
+    (job,) = swarm.github.failed[lost["id"]]
+    if told == "failed step":
+        job["steps"][0]["conclusion"] = "failure"
+    else:
+        swarm.github.notes[str(job["id"])] = [{"message": "Process completed with exit code 1."}]
+    swarm.github.logs[job["id"]] = TEST_LOG
+    _passes(swarm)
+    (asked,) = swarm.mail(seat)
+    assert TEST_ERROR in asked and swarm.mail(SLAVE) == [] and swarm.github.started == []
+
+
+@pytest.mark.feature("dev-push-lost-runner-blames-nobody")
+def test_an_error_held_before_a_lost_round_is_not_told_again_after_it(swarm: Swarm) -> None:
+    seat = swarm.lander("a", "t-one")
+    swarm.github.round(900, {7: TEST_LOG})
+    swarm.refresh()
+    lost = swarm.github.saved(0)
+    swarm.github.round(lost["id"] + 1, {8: TEST_LOG})
+    _passes(swarm)
+    assert len(swarm.mail(seat)) == 1 and len(swarm.mail(SLAVE)) == 1
 
 
 def _agentihooks(_: SwarmConfig) -> str:
