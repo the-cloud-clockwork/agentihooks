@@ -80,7 +80,7 @@ def _run(
     )
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("semgrep-guarded-scans-concurrent")
 @pytest.mark.parametrize("first", ["thread", "outage"])
 @pytest.mark.parametrize("fail", ["", "thread", "outage"])
 def test_both_scans_start_and_finish_before_either_failure_is_propagated(tmp_path: Path, first: str, fail: str) -> None:
@@ -92,7 +92,7 @@ def test_both_scans_start_and_finish_before_either_failure_is_propagated(tmp_pat
     assert json.loads((tmp_path / "thread-patches.json").read_text()) == {"complete": True}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("semgrep-guarded-scans-concurrent")
 @pytest.mark.parametrize("mode", ["thread", "outage"])
 def test_independent_modes_keep_protected_inputs_and_failure_status(tmp_path: Path, mode: str) -> None:
     result = _run(tmp_path, mode=mode, fail=mode)
@@ -119,7 +119,7 @@ def test_independent_modes_keep_protected_inputs_and_failure_status(tmp_path: Pa
         assert args[-1] == "tests"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("semgrep-guarded-scans-concurrent")
 def test_workflow_joins_the_scans_and_always_retains_the_thread_report() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/semgrep.yml").read_text())
     steps = workflow["jobs"]["gates"]["steps"]
@@ -133,7 +133,7 @@ def test_workflow_joins_the_scans_and_always_retains_the_thread_report() -> None
     assert steps.index(report) > steps.index(scan)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("semgrep-guarded-scans-concurrent")
 def test_failure_regression_rejects_a_mutant_that_discards_wait_status(tmp_path: Path) -> None:
     source = SCRIPT.read_text()
     needle = 'wait "$pid" || status=1'
