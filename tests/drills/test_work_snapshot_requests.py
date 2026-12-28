@@ -104,7 +104,7 @@ def test_a_listed_key_that_a_read_of_many_never_answers_fails_the_capture() -> N
     names = {f"{ROOT}key-{number}": 1 for number in range(KEYS)}
     lost = f"{ROOT}key-7"
 
-    async def many(js: Any, stream: str, subjects: list[str]) -> dict[str, nats_batch.Last]:
+    async def many(js: Any, stream: str, subjects: list[str], rate: int) -> dict[str, nats_batch.Last]:
         return {name: nats_batch.Last(b"value", {}, 1) for name in subjects if name != lost}
 
     async def singly(js: Any, stream: str, subjects: list[str]) -> list[nats_batch.Last | None]:
@@ -124,7 +124,7 @@ def test_a_listed_key_that_a_read_of_many_never_answers_fails_the_capture() -> N
 def test_one_failed_run_of_many_fails_the_capture_with_its_own_error() -> None:
     names = {f"{ROOT}key-{number}": 1 for number in range(KEYS)}
 
-    async def many(js: Any, stream: str, subjects: list[str]) -> dict[str, nats_batch.Last]:
+    async def many(js: Any, stream: str, subjects: list[str], rate: int) -> dict[str, nats_batch.Last]:
         if f"{ROOT}key-700" in subjects:
             raise TimeoutError("no answer")
         return {name: nats_batch.Last(b"value", {}, 1) for name in subjects}
@@ -182,5 +182,5 @@ def test_a_step_says_when_it_starts_and_how_long_it_took_also_when_it_fails(
 def test_the_session_check_passes_and_fails_once_a_read_asks_for_each_record(monkeypatch: pytest.MonkeyPatch) -> None:
     assert fresh_proof.CHECKS["snapshot-reads-many"] is snapshot_reads_many.told
     assert snapshot_reads_many.told() is True
-    monkeypatch.setattr(nats_batch, "WIDE", 1)
+    monkeypatch.setattr(nats_batch, "READERS", snapshot_reads_many.KEYS)
     assert snapshot_reads_many.told() is False

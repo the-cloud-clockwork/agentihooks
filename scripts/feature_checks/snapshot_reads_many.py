@@ -9,19 +9,19 @@ KEYS = 1_000
 
 
 def _keys_read() -> bool:
-    """Whether KEYS listed keys come back whole and in order from runs of names, none of them asked for by itself."""
+    """Whether KEYS listed keys come back whole and in order from one bounded read, none of them asked for by itself."""
     from scripts.drills import work_sources
     from scripts.events import nats_batch
 
     names = [f"state.{number}" for number in range(KEYS)]
     runs: list[int] = []
 
-    async def many(js: Any, stream: str, subjects: list[str]) -> dict[str, nats_batch.Last]:
-        runs.append(len(subjects))
+    async def many(js: Any, stream: str, subjects: list[str], rate: int = 0) -> dict[str, nats_batch.Last]:
+        runs.append(len(subjects) if rate else 0)
         return {name: nats_batch.Last(name.encode(), {}, 1) for name in subjects}
 
     async def singly(js: Any, stream: str, subjects: list[str]) -> list[nats_batch.Last | None]:
-        return [None for _ in subjects]
+        return [nats_batch.Last(b"", {}, 1) for _ in subjects]
 
     with (
         patch.object(work_sources, "listed", new=AsyncMock(return_value=(dict.fromkeys(names, 1), KEYS))),
@@ -29,7 +29,7 @@ def _keys_read() -> bool:
         patch.object(nats_batch, "one_by_one", new=singly),
     ):
         found = asyncio.run(work_sources.latest(object(), "probe"))
-    return list(found) == names and max(runs) <= nats_batch.WIDE and len(runs) < KEYS / 100
+    return list(found) == names and runs == [KEYS]
 
 
 def _claims_read() -> bool:

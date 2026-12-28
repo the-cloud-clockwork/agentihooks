@@ -41,7 +41,7 @@ FIELDS = (
 LIST_S = 30
 OVERLAP = 1_000
 ROUNDS = 3
-RUNS = 8
+RATE = 8 << 20
 SPAN = 4_096
 
 
@@ -142,22 +142,14 @@ async def listed(js: Any, stream: str, wanted: str) -> tuple[dict[str, int], int
 
 
 async def readable(js: Any, stream: str, names: list[str]) -> dict[str, nats_batch.Last]:
-    """The last message of each of names that holds one, in their order. More than READERS are read in runs of WIDE
-    names, whose messages the server sends without a confirmation, which the hub's login may not give on these streams.
-    A page of a large value is asked for by itself, because the server closes a connection with 64 MiB waiting."""
-    many = len(names) > nats_batch.READERS
-    singly = [name for name in names if not many or "._chunks." in name]
-    found = zip(singly, await nats_batch.one_by_one(js, stream, singly), strict=True)
-    result = {name: last for name, last in found if last is not None}
-    gate = asyncio.Semaphore(RUNS)
-
-    async def run(some: tuple[str, ...]) -> dict[str, nats_batch.Last]:
-        async with gate:
-            return await nats_batch.last_per_subject(js, stream, [*some])
-
-    rest = (name for name in names if many and "._chunks." not in name)
-    for part in await asyncio.gather(*(run(some) for some in batched(rest, nats_batch.WIDE))):
-        result |= part
+    """The last message of each of names that holds one, in their order. More than READERS come through one consumer,
+    because the servers of a cluster make consumers one after the other for everybody. They send RATE bytes a second,
+    since the hub's login may not confirm on these streams what a consumer sends."""
+    if len(names) > nats_batch.READERS:
+        result = await nats_batch.last_per_subject(js, stream, names, rate=RATE)
+    else:
+        found = zip(names, await nats_batch.one_by_one(js, stream, names), strict=True)
+        result = {name: last for name, last in found if last is not None}
     return {name: result[name] for name in names if name in result}
 
 

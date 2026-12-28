@@ -75,7 +75,7 @@ def test_a_batch_read_answers_a_key_that_is_written_again_before_it_was_sent(
     keys, bucket = [f"k{number}" for number in range(held)], "hub-timers"
     create = nats_batch._consumer  # pyright: ignore[reportPrivateUsage]
 
-    async def meanwhile(js: Any, stream: str, group: list[str], headers_only: bool, _: bool) -> Any:
+    async def meanwhile(js: Any, stream: str, group: list[str], headers_only: bool, *_: Any) -> Any:
         sub, info = await create(js, stream, group, headers_only, True)
         while sub.pending_msgs < 2:
             await asyncio.sleep(0.01)
