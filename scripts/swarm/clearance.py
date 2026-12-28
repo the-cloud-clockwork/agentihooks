@@ -4,11 +4,11 @@ import os
 from collections.abc import Mapping
 from typing import Any
 
-from scripts import proof_own_ledger
 from scripts.swarm import naming, seat_fence
 from scripts.swarm.store import DISPATCH, FULL, MASTER, OPERATOR, SLAVE, SwarmError
 
 COMMANDS = frozenset({"start", "pause", "stop", "close", "reopen", "set", "lift"})
+TYPED_FROM: dict[str, str] = {}
 
 
 def admitted(store: Any, name: str, leaving: bool) -> Any:
@@ -42,9 +42,11 @@ def live(store: Any, who: Any, lanes: tuple[str, ...]) -> bool:
 
 
 def is_operator(store: Any, who: Any, environ: Mapping[str, str] | None = None) -> bool:
+    """Whether no session of a swarm typed this. A command on a proof works as that proof, so it counts by the swarm it
+    was typed from."""
     env = os.environ if environ is None else environ
     name = store.names.resolve(who.name)
-    swarm = env.get(proof_own_ledger.CALLER, who.swarm)
+    swarm = TYPED_FROM.get(who.swarm, who.swarm)
     agent = any(a.name == name for other in store.slugs() for a in store.agents(other))
     return not (swarm or agent) and (env.get("AGENTIHOOKS_AGENT_NAME") or OPERATOR) == OPERATOR
 

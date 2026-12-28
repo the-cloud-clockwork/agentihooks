@@ -9702,12 +9702,12 @@ left out by name:
 |---|---|
 | `tick` | It makes the same choice itself |
 | `remove` | It opens no ledger, and it also clears a proof that a restore left half written |
-| `proof-control` | It works as the engineer of the parent swarm, on a proof of the controller |
+| `proof-control` | It works as the engineer of the parent swarm, on a proof of the controller; a proof that brings its own ledger is refused |
 
 A `restore`, `reopen`, `take-master` or `master up` of a proof its store lost reads from the snapshot which kind of proof
-it is; `create` reads it from the ledger folder in force. The operator stays the operator on a proof: the process keeps
-the swarm the command was typed from in `AGENTIHOOKS_PROOF_CALLER_SWARM`, which nobody sets by hand. What a command does
-for the whole computer, its services and seat crons, keeps the settings of the shell.
+it is; `create` reads it from the ledger folder in force. Who typed the command still decides what it may do on a proof,
+so the operator stays the operator. What a command does for the whole computer, its services and seat crons, keeps the
+settings of the shell.
 
 ## Talking to the swarm
 

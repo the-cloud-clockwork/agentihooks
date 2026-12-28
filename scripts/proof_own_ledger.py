@@ -6,7 +6,6 @@ from collections.abc import Mapping
 from pathlib import Path
 
 SETTING = "AGENTIHOOKS_PROOF_LEDGER"
-CALLER = "AGENTIHOOKS_PROOF_CALLER_SWARM"
 OWN, SERVED = "own", "served"
 SERVED_KEY = "served-ledger"
 FOLDER, DEPLOYMENT = "LEDGER_DIR", "AGENTIHOOKS_DEPLOYMENT"
@@ -14,7 +13,6 @@ KEPT = (FOLDER, "LEDGER_PORT", "LEDGER_HOST")
 NAMES = frozenset(
     {
         SETTING,
-        CALLER,
         *KEPT,
         DEPLOYMENT,
         "AGENTIHOOKS_HOSTED_LEDGER_URL",

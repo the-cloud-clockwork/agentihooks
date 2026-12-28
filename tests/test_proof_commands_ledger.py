@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import pytest
 
+from hooks.context import account_sessions, broadcast
 from scripts.swarm import cli, restore_parts, snapshot
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_ledger import ledger_link, storage
@@ -392,10 +393,29 @@ def test_a_removal_of_a_proof_opens_no_ledger(machine: Machine, half: bool) -> N
 
 
 @pytest.mark.feature("proof-commands-own-ledger")
-def test_the_control_of_a_proof_keeps_the_swarm_and_the_ledger_of_the_engineer_who_made_it(begun: Machine) -> None:
+@pytest.mark.parametrize("known", [True, False], ids=["in this store", "in another store"])
+def test_the_control_of_a_proof_keeps_the_swarm_and_the_ledger_of_the_engineer_who_made_it(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch, known: bool
+) -> None:
+    if known:
+        _made(machine, served=True)
+    monkeypatch.setattr(cli, "cmd_proof_control", machine.services("control"))
     named = {**LIVE, "AGENTIHOOKS_SWARM": NORMAL, "AGENTIHOOKS_AGENT_NAME": "engineer@323133-1068"}
-    assert begun.run(PROOF, ["proof-control", "--request", "asked.json"], named) == 0
-    assert [look["address"] for _, look in begun.looks] == [LIVE_URL]
+    assert machine.run(PROOF, ["proof-control", "--request", "asked.json"], named) == 0
+    [(_, environ)] = machine.shared
+    assert {name: environ.get(name) for name in named} == named
+
+
+@pytest.mark.feature("proof-commands-own-ledger")
+def test_the_control_of_a_proof_that_brings_its_own_ledger_is_refused(
+    tmp_path: Path, machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _made(machine)
+    monkeypatch.setattr(cli, "cmd_proof_control", machine.services("control"))
+    named = {**LIVE, "LEDGER_DIR": str(tmp_path / "own-ledger"), "AGENTIHOOKS_SWARM": NORMAL}
+    assert machine.run(PROOF, ["proof-control", "--request", "asked.json"], named) == 1
+    assert "brings its own ledger" in capsys.readouterr().err
+    assert machine.shared == []
 
 
 @pytest.mark.feature("proof-commands-own-ledger")
@@ -423,12 +443,12 @@ def test_a_reopen_of_a_lost_proof_brings_it_back_on_its_own_ledger(tmp_path: Pat
 
 
 @pytest.mark.feature("proof-commands-own-ledger")
-@pytest.mark.parametrize("folder", ["own-ledger", "machine/development-ledger"], ids=["own", "shared"])
-def test_a_proof_is_created_on_the_ledger_folder_in_force(tmp_path: Path, begun: Machine, folder: str) -> None:
-    named = {**LIVE, "LEDGER_DIR": str(tmp_path / folder), "LEDGER_PORT": "9871"}
+@pytest.mark.parametrize("own", [True, False], ids=["own", "shared"])
+def test_a_proof_is_created_on_the_ledger_folder_in_force(tmp_path: Path, begun: Machine, own: bool) -> None:
+    folder = tmp_path / "own-ledger" if own else Path.home() / "development-ledger"
+    named = {**LIVE, "LEDGER_DIR": str(folder), "LEDGER_PORT": "9871"}
     assert begun.run(PROOF, ["create", "--repo", str(tmp_path)], named) == 0
-    opened = "http://127.0.0.1:9871" if folder == "own-ledger" else LIVE_URL
-    assert [look["address"] for _, look in begun.looks] == [opened]
+    assert [look["address"] for _, look in begun.looks] == ["http://127.0.0.1:9871" if own else LIVE_URL]
 
 
 @dataclass
@@ -459,10 +479,23 @@ def test_seating_the_master_of_a_stopped_proof_starts_the_services_with_the_sett
 
 
 @pytest.mark.feature("proof-commands-own-ledger")
+@pytest.mark.parametrize("told", ["by the shell", "by the session record"])
 def test_a_session_of_another_swarm_does_not_become_the_operator_on_a_proof(
-    tmp_path: Path, machine: Machine, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, machine: Machine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], told: str
 ) -> None:
+    def recorded(_: int) -> str:
+        return NORMAL
+
+    def unnamed(_: int) -> str:
+        return ""
+
     _made(machine)
-    named = {**LIVE, "LEDGER_DIR": str(tmp_path / "own-ledger"), "AGENTIHOOKS_SWARM": NORMAL}
+    named = {**LIVE, "LEDGER_DIR": str(tmp_path / "own-ledger")}
+    if told == "by the shell":
+        named["AGENTIHOOKS_SWARM"] = NORMAL
+    else:
+        monkeypatch.setattr(account_sessions, "agent_pid", lambda: 1)
+        monkeypatch.setattr(broadcast, "session_name", unnamed)
+        monkeypatch.setattr(broadcast, "session_swarm", recorded)
     assert machine.run(PROOF, ["reindex"], named) == 1
     assert "master or operator" in capsys.readouterr().err
