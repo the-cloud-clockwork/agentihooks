@@ -1,3 +1,5 @@
+import asyncio
+import threading
 from collections.abc import Callable
 from contextlib import closing
 from typing import Any, cast
@@ -7,16 +9,45 @@ from nats.js.api import ConsumerInfo
 from nats.js.errors import NotFoundError
 
 from scripts.events import nats, nats_readers
-from scripts.events.config import QueuePolicy
+from scripts.events.bus import Consumer
+from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.subjects import consumer_name, stream_name, subject
+from scripts.hive import nats_grant
 from tests.events.test_nats_open_swarms import started
 from tests.events.test_scoped_nats import event
+from tests.hive.test_nats_grant import _signed  # pyright: ignore[reportPrivateUsage]
 from tests.hive.test_nats_grant import signer as signer
 
 pytestmark = pytest.mark.unit
 DURABLE = "hub-reader-proof"
 TOPIC = "swarm.*.execution.started"
 POLICY = QueuePolicy(max_deliver=20, ack_wait_ms=60_000)
+RETIRING = "agentihooks-hub-reader-retire"
+HOUR_MS = 3_600_000
+
+
+def retired() -> None:
+    """Wait for the retirements now at work beside the rounds."""
+    for thread in threading.enumerate():
+        if thread.name == RETIRING:
+            thread.join(60)
+            assert not thread.is_alive()
+
+
+def received(reader: Consumer) -> list[str]:
+    deliveries = reader.fetch(10, 2000)
+    for delivery in deliveries:
+        delivery.ack()
+    return [delivery.event.id for delivery in deliveries]
+
+
+def signed_in(signer: Any, deletes: bool) -> nats.NatsBus:
+    """A hub's bus with the login a live hub has, which may delete no reader unless it is given that right."""
+    claims = nats_grant.controller_claims()
+    if deletes:
+        claims["pub"]["allow"].append("$JS.API.CONSUMER.DELETE.>")
+    login = _signed(signer, "hub", claims)
+    return nats.open_bus(BusConfig(backend="nats", url=signer.url, scoped=True, credentials=login, queue=POLICY))
 
 
 def selected(bus: nats.NatsBus, states: dict[str, str]) -> None:
@@ -49,6 +80,7 @@ def test_a_hub_start_opens_running_readers_only_and_reopen_restores_them(signer:
             reader = hub.events.consumer(DURABLE, TOPIC, POLICY)
             deliveries = reader.fetch(10, 2000)
             assert {delivery.event.swarm for delivery in deliveries} == {"running"}
+            retired()
             assert information(hub, "ended") is None
             assert information(hub, "running") is not None
             for delivery in deliveries:
@@ -88,6 +120,7 @@ def test_ending_removes_only_hub_readers_and_restart_replays_pending_events(
             assert [delivery.event.id for delivery in pending] == ["pending"]
             states["ending"] = "stopped"
             assert reader.fetch(10, 2000) == []
+            retired()
             assert information(hub, "ending") is None
             assert information(hub, "ending", "hub_reader_proof") is not None
             raw = cast(Any, hub)
@@ -118,6 +151,7 @@ def test_eligible_readers_keep_their_cursor_when_another_swarm_ends(signer: Any,
             assert before is not None
             states["ending"] = "drained"
             reader.fetch(10, 2000)
+            retired()
             kept = information(hub, "kept")
             assert kept is not None
             assert kept.ack_floor is not None and before.ack_floor is not None
@@ -169,6 +203,7 @@ def test_missing_records_need_two_reads_an_hour_apart_across_hub_restarts(
             reader = hub.events.consumer(DURABLE, TOPIC, POLICY)
             now[0] += 1
             assert reader.fetch(10, 2000) == []
+            retired()
             assert information(hub, "missing") is None
             states["missing"] = "running"
             deliveries = reader.fetch(10, 2000)
@@ -220,8 +255,111 @@ def test_a_hub_that_missed_the_end_recovers_its_idle_reader_after_another_hub_re
             states["kept"] = "stopped"
             selected(second, states)
             second.open_swarms(20)
+            retired()
             assert information(second, "kept") is None
             states["kept"] = "running"
             again = reader.fetch(10, 2000)
             assert [delivery.event.id for delivery in again] == ["pending"]
             again[0].ack()
+
+
+def read_before(old: nats.NatsBus, *swarms: str) -> None:
+    """Give every swarm the hub's reader, which acknowledged one event and has a pending one."""
+    for swarm in swarms:
+        publish(old, swarm, f"{swarm}-read")
+    reader = old.events.consumer(DURABLE, TOPIC, POLICY)
+    assert sorted(received(reader) + received(reader)) == sorted(f"{swarm}-read" for swarm in swarms)
+    for swarm in swarms:
+        publish(old, swarm, f"{swarm}-pending")
+
+
+@pytest.mark.feature("hub-retire-refused-beside-rounds")
+def test_a_refused_delete_ends_no_round_and_is_told_once_and_tried_each_hour(
+    signer: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    now = [1_000]
+    monkeypatch.setattr(nats_readers, "wall_ms", lambda: now[0])
+    states = {"running": "running", "ended": "stopped"}
+    delete = f"$js.api.consumer.delete.{stream_name('ended', 'EVENTS')}.{DURABLE}".lower()
+    with closing(started(signer)) as old:
+        read_before(old, "running", "ended")
+        with closing(signed_in(signer, deletes=False)) as hub:
+
+            def refusals() -> int:
+                retired()
+                return sum(delete in text for _, text in cast(Any, hub)._refusals._seen)
+
+            selected(hub, states)
+            reader = hub.events.consumer(DURABLE, TOPIC, POLICY)
+            assert received(reader) == ["running-pending"]
+            assert refusals() == 1
+            now[0] += HOUR_MS - 1
+            publish(old, "running", "same-hour")
+            assert received(reader) == ["same-hour"]
+            assert refusals() == 1
+            now[0] += 1
+            publish(old, "running", "next-hour")
+            assert received(reader) == ["next-hour"]
+            assert refusals() == 2
+            assert information(hub, "ended") is not None
+    told = [line for line in capsys.readouterr().err.splitlines() if line.startswith("hub:") and delete in line.lower()]
+    assert len(told) == 1
+
+
+@pytest.mark.feature("hub-retire-refused-beside-rounds")
+def test_a_hub_that_may_delete_removes_the_readers_a_refused_hub_left(signer: Any) -> None:
+    states = {"running": "running", "ended": "stopped"}
+    with closing(started(signer)) as old:
+        read_before(old, "running", "ended")
+        with closing(signed_in(signer, deletes=False)) as refused:
+            selected(refused, states)
+            assert received(refused.events.consumer(DURABLE, TOPIC, POLICY)) == ["running-pending"]
+            retired()
+        with closing(signed_in(signer, deletes=True)) as hub:
+            selected(hub, states)
+            publish(old, "running", "with-the-right")
+            reader = hub.events.consumer(DURABLE, TOPIC, POLICY)
+            assert received(reader) == ["with-the-right"]
+            retired()
+            assert information(hub, "ended") is None
+            raw = cast(Any, hub)
+            assert raw._loop.run(raw._js.stream_info(stream_name("ended", "EVENTS"))).state.messages == 2
+            states["ended"] = "running"
+            assert received(reader) == ["ended-pending"]
+
+
+@pytest.mark.feature("hub-retire-refused-beside-rounds")
+def test_a_delete_in_flight_holds_no_round_and_a_swarm_reopened_meanwhile_loses_no_event(
+    signer: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    states = {"running": "running", "first": "stopped", "second": "stopped"}
+    entered, release = threading.Event(), threading.Event()
+    asked: list[str] = []
+    with closing(started(signer)) as old:
+        read_before(old, "running", "first", "second")
+        with closing(signed_in(signer, deletes=True)) as hub:
+            raw = cast(Any, hub)
+            delete = raw._js.delete_consumer
+
+            async def held(stream: str, name: str) -> bool:
+                asked.append(stream)
+                entered.set()
+                await asyncio.to_thread(release.wait, 25)
+                return await delete(stream, name)
+
+            monkeypatch.setattr(raw._js, "delete_consumer", held)
+            selected(hub, states)
+            reader = hub.events.consumer(DURABLE, TOPIC, POLICY)
+            try:
+                assert received(reader) == ["running-pending"]
+                assert entered.wait(10)
+                states["first"] = "running"
+                publish(old, "running", "beside")
+                assert received(reader) == ["beside"]
+                assert asked == [stream_name("first", "EVENTS")]
+            finally:
+                release.set()
+            retired()
+            assert received(reader) == ["first-pending"]
+            assert information(hub, "first") is not None
+            assert information(hub, "second") is None
