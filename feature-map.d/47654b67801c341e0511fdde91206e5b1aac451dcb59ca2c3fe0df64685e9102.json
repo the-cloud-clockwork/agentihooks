@@ -2,7 +2,7 @@
   "id": "inbox-idle-look-asks-once",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-idle-inbox-look-one-question",
-  "behaviour": "A look of the inbox reader with nothing waiting asks the message servers one question, whether anything it depends on moved since the last look, and reads the items only then. Mail comes with its ring, for the name as for the seat, and at the next look when the ring was missed; a change no question names is found within one minute; an unconfirmed item waits again when its window ends, a pool that holds items keeps every look whole, and the receipt of a seat item is settled.",
+  "behaviour": "A look of the inbox reader with nothing waiting asks the message servers one question, whether anything it depends on moved since the last look, and reads the items only then. Mail comes with its ring, for the name as for the seat, and at the next look when the ring was missed; a change no question names is found within one minute; an unconfirmed item waits again when its window ends, items in the pool of a master keep each of its looks whole, and the receipt of a seat item is settled.",
   "seam": "The inbox channel push loop in scripts.inbox over a NATS server",
   "tests": [
     "tests/inbox/test_idle_look_nats.py::test_ten_idle_looks_ask_ten_questions",
@@ -17,7 +17,7 @@
     "tests/inbox/test_look.py::test_mail_for_another_agent_is_no_news",
     "tests/inbox/test_look.py::test_a_held_item_that_was_settled_is_news",
     "tests/inbox/test_look.py::test_mail_left_waiting_keeps_every_look_a_full_one",
-    "tests/inbox/test_look.py::test_a_pool_that_holds_an_item_keeps_every_look_a_full_one",
+    "tests/inbox/test_look.py::test_items_in_its_own_pool_keep_every_look_of_a_master_a_full_one",
     "tests/inbox/test_look.py::test_a_master_alone_follows_the_pool_of_its_swarm",
     "tests/inbox/test_look.py::test_a_full_look_is_due_when_an_item_is_and_within_a_minute",
     "tests/inbox/test_look.py::test_only_a_ring_for_an_address_of_the_reader_ends_the_wait_with_news",

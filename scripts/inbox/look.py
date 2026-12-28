@@ -41,14 +41,17 @@ class Look:
         self._quiet = False
 
     def read(self, waited: bool, held: Iterable[str], pause_s: float) -> None:
-        """Take over from a full look that ended. While mail still waited in it, or a pool holds items, time alone can
-        free some, so the next look is a full one too. held names the items whose state the reader follows, and pause_s
-        is how long it waits between two looks."""
+        """Take over from a full look that ended. While mail still waited in it, or the pool of a master holds items, time
+        alone can free some, so the next look is a full one too. held names the items whose state the reader follows,
+        and pause_s is how long it waits between two looks."""
         store = self._store
-        if waited or store.pool.unclaimed():
+        if waited:
             return
         addresses = store.reached([self._me])[self._me]
         name, seat = addresses[0], next((address for address in addresses if is_seat(address)), "")
+        pools = [store.pool.key(seat.partition("@")[2])] if seat and naming.lane_of(name) == MASTER else []
+        if any(store.redis.zcard(pool) for pool in pools):
+            return
         self._addresses = {self._me, *addresses}
         self._keys = [
             *(store.key("pending", address) for address in addresses),
@@ -56,9 +59,8 @@ class Look:
             *store.names.watched("alias", self._me),
             *store.names.watched("aliases-of", name),
             *(store.key("item", item_id) for item_id in held),
+            *pools,
         ]
-        if seat and naming.lane_of(name) == MASTER:
-            self._keys.append(store.pool.key(seat.partition("@")[2]))
         now, window = now_ms(), redelivery_ms()
         due_ms = min(store.oldest_delivered() or now, now) + window - now
         self._due = time.monotonic() + min(FULL_EVERY_S - pause_s, due_ms / 1000)
@@ -80,7 +82,7 @@ class Look:
                 return self.rung()
 
 
-def look_for(store: Any, me: str) -> Look | None:
+def look_for(store: InboxStore, me: str) -> Look | None:
     """None for a login that may not ask what moved: its reader looks at everything each time."""
     client = store.redis
     return Look(store, me) if isinstance(client, StoreClient) and client.tells_moves else None

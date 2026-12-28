@@ -90,14 +90,21 @@ def test_mail_left_waiting_keeps_every_look_a_full_one(store: InboxStore) -> Non
 
 
 @pytest.mark.feature("inbox-idle-look-asks-once")
-def test_a_pool_that_holds_an_item_keeps_every_look_a_full_one(store: InboxStore) -> None:
-    reader = quiet(store)
-    store.redis.zadd(store.pool.key("swarm"), {"m-1": 1})
-    store.redis.sadd(store.key("pools"), "swarm")
+@pytest.mark.parametrize(
+    ("me", "seat", "slug", "news"),
+    [("master@abcdef-0001", "master@swarm", "swarm", True), ("master@abcdef-0001", "master@swarm", "other", False)]
+    + [("bob", SEAT, "swarm", False)],
+)
+def test_items_in_its_own_pool_keep_every_look_of_a_master_a_full_one(
+    store: InboxStore, me: str, seat: str, slug: str, news: bool
+) -> None:
+    store.seats.occupy(seat, me, 1)
+    reader = quiet(store, me)
+    store.redis.zadd(store.pool.key(slug), {"m-1": 1})
     reader.rung()
     assert reader.news()
     reader.read(False, (), PAUSE_S)
-    assert reader.news()
+    assert reader.news() is news
 
 
 @pytest.mark.feature("inbox-idle-look-asks-once")

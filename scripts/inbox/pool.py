@@ -152,10 +152,6 @@ class MasterPool:
     def distribute_all(self) -> list:
         return [item for slug in sorted(self.redis.smembers(self.inbox.key("pools"))) for item in self.distribute(slug)]
 
-    def unclaimed(self) -> bool:
-        """Whether an item waits in any pool, which a master that comes live later has to be given."""
-        return any(self.redis.zcard(self.key(slug)) for slug in self.redis.smembers(self.inbox.key("pools")))
-
     def distribute(self, slug: str) -> list:
         """Hand the items waiting when the pass began, oldest first, to the next live master; stop early when another
         process is claiming from the pool, since that process carries on. A later item waits for its own sender's
