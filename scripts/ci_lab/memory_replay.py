@@ -5,7 +5,7 @@ import resource
 import subprocess
 import time
 import zipfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from itertools import islice
 from pathlib import Path
 from typing import Any
@@ -57,7 +57,7 @@ def planted(manifest: Mapping[str, Any], count: int, paths: Sequence[str]) -> di
 
 def _full_payloads(
     manifest: Mapping[str, Any], store: Path, commit: str, join: bool, plant: tuple[int, int]
-) -> tuple[list[str], dict[str, Any]]:
+) -> tuple[Iterable[str], dict[str, Any]]:
     files = _files(store, commit)
     tree = mutation_build.contents(store, files)
     former = _files(store, manifest["commit"])
@@ -78,7 +78,7 @@ def _full_payloads(
             manifest = planted(manifest, plant[0], paths)
         units = expand_tests.units(manifest, tree, files, durations, toolchain, former, join=join)
     peaks = {} if measured.memory is None else measured.memory.parts
-    return [unit.manifest for unit in units], {
+    return (unit.manifest for unit in units), {
         "source_commit": commit,
         "source_files": len(files),
         "source_bytes": sum(map(len, tree.values())),
@@ -111,6 +111,7 @@ def replay(
     manifest = dep_manifest.unpack(parsed)
     counts["unit_mentions"] = sum(len(record["units"]) for record in manifest["tests"].values())
     _report("unpacked", started, counts)
+    payloads: Iterable[str]
     if store is None:
         batches = _batches(manifest, {}, join)
         counts.update(batches=len(batches), members=sum(map(len, batches)))
@@ -120,14 +121,16 @@ def replay(
         payloads, expanded = _full_payloads(manifest, store, commit or manifest["commit"], join, plant)
         counts.update(expanded)
         _report("units", started, counts)
-    counts["payload_characters"] = sum(map(len, payloads))
-    _report("payloads", started, counts)
     digest = hashlib.sha256()
     sizes: list[int] = []
+    characters = 0
     for payload in payloads:
+        characters += len(payload)
         encoded = payload.encode()
         sizes.append(len(encoded))
         digest.update(encoded)
+    counts["payload_characters"] = characters
+    _report("payloads", started, counts)
     counts.update(payload_bytes=sum(sizes), max_payload_bytes=max(sizes, default=0), payload_sha256=digest.hexdigest())
     return _report("encoded", started, counts)
 
