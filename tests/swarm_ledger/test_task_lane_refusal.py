@@ -42,7 +42,11 @@ def claimed_task(live: dict[str, Any]) -> dict[str, Any]:
 @pytest.mark.feature("lane-change-refusal")
 def test_a_claimed_lane_refusal_names_the_rule_and_holder(live: dict[str, Any]) -> None:
     before = claimed_task(live)
-    operation = {"op": "task_update", "item": "tasks/t1", "fields": {"lane": "slave", "title": "Refused title"}}
+    operation = {
+        "op": "task_update",
+        "item": "tasks/t1",
+        "fields": {"lane": "slave", "description": "Refused description " * 40},
+    }
     for _ in range(2):
         status, answer = post(live, operation)
         assert status == 409
@@ -76,7 +80,7 @@ def test_a_task_update_store_failure_keeps_its_server_error(
         raise error
 
     monkeypatch.setattr(server.repository, "apply_ops", failed)
-    assert post(live, {"op": "task_update", "item": "tasks/t1", "fields": {"title": "Not stored"}}) == (
+    assert post(live, {"op": "task_update", "item": "tasks/t1", "fields": {"description": "Not stored " * 40}}) == (
         500,
         {"error": {"code": "storage_error", "message": "Resource could not be read or written"}},
     )
