@@ -370,6 +370,7 @@ async def _pull(
     policy: QueuePolicy,
     provision: bool,
     legacy: str | None = None,
+    *,
     start_sequence: int | None = None,
 ) -> tuple[JetStreamContext.PullSubscription, int | None]:
     durable = await existing_consumer(js, stream, durable, durable if legacy is None else legacy)
@@ -590,6 +591,7 @@ class NatsEventLog:
         provision: bool,
         swarm: str | None = None,
         credentials: str | None = None,
+        *,
         readers: Readers | None = None,
     ) -> None:
         self._readers = readers
@@ -624,7 +626,16 @@ class NatsEventLog:
                 self._loop.run(self._recover(bound, subject, policy, start))
                 return bound
             subscription, created = self._loop.run(
-                _pull(self._js, self._stream, consumer_name(durable), subject, policy, self._provision, durable, start)
+                _pull(
+                    self._js,
+                    self._stream,
+                    consumer_name(durable),
+                    subject,
+                    policy,
+                    self._provision,
+                    durable,
+                    start_sequence=start,
+                )
             )
             consumer = NatsConsumer(
                 self._loop, subscription, self._js, policy, f"events.{durable}", self._swarm, self._credentials

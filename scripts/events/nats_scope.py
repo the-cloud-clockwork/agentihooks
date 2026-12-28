@@ -95,7 +95,7 @@ class NatsScopedBus:
                 root._config.provision,
                 swarm,
                 root._config.credentials,
-                root._readers,
+                readers=root._readers,
             ),
             swarm,
             "events",

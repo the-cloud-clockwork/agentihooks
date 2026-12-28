@@ -375,11 +375,11 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Events bus
 
-- `scripts/events`: `__init__`, `bus`, `catalogue`, `config`, `dead`, `deadlines`, `envelope`, `factory`, `lab_names`, `legacy_inbox`, `memory`, `nats`, `nats_batch`, `nats_names`, `nats_payload`, `nats_remove`, `nats_replicas`, `nats_scope`, `nats_state`, `nats_sweep`, `nkey`, `redis_state`, `request_counts`, `resource_names`, `scheduler_state`, `scope`, `serve_timing`, `state`, `state_back`, `state_bus_cli`, `state_copy`, `subjects`, `tls_first`
+- `scripts/events`: `__init__`, `bus`, `catalogue`, `config`, `dead`, `deadlines`, `envelope`, `factory`, `lab_names`, `legacy_inbox`, `memory`, `nats`, `nats_batch`, `nats_names`, `nats_payload`, `nats_readers`, `nats_remove`, `nats_replicas`, `nats_scope`, `nats_state`, `nats_sweep`, `nkey`, `redis_state`, `request_counts`, `resource_names`, `scheduler_state`, `scope`, `serve_timing`, `state`, `state_back`, `state_bus_cli`, `state_copy`, `subjects`, `tls_first`
 
 ### Hub service
 
-- `scripts/hub`: `__init__`, `free_hub`, `inbox_wake`, `inbox_wake_store`, `lease`, `owned_leases`, `projector`, `reconciler`, `registry`, `runner`, `slots`, `split_loops`, `thread_cost`, `timers`
+- `scripts/hub`: `__init__`, `free_hub`, `inbox_wake`, `inbox_wake_store`, `lease`, `owned_leases`, `projector`, `readers`, `reconciler`, `registry`, `runner`, `slots`, `split_loops`, `thread_cost`, `timers`
 
 ### Hub admission and lifecycle
 
