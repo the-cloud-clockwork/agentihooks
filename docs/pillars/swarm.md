@@ -8648,9 +8648,9 @@ The green, red and unmergeable cases count from the latest of these moments:
 The start of a green, unmergeable or owner not live case is a mark that lives only from one pass to the next. A pass
 that does not see the case drops the mark, and the next sighting starts a fresh clock. A pass that skips the task
 because something holds it drops the mark too, unless that stall already sent its alert, open or answered, and the
-pass still sees the same case: then the mark keeps its start, so the end of the hold alone never makes it a new stall.
-A marked stall that had not alerted, or that began after the task's last alert, gets its full limit once the hold
-ends. The red case has no mark, so a hold does not restart its clock.
+pass still sees the same case: then the mark keeps its start, and after the hold only a later moment of the list above
+restarts the limit. A marked stall that had not alerted, or that began after the task's last alert, gets its full limit
+once the hold ends. The red case has no mark and counts from the moments of the list alone.
 
 The last moment gives a woken owner the full limit. The tick ends the owner's waits, such as a wait on checks, merge
 or intent, in the same pass that runs the watchdog, so without it the pass that ended an owner's wait on checks
