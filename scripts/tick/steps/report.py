@@ -427,10 +427,13 @@ def _step_starvation(cli: Any, get: Get) -> list[str]:
     Every step's window floors to the configured cadence, critical and wide lanes included, not only the slow lane
     `interval_s` stretches: a cadence raised above a step's declared interval must raise its starvation alarm too,
     so three windows at the production cadence always clears the golden pass duration (`engine.GOLDEN_PASS_S`).
+    A call step does its work inside its run, so its cut run completes when it ends; any other step hands writes to the
+    pass and loses them when it is cut.
     """
     cadence = cadence_s()
     windows = {step.name: max(interval_s(step, cadence), cadence) for step in registry.steps()}
-    return step_starvation.step(get("store"), get("slug"), cli.now_ms(), windows)
+    inside = frozenset(step.name for step in registry.steps() if isinstance(step, CallStep))
+    return step_starvation.step(get("store"), get("slug"), cli.now_ms(), windows, inside)
 
 
 registry.register(
