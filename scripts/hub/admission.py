@@ -817,8 +817,15 @@ class Admission:
         }
         unreleased = {**asking, "name": name, "task": {**row, **started}}
         try:
-            beside = timer, heads.result(), seeds.result(), memory.result()
+            found = heads.result()
+            timer.mark("heads")
+            copied = seeds.result()
+            timer.mark("copied")
+            notes = memory.result()
+            timer.mark("notes")
             placed.result()
+            timer.mark("placed")
+            beside = timer, found, copied, notes
             handed = partial(self._handed, slug, request, agent, {**row, **live}, rows, doc, beside)
             admitted = as_one(
                 redis, handed, admission_keys.handed(self.store, slug, task_id, agent.seat, name, offer), checked=False
