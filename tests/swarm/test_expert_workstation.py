@@ -1,0 +1,145 @@
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import Mock
+
+import pytest
+
+from scripts.hive import lanes, registry
+from scripts.swarm import commands, expert_lineage, expert_seat, seat_launch
+from scripts.swarm.profile_choice import ProfileDecision
+from scripts.swarm.store import AgentRecord, RedisStore
+from tests.hive.test_controller_launch import setup, write_hive
+from tests.hive.test_local_overflow import hybrid
+from tests.hub.test_admission import SLUG, _lineage_running, ask, rig
+from tests.hub.test_expert_room import _measured
+from tests.swarm.expert_fixture import ENGINEER, MASTER, acting, mission_file, run, started, store
+from tests.swarm.test_expert_mission import GOOD
+from tests.swarm.test_expert_seat import NOW, Placing, experts, go, handed_off, launched
+
+pytestmark = [pytest.mark.unit, pytest.mark.feature("expert-workstation-lineage")]
+_fixtures = (store, mission_file, setup, rig)
+
+
+def mark(found: RedisStore, slug: str, name: str) -> None:
+    key = found.key(slug, expert_lineage.LINEAGES)
+    row = json.loads(found.redis.hget(key, name) or "{}")
+    row["workstation"] = True
+    found.redis.hset(key, name, json.dumps(row))
+
+
+def test_start_keeps_the_workstation_mark_with_the_mission(
+    store: RedisStore, mission_file: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    acting(monkeypatch, MASTER)
+    assert run("sw", "expert", "start", str(mission_file), "--workstation") == 0
+    row = json.loads(capsys.readouterr().out)
+    assert row["workstation"] is True
+    lineage = expert_lineage.get(store, "sw", row["id"])
+    assert lineage.workstation is True
+    assert expert_lineage.mission(store, "sw", lineage) == GOOD
+
+
+def test_set_marks_a_running_lineage_without_a_second_session(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lineage, runtime = started(store), Placing()
+    first = launched(store, runtime)
+    acting(monkeypatch, MASTER)
+    assert run("sw", "expert", "set", lineage.id, "--workstation") == 0
+    assert expert_lineage.get(store, "sw", lineage.id).workstation is True
+    assert expert_lineage.mission(store, "sw", lineage) == GOOD
+    assert go(store, runtime) == []
+    assert experts(store) == [first]
+    handed_off(store, first)
+    launched(store, runtime, NOW + 60_000)
+    assert runtime.tasks[-1]["workstation"] is True
+
+
+def test_an_engineer_cannot_mark_an_expert_lineage(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    lineage = started(store)
+    acting(monkeypatch, ENGINEER)
+    assert run("sw", "expert", "set", lineage.id, "--workstation") == 1
+    assert not expert_lineage.get(store, "sw", lineage.id).workstation
+
+
+def test_legacy_lineages_keep_their_unmarked_placement(store: RedisStore) -> None:
+    lineage = started(store)
+    key = store.key("sw", expert_lineage.LINEAGES)
+    row = json.loads(store.redis.hget(key, lineage.id) or "{}")
+    row.pop("workstation", None)
+    store.redis.hset(key, lineage.id, json.dumps(row))
+    assert not expert_lineage.get(store, "sw", lineage.id).workstation
+    runtime = Placing()
+    launched(store, runtime)
+    assert not runtime.tasks[0].get("workstation")
+
+
+def test_the_first_session_and_handoff_successor_keep_the_workstation_mark(store: RedisStore) -> None:
+    lineage, runtime = started(store), Placing()
+    mark(store, "sw", lineage.id)
+    first = launched(store, runtime)
+    assert runtime.tasks[0]["workstation"] is True
+    handed_off(store, first)
+    second = launched(store, runtime, NOW + 60_000)
+    assert second.seat == first.seat and second.name != first.name
+    assert runtime.tasks[-1]["workstation"] is True
+    assert runtime.tasks[-1]["generation"] == 2
+    assert go(store, runtime, NOW + 120_000) == []
+
+
+@pytest.mark.parametrize("live", [19, 20])
+def test_only_workstation_room_can_start_a_marked_expert(
+    setup: Any, monkeypatch: pytest.MonkeyPatch, live: int
+) -> None:
+    runtime = hybrid(setup, monkeypatch)
+    monkeypatch.setattr(commands, "hive_id", lambda: "anton-controller")
+    setup.herdr._profile_decision.return_value = ProfileDecision("expert", "task", "expert")
+    write_hive(setup, id="root", ui="yes", excluded=[], max_agents=20)
+    lineage = expert_lineage.start(setup.store, "fixture", GOOD, "/missions/batch.md", "xhigh", MASTER, 1_000)
+    mark(setup.store, "fixture", lineage.id)
+    for _ in range(live):
+        name = setup.store.next_name("fixture", "eng")
+        setup.store.put_agent("fixture", AgentRecord(name, "eng", name, hive="root"))
+    launch = Mock(return_value=["started the expert"])
+    monkeypatch.setattr(seat_launch, "start", launch)
+    actions = expert_seat.run("fixture", setup.config, setup.store, runtime, NOW)
+    if live == 19:
+        assert actions == ["started the expert"]
+    else:
+        launch.assert_not_called()
+        assert len(actions) == 1 and "workstation" in actions[0].lower()
+        assert "workstation" in expert_lineage.launch_waits(setup.store, "fixture")[lineage.id]["reason"].lower()
+    assert registry.show(setup.store.redis, "root")["max_agents"] == 20
+    assert setup.store.seats.occupant(lineage.seat) is None
+
+
+@pytest.mark.parametrize("marked", [False, True])
+def test_a_workstation_wait_leaves_remote_hub_workers_free(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, marked: bool
+) -> None:
+    lineage = _lineage_running(rig, monkeypatch, SLUG, "")
+    if marked:
+        mark(rig.store, SLUG, lineage)
+    _measured(rig, "48", 1)
+    answer = rig.admitter.admit(SLUG, ask())
+    assert answer is not None
+    assert ("held" not in answer) is marked
+    assert expert_lineage.hold_runs(rig.store, SLUG, lineage, "hive-a", rig.admitter.clock()) is not marked
+    assert rig.admitter._expert_rooms_kept().get("hive-a", False) is not marked
+
+
+def test_a_new_workstation_mark_releases_an_existing_remote_hive_hold(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lineage = _lineage_running(rig, monkeypatch, SLUG, "")
+    _measured(rig, "2", 1)
+    answer = rig.admitter.admit(SLUG, ask())
+    assert answer is not None and "held" in answer
+    registry.beat(rig.store.redis, "hive-a", {registry.EXPERT_ROOM: {"count": 1, "at": registry.wall_ms()}})
+    before = lanes.HiveCount(rig.store, "hive-a").left(None)
+    assert before is not None and before.other == 0
+    mark(rig.store, SLUG, lineage)
+    after = lanes.HiveCount(rig.store, "hive-a").left(None)
+    assert after is not None and after.other == 1
