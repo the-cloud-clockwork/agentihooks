@@ -110,15 +110,20 @@ def test_registry_record_identity_uses_execution_generation_and_terminal_state(s
 
 
 @pytest.mark.feature("drill-work-ledger")
+@pytest.mark.parametrize("retired_reference", [False, True])
 @pytest.mark.parametrize(
     ("backend", "layout"),
     [("redis", "document"), ("redis", "legacy"), ("redis", "records"), ("bus", "document"), ("bus", "legacy")],
 )
-def test_registry_sources_observe_each_backend_without_creating_state(backend: str, layout: str) -> None:
+def test_registry_sources_observe_each_backend_without_creating_state(
+    backend: str, layout: str, retired_reference: bool
+) -> None:
     live = {"execution_id": "one", "generation": 2, "state": "working", "name": "runner", "input_prompt": "private"}
     old = {"execution_id": "old", "generation": 1, "state": "ended", "name": "runner", "input_prompt": "private"}
-    document = {"executions": {"one": live}, "archive_ref": "archive-one"}
-    documents = {"archive-one": {"rows": {"old": old}, "removed": [], "parent": ""}}
+    document = {"executions": {"one": live}, "archive": {"old": old}}
+    if retired_reference:
+        document["archive_ref"] = "retired-chunk"
+    documents = {}
     if layout != "legacy":
         documents.update({"drill": document, "other": document})
 
@@ -171,7 +176,7 @@ def test_registry_sources_observe_each_backend_without_creating_state(backend: s
     if backend == "bus":
         js.key_value.assert_awaited_once_with(fencing.BUCKET)
         states.get.assert_not_called()
-        assert kv.get.await_args_list == [call("drill"), call("archive-one"), call("other"), call("archive-one")]
+        assert kv.get.await_args_list == [call("drill"), call("other")]
     else:
         js.key_value.assert_not_awaited()
         kv.get.assert_not_awaited()
@@ -181,7 +186,7 @@ def test_registry_sources_observe_each_backend_without_creating_state(backend: s
                 call(swarm, ("executions", "archive")) for swarm in ("drill", "other")
             ]
         else:
-            assert states.get.call_args_list == [call("drill"), call("archive-one"), call("other"), call("archive-one")]
+            assert states.get.call_args_list == [call("drill"), call("other")]
     if layout == "legacy":
         assert legacy.call_args_list == [call(redis, "drill"), call(redis, "other")]
     else:
