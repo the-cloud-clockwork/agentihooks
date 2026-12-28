@@ -17,6 +17,7 @@
     "tests/test_mcp_peer.py::test_a_session_keeps_its_own_narrower_grant",
     "tests/test_mcp_peer.py::test_a_plan_is_ingested_by_a_process_that_carries_the_callers_identity",
     "tests/test_mcp_daemon.py::TestEnsureRunning::test_the_child_gets_no_token_or_session_grant_of_the_shell",
-    "tests/test_mcp_http.py::test_a_harness_is_answered_from_its_own_home_and_never_from_one_it_inherited"
+    "tests/test_mcp_http.py::test_a_harness_is_answered_from_its_own_home_and_never_from_one_it_inherited",
+    "tests/test_mcp_peer.py::test_a_malformed_connection_address_has_no_holder"
   ]
 }

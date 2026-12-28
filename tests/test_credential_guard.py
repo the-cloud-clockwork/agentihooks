@@ -1041,6 +1041,15 @@ def test_unparsed_shell_fallback_keeps_a_credential_refusal() -> None:
 
 
 @pytest.mark.feature("credential-guard-shell-forms")
+def test_unparsed_shell_fallback_keeps_an_environment_refusal() -> None:
+    verdict = credential_guard.unparsed_shell_verdict("echo safe; printenv", [], credential_guard.Context())
+
+    assert verdict.block
+    assert verdict.block.startswith("BLOCKED: dumping the whole environment (printenv).")
+    assert not verdict.rewrite
+
+
+@pytest.mark.feature("credential-guard-shell-forms")
 def test_unparsed_shell_fallback_keeps_rewrites_and_command_separators() -> None:
     verdict = credential_guard.unparsed_shell_verdict(
         "echo safe; grep -rn needle . && echo done", [], credential_guard.Context("/srv", allow_rewrite=True)

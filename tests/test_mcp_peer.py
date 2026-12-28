@@ -51,6 +51,12 @@ def test_a_connection_from_another_machine_has_no_holder(tmp_path: Path) -> None
 
 
 @pytest.mark.feature("mcp-http-caller-identity")
+@pytest.mark.parametrize("client_host,server_host", [("invalid", "127.0.0.1"), ("127.0.0.1", "invalid")])
+def test_a_malformed_connection_address_has_no_holder(tmp_path: Path, client_host: str, server_host: str) -> None:
+    assert _peer.holder((client_host, PORTS[0]), (server_host, PORTS[1]), tmp_path) == 0
+
+
+@pytest.mark.feature("mcp-http-caller-identity")
 @pytest.mark.parametrize("dual_stack", [False, True])
 def test_two_live_callers_on_one_port_keep_their_own_session_and_authority(
     monkeypatch: pytest.MonkeyPatch, dual_stack: bool
