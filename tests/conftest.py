@@ -141,7 +141,6 @@ def pytest_itemcollected(item: pytest.Item) -> None:
 
 @pytest.hookimpl(wrapper=True)
 def pytest_collection(session: pytest.Session) -> Generator[None, object, object]:
-    # xdist prints a worker's shouldfail; the usage error itself ends the worker with nothing said.
     try:
         return (yield)
     except pytest.UsageError as error:
