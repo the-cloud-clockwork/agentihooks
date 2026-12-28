@@ -54,6 +54,7 @@ def captured(monkeypatch: pytest.MonkeyPatch) -> Mock:
     return result
 
 
+@pytest.mark.feature("jetstream-backup-schedule-chart")
 def test_real_scheduler_dispatches_configured_backup_without_blocking(
     settings: backup.Settings, state: RedisStateStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -69,6 +70,7 @@ def test_real_scheduler_dispatches_configured_backup_without_blocking(
     assert float(command[3]) == 120
 
 
+@pytest.mark.feature("jetstream-backup-schedule-chart")
 def test_disabled_and_changed_schedule_remove_previous_registration(
     settings: backup.Settings, state: RedisStateStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -84,6 +86,7 @@ def test_disabled_and_changed_schedule_remove_previous_registration(
     assert scheduler.get(second).state == "cancelled"
 
 
+@pytest.mark.feature("jetstream-backup-schedule-chart")
 def test_all_archive_objects_precede_completion_manifest(
     settings: backup.Settings, state: RedisStateStore, client: Mock, captured: Mock
 ) -> None:
@@ -104,6 +107,7 @@ def test_all_archive_objects_precede_completion_manifest(
 
 
 @pytest.mark.parametrize("stage", ["capture", "upload"])
+@pytest.mark.feature("jetstream-backup-schedule-chart")
 def test_failed_backup_never_publishes_completion_or_prunes(
     settings: backup.Settings, state: RedisStateStore, client: Mock, captured: Mock, stage: str
 ) -> None:
@@ -119,6 +123,7 @@ def test_failed_backup_never_publishes_completion_or_prunes(
     assert list(settings.scratch.iterdir()) == []
 
 
+@pytest.mark.feature("jetstream-backup-schedule-chart")
 def test_retention_removes_only_expired_completed_run_prefixes(
     settings: backup.Settings, state: RedisStateStore, client: Mock, captured: Mock
 ) -> None:
@@ -140,6 +145,7 @@ def test_retention_removes_only_expired_completed_run_prefixes(
     assert removed == {"jetstream/1/objects/aa/object", "jetstream/1/manifest.json"}
 
 
+@pytest.mark.feature("jetstream-backup-schedule-chart")
 def test_replicas_do_not_repeat_completed_scheduled_occurrence(
     settings: backup.Settings, state: RedisStateStore, client: Mock, captured: Mock
 ) -> None:
@@ -150,6 +156,7 @@ def test_replicas_do_not_repeat_completed_scheduled_occurrence(
     assert captured.call_count == 2
 
 
+@pytest.mark.feature("jetstream-backup-schedule-chart")
 def test_scratch_is_checked_before_capture(
     settings: backup.Settings, state: RedisStateStore, client: Mock, captured: Mock
 ) -> None:
@@ -159,6 +166,7 @@ def test_scratch_is_checked_before_capture(
     client.upload_file.assert_not_called()
 
 
+@pytest.mark.feature("jetstream-backup-schedule-chart")
 def test_scheduler_service_registers_backup_before_dispatch() -> None:
     import ast
 
