@@ -149,7 +149,7 @@ async def test_the_brief_of_the_gateway_holds_three_sections_in_four_hundred_cha
 
 
 @pytest.mark.feature("mcp-doctrine-brief")
-@pytest.mark.parametrize("content", [None, "a brief"])
+@pytest.mark.parametrize("content", [None, "a brief", PLANTED])
 async def test_no_answer_of_the_server_holds_what_opens_the_gateway(
     home: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -165,7 +165,7 @@ async def test_no_answer_of_the_server_holds_what_opens_the_gateway(
     assert PLANTED not in brief and PLANTED not in tools
     captured = capsys.readouterr()
     assert PLANTED not in captured.err + captured.out + caplog.text
-    assert json.loads(brief)["success"] is (content is not None)
+    assert json.loads(brief)["success"] is (content is not None and content != PLANTED)
 
 
 @pytest.mark.feature("mcp-doctrine-brief")

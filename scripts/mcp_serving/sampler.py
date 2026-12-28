@@ -64,11 +64,12 @@ class GatewaySampler:
             from anthropic import AsyncAnthropic
 
             url = checked_gateway_url(self.url).rstrip("/")
+            key = os.environ[self.key_variable]
             async with (
                 httpx.AsyncClient(follow_redirects=False) as transport,
                 AsyncAnthropic(
                     base_url=url,
-                    api_key=os.environ[self.key_variable],
+                    api_key=key,
                     default_headers=access_headers(url),
                     http_client=transport,
                     timeout=SECONDS,
@@ -83,7 +84,7 @@ class GatewaySampler:
                     messages=[{"role": "user", "content": prompt}],
                 )
                 text = "".join(block.text for block in answer.content if block.type == "text")
-                if not text:
+                if not text or key in text:
                     raise ToolError(UNREACHED)
                 return text
         except Exception:
