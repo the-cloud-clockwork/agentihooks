@@ -481,7 +481,7 @@ def test_the_tick_fence_check_fails_once_the_supersede_call_is_omitted() -> None
     check = fresh_proof.CHECKS["master-fence-before-tick"]
     assert check()
     with patch.object(master_move, "supersede", return_value=[]):
-        assert not check()
+        assert not master_fence_before_tick.check()
 
 
 @pytest.mark.feature("master-fence-before-fallback")
