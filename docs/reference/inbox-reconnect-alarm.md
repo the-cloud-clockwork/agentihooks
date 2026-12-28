@@ -120,9 +120,12 @@ While any import runs, `recovery_deadline` pauses the alarm: it replaces
 `builtins.__import__` with a wrapper that counts the running imports and stops
 and restarts the timer under a lock. The lock is an `RLock`, because the thread
 that holds it can enter the wrapper again. Python may run a garbage collection
-inside the locked lines, and a collected object may import: a coroutine that was
-never awaited does, for its warning. With a plain `Lock` that thread waits for
-itself while the alarm is off, and nothing ends the test.
+inside the locked lines, and what it frees may import. A NATS client coroutine
+left on a closed event loop by an earlier test does: it raises as it is freed,
+pytest reports the ignored exception and `traceback` imports `ast`. With a plain
+`Lock` that thread waits for itself while the alarm is off, and nothing ends the
+test, as in run
+[52191985161](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52191985161).
 
 The reconnect module also names both fixtures in its marks:
 
