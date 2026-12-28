@@ -11,7 +11,7 @@ from scripts.swarm import naming, publish
 from scripts.swarm.store import AgentRecord, SwarmError
 
 
-def _start(work: Path, branch: str, *, source: str = "") -> str:
+def start(work: Path, branch: str, *, source: str = "") -> str:
     """The start point prepare asks the worktree script for, or '' for dev."""
     task: dict[str, Any] = {"id": "probe"}
     if source:
@@ -39,4 +39,4 @@ def _start(work: Path, branch: str, *, source: str = "") -> str:
 
 def judged() -> bool:
     with landed_branch_leaves.published() as (_, work):
-        return (_start(work, "landed"), _start(work, "open")) == ("", "origin/open")
+        return (start(work, "landed"), start(work, "open")) == ("", "origin/open")
