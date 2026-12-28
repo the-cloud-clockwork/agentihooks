@@ -2384,8 +2384,8 @@ jobs:
           print('SOURCE', subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(), 'BASE', os.environ['BASE'], 'TESTS', len(tracked), 'RUNNER', os.environ['RUNNER_NAME'], flush=True)
           command = ['semgrep', 'scan', '--strict', '--timeout', '30', '--metrics', 'off', '--x-ignore-semgrepignore-files', '--no-rewrite-rule-ids', '--json', '--time']
           results = {}
-          for mode in ('before', 'after'):
-              report = evidence / f'{mode}.json'
+          for index, mode in enumerate(('before', 'after', 'after', 'before')):
+              report = evidence / f'{index}-{mode}.json'
               started = time.monotonic()
               with report.open('w') as output:
                   subprocess.run(command + configs[mode] + ['tests', '.semgrep-incidents'], stdout=output, check=True)
@@ -2394,6 +2394,8 @@ jobs:
               assert set(tracked) <= set(data['paths']['scanned']), set(tracked) - set(data['paths']['scanned'])
               rows = sorted(json.dumps({'rule': r['check_id'], 'path': r['path'], 'start': r['start'], 'end': r['end'], 'message': r['extra']['message'], 'lines': '\n'.join(Path(r['path']).read_text().splitlines()[r['start']['line'] - 1:r['end']['line']])}, sort_keys=True) for r in data['results'])
               (evidence / f'{mode}.findings').write_text('\n'.join(rows) + '\n')
+              if mode in results:
+                  assert results[mode] == rows, 'findings changed between repeated scans'
               results[mode] = rows
               totals = collections.Counter()
               rules = [r['id'] if isinstance(r, dict) else r for r in data['time']['rules']]
