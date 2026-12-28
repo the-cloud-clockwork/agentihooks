@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from hooks.context import blocker_window
+from hooks.lifecycle import landed
 from scripts import ci_prepush
 from scripts.ci_changelog_fragments import expected_name
 from scripts.ci_lab import head_notice
@@ -466,6 +467,26 @@ def continued(root: Path, task: dict[str, Any], delivery: str) -> str:
     return delivery if unsettled_head(remote, task) == delivery else ""
 
 
+def names_pull(task: dict[str, Any]) -> bool:
+    """Whether the task's link is there and names anything but a commit."""
+    link = task.get("pr_url") or ""
+    return bool(link) and not ledger_kinds.COMMIT_LINK.fullmatch(link)
+
+
+def on_dev(repository: Path, task: dict[str, Any]) -> bool:
+    """Whether dev holds the patch of each commit of the task's branch on origin. A branch the task's pull request may
+    deliver and one that cannot be judged count as work that is not on dev."""
+    branch = task.get("branch")
+    tip = remote_head(repository, branch) if branch and not names_pull(task) else ""
+    if not tip:
+        return False
+    try:
+        git(repository, "fetch", "--quiet", "origin", "dev", str(branch))
+        return landed.judge(repository, "refs/remotes/origin/dev", tip) == landed.LANDED
+    except (SwarmError, landed.Unread, OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
 def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> dict[str, Any]:
     task = task_row(slug, agent, ledger)
     fields, cleared = [], {}
@@ -478,6 +499,9 @@ def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> d
             retired = merged_record(repository, scoped)
             if retired:
                 cleared = {"pr_url": ""}
+            root = None if retired else existing(repository, scoped, agent)
+            fresh = retired or (root is None and on_dev(repository, scoped))
+            if fresh:
                 hints = {
                     key: {
                         name: value
@@ -487,12 +511,10 @@ def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> d
                     for key in ("handoff_envelope", "reclaim")
                 }
                 scoped = {**scoped, **cleared, **hints, "branch": ""}
-            root = None if retired else existing(repository, scoped, agent)
             if root is None:
                 command = ["bash", str(stack.WT_SCRIPT), "new", "--repo", str(repository)]
-                branch, link = scoped.get("branch"), scoped.get("pr_url") or ""
-                is_pull = bool(link) and not ledger_kinds.COMMIT_LINK.fullmatch(link)
-                if branch and (is_pull or remote_head(repository, branch)):
+                branch = scoped.get("branch")
+                if branch and (names_pull(scoped) or remote_head(repository, branch)):
                     command.extend(["--from", f"origin/{branch}"])
                 elif branch:
                     git(repository, "update-ref", "-d", f"refs/remotes/origin/{branch}")
@@ -500,7 +522,7 @@ def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> d
                 root = Path(output.splitlines()[-1])
             checkout = checkout_fields(root)
             head = open_pull_head(root, scoped, checkout["branch"], checkout["branch_repo"])
-            delivery = head or target_branch(root, scoped, checkout["branch"], scoped if retired else task)
+            delivery = head or target_branch(root, scoped, checkout["branch"], scoped if fresh else task)
             if delivery != checkout["branch"]:
                 git(root, "branch", f"--set-upstream-to=origin/{delivery}")
             checkout["branch"] = head or continued(root, scoped, delivery) or checkout["branch"]
