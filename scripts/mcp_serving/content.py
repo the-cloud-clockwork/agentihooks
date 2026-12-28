@@ -341,12 +341,11 @@ class DoctrineProvider(Provider):
 class HomeSkills(SkillManifestProvider):
     """Every skill of the calling session's home, each file checked against the digest it was listed with."""
 
+    def __init__(self) -> None:
+        from hooks.mcp.providers.skills import SkillTags
 
-def __init__(self) -> None:
-    from hooks.mcp.providers.skills import SkillTags
-
-    super().__init__()
-    self.add_transform(SkillTags())
+        super().__init__()
+        self.add_transform(SkillTags())
 
     async def load_manifests(self) -> Mapping[str, SkillManifest]:
         home = await caller_home()
