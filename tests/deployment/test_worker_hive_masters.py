@@ -159,7 +159,12 @@ def test_masters_adds_an_isolated_unprivileged_container_and_keeps_worker_resour
         == 1
     )
     if members == 2:
-        budget = next(document for document in docs if document["kind"] == "PodDisruptionBudget")
+        budget = next(
+            document
+            for document in docs
+            if document["kind"] == "PodDisruptionBudget"
+            and document["metadata"]["labels"].get("app.kubernetes.io/component") == "worker-hive"
+        )
         assert budget["spec"]["minAvailable"] == 1
         assert hive(docs, members)["spec"]["updateStrategy"] == {"type": "RollingUpdate"}
 
