@@ -31,9 +31,16 @@ def _read(_: str, endpoint: str, *__: Any) -> list[dict[str, Any]]:
 
 def _store() -> MagicMock:
     kept: dict[str, set[str]] = {}
+
+    def smembers(name: str) -> set[str]:
+        return set(kept.get(name, ()))
+
+    def sadd(name: str, *values: str) -> None:
+        kept.setdefault(name, set()).update(values)
+
     store = MagicMock()
-    store.redis.smembers.side_effect = lambda name: set(kept.get(name, ()))
-    store.redis.sadd.side_effect = lambda name, *values: kept.setdefault(name, set()).update(values)
+    store.redis.smembers.side_effect = smembers
+    store.redis.sadd.side_effect = sadd
     store.redis.exists.return_value = 0
     return store
 
