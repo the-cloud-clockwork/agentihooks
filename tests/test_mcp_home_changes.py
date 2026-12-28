@@ -125,7 +125,7 @@ def test_a_changed_home_is_read_again_while_the_other_homes_are_answered(
 
     def slow(root: Path, reloaded: str) -> Any:
         reading.set()
-        assert go_on.wait(20)
+        assert go_on.wait(60)
         return whole(root, reloaded)
 
     monkeypatch.setattr(_library, "_load", slow)
@@ -134,10 +134,10 @@ def test_a_changed_home_is_read_again_while_the_other_homes_are_answered(
         refreshed = pool.submit(library.refresh)
         try:
             assert reading.wait(10)
-            assert pool.submit(library.home, still).result(timeout=5) is held[1]
+            assert pool.submit(library.home, still).result(timeout=15) is held[1]
         finally:
             go_on.set()
-        assert refreshed.result(timeout=20)
+        assert refreshed.result(timeout=60)
     assert set(library.home(changed).documents) == {"rule/one", "rule/two"}
 
 

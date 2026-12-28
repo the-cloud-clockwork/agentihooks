@@ -195,10 +195,11 @@ def _current(held: Home) -> bool:
 
 
 def _moved(root: Path, index: Stamp) -> bool:
+    """Whether the index changed or went away; one replaced at this moment is looked at again in the next round."""
     try:
         return _index(root) != index
     except OSError:
-        return True
+        return False
 
 
 class Library:
