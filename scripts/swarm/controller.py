@@ -6,7 +6,8 @@ import sqlite3
 import sys
 import threading
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -499,12 +500,28 @@ def take_tick_lock(store: RedisStore, slug: str, held: lease.Lease, ttl_ms: int,
         except Changed:
             _journal_lock(slug, caller, "refused", raw)
             return None
-        _LIVE.add(token)
+    _LIVE.add(token)
+    with _given_back(store, slug, token, caller):
         _journal_lock(slug, caller, "replaced a dead holder" if raw else "taken", raw)
-    if restore_parts.refusal(store, slug):
+        restored = restore_parts.refusal(store, slug)
+    if restored:
         release_tick_lock(store, slug, token, caller)
         return None
     return token
+
+
+@contextmanager
+def _given_back(store: RedisStore, slug: str, token: str, caller: str) -> Iterator[None]:
+    """Release the tick lock ``token`` when the block fails, and raise the block's own error even when the release
+    fails too."""
+    try:
+        yield
+    except BaseException as failure:
+        try:
+            release_tick_lock(store, slug, token, caller)
+        except Exception as exc:
+            failure.add_note(f"the tick lock was not released: {type(exc).__name__}: {exc}")
+        raise
 
 
 def begin_pass(store: RedisStore, slug: str, ttl_ms: int) -> tuple[lease.Lease, str] | str:
@@ -521,7 +538,8 @@ def begin_pass(store: RedisStore, slug: str, ttl_ms: int) -> tuple[lease.Lease, 
     token = take_tick_lock(store, slug, held, ttl_ms, "pass")
     if token is None:
         return restore_parts.refusal(store, slug) or "another tick is running"
-    _RENEWALS[token] = owned_leases.start(store, slug, LEASE_MS)
+    with _given_back(store, slug, token, "pass"):
+        _RENEWALS[token] = owned_leases.start(store, slug, LEASE_MS)
     return held, token
 
 
