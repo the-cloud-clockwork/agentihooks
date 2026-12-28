@@ -25,11 +25,13 @@ def test_the_check_fails_when_a_commit_of_another_task_on_the_same_issue_counts(
         assert fresh_proof.CHECKS[NAME]() is False
 
 
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 def test_the_check_fails_when_a_name_that_only_starts_like_a_script_counts() -> None:
     with patch.object(ci_only_sources, "WORD", ""):
         assert fresh_proof.CHECKS[NAME]() is False
 
 
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 def test_the_check_fails_when_a_computed_import_is_let_through() -> None:
     with patch.object(ci_only_sources.Tree, "_folder_named", return_value=False):
         assert fresh_proof.CHECKS[NAME]() is False
