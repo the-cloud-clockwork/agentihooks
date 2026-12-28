@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 from fastmcp.exceptions import ToolError
-from mcp.types import PromptReference, ResourceTemplateReference
+from mcp.types import PromptReference, ResourceTemplateReference, TextResourceContents
 
 from hooks.mcp import _session, build_server
 from hooks.mcp._library import LIBRARY
@@ -30,7 +30,7 @@ def home(tmp_path: Path) -> Path:
     return write_home(
         tmp_path / "engineer",
         {
-            "CI-MANIFESTO#3.1": "## 3.1 Branches\nROOT\n### 3.1.1 Children\nCHILD\n#### 3.1.1.1 Deep\nDEEP\n",
+            "CI-MANIFESTO#3.1": "## 3.1 Branches\nROOT\n### 3.1.1 Children\nCHILD\n### 3.1.1.1 Deep\nDEEP\n",
             "CI-MANIFESTO#3.2": "## 3.2 Landing\nLAND\n",
             "rule/one": "# One rule\nRULE\n",
         },
@@ -42,16 +42,22 @@ def server() -> Any:
     return build_server(["doctrine", "disclosure"])
 
 
+async def resource_text(client: Any, uri: str) -> TextResourceContents:
+    result = (await client.read_resource(uri))[0]
+    assert isinstance(result, TextResourceContents)
+    return result
+
+
 @pytest.mark.feature("mcp-doctrine-contract")
 async def test_index_lists_canonical_resources_and_role_tags(home: Path) -> None:
     async with caller(server(), home) as client:
-        index = json.loads((await client.read_resource("doctrine://index"))[0].text)
+        index = json.loads((await resource_text(client, "doctrine://index")).text)
         resources = {str(item.uri): item for item in await client.list_resources()}
         templates = await client.list_resource_templates()
     assert {row["id"] for row in index["documents"]} >= {"ci.3.1", "ci.3.1.1", "ci.3.2", "rule/one"}
     for uri in ("doctrine://index", "doctrine://manifesto/ci", "doctrine://rule/one", "doctrine://ci/3.1"):
         assert uri in resources
-        assert {"doctrine", "role:engineer"} <= set(resources[uri].meta["fastmcp"]["tags"])
+        assert {"doctrine", "role:engineer"} <= set((resources[uri].meta or {})["fastmcp"]["tags"])
     assert "doctrine://{doc}/{section}{?format,depth}" in {item.uri_template for item in templates}
 
 
@@ -59,19 +65,19 @@ async def test_index_lists_canonical_resources_and_role_tags(home: Path) -> None
 @pytest.mark.feature("mcp-doctrine-contract")
 async def test_resource_and_tool_formats_obey_depth(home: Path, format: str) -> None:
     async with caller(server(), home) as client:
-        resource = (await client.read_resource(f"doctrine://ci/3.1?format={format}&depth=0"))[0]
+        resource = await resource_text(client, f"doctrine://ci/3.1?format={format}&depth=0")
         tool = await reply(client, "doctrine_read", id="ci.3.1", format=format, depth=0)
-        deeper = (await client.read_resource("doctrine://ci/3.1?depth=1"))[0]
+        deeper = await resource_text(client, "doctrine://ci/3.1?depth=1")
     assert "CHILD" not in resource.text and "DEEP" not in resource.text
     assert "CHILD" in deeper.text and "DEEP" not in deeper.text
-    assert {"doctrine/etag", "doctrine/disclosure", "doctrine/version"} <= resource.meta.keys()
+    assert {"doctrine/etag", "doctrine/disclosure", "doctrine/version"} <= (resource.meta or {}).keys()
     assert tool["success"] is True
     assert tool["text"] == resource.text
     if format == "json":
-        assert resource.mimeType == "application/json"
+        assert resource.mime_type == "application/json"
         assert json.loads(resource.text)["text"] == "## 3.1 Branches\nROOT\n"
     elif format == "md":
-        assert resource.mimeType == "text/markdown"
+        assert resource.mime_type == "text/markdown"
         assert resource.text == "## 3.1 Branches\nROOT\n"
     else:
         assert resource.text.strip()
@@ -91,8 +97,10 @@ async def test_lookup_returns_ranked_metadata_and_preserves_words(home: Path) ->
         assert row["uri"].startswith("doctrine://")
         assert isinstance(row["score"], (int, float)) and row["score"] > 0
     for name in ("doctrine_lookup", "doctrine_read"):
-        assert tools[name].annotations.readOnlyHint is True
-        assert "doctrine" in tools[name].meta["fastmcp"]["tags"]
+        annotations = tools[name].annotations
+        assert annotations is not None
+        assert annotations.read_only_hint is True
+        assert "doctrine" in (tools[name].meta or {})["fastmcp"]["tags"]
 
 
 @pytest.mark.feature("mcp-doctrine-contract")
@@ -142,5 +150,5 @@ async def test_provider_invalidation_refreshes_index(home: Path) -> None:
         await client.read_resource("doctrine://index")
         write_home(home, {"rule/new": "NEW\n"}, role="engineer")
         provider.invalidate()
-        index = json.loads((await client.read_resource("doctrine://index"))[0].text)
+        index = json.loads((await resource_text(client, "doctrine://index")).text)
     assert {row["id"] for row in index["documents"]} == {"rule/new"}

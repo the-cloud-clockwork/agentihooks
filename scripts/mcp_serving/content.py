@@ -231,6 +231,11 @@ async def read_section(doc: str, section: str, format: str = "md", depth: int = 
     return await DoctrineResource(uri=AnyUrl(uri), name=id, document=id, format=format, depth=depth).read()
 
 
+async def doctrine_prompt(id: str) -> str:
+    text, _mime, _meta = await asyncio.to_thread(disclosure.render, await _home(), id)
+    return text
+
+
 class DoctrineProvider(Provider):
     """The documents, template assets and prompts of the calling session's home."""
 
@@ -306,6 +311,19 @@ class DoctrineProvider(Provider):
 
     def invalidate(self) -> None:
         disclosure.invalidate()
+
+    async def _get_prompt(self, name: str, version: VersionSpec | None = None) -> Prompt | None:
+        if name == "doctrine_read":
+            home = await caller_home()
+            if home is None:
+                return None
+            return Prompt.from_function(
+                doctrine_prompt,
+                name=name,
+                description="Read an indexed doctrine document.",
+                tags=disclosure.tags(home),
+            )
+        return await super()._get_prompt(name, version)
 
     async def _list_prompts(self) -> Sequence[Prompt]:
         home = await caller_home()
