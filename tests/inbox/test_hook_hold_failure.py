@@ -131,9 +131,7 @@ def test_a_hold_keeps_unknown_legacy_evidence_out_of_its_line(
 
 
 @pytest.mark.feature("hooks-follow-the-records")
-def test_the_first_failure_evidence_write_has_a_measured_cost(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record_property: Callable[[str, object], None]
-) -> None:
+def test_the_first_failure_evidence_write_has_a_measured_cost(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from statistics import median
 
     from scripts.inbox.hold_failure import describe, keep
@@ -142,6 +140,7 @@ def test_the_first_failure_evidence_write_has_a_measured_cost(
     first = f"{URL} gave one hook no answer"
     failure = describe("opening", 0.5, ConnectionRefusedError(PRIVATE))
     remember(first)
+    metrics: dict[str, float] = {}
     for name, operation in (
         ("existing_mark", lambda: remember(first)),
         ("extra_evidence_write", lambda: keep(first, failure)),
@@ -151,8 +150,11 @@ def test_the_first_failure_evidence_write_has_a_measured_cost(
             begun = time.perf_counter_ns()
             operation()
             costs.append(time.perf_counter_ns() - begun)
-        record_property(f"{name}_median_us", median(costs) / 1000)
-        record_property(f"{name}_p95_us", sorted(costs)[189] / 1000)
+        metrics[f"{name}_median_us"] = median(costs) / 1000
+        metrics[f"{name}_p95_us"] = sorted(costs)[189] / 1000
+    evidence = Path(os.environ.get("CI_LEG_EVIDENCE", str(tmp_path)))
+    evidence.mkdir(parents=True, exist_ok=True)
+    (evidence / "hook-hold-write-cost.json").write_text(json.dumps(metrics))
     assert json.loads(mark(first).read_text()) == failure
     assert mark(first).stat().st_size < 1024
 
