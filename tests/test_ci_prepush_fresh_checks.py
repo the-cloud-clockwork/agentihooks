@@ -325,6 +325,10 @@ def test_a_pushed_commit_that_names_no_run_refuses(push: Path, refuse: Land, mon
     assert refuse(push).startswith("::error::no green run")
 
 
+@pytest.mark.feature("prepush-fresh-checks-proof")
+@pytest.mark.parametrize(
+    "changed", ["scripts/feature_checks/fresh.py", "scripts/swarm/fresh_checks.py", "scripts/swarm/lab_room_check.py"]
+)
 def test_a_green_run_of_an_older_change_is_stale(
     push: Path, refuse: Land, monkeypatch: pytest.MonkeyPatch, changed: str
 ) -> None:
@@ -384,6 +388,7 @@ def test_a_green_run_still_counts_after_other_work_and_a_rebase_on_a_dev_that_re
     assert (land(push), len(reads)) == ("", 3)
 
 
+@pytest.mark.feature("prepush-fresh-checks-proof")
 def test_a_run_that_has_not_ended_refuses_with_the_wait_for_it_and_no_second_run(
     push: Path, refuse: Land, monkeypatch: pytest.MonkeyPatch
 ) -> None:
