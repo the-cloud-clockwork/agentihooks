@@ -2,7 +2,7 @@
 
 from collections import Counter
 from collections.abc import Iterator, Sequence
-from typing import Any
+from types import SimpleNamespace
 
 WAITING = 1200
 
@@ -18,19 +18,12 @@ def shared() -> bool:
     records = {f"head:test:{unit.key}": unit for unit in units}
     order = [(name, float(number)) for number, name in enumerate(records)]
 
-    class Store:
-        def cuts(self) -> int:
-            return 0
-
-        def zrange(self, *_: Any, **__: Any) -> list[tuple[str, float]]:
-            return order
-
     class Counted(Queue):
         def jobs(self, jobs: Sequence[str]) -> Iterator[Job | None]:
             asked.update(jobs)
             return iter([Job(name, "head", records[name], DEFAULT, "pending", 0, "", "") for name in jobs])
 
-    lab = Counted(Store())
+    lab = Counted(SimpleNamespace(cuts=lambda: 0, zrange=lambda *_, **__: order))
     first, second = lab.waiting(), lab.waiting()
     begun = [next(first), next(second)]
     walks = [[begun[0], *first], [begun[1], *second], [*lab.waiting()]]
