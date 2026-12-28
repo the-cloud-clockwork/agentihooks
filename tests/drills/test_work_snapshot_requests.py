@@ -1,6 +1,7 @@
 """A work ledger snapshot asks for many records at once, and says how long each step took."""
 
 import asyncio
+import json
 import re
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -56,6 +57,25 @@ def test_many_state_keys_take_few_requests_and_read_the_same(tmp_path: Path) -> 
         }
         assert found[f"{ROOT}key-1"].data == b"new"
         assert found[f"{ROOT}key-2"].headers["KV-Operation"] == "DEL"
+
+    on_state(tmp_path, body)
+
+
+@pytest.mark.feature("drill-work-ledger")
+def test_a_state_bucket_takes_one_consumer_however_many_keys_it_holds(tmp_path: Path) -> None:
+    """The servers make consumers one after the other for everybody, so many of them hold up the tick."""
+
+    async def body(js: Any) -> None:
+        with patch.object(js._nc, "request", wraps=js._nc.request) as request:
+            found = await work_sources.latest(js, STREAM)
+        created = [
+            json.loads(asked.args[1])["config"]
+            for asked in request.call_args_list
+            if ".CONSUMER.CREATE." in asked.args[0]
+        ]
+        assert len(found) == KEYS + 1
+        assert [config["filter_subjects"] for config in created] == [[f"{ROOT}>"]]
+        assert created[0]["rate_limit_bps"] == work_sources.RATE * 8
 
     on_state(tmp_path, body)
 

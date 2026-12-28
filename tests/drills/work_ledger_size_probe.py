@@ -12,18 +12,25 @@ A server beside the reader answers at once, the live one does not: 16 requests a
 each request waits ANSWER_S. A snapshot is cut after CUT_S, the five minutes it has to end in.
 """
 
+import asyncio
 import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from collections import Counter
 from collections.abc import Iterable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from itertools import batched
 from pathlib import Path
+from statistics import median
 from typing import Any, TextIO
 
+import nats
 import pytest
+from nats.js.api import ConsumerConfig
 
 from scripts.events.config import SCOPED_STATE_BUCKETS, BusConfig
 from scripts.events.envelope import Envelope
@@ -37,7 +44,7 @@ from scripts.swarm.keyspace import ENV as KEY_ROOT
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import PREFIX
 from scripts.tick.adapters.records_redis import META, fence_key
-from tests.events.nats_server import running
+from tests.events.nats_server import cluster, running
 
 SWARM = "rig-grade-swarm"
 STATE = {
@@ -61,6 +68,7 @@ PARTS = {
 AT_ONCE = 2_000
 CUT_S = 300
 ANSWER_S = 0.027
+QUIET_S = 10
 TEXT = "x" * 400
 RUN = """
 import asyncio, json, os, sys
@@ -69,23 +77,25 @@ from pathlib import Path
 from nats.aio.client import Client
 from scripts.drills import work_ledger, work_sources
 
-sent, publish, timed = [0], Client.publish, work_sources.timed
+sent, made, publish, timed = [0], [0], Client.publish, work_sources.timed
 answer_s = float(os.environ["PROBE_ANSWER_S"])
 
 async def counted(self, subject, payload=b"", reply="", headers=None):
     sent[0] += 1
+    made[0] += ".CONSUMER.CREATE." in subject
     if reply:
         await asyncio.sleep(answer_s)
     return await publish(self, subject, payload, reply, headers)
 
 @contextmanager
 def with_requests(step):
-    before = sent[0]
+    before, had = sent[0], made[0]
     try:
         with timed(step):
             yield
     finally:
         print(f"{step}: {sent[0] - before} requests", file=sys.stderr, flush=True)
+        print(f"{step}: {made[0] - had} consumers", file=sys.stderr, flush=True)
 
 async def singly(js, stream, names):
     found = zip(names, await work_sources.nats_batch.one_by_one(js, stream, names), strict=True)
@@ -187,7 +197,7 @@ def fill_bus(bus: NatsBus, parts: set[str]) -> None:
     scoped = bus.for_swarm(SWARM)
     for bucket in SCOPED_STATE_BUCKETS:
         scoped.state(bucket).get("nothing")
-        if "state" in parts:
+        if {"state", bucket} & parts:
             assert store(bus, state_messages(bucket)) == held(bus, stream_name(SWARM, f"STATE_{bucket}"))
     if "state" not in parts:
         store(bus, [message for message in state_messages("hive-presence")][:HIVES])
@@ -231,9 +241,9 @@ def fill_registry(client: StoreClient) -> None:
             pipe.execute()
 
 
-def seed(url: str, parts: set[str]) -> None:
-    bus = open_bus(BusConfig(backend="nats", url=url, scoped=True))
-    root = open_bus(BusConfig(backend="nats", url=url))
+def seed(url: str, parts: set[str], replicas: int = 1) -> None:
+    bus = open_bus(BusConfig(backend="nats", url=url, scoped=True, replicas=replicas))
+    root = open_bus(BusConfig(backend="nats", url=url, replicas=replicas))
     try:
         fill_bus(bus, parts)
         records = Answering(root, BUCKET, LOGIN_BUCKET)
@@ -322,3 +332,58 @@ def test_the_steps_of_a_snapshot(tmp_path: Path, part: str) -> None:
         assert kinds["inbox"] >= ITEMS // (HIVES + 1) * (HIVES + 1)
     if "registry" in PARTS[part]:
         assert (kinds["live-execution"], kinds["task"]) == (ASSUMED_LIVE + ASSUMED_ARCHIVED, ASSUMED_TASKS)
+
+
+@contextmanager
+def neighbour(url: str) -> Iterator[list[float]]:
+    """The seconds each consumer took that another client made meanwhile, one after the other, as the tick does."""
+    took: list[float] = []
+    ended = threading.Event()
+
+    async def make() -> None:
+        nc = await nats.connect(url)
+        try:
+            js = nc.jetstream()
+            await js.add_stream(name="NEIGHBOUR", subjects=["neighbour"], num_replicas=3)
+            while not ended.is_set():
+                begun = time.monotonic()
+                made = await js.add_consumer("NEIGHBOUR", ConsumerConfig(inactive_threshold=5, mem_storage=True))
+                took.append(time.monotonic() - begun)
+                await js.delete_consumer("NEIGHBOUR", made.name)
+                await asyncio.sleep(0.05)
+        finally:
+            await nc.close()
+
+    with ThreadPoolExecutor(1) as pool:
+        running_beside = pool.submit(asyncio.run, make())
+        try:
+            yield took
+        finally:
+            ended.set()
+            running_beside.result(60)
+
+
+@pytest.mark.wall_clock
+@pytest.mark.timeout(840)
+def test_the_inbox_state_on_three_servers(tmp_path: Path) -> None:
+    """In a cluster every consumer is made by one leader in turn, which the servers of the other parts do not show."""
+    report = Path(os.environ.get("PROOF_REPORT_DIR", str(tmp_path))) / "work-ledger-cluster.txt"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "tasks.json").write_text("[]")
+    with cluster(tmp_path / "servers", on_disk=True) as urls, report.open("w") as lines:
+        begun = time.monotonic()
+        seed(urls[0], {"inbox"}, replicas=3)
+        print(f"seeded in {time.monotonic() - begun:.0f} s", file=lines, flush=True)
+        with neighbour(urls[1]) as took:
+            time.sleep(QUIET_S)
+            alone = len(took)
+            ended, _ = snapshot(urls[0], tmp_path, "waiting", lines)
+        for name, some in (("before", took[:alone]), ("during", took[alone:])):
+            print(
+                f"neighbour {name} the snapshot: {len(some)} consumers, median {median(some) * 1000:.0f} ms, "
+                f"slowest {max(some) * 1000:.0f} ms",
+                file=lines,
+            )
+    said = report.read_text()
+    assert ended == "exit 0", said
+    assert f"state inbox of {SWARM}: 1 consumers" in said, said

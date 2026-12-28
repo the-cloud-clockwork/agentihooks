@@ -275,13 +275,19 @@ def _relay(listen: str, late: str) -> Iterator[str]:
 
 @contextmanager
 def cluster(
-    root: Path, size: int = 3, late: str = "", *, authorization: dict[str, Any] | None = None
+    root: Path,
+    size: int = 3,
+    late: str = "",
+    *,
+    authorization: dict[str, Any] | None = None,
+    on_disk: bool = False,
 ) -> Iterator[Servers]:
     """Run `size` routed JetStream servers and yield their client urls once a stream can hold a replica on each.
 
     A clustered JetStream server refuses to start without configured routes, so each server listens for routes on a
     held port and every server is given the route to all of them. With `late` the routes pass a relay, and a server
-    hears LATE_S later that another one listens for a subject that starts with it.
+    hears LATE_S later that another one listens for a subject that starts with it. A test that stores more than
+    MEMORY_ROOM asks for `on_disk`.
     """
     executable = binary()
     ports = root / "ports"
@@ -289,7 +295,8 @@ def cluster(
     holds = [_held_port() for _ in range(size)]
     listens = [f"127.0.0.1:{hold.getsockname()[1]}" for hold in holds]
     processes: list[subprocess.Popen] = []
-    with storage(root / "stores") as stores, ExitStack() as relays:
+    held = nullcontext(root / "stores") if on_disk else storage(root / "stores")
+    with held as stores, ExitStack() as relays:
         try:
             doors = [relays.enter_context(_relay(listen, late)) for listen in listens] if late else listens
             routes = [f"nats://{door}" for door in doors]
