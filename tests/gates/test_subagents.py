@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from hooks.targets.normalizer import normalize_payload
-from scripts.feature_checks import refused_launch_budget
+from scripts.feature_checks import reader_records, refused_launch_budget
 from scripts.gates import Call, Gate, Who, denied, entry, modes
 from scripts.gates.budget import Budget
 from scripts.gates.log import swarm_home
@@ -607,6 +607,17 @@ def test_a_refused_reader_keeps_other_readers_on_the_ledger(
 
 
 @pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_repeated_denial_cleanup_keeps_a_subsequent_admitted_reader(
+    pre_tool_use: Callable[..., None], reader_ledger: ReviewLedger
+) -> None:
+    refused = hook_call("toolu_refused_reader", name="spec-reader")
+    pre_tool_use(refused, refused=True)
+    pre_tool_use(hook_call("toolu_ran_reader", name="spec-reader"), refused=False)
+    denied.released(refused)
+    assert reader_ledger.rows["t1"]["review_readers"] == ["spec-reader"]
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
 def test_a_launch_a_later_guard_refuses_leaves_the_launch_count_unchanged(pre_tool_use: Callable[..., None]) -> None:
     for call in ("toolu_a", "toolu_b", "toolu_c"):
         pre_tool_use(hook_call(call), refused=True, gate=SubagentBudget(launches=1))
@@ -672,3 +683,10 @@ def test_the_live_check_passes_here_and_fails_once_a_refused_launch_keeps_its_co
     assert refused_launch_budget.given_back()
     monkeypatch.setattr("scripts.gates.denied.released", lambda payload: None)
     assert not refused_launch_budget.given_back()
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_the_reader_record_check_detects_a_missing_rollback(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert reader_records.returned()
+    monkeypatch.setattr("scripts.gates.denied.release_readers", lambda *args: None)
+    assert not reader_records.returned()

@@ -78,18 +78,36 @@ def start(slug: str, task: str, ledger: Ledger, by: str) -> dict[str, str | int]
     raise SwarmError(f"task {task} spent no review round: its review rounds changed under each of {WRITES} writes")
 
 
-def record_reader(slug: str, task: str, reader: str, ledger: Ledger, by: str) -> None:
+def record_reader(slug: str, task: str, reader: str, ledger: Ledger, by: str) -> bool:
     """Add the reader to the task's review readers on the ledger, guarded on the readers it read, and write again while
     a racing writer changes them first, at most five writes."""
     held = readers(held_row(slug, task, ledger))
+    if reader in held:
+        return False
     for _ in range(WRITES):
-        if reader in held:
-            return
         ledger.update_task(
             slug, task, {"review_readers": sorted({*held, reader})}, by=by, if_match={"review_readers": held}
         )
         held = readers(ledger.task(slug, task) or {})
-    if reader not in held:
+        if reader in held:
+            return True
+    raise SwarmError(f"reader {reader} not recorded on task {task}: its review readers changed under {WRITES} writes")
+
+
+def remove_reader(slug: str, task: str, reader: str, ledger: Ledger, by: str) -> None:
+    held = readers(held_row(slug, task, ledger))
+    for _ in range(WRITES):
+        if reader not in held:
+            return
+        ledger.update_task(
+            slug,
+            task,
+            {"review_readers": [name for name in held if name != reader]},
+            by=by,
+            if_match={"review_readers": held},
+        )
+        held = readers(ledger.task(slug, task) or {})
+    if reader in held:
         raise SwarmError(
-            f"reader {reader} not recorded on task {task}: its review readers changed under {WRITES} writes"
+            f"reader {reader} not removed from task {task}: its review readers changed under {WRITES} writes"
         )
