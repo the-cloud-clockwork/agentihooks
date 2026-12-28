@@ -12,16 +12,20 @@ def dropped() -> bool:
     lab = cast(Any, fresh_proof)
     records = lab._LabRecords()
 
-    def page(begin: int) -> tuple[dict[str, int], int]:
+    def page(begin: int, *, root: str = "", count: int = 17) -> tuple[dict[str, int], int]:
         rows = sorted(
             (row.revision, key)
             for key, row in records._held.items()
-            if row.value is not None and row.revision >= max(begin, 1)
+            if row.value is not None and row.revision >= max(begin, 1) and (not root or key.startswith(f"{root}."))
         )
-        return {key: sequence for sequence, key in rows[:17]}, rows[17][0] if len(rows) > 17 else 0
+        return {key: sequence for sequence, key in rows[:count]}, rows[count][0] if len(rows) > count else 0
 
     records.stored = page
     store = cast(Any, RedisStore(lab._lab_client(records)))
+    with store.redis.pipeline() as pipe:
+        for number in range(2000):
+            pipe.set(f"foreign-{number}", "x")
+        pipe.execute()
     batch = getattr(launch_check, "REPORT_BATCH", 100)
     agents = [
         AgentRecord(naming.build("engineer", "a1b2c3", number), "eng", f"task-{number}", state=state)
@@ -54,4 +58,5 @@ def dropped() -> bool:
         and launch_check.judged(store, SLUG, [held]) == {held.name}
         and sum(change > 0 for change in changes) > 1
         and max(changes) <= batch
+        and changes[0] > 0
     )
