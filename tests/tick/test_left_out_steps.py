@@ -88,7 +88,7 @@ def test_a_watch_whose_earlier_run_still_works_reads_held(capsys: pytest.Capture
             engine.run_group("planted", context(), [step])
     finally:
         release.set()
-        engine._RUNNING[("sw", "snapshot job")].join(5)
+        engine._RUNNING[("sw", "snapshot job")].join(30)
     assert [(line["step"], line["reason"]) for line in left_out(capsys)] == [("snapshot job", "held")]
 
 

@@ -5,6 +5,7 @@ import json
 from collections.abc import Callable
 from contextlib import redirect_stderr
 from io import StringIO
+from itertools import count
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock, patch
@@ -32,7 +33,7 @@ def _lines(event: str, act: Callable[[], object]) -> list[dict[str, Any]]:
 
 
 def _merge_pass() -> None:
-    """One merge pass with a task in each part, whose parts change nothing."""
+    """One merge pass with a task in each part, whose parts change nothing and take one second of its clock each."""
     from scripts.swarm import fresh_proof, ready
 
     fresh = {"state": "open", "awaiting": fresh_proof.FRESH}
@@ -54,6 +55,7 @@ def _merge_pass() -> None:
         return []
 
     with (
+        patch.object(ready, "monotonic", side_effect=count()),
         patch.object(ready, "record", return_value={"agent": SLUG}),
         patch.object(ready, "_close_fresh", return_value=[]),
         patch.object(ready, "_close_merged", side_effect=close),
@@ -72,11 +74,13 @@ def _late_pass() -> None:
     from scripts.tick.step import Context, Result, View
 
     steps = [Step(name, lambda ctx: Result()) for name in (WATCH, OTHER)]
-    view = cast(View, SimpleNamespace(read=lambda domain, key: None))
+    view = cast(View, SimpleNamespace())
     token = timing.PASS.set({"pass_id": SLUG, "start_ms": 1000, "failed_steps": []})
     try:
         with (
             patch.object(timing, "append_record"),
+            patch.object(timing, "append_step"),
+            patch.object(timing, "step_ended"),
             timing.tick(SLUG, object()),
             pool.running(critical_s=0.0),
         ):
@@ -92,6 +96,6 @@ def told() -> bool:
     left = _lines("swarm_tick_step_left_out", _late_pass)
     return (
         [{name: part["count"] for name, part in line["parts"].items()} for line in parts] == [PARTS]
-        and all(part["seconds"] >= 0 for part in parts[0]["parts"].values())
+        and all(part["seconds"] == 1 for part in parts[0]["parts"].values())
         and [(line["step"], line["reason"]) for line in left] == [(WATCH, "skipped")]
     )
