@@ -38,6 +38,7 @@
     "tests/context/test_hook_redis_reuse.py::test_the_hook_client_is_the_one_the_process_opened",
     "tests/inbox/test_hook_hold_failure.py::test_a_hold_names_both_failed_processes_once",
     "tests/inbox/test_hook_hold_failure.py::test_a_hold_keeps_unknown_legacy_evidence_out_of_its_line",
-    "tests/inbox/test_hook_hold_failure.py::test_the_first_failure_evidence_write_has_a_measured_cost"
+    "tests/inbox/test_hook_hold_failure.py::test_the_first_failure_evidence_write_has_a_measured_cost",
+    "tests/inbox/test_hook_hold_failure.py::test_a_failed_evidence_write_preserves_the_hook_failure_and_hold"
   ]
 }
