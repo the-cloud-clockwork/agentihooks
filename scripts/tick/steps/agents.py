@@ -224,7 +224,7 @@ def _remote_gone_reason(slug: str, store: Any, runtime: Any, agent: AgentRecord,
         return "its pod never started"
     if not tick.reports.host(agent):
         return ""
-    if hives.gone(agent) or runtime.observe(agent).state == "exited":
+    if hives.gone(agent) or runtime.observe(agent).state in {"dead", "exited"}:
         return "its hive pane is gone"
     return "its hive stopped reporting" if tick._hive_lost(slug, store, agent, now_ms) else ""
 

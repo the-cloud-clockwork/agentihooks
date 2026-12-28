@@ -250,7 +250,9 @@ def end_wait(redis, slug, name, at):
     redis.transaction(update, active)
 
 
-def verdict(pane, heartbeat, wait, now_ms):
+def verdict(pane: str, heartbeat: dict[str, Any] | None, wait: dict[str, Any] | None, now_ms: int) -> str:
+    if pane == "dead":
+        return "dead"
     if pane == WAITING:
         return WAITING
     if pane not in READY:
