@@ -122,8 +122,9 @@ An older writer answers `404`, and the write then reads GitHub before it takes t
 pass or with no writer does.
 
 Which sources of a landed commit only CI runs is read from GitHub once. The swarm store keeps the answer for 30 days for
-that repository, commit and version of the judge, so the merge pass does not read them again in every pass. A read that
-failed keeps nothing.
+that repository, commit, set of changed scripts and version of the judge, so the merge pass does not read them again in
+every pass. The judge asks for the file list and one archive of the commit, 29 MB and about six seconds on 28 December
+2026. A read that failed keeps nothing.
 
 On a hive on 24 December 2026, at a load of 13 on 16 processors, 14 comment writes 0.7 s apart took a median of 0.73 s,
 11 of them under one second: 0.46 s of client imports, 0.22 s in the writer and 0.05 s for the rest. The three slower

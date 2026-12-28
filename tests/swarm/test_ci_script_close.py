@@ -1,13 +1,13 @@
 """A landing of scripts that only GitHub workflows start closes on its commit and a green job that ran them."""
 
-from pathlib import Path
 from typing import Any
 
 import pytest
 
 from scripts import ci_test_plan
-from scripts.swarm import fresh_proof, merge_queue
+from scripts.swarm import fresh_proof, merge_queue, store
 from scripts.swarm.store import SwarmError
+from tests.store_double import StoreDouble
 from tests.swarm.landed_scripts import SHA, GitHub, checkout, step_of
 
 COMMIT = f"https://github.com/{fresh_proof.PACKAGE}/commit/{SHA}"
@@ -319,14 +319,27 @@ def test_a_github_that_does_not_answer_keeps_the_task_open_and_closes_it_later(
 
 
 @pytest.mark.feature("ci-script-fix-closes-on-its-job")
-def test_a_landed_tree_is_read_once_on_a_host(
-    small: dict[str, str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setenv("GH_TOKEN", "probe")
-    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+def test_a_landed_tree_is_read_once(small: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    client = StoreDouble()
+
+    def shared() -> StoreDouble:
+        return client
+
+    monkeypatch.setattr(store, "shared_client", shared)
     github = answered(monkeypatch, probe(small), SCRIPT)
     github.comparison = "behind"
     assert "green" in unmarked()
     github.comparison = "ahead"
     assert (unmarked(), marked()) == ("", "")
     assert github.archives == 1
+
+
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
+def test_an_archive_that_lacks_a_listed_file_judges_nothing(
+    small: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    github = answered(monkeypatch, probe(small), SCRIPT)
+    github.unlisted = ["runtime.py"]
+    with pytest.raises(SwarmError, match="could not read what"):
+        unmarked()
+    assert marked() != ""
