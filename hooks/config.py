@@ -618,7 +618,7 @@ def manifesto_body(path: str | Path | None = None, *, text: str | None = None) -
     if text is None:
         if path is None:
             raise TypeError("manifesto_body requires a path or text")
-        text = Path(path).read_text(encoding="utf-8")
+        text = Path(path).read_bytes().decode("utf-8")
     return _manifesto_front(text)[1]
 
 
