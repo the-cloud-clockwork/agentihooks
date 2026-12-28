@@ -233,9 +233,11 @@ the JetStream library, so a new one that the list does not name is red.
 The play signs its login from that list, so it never sees a login of the live
 servers that lacks a subject. The keeper therefore asks the server it reached for
 the rights of its own login when the streams it keeps change, and tells for each
-kept stream which subjects of its repair no right covers: `rights.lacking` names
-them, and `rights.covers` reads a right word for word, a star for one word and a
-tail for one word or more. A stream so short is the journal line `rights short`,
+kept stream which subjects of its repair no right covers or a right it is denied
+meets: `rights.lacking` names them, `rights.covers` reads a right word for word, a
+star for one word and a tail for one word or more, and `rights.meets` tells whether
+a denied right and a subject name one subject in common. A stream so short is the
+journal line `rights short`,
 also while it leads and for a keeper that only looks. A keeper that acts refuses
 such a stream when it is due, before anything is changed, leaves the gate as it
 is and repairs the others. When no answer comes within two seconds, as for a
@@ -265,7 +267,7 @@ be written goes on.
 | `would repair` | Look only: the stream is due |
 | `would refuse` | Look only: the stream is due, keeps a history and the settings do not carry `mends_history`, so a keeper that acts would refuse it; carries `alert`; or it is one the keeper would repair and needs more memory than the keeper may hold, with `why` `too large to repair`; or its login may not publish on every subject of its repair, which `why` says |
 | `refused` | The stream is due and keeps more than one record a subject by its own settings, with no `mends_history`: the keeper's steps would keep only the newest of each, so it starts no repair and opens the gate without it; once, with `alert`; or it is due, one the keeper repairs, and needs more memory than the keeper may hold, with `why` `too large to repair`: no repair starts and the gate is left as it is; or it is due and the keeper's login may not publish on every subject of its repair, with `lacks` counting those subjects and `first` naming one: nothing is changed and the gate is left as it is |
-| `rights short` | The keeper's login may not publish on every subject a repair of the stream asks: `lacks` counts the subjects no right of the login covers and `first` names one; once for as long as it lasts, with `alert`, also while the stream leads and by a keeper that only looks |
+| `rights short` | The keeper's login may not publish on every subject a repair of the stream asks: `lacks` counts the subjects no right of the login covers or a right it is denied meets, and `first` names one; once for as long as it lasts, with `alert`, also while the stream leads and by a keeper that only looks |
 | `rights unread` | The servers gave no answer to the ask for the rights of the keeper's own login, and `why` names it; once for as long as it lasts, with `alert`; nothing is refused for it and the ask goes out again every `leaderless_s` |
 | `mending again` | The servers refused or did not answer while records were written back, a list of the stream stayed short of what the stream holds, or a lone server on a copy did not start: `why` names it, and the write back is tried again after a pause |
 | `seen`, `secured`, `read`, `begun`, `led`, `mended`, `opened` | The steps of a repair; `seen` also names the copies that wait as `waiting` and each copy's last record as `last`; `read` also carries each copy's own count of messages beside its subjects, and for a stream with a history `mended` also carries the name of the newest copy and how many of its records the stream was owed |

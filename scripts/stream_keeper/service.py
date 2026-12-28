@@ -207,7 +207,7 @@ class Keeper:
         self.amiss, self.named = dict[tuple[str, str], float](), set[tuple[str, str]]()
         self.allowed: list[str] | None = None
         self.rights_for: frozenset[str] | None = None
-        self.rights_again, self.unread = 0.0, False
+        self.denied, self.rights_again, self.unread = list[str](), 0.0, False
         self.owed, self.left_out, self.unsent, self.unleft = deque[dict[str, Any]](), 0, "", ""
         self.owes = asyncio.Event()
         settings.rescue.mkdir(parents=True, exist_ok=True)
@@ -757,7 +757,7 @@ class Keeper:
             return
         self.rights_for, self.rights_again = names, now + self.settings.leaderless_s
         try:
-            self.allowed, self.unread = await mend.own(client), False
+            (self.allowed, self.denied), self.unread = await mend.own(client), False
         except mend.Refused as error:
             self.allowed = None
             if not self.unread:
@@ -765,12 +765,12 @@ class Keeper:
                 self.note("", RIGHTS_UNREAD, {"why": str(error), "alert": True})
 
     def lacks(self, stream: watch.Stream) -> list[str]:
-        """The subjects a repair of the stream publishes on that the login's rights, as last read, do not cover;
-        none for a stream that is refused for its history and none while the rights are unread."""
+        """The subjects a repair of the stream publishes on that the login's rights, as last read, do not cover or
+        deny; none for a stream that is refused for its history and none while the rights are unread."""
         if self.allowed is None or (stream.history and not self.settings.mends_history):
             return []
         subjects = [str(one) for one in stream.settings.get("subjects") or ()]
-        return rights.lacking(self.allowed, {stream.name: subjects}).get(stream.name, [])
+        return rights.lacking(self.allowed, {stream.name: subjects}, self.denied).get(stream.name, [])
 
     async def tried(self, client: Client, stream: watch.Stream) -> Outcome | None:
         """One repair. A failure before a copy was taken out is told and tried again after the same wait; one after

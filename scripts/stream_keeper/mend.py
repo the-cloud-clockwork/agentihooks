@@ -72,9 +72,10 @@ async def ask(
     return found
 
 
-async def own(client: Client) -> list[str]:
-    """The subjects this login may publish on, as the server it reached names them: a tail alone for a login held
-    to no list. Refused when no answer comes within `OWN_S`, as for a login that may not ask."""
+async def own(client: Client) -> tuple[list[str], list[str]]:
+    """The subjects this login may publish on and the ones it is denied, as the server it reached names them: a tail
+    alone for a login held to no list. Refused when no answer comes within `OWN_S`, as for a login that may not
+    ask."""
     try:
         answer = await client.request(rights.OWN, b"", timeout=OWN_S)
     except (NatsError, OSError) as error:
@@ -83,7 +84,8 @@ async def own(client: Client) -> list[str]:
     held: dict[str, Any] = said.get("permissions") or {}
     may: dict[str, Any] = held.get("publish") or {}
     allow: list[str] = may.get("allow") or [">"]
-    return list(allow)
+    deny: list[str] = may.get("deny") or []
+    return list(allow), list(deny)
 
 
 @dataclass(frozen=True)
