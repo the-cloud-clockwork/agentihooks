@@ -167,7 +167,9 @@ def _recorded(number: int, account: str, hand: bool) -> Generator[None]:
 
     def keep(result: str) -> None:
         found = Try(at=at, account=account, result=result)
-        write(path, {**_tries(), str(number): Try(**found, hand=True) if hand else found})
+        if hand:
+            found["hand"] = True
+        write(path, {**_tries(), str(number): found})
 
     keep(STARTED)
     try:

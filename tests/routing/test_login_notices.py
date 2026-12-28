@@ -13,7 +13,6 @@ import pytest
 from scripts import claude_login, master_login_browser, master_login_chain, master_logins, openbao_kv, operator_env
 from scripts import master_claude_login as login
 from scripts import master_login_renewal as renewal
-from scripts.inbox import store as inbox_store
 from scripts.inbox.store import InboxError, InboxStore
 from scripts.routing import login_clock, login_expiry, login_notices, login_schedule
 from scripts.swarm import expert_lineage, operator_email, progress_email, store
@@ -107,7 +106,6 @@ def fleet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fleet:
     seat(swarm, FRONT, "sw-master-1")
     found = Fleet(redis, tmp_path, monkeypatch)
     monkeypatch.setattr(store, "connect", lambda environ=None: RedisStore(redis))
-    monkeypatch.setattr(inbox_store, "connect", lambda environ=None: InboxStore(redis))
     monkeypatch.setattr(operator_email, "send", found.mail)
     monkeypatch.setattr(operator_env, "fill", lambda environ: [])
     monkeypatch.setattr(login_clock.time, "time", lambda: found.now)
@@ -209,7 +207,7 @@ def test_an_item_that_was_not_taken_is_sent_at_the_next_check(fleet: Fleet, monk
 
 
 @pytest.mark.feature("master-login-stop-told")
-def test_master_two_is_told_as_well_while_the_front_door_seat_is_empty(fleet: Fleet) -> None:
+def test_the_front_door_is_told_and_master_two_only_while_that_seat_is_empty(fleet: Fleet) -> None:
     swarm = RedisStore(fleet.redis)
     seat(swarm, SECOND, "sw-master-2")
     fleet.stored(3)
@@ -220,9 +218,8 @@ def test_master_two_is_told_as_well_while_the_front_door_seat_is_empty(fleet: Fl
     fleet.stored(2)
     fleet.tried(2, CAPTCHA)
     login_notices.check()
-    [text] = [text for text in fleet.items(SECOND) if "slot 2" in text]
-    assert text.startswith("The front door seat is empty.")
-    assert any("slot 2" in text for text in fleet.items())
+    assert sum("slot 2" in text for text in fleet.items(SECOND)) == 1
+    assert len(fleet.mails()) == 2
 
 
 @pytest.mark.feature("master-login-stop-told")

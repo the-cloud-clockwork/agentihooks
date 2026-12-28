@@ -19,6 +19,7 @@ def told() -> bool:
     from scripts import master_claude_login as login
     from scripts import master_login_renewal as renewal
     from scripts import master_logins
+    from scripts.events.bus import StateEntry
     from scripts.events.config import BusConfig
     from scripts.events.memory import MemoryBus
     from scripts.inbox.seats import seat_address
@@ -27,9 +28,14 @@ def told() -> bool:
     from scripts.swarm.store import MASTER
 
     memory = MemoryBus(BusConfig(backend="memory"), lambda: 0).state(SLUG)
-    states = Mock(wraps=memory, matching=lambda pattern: [memory.get(login_notices.MACHINE + MACHINE)])
     mail, inbox, spent = Mock(return_value=""), Mock(), dict[str, float]()
     front = seat_address(SLUG, MASTER)
+
+    def matching(pattern: str) -> list[StateEntry | None]:
+        return [memory.get(login_notices.MACHINE + MACHINE)]
+
+    def usage(account: str, now: float) -> tuple[float, float, float]:
+        return 0.0, spent.get(account, 0.0), now
 
     def stored(number: int, days: int) -> None:
         login.home(number).mkdir(parents=True, exist_ok=True)
@@ -52,12 +58,12 @@ def told() -> bool:
         TemporaryDirectory() as folder,
         patch.object(login.hooks_config, "AGENTIHOOKS_HOME", Path(folder)),
         patch.object(login, "machine", return_value=MACHINE),
-        patch.object(master_logins, "usage", lambda account, now: (0.0, spent.get(account, 0.0), now)),
+        patch.object(master_logins, "usage", usage),
         patch.object(login_schedule, "running", return_value=[SLUG]),
-        patch.object(login_notices, "AtomicStateStore", return_value=states),
-        patch.object(login_notices, "_seats", return_value={front: ""}),
+        patch.object(login_notices, "AtomicStateStore", return_value=Mock(wraps=memory, matching=matching)),
+        patch.object(login_notices, "_experts", return_value=[]),
+        patch.object(login_notices, "_inbox", return_value=inbox),
         patch.object(login_notices.swarm_store, "connect"),
-        patch.object(login_notices.inbox_store, "connect", return_value=inbox),
         patch.object(login_notices.operator_env, "fill"),
         patch.object(operator_email, "send", mail),
         patch("scripts.hive.scope.member", return_value=""),

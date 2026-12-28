@@ -510,8 +510,8 @@ A renewal that ends in a captcha or a signed out browser is told at once, whatev
 date is. The operator gets the login mail with the slot, its account, how many other logins have
 room and the command to run on his terminal,
 `agentihooks claude login --master --renew --slot N`. The front door master seat of each open swarm
-gets the same text by inbox. So does the next live master while that seat is empty, and a running
-expert whose mission is the logins. Each hears of one login once, until it is signed in again. A
+gets the same text by inbox, the next live master in its place while that seat is empty. A running
+expert whose mission is the logins gets it too. Each hears of one login once, until it is signed in again. A
 renewal that timed out or found no browser tells nobody, since the clock tries it again.
 
 A second notice starts with `Critical`. It goes out once when the login in use has less than a day

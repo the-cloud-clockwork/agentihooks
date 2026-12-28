@@ -24,7 +24,7 @@ from scripts import master_login_chain, master_logins, operator_env
 from scripts import master_login_renewal as renewal
 from scripts.events.bus import StateConflict
 from scripts.events.redis_state import AtomicStateStore
-from scripts.inbox import store as inbox_store
+from scripts.inbox.store import DuplicateItem, InboxError, InboxStore
 from scripts.routing import login_expiry, reservation
 from scripts.swarm import store as swarm_store
 from scripts.swarm.store import RedisStore
@@ -49,7 +49,6 @@ CRITICAL = (
 HOURS = "about {hours:.0f} hours of room at the rate of the last six hours"
 SPENT = "no room left"
 SIGNS_IN = " Slot {slot} ({account}) is signed in with: {command}"
-EMPTY_SEAT = "The front door seat is empty. "
 UNREPORTED = "Master logins: no machine reported them in the last three hours."
 COUNTS = (
     "Master logins: {good} good, {renewed} signed in again by themselves since the last mail, {stopped} stopped at a "
@@ -271,40 +270,45 @@ def _mail(notice: Notice) -> bool:
     return not refused
 
 
-def _seats(store: RedisStore, slug: str) -> dict[str, str]:
-    """Each seat of ``slug`` that hears of a login, with the words its item starts with: the front door, the next live
-    master while that seat is empty, and a running expert whose mission is the logins."""
+def _experts(store: RedisStore, slug: str) -> list[str]:
+    """The seats of the running experts whose mission is the logins."""
     from scripts.swarm import expert_lineage
+
+    return [found.seat for found in expert_lineage.running(store, slug) if LOGINS.search(found.title)]
+
+
+def _inbox(store: RedisStore, slug: str) -> InboxStore:
+    """The inbox that keeps an item at the front door seat while a master works there, and hands it to the next live
+    master while that seat is empty."""
     from scripts.swarm_v2 import front_door, masters
 
-    front = front_door.seat(slug)
-    live = masters.held(store.redis, slug, masters.seat_holders(store, slug))
-    second = {} if front in live else dict.fromkeys(list(live)[:1], EMPTY_SEAT)
-    experts = {found.seat: "" for found in expert_lineage.running(store, slug) if LOGINS.search(found.title)}
-    return {front: "", **second, **experts}
+    live = masters.held(store.redis, slug, masters.seat_holders(store, slug))  # pyright: ignore[reportUnknownMemberType]
+    return InboxStore(store.redis, keep_seat=front_door.seat(slug) in live)
 
 
-def _leave(seat: str, item: str, text: str) -> bool:
+def _leave(inbox: InboxStore, seat: str, digest: str, text: str) -> bool:
     from scripts.storage.errors import StoreError
     from scripts.swarm_v2.masters_channel import SWARM
 
+    ref, item = f"inbox-escalation:login-notice:{digest}", f"login-notice-{digest}"
     try:
-        inbox_store.connect(os.environ).send(
-            SWARM, seat, text, ref=f"inbox-escalation:login-notice:{item}", item_id=f"login-notice-{item}"
-        )
-    except inbox_store.DuplicateItem:
+        inbox.send(SWARM, seat, text, ref=ref, item_id=item)  # pyright: ignore[reportUnknownMemberType]
+    except DuplicateItem:
         return True
-    except (OSError, StoreError, inbox_store.InboxError) as exc:
+    except (OSError, StoreError, InboxError) as exc:
         print(f"[agenti] master login notice not delivered to {seat}: {exc}", file=sys.stderr)
         return False
     return True
 
 
 def _tell(states: AtomicStateStore, store: RedisStore, slugs: Sequence[str], notice: Notice) -> None:
+    from scripts.swarm_v2 import front_door
+
     for slug in slugs:
-        for seat, opening in _seats(store, slug).items():
-            item = _digest(notice.key, seat)
-            _once(states, item, partial(_leave, seat, item, opening + notice.text))
+        inbox = _inbox(store, slug)
+        for seat in (front_door.seat(slug), *_experts(store, slug)):
+            digest = _digest(notice.key, seat)
+            _once(states, digest, partial(_leave, inbox, seat, digest, notice.text))
     _once(states, _digest(notice.key, "mail"), partial(_mail, notice))
 
 
