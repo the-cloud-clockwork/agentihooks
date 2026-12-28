@@ -75,9 +75,7 @@ def keep_typed(
 ) -> bool:
     """Keep the time of a prompt the operator typed on this machine, with no call to the store; False for any other.
     ``typed`` is what this function said of the same prompt before its session was recorded."""
-    from hooks.context import account_sessions
     from hooks.context.operator_words import nobodys
-    from scripts.swarm import remote_control
 
     env = os.environ if environ is None else environ
     slug, name = master_coding.bound(session, env)
@@ -88,8 +86,6 @@ def keep_typed(
     at = _TYPED_AT[name] = time.time_ns() // 1_000_000 if now_ms is None else now_ms
     try:
         typed_time.keep(slug, name, at)
-        if remote_control.in_use(account_sessions.agent_pid()):
-            typed_time.keep_phone(slug, name, at)
     except OSError as error:
         log("typed time not kept", {"agent": name, "error": str(error)})
     return True

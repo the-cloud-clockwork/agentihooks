@@ -4551,11 +4551,9 @@ that session closes it, so after each compaction he has to open it again.
 Keep going and the 300 second hold are two things. Keep going lifts the context limit and takes a waiting handoff back;
 the hold keeps a live master in its seat while he talks to it, whatever wants to end it: his handoff word, the context
 limit, an account move, scaling down, a recycle, a hive drain, the stray reaper or `terminate-agent`. It lasts while his
-last message waits for its answer and 300 seconds from that answer, or 15 minutes when the master's session runs with
-Remote Control, because nothing tells that he still reads on his phone (`PHONE_MS` in `scripts/swarm/operator_grace.py`).
+last message waits for its answer and 300 seconds from that answer, with Remote Control too.
 The answer is the end of the first turn after his message, so a turn of a cron or a delivery makes the hold no longer.
-After his handoff word it is 300 seconds from that word, with Remote Control too. A quick master never runs with Remote
-Control and holds 300 seconds. The hold running
+After his handoff word it is 300 seconds from that word. The hold running
 out never ends keep going, and keep going never holds a master against another reason than a handoff or the context
 limit. A handoff given after keep going counts. A master that handed off and is held keeps its tools past the hard gate
 to answer him. A dead master is replaced at once, whatever he typed, and the word `stop` ends no seat. His word and its
