@@ -34,16 +34,20 @@ def _tree(root: Path, table: str, rows: list[str], holders: dict[int, int]) -> P
 
 
 @pytest.mark.feature("mcp-http-caller-identity")
-@pytest.mark.parametrize(("table", "address"), [("tcp", V4), ("tcp6", V6), ("tcp6", MAPPED)])
-def test_the_holder_is_the_process_at_the_clients_end(tmp_path: Path, table: str, address: str) -> None:
+@pytest.mark.parametrize(
+    ("table", "address", "host"),
+    [("tcp", V4, "127.0.0.1"), ("tcp6", V6, "::1"), ("tcp6", MAPPED, "::ffff:127.0.0.1")],
+)
+def test_the_holder_is_the_process_at_the_clients_end(tmp_path: Path, table: str, address: str, host: str) -> None:
     tree = _tree(tmp_path, table, [_row(address, address, 11)], {40: 10, 41: 11, 52: 11})
-    assert _peer.holder(*PORTS, tree) == 41
-    assert _peer.holder(PORTS[1], PORTS[0], tree) == 0
+    assert _peer.holder((host, PORTS[0]), (host, PORTS[1]), tree) == 41
+    assert _peer.holder((host, PORTS[1]), (host, PORTS[0]), tree) == 0
 
 
 @pytest.mark.feature("mcp-http-caller-identity")
 def test_a_connection_from_another_machine_has_no_holder(tmp_path: Path) -> None:
-    assert _peer.holder(*PORTS, _tree(tmp_path, "tcp", [_row(V4, OUTSIDE, 11)], {41: 11})) == 0
+    tree = _tree(tmp_path, "tcp", [_row(V4, OUTSIDE, 11)], {41: 11})
+    assert _peer.holder(("127.0.0.1", PORTS[0]), ("127.0.0.1", PORTS[1]), tree) == 0
 
 
 @pytest.mark.feature("mcp-http-caller-identity")
