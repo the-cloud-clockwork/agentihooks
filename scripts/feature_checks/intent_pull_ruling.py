@@ -1,6 +1,7 @@
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from typing import Any
 
 from hooks.classifier.result import Answer, DecisionResult
@@ -17,19 +18,16 @@ def _record(check: intent.Check, doc: dict[str, Any], at: int, home: Path) -> di
     return intent.pull_verdict(SLUG, TASK, URL, home) or {}
 
 
-class _Sink:
-    master = build("master", "a1b2c3", 1)
+def _ignore(*args: Any, **kwargs: Any) -> None:
+    return None
 
-    def write(self, *args: Any, **kwargs: Any) -> None:
-        return None
 
-    update_task = comment = write
+def _engineer(task: dict[str, Any]) -> str:
+    return build("engineer", "a1b2c3", 2)
 
-    def engineer(self, task: dict[str, Any]) -> str:
-        return build("engineer", "a1b2c3", 2)
 
-    def send(self, *args: Any, **kwargs: Any) -> list[str]:
-        return []
+def _send(*args: Any, **kwargs: Any) -> list[str]:
+    return []
 
 
 def _view(url: str) -> dict[str, Any]:
@@ -70,7 +68,9 @@ def _scenario(mode: str, fast: bool, found: dict[str, float]) -> bool:
     def ask(state: dict[str, Any]) -> dict[str, Any]:
         return intent.judged(state, decide=decide)
 
-    sink = _Sink()
+    sink = SimpleNamespace(
+        master=build("master", "a1b2c3", 1), engineer=_engineer, send=_send, update_task=_ignore, comment=_ignore
+    )
     with TemporaryDirectory() as folder:
         home = Path(folder)
         check = intent.Check(
