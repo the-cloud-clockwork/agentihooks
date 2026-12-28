@@ -47,11 +47,11 @@ for volatile in 0 1; do
   first=$(written)
   in_sidecar docker pull -q "$registry/large:latest"
   pulled=$(written)
-  printf 'FROM %s\nRUN echo 1 > /one\nRUN echo 2 > /two\nRUN cat /one /two > /three\n' "$registry/large:latest" \
+  printf 'FROM %s\nRUN echo 1 > /tmp/one\nRUN echo 2 > /tmp/two\nRUN cat /tmp/one /tmp/two > /tmp/three\n' "$registry/large:latest" \
     | in_sidecar docker build --no-cache -q -t steps -
   built=$(written)
   for _ in 1 2 3 4 5; do
-    test "$(in_sidecar docker run --rm --entrypoint cat steps /three | wc -l)" = 2
+    test "$(in_sidecar docker run --rm --entrypoint cat steps /tmp/three | wc -l)" = 2
   done
   ran=$(written)
   all[$name]=$((ran - first))
