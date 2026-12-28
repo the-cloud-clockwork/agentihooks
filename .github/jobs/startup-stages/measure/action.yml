@@ -53,8 +53,8 @@ runs:
     - name: Create a cluster with two worker nodes that pull from the registry
       shell: bash -e {0}
       run: |
-        printf '%s\n' 'kind: Cluster' 'apiVersion: kind.x-k8s.io/v1alpha4' 'nodes:' \
-          '  - role: control-plane' '  - role: worker' '  - role: worker' > "$RUNNER_TEMP/kind.yaml"
+        cp deploy/helm/agentihooks-swarm/ci/kind-cluster.yaml "$RUNNER_TEMP/kind.yaml"
+        printf '%s\n' 'nodes:' '  - role: control-plane' '  - role: worker' '  - role: worker' >> "$RUNNER_TEMP/kind.yaml"
         node_image="$(bash deploy/helm/agentihooks-swarm/ci/pull-kind-node.sh)"
         bash deploy/helm/agentihooks-swarm/ci/create-kind-cluster.sh startup "$node_image" --config "$RUNNER_TEMP/kind.yaml" --wait 120s
         docker network connect kind kind-registry
