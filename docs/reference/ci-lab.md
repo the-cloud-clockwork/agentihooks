@@ -106,14 +106,14 @@ unit is charged 1 GiB; a `semgrep` unit is charged 1.5 GiB; the `type-gate` and 
 their kind. On 24 December 2026 the reports of one day held no lint process above 536 MiB, and the size check, the one
 lint gate that starts a process pool, reached 681 MiB over its whole process tree on 32 processors, the count of the
 largest lab node, so the lint charge leaves a margin of 343 MiB, about half the measured figure. That pool starts one
-process per processor, so a node with more of them needs a new reading. A worker with a 4 GiB limit lends at most 3.5
-GiB and so runs up to three lint units at a time. The 254 Semgrep units read live in one hour of 26 December 2026 held
+process per processor, so a node with more of them needs a new reading. A worker with the chart's 16 GiB limit lends at most
+15.5 GiB, so its five slots can fill even with units of the largest charge, 3 GiB. The 254 Semgrep units read live in one hour of 26 December 2026 held
 at most 1116 MiB over their whole process tree, so the Semgrep charge leaves a margin of 420 MiB, over a third of the
-measured figure, and a worker runs two of them, or one beside two lint units. The own rules scan starts about one
+measured figure. The own rules scan starts about one
 process per processor too, so a node with more than 32 needs a new reading. The test count held 1995 MiB at most in
 about 41 units read over three hours of that day, so its 3 GiB leave a margin of 1077 MiB, about half the measured
-figure as for lint; a charge of 2.5 GiB would only let one lint unit run beside it. Whole worker pods held at most 2958
-MiB resident of their 4096 in the 90 minutes to 19:26 UTC, with two Semgrep units allowed on one.
+figure as for lint. Whole worker pods, whose limit was 4096 MiB then, held at most 2958 MiB resident in the 90 minutes
+to 19:26 UTC, with two Semgrep units allowed on one.
 
 A worker's budget is its cgroup limit minus the larger of its current usage and `OVERHEAD`, read from
 `memory.max` and `memory.current` (cgroup v2) or `memory/memory.limit_in_bytes` and `memory/memory.usage_in_bytes`
@@ -707,7 +707,7 @@ pool document, the queue wait gauge and the swarm reading the claim hold reads.
 
 ## Alerts and dashboard
 
-Nine Prometheus alerts and the CI Lab Grafana dashboard watch the lab. They read the lab
+Nine Prometheus alerts and a row of lab panels in Grafana watch the lab. They read the lab
 [metrics](#metrics) from the scheduler's metrics port, `9108`, and the kube-state-metrics and
 cAdvisor series of the `ci-lab` namespace. Both live in the deployment repository, where they
 landed in its pull request 1825 on 18 November 2026. Every alert is a `warning` and reaches the
@@ -722,10 +722,9 @@ counts. The exception is raised in Python by `scripts.ci_lab.audit` and never re
 | File in the deployment repository | What it holds | How it reaches its target |
 |---|---|---|
 | `k8s/manifests/ops/ci-lab-prometheusrule.yaml` | The PrometheusRule `ci-lab`: one group, `ci-lab`, evaluated every 60 seconds, labelled `release: kube-prometheus-stack` | The `ops-config` Argo CD Application syncs `k8s/manifests/ops` recursively from `dev`, with automated prune and self heal. The `kube-prometheus-stack` Prometheus sets no rule selector, so the chart default loads every PrometheusRule labelled with its release name, as it does the `ci-delivery` rule file beside this one |
-| `stacks/observability/provisioning/dashboards/CI/ci-lab.json` | The CI Lab dashboard, uid `ci-lab` | A push to `dev` under `stacks/` runs the `build-and-deploy.yml` workflow, which deploys the observability compose stack. Grafana mounts `provisioning/` read only. Its file provider sets `foldersFromFilesStructure: true`, so the dashboard lands in the `CI` folder |
-| `stacks/observability/provisioning/dashboards/CI/ci-delivery.json` | The CI Delivery dashboard, uid `ci-delivery`, with two lab panels added at its foot | As above |
+| `stacks/observability/provisioning/dashboards/CI/ci-delivery.json` | The CI Performance dashboard, uid `ci-delivery`, whose `CI lab` row holds the [lab panels](#lab-panels) | A push to `dev` under `stacks/` runs the `build-and-deploy.yml` workflow, which deploys the observability compose stack. Grafana mounts `provisioning/` read only. Its file provider sets `foldersFromFilesStructure: true`, so the dashboard lands in the `CI` folder |
 | `tests/prometheus/ci-lab.test.yml` | promtool cases: each alert fires on one input and stays silent on at least one other | The `Prometheus rule tests (promtool)` job of the CI Validate workflow |
-| `tests/unit/ci_lab/test_observability.py` | Pins the nine alert names, their two labels, a non-empty summary and description on each, each promtool case's labels and description against its rule, the ntfy route of each, the `absent()` guard, a firing and a silent promtool case per alert, the metric names against a copy of the lab contract, the dashboard uid and datasource, the panel titles, the node cap and the node price | The `Python tests (pytest)` job of the CI Validate workflow |
+| `tests/unit/ci_lab/test_observability.py` | Pins the nine alert names, their two labels, a non-empty summary and description on each, each promtool case's labels and description against its rule, the ntfy route of each, the `absent()` guard, a firing and a silent promtool case per alert, the metric names against a copy of the lab contract, and the lab row of the CI Performance dashboard | The `Python tests (pytest)` job of the CI Validate workflow |
 
 Both reach their targets on merge into `dev`, with no promotion step. Self heal reverts a hand
 edit of the live PrometheusRule, so change the file by pull request.
@@ -771,10 +770,10 @@ inhibit_rules:
 |---|---|---|---|---|
 | `CILabQueueWaitHigh` | The predicted wait of the hotfix, pull request or queue class is over 1200 seconds, the 20 minute default past which the Doctor's [lab behind](swarm-thresholds.md#lab-behind) verdict fires. A [wait the lab cannot predict](#a-wait-the-lab-cannot-predict) reads `+Inf` and fires it too, while the Doctor reads that wait as 0. Promotion and backfill never fire it | 10 minutes | class | Slots busy against slots total, and whether the worker pool sits at its maximum |
 | `CILabWorkersPending` | At least one `ci-lab-worker-*` pod in `ci-lab` is Pending | 15 minutes | the pool | The worker's `FailedScheduling` notes, and whether a node of the home lab CI pool has room for its requests. A pending worker never preempts another pod, see [Worker scheduling priority](#worker-scheduling-priority) |
-| `CILabPullRequestBlockedByCap` | Pull request units are queued, every slot is busy, and any HorizontalPodAutoscaler in `ci-lab`, in the deployed chart the one KEDA builds from the [worker ScaledObject](#packing), wants at least its maximum replicas. An autoscaler at its maximum in another namespace does not count | 10 minutes | the pool; its value is the queued pull request units | The worker maximum and the CI node cap; raising either is the operator's elasticity budget |
+| `CILabPullRequestBlockedByCap` | Pull request units are queued, every slot is busy, and any HorizontalPodAutoscaler in `ci-lab`, in the deployed chart the one KEDA builds from the [worker ScaledObject](#packing), wants at least its maximum replicas. An autoscaler at its maximum in another namespace does not count | 10 minutes | the pool; its value is the queued pull request units | The worker maximum, `elasticity.ceilingWorkers`; raising it is the operator's elasticity budget |
 | `CILabSchedulerBlind` | Prometheus holds no `ci_lab_slots_wanted` series while the `ci-lab-scheduler` Deployment asks for at least one replica. A scheduler scaled to zero, or no Deployment, keeps it silent | 10 minutes | the scheduler | The scheduler's scrape target and port `9108`; the worker ScaledObject sizes the worker pool from this gauge and holds the current workers, never fewer than `elasticity.floorWorkers`, while it is missing |
 | `CILabCacheMissRatioHigh` | The git or uv node cache missed more than half its lookups over 30 minutes, with at least 10 misses. A cache with misses and no hit series counts its hits as 0. The verdict cache never fires it | 15 minutes | cache | The node cache DaemonSet on the CI nodes and the age of its git mirror |
-| `CILabScaleFlapping` | Over the last hour, sampled every 5 minutes, the worker Deployment's replicas rose against 5 minutes earlier in at least 4 samples and fell in at least 4. One ramp up and down again does not fire it | no hold | the pool; its value is the rising samples | Lengthen the scale down stabilisation window of the worker ScaledObject, `elasticity.scaleDownWindowSeconds`, since each swing churns CI nodes through the autoscaler |
+| `CILabScaleFlapping` | Over the last hour, sampled every 5 minutes, the worker Deployment's replicas rose against 5 minutes earlier in at least 4 samples and fell in at least 4. One ramp up and down again does not fire it | no hold | the pool; its value is the rising samples | Lengthen the scale down stabilisation window of the worker ScaledObject, `elasticity.scaleDownWindowSeconds`. The alert's own text names the cloud autoscaler, which manages none of the workers' nodes |
 | `CILabUnitsOverdue` | At least one leased unit has run past the [limit of its kind](#limit-per-kind) | 15 minutes | kind, with its measured seconds and its limit; its value is the overdue units of the kind | The worker holding the lease; an expired lease requeues the unit once and loses it on the second expiry, see [Retry policy](#retry-policy) |
 | `CILabVerdictMismatch` | A gate's shadow mismatch counter rose in the last hour, or its series first appeared in that hour above 0 | no hold | gate | The mismatch rows of the [shadow report](#report), before the lab grades that gate for merges. It clears an hour after the gate's last new mismatch |
 
@@ -833,7 +832,8 @@ both exactly. A firing `CILabPullRequestBlockedByCap` with four queued pull requ
 ```text
 summary: 4 pull request units wait while every lab slot is busy and the worker pool is at its cap
 description: The lab cannot add workers for pull request heads because the KEDA worker pool sits
-  at its maximum replicas. The node cap and the floor are the operator's elasticity budget.
+  at its maximum replicas, elasticity.ceilingWorkers, the lab's share of the CI pool. The share and
+  the floor are the operator's elasticity budget.
 ```
 
 ### Lab series the rules read
@@ -864,16 +864,16 @@ lines of a metric with no sample, so Prometheus stores no series for it until th
 
 | Series | Read by | Set by |
 |---|---|---|
-| `ci_lab_slots_wanted` | `CILabSchedulerBlind`, the slots panels, the worker ScaledObject | `metrics.observe_load`, from `scripts.ci_lab.capacity.slots_wanted` of the served load snapshot on every scrape after the scheduler's first build finishes, so it lags the queue by that snapshot's age and `CILabSchedulerBlind` fires only while Prometheus scrapes no running scheduler; a stale series never fires it, and `ci_lab_load_age_seconds` shows a refresh that stopped |
+| `ci_lab_slots_wanted` | `CILabSchedulerBlind`, Lab slots asked for, Lab capacity now, the worker ScaledObject | `metrics.observe_load`, from `scripts.ci_lab.capacity.slots_wanted` of the served load snapshot on every scrape after the scheduler's first build finishes, so it lags the queue by that snapshot's age and `CILabSchedulerBlind` fires only while Prometheus scrapes no running scheduler; a stale series never fires it, and `ci_lab_load_age_seconds` shows a refresh that stopped |
 | `ci_lab_units_overdue` | `CILabUnitsOverdue` | `metrics.observe_load`, on every scrape |
 | `ci_lab_oldest_unit_age_seconds` | No alert or panel | `metrics.observe_load`, on every scrape |
-| `ci_lab_workers_ready` | Workers ready against desired, as its `heartbeat` line | `metrics.observe_load`, on every scrape |
-| `ci_lab_core_seconds_total` | Core minutes per merged pull request | `metrics.observe_unit`, which `Scheduler._finished` calls once for each finished attempt whose worker uploaded a report |
-| `ci_lab_heads_graded_total` | Core minutes per merged pull request | `Scheduler._advance`, once for each grade it closes |
-| `ci_lab_cache_hits_total`, `ci_lab_cache_misses_total` | `CILabCacheMissRatioHigh`, Cache hit ratio | `Scheduler._place` counts the `verdict` cache and `metrics.observe_unit` counts the `git` and `uv` lookups a unit report carries |
-| `ci_lab_unit_duration_seconds` | No alert or panel | `metrics.observe_unit`, from the report's `seconds` |
+| `ci_lab_workers_ready` | Lab capacity now, as `Workers ready (heartbeat)` | `metrics.observe_load`, on every scrape |
+| `ci_lab_core_seconds_total` | Lab totals | `metrics.observe_unit`, which `Scheduler._finished` calls once for each finished attempt whose worker uploaded a report |
+| `ci_lab_heads_graded_total` | Commits graded by the lab per day, Lab totals | `Scheduler._advance`, once for each grade it closes |
+| `ci_lab_cache_hits_total`, `ci_lab_cache_misses_total` | `CILabCacheMissRatioHigh`, Lab cache hits | `Scheduler._place` counts the `verdict` cache and `metrics.observe_unit` counts the `git` and `uv` lookups a unit report carries |
+| `ci_lab_unit_duration_seconds` | Lab unit time per day | `metrics.observe_unit`, from the report's `seconds` |
 | `ci_lab_units_redelivered_total`, `ci_lab_units_lost_total` | No alert or panel; the [Worker loss drill](#worker-loss-drill) reads them | `Scheduler._reap`, one for each expired lease it requeues or marks lost |
-| `ci_lab_verdict_mismatch_total` | `CILabVerdictMismatch`, Shadow mismatches per gate | `shadow.Shadow.record`, on the scheduler's registry once `AGENTIHOOKS_LAB_APP` names the lab App, each time a gate and head turn into a mismatch |
+| `ci_lab_verdict_mismatch_total` | `CILabVerdictMismatch` | `shadow.Shadow.record`, on the scheduler's registry once `AGENTIHOOKS_LAB_APP` names the lab App, each time a gate and head turn into a mismatch |
 | `ci_lab_mirror_age_seconds` | No alert or panel | `metrics.observe_mirror`, on every scheduler scrape, from its local mirror's `fetched-at` stamp. A missing or invalid stamp removes the sample |
 | `ci_lab_node_mirror_age_seconds` | No alert or panel | `metrics.observe_mirror` with the worker's `CI_LAB_NODE_NAME`, on every worker scrape, from the node mirror's `fetched-at` stamp. A missing or invalid stamp removes the sample; a worker without a node name sets none |
 | `ci_lab_load_age_seconds` | No alert or panel | `metrics.observe_age`, on every scheduler scrape, from the start of the build of the load snapshot the port serves |
@@ -886,61 +886,43 @@ a ServiceMonitor for the scheduler. The deployment repository's chart ships all 
 scheduler Deployment since its pull request 1818, the worker Deployment since 1826, the
 ScaledObject since 1834 and the scheduler's ServiceMonitor since 1841.
 
-### CI Lab dashboard
+### Lab panels
 
-The dashboard has the uid `ci-lab`, the title `CI Lab`, the tags `ci` and `lab`, UTC time, a one
-minute refresh and the last six hours as its default range. Every panel queries the Prometheus
-datasource with the uid `prometheus`. Open it at `<Grafana root URL>/d/ci-lab`, where the root URL
-is the `GRAFANA_ROOT_URL` of the observability stack. A hidden constant variable, `ci_node_cap`,
-holds `4`, the CI pool maximum.
+The lab has no dashboard of its own. Pull request 3155 of the deployment repository, merged on
+25 December 2026, removed the CI Lab dashboard with its node cap, its node count and its spend
+estimate. The row `CI lab: the grader that checks commits from cached results` of the CI Performance
+dashboard, uid `ci-delivery`, holds the lab's panels now. Open it at `<Grafana root URL>/d/ci-delivery`,
+where the root URL is the `GRAFANA_ROOT_URL` of the observability stack.
 
-| Panel | Type | Shows |
-|---|---|---|
-| Spend estimate per day | stat, EUR | CI nodes now times EUR 0.308 per node hour times 24. A CI node carries both the `workload=ci` taint and the `remote=oci` taint; both keys sit under the cluster's own label domain, written `<label domain>` below because this page does not name it. At the cap of 4 nodes it reads EUR 29.57. The lab workers' home lab nodes are not counted |
-| Core minutes per merged pull request | stat, minutes | Lab core minutes of every class over the dashboard range, divided by the queue heads graded green in that range. The panel's description gives the reason: GitHub builds one merge group head per queued pull request, so each green queue head counts as one merged pull request |
-| Queue wait by class | time series, seconds | Predicted wait per class, capped at 3600 so a `+Inf` wait plots at one hour, with a red threshold line at 1200, the `CILabQueueWaitHigh` level |
-| Slots busy, total and wanted | time series | `ci_lab_slots_busy`, `ci_lab_slots_total` and `ci_lab_slots_wanted` |
-| Workers ready against desired | time series | The worker Deployment's spec replicas as `desired`, its ready replicas as `ready`, and `ci_lab_workers_ready` as `heartbeat` |
-| CI nodes against the cap | time series | The CI node count against `vector($ci_node_cap)` |
-| Cache hit ratio (git, uv, verdict) | time series, percent | Hits over lookups in the last hour per cache; a cache missing one side counts that side as 0 |
-| Worker CPU use over requests | time series, percent | The 5 minute CPU rate of the worker containers over their CPU requests |
-| Shadow mismatches per gate | time series | The rise of `ci_lab_verdict_mismatch_total` over the last hour per gate |
+No panel or dashboard variable holds a node cap. The bound on the workers is
+`elasticity.ceilingWorkers`, 8, in the lab chart, see [Packing](#packing).
 
-The four queries that carry more than one series:
+| Panel | Shows |
+|---|---|
+| Lab queue wait per day, by class | The predicted wait per class, drawn up to 12 hours, with the hours that had an estimate and the hours with queued units and no slot |
+| Lab slots busy and offered, daily average | `ci_lab_slots_busy` and `ci_lab_slots_total` |
+| Lab slots asked for, per slot offered | `ci_lab_slots_wanted` over `ci_lab_slots_total` |
+| Lab work waiting per day, by class | `ci_lab_units_queued` per class |
+| Commits graded by the lab per day | The rise of `ci_lab_heads_graded_total` per conclusion |
+| Lab unit time per day, by kind | `ci_lab_unit_duration_seconds` per kind, in minutes |
+| Lab cache hits, share of lookups | Hits over lookups per cache in the time range |
+| Lab totals | Commits graded, core hours per verdict, and units lost or redelivered per verdict |
+| Lab capacity now | The worker Deployment's desired and ready replicas, the scheduler's heartbeat count, and the slots busy, offered and asked for |
+| Lab worker CPU use against its request, daily average | The CPU rate of the worker containers over their CPU requests |
 
-```promql
-count(kube_node_spec_taint{key="<label domain>/workload", value="ci"} and on (node) kube_node_spec_taint{key="<label domain>/remote", value="oci"}) * 0.308 * 24
+Two more lab panels sit in the dashboard's reliability row, `Lab verdicts that disagreed with GitHub
+Actions, share per day` and `Lab and Actions disagreements by gate, in the time range`. They read
+the ClickHouse table `swarm.lab_shadow`, not Prometheus.
 
-sum(increase(ci_lab_core_seconds_total[$__range])) / 60 / sum(increase(ci_lab_heads_graded_total{class="queue", conclusion="success"}[$__range]))
-
-(sum by (cache) (increase(ci_lab_cache_hits_total[1h])) or 0 * sum by (cache) (increase(ci_lab_cache_misses_total[1h]))) / ((sum by (cache) (increase(ci_lab_cache_hits_total[1h])) or 0 * sum by (cache) (increase(ci_lab_cache_misses_total[1h]))) + (sum by (cache) (increase(ci_lab_cache_misses_total[1h])) or 0 * sum by (cache) (increase(ci_lab_cache_hits_total[1h]))))
-
-sum(rate(container_cpu_usage_seconds_total{namespace="ci-lab", pod=~"ci-lab-worker-.+", container!="", container!="POD"}[5m])) / sum(kube_pod_container_resource_requests{namespace="ci-lab", pod=~"ci-lab-worker-.+", resource="cpu"})
-```
-
-The CI Delivery dashboard gained two panels at its foot, `Lab slots busy, total and wanted` and
-`Lab queue wait by class`. They run the same queries as the CI Lab panels of nearly the same name,
-without the threshold line.
-
-### Change a threshold, the cap or the price
+### Change a threshold or a panel
 
 Every change is a pull request into the deployment repository's `dev`.
 
 - **A threshold, hold or class list.** Edit the rule and the promtool cases that pin it in the
   same pull request. A case whose `exp_alerts` no longer match fails the promtool job, annotations
   included.
-- **The CI node cap.** `ci_node_cap` must equal `<max>` in the
-  `--nodes=0:<max>:$(OCI_INSTANCE_POOL_ID)` flag of
-  `k8s/manifests/cluster-autoscaler-oci/deployment.yaml`.
-  `test_the_node_cap_is_the_oci_ci_pool_maximum_in_the_autoscaler` fails when they differ, so a
-  cap change edits both.
-- **The node price.** The spend expression must end in `* <price> * 24`, where `<price>` comes
-  from the `| price | EUR <price>/h per node` row of `docs/2H-OCI-AUTOSCALING.md`.
-  `test_the_spend_estimate_prices_ci_nodes_for_a_day_at_the_documented_euro_rate` reads that row.
-  That row reads EUR 0.308 per node hour, an E6 node with a 600 GB boot volume.
-- **A panel.** Edit the dashboard JSON. The provider leaves `allowUiUpdates` unset, so Grafana
-  refuses to save a change made in its editor over a provisioned dashboard; export the JSON from
-  the editor and commit it instead.
+- **A panel.** The dashboard JSON is generated. Edit its Python spec under `scripts/dashboards` of
+  the deployment repository, run `python3 scripts/dashboards/build.py` and commit both.
 
 ### Use it
 
@@ -995,12 +977,12 @@ curl -fsS "$ALERTMANAGER_URL/api/v2/alerts?filter=component%3D%22ci-lab%22" \
 The dashboard, with a Grafana service account token:
 
 ```bash
-curl -fsS -H "Authorization: Bearer $GRAFANA_TOKEN" "$GRAFANA_ROOT_URL/api/dashboards/uid/ci-lab" \
-  | jq '{title: .dashboard.title, folder: .meta.folderTitle, provisioned: .meta.provisioned, panels: (.dashboard.panels | length)}'
+curl -fsS -H "Authorization: Bearer $GRAFANA_TOKEN" "$GRAFANA_ROOT_URL/api/dashboards/uid/ci-delivery" \
+  | jq '{title: .dashboard.title, folder: .meta.folderTitle, provisioned: .meta.provisioned}'
 ```
 
 ```json
-{"title": "CI Lab", "folder": "CI", "provisioned": true, "panels": 11}
+{"title": "CI Performance", "folder": "CI", "provisioned": true}
 ```
 
 For pull request 1825, the deployment repository's Actions run 44258703320 passed the promtool job
@@ -1015,8 +997,6 @@ deployed the observability stack.
 | The object exists but the rules API has no `ci-lab` group | The `release: kube-prometheus-stack` label is missing or changed, so the Prometheus rule selector skips the object | Restore the label; `test_the_rule_file_holds_exactly_the_nine_lab_alerts` pins it |
 | Every lab alert stays inactive and the lab panels read No data | Prometheus holds no lab series: the lab chart's objects and the scheduler's ServiceMonitor are not in the cluster | `count by (__name__) ({__name__=~"ci_lab_.+"})` in Prometheus lists the lab series it holds |
 | `CILabSchedulerBlind` fires 10 minutes after a `ci-lab-scheduler` replica exists | Prometheus scrapes no running scheduler: its target is down, or no ServiceMonitor selects its metrics port. A running scheduler sets `ci_lab_slots_wanted` on every scrape | `up` for the scheduler target; with no target, check the scheduler's ServiceMonitor. `curl -fsS http://<scheduler>:9108/metrics \| grep '^ci_lab_slots_wanted'` prints one sample from a running scheduler |
-| Spend estimate reads No data | No node carries both CI taints, and `count` over no series is empty rather than 0 | Expected while the CI pool has no node |
-| Core minutes per merged pull request reads No data or Infinity | Since it started, the scheduler has counted no finished attempt or no green queue grade, so a counter has no series yet, or no queue head was graded green in the range | See [Lab series the rules read](#lab-series-the-rules-read); widen the range |
 | `CILabVerdictMismatch` keeps firing after the gate agrees again | It looks back one hour | Expected; it clears an hour after the last new mismatch of that gate |
 | The promtool job fails after an annotation edit | promtool compares `summary` and `description` exactly | Update the case's `exp_annotations` in the same pull request |
 | A firing lab alert sends no second ntfy message | A group that keeps firing repeats only every 6 hours | Read the alert in the Alertmanager API above; a change to the group sends after 5 minutes |
@@ -1034,7 +1014,7 @@ drops `replicas` from the Deployment while elasticity is on. The `ci-lab` Argo C
 syncs `k8s/charts/ci-lab` from that repository's `dev` branch with automated prune and self heal,
 so a chart change reaches the cluster when it merges into `dev`.
 
-A worker pod requests 250m CPU and 512 MiB of memory and may use up to 5 CPU and 4 GiB. It runs
+A worker pod requests 250m CPU and 512 MiB of memory and may use up to 5 CPU and 16 GiB. It runs
 only on the home lab CI pool, holds no credential, writes only to its own `emptyDir` folders and
 reaches only cluster DNS, the scheduler and the object store.
 
@@ -1042,11 +1022,11 @@ reaches only cluster DNS, the scheduler and the object store.
 
 | Pod spec field | Value | Effect |
 |---|---|---|
-| `schedulerName` | `runner-binpack` | The `runner-binpack-scheduler` Deployment in `kube-system` schedules the pod instead of the default scheduler. Its one profile scores `NodeResourcesFit` with the `LeastAllocated` strategy over CPU and memory, weight 1 each, at plugin weight 10, scores `InterPodAffinity` at plugin weight 20, and disables `NodeResourcesBalancedAllocation` and `PodTopologySpread` scoring, so workers spread to the emptier CI nodes |
+| `schedulerName` | `runner-binpack` | The `runner-binpack-scheduler` Deployment in `kube-system` schedules the pod instead of the default scheduler. Its one profile scores `NodeResourcesFit` with the `LeastAllocated` strategy over CPU and memory, weight 1 each, at plugin weight 10, scores `InterPodAffinity` at plugin weight 20 and `NodeAffinity` at 60, which gives a worker nothing since it names no preferred node, and disables `NodeResourcesBalancedAllocation` and `PodTopologySpread` scoring, so workers spread to the emptier CI nodes |
 | `priorityClassName` | `ci-runner-low` | Priority -100, below every CI runner and every pod that names no class, and a pending worker never preempts another pod; see [Worker scheduling priority](#worker-scheduling-priority) |
 | `nodeSelector` | `worker.nodeSelector`: the `<domain>/node-pool` label of the home lab CI pool and `<domain>/workload: ci` | Only nodes of that pool; both labels must match |
 | `tolerations` | `<domain>/remote=oci` and `<domain>/workload=ci`, each with `operator: Equal`, and `<domain>/lab-seat` with `operator: Exists`, all with `effect: NoSchedule` | The `workload` one lets the pod onto the tainted CI pool nodes. The `lab-seat` one lets it onto a node the deployment repository's `scripts/ci_lab_seat_hold.py` closed to new runner pods. The home lab nodes carry no `remote` taint |
-| `affinity.podAntiAffinity` | `preferredDuringSchedulingIgnoredDuringExecution`, weight 100, `topologyKey: kubernetes.io/hostname`, `namespaceSelector: {}`, label key `actions.github.com/scale-set-name` with `operator: Exists` | Prefers a node with no Actions Runner Controller runner pod from any namespace. It is one score among the scheduler's, so a worker still lands beside runners when that node scores higher or no other node fits |
+| `affinity.podAntiAffinity` | `preferredDuringSchedulingIgnoredDuringExecution`, weight 100, `topologyKey: kubernetes.io/hostname`, the lab worker's own labels in `matchLabels`, `matchLabelKeys: [pod-template-hash]` | Prefers the node with the fewest lab workers of the same version, so the eight workers of the ceiling put at most two on a node while all six pool nodes are open. Runner pods and workers of an older version do not count. It is a preference, so it never holds a worker back |
 
 `<domain>` stands for the deployment's label domain. The selector and the tolerations equal the
 [node cache DaemonSet](ci-lab-node-cache.md#placement-and-security)'s, so every node that can take
@@ -1065,8 +1045,14 @@ The pod's one container requests a small share of the node and is limited to mor
 | Resource | Request | Limit |
 |---|---|---|
 | `cpu` | `250m` | `"5"` |
-| `memory` | `512Mi` | `4Gi` |
+| `memory` | `512Mi` | `16Gi` |
 | `ephemeral-storage` | `20Gi` | `20Gi` |
+| `<domain>/ci-memory-mi` | `512`, taken from the limit | `512` |
+
+`<domain>/ci-memory-mi` is the memory, in MiB, that CI pods may request on a node. Runner pods
+request it too. The pool node that also runs a hive offers less of it than its real memory, which
+keeps the hive's share free; the other nodes offer more than they have, so only their real memory
+binds there.
 
 Requests below the limits give the pod the `Burstable` QoS class. The worker runs as many slots as
 its CPU quota has whole cores, at most `CI_LAB_SLOTS`; both are 5, one slot per core, so a worker
@@ -1077,8 +1063,8 @@ up to more than the node holds:
 
 | Workers | CPU requested | Memory requested | CPU limit | Memory limit |
 |---|---|---|---|---|
-| One | 250m | 512 MiB | 5 | 4 GiB |
-| Eight, the ceiling | 2 | 4 GiB | 40 | 32 GiB |
+| One | 250m | 512 MiB | 5 | 16 GiB |
+| Eight, the ceiling | 2 | 4 GiB | 40 | 128 GiB |
 
 `elasticity.nodeReserve`, 1 CPU and `2Gi`, is no part of a manifest. The packing test reads it and
 holds the requests of each node cache container inside it; the shipped ones are 100m CPU and
@@ -1138,15 +1124,15 @@ keeps its mutants inside it.
 
 | Level | Security setting |
 |---|---|
-| Pod | `runAsNonRoot: true`; `runAsUser` and `runAsGroup` from `worker.uid`, `1001`, the node cache's `nodeCache.uid` and the owner of the cache folders; `seccompProfile.type: Unconfined` |
+| Pod | `runAsNonRoot: true`; `runAsUser` and `runAsGroup` from `worker.uid`, `1001`, the node cache's `nodeCache.uid` and the owner of the cache folders; `seccompProfile` of type `Localhost` with `ci-lab-worker.json` and `appArmorProfile` of type `Localhost` with `ci-lab-worker`, both named by `nodeProfiles.name` |
 | Container | `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`, `capabilities.drop: ["ALL"]` |
 | Pod, unset | `hostNetwork`, `hostPID` and `hostIPC` |
 
-Seccomp stays `Unconfined` for the [unit sandbox](#unit-sandbox). containerd's default profile
-allows `unshare` and `setns` only to a process holding `CAP_SYS_ADMIN`, and `clone` only without
-namespace flags, while bubblewrap needs those calls to give each unit its own namespaces, so
-`RuntimeDefault` would refuse every sandboxed unit. The node cache DaemonSet keeps
-`RuntimeDefault`.
+The two `Localhost` profiles exist for the [unit sandbox](#unit-sandbox). They are containerd's
+default profiles plus what bubblewrap needs to give each unit its own namespaces: seccomp also allows
+`mount`, `umount2`, `pivot_root` and `clone` with namespace flags, and AppArmor also allows mounts and
+`pivot_root`. The `ci-lab-node-profiles` DaemonSet writes both on every node a worker can run on. The
+node cache DaemonSet keeps `RuntimeDefault`.
 
 The root filesystem is read only, so the worker writes only to its two `emptyDir` mounts:
 
@@ -1167,7 +1153,7 @@ and `uv`, the worker waits in `ContainerCreating` while the kubelet retries the 
 
 | Setting | Value | Effect |
 |---|---|---|
-| `cluster-autoscaler.kubernetes.io/safe-to-evict` | `"false"`, the pod template's only annotation | The cluster autoscaler never removes a node that runs a worker; a CI node goes only after its workers have. A scale down of the Deployment removes idle workers first, see [Worker pod deletion cost](#worker-pod-deletion-cost) |
+| `cluster-autoscaler.kubernetes.io/safe-to-evict` | `"false"`, the pod template's only annotation | A cluster autoscaler would never remove a node that runs a worker. None manages the home lab nodes the workers run on, and both autoscaler Deployments ship with zero replicas, so no scale down removes such a node. A scale down of the Deployment removes idle workers first, see [Worker pod deletion cost](#worker-pod-deletion-cost) |
 | `terminationGracePeriodSeconds` | `worker.terminationGracePeriodSeconds`, `2100` | How long the kubelet waits after SIGTERM before it kills the container. The worker's drain window is fixed in code, `worker.GRACE_SECONDS`, 2100 seconds: a stopping worker stops leasing and drains its running units for up to that long, see [Worker executors](#worker-executors). A Helm value below 2100 kills a worker mid drain. A worker that restarts in place on a `426` lease answer drains within the same window and exits 0 on its own, with no SIGTERM and no grace left unused |
 | `strategy` | `RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 100%` | A rollout replaces every worker together, so old and new images never hold each other up. Each old worker drains within its grace |
 
@@ -1221,7 +1207,7 @@ built. Use it only for a lab that grades wrongly or not at all, since it restart
 | `worker.terminationGracePeriodSeconds` | `2100` | The kubelet's stop grace; keep it at or above the worker's 2100 second drain |
 | `worker.mutation.budgetSeconds` | `1800` | `CI_LAB_MUTATION_BUDGET` |
 | `worker.mutation.cap` | `1` | `CI_LAB_MUTATION_CAP` |
-| `worker.resources` | Requests of `250m` CPU, `512Mi` and `20Gi` ephemeral; limits of 5 CPU, `4Gi` and `20Gi` ephemeral | Container resources, copied as written |
+| `worker.resources` | Requests of `250m` CPU, `512Mi` and `20Gi` ephemeral; limits of 5 CPU, `16Gi`, `20Gi` ephemeral and 512 of `<domain>/ci-memory-mi` | Container resources, copied as written |
 | `elasticity.enabled` | `true` | Renders the ScaledObject and drops `replicas` from the Deployment |
 | `elasticity.floorWorkers` | `1` | ScaledObject minimum, and the fewest workers its fallback holds |
 | `elasticity.ceilingWorkers` | `8` | ScaledObject maximum, the lab's share of the CI pool, from `floorWorkers` to `workersPerNode × nodeMax` (12) |
@@ -1267,7 +1253,7 @@ worker:
       ephemeral-storage: 20Gi
     limits:
       cpu: "5"
-      memory: 4Gi
+      memory: 16Gi
       ephemeral-storage: 20Gi
 ```
 
@@ -1291,6 +1277,7 @@ values must match:
 | Test | Holds |
 |---|---|
 | `tests/unit/ci_lab/test_packing.py` | The requests and limits in [Packing](#packing), whole cores and `CI_LAB_SLOTS` equal to them; the floor is 1, the ceiling is twice `nodeMax`, and each node cache container's requests fit inside the reserve; `nodeMax` equals the autoscaler's CI pool maximum, and with elasticity off the replicas equal `workersPerNode`; the scheduler name is a `runner-binpack` profile, the priority class is defined, the node selector equals the node cache's and names the home lab CI pool, the tolerations equal the node cache's, and the anti affinity is exactly the one above |
+| `tests/unit/ci_lab/test_worker_spread.py` | The eight workers of the ceiling put at most two on a node with the scheduler's own weights, the spread is only a preference, and runner pods do not push a worker away |
 | `tests/unit/ci_lab/test_scaledobject.py` | Among its ScaledObject checks, `maxReplicaCount` equals `ceilingWorkers`, and a `ceilingWorkers` below `floorWorkers` or above `workersPerNode × nodeMax` refuses to render |
 | `tests/unit/ci_lab/test_worker_isolation.py` | No token, service links, account, pull secret, init container or `envFrom`, only `emptyDir` and hostPath volumes; the environment equals the contract above; the image equals the scheduler's `CI_LAB_IMAGE`; the security contexts above with the node cache's UID and no host namespaces; the writable and read only mounts above; `safe-to-evict` as the only annotation, a grace of at least 1800 plus 300 seconds and the rollout strategy |
 | `tests/unit/ci_lab/test_network.py` | The policy selects the worker pod labels in both directions; exactly three egress rules, DNS, the scheduler on 8800 and MinIO on 9000, with no `ipBlock`; one ingress rule, the monitoring Prometheus on 9108, matching the container's `metrics` port |
@@ -1303,8 +1290,8 @@ List the workers and their nodes:
 kubectl -n ci-lab get pods -l app.kubernetes.io/component=worker -o wide
 ```
 
-The scheduler prefers the emptier CI nodes and those with no runner pod, so several workers usually
-sit on different nodes. The floor, `elasticity.floorWorkers`, is one worker. Read the requests on
+The scheduler prefers the nodes with the fewest lab workers, so several workers usually sit on
+different nodes. The floor, `elasticity.floorWorkers`, is one worker. Read the requests on
 the first worker's node:
 
 ```bash
@@ -1362,8 +1349,6 @@ or from trees they already hold.
   node cache loaded its packages, which a fork's head never gets. A package with no wheel for the
   worker's Python is not loaded. See
   [A head whose packages the cache lacks](#a-head-whose-packages-the-cache-lacks).
-- Seccomp is `Unconfined` for the whole pod; a `Localhost` profile that adds only the namespace
-  calls bubblewrap needs is not written.
 
 ### Worker delivery evidence
 
@@ -1383,7 +1368,7 @@ criteria name are not recorded:
 |---|---|---|
 | Worker pods stay `Pending` with no scheduling events | The `runner-binpack` scheduler is not running, and the default scheduler ignores pods that name another | `kubectl -n kube-system get deploy runner-binpack-scheduler` and its pod logs |
 | `Pending` with `didn't match Pod's node affinity/selector` or `untolerated taint` | No node of the home lab CI pool is up, none carries both labels, or each carries a taint the pod does not tolerate | `kubectl get nodes -L <domain>/node-pool,<domain>/workload` and the nodes' taints |
-| `Pending` with `Insufficient cpu` or `Insufficient memory` | The requests on every node of the pool leave no room. A worker never preempts, so it waits for a pod there to end, as in [Worker scheduling priority](#worker-scheduling-priority) | The `Allocated resources` of each pool node in `kubectl describe node` |
+| `Pending` with `Insufficient cpu`, `Insufficient memory` or `Insufficient <domain>/ci-memory-mi` | The requests on every node of the pool leave no room. A worker never preempts, so it waits for a pod there to end, as in [Worker scheduling priority](#worker-scheduling-priority) | The `Allocated resources` of each pool node in `kubectl describe node` |
 | `ContainerCreating` with `hostPath type check failed` for `git` or `uv` | The node cache has not prepared the node | `kubectl -n ci-lab get pods -l app.kubernetes.io/component=node-cache -o wide` and its `prepare` log; the kubelet mounts once the folders exist |
 | The worker exits at start with `ci-lab worker refuses` | Its environment holds a `GITHUB_APP_` or `REDIS` variable | Remove the variable from the chart |
 | The worker exits at start with a `KeyError` naming a `CI_LAB_` variable | A required work setting is missing from the pod environment | Compare the pod's `env` with the contract table above |
@@ -1402,7 +1387,7 @@ criteria name are not recorded:
 | The worker log reads `ci-lab worker: unit <job> crashed: <HTTPError 403: 'Forbidden, storage code <code>'>` | The object store refused the result upload: `SignatureDoesNotMatch` means the scheduler signed the URL for other headers, see [Worker uploads](#worker-uploads); `AccessDenied` with `request has expired` means the unit outlived the URL's 900 seconds before its upload | The code and the expiry note come from the S3 error body; the URL, its key and the rest of the body never reach the log |
 | A sandboxed unit fails at bubblewrap with `Operation not permitted` | The pod runs under a seccomp profile that refuses namespace calls, or the node kernel restricts user namespaces | The pod's `seccompProfile`, then the namespace probe in the [sandbox verify](#unit-sandbox) steps on the node |
 | A worker pod is evicted for ephemeral storage | `/work`, `/tmp` and the logs passed 20 GiB | `kubectl -n ci-lab get events --field-selector reason=Evicted` |
-| A worker container is `OOMKilled` | Its units passed the 4 GiB limit | `kubectl -n ci-lab describe pod <worker pod>` for the last state |
+| A worker container is `OOMKilled` | Its units passed the 16 GiB limit | `kubectl -n ci-lab describe pod <worker pod>` for the last state |
 | A rollout takes long | The old workers drain their running units, up to 2100 seconds | `kubectl -n ci-lab rollout status deploy/ci-lab-worker` |
 
 ## Worker scheduling priority
@@ -1795,9 +1780,6 @@ Read the floor and the autoscaler KEDA builds:
 kubectl -n ci-lab get scaledobject ci-lab-worker -o jsonpath='{.spec.minReplicaCount}{"\n"}'
 kubectl -n ci-lab get hpa keda-hpa-ci-lab-worker
 ```
-
-The `CI nodes against the cap` panel of the [CI Lab dashboard](#ci-lab-dashboard) counts only cloud
-CI nodes, so it does not show the nodes the workers run on.
 
 A floor of `0` also makes the fallback `0`. From the fourth failed read on, a Prometheus outage still
 holds the workers that run, but a pool already at no workers stays there and the lab grades nothing
