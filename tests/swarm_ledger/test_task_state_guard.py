@@ -205,9 +205,10 @@ def test_the_ledger_keeps_how_a_replacement_continued_and_from_which_watermark()
         "pending_release",
         "batching_oversize",
     )
-    assert ledger_tasks.UPDATABLE[-10:] == (
+    assert ledger_tasks.UPDATABLE[-11:] == (
         "recovery",
         "review_rounds",
+        "review_reader_launches",
         "review_readers",
         "pending_scope",
         "pending_comments",
