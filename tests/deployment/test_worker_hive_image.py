@@ -167,7 +167,10 @@ def test_kind_proof_starts_the_image_as_the_master_user_beside_a_worker_home_it_
 def test_kind_proof_calls_every_port_and_the_holder_of_a_masters_container_from_a_worker_beside_it() -> None:
     proof = PROOF.read_text()
     steps = ("masters_use_their_servers hive-masters\n", "worker_is_refused hive-masters worker 2222 '8644 8645'\n")
-    charted = ('masters_use_their_servers "$masters_pod"\n', "worker_is_refused \"$masters_pod\" worker-hive '' '8644 8645'\n")
+    charted = (
+        'masters_use_their_servers "$masters_pod"\n',
+        "worker_is_refused \"$masters_pod\" worker-hive '' '8644 8645'\n",
+    )
     assert [proof.count(f"\n{step}") for step in (*steps, *charted)] == [1, 1, 1, 1]
     assert proof.index('measure_masters_base "$masters_pod"') < proof.index(charted[0]) < proof.index(charted[1])
     assert proof.index(steps[0]) < proof.index(steps[1]) < proof.index('kubectl logs "$pod" > "$out/worker.log"')
