@@ -22,7 +22,6 @@ pytestmark = [
     pytest.mark.wall_clock,
     pytest.mark.integration,
     pytest.mark.usefixtures("mcp_sdk"),
-    pytest.mark.feature("inbox-idle-look-asks-once"),
 ]
 SEAT = "eng-1@swarm"
 SOON_S = 10
