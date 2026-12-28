@@ -175,6 +175,60 @@ def test_replacement_publishes_only_a_complete_environment(
         assert command.resolve().is_relative_to(stages[0])
 
 
+@pytest.mark.parametrize("listed", [True, False], ids=["processes listed", "no process table"])
+@pytest.mark.feature("cli-reinstall-ends")
+def test_a_replacement_retires_only_old_environments_no_process_uses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, listed: bool
+) -> None:
+    from hooks import proc
+    from scripts import updater
+
+    tools = tmp_path / "tools"
+    binary = tmp_path / "bin"
+    hour = 3600
+    ages = {".agentihooks-idle": 2, ".agentihooks-used": 2, ".agentihooks-young": 0.5, "agentihooks": 2, "semgrep": 2}
+    for name, hours in ages.items():
+        (tools / name / "tools").mkdir(parents=True)
+        os.utime(tools / name, (time.time() - hours * hour,) * 2)
+    for name, days in {".agentihooks-forgotten": 60, ".agentihooks-linked": 1}.items():
+        (tools / name).symlink_to("semgrep")
+        os.utime(tools / name, (time.time() - days * 24 * hour,) * 2, follow_symlinks=False)
+    argv = (f"{tools}/.agentihooks-used/tools/agentihooks/bin/python", "-m", "hooks.mcp")
+    table = {7: proc.Process(7, 1, 7, 7, 1, "S", "python", argv)} if listed else {}
+    monkeypatch.setattr(proc, "processes", lambda: table)
+    commands: list[list[str]] = []
+
+    def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        commands.append(argv)
+        if argv[1:3] == ["tool", "dir"]:
+            return subprocess.CompletedProcess(argv, 0, f"{binary if '--bin' in argv else tools}\n", "")
+        if argv[1:3] == ["tool", "install"]:
+            environment = kwargs["env"]
+            assert isinstance(environment, dict)
+            scripts = Path(environment["UV_TOOL_DIR"]) / "agentihooks" / "bin"
+            scripts.mkdir(parents=True)
+            (scripts / "agentihooks").touch()
+            entries = Path(environment["UV_TOOL_BIN_DIR"])
+            entries.mkdir()
+            (entries / "agentihooks").symlink_to(scripts / "agentihooks")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(updater.subprocess, "run", run)
+    assert updater.install_uv_tool(["uv", "tool", "install", "--force", "agentihooks[nats]"]).returncode == 0
+
+    install = next(argv for argv in commands if argv[1:3] == ["tool", "install"])
+    assert install[install.index("--refresh-package") + 1] == "agentihooks"
+    current = (binary / "agentihooks").resolve(strict=True)
+    folders = {name for name in ages if (tools / name).is_dir() and not (tools / name).is_symlink()}
+    assert folders == (ages.keys() - {".agentihooks-idle"} if listed else ages.keys())
+    if listed:
+        stored = tools / ".agentihooks-idle" / "tools" / "agentihooks" / "bin" / "agentihooks"
+        assert stored.resolve(strict=True) == current
+    assert (tools / ".agentihooks-linked").is_symlink()
+    assert (tools / ".agentihooks-forgotten").is_symlink() is not listed
+    assert not list(tools.glob(".retired-*"))
+
+
 @pytest.mark.feature("cli-survives-reinstall")
 def test_update_uses_the_safe_replacement_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts import updater

@@ -121,6 +121,26 @@ def test_init_over_current_packages_installs_nothing_and_needs_no_download(machi
     assert machine.server() == str(machine.python), printed
 
 
+@pytest.mark.network
+@pytest.mark.timeout(600)
+@pytest.mark.feature("cli-reinstall-ends")
+def test_init_after_a_new_commit_installs_once_though_uv_kept_the_build_of_an_older_one(machine: Machine) -> None:
+    older = {"SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS": "0.dev1+g1111111111"}
+    seed = [find_uv_bin(), "tool", "install", "--editable", "--force", "--refresh-package", "agentihooks", ".[nats]"]
+    done = machine.run(*seed, **older)
+    assert done.returncode == 0, done.stderr
+    assert machine.version("agentihooks") == "0.dev1+g1111111111"
+
+    first = machine.init()
+    installed = machine.command.resolve()
+    second = machine.init()
+
+    head = machine.run("git", "rev-parse", "--short=7", "HEAD").stdout.strip()
+    machine.python = installed.parent / "python"
+    assert f"+g{head}" in machine.version("agentihooks"), first
+    assert machine.command.resolve() == installed, second
+
+
 Package = Callable[..., Path]
 
 
