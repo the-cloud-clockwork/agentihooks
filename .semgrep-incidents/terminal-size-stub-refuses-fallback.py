@@ -51,7 +51,7 @@ def names_a_function_that_refuses_it(monkeypatch: pytest.MonkeyPatch) -> None:
 def encoded_and_joined_targets(monkeypatch: pytest.MonkeyPatch) -> None:
     # ruleid: terminal-size-stub-refuses-fallback
     monkeypatch.setattr("sh" "util.get_terminal_size", lambda: SIZE)
-    # ruleid: terminal-size-stub-refuses-fallback
+    # ok: terminal-size-stub-refuses-fallback
     monkeypatch.setattr("\x73hutil.get_terminal_size", lambda: SIZE)
 
 

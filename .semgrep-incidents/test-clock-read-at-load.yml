@@ -13,7 +13,7 @@ rules:
         - test-clock-read-at-load.py
     patterns:
       - pattern-regex: |-
-          (?s)\A(?=.*(?:time|datetime)).*\z
+          (?s)\A(?=.*(?:\b(?:time|datetime)\b)).*\z
       - pattern-either:
         - patterns:
             - pattern-either:

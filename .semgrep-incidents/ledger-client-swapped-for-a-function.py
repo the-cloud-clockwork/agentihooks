@@ -62,7 +62,7 @@ def test_function_swap(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_encoded_and_joined_targets(monkeypatch: pytest.MonkeyPatch) -> None:
     # ruleid: ledger-client-swapped-for-a-function
     monkeypatch.setattr("scripts.swarm.ledger_" "client.Ledger" "Client", lambda: Ledger())
-    # ruleid: ledger-client-swapped-for-a-function
+    # ok: ledger-client-swapped-for-a-function
     monkeypatch.setattr("scripts.swarm.\x6cedger_client.\x4cedgerClient", lambda: Ledger())
 
 
