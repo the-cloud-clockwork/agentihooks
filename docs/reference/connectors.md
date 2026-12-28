@@ -125,7 +125,8 @@ connector can list, read or call it.
 The brain still reaches a session through the adapter inside AgentiHooks. When a package offers a connector named
 `brain` and a home names it, that connector takes over the start, the refresh and the alert check for the sessions of
 that home. The adapter's own alert check stops with it, so a brain connector must look for alerts in `prompt`. When it
-is missing or does not load, the adapter goes on. `brain_status` and `brain_refresh` are older names
+is missing or does not load, the adapter goes on. The adapter reads the feed at a start and on no tool call, so
+`connector_status` names its pace as `every: 0`, which means never. `brain_status` and `brain_refresh` are older names
 for `connector_status` and `connector_refresh` with the name `brain`.
 [`agentihooks brain`](cli-commands.md#agentihooks-brain) asks the same source from a shell.
 
