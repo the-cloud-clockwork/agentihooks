@@ -85,6 +85,7 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
         on_duplicate="error",
         mask_error_details=True,
     )
+    watch.tell_by_home(mcp)
     unknown = [category for category in requested if category not in CATEGORY_MODULES]
     for category in requested:
         if category in unknown:

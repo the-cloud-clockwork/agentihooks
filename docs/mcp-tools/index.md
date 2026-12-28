@@ -88,8 +88,9 @@ The server greets a caller with the `instructions` of its home's sidecar, else w
 ### Changes on disk
 
 One watcher in the server looks at the homes last asked for every 15 seconds. When one changed, the server reads it
-again and reports changed lists to clients that listen for them. Other clients see a `notice` with the time of the
-change in later answers of the doctrine tools.
+again and reports changed lists to the listening clients that name this home; clients of other homes hear nothing. Other
+clients of the home see a `notice` with the time of the change in later answers of the doctrine tools. The home a render
+makes to ask whether the server serves the brain is answered and not watched.
 
 ### A brief from a model
 

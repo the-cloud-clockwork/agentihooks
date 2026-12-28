@@ -4,32 +4,62 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, suppress
+from contextvars import ContextVar
+from pathlib import Path
 from typing import Any, TypeVar
 
 import mcp.types as mt
 from fastmcp import FastMCP
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
+from mcp.server.subscriptions import InMemorySubscriptionBus, ListenHandler, ServerEvent
 
-from hooks.mcp._library import LIBRARY, UNREADABLE, caller_home
+from hooks.mcp._library import LIBRARY, UNREADABLE, caller_home, named_homes
 from scripts.profiles import sidecar
 from scripts.scheduler.process_timer import async_wait as scheduled_wait
 
 logger = logging.getLogger(__name__)
 SECONDS = 15.0
 INSTRUCTIONS_LIMIT = 2_000
+CHANGED: ContextVar[frozenset[Path] | None] = ContextVar("the homes a list change is about", default=None)
 Greeting = TypeVar("Greeting", mt.InitializeResult, mt.DiscoverResult)
 
 
+class HomeBus(InMemorySubscriptionBus):
+    """Hands the news of a changed home on to the sessions that name it, and any other news to every listener."""
+
+    def subscribe(self, listener: Callable[[ServerEvent], None]) -> Callable[[], None]:
+        homes = named_homes()
+
+        def told(event: ServerEvent) -> None:
+            changed = CHANGED.get()
+            if changed is None or homes & changed:
+                listener(event)
+
+        return super().subscribe(told)
+
+
+def tell_by_home(mcp: FastMCP[Any]) -> None:
+    """Serve the listening sessions of this server from a bus that knows their homes."""
+    server = mcp._mcp_server  # pyright: ignore[reportPrivateUsage]
+    if server.subscriptions is not None:
+        server.subscriptions = bus = HomeBus()
+        server.add_request_handler("subscriptions/listen", mt.SubscriptionsListenRequestParams, ListenHandler(bus))
+
+
 async def refresh(mcp: FastMCP[Any]) -> bool:
-    """Reload what changed on disk and tell every listening client; whether anything changed."""
+    """Reload what changed on disk and tell the listening sessions of each changed home; whether anything changed."""
     changed = await asyncio.to_thread(LIBRARY.refresh)
     if changed:
-        await mcp.notify_resources_changed()
-        await mcp.notify_prompts_changed()
-        await mcp.notify_tools_changed()
-    return changed
+        news = CHANGED.set(changed)
+        try:
+            await mcp.notify_resources_changed()
+            await mcp.notify_prompts_changed()
+            await mcp.notify_tools_changed()
+        finally:
+            CHANGED.reset(news)
+    return bool(changed)
 
 
 async def _watch(mcp: FastMCP[Any]) -> None:

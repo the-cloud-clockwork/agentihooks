@@ -41,7 +41,8 @@ sections:
 def network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
     monkeypatch.setattr(LIBRARY, "_homes", OrderedDict())
-    monkeypatch.setattr(LIBRARY, "_changed", False)
+    monkeypatch.setattr(LIBRARY, "_changed", set())
+    monkeypatch.setattr(LIBRARY, "_left", {})
     for name in ("ALLOWED_TOOLS", "MCP_CATEGORIES", "AGENTIHOOKS_DOCTRINE_SAMPLER"):
         monkeypatch.delenv(name, raising=False)
 
@@ -557,13 +558,13 @@ def test_the_library_keeps_the_homes_last_asked_for_and_drops_a_removed_one(tmp_
     index = roots[0] / "doctrine" / "index.json"
     whole = index.read_text()
     index.write_text("{")
-    assert library.refresh() is False
+    assert library.refresh() == frozenset()
     index.write_text(whole)
-    assert library.refresh() is True
+    assert library.refresh() == {roots[0]}
     assert library.home(roots[0]).reloaded
     os.replace(index, tmp_path / "gone.json")
-    assert library.refresh() is True
-    assert library.refresh() is False
+    assert library.refresh() == {roots[0]}
+    assert library.refresh() == frozenset()
     assert library.home(roots[1]) is kept
 
 
@@ -600,9 +601,9 @@ def test_installed_node_packages_of_a_skill_are_neither_listed_nor_watched(home:
     files = set(library.home(home).skills["handoff"].manifest.files)
     assert files == {"SKILL.md", "references/deep.md", "scripts/run.js"}
     package.write_text("module.exports = 22")
-    assert library.refresh() is False
+    assert library.refresh() == frozenset()
     (folder / "scripts" / "run.js").write_text("run it")
-    assert library.refresh() is True
+    assert library.refresh() == {home}
 
 
 @pytest.mark.feature("mcp-server-memory")
@@ -627,7 +628,7 @@ def test_one_thread_reads_every_home(tmp_path: Path, monkeypatch: pytest.MonkeyP
     with ThreadPoolExecutor(len(roots)) as pool:
         assert list(pool.map(ask, roots)) == roots
     write_home(roots[0], {"rule/one": "changed", "rule/two": "new"})
-    assert library.refresh() is True
+    assert library.refresh() == {roots[0]}
     assert len(readers) == len(roots) + 1
     assert len(set(readers)) == 1
 

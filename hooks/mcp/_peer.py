@@ -4,11 +4,16 @@ A header is a claim any local process can make. The kernel's socket table is not
 other end, so a tool that must not trust a claim asks here.
 """
 
+import os
+import threading
+from contextlib import suppress
 from pathlib import Path
 
 from scripts.port_owner import holds, rows
 
 PROC = Path("/proc")
+_PASS = threading.Lock()
+_FOUND: dict[str, int] = {}
 LOOPBACK = frozenset({"0100007F", "0" * 24 + "01000000", "0" * 16 + "FFFF00000100007F"})
 
 
@@ -17,23 +22,54 @@ def _end(address: str) -> tuple[str, int]:
     return host, int(port, 16)
 
 
-def _inode(client: int, server: int, proc: Path) -> str:
+def _sockets(server: int, proc: Path) -> dict[int, str]:
+    """The socket at the client's end of each loopback connection to this port, by the client's port."""
+    found: dict[int, str] = {}
     for table in ("tcp", "tcp6"):
         for row in rows(proc / "net" / table):
             fields = row.split()
-            (local, local_port), (remote, remote_port) = _end(fields[1]), _end(fields[2])
-            if (local_port, remote_port) == (client, server) and {local, remote} <= LOOPBACK:
-                return fields[9]
-    return ""
+            (local, client), (remote, port) = _end(fields[1]), _end(fields[2])
+            if port == server and {local, remote} <= LOOPBACK and fields[9] != "0":
+                found.setdefault(client, f"socket:[{fields[9]}]")
+    return found
+
+
+def _open(pid: Path) -> set[str]:
+    """What the open files of a process point to, less those it closes meanwhile."""
+    found: set[str] = set()
+    with suppress(OSError):
+        for entry in (pid / "fd").iterdir():
+            with suppress(OSError):
+                found.add(os.readlink(entry))
+    return found
+
+
+def _holders(sockets: frozenset[str], proc: Path) -> dict[str, int]:
+    """The lowest pid that holds each of these sockets, from one pass over the processes."""
+    found: dict[str, int] = {}
+    for pid in sorted((int(entry.name) for entry in proc.iterdir() if entry.name.isdigit()), reverse=True):
+        found.update(dict.fromkeys(_open(proc / str(pid)) & sockets, pid))
+    return found
 
 
 def holder(client: int, server: int, proc: Path = PROC) -> int:
-    """The lowest pid that holds the socket from port client to port server on loopback, 0 when none is found."""
-    inode = _inode(client, server, proc)
-    if inode in ("", "0"):
+    """The lowest pid that holds the socket from port client to port server on loopback, 0 when none is found.
+
+    One pass finds the callers of every open connection to the server, so many that ask at once wait for one pass. A
+    pid found earlier counts only while it still holds the socket.
+    """
+    sockets = _sockets(server, proc)
+    target = sockets.get(client)
+    if target is None:
         return 0
-    pids = (int(entry.name) for entry in proc.iterdir() if entry.name.isdigit() and holds(entry, f"socket:[{inode}]"))
-    return min(pids, default=0)
+    with _PASS:
+        pid = _FOUND.get(target, 0)
+        if not pid or not holds(proc / str(pid), target):
+            found = _holders(frozenset(sockets.values()), proc)
+            _FOUND.clear()
+            _FOUND.update(found)
+            pid = found.get(target, 0)
+        return pid
 
 
 def caller_pid() -> int:
