@@ -10,5 +10,11 @@
     "step": "cancel-remaining-pull-request-jobs-after-format-check",
     "task": "t-equivalence-workflow-out",
     "reason": "The step cancelled a pull request run after a red check, and the Tests workflow starts on no pull request."
+  },
+  {
+    "job": "semgrep/gates",
+    "step": "shared-thread-and-outage-scans-run-concurrently",
+    "task": "t-gate-red-guarded-scans-order",
+    "reason": "Both protected scans again run as separately discoverable steps until the released lab holds the joined worker reader. The coordinator and reader remain available for a later concurrency restoration."
   }
 ]
