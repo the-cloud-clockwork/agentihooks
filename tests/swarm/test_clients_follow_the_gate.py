@@ -14,6 +14,7 @@ CLIENTS = {
     "scripts/feature_checks/held_draft_wake.py": "records held in memory for a live check",
     "scripts/feature_checks/own_checks_wait.py": "records held in memory for a live check",
     "scripts/feature_checks/scheduler_dead_history.py": "records held in memory for a live check",
+    "scripts/feature_checks/swarm_remove_own_records.py": "records held in memory for the removal check",
     "scripts/feature_checks/swarm_without_redis.py": "the live check that the keys are read from NATS",
     "scripts/hive/daemon.py": "a hive's two clients, opened the way its source opens",
     "scripts/inbox/hook_records.py": "a hook's client",
