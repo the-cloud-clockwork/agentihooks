@@ -12,6 +12,7 @@ from scripts.swarm import store
 from tests.test_hive_join_hook import _root_session
 from tests.test_hook_manager import quiet_session_start as quiet_session_start
 
+
 @pytest.fixture
 def reports(
     quiet_session_start: None, monkeypatch: pytest.MonkeyPatch
@@ -41,6 +42,7 @@ def finish(jobs: list[tuple[Callable[..., Any], tuple[Any, ...], dict[str, Any]]
     func(*args, **kwargs)
 
 
+@pytest.mark.wall_clock
 @pytest.mark.parametrize("slow_report", ["join", "receipt"])
 @pytest.mark.feature("session-start-background-reports")
 def test_a_slow_store_does_not_hold_session_start(
