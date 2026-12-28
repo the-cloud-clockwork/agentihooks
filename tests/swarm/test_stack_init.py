@@ -114,7 +114,15 @@ def adopted(home, *args):
 
 
 def up(home, timeout):
-    return compose(home, "up", "--detach", "--no-build", "--wait", "--wait-timeout", timeout)
+    return compose(home, "up", "--detach", "--no-build", "--remove-orphans", "--wait", "--wait-timeout", timeout)
+
+
+def adopted_up(home, timeout):
+    assets = stack(home) / "deploy" / "compose"
+    argv = adopted(home, *up(home, timeout)[len(compose(home)) :])
+    at = argv.index("up")
+    front = ["env", "SWARM_TAILNET_IP=not-started", f"SWARM_TAILNET_ASSETS={assets}"]
+    return [*front, *argv[:at], "--file", str(assets / "tailnet.yaml"), *argv[at:]]
 
 
 READY = (
@@ -254,13 +262,13 @@ def test_adopt_records_the_ledger_folder_user_home_and_port_and_keeps_them(home,
     assert values["SWARM_NATS_PORT"] == "4223"
     assert stat.S_IMODE(env.stat().st_mode) == 0o600
     assert docker.calls[2:] == [
-        adopted(home, "up", "--detach", "--no-build", "--wait", "--wait-timeout", "300"),
+        adopted_up(home, "300"),
         adopted(home, "ps", "--all", "--format", "json"),
     ]
     assert "  1. Open the ledger: http://127.0.0.1:8765/\n" in out
     again = Docker()
     assert init(home, again, environ={"AGENTIHOOKS_HOME": str(home), "LEDGER_DIR": "/other"})[0] == 0
-    assert again.calls[2] == adopted(home, "up", "--detach", "--no-build", "--wait", "--wait-timeout", "300")
+    assert again.calls[2] == adopted_up(home, "300")
     assert {key: stack_env.read_env(env)[key] for key in ADOPTED} == ADOPTED
 
 
