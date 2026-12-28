@@ -69,10 +69,13 @@ class Sources:
         )
         found: set[str] = set()
         aliases: set[str] = set(LOADERS)
+        modules: set[str] = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     found.update(self.module(alias.name))
+                    if alias.name.split(".")[0] in {"importlib", "runpy"}:
+                        modules.add(alias.asname or alias.name.split(".")[0])
             elif isinstance(node, ast.ImportFrom):
                 name = (
                     resolve_name("." * node.level + (node.module or ""), package) if node.level else node.module or ""
@@ -82,15 +85,25 @@ class Sources:
                     found.update(self.module(f"{name}.{alias.name}"))
                     if alias.name in LOADERS:
                         aliases.add(alias.asname or alias.name)
+                    elif name.split(".")[0] in {"importlib", "runpy"}:
+                        modules.add(alias.asname or alias.name)
             elif isinstance(node, ast.Constant) and isinstance(node.value, str):
                 found.update(self.references(node.value))
-        found.update(self.loads(tree, aliases))
+        found.update(self.loads(tree, aliases, modules))
         return found
 
-    def loads(self, tree: ast.AST, aliases: set[str]) -> set[str]:
+    def loads(self, tree: ast.AST, aliases: set[str], modules: set[str]) -> set[str]:
+        direct = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Attribute) and node.attr in aliases}
         calls = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
         found: set[str] = set()
         for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Name)
+                and node.id in modules
+                and isinstance(node.ctx, ast.Load)
+                and id(node) not in direct
+            ):
+                raise ValueError("unresolved dynamic module access")
             name = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else ""
             if name in aliases and isinstance(getattr(node, "ctx", None), ast.Load) and id(node) not in calls:
                 raise ValueError("unresolved dynamic loader alias")

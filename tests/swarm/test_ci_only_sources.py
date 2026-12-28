@@ -83,10 +83,18 @@ def test_service_startup_keeps_the_session_requirement(sources: dict[str, str]) 
 
 
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
-def test_unresolved_dynamic_imports_keep_the_session_requirement(sources: dict[str, str]) -> None:
+@pytest.mark.parametrize(
+    "runtime",
+    [
+        "import importlib\ndef main(target):\n    return importlib.import_module(target)\n",
+        "import importlib\nloader = importlib.import_module\n",
+        "import importlib\nloader = getattr(importlib, 'import_' + 'module')\n",
+    ],
+)
+def test_unresolved_dynamic_imports_keep_the_session_requirement(sources: dict[str, str], runtime: str) -> None:
     from scripts.swarm import ci_only_sources
 
-    sources["runtime.py"] = "import importlib\ndef main(target):\n    return importlib.import_module(target)\n"
+    sources["runtime.py"] = runtime
     assert not ci_only_sources.eligible("o/r", SHA, repository(sources))
 
 
