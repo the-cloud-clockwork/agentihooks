@@ -70,7 +70,7 @@ def test_install_schedules_one_five_minute_cron_connected_to_the_sweep_slot(sche
 
 
 @pytest.mark.feature("fleet-reinstall-sweep")
-def test_the_sweep_schedules_on_the_scheduler_of_this_machine():
+def test_the_sweep_schedules_on_the_scheduler_of_this_machine() -> None:
     from hooks.lifecycle import reinstall
 
     built = reinstall._scheduler()
