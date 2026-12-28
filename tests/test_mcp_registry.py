@@ -85,11 +85,12 @@ class TestMCPRegistry:
             "workflow_unschedule",
         } <= set(tools)
 
-    def test_build_server_callable(self):
-        """build_server() is importable and callable."""
+    def test_build_server_callable(self) -> None:
+        from fastmcp import FastMCP
+
         from hooks.mcp import build_server
 
-        assert callable(build_server)
+        assert isinstance(build_server(), FastMCP)
 
 
 class TestTransportResolution:
