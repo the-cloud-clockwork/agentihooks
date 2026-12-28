@@ -735,6 +735,15 @@ def test_rendered_chart_coverage_is_required(unread: list[str] | None) -> None:
 
 
 @pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+@pytest.mark.parametrize("families", [None, "example", [""], [7]])
+def test_a_malformed_list_of_package_families_is_refused(families: object) -> None:
+    record = running(999)
+    record.update({"pods": [], "charts": ["example:dev-1234567"], "unread_charts": [], "families": families})
+    with pytest.raises(RuntimeError, match="malformed"):
+        cleanup.chart_references([record], NOW)
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
 def test_complete_listing_keeps_live_and_rendered_chart_tags(
     github: GitHub,
     tmp_path: Path,
@@ -841,12 +850,13 @@ def test_build_cleanup_keeps_in_use_tags_and_release_retags(
 
 
 @pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
-@pytest.mark.parametrize("qualified", [False, True])
+@pytest.mark.parametrize("qualified,family", [(False, False), (True, False), (False, True)])
 def test_repository_only_reference_retains_the_package(
     github: GitHub,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     qualified: bool,
+    family: bool,
 ) -> None:
     prefix = f"ghcr.io/the-cloud-clockwork/{APP}"
     reference = prefix + ":missing" if qualified else prefix
@@ -854,6 +864,8 @@ def test_repository_only_reference_retains_the_package(
     github.add(2)
     github.add(3, "sha-" + "a" * 40)
     github.lists[0][0].update({"pods": [], "charts": [reference], "unread_charts": []})
+    if family:
+        github.lists[0][0].update({"charts": [prefix + ":dev-1234567"], "families": [prefix]})
     refs = tmp_path / "references.json"
     refs.write_text(
         json.dumps(
