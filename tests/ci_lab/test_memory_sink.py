@@ -1,10 +1,12 @@
 import json
 import logging
 from collections.abc import Callable
+from threading import Event
 
 import pytest
 
 from scripts.ci_lab import memory_sink
+from scripts.scheduler.process_interval import Interval
 from scripts.swarm import metrics_outbox
 
 SETTINGS = metrics_outbox.Settings("http://clickhouse.test:8123", "swarm_writer", "")
@@ -177,19 +179,55 @@ def test_waiting_rows_go_out_in_inserts_of_a_thousand_and_a_refused_insert_keeps
 
 
 @pytest.mark.feature("lab-shadow-rows-delivered")
-def test_an_error_a_flush_raises_is_logged_with_its_traceback_and_raised_to_end_the_flush_thread(
+def test_a_flush_that_raised_is_logged_without_its_message_and_a_later_one_inserts_the_same_row(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    clickhouse = ClickHouse(monkeypatch)
+    clickhouse, inserted = ClickHouse(monkeypatch), Event()
+    intervals: list[Interval] = []
+
+    class Kept(Interval):
+        def start(self) -> None:
+            intervals.append(self)
+            super().start()
+
+    def broken() -> None:
+        clickhouse.during_insert = inserted.set
+        raise RuntimeError("https://writer:made-up-value@clickhouse.test refused")
+
+    clickhouse.during_insert = broken
+    monkeypatch.setattr(memory_sink, "Interval", Kept)
+    monkeypatch.setattr(memory_sink, "FLUSH_S", 0.01)
+    monkeypatch.setattr(metrics_outbox, "settings", lambda environ: SETTINGS)
+    with caplog.at_level(logging.ERROR, logger=memory_sink.__name__):
+        memory_sink.opened({}).append(TABLE, [row("a")])
+        assert inserted.wait(10), "no flush ran after the one that raised"
+        intervals[0].close()
+    assert clickhouse.sent == [(CREATE, b""), (WIDEN, b""), (INSERT, body(row("a"))), (INSERT, body(row("a")))]
+    assert [(record.levelno, record.getMessage(), record.exc_info) for record in sink_records(caplog)] == [
+        (logging.ERROR, "flush failed, its rows wait for the next one: RuntimeError", None)
+    ]
+
+
+@pytest.mark.feature("lab-shadow-rows-delivered")
+def test_a_lasting_failure_is_logged_once_until_a_flush_succeeds_or_fails_in_another_way(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    clickhouse = ClickHouse(monkeypatch, INSERT, INSERT)
     sink = memory_sink.MemorySink(SETTINGS)
-    sink.append(TABLE, [{**row("a"), "gate": object()}])
-    logging.getLogger("nats.aio.client").error("nats: encountered error")
-    with caplog.at_level(logging.ERROR, logger=memory_sink.__name__), pytest.raises(TypeError):
+    refused = "flush failed, its rows wait for the next one: refused"
+    with caplog.at_level(logging.ERROR, logger=memory_sink.__name__):
+        sink.append(TABLE, [row("a")])
         sink.flush()
-    [record] = sink_records(caplog)
-    assert (record.levelno, record.getMessage()) == (
-        logging.ERROR,
-        "flush failed; rows stop reaching ClickHouse until a restart",
-    )
-    assert record.exc_info is not None and record.exc_info[0] is TypeError
-    assert clickhouse.sent == []
+        sink.flush()
+        assert [record.getMessage() for record in sink_records(caplog)] == [refused]
+        sink.flush()
+        sink.append(TABLE, [row("b")])
+        clickhouse.refused.append(INSERT)
+        sink.flush()
+        sink.append(TABLE, [{**row("c"), "gate": object()}])
+        sink.flush()
+    assert [record.getMessage() for record in sink_records(caplog)] == [
+        refused,
+        refused,
+        "flush failed, its rows wait for the next one: TypeError",
+    ]

@@ -16,11 +16,14 @@ import threading
 from collections.abc import Callable, Iterator
 from contextlib import suppress
 from dataclasses import dataclass, field
+from email.message import Message
 from http.client import IncompleteRead
 from http.server import BaseHTTPRequestHandler
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
+from urllib.error import HTTPError
 from urllib.parse import parse_qs
 
 import pytest
@@ -29,6 +32,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from scripts import init_agent, openbao_kv
 from scripts.hive import master_google
 from scripts.hub import master_grants
+from scripts.scheduler.process_interval import Interval
 from tests.joined_server import JoinedServer
 
 pytestmark = pytest.mark.unit
@@ -427,6 +431,32 @@ def test_a_broken_answer_of_openbao_ends_neither_the_renewal_nor_the_session(err
     holder.renew()
     holder.revoke()
     assert opener.call_count == 2
+
+
+@pytest.mark.feature("master-google-launch")
+def test_a_renewal_that_failed_is_reported_without_its_message_and_the_next_one_runs(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    class Cut(BytesIO):
+        def read(self, *_: object) -> bytes:
+            raise TimeoutError(GRANTED)
+
+    failures: list[Exception] = [HTTPError("http://bao", 502, "Bad Gateway", Message(), Cut())]
+    renewed = threading.Event()
+
+    def opener(request: object, timeout: float) -> BytesIO:
+        if failures:
+            raise failures.pop()
+        renewed.set()
+        return BytesIO(b"{}")
+
+    holder = master_google.Holder()
+    holder._bao = openbao_kv.OpenBao("http://bao", GRANTED, opener)
+    renewal = Interval(holder.renew, every=0.01)
+    renewal.start()
+    assert renewed.wait(10), "no renewal ran after the failed one"
+    renewal.close()
+    assert capfd.readouterr().err == "the Google sign in holder failed to renew its token: TimeoutError\n"
 
 
 @pytest.mark.feature("master-google-accept-survives-errors")
