@@ -2300,7 +2300,7 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
             return
         proof.update(found)
     proven = done_gate.proven(row, proof)
-    done_gate.refuted_landing(store.redis, args, proven)
+    done_gate.refuted_landing(store, args, proven)
     review.require_done(store, args.slug, ledger_kinds.kind(row), agent.lane, agent.task)
     missing = ledger_kinds.unmet(proven)
     if missing:
