@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import yaml
@@ -41,6 +41,17 @@ def _union(first: tuple[str, ...], last: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(dict.fromkeys((*first, *last)))
 
 
+def _inherit_roles(doctrine: Doctrine) -> Doctrine:
+    documents = sorted(doctrine.documents, key=len, reverse=True)
+    sections = dict(doctrine.sections)
+    for identifier, item in sections.items():
+        owner = item.document or next((name for name in documents if identifier.startswith(f"{name}.")), "")
+        if item.roles is None:
+            roles = doctrine.documents[owner].roles if owner in doctrine.documents else ()
+            sections[identifier] = replace(item, roles=roles)
+    return replace(doctrine, sections=sections)
+
+
 def load(layers: Sequence[Layer]) -> Doctrine:
     key = tuple(layers)
     if (cached := _CACHE.get(key)) is not None and _signature(cached.files) == cached.stamp:
@@ -58,11 +69,13 @@ def load(layers: Sequence[Layer]) -> Doctrine:
             raise DoctrineError(f"{path}: {exc}") from exc
         files.update(doc.path for doc in found.documents.values() if doc.path is not None)
         files.update(template.path for template in found.templates.values())
+        files.update(item.path for item in (*found.sections.values(), *found.rules.values()) if item.path is not None)
         files.update(path for section in found.sections.values() for path in section.assets.values())
         front = FrontDoor(
             _union(merged.front_door.kernel, found.front_door.kernel),
             _union(merged.front_door.rules, found.front_door.rules),
             _union(merged.front_door.templates, found.front_door.templates),
+            _union(merged.front_door.skills, found.front_door.skills),
         )
         merged = Doctrine(
             dict(merged.documents) | dict(found.documents),
@@ -73,6 +86,7 @@ def load(layers: Sequence[Layer]) -> Doctrine:
             front,
             found.instructions or merged.instructions,
         )
+    merged = _inherit_roles(merged)
     ordered = tuple(sorted(files))
     _CACHE[key] = Cached(ordered, _signature(ordered), merged)
     _CACHE.move_to_end(key)
