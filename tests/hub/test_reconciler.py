@@ -936,6 +936,8 @@ def test_an_execution_on_a_hive_whose_beat_expired_in_its_swarms_scope_is_settle
     assert rig.row["state"] == "claimed"
     rig.store.redis.delete(reports.key("hive"))
     _watched(rig, restored.react)
+    assert rig.row["state"] == "claimed"
+    _watched(rig, restored.react)
     assert rig.row["state"] == "open"
     assert len(rig.returned) == 1
 
@@ -945,6 +947,21 @@ def test_a_hub_back_from_a_gap_ends_nothing_on_a_hive_that_has_not_beaten_yet(ri
     rig.react.poll()
     rig.clock.return_value += 300_000
     rig.react.poll()
+    assert rig.returned == []
+    assert rig.row["state"] == "claimed"
+
+
+def test_a_living_hive_that_could_not_beat_at_every_other_pass_loses_nothing(rig):
+    from scripts.hive import presence, reports
+
+    rig.store.redis.delete(reports.key("hive"))
+    for _ in range(3):
+        presence.beat(rig.bus, "hive", rig.clock())
+        rig.react.poll()
+        _watched(rig, rig.react)
+        assert presence.lost(rig.bus, "hive", rig.clock() - presence.ROLL_MS)
+        presence.beat(rig.bus, "hive", rig.clock() + 300_000)
+        _watched(rig, rig.react)
     assert rig.returned == []
     assert rig.row["state"] == "claimed"
 

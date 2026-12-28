@@ -333,6 +333,7 @@ class Reconciler(Polled):
         self._clock = clock
         self._looked = 0
         self._watching = self._watched = clock()
+        self._quiet: dict[tuple[str, str], int] = {}
         self._held: dict[str, list[str]] = {}
         self._skip_causes: dict[str, set[str]] = {}
 
@@ -479,9 +480,12 @@ class Reconciler(Polled):
             exit_holds.note(self._store, event.swarm, agent, "", now)
 
     def _lost(self, slug: str, hive: str, now: int) -> bool:
-        """Whether the hive is lost, judged once this hub watched presence for a full TTL without a gap."""
-        watched = now - self._watching >= presence.TTL_MS
-        return watched and presence.lost(self._bus.for_swarm(slug), hive, now - presence.ROLL_MS)
+        """Whether the hive is lost: quiet at this pass and at one a full TTL or more before, with no failed look since,
+        so a hive that lives but could not beat for a while is back before it is judged."""
+        if not presence.lost(self._bus.for_swarm(slug), hive, now - presence.ROLL_MS):
+            self._quiet.pop((slug, hive), None)
+            return False
+        return now - max(self._quiet.setdefault((slug, hive), now), self._watching) >= presence.TTL_MS
 
     def _restore(self, slug: str, agent: AgentRecord, now: int) -> Envelope | None:
         # Only spokes beat presence, so a hive without one launched by push and its executions stay with the tick.

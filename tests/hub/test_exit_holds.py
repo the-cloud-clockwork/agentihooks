@@ -799,8 +799,8 @@ def test_a_pass_that_hands_an_exit_to_the_lifecycle_keeps_the_hold_it_opens(rig:
     from scripts.hub import reconciler
 
     _open_outage(rig, "provider")
-    presence.beat(rig.bus, HIVE, LAUNCHED)
-    rig.bus.state(reconciler.BUCKET).create(reconciler.COMPLETED, str(NOW).encode())
+    presence.beat(rig.bus, HIVE, NOW - presence.HIVE_LOST_MS)
+    rig.report("working")
     for at in range(NOW, NOW + reconciler.INTERVAL_MS, reconciler.LOOK_MS):
         _pass_at(rig, at)
     _next_pass(rig, "working", NOW + 2 * MINUTE)
