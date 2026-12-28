@@ -15,7 +15,7 @@ from tests.events.test_nats_open_swarms import started
 from tests.events.test_scoped_nats import event
 from tests.hive.test_nats_grant import signer as signer
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hub-skips-unreadable-swarm")]
+pytestmark = pytest.mark.unit
 
 
 def received(bus: nats.NatsBus) -> set[str]:
@@ -26,6 +26,7 @@ def received(bus: nats.NatsBus) -> set[str]:
 
 
 @pytest.mark.parametrize("silent", [False, True])
+@pytest.mark.feature("hub-skips-unreadable-swarm")
 def test_one_unreadable_swarm_leaves_healthy_events_within_the_round(
     old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch, silent: bool
 ) -> None:
@@ -52,6 +53,7 @@ def test_one_unreadable_swarm_leaves_healthy_events_within_the_round(
         assert attempts.count("rig") == 1
 
 
+@pytest.mark.feature("hub-skips-unreadable-swarm")
 def test_a_constructor_that_never_returns_cannot_hold_the_healthy_swarm(
     old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -72,6 +74,7 @@ def test_a_constructor_that_never_returns_cannot_hold_the_healthy_swarm(
         released.set()
 
 
+@pytest.mark.feature("hub-skips-unreadable-swarm")
 def test_a_failed_swarm_is_retried_and_served_after_its_own_pause(
     old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -91,6 +94,7 @@ def test_a_failed_swarm_is_retried_and_served_after_its_own_pause(
         assert received(hub) == {"rig"}
 
 
+@pytest.mark.feature("hub-skips-unreadable-swarm")
 def test_each_swarm_failure_cause_is_logged_once_until_recovery(
     old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -112,6 +116,7 @@ def test_each_swarm_failure_cause_is_logged_once_until_recovery(
     assert said.count("swarm 'rig' skipped: RuntimeError: permission refused") == 1
 
 
+@pytest.mark.feature("hub-skips-unreadable-swarm")
 def test_every_swarm_failing_still_raises_an_outage(
     old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -8,9 +8,10 @@ from scripts.hub import reconciler
 from scripts.storage.errors import StoreSilent
 from tests.hub.test_reconciler import rig as rig
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hub-skips-unreadable-swarm")]
+pytestmark = pytest.mark.unit
 
 
+@pytest.mark.feature("hub-skips-unreadable-swarm")
 def test_an_unreadable_swarm_does_not_hide_the_readable_swarm(monkeypatch: pytest.MonkeyPatch) -> None:
     store = Mock()
     store.slugs.return_value = ["silent", "served"]
@@ -24,6 +25,7 @@ def test_an_unreadable_swarm_does_not_hide_the_readable_swarm(monkeypatch: pytes
     assert reconciler.event_slugs(store) == ["silent", "served"]
 
 
+@pytest.mark.feature("hub-skips-unreadable-swarm")
 def test_every_swarm_unreadable_stays_an_outage(monkeypatch: pytest.MonkeyPatch) -> None:
     store = Mock()
     store.slugs.return_value = ["one", "two"]
@@ -32,6 +34,7 @@ def test_every_swarm_unreadable_stays_an_outage(monkeypatch: pytest.MonkeyPatch)
         reconciler.event_slugs(store)
 
 
+@pytest.mark.feature("hub-skips-unreadable-swarm")
 def test_a_failed_inventory_stays_an_outage() -> None:
     store = Mock()
     store.slugs.side_effect = StoreSilent("inventory unavailable")
@@ -39,6 +42,7 @@ def test_a_failed_inventory_stays_an_outage() -> None:
         reconciler.event_slugs(store)
 
 
+@pytest.mark.feature("hub-skips-unreadable-swarm")
 def test_a_restore_refusal_is_a_readable_swarm_that_stays_excluded(monkeypatch: pytest.MonkeyPatch) -> None:
     store = Mock()
     store.slugs.return_value = ["restoring"]
@@ -46,6 +50,7 @@ def test_a_restore_refusal_is_a_readable_swarm_that_stays_excluded(monkeypatch: 
     assert reconciler.event_slugs(store) == []
 
 
+@pytest.mark.feature("hub-skips-unreadable-swarm")
 def test_the_reconciler_records_an_unreadable_swarm_and_logs_each_cause_once(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
