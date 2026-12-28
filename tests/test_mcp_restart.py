@@ -14,9 +14,9 @@ import pytest
 
 from hooks.mcp import _current
 from scripts import install, mcp_daemon
-from tests.test_mcp_http import state, url
+from tests.test_mcp_http import loaded_file, state, url
 
-__all__ = ["state", "url"]
+__all__ = ["loaded_file", "state", "url"]
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
