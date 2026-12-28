@@ -28,13 +28,13 @@ def job_held(github: Path, job: str, played: str) -> bool:
     cut = jobs.get(job, {})
     steps = cut.get("steps", [])
     action = f"./.github/actions/{job}"
-    parts = _read(github / "actions" / job / "action.yml")["runs"]["steps"]
-    runs = [step for step in parts if step.get("run") == played]
+    path = github / "actions" / job / "action.yml"
+    runs = [step for step in _read(path)["runs"]["steps"] if step.get("run") == played] if path.is_file() else []
     return (
         ON_DEV in str(cut.get("if", ""))
         and "continue-on-error" not in cut
         and [step for step in steps if step.get("uses") == action] == [{"uses": action, "if": ON_A_MISS}]
-        and [step["with"]["job"] for step in steps if step.get("uses") == KEY] == [job]
+        and [step.get("with") for step in steps if step.get("uses") == KEY] == [{"job": job}]
         and len(runs) == 1
         and not SOFTENED & set(runs[0])
         and all(

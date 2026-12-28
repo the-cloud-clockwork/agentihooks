@@ -2,22 +2,11 @@ rules:
   - id: power-cut-plays-whole-before-main
     languages: [yaml]
     severity: ERROR
-    message: No release goes out without the power cut played whole. The power-cut-whole job runs the action of the whole plays on a miss of its input key, and promotion-ready and promote require needs.power-cut-whole.result == 'success'.
+    message: No release goes out without the power cut played whole. The action of the whole plays either follows the action of the keeper's plays at once in the power-cut job, or runs in a power-cut-whole job whose success promotion-ready and promote both require; in both it runs on a miss of the input key and nothing excuses its failure.
     paths:
       include:
         - /.github/workflows/test.yml
         - '*.test.yaml'
     pattern-either:
-      - pattern-regex: '(?m)^( +)power-cut-whole:\n(?!(?:\1 .*\n)*?\1    - uses: \./\.github/actions/power-cut-whole\n\1      if: steps\.key\.outputs\.hit != ''true''\n(?!\1      \S))'
-      - patterns:
-          - pattern: |
-              $JOB:
-                ...
-                if: $CONDITION
-                ...
-          - metavariable-regex:
-              metavariable: $JOB
-              regex: '^(promotion-ready|promote)$'
-          - metavariable-regex:
-              metavariable: $CONDITION
-              regex: "(?s)^(?!.*needs\\.power-cut-whole\\.result == 'success').*$"
+      - pattern-regex: '(?m)^( +)    - uses: \./\.github/actions/power-cut\n\1      if: steps\.key\.outputs\.hit != ''true''\n(?!\1    - uses: \./\.github/actions/power-cut-whole\n\1      if: steps\.key\.outputs\.hit != ''true''\n(?!\1      \S))(?![\s\S]*?^\1power-cut-whole:\n(?:\1 .*\n)*?\1    - uses: \./\.github/actions/power-cut-whole\n\1      if: steps\.key\.outputs\.hit != ''true''\n(?!\1      \S))'
+      - pattern-regex: '(?m)^( +)(?:promotion-ready|promote):\n(?:\1 .*\n)*?\1  if: (?!.*needs\.power-cut-whole\.result == ''success'').*\n(?=[\s\S]*?^\1power-cut-whole:\n)'
