@@ -281,8 +281,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if min(args.plant_tests, args.plant_paths, args.limit_mib, args.backfill, args.promotion) < 0:
         parser.error("Plant counts and memory budget must be nonnegative")
-    if args.child and (not args.retention or args.store is None or args.commit is None):
-        parser.error("A child replay requires --retention, --store and --commit")
+    child: tuple[Path, str] | None = None
+    if args.child:
+        if not args.retention or args.store is None or args.commit is None:
+            parser.error("A child replay requires --retention, --store and --commit")
+        child = (args.store, args.commit)
     if args.plant_tests and args.store is None and not (args.source_commit or args.retention):
         parser.error("A planted note requires --store")
     if args.source_commit:
@@ -295,7 +298,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             backfill=args.backfill,
             promotion=args.promotion,
             plant=(args.plant_tests, args.plant_paths),
-            child=(args.store, args.commit) if args.child else None,
+            child=child,
         )
     else:
         result = replay(
