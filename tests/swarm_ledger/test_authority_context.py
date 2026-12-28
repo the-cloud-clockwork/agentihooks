@@ -46,28 +46,36 @@ def source_aliases(tree, package):
     return result
 
 
-def source_calls():
-    root = Path(__file__).resolve().parents[2]
-    result = []
-    for folder in (root / "scripts", root / "hooks"):
-        for path in folder.rglob("*.py"):
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-            aliases = source_aliases(tree, ".".join(path.parent.relative_to(root).parts))
-            functions = [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
-            owners = {}
-            for index, item in sorted(
-                enumerate(functions), key=lambda pair: (pair[1].lineno - pair[1].end_lineno, -pair[0])
-            ):
-                owners.update(dict.fromkeys(range(item.lineno, item.end_lineno + 1), item.name))
-            for node in (item for item in ast.walk(tree) if isinstance(item, ast.Call)):
-                name = ast.unparse(node.func)
-                first, dot, rest = name.partition(".")
-                name = aliases.get(first, first) + (dot + rest if dot else "")
-                owner = owners.get(node.lineno, "<module>")
-                if "__mutmut_" in owner:
-                    owner = owner.split("__mutmut_", 1)[0].removeprefix("x_")
-                result.append((str(path.relative_to(root)), node.lineno, name, owner))
+def calls_in(source: str, path: Path) -> list[tuple[str, int, str, str]]:
+    """The calls of one source, each with its full name and the function that holds it."""
+    result: list[tuple[str, int, str, str]] = []
+    tree = ast.parse(source)
+    aliases = source_aliases(tree, ".".join(path.parent.parts))
+    functions = [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    owners: dict[int, str] = {}
+    for index, item in sorted(
+        enumerate(functions), key=lambda pair: (pair[1].lineno - (pair[1].end_lineno or 0), -pair[0])
+    ):
+        owners.update(dict.fromkeys(range(item.lineno, (item.end_lineno or 0) + 1), item.name))
+    for node in (item for item in ast.walk(tree) if isinstance(item, ast.Call)):
+        name = ast.unparse(node.func)
+        first, dot, rest = name.partition(".")
+        name = aliases.get(first, first) + (dot + rest if dot else "")
+        owner = owners.get(node.lineno, "<module>")
+        if "__mutmut_" in owner:
+            owner = owner.split("__mutmut_", 1)[0].removeprefix("x_")
+        result.append((str(path), node.lineno, name, owner))
     return result
+
+
+def source_calls() -> list[tuple[str, int, str, str]]:
+    root = Path(__file__).resolve().parents[2]
+    return [
+        call
+        for folder in (root / "scripts", root / "hooks")
+        for path in folder.rglob("*.py")
+        for call in calls_in(path.read_text(encoding="utf-8"), path.relative_to(root))
+    ]
 
 
 def child_launches(calls):
@@ -91,6 +99,36 @@ def child_launches(calls):
     return sorted(
         f"{path}:{line}:{name}" for path, line, name, _ in calls if name.startswith(prefixes) and name not in excluded
     )
+
+
+def test_each_way_to_start_a_child_or_read_the_secret_is_found_and_a_source_with_neither_is_not_parsed() -> None:
+    reader = "scripts.swarm_ledger.authority_context.secret"
+    ways = {
+        "import subprocess\nsubprocess.run([])\n": "subprocess.run",
+        "import subprocess as s\ns.Popen([])\n": "subprocess.Popen",
+        "from subprocess import check_output as c\nc([])\n": "subprocess.check_output",
+        "import asyncio as a\na.create_subprocess_exec('x')\n": "asyncio.create_subprocess_exec",
+        "from asyncio import create_subprocess_shell as c\nc('x')\n": "asyncio.create_subprocess_shell",
+        "import os as o\no.spawnv(0, 'x', [])\n": "os.spawnv",
+        "from os import posix_spawnp as p\np('x', [], {})\n": "os.posix_spawnp",
+        "from os import execvp as e\ne('x', [])\n": "os.execvp",
+        "import os\npid = os.fork()\n": "os.fork",
+        "from os import forkpty\nforkpty()\n": "os.forkpty",
+        "from os import system as run\nrun('x')\n": "os.system",
+        "import os as o\no.popen('x').read()\n": "os.popen",
+        "from scripts.swarm_ledger import authority_context as a\na.secret()\n": reader,
+        "from .authority_context import secret as s\ns()\n": reader,
+        "from . import authority_context\nauthority_context.secret()\n": reader,
+        "import scripts.swarm_ledger.authority_context as a\na.secret()\n": reader,
+    }
+    path = Path("scripts/swarm_ledger/example.py")
+    found = {source: [name for _, _, name, _ in calls_in(source, path)] for source in ways}
+    assert {source: way in found[source] for source, way in ways.items()} == dict.fromkeys(ways, True)
+    assert child_launches(calls_in("import os as o\no.popen('x').read()\n", path)) == [
+        f"{path}:2:os.popen",
+        f"{path}:2:os.popen('x').read",
+    ]
+    assert calls_in("import json\njson.loads(", path) == []
 
 
 def test_every_discovered_child_launch_inherits_no_server_authority(monkeypatch, capsys):
