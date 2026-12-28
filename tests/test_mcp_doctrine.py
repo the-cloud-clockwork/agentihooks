@@ -101,7 +101,7 @@ async def test_completion_uses_index_for_tool_and_template(home: Path) -> None:
         sections = await client.complete(
             ResourceTemplateReference(uri="doctrine://{doc}/{section}{?format,depth}"),
             {"name": "section", "value": "3.1"},
-            context={"arguments": {"doc": "ci"}},
+            context_arguments={"doc": "ci"},
         )
     assert {"ci.3.1", "ci.3.1.1", "ci.3.2"} <= set(ids.values)
     assert all(value.startswith("ci.3") for value in ids.values)
