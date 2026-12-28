@@ -407,6 +407,7 @@ def _placement_failure(
         tick,
         "master_move",
         SimpleNamespace(
+            supersede=_given(lambda store, slug, live, now_ms: []),
             pinned=_given(lambda store, slug, task, transfer: {**task, "pinned": transfer}),
             placed=calls.fn("move placed"),
             account_moved=_given(lambda slug, launched, record: [f"moved {launched['id']}"]),
@@ -493,6 +494,7 @@ def _placement(monkeypatch: pytest.MonkeyPatch, calls: Calls, pending: dict[str,
         tick,
         "master_move",
         SimpleNamespace(
+            supersede=_given(lambda store, slug, live, now_ms: []),
             pinned=_given(lambda store, slug, task, transfer: {**task, "pinned": transfer}),
             placed=calls.fn("move placed"),
             account_moved=_given(lambda slug, launched, record: [f"moved {launched['id']}"]),

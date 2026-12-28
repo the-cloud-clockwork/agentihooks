@@ -549,6 +549,7 @@ def _launch_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any
         launched.update(task)  # pyright: ignore[reportUnknownMemberType]
         return task  # pyright: ignore[reportUnknownVariableType]
 
+    tick.master_move.supersede(store, slug, runtime.live_names(), now_ms)
     try:
         record, placed = tick.seat_spawn.place(slug, config, store, runtime, tick.MASTER, now_ms, prepare)
     except tick.seat_spawn.SeatFailed as failure:
