@@ -23,8 +23,9 @@ def kubectl() -> None:
         check=False,
     )
     if os.environ["BEAT_AFTER_EXEC"] == "yes":
-        for ready in home.glob("*/hive-ready"):
-            ready.touch()
+        for container_home in home.iterdir():
+            if container_home.is_dir():
+                (container_home / "hive-ready").touch()
     raise SystemExit(result.returncode)
 
 
