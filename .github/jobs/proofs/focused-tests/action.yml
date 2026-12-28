@@ -73,7 +73,24 @@ runs:
           exit 0
         fi
         echo "::notice title=History fetched::Selected tests read git history: ${readers//$'\n'/ }"
-        git fetch --no-tags --unshallow --filter=blob:none origin "$GITHUB_SHA" '+refs/heads/dev:refs/remotes/origin/dev' '+refs/heads/main:refs/remotes/origin/main'
+        for try in 1 2 3; do
+          unshallow=()
+          [[ "$(git rev-parse --is-shallow-repository)" != true ]] || unshallow=(--unshallow)
+          code=0
+          said=$(timeout --kill-after=5s 90s git fetch --no-tags "${unshallow[@]}" --filter=blob:none origin "$GITHUB_SHA" '+refs/heads/dev:refs/remotes/origin/dev' '+refs/heads/main:refs/remotes/origin/main' 2>&1) || code=$?
+          [[ -z "$said" ]] || printf '%s\n' "$said"
+          if [[ $code == 0 ]]; then
+            echo "::notice title=History fetch::Try $try of 3 worked."
+            exit 0
+          fi
+          last="exit $code, ${said##*$'\n'}"
+          [[ -n "$said" ]] || last="exit $code, no output"
+          [[ $try != 3 ]] || break
+          echo "::warning title=History fetch::Try $try of 3 failed: $last"
+          sleep 5
+        done
+        echo "::error title=History fetch failed::No try of 3 worked. Last: $last"
+        exit "$code"
     - uses: actions/setup-python@v5
       with:
         python-version: '3.12'
