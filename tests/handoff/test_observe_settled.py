@@ -1,4 +1,5 @@
 import json
+from dataclasses import asdict
 from typing import Any
 from unittest.mock import patch
 
@@ -90,7 +91,8 @@ def test_hive_reports_are_read_once_for_every_host_in_one_round_trip(store: Redi
             execution_id=f"x{index}",
             generation=3,
         )
-        store.put_agent("sw", agent)
+        store.redis.hset(store.key("sw", "executions"), agent.execution_id, json.dumps(asdict(agent)))
+        store.redis.hset(store.key("sw", "agents"), agent.name, json.dumps(asdict(agent)))
         store.seats.occupy(seat, name, 1)
         put_row(store, f"transfer-{index}", seat, name, {"state": "pending"})
     for position, host in enumerate(hosts):
