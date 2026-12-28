@@ -192,13 +192,13 @@ def test_a_refuted_fix_closes_with_no_fresh_receipt(monkeypatch: pytest.MonkeyPa
 @pytest.mark.feature("refuted-close-needs-judge")
 def test_a_later_write_runs_the_same_rule_and_keeps_the_judge() -> None:
     doc = closed()
-    assert update(doc, title="b") == (True, "")
+    assert update(doc, description="b") == (True, "")
     assert update(doc, proof={**REFUTED, "refuted": "nothing was lost"}) == (True, "")
     task = doc["tasks"][0]
-    assert (task["title"], task["proof"]["refuted"], task["proof"]["judged_by"]) == ("b", "nothing was lost", SLAVE)
+    assert (task["description"], task["proof"]["refuted"], task["proof"]["judged_by"]) == ("b", "nothing was lost", SLAVE)
     task["comments"].append({"id": "c9", **comment(MASTER, STANDS)})
-    applied, reason = update(doc, title="c")
-    assert (applied, task["title"], task["proof"]["judged_by"]) == (False, "b", SLAVE)
+    applied, reason = update(doc, description="c")
+    assert (applied, task["description"], task["proof"]["judged_by"]) == (False, "b", SLAVE)
     assert "said Cause stands:" in reason
 
 
