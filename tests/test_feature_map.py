@@ -378,6 +378,44 @@ def test_cli_reports_the_complete_validated_feature_count(mapped_repo, monkeypat
     assert capsys.readouterr().out == "Feature map: 1 features, all rule, test and live check links exist\n"
 
 
+@pytest.mark.feature("prepush-rule-ownership")
+@pytest.mark.parametrize("ownership", ["owned", "unmapped", "unowned"])
+def test_focused_rule_ownership_cli_reuses_ci_policy_without_scanning_tests(
+    mapped_repo: tuple[Path, Path, dict],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ownership: str,
+) -> None:
+    root, path, entry = mapped_repo
+    if ownership != "owned":
+        entry.pop("semgrep_rule")
+        path.write_text(
+            json.dumps({"features": [entry], "unmapped_rules": ["feature-login"] if ownership == "unmapped" else []})
+        )
+    monkeypatch.setattr(feature_map, "_tests", lambda root: pytest.fail("ownership must not scan tests"))
+    monkeypatch.setattr(sys, "argv", ["feature-map", "--root", str(root), "--rule-ownership"])
+    if ownership == "unowned":
+        with pytest.raises(ValueError, match=r"^unmapped rule: \['feature-login'\]$"):
+            feature_map.main()
+    else:
+        feature_map.main()
+        assert capsys.readouterr().out == "Feature rule ownership: 1 rules covered\n"
+
+
+@pytest.mark.feature("prepush-rule-ownership")
+@pytest.mark.parametrize("unmapped", [["feature-login"], ["feature-gone"], "feature-login"])
+def test_focused_rule_ownership_preserves_ci_exclusion_errors(
+    mapped_repo: tuple[Path, Path, dict], unmapped: object
+) -> None:
+    root, path, entry = mapped_repo
+    path.write_text(json.dumps({"features": [entry], "unmapped_rules": unmapped}))
+    with pytest.raises(ValueError) as full:
+        feature_map.validate(root, path)
+    with pytest.raises(ValueError) as focused:
+        feature_map.check_rule_ownership(root, path)
+    assert str(focused.value) == str(full.value)
+
+
 def test_duplicate_rule_ids_cannot_hide_a_rule(mapped_repo):
     root, path, _ = mapped_repo
     (root / ".semgrep/features/copy.yml").write_text("rules:\n  - id: feature-login\n")
