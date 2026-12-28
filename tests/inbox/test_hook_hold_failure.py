@@ -1,6 +1,7 @@
 import json
 import os
 import sys
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -101,6 +102,7 @@ def test_a_hold_names_both_failed_processes_once(
             "budget_s": 0.37 if failed == "opening" else 1.0,
             "error": "ConnectionRefusedError" if failed == "opening" else "TimeoutError",
         }
+    assert 0 <= facts["previous_age_s"] < hook_records.SILENT_S
     assert hook_records._recently(URL)
     assert all(value not in lines[0] for value in ("private", "password", "forged", "\n", "://"))
 
@@ -123,5 +125,33 @@ def test_a_hold_keeps_unknown_legacy_evidence_out_of_its_line(
     facts = json.loads(lines[0][len(PREFIX) :])
     assert facts["previous"] == "unknown"
     assert facts["current"]["program"] == "python"
+    assert 0 <= facts["previous_age_s"] < hook_records.SILENT_S
     assert hook_records._recently(URL)
     assert all(value not in lines[0] for value in ("password", "forged", "private", "\n", "://"))
+
+
+@pytest.mark.feature("hooks-follow-the-records")
+def test_the_first_failure_evidence_write_has_a_measured_cost(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record_property: Callable[[str, object], None]
+) -> None:
+    from statistics import median
+
+    from scripts.inbox.hold_failure import describe, keep
+
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    first = f"{URL} gave one hook no answer"
+    failure = describe("opening", 0.5, ConnectionRefusedError(PRIVATE))
+    remember(first)
+    for name, operation in (
+        ("existing_mark", lambda: remember(first)),
+        ("extra_evidence_write", lambda: keep(first, failure)),
+    ):
+        costs: list[int] = []
+        for _ in range(200):
+            begun = time.perf_counter_ns()
+            operation()
+            costs.append(time.perf_counter_ns() - begun)
+        record_property(f"{name}_median_us", median(costs) / 1000)
+        record_property(f"{name}_p95_us", sorted(costs)[189] / 1000)
+    assert json.loads(mark(first).read_text()) == failure
+    assert mark(first).stat().st_size < 1024
