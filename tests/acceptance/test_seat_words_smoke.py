@@ -21,7 +21,7 @@ from scripts import master_claude_login as login
 from scripts import openbao_kv
 from scripts.quick import paths, registry
 from scripts.quick.layout import MASTER
-from scripts.swarm import fresh_proof, idle
+from scripts.swarm import fresh_proof, idle, readable_swarms
 from scripts.swarm import seat_words_smoke as smoke
 from scripts.swarm.store import PREFIX, AgentRecord, RedisStore, SwarmConfig
 
@@ -306,8 +306,9 @@ def _running(store: Any, slug: str) -> None:
 
 @pytest.mark.feature("hive-starts-beside-unreadable-swarm")
 def test_a_swarm_without_settings_holds_no_run_of_the_others(
-    store: Any, hive: Callable[[], bool], capsys: pytest.CaptureFixture[str]
+    store: Any, hive: Callable[[], bool], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    monkeypatch.setattr(readable_swarms, "_LEFT_OUT", set())
     store.redis.sadd(f"{PREFIX}:index", "absent")
     assert hive()
     assert capsys.readouterr().err.count("swarm absent left out") == 1

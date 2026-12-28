@@ -8,6 +8,7 @@ import pytest
 
 from scripts.hive import config
 from scripts.storage.errors import StoreGone, StoreSilent
+from scripts.swarm import readable_swarms
 from scripts.swarm.store import PREFIX, RedisStore, SwarmConfig, Unreachable
 from tests.hive.test_daemon_catalog_read import CATALOG, _drive
 from tests.store_double import StoreDouble
@@ -17,6 +18,11 @@ pytestmark = pytest.mark.unit
 INDEX = f"{PREFIX}:index"
 SERVED = "github.com/owner/served"
 GHOST = "github.com/owner/ghost"
+
+
+@pytest.fixture(autouse=True)
+def nothing_named_yet(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(readable_swarms, "_LEFT_OUT", set())
 
 
 @pytest.fixture

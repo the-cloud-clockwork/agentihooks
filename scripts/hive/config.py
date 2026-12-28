@@ -280,13 +280,12 @@ def _repositories(redis: "StoreClient", repos: list[str]) -> list[str]:
     """The names compare grades, and each folder path, from which the snapshot keeps the name of one with no remote."""
     from scripts.hive import repositories
     from scripts.hive.daemon import origin
+    from scripts.swarm import readable_swarms
     from scripts.swarm.store import RedisStore
 
-    store = RedisStore(redis)
     named = {
         record.repo_origin or (origin(Path(record.repo)) if Path(record.repo).is_absolute() else record.repo)
-        for slug in cast(list[str], store.slugs())
-        for record in [store.config(slug)]
+        for record in readable_swarms.configs(RedisStore(redis)).values()
     }
     named.update(repo for hive in registry.hives(redis) for repo in hive.get("registered_repos", []))
     named.update(repository.origin for repository in repositories.listed() if not repository.gone)

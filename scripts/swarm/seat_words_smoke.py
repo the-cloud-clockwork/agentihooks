@@ -833,11 +833,11 @@ def after_update(redis: Any, now: float) -> bool:
     here = image()
     if not here or not all(shutil.which(program) for program in ("claude", "herdr")):
         return False
+    from scripts.swarm import readable_swarms
     from scripts.swarm.store import RedisStore
 
     store = RedisStore(redis)
-    slugs: list[str] = store.slugs()  # pyright: ignore[reportUnknownMemberType]
-    running = [slug for slug in slugs if store.config(slug).state == "running"]
+    running = [slug for slug, config in readable_swarms.configs(store).items() if config.state == "running"]
     if not running or not redis.set(claim(store, here), running[0], nx=True, ex=CLAIM_S):
         return False
     log = Path.home() / ".agentihooks" / "logs" / "seat-words-smoke.log"
