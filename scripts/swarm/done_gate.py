@@ -185,12 +185,12 @@ def proven(task: dict[str, Any], proof: dict[str, str]) -> dict[str, Any]:
     return {**task, "proof": {**held, **proof}}
 
 
-def refuted_landing(redis: Any, args: Any, sent: dict[str, Any]) -> None:
+def refuted_landing(store: Any, args: Any, sent: dict[str, Any]) -> None:
     """Refuse a refuted close that gives a landing or whose task records one, while its registered hold is live."""
     from scripts.swarm import hold_expiry
     from scripts.swarm.store import SwarmError
 
-    if not ledger_kinds.refuted(sent) or not hold_expiry.live(redis, REFUTED_LANDING):
+    if not ledger_kinds.refuted(sent) or not hold_expiry.live(store.redis, REFUTED_LANDING):
         return
     if refused := _landed_beside(sent, args.pr or args.commit):
         raise SwarmError(refused)

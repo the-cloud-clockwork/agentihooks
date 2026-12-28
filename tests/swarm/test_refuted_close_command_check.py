@@ -22,11 +22,11 @@ def as_is(refused: Exception, slug: str, sent: dict[str, Any]) -> Exception:
     return refused
 
 
-def unheld(redis: Any, args: Any, sent: dict[str, Any]) -> None:
+def unheld(store: Any, args: Any, sent: dict[str, Any]) -> None:
     return None
 
 
-def always(redis: Any, args: Any, sent: dict[str, Any]) -> None:
+def always(store: Any, args: Any, sent: dict[str, Any]) -> None:
     raise SwarmError("refused")
 
 
