@@ -1,29 +1,50 @@
 import ast
 import base64
+import contextlib
+import hashlib
+import json
 import re
+import sys
 import tomllib
 from collections.abc import Callable
 from importlib.util import resolve_name
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
 
-from scripts.swarm.store import SwarmError
+from scripts.swarm import store
 
 LOADERS = {"import_module", "__import__", "run_module", "run_path", "spec_from_file_location", "exec", "eval"}
 PATH = re.compile(r"[\w./-]+")
 MODULE = re.compile(r"\b[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\b")
+JUDGE = hashlib.sha256(Path(__file__).read_bytes() + sys.version.encode()).hexdigest()
+KEPT_S = 30 * 24 * 60 * 60
+UNRESOLVED = (
+    store.SwarmError,
+    OSError,
+    ValueError,
+    KeyError,
+    TypeError,
+    AttributeError,
+    ImportError,
+    SyntaxError,
+    yaml.YAMLError,
+)
+
+
+class Unread(Exception):
+    """A read that GitHub did not answer, or answered without the fields asked for."""
 
 
 class Sources:
     def __init__(self, repo: str, sha: str, read: Callable[[str], Any]) -> None:
         self.root, self.read = f"repos/{repo}/git", read
-        tree = read(f"{self.root}/trees/{sha}?recursive=1")
-        if tree["truncated"]:
+        truncated, tree = self.reply(f"trees/{sha}?recursive=1", "truncated", "tree")
+        if truncated:
             raise ValueError("incomplete source tree")
-        self.blobs = {row["path"]: row["sha"] for row in tree["tree"] if row["type"] == "blob"}
-        self.executables = {row["path"] for row in tree["tree"] if row.get("mode") == "100755"}
+        self.blobs = {row["path"]: row["sha"] for row in tree if row["type"] == "blob"}
+        self.executables = {row["path"] for row in tree if row.get("mode") == "100755"}
         self.modules = {
             path.removesuffix("/__init__.py").removesuffix(".py").replace("/", "."): path
             for path in self.blobs
@@ -31,12 +52,19 @@ class Sources:
         }
         self.texts: dict[str, str] = {}
 
+    def reply(self, resource: str, *fields: str) -> list[Any]:
+        try:
+            answer = self.read(f"{self.root}/{resource}")
+            return [answer[field] for field in fields]
+        except UNRESOLVED as exc:
+            raise Unread(resource) from exc
+
     def text(self, path: str) -> str:
         if path not in self.texts:
-            blob = self.read(f"{self.root}/blobs/{self.blobs[path]}")
-            if blob["encoding"] != "base64":
+            encoding, content = self.reply(f"blobs/{self.blobs[path]}", "encoding", "content")
+            if encoding != "base64":
                 raise ValueError("unsupported source encoding")
-            self.texts[path] = base64.b64decode(blob["content"]).decode()
+            self.texts[path] = base64.b64decode(content).decode()
         return self.texts[path]
 
     def module(self, name: str) -> set[str]:
@@ -142,45 +170,50 @@ class Sources:
         return found
 
 
-def eligible(repo: str, sha: str, read: Callable[[str], Any]) -> set[str]:
-    try:
-        source = Sources(repo, sha, read)
-        packaging = tomllib.loads(source.text("pyproject.toml"))
-        scripts = packaging.get("project", {}).get("scripts", {})
-        runtime = {path for target in scripts.values() for path in source.module(target.split(":")[0])}
-        ci: set[str] = set()
-        for path in source.blobs:
-            if path.startswith(".github/workflows/") and path.endswith((".yml", ".yaml")):
-                workflow = yaml.safe_load(source.text(path))
-                for job in workflow.get("jobs", {}).values():
-                    for step in job.get("steps", []):
-                        ci.update(source.references(step.get("run", "")))
-        if not ci:
-            return set()
-        ci = source.walk(ci)
-        for path in source.blobs:
-            if path.startswith(("tests/", ".github/")):
-                continue
-            if path.endswith((".py", ".sh")) and path not in ci:
-                runtime.add(path)
-            elif path not in ci and (
-                path in source.executables or path.endswith((".bash", ".zsh", ".js", ".ts", ".go", ".rs"))
-            ):
-                raise ValueError("unresolved runtime source")
-            elif path.endswith((".json", ".toml", ".yaml", ".yml")) or PurePosixPath(path).name.startswith(
-                "Dockerfile"
-            ):
-                runtime.update(source.references(source.text(path)))
-        return ci - source.walk(runtime)
-    except (
-        SwarmError,
-        OSError,
-        ValueError,
-        KeyError,
-        TypeError,
-        AttributeError,
-        ImportError,
-        SyntaxError,
-        yaml.YAMLError,
-    ):
+def _judged(repo: str, sha: str, read: Callable[[str], Any]) -> set[str]:
+    source = Sources(repo, sha, read)
+    packaging = tomllib.loads(source.text("pyproject.toml"))
+    scripts = packaging.get("project", {}).get("scripts", {})
+    runtime = {path for target in scripts.values() for path in source.module(target.split(":")[0])}
+    ci: set[str] = set()
+    for path in source.blobs:
+        if path.startswith(".github/workflows/") and path.endswith((".yml", ".yaml")):
+            workflow = yaml.safe_load(source.text(path))
+            for job in workflow.get("jobs", {}).values():
+                for step in job.get("steps", []):
+                    ci.update(source.references(step.get("run", "")))
+    if not ci:
         return set()
+    ci = source.walk(ci)
+    for path in source.blobs:
+        if path.startswith(("tests/", ".github/")):
+            continue
+        if path.endswith((".py", ".sh")) and path not in ci:
+            runtime.add(path)
+        elif path not in ci and (
+            path in source.executables or path.endswith((".bash", ".zsh", ".js", ".ts", ".go", ".rs"))
+        ):
+            raise ValueError("unresolved runtime source")
+        elif path.endswith((".json", ".toml", ".yaml", ".yml")) or PurePosixPath(path).name.startswith("Dockerfile"):
+            runtime.update(source.references(source.text(path)))
+    return ci - source.walk(runtime)
+
+
+def eligible(repo: str, sha: str, read: Callable[[str], Any]) -> set[str]:
+    """The sources of a commit that only CI runs, read from GitHub once and kept in the swarm store; a read that
+    failed keeps nothing."""
+    key, client = f"{store.PREFIX}:ci-only-sources:{JUDGE}:{repo}:{sha}", store.shared_client()
+    if client is not None:
+        with contextlib.suppress(*store.store_errors()):
+            if (kept := client.get(key)) is not None:
+                return set(json.loads(kept))
+    try:
+        found = _judged(repo, sha, read)
+    except Unread:
+        return set()
+    except UNRESOLVED:
+        found = set[str]()
+    if client is not None:
+        with contextlib.suppress(*store.store_errors()):
+            client.set(key, json.dumps(sorted(found)), ex=KEPT_S)
+    return found
