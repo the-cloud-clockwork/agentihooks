@@ -1287,9 +1287,8 @@ def record(
     source: Path = SOURCE,
     run: Runner = subprocess.run,
 ) -> list[dict[str, Any]]:
-    """At a session start, write a receipt for every pending fix this fresh session can prove and note the first
-    running build that holds each one still pending. An answer that is no pass leaves a receipt that passed meanwhile
-    for the same landing and check, and is not returned."""
+    from scripts.hive import fresh_receipts
+
     pending: dict[str, str] = hash_pages.fields(redis, PENDING) if kind == STARTUP else {}
     roots = (
         [source, *(root for _, root in profile_chain.bundle_roots(cast(Any, profile_chain).read_state()))]
@@ -1299,36 +1298,41 @@ def record(
     loaded = [(root, found) for root in roots if (found := runtime(root, run)) is not None]
     written: list[dict[str, Any]] = []
     held: dict[str, dict[str, Any]] = {}
-    for key, raw in pending.items():
-        entry = _load(raw)
-        if entry.get("check") not in CHECKS:
-            continue
-        landed: str = entry.get("pr_url", "")
-        holding = [found for root, found in loaded if contains(root, found, landed, run)]
-        if not holding:
-            continue
-        found = next((found for found in holding if admits(found, started_ms)), holding[0])
-        build = {"repo": found.repo, "revision": found.revision, "published_ms": found.published_ms}
-        held[key] = {"pr_url": landed, **build}
-        if not admits(found, started_ms):
-            continue
-        receipt = {
-            **entry,
-            **build,
-            "session": session,
-            "started_ms": started_ms,
-            **_answer(entry["check"]),
-            "at": int(time.time() * 1000),
-        }
-        if receipt["passed"]:
-            redis.hset(RECEIPTS, key, json.dumps(receipt))
-            redis.hdel(PENDING, key)
-            redis.hdel(BUILDS, key)
-            del held[key]
-        elif not _unless_proven(redis, RECEIPTS, key, entry, receipt):
-            continue
-        written.append(receipt)
+    failure: Exception | None = None
+    with fresh_receipts.writer(redis) as write:
+        for key, raw in pending.items():
+            entry = _load(raw)
+            if entry.get("check") not in CHECKS:
+                continue
+            landed: str = entry.get("pr_url", "")
+            holding = [found for root, found in loaded if contains(root, found, landed, run)]
+            if not holding:
+                continue
+            found = next((found for found in holding if admits(found, started_ms)), holding[0])
+            build = {"repo": found.repo, "revision": found.revision, "published_ms": found.published_ms}
+            held[key] = {"pr_url": landed, **build}
+            if not admits(found, started_ms):
+                continue
+            receipt = {
+                **entry,
+                **build,
+                "session": session,
+                "started_ms": started_ms,
+                **_answer(entry["check"]),
+                "at": int(time.time() * 1000),
+            }
+            try:
+                if not write(receipt):
+                    continue
+            except Exception as error:
+                failure = failure or error
+                continue
+            if receipt["passed"]:
+                del held[key]
+            written.append(receipt)
     _note_builds(redis, held, pending)
+    if failure is not None:
+        raise failure
     return written
 
 

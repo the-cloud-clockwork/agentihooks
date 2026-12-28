@@ -15,6 +15,8 @@
     "tests/hub/test_fresh_receipts.py::test_rewriting_another_hives_execution_does_not_change_its_placement",
     "tests/hub/test_fresh_receipts.py::test_an_old_answer_cannot_remove_a_new_pending_landing",
     "tests/hub/test_fresh_receipts.py::test_cannot_tell_is_kept_and_never_replaces_a_pass",
-    "tests/hub/test_fresh_receipts.py::test_an_answer_for_another_check_is_refused"
+    "tests/hub/test_fresh_receipts.py::test_an_answer_for_another_check_is_refused",
+    "tests/hub/test_fresh_receipts.py::test_a_join_report_written_late_keeps_the_original_session_start",
+    "tests/swarm/test_hive_fresh_receipts.py::test_the_installed_check_observes_hub_delivery_and_session_identity"
   ]
 }

@@ -113,7 +113,7 @@ def test_one_refused_answer_does_not_stop_the_next_or_erase_the_retry(
 
 
 @pytest.mark.feature("hive-fresh-receipts-through-hub")
-def test_a_signed_hive_login_uses_only_its_own_hub_subject(signer: Any) -> None:
+def test_a_signed_hive_login_uses_only_its_own_hub_subject(signer: Any, capfd: pytest.CaptureFixture[str]) -> None:
     from scripts.events import nats
     from scripts.hive import buckets
     from tests.hive.test_nats_grant import _unscoped, _user_creds
@@ -126,6 +126,14 @@ def test_a_signed_hive_login_uses_only_its_own_hub_subject(signer: Any) -> None:
     try:
         buckets.provision(hub)
         slots.serve(hub, admitter=SimpleNamespace(store=rig.store))
+        from scripts.events.bus import StateRefused
+        from scripts.events.record_names import BUCKET
+        from scripts.inbox.record_layout import head_of
+
+        hub.state(BUCKET)
+        with pytest.raises((StateRefused, TimeoutError)):
+            member.state(BUCKET).create(head_of(fresh_proof.RECEIPTS), b"forbidden")
+        assert "fresh-proof.receipts" in capfd.readouterr().err
         ask = account_slots.asker(member, "rig", "m1", 1000)
         request = {"op": "fresh_receipt", "hive": "m1", "agent": rig.agent.name, "receipt": rig.receipt}
         assert ask(request) is True
@@ -139,6 +147,15 @@ def test_a_signed_hive_login_uses_only_its_own_hub_subject(signer: Any) -> None:
         member.close()
         hub.close()
         rig.bus.close()
+
+
+@pytest.mark.feature("hive-fresh-receipts-through-hub")
+def test_the_installed_check_observes_hub_delivery_and_session_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import hive_fresh_receipts
+
+    assert hive_fresh_receipts.holds()
+    monkeypatch.setattr(slots, "_answer", lambda *args: True)
+    assert not hive_fresh_receipts.holds()
 
 
 from tests.hive.test_nats_grant import signer as signer

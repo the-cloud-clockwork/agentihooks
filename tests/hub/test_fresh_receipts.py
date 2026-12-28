@@ -2,7 +2,6 @@ import json
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock
 
 import pytest
 
@@ -62,11 +61,14 @@ def test_a_live_hive_session_stores_one_answer_and_the_task_closes(rig: Rig, mon
     from scripts.swarm import linked_issues
 
     monkeypatch.setattr(linked_issues, "settle", lambda *args: [])
-    write = Mock(wraps=rig.store.redis.hset)
-    monkeypatch.setattr(rig.store.redis, "hset", write)
+    from scripts.inbox.record_layout import head_of
+
     assert rig.ask() == {"ok": True, "result": True}
+    records = rig.store.redis.server.records()
+    stored = records.get(head_of(fresh_proof.RECEIPTS))
+    assert stored.value
     assert rig.ask() == {"ok": True, "result": True}
-    assert sum(args[0] == fresh_proof.RECEIPTS for args, _ in write.call_args_list) == 1
+    assert records.get(head_of(fresh_proof.RECEIPTS)).revision == stored.revision
     assert json.loads(rig.store.redis.hget(fresh_proof.RECEIPTS, "rig/t1")) == rig.receipt
     assert not rig.store.redis.hget(fresh_proof.PENDING, "rig/t1")
     ledger = Ledger()
@@ -106,7 +108,7 @@ def test_only_the_current_live_session_of_the_sending_hive_is_admitted(rig: Rig,
     elif change == "placement":
         agent_hives.place(rig.store, "rig", rig.agent.name, "m2")
     elif change == "replaced":
-        rig.store.execution_registry.update("rig", replace(rig.agent, state="done"))
+        rig.store.execution_registry.update("rig", replace(rig.agent, state="finished"))
     elif change == "hive":
         changes["hive"] = "m2"
     else:
@@ -145,3 +147,11 @@ def test_cannot_tell_is_kept_and_never_replaces_a_pass(rig: Rig) -> None:
 def test_an_answer_for_another_check_is_refused(rig: Rig) -> None:
     assert not rig.ask(receipt={**rig.receipt, "check": "other"})["ok"]
     assert not rig.store.redis.hget(fresh_proof.RECEIPTS, "rig/t1")
+
+
+@pytest.mark.feature("hive-fresh-receipts-through-hub")
+def test_a_join_report_written_late_keeps_the_original_session_start(rig: Rig) -> None:
+    report = join_report.read(rig.store.redis, rig.agent)
+    report["started_at"] = 2500
+    rig.store.redis.hset(join_report.key("m1"), rig.agent.execution_id, json.dumps(report))
+    assert rig.ask() == {"ok": True, "result": True}
