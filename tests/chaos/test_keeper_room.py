@@ -9,8 +9,13 @@ hold. The time grows with the keys the stream lacks and with the copies, so the 
 copies, which changes neither the lists the keeper holds nor how many lone servers run at once."""
 
 import asyncio
+import gc
+import json
+import multiprocessing
 import subprocess
+import time
 import tracemalloc
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -151,3 +156,85 @@ def test_a_repair_of_a_stream_with_a_history_needs_no_more_memory_for_every_reco
     assert per_record <= service.ROOM_PER_RECORD, said
     assert base <= service.ROOM_BASE, said
     assert per_record >= service.ROOM_PER_RECORD / 2, said
+
+
+def resident(name: str) -> int:
+    for line in Path("/proc/self/status").read_text().splitlines():
+        if line.startswith(f"{name}:"):
+            return int(line.split()[1]) * 1024
+    return 0
+
+
+async def bare(keeper: Keeper, url: str, copies: dict[str, Path], keys: int, kept: watch.Stream) -> int:
+    live = await nats.connect(url)
+    floor = mend.Floor(keys - keys // LACKS)
+    try:
+        wanted, _ = await keeper.read(kept, copies, service.Outcome(kept.name, "measured"))
+        if kept.history:
+            async with keeper.reading(kept, copies["nats-0"]) as reader:
+                return (await keeper.written_back_history(live, reader, kept.name, floor, True)).written
+        return len((await keeper.written_back(live, kept, copies, wanted, floor)).written)
+    finally:
+        await live.close()
+
+
+def timed(how: str, held: service.Settings, url: str, copies: dict[str, Path], keys: int, kept: watch.Stream) -> Any:
+    keeper, lone, peaks, start = Keeper(held), list[subprocess.Popen[bytes]](), list[int](), subprocess.Popen
+
+    def started(*command: Any, **options: Any) -> subprocess.Popen[bytes]:
+        process = start(*command, **options)
+        lone.append(process)
+        end = process.terminate
+
+        def ended() -> None:
+            peaks.append(most_resident(process.pid))
+            end()
+
+        process.terminate = ended
+        return process
+
+    subprocess.Popen = started
+    try:
+        gc.collect()
+        before, reset = resident("VmRSS"), True
+        try:
+            Path("/proc/self/clear_refs").write_text("5")
+        except OSError:
+            reset = False
+        began = time.monotonic()
+        if how == "traced":
+            python, written = asyncio.run(repaired(keeper, url, copies, keys, kept))
+        else:
+            written = asyncio.run(bare(keeper, url, copies, keys, kept))
+            python = resident("VmHWM") - before
+        seconds = round(time.monotonic() - began, 1)
+    finally:
+        subprocess.Popen = start
+    return {"how": how, "keys": keys, "python": python, "lone": max(peaks), "s": seconds, "n": written, "reset": reset}
+
+
+@pytest.mark.timeout(800)
+@pytest.mark.parametrize("history", [False, True])
+def test_measure_only_never_lands(tmp_path: Path, history: bool) -> None:
+    kept, found = replace(KEPT, history=history), list[Any]()
+    for keys in SIZES:
+        store, config = tmp_path / f"store-{keys}", CONFIG | ({"max_msgs_per_subject": 64} if history else {})
+        with running(store, on_disk=True) as url:
+            asyncio.run(fill(url, keys, config))
+        held = replace(settings(tmp_path), binary=binary(), mends_history=history)
+        for number, how in enumerate(("traced", "plain", "apart", "apart", "apart")):
+            copies = {
+                f"nats-{one}": alone.secure(store, tmp_path / f"copy-{keys}-{number}-{one}", "$G", STREAM)
+                for one in range(COPIES)
+            }
+            with running(tmp_path / f"live-{keys}-{number}", on_disk=True) as url:
+                asyncio.run(fill(url, keys - keys // LACKS, config))
+                if how == "apart":
+                    began = time.monotonic()
+                    with ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn")) as pool:
+                        one = pool.submit(timed, how, held, url, copies, keys, kept).result()
+                    one["whole"] = round(time.monotonic() - began, 1)
+                else:
+                    one = timed(how, held, url, copies, keys, kept)
+            found.append(one)
+    pytest.fail("MEASURED " + json.dumps(found))
