@@ -219,6 +219,35 @@ def test_a_missed_front_hook_does_not_shorten_the_automation_grace(play: Round) 
     assert check() == []
 
 
+@pytest.mark.parametrize("state", ["starting", "working"])
+@pytest.mark.parametrize("reported", [False, True])
+@pytest.mark.feature("front-seat-empty-passes-duties")
+def test_a_front_launch_inside_its_deadline_prevents_a_second_fallback(play: Round, state: str, reported: bool) -> None:
+    leaves(play, play.front)
+    leaves(play, play.second)
+    play.store.update("sw", master_move_grace=17)
+    down: dict[str, int] = {}
+    launch = Mock(return_value=42)
+
+    def check() -> list[str]:
+        return master_fallback.check(
+            play.store, {master_fallback.SWARMS: "sw"}, play.runtime.live_names, play.now.ms, down, launch
+        )
+
+    assert check() == []
+    play.after(17_000)
+    assert len(check()) == 1
+    front = succeeds(play, play.front, state)
+    if reported:
+        play.on["root"].append(front)
+
+    for elapsed in (0, master_start.DEADLINE_MS - 1):
+        play.after(elapsed)
+        play.store.redis.delete(idle.key("sw", "heartbeat", front.name))
+        assert check() == []
+    launch.assert_called_once_with("sw")
+
+
 @pytest.mark.feature("front-seat-empty-passes-duties")
 def test_the_fresh_check_detects_an_empty_front_that_never_passes_duties(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks import front_seat_empty_passes_duties

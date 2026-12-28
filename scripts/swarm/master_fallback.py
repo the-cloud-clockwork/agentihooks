@@ -18,8 +18,10 @@ from typing import Any, TypeGuard
 
 from scripts.hive import registry
 from scripts.hive.reports import key
+from scripts.inbox.seats import seat_address
 from scripts.storage.errors import StoreError
-from scripts.swarm import master_critical, master_move
+from scripts.swarm import master_critical, master_move, master_start
+from scripts.swarm.store import MASTER
 
 MINUTES = "AGENTIHOOKS_MASTER_FALLBACK_MINUTES"
 SWARMS = "AGENTIHOOKS_MASTER_FALLBACK_SWARMS"
@@ -232,8 +234,15 @@ def check(
         empty = stand_in.front_empty(store, config, live, now_ms) if beating else None
         has_master = master_live(store, slug, live)
         if empty is not None and stand_in.candidate(store, config, now_ms) is None:
-            has_master = False
-            down_since.setdefault(slug, empty.since)
+            has_master = any(
+                agent.lane == MASTER
+                and agent.seat in ("", seat_address(slug, MASTER))
+                and agent.state != "finished"
+                and now_ms - (agent.launched_at or agent.started_at) < master_start.deadline_ms(agent)
+                for agent in store.agents(slug)
+            )
+            if not has_master:
+                down_since.setdefault(slug, empty.since)
         if step(slug, has_master, now_ms, down_since, wait_ms):
             code = launch(slug)
             lines.append(json.dumps({"swarm": slug, "master_up": code, "at": now_ms}))
