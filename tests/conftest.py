@@ -293,7 +293,16 @@ def _environment_put_back() -> Iterator[None]:
 
 
 @pytest.fixture
-def monkeypatch(_environment_put_back: None, monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+def _store_client_dropped() -> Iterator[None]:
+    """Drop the kept store client when the test ends too: a module scoped fixture is set up before the next test's."""
+    yield
+    forget_store_client()
+
+
+@pytest.fixture
+def monkeypatch(
+    _environment_put_back: None, _store_client_dropped: None, monkeypatch: pytest.MonkeyPatch
+) -> pytest.MonkeyPatch:
     """pytest's own, set up after the copy: its undo writes back what setenv found, so the copy is restored last."""
     return monkeypatch
 
