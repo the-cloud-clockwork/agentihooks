@@ -9,24 +9,14 @@ from pathlib import Path, PurePosixPath
 from typing import cast
 
 from hooks.context import conditions, profile_chain, tool_matcher
+from hooks.doctrine import schema
+from hooks.doctrine.schema import DoctrineError, Section
 
 NAME = "doctrine.yaml"
 VERSION = 1
 FIELDS = ("version", "instructions", "sections")
-SECTION_FIELDS = ("digest", "triggers", "enforcements", "assets")
+SECTION_FIELDS = ("digest", "triggers", "enforcements", "assets", "level", "roles")
 PACKAGE = profile_chain.BUILT_IN_PROFILES / "package"
-
-
-class DoctrineError(ValueError):
-    pass
-
-
-@dataclass(frozen=True)
-class Section:
-    digest: str
-    triggers: tuple[str, ...]
-    enforcements: tuple[str, ...]
-    assets: Mapping[str, Path]
 
 
 @dataclass(frozen=True)
@@ -80,7 +70,7 @@ def _section(root: Path, raw: object, registry: frozenset[str]) -> Section:
     assets = {name: asset(root, name) for name in _names(fields, "assets")}
     if missing := [name for name, path in assets.items() if not path.is_file()]:
         raise DoctrineError(f"missing asset {missing[0]}")
-    return Section(_text(fields, "digest"), triggers, enforcements, assets)
+    return schema.section(fields, root)
 
 
 def _document(path: Path) -> dict[str, object]:

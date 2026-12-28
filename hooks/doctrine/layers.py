@@ -1,0 +1,36 @@
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+from hooks.context import profile_chain
+
+PACKAGE_FEATURES_DIR = profile_chain.BUILT_IN_PROFILES / "package"
+FRONT = re.compile(r"\A---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|$)", re.S | re.M)
+
+
+@dataclass(frozen=True)
+class Layer:
+    name: str
+    root: Path
+
+
+def roots(bundle: Path | None, dirs: Sequence[tuple[str, Path]]) -> list[Layer]:
+    return [
+        Layer("package", PACKAGE_FEATURES_DIR),
+        *([Layer("bundle", bundle)] if bundle else []),
+        *(Layer(name, root) for name, root in dirs),
+    ]
+
+
+def manifesto_roles(path: Path) -> tuple[str, ...]:
+    match = FRONT.match(path.read_text())
+    data = yaml.safe_load(match.group(1)) if match else {}
+    roles: object = data.get("roles", []) if isinstance(data, dict) else []
+    if not isinstance(roles, list) or not all(isinstance(role, str) and role for role in roles):
+        raise ValueError(f"{path}: roles must be a list of names")
+    return tuple(dict.fromkeys(roles))
