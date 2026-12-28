@@ -277,7 +277,8 @@ def test_probe_command_uses_the_declared_scope_budget_and_shard_and_writes_its_r
         seen.append((os.environ.get("PYTEST_DISABLE_PLUGIN_AUTOLOAD"), os.environ.get("MUTATION_STATS_ROOT")))
         return record
 
-    monkeypatch.delenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", raising=False)
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "")
+    monkeypatch.delenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD")
     monkeypatch.delenv("MUTATION_STATS_ROOT", raising=False)
     if planned:
         monkeypatch.setenv("MUTATION_STATS_CACHE", str(tmp_path / "cache"))
