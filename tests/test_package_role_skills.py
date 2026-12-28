@@ -428,3 +428,20 @@ def test_swarm_docs_describe_the_master_pool_for_claude_and_codex():
     phrases = [phrase.replace("<slug>", "<id>") for phrase in MASTER_POOL]
 
     assert [phrase for phrase in phrases if phrase not in text] == []
+
+
+@pytest.mark.feature("package-fastmcp-doctrine")
+def test_fastmcp_build_passes_the_package_skill_standard() -> None:
+    skill = Path(__file__).resolve().parents[1] / "profiles" / "package" / "skills" / "fastmcp-build"
+    _, front, body = (skill / "SKILL.md").read_text().split("---", 2)
+    meta = yaml.safe_load(front)
+    assert meta["name"] == skill.name
+    assert 0 < len(meta["description"]) <= 1024 and not re.search("[<>]", meta["description"])
+    assert len(body.splitlines()) < 500
+    evals = json.loads((skill / "evals" / "evals.json").read_text())
+    assert len(evals) >= 3 and all(item["query"] and item["expected_behavior"] for item in evals)
+    for reference in ("composition_root.py", "provider.py", "connector.py"):
+        assert (skill / "references" / reference).is_file()
+        assert f"(references/{reference})" in body
+    for step in ("doctrine://fastmcp/1", "contract test", "fastmcp inspect", "fastmcp_lint"):
+        assert step in body
