@@ -8,7 +8,6 @@ from scripts import ci_proof_names
 from scripts.ci_select import defined_tests
 from tests.carried_jobs import ROOT, carried
 
-pytestmark = pytest.mark.feature("focused-proof-refuses-a-named-test-that-does-not-exist")
 STEP = "Refuse a named test that does not exist"
 SOURCE = """
 import sys
@@ -53,6 +52,7 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+@pytest.mark.feature("focused-proof-refuses-a-named-test-that-does-not-exist")
 @pytest.mark.parametrize(
     "name",
     [
@@ -75,6 +75,7 @@ def test_a_name_the_file_may_hold_is_accepted(checkout: Path, name: str) -> None
     assert ci_proof_names.missing([f"tests/test_a.py::{name}"]) == []
 
 
+@pytest.mark.feature("focused-proof-refuses-a-named-test-that-does-not-exist")
 @pytest.mark.parametrize(
     "name",
     [
@@ -95,6 +96,7 @@ def test_a_name_the_file_does_not_hold_is_missing(checkout: Path, name: str) -> 
     assert ci_proof_names.missing([f"tests/test_a.py::{name}"]) == [f"tests/test_a.py::{name}"]
 
 
+@pytest.mark.feature("focused-proof-refuses-a-named-test-that-does-not-exist")
 @pytest.mark.parametrize(
     "source",
     ["from tests.shared import *\n", "globals()['test_gone'] = print\n", "def broken(:\n"],
@@ -104,11 +106,13 @@ def test_a_file_whose_names_cannot_be_read_is_left_to_pytest(checkout: Path, sou
     assert ci_proof_names.missing(["tests/test_a.py::test_gone"]) == []
 
 
+@pytest.mark.feature("focused-proof-refuses-a-named-test-that-does-not-exist")
 def test_only_named_tests_are_checked_and_a_directory_holds_none(checkout: Path) -> None:
     requested = ["tests/", "tests/test_a.py", "tests::test_plain"]
     assert ci_proof_names.missing(requested) == ["tests::test_plain"]
 
 
+@pytest.mark.feature("focused-proof-refuses-a-named-test-that-does-not-exist")
 def test_every_name_the_dev_round_splits_a_file_into_is_accepted() -> None:
     files = [path.relative_to(ROOT).as_posix() for path in (ROOT / "tests").glob("test_ci_*.py")]
     split = {path: defined_tests((ROOT / path).read_text()) for path in files}
@@ -117,6 +121,7 @@ def test_every_name_the_dev_round_splits_a_file_into_is_accepted() -> None:
     assert ci_proof_names.missing([str(ROOT / name) for name in named]) == []
 
 
+@pytest.mark.feature("focused-proof-refuses-a-named-test-that-does-not-exist")
 def test_the_check_is_red_and_names_every_missing_test(
     checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -131,6 +136,7 @@ def test_the_check_is_red_and_names_every_missing_test(
     assert not (checkout / "github-env").exists()
 
 
+@pytest.mark.feature("focused-proof-refuses-a-named-test-that-does-not-exist")
 def test_the_check_passes_silently_when_every_named_test_exists(
     checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -140,6 +146,7 @@ def test_the_check_passes_silently_when_every_named_test_exists(
     assert not (checkout / "github-env").exists()
 
 
+@pytest.mark.feature("focused-proof-refuses-a-named-test-that-does-not-exist")
 def test_existing_only_skips_a_missing_test_with_a_warning(
     checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -150,6 +157,7 @@ def test_existing_only_skips_a_missing_test_with_a_warning(
     assert (checkout / "github-env").read_text() == "TEST_PATHS=tests/test_a.py::test_plain\n"
 
 
+@pytest.mark.feature("focused-proof-refuses-a-named-test-that-does-not-exist")
 def test_existing_only_is_red_when_no_requested_test_exists(
     checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -160,6 +168,7 @@ def test_existing_only_is_red_when_no_requested_test_exists(
     assert not (checkout / "github-env").exists()
 
 
+@pytest.mark.feature("focused-proof-refuses-a-named-test-that-does-not-exist")
 @pytest.mark.parametrize(
     ("job", "work"),
     [
