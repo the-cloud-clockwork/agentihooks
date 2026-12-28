@@ -15,7 +15,7 @@ STEPS = [
     ("last gate", [sys.executable, "-c", f"import sys; print({CLEAN!r}, file=sys.stderr)"]),
 ]
 LONG_STEPS = [
-    ("long gate", [sys.executable, "-c", f"raise SystemExit(print({FINDING + chr(10)!r} * 1000) or 1)"]),
+    ("long gate", [sys.executable, "-c", f"raise SystemExit(print({FINDING + '\n'!r} * 1000) or 1)"]),
     *STEPS,
 ]
 CHECK = """
@@ -28,7 +28,7 @@ with patch.object(ci_prepush, "plan", return_value={steps!r}):
     sys.exit(ci_prepush.run(Path.cwd(), "HEAD"))
 """
 NAMED = f" failed: first gate\nci_prepush: first gate\n{FINDING}"
-LEFT_OUT = f"{FINDING}\n... 961 lines left out; "
+LEFT_OUT = f"{FINDING}\n... 961 lines left out, shown by: "
 NEXT_GATE = f"{FINDING}\nci_prepush: first gate\n{FINDING}"
 
 

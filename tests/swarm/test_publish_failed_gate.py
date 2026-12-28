@@ -1,3 +1,5 @@
+import shlex
+import sys
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -119,29 +121,30 @@ def rows(first: int, last: int) -> list[str]:
 
 HEADED = ["ruff check, changelog fragments", "ci_prepush: ruff check"]
 NEXT_GATE = ["ci_prepush: changelog fragments", "changelog.d/probe.md: starts with no heading"]
-CUT = [
-    *HEADED,
-    *rows(1, 19),
-    "... 961 lines left out; python -m scripts.ci_prepush shows them ...",
-    *rows(981, 1000),
-    *NEXT_GATE,
-]
+
+
+def cut(left: int, last: int, command: str) -> list[str]:
+    gap = f"... {left} lines left out, shown by: {command}"
+    return [*HEADED, *rows(1, 19), gap, *rows(last - 19, last), *NEXT_GATE]
 
 
 @pytest.mark.feature("publish-cuts-long-findings")
-@pytest.mark.parametrize(
-    "findings, shown",
-    [
-        pytest.param(39, [*HEADED, *rows(1, 39), *NEXT_GATE], id="at the limit"),
-        pytest.param(1000, CUT, id="above the limit"),
-    ],
-)
+def test_a_refused_publish_shows_findings_at_the_limit_whole(
+    publication: SimpleNamespace,  # noqa: F811
+) -> None:
+    assert refusal(publication, long_gate(39)).splitlines() == [*HEADED, *rows(1, 39), *NEXT_GATE]
+
+
+@pytest.mark.feature("publish-cuts-long-findings")
+@pytest.mark.parametrize("findings, left", [(40, 1), (1000, 961)])
 def test_a_refused_publish_cuts_long_findings_and_still_shows_the_next_failed_gate(
     publication: SimpleNamespace,  # noqa: F811
     findings: int,
-    shown: list[str],
+    left: int,
 ) -> None:
-    assert refusal(publication, long_gate(findings)).splitlines() == shown
+    said = refusal(publication, long_gate(findings)).splitlines()
+    gate = publish.native_gate(publish.gate_python(publication.repo), publication.root, "engineer-test")
+    assert said == cut(left, findings, shlex.join(gate))
 
 
 @pytest.mark.feature("publish-cuts-long-findings")
@@ -152,7 +155,8 @@ def test_a_refused_landing_cuts_long_findings(bench: Bench) -> None:  # noqa: F8
     with pytest.raises(SwarmError) as refused:
         bench.land()
 
-    assert str(refused.value).splitlines()[1:] == CUT
+    gate = shlex.join([sys.executable, "-m", "scripts.ci_prepush", "--landing"])
+    assert str(refused.value).splitlines()[1:] == cut(961, 1000, gate)
 
 
 @pytest.mark.feature("publish-cuts-long-findings")

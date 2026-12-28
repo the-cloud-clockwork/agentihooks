@@ -2462,7 +2462,7 @@ Publication stages only the named files and commits if needed. Unless the
 [unchanged publication check](#publishing-unchanged-files) skips the gate and
 push, it runs the selected repository's prepush gate, then pushes. A refusal of that gate names
 each stage that failed and shows what that stage printed, at most its first and last 20 lines; a line
-between them counts the ones left out, and `python -m scripts.ci_prepush` shows them all. A failure reports a `Next:` command;
+between them counts the ones left out and names the command that shows them all. A failure reports a `Next:` command;
 fix the reported cause and repeat that command. An already committed head is
 graded again without an empty commit when the selected remote branch does not
 already match it. Missing worktrees require `prepare`;

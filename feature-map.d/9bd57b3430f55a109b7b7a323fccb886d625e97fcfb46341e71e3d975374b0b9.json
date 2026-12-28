@@ -6,6 +6,7 @@
   "seam": "scripts.swarm.publish.publish and scripts.swarm.landing.onto_dev on a worktree whose own prepush check exits red with long findings, and publish on a repository graded by the fallback gate",
   "tests": [
     "tests/swarm/test_publish_failed_gate.py::test_a_refused_publish_cuts_long_findings_and_still_shows_the_next_failed_gate",
+    "tests/swarm/test_publish_failed_gate.py::test_a_refused_publish_shows_findings_at_the_limit_whole",
     "tests/swarm/test_publish_failed_gate.py::test_a_refused_landing_cuts_long_findings",
     "tests/swarm/test_publish_failed_gate.py::test_the_registered_check_fails_once_long_findings_are_shown_whole",
     "tests/swarm/test_publish_repositories.py::test_a_ruff_warning_does_not_hide_the_findings_of_the_fallback"
