@@ -320,7 +320,6 @@ def test_the_calls_of_another_thread_are_real_and_uncounted(
         names, pause, unowned = [], threading.Event(), threading.Condition()
         for _ in range(20):
             assert not pause.wait(0.01)
-        pause.set()
         for name, call in (("wait", unowned.wait), ("notify_all", unowned.notify_all)):
             try:
                 call()
