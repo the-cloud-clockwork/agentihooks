@@ -77,17 +77,15 @@ def test_record_stores_the_same_rows_at_the_original_time_and_keeps_its_cadence(
     ready = stages.claimable({"tasks": tasks}, stages.NO_FIX_PHASE, {"eng": 7})
     expected = stage_detector.report(rows, tasks, NOW, 3_600_000, ready)
     monkeypatch.setattr(stages, "read_rows", lambda *args: rows)
-    environ = {"AGENTIHOOKS_STAGE_DETECTOR_TICKS": "2", "AGENTIHOOKS_STAGE_DETECTOR_WINDOW_HOURS": "1"}
     compute = Mock(wraps=partial(process.report, deadline=Deadline.after(30)))
+    config = stage_detector.Settings(2, 3_600_000, compute)
     box = Outbox(tmp_path / "rows.sqlite", Settings("http://unused", "", ""))
     try:
-        assert stage_detector.record(box, store, "scratch", NOW, tasks, environ, ready, compute=compute) == expected
+        assert stage_detector.record(box, store, "scratch", NOW, tasks, config, ready) == expected
         assert box.recent(stages.TABLE.name, NOW) == sorted(
             stages.stage_rows("scratch", expected), key=lambda row: (row["ts_ms"], row["event_id"])
         )
-        assert (
-            stage_detector.record(box, store, "scratch", NOW + 1000, tasks, environ, ready, compute=compute) == expected
-        )
+        assert stage_detector.record(box, store, "scratch", NOW + 1000, tasks, config, ready) == expected
         assert compute.call_count == 1
     finally:
         box.close()
