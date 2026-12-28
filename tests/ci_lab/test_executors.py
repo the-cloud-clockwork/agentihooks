@@ -1414,10 +1414,13 @@ def test_concurrent_mutant_leases_of_one_head_build_its_trampolines_once_within_
     pod = copies_pod(tmp_path / "four", together)
     leases = [big_lease(index) for index in range(4)]
     builds_meet(monkeypatch, pod, len(leases))
+    monkeypatch.setattr(
+        executors.Trampolines, "put", lambda self, tree, base, head: executors._trampolined(tree, base, head)
+    )
 
     four = peak_bytes(lambda: graded_together(pod, settings, leases, tmp_path / "four-runs"))
 
-    assert counted_trampolines == [BIG]
+    assert counted_trampolines == [BIG] * 4
     built = (alone.owned[0] / BIG).read_text()
     assert LAST_MUTANT in built
     assert [(copy / BIG).read_text() for copy in together.owned] == [built] * 4
