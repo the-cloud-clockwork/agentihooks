@@ -31,10 +31,10 @@ class OnHives(FakeRuntime):
 
     def __init__(self, refusal: str = "", full: bool = False) -> None:
         super().__init__(full=full)
-        self.hive_launch, self.refusal = object(), refusal
+        self.hive_launch, self.elsewhere = object(), refusal
 
     def placement_refusal(self, lane: str, task: dict[str, str]) -> str:
-        return self.refusal
+        return self.elsewhere
 
 
 def go(found: RedisStore, runtime: Any, slug: str = "sw") -> list[str]:
