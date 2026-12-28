@@ -867,6 +867,44 @@ def test_the_file_check_refuses_a_deleted_test_file_an_entry_lists_as_the_full_v
     assert str(files.value) == str(full.value) == "login: missing behaviour test tests/test_login.py::test_shared"
 
 
+SPELLINGS = [
+    "./tests/test_login.py",
+    "tests//test_login.py",
+    "tests/../tests/test_login.py",
+    "{root}/tests/test_login.py",
+]
+
+
+@pytest.mark.feature("prepush-feature-markers")
+@pytest.mark.parametrize("spelling", SPELLINGS)
+def test_the_file_check_reads_every_spelling_of_a_test_path_as_one_file(
+    mapped_repo: tuple[Path, Path, dict],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    spelling: str,
+) -> None:
+    root, _, _ = mapped_repo
+    names = [spelling.format(root=root), "tests/test_login.py"]
+    monkeypatch.setattr(sys, "argv", ["feature_map", "--root", str(root), "--files", *names])
+
+    feature_map.main()
+
+    assert capsys.readouterr().out == "Feature markers: 1 tests in 1 test files match the feature map\n"
+
+
+@pytest.mark.feature("prepush-feature-markers")
+@pytest.mark.parametrize("spelling", SPELLINGS)
+def test_the_file_check_refuses_a_deleted_listed_test_file_in_every_spelling(
+    mapped_repo: tuple[Path, Path, dict], monkeypatch: pytest.MonkeyPatch, spelling: str
+) -> None:
+    root, _, _ = mapped_repo
+    (root / "tests/test_login.py").unlink()
+    monkeypatch.setattr(sys, "argv", ["feature_map", "--root", str(root), "--files", spelling.format(root=root)])
+
+    with pytest.raises(ValueError, match=r"^login: missing behaviour test tests/test_login\.py::test_shared$"):
+        feature_map.main()
+
+
 @pytest.mark.feature("prepush-feature-markers")
 @pytest.mark.parametrize(
     ("behaviour_test", "source", "verdict"),
