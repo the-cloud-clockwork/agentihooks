@@ -663,10 +663,14 @@ def follow_up_refusal(op: dict) -> str:
     return ""
 
 
-def unsliced_refusal(doc: dict, task: dict, by: str) -> str:
-    if task.get("plan_slice") or task.get("slice") or task.get("follow_up") or by == SWARM:
-        return ""
-    if ledger_kinds.kind(task) == "plan":
+def _single_repair(task: dict[str, Any]) -> bool:
+    """Whether a task stands outside its phase's plan: no plan task, no follow up and no slice named."""
+    marked = task.get("plan_slice") or task.get("slice") or task.get("follow_up")
+    return not marked and ledger_kinds.kind(task) != "plan"
+
+
+def unsliced_refusal(doc: dict[str, Any], task: dict[str, Any], by: str) -> str:
+    if by == SWARM or not _single_repair(task):
         return ""
     from scripts.swarm_ledger import plan_ranges
 
@@ -675,12 +679,15 @@ def unsliced_refusal(doc: dict, task: dict, by: str) -> str:
         names = plan_ranges.anchors(doc, phase)
     except ValueError as exc:
         return str(exc)
-    if names:
-        return (
-            f"phase {phase['id']} has a plan with slice anchors: name the task's slice with --plan-slice "
-            f"on task add or plan_slice= on task set, one of {', '.join(names)}"
-        )
-    return ""
+    if not names:
+        return ""
+    shared = any(t.get("phase") == phase["id"] and _single_repair(t) for t in doc.get("tasks", []))
+    if shared and ports.swarm().naming.lane_of(by) != "plan":
+        return ""
+    return (
+        f"phase {phase['id']} has a plan with slice anchors: name the task's slice with --plan-slice "
+        f"on task add or plan_slice= on task set, one of {', '.join(names)}"
+    )
 
 
 def rank_refusal(by: str, field: str = "rank") -> str:
