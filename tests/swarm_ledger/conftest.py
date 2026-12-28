@@ -1,5 +1,4 @@
 import os
-import shutil
 import sys
 from collections.abc import Iterator
 from contextlib import nullcontext
@@ -8,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from scripts.swarm_ledger import ledger_core
+from tests.memory_room import free_bytes
 
 MEMORY = Path("/dev/shm")
 MEMORY_ROOM = 16 << 20
@@ -22,7 +22,7 @@ def derived_paths(path):
 
 @pytest.fixture(scope="module")
 def memory_free() -> int:
-    return shutil.disk_usage(MEMORY).free if MEMORY.is_dir() else 0
+    return free_bytes(MEMORY)
 
 
 @pytest.fixture(scope="module", autouse=True)

@@ -2534,6 +2534,16 @@ jobs:
             python -m scripts.ci_wall_clock
           fi
 
+      - name: Refuse copied test memory room checks
+        if: ${{ !cancelled() }}
+        run: |
+          if [[ -f "$RUNNER_TEMP/grader/scripts/ci_memory_room.py" ]]; then
+            cd "$RUNNER_TEMP/grader"
+            python -m scripts.ci_memory_room --root "$GITHUB_WORKSPACE"
+          else
+            python -m scripts.ci_memory_room --root .
+          fi
+
       - name: Refuse a monkeypatch of a target an autouse fixture mocks
         if: ${{ !cancelled() }}
         run: |

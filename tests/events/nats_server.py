@@ -19,6 +19,7 @@ from nats.errors import Error as NatsError
 from nats.js.errors import APIError
 
 from scripts.events import nats
+from tests.memory_room import free_bytes
 
 REQUIRED_ENV = "NATS_SERVER_REQUIRED"
 UNMATCHED_MSG_ID = "never-a-last-msg-id"
@@ -144,8 +145,7 @@ def wait_forgotten(bus, subject: str, stream: str, event_id: str, deadline_s: fl
 @contextmanager
 def storage(store: Path) -> Iterator[Path]:
     """Keep a server store on memory and copy it back after shutdown for a later restart."""
-    room = shutil.disk_usage(MEMORY) if MEMORY.is_dir() else None
-    if room is None or room.free < MEMORY_ROOM:
+    if free_bytes(MEMORY) < MEMORY_ROOM:
         yield store
         return
     with tempfile.TemporaryDirectory(dir=MEMORY, prefix="nats-", ignore_cleanup_errors=True) as folder:

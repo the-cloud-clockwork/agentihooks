@@ -315,10 +315,13 @@ def _lint_steps(root: Path) -> list[tuple[str, list[str]]]:
             f"ci_prepush: ruff check and ruff format skipped; the repository holds none of {', '.join(LINTED)} to lint."
         )
         return []
-    return [
+    steps = [
         ("ruff check", [sys.executable, "-m", "ruff", "check", *held]),
         ("ruff format", [sys.executable, "-m", "ruff", "format", "--check", *held]),
     ]
+    if (root / "scripts/ci_memory_room.py").is_file():
+        steps.append(("test memory room", [sys.executable, "-m", "scripts.ci_memory_room", "--root", str(root)]))
+    return steps
 
 
 def _feature_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
