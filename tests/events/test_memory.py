@@ -300,6 +300,30 @@ def test_every_change_a_taker_waits_on_wakes_it(bus, wakes):
     assert len(wakes) == 4
 
 
+def test_the_calls_of_another_thread_are_real_and_uncounted(waits: list[float | None], wakes: list[object]) -> None:
+    refused: list[str] = []
+
+    def neighbour() -> None:
+        pause = threading.Event()
+        for _ in range(20):
+            pause.wait(0.01)
+        pause.set()
+        unowned = threading.Condition()
+        for name, call in (("wait", unowned.wait), ("notify_all", unowned.notify_all)):
+            try:
+                call()
+            except RuntimeError:
+                refused.append(name)
+
+    thread = threading.Thread(target=neighbour, daemon=True)
+    thread.start()
+    thread.join(10)
+    assert not thread.is_alive()
+    assert waits.count(0.01) == 0
+    assert len(wakes) == 0
+    assert refused == ["wait", "notify_all"]
+
+
 def test_expiry_follows_the_backoff_then_repeats_its_last_step(bus, clock):
     queue = bus.queue("work", QueuePolicy(max_deliver=4, ack_wait_ms=1_000, backoff_ms=(10, 30)))
     queue.offer(event())
