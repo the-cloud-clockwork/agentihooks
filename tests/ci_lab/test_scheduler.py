@@ -1529,7 +1529,7 @@ def test_the_exposition_counts_each_expired_lease_a_pass_requeues(lab: Callable[
     run.tick(1100)
     text = scrape(run, 1100)
     assert "\nci_lab_units_redelivered_total 1.0\n" in text
-    assert "\nci_lab_units_lost_total " not in text
+    assert "\nci_lab_units_lost_total 0.0\n" in text
 
 
 @pytest.mark.feature("lab-scheduler-metrics")
@@ -1544,6 +1544,13 @@ def test_the_exposition_counts_each_expired_lease_a_pass_marks_lost(lab: Callabl
     text = scrape(run, 1300)
     assert "\nci_lab_units_lost_total 1.0\n" in text
     assert "\nci_lab_units_redelivered_total 1.0\n" in text
+
+
+@pytest.mark.feature("lab-loss-counters-zero")
+def test_a_scheduler_that_reaped_nothing_shows_its_lost_and_redelivered_counts_at_zero(lab: Callable[..., Run]) -> None:
+    text = scrape(lab({}), 1000)
+    assert "\nci_lab_units_lost_total 0.0\n" in text
+    assert "\nci_lab_units_redelivered_total 0.0\n" in text
 
 
 FLUSHED = "<flushed>"

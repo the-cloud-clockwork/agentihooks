@@ -38,4 +38,4 @@ def test_a_worker_killed_mid_unit_is_redelivered_once_and_its_verdict_posts_once
     text = scrape(run, 1200)
     assert "\nci_lab_units_redelivered_total 1.0\n" in text
     assert "\n# TYPE ci_lab_units_lost_total counter\n" in text
-    assert "\nci_lab_units_lost_total " not in text
+    assert "\nci_lab_units_lost_total 0.0\n" in text
