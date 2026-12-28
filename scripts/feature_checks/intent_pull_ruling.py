@@ -87,3 +87,7 @@ def check() -> bool:
         for mode, fast in (("observe", False), ("coach", False), ("coach", True))
         for found in ({}, {"delivers": 0.1}, {"weakens": 0.9})
     )
+
+
+if __name__ == "__main__":
+    raise SystemExit(0 if check() else 1)
