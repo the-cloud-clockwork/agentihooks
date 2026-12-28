@@ -1,0 +1,176 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from scripts.events.envelope import Envelope
+from scripts.hive import scope
+from scripts.inbox import relay
+from scripts.inbox.store import Gone, InboxStore, Item
+from scripts.swarm.store_faults import Changed
+from tests.hub.test_inbox_wake import rig as rig
+
+pytestmark = [pytest.mark.unit, pytest.mark.feature("hub-relays-hive-mail")]
+
+
+@pytest.fixture
+def mail(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    monkeypatch.setattr(scope, "member", lambda environ=None: "")
+    monkeypatch.setattr(scope, "members", lambda redis: ["hive"])
+    monkeypatch.setattr(InboxStore, "home", lambda self, address: "hive" if address in {"sender", "local"} else "")
+    source = InboxStore(rig.inbox.redis, world="hive")
+    with monkeypatch.context() as member:
+        member.setattr(scope, "member", lambda environ=None: "hive")
+        item = source.send("sender", "eng-2@sw", "hive result", ref="proof:note", fyi=True, task="task")
+    event = Envelope(
+        id=f"wake-{item.id}",
+        type="inbox.wake",
+        swarm="sw",
+        entity="inbox-wake",
+        key=item.id,
+        version=1,
+        time=item.created_at,
+        author=item.sender,
+        data={"address": item.address},
+    )
+    return SimpleNamespace(rig=rig, source=source, item=item, event=event)
+
+
+def observe(mail: SimpleNamespace, how: str) -> None:
+    if how == "arrival":
+        mail.rig.reactor.handle(mail.event)
+    elif how == "outbox":
+        mail.rig.reactor.flush()
+    else:
+        relay.relay(mail.source.redis)
+
+
+@pytest.mark.parametrize("how", ["arrival", "outbox", "pass"])
+def test_observed_external_hive_mail_arrives_once_without_waiting_for_a_pass(mail: SimpleNamespace, how: str) -> None:
+    observe(mail, how)
+    destination = mail.rig.inbox.get(mail.item.id)
+    assert (
+        destination.sender,
+        destination.address,
+        destination.text,
+        destination.ref,
+        destination.fyi,
+        destination.task,
+    ) == (
+        "sender",
+        "eng-2@sw",
+        "hive result",
+        "proof:note",
+        True,
+        "task",
+    )
+    assert [item.id for item in mail.rig.inbox.open_items("eng-2@sw")] == [mail.item.id]
+    assert mail.source.get(mail.item.id).reason == relay.RELAYED
+    observe(mail, how)
+    assert relay.relay(mail.source.redis) == []
+    assert len(mail.rig.inbox.history(mail.item.id)) == 1
+
+
+def test_hub_and_pass_that_see_the_same_hive_item_deliver_it_once(
+    mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sending = InboxStore.send
+    together = Barrier(2)
+
+    def send(self: InboxStore, *args: Any, **kwargs: Any) -> Item:
+        if self.world == "" and args[-1] == mail.item.id:
+            together.wait(timeout=5)
+        return sending(self, *args, **kwargs)
+
+    monkeypatch.setattr(InboxStore, "send", send)
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        hub = workers.submit(observe, mail, "arrival")
+        controller = workers.submit(relay.relay, mail.source.redis)
+        hub.result(timeout=10)
+        controller.result(timeout=10)
+    assert [item.id for item in mail.rig.inbox.open_items("eng-2@sw")] == [mail.item.id]
+    assert len(mail.rig.inbox.history(mail.item.id)) == 1
+    assert mail.source.get(mail.item.id).reason == relay.RELAYED
+
+
+def test_a_relay_retries_a_destination_write_conflict_without_losing_source_mail(
+    mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sending = InboxStore.send
+    attempts = 0
+
+    def send(self: InboxStore, *args: Any, **kwargs: Any) -> Item:
+        nonlocal attempts
+        if self.world == "":
+            attempts += 1
+            if attempts == 1:
+                raise Changed("destination changed during the watched transaction")
+        return sending(self, *args, **kwargs)
+
+    monkeypatch.setattr(InboxStore, "send", send)
+    assert relay.relay(mail.source.redis) == [mail.item.id]
+    assert attempts == 2
+    assert mail.rig.inbox.get(mail.item.id).state == "pending"
+    assert mail.source.get(mail.item.id).reason == relay.RELAYED
+
+
+def test_hub_relay_uses_the_observed_item_instead_of_reading_pending_stores(
+    mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def whole_read(*args: Any, **kwargs: Any) -> Any:
+        pytest.fail("observing a hive item must not enumerate pending mail or scan store keys")
+
+    monkeypatch.setattr(InboxStore, "pending_items", whole_read)
+    monkeypatch.setattr(mail.source.redis, "keys", whole_read)
+    monkeypatch.setattr(mail.source.redis, "scan_iter", whole_read)
+    observe(mail, "arrival")
+    assert mail.rig.inbox.get(mail.item.id).state == "pending"
+
+
+@pytest.mark.parametrize("how", ["arrival", "outbox", "pass"])
+@pytest.mark.parametrize("address,sender", [("local", "sender"), ("eng-2@sw", "stranger")])
+def test_relay_keeps_local_hive_mail_and_refuses_a_foreign_sender(
+    mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, how: str, address: str, sender: str
+) -> None:
+    mail.source.withdraw(mail.item.id, "proof", "replace fixture message")
+    with monkeypatch.context() as member:
+        member.setattr(scope, "member", lambda environ=None: "hive")
+        mail.item = mail.source.send(sender, address, "request")
+    mail.event = mail.event.__class__(
+        id=f"wake-{mail.item.id}",
+        type="inbox.wake",
+        swarm="sw",
+        entity="inbox-wake",
+        key=mail.item.id,
+        version=1,
+        time=mail.item.created_at,
+        author=sender,
+        data={"address": address},
+    )
+    observe(mail, how)
+    source = mail.source.get(mail.item.id)
+    assert source.state == ("pending" if address == "local" else "cancelled")
+    if address != "local":
+        assert source.reason == relay.FOREIGN_SENDER
+    with pytest.raises(Gone):
+        mail.rig.inbox.get(mail.item.id)
+
+
+def test_failed_hub_forwarding_leaves_the_outbox_for_the_next_observation(
+    mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sending = InboxStore.send
+
+    def fail(self: InboxStore, *args: Any, **kwargs: Any) -> Item:
+        raise RuntimeError("destination unavailable")
+
+    monkeypatch.setattr(InboxStore, "send", fail)
+    mail.rig.reactor.flush()
+    assert mail.source.get(mail.item.id).state == "pending"
+    assert mail.item.id in mail.source.redis.smembers(mail.source.key("wake-outbox"))
+    monkeypatch.setattr(InboxStore, "send", sending)
+    mail.rig.reactor.flush()
+    assert mail.rig.inbox.get(mail.item.id).state == "pending"
+    assert mail.source.get(mail.item.id).reason == relay.RELAYED
