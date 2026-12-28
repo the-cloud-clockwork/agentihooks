@@ -27,6 +27,7 @@ from tests.ci_lab.test_scheduler import (
     Poster,
     Run,
     _commit,
+    _drop,
     _gate,
     _no_tests,
     _unknown,
@@ -136,6 +137,28 @@ def test_the_promotion_pull_request_of_a_flagged_tree_gets_the_required_gate_fro
     lab.tick(1000)
     assert {post[0] for post in engine.poster.posts} == {head}
     assert engine.required() == [GATE]
+
+
+@pytest.mark.feature("lab-posts-gate-required")
+def test_a_promotion_without_its_delivery_file_is_refused_by_name_before_posting_the_main_gate(
+    engine: Engine, origin: Origin
+) -> None:
+    repo, main, _ = origin
+    graded = _drop(repo, "delivery.yaml")
+    lane = f"promotion/{graded}"
+    head = snapshot(repo, graded, main, lane)
+    lab, inbox = engine.start()
+    inbox.pending.append(engine.head(head, main, lane))
+    refusal = f"file://{repo} lacks lab inputs at {head}: delivery.yaml"
+    actions = lab.tick(1000)
+    assert f"cannot expand {head}: {refusal}" in actions
+    assert "exit status" not in "\n".join(actions)
+    [post] = engine.poster.posts
+    assert post[0] == head
+    assert post[1:4] == (scheduler.REQUIRED, "completed", "failure")
+    assert refusal in post[4].summary
+    assert "exit status" not in post[4].summary
+    assert engine.required() == []
 
 
 def _left_to_github(engine: Engine, head: str) -> dict[str, set[str]]:
