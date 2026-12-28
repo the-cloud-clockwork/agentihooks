@@ -20,7 +20,7 @@ from scripts.swarm import expert_lineage, operator_email, progress_email, store
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.store_double import StoreDouble
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("master-login-stop-told")]
+pytestmark = pytest.mark.unit
 
 NOW = 1_798_200_000.0
 HOUR_S = 3600
@@ -121,6 +121,7 @@ def seat(swarm: RedisStore, address: str, name: str, state: str = "working") -> 
 
 
 @pytest.mark.parametrize("result", [SIGNED_OUT, CAPTCHA])
+@pytest.mark.feature("master-login-stop-told")
 def test_a_renewal_only_a_person_can_finish_is_told_once_with_the_one_command(fleet: Fleet, result: str) -> None:
     for number in (1, 2, 3):
         fleet.stored(number)
@@ -141,6 +142,7 @@ def test_a_renewal_only_a_person_can_finish_is_told_once_with_the_one_command(fl
 @pytest.mark.parametrize(
     "result", ["signed in again", renewal.STARTED, "the browser authorization ended in timeout", "NONE"]
 )
+@pytest.mark.feature("master-login-stop-told")
 def test_nobody_is_told_while_a_renewal_works_or_can_still_work(fleet: Fleet, result: str) -> None:
     fleet.stored(3)
     if result != "NONE":
@@ -149,6 +151,7 @@ def test_nobody_is_told_while_a_renewal_works_or_can_still_work(fleet: Fleet, re
     assert (fleet.mails(), fleet.items()) == ([], [])
 
 
+@pytest.mark.feature("master-login-stop-told")
 def test_a_later_try_hides_no_stop_and_a_new_sign_in_ends_it(fleet: Fleet) -> None:
     fleet.stored(3)
     fleet.tried(3, SIGNED_OUT)
@@ -166,6 +169,7 @@ def test_a_later_try_hides_no_stop_and_a_new_sign_in_ends_it(fleet: Fleet) -> No
     assert len(fleet.mails()) == len(fleet.items()) == 2
 
 
+@pytest.mark.feature("master-login-stop-told")
 def test_a_login_another_machine_signed_in_is_stopped_nowhere(fleet: Fleet) -> None:
     fleet.stored(3)
     fleet.tried(3, SIGNED_OUT)
@@ -180,6 +184,7 @@ def test_a_login_another_machine_signed_in_is_stopped_nowhere(fleet: Fleet) -> N
     assert "0 stopped" in fleet.line() and len(fleet.mails()) == 1
 
 
+@pytest.mark.feature("master-login-stop-told")
 def test_a_mail_that_was_refused_goes_out_at_the_next_check(fleet: Fleet, capsys: pytest.CaptureFixture[str]) -> None:
     fleet.mail.side_effect = ["email failed: offline", "", ""]
     fleet.stored(3)
@@ -191,6 +196,7 @@ def test_a_mail_that_was_refused_goes_out_at_the_next_check(fleet: Fleet, capsys
     assert "offline" in capsys.readouterr().err
 
 
+@pytest.mark.feature("master-login-stop-told")
 def test_an_item_that_was_not_taken_is_sent_at_the_next_check(fleet: Fleet, monkeypatch: pytest.MonkeyPatch) -> None:
     real = InboxStore.send
     monkeypatch.setattr(InboxStore, "send", Mock(side_effect=InboxError("offline")))
@@ -202,6 +208,7 @@ def test_an_item_that_was_not_taken_is_sent_at_the_next_check(fleet: Fleet, monk
     assert len(fleet.items()) == len(fleet.mails()) == 1
 
 
+@pytest.mark.feature("master-login-stop-told")
 def test_master_two_is_told_as_well_while_the_front_door_seat_is_empty(fleet: Fleet) -> None:
     swarm = RedisStore(fleet.redis)
     seat(swarm, SECOND, "sw-master-2")
@@ -218,6 +225,7 @@ def test_master_two_is_told_as_well_while_the_front_door_seat_is_empty(fleet: Fl
     assert any("slot 2" in text for text in fleet.items())
 
 
+@pytest.mark.feature("master-login-stop-told")
 def test_a_running_expert_is_told_only_when_its_mission_is_the_logins(fleet: Fleet) -> None:
     swarm = RedisStore(fleet.redis)
     titles = ("The hives come back by themselves", "The claude ai logins never expire unseen")
@@ -238,6 +246,7 @@ def _burn(fleet: Fleet, number: int, start: float, each_hour: float, hours: int 
         fleet.later()
 
 
+@pytest.mark.feature("master-login-stop-told")
 def test_the_last_login_with_less_than_a_day_of_room_is_told_once_as_critical(fleet: Fleet) -> None:
     fleet.stored(1)
     fleet.stored(2)
@@ -252,6 +261,7 @@ def test_the_last_login_with_less_than_a_day_of_room_is_told_once_as_critical(fl
     assert not FORBIDDEN.search(mail)
 
 
+@pytest.mark.feature("master-login-stop-told")
 def test_a_critical_notice_names_the_stopped_login_that_would_help(fleet: Fleet) -> None:
     fleet.stored(1)
     fleet.stored(3, access="")
@@ -264,6 +274,7 @@ def test_a_critical_notice_names_the_stopped_login_that_would_help(fleet: Fleet)
 
 
 @pytest.mark.parametrize(("spare", "each_hour"), [(10.0, 3.0), (99.0, 1.0), (99.0, 0.0)])
+@pytest.mark.feature("master-login-stop-told")
 def test_no_critical_notice_with_a_spare_login_or_a_day_of_room(fleet: Fleet, spare: float, each_hour: float) -> None:
     fleet.stored(1)
     fleet.stored(2)
@@ -273,6 +284,7 @@ def test_no_critical_notice_with_a_spare_login_or_a_day_of_room(fleet: Fleet, sp
     assert (fleet.mails(), fleet.items()) == ([], [])
 
 
+@pytest.mark.feature("master-login-stop-told")
 def test_a_spare_login_on_another_machine_counts(fleet: Fleet) -> None:
     fleet.stored(2)
     login_notices.check()
@@ -287,6 +299,7 @@ def test_a_spare_login_on_another_machine_counts(fleet: Fleet) -> None:
     assert len(fleet.mails()) == 1
 
 
+@pytest.mark.feature("master-login-stop-told")
 def test_a_critical_episode_ends_with_a_login_that_has_room_and_the_next_one_is_told(fleet: Fleet) -> None:
     fleet.stored(1)
     fleet.stored(2)
@@ -298,6 +311,7 @@ def test_a_critical_episode_ends_with_a_login_that_has_room_and_the_next_one_is_
     assert len(fleet.mails()) == len(fleet.items()) == 2
 
 
+@pytest.mark.feature("master-login-stop-told")
 def test_two_machines_that_see_the_same_send_one_mail(fleet: Fleet) -> None:
     for machine in ("workstation", "other"):
         fleet.move(machine)
@@ -307,6 +321,7 @@ def test_two_machines_that_see_the_same_send_one_mail(fleet: Fleet) -> None:
     assert len(fleet.mails()) == len(fleet.items()) == 1
 
 
+@pytest.mark.feature("master-login-stop-told")
 def test_a_store_that_is_silent_fails_no_check_and_no_mail_is_lost(
     fleet: Fleet, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -321,6 +336,7 @@ def test_a_store_that_is_silent_fails_no_check_and_no_mail_is_lost(
     assert len(fleet.mails()) == 1
 
 
+@pytest.mark.feature("master-login-stop-told")
 def test_a_hive_member_leaves_the_telling_to_the_others(fleet: Fleet, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("scripts.hive.scope.member", lambda environ=None: "hive-1")
     fleet.stored(3)
@@ -329,6 +345,7 @@ def test_a_hive_member_leaves_the_telling_to_the_others(fleet: Fleet, monkeypatc
     assert (fleet.mails(), fleet.items()) == ([], [])
 
 
+@pytest.mark.feature("master-login-stop-told")
 def test_the_count_line_stands_when_all_are_good_and_names_each_stopped_login(fleet: Fleet) -> None:
     assert "no machine" in fleet.line()
     for number in (1, 2, 3):
@@ -347,6 +364,7 @@ def test_the_count_line_stands_when_all_are_good_and_names_each_stopped_login(fl
     assert not FORBIDDEN.search(said)
 
 
+@pytest.mark.feature("master-login-stop-told")
 def test_the_progress_mail_command_prints_the_line(fleet: Fleet, capsys: pytest.CaptureFixture[str]) -> None:
     fleet.stored(1)
     login_notices.check()
@@ -355,6 +373,7 @@ def test_the_progress_mail_command_prints_the_line(fleet: Fleet, capsys: pytest.
 
 
 @pytest.mark.parametrize(("result", "told"), [(SIGNED_OUT, 1), (CAPTCHA, 1), ("NONE", 0)])
+@pytest.mark.feature("master-login-stop-told")
 def test_the_clock_tells_at_the_end_of_its_own_renewal(
     fleet: Fleet, monkeypatch: pytest.MonkeyPatch, result: str, told: int
 ) -> None:
@@ -372,6 +391,7 @@ def test_the_clock_tells_at_the_end_of_its_own_renewal(
     assert len(fleet.mails()) == len(fleet.items()) == told
 
 
+@pytest.mark.feature("master-login-stop-told")
 def test_a_renewal_an_agent_asked_for_is_told_as_well(fleet: Fleet, monkeypatch: pytest.MonkeyPatch) -> None:
     def renew(number: int, environ: Mapping[str, str], sign_in: renewal.SignIn) -> str:
         fleet.tried(number, CAPTCHA)
@@ -383,6 +403,7 @@ def test_a_renewal_an_agent_asked_for_is_told_as_well(fleet: Fleet, monkeypatch:
     assert len(fleet.mails()) == len(fleet.items()) == 1
 
 
+@pytest.mark.feature("master-login-stop-told")
 def test_the_hourly_check_starts_the_clock_first_and_then_tells(fleet: Fleet, monkeypatch: pytest.MonkeyPatch) -> None:
     order: list[str] = []
 
@@ -396,5 +417,6 @@ def test_the_hourly_check_starts_the_clock_first_and_then_tells(fleet: Fleet, mo
     assert order == ["warned", "started", "told"]
 
 
+@pytest.mark.feature("master-login-stop-told")
 def test_both_notices_use_the_login_mail_that_exists() -> None:
     assert getattr(master_login_chain, "SUBJECT", "") == SUBJECT
