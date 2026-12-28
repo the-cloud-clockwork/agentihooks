@@ -639,7 +639,7 @@ def handle(handler: object, services: Services) -> None:
     except APIError as exc:
         status, result = exc.status, exc.envelope()
     except TaskUpdateRefusal as exc:
-        status, result = 409, APIError(409, "operation_refused", str(exc)).envelope()
+        status, result = 409, APIError(409, "operation_refused", f"{exc}; held by {exc.holder}").envelope()
     except (OSError, ValueError):
         logging.getLogger(__name__).exception("Ledger API storage failure")
         status, result = 500, APIError(500, "storage_error", "Resource could not be read or written").envelope()
