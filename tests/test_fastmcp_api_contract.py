@@ -136,7 +136,8 @@ def _lacks(dotted: str, arguments: Sequence[str]) -> list[str]:
         return [dotted]
     if not arguments:
         return []
-    taken = getattr(found, "model_fields", None) or inspect.signature(found).parameters
+    called = found.__init__ if inspect.isclass(found) else found
+    taken = getattr(found, "model_fields", None) or inspect.signature(called).parameters
     return [name for name in arguments if name not in taken]
 
 
