@@ -4,12 +4,13 @@ The base the measure finds leaves out what the keeper's own process holds before
 run to run, so the keeper's base may stand up to sixteen times above it.
 
 The repair runs in a process of its own and its need is the growth of the most that process held. Tracing every
-allocation found the same, 31 MiB against 30 to 35 for 40 thousand keys, and took 28 to 33 seconds against 5 to 6.
+allocation found the same at 40 thousand keys, the larger size until 28 December 2026: 31 MiB against 30 to 35, in 28
+to 33 seconds against 5 to 6.
 
-The sizes lie far enough apart that one run of each holds the slope: over 90 pairings of runs on 28 December 2026 a
-larger size of 40 thousand keys gave 1339 to 1776 bytes a key against the 1800 the keeper counts, and 1474 to 1904 a
-record of a stream with a history against 2400; 80 thousand gave 1255 to 1417 a key and 1411 to 1650 a record. The
-time grows with the keys and the copies and little with what the stream lacks, an eighth here with two copies, which
+The sizes lie far enough apart that one run of each holds the slope. Over 90 pairings of runs on that day the former
+larger size gave 1339 to 1776 bytes a key against the 1800 the keeper counts, and 1474 to 1904 a record of a stream
+with a history against 2400; the 80 thousand used now gave 1255 to 1417 a key and 1411 to 1650 a record. The time
+grows with the keys and the copies and little with what the stream lacks, an eighth here with two copies, which
 changes neither the lists the keeper holds nor how many lone servers run at once."""
 
 import asyncio
