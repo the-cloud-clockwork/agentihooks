@@ -2419,3 +2419,14 @@ def test_the_bound_thread_check_fails_when_the_listener_filter_is_removed() -> N
 
     with patch.object(Pump, "start", unfiltered):
         assert not fresh_proof.CHECKS["codex-pump-bound-thread"]()
+
+
+@pytest.mark.feature("shared-units-untouched-from-worktree")
+def test_the_hive_install_check_fails_once_a_worktree_writes_the_services_or_a_main_checkout_does_not() -> None:
+    from scripts.swarm import timer
+
+    check = fresh_proof.CHECKS["hive-install-from-worktree"]
+    assert check()
+    for refusal in ("", "refused"):
+        with patch.object(timer, "worktree_run", return_value=refusal):
+            assert not check()
