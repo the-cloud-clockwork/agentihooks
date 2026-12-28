@@ -2,6 +2,7 @@ from collections.abc import Callable
 
 import pytest
 
+from scripts.feature_checks import codex_idle_look
 from scripts.inbox.codex import Pump
 from scripts.inbox.dispatch import Dispatcher
 from scripts.inbox.look import Look
@@ -10,7 +11,7 @@ from scripts.swarm import fresh_proof
 
 def registered() -> Callable[[], bool]:
     check = fresh_proof.CHECKS.get("codex-idle-look")
-    assert check is not None
+    assert check is codex_idle_look.asks_once
     return check
 
 
