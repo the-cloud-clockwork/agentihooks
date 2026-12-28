@@ -137,8 +137,8 @@ def test_a_job_that_moved_is_read_again_at_its_new_place(clock: Clock) -> None:
     names = jobs.enqueue([unit("a"), unit("b")], "head", {}, rank=3)
     slow = jobs.waiting()
     assert next(slow)[0] == names[0]
-    jobs.enqueue([unit("b")], "head", {}, rank=1)
-    assert [(job.id, job.rank) for _, read in jobs.waiting() if (job := read())] == [(names[1], 1), (names[0], 3)]
+    jobs.enqueue([unit("b")], "head", {}, rank=0)
+    assert [(job.id, job.rank) for _, read in jobs.waiting() if (job := read())] == [(names[1], 0), (names[0], 3)]
     assert jobs.asked == {names[0]: 1, names[1]: 2}
 
 
