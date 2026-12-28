@@ -79,7 +79,7 @@ def test_ending_removes_only_hub_readers_and_restart_replays_pending_events(
             assert [delivery.event.id for delivery in first] == ["acknowledged"]
             first[0].ack()
             acknowledged = information(hub, "ending")
-            assert acknowledged is not None
+            assert acknowledged is not None and acknowledged.ack_floor is not None
             assert acknowledged.ack_floor.stream_seq == 1
             publish(old, "ending", "pending")
             for delivery in outsider.fetch(10, 2000):
@@ -120,6 +120,7 @@ def test_eligible_readers_keep_their_cursor_when_another_swarm_ends(signer: Any,
             reader.fetch(10, 2000)
             kept = information(hub, "kept")
             assert kept is not None
+            assert kept.ack_floor is not None and before.ack_floor is not None
             assert kept.created == before.created
             assert kept.ack_floor.stream_seq == before.ack_floor.stream_seq == 1
         publish(old, "kept", "after")
@@ -202,3 +203,26 @@ def test_unknown_record_reads_remove_no_readers(signer: Any, unknown: str) -> No
             assert after is not None
             assert after.created == before.created
             assert after.num_ack_pending == 1
+
+
+@pytest.mark.feature("hub-readers-running-swarms")
+def test_a_hub_that_missed_the_end_recovers_its_idle_reader_after_another_hub_retires_it(signer: Any) -> None:
+    states = {"kept": "running"}
+    with closing(started(signer)) as old:
+        publish(old, "kept", "before")
+        with closing(started(signer)) as first, closing(started(signer)) as second:
+            selected(first, states)
+            reader = first.events.consumer(DURABLE, TOPIC, POLICY)
+            for delivery in reader.fetch(10, 2000):
+                delivery.ack()
+            publish(old, "kept", "pending")
+            assert [delivery.event.id for delivery in reader.fetch(10, 2000)] == ["pending"]
+            states["kept"] = "stopped"
+            selected(second, states)
+            second.open_swarms(20)
+            assert information(second, "kept") is None
+            states["kept"] = "running"
+            assert reader.fetch(10, 2000) == []
+            again = reader.fetch(10, 2000)
+            assert [delivery.event.id for delivery in again] == ["pending"]
+            again[0].ack()

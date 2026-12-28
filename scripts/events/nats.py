@@ -451,9 +451,17 @@ class NatsConsumer:
         self._swarm = swarm
         self._credentials = credentials
         self.created: int | None = None
+        self.recover: Callable[[], object] | None = None
+        self._next_recovery = 0.0
 
     def fetch(self, batch: int, timeout_ms: int) -> list[NatsDelivery]:
-        return self._loop.run(self._fetch(batch, timeout_ms))
+        deliveries = self._loop.run(self._fetch(batch, timeout_ms))
+        if deliveries:
+            self._next_recovery = 0.0
+        elif self.recover is not None and time.monotonic() >= self._next_recovery:
+            self._next_recovery = time.monotonic() + 60.0
+            self.recover()
+        return deliveries
 
     def delivered(self) -> int:
         """The last stream sequence the consumer delivered; every message still stored up to it was taken once."""
@@ -637,6 +645,8 @@ class NatsEventLog:
                 self._loop, subscription, self._js, policy, f"events.{durable}", self._swarm, self._credentials
             )
             consumer.created = created
+            if self._readers is not None:
+                consumer.recover = functools.partial(self.consumer, durable, subject, policy)
             self._consumers[(durable, subject)] = consumer
             return consumer
 
@@ -1094,7 +1104,10 @@ class NatsBus:
         from .nats_scope import NatsScopedBus
 
         try:
-            view.set_result(NatsScopedBus(self, swarm))
+            opened = NatsScopedBus(self, swarm)
+            if self._readers is not None:
+                opened.select_readers(self._readers)
+            view.set_result(opened)
         except BaseException as error:
             view.set_exception(error)
 
@@ -1138,7 +1151,7 @@ class NatsBus:
         return ScopedStateStore(self, swarm, bucket) if self._config.scoped else self.state(bucket)
 
     def select_swarms(self, source: Callable[[list[str]], Mapping[str, str | None]], durables: tuple[str, ...]) -> None:
-        self._readers = Readers(self, source, durables)
+        self._readers = Readers(self._loop.run, self._js, self.state("hub-versions"), source, durables)
 
     def _selected(self, swarms: list[str]) -> list[str]:
         if self._readers is None:

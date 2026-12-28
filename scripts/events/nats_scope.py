@@ -17,6 +17,7 @@ from .subjects import PREFIX, STOPS, in_swarm, stream_name, subject
 
 if TYPE_CHECKING:
     from .nats import NatsBus
+    from .nats_readers import Readers
 
 
 async def discover_swarms(js: JetStreamContext) -> list[str]:
@@ -95,7 +96,7 @@ class NatsScopedBus:
             swarm,
             root._config.credentials,
         )
-        events.select_readers(root._readers)
+        self._event_log = events
         self.events = ScopedLog(events, swarm, "events")
         self.dead = ScopedLog(
             NatsEventLog(
@@ -111,6 +112,9 @@ class NatsScopedBus:
             "dead",
         )
         self.lab_heads = root.lab_heads
+
+    def select_readers(self, readers: "Readers") -> None:
+        self._event_log.select_readers(readers)
 
     def for_swarm(self, swarm: str) -> "NatsScopedBus":
         if swarm != self._swarm:

@@ -1,7 +1,6 @@
 import threading
 from collections.abc import Callable
 from time import monotonic
-from typing import Any, cast
 
 from scripts.events.nats import NatsBus
 from scripts.hub.registry import Registry, durable
@@ -19,7 +18,7 @@ class States:
         with self._lock:
             if monotonic() >= self._until or any(swarm not in self._states for swarm in swarms):
                 source = self._source()
-                with cast(Any, source.redis).pipeline(transaction=False) as batch:
+                with source.redis.pipeline(transaction=False) as batch:
                     for swarm in swarms:
                         batch.hget(source.key(swarm, "config"), "state")
                     values = batch.execute()

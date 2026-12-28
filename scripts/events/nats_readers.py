@@ -1,18 +1,16 @@
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Coroutine, Generator, Mapping
 from contextlib import contextmanager
-from typing import TYPE_CHECKING
+from typing import Any
 
+from nats.js import JetStreamContext
 from nats.js.api import ConsumerInfo
 from nats.js.errors import NotFoundError
 
 from .bus import NoStream, StateConflict, StateStore
 from .resource_names import legacy_stream_name
 from .subjects import consumer_name, stream_name
-
-if TYPE_CHECKING:
-    from .nats import NatsBus
 
 MISSING_MS = 3_600_000
 
@@ -24,12 +22,14 @@ def wall_ms() -> int:
 class Readers:
     def __init__(
         self,
-        bus: "NatsBus",
+        run: Callable[[Coroutine[Any, Any, Any]], Any],
+        js: JetStreamContext,
+        positions: StateStore,
         source: Callable[[list[str]], Mapping[str, str | None]],
         durables: tuple[str, ...],
     ) -> None:
-        self._bus, self._source, self._durables = bus, source, frozenset(durables)
-        self._positions = bus.state("hub-versions")
+        self._run, self._js, self._positions = run, js, positions
+        self._source, self._durables = source, frozenset(durables)
         self._active: set[str] = set()
         self._retired: set[str] = set()
         self._missing: dict[str, int] = {}
@@ -49,8 +49,9 @@ class Readers:
                 if state is not None:
                     if swarm not in self._known or swarm in self._missing:
                         key = f"reader-missing.{swarm.encode().hex()}"
-                        if self._positions.get(key) is not None:
-                            self._positions.delete(key)
+                        saved = self._positions.get(key)
+                        if saved is not None:
+                            self._positions.delete(key, saved.revision)
                         self._missing.pop(swarm, None)
                         self._known.add(swarm)
                     ended = state in {"stopped", "drained"}
@@ -67,7 +68,7 @@ class Readers:
             return [swarm for swarm in swarms if swarm in active]
 
     @contextmanager
-    def binding(self, swarm: str | None) -> Iterator[None]:
+    def binding(self, swarm: str | None) -> Generator[None, None, None]:
         with self._lock:
             if swarm is not None and swarm not in self._active:
                 raise NoStream(f"hub readers of swarm {swarm!r} are closed")
@@ -101,21 +102,23 @@ class Readers:
         raise StateConflict(f"reader checkpoint {key!r} remained busy")
 
     def _retire(self, swarm: str) -> None:
-        from .nats_names import existing_stream
+        from .nats_names import LEGACY_CONSUMER, existing_stream
 
-        raw = self._bus
-        stream = raw._loop.run(
-            existing_stream(raw._js, stream_name(swarm, "EVENTS"), legacy_stream_name(swarm, "EVENTS"))
-        )
+        stream = self._run(existing_stream(self._js, stream_name(swarm, "EVENTS"), legacy_stream_name(swarm, "EVENTS")))
         for durable in self._durables:
-            for name in {durable, consumer_name(durable)}:
+            names = {consumer_name(durable)}
+            if LEGACY_CONSUMER.fullmatch(durable):
+                names.add(durable)
+            for name in names:
                 info: ConsumerInfo
                 try:
-                    info = raw._loop.run(raw._js.consumer_info(stream, name))
+                    info = self._run(self._js.consumer_info(stream, name))
                 except NotFoundError:
                     continue
+                if info.ack_floor is None:
+                    raise RuntimeError(f"reader {name!r} has no acknowledged floor; cleanup is withheld")
                 self._save(self._key(stream, durable), info.ack_floor.stream_seq)
                 try:
-                    raw._loop.run(raw._js.delete_consumer(stream, name))
+                    self._run(self._js.delete_consumer(stream, name))
                 except NotFoundError:
                     continue

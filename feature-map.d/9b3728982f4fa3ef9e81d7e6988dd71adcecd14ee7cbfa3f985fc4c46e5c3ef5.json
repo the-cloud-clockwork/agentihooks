@@ -12,6 +12,7 @@
     "tests/events/test_nats_hub_readers.py::test_missing_records_need_two_reads_an_hour_apart_across_hub_restarts",
     "tests/events/test_nats_hub_readers.py::test_unknown_record_reads_remove_no_readers",
     "tests/hub/test_reader_states.py::test_hub_reader_states_are_batched_and_new_swarms_refresh_the_batch",
-    "tests/hub/test_reader_states.py::test_hub_reader_configuration_uses_registered_durable_names"
+    "tests/hub/test_reader_states.py::test_hub_reader_configuration_uses_registered_durable_names",
+    "tests/events/test_nats_hub_readers.py::test_a_hub_that_missed_the_end_recovers_its_idle_reader_after_another_hub_retires_it"
   ]
 }
