@@ -37,14 +37,14 @@ def test_settle_runs_after_the_lane_only_when_its_required_steps_finished(
     with pool.running(critical_s=60.0, reserves={}) as current:
 
         def finish(ctx: Context) -> Result:
-            current.critical = Deadline.after(-1.0)
+            current.critical.expires_at = 0.0
             if pass_ended:
                 deadline.expires_at = 0.0
             return Result()
 
         monkeypatch.setitem(dispatch.__dict__, "run", finish)
         if dropped:
-            current.critical = Deadline.after(-1.0)
+            current.critical.expires_at = 0.0
         first = engine.run_graph((*needs, dispatch, settle), Context(View(), deadline), finished=later.append)
     records = {row.name: row for rows in (first, *later) for row in rows}
     assert records[dispatch.name].outcome == engine.OK
@@ -74,7 +74,8 @@ def test_settle_stays_off_when_a_required_step_is_cut(monkeypatch: pytest.Monkey
     monkeypatch.setitem(reap.__dict__, "run", holds)
     try:
         with pool.running(critical_s=60.0, reserves={}) as current:
-            current.critical = Deadline(60.0, lambda: now[0])
+            current.critical.expires_at = 60.0
+            current.critical.clock = lambda: now[0]
 
             def finish(ctx: Context) -> Result:
                 assert running.wait(10.0)
