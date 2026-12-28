@@ -334,6 +334,8 @@ def test_a_command_on_another_python_is_judged_by_its_own(checkout: Path, tmp_pa
         assert tool_deps.command_is_current(checkout) is not needed, marker
 
     project.write_text(declared)
+    (tool / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    assert tool_deps.command_is_current(checkout) is False
     (tool / "pyvenv.cfg").unlink()
     assert tool_deps.command_is_current(checkout) is False
 
