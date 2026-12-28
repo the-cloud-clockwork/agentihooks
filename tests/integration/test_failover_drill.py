@@ -295,7 +295,7 @@ class World:
     def host(self, host: str, action: str) -> dict[str, Any]:
         masters = [{"seat": seat, "name": f"{seat} on {host}"} for seat in ("master", "master-2")]
         lease = {"dispatch_token": "new", "current_token": "new", "holder": host, "seat": "master@proof-failover"}
-        token = {**lease, "masters": masters}
+        token = {**lease, "masters": masters, "due_wait": 0.0}
         replies: dict[str, dict[str, Any]] = {
             "seed": {"lease_seconds": 30},
             "ready": {"holder": {"pid": 7}},
@@ -432,6 +432,7 @@ def test_each_scenario_takes_its_own_steps_and_keeps_what_it_saw(docker: Docker,
     steps, phases = STEPS[scenario]
     assert world.trace() == [*STARTED, *steps]
     assert observed.pop("phases") == pytest.approx(phases)
+    assert observed.pop("due_waits") == [0.0] * len(phases)
     target = "fallback" if scenario == "fallback" else "vm"
     recovery = {"drain": "resume", "scheduler-death": "dispatch"}.get(scenario, "recover")
     assert observed == {
@@ -511,6 +512,7 @@ def test_evidence_passes_only_what_the_hosts_answered(docker: Docker, clock: Clo
         "received": world.host("vm", "receive"),
         "seeded": {"lease_seconds": 30},
         "phases": [2.0, 7.0, 3.0],
+        "due_waits": [0.0, 0.0, 0.0],
         "drain": {"drain": 1},
         "return": {"return": 1},
         "death": {"death": 1},
@@ -523,6 +525,7 @@ def test_evidence_passes_only_what_the_hosts_answered(docker: Docker, clock: Clo
         "launch_seconds": 45,
         "elapsed": 7.0,
         "phases": [2.0, 7.0, 3.0],
+        "due_waits": [0.0, 0.0, 0.0],
         "rows": expected_rows(world, "vm"),
         "drain": {"drain": 1},
         "return": {"return": 1},
@@ -584,6 +587,38 @@ def test_a_recovery_over_its_budget_names_its_time_and_every_step(docker: Docker
         drill.Drill("net", "image", 3).run("drain")
     assert str(refused.value).startswith("recovery exceeded budget; phases 85.0s; steps workstation seed 1.0s, ")
     assert "vm drain 1.0s, workstation graceful 1.0s, vm resume 81.0s, vm receive 1.0s" in str(refused.value)
+
+
+def second_recovery(docker: Docker, clock: Clock, seconds: float, due_wait: float) -> None:
+    world = World(docker, clock)
+
+    def answer(args: tuple[str, ...]) -> str:
+        found = world.answer(args)
+        if args[-1] != "recover" or "fallback" not in args:
+            return found
+        clock.sleep(seconds)
+        return json.dumps({**json.loads(found), "due_wait": due_wait})
+
+    docker.answer = answer
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_a_wait_for_the_due_minute_is_no_recovery_time(docker: Docker, clock: Clock) -> None:
+    second_recovery(docker, clock, 74, 55.5)
+    result = drill.Drill("net", "image", 3).run("fallback")
+    assert result["phases"] == pytest.approx([6.2, 78.2])
+    assert result["due_waits"] == [0.0, 55.5]
+    assert result["elapsed"] == pytest.approx(22.7)
+    assert result["grade"]["budget"] == 75.0
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_a_recovery_that_is_slow_by_itself_still_fails(docker: Docker, clock: Clock) -> None:
+    second_recovery(docker, clock, 130, 55)
+    with pytest.raises(EvidenceError) as refused:
+        drill.Drill("net", "image", 3).run("fallback")
+    assert str(refused.value).startswith("recovery exceeded budget; phases 6.2s, 134.2s; steps workstation seed 1.0s, ")
+    assert str(refused.value).endswith("; waited for a due minute 0.0s, 55.0s; counted 79.2s")
 
 
 class Subject:
