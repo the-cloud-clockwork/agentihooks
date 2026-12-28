@@ -108,6 +108,7 @@ def record(
     tasks: list,
     environ: Mapping[str, str] = os.environ,
     ready: Callable[[dict], bool] | None = None,
+    *,
     compute: Callable[..., dict] | None = None,
 ) -> dict:
     config = settings(environ)
