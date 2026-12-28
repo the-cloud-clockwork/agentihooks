@@ -23,6 +23,6 @@
     "tests/deployment/test_hive_image_users.py::test_a_masters_container_ends_when_the_hold_of_its_ports_ends",
     "tests/deployment/test_hive_image_users.py::test_a_start_as_the_worker_user_asks_nobody_who_holds_a_port",
     "tests/deployment/test_worker_hive_image.py::test_kind_proof_starts_a_masters_container_beside_a_worker_that_took_its_port_first",
-    "tests/deployment/test_worker_hive_image.py::test_kind_proof_asks_a_worker_for_the_port_of_a_masters_server_that_was_stopped"
+    "tests/deployment/test_worker_hive_image.py::test_kind_proof_asks_a_worker_for_the_port_of_a_masters_server_that_died"
   ]
 }

@@ -5546,6 +5546,11 @@ listens on it. A listener outside the container stops the container start, `agen
 `port <port> is held by user <id> outside this container`. The container start asks the same for `HIVE_SSH_PORT` before
 sshd comes up.
 
+The start script then keeps both server ports bound for the whole life of the container, on `127.0.0.1` and `::1`, with a
+process that never listens. The servers listen beside it, which the kernel allows to the same user alone, so no other
+container can take a port while a server is down or restarts. The container ends when that process ends. sshd binds its
+port itself; its host key shows a client any other server there.
+
 A hive that runs workers, a workstation and a plain install ask for no secret and never ask who holds a port.
 
 ### Master services on a worker hive

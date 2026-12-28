@@ -59,6 +59,9 @@ def main(argv: list[str] | None = None) -> None:
     config = backend_config(args)
     tools = asyncio.run(probe_tools(config))
     app = build_app(Pool(config), tools, local_secret.configured())
+    if sockets := local_secret.sockets(args.host, args.port):
+        uvicorn.Server(uvicorn.Config(app, log_level="warning")).run(sockets=sockets)
+        return
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 

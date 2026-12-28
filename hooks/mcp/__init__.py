@@ -163,8 +163,9 @@ def serve() -> None:
     finally:
         gc.enable()
     guards = local_secret.guards(local_secret.configured())
-    guarded = {"middleware": guards} if guards else {}
-    mcp.run(transport=transport, show_banner=False, **network_settings(transport), **guarded)
+    network = network_settings(transport)
+    guarded = {"middleware": guards, "sockets": local_secret.sockets(network["host"], network["port"])}
+    mcp.run(transport=transport, show_banner=False, **network, **(guarded if guards else {}))
 
 
 def _resolve_categories() -> list[str]:

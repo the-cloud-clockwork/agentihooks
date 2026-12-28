@@ -389,6 +389,46 @@ PY
 masters_use_their_servers hive-masters
 worker_is_refused hive-masters worker 2222 '8644 8645'
 echo 'a worker beside the masters container got no answer from its servers, and the masters home used both through its own entries' | tee -a "$out/masters.txt"
+a_dead_server_leaves_no_port() {
+kubectl exec -i "$1" -c masters -- python3 - <<'PY'
+import os, signal
+from scripts import mcp_daemon
+
+pid = mcp_daemon.served_pid()
+assert pid, 'no server of the masters home runs'
+os.kill(pid, signal.SIGKILL)
+PY
+kubectl exec -i "$1" -c "$2" -- python3 - <<'PY'
+import errno, itertools, os, socket, time
+
+assert os.getuid() == 10001
+for _ in range(50):
+    try:
+        socket.create_connection(('127.0.0.1', 8644), 1).close()
+    except ConnectionRefusedError:
+        break
+    time.sleep(0.1)
+else:
+    raise SystemExit('the killed server still answers')
+addresses = [(socket.AF_INET, '127.0.0.1'), (socket.AF_INET, '0.0.0.0'), (socket.AF_INET6, '::1'), (socket.AF_INET6, '::')]
+options = [(), (socket.SO_REUSEADDR,), (socket.SO_REUSEPORT,), (socket.SO_REUSEADDR, socket.SO_REUSEPORT)]
+for (family, address), port, chosen in itertools.product(addresses, (8644, 8645), options):
+    with socket.socket(family) as own:
+        for option in chosen:
+            own.setsockopt(socket.SOL_SOCKET, option, 1)
+        try:
+            own.bind((address, port))
+        except OSError as refused:
+            absent = address == '::1' and refused.errno == errno.EADDRNOTAVAIL
+            assert absent or refused.errno == errno.EADDRINUSE, refused
+        else:
+            raise SystemExit(f'the worker took port {port} at {address} with {chosen}')
+print('the worker could take neither port of the masters container while its server was dead')
+PY
+kubectl exec "$1" -c masters -- agentihooks mcp start < /dev/null
+}
+a_dead_server_leaves_no_port hive-masters worker
+echo 'a worker could not take the port of a masters server that was killed, and the server came back on it' | tee -a "$out/masters.txt"
 kubectl apply -f - <<EOF
 apiVersion: v1
 kind: Pod
