@@ -3,6 +3,7 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks import prepare_continued_hints
 from scripts.swarm import fresh_proof, publish
 
 pytestmark = pytest.mark.unit
@@ -12,6 +13,7 @@ pytestmark = pytest.mark.unit
 def test_the_registered_check_passes() -> None:
     check = fresh_proof.CHECKS.get("prepare-continued-hints")
     assert check is not None
+    assert check is prepare_continued_hints.judged
     assert check()
 
 
