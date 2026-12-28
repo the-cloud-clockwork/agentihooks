@@ -14,7 +14,6 @@
     "tests/swarm_ledger/test_alert_expiry_narrow_write.py::test_a_refused_lock_leaves_the_alert_to_the_next_pass",
     "tests/swarm_ledger/test_alert_expiry_narrow_write.py::test_an_alert_another_server_ended_before_the_lock_is_not_ended_again",
     "tests/swarm_ledger/test_alert_expiry_narrow_write.py::test_an_expiry_on_a_missing_ledger_names_it",
-    "tests/swarm_ledger/test_alert_expiry_narrow_write.py::test_an_expiry_publishes_only_a_published_ledger_it_wrote",
-    "tests/swarm_ledger/test_postgres_repository.py::test_a_narrow_expiry_on_postgres_stores_what_the_whole_write_stores"
+    "tests/swarm_ledger/test_alert_expiry_narrow_write.py::test_an_expiry_publishes_only_a_published_ledger_it_wrote"
   ]
 }
