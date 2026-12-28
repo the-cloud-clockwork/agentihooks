@@ -78,6 +78,7 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
     Every tool answers one JSON text and is registered with no output schema: older Claude Code refuses one.
     """
     from fastmcp import FastMCP
+    from fastmcp.server.transforms import PromptsAsTools, ResourcesAsTools
 
     from hooks.mcp.middleware.observability import middleware
     from scripts.mcp_serving import limits, visibility, watch
@@ -99,6 +100,8 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
             log("MCP build_server unknown category", {"category": category})
             continue
         importlib.import_module(CATEGORY_MODULES[category]).register(mcp)
+    mcp.add_transform(ResourcesAsTools(mcp))
+    mcp.add_transform(PromptsAsTools(mcp))
     _apply_allowed_tools_filter(mcp)
     mcp.add_transform(visibility.GuardedTools(_env_choice(ASK_VARIABLE)))
     mcp.add_transform(visibility.CallerVisibility())
