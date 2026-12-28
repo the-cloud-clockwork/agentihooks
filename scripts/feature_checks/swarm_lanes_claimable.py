@@ -43,5 +43,5 @@ def answers() -> bool:
     lanes = routes.row_lanes([(0, LATE)], [LATE], [{"id": "p1", "swarm_lane": 2}])
     allowed = {name: sets(name, seat) for name, (seat, _) in SETTERS.items()}
     return (
-        shares() == [8, 0, 2] and lanes == {"late": 2} and allowed == {name: may for name, (_, may) in SETTERS.items()}
+        shares() == [9, 0, 1] and lanes == {"late": 2} and allowed == {name: may for name, (_, may) in SETTERS.items()}
     )

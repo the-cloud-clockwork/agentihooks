@@ -2459,3 +2459,17 @@ def test_the_hive_install_check_fails_once_a_worktree_writes_the_services_or_a_m
     for refusal in ("", "refused"):
         with patch.object(timer, "worktree_run", return_value=refusal):
             assert not check()
+
+
+@pytest.mark.feature("kept-placing-steps-first-on-the-placement-worker")
+@pytest.mark.parametrize(("flag", "value"), [("kept", False), ("placing", False)])
+def test_the_placing_steps_check_fails_once_expert_seats_is_not_kept_or_not_placing(flag: str, value: bool) -> None:
+    from scripts.feature_checks.registered import placing_steps_kept
+    from scripts.tick import registry
+
+    expert = next(step for step in registry.steps() if step.name == "expert seats")
+    check = placing_steps_kept.check
+    assert fresh_proof.CHECKS["placing-steps-kept"] is check
+    assert check()
+    with patch.object(expert, flag, value):
+        assert not check()

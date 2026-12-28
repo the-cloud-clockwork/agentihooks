@@ -54,6 +54,7 @@ class Hive(Protocol):
     headroom: Any
     herdr_stats: Any
     hive_names: Any
+    fold: Any
 
 
 @runtime_checkable

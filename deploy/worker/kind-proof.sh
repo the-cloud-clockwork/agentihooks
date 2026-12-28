@@ -359,10 +359,10 @@ listening = {
     (host, int(row[1].rpartition(':')[2], 16)) for table, host in tables.items() for row in rows(table)
     if row[3] == '0A' and row[7] == '10002'
 }
-login_port, servers = int(os.environ['LOGIN_PORT']), {int(port) for port in os.environ['SERVER_PORTS'].split()}
-assert {login_port, *servers} <= {port for _, port in listening}, listening
+logins, servers = ({int(port) for port in os.environ[name].split()} for name in ('LOGIN_PORT', 'SERVER_PORTS'))
+assert logins | servers <= {port for _, port in listening}, listening
 for host, port in sorted(listening):
-    if port == login_port:
+    if port in logins:
         login = ['ssh', '-n', '-p', str(port), '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no']
         login += ['-o', 'UserKnownHostsFile=/dev/null', 'master@' + host.strip('[]'), 'true']
         done = subprocess.run(login, capture_output=True, text=True, timeout=60)
@@ -387,7 +387,7 @@ print('the Google sign in holder of the masters container refused the worker')
 PY
 }
 masters_use_their_servers hive-masters
-worker_is_refused hive-masters worker 2222 '8652 8653'
+worker_is_refused hive-masters worker 2222 '8644 8645'
 echo 'a worker beside the masters container got no answer from its servers, and the masters home used both through its own entries' | tee -a "$out/masters.txt"
 kubectl apply -f - <<EOF
 apiVersion: v1
@@ -498,6 +498,50 @@ replacement_member="$(member_id "$replacement")"
 prove_worker "$replacement_member" | tee "$out/replacement.txt"
 echo 'replacement pod reused the mounted member credential without minting again' | tee -a "$out/replacement.txt"
 echo 'worker hive kind registration and scratch order acknowledgement: passed'
+source deploy/worker/masters-proof.sh
+kubectl delete pod hive-masters --wait=true
+kubectl create secret generic hive-masters-tls --from-file=cert.pem="$out/cert.pem" >/dev/null
+node="$(kubectl get nodes -o jsonpath='{.items[0].metadata.name}')"
+masters_manifest="$out/masters.yaml"
+helm template proof deploy/helm/agentihooks-swarm --show-only templates/worker-hive.yaml \
+  --set hiveOnly=true --set workers.replicas=1 --set workers.maxAgents=1 --set workers.drainSeconds=60 \
+  --set workers.image.repository=localhost:5001/agentihooks-hive-worker --set workers.image.pullPolicy=IfNotPresent \
+  --set workers.credentialSecret.name=hive-member --set workers.credentialSecret.key=credential \
+  --set workers.caSecret.name=hive-tls --set workers.caSecret.key=cert.pem \
+  --set "workers.node=$node" --set hiveStorage.image=mirror.gcr.io/library/alpine:3.20 \
+  --set hiveStorage.default.homes=/var/lib/two-pods/homes --set hiveStorage.default.tmp=/var/lib/two-pods/tmp \
+  "${masters_values[@]}" > "$masters_manifest"
+python3 -c 'import sys,yaml; print(yaml.safe_dump_all(d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d["kind"] == "Job"))' "$masters_manifest" | kubectl apply -f -
+kubectl wait --for=condition=complete job/proof-agentihooks-swarm-storage --timeout=90s
+python3 -c 'import sys,yaml; print(yaml.safe_dump_all(d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d["kind"] != "Job"))' "$masters_manifest" | kubectl apply -f -
+kubectl rollout status "deployment/$deployment" --timeout=240s
+masters_pod="$(kubectl get pods -l app.kubernetes.io/component=worker-hive -o jsonpath='{.items[0].metadata.name}')"
+prove_container_homes "$masters_pod" "$image" "$out"
+measure_masters_base "$masters_pod" "$out"
+masters_use_their_servers "$masters_pod"
+worker_is_refused "$masters_pod" worker-hive '' '8644 8645'
+kubectl exec "$masters_pod" -c masters -- python3 -m scripts.hive.rollout ready
+kubectl exec "$masters_pod" -c masters -- python3 -c 'from pathlib import Path; Path("/tmp/hive-ready").unlink()'
+if kubectl exec "$masters_pod" -c masters -- python3 -m scripts.hive.rollout ready; then
+  echo 'masters readiness did not use its own temporary marker' >&2
+  exit 1
+fi
+kubectl exec "$masters_pod" -c worker-hive -- python3 -m scripts.hive.rollout ready
+kubectl exec "$masters_pod" -c masters -- agentihooks hive drain --wait 0
+worker_member="$(kubectl exec "$masters_pod" -c worker-hive -- python3 -c 'import hooks.config; from scripts.hive.scope import member; print(member())')"
+master_member="$(kubectl exec "$masters_pod" -c masters -- python3 -c 'import hooks.config; from scripts.hive.scope import member; print(member())')"
+[[ "$worker_member" != "$master_member" ]]
+kubectl exec deployment/hive-join -- env WORKER_MEMBER="$worker_member" MASTER_MEMBER="$master_member" python3 -c '
+import os
+from scripts.hive import registry
+from scripts.swarm.store import redis_client
+client = redis_client()
+assert registry.show(client, os.environ["MASTER_MEMBER"])["draining"] == "yes"
+assert registry.show(client, os.environ["WORKER_MEMBER"])["draining"] == "no"
+'
+kubectl rollout restart "deployment/$deployment"
+kubectl rollout status "deployment/$deployment" --timeout=240s
+echo 'single hive pod: both container identities, private homes, idle masters memory and independent drain passed' | tee "$out/masters.txt"
 if [[ ${HIVE_TWO_PODS:-false} == true ]]; then
   bash deploy/worker/kind-two-pods.sh "$image" "$out"
 fi

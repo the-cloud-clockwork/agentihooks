@@ -1,3 +1,4 @@
+import os
 import re
 import shutil
 import subprocess
@@ -13,8 +14,17 @@ BASELINE = Path(__file__).parent / "fixtures/hive-masters-off/worker-hive.yaml"
 pytestmark = [
     pytest.mark.unit,
     pytest.mark.feature("hive-masters-chart"),
-    pytest.mark.skipif(shutil.which("helm") is None, reason="Helm is required for chart rendering"),
 ]
+
+
+@pytest.fixture(autouse=True)
+def isolated_helm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    helm = shutil.which("helm")
+    assert helm is not None, "helm is required to prove the rendered chart"
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    shutil.copy2(helm, tools / "helm")
+    monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
 
 
 def values(members: int = 1, enabled: bool = True) -> dict[str, Any]:
@@ -83,6 +93,7 @@ def mounted_secrets(pod: dict[str, Any], container: dict[str, Any]) -> set[str]:
 
 @pytest.mark.parametrize("members", [1, 2])
 @pytest.mark.parametrize("explicit", [False, True])
+@pytest.mark.feature("hive-masters-chart")
 def test_masters_off_preserves_the_whole_original_render(tmp_path: Path, members: int, explicit: bool) -> None:
     config = values(members, enabled=False)
     if not explicit:
@@ -97,6 +108,7 @@ def test_masters_off_preserves_the_whole_original_render(tmp_path: Path, members
 
 
 @pytest.mark.parametrize("members", [1, 2])
+@pytest.mark.feature("hive-masters-chart")
 def test_masters_adds_an_isolated_unprivileged_container_and_keeps_worker_resources(members: int) -> None:
     config = values(members)
     docs = documents(config)
@@ -129,15 +141,30 @@ def test_masters_adds_an_isolated_unprivileged_container_and_keeps_worker_resour
     env = environment(masters)
     assert env["HIVE_READY_FILE"] == "/tmp/hive-ready"
     assert env["HIVE_SSH_PORT"] == "2223"
-    assert set(env["HIVE_MASTER_SERVICES"].split(",")) == {"openbao", "claude-login"}
+    assert set(env["HIVE_MASTER_SERVICES"].split()) == {"openbao", "claude-login"}
     assert any(port["containerPort"] == 2223 for port in masters["ports"])
     for side in ("requests", "limits"):
         memory = masters["resources"][side]["memory"]
         assert re.fullmatch(r"[0-9]+Mi", memory)
         assert int(memory[:-2]) >= 100 + 1700 // members
-    assert len([document for document in docs if document["kind"] in {"Deployment", "StatefulSet"}]) == 1
+    assert (
+        len(
+            [
+                document
+                for document in docs
+                if document["kind"] in {"Deployment", "StatefulSet"}
+                and document["metadata"]["labels"].get("app.kubernetes.io/component") == "worker-hive"
+            ]
+        )
+        == 1
+    )
     if members == 2:
-        budget = next(document for document in docs if document["kind"] == "PodDisruptionBudget")
+        budget = next(
+            document
+            for document in docs
+            if document["kind"] == "PodDisruptionBudget"
+            and document["metadata"]["labels"].get("app.kubernetes.io/component") == "worker-hive"
+        )
         assert budget["spec"]["minAvailable"] == 1
         assert hive(docs, members)["spec"]["updateStrategy"] == {"type": "RollingUpdate"}
 
@@ -154,6 +181,7 @@ def test_masters_adds_an_isolated_unprivileged_container_and_keeps_worker_resour
         ("github", "environment"),
     ],
 )
+@pytest.mark.feature("hive-masters-chart")
 def test_masters_refuses_every_secret_also_given_to_workers(worker_secret: str, master_source: str) -> None:
     config = values()
     worker = config["workers"]
@@ -197,6 +225,7 @@ def test_masters_requires_a_positive_measured_idle_memory_base(base: int) -> Non
 def test_node_storage_prepares_private_masters_folders(members: int) -> None:
     config = values(members)
     config["workers"]["node"] = "proof-node"
+    config["hiveStorage"] = {"default": {"homes": "/var/lib/hive/homes", "tmp": "/var/lib/hive/tmp"}}
     docs = documents(config)
     pod = hive(docs, members)["spec"]["template"]["spec"]
     masters = next(container for container in pod["containers"] if container["name"] == "masters")
@@ -214,5 +243,9 @@ def test_node_storage_prepares_private_masters_folders(members: int) -> None:
     command = "\n".join(job["spec"]["template"]["spec"]["containers"][0]["command"])
     assert "10002:10002" in command
     assert re.search(r"chmod\s+0?700\b", command)
-    for path in paths:
-        assert Path(path).name in command
+    if members == 1:
+        for path in paths:
+            assert Path(path).name in command
+    else:
+        for index in range(members):
+            assert f"{hive(docs, members)['metadata']['name']}-{index}-masters" in command

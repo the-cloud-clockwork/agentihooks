@@ -130,6 +130,10 @@ class FakeLedger(LedgerItems):
     def notice(self, slug, task_id, text):
         self.comments.append((task_id, text, "swarm"))
 
+    def comment_beside(self, slug: str, task_id: str, text: str, by: str) -> None:
+        if (task_id, text, by) not in self.comments:
+            self.comments.append((task_id, text, by))
+
 
 class FakeRuntime:
     def __init__(self, fail=False, full=False, crash=None):

@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
@@ -659,8 +659,26 @@ STEPS = (
 )
 
 
+def _parts(redis: "StoreClient", plan: Plan) -> list[Plan]:
+    """The plan of each masters member the plan's hive has."""
+    from scripts.hive import invite
+
+    plans: list[Plan] = []
+    for part in (part for part, hive in auth.parts(redis).items() if hive == plan.hive):
+        name = str((auth.member(redis, part) or registry.show(redis, part) or {}).get("name") or part)
+        made_as = machine.made_as(redis, part, name)
+        path = invite.default_path(made_as)
+        plans.append(replace(plan, hive=part, label=name, bao_path=path, made_as=made_as if made_as != name else ""))
+    return plans
+
+
 def remove(store: "RedisStore", bao: openbao_kv.OpenBao | None, plan: Plan, host: Host) -> list[str]:
-    lines = [f"{title}: {line}" for title, step in STEPS for line in step(store, bao, plan, host)]
+    """Run every step for each masters member of the hive, then for the hive itself."""
+    lines: list[str] = []
+    for each in (*_parts(store.redis, plan), plan):
+        lines += [f"{title}: {line}" for title, step in STEPS for line in step(store, bao, each, host)]
+        if not plan.dry_run:
+            auth.link(store.redis, {each.hive: ""})
     if plan.dry_run:
         return [*lines, f"dry run of hive remove {plan.label}: nothing written"]
     return lines

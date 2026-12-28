@@ -435,7 +435,12 @@ def test_the_invite_parser_names_its_record_and_addresses():
         (["--like"], "like", "OpenBao record of another hive to copy addresses and the ledger CA from"),
         (["--url"], "url", "this hive's endpoint as the new hive reaches it, for hive refresh"),
         (["--swarm-url"], "swarm_url", "ledger address the new hive reaches"),
-        (["--masters"], "masters", "the new hive hosts masters: write an OpenBao token of its own into the record"),
+        (
+            ["--masters"],
+            "masters",
+            "make the masters member of the named hive: a second member with a code, a record and an OpenBao token "
+            "of its own, shown inside that hive",
+        ),
         (
             ["--lan"],
             "lan",

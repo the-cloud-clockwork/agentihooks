@@ -158,7 +158,13 @@ def _invite(args: argparse.Namespace) -> str:
     if bao is None:
         raise auth.HiveError(f"{openbao_kv.URL_ENV} and {openbao_kv.TOKEN_ENV} must both be set")
     redis = redis_client()
-    label, made_as = invite.identity(redis, args.label or names.fresh(machine.recorded(redis)))
+    if args.masters:
+        if args.path:
+            raise auth.HiveError("the record of a masters member is named after its code; leave --path out")
+        label, made_as, part_of = invite.masters_identity(redis, args.label)
+    else:
+        label, made_as = invite.identity(redis, args.label or names.fresh(machine.recorded(redis)))
+        part_of = ""
     request = invite.Request(
         label,
         args.path or invite.default_path(made_as),
@@ -168,6 +174,7 @@ def _invite(args: argparse.Namespace) -> str:
         ledger_ca.served(),
         bus_url=args.bus_url,
         masters=args.masters,
+        part_of=part_of,
     )
     if args.lan:
         request = invite.on_lan(request, os.environ)
@@ -543,7 +550,8 @@ def _parser() -> argparse.ArgumentParser:
     invited.add_argument(
         "--masters",
         action="store_true",
-        help="the new hive hosts masters: write an OpenBao token of its own into the record",
+        help="make the masters member of the named hive: a second member with a code, a record and an OpenBao token "
+        "of its own, shown inside that hive",
     )
     invited.add_argument(
         "--lan",
@@ -717,21 +725,36 @@ def _ceiling_columns(record: Any, reading: Any) -> tuple[str, str]:
     return f"{'unknown' if top is None else top} ({marked})", headroom.summary(reading)
 
 
+def _inside(record: dict[str, Any], reports: list[dict[str, Any]], local: list[str], now: int) -> list[str]:
+    """The lines below a hive's own: its pods, the agents that reported to it and the local ones."""
+    from scripts.hive import join_report
+
+    pods = [
+        f"  member {member}\t{'draining' if entry['draining'] == 'yes' else 'taking agents'}"
+        f"\theartbeat {now - entry['heartbeat_at']} ms ago"
+        for member, entry in sorted(record.get("members", {}).items())
+    ]
+    return [*pods, *("  " + join_report.summary(report) for report in reports), *(f"  {name}\tlocal" for name in local)]
+
+
 def _list() -> None:
-    from scripts.hive import headroom, join_report, reports, rollout_halts
+    from scripts.hive import fold, headroom, join_report, reports, rollout_halts
     from scripts.swarm.store import RedisStore
 
     now = now_ms()
     redis = redis_client()
     hives = registry.hives(redis)
+    inside = fold.owners(redis, hives)
     readings = {record["id"]: headroom.read(redis, record["id"], now) for record in hives}
     store = RedisStore(redis)
-    counted = reports.census(readings, (agent for slug in store.slugs() for agent in store.agents(slug)))
+    counted = fold.summed(
+        reports.census(readings, (agent for slug in store.slugs() for agent in store.agents(slug))), inside
+    )
     reported: dict[str, list[dict[str, Any]]] = {
         record["id"]: join_report.live(redis, record["id"]) for record in hives
     }
     local = _local_agents(redis, {(report["slug"], report["agent"]) for rows in reported.values() for report in rows})
-    for record in hives:
+    for record in (hive for hive in hives if hive["id"] not in inside):
         state = "live" if registry.live(record, now) else "stale"
         excluded = ",".join(record["excluded"]) or "none"
         top, room = _ceiling_columns(record, readings[record["id"]])
@@ -743,13 +766,14 @@ def _list() -> None:
             f"\texcluded={excluded}\t{room}"
             f"\trelease={record['version'] or 'unknown'}"
         )
-        for member, entry in sorted(record.get("members", {}).items()):
-            taking = "draining" if entry["draining"] == "yes" else "taking agents"
-            print(f"  member {member}\t{taking}\theartbeat {now - entry['heartbeat_at']} ms ago")
-        for report in reported[record["id"]]:
-            print("  " + join_report.summary(report))
-        for name in local.pop(record["id"], []):
-            print(f"  {name}\tlocal")
+        lines = _inside(record, reported[record["id"]], local.pop(record["id"], []), now)
+        for part in (hive for hive in hives if inside.get(hive["id"]) == record["id"]):
+            beating = "live" if registry.live(part, now) else "lost"
+            lines.append(
+                f"  masters member {part['name']}\t{part['id']}\t{beating}\trelease={part['version'] or 'unknown'}"
+            )
+            lines += _inside(part, reported[part["id"]], local.pop(part["id"], []), now)
+        print("\n".join(lines) + "\n" if lines else "", end="")
     for hive, names in local.items():
         print(f"{hive}\tunregistered")
         for name in names:

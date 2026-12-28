@@ -4,6 +4,8 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
 from typing import Any, cast
 
 import scripts.ci_budget.jobs
@@ -18,6 +20,8 @@ JOB_PAGE = 10
 WAIT_SECONDS = 300
 NOT_LISTED = "not listed"
 UNKNOWN = "unknown"
+TEST_STEP = "Run tests"
+WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/test.yml"
 
 
 def api(endpoint: str, *, binary: bool = False) -> list[Any] | bytes:
@@ -63,6 +67,32 @@ def waiting(jobs: list[dict[str, Any]], shards: list[int]) -> list[str]:
     return pending
 
 
+def step_limit() -> int:
+    """The seconds the test step of a unit leg may take."""
+    import yaml
+
+    steps: list[dict[str, Any]] = yaml.safe_load(WORKFLOW.read_text())["jobs"]["unit"]["steps"]
+    return next(int(step["timeout-minutes"]) for step in steps if step.get("name") == TEST_STEP) * 60
+
+
+def cut_by_limit(failed: list[dict[str, Any]]) -> list[str]:
+    """Name each failed leg whose test step ran as long as it may: GitHub calls such a step failed, not timed out."""
+    limit = step_limit()
+    cuts: list[str] = []
+    for job in failed:
+        steps: list[dict[str, Any]] = job.get("steps") or []
+        for step in steps:
+            if (step["name"], step.get("conclusion")) != (TEST_STEP, "failure"):
+                continue
+            taken = datetime.fromisoformat(step["completed_at"]) - datetime.fromisoformat(step["started_at"])
+            if (ran := taken.total_seconds()) >= limit:
+                cuts.append(
+                    f"{job['name']} was cut by its time limit: {TEST_STEP} ran {ran:.0f} s of the {limit} s it may"
+                    " take, and its tests had not ended"
+                )
+    return cuts
+
+
 def watch(repository: str, run: str, attempt: str, shards: list[int], *, recover: bool = True) -> None:
     """Poll the run's jobs until every planned shard passed, logging each poll, inside a fixed deadline."""
     units = {f"unit (3.12, {shard})" for shard in shards}
@@ -79,13 +109,17 @@ def watch(repository: str, run: str, attempt: str, shards: list[int], *, recover
             f" passed; waiting on {'; '.join(pending) or 'nothing'}",
             file=sys.stderr,
         )
-        failures = [
-            job["name"]
+        failed = [
+            job
             for job in jobs
             if job["name"] in units and job.get("status") == "completed" and job.get("conclusion") != "success"
         ]
-        if not recover and failures:
-            raise RuntimeError(f"Original shards cannot recover on this event: {failures}")
+        if not recover and failed:
+            cuts = cut_by_limit(failed)
+            for cut in cuts:
+                print(f"::error title=Cut by its time limit::{cut}")
+            names = [job["name"] for job in failed]
+            raise RuntimeError("; ".join([f"Original shards cannot recover on this event: {names}", *cuts]))
         if ready(jobs, shards):
             return
         time.sleep(POLL_SECONDS)

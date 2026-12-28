@@ -13,7 +13,13 @@ rules:
     patterns:
       - pattern-either:
           - pattern: listed(...)
-          - pattern: alone.listed(...)
+          - pattern: $MODULE.listed(...)
+          - pattern: scripts.stream_keeper.alone.listed(...)
+          - patterns:
+              - pattern-inside: |
+                  from $SOURCE import listed as $NAME
+                  ...
+              - pattern: $NAME(...)
       - pattern-not-inside: |
           async def whole(...):
               ...

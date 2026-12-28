@@ -9193,7 +9193,7 @@ of the lane as its hover text:
 |---|---|
 | Tasks | The unfinished tasks in scope that work in the lane. |
 | Agents | The live engineer, CI, planner and review agents whose task works in the lane. |
-| Share | Those agents of all lanes split by the lane weights over the lanes that have an agent or a task an agent may claim now, by the rule the hub offers by. A held feature, a fix that waits for its release or a task for a slave gives its lane no share. A paused swarm keeps its shares, since a pause holds every lane alike. |
+| Share | Those agents of all lanes split by the lane weights over the lanes that have an agent or a task an agent may claim now, by the rule the hub offers by. A held feature, a fix that waits for its release or a task for a slave gives its lane no share. A lane is owed no more than its agents and the tasks they may claim, and what it leaves goes to the other lanes by their weights. A paused swarm keeps its shares, since a pause holds every lane alike. |
 
 The figures come with each published swarm status, as `swarm_lanes`. Without them a row counts the tasks of the ledger
 by the lane they carry and names no agents.

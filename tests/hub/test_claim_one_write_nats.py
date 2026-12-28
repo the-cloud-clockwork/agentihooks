@@ -53,7 +53,7 @@ def swarm(url: str, max_agents: int = 0) -> Iterator[SimpleNamespace]:
 
         def hub() -> admission.Admission:
             admitter = admission.Admission(store, ledger, cast(Any, source))
-            admitter.view = admission_view.Narrow(lambda: store, ledger, cast(Any, source), claims=claimant_only)
+            admitter.view = admission_view.Narrow(lambda: store, ledger, claims=claimant_only)
             return admitter
 
         yield SimpleNamespace(store=store, hub=hub, rows={row["id"]: row for row in found["tasks"]})

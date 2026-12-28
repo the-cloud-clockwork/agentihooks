@@ -161,10 +161,12 @@ def test_scoped_page_write_refusal_and_missing_page_are_reported():
 
 
 @pytest.mark.parametrize("reconnect", [False, True])
-def test_transport_configuration_is_checked_before_any_network_connection(monkeypatch, reconnect):
+def test_transport_configuration_is_checked_before_any_network_connection(
+    monkeypatch: pytest.MonkeyPatch, reconnect: bool
+) -> None:
     from scripts.events.config import BusConfig
 
-    async def connect(*args, **kwargs):
+    async def connect(_client: nats.Client, *args: object, **kwargs: Any) -> None:
         assert args == ("nats://configured.example:4222",)
         disconnected, reconnected = kwargs.pop("disconnected_cb"), kwargs.pop("reconnected_cb")
         assert (disconnected.__func__, reconnected.__func__) == (
@@ -174,6 +176,6 @@ def test_transport_configuration_is_checked_before_any_network_connection(monkey
         assert kwargs == nats.connect_options(BusConfig(backend="nats", reconnect=reconnect))
         raise ValueError("configuration captured")
 
-    monkeypatch.setattr(nats.nats_client, "connect", connect)
+    monkeypatch.setattr(nats.Client, "connect", connect)
     with pytest.raises(ValueError, match="configuration captured"):
         nats.open_bus(BusConfig(backend="nats", url="nats://configured.example:4222", reconnect=reconnect))

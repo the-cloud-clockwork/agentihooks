@@ -680,14 +680,19 @@ def test_unit_matrix_runs_one_shard_per_split() -> None:
     assert "--splits" not in command
 
 
-def test_a_hung_unit_shard_fails_near_twice_the_slowest_shard():
-    slowest_shard_minutes = 336 / 60
+def test_the_unit_step_limit_holds_a_leg_on_a_full_machine_and_leaves_its_job_room() -> None:
+    """Legs of gates 52210599196 and 52213191831 were cut at 960 s, the slowest at 82 percent of its tests; six green
+    legs on the same full machine took a median of 103 s from there to their end. The other steps of a leg took up to
+    384 s, in gate 52174425748."""
+    cut_leg_seconds = 960 + 103
+    other_steps_seconds = 384
     unit = _workflow()["jobs"]["unit"]
     steps = {step.get("name"): step for step in unit["steps"]}
     timeout = steps["Run tests"]["timeout-minutes"]
-    assert 2 * slowest_shard_minutes <= timeout <= 3 * slowest_shard_minutes
+    assert cut_leg_seconds <= timeout * 60 <= unit["timeout-minutes"] * 60 - other_steps_seconds
     browser = steps["Install the browser that page tests drive"]["timeout-minutes"]
     assert unit["timeout-minutes"] >= browser + timeout + 2
+    assert _workflow()["jobs"]["unit-rerun"]["timeout-minutes"] == unit["timeout-minutes"]
 
 
 def test_a_hung_unit_test_ends_within_a_minute() -> None:

@@ -1,9 +1,12 @@
 import os
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from scripts.feature_checks import hive_image_users
+from scripts.swarm import fresh_proof, lab_start_check
 from scripts.swarm_v2.runtime.base import HIVE_LANES
 from tests.deployment import test_worker_hive as worker
 from tests.test_port_owner import Listener, other_container
@@ -97,7 +100,7 @@ NAMES = ["AGENTIHOOKS_LOCAL_SECRET", "AGENTIHOOKS_SERENA_ROUTER_PORT", "MCP_PORT
 @pytest.mark.feature("local-servers-ask-for-a-secret")
 @pytest.mark.parametrize(
     ("charted", "ports"),
-    [({}, ["8653", "8652"]), ({"MCP_PORT": "9001", "AGENTIHOOKS_SERENA_ROUTER_PORT": "9002"}, ["9002", "9001"])],
+    [({}, ["8645", "8644"]), ({"MCP_PORT": "9001", "AGENTIHOOKS_SERENA_ROUTER_PORT": "9002"}, ["9002", "9001"])],
     ids=["own", "charted"],
 )
 def test_a_start_as_the_master_user_keeps_the_ports_and_the_secret_of_its_servers_in_its_home(
@@ -123,7 +126,7 @@ def test_the_next_start_as_the_master_user_keeps_the_secret(tmp_path: Path, monk
     kept.write_text(f"{NAMES[0]}={earlier}\nMCP_PORT=1\n")
     result, _, _ = _start(tmp_path, monkeypatch, user="master", settings={"HIVE_RUNS": "masters"})
     assert result.returncode == 0, result.stderr
-    assert kept.read_text() == f"{NAMES[0]}={earlier}\n{NAMES[1]}=8653\n{NAMES[2]}=8652\n"
+    assert kept.read_text() == f"{NAMES[0]}={earlier}\n{NAMES[1]}=8645\n{NAMES[2]}=8644\n"
 
 
 @pytest.mark.feature("local-servers-ask-for-a-secret")
@@ -195,3 +198,31 @@ def test_a_start_that_names_neither_workers_nor_masters_stops_before_it_does_any
     assert f"HIVE_RUNS is workers or masters, not '{runs}'" in result.stderr
     assert lines == []
     assert not list(own.iterdir())
+
+
+@pytest.mark.feature("hive-image-master-user")
+def test_the_live_check_passes_only_on_a_hive_image_with_the_master_user_that_runs_workers_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    check = fresh_proof.CHECKS["hive-image-master-user"]
+    users = {"master": SimpleNamespace(pw_uid=10002, pw_gid=10002, pw_dir="/home/master")}
+    own = SimpleNamespace(pw_dir=str(tmp_path))
+    monkeypatch.setattr(hive_image_users, "START", tmp_path / "start.sh")
+    accounts = SimpleNamespace(getpwnam=users.__getitem__, getpwuid=lambda _: own)
+    monkeypatch.setattr(hive_image_users, "pwd", accounts)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    with pytest.raises(lab_start_check.CannotTell, match="does not run the hive image"):
+        check()
+    shipped = (worker.ROOT / "deploy/worker/start.sh").read_text()
+    (tmp_path / "start.sh").write_text(shipped)
+    assert check() is True
+    (tmp_path / "start.sh").write_text(shipped.replace("HIVE_RUNS:=workers", "HIVE_RUNS:=masters"))
+    assert check() is False
+    (tmp_path / "start.sh").write_text(shipped)
+    monkeypatch.setenv("HOME", "/home/worker")
+    assert check() is False
+    monkeypatch.setenv("HOME", str(tmp_path))
+    users["master"].pw_dir = "/home/worker"
+    assert check() is False
+    users.clear()
+    assert check() is False
