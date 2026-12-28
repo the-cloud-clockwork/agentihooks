@@ -1,0 +1,46 @@
+from typing import Any
+
+import pytest
+
+from scripts.events import nats
+from scripts.feature_checks import hub_skips_unreadable_swarm
+from scripts.hub import reconciler
+from scripts.swarm import fresh_proof
+
+CHECK = "hub-skips-unreadable-swarm"
+pytestmark = pytest.mark.unit
+
+
+@pytest.mark.feature("hub-skips-unreadable-swarm")
+def test_the_registered_check_sees_isolation_recovery_and_outages() -> None:
+    assert fresh_proof.CHECKS[CHECK] is hub_skips_unreadable_swarm.serves_the_others
+    assert hub_skips_unreadable_swarm.serves_the_others()
+
+
+@pytest.mark.feature("hub-skips-unreadable-swarm")
+def test_the_check_refuses_one_bad_swarm_stopping_healthy_logs(monkeypatch: pytest.MonkeyPatch) -> None:
+    def stopped(self: Any, kind: str) -> list[Any]:
+        raise RuntimeError("one swarm stopped every read")
+
+    monkeypatch.setattr(nats.NatsBus, "_logs", stopped)
+    assert not hub_skips_unreadable_swarm.serves_the_others()
+
+
+@pytest.mark.feature("hub-skips-unreadable-swarm")
+def test_the_check_refuses_total_store_failure_hidden_as_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    read = reconciler.event_slugs
+
+    def hiding(store: Any, skipped: dict[str, str] | None = None) -> list[str]:
+        try:
+            return read(store, skipped)
+        except Exception:
+            return []
+
+    monkeypatch.setattr(reconciler, "event_slugs", hiding)
+    assert not hub_skips_unreadable_swarm.serves_the_others()
+
+
+@pytest.mark.feature("hub-skips-unreadable-swarm")
+def test_the_check_refuses_reopening_a_failed_swarm_every_round(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(nats, "SWARM_RETRY_S", 0)
+    assert not hub_skips_unreadable_swarm.serves_the_others()

@@ -15,7 +15,7 @@ from scripts.hub import exit_holds, lease
 from scripts.hub.lifecycle import UNANSWERED, Lifecycle
 from scripts.hub.master_grants import MasterGrants
 from scripts.hub.registry import Reactor
-from scripts.storage.errors import StoreSilent
+from scripts.storage.errors import StoreError, StoreSilent
 from scripts.swarm import agent_reads, name_state, restore_parts
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
 
@@ -178,9 +178,24 @@ def _resend(
     return actions
 
 
-def event_slugs(store: RedisStore) -> list[str]:
-    """The swarms the hub may change: a swarm that is being restored, or was left half restored, is not one."""
-    return [slug for slug in store.slugs() if not restore_parts.refusal(store, slug)]
+def event_slugs(store: RedisStore, skipped: dict[str, str] | None = None) -> list[str]:
+    found: list[str] = []
+    failures: list[Exception] = []
+    read = 0
+    for slug in store.slugs():
+        try:
+            refusal = restore_parts.refusal(store, slug)
+        except (StoreError, OSError, SwarmError) as error:
+            failures.append(error)
+            if skipped is not None:
+                skipped[slug] = f"swarm unavailable: {type(error).__name__}: {error}"
+        else:
+            read += 1
+            if not refusal:
+                found.append(slug)
+    if failures and not read:
+        raise failures[0]
+    return found
 
 
 def _unsettled(store: RedisStore, ledger: Any, slug: str, skipped: dict[str, str]) -> Iterator[AgentRecord]:
@@ -318,6 +333,7 @@ class Reconciler:
         self._clock = clock
         self._looked = 0
         self._held: dict[str, list[str]] = {}
+        self._skip_causes: dict[str, set[str]] = {}
 
     def reactor(self) -> Reactor:
         return Reactor("reconciler", "swarm.*.reconcile.requested", lambda _: None, singleton=True, poll=self.poll)
@@ -356,7 +372,7 @@ class Reconciler:
     ) -> None:
         self._lifecycle = self._lifecycle or Lifecycle(self._bus, store)
         skipped: dict[str, str] = {}
-        for slug in event_slugs(store):
+        for slug in event_slugs(store, skipped):
             if not self._reconcile(store, self._lifecycle, slug, snapshots, skipped, now, guard):
                 return
         if not guard():
@@ -393,7 +409,14 @@ class Reconciler:
         entry = self._state.get(SKIPPED)
         held: dict[str, int] = json.loads(entry.value) if entry is not None else {}
         since = {slug: held.get(slug, now) for slug in skipped}
+        self._skip_causes = {slug: causes for slug, causes in self._skip_causes.items() if slug in skipped}
         for slug, why in skipped.items():
+            if why.startswith("swarm unavailable:"):
+                causes = self._skip_causes.setdefault(slug, set())
+                if why not in causes:
+                    causes.add(why)
+                    print(f"reconciler: swarm {slug}: {why}", file=sys.stderr, flush=True)
+                continue
             print(
                 f"reconciler: swarm {slug}: archived executions not looked at for {(now - since[slug]) // 60_000} minutes"
                 f" ({why})",

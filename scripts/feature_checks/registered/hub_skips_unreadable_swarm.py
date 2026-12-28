@@ -1,0 +1,3 @@
+from scripts.feature_checks import hub_skips_unreadable_swarm
+
+check = hub_skips_unreadable_swarm.serves_the_others

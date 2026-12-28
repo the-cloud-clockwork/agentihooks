@@ -10,8 +10,9 @@ import threading
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine, Iterator, Mapping
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import suppress
+from contextvars import copy_context
 from dataclasses import dataclass, fields, replace
 from typing import Any, cast
 
@@ -94,6 +95,8 @@ FIRST_CONNECT_RETRIES = 5
 RECONNECT_WAIT_S = 2
 SERVE_WORKERS = 8
 OPEN_WORKERS = 8
+SWARM_OPEN_S = 0.5
+SWARM_RETRY_S = 5.0
 TLS_END_LINE = "returning true from eof_received() has no effect when using ssl"
 SERVER_FILLED = frozenset({"name", "metadata", "max_waiting", "max_ack_pending"})
 
@@ -963,6 +966,10 @@ class NatsBus:
         self._queues: dict[str, NatsWorkQueue] = {}
         self._buckets: dict[str, NatsStateStore] = {}
         self._views: dict[str, Future[Bus]] = {}
+        self._opening = ThreadPoolExecutor(OPEN_WORKERS)
+        self._scan_lock = threading.Lock()
+        self._skipped_views: dict[str, tuple[Exception, float]] = {}
+        self._open_causes: dict[str, set[str]] = {}
         self._serving = ThreadPoolExecutor(SERVE_WORKERS)
         self._serve_timing = ServeTiming(SERVE_WORKERS)
         self._refusals = Refusals()
@@ -1032,28 +1039,54 @@ class NatsBus:
         )
 
     def for_swarm(self, swarm: str) -> Bus:
-        """The one view of ``swarm``, opened by the first caller outside the bus lock, so two swarms open side by side;
-        callers that ask meanwhile wait for it. One that fails to open is tried again by the next caller."""
-        from .nats_scope import NatsScopedBus
-
         event_subject(swarm, "events")
         if self._loop.closed:
             raise BusClosed("bus is closed")
         if not self._config.scoped:
             return self
+        return self._view(swarm).result(max(0, min(CALLS_UNTIL.get() - time.monotonic(), threading.TIMEOUT_MAX)))
+
+    def _view(self, swarm: str) -> Future[Bus]:
+        from .nats_scope import NatsScopedBus
+
         with self._lock:
             view = self._views.get(swarm)
-            opens = view is None
-            if view is None:
-                view = self._views[swarm] = Future[Bus]()
-        if opens:
-            try:
-                view.set_result(NatsScopedBus(self, swarm))
-            except BaseException as error:
-                with self._lock:
-                    del self._views[swarm]
-                view.set_exception(error)
-        return view.result(min(CALLS_UNTIL.get() - time.monotonic(), threading.TIMEOUT_MAX))
+            if view is None or view.done() and (view.cancelled() or view.exception() is not None):
+                view = self._views[swarm] = self._opening.submit(copy_context().run, NatsScopedBus, self, swarm)
+        return view
+
+    def _scan_swarms(self, swarms: list[str]) -> None:
+        now = time.monotonic()
+        pending: dict[str, Future[Bus]] = {}
+        for swarm in swarms:
+            failure = self._skipped_views.get(swarm)
+            with self._lock:
+                view = self._views.get(swarm)
+            ready = view is not None and view.done() and view.exception() is None
+            if ready or failure is None or now - failure[1] >= SWARM_RETRY_S:
+                pending[swarm] = self._view(swarm)
+        if pending:
+            wait(pending.values(), timeout=max(0, CALLS_UNTIL.get() - time.monotonic()))
+        for swarm, view in pending.items():
+            error = view.exception() if view.done() else TimeoutError("no answer in time")
+            if error is None:
+                self._skipped_views.pop(swarm, None)
+                self._open_causes.pop(swarm, None)
+                continue
+            if not isinstance(error, Exception):
+                raise error
+            reason = (
+                "TimeoutError: no answer in time"
+                if isinstance(error, TimeoutError)
+                else f"{type(error).__name__}: {error}"
+            )
+            causes = self._open_causes.setdefault(swarm, set())
+            if reason not in causes:
+                causes.add(reason)
+                print(f"hub: swarm {swarm!r} skipped: {reason}", file=sys.stderr, flush=True)
+            self._skipped_views[swarm] = (error, time.monotonic())
+        if swarms and all(swarm in self._skipped_views for swarm in swarms):
+            raise self._skipped_views[swarms[0]][0]
 
     def swarm_state(self, swarm: str, bucket: str) -> StateStore:
         """One state store of ``swarm`` for a caller with little time, opened without the swarm's view."""
@@ -1090,17 +1123,17 @@ class NatsBus:
 
     def _logs(self, kind: str) -> list[EventLog]:
         from .nats_scope import discover_swarms
-        from .nats_state import LegacyStateUnowned
 
         if self._config.provision:
-            for swarm in self._loop.run(discover_swarms(self._js)):
-                try:
-                    self.for_swarm(swarm)
-                except LegacyStateUnowned as refusal:
-                    print(f"hub: swarm {swarm!r} skipped: {refusal}", file=sys.stderr)
+            with self._scan_lock, calls_within(SWARM_OPEN_S):
+                self._scan_swarms(self._loop.run(discover_swarms(self._js)))
         with self._lock:
             legacy = [getattr(self, f"_legacy_{kind}")] if self._config.provision else []
-            return legacy + [getattr(view.result(timeout=0), kind) for view in self._views.values() if view.done()]
+            return legacy + [
+                getattr(view.result(timeout=0), kind)
+                for view in self._views.values()
+                if view.done() and view.exception() is None
+            ]
 
     def queue(self, name: str, policy: QueuePolicy) -> WorkQueue:
         if self._config.scoped:
@@ -1211,6 +1244,7 @@ class NatsBus:
                 if not self._loop.closed:
                     self._loop.run(self._nc.close())
             finally:
+                self._opening.shutdown(wait=False, cancel_futures=True)
                 self._serving.shutdown(wait=False, cancel_futures=True)
                 self._loop.close()
 
