@@ -394,6 +394,7 @@ def judged(master: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str], Non
         (master / name).write_text(PROTECTION_CHANGE)
     (master / "change.json").write_text(json.dumps({"query": PROTECTION_CHANGE}))
     (master / "read.graphql").write_text(PROTECTION_READ)
+    (master / "login").write_text('header = "Authorization: Bearer x"\n')
 
     def judge(command: str) -> None:
         hook_manager._check_shell_guards(
@@ -914,6 +915,141 @@ def test_the_shell_guard_leaves_a_master_webhooks_reads_and_logins_of_other_serv
     judged: Callable[[str], None], command: str
 ) -> None:
     judged(command)
+
+
+RULE = f"{GITHUB}/repos/o/r/rulesets/7"
+HIDDEN_CHANGES = (
+    "request = DELETE",
+    'request = "DELETE"',
+    "request: delete",
+    "request DELETE",
+    "--request DELETE",
+    "-X DELETE",
+    "-sXDELETE",
+    "# a read\n\n  silent\n\trequest = PUT\r\n",
+    "\ufeffrequest = DELETE",
+    "req = DELETE",
+    'request = "D\\ELETE"',
+    "request",
+    "user-agent\nrequest = DELETE",
+    "data = @body.json",
+    "data-raw = x",
+    "json = {}",
+    "form = a=b",
+    "-T body.json",
+    "get\ndata = x",
+    "config = other",
+    "-K other",
+    'variable = m=DELETE\nexpand-request = "{{m}}"',
+    "request-target = /repos/o/r/rulesets/7",
+)
+
+
+@pytest.mark.feature("github-rule-hidden-forms")
+@pytest.mark.parametrize("settings", HIDDEN_CHANGES)
+def test_the_shell_guard_blocks_a_master_curl_call_whose_settings_file_hides_a_change(
+    judged: Callable[[str], None], master: Path, settings: str
+) -> None:
+    (master / "settings").write_text(settings, encoding="utf-8")
+    (master / "whole").write_text(f"{settings}\nurl = {RULE}\n", encoding="utf-8")
+    for command in (f"curl -K settings {RULE}", "curl -K whole", 'curl -sK settings "$AH_UNSET"'):
+        with pytest.raises(hook_manager.BlockAction) as refused:
+            judged(command)
+        assert str(refused.value) == master_coding.SETTINGS_REFUSAL
+
+
+@pytest.mark.feature("github-rule-hidden-forms")
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"curl -K missing {RULE}",
+        "curl -K missing",
+        "curl --config missing > out 2>&1",
+        "curl --config=missing | head -n 1",
+        f"cat login | curl -K - {RULE}",
+        f"curl -K - {RULE} <<'EOF'\nrequest = DELETE\nEOF",
+        f"curl -K /dev/stdin {RULE} < login",
+        f"curl -K <(cat login) {RULE}",
+        f'curl -K "$(cat word)" {RULE}',
+        f'curl -K "$AH_UNSET" {RULE}',
+        f"curl -K sub {RULE}",
+        f"curl -K large {RULE}",
+        f"curl -K login -K missing {RULE}",
+        f"echo 'request = DELETE' > login; curl -K login {RULE}",
+        f"echo 'request = DELETE' >login; curl -K ./login {RULE}",
+        f"cp other login && curl -K login {RULE}",
+        f"cd sub && curl -K login {RULE}",
+        f"eval 'curl -K missing {RULE}'",
+        'curl -K missing "$AH_UNSET/repos/o/r/rulesets/7"',
+        "curl -K missing https://API.GitHub.com:443/repos/o/r",
+        "curl -K missing https://me@api.github.com/graphql",
+        "curl -K address -X DELETE",
+        "curl -K address -d @body.json",
+        'curl -K address -X "$AH_UNSET"',
+        "curl -K built -X DELETE",
+    ],
+)
+def test_the_shell_guard_blocks_a_master_curl_call_whose_settings_or_target_it_cannot_read(
+    judged: Callable[[str], None], master: Path, command: str
+) -> None:
+    (master / "large").write_text("#" * 70_000)
+    (master / "address").write_text(f'url = "{RULE}"\n')
+    (master / "built").write_text(f'variable = n=7\nexpand-url = "{GITHUB}/repos/o/r/rulesets/{{{{n}}}}"\n')
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(command)
+    assert str(refused.value) == master_coding.SETTINGS_REFUSAL
+
+
+@pytest.mark.feature("github-rule-hidden-forms")
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"curl -K login {RULE}",
+        f"curl --config login -s {RULE} | head -n 1",
+        f"cd sub && curl -K ../login {RULE}",
+        f"D=sub; cd $D && curl -K ../login {RULE}",
+        f"F=./login; curl -K $F {RULE}; curl -K $F {GITHUB}/repos/o/r",
+        "curl -K read",
+        "curl -K read -o out",
+        f"curl -K login {GITHUB}/repos/o/r/issues -d @body.json",
+        "curl -K post",
+        "curl -K other -d @body.json",
+        "curl -K missing https://example.com/items",
+        "cat login | curl -K - https://example.com/items -d @body.json",
+        'curl -K missing "$AH_UNSET/items/$AH_UNSET"',
+        "curl -K missing -o $(date +%s) https://example.com/items",
+        f"grep -K missing {RULE}",
+    ],
+)
+def test_the_shell_guard_leaves_a_master_plain_reads_and_other_services_with_a_settings_file(
+    judged: Callable[[str], None], master: Path, command: str
+) -> None:
+    (master / "read").write_text(f'# rules\nsilent\nmax-time = 9\n-H "Accept: x"\nrequest = GET\nurl = "{RULE}"\n')
+    (master / "post").write_text("request = POST\nurl = https://example.com/hook\ndata = x\n")
+    (master / "other").write_text("url = https://example.com/hook\n")
+    judged(command)
+
+
+@pytest.mark.feature("github-rule-hidden-forms")
+def test_the_refusal_of_a_settings_file_gives_its_reason_and_never_its_content(
+    judged: Callable[[str], None], master: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    (master / "settings").write_text('request = DELETE\nheader = "X-Word: ah-hidden-word"\n')
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(f"curl -K settings {RULE}")
+    printed = capfd.readouterr()
+    assert "settings from a file" in str(refused.value)
+    assert "ah-hidden-word" not in str(refused.value) + printed.out + printed.err
+
+
+@pytest.mark.feature("github-rule-hidden-forms")
+def test_every_agent_is_refused_a_hidden_change_through_the_judge_the_bundle_calls(
+    judged: Callable[[str], None], master: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (master / "settings").write_text("request = DELETE\n")
+    monkeypatch.chdir(master)
+    assert master_coding.unread_change(f"curl -K settings {RULE}")
+    assert not master_coding.unread_change(f"curl -K login {RULE}")
 
 
 @pytest.mark.feature("panic-master-keeps-every-tool")
