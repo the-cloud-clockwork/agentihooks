@@ -17,6 +17,7 @@
     "tests/drills/test_scheduled_backup.py::test_scratch_is_checked_before_capture",
     "tests/drills/test_scheduled_backup.py::test_scheduler_service_registers_backup_before_dispatch",
     "tests/drills/test_scheduled_backup.py::test_scheduler_child_keeps_backup_settings_and_secret_references",
-    "tests/drills/test_scheduled_backup.py::test_retention_retries_archive_objects_after_marker_was_removed"
+    "tests/drills/test_scheduled_backup.py::test_retention_retries_archive_objects_after_marker_was_removed",
+    "tests/deployment/test_swarm_chart_backup.py::test_published_backup_check_detects_missing_or_default_schedule"
   ]
 }
