@@ -2,7 +2,8 @@ import contextlib
 import json
 import os
 import time
-from typing import TypedDict
+from collections.abc import Callable
+from typing import TypedDict, cast
 
 from scripts.events.request_counts import program_file
 from scripts.events.tls_first import mark
@@ -71,11 +72,14 @@ def previous(what: str) -> tuple[Failure | str, float | None]:
                 and error in ERRORS
             ):
                 return {"program": program, "pid": pid, "step": step, "budget_s": budget, "error": error}, age_s
+        case _:
+            return "unknown", age_s
     return "unknown", age_s
 
 
 def report(current: Failure, prior: Failure | str, age_s: float | None) -> None:
-    from hooks.common import log
+    from hooks import common
 
     facts = {"current": current, "previous": prior, "previous_age_s": age_s}
-    log(f"nats host hold {json.dumps(facts)}")
+    write = cast(Callable[[str], None], getattr(common, "log"))
+    write(f"nats host hold {json.dumps(facts)}")
