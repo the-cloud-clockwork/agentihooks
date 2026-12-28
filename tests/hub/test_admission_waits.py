@@ -2,7 +2,7 @@ import json
 import re
 from contextvars import copy_context
 from pathlib import Path
-from threading import Event, Thread
+from threading import Event, Thread, current_thread
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -154,6 +154,49 @@ def test_the_branch_a_claim_continues_from_is_read_while_the_agents_of_the_hive_
 
     assert during == [True]
     assert admitted["task"]["reclaim"]["remote_head"] == "abc123"
+
+
+@pytest.mark.feature("claim-waits-side-by-side")
+def test_the_agents_of_the_swarm_are_read_ahead_while_the_first_checks_of_an_offer_still_run(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ahead = Event()
+    during: list[bool] = []
+    agents, unplaceable = rig.store.agents, rig.admitter._unplaceable
+
+    def read_agents(slug: str) -> Any:
+        if current_thread().name.startswith("admission-read"):
+            ahead.set()
+        return agents(slug)
+
+    def check_place(*args: Any) -> str:
+        during.append(ahead.wait(10))
+        return unplaceable(*args)
+
+    monkeypatch.setattr(rig.store, "agents", read_agents)
+    monkeypatch.setattr(rig.admitter, "_unplaceable", check_place)
+
+    assert rig.admitter.admit(SLUG, ask()) is not None
+    assert during == [True]
+
+
+@pytest.mark.feature("claim-waits-side-by-side")
+def test_a_list_of_agents_that_cannot_be_read_ahead_stops_no_claim(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broken: list[str] = []
+    agents = rig.store.agents
+
+    def read_agents(slug: str) -> Any:
+        if current_thread().name.startswith("admission-read") and not broken:
+            broken.append(slug)
+            raise RuntimeError("broken read")
+        return agents(slug)
+
+    monkeypatch.setattr(rig.store, "agents", read_agents)
+
+    assert rig.admitter.admit(SLUG, ask()) is not None
+    assert broken == [SLUG]
 
 
 @pytest.mark.feature("claim-waits-side-by-side")
