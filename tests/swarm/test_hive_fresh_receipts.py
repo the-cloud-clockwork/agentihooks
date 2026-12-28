@@ -53,7 +53,7 @@ def test_workstation_answers_keep_their_session_build_and_cannot_tell(
         [answer] = fresh_proof.record(rig.store.redis, "session", "startup", started, source)
         assert answer["cannot_tell"] == "away"
         assert answer["session"] == "session" and answer["started_ms"] == started
-        assert answer["revision"] and answer["repo"] == "O/r"
+        assert answer["revision"] and answer["repo"] == "o/r"
         assert rig.store.redis.hget(fresh_proof.PENDING, "rig/t1")
     finally:
         rig.bus.close()
