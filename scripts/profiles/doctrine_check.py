@@ -232,8 +232,13 @@ def rank(texts: Mapping[str, str], query: str) -> list[tuple[str, float]]:
 
 def search(home: Path, query: str, limit: int) -> list[tuple[str, str]]:
     """The id and description of each document closest to the words, best first and at least one place wide."""
-    described = {row["id"]: row["description"] for row in _rows(doctrine.record(home))}
-    weighted = {key: f"{key} {described[key]} " * TITLE_WEIGHT + text for key, text in doctrine.texts(home).items()}
+    found = doctrine.record(home)
+    described = {row["id"]: row["description"] for row in _rows(found)}
+    digests = {key: str(row["digest"]) for key, row in _sections(found).items()}
+    weighted = {
+        key: f"{key} {described[key]} " * TITLE_WEIGHT + f"{digests.get(key, '')} {text}"
+        for key, text in doctrine.texts(home).items()
+    }
     return [(key, described[key] or key) for key, _ in rank(weighted, query)[: max(limit, 1)]]
 
 
