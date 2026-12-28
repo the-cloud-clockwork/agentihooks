@@ -8,7 +8,7 @@ def metrics_report_process() -> bool:
 
     from scripts.swarm import metrics, metrics_process, naming, stage_detector, stages, timing
     from scripts.swarm.store import RedisStore
-    from scripts.tick.cpu_worker import Worker
+    from scripts.tick.cpu_worker import Oversize, Worker
     from scripts.tick.deadline import Deadline
     from scripts.tick.steps import report
 
@@ -21,9 +21,12 @@ def metrics_report_process() -> bool:
     )
     now, window = 1_800_000_000_000, 3_600_000
     tasks: list[dict[str, Any]] = [{"id": "probe", "state": "open", "lane": "eng"}]
-    doc = {"tasks": tasks}
+    tasks[0]["description"] = "unused task text" * 1024
+    doc = {"tasks": tasks, "comments": "unused document text" * 1024}
     rows: dict[str, Any] = {name: [] for name in stages.SOURCES}
-    rows["ledger_events"] = [{"kind": "added", "target": "tasks/probe", "ts_ms": now - 1000}]
+    rows["ledger_events"] = [
+        {"kind": "added", "target": "tasks/probe", "ts_ms": now - 1000, "payload": "unused event text" * 1024}
+    ]
     claimable: Callable[..., Any] = getattr(stages, "claimable")
     ready = claimable(doc, stages.NO_FIX_PHASE, {"eng": 1})
     expected = stage_detector.report(rows, tasks, now, window, ready)
@@ -50,7 +53,7 @@ def metrics_report_process() -> bool:
             record(box, store, slug, now, tasks, stage_detector.Settings(1, window, compute), ready)
         return []
 
-    worker = Worker(frozenset({metrics_process.JOB}))
+    worker = Worker(frozenset({metrics_process.JOB}), payload_limit=8192)
     try:
         with (
             patch.object(metrics_process, "WORKER", worker),
@@ -71,6 +74,8 @@ def metrics_report_process() -> bool:
             }
             run: Callable[..., Any] = getattr(report, "_metrics")
             run(SimpleNamespace(now_ms=lambda: now), values.__getitem__)
+    except Oversize:
+        return False
     finally:
         worker.close()
     return (
