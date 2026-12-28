@@ -45,11 +45,15 @@ HELD = (
 
 def held(redis: Any, slug: str, name: str, now_ms: int) -> bool:
     """Whether the operator typed to ``name`` inside the grace, or the answer to his last message is still running.
-    The newer of the store's time and the one kept on this machine counts; a store that cannot be read holds."""
+    The newer of the store's time and the one kept on this machine counts; a store that cannot be read holds. A session
+    on a refused login that shows so answers him no more, so nothing holds it."""
     from scripts.storage.errors import StoreError
 
     try:
-        return now_ms < freed_at(redis, slug, name)
+        if now_ms >= freed_at(redis, slug, name):
+            return False
+        dead = idle.refused_login(redis, slug, name, now_ms)
+        return dead is None or not dead["silent"]
     except StoreError:
         return True
 

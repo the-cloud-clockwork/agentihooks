@@ -3,7 +3,7 @@ from collections.abc import Mapping
 from time import monotonic
 
 from scripts import master_claude_login, master_login_history, openbao_kv
-from scripts.hive import scope
+from scripts.hive import refused_logins, scope
 
 RETRY_SECONDS = 60.0
 CACHE_SECONDS = 300.0
@@ -30,6 +30,7 @@ def refresh(environ: Mapping[str, str]) -> None:
                     refused[number] = (account, copy[master_claude_login.REFUSED])
     _snapshot = (monotonic(), offered)
     master_claude_login.tend_all(environ)
+    refused_logins.probe(environ, offered)
     if bao is not None:
         master_claude_login.share_history(bao)
     _tell(refused)
