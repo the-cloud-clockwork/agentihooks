@@ -73,7 +73,8 @@ def check() -> bool:
         actual = [value for flag, value in zip(args, args[1:]) if flag == "-p" and value.startswith("no:")]
         return (
             actual == expected
-            and [value for value in args if value.startswith("--timeout")] == ["--timeout=60", "--timeout-method=thread"]
+            and [value for value in args if value.startswith("--timeout")]
+            == ["--timeout=60", "--timeout-method=thread"]
             and any(flag == "-p" and value == "tests.ci_leg_evidence" for flag, value in zip(args, args[1:]))
         )
     except (OSError, ValueError, KeyError, TypeError, StopIteration, subprocess.SubprocessError, yaml.YAMLError):
