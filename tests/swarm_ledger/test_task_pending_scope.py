@@ -74,6 +74,14 @@ def test_a_piece_sent_with_the_held_list_is_signed_by_its_writer(sent: str | dic
 
 
 @pytest.mark.feature("hold-scope-pending-pull-request-checks")
+@pytest.mark.parametrize("sent", ["wider scope", [""], [{"by": "operator"}]])
+def test_the_ledger_refuses_a_held_list_of_other_shapes(sent: object) -> None:
+    op = {"op": "task_update", "id": "u1", "by": ENGINEER, "item": "tasks/t1", "fields": {"pending_scope": sent}}
+    with pytest.raises(ValueError, match="^pending_scope must list held scope pieces$"):
+        core.check_body({"ops": [op]})
+
+
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
 def test_a_description_change_off_pr_state_applies_at_once() -> None:
     state, rejected = update("t1", {"description": "open work"}, by=ENGINEER)
     assert rejected == []

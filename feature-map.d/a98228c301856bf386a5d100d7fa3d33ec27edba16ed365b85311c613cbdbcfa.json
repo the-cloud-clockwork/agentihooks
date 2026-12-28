@@ -8,6 +8,7 @@
     "tests/swarm_ledger/test_task_pending_scope.py::test_a_description_change_on_a_pr_task_is_held_as_pending_scope",
     "tests/swarm_ledger/test_task_pending_scope.py::test_a_second_description_change_while_held_appends_to_the_pending_list",
     "tests/swarm_ledger/test_task_pending_scope.py::test_a_piece_sent_with_the_held_list_is_signed_by_its_writer",
+    "tests/swarm_ledger/test_task_pending_scope.py::test_the_ledger_refuses_a_held_list_of_other_shapes",
     "tests/swarm_ledger/test_task_pending_scope.py::test_a_description_change_off_pr_state_applies_at_once",
     "tests/swarm_ledger/test_task_pending_scope.py::test_the_settle_write_applies_its_description_and_clears_pending_scope",
     "tests/swarm_ledger/test_task_pending_scope.py::test_an_in_scope_comment_on_a_pr_task_is_held_and_not_added_to_the_thread",

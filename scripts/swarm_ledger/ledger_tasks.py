@@ -416,8 +416,8 @@ def check_lists(fields: dict[str, Any]) -> None:
     check_pull_scopes(fields)
     check_pending_comments(fields)
     ports.swarm().delivery_scope.check_pending_scope(fields)
-    for key in LIST_FIELDS:
-        value = fields.get(key, []) if key != "pending_scope" else []
+    for key in (field for field in LIST_FIELDS if field != "pending_scope"):
+        value = fields.get(key, [])
         if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
             raise ValueError(f"{key} must be a list of nonempty strings")
     delivery_relations.validate(fields)

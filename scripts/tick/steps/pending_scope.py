@@ -5,6 +5,7 @@ from typing import Any
 from uuid import uuid4
 
 from scripts.swarm import delivery_scope
+from scripts.swarm.delivery_scope import Piece
 from scripts.swarm_ledger import ledger_kinds
 from scripts.tick import registry
 from scripts.tick.deadline import Deadline
@@ -15,7 +16,6 @@ from scripts.tick.steps.host import held, resumed, viewed
 
 NEEDS = frozenset({"tick view"})
 READS = pass_domains("view") | hook_domains("doc")
-type Piece = str | dict[str, str]
 
 
 def _settled_fields(pending: list[Piece]) -> dict[str, Any]:

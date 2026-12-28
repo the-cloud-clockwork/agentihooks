@@ -3,6 +3,8 @@ from typing import Any, Concatenate, Protocol, TypeGuard
 
 from scripts.swarm import naming
 
+type Piece = str | dict[str, str]
+
 
 class ScopeContext(Protocol):
     at: int
@@ -82,7 +84,7 @@ def held_scope(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
     return {**fields, "description": task.get("description", ""), "pending_scope": pending}
 
 
-def piece_text(piece: str | dict[str, str]) -> str:
+def piece_text(piece: Piece) -> str:
     return piece if isinstance(piece, str) else piece["text"]
 
 
@@ -91,7 +93,7 @@ def signed_scope(task: dict[str, Any], fields: dict[str, Any], by: str) -> dict[
     if not fields.get("pending_scope"):
         return fields
     held = [*task.get("pending_scope", [])]
-    signed: list[str | dict[str, str]] = []
+    signed: list[Piece] = []
     for piece in fields["pending_scope"]:
         if piece in held:
             held.remove(piece)
