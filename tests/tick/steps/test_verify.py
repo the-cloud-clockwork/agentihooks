@@ -351,6 +351,35 @@ def test_verify_round_trips_stay_fixed_as_agents_grow(
 
 
 @pytest.mark.feature("swarm-tick-observe-verify")
+def test_verify_fresh_check_is_registered_and_passes() -> None:
+    from scripts.feature_checks import verify_batched
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["verify-batched-reads"] is verify_batched.batched_reads
+    assert verify_batched.batched_reads()
+
+
+@pytest.mark.feature("swarm-tick-observe-verify")
+def test_verify_fresh_check_rejects_per_agent_report_writes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import verify_batched
+
+    def write(store: Any, slug: str, pending: dict[str, str]) -> None:
+        for name, report in pending.items():
+            store.redis.hset(store.key(slug, "live-bindings"), mapping={name: report})
+
+    monkeypatch.setattr(live_binding, "write", write)
+    assert not verify_batched.batched_reads()
+
+
+@pytest.mark.feature("swarm-tick-observe-verify")
+def test_verify_fresh_check_rejects_a_skipped_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import verify_batched
+
+    monkeypatch.setattr(observe, "_verify", lambda *args, **kwargs: [])
+    assert not verify_batched.batched_reads()
+
+
+@pytest.mark.feature("swarm-tick-observe-verify")
 @pytest.mark.parametrize("population", [1, 16, 64])
 def test_runtime_binding_reads_stay_fixed_as_managed_agents_grow(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch, population: int
