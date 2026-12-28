@@ -2299,7 +2299,8 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
         if (found := _workflow_proof(store, args.slug, agent, ledger, row)) is None:
             return
         proof.update(found)
-    proven = done_gate.proven(ledger, args, row, proof)
+    proven = done_gate.proven(row, proof)
+    done_gate.refuted_landing(store.redis, args, proven)
     review.require_done(store, args.slug, ledger_kinds.kind(row), agent.lane, agent.task)
     missing = ledger_kinds.unmet(proven)
     if missing:
@@ -2330,7 +2331,7 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
     except SwarmError as exc:
         landed = link or commit or url or ""
         if not ready.wait_fresh(ledger, args.slug, row, {**fields, "pr_url": landed}, agent.name, exc):
-            raise
+            raise done_gate.next_step(exc, args.slug, proven)
         named = bool(row.get(fresh_proof.FIELD))
         return print(json.dumps(name_wait.end(store, args.slug, agent, landed, named)))
     _close_members(ledger, args.slug, agent, row, {**fields, "pr_url": link or row.get("pr_url")})
