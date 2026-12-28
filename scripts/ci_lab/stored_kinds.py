@@ -38,7 +38,8 @@ class Stored:
         with self._lock:
             self._kinds.update(kinds)
             self._steps += 1
-            self._batches += kinds.total() > 1
+            if kinds.total() > 1:
+                self._batches += 1
 
     def take(self) -> tuple[Counter[str], int, int]:
         with self._lock:

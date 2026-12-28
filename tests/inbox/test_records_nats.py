@@ -697,11 +697,13 @@ def test_steps_hold_on_a_stream_of_three_replicas(tmp_path: Path) -> None:
             def add(bus: Any) -> None:
                 mine = Records(bus, "inbox-proof")
 
+                done = 0
+
                 def body(step: Step) -> None:
-                    step.get("fence")
+                    if done % 2:
+                        step.get("fence")
                     step.put("count", str(int(step.get("count") or b"0") + 1).encode())
 
-                done = 0
                 while done < 20:
                     try:
                         mine.run(body)
@@ -772,6 +774,28 @@ def test_a_step_of_one_record_another_writer_changed_stores_nothing(records: Rec
     with pytest.raises(StateConflict):
         records.commit(step)
     assert values(records, "item") == [b"first"]
+
+
+@pytest.mark.feature("record-batch-waits-once")
+def test_a_batch_under_way_is_refused_once_a_step_of_one_record_wrote_the_same_record(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nc = records.bus._nc
+    request = nc.request
+
+    async def overtaken(subject: str, data: bytes = b"", **kwargs: Any) -> Any:
+        if "Nats-Batch-Commit" in (kwargs.get("headers") or {}):
+            await asyncio.to_thread(put, records, item=b"alone")
+        return await request(subject, data, **kwargs)
+
+    put(records, item=b"before")
+    step = Step(records)
+    step.put("item", b"batch")
+    step.put("other", b"batch")
+    monkeypatch.setattr(nc, "request", overtaken)
+    with pytest.raises(StateConflict):
+        records.commit(step)
+    assert values(records, "item", "other") == [b"alone", None]
 
 
 @pytest.mark.feature("record-batch-waits-once")
