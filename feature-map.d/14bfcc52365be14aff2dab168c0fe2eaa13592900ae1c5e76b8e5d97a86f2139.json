@@ -80,7 +80,9 @@
     "tests/integration/test_failover_drill.py::test_the_command_starts_with_the_standard_library_alone",
     "tests/integration/test_workstation_failover.py::test_the_fixture_host_keeps_its_lease_while_it_waits_for_the_next_minute",
     "tests/integration/test_failover_drill.py::test_cleanup_redacts_the_final_server_log_and_keeps_errors",
-    "tests/integration/test_failover_drill.py::test_failed_log_redaction_drops_raw_evidence_and_finishes_cleanup"
+    "tests/integration/test_failover_drill.py::test_failed_log_redaction_drops_raw_evidence_and_finishes_cleanup",
+    "tests/integration/test_failover_drill.py::test_a_signal_during_log_cleanup_keeps_only_redacted_evidence",
+    "tests/integration/test_failover_drill.py::test_failed_log_redaction_truncates_if_removal_fails"
   ],
   "semgrep_rule": "feature-workstation-failover-bounded-host"
 }
