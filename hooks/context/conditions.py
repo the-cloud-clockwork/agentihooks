@@ -44,6 +44,9 @@ _INDEX_VERSION = 5
 _FRESH_NS = 2_000_000_000
 _CODE_ROOT = Path(__file__).resolve().parents[2]
 _UNSET = object()
+_MUST_ANSWER = re.compile(r"""^MUST_ANSWER ?= ?(["'])(.*?)\1""", re.MULTILINE)
+_QUOTING = re.compile(r"""\\\n|[\\"']""")
+_WORD = re.compile(r"[a-z0-9]+")
 
 
 def is_ignored(filename: str) -> bool:
@@ -549,6 +552,7 @@ def execute(entry: dict, step: str, payload: dict, timeout: float) -> dict:
             env=_env(entry, step, payload),
             start_new_session=True,
             text=True,
+            errors="replace",
         )
     except OSError as e:
         return {"error": str(e)}
@@ -647,13 +651,50 @@ def _shape_output(payload: dict, value: Any) -> Any:
     return _UNSET
 
 
-def _failed(entry: dict, reason: str, result: StepResult) -> None:
+def _log_failure(entry: dict, reason: str) -> None:
     from hooks.common import log
     from hooks.observability import otel
 
     log("condition failed", {"condition": entry["path"], "reason": reason})
     otel.emit_event("agentihooks.condition.failed", {"condition": entry["file"], "reason": reason[:200]})
+
+
+def _failed(entry: dict, reason: str, result: StepResult) -> None:
+    _log_failure(entry, reason)
     result.contexts.append(f"[condition {entry['file']}] failed ({reason}) — skipped")
+
+
+def _texts(value: object) -> str:
+    if isinstance(value, dict):
+        value = list(cast(dict[str, object], value).values())
+    if isinstance(value, list):
+        return " ".join(map(_texts, cast(list[object], value)))
+    return str(value)
+
+
+def must_answer(entry: dict[str, Any], payload: dict[str, Any]) -> bool:
+    """Whether the condition's file assigns MUST_ANSWER and the call holds one of the words it names, or it names none."""
+    said = _MUST_ANSWER.search(gate_import.read_condition(Path(entry["path"])))
+    if not said:
+        return False
+    words = _WORD.findall(said[2].lower())
+    call = f"{payload.get('tool_name')} {_texts(payload.get('tool_input'))}"
+    return not words or not set(words).isdisjoint(_WORD.findall(_QUOTING.sub("", call).lower()))
+
+
+def _unanswered(
+    entry: dict[str, Any], run: dict[str, Any], step: str, payload: dict[str, Any], result: StepResult
+) -> None:
+    """Refuse the call when the condition must answer it, else skip the condition."""
+    reason = run.get("error") or f"exit {run.get('returncode')}: {(run.get('stderr') or '').strip()[-300:]}"
+    if step != "pre" or not must_answer(entry, payload):
+        _failed(entry, reason, result)
+        return
+    _log_failure(entry, reason)
+    refusal = f"must answer before this call runs and gave no answer ({reason}), so the call is refused; send it again"
+    result.decisions.append("deny")
+    result.reasons.append(f"[condition {entry['file']}] {refusal}")
+    refusal_trace.condition(payload, entry["file"], step, refusal, refuses=_will_refuse(step, "deny"))
 
 
 def _will_refuse(step: str, decision: str) -> bool:
@@ -676,7 +717,7 @@ def merge(step: str, payload: dict, runs: list[tuple[dict, dict]]) -> StepResult
         code = run.get("returncode")
         if run.get("error") or code not in (0, 2):
             gate_import.report(entry, run, payload)  # pyright: ignore[reportUnknownArgumentType]
-            _failed(entry, run.get("error") or f"exit {code}: {(run.get('stderr') or '').strip()[:300]}", result)
+            _unanswered(entry, run, step, payload, result)
             continue
         if code == 2:
             result.decisions.append("deny")

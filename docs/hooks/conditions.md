@@ -285,7 +285,26 @@ the full object.
 |---|---|
 | `0` | stdout is applied |
 | `2` | pre: deny the call; post: block with a reason; stop: keep the agent working. stderr is the reason |
-| other, or timeout | the condition is skipped, logged, and named in a one-line context note |
+| other, or timeout | the condition is skipped, logged, and named in a one-line context note, unless it [must answer](#a-guard-that-must-answer) |
+
+### A guard that must answer
+
+A `pre` condition whose silence must not let a call through says so with one
+unindented line in its own file:
+
+```python
+MUST_ANSWER = "gh curl mirror"
+```
+
+In a shell script write it without spaces: `MUST_ANSWER="gh curl mirror"`.
+
+When such a condition gives no answer, because its timeout cut it off, it could not
+start, or it ended with a code other than 0 and 2, the call is refused with the
+reason. With words, only a call whose tool name or input holds one of them is
+refused: a word counts whole, in any case, and quotes and backslashes inside it are
+ignored. With an empty text every call the matcher names is refused. The line is
+read only after a failure, so it adds no wait, and `post`, `stop`, `start` and
+`.async` conditions ignore it.
 
 ## Stop step
 
@@ -541,6 +560,6 @@ that event's handler. These tokens are reserved for that:
 | Variable | Default | Description |
 |---|---|---|
 | `CONDITIONS_ENABLED` | `true` | Run conditions on PreToolUse, PostToolUse, Stop and SessionStart |
-| `CONDITIONS_TIMEOUT_SEC` | `10` | Per-condition timeout; the process group is killed on expiry |
+| `CONDITIONS_TIMEOUT_SEC` | `10` | Per-condition timeout; the process group is killed on expiry, and the call proceeds unless the condition [must answer](#a-guard-that-must-answer) |
 | `CONDITIONS_MAX_PARALLEL` | `8` | Synchronous conditions run at once for one call |
 | `CONDITIONS_TRUSTED_OWNERS` | `""` | Extra git remote owners whose repositories' directory layer may run (`*` = all). The linked bundle's owner is always trusted |
