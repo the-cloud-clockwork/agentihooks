@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from threading import Barrier, Event, local
+from threading import Barrier, Event, get_ident, local
 from traceback import extract_stack
 from types import SimpleNamespace
 from typing import Any, cast
@@ -176,7 +176,27 @@ def test_the_first_checks_of_a_handed_off_task_ask_for_its_last_agent_together(
         store.redis.set(f"{registry.key('hive-b')}:sessions", json.dumps({"claude:one": 1}))
         store.redis.forget()
         capsys.readouterr()
+        lines, me, real_mark, run = list[str](), get_ident(), admission._StepTimer.mark, records.Records._run
+
+        def mark(self: Any, step: str) -> None:
+            lines.append(f"== {step}")
+            real_mark(self, step)
+
+        def named(self: Any, call: Any) -> Any:
+            frames = [
+                one for one in extract_stack() if "/scripts/" in one.filename and "/inbox/record" not in one.filename
+            ]
+            shown = " < ".join(f"{one.name}:{one.lineno}" for one in reversed(frames[-6:]))
+            held = {name: value for name, value in call.cr_frame.f_locals.items() if name != "self"}
+            own = "   " if get_ident() == me else " ~ "
+            lines.append(f"{own}{call.__name__} joined={joined() is not None} {shown} || {str(held)[:200]}")
+            return run(self, call)
+
+        monkeypatch.setattr(admission._StepTimer, "mark", mark)
+        monkeypatch.setattr(records.Records, "_run", named)
         second = hub.admit(SLUG, again)
+        if lines:
+            raise AssertionError("LISTBEGIN\n" + "\n".join(lines) + "\nLISTEND")
 
     found = re.search(r" placement=\d+/(\d+)/\d+", line := capsys.readouterr().out)
     assert second is not None and second["hive"] == "hive-b"
