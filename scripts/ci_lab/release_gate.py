@@ -21,8 +21,6 @@ GATE_JOB = "gate-required"
 Units = TypeVar("Units")
 
 
-
-
 def _group(name: str) -> str:
     return name.partition("/")[0]
 
