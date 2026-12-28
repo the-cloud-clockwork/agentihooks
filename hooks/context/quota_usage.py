@@ -13,6 +13,7 @@ from typing import Any, cast
 from hooks.compat import fcntl
 from hooks.config import AGENTIHOOKS_HOME, QUOTA_USAGE_STALE_SEC
 from hooks.context.account_sessions import INTERACTIVE_PREFIX, UNROUTED, environment_account
+from scripts.aicode_tokens import atomic_write
 
 FABLE_RETRY_S = 900
 CLEAR_S = 7 * 86_400
@@ -91,10 +92,7 @@ def record_rate_limits(
         snapshot["strayed"] = True
     path.parent.mkdir(parents=True, exist_ok=True)
     path.parent.chmod(0o700)
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    temporary.write_text(json.dumps(snapshot), encoding="utf-8")
-    temporary.chmod(0o600)
-    os.replace(temporary, path)
+    atomic_write(path, json.dumps(snapshot).encode(), 0o600)
 
 
 _Filed = list[tuple[Path, dict[str, Any]]]

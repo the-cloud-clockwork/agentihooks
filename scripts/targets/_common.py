@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import shutil
 import sys
 from collections.abc import Callable, Mapping
@@ -261,12 +262,15 @@ def migrate_legacy_mcp(table: dict, target: str, where: str, own_url: str | None
 def _atomic_write(path: Path, content: str) -> None:
     """Write ``content`` to ``path`` via a same-directory temp file + ``os.replace``.
 
-    A crash mid-write leaves the temp file, never a truncated target.
+    A failed write leaves neither the temp file nor a truncated target.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
-    tmp.write_text(content)
-    os.replace(tmp, path)
+    tmp = path.with_name(f".{path.name}.tmp-{secrets.token_hex(4)}")
+    try:
+        tmp.write_text(content)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _command_is_wrapper(command: str, wrapper: Path) -> bool:

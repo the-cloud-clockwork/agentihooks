@@ -4,6 +4,7 @@ import argparse
 import json
 import logging
 import os
+import secrets
 import select
 import signal
 import socket
@@ -138,15 +139,19 @@ def bound(where: Path, taking: bool = False) -> WriterServer | None:
     unless ``taking`` its place."""
     if not taking and answered(where):
         return None
-    staged = where.with_name(f"{where.name}.{os.getpid()}")
-    staged.unlink(missing_ok=True)
+    staged = where.with_name(f"{where.name}.{secrets.token_hex(4)}")
     previous = os.umask(0o177)
     try:
         server = WriterServer(str(staged), Answering)
     finally:
         os.umask(previous)
-    server.inode = staged.stat().st_ino
-    staged.replace(where)
+    try:
+        server.inode = staged.stat().st_ino
+        staged.replace(where)
+    except BaseException:
+        server.server_close()
+        staged.unlink(missing_ok=True)
+        raise
     return server
 
 

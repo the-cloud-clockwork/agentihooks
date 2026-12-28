@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from hooks.context.scheduled_prompts import AUTOMATED, AUTOMATED_AGAIN, CHANNEL
+from scripts.aicode_tokens import atomic_write
 
 MAIL = f'{CHANNEL}"inbox"'
 REMINDER = (
@@ -77,9 +78,7 @@ def _load(session_id):
 def _save(session_id, state):
     path = _path(session_id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(state))
-    os.replace(tmp, path)
+    atomic_write(path, json.dumps(state).encode(), 0o600)
 
 
 def _on(state, now):

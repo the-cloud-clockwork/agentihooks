@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from scripts.aicode_tokens import atomic_write
 from scripts.local_secret import to_router
 from scripts.targets._common import (
     LEGACY_MCP_SERVER_NAMES,
@@ -227,13 +228,7 @@ def refresh_wrapper() -> bool:
     text = wrapper_text(native["_agentihooks"]["env"], python_bin)
     if current == text:
         return False
-    staged = wrapper.with_name(f".{wrapper.name}.tmp-{os.getpid()}")
-    try:
-        staged.write_text(text)
-        staged.chmod(0o755)
-        os.replace(staged, wrapper)
-    finally:
-        staged.unlink(missing_ok=True)
+    atomic_write(wrapper, text.encode(), 0o755)
     return True
 
 

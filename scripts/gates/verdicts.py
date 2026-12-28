@@ -1,9 +1,9 @@
 """Verdict files a gate reads at the next call, written by the tick or the Doctor: gates/<gate>/<subject>, reason inside."""
 
 import json
-import os
 import time
 
+from scripts.aicode_tokens import atomic_write
 from scripts.gates.log import gates_dir, safe_name
 
 
@@ -23,9 +23,7 @@ class Verdicts:
         }
         path = self.path(subject)
         path.parent.mkdir(parents=True, exist_ok=True)
-        staged = path.with_name(f".{path.name}.{os.getpid()}")
-        staged.write_text(json.dumps(record))
-        os.replace(staged, path)
+        atomic_write(path, json.dumps(record).encode(), 0o600)
         return record
 
     def read(self, subject):

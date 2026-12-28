@@ -1,9 +1,9 @@
 import json
-import os
 import time
 from pathlib import Path
 
 from hooks.config import AGENTIHOOKS_HOME
+from scripts.aicode_tokens import atomic_write
 
 
 def _snapshot_path(session_id: str) -> Path:
@@ -29,10 +29,7 @@ def record_context_usage(session_id: str, context_window: dict, cost_usd: float 
     }
     if isinstance(cost_usd, (int, float)):
         snapshot["cost_usd"] = float(cost_usd)
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    temporary.write_text(json.dumps(snapshot), encoding="utf-8")
-    temporary.chmod(0o600)
-    os.replace(temporary, path)
+    atomic_write(path, json.dumps(snapshot).encode(), 0o600)
 
 
 def used_tokens(session_id: str) -> int | None:

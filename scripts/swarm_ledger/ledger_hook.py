@@ -46,10 +46,10 @@ def read_json(path):
 
 
 def write_session(path, data):
+    from scripts.swarm_ledger.ledger_files import atomic_write
+
     SESSIONS.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data), encoding="utf-8")
-    os.replace(tmp, path)
+    atomic_write(path, json.dumps(data))
 
 
 def tokens_of(command):

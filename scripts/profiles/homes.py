@@ -2,6 +2,7 @@ import glob
 import hashlib
 import json
 import os
+import secrets
 import shutil
 import tempfile
 import time
@@ -75,10 +76,12 @@ def fresh(root: Path, name: str, stamp: dict[str, Any]) -> Path:
 
 def promote(root: Path, name: str, home: Path) -> None:
     pointer = _homes(root, name) / CURRENT
-    staged = pointer.with_name(f".{CURRENT}-{os.getpid()}")
-    staged.unlink(missing_ok=True)
-    staged.symlink_to(home.name)
-    staged.replace(pointer)
+    staged = pointer.with_name(f".{CURRENT}-{secrets.token_hex(4)}")
+    try:
+        staged.symlink_to(home.name)
+        staged.replace(pointer)
+    finally:
+        staged.unlink(missing_ok=True)
     collect(root, name)
     named = root / name
     with suppress(FileExistsError):
@@ -107,16 +110,18 @@ def adopt_rollouts(root: Path, name: str) -> Path:
 
 def _adopt(path: Path, target: Path) -> None:
     """Copy a rollout, since a live home keeps writing its own; the newer copy wins and a vanished one is left out."""
-    staged = target.with_name(f".{target.name}.{os.getpid()}")
+    staged = target.with_name(f".{target.name}.{secrets.token_hex(4)}")
     try:
-        if path.is_symlink() or (target.exists() and target.stat().st_mtime >= path.stat().st_mtime):
+        try:
+            if path.is_symlink() or (target.exists() and target.stat().st_mtime >= path.stat().st_mtime):
+                return
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, staged)
+        except FileNotFoundError:
             return
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, staged)
-    except FileNotFoundError:
+        staged.replace(target)
+    finally:
         staged.unlink(missing_ok=True)
-        return
-    staged.replace(target)
 
 
 def has_codex_rollout(root: Path, name: str, conversation_id: str) -> bool:

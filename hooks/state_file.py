@@ -7,7 +7,6 @@ last write. A disk that refuses it costs the state and never the hook.
 import contextlib
 import hashlib
 import json
-import os
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -16,6 +15,7 @@ from typing import Any, cast
 from hooks import config
 from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 from hooks.compat import fcntl
+from scripts.aicode_tokens import atomic_write
 
 FOLDER = "hook-state"
 
@@ -61,9 +61,7 @@ def update(kind: str, session_id: str, ttl: float, change: Callable[[dict[str, A
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
             state = read(kind, session_id, ttl)
             change(state)
-            temporary = path.with_suffix(f".{os.getpid()}.tmp")
-            temporary.write_text(json.dumps(state), encoding="utf-8")
-            temporary.replace(path)
+            atomic_write(path, json.dumps(state).encode(), 0o600)
             _prune(path.parent, ttl)
     except OSError as error:
         log("state_file: write failed", {"kind": kind, "error": str(error)})

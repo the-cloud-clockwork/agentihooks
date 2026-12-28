@@ -1,9 +1,9 @@
 import hashlib
 import json
-import os
 from dataclasses import asdict
 from pathlib import Path
 
+from scripts.aicode_tokens import atomic_write
 from scripts.swarm_v2.keyspace import Namespace, admits, installation, key, stamp, sweep_legacy
 
 
@@ -22,9 +22,7 @@ def _read(path: Path) -> dict:
 
 def _write(path: Path, value: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(f".{os.getpid()}.tmp")
-    temp.write_text(json.dumps(value))
-    temp.replace(path)
+    atomic_write(path, json.dumps(value).encode(), 0o600)
 
 
 def namespace() -> Namespace:

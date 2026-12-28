@@ -11,7 +11,6 @@ answer the verdict is unchecked, counted as fail-open.
 
 import hashlib
 import json
-import os
 import re
 import time
 from dataclasses import dataclass
@@ -19,6 +18,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from hooks.classifier import ClassifierError, code_rules, decide, definitions, runner
+from scripts.aicode_tokens import atomic_write
 from scripts.gates import log as gate_log
 from scripts.gates.base import Who
 from scripts.swarm import naming
@@ -433,10 +433,7 @@ def load(folder):
 
 
 def save(folder, record):
-    path = folder / VERDICT
-    staged = path.with_name(f".{path.name}.{os.getpid()}")
-    staged.write_text(json.dumps(record))
-    os.replace(staged, path)
+    atomic_write(folder / VERDICT, json.dumps(record).encode(), 0o600)
 
 
 def cut_id(who, key):

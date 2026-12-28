@@ -8,6 +8,7 @@ from typing import Any
 from hooks.compat import fcntl
 from hooks.config import AGENTIHOOKS_HOME
 from hooks.context import master_coding, worker_mode
+from scripts.aicode_tokens import atomic_write
 from scripts.swarm_ledger import plan_read
 
 STATE_DIR = AGENTIHOOKS_HOME / "swarm-refocus"
@@ -148,6 +149,4 @@ def _session_state(session_id):
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
         state = _read_json(path) or {}
         yield state
-        tmp = path.with_suffix(f".{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(state), encoding="utf-8")
-        os.replace(tmp, path)
+        atomic_write(path, json.dumps(state).encode(), 0o600)

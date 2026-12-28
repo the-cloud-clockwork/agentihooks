@@ -11,6 +11,7 @@ from typing import Any
 from hooks.config import AGENTIHOOKS_HOME, COMPACT_LIMIT, HANDOFF_MARGIN
 from hooks.context import keep_going, master_coding
 from hooks.context.context_usage import left_pct, used_tokens
+from scripts.aicode_tokens import atomic_write
 from scripts.codex_context import codex_context
 from scripts.handoff import check as handoff_check
 from scripts.quick import grace as quick_grace
@@ -144,9 +145,7 @@ def _pinned_swarm(session_id: str) -> dict:
 def _write_pin(session_id: str, slug: str, limit: int) -> None:
     pin = _marker(session_id, "swarm")
     pin.parent.mkdir(parents=True, exist_ok=True)
-    temporary = pin.with_name(f".{pin.name}.{os.getpid()}.tmp")
-    temporary.write_text(json.dumps({"swarm": slug, "compact_limit": limit}))
-    os.replace(temporary, pin)
+    atomic_write(pin, json.dumps({"swarm": slug, "compact_limit": limit}).encode(), 0o600)
 
 
 def pin_swarm(session_id: str, slug: str) -> None:

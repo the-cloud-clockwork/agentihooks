@@ -967,10 +967,7 @@ def reload_if_changed(
 
 
 def write_carry(since: dict) -> None:
-    path = core.LEDGER_DIR / CARRY
-    staged = path.with_name(f"{CARRY}.{os.getpid()}")
-    staged.write_text(json.dumps(stored.carry(since)))
-    staged.replace(path)
+    core.atomic_write(core.LEDGER_DIR / CARRY, json.dumps(stored.carry(since)))
 
 
 def take_carry() -> list[str] | None:

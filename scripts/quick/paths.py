@@ -3,13 +3,13 @@
 import contextlib
 import fcntl
 import json
-import os
 import re
 from collections.abc import Generator, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
 from scripts import herdr_host
+from scripts.aicode_tokens import atomic_write
 from scripts.quick.guard import QuickError
 
 INDEX = "quick-swarms.json"
@@ -141,9 +141,7 @@ def _index(environ: Mapping[str, str]) -> dict[str, str]:
 def _write_index(environ: Mapping[str, str], entries: dict[str, str]) -> None:
     target = index_path(environ)
     target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_name(f".{INDEX}.{os.getpid()}.tmp")
-    temporary.write_text(json.dumps(entries, indent=2))
-    os.replace(temporary, target)
+    atomic_write(target, json.dumps(entries, indent=2).encode(), 0o600)
 
 
 def register(environ: Mapping[str, str], quick_id: str, folder: Path) -> None:

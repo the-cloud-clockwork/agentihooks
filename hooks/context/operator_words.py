@@ -20,6 +20,7 @@ from typing import Any
 from hooks.common import log
 from hooks.context import master_coding, pane_texts, scheduled_prompts
 from hooks.context.swarm_heartbeat import is_operator_prompt
+from scripts.aicode_tokens import atomic_write
 from scripts.swarm import typed_time
 
 TTL_SEC = 3600
@@ -334,9 +335,7 @@ def recorded(pattern: str) -> list[str]:
 def _save(name, data):
     path = _path(name)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data))
-    os.replace(tmp, path)
+    atomic_write(path, json.dumps(data).encode(), 0o600)
 
 
 def record(name: str, words: str, now: float | None = None, swarm: str = "", share: bool = False) -> bool:

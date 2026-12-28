@@ -16,6 +16,7 @@ import difflib
 import json
 import os
 import re
+import secrets
 import signal
 import subprocess
 import sys
@@ -27,6 +28,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from hooks.context import gate_import, injection_trace, profile_chain, quarantine, refusal_trace, tool_matcher
+from scripts.aicode_tokens import atomic_write
 
 STEPS = {"pre": "PreToolUse", "post": "PostToolUse", "stop": "Stop", "start": "SessionStart"}
 _NO_MATCHER_STEPS = frozenset({"stop", "start"})
@@ -201,9 +203,7 @@ def _record_ttl(directory: Path, updates: dict[str, int]) -> None:
 
 
 def _write_json(path: Path, record: Any) -> None:
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(record))
-    os.replace(tmp, path)
+    atomic_write(path, json.dumps(record).encode(), 0o600)
 
 
 def expire_runtime(now_ms: int) -> list[str]:
@@ -1314,10 +1314,13 @@ def create_condition(
         raise ConditionError(f"{path} exists; pass replace=true to overwrite it")
     directory.mkdir(parents=True, exist_ok=True)
     body = script if script.startswith("#!") else shebang + script
-    tmp = path.with_name(f".{filename}.{os.getpid()}.tmp")
-    tmp.write_text(body if body.endswith("\n") else body + "\n")
-    tmp.chmod(mode)
-    os.replace(tmp, path)
+    tmp = path.with_name(f".{filename}.{secrets.token_hex(4)}.tmp")
+    try:
+        tmp.write_text(body if body.endswith("\n") else body + "\n")
+        tmp.chmod(mode)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
     if layer == "runtime":
         from scripts import ttl
 

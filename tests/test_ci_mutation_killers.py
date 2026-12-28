@@ -1,6 +1,5 @@
 import hashlib
 import json
-import os
 import sys
 from collections.abc import Iterable
 from pathlib import Path
@@ -232,7 +231,7 @@ def test_the_selection_runner_orders_by_kills_and_records_them_only_for_mutants(
         (["tests/test_x.py::t"], 0),
     ]
     assert (tmp_path / "killers" / _digest("scripts.a.x_f")).read_text() == "tests/test_c.py::slow"
-    assert not list((tmp_path / "killers").glob(f"*.{os.getpid()}"))
+    assert {path.suffix for path in (tmp_path / "killers").iterdir()} <= {"", ".split", ".cost"}
     assert Path.cwd() == tmp_path
 
 
@@ -304,7 +303,7 @@ def test_completed_mutant_cost_survives_a_kill_and_cache_reload(tmp_path, monkey
     assert restored.killer(mutant) == TESTS[0]
     assert restored.cost(mutant, TESTS[:1]) is None
     assert restored.cost("scripts.a.x_f__mutmut_2", TESTS) is None
-    assert not list(memory.folder.glob(f"*.{os.getpid()}"))
+    assert {path.suffix for path in memory.folder.iterdir()} <= {"", ".split", ".cost"}
 
 
 def test_only_completed_mutant_tests_record_cost(tmp_path, monkeypatch):
@@ -342,7 +341,7 @@ def test_kept_splits_survive_a_cache_reload_and_answer_only_for_the_same_tests(t
     assert restored.split("scripts.a.x_f", ["a", "b", "c", "fast", "d"]) is None
     assert restored.split("scripts.a.x_g", ["a", "b", "c", "fast"]) is None
     assert restored.killer("scripts.a.x_f__mutmut_1") is None
-    assert not list(memory.folder.glob(f"*.{os.getpid()}"))
+    assert {path.suffix for path in memory.folder.iterdir()} <= {"", ".split", ".cost"}
 
 
 def test_a_torn_cached_record_reads_as_missing(tmp_path, monkeypatch):

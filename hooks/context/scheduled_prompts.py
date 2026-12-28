@@ -5,13 +5,13 @@ Each prompt is kept under the session and under the agent process, so a cleared 
 """
 
 import json
-import os
 import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
 from hooks.context import pane_texts
+from scripts.aicode_tokens import atomic_write
 
 SCHEDULERS = ("CronCreate", "ScheduleWakeup")
 KEPT = 50
@@ -87,9 +87,7 @@ def _store(owner: str, prompt: str) -> bool:
     path = _path(owner)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(f".{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(prompts[-KEPT:]))
-        os.replace(tmp, path)
+        atomic_write(path, json.dumps(prompts[-KEPT:]).encode(), 0o600)
     except OSError:
         return False
     return True
