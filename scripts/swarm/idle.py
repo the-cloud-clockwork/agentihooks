@@ -157,7 +157,9 @@ def stored_waits(redis: Any, slug: str, resolved: Resolved) -> dict[str, dict[st
     return stored
 
 
-def declare_wait(redis, slug, name, until, reason, at, on=None):
+def declare_wait(
+    redis: Any, slug: str, name: str, until: int, reason: str, at: int, on: dict[str, Any] | None = None
+) -> None:
     name, prefix = _resolved(redis, slug, name)
     if until <= at:
         raise SwarmError("a wait needs an end time in the future")
