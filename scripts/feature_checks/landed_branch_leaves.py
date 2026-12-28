@@ -3,7 +3,7 @@ over a throwaway repository: nothing asks GitHub and nothing is removed."""
 
 import os
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -30,7 +30,7 @@ def _commit(root: Path, name: str) -> None:
 
 
 @contextmanager
-def published() -> Iterator[tuple[Path, Path]]:
+def published() -> Generator[tuple[Path, Path], None, None]:
     """Yield a throwaway remote and its clone on dev: dev holds the work of the branch landed under another hash and
     not the work of the branch open."""
     with TemporaryDirectory() as folder, patch.dict(os.environ, SETTINGS):

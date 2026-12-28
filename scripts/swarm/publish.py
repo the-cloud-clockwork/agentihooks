@@ -468,12 +468,11 @@ def continued(root: Path, task: dict[str, Any], delivery: str) -> str:
 
 
 def names_pull(task: dict[str, Any]) -> bool:
-    """Whether the task's link is there and names anything but a commit."""
     link = task.get("pr_url") or ""
     return bool(link) and not ledger_kinds.COMMIT_LINK.fullmatch(link)
 
 
-def on_dev(repository: Path, task: dict[str, Any]) -> bool:
+def landed_on_dev(repository: Path, task: dict[str, Any]) -> bool:
     """Whether dev holds the patch of each commit of the task's branch on origin. A branch the task's pull request may
     deliver and one that cannot be judged count as work that is not on dev."""
     branch = task.get("branch")
@@ -500,8 +499,8 @@ def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> d
             if retired:
                 cleared = {"pr_url": ""}
             root = None if retired else existing(repository, scoped, agent)
-            fresh = retired or (root is None and on_dev(repository, scoped))
-            if fresh:
+            from_dev = retired or (root is None and landed_on_dev(repository, scoped))
+            if from_dev:
                 hints = {
                     key: {
                         name: value
@@ -522,7 +521,7 @@ def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> d
                 root = Path(output.splitlines()[-1])
             checkout = checkout_fields(root)
             head = open_pull_head(root, scoped, checkout["branch"], checkout["branch_repo"])
-            delivery = head or target_branch(root, scoped, checkout["branch"], scoped if fresh else task)
+            delivery = head or target_branch(root, scoped, checkout["branch"], scoped if from_dev else task)
             if delivery != checkout["branch"]:
                 git(root, "branch", f"--set-upstream-to=origin/{delivery}")
             checkout["branch"] = head or continued(root, scoped, delivery) or checkout["branch"]

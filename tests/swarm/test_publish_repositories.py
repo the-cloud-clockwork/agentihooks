@@ -223,8 +223,8 @@ def test_prepare_of_a_landed_task_looks_for_its_branch_on_the_remote(
 
 
 def publish_and_land(root: Path, landed: int) -> tuple[str, str]:
-    """Publish two commits as the predecessor's branch, land the first of them on a dev that moved and return the heads
-    of dev and of the branch."""
+    """Publish two commits as the predecessor's branch, land the first landed of them on a dev that moved and
+    return the heads of dev and of the branch."""
     git(root, "switch", "-q", "-c", "predecessor")
     for name in ("one", "two"):
         (root / name).write_text(f"{name}\n")
@@ -236,7 +236,8 @@ def publish_and_land(root: Path, landed: int) -> tuple[str, str]:
     (root / "moved").write_text("dev moved\n")
     git(root, "add", "moved")
     git(root, "commit", "-qm", "moved")
-    git(root, "cherry-pick", *[f"{tip}~1", tip][:landed])
+    commits = (f"{tip}~1", tip)
+    git(root, "cherry-pick", *commits[:landed])
     git(root, "push", "-q", "origin", "dev")
     return git(root, "rev-parse", "HEAD"), tip
 
