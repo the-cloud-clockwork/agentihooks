@@ -119,6 +119,11 @@ def test_shell_syntax_inside_quoted_data_stays_data() -> None:
 
 
 @pytest.mark.feature("credential-guard-shell-forms")
+def test_a_heredoc_delimiter_line_keeps_a_literal_file_name_literal() -> None:
+    assert _decision("bash <<'EOF' && echo cat .env\necho safe\nEOF") is None
+
+
+@pytest.mark.feature("credential-guard-shell-forms")
 def test_a_search_rewrite_keeps_the_shell_form_and_background_separator(tmp_path: Path) -> None:
     (tmp_path / ".env").write_text("PLANTED_ONLY=yes\n")
     command = "case word in word) rg needle .;; esac & wait"
@@ -173,14 +178,16 @@ def test_a_group_or_launcher_keeps_the_script_its_input_runs(command: str) -> No
 def test_an_uncalled_function_cannot_change_the_directory_of_a_later_search(tmp_path: Path) -> None:
     (tmp_path / ".env").write_text("PLANTED_ONLY=yes\n")
     (tmp_path / "safe").mkdir()
-    assert _decision("f() { cd safe; }; grep -R planted .", str(tmp_path))
+    assert guard.evaluate(
+        {"tool_name": "Bash", "tool_input": {"command": "f() { cd safe; }; grep -R planted ."}, "cwd": str(tmp_path)}
+    ).block
 
 
 @pytest.mark.feature("credential-guard-shell-forms")
 def test_ionice_keeps_the_recursive_search_scan_and_rewrite(tmp_path: Path) -> None:
     (tmp_path / ".env").write_text("PLANTED_ONLY=yes\n")
     command = "ionice -c3 grep -R planted ."
-    assert _decision(command, str(tmp_path))
+    assert guard.evaluate({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(tmp_path)}).block
     verdict = guard.evaluate(
         {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(tmp_path)}, allow_rewrite=True
     )

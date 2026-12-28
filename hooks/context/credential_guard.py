@@ -331,6 +331,20 @@ def split_outside_quotes(delim, text):
     return parts
 
 
+def shell_redirect_text(node: Node) -> str:
+    text = node.text or b""
+    if node.type != "heredoc_redirect":
+        return text.decode()
+    opener = next((child for child in node.named_children if child.type == "heredoc_start"), None)
+    body = next((child for child in node.named_children if child.type == "heredoc_body"), None)
+    if opener is None or body is None:
+        return text.decode()
+    redirects = b" ".join(child.text or b"" for child in node.named_children if child.type == "file_redirect")
+    return (
+        text[: opener.end_byte - node.start_byte] + b" " + redirects + b"\n" + text[body.start_byte - node.start_byte :]
+    ).decode()
+
+
 def shell_nodes(
     node: Node,
     ctx: Context,
@@ -342,8 +356,11 @@ def shell_nodes(
     if node.type == "redirected_statement":
         body = node.child_by_field_name("body")
         if body:
-            redirects += tuple((child.text or b"").decode() for child in node.named_children if child != body)
-            yield from shell_nodes(body, ctx, downstream, redirects)
+            attached = tuple(shell_redirect_text(child) for child in node.named_children if child != body)
+            yield from shell_nodes(body, ctx, downstream, redirects + attached)
+            for child in node.named_children:
+                if child.type == "heredoc_redirect":
+                    yield from shell_nodes(child, ctx, downstream, redirects)
             return
     if node.type == "pipeline":
         stages = node.named_children
@@ -359,7 +376,7 @@ def shell_nodes(
         "redirected_statement",
     }:
         yield node, ctx, downstream, redirects
-    else:
+    elif node.type != "heredoc_body":
         for child in node.named_children:
             ctx.find_filters = None
             ctx.find_roots = []
@@ -2331,6 +2348,10 @@ def body_verdict(body: str, ctx: Context, depth: int) -> Verdict:
         v = segment_verdict(segment, inner)
         if v.block:
             return v
+    if body.strip().startswith("<"):
+        tok, kind = first_sensitive([body.strip()[1:].strip()])
+        if kind:
+            return read_block(tok, kind)
     structured = shell_verdict(body, Context(ctx.cwd, ctx.recursive))
     if structured is not None:
         return structured
