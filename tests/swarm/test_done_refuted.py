@@ -3,12 +3,13 @@
 import json
 import shlex
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from scripts.gates import claim_stop, intent
-from scripts.swarm import cli, prompt, troubleshooting_crew
+from scripts.swarm import cli, done_gate, hold_expiry, prompt, troubleshooting_crew
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.store import SwarmError
 from scripts.swarm_ledger import ledger_refuted
@@ -42,10 +43,6 @@ def seated(env: Any, monkeypatch: pytest.MonkeyPatch) -> Any:  # noqa: F811
     rows.thread = []
     written = rows.update_task
 
-    def thread_entries(slug: str, record: str, name: str) -> list[dict[str, Any]]:
-        assert (slug, record, name) == (SLUG, "tasks/t1", "comments")
-        return list(rows.thread)
-
     def update_task(slug: str, task_id: str, fields: dict[str, Any], **guards: Any) -> Any:
         settled, refusal = ledger_refuted.settled({**rows.rows[task_id], "comments": rows.thread}, fields)
         if refusal:
@@ -55,7 +52,6 @@ def seated(env: Any, monkeypatch: pytest.MonkeyPatch) -> Any:  # noqa: F811
     def view(url: str) -> PullRequest | None:
         return rows.pulls.get(url)
 
-    monkeypatch.setattr(rows, "thread_entries", thread_entries, raising=False)
     monkeypatch.setattr(rows, "update_task", update_task)
     monkeypatch.setattr(cli.ledger_events, "view", view)
     return rows
@@ -159,7 +155,7 @@ def test_a_refuted_close_needs_one_link_as_evidence(
     seated: Any, capsys: pytest.CaptureFixture[str], evidence: tuple[str, ...]
 ) -> None:
     seated.thread = [said(SLAVE)]
-    assert "--evidence as one link" in refusal(capsys, "--refuted", CLAIM, *evidence)
+    assert "give --evidence, one link when the cause is refuted" in refusal(capsys, "--refuted", CLAIM, *evidence)
 
 
 @pytest.mark.feature("refuted-close-command")
@@ -175,9 +171,11 @@ def test_a_refuted_close_beside_a_fix_or_on_another_kind_is_refused(
     seated: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
     seated.thread = [said(SLAVE)]
-    assert ledger_refuted.BESIDE in refusal(capsys, *REFUTED, "--fix", COMMIT)
-    seated.rows["t1"]["kind"] = "code"
-    assert ledger_refuted.OTHER_KIND.format(kind="code") in refusal(capsys, *REFUTED)
+    beside = refusal(capsys, *REFUTED, "--fix", COMMIT)
+    seated.rows["t1"]["kind"] = "ops"
+    other = refusal(capsys, *REFUTED, "--command", "probe", "--output", "ok")
+    assert ledger_refuted.BESIDE in beside and ledger_refuted.OTHER_KIND.format(kind="ops") in other
+    assert "msg send" not in beside + other
 
 
 @pytest.mark.feature("refuted-close-command")
@@ -188,11 +186,68 @@ def test_no_flag_names_the_judge(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 @pytest.mark.feature("refuted-close-command")
-def test_a_fix_close_reads_no_comment(seated: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_fix_close_keeps_its_proof(seated: Any) -> None:
     seated.rows["t1"].pop("change")
-    monkeypatch.delattr(seated, "thread_entries")
     assert run("sw", "done", *FIX) == 0
     assert seated.rows["t1"]["proof"]["fix"] == "release the lock"
+
+
+@pytest.mark.feature("refuted-close-command")
+def test_a_retired_hold_no_longer_refuses_a_refuted_close_beside_a_pull_request(
+    seated: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def retired(redis: Any, name: str) -> bool:
+        return name != done_gate.REFUTED_LANDING
+
+    seated.thread = [said(SLAVE)]
+    seated.rows["t1"]["pr_url"] = PULL
+    seated.pulls[PULL] = PullRequest("OPEN", None, 1, False)
+    monkeypatch.setattr(hold_expiry, "live", retired)
+    assert run("sw", "done", *REFUTED) == 0
+
+
+@pytest.mark.feature("refuted-close-command")
+def test_an_unjudged_close_stays_refused_when_the_ledger_can_not_be_reached(
+    seated: Any, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def lost(*args: Any, **guards: Any) -> None:
+        raise SwarmError("the ledger is away")
+
+    monkeypatch.setattr(seated, "update_task", lost)
+    assert refusal(capsys, *REFUTED) == "swarm: the ledger is away\n"
+
+
+class Reopened:
+    """A ledger that holds one reopened refuted close, one judged task never closed and one fix at work."""
+
+    def tasks_where(self, slug: str, states: Any, fields: Any) -> list[dict[str, Any]]:
+        assert "done" not in states
+        if slug == "away":
+            raise SwarmError("away")
+        rows = {
+            "back": {"evidence": LINK},
+            "judged": {},
+            "other": {"evidence": f"{LINK}0"},
+            "fix": {"evidence": "a log"},
+        }
+        return [{"id": key, "kind": "troubleshoot", "state": "open", "proof": proof} for key, proof in rows.items()]
+
+    def thread_entries(self, slug: str, record: str, name: str) -> list[dict[str, Any]]:
+        return [said(SLAVE)]
+
+
+@pytest.mark.feature("refuted-close-command")
+@pytest.mark.parametrize(
+    ("slugs", "window", "found"), [(["a", "b"], (0, 9), 2.0), (["a"], (2, 9), 0.0), (["a", "away"], (0, 9), None)]
+)
+def test_the_hold_is_measured_by_the_refuted_closes_later_reopened(
+    monkeypatch: pytest.MonkeyPatch, slugs: list[str], window: tuple[int, int], found: float | None
+) -> None:
+    spec = hold_expiry.HOLDS[done_gate.REFUTED_LANDING]
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda: SimpleNamespace(slugs=lambda: slugs))
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", Reopened)
+    assert spec.direction == hold_expiry.DOWN
+    assert hold_expiry.READERS[spec.read]("")(spec.metric, *window) == found
 
 
 @pytest.mark.feature("refuted-close-command")
