@@ -1,0 +1,18 @@
+{
+  "id": "doctrine-command",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t2-4",
+  "behaviour": "agentihooks doctrine check exits 1 on a planted violation and on a size over its budget, reads this session's home, a named home, the linked or a named bundle or a profile rendered apart, and prints text or JSON; agentihooks doctrine read follows a numbered section's children as deep as asked.",
+  "seam": "scripts.doctrine.cli.main through scripts.cli_delegates",
+  "tests": [
+    "tests/test_cli_doctrine.py::test_the_delegate_names_the_command_module",
+    "tests/test_cli_doctrine.py::test_check_exits_1_on_a_planted_violation",
+    "tests/test_cli_doctrine.py::test_check_exits_1_on_a_size_over_budget",
+    "tests/test_cli_doctrine.py::test_check_prints_json",
+    "tests/test_cli_doctrine.py::test_check_of_the_linked_bundle_needs_no_home",
+    "tests/test_cli_doctrine.py::test_check_of_a_named_bundle_folder_reads_that_folder",
+    "tests/test_cli_doctrine.py::test_check_of_a_profile_renders_it_apart",
+    "tests/test_cli_doctrine.py::test_read_goes_as_deep_as_asked",
+    "tests/test_cli_doctrine.py::test_read_refuses_a_depth_it_cannot_follow"
+  ]
+}
