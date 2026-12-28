@@ -55,6 +55,7 @@ CGROUP = Path("/sys/fs/cgroup/memory.max")
 ROOM_BASE, ROOM_PER_KEY, ROOM_PER_RECORD = 256 << 20, 1800, 2400
 SETTLE_S = 2.0
 CLOCKS_S = 5.0
+NO_OWN_LOG: tuple[frozenset[int], frozenset[int]] = (frozenset(), frozenset())
 AGAIN_S = 1.0
 MOST_FILL = 200_000
 KEPT_RUNS = 2
@@ -491,16 +492,17 @@ class Keeper:
         copy holds as the same record at the same sequence is such a record whatever hour it carries. Any other the
         servers stored no later than the last record of the newest copy, and a write after the return later, which
         counts only while the servers' clocks agree with the keeper's own; else it is left as a write after the
-        return. The gate and the keeper's own filling are no part of it. With them, the sequences of that own log
-        at which the newest copy holds another record or none: writes the leader took alone, which no other copy
-        ever held."""
+        return. The gate and the keeper's own filling are no part of it. With them, the sequences from the floor to
+        the last of these records at which the stream holds a record the newest copy does not: writes the leader
+        took alone, which no other copy ever held. That span is the leader's own log, as long as what one server
+        took before the others counted it."""
         name, left = stream.name, (self.settings.gate_subject,)
         shown = (await self.shown(client, name)).subjects
         above = sorted(
             at for subject, at in shown.items() if at > floor and subject not in left and FILLER not in subject
         )
         if not above:
-            return frozenset(), frozenset()
+            return NO_OWN_LOG
         newest = min(lasts, key=lambda one: (-lasts[one], one))
         async with self.reading(stream, copies[newest]) as reader:
             parted = await mend.apart(client, reader, name, above)
@@ -563,8 +565,7 @@ class Keeper:
                 held_at = await self.hold(client)
                 void = 0 if led.kept else held_at
             outcome.filled = await self.fill(client, stream.name, top) if led.kept else 0
-            none = frozenset[int]()
-            own, apart = await self.tail(client, stream, copies, lasts, outcome.floor) if led.kept else (none, none)
+            own, apart = await self.tail(client, stream, copies, lasts, outcome.floor) if led.kept else NO_OWN_LOG
             floor = mend.Floor(outcome.floor, void, own, apart)
             if stream.history:
                 newest = min(lasts, key=lambda one: (-lasts[one], one))

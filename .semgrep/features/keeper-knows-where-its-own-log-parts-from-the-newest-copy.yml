@@ -14,8 +14,21 @@ rules:
         - keeper-knows-where-its-own-log-parts-from-the-newest-copy.test.py
     pattern-either:
       - patterns:
-          - pattern: mend.Floor($LAST, $VOID, $OWN)
+          - pattern-either:
+              - pattern: mend.Floor(...)
+              - pattern: Floor(...)
+          - pattern-not: mend.Floor($LAST, $VOID, $OWN, $APART)
+          - pattern-not: mend.Floor(..., apart=$APART, ...)
+          - pattern-not: Floor($LAST, $VOID, $OWN, $APART)
+          - pattern-not: Floor(..., apart=$APART, ...)
           - pattern-inside: |
               async def repair(...):
                   ...
-      - pattern: mend.owed($ROWS, $SHOWN, $RACED, $KEPT, $LEFT)
+      - patterns:
+          - pattern-either:
+              - pattern: mend.owed(...)
+              - pattern: owed(...)
+          - pattern-not: mend.owed($ROWS, $SHOWN, $RACED, $KEPT, $LEFT, $APART)
+          - pattern-not: mend.owed(..., apart=$APART, ...)
+          - pattern-not: owed($ROWS, $SHOWN, $RACED, $KEPT, $LEFT, $APART)
+          - pattern-not: owed(..., apart=$APART, ...)

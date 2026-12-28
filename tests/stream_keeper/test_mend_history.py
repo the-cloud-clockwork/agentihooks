@@ -201,7 +201,7 @@ def test_writes_only_the_leading_copy_took_do_not_stand_for_the_newest_copys_rec
             assert await every(live, K1) == [b"v1", b"stranded", b"v2"]
             assert await every(live, K2) == [b"stranded", b"w1", b"w2"]
             assert await mend.missing_history(live, STREAM, done) == []
-            assert await mend.apart(live, copy, STREAM, range(7, 8)) == frozenset({7})
+            assert await mend.apart(live, copy, STREAM, range(5, 8)) == frozenset({5, 6})
         finally:
             await copy.close()
             await live.close()

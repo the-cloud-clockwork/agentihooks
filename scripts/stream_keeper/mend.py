@@ -110,12 +110,18 @@ async def ended(client: Client, stream: str) -> datetime:
 
 
 async def apart(live: Client, copy: Client, stream: str, span: Iterable[int]) -> frozenset[int]:
-    """The sequences of the span at which the copy does not hold the record the stream holds: it holds another
-    one, or one of the two holds none."""
+    """The sequences of the span at which the stream holds a record that the copy does not hold: the copy holds
+    another one there, or none. A sequence the stream holds nothing at is none of them."""
     found = set[int]()
     for sequence in span:
         try:
-            ours, theirs = await at(live, stream, sequence), await at(copy, stream, sequence)
+            ours = await at(live, stream, sequence)
+        except Refused as error:
+            if not gone(error):
+                raise
+            continue
+        try:
+            theirs = await at(copy, stream, sequence)
         except Refused as error:
             if not gone(error):
                 raise

@@ -423,8 +423,8 @@ class Cluster:
     @asynccontextmanager
     async def stranded(self, client: Client) -> AsyncGenerator[None]:
         """In a scene with `early_stuck`: give the early server the lead of every store, cut it off from the rest by
-        its relay and send it writes that no other copy takes; the relay opens again when the block ends, in which
-        the server is ended."""
+        its relay and send it writes that no other copy takes; the relay opens again when the block is left, and
+        the caller ends the server inside it."""
         if not self.scene.early_stuck or self.scene.early is None or self.fronts is None:
             yield
             return
@@ -466,8 +466,7 @@ class Cluster:
 @dataclass
 class Written:
     """What the servers acknowledged: how many writes, and for every key the numbers of its last acknowledged writes
-    with their times. `sure` names the keys whose last acknowledged write is owed as that of a key written long
-    before the cut is."""
+    with their times. `sure` names keys whose last acknowledged write is owed whatever `loss_s` says."""
 
     acked: dict[str, list[tuple[float, int]]] = field(default_factory=dict)
     writes: int = 0
