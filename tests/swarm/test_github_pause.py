@@ -3,6 +3,7 @@
 import contextlib
 import json
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
@@ -17,7 +18,6 @@ from tests.swarm.test_run_wait_rate_limit import GRAPHQL_RESET, RESET, RUN, gith
 
 pytestmark = pytest.mark.unit
 PAUSE = "github-backoff.json"
-SHORTER_WAITS_S = 0.3
 
 
 @pytest.mark.feature("github-pause-keeps-longer")
@@ -26,21 +26,26 @@ def test_the_longer_pause_stays_when_the_shorter_one_saves_last(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     github.graphql["reset"] = GRAPHQL_RESET
-    real, compared, longer_saved = os.replace, Event(), Event()
+    real, pause, compared, saved_or_refused = os.replace, time.sleep, Event(), Event()
 
     def replace(source: str | Path, destination: str | Path) -> None:
         if Path(destination).name == PAUSE and json.loads(Path(source).read_text())["until"] == RESET:
             compared.set()
-            longer_saved.wait(SHORTER_WAITS_S)
+            assert saved_or_refused.wait(10)
         real(source, destination)
+
+    def sleep(seconds: float) -> None:
+        saved_or_refused.set()
+        pause(seconds)
 
     def longer() -> float:
         assert compared.wait(10)
         until = run_wait.hold("graphql")
-        longer_saved.set()
+        saved_or_refused.set()
         return until
 
     monkeypatch.setattr(os, "replace", replace)
+    monkeypatch.setattr(time, "sleep", sleep)
     with ThreadPoolExecutor(2) as threads:
         held = [threads.submit(run_wait.hold, RUN), threads.submit(longer)]
         assert [hold.result() for hold in held] == [RESET, GRAPHQL_RESET]

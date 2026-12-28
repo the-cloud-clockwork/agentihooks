@@ -3,28 +3,34 @@ home of its own."""
 
 import json
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from importlib import import_module
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
 SHORTER, LONGER = "core", "graphql"
-SHORTER_WAITS_S = 0.3
-STARTED_S = 10.0
+TURN_S = 10.0
 
 
 def longer_stays() -> bool:
-    """Whether the longer pause is the saved one after the shorter one, compared first, was held back to save last."""
+    """Whether the longer pause is the saved one after the shorter one, compared first, was held back until the longer
+    one had saved or been refused the lock."""
     run_wait: Any = import_module("scripts.swarm.run_wait")
     now = run_wait._now()
     ends = {SHORTER: now + 60, LONGER: now + 3600}
-    real, compared, longer_saved = os.replace, Event(), Event()
+    real, compared, saved_or_refused = os.replace, Event(), Event()
 
     def reset(_now: float, endpoint: str, _deadline: object) -> float:
         return ends[endpoint]
+
+    def sleep(seconds: float) -> None:
+        saved_or_refused.set()
+        time.sleep(seconds)
 
     with TemporaryDirectory() as folder:
         home = Path(folder)
@@ -35,17 +41,18 @@ def longer_stays() -> bool:
                 and json.loads(Path(source).read_text())["until"] == ends[SHORTER]
             ):
                 compared.set()
-                longer_saved.wait(SHORTER_WAITS_S)
+                saved_or_refused.wait(TURN_S)
             real(source, destination)
 
         def longer() -> None:
-            compared.wait(STARTED_S)
+            compared.wait(TURN_S)
             run_wait.hold(LONGER)
-            longer_saved.set()
+            saved_or_refused.set()
 
         with (
             patch.object(run_wait, "_backoff_home", lambda: home),
             patch.object(run_wait, "_quota_reset", reset),
+            patch.object(run_wait, "time", SimpleNamespace(sleep=sleep)),
             patch.object(os, "replace", replace),
             ThreadPoolExecutor(2) as threads,
         ):

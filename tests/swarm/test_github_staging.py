@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 from collections.abc import Callable, Sequence
@@ -60,6 +61,7 @@ def test_two_threads_holding_the_backoff_each_move_their_own_record(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     github.graphql["reset"] = GRAPHQL_RESET
+    monkeypatch.setattr(run_wait, "file_lock", lambda path, blocking: contextlib.nullcontext())
     writes = [lambda endpoint=endpoint: run_wait.hold(endpoint) for endpoint in (RUN, "graphql")]
     moved = _together(monkeypatch, "github-backoff.json", writes)
     assert sorted(body["until"] for body in moved) == [RESET, GRAPHQL_RESET]
