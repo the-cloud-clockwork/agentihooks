@@ -78,7 +78,7 @@ def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Landing:
         "AGENTIHOOKS_GATE_BUILD": "enforce",
     }.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.delenv("AGENTIHOOKS_GATE_BUILD_LANDING", raising=False)
+    monkeypatch.delenv("AGENTIHOOKS_GATE_BUILD_LAND", raising=False)
     monkeypatch.setattr(modes, "swarm_gates", lambda *args: None)
     monkeypatch.setattr(lift, "_shared", lambda home: None)
     monkeypatch.setattr("scripts.gates.build_landing.connect", lambda: SimpleNamespace(redis=None))
@@ -97,7 +97,7 @@ def test_an_outside_shell_edit_is_named_and_observed_even_when_build_is_enforced
     work.judge()
     rows = work.rows()
     assert len(rows) == 1
-    assert (rows[0]["gate"], rows[0]["kind"]) == ("build-landing", "observe")
+    assert (rows[0]["gate"], rows[0]["kind"]) == ("build-land", "observe")
     assert "power/generator.txt" in rows[0]["reason"]
     assert "outside your traced plan" in rows[0]["reason"]
     assert "light/lamp.txt" not in rows[0]["reason"]
@@ -107,7 +107,7 @@ def test_an_outside_shell_edit_is_named_and_observed_even_when_build_is_enforced
 def test_a_named_shell_edit_passes_even_if_the_landing_gate_is_later_enforced(
     work: Landing, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("AGENTIHOOKS_GATE_BUILD_LANDING", "enforce")
+    monkeypatch.setenv("AGENTIHOOKS_GATE_BUILD_LAND", "enforce")
     work.shell_edit("light/lamp.txt")
     work.judge()
     assert work.rows() == []
@@ -117,7 +117,7 @@ def test_a_named_shell_edit_passes_even_if_the_landing_gate_is_later_enforced(
 def test_enforcement_can_only_be_enabled_for_the_new_gate_explicitly(
     work: Landing, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("AGENTIHOOKS_GATE_BUILD_LANDING", "enforce")
+    monkeypatch.setenv("AGENTIHOOKS_GATE_BUILD_LAND", "enforce")
     work.shell_edit("power/generator.txt")
     with pytest.raises(SwarmError, match="power/generator.txt"):
         work.judge()
@@ -128,9 +128,9 @@ def test_enforcement_can_only_be_enabled_for_the_new_gate_explicitly(
 def test_a_master_lift_allows_an_ordered_repair_and_keeps_its_observation(
     work: Landing, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("AGENTIHOOKS_GATE_BUILD_LANDING", "enforce")
+    monkeypatch.setenv("AGENTIHOOKS_GATE_BUILD_LAND", "enforce")
     work.shell_edit("power/generator.txt")
-    lift.lift_agent(Who(name=AGENT, swarm=SLUG, task=TASK), "build-landing")
+    lift.lift_agent(Who(name=AGENT, swarm=SLUG, task=TASK), "build-land")
     work.judge()
     observed = [row for row in work.rows() if row["kind"] == "observe"]
     assert len(observed) == 1
@@ -140,7 +140,7 @@ def test_a_master_lift_allows_an_ordered_repair_and_keeps_its_observation(
 
 @pytest.mark.feature("build-gate-shell-edits-at-landing")
 def test_a_retraced_repair_and_repository_named_area_pass(work: Landing, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AGENTIHOOKS_GATE_BUILD_LANDING", "enforce")
+    monkeypatch.setenv("AGENTIHOOKS_GATE_BUILD_LAND", "enforce")
     work.shell_edit("power/generator.txt")
     work.plan("repo:power")
     work.judge()

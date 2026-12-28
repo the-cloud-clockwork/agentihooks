@@ -17,7 +17,7 @@ ORDER = [
     "intent",
     "recon",
     "build",
-    "build-landing",
+    "build-land",
     "claim-stop",
     "expert-stop",
     "push-stop",

@@ -10,7 +10,7 @@ from scripts.swarm.store import connect
 
 
 class BuildLandingGate:
-    name = "build-landing"
+    name = "build-land"
     default_mode = "observe"
 
     def __init__(self, environ: Mapping[str, str] | None = None) -> None:
@@ -24,6 +24,6 @@ class BuildLandingGate:
 
     def decide(self, call: Call, who: Who, state: Verdicts) -> Decision:
         decision = scope_decision(call, who, state, self.environ, self.touched)
-        if decision.allowed or hold_expiry.live(connect().redis, "build-landing"):
+        if decision.allowed or hold_expiry.live(connect().redis, "build-land"):
             return decision
         return Decision()
