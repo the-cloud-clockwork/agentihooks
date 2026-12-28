@@ -68,7 +68,8 @@ def again(theirs: str) -> frozenset[str]:
         _commit(root, base)
         _git(root, "switch", "-q", "-c", "new")
         _commit(root, PUSH)
-        ci_prepush.run(root, "base", _green)
+        gate: Any = ci_prepush
+        gate.run(root, "base", _green)
         _git(root, "switch", "-q", "base")
         _commit(root, {theirs: f"{LINES}THEIRS = 1\n"})
         _git(root, "switch", "-q", "new")
