@@ -473,16 +473,27 @@ class HerdrRuntime:
         thresholds = quota_handoff.Thresholds.from_env(dict(os.environ))
         return [row for row in rows if not quota_handoff.trigger(row, thresholds)]
 
-    def _quota_refusal(self, agent, harnesses=None):
+    def _quota_refusal(self, agent: str, harnesses: Sequence[str] | None = None) -> str:
         from scripts.swarm.capacity import warning
 
         harnesses = harnesses or (agent,)
-        warnings = "; ".join(
-            f"{harness} {name} {warning(window)}"
-            for (harness, name), window in self._quota_warned().items()
-            if harness in harnesses
-        )
-        return f"no {' or '.join(harnesses)} account has placeable quota seats" + (f": {warnings}" if warnings else "")
+        warned = self._quota_warned()
+        reasons = {}
+        for row in self._quota_accounts:
+            key = (row.harness, row.name)
+            if row.harness not in harnesses or key in reasons:
+                continue
+            if key in warned:
+                reason = warning(warned[key])
+            elif not row.cap:
+                reason = "is closed"
+            elif row.sessions >= row.cap:
+                reason = f"has all places taken ({row.sessions}/{row.cap})"
+            else:
+                reason = f"has no place available for this start ({row.sessions}/{row.cap} places taken)"
+            reasons[key] = f"{row.harness} {row.name} {reason}"
+        details = "; ".join(reasons.values())
+        return f"no {' or '.join(harnesses)} account has placeable quota seats" + (f": {details}" if details else "")
 
     def quota_rows(self, now: float, refresh: bool = False) -> list[capacity.Account]:
         read = self.quota_accounts or capacity.accounts
