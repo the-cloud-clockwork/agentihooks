@@ -489,7 +489,6 @@ def test_the_controller_grant_covers_every_bucket_and_queue_the_hub_opens():
         outages.BUCKET,
         "inbox",
         "inbox-wake",
-        "inbox_legacy",
     }
     assert set(nats_grant.CONTROLLER_BUCKETS) == opened
     publish = set(nats_grant.CONTROLLER_PUBLISH)
