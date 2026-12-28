@@ -10,6 +10,8 @@
     "tests/test_hook_elicitation.py::test_the_master_seat_keeps_its_question",
     "tests/test_hook_elicitation.py::test_a_master_seat_taken_by_hand_keeps_its_question",
     "tests/test_hook_elicitation.py::test_a_session_outside_a_swarm_keeps_its_question",
-    "tests/test_hook_elicitation.py::test_the_base_settings_send_every_elicitation_to_the_hooks"
+    "tests/test_hook_elicitation.py::test_the_base_settings_send_every_elicitation_to_the_hooks",
+    "tests/feature_checks/test_elicitation_guard.py::test_the_registered_check_holds_on_the_code_as_it_is",
+    "tests/feature_checks/test_elicitation_guard.py::test_the_check_fails_once_a_pane_is_answered_wrong_or_a_clear_asks_nothing"
   ]
 }

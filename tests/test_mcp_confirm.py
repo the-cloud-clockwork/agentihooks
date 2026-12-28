@@ -1,9 +1,10 @@
 """The question before a tool clears everything: asked over both protocols, refused where nobody can answer."""
 
 import json
+import subprocess
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
@@ -20,13 +21,15 @@ REFUSED = {"success": False, "error": "needs the operator; refused"}
 NEWEST = "2026-07-28"
 MODES = ("legacy", "auto")
 Handler = Callable[..., Awaitable[Any]]
+Action = Literal["accept", "decline", "cancel"]
 
 
 class Asked:
     """A user who gives one answer to every question and keeps what they were asked."""
 
-    def __init__(self, action: str, value: bool = True) -> None:
-        self.action, self.value = action, value
+    def __init__(self, action: Action, value: bool = True) -> None:
+        self.action: Action = action
+        self.value = value
         self.questions: list[str] = []
 
     async def __call__(self, message: str, *_details: object) -> Any:
@@ -71,7 +74,7 @@ async def test_clearing_all_enforcements_asks_once_and_clears_on_a_yes(mode: str
 @pytest.mark.feature("mcp-clear-all-asks-first")
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("user", [("decline", True), ("cancel", True), ("accept", False)])
-async def test_any_answer_but_a_yes_clears_nothing(mode: str, user: tuple[str, bool], held: list[str]) -> None:
+async def test_any_answer_but_a_yes_clears_nothing(mode: str, user: tuple[Action, bool], held: list[str]) -> None:
     asked = Asked(*user)
     reply = await _clear(asked, mode)
     assert reply["success"] is False and "nothing was done" in reply["error"]
@@ -93,6 +96,18 @@ async def test_clearing_by_id_or_tag_asks_nothing(mode: str, held: list[str]) ->
     assert await _clear(user, mode, tag="lane") == {"success": True, "cleared": 1}
     assert await _clear(user, mode, enforcement_id=held[0]) == {"success": True, "cleared": 1}
     assert user.questions == []
+
+
+@pytest.mark.feature("mcp-clear-all-asks-first")
+@pytest.mark.parametrize("mode", MODES)
+async def test_the_question_names_the_repository_it_clears(mode: str, tmp_path: Path, held: list[str]) -> None:
+    subprocess.run(["git", "init", "-q", str(tmp_path / "repo")], check=True)
+    repo = str(tmp_path / "repo")
+    enforcement.add_enforcement("only here", 5, local=True, cwd=repo)
+    user = Asked("accept")
+    assert await _clear(user, mode, local=True, cwd=repo) == {"success": True, "cleared": 1}
+    assert len(user.questions) == 1 and repo in user.questions[0]
+    assert _standing() == held
 
 
 @pytest.mark.feature("mcp-clear-all-asks-first")

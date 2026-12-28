@@ -55,7 +55,7 @@ def _clearing_all(enforcement_id: str = "", tag: str = "", local: bool = False, 
     """What to ask before a clear that names neither an id nor a tag, "" for any other."""
     if enforcement_id or tag:
         return ""
-    return f"Clear all enforcements {'of this repository' if local else 'of this machine'}?"
+    return f"Clear all enforcements of {f'the repository of {_scope_cwd(cwd)}' if local else 'this machine'}?"
 
 
 def register(mcp: Any) -> None:

@@ -3,11 +3,11 @@
 import json
 from pathlib import Path
 
-import install
 import pytest
 
 from hooks import hook_manager
 from hooks.context import master_coding, operator_mode
+from scripts import install
 
 pytestmark = pytest.mark.unit
 

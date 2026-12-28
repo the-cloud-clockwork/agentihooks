@@ -53,8 +53,9 @@ def _answered(ctx: Context, message: str) -> bool:
 
     given = (ctx.input_responses or {}).get(ANSWER)
     if given is not None and ctx.request_state == message:
-        agreed = isinstance(given, ElicitResult) and given.action == "accept"
-        return agreed and (given.content or {}).get("value") is True
+        if not isinstance(given, ElicitResult) or given.action != "accept":
+            return False
+        return (given.content or {}).get("value") is True
     if not ctx.session.check_client_capability(ClientCapabilities(elicitation=ElicitationCapability())):
         raise ToolError(REFUSED)
     raise Unanswered(_question(message))
@@ -88,7 +89,10 @@ def _asking(function: Callable[P, str], question: Callable[P, str]) -> Callable[
         from fastmcp.exceptions import ToolError
         from fastmcp.server.dependencies import get_context
 
-        message = question(*args, **kwargs)
+        try:
+            message = await asyncio.to_thread(question, *args, **kwargs)
+        except ValueError as fault:
+            return _refusal(str(fault))
         if message:
             try:
                 agreed = await confirm(get_context(), message)
