@@ -83,6 +83,7 @@ class Report:
     versions: int = 0
     parts: Parts = field(default_factory=dict[str, list[str]])
     delete: list[Version] = field(default_factory=list[Version])
+    retained: list[str] = field(default_factory=list[str])
 
 
 def fetch(url: str, headers: dict[str, str], method: str = "GET") -> bytes:
@@ -363,6 +364,9 @@ def inspect(
         raise RuntimeError(f"{len(unseen)} tags were not in the listing, such as {min(unseen)}")
     roots: set[str] = set()
     prefix = f"ghcr.io/{ORG}/{package}"
+    retained = sorted(reference for reference in references or set() if reference == prefix)
+    if retained:
+        return Report(package, len(versions), retained=retained)
     for reference in references or set():
         if not reference.startswith((prefix + ":", prefix + "@")) and reference != prefix:
             continue
@@ -427,6 +431,10 @@ def render(reports: list[Report], now: datetime) -> str:
             else "none"
         )
         lines.append(f"| {row.package} | {row.versions} | {len(row.delete)} | {age} |")
+    retained = [row for row in reports if row.retained]
+    if retained:
+        lines.extend(["", "Repository-only references retain every version:"])
+        lines.extend(f"* {row.package}: {row.versions} versions retained" for row in retained)
     return "\n".join(lines) + "\n"
 
 
@@ -571,6 +579,7 @@ def main(argv: list[str] | None = None) -> int:
                 "live_inventory_observed_at": json.loads(args.image_references.read_text())["observed_at"],
                 "chart_inventory_observed_at": max(row["to"] for row in lists),
                 "protected_build_tags": sorted(protected_tags),
+                "retained_packages": {row.package: row.retained for row in reports if row.retained},
             }
         )
     text = render(reports, now)
