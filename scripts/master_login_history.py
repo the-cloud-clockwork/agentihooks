@@ -8,6 +8,7 @@ end dates, never a key of the login, a part of one or a digest of one.
 
 import fcntl
 import json
+import socket
 import sys
 import time
 from collections.abc import Generator, Mapping, Sequence
@@ -30,7 +31,7 @@ NOT_KEPT = "master login history not kept: {error}"
 NOT_SHARED = "master login history not shared: {error}"
 NOT_READ = "master login history of the other machines not read: {error}"
 
-Event = Literal["login", "refresh", "restored", "refused"]
+Event = Literal["login", "refresh", "restored", "refused", "recording", "renewal-failed"]
 
 
 class Row(TypedDict):
@@ -54,12 +55,13 @@ class Kept(TypedDict):
 
 
 def _merged(*parts: Sequence[Row]) -> list[Row]:
-    """The rows of all ``parts`` once each in the order of their times, the newest ``KEPT`` of each event, so repeated
-    refusals never push out the refresh that explains them."""
     once = {json.dumps(row, sort_keys=True): row for part in parts for row in part}
-    ordered = sorted(once.values(), key=lambda row: row["at"])
-    kept = [row for event in get_args(Event) for row in [row for row in ordered if row["event"] == event][-KEPT:]]
-    return sorted(kept, key=lambda row: row["at"])
+    groups: dict[tuple[Event, str], list[Row]] = {}
+    for row in sorted(once.values(), key=lambda row: row["at"]):
+        if row["event"] in get_args(Event):
+            key = row["event"], row["machine"] if row["event"] == "recording" else ""
+            groups.setdefault(key, []).append(row)
+    return sorted((row for group in groups.values() for row in group[-KEPT:]), key=lambda row: row["at"])
 
 
 def _known(found: object) -> list[Row]:
@@ -91,14 +93,43 @@ def _locked(folder: Path) -> Generator[None]:
         yield
 
 
-def add(folder: Path, row: Row) -> None:
-    """Keep ``row`` beside the slot in ``folder``. A file that cannot be written is said and stops nothing."""
+def add(folder: Path, row: Row) -> bool:
     try:
         with _locked(folder):
             kept = _load(folder)
             _save(folder, Kept(rows=_merged(kept["rows"], [row]), unshared=_merged(kept["unshared"], [row])))
     except OSError as exc:
         print(NOT_KEPT.format(error=exc), file=sys.stderr)
+        return False
+    return True
+
+
+def record(folder: Path, event: Event, why: str, *, at: float | None = None) -> bool:
+    return add(
+        folder,
+        Row(
+            at=time.time() if at is None else at,
+            machine=socket.gethostname(),
+            event=event,
+            why=why,
+            account="",
+            sign_in_ends=0,
+            access_ends=0,
+        ),
+    )
+
+
+class Recorder:
+    def __init__(self) -> None:
+        self._last: dict[Path, float] = {}
+
+    def beat(self, folder: Path, now: float | None = None) -> None:
+        now = time.time() if now is None else now
+        previous = self._last.get(folder)
+        if previous is not None and 0 <= now - previous < 3600:
+            return
+        if record(folder, "recording", "started" if previous is None else "hourly", at=now):
+            self._last[folder] = now
 
 
 def _shared(record: Mapping[str, str]) -> list[Row]:

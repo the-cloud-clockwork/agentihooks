@@ -2,7 +2,7 @@ import threading
 from collections.abc import Mapping
 from time import monotonic
 
-from scripts import master_claude_login, openbao_kv
+from scripts import master_claude_login, master_login_history, openbao_kv
 from scripts.hive import scope
 
 RETRY_SECONDS = 60.0
@@ -10,6 +10,9 @@ CACHE_SECONDS = 300.0
 _snapshot: tuple[float, dict[int, str]] = (0.0, {})
 _told: set[str] = set()
 due = threading.Event()
+
+
+_recorder = master_login_history.Recorder()
 
 
 def refresh(environ: Mapping[str, str]) -> None:
@@ -57,6 +60,8 @@ def logins(now: float | None = None) -> dict[int, str]:
 def start(
     environ: Mapping[str, str], worker: threading.Thread | None, attempted_at: float, now: float | None = None
 ) -> tuple[threading.Thread | None, float]:
+    for number in master_claude_login.numbers():
+        _recorder.beat(master_claude_login.root(number))
     now = monotonic() if now is None else now
     if worker is not None and worker.is_alive():
         return worker, attempted_at

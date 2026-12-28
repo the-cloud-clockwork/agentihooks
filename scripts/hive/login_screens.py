@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from hooks import config as hooks_config
-from scripts import aicode_tokens
+from scripts import aicode_tokens, master_login_history
 from scripts import master_claude_login as login
 from scripts.herdr_host import agent_name
 from scripts.hive import master_login_recovery
@@ -138,6 +138,13 @@ def _session(slug: str, agent: "AgentRecord", herdr: Any, now: float, episode: d
     if "since" not in episode:
         episode["since"] = now
         master_login_recovery.due.set()
+    if number is not None:
+        reason = "revoked" if refused else "expired"
+        seen = episode.setdefault(f"{reason}_seen", now)
+        if not episode.get(f"{reason}_recorded") and master_login_history.record(
+            login.root(number), "refused", f"running session {agent.name}: {reason}", at=seen
+        ):
+            episode[f"{reason}_recorded"] = 1.0
     if not episode.get("item"):
         slot = f"master login slot {number}" if number else "its master login slot"
         text = (REFUSED if refused else SHOWN).format(name=agent.name, host=socket.gethostname(), slot=slot)
