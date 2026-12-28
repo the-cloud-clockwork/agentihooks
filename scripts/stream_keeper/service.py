@@ -207,6 +207,7 @@ class Keeper:
         self.amiss, self.named = dict[tuple[str, str], float](), set[tuple[str, str]]()
         self.allowed: list[str] | None = None
         self.rights_for: frozenset[str] | None = None
+        self.rights_again, self.unread = 0.0, False
         self.owed, self.left_out, self.unsent, self.unleft = deque[dict[str, Any]](), 0, "", ""
         self.owes = asyncio.Event()
         settings.rescue.mkdir(parents=True, exist_ok=True)
@@ -745,19 +746,23 @@ class Keeper:
         """Whether a repair of a stream needs more memory than the keeper may hold."""
         return 0 < self.settings.memory < needs(stream)[1]
 
-    async def own(self, client: Client, view: watch.View) -> None:
+    async def own(self, client: Client, view: watch.View, now: float) -> None:
         """Ask the servers for the rights of the keeper's own login when the streams it keeps change. The play
         signs its login from the keeper's own list, so only this ask sees a login of the live servers that lacks
-        a subject. When no answer comes the journal says so once with its alert and nothing is refused for it."""
+        a subject. When no answer comes the journal says so once with its alert for as long as it lasts, nothing
+        is refused for it and the ask goes out again once `leaderless_s` have passed, the wait a stream without
+        a leader has before it is due, so one answer that did not come leaves no repair without a second ask."""
         names = frozenset(one.name for one in kept(view))
-        if names == self.rights_for:
+        if names == self.rights_for and (self.allowed is not None or now < self.rights_again):
             return
-        self.rights_for = names
+        self.rights_for, self.rights_again = names, now + self.settings.leaderless_s
         try:
-            self.allowed = await mend.own(client)
+            self.allowed, self.unread = await mend.own(client), False
         except mend.Refused as error:
             self.allowed = None
-            self.note("", RIGHTS_UNREAD, {"why": str(error), "alert": True})
+            if not self.unread:
+                self.unread = True
+                self.note("", RIGHTS_UNREAD, {"why": str(error), "alert": True})
 
     def lacks(self, stream: watch.Stream) -> list[str]:
         """The subjects a repair of the stream publishes on that the login's rights, as last read, do not cover;
@@ -869,7 +874,7 @@ class Keeper:
             leaders = {one.name: one.leader for one in kept(view)}
             history = [one.name for one in kept(view) if one.history]
             self.tell({"step": "first look", "leaders": leaders, "silent": list(view.silent), "history": history})
-        await self.own(client, view)
+        await self.own(client, view, now)
         self.findings(view, now)
         down, due = self.due(view, now)
         if settings.look_only:
