@@ -1,6 +1,7 @@
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 from unittest.mock import Mock, patch
 
 from scripts.hive import remove
@@ -16,34 +17,57 @@ def rolled() -> bool:
     live = [own, sibling]
     claims = {own.task: own.name, sibling.task: sibling.name}
     rows = {agent.task: {"state": "claimed", "claimed_by": agent.name} for agent in live}
-    handoffs: dict[str, dict] = {}
+    handoffs: dict[str, dict[str, str]] = {}
+
+    def handed(slug: str, task: str) -> dict[str, str] | None:
+        return handoffs.get(task)
+
+    def claimant(slug: str, task: str) -> str | None:
+        return claims.get(task)
+
+    def release(slug: str, task: str, name: str) -> str | None:
+        return claims.pop(task, None)
+
+    def drop(slug: str, name: str) -> bool:
+        live.remove(next(agent for agent in live if agent.name == name))
+        return True
+
+    def save(slug: str, task: str, text: str, seat: str = "", envelope: dict[str, str] | None = None) -> None:
+        handoffs[task] = envelope or {}
+
+    def task_row(slug: str, task: str) -> dict[str, str] | None:
+        return rows.get(task)
+
+    def update(slug: str, task: str, fields: dict[str, str], if_state: tuple[str, ...] = ()) -> None:
+        rows[task].update(fields)
+
+    def hosted(store: Any, hive: str) -> list[tuple[str, AgentRecord]]:
+        return [("check", agent) for agent in live]
+
+    def envelope(
+        store: Any, slug: str, agent: AgentRecord, reason: str, rows: Any, at: int, run: Any
+    ) -> dict[str, str]:
+        return {"agent": agent.name}
+
     store = Mock()
-    store.handoff_envelope.side_effect = lambda slug, task: handoffs.get(task)
-    store.claimant.side_effect = lambda slug, task: claims.get(task)
+    store.handoff_envelope.side_effect = handed
+    store.claimant.side_effect = claimant
     store.claim_generation.return_value = 1
-    store.release.side_effect = lambda slug, task, name: claims.pop(task, None)
-    store.drop_agent.side_effect = lambda slug, name: (
-        live.remove(next(agent for agent in live if agent.name == name)) or True
-    )
-    store.put_handoff.side_effect = lambda slug, task, text, **kw: handoffs.update({task: kw["envelope"]})
+    store.release.side_effect = release
+    store.drop_agent.side_effect = drop
+    store.put_handoff.side_effect = save
     ledger = Mock()
-    ledger.task.side_effect = lambda slug, task: rows.get(task)
-    ledger.update_task.side_effect = lambda slug, task, fields, **kw: rows[task].update(fields)
+    ledger.task.side_effect = task_row
+    ledger.update_task.side_effect = update
     with (
         TemporaryDirectory() as folder,
         patch.multiple(
-            remove,
-            hosted=lambda store, hive: [("check", agent) for agent in live],
-            _sibling_names=lambda *args: frozenset(),
-            _order=Mock(),
-            _withdraw=Mock(),
+            remove, hosted=hosted, _sibling_names=Mock(return_value=frozenset[str]()), _order=Mock(), _withdraw=Mock()
         ),
         patch.object(remove.registry, "show", return_value={}),
         patch.object(remove.registry, "leave", return_value=True),
         patch.object(remove.Repeats, "run"),
-        patch(
-            "scripts.handoff.envelope.build", side_effect=lambda store, slug, agent, *args, **kw: {"agent": agent.name}
-        ),
+        patch("scripts.handoff.envelope.build", side_effect=envelope),
         patch("scripts.handoff.transfers.record"),
     ):
         host = remove.Host(
@@ -81,7 +105,7 @@ def dead() -> bool:
     runtime = Mock()
     runtime.observe.return_value = PaneObservation("dead")
     with patch.object(agents.tick.reports, "Reports", return_value=report):
-        reason = agents._remote_gone_reason("check", Mock(), runtime, agent, 1_000)
+        reason = getattr(agents, "_remote_gone_reason")("check", Mock(), runtime, agent, 1_000)
     return (
         reason == "its hive pane is gone"
         and idle.verdict("dead", {"state": "working", "at": 1_000}, None, 1_000) == "dead"
