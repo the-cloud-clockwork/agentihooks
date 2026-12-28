@@ -121,6 +121,10 @@ class Lost(RuntimeError):
     """The scheduler refused a heartbeat's lease token, so the lease is no longer this worker's."""
 
 
+class Malformed(ValueError):
+    """The scheduler answered a call with something other than what its route answers."""
+
+
 def crash_reason(error: BaseException) -> str:
     """Return the exception's type and message, then the end of its CRASH_FRAMES last frames, in at most CRASH_CHARS
     characters, half of them for the frames. A URL's query is left out, since a presigned URL or a lease token would be
@@ -162,10 +166,19 @@ class Client:
     timeout: float = TIMEOUT_SECONDS
 
     def _send(self, path: str, body: Mapping[str, object] | None) -> dict[str, Any]:
-        """POST a JSON body to the path, or GET it without one, and return the JSON reply."""
+        """POST a JSON body to the path, or GET it without one, and return the JSON reply; Malformed when the answer is
+        no JSON object. Its message names the route without the query, which holds the lease token."""
         data = None if body is None else json.dumps(body).encode()
         with urllib.request.urlopen(urllib.request.Request(self.url + path, data=data), timeout=self.timeout) as reply:
-            return json.loads(reply.read())
+            raw = reply.read()
+        malformed = Malformed(f"the answer to {path.partition('?')[0]} is no JSON object")
+        try:
+            answer: dict[str, Any] | None = json.loads(raw)
+        except ValueError:
+            raise malformed from None
+        if not isinstance(answer, dict):
+            raise malformed
+        return answer
 
     def _held(self, path: str, body: Mapping[str, object] | None) -> dict[str, Any] | None:
         """Send a call that needs the lease token; None when the scheduler refuses the token."""
@@ -212,9 +225,16 @@ class Client:
                 raise ValueError("a heartbeat answer without an expiry")
 
     def upload_url(self, job: str, token: str, name: str) -> str | None:
-        """Return the presigned URL of the job's report or log, or None when the token no longer holds the lease."""
+        """Return the presigned URL of the job's report or log, or None when the token no longer holds the lease;
+        Malformed when the answer holds no URL."""
         reply = self._held("/upload-url?" + urlencode({"job": job, "token": token, "name": name}), None)
-        return None if reply is None else reply["url"]
+        match reply:
+            case None:
+                return None
+            case {"url": str(url)}:
+                return url
+            case _:
+                raise Malformed("the answer to /upload-url holds no url")
 
     def record_urls(self, job: str, token: str, method: str, names: Sequence[str]) -> dict[str, str]:
         """Return the presigned URL to get or put each named stats record object, none when the token no longer holds
@@ -439,14 +459,14 @@ class Worker:
         self._answered(lost, until, functools.partial(self.client.complete, lease.job, lease.token, finished.outcome))
 
     def _answered[T](self, lost: threading.Event, until: float, call: Callable[[], T]) -> T:
-        """Return the delivery call's answer, trying again after a doubling backoff while it gets none or a server
-        error; raise Lost before any try once the lease is lost or run abandoned the unit, and the error itself when
-        it is another answer or its next try could still run at the monotonic time until."""
+        """Return the delivery call's answer, trying again after a doubling backoff while it gets none, a server error
+        or a malformed one; raise Lost before any try once the lease is lost or run abandoned the unit, and the error
+        itself when it is another answer or its next try could still run at the monotonic time until."""
         delay = BACKOFF_SECONDS
         while not (lost.is_set() or self.abandoned.is_set()):
             try:
                 return call()
-            except UNANSWERED as error:
+            except (*UNANSWERED, Malformed) as error:
                 if isinstance(error, urllib.error.HTTPError) and error.code < SERVER_ERROR:
                     raise
                 if time.monotonic() + delay + self.client.timeout > until:
