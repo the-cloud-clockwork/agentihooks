@@ -8,12 +8,14 @@ from unittest.mock import Mock, patch
 def _requests(count: int) -> int:
     from scripts.hive import scope
     from scripts.hub import reconciler
-    from scripts.swarm import live_binding, name_state, naming
-    from scripts.swarm.fresh_checks import _counting_store
+    from scripts.swarm import fresh_checks, live_binding, name_state, naming
     from scripts.swarm.store import AgentRecord
     from scripts.tick.steps import observe
 
-    store, names, held = _counting_store(count)
+    counted: Any = fresh_checks
+    binding: Any = live_binding
+    steps: Any = observe
+    store, names, held = counted._counting_store(count)
     agents = [
         replace(
             agent,
@@ -25,10 +27,15 @@ def _requests(count: int) -> int:
         )
         for number, agent in enumerate(held, 1)
     ]
+
+    def absent_fields(key: str, fields: list[str]) -> list[None]:
+        return [None] * len(fields)
+
     store.agents.return_value = agents
+    store.redis.hmget.side_effect = absent_fields
     store.redis.hscan.return_value = (0, {})
     store.redis.hgetall.return_value = {}
-    facts = {agent.name: {**live_binding.assignment(agent), "hooks": True} for agent in agents}
+    facts = {agent.name: {**binding.assignment(agent), "hooks": True} for agent in agents}
 
     def bindings(listed: list[AgentRecord]) -> dict[str, Any]:
         return {agent.name: facts[agent.name] for agent in listed}
@@ -43,7 +50,7 @@ def _requests(count: int) -> int:
         scope.one_pass(),
     ):
         scope.joined(store.redis)
-        actions = observe._verify("probe", store, Mock(), runtime, rows, 1)
+        actions = steps._verify("probe", store, Mock(), runtime, rows, 1)
     reports = {
         name: json.loads(raw)
         for call in store.redis.hset.call_args_list
