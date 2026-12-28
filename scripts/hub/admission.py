@@ -285,23 +285,21 @@ class Admission:
         self._record_expert_room(self._expert_rooms_kept)
 
     def _expert_rooms_kept(self) -> dict[str, bool]:
-        """Whether a hold that already runs keeps the last measured room of each hive for the waiting experts, by the
-        room ``_expert_hold`` compares; starts no hold, and names no hive while no expert waits."""
+        """Keep the spoke suppression mark on eligible hives throughout each expert wait."""
+        from scripts.hive import placement
         from scripts.hive.launch import loaded_hives
-        from scripts.swarm import expert_lineage
+        from scripts.swarm import expert_launch, expert_lineage
 
-        waiting = [
-            (slug, lineage.id)
+        waiting = any(
+            expert_lineage.waiting(self.store, slug, self.store.execution_registry.agents(slug))
             for slug in cast(list[str], self.store.slugs())
             if expert_lineage.running(self.store, slug)
-            for lineage in expert_lineage.waiting(self.store, slug, self.store.execution_registry.agents(slug))
-        ]
-        now, kept = self.clock(), dict[str, bool]()
-        for hive in loaded_hives(self.store) if waiting else ():
-            held = sum(expert_lineage.hold_runs(self.store, slug, name, hive["id"], now) for slug, name in waiting)
-            room = self._room_for_expert(hive) if held else None
-            kept[hive["id"]] = room is not None and room <= held
-        return kept
+        )
+        return (
+            {hive["id"]: placement.hosts(expert_launch.LANE, hive) for hive in loaded_hives(self.store)}
+            if waiting
+            else {}
+        )
 
     def _record_expert_room(self, read: Callable[[], dict[str, bool]]) -> None:
         """Records on each hive read names whether its last measured room is kept for a waiting expert, so its spokes
@@ -733,21 +731,19 @@ class Admission:
         return self._expert_hold(hive, waiting, free, f"{live} of {cap} agents on the hive{kept}")
 
     def _expert_hold(self, hive: str, waiting: list[tuple[str, str]], free: int | None, capped: str) -> str:
-        """Why the hive keeps its next room for the running expert lineages, of any swarm, that have no live expert:
-        the slots free under its cap, or the room an expert launch reads on it, do not exceed them. The tick places
-        an expert, never this admission, so that room is held from lane offers until the expert seats step takes it
-        or the hold of the lineage runs out. Empty with no such lineage or with room for one more beside them."""
+        """Keep worker admission behind waiting experts until they sit or their lineages end."""
         from scripts.swarm import expert_lineage
 
-        room = self._expert_room(hive) if waiting else None
-        rooms = [count for count in (free, room) if count is not None]
-        if not waiting or not rooms or min(rooms) > len(waiting):
+        if not waiting:
             return ""
-        now = self.clock()
-        held = sum(expert_lineage.room_held(self.store, slug, lineage, hive, now) for slug, lineage in waiting)
-        if not held or min(rooms) > held:
-            return ""
-        shown = capped if free is not None and free <= held else f"{ROOM_FOR} {room} more on the hive"
+        room, now = self._expert_room(hive), self.clock()
+        for slug, lineage in waiting:
+            expert_lineage.room_held(self.store, slug, lineage, hive, now)
+        held = len(waiting)
+        if room is None:
+            shown = capped if free is not None else f"{ROOM_FOR} waiting experts"
+        else:
+            shown = capped if free is not None and free <= held else f"{ROOM_FOR} {room} more on the hive"
         return f"{shown} with {held} kept for expert lineages waiting for an expert"
 
     def _expert_room(self, hive: str) -> int | None:
