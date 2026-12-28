@@ -343,6 +343,10 @@ async def test_the_lookup_ranks_the_callers_documents_and_reports_progress(home:
         "resource_list",
         "resource_read",
         "prompt_get",
+        "list_resources",
+        "read_resource",
+        "list_prompts",
+        "get_prompt",
     }
 
 
