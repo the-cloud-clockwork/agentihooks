@@ -35,7 +35,7 @@ def retained(
     expected = {name: entry for report in reports for name, entry in report.get("expected", {}).items()}
     found: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for report in reports:
-        for entry in [*report.get("graded", []), *report.get("units", [])]:
+        for entry in [*report.get("graded", []), *report.get("units", []), *report.get("partial", [])]:
             for row in entry["rows"]:
                 found[row["name"]].append(row)
     rows: dict[str, list[dict[str, Any]]] = defaultdict(list)
