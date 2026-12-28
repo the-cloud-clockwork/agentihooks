@@ -964,6 +964,19 @@ class InboxStore:
         except Gone:
             return None
 
+    def settle_at(self, address: str, item_id: str, closer: str, detail: str) -> Item | None:
+        """``settle`` an item as done while it is still at address; None once it moved."""
+
+        def closers(item: Item) -> tuple[str, ...]:
+            if item.address != address:
+                raise Gone(f"message {item_id} left {address}")
+            return self._closers(item)
+
+        try:
+            return self._move(item_id, closer, closers, *close_reason("done", detail), OPEN)
+        except Gone:
+            return None
+
     def settle_everywhere(self, item_id: str, closer: str, kind: str, detail: str = "") -> None:
         """``settle`` the item in whichever of worlds() holds it."""
         for world in self.worlds():

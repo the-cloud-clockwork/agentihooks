@@ -136,6 +136,21 @@ def test_a_message_one_step_withdrew_is_told_to_its_sender_once(fleet: Fleet) ->
 
 
 @pytest.mark.feature("exits-sweep-busy-seats")
+@pytest.mark.parametrize(("moved", "state"), [(True, "pending"), (False, "done")])
+def test_a_notice_that_moved_to_another_seat_after_the_mail_was_read_stays_open(
+    fleet: Fleet, moved: bool, state: str
+) -> None:
+    _, store, inbox = fleet
+    store.seats.occupy(SEAT, store.next_name("sw", "eng"), 1)
+    item = inbox.send(exits.BY, SEAT, "push and hand off", ref="sw:overrun:now").id
+    mail = inbox.open_items_of([SEAT])
+    if moved:
+        inbox.redirect(item, exits.BY, "eng-2@sw", "moved meanwhile")
+    exits._settle_seat_notices(inbox, mail, set())
+    assert inbox.get(item).state == state
+
+
+@pytest.mark.feature("exits-sweep-busy-seats")
 def test_mail_for_a_task_the_agent_picked_up_as_the_seats_were_read_stays_open(
     fleet: Fleet, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -8,6 +8,7 @@
     "tests/inbox/test_exits_busy_seats.py::test_a_sweep_over_seventeen_busy_seats_asks_the_store_as_often_as_over_one_in_each_world",
     "tests/inbox/test_exits_busy_seats.py::test_the_gone_takers_of_the_mail_of_many_seats_are_read_together",
     "tests/inbox/test_exits_busy_seats.py::test_a_message_one_step_withdrew_is_told_to_its_sender_once",
+    "tests/inbox/test_exits_busy_seats.py::test_a_notice_that_moved_to_another_seat_after_the_mail_was_read_stays_open",
     "tests/inbox/test_exits_busy_seats.py::test_mail_for_a_task_the_agent_picked_up_as_the_seats_were_read_stays_open",
     "tests/inbox/test_exits_busy_seats.py::test_the_histories_of_many_messages_are_read_in_pages",
     "tests/inbox/test_exits_busy_seats.py::test_the_histories_of_many_seats_are_those_of_each_in_one_request",

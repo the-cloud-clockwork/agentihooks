@@ -533,9 +533,9 @@ def _settle_seat_notices(inbox: "InboxStore", mail: "dict[str, list[Item]]", act
                 taken.setdefault(seat, []).append(item)
     _settle_left_behind(inbox, taken, active)
     occupancies = inbox.seats.histories(list(notices))
-    owned = [(item, _owner(occupancies[seat], item)) for seat, items in notices.items() for item in items]
-    outcomes = inbox.seats.exits(sorted({owner for _, owner in owned if owner} - active))
-    for item, owner in owned:
+    owned = [(seat, item, _owner(occupancies[seat], item)) for seat, items in notices.items() for item in items]
+    outcomes = inbox.seats.exits(sorted({owner for _, _, owner in owned if owner} - active))
+    for seat, item, owner in owned:
         task = tasks[item.id]
         if owner in active:
             continue
@@ -547,7 +547,7 @@ def _settle_seat_notices(inbox: "InboxStore", mail: "dict[str, list[Item]]", act
             reason = push_stop.left(owner, "left its seat")
         else:
             reason = _life_notice_end(item, owner, outcomes[owner].get("reason", "left its seat"))
-        inbox.settle(item.id, item.sender, "done", reason)
+        inbox.settle_at(seat, item.id, item.sender, reason)
 
 
 def _settle_left_behind(inbox: "InboxStore", taken: "dict[str, list[Item]]", active: set[str]) -> None:
