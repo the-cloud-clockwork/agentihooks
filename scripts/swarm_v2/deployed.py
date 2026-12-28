@@ -126,8 +126,8 @@ def _hive_pool_room(store: RedisStore, slug: str) -> Room | None:
     if not taking:
         return Room(0, _with_note(NO_HIVE_TAKES_SCALED_LANES, unreadable), "hive admission")
     inside = fold.owners(store.redis, hives)
-    named: list[str] = [inside.get(hive["id"], hive["id"]) for hive in taking]
-    names = ", ".join(dict.fromkeys(named))
+    ids = [str(hive["id"]) for hive in taking]
+    names = ", ".join(dict.fromkeys(inside.get(hive_id, hive_id) for hive_id in ids))
     total = sum(_root_bound(store, slug, hive) for hive in taking)
     return Room(total, _with_note(f"hive admission room across {names}", unreadable), "hive admission")
 
