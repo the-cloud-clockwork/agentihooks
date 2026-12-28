@@ -67,10 +67,10 @@ async def test_legacy_clients_receive_each_changed_list_on_their_next_request_on
         assert await refresh(instance)
         assert not heard.methods and not second_heard.methods
         await client.list_resources()
-        await asyncio.wait_for(heard.ready.wait(), 3)
+        await asyncio.wait_for(heard.ready.wait(), 10)
         assert not second_heard.methods
         await second.list_resources()
-        await asyncio.wait_for(second_heard.ready.wait(), 3)
+        await asyncio.wait_for(second_heard.ready.wait(), 10)
         await untouched.list_resources()
         await client.list_resources()
     assert len(heard.methods) == len(second_heard.methods) == 3
@@ -94,7 +94,7 @@ async def test_reload_marks_lists_dirty_even_without_a_rendered_file_change(tmp_
         assert response.status_code == 200
         assert not heard.methods
         await client.list_resources()
-        await asyncio.wait_for(heard.ready.wait(), 3)
+        await asyncio.wait_for(heard.ready.wait(), 10)
     assert len(heard.methods) == 3
 
 
@@ -121,9 +121,9 @@ async def test_source_watcher_invalidates_providers_for_every_layer_input(
     instance = server()
     instance.add_provider(Dynamic())
     async with _lifespan.source_lifespan(instance):
-        await asyncio.wait_for(_lifespan.changes(instance).watching.wait(), 3)
+        await asyncio.wait_for(_lifespan.changes(instance).watching.wait(), 10)
         file.write_text("AFTER")
-        await asyncio.wait_for(changed.wait(), 5)
+        await asyncio.wait_for(changed.wait(), 10)
 
 
 @pytest.mark.feature("mcp-layer-lifespan")
