@@ -25,7 +25,7 @@ def read() -> bool:
             listener.listen(2)
             listener.settimeout(5)
             server, port = listener.getsockname()[1], 0
-            callers = []
+            callers: list[tuple[subprocess.Popen[str], socket.socket]] = []
             for host in ("127.0.0.1", "::1"):
                 process = stack.enter_context(
                     subprocess.Popen(
