@@ -77,6 +77,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/github_endpoint.py` | Support of `master_coding` | Takes the mark of `master_coding` | works |
 | `hooks/context/hidden_commands.py` | Support of `local_test_guard`, `master_coding`, `git_folders`, `branch_guard` and `plan_read_guard` | Takes the mark of `local_test_guard` | works |
 | `hooks/context/hive_join.py` | Reports a worker's join steps to the swarm | Seen on 25 December, 21:48 UTC: `agentihooks hive list` read the join report of each of 22 workers on two hives from the swarm record, all complete with no missed step | works |
+| `hooks/context/host_masters.py` | Support of `quota_policy`: keeps the newest answer on the live masters for every session of the host | Takes the mark of `quota_policy`. Two records written on the operator's workstation on 28 December, 20:01 UTC | works |
 | `hooks/context/inbox_delivery.py` | Delivers inbox messages to the session they are addressed to | Seen in 344 sessions, last on 24 December | works |
 | `hooks/context/injection_budget.py` | Support of `enforcement` | Takes the mark of `enforcement` | works |
 | `hooks/context/injection_trace.py` | Records what text each hook added to a session | 644 session files, last written on 24 December | works |
