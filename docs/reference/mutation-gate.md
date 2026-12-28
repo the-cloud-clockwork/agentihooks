@@ -8,6 +8,8 @@ nav_order: 13
 
 The mutation run is the `mutation-gate` choice of the Proofs workflow and goes beside the Tests gate. It discovers changed Python files in `hooks` and `scripts` from the merge base with its base. Each file runs in an isolated copy with pinned mutmut 3.6.0. Pytest runs serially; matching, importing and recorded covering tests provide mutmut's function coverage stats and per mutant test selection.
 
+Each executed mutant that returns from its tests records `memory.virtual_bytes` and `memory.resident_bytes` beside its verdict in the report. These are Linux `VmPeak` and `VmHWM` in bytes for that process, not the combined memory of its children. The largest measurement of repeated executions is kept. Clean statistics print the same measurements as `MUTATION_MEMORY` records in the run log. Reused verdicts and processes ended before returning may have no measurement. These figures let an ordinary complete gate establish the memory allowance without starting another gate for measurement.
+
 Work into `dev` opens no pull request: push the branch and dispatch its focused mutation proof with `gh workflow run proofs.yml --ref BRANCH -f proof=mutation`. A push or a pull request alone runs no mutation. Tests and mutation runs execute in CI only.
 
 To refresh a stored clearance outside the lines a branch changes, name the code in the `tests` input as files, directories or dotted modules, separated by spaces:

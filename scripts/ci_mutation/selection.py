@@ -31,7 +31,7 @@ from scripts.ci_mutation.scope import selects, test_file
 from scripts.ci_mutation.stats import read_shared, split_key, write_part
 from scripts.ci_mutation.stats_cache import PHASE, phase, report
 from scripts.ci_mutation.stats_dependencies import records_within
-from scripts.ci_mutation.timeouts import retry_timeouts
+from scripts.ci_mutation.timeouts import record_memory, retry_timeouts
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -469,6 +469,7 @@ def run_stats_with_flake_ledger(test_runner: Any, tests: list[str], output: Path
     try:
         return test_runner.run_stats(tests=tests)
     finally:
+        record_memory("stats")
         if previous is None:
             os.environ.pop("CI_FLAKES", None)
         else:
@@ -759,16 +760,22 @@ LIGHT_BOOTSTRAP = (
 
 
 def run_unit(
-    run_tests, runner, mutant_name: str | None, tests: list[str], chosen: list[str], memory: KillMemory, engine
+    run_tests: Callable[..., int],
+    runner: Any,
+    mutant_name: str | None,
+    tests: list[str],
+    chosen: list[str],
+    memory: KillMemory,
+    engine: Any,
 ) -> int:
     if tests and not chosen:
-        # Each unit runs the head and one slice and together they cover every test, so a unit with none votes survived.
         return 0
     try:
         return run_tests(runner, mutant_name=mutant_name, tests=memory.prepare(mutant_name, chosen))
     except engine.BadTestExecutionCommandsException:
-        # The stats shards collected these node ids, so a usage error here means the mutant changed which tests exist.
         return 1
+    finally:
+        record_memory(mutant_name)
 
 
 def forked_children(retry: Callable[[int, int], int | None] | None = None) -> ModuleType:

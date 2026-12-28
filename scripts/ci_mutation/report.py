@@ -85,6 +85,19 @@ def undecorated(node: ast.stmt) -> str:
     return ast.dump(type(node)(**{**vars(node), "decorator_list": []}))
 
 
+def memory_records(log: Path) -> dict[str, dict[str, int]]:
+    records: dict[str, dict[str, int]] = {}
+    if log.is_file():
+        with log.open() as stream:
+            for line in stream:
+                if line.startswith("MUTATION_MEMORY "):
+                    record = json.loads(line.removeprefix("MUTATION_MEMORY "))
+                    name = record.pop("name")
+                    previous = records.get(name, {})
+                    records[name] = {key: max(value, previous.get(key, 0)) for key, value in record.items()}
+    return records
+
+
 def collect_results(path: Path, shard: tuple[int, int] = (0, 1)) -> list[dict]:
     import libcst as cst
     from mutmut.__main__ import (
@@ -102,6 +115,7 @@ def collect_results(path: Path, shard: tuple[int, int] = (0, 1)) -> list[dict]:
     results = [(key, status) for key, status in parsed if key in owned and key.rpartition(".")[0] + "." == prefix]
     module = read_mutants_module(path)
     source = path.read_text()
+    measured = memory_records(Path("run.log"))
     rows = []
     for key, status in results:
         row = {"name": key, "status": status, "lines": [], "fingerprint": ""}
@@ -114,6 +128,8 @@ def collect_results(path: Path, shard: tuple[int, int] = (0, 1)) -> list[dict]:
             row["fingerprint"] = hashlib.sha256((original + "\0" + mutated).encode()).hexdigest()
             row["identity"] = mutant_identity(original, mutated)
             row["diff"] = mutation_diff(path.as_posix(), original, mutated, start)
+        if key in measured:
+            row["memory"] = measured[key]
         rows.append(row)
     return rows
 

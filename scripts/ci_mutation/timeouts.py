@@ -1,4 +1,5 @@
 import hashlib
+import json
 import mmap
 import os
 import signal
@@ -19,6 +20,21 @@ SPIN_SECONDS = 30.0
 POLL_SECONDS = 1.0
 RETRY_SECONDS = 130.0
 RUNNING = struct.Struct("dQ")
+
+
+def record_memory(name: str | None) -> None:
+    fields = dict(line.split(":", 1) for line in Path("/proc/self/status").read_text().splitlines())
+    print(
+        "MUTATION_MEMORY "
+        + json.dumps(
+            {
+                "name": name,
+                "virtual_bytes": int(fields["VmPeak"].split()[0]) * 1024,
+                "resident_bytes": int(fields["VmHWM"].split()[0]) * 1024,
+            }
+        ),
+        flush=True,
+    )
 
 
 def node_number(test: str) -> int:
