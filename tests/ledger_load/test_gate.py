@@ -1019,7 +1019,7 @@ def test_a_failed_join_names_its_server_and_status_without_retrying_or_exposing_
         if method == "GET"
         else ("http://api/api/v1/ledgers/load-gate/operations")
     )
-    assert capsys.readouterr().err == f"load request {method} {address} failed: HTTP {status}\\n"
+    assert capsys.readouterr().err == f"load request {method} {address} failed: HTTP {status}\n"
 
 
 @pytest.mark.feature("load-gate-failure-evidence")
@@ -1034,7 +1034,7 @@ def test_a_failed_request_omits_query_values_from_its_diagnostic(
     with pytest.raises(urllib.error.HTTPError):
         writer.request(ledger_load.SLUG, "tasks?cursor=private-query")
     assert capsys.readouterr().err == (
-        "load request GET http://ledger/api/v1/ledgers/load-gate/tasks failed: HTTP 404\\n"
+        "load request GET http://ledger/api/v1/ledgers/load-gate/tasks failed: HTTP 404\n"
     )
 
 
