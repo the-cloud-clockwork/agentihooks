@@ -334,10 +334,12 @@ def test_the_fast_to_dev_check_fails_once_the_rule_or_its_derivation_is_gone(tmp
 def test_the_metrics_fresh_check_rejects_a_lost_process_or_parent_write(
     monkeypatch: pytest.MonkeyPatch, broken: str
 ) -> None:
+    from scripts.feature_checks.registered import metrics_report_process
     from scripts.swarm import metrics_process, stage_detector
     from scripts.tick.steps import report
 
     check = fresh_proof.CHECKS["metrics-report-process"]
+    assert check is metrics_report_process.check
     assert check()
     if broken == "inline":
         monkeypatch.setattr(
