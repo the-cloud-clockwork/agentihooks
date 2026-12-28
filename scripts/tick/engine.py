@@ -312,6 +312,8 @@ def _scheduled(
     """Run ``ordered`` in one schedule, applying each step's writes through ``apply`` as it ends and resting each
     step ``gate`` shuts as it becomes ready."""
     rest = resting(ordered, cadence_s())
+    if isinstance(gate, SiteGate):
+        gate.deadline = ctx.deadline
     found = pool.active()
     if found is None or not found.parallel:
         return _in_turn(ordered, ctx, apply or {}, rest, gate)
@@ -374,6 +376,7 @@ class SiteGate:
     guard: Lock = field(default_factory=Lock, compare=False)
     opening: dict[str, Event] = field(default_factory=dict[str, Event], compare=False)
     sites: tuple[str, ...] = ()
+    deadline: Deadline | None = None
 
     def __call__(self, step: Step, records: Mapping[str, StepRecord]) -> bool:
         """Return whether ``step`` runs, first running the hooks of the earlier ``sites`` not yet run, then its own
@@ -403,9 +406,10 @@ class SiteGate:
         if first:
             self._open(group, opening)
         found = pool.active()
-        return found is None or opening.wait(
-            step.budget_s if _completing(step) else min(step.budget_s, found.lane(step.lane).remaining)
-        )
+        if found is None:
+            return True
+        deadline = self.deadline if _completing(step) and self.deadline is not None else found.lane(step.lane)
+        return opening.wait(min(step.budget_s, deadline.remaining))
 
     def _open(self, group: str, opening: Event) -> None:
         """Run the hook of site ``group`` and keep its answer, then release the steps waiting on it."""
@@ -698,7 +702,9 @@ def _expire(
     for future in [future for future in running if future.done()]:
         step, _, _ = running.pop(future)
         records[step.name] = _ended(found, _applied(future.result(), apply))
-        dropped.update({step.name} if records[step.name].skipped else ())
+        record = records[step.name]
+        dropped.update({step.name} if record.skipped or record.abandoned else ())
+        cut.update({step.name} if record.cut else ())
     for future, (step, start, lane) in list(running.items()):
         if lane.expired and not future.done():
             running.pop(future)
