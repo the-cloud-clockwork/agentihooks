@@ -45,6 +45,7 @@ SHORT_LIVED = "made-up-google-value"
 LASTING = "made-up-lasting-value"
 HIDDEN = (GRANTED, SHORT_LIVED, LASTING)
 WAIT_S = 60
+NO_HOST = "execution execution-1 runs on hive 'hive-a', which is not in masterMembers"
 SHOW = 'printf %s "$GOOGLE_WORKSPACE_CLI_TOKEN"'
 
 PATCHES = """
@@ -394,6 +395,7 @@ def test_no_token_reaches_the_disk_an_argument_or_the_session(start: Start, tmp_
     [
         ("not configured", None, "not configured"),
         ("execution execution-1 is not launching", None, "execution execution-1 is not launching"),
+        (NO_HOST, None, NO_HOST),
         ("", "", "OPENBAO_URL is missing"),
     ],
 )
