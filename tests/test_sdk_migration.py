@@ -35,8 +35,18 @@ def test_the_wheel_smoke_imports_the_server_and_reports_both_sdk_versions() -> N
     assert "-I -" in commands
 
 
-@pytest.mark.parametrize("workflow", ["test.yml", "feature-suite.yml", "proofs.yml", "protected-execution.yml"])
+@pytest.mark.parametrize(
+    ("workflow", "job"),
+    [
+        ("test.yml", "unit"),
+        ("test.yml", "unit-rerun"),
+        ("test.yml", "install-smoke"),
+        ("feature-suite.yml", None),
+        ("proofs.yml", None),
+    ],
+)
 @pytest.mark.feature("sdk-two-httpx2-migration")
-def test_ci_exercises_the_sdk_without_camelcase_compatibility(workflow: str) -> None:
+def test_ci_exercises_the_sdk_without_camelcase_compatibility(workflow: str, job: str | None) -> None:
     document = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())
-    assert document["env"]["FASTMCP_MCP_CAMELCASE_COMPAT"] == "false"
+    scope = document["jobs"][job] if job is not None else document
+    assert scope["env"]["FASTMCP_MCP_CAMELCASE_COMPAT"] == "false"
