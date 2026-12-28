@@ -95,9 +95,14 @@ def _files(folders: Sequence[Path]) -> Stamp:
     return _stamp(path for folder in folders for path in _walk(folder) if path.is_file())
 
 
+def role_in(chain: Iterable[str]) -> str:
+    """The first role a chain of profiles names, "" when it names none."""
+    names = (name.removeprefix(profile_chain.PACKAGE_PREFIX) for name in chain)
+    return next((name for name in names if name and (profile_chain.PACKAGE_ROLES / name / "profile.yml").is_file()), "")
+
+
 def _role(root: Path) -> str:
-    names = (name.removeprefix(profile_chain.PACKAGE_PREFIX) for name in profile_chain.rendered_chain(root))
-    return next((name for name in names if (profile_chain.PACKAGE_ROLES / name / "profile.yml").is_file()), "")
+    return role_in(profile_chain.rendered_chain(root))
 
 
 def _assets(root: Path, sections: Mapping[str, Mapping[str, Any]]) -> dict[str, Path]:

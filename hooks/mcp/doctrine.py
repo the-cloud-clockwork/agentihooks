@@ -7,6 +7,7 @@ from typing import Any
 
 from hooks.mcp._library import LIBRARY, caller_root
 from hooks.mcp._session import env_fallback_allowed
+from hooks.mcp._tags import WHOLE_TEXT
 from hooks.mcp._tools import tool
 
 NETWORK = "the request names no profile home that keeps doctrine: pass home"
@@ -53,5 +54,5 @@ def doctrine_read(id: str, home: str = "") -> str:
 
 
 def register(mcp: Any) -> None:
-    tool(mcp, reads=True)(doctrine_index)
+    tool(mcp, reads=True, meta=WHOLE_TEXT)(doctrine_index)
     tool(mcp, reads=True, meta=READ_HINT)(doctrine_read)

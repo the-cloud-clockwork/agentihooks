@@ -169,7 +169,14 @@ async def test_the_culture_of_a_swarm_is_offered_inside_a_swarm_only() -> None:
 @pytest.mark.feature("mcp-profile-header-role")
 @pytest.mark.parametrize(
     ("profile", "shown"),
-    [("master+brain", True), ("brain,master", True), ("engineer+brain", False), ("mastery", False), ("", False)],
+    [
+        ("master+brain", True),
+        ("brain,master", True),
+        ("engineer+brain", False),
+        ("mastery", False),
+        ("../roles/master", False),
+        ("", False),
+    ],
 )
 async def test_the_profile_header_names_the_role_where_the_home_names_none(profile: str, shown: bool) -> None:
     seen = await _seen(_tagged({"role:master"}), None, {PROFILE: profile})
