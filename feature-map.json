@@ -18820,7 +18820,8 @@
       "behaviour": "A refused start names every account of the requested harnesses once with its quota warning, occupied place count, or closed reason, retaining the opening words and routing.",
       "seam": "HerdrRuntime.spawn account refusal",
       "tests": [
-        "tests/swarm/test_quota_refusal.py::test_a_refused_start_names_each_requested_account_and_its_reason"
+        "tests/swarm/test_quota_refusal.py::test_a_refused_start_names_each_requested_account_and_its_reason",
+        "tests/swarm/test_quota_refusal_check.py::test_the_refusal_check_rejects_missing_or_wrong_account_reasons"
       ]
     }
   ],
