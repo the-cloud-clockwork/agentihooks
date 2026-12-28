@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from contextlib import redirect_stderr
 from io import StringIO
 from types import SimpleNamespace
@@ -6,6 +7,7 @@ from unittest.mock import Mock, patch
 
 from scripts.codex_session import protocol
 from scripts.events import memory, state
+from scripts.events.bus import Bus
 from scripts.events.config import BusConfig
 from scripts.hive import scope
 from scripts.inbox import bus, codex, record_bell
@@ -19,7 +21,7 @@ SETTLED = 3
 
 def asks_once() -> bool:
     me = naming.build("engineer", "a1b2c3", 1)
-    slug = naming.proof_slug({"AGENTIHOOKS_AGENT_NAME": me, "AGENTIHOOKS_SWARM_TASK": "codexidlelook"})
+    slug = cast(Any, naming).proof_slug({"AGENTIHOOKS_AGENT_NAME": me, "AGENTIHOOKS_SWARM_TASK": "codexidlelook"})
     seat = f"{naming.seat_label('eng', 1)}@{slug}"
     records = cast(Any, fresh_proof)._LabRecords()
     records.put(GATE, ON_RECORDS.encode())
@@ -37,11 +39,15 @@ def asks_once() -> bool:
     transport = Mock()
     transport.require.return_value = SimpleNamespace(active_turn_id="")
     transport.watched.return_value = []
-    transport.publish.side_effect = lambda send: send()
+
+    def publish(send: Callable[[], None]) -> None:
+        send()
+
+    transport.publish.side_effect = publish
     connection = Mock(spec=protocol.Connection)
     binding = codex.Binding(connection, "probe-thread", me, "probe-owner", transport)
     timing = codex.Timing(clock=lambda: 0.0, now_ms=records.now_ms)
-    feed_bus = memory.open_bus(BusConfig())
+    feed_bus = cast(Bus, memory.open_bus(BusConfig()))
     submitted: list[str] = []
 
     def start_turn(connection: protocol.Connection, thread: str, text: str) -> str:
