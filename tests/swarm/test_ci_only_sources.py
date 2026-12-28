@@ -183,8 +183,17 @@ def test_two_passes_over_one_landed_fix_read_its_sources_once(
 
 
 @pytest.mark.feature("landed-fix-sources-read-once")
-@pytest.mark.parametrize("kind", ["/git/trees/", "/git/blobs/"])
-@pytest.mark.parametrize("answer", [None, {}])
+@pytest.mark.parametrize(
+    ("kind", "answer"),
+    [
+        ("/git/trees/", None),
+        ("/git/trees/", {}),
+        ("/git/trees/", {"truncated": False, "tree": [{}]}),
+        ("/git/blobs/", None),
+        ("/git/blobs/", {}),
+        ("/git/blobs/", {"encoding": "none", "content": ""}),
+    ],
+)
 def test_a_failed_or_malformed_read_is_asked_again(
     sources: dict[str, str], kept: Any, kind: str, answer: dict[str, Any] | None
 ) -> None:

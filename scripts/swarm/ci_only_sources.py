@@ -37,14 +37,24 @@ class Unread(Exception):
     """A read that GitHub did not answer, or answered without the fields asked for."""
 
 
+def _tree(answer: Any) -> tuple[bool, dict[str, str], set[str]]:
+    rows = answer["tree"]
+    blobs = {row["path"]: row["sha"] for row in rows if row["type"] == "blob"}
+    return answer["truncated"], blobs, {row["path"] for row in rows if row.get("mode") == "100755"}
+
+
+def _content(answer: Any) -> bytes:
+    if answer["encoding"] != "base64":
+        raise ValueError("unsupported source encoding")
+    return base64.b64decode(answer["content"])
+
+
 class Sources:
     def __init__(self, repo: str, sha: str, read: Callable[[str], Any]) -> None:
         self.root, self.read = f"repos/{repo}/git", read
-        truncated, tree = self.reply(f"trees/{sha}?recursive=1", "truncated", "tree")
+        truncated, self.blobs, self.executables = self.reply(f"trees/{sha}?recursive=1", _tree)
         if truncated:
             raise ValueError("incomplete source tree")
-        self.blobs = {row["path"]: row["sha"] for row in tree if row["type"] == "blob"}
-        self.executables = {row["path"] for row in tree if row.get("mode") == "100755"}
         self.modules = {
             path.removesuffix("/__init__.py").removesuffix(".py").replace("/", "."): path
             for path in self.blobs
@@ -52,19 +62,15 @@ class Sources:
         }
         self.texts: dict[str, str] = {}
 
-    def reply(self, resource: str, *fields: str) -> list[Any]:
+    def reply[T](self, resource: str, parse: Callable[[Any], T]) -> T:
         try:
-            answer = self.read(f"{self.root}/{resource}")
-            return [answer[field] for field in fields]
+            return parse(self.read(f"{self.root}/{resource}"))
         except UNRESOLVED as exc:
             raise Unread(resource) from exc
 
     def text(self, path: str) -> str:
         if path not in self.texts:
-            encoding, content = self.reply(f"blobs/{self.blobs[path]}", "encoding", "content")
-            if encoding != "base64":
-                raise ValueError("unsupported source encoding")
-            self.texts[path] = base64.b64decode(content).decode()
+            self.texts[path] = self.reply(f"blobs/{self.blobs[path]}", _content).decode()
         return self.texts[path]
 
     def module(self, name: str) -> set[str]:

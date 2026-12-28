@@ -5,7 +5,7 @@ from typing import Any
 from unittest.mock import patch
 
 from scripts.feature_checks import tests_only_close
-from scripts.feature_checks.tests_only_close import CI_ONLY, LANDED, SHARED
+from scripts.feature_checks.tests_only_close import CI_ONLY, COMPUTED, LANDED, SHARED
 
 REPO = "o/r"
 
@@ -38,11 +38,14 @@ def holds() -> bool:
             raise store.SwarmError("GitHub API: timed out")
         return tests_only_close.github(path, CI_ONLY, "")
 
+    def computed(path: str) -> Any:
+        return tests_only_close.github(path, CI_ONLY, COMPUTED)
+
     with patch.object(store, "shared_client", return_value=Memory()):
         unread = ci_only_sources.eligible(REPO, LANDED, failed)
         first = ci_only_sources.eligible(REPO, LANDED, read)
         reads = len(asked)
         again = ci_only_sources.eligible(REPO, LANDED, read)
         once = len(asked) == reads
-        ci_only_sources.eligible(REPO, SHARED, read)
-    return not unread and first == again == {CI_ONLY} and once and len(asked) == 2 * reads
+        other = ci_only_sources.eligible(REPO, SHARED, computed)
+    return not unread and first == again == {CI_ONLY} and once and not other
