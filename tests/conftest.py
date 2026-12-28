@@ -264,9 +264,9 @@ def pytest_ignore_collect(collection_path, config):
 
 @pytest.fixture
 def _environment_put_back() -> Iterator[None]:
+    """Put back every setting that differs after the test, except the one pytest rewrites itself in each phase."""
     before = dict(os.environ)
     yield
-    # pytest itself rewrites PYTEST_CURRENT_TEST between setup and teardown.
     for name in {name for name, _ in before.items() ^ dict(os.environ).items()} - {"PYTEST_CURRENT_TEST"}:
         if name in before:
             os.environ[name] = before[name]
