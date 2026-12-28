@@ -546,6 +546,7 @@ def inventory_git(root: Path, *arguments: str) -> str:
 def test_repository_inventory_keeps_main_and_open_change_pins(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     origin = tmp_path / "source"
     origin.mkdir()
@@ -576,6 +577,12 @@ def test_repository_inventory_keeps_main_and_open_change_pins(
                 else []
             )
             return json.dumps(rows).encode()
+        if "/tarball/" in path:
+            return subprocess.run(
+                ["git", "-C", str(origin), "archive", "--prefix=source/", "--format=tar.gz", path.rsplit("/", 1)[1]],
+                capture_output=True,
+                check=True,
+            ).stdout
         if "/git/trees/" in path:
             commit = path.split("/git/trees/")[1].split("?")[0]
             rows = [
@@ -595,18 +602,29 @@ def test_repository_inventory_keeps_main_and_open_change_pins(
     assert len(snapshots) == 201
     assert not any("/git/blobs/" in path for path in calls)
     assert not any("/git/trees/" in path for path in calls)
+    assert sum("/tarball/" in path for path in calls) == 2
+    assert "5 API requests, 2 archives" in capsys.readouterr().out
 
 
 @pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+@pytest.mark.parametrize("cut", [False, True])
 def test_failed_source_fetch_stops_before_registry(
     github: GitHub,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    cut: bool,
 ) -> None:
+    origin = tmp_path / "source"
+    origin.mkdir()
+    inventory_git(origin, "init", "--initial-branch=inventory")
+    (origin / "values.yaml").write_text(f"pin: {digest(1)}")
+    inventory_git(origin, "add", ".")
+    inventory_git(origin, "commit", "-m", "Archive fixture")
+    main = inventory_git(origin, "rev-parse", "HEAD")
     checkout = tmp_path / "antoncore-source"
     checkout.mkdir()
     inventory_git(checkout, "init", "--initial-branch=inventory")
-    inventory_git(checkout, "remote", "add", "origin", str(tmp_path / "missing"))
+    inventory_git(checkout, "remote", "add", "origin", str(origin))
     github.add(1, "dev-1234567")
     github.lists[0][0].update(
         {
@@ -630,9 +648,17 @@ def test_failed_source_fetch_stops_before_registry(
         if "/actions/artifacts" in path:
             return github.gh(path)
         if path.endswith("/git/ref/heads/main"):
-            return json.dumps({"object": {"sha": "a" * 40}}).encode()
+            return json.dumps({"object": {"sha": main}}).encode()
         if "/pulls?" in path:
             return b"[]"
+        if "/tarball/" in path:
+            if not cut:
+                raise subprocess.CalledProcessError(1, ["gh", "api", path])
+            return subprocess.run(
+                ["git", "-C", str(origin), "archive", "--prefix=source/", "--format=tar.gz", main],
+                capture_output=True,
+                check=True,
+            ).stdout[:-8]
         if "/git/trees/" in path:
             return b'{"truncated": false, "tree": []}'
         raise AssertionError(path)
