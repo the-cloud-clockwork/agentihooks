@@ -85,6 +85,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         controller_herdr_copy,
         hive_image_claude,
         hive_image_users,
+        jetstream_backup_scheduler,
         ledger_bytecode,
         ledger_light_imports,
         pages_from_home,
@@ -95,6 +96,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import merge_queue, seat_words_smoke
     from scripts.swarm import store as stores
     from scripts.swarm.commands import hive_id
+    from tests.deployment.test_swarm_chart_backup import backup_render
     from tests.scheduler.test_holder_check import dispatched
     from tests.swarm.test_chart_old_volume import ASKS
     from tests.swarm.test_chart_refuses_redis import helm as published_chart
@@ -172,6 +174,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ledger_bytecode, "fresh", starting(tmp_path / "bytecode", kept=True))
     chart = published_chart(plain=told_everywhere(ASKS))
     monkeypatch.setattr(chart_refuses_redis, "helm", lambda *command: chart(["helm", *command]))
+    monkeypatch.setattr(jetstream_backup_scheduler, "helm", backup_render)
     (tmp_path / "claude").write_bytes(hive_image_claude.MODEL)
     for name in ("LOCK", "CLAUDE"):
         monkeypatch.setattr(hive_image_claude, name, tmp_path / "claude")
