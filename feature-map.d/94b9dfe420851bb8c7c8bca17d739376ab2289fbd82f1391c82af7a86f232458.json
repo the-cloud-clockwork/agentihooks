@@ -4,6 +4,7 @@
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-ruling-clears-pull-verdict",
   "behaviour": "A scope ruling newer than a failed pull request intent verdict, from the operator, a master or a slave, has the pull request judged again with the ruling in view; missing work and weakened gates remain refused, stale rulings and engineer comments clear nothing, and unavailable classification preserves the failure.",
   "seam": "scripts.gates.intent.Check.run and the persisted pull request intent verdict",
+  "live_check": "agentihooks swarm fresh-checks pull-scope-ruling-verdict",
   "tests": [
     "tests/gates/test_intent_pull_ruling.py::test_a_new_authorized_ruling_rejudges_the_failed_pull",
     "tests/gates/test_intent_pull_ruling.py::test_a_scope_ruling_leaves_missing_work_and_weakened_gates_refused",
