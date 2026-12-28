@@ -7,12 +7,14 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
 from scripts.scheduler import service
+from scripts.scheduler.core import Scheduler
 
 pytestmark = pytest.mark.unit
 
@@ -164,6 +166,36 @@ def test_a_login_in_the_address_and_the_order_of_the_servers_name_the_same_store
     given = "tls://made:up@b.invalid:4222,nats://a.invalid"
     assert service.ensure_running({**STORE, "AGENTIHOOKS_BUS_URL": given}) is False
     spawned.assert_not_called()
+
+
+@pytest.mark.feature("scheduler-one-per-machine-store")
+def test_the_unit_waits_once_for_a_supervisor_that_does_not_end(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    drain = Mock(return_value=False)
+    monkeypatch.setenv(service.UNIT_ENV, "1")
+    monkeypatch.setattr(service, "holder", lambda _environ: {"pid": 4242})
+    monkeypatch.setattr(service, "_store_pid", lambda _environ: 4242)
+    monkeypatch.setattr(service, "drain", drain)
+    service._take_over(Event())
+    assert drain.call_count == 1
+    assert capsys.readouterr().err.count("still held its lock") == 1
+
+
+@pytest.mark.feature("scheduler-one-per-machine-store")
+def test_homes_of_a_local_deployment_keep_a_supervisor_each_as_they_keep_their_timers_apart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The timers of a local deployment are keyed by the installation in the agentihooks home."""
+    monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "local")
+    locks: set[Path | None] = set()
+    keys: set[str] = set()
+    for home in (tmp_path / "one", tmp_path / "two"):
+        home.mkdir()
+        monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", home)
+        locks.add(service._store_file({**STORE, "AGENTIHOOKS_DEPLOYMENT": "local", "AGENTIHOOKS_HOME": str(home)}))
+        keys.add(Scheduler(machine="proof").key("entries"))
+    assert (len(locks), len(keys)) == (2, 2)
 
 
 def _loaded_from(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:

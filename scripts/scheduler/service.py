@@ -394,10 +394,11 @@ def _take_over(stopped: Event) -> None:
 
 
 def _unit_takes_over() -> None:
+    seen = {0, os.getpid()}
     for read in (lambda: int((holder(os.environ) or {}).get("pid") or 0), lambda: _store_pid(os.environ)):
-        pid = read()
-        if not pid or pid == os.getpid():
+        if (pid := read()) in seen:
             continue
+        seen.add(pid)
         print(f"the scheduler unit takes over from supervisor {pid}, started outside it", file=sys.stderr)
         if not drain(pid, os.environ):
             print(f"the scheduler supervisor {pid} still held its lock after {DRAIN_S} seconds", file=sys.stderr)
