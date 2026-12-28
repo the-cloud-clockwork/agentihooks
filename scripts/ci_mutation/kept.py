@@ -292,7 +292,7 @@ def records(repository: str) -> Iterator[bytes]:
     live = sorted((item for item in listed if not item["expired"]), key=lambda item: item["created_at"], reverse=True)
     read = 0
     for item in live[:CANDIDATES]:
-        if read == RECORDS_READ:
+        if read >= RECORDS_READ:
             return
         record, origin = item["id"], item["workflow_run"]["id"]
         try:
