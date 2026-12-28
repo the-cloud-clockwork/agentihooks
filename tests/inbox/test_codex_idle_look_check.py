@@ -7,19 +7,18 @@ from scripts.inbox.dispatch import Dispatcher
 from scripts.inbox.look import Look
 from scripts.swarm import fresh_proof
 
-pytestmark = pytest.mark.feature("codex-idle-look-asks-once")
-
-
 def registered() -> Callable[[], bool]:
     check = fresh_proof.CHECKS.get("codex-idle-look")
     assert check is not None
     return check
 
 
+@pytest.mark.feature("codex-idle-look-asks-once")
 def test_the_registered_check_exercises_the_installed_codex_pump() -> None:
     assert registered()() is True
 
 
+@pytest.mark.feature("codex-idle-look-asks-once")
 def test_the_check_refuses_an_extra_read_at_each_idle_look(monkeypatch: pytest.MonkeyPatch) -> None:
     step = Pump.step
 
@@ -31,11 +30,13 @@ def test_the_check_refuses_an_extra_read_at_each_idle_look(monkeypatch: pytest.M
     assert registered()() is False
 
 
+@pytest.mark.feature("codex-idle-look-asks-once")
 def test_the_check_refuses_looks_without_a_change_question(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Look, "news", lambda look: False)
     assert registered()() is False
 
 
+@pytest.mark.feature("codex-idle-look-asks-once")
 def test_the_check_refuses_mail_left_after_the_next_look(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Dispatcher, "reserve", lambda *args: [])
     assert registered()() is False
