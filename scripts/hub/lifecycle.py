@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, cast
 from scripts.events.bus import Bus
 from scripts.events.envelope import Envelope
 from scripts.hive.launch import release as release_slot
-from scripts.hive.orders import DONE, RESUME_DEADLINE_MS, CommandOrder, Orders
+from scripts.hive.orders import DONE, RESUME_DEADLINE_MS, RESUME_HELD_MS, CommandOrder, Orders
 from scripts.hub import exit_holds
 from scripts.hub.registry import Reactor
 from scripts.inbox.record_step import step
@@ -101,9 +101,14 @@ class Lifecycle:
         self._settle(event, agent)
         claims.update(key, json.dumps({**value, "state": "exited"}).encode(), revision)
 
-    def follow(self, start: Envelope, now: int) -> None:
-        """Handle at ``now`` the exit of the execution ``start`` began while a resume order holds it. Such an exit only
-        reads that order's answer and deadline: it never orders a resume itself."""
+    def follow(self, start: Envelope, agent: AgentRecord, now: int) -> None:
+        """Handle at ``now`` the exit of the execution ``start`` began while its resume order still names the launch
+        and pane ``agent`` records. Such an exit only reads that order's answer and deadline, it never orders a resume
+        itself; an agent its hive has moved to a new pane is left as it is."""
+        entry = self.bus.for_swarm(start.swarm).state("spoke-work").get(start.data["claim_key"])
+        pending = json.loads(entry.value).get("resume") if entry else None
+        if not pending or (pending["launched_at"], pending["pane_id"]) != (agent.launched_at, agent.pane_id):
+            return
         data = {**start.data, FOLLOWS: True}
         self.handle(
             replace(start, id=f"exited:{start.id}", type="execution.exited", time=now, cause=start.id, data=data)
@@ -162,14 +167,16 @@ class Lifecycle:
             return ""
         orders, pending = Orders(held.redis), value.get("resume")
         if pending and (pending["launched_at"], pending["pane_id"]) == (agent.launched_at, agent.pane_id):
-            ack = orders.command(hive, CommandOrder(**pending["order"]))
-            if ack is None and event.time - pending["ordered_at"] < RESUME_DEADLINE_MS:
+            sent = CommandOrder(**pending["order"])
+            ack, waited = orders.command(hive, sent), event.time - pending["ordered_at"]
+            if ack is None and waited >= RESUME_DEADLINE_MS:
+                ack = orders.abandoned(hive, sent.id, forced=waited >= RESUME_DEADLINE_MS + RESUME_HELD_MS)
+            if ack is None:
                 return UNANSWERED
-            if ack is not None and ack.status == DONE:
+            if ack.status == DONE:
                 return "resume order done"
-            failure = ack.failure if ack is not None else "its hive never answered"
             ledger: Any = self.ledger
-            ledger.notify(event.swarm, FRESH_NOTICE.format(name=agent.name, reason=f"resume failed: {failure}"))
+            ledger.notify(event.swarm, FRESH_NOTICE.format(name=agent.name, reason=f"resume failed: {ack.failure}"))
             return ""
         if pending and (event.time < agent.launched_at or data.get(FOLLOWS)):
             return "exit predates its resume"

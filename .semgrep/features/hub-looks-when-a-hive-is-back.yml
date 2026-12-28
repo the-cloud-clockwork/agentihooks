@@ -1,0 +1,25 @@
+rules:
+  - id: hub-looks-when-a-hive-is-back
+    languages: [python]
+    severity: ERROR
+    message: >-
+      After a power loss a hive that was back had to wait for the hub's next pass over the executions, up to five
+      minutes, before any of its ended agents was resumed or replaced. The reconciler's poll runs its pass at once
+      when _back says a hive reported a pod started since the last pass: keep that in the condition of the pass.
+    paths:
+      include:
+        - /scripts/hub/reconciler.py
+        - hub-looks-when-a-hive-is-back.test.py
+    patterns:
+      - pattern-inside: |
+          class Reconciler:
+              ...
+      - pattern: |
+          def poll(...):
+              ...
+      - pattern-not: |
+          def poll(...):
+              ...
+              if <... _back(...) ...>:
+                  ...
+              ...

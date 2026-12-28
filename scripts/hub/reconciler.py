@@ -227,9 +227,14 @@ def _exited(report: dict[str, Any] | None, event: Envelope, agent: AgentRecord, 
     if isinstance(panes, list) and bool(agent.pane_id) and agent.pane_id not in panes:
         return True
     launched = max(agent.started_at, agent.launched_at, event.time)
-    if agent.runtime_target or not reports.unlisted(report, agent, launched):
-        return False
-    return report.get("started_at", 0) > launched or observed - launched >= reports.STARTUP_MS
+    hub_admitted = not agent.runtime_target
+    return hub_admitted and observed - launched >= reports.STARTUP_MS and reports.unlisted(report, agent, launched)
+
+
+def _unanswered(store: RedisStore, slug: str) -> list[str]:
+    """The executions of ``slug`` whose exit an unanswered resume order holds."""
+    last = [(record["execution"], record["holds"][-1]) for record in exit_holds.records(store, slug)]
+    return [execution for execution, hold in last if hold["released_at"] is None and hold["check"] == UNANSWERED]
 
 
 def _back(snapshots: dict[str, dict[str, Any]], since: int) -> bool:
@@ -312,6 +317,7 @@ class Reconciler:
         self._lifecycle = lifecycle
         self._clock = clock
         self._looked = 0
+        self._held: dict[str, list[str]] = {}
 
     def reactor(self) -> Reactor:
         return Reactor("reconciler", "swarm.*.reconcile.requested", lambda _: None, singleton=True, poll=self.poll)
@@ -359,20 +365,21 @@ class Reconciler:
         self._write(COMPLETED, str(now).encode(), entry)
 
     def _follow(self, store: RedisStore, now: int, guard: Callable[[], bool]) -> None:
-        """Hand the lifecycle, at ``now``, each exit an unanswered resume order holds, so an order its hive answered
-        failed or left unanswered until its deadline gives its task to a fresh agent within one look."""
-        self._lifecycle = self._lifecycle or Lifecycle(self._bus, store)
-        for slug in event_slugs(store):
-            for record in exit_holds.records(store, slug):
+        """Hand the lifecycle, at ``now``, each exit the last pass found held by an unanswered resume order, so an
+        order its hive answered failed or left unanswered until its deadline gives its task to a fresh agent within
+        one look. A swarm with no such exit costs no read, and one being restored is left alone."""
+        lifecycle = self._lifecycle = self._lifecycle or Lifecycle(self._bus, store)
+        for slug in [slug for slug, held in self._held.items() if held]:
+            if restore_parts.refusal(store, slug):
+                continue
+            for execution in self._held[slug]:
                 if not guard():
                     return
-                hold = record["holds"][-1]
-                if hold["released_at"] is not None or hold["check"] != UNANSWERED:
-                    continue
-                agent = store.execution_registry.find(slug, record["execution"])
+                agent = store.execution_registry.find(slug, execution)
                 event = _start(self._bus, slug, agent) if agent is not None else None
-                if event is not None:
-                    self._lifecycle.follow(event, now)
+                if agent is not None and event is not None:
+                    lifecycle.follow(event, agent, now)
+            self._held[slug] = _unanswered(store, slug)
 
     def _write(self, key: str, value: bytes, entry: StateEntry | None) -> None:
         if entry is None:
@@ -422,6 +429,7 @@ class Reconciler:
             if hive == event.data.get("hive"):
                 self._settle(lifecycle, snapshots, hive, event, agent, now)
         exit_holds.release_dropped(store, slug, now)
+        self._held[slug] = _unanswered(store, slug)
         return True
 
     def _settle(
