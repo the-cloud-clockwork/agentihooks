@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LOCK = ".github/test-requirements.lock"
 CI_TOOLS = ".github/ci-tools"
 CI_TOOLS_GENERATOR = ".github/scripts/lock-ci-tools.sh"
-CI_TOOL_SETS = ("audit", "browser-crypto", "build", "lint-tools", "parser", "semgrep")
+CI_TOOL_SETS = ("audit", "browser-crypto", "build", "lint-tools", "parser", "semgrep", "serena")
 
 
 def _unlocked_installs(root):
