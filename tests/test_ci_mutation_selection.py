@@ -257,6 +257,7 @@ def test_selection_passes_exact_lines_before_generation_and_reloads_source_packa
 
     mutants = [(data, f"scripts.sample.x_f__mutmut_{n}", None) for n in range(1, 8)]
     runner = SimpleNamespace(
+        status_by_exit_code={},
         collect_or_load_stats=None,
         collect_source_file_mutation_data=lambda *, mutant_names: (mutants, mutant_names),
         SourceFileMutationData=mutation_data,
@@ -382,7 +383,9 @@ def test_selection_passes_exact_lines_before_generation_and_reloads_source_packa
 
 
 @pytest.mark.parametrize("mode", ["collect", "reuse", "empty"])
-def test_selection_collects_one_stats_part_or_reuses_the_shared_stats(tmp_path, monkeypatch, mode):
+def test_selection_collects_one_stats_part_or_reuses_the_shared_stats(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
     from collections import defaultdict
 
     from scripts.ci_mutation.selection import run_selected, split_files
@@ -432,6 +435,7 @@ def test_selection_collects_one_stats_part_or_reuses_the_shared_stats(tmp_path, 
 
     saved = []
     runner = SimpleNamespace(
+        status_by_exit_code={},
         SourceFileMutationData=lambda *, path: data,
         Config=SimpleNamespace(get=lambda: config),
         PytestRunner=PytestRunner,
@@ -1779,7 +1783,15 @@ def test_clean_and_fault_controls_skip_tests_that_reach_no_selected_mutant(tmp_p
         ("true", 16, 0.5, 1),
     ],
 )
-def test_local_selection_caps_mutation_and_stats_workers(tmp_path, monkeypatch, ci, requested, quota, expected, capsys):
+def test_local_selection_caps_mutation_and_stats_workers(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    ci: str | None,
+    requested: int,
+    quota: float | None,
+    expected: int,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     from scripts.ci_mutation.selection import run_selected
 
     monkeypatch.setattr("scripts.ci_mutation.selection.quota_cpus", lambda: quota)
@@ -1796,6 +1808,7 @@ def test_local_selection_caps_mutation_and_stats_workers(tmp_path, monkeypatch, 
     data = SimpleNamespace(exit_code_by_key={"selected": None}, load=lambda: None)
     engine = SimpleNamespace(tests_by_mangled_function_name={})
     runner = SimpleNamespace(
+        status_by_exit_code={},
         collect_source_file_mutation_data=None,
         SourceFileMutationData=lambda **kwargs: data,
         Config=SimpleNamespace(get=lambda: config),
