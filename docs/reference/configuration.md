@@ -259,7 +259,7 @@ See [Claude Account Load Balancing](../pillars/load-balancing.md).
 | `HIVE_MEMBERS` | `1` | How many pods a hive wants, set by its chart. Read only while `AGENTIHOOKS_HIVE_POD_IDENTITY` is on; a hive with fewer live pods for 10 minutes raises the `missing hive pod` finding |
 | `AGENTIHOOKS_HIVE_SESSION_CEILING` | `12` | Most live sessions one Claude login account runs across every hive until its quota is exhausted. The hub's value holds for all of them: each hive takes it over with its next heartbeat or with the next task the hub admits to it, and hands it to the panes it opens |
 | `AGENTIHOOKS_LAUNCH_UNTIL` | set by `init-agent` | Epoch milliseconds at which the launch gives up. A pane whose account slot request gets no answer asks again until then; the agent it starts never sees the variable |
-| `QUOTA_POLICY_ENABLED` | `true` | Hand off / wait / stop when a session's own quota runs out |
+| `QUOTA_POLICY_ENABLED` | `true` | Hand off or stop when a session reaches its weekly quota limit |
 | `AGENTIHOOKS_HANDOFF_WEEK_PCT` | `98` | 7-day used % that triggers the quota policy. A lower value also moves the line at which masters leave their login slot, 98% used at most |
 | `AGENTIHOOKS_HANDOFF_MIN_LEFT` | `20` | Week left % a handoff target needs |
 | — | — | Every Claude master runs on a stored claude ai login, never on a pool token, and keeps the current slot until 98% of its week is used. Workers stop on the account of a live master at 70% of the week left. Neither rule has a variable (see [Master accounts and reserved headroom](../pillars/load-balancing.md#master-accounts-and-reserved-headroom)) |

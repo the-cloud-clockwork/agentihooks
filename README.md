@@ -24,8 +24,8 @@ Full documentation: [the-cloud-clockwork.github.io/agentihooks](https://the-clou
 - **Keeps the agent informed.** Hooks inject enforcements and the
   brain's memory feed into the session as it runs.
 - **Routes work across your quota.** Each launch goes to the Claude or Codex
-  account with room left, and a session whose quota runs out is told by fixed
-  rules to hand off, wait or stop.
+  account with room left, and a session at its weekly quota limit is told by fixed
+  rules to hand off or stop.
 - **Runs a swarm.** A ledger holds the plan and its tasks. A master, planners,
   engineers and CI agents work those tasks, each in its own worktree, and close
   each one with one landing.
