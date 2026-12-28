@@ -37,7 +37,7 @@ def _report(stage: str, started: float, counts: Mapping[str, Any]) -> dict[str, 
 
 def _files(store: Path, commit: str) -> dict[str, str]:
     listing = subprocess.check_output(["git", "-C", str(store), "ls-tree", "-r", "-z", commit], text=True)
-    files = {}
+    files: dict[str, str] = {}
     for entry in filter(None, listing.split("\0")):
         meta, path = entry.split("\t", 1)
         files[path] = meta.split()[2]
@@ -55,7 +55,7 @@ def _full_payloads(
     with pass_times.counted("full unit expansion") as measured:
         units = expand_tests.units(manifest, tree, files, durations, toolchain, former, join=join)
     peaks = {} if measured.memory is None else measured.memory.parts
-    return [unit.payload for unit in units], {
+    return [unit.manifest for unit in units], {
         "source_commit": commit,
         "source_files": len(files),
         "source_bytes": sum(map(len, tree.values())),
