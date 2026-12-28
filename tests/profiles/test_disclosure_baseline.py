@@ -58,7 +58,15 @@ def test_snapshot_renders_eight_isolated_homes_with_source_provenance(tmp_path: 
         (home / ("CLAUDE.md" if agent == "claude" else "AGENTS.md")).write_text("hello\n", encoding="utf-8")
         return subprocess.CompletedProcess(argv, 0, "", "")
 
-    result = tool["snapshot"](tmp_path / "source", tmp_path / "bundle", "historical", "code-pin", "bundle-pin", render)
+    result = tool["snapshot"](
+        tmp_path / "source",
+        tmp_path / "bundle",
+        "historical",
+        "code-pin",
+        "bundle-pin",
+        render,
+        profiles=("anton", "engineer", "master", "cicd"),
+    )
     assert result["code_ref"] == "code-pin" and result["bundle_ref"] == "bundle-pin"
     assert {(row["profile"], row["agent"]) for row in result["profiles"]} == {
         (profile, agent) for profile in ("anton", "engineer", "master", "cicd") for agent in ("claude", "codex")

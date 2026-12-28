@@ -415,8 +415,5 @@
   },
   "evidence/SV2-UX-05/rollback-rehearsal.txt": {
     "lab-name": 1
-  },
-  "evidence/disclosure/tools/measure_snapshot.py": {
-    "lab-name": 1
   }
 }

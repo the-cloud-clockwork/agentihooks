@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-PROFILES = ("anton", "engineer", "master", "cicd")
+PROFILES = ("engineer", "master", "cicd")
 AGENTS = ("claude", "codex")
 
 
@@ -44,9 +44,10 @@ def snapshot(
     code_ref: str,
     bundle_ref: str,
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    profiles: tuple[str, ...] = PROFILES,
 ) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
-    for profile in PROFILES:
+    for profile in profiles:
         for agent in AGENTS:
             row: dict[str, Any] = {"profile": profile, "agent": agent}
             with tempfile.TemporaryDirectory(prefix="disclosure-baseline-") as temporary:
@@ -114,6 +115,7 @@ def installed_files(home: Path) -> dict[str, Any]:
 def main() -> int:
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     parser = argparse.ArgumentParser(description="Count static rendered source sizes without launching a harness.")
+    parser.add_argument("--profiles", nargs="+", default=list(PROFILES))
     parser.add_argument("--source", type=Path)
     parser.add_argument("--bundle", type=Path)
     parser.add_argument("--label")
@@ -127,7 +129,14 @@ def main() -> int:
     else:
         if not all((args.source, args.bundle, args.label, args.code_ref, args.bundle_ref)):
             parser.error("source, bundle, label, code-ref and bundle-ref are required for a source snapshot")
-        result = snapshot(args.source.resolve(), args.bundle.resolve(), args.label, args.code_ref, args.bundle_ref)
+        result = snapshot(
+            args.source.resolve(),
+            args.bundle.resolve(),
+            args.label,
+            args.code_ref,
+            args.bundle_ref,
+            profiles=tuple(args.profiles),
+        )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return 0

@@ -118,8 +118,8 @@ jobs:
           set -euo pipefail
           interpreter=/opt/agentihooks-venv/bin/python
           tool=current-source/evidence/disclosure/tools/measure_snapshot.py
-          "$interpreter" "$tool" --source historical-source --bundle historical-bundle --label historical-2026-10-19 --code-ref 85ea3953a1441b832a4f404614ffe92079e760d9 --bundle-ref 094912246c7310891d1b3f745024b1d373678d9a --output "$RUNNER_TEMP/disclosure-baseline/historical.json"
-          "$interpreter" "$tool" --source current-source --bundle current-bundle --label current-dev --code-ref "$CURRENT_SOURCE_REF" --bundle-ref c9c385e03ce9cc08f773d18a9f199ff7304cd9de --output "$RUNNER_TEMP/disclosure-baseline/current.json"
+          "$interpreter" "$tool" --profiles anton engineer master cicd --source historical-source --bundle historical-bundle --label historical-2026-10-19 --code-ref 85ea3953a1441b832a4f404614ffe92079e760d9 --bundle-ref 094912246c7310891d1b3f745024b1d373678d9a --output "$RUNNER_TEMP/disclosure-baseline/historical.json"
+          "$interpreter" "$tool" --profiles anton engineer master cicd --source current-source --bundle current-bundle --label current-dev --code-ref "$CURRENT_SOURCE_REF" --bundle-ref c9c385e03ce9cc08f773d18a9f199ff7304cd9de --output "$RUNNER_TEMP/disclosure-baseline/current.json"
       - name: Retain aggregate sizes only
         uses: actions/upload-artifact@v4
         with:
