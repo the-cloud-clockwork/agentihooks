@@ -6,14 +6,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 
-def check() -> bool:
+def rotates() -> bool:
     from scripts.gates import spent_files
     from scripts.gates.subagents import SubagentBudget
     from scripts.swarm import naming
 
-    slug = naming.proof_slug(
-        {"AGENTIHOOKS_AGENT_NAME": naming.build("ci", "123456", 1), "AGENTIHOOKS_SWARM_TASK": "rotation"}
-    )
+    slug = naming.build("ci", "123456", 1)
     names = [f"t{number:03d}" for number in range(spent_files.ASKED + 1)]
     observed: list[tuple[list[str], str]] = []
     now = time.time()
@@ -48,3 +46,6 @@ def check() -> bool:
             and set().union(*(set(ids) for ids, _ in observed)) == set(names)
             and all((folder / "launches").read_text(encoding="utf-8") == "1" for folder in folders)
         )
+
+
+check = rotates
