@@ -1,0 +1,13 @@
+[
+  "CILabQueueWaitHigh",
+  "CILabWorkersPending",
+  "CILabPullRequestBlockedByCap",
+  "CILabSchedulerBlind",
+  "CILabCacheMissRatioHigh",
+  "CILabScaleFlapping",
+  "CILabUnitsOverdue",
+  "CILabUnitsLost",
+  "CILabVerdictMismatch",
+  "CILabWorkerRestartLoop",
+  "CILabWorkerStaleImage"
+]

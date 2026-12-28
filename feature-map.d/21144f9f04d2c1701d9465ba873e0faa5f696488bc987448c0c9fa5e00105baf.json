@@ -1,0 +1,10 @@
+{
+  "id": "lab-reference-alert-names",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-pages-alerts-and-cache",
+  "behaviour": "The lab reference alert table and expression declarations list every deployed alert in the adjacent inventory, so changing the inventory without the page fails the documentation check.",
+  "seam": "The CI lab reference alert table and YAML declarations compared with the adjacent deployed alert inventory",
+  "tests": [
+    "tests/ci_lab/test_alert_docs.py::test_the_lab_reference_lists_every_deployed_alert"
+  ]
+}
