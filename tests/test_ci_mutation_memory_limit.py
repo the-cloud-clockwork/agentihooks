@@ -1,5 +1,9 @@
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
+from textwrap import dedent
 from types import SimpleNamespace
 from typing import Any
 
@@ -39,8 +43,9 @@ def test_clean_statistics_record_the_same_memory_measurements(tmp_path: Path, mo
 
 
 @pytest.mark.feature("mutation-process-memory-limit")
+@pytest.mark.parametrize("exit_code, status", [(1, "killed"), (38, "memory limit")])
 def test_report_retains_each_mutants_measurements_beside_its_verdict(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    exit_code: int, status: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.ci_mutation.report import collect_results
 
@@ -54,7 +59,7 @@ def test_report_retains_each_mutants_measurements_beside_its_verdict(
     )
     name = "hooks.sample.x_value__mutmut_1"
     (tmp_path / "mutants/hooks/sample.py.meta").write_text(
-        json.dumps({"exit_code_by_key": {name: 1}, "durations_by_key": {}, "estimated_durations_by_key": {}})
+        json.dumps({"exit_code_by_key": {name: exit_code}, "durations_by_key": {}, "estimated_durations_by_key": {}})
     )
     measured = {"virtual_bytes": 100_000_000, "resident_bytes": 50_000_000}
     (tmp_path / "mutation-memory.jsonl").write_text(
@@ -69,5 +74,127 @@ def test_report_retains_each_mutants_measurements_beside_its_verdict(
         + "\n"
     )
     rows = collect_results(Path("hooks/sample.py"))
-    assert rows[0]["status"] == "killed"
+    assert rows[0]["status"] == status
     assert rows[0]["memory"] == measured
+
+
+def memory_program(folder: Path, body: str) -> Any:
+    setup = """
+import json
+import os
+import resource
+import subprocess
+import sys
+from pathlib import Path
+
+from scripts.ci_mutation import selection
+
+fields = dict(line.split(":", 1) for line in Path("/proc/self/status").read_text().splitlines())
+limit = int(fields["VmSize"].split()[0]) * 1024 + 64 * 1024 * 1024
+"""
+    process = subprocess.run(
+        [sys.executable, "-c", setup + dedent(body)],
+        cwd=folder,
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).parents[1]), "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert process.returncode == 0, process.stdout + process.stderr
+    return json.loads(process.stdout.splitlines()[-1])
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
+def test_a_memory_limited_fork_leaves_both_sibling_results(tmp_path: Path) -> None:
+    statuses = memory_program(
+        tmp_path,
+        """
+        children = selection.forked_children(memory_limit=limit)
+        for outcome in (0, 1, 38):
+            if children.fork() == 0:
+                if outcome == 38:
+                    chunks = []
+                    while True:
+                        chunks.append(bytearray(8 * 1024 * 1024))
+                os._exit(outcome)
+        print(json.dumps(sorted(os.waitstatus_to_exitcode(children.wait()[1]) for _ in range(3))))
+        """,
+    )
+    assert statuses == [0, 1, 38]
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
+def test_a_memory_error_captured_by_pytest_is_never_killed(tmp_path: Path) -> None:
+    (tmp_path / "test_allocate.py").write_text(
+        "def test_allocate():\n    chunks = []\n    while True:\n        chunks.append(bytearray(8 * 1024 * 1024))\n"
+    )
+    status = memory_program(
+        tmp_path,
+        """
+        import pytest
+        from scripts.ci_mutation.memory import MemoryFailures
+
+        fields = dict(line.split(":", 1) for line in Path("/proc/self/status").read_text().splitlines())
+        limit = int(fields["VmSize"].split()[0]) * 1024 + 64 * 1024 * 1024
+        children = selection.forked_children(memory_limit=limit)
+        if children.fork() == 0:
+            os._exit(pytest.main(["test_allocate.py", "-q"], plugins=[MemoryFailures()]))
+        print(json.dumps(os.waitstatus_to_exitcode(children.wait()[1])))
+        """,
+    )
+    assert status == 38
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
+def test_exec_children_inherit_the_individual_address_space_limit(tmp_path: Path) -> None:
+    status = memory_program(
+        tmp_path,
+        """
+        children = selection.forked_children(memory_limit=limit)
+        if children.fork() == 0:
+            program = "import resource, sys; assert resource.getrlimit(resource.RLIMIT_AS) == (int(sys.argv[1]),) * 2"
+            os._exit(subprocess.call([sys.executable, "-c", program, str(limit)]))
+        print(json.dumps(os.waitstatus_to_exitcode(children.wait()[1])))
+        """,
+    )
+    assert status == 0
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
+@pytest.mark.parametrize("other", ["killed", "survived", "no tests", "timeout"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_memory_limit_is_preserved_when_another_slice_has_a_verdict(other: str, reverse: bool) -> None:
+    from scripts.ci_mutation.merge import combined_grade
+
+    rows = [{"status": "memory limit"}, {"status": other}]
+    assert combined_grade(rows[::-1] if reverse else rows)["status"] == "memory limit"
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
+def test_memory_limit_stays_incomplete_on_untouched_lines() -> None:
+    from scripts.ci_mutation.report import evaluate
+
+    row = {"name": "sample.__mutmut_1", "status": "memory limit", "lines": [99], "fingerprint": ""}
+    assert evaluate("sample.py", [row], {1}, {})["failures"] == [row]
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
+def test_clean_statistics_fail_at_the_same_individual_limit(tmp_path: Path) -> None:
+    status = memory_program(
+        tmp_path,
+        """
+        from types import SimpleNamespace
+
+        def run_stats(**kwargs):
+            chunks = []
+            while True:
+                chunks.append(bytearray(8 * 1024 * 1024))
+
+        if os.fork() == 0:
+            runner = SimpleNamespace(_pytest_add_cli_args=[], run_stats=run_stats)
+            result = selection.run_stats_with_flake_ledger(runner, [], Path("stats.json"), memory_limit=limit)
+            os._exit(result)
+        print(json.dumps(os.waitstatus_to_exitcode(os.wait()[1])))
+        """,
+    )
+    assert status == 38

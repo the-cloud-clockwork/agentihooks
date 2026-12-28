@@ -865,7 +865,7 @@ def test_a_kept_survivor_keeps_the_gate_red_until_a_clearance_covers_it(
 
 
 @pytest.mark.feature("mutation-gate-keeps-results")
-@pytest.mark.parametrize("status", ["timeout", "not checked", "suspicious"])
+@pytest.mark.parametrize("status", ["timeout", "not checked", "suspicious", "memory limit"])
 def test_a_file_with_an_unsettled_mutant_is_graded_again(gate: Gate, status: str) -> None:
     gate.status[gate.names("scripts/b.py")[1]] = status
     gate.run()
