@@ -442,10 +442,12 @@ def test_a_hook_with_a_late_handshake_fails_alone_and_the_next_hook_is_answered(
     assert tried == [True, False]
     next_hook(monkeypatch)
     monkeypatch.setattr(hook_records, "CONNECT_S", 5.0)
-    assert hook_redis.client().get("probe") == "seen"
+    client = hook_redis.client()
+    assert client.get("probe") == "seen"
     assert tried == [True, False, True]
     hook_records._opened.cache_clear()
     bus.close()
+    assert client.store.records.bus._loop.closed
 
 
 @pytest.mark.feature("hooks-follow-the-records")
