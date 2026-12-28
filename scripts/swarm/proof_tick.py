@@ -62,15 +62,15 @@ def _saved_own(store: RedisStore, slug: str, source: str) -> bool:
     return scratch and store.key(slug, proof_own_ledger.SERVED_KEY) not in keys
 
 
-def outside[**P, T](args: argparse.Namespace, work: Callable[P, T], *given: P.args, **named: P.kwargs) -> T:
+def outside[*Given, Answer](args: argparse.Namespace, work: Callable[[*Given], Answer], *given: *Given) -> Answer:
     """Run work on what the whole computer shares, its services and its scheduler, in the environment of the shell."""
     shell: dict[str, str] | None = vars(args).get("shell")
     if shell is None:
-        return work(*given, **named)
+        return work(*given)
     settled = dict(os.environ)
     _environ(shell)
     try:
-        return work(*given, **named)
+        return work(*given)
     finally:
         _environ(settled)
 

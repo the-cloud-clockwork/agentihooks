@@ -1062,7 +1062,7 @@ def cmd_create(store: RedisStore, args: argparse.Namespace) -> None:
     ledger_layers.set_active(store, ledger, args.slug, [True] if args.active else [])
 
 
-def _state(store, args, state):
+def _state(store: RedisStore, args: argparse.Namespace, state: str) -> None:
     if state == "running":
         store.redis.delete(store.key(args.slug, "master-retired-tasks"))
     store.update(args.slug, state=state)
