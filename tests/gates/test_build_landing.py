@@ -16,8 +16,6 @@ from scripts.swarm_ledger import ledger_workspace, storage
 SLUG = "shell-edits"
 TASK = "shell-edits-task"
 AGENT = "engineer@123456-00001"
-FEATURE = "build-gate-shell-edits-at-landing"
-pytestmark = pytest.mark.feature("build-gate-shell-edits-at-landing")
 
 
 def git(root: Path, *words: str) -> str:
@@ -81,6 +79,7 @@ def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Landing:
         monkeypatch.setenv(key, value)
     monkeypatch.delenv("AGENTIHOOKS_GATE_BUILD_LANDING", raising=False)
     monkeypatch.setattr(modes, "swarm_gates", lambda *args: None)
+    monkeypatch.setattr(lift, "_shared", lambda home: None)
     monkeypatch.setattr(storage, "read_ledger", lambda *args: {})
     monkeypatch.setattr(storage, "read_ids", lambda *args: ())
     monkeypatch.setattr(landing.blocker_window, "held_push", lambda *args: None)

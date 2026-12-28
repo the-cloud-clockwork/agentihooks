@@ -41,6 +41,7 @@
     ['[data-gate-name="reruns"]', "Counts CI reruns per pull request head against the limit of {reruns} reruns; jobs cancelled before reaching a runner are exempt."],
     ['[data-gate-name="recon"]', "Checks code edits and commits for a valid recon plan in the task work folder."],
     ['[data-gate-name="build"]', "Checks edits and commits against the traced plan, its validity and task territory."],
+    ['[data-gate-name="build-landing"]', "Checks committed landing files against the traced plan and task territory, including shell edits; starts in log only mode."],
     ['[data-gate-name="one-push"]', "Checks one reader ran and work is on origin before a pull request opens, and no push lands while checks run unless one is red."],
     ['[data-gate-name="quiet"]', "Checks claimed tasks for {quiet_minutes} minutes without progress; ledger commands remain available."],
     ['[data-gate-name="trace-plan"]', "Checks plan pieces against task, phase and project intent and the size of one pull request."],

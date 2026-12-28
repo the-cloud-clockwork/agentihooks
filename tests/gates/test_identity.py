@@ -269,6 +269,7 @@ class TestEntry:
     def test_registry_names_each_gate(self) -> None:
         assert sorted(entry.GATES) == [
             "build",
+            "build-landing",
             "claim-stop",
             "expert-stop",
             "first-read",
