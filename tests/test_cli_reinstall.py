@@ -104,3 +104,85 @@ def test_command_stays_available_during_real_init(tmp_path: Path) -> None:
     assert "CLI installed via:" in output, output
     assert len(samples) > 2, report
     assert not failures, report
+
+
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize("failure", ["", "install", "validation"])
+@pytest.mark.feature("cli-survives-reinstall")
+def test_replacement_publishes_only_a_complete_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing: bool, failure: str
+) -> None:
+    from scripts import updater
+
+    tools = tmp_path / "tools"
+    binary = tmp_path / "bin"
+    binary.mkdir()
+    old = tmp_path / "old" / "agentihooks"
+    old.parent.mkdir()
+    old.write_text("#!/bin/sh\necho old\n")
+    old.chmod(0o755)
+    command = binary / "agentihooks"
+    if existing:
+        command.symlink_to(old)
+    stages: list[Path] = []
+
+    def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if argv[1:3] == ["tool", "dir"]:
+            path = binary if "--bin" in argv else tools
+            return subprocess.CompletedProcess(argv, 0, str(path) + "\n", "")
+        if argv[1:3] == ["tool", "install"]:
+            environment = kwargs["env"]
+            assert isinstance(environment, dict)
+            stage = Path(environment["UV_TOOL_DIR"])
+            assert stage != tools
+            assert not command.exists() or command.resolve() == old
+            stages.append(stage)
+            if failure == "install":
+                return subprocess.CompletedProcess(argv, 1, "", "install failed")
+            scripts = stage / "agentihooks" / "bin"
+            scripts.mkdir(parents=True)
+            (scripts / "python").symlink_to(sys.executable)
+            entries = Path(environment["UV_TOOL_BIN_DIR"])
+            entries.mkdir(parents=True, exist_ok=True)
+            for name in ("agentihooks", "agentihooks-pr-body"):
+                target = scripts / name
+                target.write_text("#!/bin/sh\necho new\n")
+                target.chmod(0o755)
+                (entries / name).symlink_to(target)
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        assert not command.exists() or command.resolve() == old
+        return subprocess.CompletedProcess(argv, int(failure == "validation"), "", failure)
+
+    monkeypatch.setattr(updater.subprocess, "run", run)
+    result = updater.install_uv_tool(["uv", "tool", "install", "--force", "agentihooks[nats]"])
+
+    assert bool(result.returncode) == bool(failure)
+    assert old.read_text() == "#!/bin/sh\necho old\n"
+    if failure:
+        assert command.exists() == existing
+        if existing:
+            assert command.resolve() == old
+    else:
+        assert command.read_text() == "#!/bin/sh\necho new\n"
+        assert (binary / "agentihooks-pr-body").read_text() == "#!/bin/sh\necho new\n"
+        assert command.resolve().is_relative_to(stages[0])
+
+
+@pytest.mark.feature("cli-survives-reinstall")
+def test_update_uses_the_safe_replacement_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import updater
+
+    monkeypatch.setattr(updater, "install_mode", lambda source_checkout: "uv-tool")
+    monkeypatch.setattr(updater, "installed_version", lambda: "1.0")
+    monkeypatch.setattr(updater, "latest_version", lambda: "2.0")
+    monkeypatch.setattr(updater, "version_after_upgrade", lambda: "2.0")
+    calls: list[list[str]] = []
+
+    def install(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(updater, "install_uv_tool", install, raising=False)
+    monkeypatch.setattr(updater.subprocess, "run", lambda *args, **kwargs: pytest.fail("live reinstall"))
+    assert updater.run_update(echo=lambda text: None) == 0
+    assert calls == [updater.upgrade_command("uv-tool")]
