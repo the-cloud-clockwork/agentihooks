@@ -92,7 +92,12 @@ def test_only_the_seated_expert_of_a_running_lineage_lands_from_its_own_session(
     expert: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
     def land(
-        slug: str, agent: AgentRecord, repo: str, ledger: object, seated: Callable[[], None] | None = None
+        slug: str,
+        agent: AgentRecord,
+        repo: str,
+        ledger: object,
+        seated: Callable[[], None] | None = None,
+        earlier: tuple[str, ...] = (),
     ) -> dict[str, str]:
         assert seated is not None
         seated()

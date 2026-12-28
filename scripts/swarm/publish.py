@@ -280,7 +280,12 @@ def prerequisite_task(root: Path, task: dict[str, Any], branch: str) -> dict[str
     return task
 
 
-def publishing_root(repo: str, task: dict[str, Any], agent: AgentRecord) -> tuple[Path | None, Path, dict[str, Any]]:
+def publishing_root(
+    repo: str, task: dict[str, Any], agent: AgentRecord, earlier: tuple[str, ...] = ()
+) -> tuple[Path | None, Path, dict[str, Any]]:
+    """The worktree to publish, its primary checkout and the task scoped to it. The current worktree passes on the
+    task's branch or on one named after the agent or an earlier agent whose work it carries on; a primary checkout
+    gives the agent's own worktree or none."""
     current = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
     root = None
     if current.returncode == 0 and (Path(current.stdout.strip()) / ".git").is_file():
@@ -301,7 +306,8 @@ def publishing_root(repo: str, task: dict[str, Any], agent: AgentRecord) -> tupl
         branch = require_branch(git(root, "branch", "--show-current"))
         scoped = prerequisite_task(root, scoped, branch)
         scoped = continuation_task(primary, task, scoped, branch)
-        own = re.fullmatch(rf"{re.escape(naming.plain(agent.name))}(?:-\d+)?", branch)
+        names = "|".join(re.escape(naming.plain(name)) for name in (agent.name, *earlier))
+        own = re.fullmatch(rf"(?:{names})(?:-\d+)?", branch)
         if not (own or branch == scoped.get("branch")):
             raise SwarmError(f"current worktree {root} does not belong to this task")
         return root, primary, scoped

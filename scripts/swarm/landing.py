@@ -18,7 +18,7 @@ from hooks.hook_manager import BlockAction, _check_shell_guards  # pyright: igno
 from scripts import ci_prepush, type_gate
 from scripts.ci_prepush import type_proof
 from scripts.gates import entry as gate_entry
-from scripts.swarm import expert_commands, expert_launch, git_https, publish, publish_queue, stack
+from scripts.swarm import expert_commands, expert_launch, expert_lineage, git_https, publish, publish_queue, stack
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord, SwarmError
 
@@ -30,11 +30,17 @@ Guard = Callable[[Path, str], None]
 
 
 def land(
-    slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient, seated: Callable[[], None] | None = None
+    slug: str,
+    agent: AgentRecord,
+    repo: str,
+    ledger: LedgerClient,
+    seated: Callable[[], None] | None = None,
+    earlier: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Land the task worktree this command runs in, or the one the task owns, on dev while the agent holds the task.
 
-    An expert claims no task: it lands its own worktree while seated, which raises once it lost its seat, passes.
+    An expert claims no task: it lands its own worktree, or the one it runs in that an earlier expert of its lineage
+    left, while seated, which raises once it lost its seat, passes.
     """
 
     def held() -> dict[str, Any]:
@@ -43,10 +49,12 @@ def land(
         seated()
         return {}
 
-    root, primary, _ = publish.publishing_root(repo, held(), agent)
+    root, primary, _ = publish.publishing_root(repo, held(), agent, earlier)
     if root is None:
         following = (
-            f"agentihooks swarm {shlex.quote(slug)} prepare" if seated is None else "run land in your own worktree"
+            f"agentihooks swarm {shlex.quote(slug)} prepare"
+            if seated is None
+            else "run land in your own worktree, or in the one an earlier expert of your lineage left"
         )
         raise SwarmError(f"task worktree missing; Next: {following}")
 
@@ -60,7 +68,9 @@ def land(
 def command(store: Any, slug: str, agent: AgentRecord, worker: Callable[[], AgentRecord], repo: str) -> None:
     """Land for an expert by its seat and for anyone else by the claim of the worker, and print what landed."""
     if agent.lane == expert_launch.LANE:
-        landed = land(slug, agent, repo, LedgerClient(), partial(expert_commands.lands, store, slug, agent))
+        seated = partial(expert_commands.lands, store, slug, agent)
+        earlier = expert_lineage.experts(store, slug, agent.task)
+        landed = land(slug, agent, repo, LedgerClient(), seated, earlier)
     else:
         landed = land(slug, worker(), repo, LedgerClient())
     print(json.dumps(landed))

@@ -102,6 +102,12 @@ def goes_on(store: Any, slug: str, agent: Any) -> bool:
     return agent.lane == expert_launch.LANE and runs(store, slug, agent.task)
 
 
+def experts(store: Any, slug: str, name: str) -> tuple[str, ...]:
+    """Every expert that held the seat of the lineage, first to last, read from the seat's history."""
+    held: list[dict[str, Any]] = store.seats.history(get(store, slug, name).seat)
+    return tuple(dict.fromkeys(row["occupant"] for row in held))
+
+
 def resumed(store: Any, slug: str, agent: Any) -> Any:
     """The record an agent resumes from: an expert's at the effort of its lineage, whatever its session last reported,
     and another lane's as it is."""

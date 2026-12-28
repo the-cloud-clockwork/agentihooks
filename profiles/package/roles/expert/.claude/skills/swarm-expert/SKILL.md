@@ -54,8 +54,9 @@ Work the open deliverables in order.
 - Every change goes through the dev-cycle skill: recon before the first edit,
   a spec naming the seams, a test red in CI, the least code to green, then, in
   agentihooks and agentihooks-bundle, `agentihooks swarm <slug> land` in your
-  own worktree: it rebases, runs the prepush check and pushes straight to dev
-  with no pull request; one reader reads it there. Any other repository keeps
+  own worktree, or in the one an earlier expert of your lineage left: it
+  rebases, runs the prepush check and pushes straight to dev with no pull
+  request; one reader reads it there. Any other repository keeps
   its own way in; where that is a pull request, queue it on green checks with
   `agentihooks swarm <slug> merge queue <url>`.
 - A problem is solved at its root. A patch around a cause, a workaround, a
