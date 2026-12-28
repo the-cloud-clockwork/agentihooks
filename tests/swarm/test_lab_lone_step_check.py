@@ -24,9 +24,10 @@ async def _without_its_guard(owner: Any, messages: list[Any], name: str, started
 
 
 async def _never_a_batch(owner: Any, messages: list[Any], name: str, started: bool = False) -> dict[str, Any]:
-    for message in messages:
-        stored = await STORED(owner, [message], name, started)
-    return stored
+    *ahead, last = messages
+    for message in ahead:
+        await STORED(owner, [message], name, started)
+    return await STORED(owner, [last], name, started)
 
 
 @pytest.mark.feature("lab-lone-step-plain-check")
