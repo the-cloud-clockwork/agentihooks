@@ -10,6 +10,7 @@ export const COMMENTS_KEY = `plan-ledger:${SLUG}:comments`;
 export const TOGGLES_KEY = `plan-ledger:${SLUG}:toggles-v2`;
 export const PAGE = metaTag("ledger-page");
 export const QUOTA_REFRESH_MS = 300000;
+export const TABLES_FIRST_MS = 1500;
 export const RETRY_MS = [1000, 2000, 5000, 10000, 30000];
 export const ACTIVE_MS = 2 * 3600 * 1000;
 export const DAY = 24 * 3600 * 1000;

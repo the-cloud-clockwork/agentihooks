@@ -27,6 +27,10 @@ function loadHives() {
     .finally(() => { hivesRead = null; });
 }
 
+export function hivesAsked() {
+  return hivesRead || Promise.resolve();
+}
+
 function called(hive) {
   return hive.name || UNNAMED;
 }

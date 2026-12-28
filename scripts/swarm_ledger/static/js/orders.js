@@ -1,5 +1,6 @@
 import { $, h } from "./dom.js";
 import { readOrders } from "./api.js";
+import { afterTables } from "./read_state.js";
 
 let loading = false;
 let pending = false;
@@ -18,6 +19,7 @@ export async function loadOrders() {
   if (loading) { pending = true; return; }
   loading = true;
   try {
+    await afterTables();
     const resp = await readOrders();
     if (!resp.ok) throw new Error();
     const { data } = await resp.json();
