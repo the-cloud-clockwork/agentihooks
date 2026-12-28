@@ -14,9 +14,10 @@ _LEFT_OUT: set[str] = set()
 
 def configs(store: "RedisStore") -> "dict[str, SwarmConfig]":
     """The settings by swarm, without the swarms whose settings are missing or malformed. Each of those is named once on
-    stderr until it reads again. A store that does not answer raises, since an outage is no missing swarm."""
+    stderr until it reads again or leaves the index. A store that does not answer raises, since an outage is no missing swarm."""
     found: dict[str, SwarmConfig] = {}
     slugs: list[str] = store.slugs()  # pyright: ignore[reportUnknownMemberType]
+    _LEFT_OUT.intersection_update(slugs)
     for slug in slugs:
         try:
             found[slug] = store.config(slug)

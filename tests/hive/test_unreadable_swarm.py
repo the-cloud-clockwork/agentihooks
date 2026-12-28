@@ -91,6 +91,20 @@ def test_the_snapshot_names_an_unreadable_swarm_once_until_it_reads_again(
 
 
 @pytest.mark.feature("hive-starts-beside-unreadable-swarm")
+def test_an_unreadable_swarm_that_left_the_index_is_named_again_when_it_is_back(
+    redis: Any, listed: list[list[str]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    redis.sadd(INDEX, "comes-back")
+    _publish(redis)
+    redis.srem(INDEX, "comes-back")
+    _publish(redis)
+    redis.sadd(INDEX, "comes-back")
+    _publish(redis)
+    assert listed == [[SERVED]] * 3
+    assert capsys.readouterr().err.count("swarm comes-back left out") == 2
+
+
+@pytest.mark.feature("hive-starts-beside-unreadable-swarm")
 @pytest.mark.parametrize("error", [StoreGone, StoreSilent, Unreachable])
 def test_a_store_that_does_not_answer_is_no_missing_swarm(
     redis: Any,

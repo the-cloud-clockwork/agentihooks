@@ -7,6 +7,7 @@
   "tests": [
     "tests/hive/test_unreadable_swarm.py::test_the_daemon_beats_on_beside_a_swarm_without_settings",
     "tests/hive/test_unreadable_swarm.py::test_the_snapshot_names_an_unreadable_swarm_once_until_it_reads_again",
+    "tests/hive/test_unreadable_swarm.py::test_an_unreadable_swarm_that_left_the_index_is_named_again_when_it_is_back",
     "tests/hive/test_unreadable_swarm.py::test_a_store_that_does_not_answer_is_no_missing_swarm",
     "tests/acceptance/test_seat_words_smoke.py::test_a_swarm_without_settings_holds_no_run_of_the_others"
   ]
