@@ -7,7 +7,7 @@ nav_order: 6
 # Broadcast Channels + Brain Adapter
 {: .no_toc }
 
-Channels target Claude Code and Codex sessions that share the broadcast store. Claude settings examples below use its native `env` hierarchy; configure Codex using its [native settings](../reference/CODEX-COMPAT.md).
+Channels target the live Claude Code and Codex sessions of this host. Claude settings examples below use its native `env` hierarchy; configure Codex using its [native settings](../reference/CODEX-COMPAT.md).
 
 > The broadcast system talks to every session. Channels let you whisper to the right ones. Together, they turn a fleet of isolated sessions into a coordinated nervous system.
 
@@ -58,7 +58,7 @@ A channel is a named topic. Messages published to a channel only reach sessions 
 
 ### Subscribing
 
-Sessions subscribe to channels via the **`AGENTIHOOKS_BASE_CHANNELS`** env var (comma-separated). The value is read once at `hooks.config` import time and shared between the broadcast filter and the statusline display.
+Sessions subscribe to channels via the **`AGENTIHOOKS_BASE_CHANNELS`** env var (comma-separated). The value is read once at `hooks.config` import time; the session list records it when the session registers, and the statusline shows it.
 
 **Layering** (lowest precedence → highest, Claude Code's native settings.json `env` block merge):
 
@@ -77,7 +77,7 @@ Sessions subscribe to channels via the **`AGENTIHOOKS_BASE_CHANNELS`** env var (
 ```
 
 **Special values:**
-- empty / unset → only receive global broadcasts (messages with no `channel` field)
+- empty / unset → only receive messages that name no channel
 - `*` → wildcard, receive everything on every channel
 - whitespace and duplicates are trimmed/deduped at parse time
 

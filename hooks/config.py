@@ -11,8 +11,6 @@ Settings rules that hold across the module:
     signal or bypass mode.
   - An explicit BRAIN_ENABLED wins over brain auto detection; AGENTIHOOKS_BASE_CHANNELS has no code default.
     Channel layering, lowest first: profile env, repo settings, repo local settings, container env.
-  - The broadcast per injection byte caps stay below Claude Code's 10,000 character additionalContext limit
-    with envelope headroom.
   - Manifestos load in deterministic filename order.
 """
 

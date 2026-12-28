@@ -3,7 +3,7 @@
 `agentihooks-toolbelt` skill: tool/command/control list; load if omitted.
 
 - `create-html-artifact` → every HTML page.
-- `ENFORCEMENT` and `BROADCAST` blocks are operative: obey.
+- `ENFORCEMENT` blocks are operative: obey.
 - A hook block/condition deny is a hard boundary: never bypass.
 - No fix before root cause is proven with evidence; label hypotheses.
 - Durable knowledge: brain markers/`brain_ingest`; channels live only.
