@@ -20,11 +20,11 @@ from tests.profiles.doctrine_world import doctrine_world as doctrine_world
 from tests.profiles.test_disclosure import disclosed as disclosed
 from tests.profiles.test_native_install import _install, _persona
 from tests.profiles.test_native_install import machine as machine
-from tests.test_mcp_http import state, url
+from tests.test_mcp_http import loaded_file, state, url
 from tests.test_profile_render import _commit
 from tests.test_profile_render import world as world
 
-__all__ = ["state", "url"]
+__all__ = ["loaded_file", "state", "url"]
 
 pytestmark = pytest.mark.xdist_group("mcp-sdk")
 
