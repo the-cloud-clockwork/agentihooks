@@ -108,12 +108,13 @@ def record(
     tasks: list,
     environ: Mapping[str, str] = os.environ,
     ready: Callable[[dict], bool] | None = None,
+    compute: Callable[..., dict] | None = None,
 ) -> dict:
     config = settings(environ)
     count = store.redis.incr(store.key(slug, "stage-detector-ticks"))
     if (count - 1) % config.ticks:
         return stages.read(store, slug)
-    found = report(stages.read_rows(box, slug, now_ms), tasks, now_ms, config.window_ms, ready)
+    found = (compute or report)(stages.read_rows(box, slug, now_ms), tasks, now_ms, config.window_ms, ready)
     update_findings(store, slug, found, now_ms)
     box.append(stages.TABLE, stages.stage_rows(slug, found))
     store.redis.set(store.key(slug, stages.KEY), json.dumps(found))
