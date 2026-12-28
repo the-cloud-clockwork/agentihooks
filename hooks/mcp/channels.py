@@ -11,6 +11,7 @@ import re
 from typing import Any
 
 from hooks.common import log
+from hooks.mcp._tags import deprecated_alias
 from hooks.mcp._tools import tool
 
 _VALID_CHANNEL_NAME = re.compile(r"^[a-zA-Z0-9._-]+$")
@@ -72,7 +73,6 @@ def register(mcp: Any) -> None:
             log("MCP channel_publish failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @tool(mcp)
     def brain_refresh() -> str:
         """Force the brain adapter to re-read its source.
 
@@ -91,7 +91,6 @@ def register(mcp: Any) -> None:
             log("MCP brain_refresh failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @tool(mcp, reads=True)
     def brain_status() -> str:
         """Return current brain adapter state: source type, path, entry count, channel.
 
@@ -109,3 +108,6 @@ def register(mcp: Any) -> None:
         except Exception as e:
             log("MCP brain_status failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
+
+    deprecated_alias(mcp, "brain_refresh", "connector_refresh", brain_refresh)
+    deprecated_alias(mcp, "brain_status", "connector_status", brain_status, reads=True)

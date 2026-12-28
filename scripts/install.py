@@ -5248,8 +5248,9 @@ def main() -> None:
     mcp_p = sub.add_parser("mcp", help="MCP surface area analysis and agentihooks MCP daemon lifecycle")
     mcp_p.add_argument(
         "mcp_action",
-        choices=["report", "export", "start", "stop", "restart", "status", "probe"],
-        help="report = surface-area analysis; export = the server's entry for other clients; the rest = the MCP daemon",
+        choices=["report", "export", "tags", "start", "stop", "restart", "status", "probe"],
+        help="report = surface-area analysis; export = the server's entry for other clients; "
+        "tags = the tags this session holds; the rest = the MCP daemon",
     )
     mcp_p.add_argument("--project", default=None, help="Project path to include (report only, default: CWD)")
 
@@ -5495,6 +5496,10 @@ notes:
 
             servers = load_all_mcp_configs(args.project)
             print(generate_report(servers))
+        elif args.mcp_action == "tags":
+            from scripts import mcp_tags
+
+            mcp_tags.main()
         else:
             from scripts import mcp_daemon
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Set
 from typing import TYPE_CHECKING, Any, ParamSpec
 
 if TYPE_CHECKING:
@@ -77,11 +77,13 @@ def _refusal(reason: str) -> str:
     return json.dumps({"success": False, "error": reason})
 
 
-def asking_tool(mcp: Any, question: Callable[P, str]) -> Callable[[Callable[P, str]], Callable[P, str]]:
+def asking_tool(
+    mcp: Any, question: Callable[P, str], *, tags: Set[str] = frozenset()
+) -> Callable[[Callable[P, str]], Callable[P, str]]:
     """Register a function that blocks as a tool that asks first; question answers "" for a call that needs no yes."""
 
     def register(function: Callable[P, str]) -> Callable[P, str]:
-        mcp.tool(output_schema=None)(_asking(function, question))
+        mcp.tool(output_schema=None, tags=set(tags) or None)(_asking(function, question))
         return function
 
     return register

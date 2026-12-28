@@ -106,16 +106,34 @@ until `MCP_STATELESS_HTTP` is `false`.
 - Each caller may send 20 requests a second, with a burst of 200.
 - A failed request leaves its method, component, kind of failure and duration in the hooks log, never an argument or
   a message.
-- A component tagged `role:<name>` or `connector:<name>` is listed, read and called only by callers whose home was
-  rendered for that role or has that connector. This chooses what is shown; it authorizes nothing.
+- A component tagged `role:<name>`, `connector:<name>` or `swarm` is listed, read and called only by callers that hold
+  the tag. The role and the connectors come from the caller's home; where the home names no role, the
+  `x-agentihooks-profile` header does, such as `master+brain`. A caller holds `swarm` when its `x-agentihooks-swarm`
+  header names one, so the culture resources and prompt are not offered outside a swarm. This chooses what is shown; it
+  authorizes nothing. [`agentihooks mcp tags`](../reference/cli-commands.md#tags) prints what a session holds.
+- `operator` marks the enforcement and condition tools and `deprecated` an old tool name; both are shown to everyone.
   What a [context connector](../reference/connectors.md) offers follows the same rule and is served under the
   connector's name.
-- `condition_set` and `condition_clear` are marked destructive. With `AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION=true` they
-  also carry the mark that makes Claude Code ask the user on every call, even with permissions skipped, and refuse the
-  call where no user can answer.
+- `condition_set`, `condition_clear` and `enforcement_clear` are marked destructive. In a person's own session they also
+  carry the mark that makes Claude Code ask the user on every call, even with permissions skipped, and refuse the call
+  where no user can answer. A named agent, a swarm session or a worker run gets no such mark.
+  `AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION` set to `true` or `false` decides it for every caller.
 - `enforcement_clear` with neither an id nor a tag asks the user first. Any answer but a yes clears nothing. A client
   that cannot ask is refused with `needs the operator; refused`, and so is a client on a protocol older than
   2026-07-28 while the server keeps no session. Every swarm pane is such a client.
+- The tools that answer with whole texts, such as `resource_read` and `recall_get`, tell the client that an answer may
+  hold 80,000 characters.
+
+### Versions and old names
+
+A tool whose arguments or answer change for its callers keeps the old function as version `1` beside version `2`. The
+list shows it once, the highest version answers, and a call that pins `1` in its request metadata, as
+`call_tool(name, version="1")` of FastMCP does, gets the old one. Register both with the `version` argument of
+`hooks.mcp._tools.tool`; a name has a version on each of its tools or on none.
+
+A renamed tool keeps its old name through `deprecated_alias(mcp, old, new)` of `hooks.mcp._tags`: the same tool under the
+old name, tagged `deprecated`, with the name to use in its description and in `agentihooks/replaced-by` of its metadata.
+`brain_refresh` and `brain_status` are such names for the connector tools.
 
 ---
 

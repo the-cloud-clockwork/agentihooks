@@ -13,6 +13,7 @@ from typing import Any
 from hooks.common import log
 from hooks.mcp._confirm import asking_tool
 from hooks.mcp._session import caller_folder, caller_path
+from hooks.mcp._tags import OPERATOR
 from hooks.mcp._tools import tool
 
 
@@ -59,7 +60,7 @@ def _clearing_all(enforcement_id: str = "", tag: str = "", local: bool = False, 
 
 
 def register(mcp: Any) -> None:
-    @tool(mcp)
+    @tool(mcp, tags={OPERATOR})
     def enforcement_set(
         message: str = "",
         cadence: int = 5,
@@ -137,7 +138,7 @@ def register(mcp: Any) -> None:
             log("MCP enforcement_set failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @tool(mcp, reads=True)
+    @tool(mcp, reads=True, tags={OPERATOR})
     def enforcement_list(local: bool = False, cwd: str = "") -> str:
         """List active enforcements with their tag and their ignored compatibility cadence.
 
@@ -157,7 +158,7 @@ def register(mcp: Any) -> None:
             log("MCP enforcement_list failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @asking_tool(mcp, _clearing_all)
+    @asking_tool(mcp, _clearing_all, tags={OPERATOR})
     def enforcement_clear(enforcement_id: str = "", tag: str = "", local: bool = False, cwd: str = "") -> str:
         """Clear enforcement messages.
 

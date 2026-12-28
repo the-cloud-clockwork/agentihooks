@@ -1777,6 +1777,7 @@ agentihooks mcp restart
 agentihooks mcp stop
 agentihooks mcp probe                     # load the running daemon and read its memory
 agentihooks mcp export                    # print the server's entry for another MCP client
+agentihooks mcp tags                      # print the tags this session holds
 ```
 
 ### The daemon subcommands
@@ -1829,6 +1830,12 @@ the caller asks for an argument, such as `home` for `doctrine_read`. A client th
 its rendered home in the header `x-agentihooks-claude-config-dir`, `x-agentihooks-codex-home` for a Codex home or
 `x-agentihooks-copilot-home` for a Copilot home.
 [Caller identity](../hooks/mcp-transport.md#caller-identity) lists what the server reads.
+
+### `tags`
+
+`tags` prints the tags the calling session holds, one a line: `role:<name>`, `connector:<name>` for each connector of its
+home, and `swarm` inside a swarm. The shared server shows a component that carries such a tag only to the sessions that
+hold it; see [Limits and visibility](../mcp-tools/index.md#limits-and-visibility).
 
 ### `status` and its exit codes
 
