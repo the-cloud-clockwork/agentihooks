@@ -25,7 +25,7 @@ def _start(
     own, run = tmp_path / "users" / user, worker.run_startup
 
     def as_user(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
-        own.mkdir(parents=True)
+        own.mkdir(parents=True, exist_ok=True)
         tools, _, rest = env["PATH"].partition(":")
         (Path(tools) / "agentihooks").rename(Path(tools) / "agentihooks-stub")
         (Path(tools) / "agentihooks").write_text(WATCH)
@@ -87,6 +87,50 @@ def test_a_start_as_the_master_user_takes_only_masters_and_slaves_and_works_from
     assert "fixture member credential" in (own / ".agentihooks/hive.env").read_text()
     for other in ("home", "state"):
         assert not list((tmp_path / other).iterdir()), other
+
+
+SERVERS = "local-servers.env"
+NAMES = ["AGENTIHOOKS_LOCAL_SECRET", "AGENTIHOOKS_SERENA_ROUTER_PORT", "MCP_PORT"]
+
+
+@pytest.mark.feature("local-servers-ask-for-a-secret")
+@pytest.mark.parametrize(
+    ("charted", "ports"),
+    [({}, ["8653", "8652"]), ({"MCP_PORT": "9001", "AGENTIHOOKS_SERENA_ROUTER_PORT": "9002"}, ["9002", "9001"])],
+    ids=["own", "charted"],
+)
+def test_a_start_as_the_master_user_keeps_the_ports_and_the_secret_of_its_servers_in_its_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, charted: dict[str, str], ports: list[str]
+) -> None:
+    result, _, own = _start(tmp_path, monkeypatch, user="master", settings={"HIVE_RUNS": "masters", **charted})
+    assert result.returncode == 0, result.stderr
+    kept = own / ".agentihooks" / SERVERS
+    names, values = zip(*(line.split("=", 1) for line in kept.read_text().splitlines()), strict=True)
+    assert list(names) == NAMES
+    assert list(values[1:]) == ports
+    assert len(values[0]) == 64
+    assert kept.stat().st_mode & 0o777 == 0o600
+    assert values[0] not in result.stdout + result.stderr
+    assert f"{NAMES[0]}={values[0]}\n" in (own / ".agentihooks/hive-container.env").read_text(), "the start exports it"
+
+
+@pytest.mark.feature("local-servers-ask-for-a-secret")
+def test_the_next_start_as_the_master_user_keeps_the_secret(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    kept = tmp_path / "users/master/.agentihooks" / SERVERS
+    kept.parent.mkdir(parents=True)
+    earlier = "ab" * 32
+    kept.write_text(f"{NAMES[0]}={earlier}\nMCP_PORT=1\n")
+    result, _, _ = _start(tmp_path, monkeypatch, user="master", settings={"HIVE_RUNS": "masters"})
+    assert result.returncode == 0, result.stderr
+    assert kept.read_text() == f"{NAMES[0]}={earlier}\n{NAMES[1]}=8653\n{NAMES[2]}=8652\n"
+
+
+@pytest.mark.feature("local-servers-ask-for-a-secret")
+def test_a_start_as_the_worker_user_asks_for_no_secret(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    result, _, own = _start(tmp_path, monkeypatch, user="worker", settings={})
+    assert result.returncode == 0, result.stderr
+    assert not (own / ".agentihooks" / SERVERS).exists()
+    assert NAMES[0] not in (own / ".agentihooks/hive-container.env").read_text()
 
 
 @pytest.mark.feature("hive-image-master-user")

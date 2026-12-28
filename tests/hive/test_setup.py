@@ -133,6 +133,14 @@ def printed_values(report):
     return [value for value in values if value in report]
 
 
+@pytest.mark.feature("local-servers-ask-for-a-secret")
+def test_the_own_servers_of_a_masters_home_never_reach_the_shared_settings(tmp_path: Path) -> None:
+    own = ("AGENTIHOOKS_LOCAL_SECRET", "AGENTIHOOKS_SERENA_ROUTER_PORT", "MCP_PORT")
+    (tmp_path / "local-servers.env").write_text("".join(f"{name}=1\n" for name in own))
+    (tmp_path / "companion.env").write_text("AGENTIHOOKS_BUS=nats\n")
+    assert setup.names(tmp_path) == ["AGENTIHOOKS_BUS"]
+
+
 def left_out_text():
     return ", ".join(f"{name} ({reason})" for name, reason in sorted(REASONS.items()))
 
