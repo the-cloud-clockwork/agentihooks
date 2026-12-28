@@ -23,8 +23,8 @@ from typing import Any
 from urllib.parse import urlparse
 from urllib.request import url2pathname
 
+import scripts.updater as updater
 from scripts import balance_cli, conditions_cli, enforcement_cli, init_profiles, platform_compat, runtime_env, tool_deps
-from scripts import updater
 from scripts.claude_config import claude_home
 from scripts.claude_config import claude_json as claude_json_path
 from scripts.cli_delegates import add_read_commands, delegated_cli
