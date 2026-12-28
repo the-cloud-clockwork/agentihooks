@@ -353,14 +353,18 @@ def _enqueue(signal: str, op: tuple) -> None:
     _count(attrs, signal, "queued")
 
 
-def _flush_pending() -> bool:
-    done = _threading.Event()
-    result = [False]
+def _ask_flush(done: _threading.Event, result: list[bool]) -> bool:
     try:
         _q.put_nowait(("flush", done, result))
     except _queue.Full:
         return False
-    return done.wait(FLUSH_TIMEOUT_SEC) and result[0]
+    return True
+
+
+def _flush_pending() -> bool:
+    done = _threading.Event()
+    result = [False]
+    return _ask_flush(done, result) and done.wait(FLUSH_TIMEOUT_SEC) and result[0]
 
 
 def _flush_at_exit() -> None:
@@ -371,13 +375,10 @@ def _flush_at_exit() -> None:
 
 def flush_soon() -> None:
     """Queue a flush and return at once; while one waits, later signals go with the next export."""
-    waiting: Any = _q
-    if waiting is None or _flush_waits.is_set():
+    if _q is None or _flush_waits.is_set():
         return
     _flush_waits.set()
-    try:
-        waiting.put_nowait(("flush", _threading.Event(), [False]))
-    except _queue.Full:
+    if not _ask_flush(_threading.Event(), [False]):
         _flush_waits.clear()
 
 
