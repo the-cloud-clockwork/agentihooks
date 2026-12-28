@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from scripts.hive import pod_owner
 from scripts.hive.join_report import host
 from scripts.inbox.seats import seat_address
-from scripts.swarm import readable_swarms
+from scripts.swarm import readable_swarms, seat_fence
 from scripts.swarm.store import MASTER, RedisStore
 from scripts.swarm_v2 import lease_file, stand_in
 
@@ -22,6 +22,8 @@ def renew(redis: "StoreClient", hive: str) -> None:
     for seat, held in store.seats.occupants(seats).items():
         slug = seats[seat]
         if not held.occupant or not _here(store, slug, held.occupant, hive):
+            continue
+        if seat_fence.replaced(redis, slug, held.occupant):
             continue
         lasts, asked_at = lease_file.lasts_s(configs[slug].master_move_grace), lease_file.clock()
         epoch, acting = stand_in.renew_lease(redis, slug, hive, lasts)
