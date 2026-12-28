@@ -801,12 +801,16 @@ def plan_rest(
     known = {path: price for path in wanted if (price := kept_price(earlier.get(path, []))) is not None}
     usual = kept_price([row for found in earlier.values() for row in found])
     clock = lap("kept results", clock)
-    chosen = {path: selection[path] for path in wanted if path not in rows}
+    complete = {path for path, found in rows.items() if kept.settled(found)}
+    unfinished = set(rows) - complete
+    chosen = {path: selection[path] for path in wanted if path not in complete}
     seconds = file_seconds(root, sorted({test for tests in chosen.values() for test in tests}))
     clock = lap("stored test timings", clock)
 
     def price(path: str) -> float:
-        counts[path] = graded_mutants(root, path, changes[path])
+        counts[path] = graded_mutants(root, path, changes[path]) - sum(
+            row["status"] in kept.SETTLED for row in rows.get(path, [])
+        )
         if (each := known.get(path, usual)) is not None:
             return counts[path] * each
         spent = sum(seconds[test] for test in chosen[path])
@@ -816,11 +820,18 @@ def plan_rest(
     held = MAX_SHARD_CEILING * shard_capacity(shard_workers(), SHARD_BUDGET - EARLY_STAGE_SECONDS)
     shard_room = GATE_SHARD_FILL * held
     stats_room = GATE_STATS_FILL * BATCH_RUNNERS * shard_workers() * STATS_BUCKET_SECONDS
-    batch = kept.fill(costs, chosen, seconds, shard_room, stats_room)
+    healthy = {path: tests for path, tests in chosen.items() if path not in unfinished}
+    batch = (
+        kept.fill(kept.Prices(healthy, lambda path: costs[path]), healthy, seconds, shard_room, stats_room)
+        if healthy
+        else []
+    )
+    if not batch and unfinished:
+        batch = [min(unfinished, key=lambda path: (len(chosen[path]), path))]
     priced = sum(costs[path] for path in batch)
     lap(f"mutant counts of {len(counts)} files", clock)
     left = kept.write_plan(root, wanted, rows, batch)
-    selection.update({path: [] for path in [*rows, *left]})
+    selection.update({path: [] for path in [*complete, *left]})
     mutants = sum(counts[path] for path in batch)
     print(f"Files of this gate: {len(batch)}, {mutants} mutants priced at {priced:.0f} seconds")
     print(f"Files of this gate priced from earlier results: {len(known.keys() & set(batch))}")

@@ -620,10 +620,10 @@ def worker_count(requested: int) -> int:
     return quota_workers(requested, quota_cpus()) if os.environ.get("CI") else min(requested, 2)
 
 
-def shard_collector(collect, shard: tuple[int, int]):
-    def collect_shard_mutants(*, mutant_names):
+def shard_collector(collect: Any, shard: tuple[int, int], finished: set[str] | None = None) -> Any:
+    def collect_shard_mutants(*, mutant_names: Any) -> tuple[list[Any], Any]:
         mutants, by_path = collect(mutant_names=mutant_names)
-        owned = shard_names([key for _, key, _ in mutants], shard)
+        owned = shard_names([key for _, key, _ in mutants], shard) - (finished or set())
         return [mutant for mutant in mutants if mutant[1] in owned], by_path
 
     return collect_shard_mutants
@@ -905,7 +905,11 @@ def run_selected(selection: Path, shard: tuple[int, int], mode: str = "", *stats
 
     runner.collect_or_load_stats = collect_selected_stats
     # Every shard generates the same mutants, so names and clearance keys match an unsharded run; each runs its share.
-    runner.collect_source_file_mutation_data = shard_collector(runner.collect_source_file_mutation_data, shard)
+    runner.collect_source_file_mutation_data = shard_collector(
+        runner.collect_source_file_mutation_data,
+        shard,
+        {name for change in changes.values() for name in change.get("kept", [])} if mode != "collect" else set(),
+    )
     # The forced fail control passes no tests and would otherwise rerun every selected module.
     runner.PytestRunner.run_tests = reuse_kills(run_related_tests, early)
     # A function's mutants usually die on one test, so later ones run the recorded killer first.

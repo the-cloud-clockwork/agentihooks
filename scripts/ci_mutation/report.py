@@ -97,9 +97,16 @@ def collect_results(path: Path, shard: tuple[int, int] = (0, 1)) -> list[dict]:
 
     text = subprocess.check_output([sys.executable, "-m", "mutmut", "results", "--all", "true"], text=True)
     prefix = get_mutant_name(path, "")
+    chosen = Path("changed-lines.json")
+    selection = json.loads(chosen.read_text()) if chosen.is_file() else {}
+    finished = {name for change in selection.values() for name in change.get("kept", [])}
     parsed = parse_results(text)
     owned = shard_names([key for key, _ in parsed], shard)
-    results = [(key, status) for key, status in parsed if key in owned and key.rpartition(".")[0] + "." == prefix]
+    results = [
+        (key, status)
+        for key, status in parsed
+        if key in owned and key not in finished and key.rpartition(".")[0] + "." == prefix
+    ]
     module = read_mutants_module(path)
     source = path.read_text()
     rows = []
