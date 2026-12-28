@@ -1,1 +1,0 @@
-A hive service starts and keeps running while one swarm in the index has no readable settings: it names that swarm once in its log and serves the others, where it ended and started again in a loop before.
