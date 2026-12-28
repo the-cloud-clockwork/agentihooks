@@ -1,0 +1,18 @@
+rules:
+  - id: keeper-leaves-each-look-on-its-disk
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A look of the stream keeper that read the servers' pages leaves its hour on the rescue disk with
+      Keeper.look_kept, right after the read. A look that finds nothing writes no journal line, so without it
+      nothing shows that the keeper looked: on 28 December 2026 its journal of 24 hours held seven starts, the logs
+      of six replaced pods were gone, and the looking could not be proven.
+    paths:
+      include:
+        - /scripts/stream_keeper/service.py
+        - keeper-leaves-each-look-on-its-disk.test.py
+    patterns:
+      - pattern: asyncio.to_thread(watch.read, ...)
+      - pattern-not-inside: |
+          $VIEW = await asyncio.to_thread(watch.read, ...)
+          self.look_kept()
