@@ -264,6 +264,31 @@ def _store(environ: Mapping[str, str]) -> RedisStore | None:
         return None
 
 
+def _claim(store: RedisStore, request: local_slots.Successor, resource: Limit, *, dry_run: bool) -> None:
+    held = None
+    if not dry_run:
+        held = admission.reserve_successor(
+            store.redis,
+            request.machine,
+            f"{request.slug}/{request.name}/{uuid4().hex}",
+            resource.maximum + resource.replacement,
+            f"{request.slug}/{request.predecessor}" if request.predecessor else "",
+        )
+        if held is None:
+            raise RuntimeError("hive room cap: pending launches filled the resource room")
+    try:
+        taken = local_slots.claim_successor(store, request, dry_run=dry_run)
+        require_room((Limit("local slots", taken, request.maximum),))
+    except BaseException:
+        if held is not None:
+            admission.restore(store.redis, held)
+        raise
+    if not dry_run:
+        CURRENT.set((store, request))
+        if held is not None:
+            RESOURCE.set((store, held))
+
+
 def check(environ: dict[str, str], name: str, agent: str, *, dry_run: bool = False) -> bool:
     """Hold the agent caps for a launch; False, with every admission mark dropped, when no store holds any."""
     store = _store(environ)
@@ -284,32 +309,10 @@ def check(environ: dict[str, str], name: str, agent: str, *, dry_run: bool = Fal
         records = _records(store, live)
         limits, maximum = _host_limits(store, scope, records)
         require_room([*limits, *_lane_limits(store, scope, records)])
-        resource = next(limit for limit in limits if limit.name == "hive room")
         request = local_slots.Successor(
             scope.machine, scope.slug, name, maximum, scope.predecessor, _budgets(store, scope, records)
         )
-        held = None
-        if not dry_run:
-            held = admission.reserve_successor(
-                store.redis,
-                scope.machine,
-                f"{scope.slug}/{name}/{uuid4().hex}",
-                resource.maximum + resource.replacement,
-                f"{scope.slug}/{scope.predecessor}" if scope.predecessor else "",
-            )
-            if held is None:
-                raise RuntimeError("hive room cap: pending launches filled the resource room")
-        try:
-            taken = local_slots.claim_successor(store, request, dry_run=dry_run)
-            require_room((Limit("local slots", taken, maximum),))
-        except BaseException:
-            if held is not None:
-                admission.restore(store.redis, held)
-            raise
-        if not dry_run:
-            CURRENT.set((store, request))
-            if held is not None:
-                RESOURCE.set((store, held))
+        _claim(store, request, next(limit for limit in limits if limit.name == "hive room"), dry_run=dry_run)
     if not dry_run:
         _account_identity(environ, scope, live)
     return True
