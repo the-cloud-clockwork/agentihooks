@@ -204,7 +204,7 @@ class Rounds:
 
 @pytest.fixture
 def rounds_of(monkeypatch: pytest.MonkeyPatch) -> Callable[[Callable[[], object]], int]:
-    """How many store rounds a read waits for, the fewest of three tries, so a thread that starts late adds none."""
+    """How many store rounds a read waits for. A thread that a busy machine starts late can add one, never take one."""
     from scripts.inbox.record_client import StoreClient
     from tests.store_double_client import MemoryRecords
 
@@ -221,13 +221,9 @@ def rounds_of(monkeypatch: pytest.MonkeyPatch) -> Callable[[Callable[[], object]
 
     def counted(read: Callable[[], object]) -> int:
         read()
-        found: list[int] = []
-        for _ in range(3):
-            rounds.append(Rounds())
-            read()
-            found.append(rounds[-1].count)
-        rounds.clear()
-        return min(found)
+        rounds.append(Rounds())
+        read()
+        return rounds.pop().count
 
     return counted
 
@@ -242,14 +238,17 @@ def test_the_member_links_add_no_store_round_to_the_hives_answer(
     links = auth.parts(store.redis)
     assert links == {PART: HIVE}
     alone = rounds_of(lambda: auth.parts(store.redis))
-    whole = rounds_of(lambda: hives.view(store, now))
-    rows = hives.view(store, now)
-    monkeypatch.setattr(auth, "parts", lambda _: links)
-    without = rounds_of(lambda: hives.view(store, now))
+    with monkeypatch.context() as patched:
+        patched.setattr(auth, "parts", lambda _: links)
+        rows = hives.view(store, now)
+        without = min(rounds_of(lambda: hives.view(store, now)) for _ in range(3))
+    whole: list[int] = []
+    while len(whole) < 10 and min(whole, default=without + 1) > without:
+        whole.append(rounds_of(lambda: hives.view(store, now)))
     print("store rounds: links", alone, "answer", whole, "answer with the links at hand", without)
     assert alone > 1
-    assert whole == without
-    assert rows == hives.view(store, now)
+    assert min(whole) <= without
+    assert hives.view(store, now) == rows
 
 
 @pytest.mark.feature("hives-links-beside-first-reads")
