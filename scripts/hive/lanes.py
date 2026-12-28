@@ -37,7 +37,7 @@ from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import agent_lists, expert_launch, expert_lineage, readable_swarms, readiness
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.probe import ROOT
-from scripts.swarm.store import EVENTS_ENGINE, MASTER, SLAVE
+from scripts.swarm.store import MASTER, SLAVE
 from scripts.swarm_v2.runtime.base import SpawnRequest
 
 LANES = ("eng", "ci", "review", "plan")
@@ -267,7 +267,7 @@ def spokes(store: Any, bus: Any, runtime: Any, hive: str, taken: Iterable[str], 
     committed.count = committed.count or HiveCount(store, hive)
     committed.count.renew()
     for slug, config in readable_swarms.configs(store).items():
-        for lane in taken if config.engine == EVENTS_ENGINE else ():
+        for lane in taken:
             if (slug, lane) not in held:
                 tasks = LaneTasks(bus, hive, store.config)
                 spoke_config = SpokeConfig(
