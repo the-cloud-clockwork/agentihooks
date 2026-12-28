@@ -1,5 +1,7 @@
 name: Named infrastructure timing proof
 on:
+  push:
+    branches: [ci-323133-17878]
   workflow_dispatch:
     inputs:
       baseline:
@@ -32,7 +34,7 @@ jobs:
       - name: Measure both checkout steps at the same infrastructure commit
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          BASELINE: ${{ inputs.baseline }}
+          BASELINE: ${{ inputs.baseline || 'b072ff3aa936a2fd0c4d5daddc2a76d72acf854b' }}
         run: |
           python - <<'PY'
           import json
