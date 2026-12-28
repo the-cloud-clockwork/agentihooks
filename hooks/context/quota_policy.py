@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hooks import state_file
+from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 from hooks.compat import fcntl
 from hooks.config import (
     AGENTIHOOKS_HOME,
@@ -30,7 +31,7 @@ from hooks.config import (
     QUOTA_USAGE_STALE_SEC,
     QUOTA_WARN_WEEK_PCT,
 )
-from hooks.context import quota_refresh
+from hooks.context import host_masters, quota_refresh
 
 if TYPE_CHECKING:
     from scripts.claude_quota_balancer import ProbeResult
@@ -290,12 +291,17 @@ def _own_ceiling(gate: "SlotGate", account: str, master: bool, master_seat: bool
 
 
 def _held(gate: "SlotGate", session_id: str) -> "SlotGate":
-    """The gate a running worker is judged by. A failed look up of the live masters keeps the accounts of the session's
-    last answered one, for under two minutes from the first failure; from then on, or when the session can keep no
-    state, the gate's own wide hold counts with them."""
+    """The gate a running worker is judged by. After a failed look up of the live masters the newest answer any session
+    of the host got in the last two minutes counts. Without one the accounts of the session's last answer stay, for
+    under two minutes from the first failure; from then on, or when the session can keep no state, the gate's own wide
+    hold counts with them."""
+    now = time.time()
+    if gate.answered:
+        host_masters.note(gate.harness, gate.accounts, now, SILENT_S, os.environ)
+    else:
+        log("live masters look up failed", {"session_id": session_id, "error": gate.failure})
     if not session_id:
         return gate
-    now = time.time()
 
     def note(kept: dict[str, Any]) -> None:
         if gate.answered:
@@ -307,6 +313,8 @@ def _held(gate: "SlotGate", session_id: str) -> "SlotGate":
     state_file.update(LIVE_MASTERS, session_id, LIVE_MASTERS_KEPT_S, note)
     if gate.answered:
         return gate
+    if (shared := host_masters.newest(gate.harness, now, SILENT_S, os.environ)) is not None:
+        return replace(gate, accounts=shared)
     kept = state_file.read(LIVE_MASTERS, session_id, LIVE_MASTERS_KEPT_S)
     last = frozenset[str](kept.get("accounts", ()))
     waiting = 0 <= now - kept.get("silent_since", -math.inf) < SILENT_S
