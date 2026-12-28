@@ -27,7 +27,7 @@ def lookup() -> ModuleType:
 
 
 def _copy_skill(source: Path, target: Path) -> Path:
-    shutil.copytree(source, target)
+    shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__"))
     return target
 
 
