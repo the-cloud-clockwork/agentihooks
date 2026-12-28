@@ -301,11 +301,11 @@ def _used(sessions: int) -> str:
     return f"in use by {sessions} session{'s' if sessions > 1 else ''}" if sessions else "in use"
 
 
-def _history(number: int, environ: Mapping[str, str], newest: int = 0) -> None:
+def _history(number: int, environ: Mapping[str, str], newest: int | None = None) -> None:
     from scripts import master_claude_login as login
 
-    rows = master_login_history.rows(login.root(number), openbao_kv.from_env(environ), number)
-    for row in rows[-newest:]:
+    rows = master_login_history.rows(login.root(number), number, openbao_kv.from_env(environ))
+    for row in rows[-newest:] if newest else rows:
         print(master_login_history.words(row))
 
 

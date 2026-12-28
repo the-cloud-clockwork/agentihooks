@@ -511,15 +511,21 @@ def note(
     grant: Mapping[str, object] | None = None,
 ) -> None:
     """Add ``event`` to the history of the slot in ``folder``, with the account of ``target`` and the end dates of
-    ``grant``, by default those of the login ``target`` holds."""
-    email = _email(_read(target / CONFIG).get(ACCOUNT))
-    sign_in, access = order(_grant(target) if grant is None else grant)
+    ``grant``, by default those of the login ``target`` holds. An account or a date that cannot be read is said and
+    stops no launch."""
+    try:
+        email = _email(_read(target / CONFIG).get(ACCOUNT))
+        sign_in, access = order(_grant(target) if grant is None else grant)
+        account = aicode_tokens.slug(email) if email else ""
+    except ValueError as exc:
+        print(master_login_history.NOT_KEPT.format(error=exc), file=sys.stderr)
+        return
     row = master_login_history.Row(
         at=time.time(),
         machine=machine(),
         event=event,
         why=why,
-        account=aicode_tokens.slug(email) if email else "",
+        account=account,
         sign_in_ends=sign_in,
         access_ends=access,
     )

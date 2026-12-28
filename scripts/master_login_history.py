@@ -47,10 +47,10 @@ class Row(TypedDict):
 
 
 class Kept(TypedDict):
-    """The rows of this machine and the time of the last one the shared record took."""
+    """The rows of this machine and those of them the shared record did not take yet."""
 
     rows: list[Row]
-    shared: float
+    unshared: list[Row]
 
 
 def _merged(*parts: Sequence[Row]) -> list[Row]:
@@ -62,11 +62,21 @@ def _merged(*parts: Sequence[Row]) -> list[Row]:
     return sorted(kept, key=lambda row: row["at"])
 
 
+def _known(found: object) -> list[Row]:
+    """The rows in ``found``, without anything that is no row, so a damaged file or record stops nothing."""
+    listed = cast("list[object]", found) if isinstance(found, list) else []
+    named = [cast("dict[str, object]", row) for row in listed if isinstance(row, dict)]
+    whole = [row for row in named if row.keys() == Row.__annotations__.keys() and isinstance(row["at"], (int, float))]
+    return cast("list[Row]", whole)
+
+
 def _load(folder: Path) -> Kept:
     try:
-        return cast(Kept, json.loads((folder / FILENAME).read_bytes()))
+        found: object = json.loads((folder / FILENAME).read_bytes())
     except (OSError, ValueError):
-        return Kept(rows=[], shared=-1.0)
+        found = None
+    held = cast("dict[str, object]", found) if isinstance(found, dict) else {}
+    return Kept(rows=_known(held.get("rows")), unshared=_known(held.get("unshared")))
 
 
 def _save(folder: Path, kept: Kept) -> None:
@@ -86,39 +96,43 @@ def add(folder: Path, row: Row) -> None:
     try:
         with _locked(folder):
             kept = _load(folder)
-            _save(folder, Kept(rows=_merged(kept["rows"], [row]), shared=kept["shared"]))
+            _save(folder, Kept(rows=_merged(kept["rows"], [row]), unshared=_merged(kept["unshared"], [row])))
     except OSError as exc:
         print(NOT_KEPT.format(error=exc), file=sys.stderr)
 
 
 def _shared(record: Mapping[str, str]) -> list[Row]:
-    return cast("list[Row]", json.loads(record.get(ROWS) or "[]"))
+    try:
+        return _known(json.loads(record.get(ROWS) or "[]"))
+    except ValueError:
+        return []
 
 
 def share(bao: openbao_kv.OpenBao, folder: Path, number: int) -> None:
     """Carry the rows the shared record of slot ``number`` lacks into it. The lock is not held meanwhile, so no launch
     waits for the store, and rows a failed write left here go with the next pass."""
-    new = [row for row in (kept := _load(folder))["rows"] if row["at"] > kept["shared"]]
-    if not new:
+    sent = _load(folder)["unshared"]
+    if not sent:
         return
     try:
         openbao_kv.update(
-            bao, RECORD.format(number=number), lambda current: {ROWS: json.dumps(_merged(_shared(current), new))}
+            bao, RECORD.format(number=number), lambda current: {ROWS: json.dumps(_merged(_shared(current), sent))}
         )
         with _locked(folder):
-            _save(folder, Kept(rows=_load(folder)["rows"], shared=new[-1]["at"]))
-    except (OSError, ValueError, openbao_kv.OpenBaoError) as exc:
+            kept = _load(folder)
+            _save(folder, Kept(rows=kept["rows"], unshared=[row for row in kept["unshared"] if row not in sent]))
+    except (OSError, openbao_kv.OpenBaoError) as exc:
         print(NOT_SHARED.format(error=exc), file=sys.stderr)
 
 
-def rows(folder: Path, bao: openbao_kv.OpenBao | None = None, number: int = 1) -> list[Row]:
+def rows(folder: Path, number: int, bao: openbao_kv.OpenBao | None = None) -> list[Row]:
     """The events of slot ``number`` in the order of their times: those of every machine where the store answers, and
     always those of this one."""
     others: list[Row] = []
     if bao is not None:
         try:
             others = _shared(openbao_kv.read(bao, RECORD.format(number=number))[0])
-        except (ValueError, openbao_kv.OpenBaoError) as exc:
+        except openbao_kv.OpenBaoError as exc:
             print(NOT_READ.format(error=exc), file=sys.stderr)
     return _merged(others, _load(folder)["rows"])
 

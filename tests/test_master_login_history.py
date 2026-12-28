@@ -6,9 +6,10 @@ from typing import cast
 
 import pytest
 
-from scripts import claude_login, master_logins, openbao_kv, openbao_step
+from scripts import claude_login, master_login_chain, master_logins, openbao_kv, openbao_step
 from scripts import master_claude_login as login
 from scripts import master_login_history as history
+from scripts import master_login_renewal as renewal
 from scripts.hive import master_login_recovery
 from scripts.routing import claude_ai, native_login
 
@@ -91,7 +92,7 @@ def _row(at: float, event: history.Event = "refresh", machine: str = "workstatio
 
 
 def _one(folder: Path, event: str) -> history.Row:
-    (row,) = history.rows(folder)
+    (row,) = history.rows(folder, 1)
     assert row["event"] == event
     assert row["machine"] == "workstation"
     assert row["account"] == SLUG
@@ -123,6 +124,40 @@ def test_a_login_adds_one_row_without_a_key(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 @pytest.mark.feature("master-login-history")
+def test_a_login_signed_in_again_under_its_sessions_adds_one_login_row(
+    monkeypatch: pytest.MonkeyPatch, store: Store
+) -> None:
+    store.records[login.creds(1)] = _record(OLD)
+    _slot(OLD)
+
+    def signs_in(environ: Mapping[str, str], target: Path, account: str) -> str:
+        (target / login.CONFIG).write_text(json.dumps({login.ACCOUNT: ACCOUNT}))
+        (target / login.CREDENTIALS).write_text(json.dumps({login.GRANT: SIGNED}))
+        return ""
+
+    monkeypatch.setattr(renewal, "_refusal", lambda environ, target, account, replaced: "")
+    renewal.renew(1, {}, signs_in)
+    found = history.rows(login.root(1), 1)
+    assert [row["event"] for row in found] == ["login", "restored"]
+    assert {row["sign_in_ends"] for row in found} == {SIGNED["refreshTokenExpiresAt"]}
+
+
+@pytest.mark.feature("master-login-history")
+def test_the_browser_sign_in_of_a_launch_adds_one_login_row(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
+    environ = {"AGENTIHOOKS_AGENT_NAME": "master@rig-1", "CLAUDE_CONFIG_DIR": str(tmp_path)}
+
+    def signs_in(given: Mapping[str, str], target: Path) -> str:
+        _slot(SIGNED)
+        return "success"
+
+    monkeypatch.setattr(master_login_chain, "authorize", signs_in)
+    monkeypatch.setattr(login, "_usable", lambda target, given, found: True)
+    assert login.prepare_launch(environ, tmp_path) == (login.home(1), SLUG)
+    assert _one(login.root(1), "login")["sign_in_ends"] == SIGNED["refreshTokenExpiresAt"]
+
+
+@pytest.mark.feature("master-login-history")
 def test_a_refresh_adds_one_row_without_a_key(store: Store) -> None:
     store.records[login.creds(1)] = _record(OLD)
     assert login.publish(_bao(store), _slot(NEW), 1, 1) is True
@@ -136,7 +171,7 @@ def test_a_refresh_adds_one_row_without_a_key(store: Store) -> None:
 def test_a_new_sign_in_that_is_published_is_no_refresh(store: Store) -> None:
     store.records[login.creds(1)] = _record(OLD)
     assert login.publish(_bao(store), _slot(SIGNED), 1, 1) is True
-    assert history.rows(login.root(1)) == []
+    assert history.rows(login.root(1), 1) == []
 
 
 @pytest.mark.feature("master-login-history")
@@ -187,7 +222,7 @@ def test_a_refused_renewal_key_adds_one_row_that_names_the_login_it_ended(
 
     monkeypatch.setattr(native_login, "rejected", empties)
     login.tend({}, 1, 1_798_400_000.0)
-    refused = [row for row in history.rows(login.root(1)) if row["event"] == "refused"]
+    refused = [row for row in history.rows(login.root(1), 1) if row["event"] == "refused"]
     assert [(row["why"], row["access_ends"]) for row in refused] == [(history.KEY, OLD["expiresAt"])]
 
 
@@ -196,20 +231,47 @@ def test_the_history_stays_within_its_bound_and_one_event_never_pushes_out_anoth
     history.add(tmp_path, _row(1.0, "login"))
     for at in range(2, history.KEPT + 12):
         history.add(tmp_path, _row(float(at), "refused"))
-    found = history.rows(tmp_path)
+    found = history.rows(tmp_path, 1)
     assert [row["event"] for row in found] == ["login", *["refused"] * history.KEPT]
     assert found[-1]["at"] == history.KEPT + 11
 
 
 @pytest.mark.feature("master-login-history")
-def test_a_history_that_cannot_be_written_or_read_stops_nothing(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    (tmp_path / history.FILENAME).write_text("no json")
-    assert history.rows(tmp_path) == []
+def test_a_history_that_cannot_be_written_stops_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (tmp_path / "file").write_text("")
     history.add(tmp_path / "file", _row(1.0))
     assert "master login history not kept" in capsys.readouterr().err
+
+
+@pytest.mark.feature("master-login-history")
+def test_an_account_that_has_no_name_here_stops_no_launch(capsys: pytest.CaptureFixture[str]) -> None:
+    target = _slot(NEW)
+    (target / login.CONFIG).write_text(json.dumps({login.ACCOUNT: {"emailAddress": "?"}}))
+    login.note(login.root(1), target, "login")
+    assert "master login history not kept" in capsys.readouterr().err
+    assert history.rows(login.root(1), 1) == []
+
+
+@pytest.mark.feature("master-login-history")
+@pytest.mark.parametrize("damaged", ["no json", "[]", "null", "{}", '{"rows": 1, "unshared": [1, {"at": 1}]}'])
+def test_a_damaged_file_or_record_is_read_as_empty_and_takes_new_rows(store: Store, damaged: str) -> None:
+    folder, path = login.root(1), history.RECORD.format(number=1)
+    folder.mkdir(parents=True)
+    (folder / history.FILENAME).write_text(damaged)
+    store.records[path] = {history.ROWS: damaged}
+    assert history.rows(folder, 1, _bao(store)) == []
+    history.add(folder, _row(1.0))
+    login.share_history(_bao(store))
+    assert json.loads(store.records[path][history.ROWS]) == [_row(1.0)]
+
+
+@pytest.mark.feature("master-login-history")
+def test_a_row_that_is_written_late_is_shared_though_a_newer_one_was_shared_before(store: Store) -> None:
+    for at in (2.0, 1.0):
+        history.add(login.root(1), _row(at))
+        login.share_history(_bao(store))
+    shared = json.loads(store.records[history.RECORD.format(number=1)][history.ROWS])
+    assert [row["at"] for row in shared] == [1.0, 2.0]
 
 
 @pytest.mark.feature("master-login-history")
