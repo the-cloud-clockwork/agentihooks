@@ -1,4 +1,5 @@
-from dataclasses import FrozenInstanceError
+import tracemalloc
+from dataclasses import FrozenInstanceError, replace
 
 import pytest
 
@@ -54,3 +55,37 @@ def test_unknown_event_is_rejected() -> None:
     with pytest.raises(ValueError) as error:
         units.priority_of({"event_name": "unknown"})
     assert str(error.value) == "Unknown lab event: unknown"
+
+
+@pytest.mark.feature("lab-batch-text-retention")
+def test_large_batch_texts_fit_a_retained_memory_budget_without_losing_any_text() -> None:
+    text = "outside/path.py " * 65536
+    tracemalloc.start()
+    try:
+        before = tracemalloc.get_traced_memory()[0]
+        found = [units.Unit("test", str(index), (str(index),), f"{index}:{text}", str(index)) for index in range(24)]
+        retained = tracemalloc.get_traced_memory()[0] - before
+        assert retained < 3 * 1024**2
+        assert [(unit.key, unit.members, unit.manifest_digest) for unit in found] == [
+            (str(index), (str(index),), str(index)) for index in range(24)
+        ]
+        for index, unit in enumerate(found):
+            assert unit.manifest == f"{index}:{text}"
+    finally:
+        tracemalloc.stop()
+
+
+@pytest.mark.feature("lab-batch-text-retention")
+@pytest.mark.parametrize("text", ["", "small", "  é\\n雪\\t" * 20000])
+def test_batch_text_identity_and_replacement_preserve_the_exact_utf8_bytes(text: str) -> None:
+    original = units.Unit("test", "key", ("member",), text, "digest")
+    copied = replace(original, manifest_digest="new")
+    assert copied.manifest.encode() == original.manifest.encode() == text.encode()
+    assert copied.manifest_digest == "new"
+    assert original == copied
+    assert hash(original) == hash(copied)
+    assert replace(original, manifest="").manifest == ""
+    assert replace(original, manifest="other").manifest == "other"
+    assert original.manifest == text
+    with pytest.raises(FrozenInstanceError):
+        setattr(original, "manifest", "changed")
