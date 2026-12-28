@@ -291,3 +291,24 @@ def test_focused_proofs_on_dev_must_execute_the_changed_tests(proof: dict[str, A
     proof["job_name"] = "tests-one / execute"
     proof["log"] = outcome
     assert close() != ""
+
+
+@pytest.mark.feature("close-proof-gathered-first")
+@pytest.mark.parametrize("own", [True, False])
+def test_a_run_of_the_landed_commit_is_read_before_the_newest_runs(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, own: bool
+) -> None:
+    read, newest = fresh_proof._read, {**proof["run"], "id": 6, "head_sha": LATER}
+
+    def listed(path: str) -> Any:
+        found = read(path)
+        if "/actions/workflows/" not in path:
+            return found
+        if f"head_sha={SHA}" in path:
+            return found if own else {"workflow_runs": []}
+        return {"workflow_runs": [newest]}
+
+    monkeypatch.setattr(fresh_proof, "_read", listed)
+    assert close() == ""
+    assert any("/actions/runs/6/" in path for path in proof["reads"]) is not own
+    assert len([path for path in proof["downloads"] if path.endswith("/zip")]) == 1
