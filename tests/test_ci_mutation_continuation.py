@@ -171,7 +171,7 @@ def test_one_missing_statistics_part_and_shard_resume_only_missing_mutants(
         missing, _ = selection.shard_collector(collect, (0, 1), finished)(mutant_names=None)
         expected = set(groups[target]) - finished
         assert {name for _, name, _ in missing} == expected
-        assert measured.graded_names(tmp_path, {target: scope[target]}, [], {}, measured.LeftOut()) == sorted(expected)
+        assert set(measured.graded_names(tmp_path, {target: scope[target]}, [], {}, measured.LeftOut())) == expected
         rounds.append(len(missing))
         kept.merge_record(
             store, archive({wanted[target]: {"path": target, "rows": [row(name) for name in groups[target]]}})

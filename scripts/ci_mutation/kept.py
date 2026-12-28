@@ -263,7 +263,7 @@ def numbered(root: Path, wanted: Mapping[str, str], rows: Mapping[str, list[Row]
 
 
 def valid(entry: Any) -> bool:
-    """Tell whether a stored entry holds nothing but settled rows in the form the grader reads."""
+    """Validate settled rows and explicit pending names in a stored entry."""
     return isinstance(entry["path"], str) and all(
         isinstance(row["name"], str)
         and isinstance(row["fingerprint"], str)
@@ -333,8 +333,7 @@ def load(
 
 
 def merge_record(store: dict[str, list[Row]], data: bytes, earlier: dict[str, list[Row]] | None = None) -> None:
-    """Add the entries of one record under keys the store does not hold yet, and under paths earlier does not, or none
-    of them when one is malformed."""
+    """Merge partial rows by mutant, keeping the newest settled results and refusing malformed records."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             found: dict[str, Any] = json.loads(archive.read(RECORD))
@@ -478,7 +477,7 @@ def settled(rows: Collection[Row]) -> bool:
 
 
 def save(root: Path, target: Path, reports: list[Report], whole: Mapping[str, list[Row]]) -> None:
-    """Write the rows of every completely graded file for the next gate, when the gate planned with kept results."""
+    """Write completed mutant rows and pending names under their file input key for the next gate."""
     wanted = {path: key for report in reports for path, key in report.get("keys", {}).items()}
     if not any("keys" in report for report in reports):
         return
