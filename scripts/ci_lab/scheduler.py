@@ -106,7 +106,6 @@ from scripts.ci_lab.manifest_cache import NOTES, Bases, Note, Notes, keep_manife
 from scripts.ci_lab.manifests import (
     Background,
     Fetcher,
-    FetchLimited,
     FetchPending,
     FetchUnanswered,
     Nearest,
@@ -1141,17 +1140,10 @@ class Scheduler:
             if request is None:
                 actions.append(f"untrusted {head.event.actor} head {head.event.head}")
                 continue
-            limit: dict[str, int] = {}
-            try:
-                resolved = head_bases.resolved(request, self.ports.expander, actions)
-            except FetchLimited as error:
-                actions.append(str(error))
-                resolved = replace(request, base="")
-                limit = limit_of(error, now_ms)
-            if resolved is None:
+            request, limit = head_bases.waiting(request, self.ports.expander, actions, now_ms)
+            if request is None:
                 reconciled = [taken for taken in reconciled if taken is not head]
                 continue
-            request = resolved
             if head.lane in fixes or head.event.head in fixes:
                 request = replace(request, tier=Priority.HOTFIX)
             if stale_heads.branchless(request.tier, head.lane, request.head, head.ref):

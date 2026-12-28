@@ -9,6 +9,7 @@ from scripts.ci_gate_dispatch import PROMOTED
 from scripts.ci_lab import git_auth
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.manifests import FetchLimited, FetchUnanswered
+from scripts.ci_lab.waiting_heads import limit_of
 from scripts.github_app import GitAuthRefused
 
 UNREAD = (subprocess.SubprocessError, GitAuthRefused)
@@ -61,6 +62,16 @@ def resolved(request: GradeRequest, bases: Bases, actions: list[str]) -> GradeRe
             actions.append(_unresolved(request, error))
             return replace(request, base="") if isinstance(error, UNREAD) else None
     return request
+
+
+def waiting(
+    request: GradeRequest, bases: Bases, actions: list[str], now_ms: int
+) -> tuple[GradeRequest | None, dict[str, int]]:
+    try:
+        return resolved(request, bases, actions), {}
+    except FetchLimited as error:
+        actions.append(str(error))
+        return replace(request, base=""), limit_of(error, now_ms)
 
 
 def read_again(request: GradeRequest, bases: Bases) -> GradeRequest:
