@@ -195,8 +195,11 @@ python -m scripts.feature_map --root <repo root> --changed <folder with the map 
 This refusal is no hold. It does not retire by itself, and it stays when the hold of the released feature map stage is
 retired. A `Dev push` run checks the entries in the same way, so a broken entry that lands turns that run red.
 
+A feature rule a changed entry lists under `rules` also needs an entry that owns it through `semgrep_rule`, or a place in
+`unmapped_rules`; otherwise the stage refuses with `unmapped rule: [...]`.
+
 These faults still reach the full gate, because the stage reads no unchanged entry and not the map as a whole: a feature
-rule no entry owns, a duplicate id, a marked test an entry drops or a skipped test it lists in a test file the push does
+rule no entry lists or owns, a duplicate id, a marked test an entry drops or a skipped test it lists in a test file the push does
 not change, an incident rule file that cannot be read while no changed entry lists `rules`, an unchanged entry whose rule or
 live check the push removes, and, where no release is known, what the comparison below refuses.
 
@@ -669,6 +672,23 @@ from its `proof-reports` artifact, which GitHub keeps for 7 days. A run counts w
 the whole file, named itself or by its folder, and the commit makes the same change to those files as `HEAD`. The change
 is compared without the lines around it, so a rebase on a `dev` that registered another check keeps the proof.
 
+Four more lists are asked for in the same way. Each is read whole by one test, and a landing that extends one without
+the other turns `dev` red:
+
+| What the landing changes | Where it is seen | Test |
+|---|---|---|
+| A hold on the claim, stop, push or close path | A line that raises, returns a reason, asks one more refusal, adds a check step or registers a hold, in the files `HOLDS` of `scripts/ci_prepush/fresh_checks_proof.py` names | `tests/swarm/test_hold_registry.py` |
+| A tick step | `scripts/tick/steps`, the tick catalogue, registry and step modules, or `docs/reference/tick-step-catalogue.md` | `tests/test_docs_tick.py` |
+| A locked test | A file `LOCKED` of `scripts/locked_tests.py` names, that module, or `tests/LOCKED_MANIFEST.json` | `tests/test_locked_tests.py` |
+| A ledger task field | A line of `scripts/swarm_ledger/ledger_tasks.py` that holds one field name of a list | `tests/swarm_ledger/test_task_state_guard.py` |
+
+Any other edit of those files asks nothing. A hold written in another way is not seen here and is still found on `dev`.
+A landing that changes several lists gets one command with every test it still lacks:
+
+```bash
+gh workflow run proofs.yml --ref BRANCH -f proof=tests -f tests='tests/swarm/test_hold_registry.py tests/test_docs_tick.py'
+```
+
 Without a green run the landing prints one warning with the command:
 
 | Opening words | Action |
@@ -676,8 +696,8 @@ Without a green run the landing prints one warning with the command:
 | `no green run of <test> on the branch` | Push the branch and run the command. |
 | `no green run of <test> yet; <link> has not ended` | Land when that run is green. |
 | `red run <link> of <test>` | Repair the check or its stand-in, push and run the command again. |
-| `stale run <link> of <test>: it held another change to the checks` | Push the branch and run the command again. |
-| `GitHub did not answer whether <test> ran green: <reason>` | Check `gh auth status` and the network. |
+| `stale run <link> of <test>: it held another change to <list>` | Push the branch and run the command again. |
+| `GitHub did not answer whether <tests> ran green: <reason>` | Check `gh auth status` and the network. |
 
 It is no hold: it never refuses the landing. Each landing it would have refused adds one row to the gate log of the swarm
 on the machine it ran on, `~/.agentihooks/swarm/<id>/gates/log.jsonl`, with the branch, the head and the reason:

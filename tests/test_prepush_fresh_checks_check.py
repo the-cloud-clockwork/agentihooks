@@ -16,9 +16,11 @@ def test_the_check_fails_once_no_or_every_push_is_asked_and_no_or_every_landing_
     for command in ([], ["ask"]):
         with patch.object(ci_prepush, "_fresh_checks_command", return_value=command):
             assert not prepush_fresh_checks.told()
-    for said in ("", "no green run"):
-        with patch.object(fresh_checks_proof, "refusal", return_value=said):
+    for said in ({}, {fresh_checks_proof.TEST: "no green run"}):
+        with patch.object(fresh_checks_proof, "refusals", return_value=said):
             assert not prepush_fresh_checks.told()
+    with patch.object(fresh_checks_proof, "LISTS", (fresh_checks_proof.FRESH,)):
+        assert not prepush_fresh_checks.told()
 
 
 @pytest.mark.feature("prepush-fresh-checks-proof")

@@ -526,28 +526,30 @@ def _wall_clock_step(root: Path, own: set[str]) -> list[tuple[str, list[str]]]:
 
 
 def _fresh_checks_command(root: Path, base: str, branch: str) -> list[str]:
-    """Return the command that asks GitHub for the green run of the changed fresh session checks, or nothing when the
-    push changes none, dev holds HEAD already or the repository holds no such check or no GitHub origin. It only warns
-    and logs, so it is no step of the plan, whose steps are holds."""
+    """Return the command that asks GitHub for the green run of the test of each changed list, the fresh session checks
+    among them, or nothing when the push changes none, dev holds HEAD already or the repository holds no such check or
+    no GitHub origin. It only warns and logs, so it is no step of the plan, whose steps are holds."""
     from scripts.ci_prepush import fresh_checks_proof
     from scripts.swarm import publish_queue
 
-    own = _differing(root, _git(root, "merge-base", base, "HEAD"), "HEAD")
-    if not fresh_checks_proof.touches(own) or not (root / FRESH_CHECKS_GRADER).is_file():
+    own = sorted(_differing(root, _git(root, "merge-base", base, "HEAD"), "HEAD"))
+    tests = fresh_checks_proof.needed(root, base, own)
+    if not tests or not (root / FRESH_CHECKS_GRADER).is_file():
         return []
     held = subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", "HEAD", BASE], capture_output=True)
     repository = publish_queue.github(_git(root, "ls-remote", "--get-url", "origin"))
     if not held.returncode or repository is None:
         return []
     command = [sys.executable, "-m", "scripts.ci_prepush.fresh_checks_proof", "--base", base]
-    return [*command, "--repository", "/".join(repository), "--branch", branch or _fragment_branch(root, base)]
+    command += ["--repository", "/".join(repository), "--branch", branch or _fragment_branch(root, base)]
+    return [*command, "--tests", *tests]
 
 
-def _fresh_checks_notice(branch: str) -> str:
+def _fresh_checks_notice(command: list[str]) -> str:
     from scripts.ci_prepush import fresh_checks_proof
 
-    run = fresh_checks_proof.command(branch)
-    return f"this push changes a fresh session check; run its test and land on green: {run}"
+    branch, _, *tests = command[command.index("--branch") + 1 :]
+    return f"this push {fresh_checks_proof.notice(branch, tests)}"
 
 
 def _differing(root: Path, older: str, newer: str) -> set[str]:
@@ -705,7 +707,7 @@ def run(
         sys.stdout.flush()
         execute(proof, cwd=root, env=env)
     elif proof:
-        print(f"{WARNED}{_fresh_checks_notice(proof[-1])}")
+        print(f"{WARNED}{_fresh_checks_notice(proof)}")
     stamp.with_name(OWED).write_text(head if proof and not landing else "")
     stamp.write_text(head)
     _record(root, base, merge_base, branch, head)

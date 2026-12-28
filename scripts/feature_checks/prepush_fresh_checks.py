@@ -13,6 +13,8 @@ from unittest.mock import patch
 
 SETTINGS = ("user.name=probe", "user.email=probe@example.invalid", "commit.gpgsign=false", "core.hooksPath=/dev/null")
 REMOTE = "https://github.com/probe/probe.git"
+TICK_PAGE = "docs/reference/tick-step-catalogue.md"
+TICK_TEST = "tests/test_docs_tick.py"
 
 
 def _git(root: Path, *words: str) -> str:
@@ -52,13 +54,14 @@ def _missing(root: Path, head: str) -> bool:
     from scripts.ci_prepush import fresh_checks_proof
 
     with patch.object(fresh_checks_proof, "_read", side_effect=partial(_answers, head)):
-        return bool(fresh_checks_proof.refusal(root, "base", "probe/probe", "new"))
+        return bool(fresh_checks_proof.refusals(root, "base", "probe/probe", "new"))
 
 
 def told() -> bool:
-    """Whether a push asks about its fresh checks only when it changes one, and the answer names a missing run and is
-    silent on a green one."""
+    """Whether a push asks about its fresh checks only when it changes one, the answer names a missing run and is
+    silent on a green one, and a push that changes the tick page asks for the test of that page."""
     from scripts import ci_prepush
+    from scripts.ci_prepush import fresh_checks_proof
 
     with TemporaryDirectory() as folder:
         root = Path(folder)
@@ -70,4 +73,5 @@ def told() -> bool:
         quiet = not cast(Any, ci_prepush)._fresh_checks_command(root, "base", "new")
         head = _commit(root, "A = 2\n")
         asked = bool(cast(Any, ci_prepush)._fresh_checks_command(root, "base", "new"))
-        return quiet and asked and _missing(root, "") and not _missing(root, head)
+        listed = fresh_checks_proof.needed(root, "base", [TICK_PAGE]) == [TICK_TEST]
+        return quiet and asked and listed and _missing(root, "") and not _missing(root, head)

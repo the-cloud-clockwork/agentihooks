@@ -404,15 +404,21 @@ def check_released(map_path: Path, released: Path) -> int:
 
 def check_changed(root: Path, map_path: Path, base: Path) -> int:
     """Give the verdicts ``validate`` gives on each entry the base map lacks or holds otherwise, reading only the test
-    files those entries name. Return the number of entries checked."""
+    files those entries name. A feature rule such an entry lists needs an owner as there. Return the number of entries
+    checked."""
     held = {entry["id"]: entry for entry in load(base)["features"]} if base.is_file() else {}
-    entries = [entry for entry in load(map_path)["features"] if held.get(_require(entry, "id")) != entry]
+    data = load(map_path)
+    entries = [entry for entry in data["features"] if held.get(_require(entry, "id")) != entry]
     named = {node_id.partition("::")[0] for entry in entries for node_id in _nodes(entry, entry["id"])}
     tests = _marked_in(root, sorted(filter(is_test_file, named)))
     rules = _rules(root)
     incidents = _rule_ids(root / ".semgrep-incidents") if any("rules" in entry for entry in entries) else []
     for entry in entries:
         _entry(entry, root, rules, rules.union(incidents), tests)
+    owned = {entry["semgrep_rule"] for entry in data["features"] if "semgrep_rule" in entry}
+    listed = {rule for entry in entries for rule in entry.get("rules", [])} & rules
+    if missing := sorted(listed - owned - set(data.get("unmapped_rules", []))):
+        raise ValueError(f"unmapped rule: {missing}")
     return len(entries)
 
 
