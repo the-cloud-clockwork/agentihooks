@@ -29,3 +29,18 @@ def test_the_registered_check_fails_once_a_part_of_the_notices_is_gone(
     assert fresh_proof.CHECKS["login-stop-told"] is login_stop_told.told
     assert login_stop_told.told() is not bool(broken)
     assert not (tmp_path / "ah").exists()
+
+
+@pytest.mark.feature("master-login-stop-told")
+def test_the_registered_check_fails_when_wrong_account_is_left_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import master_login_renewal as renewal
+
+    monkeypatch.setattr(
+        renewal,
+        "PERSON",
+        (
+            "the browser authorization ended in captcha",
+            "the browser authorization ended in signed_out",
+        ),
+    )
+    assert not login_stop_told.told()

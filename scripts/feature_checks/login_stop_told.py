@@ -78,12 +78,25 @@ def told() -> bool:
         stored(SPARE, 28)
         renewed = passes(renewal.SIGNED_IN)
         good = line()
+        wrong_account = passes(renewal.CLICK.format(outcome="wrong_account"))
+        stored(SPARE, 35)
+        passes(renewal.SIGNED_IN)
         spent.update(dict.fromkeys(login.logins().values(), 100.0))
         critical = passes(renewal.SIGNED_IN)
-    if [silent, signed_out, captcha, renewed, critical] != [(0, 0), (1, 1), (1, 1), (1, 1), (2, 2)]:
+    if [silent, signed_out, captcha, renewed, wrong_account, critical] != [
+        (0, 0),
+        (1, 1),
+        (1, 1),
+        (1, 1),
+        (2, 2),
+        (3, 3),
+    ]:
         return False
-    first, last = (call.args for call in mail.call_args_list)
+    first, wrong, last = (call.args for call in mail.call_args_list)
     command = login_notices.COMMAND.format(slot=SPARE)
     lines = "1 stopped" in stopped and command in stopped and "2 good" in good and "0 stopped" in good
     seats = {call.args[1] for call in inbox.send.call_args_list} == {front}
-    return lines and seats and command in first[1] and last[0].startswith("Critical")
+    private = all("@" not in call.args[1] for call in mail.call_args_list)
+    return (
+        lines and seats and private and command in first[1] and command in wrong[1] and last[0].startswith("Critical")
+    )

@@ -2,7 +2,7 @@
   "id": "master-login-stop-told",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-dead-spare-login-told",
-  "behaviour": "A renewal of a stored claude ai login that ends in a captcha or a signed out browser is told once for that login: one login mail to the operator, a statement with the slot, its account, how many other logins have room and the one command that signs it in, and one inbox item to the front door seat of each open swarm, or to the next live master while that seat is empty, and one to a running expert whose mission is the logins. The process of the clock and a renewal an agent asked for tell at their end, the hourly check tells what is left. A timeout, a running try or a login never tried tells nobody, a later try hides no stop, and only a new sign in ends it. The login in use with under a day of room at the rate of its last six hours, while no login of any machine has room, gives one mail and item that start with Critical, once until another login has room. A send that failed is tried again, two machines send one mail, a silent store fails no check. agentihooks progress-email logins prints one line with the good, renewed and stopped logins, also when all are good.",
+  "behaviour": "A renewal of a stored claude ai login that ends in a captcha, a signed out browser or a browser holding another account is told once for that login: one login mail to the operator, a statement with the slot, its account, how many other logins have room and the one command that signs it in, and one inbox item to the front door seat of each open swarm, or to the next live master while that seat is empty, and one to a running expert whose mission is the logins. The process of the clock and a renewal an agent asked for tell at their end, the hourly check tells what is left. A timeout, a running try or a login never tried tells nobody, a later try hides no stop, and only a new sign in ends it. The login in use with under a day of room at the rate of its last six hours, while no login of any machine has room, gives one mail and item that start with Critical, once until another login has room. A send that failed is tried again, two machines send one mail, a silent store fails no check. agentihooks progress-email logins prints one line with the good, renewed and stopped logins, also when all are good.",
   "seam": "scripts.routing.login_notices.check and line; scripts.routing.login_clock.main, scripts.routing.login_schedule.main and scripts.claude_login.renewing; agentihooks progress-email logins; the play scripts.feature_checks.login_stop_told",
   "tests": [
     "tests/routing/test_login_notices.py::test_a_renewal_only_a_person_can_finish_is_told_once_with_the_one_command",
@@ -28,6 +28,7 @@
     "tests/routing/test_login_notices.py::test_a_renewal_an_agent_asked_for_is_told_as_well",
     "tests/routing/test_login_notices.py::test_the_hourly_check_starts_the_clock_first_and_then_tells",
     "tests/routing/test_login_notices.py::test_both_notices_use_the_login_mail_that_exists",
-    "tests/test_login_stop_told_check.py::test_the_registered_check_fails_once_a_part_of_the_notices_is_gone"
+    "tests/test_login_stop_told_check.py::test_the_registered_check_fails_once_a_part_of_the_notices_is_gone",
+    "tests/test_login_stop_told_check.py::test_the_registered_check_fails_when_wrong_account_is_left_out"
   ]
 }

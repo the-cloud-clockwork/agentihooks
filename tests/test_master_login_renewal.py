@@ -299,7 +299,7 @@ def test_each_try_leaves_its_time_and_its_result_and_names_when_a_person_is_need
     result = "signed in again" if good else f"the browser authorization ended in {outcome}"
     assert renewal.last_try(SLOT) == {"at": 1_798_200_000.0, "account": ACCOUNT, "result": result}
     assert renewal.tried(SLOT) == f"last try 2026-12-25 12:00 UTC: {result}"
-    assert renewal.needs_person(SLOT) is (outcome in (Outcome.CAPTCHA, Outcome.SIGNED_OUT))
+    assert renewal.needs_person(SLOT) is (outcome in (Outcome.CAPTCHA, Outcome.SIGNED_OUT, Outcome.WRONG_ACCOUNT))
     kept = (Path(login.hooks_config.AGENTIHOOKS_HOME) / renewal.TRIES).read_text()
     assert not [secret for secret in SECRETS if secret in kept]
 

@@ -30,6 +30,7 @@ COMMAND = "agentihooks claude login --master --renew --slot"
 SUBJECT = "Master did not start without a claude.ai login"
 SIGNED_OUT = "the browser authorization ended in signed_out"
 CAPTCHA = "the browser authorization ended in captcha"
+WRONG_ACCOUNT = "the browser authorization ended in wrong_account"
 FORBIDDEN = re.compile(r"needs you|blocked|waiting|\?|https?://|made-up", re.IGNORECASE)
 MISSION = """# Mission: {title}
 
@@ -118,7 +119,7 @@ def seat(swarm: RedisStore, address: str, name: str, state: str = "working") -> 
     swarm.seats.occupy(address, name, 1)
 
 
-@pytest.mark.parametrize("result", [SIGNED_OUT, CAPTCHA])
+@pytest.mark.parametrize("result", [SIGNED_OUT, CAPTCHA, WRONG_ACCOUNT])
 @pytest.mark.feature("master-login-stop-told")
 def test_a_renewal_only_a_person_can_finish_is_told_once_with_the_one_command(fleet: Fleet, result: str) -> None:
     for number in (1, 2, 3):
@@ -135,6 +136,7 @@ def test_a_renewal_only_a_person_can_finish_is_told_once_with_the_one_command(fl
     [item] = fleet.items()
     assert f"{COMMAND} 3" in item
     assert not FORBIDDEN.search(mail + item)
+    assert "@" not in mail + item
 
 
 @pytest.mark.parametrize(
@@ -149,20 +151,22 @@ def test_nobody_is_told_while_a_renewal_works_or_can_still_work(fleet: Fleet, re
     assert (fleet.mails(), fleet.items()) == ([], [])
 
 
+@pytest.mark.parametrize("result", [SIGNED_OUT, CAPTCHA, WRONG_ACCOUNT])
 @pytest.mark.feature("master-login-stop-told")
-def test_a_later_try_hides_no_stop_and_a_new_sign_in_ends_it(fleet: Fleet) -> None:
+def test_a_later_try_hides_no_stop_and_a_new_sign_in_ends_it(fleet: Fleet, result: str) -> None:
     fleet.stored(3)
-    fleet.tried(3, SIGNED_OUT)
+    fleet.tried(3, result)
     login_notices.check()
     fleet.later(6)
     fleet.tried(3, "the browser authorization ended in timeout")
     login_notices.check()
     assert "1 stopped" in fleet.line()
+    assert len(fleet.mails()) == len(fleet.items()) == 1
     fleet.stored(3, days=28)
     login_notices.check()
     assert "1 good" in fleet.line() and "0 stopped" in fleet.line()
     fleet.later(6)
-    fleet.tried(3, CAPTCHA)
+    fleet.tried(3, result)
     login_notices.check()
     assert len(fleet.mails()) == len(fleet.items()) == 2
 
@@ -382,7 +386,7 @@ def test_the_progress_mail_command_prints_the_line(fleet: Fleet, capsys: pytest.
     assert capsys.readouterr().out.startswith("Master logins: 1 good")
 
 
-@pytest.mark.parametrize(("result", "told"), [(SIGNED_OUT, 1), (CAPTCHA, 1), ("NONE", 0)])
+@pytest.mark.parametrize(("result", "told"), [(SIGNED_OUT, 1), (CAPTCHA, 1), (WRONG_ACCOUNT, 1), ("NONE", 0)])
 @pytest.mark.feature("master-login-stop-told")
 def test_the_clock_tells_at_the_end_of_its_own_renewal(
     fleet: Fleet, monkeypatch: pytest.MonkeyPatch, result: str, told: int
@@ -401,11 +405,14 @@ def test_the_clock_tells_at_the_end_of_its_own_renewal(
     assert len(fleet.mails()) == len(fleet.items()) == told
 
 
+@pytest.mark.parametrize("result", [CAPTCHA, WRONG_ACCOUNT])
 @pytest.mark.feature("master-login-stop-told")
-def test_a_renewal_an_agent_asked_for_is_told_as_well(fleet: Fleet, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_renewal_an_agent_asked_for_is_told_as_well(
+    fleet: Fleet, monkeypatch: pytest.MonkeyPatch, result: str
+) -> None:
     def renew(number: int, environ: Mapping[str, str], sign_in: renewal.SignIn) -> str:
-        fleet.tried(number, CAPTCHA)
-        raise login.LoginRefused(CAPTCHA)
+        fleet.tried(number, result)
+        raise login.LoginRefused(result)
 
     monkeypatch.setattr(renewal, "renew", renew)
     fleet.stored(3)
