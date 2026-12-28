@@ -14,11 +14,12 @@ DAY_MS = 24 * 3600 * 1000
 
 
 def told() -> bool:
-    """Whether a timeout stays silent, a signed out browser and a captcha give one mail and one item for the login with
-    the one command, a new sign in ends it, and a login in use without room or a spare gives one critical mail."""
+    """Whether a timeout stays silent, a signed out browser and a captcha give one item and no mail while the other
+    login works, a new sign in ends it, a login in use without room or a spare gives one critical item and no mail, and
+    one mail goes out once no login answers, with the last sign in and the one command."""
     from scripts import master_claude_login as login
     from scripts import master_login_renewal as renewal
-    from scripts import master_logins
+    from scripts import master_logins, openbao_kv
     from scripts.events.bus import StateEntry
     from scripts.events.config import BusConfig
     from scripts.events.memory import MemoryBus
@@ -65,6 +66,7 @@ def told() -> bool:
         patch.object(login_notices, "_inbox", return_value=inbox),
         patch.object(login_notices.swarm_store, "connect"),
         patch.object(login_notices.operator_env, "fill"),
+        patch.object(openbao_kv, "from_env", return_value=None),
         patch.object(operator_email, "send", mail),
         patch("scripts.hive.scope.member", return_value=""),
     ):
@@ -83,20 +85,20 @@ def told() -> bool:
         passes(renewal.SIGNED_IN)
         spent.update(dict.fromkeys(login.logins().values(), 100.0))
         critical = passes(renewal.SIGNED_IN)
-    if [silent, signed_out, captcha, renewed, wrong_account, critical] != [
-        (0, 0),
-        (1, 1),
-        (1, 1),
-        (1, 1),
-        (2, 2),
-        (3, 3),
-    ]:
+        spent.pop(login.logins()[SPARE])
+        login.note(login.root(SPARE), login.home(SPARE), "login")
+        login.mark_failed(SPARE)
+        one_left = passes(renewal.CLICK.format(outcome="captcha"))
+        login.mark_failed(USED)
+        none_left = passes(renewal.CLICK.format(outcome="captcha"))
+    found = [silent, signed_out, captcha, renewed, wrong_account, critical, one_left, none_left]
+    if found != [(0, 0), (0, 1), (0, 1), (0, 1), (0, 2), (0, 3), (0, 4), (1, 4)]:
         return False
-    first, wrong, last = (call.args for call in mail.call_args_list)
+    first, wrong, last, _ = (call.args[2] for call in inbox.send.call_args_list)
+    subject, text = mail.call_args.args[:2]
     command = login_notices.COMMAND.format(slot=SPARE)
     lines = "1 stopped" in stopped and command in stopped and "2 good" in good and "0 stopped" in good
     seats = {call.args[1] for call in inbox.send.call_args_list} == {front}
-    private = all("@" not in call.args[1] for call in mail.call_args_list)
-    return (
-        lines and seats and private and command in first[1] and command in wrong[1] and last[0].startswith("Critical")
-    )
+    items = command in first and command in wrong and last.startswith("Critical")
+    told_why = "last signed in on" in text and "had not run out" in text and command in text and "@" not in text
+    return lines and seats and items and told_why and subject == login_notices.SUBJECT

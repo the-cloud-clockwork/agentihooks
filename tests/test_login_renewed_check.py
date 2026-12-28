@@ -16,6 +16,7 @@ from scripts.swarm import fresh_proof
         ("scripts.master_claude_login.publish", False),
         ("scripts.master_login_renewal._account", "probeatexample_com"),
         ("scripts.master_login_renewal._ends", 0),
+        ("scripts.master_login_renewal._unsaved", ""),
         ("scripts.routing.native_login.answered", False),
     ],
 )

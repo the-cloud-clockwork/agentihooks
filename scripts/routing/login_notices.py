@@ -2,9 +2,10 @@
 with room that runs out, and the count line of the progress mail.
 
 Every machine keeps what it knows of its logins in one record of the swarm store, and each reader puts the records of
-all machines together, since no machine holds every login. A notice is claimed there before it is sent, so one login and
-episode gives one mail and one inbox item for a seat, whatever machine or process sees it first; a failed send gives
-the claim back to the next check.
+all machines together, since no machine holds every login. The seats hear of both by inbox; the operator gets a mail
+only once no login answers any more. A notice is claimed there before it is sent, so one login and episode gives one
+inbox item for a seat and at most one mail, whatever machine or process sees it first; a failed send gives the claim
+back to the next check.
 """
 
 import hashlib
@@ -13,14 +14,14 @@ import os
 import re
 import sys
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import TypedDict, cast
 
 from scripts import master_claude_login as login
-from scripts import master_login_chain, master_logins, operator_env
+from scripts import master_login_history, master_logins, openbao_kv, operator_env
 from scripts import master_login_renewal as renewal
 from scripts.events.bus import StateConflict
 from scripts.events.redis_state import AtomicStateStore
@@ -49,6 +50,14 @@ CRITICAL = (
 HOURS = "about {hours:.0f} hours of room at the rate of the last six hours"
 SPENT = "no room left"
 SIGNS_IN = " Slot {slot} ({account}) is signed in with: {command}"
+SUBJECT = "No master claude.ai login that answers is left"
+MAIL = (
+    "Master login slot {slot} ({account}) {broke}\n\nIts renewal ended at a page only a person passes, a captcha or a "
+    "sign in, and no other master login answers. This command on a terminal of {machine} signs it in: {command}"
+)
+REFUSED = "was refused. It was last signed in {signed}, and that sign in had not run out: it ends {ends}."
+UNDATED = "was refused. It was last signed in {signed}, and its end was never stored."
+RAN_OUT = "ran out on {ends}. It was last signed in {signed}."
 UNREPORTED = "Master logins: no machine reported them in the last three hours."
 COUNTS = (
     "Master logins: {good} good, {renewed} signed in again by themselves since the last mail, {stopped} stopped at a "
@@ -90,7 +99,6 @@ class Episode(TypedDict):
 @dataclass(frozen=True)
 class Notice:
     key: str
-    subject: str
     text: str
 
 
@@ -222,7 +230,7 @@ def _stop(row: Row, rows: Sequence[Row], now: float) -> Notice:
         machine=row["machine"],
         command=_command(row),
     )
-    return Notice(_digest("stopped", row["account"], row["ends"]), master_login_chain.SUBJECT, text)
+    return Notice(_digest("stopped", row["account"], row["ends"]), text)
 
 
 def _critical(states: AtomicStateStore, rows: Sequence[Row], now: float) -> Notice | None:
@@ -246,8 +254,7 @@ def _critical(states: AtomicStateStore, rows: Sequence[Row], now: float) -> Noti
     room = HOURS.format(hours=hours) if hours else SPENT
     text = CRITICAL.format(slot=used["slot"], account=used["account"], room=room)
     helps = "".join(_signs_in(row) for row in rows if row["stopped"] and row["room"] > 0)
-    subject = f"Critical: {master_login_chain.SUBJECT}"
-    return Notice(_digest("critical", held["id"], held["account"]), subject, text + helps)
+    return Notice(_digest("critical", held["id"], held["account"]), text + helps)
 
 
 def _once(states: AtomicStateStore, key: str, send: Callable[[], bool]) -> None:
@@ -264,12 +271,32 @@ def _once(states: AtomicStateStore, key: str, send: Callable[[], bool]) -> None:
             states.delete(key, revision)
 
 
-def _mail(notice: Notice) -> bool:
+def _signed(row: Row, environ: Mapping[str, str]) -> str:
+    """When the login of ``row`` was signed in, by the history of its slot here and in the shared record."""
+    kept = master_login_history.rows(login.root(row["slot"]), row["slot"], openbao_kv.from_env(environ))
+    of_login = (item for item in kept if (item["account"], item["sign_in_ends"]) == (row["account"], row["ends"] or 0))
+    at = max((item["at"] for item in of_login if item["event"] == "login"), default=None)
+    return "at an unknown time" if at is None else f"on {login_expiry.date(int(at * 1000))}"
+
+
+def _broke(row: Row, environ: Mapping[str, str], now: float) -> str:
+    said = UNDATED if row["ends"] is None else REFUSED if row["ends"] > now * 1000 else RAN_OUT
+    return said.format(signed=_signed(row, environ), ends=login_expiry.date(row["ends"]))
+
+
+def _mail(row: Row, now: float) -> bool:
     from scripts.swarm import operator_email
 
     environ = dict(os.environ)
     operator_env.fill(environ)
-    refused = operator_email.send(notice.subject, notice.text, environ, str(ROOT))  # pyright: ignore[reportUnknownMemberType]
+    text = MAIL.format(
+        slot=row["slot"],
+        account=row["account"],
+        broke=_broke(row, environ, now),
+        machine=row["machine"],
+        command=_command(row),
+    )
+    refused = operator_email.send(SUBJECT, text, environ, str(ROOT))  # pyright: ignore[reportUnknownMemberType]
     if refused:
         print(f"[agenti] operator login email refused: {refused}", file=sys.stderr)
     return not refused
@@ -314,12 +341,21 @@ def _tell(states: AtomicStateStore, store: RedisStore, slugs: Sequence[str], not
         for seat in (front_door.seat(slug), *_experts(store, slug)):
             digest = _digest(notice.key, seat)
             _once(states, digest, partial(_leave, inbox, seat, digest, notice.text))
-    _once(states, _digest(notice.key, "mail"), partial(_mail, notice))
+
+
+def _mail_none_left(states: AtomicStateStore, rows: Sequence[Row], now: float) -> None:
+    """Mail the operator once no login answers any more, for one stopped login, the first with room. Nothing is
+    claimed while a login still answers, so the mail can go out later."""
+    stopped = [row for row in rows if row["stopped"]]
+    if stopped and not any(_works(row, now) for row in rows):
+        row = max(stopped, key=lambda row: row["room"] > 0)
+        _once(states, _digest("none left", row["account"], row["ends"]), partial(_mail, row, now))
 
 
 def check() -> None:
-    """Save what this machine knows of its logins, then tell once of each one only a person signs in again and of a last
-    login that runs out. A hive member may not write the record and leaves both to the machines that may."""
+    """Save what this machine knows of its logins, then tell the seats once of each one only a person signs in again
+    and of a last login that runs out, and mail the operator once none answers. A hive member may not write the record
+    and leaves all of it to the machines that may."""
     from scripts.hive import scope
     from scripts.routing import login_schedule
     from scripts.swarm import fencing
@@ -338,6 +374,7 @@ def check() -> None:
             _tell(states, store, slugs, _stop(row, rows, now))
         if critical := _critical(states, rows, now):
             _tell(states, store, slugs, critical)
+        _mail_none_left(states, rows, now)
     except (OSError, StateConflict, swarm_store.Unreachable, *fencing.unavailable()) as exc:
         print(f"[agenti] master login notices not checked: {exc}", file=sys.stderr)
 

@@ -256,7 +256,9 @@ when all of this holds:
 - its sign in ends later than the one of the slot and the one of the record.
 
 It then goes to the record the way every login does, this machine becomes its renewer,
-and the slot takes it at once. Every other machine takes it at its next sync. The
+and the slot takes it at once. The record is read back after the write, and the last line says that the login is
+saved in OpenBao. When the record does not hold it, or cannot be read, the line says so and the command exits 1.
+Every other machine takes the login at its next sync. The
 command needs `OPENBAO_URL` and `OPENBAO_TOKEN`, and a login of the slot on this
 machine. Without `--slot` it renews the slot in use.
 
@@ -265,8 +267,8 @@ clicked in the browser of the account, as the next section describes, and the li
 printed nowhere. A captcha or a signed out browser needs a person: run the command on a
 terminal.
 
-Every other end removes the private folder, leaves the slot, its holders and the record
-as they were, and exits 1 with one line:
+Every other end removes the private folder, leaves the slot and its holders as they were, writes nothing to the
+record unless only the read back failed, and exits 1 with one line:
 
 ```text
 agentihooks claude login: master login slot 1 is unchanged: the browser authorization ended in captcha
@@ -528,15 +530,19 @@ says that a person is needed.
 ### Notice when only the operator signs a login in
 
 A renewal that ends in a captcha or a signed out browser is told at once, whatever the login's end
-date is. The operator gets the login mail with the slot, its account, how many other logins have
-room and the command to run on his terminal,
-`agentihooks claude login --master --renew --slot N`. The front door master seat of each open swarm
-gets the same text by inbox, the next live master in its place while that seat is empty. A running
-expert whose mission is the logins gets it too. Each hears of one login once, until it is signed in again. A
-renewal that timed out or found no browser tells nobody, since the clock tries it again.
+date is. The front door master seat of each open swarm gets one inbox item with the slot, its account,
+how many other logins have room and the command to run on a terminal,
+`agentihooks claude login --master --renew --slot N`, the next live master in its place while that seat is
+empty. A running expert whose mission is the logins gets it too. Each hears of one login once, until it is
+signed in again. A renewal that timed out or found no browser tells nobody, since the clock tries it again.
 
-A second notice starts with `Critical`. It goes out once when the login in use has less than a day
-of room at the rate of its last six hours and no login of any computer has room. No master starts
+The operator gets no mail while any master login answers, that is, while it was not refused and its end
+date has not passed. Once none answers any more he gets one mail, `No master claude.ai login that answers is
+left`, for one login only a person signs in, the first with room. It says what broke, when that login was last
+signed in, that this sign in had not run out while its end date is ahead, and the one command.
+
+A second notice starts with `Critical`. It goes out once, by inbox only, when the login in use has less than
+a day of room at the rate of its last six hours and no login of any computer has room. No master starts
 on a pool token then, and the front door goes on with the first login that has room.
 
 Each computer keeps what it knows of its logins in the swarm store at the hourly check.

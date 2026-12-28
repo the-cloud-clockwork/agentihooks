@@ -41,9 +41,14 @@ OTHER = "claude auth login signed in to {found} and not to {account}"
 NO_ANSWER = "the service gave no answer on the new login"
 NOT_LATER = "the new login ends no later than the login it replaces"
 NOT_STORED = "OpenBao did not take the new login"
-RENEWED = "master login slot {number} ({account}) signed in again, it ends {ends}; {taken}"
+NOT_SAVED = "the new login is not saved in OpenBao: its record does not hold it after the write"
+NOT_READ = "OpenBao took the new login, but its record could not be read back: {error}"
+RENEWED = (
+    "master login slot {number} ({account}) signed in again, it ends {ends}; saved in OpenBao, read back from its "
+    "record; {taken}"
+)
 TAKEN = "this slot runs on it"
-WAITING = "stored in OpenBao; this slot takes it at its next sync"
+WAITING = "this slot takes it at its next sync"
 DATE = "%Y-%m-%d %H:%M UTC"
 SIGNED_IN = "signed in again"
 BROKE = "the renewal broke off with {error}"
@@ -210,9 +215,19 @@ def needs_person(number: int) -> bool:
     return found is not None and found["result"] in PERSON
 
 
+def _unsaved(bao: openbao_kv.OpenBao, number: int, target: Path) -> str:
+    """Why the record of slot ``number``, read after the write, does not show the login in ``target`` as saved. A
+    refresh keeps the end of a sign in, so a login another machine refreshed meanwhile is still the saved one."""
+    try:
+        found = login.stored_grant(openbao_kv.read(bao, login.creds(number))[0])
+    except openbao_kv.OpenBaoError as exc:
+        return NOT_READ.format(error=exc)
+    return "" if found.get(login.RENEWAL) and login.order(found)[0] == _ends(target) else NOT_SAVED
+
+
 def renew(number: int, environ: Mapping[str, str], sign_in: SignIn) -> str:
-    """Sign slot ``number`` in again, store the new login and say so. LoginRefused or OpenBaoError when it was not
-    stored, and then nothing changed."""
+    """Sign slot ``number`` in again, store the new login, read it back and say so. LoginRefused or OpenBaoError when
+    it was not stored or not found there, and then the slot stays as it was."""
     account = login.logins().get(number)
     if not account:
         raise login.LoginRefused(login.EMPTY.format(number=number))
@@ -228,6 +243,8 @@ def renew(number: int, environ: Mapping[str, str], sign_in: SignIn) -> str:
             raise login.LoginRefused(refused)
         if not login.publish(bao, target, 0, number=number):
             raise login.LoginRefused(NOT_STORED)
+        if unsaved := _unsaved(bao, number, target):
+            raise login.LoginRefused(unsaved)
         login.note(login.root(number), target, "login")
         ends = time.strftime(DATE, time.gmtime(_ends(target) / 1000))
     taken = TAKEN if login.sync(environ, number) == login.TAKE else WAITING
