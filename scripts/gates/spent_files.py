@@ -1,6 +1,5 @@
 """Remove the files of the counting gates nobody reads again, on the machine that keeps them."""
 
-import random
 from contextlib import suppress
 from pathlib import Path
 
@@ -43,7 +42,9 @@ def clean(slug: str, now: float) -> None:
     }
     if not tasks:
         return
-    asked = random.sample(sorted(tasks), min(ASKED, len(tasks)))
+    cursor = mark.read_text(encoding="utf-8")
+    asked = sorted(tasks, key=lambda name: (name <= cursor, name))[:ASKED]
+    mark.write_text(asked[-1], encoding="utf-8")
     for row in LedgerClient(read_timeout=READ_TIMEOUT_S).tasks_where(slug, ids=asked, fields=("state",)):
         if row.get("state") == "done" and row.get("id") in asked:
             _drop(tasks[row["id"]], now - TASK_KEPT_S)
