@@ -21,7 +21,7 @@ def _printed(before: dict[str, str], after: dict[str, str]) -> list[str]:
         patch.object(install.shutil, "which", return_value="uv"),
         patch.object(tool_deps, "command_is_current", return_value=False),
         patch.object(tool_deps, "command_packages", side_effect=[before, after]),
-        patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")),
+        patch("scripts.updater.install_uv_tool", return_value=subprocess.CompletedProcess([], 0, "", "")),
     ):
         install._install_cli_tool()
     return [call.args[0] for call in said.call_args_list if "Updated" in call.args[0]]
