@@ -70,6 +70,7 @@ CHECK_RUNS = {
     "ledger-load": "unmapped",
     "brain-smoke": "unmapped",
     "power-cut": "unmapped",
+    "power-cut-whole": "unmapped",
     "tick-scale": "unmapped",
     "admission": "unmapped",
     "kind-due": "unmapped",

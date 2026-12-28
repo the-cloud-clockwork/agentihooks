@@ -193,6 +193,7 @@ def test_main_needs_the_job_and_an_explicit_base(repo, args):
 
 _RECIPES = {
     "power-cut": ".github/actions/power-cut",
+    "power-cut-whole": ".github/actions/power-cut-whole",
     "tick-scale": ".github/actions/tick-scale",
     "type-gate-tree": ".github/jobs/dev-push/type-gate-tree",
     "docs": ".github/jobs/dev-push/docs",
@@ -251,7 +252,7 @@ def test_the_lookup_only_checks_the_key_and_reports_a_hit_as_true_or_false():
 def _keyed() -> list[tuple[str, str]]:
     """Every keyed job with each workflow that runs it."""
     short = dict.fromkeys(("docs", "tick-pattern-tree", "type-gate-tree"), ["dev-short.yml", "test.yml"])
-    homes = {"power-cut": ["test.yml"], "tick-scale": ["test.yml"]} | short
+    homes = dict.fromkeys(("power-cut", "power-cut-whole", "tick-scale"), ["test.yml"]) | short
     return [(job, home) for job in sorted(_registry()) for home in homes.get(job, [f"{job}.yml"])]
 
 

@@ -64,6 +64,7 @@ PROMOTION = PULL_REQUEST | {
     "ledger-equivalence",
     "hierarchy-cpu",
     "power-cut",
+    "power-cut-whole",
     "tick-scale",
     "tick-pattern-tree",
     "type-gate-tree",

@@ -34,6 +34,7 @@ MOVED = {
     "feature-suite",
     "hierarchy-cpu",
     "power-cut",
+    "power-cut-whole",
     "tick-scale",
     "tick-pattern-tree",
     "sonar-after-unit",
