@@ -570,13 +570,18 @@ def _continue_from(task):
     return ref if ref and ref.startswith("origin/") else ""
 
 
-def continuation_lines(task):
+def continuation_lines(task: dict[str, Any]) -> list[str]:
     envelope = _verdict(task)
     ref = _continue_from(task)
     if task.get("parked_on"):
         return []
     if ref:
         branch = ref.removeprefix("origin/")
+        if ledger_kinds.kind(task) in STACKED_KINDS and not task.get("stack_base"):
+            return [
+                f"Your predecessor's branch {branch} is on the remote at {envelope['remote_head']}. The worktree "
+                "preparation command below starts from dev if its work has landed and continues the branch otherwise."
+            ]
         return [
             f"Your predecessor's branch {branch} is on the remote at {envelope['remote_head']}: continue it. The "
             f"worktree step below cuts your worktree from it; push with git push -u origin HEAD:{branch} so its "
@@ -789,7 +794,9 @@ def stacked_kind_steps(task: dict[str, Any], steps: list[str], me: str, led: str
         ]
     if task.get("stack_base"):
         return stacked_steps(me, led, naming.plain(name), task)
-    return continued(steps, name, task)
+    if _continue_from(task):
+        steps[2] = f"2. Prepare your task worktree: {me} prepare (never edit the primary checkout), then call {SERENA}"
+    return steps
 
 
 def ci_steps(me, led, name, phase):
