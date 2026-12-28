@@ -1143,8 +1143,9 @@ class NatsBus:
         from .nats_scope import discover_swarms
 
         if self._config.provision:
+            swarms = self._loop.run(discover_swarms(self._js))
             with self._scan_lock, calls_within(SWARM_OPEN_S):
-                self._scan_swarms(self._loop.run(discover_swarms(self._js)))
+                self._scan_swarms(swarms)
         with self._lock:
             legacy = [getattr(self, f"_legacy_{kind}")] if self._config.provision else []
             return legacy + [

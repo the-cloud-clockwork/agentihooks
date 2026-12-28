@@ -19,6 +19,7 @@
     "tests/hub/test_unreadable_swarm.py::test_the_reconciler_records_an_unreadable_swarm_and_logs_each_cause_once",
     "tests/swarm/test_hub_skips_unreadable_swarm_check.py::test_the_registered_check_sees_isolation_recovery_and_outages",
     "tests/swarm/test_hub_skips_unreadable_swarm_check.py::test_the_check_refuses_one_bad_swarm_stopping_healthy_logs",
+    "tests/swarm/test_hub_skips_unreadable_swarm_check.py::test_the_check_refuses_a_listing_held_to_the_limit_of_an_opening",
     "tests/swarm/test_hub_skips_unreadable_swarm_check.py::test_the_check_refuses_total_store_failure_hidden_as_empty",
     "tests/swarm/test_hub_skips_unreadable_swarm_check.py::test_the_check_refuses_reopening_a_failed_swarm_every_round"
   ]
