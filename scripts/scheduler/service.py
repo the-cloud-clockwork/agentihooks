@@ -9,7 +9,7 @@ import socket
 import subprocess
 import sys
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from importlib import metadata
 from pathlib import Path
@@ -87,7 +87,7 @@ def runtime_dir(environ: Mapping[str, str] | None = None) -> Path:
 
 
 @contextmanager
-def _locked(path: Path, name: str) -> Iterator[TextIO]:
+def _locked(path: Path, name: str) -> Generator[TextIO]:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+") as handle:
         try:
@@ -105,7 +105,7 @@ def _locked(path: Path, name: str) -> Iterator[TextIO]:
 
 
 @contextmanager
-def machine_lock(name: str, *, environ: Mapping[str, str] | None = None) -> Iterator[TextIO]:
+def machine_lock(name: str, *, environ: Mapping[str, str] | None = None) -> Generator[TextIO]:
     directory = runtime_dir(environ) if environ is not None else runtime_dir()
     with _locked(directory / f"{name}.lock", name) as handle:
         yield handle
@@ -159,7 +159,7 @@ def _store_file(environ: Mapping[str, str]) -> Path | None:
 
 
 @contextmanager
-def store_lock(environ: Mapping[str, str] | None = None) -> Iterator[None]:
+def store_lock(environ: Mapping[str, str] | None = None) -> Generator[None]:
     """Held by the one supervisor that serves a store on this machine, whatever home folder it was started from."""
     path = _store_file(os.environ if environ is None else environ)
     if path is None:
