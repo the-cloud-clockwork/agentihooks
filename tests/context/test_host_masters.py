@@ -1,6 +1,7 @@
 """The newest answered look up of the live masters a host keeps for its sessions."""
 
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -20,7 +21,7 @@ def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 
 def note(account: str, at: float) -> None:
-    host_masters.note("claude", {account}, at, 120.0, STORE)
+    host_masters.note("claude", {account}, at, STORE)
 
 
 def newest(now: float) -> frozenset[str] | None:
@@ -35,16 +36,22 @@ def test_an_answer_counts_under_two_minutes_and_never_from_the_future(age: float
 
 
 @pytest.mark.feature("worker-goes-on-with-its-hosts-answer")
-def test_the_newest_answer_counts_also_when_an_older_one_is_written_after_it() -> None:
-    note("old", NOW)
-    note("new", NOW + 5)
-    note("late", NOW + 2)
-    assert newest(NOW + 6) == frozenset({"new"})
+@pytest.mark.parametrize("newer_by", [3, 300])
+def test_the_newest_answer_counts_also_when_an_older_one_is_written_after_it(
+    monkeypatch: pytest.MonkeyPatch, newer_by: int
+) -> None:
+    monkeypatch.setattr(host_masters, "time", Mock(time=lambda: NOW + newer_by))
+    note("old", NOW - 1)
+    note("new", NOW + newer_by)
+    note("late", NOW)
+    assert newest(NOW + newer_by) == frozenset({"new"})
 
 
 @pytest.mark.feature("worker-goes-on-with-its-hosts-answer")
-def test_an_answer_far_in_the_future_gives_way_to_the_next_one() -> None:
-    note("ahead", NOW + 3_600)
+@pytest.mark.parametrize("ahead", [60, 3_600])
+def test_an_answer_from_the_future_gives_way_to_the_next_one(monkeypatch: pytest.MonkeyPatch, ahead: int) -> None:
+    monkeypatch.setattr(host_masters, "time", Mock(time=lambda: NOW))
+    note("ahead", NOW + ahead)
     assert newest(NOW) is None
     note("main", NOW)
     assert newest(NOW) == frozenset({"main"})
@@ -91,12 +98,12 @@ def test_a_record_that_cannot_be_read_counts_as_no_answer(home: Path, text: str)
 @pytest.mark.feature("worker-goes-on-with-its-hosts-answer")
 def test_a_process_without_a_swarm_store_shares_nothing(home: Path) -> None:
     environ = {"REDIS_URL": "redis://old"}
-    host_masters.note("claude", {"main"}, NOW, 120.0, environ)
+    host_masters.note("claude", {"main"}, NOW, environ)
     assert host_masters.newest("claude", NOW, 120.0, environ) is None
     assert not (home / state_file.FOLDER).exists()
 
 
 @pytest.mark.feature("worker-goes-on-with-its-hosts-answer")
 def test_an_answer_without_a_masters_account_is_an_answer() -> None:
-    host_masters.note("claude", (), NOW, 120.0, STORE)
+    host_masters.note("claude", (), NOW, STORE)
     assert newest(NOW) == frozenset()
