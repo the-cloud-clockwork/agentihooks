@@ -14,7 +14,7 @@ from typing import Any
 
 SECONDS, BEAT_S = 10.0, 0.01
 MALFORMED = ("no json", "null", "{}")
-JOB, TOKEN, URL = "the probe's job", "the probe's token", "http://probe.invalid"
+JOB, TOKEN, URL = "the probe's job", "the probe's token", "https://probe.invalid"
 GRANT = {
     "job": JOB,
     "token": TOKEN,
