@@ -54,6 +54,31 @@ def test_any_other_refusal_of_a_task_read_is_raised_with_its_body(monkeypatch, c
     assert json.loads(raised.value.read())["error"]["code"] == error
 
 
+@pytest.mark.feature("block-note-posted-once")
+def test_the_last_comment_of_an_agent_is_its_newest_status_on_the_task(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [
+        {"by": "engineer@a", "text": "first"},
+        {"by": "engineer@a", "text": "second"},
+        {"by": "engineer@a", "text": "", "deleted": True},
+        {"by": "engineer@a", "text": "yes, today", "to": "operator"},
+        {"by": "engineer@b", "text": "I take a look"},
+    ]
+    reads = served(monkeypatch, rows)
+    client = ledger_client.LedgerClient()
+    assert client.last_comment("demo", "t2", "engineer@a") == "second"
+    assert client.last_comment("demo", "t2", "engineer@c") == ""
+    assert reads == [("demo", "tasks/t2/comments", True)] * 2
+
+
+@pytest.mark.feature("block-note-posted-once")
+@pytest.mark.parametrize("error", [refused(500), TimeoutError("slow"), ledger_client.LedgerOffline("offline")])
+def test_a_failed_read_of_the_last_comment_reads_as_none_written(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    served(monkeypatch, error)
+    assert ledger_client.LedgerClient().last_comment("demo", "t2", "engineer@a") == ""
+
+
 def test_a_targeting_read_asks_the_ledger_for_the_tasks_naming_one_pull(monkeypatch: pytest.MonkeyPatch) -> None:
     own, other = {"id": "t2", "pr_url": "https://github.com/o/r/pull/7"}, {"id": "t3"}
     reads = served(monkeypatch, [own, other])

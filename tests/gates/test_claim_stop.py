@@ -55,6 +55,9 @@ class FakeLedger:
     def comment(self, slug, task_id, text, by):
         self.comments.append((slug, task_id, text, by))
 
+    def last_comment(self, slug: str, task_id: str, by: str) -> str:
+        return next((row[2] for row in reversed(self.comments) if (row[1], row[3]) == (task_id, by)), "")
+
 
 @pytest.fixture
 def rig(tmp_path):
