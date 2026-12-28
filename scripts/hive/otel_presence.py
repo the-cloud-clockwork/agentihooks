@@ -50,7 +50,9 @@ def hives(text: str, now_s: float) -> list[Hive]:
     seen = [
         labels for name, labels, value in parsed if name == HIVE and "hive_id" in labels and now_s - value <= FRESH_S
     ]
-    whole = {labels["hive_name"]: labels["hive_id"] for labels in seen if labels.get("hive_name") and PART not in labels}
+    whole = {
+        labels["hive_name"]: labels["hive_id"] for labels in seen if labels.get("hive_name") and PART not in labels
+    }
     home = {labels["hive_id"]: whole.get(labels.get(PART, ""), labels["hive_id"]) for labels in seen}
     fresh: dict[str, Hive] = {
         labels["hive_id"]: Hive(

@@ -89,22 +89,12 @@ def mark(payload: Mapping[str, object]) -> None:
 
 
 def hive(
-    hive: str,
-    name: str,
-    headed: bool,
-    release: str,
-    agents: Mapping[str, int],
-    now_s: float,
-    member: str = "",
-    part_of: str = "",
+    hive: str, name: str, headed: bool, release: str, agents: Mapping[str, int], now_s: float, **named: str
 ) -> None:
-    """Marks one hive seen now and records its agent processes per harness under the same hive attributes, which name the
-    pod that sends them where the hive names its pods, and the hive a masters member is part of."""
+    """Marks one hive seen now and records its agent processes per harness under the same hive attributes. ``named``
+    adds the pod that sends them, as ``member``, and the hive a masters member is part of, as ``part_of``."""
     attrs = {"hive.id": hive, "hive.name": name, "hive.headed": "yes" if headed else "no", "hive.release": release}
-    if member:
-        attrs["hive.member"] = member
-    if part_of:
-        attrs["hive.part_of"] = part_of
+    attrs |= {f"hive.{field}": value for field, value in named.items() if value}
     otel.record_gauge(HIVE, now_s, attrs)
     for harness, count in agents.items():
         otel.record_gauge(HIVE_AGENTS, count, {**attrs, "harness": harness})
