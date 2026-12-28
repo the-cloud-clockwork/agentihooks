@@ -3,6 +3,7 @@ import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
@@ -430,6 +431,7 @@ def test_only_the_newest_copy_of_a_stream_with_a_history_is_opened_to_write_it_b
     }
     lone = Lone(monkeypatch, helds)
     keeper, fed = Keeper(replace(settings(tmp_path), mends_history=True)), list[tuple[str, int]]()
+    floors = list[mend.Floor]()
 
     async def led(client: Client, monitors: object, one: watch.Stream, tell: object = None) -> lead.Led:
         return lead.Led("nats-1", ("nats-2", "nats-3"), True)
@@ -444,19 +446,58 @@ def test_only_the_newest_copy_of_a_stream_with_a_history_is_opened_to_write_it_b
         client: Client, copy: Client, name: str, floor: mend.Floor, kept: bool
     ) -> mend.HistoryMended:
         fed.append((cast(Reader, copy).server, len(lone.open)))
+        floors.append(floor)
         return mend.HistoryMended(0, 0, set())
+
+    async def own_log(*asked: object) -> frozenset[int]:
+        return frozenset({10})
 
     monkeypatch.setattr(lead, "lead", led)
     monkeypatch.setattr(keeper, "secure", lambda one, folder: copies(tmp_path))
     monkeypatch.setattr(keeper, "hold", hold)
     monkeypatch.setattr(keeper, "fill", fill)
     monkeypatch.setattr(keeper, "written_back_history", written_back_history)
+    monkeypatch.setattr(keeper, "tail", own_log)
 
     outcome = asyncio.run(keeper.repair(cast(Client, Answers()), replace(stream("KV_long"), history=True)))
 
-    assert fed == [("nats-2", 1)]
+    assert fed == [("nats-2", 1)] and floors == [mend.Floor(9, 0, frozenset({10}))]
     assert (lone.most, lone.opened) == (1, ["nats-1", "nats-2", "nats-3", "nats-2"])
     assert outcome.notes[0] == "newest copy nats-2"
+
+
+@pytest.mark.feature("keeper-knows-the-end-of-its-leaders-own-log")
+def test_records_a_leader_committed_from_its_own_log_once_it_led_are_told_from_writes_after_the_return(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A copy that becomes the leader counts the entries it had taken and not yet counted when it was secured."""
+    lone = Lone(monkeypatch, {"live": alone.Held(1, 30, {K1: 8, K2: 9, K3: 4, GATE: 30}, 4)})
+    cut = datetime(2026, 12, 28, 4, 39, 57, tzinfo=UTC)
+    stored_at = {8: cut - timedelta(seconds=2), 9: cut + timedelta(seconds=40)}
+    lasts, asked = {"nats-1": 5, "nats-2": 12, "nats-3": 12}, list[tuple[str, int]]()
+
+    async def stored(client: Client, name: str, sequence: int) -> datetime:
+        asked.append((getattr(client, "server", "live"), sequence))
+        return stored_at[sequence]
+
+    async def ended(client: Client, name: str) -> datetime:
+        asked.append((cast(Reader, client).server, 0))
+        return cut
+
+    monkeypatch.setattr(mend, "stored", stored)
+    monkeypatch.setattr(mend, "ended", ended)
+    keeper = Keeper(settings(tmp_path))
+
+    own = asyncio.run(keeper.tail(cast(Client, Answers()), RECORDS, copies(tmp_path), lasts, 5))
+
+    assert own == frozenset({8}) and asked == [("nats-2", 0), ("live", 8), ("live", 9)]
+    assert (lone.most, lone.opened) == (1, ["nats-2"])
+    assert journal(tmp_path) == [(RECORDS.name, "own log")]
+    assert (lines(tmp_path)[0]["records"], lines(tmp_path)[0]["above"]) == (1, 2)
+
+    Lone(monkeypatch, {"live": alone.Held(1, 5, {K1: 4, K3: 5}, 2)})
+    assert asyncio.run(keeper.tail(cast(Client, Answers()), RECORDS, copies(tmp_path), lasts, 5)) == frozenset()
+    assert len(asked) == 3
 
 
 def test_a_gate_that_can_not_be_read_from_its_copy_ends_the_repair_before_it_has_begun_and_it_is_tried_again(

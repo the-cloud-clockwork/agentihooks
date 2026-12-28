@@ -100,6 +100,31 @@ def test_a_stream_made_anew_holds_nothing_that_counts_below_the_hold() -> None:
     assert mend.lacking({K1: (5, "a"), K2: (6, "a"), K3: (7, "a")}, live, anew, frozenset({K3})) == {K1: (5, "a", 22)}
 
 
+@pytest.mark.feature("keeper-knows-the-end-of-its-leaders-own-log")
+def test_a_record_of_the_leaders_own_log_above_the_floor_is_no_write_after_the_return() -> None:
+    floor = mend.Floor(5, 0, frozenset({7}))
+    live = alone.Held(1, 9, {K1: 7, K2: 9, K3: 3}, 3)
+    wanted = {K1: (12, "nats-2"), K2: (11, "nats-2"), K3: (3, "nats-1")}
+
+    assert (floor.newer(7), floor.newer(9), floor.newer(5)) == (False, True, False)
+    assert mend.lacking(wanted, live, floor, frozenset()) == {K1: (12, "nats-2", 7)}
+
+
+@pytest.mark.feature("keeper-knows-the-end-of-its-leaders-own-log")
+def test_the_time_the_servers_stored_a_record_and_the_last_record_of_a_stream_is_read(tmp_path: Path) -> None:
+    async def scene(url: str) -> None:
+        client = await written(url, (K1, b"one", None), (K2, b"two", None))
+        try:
+            first, second = await mend.stored(client, STREAM, 1), await mend.stored(client, STREAM, 2)
+            assert first <= second == await mend.ended(client, STREAM)
+            assert first.tzinfo is not None and second.year >= 2026
+        finally:
+            await client.close()
+
+    with running(tmp_path / "live") as url:
+        asyncio.run(scene(url))
+
+
 @pytest.mark.feature("keeper-writes-a-record-back-plain")
 def test_a_record_of_an_atomic_write_is_written_back_as_one_plain_write() -> None:
     """The swarm writes its records in atomic batches, and a stored record keeps the batch headers. Sent again they
