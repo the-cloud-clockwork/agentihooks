@@ -156,13 +156,15 @@ def _waiting(
 
 def _held(work: Pass, names: list[str], resolved: idle.Resolved) -> tuple[dict[str, dict[str, Any]], Seen]:
     """The declared wait of each of ``names`` that has one and the long waits seen before, read in one call."""
+    count: int
+    found: list[list[str | None]]
     with work.store.redis.pipeline(transaction=False) as pipe:
         pipe.hlen(work.key(SEEN))
         if names:
             pipe.hmget(work.key(SEEN), names)
             pipe.mget([idle.key(work.slug, "wait", *resolved[name]) for name in names])
         count, *found = pipe.execute()
-    starts, raws = found or ([], [])
+    starts, raws = found or [list[str | None](), list[str | None]()]
     held = {name: json.loads(raw) for name, raw in zip(names, raws, strict=True) if raw}
     return held, Seen({name: start for name, start in zip(names, starts, strict=True) if start}, count)
 
