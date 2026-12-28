@@ -8,11 +8,10 @@ import shlex
 import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from pathlib import Path
-
-from scripts.ci_mutation.browser import has_docker_mark, PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any
 
+from scripts.ci_mutation.browser import has_docker_mark
 from scripts.ci_proof_outcome import COMPLETED, RECORD
 
 DURATIONS = ".test_durations"
