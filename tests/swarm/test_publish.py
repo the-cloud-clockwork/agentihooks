@@ -547,12 +547,12 @@ def test_stacked_publication_records_its_current_branch_before_pushing(publicati
     native = publish.execute
     pushes = []
 
-    def observe(argv, where):
+    def observe(argv, where, **options):
         if argv[:2] == ["git", "push"]:
             assert publication.task["branch"] == "engineer-test"
             assert publication.task["repository_branches"] == {str(publication.repo): "engineer-test"}
             pushes.append(argv)
-        return native(argv, where)
+        return native(argv, where, **options)
 
     monkeypatch.setattr(publish, "execute", observe)
     result = publish.publish(
@@ -1400,10 +1400,10 @@ def counted_pushes(publish, monkeypatch):
     pushes = []
     native = publish.execute
 
-    def counted(argv, where):
+    def counted(argv, where, **options):
         if argv[:2] == ["git", "push"]:
             pushes.append(argv)
-        return native(argv, where)
+        return native(argv, where, **options)
 
     monkeypatch.setattr(publish, "execute", counted)
     return pushes
@@ -1736,10 +1736,10 @@ def test_stacked_delivery_publishes_its_current_branch_with_one_push(publication
     pushes = []
     native = publish.execute
 
-    def counted(argv, where):
+    def counted(argv, where, **options):
         if argv[:2] == ["git", "push"]:
             pushes.append(argv)
-        return native(argv, where)
+        return native(argv, where, **options)
 
     monkeypatch.setattr(publish, "execute", counted)
     publish.prepare("swarm", publication.agent, str(publication.repo), publication.ledger)
