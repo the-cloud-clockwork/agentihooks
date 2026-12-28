@@ -392,7 +392,7 @@ def test_a_released_lock_that_redis_brings_back_is_replaced_by_the_next_pass(loc
     assert json.loads(capsys.readouterr().err)["outcome"] == "replaced a dead holder"
 
 
-def down_once_locked(store: RedisStore, patch: pytest.MonkeyPatch, *calls: str) -> None:
+def down_while_locked(store: RedisStore, patch: pytest.MonkeyPatch, *calls: str) -> None:
     """Fail the named store calls for as long as the tick lock of ``sw`` is set."""
     from scripts.storage.errors import StoreGone
 
@@ -422,7 +422,7 @@ def test_a_pass_whose_store_read_fails_right_after_the_lock_gives_it_back(passes
     from scripts.storage.errors import StoreGone
 
     with pytest.MonkeyPatch.context() as patch:
-        down_once_locked(passes, patch, "exists")
+        down_while_locked(passes, patch, "exists")
         with pytest.raises(StoreGone, match="exists is down"):
             controller.begin_pass(passes, "sw", 600_000)
     assert passes.redis.get(passes.key("sw", "tick-lock")) is None
@@ -436,9 +436,10 @@ def test_a_pass_that_cannot_give_the_lock_back_raises_the_first_error_and_the_ne
     from scripts.storage.errors import StoreGone
 
     with pytest.MonkeyPatch.context() as patch:
-        down_once_locked(passes, patch, "exists", "pipeline")
-        with pytest.raises(StoreGone, match="exists is down"):
+        down_while_locked(passes, patch, "exists", "pipeline")
+        with pytest.raises(StoreGone, match="exists is down") as raised:
             controller.begin_pass(passes, "sw", 600_000)
+    assert raised.value.__notes__ == ["the tick lock was not released: StoreGone: pipeline is down"]
     assert passes.redis.get(passes.key("sw", "tick-lock")) is not None
     assert not isinstance(controller.begin_pass(passes, "sw", 600_000), str)
 
@@ -464,12 +465,20 @@ def test_a_failing_pass_leaves_the_lock_of_another_live_holder(passes: RedisStor
 
     key = passes.key("sw", "tick-lock")
     other = json.dumps({"epoch": 1, "token": "other"})
-    passes.redis.set(key, other, px=600_000)
-    assert controller.begin_pass(passes, "sw", 600_000) == "another tick is running"
+    working = passes.redis.exists
+
+    def taken_over(*names: Any) -> Any:
+        if passes.redis.get(key):
+            passes.redis.set(key, other, px=600_000)
+            raise StoreGone("exists is down")
+        return working(*names)
+
     with pytest.MonkeyPatch.context() as patch:
-        down_once_locked(passes, patch, "exists")
+        patch.setattr(passes.redis, "exists", taken_over)
         with pytest.raises(StoreGone, match="exists is down"):
             controller.begin_pass(passes, "sw", 600_000)
+    assert passes.redis.get(key) == other
+    assert controller.begin_pass(passes, "sw", 600_000) == "another tick is running"
     assert passes.redis.get(key) == other
 
 
