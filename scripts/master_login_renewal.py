@@ -47,7 +47,9 @@ WAITING = "stored in OpenBao; this slot takes it at its next sync"
 DATE = "%Y-%m-%d %H:%M UTC"
 SIGNED_IN = "signed in again"
 BROKE = "the renewal broke off with {error}"
-PERSON = tuple(CLICK.format(outcome=outcome) for outcome in (Outcome.CAPTCHA, Outcome.SIGNED_OUT, Outcome.WRONG_ACCOUNT))
+PERSON = tuple(
+    CLICK.format(outcome=outcome) for outcome in (Outcome.CAPTCHA, Outcome.SIGNED_OUT, Outcome.WRONG_ACCOUNT)
+)
 
 SignIn = Callable[[Mapping[str, str], Path, str], str]
 
