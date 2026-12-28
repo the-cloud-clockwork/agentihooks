@@ -1,6 +1,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import IntEnum
+from typing import cast
 
 import lz4.frame
 
@@ -35,7 +36,7 @@ class Unit:
     ) -> None:
         value = _manifest if manifest is None else manifest
         if isinstance(value, str) and len(value) >= 64 * 1024:
-            packed = lz4.frame.compress(value.encode())
+            packed = cast(bytes, getattr(lz4.frame, "compress")(value.encode()))
             value = packed if len(packed) < len(value) else value
         object.__setattr__(self, "kind", kind)
         object.__setattr__(self, "key", key)
@@ -45,7 +46,11 @@ class Unit:
 
     @property
     def manifest(self) -> str:
-        return lz4.frame.decompress(self._manifest).decode() if isinstance(self._manifest, bytes) else self._manifest
+        return (
+            cast(bytes, getattr(lz4.frame, "decompress")(self._manifest)).decode()
+            if isinstance(self._manifest, bytes)
+            else self._manifest
+        )
 
 
 @dataclass(frozen=True)
