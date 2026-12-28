@@ -49,15 +49,19 @@ def _task(row: dict[str, Any]) -> dict[str, Any]:
     return found
 
 
+def _records(doc: dict[str, Any], name: str) -> list[dict[str, Any]]:
+    return cast("list[dict[str, Any]]", doc.get(name) or [])
+
+
 def _ready(ready: stages.Claim | None) -> stages.Claim | None:
     if ready is None:
         return None
     source = cast("dict[str, Any]", getattr(ready, "doc"))
     doc: dict[str, Any] = {
-        name: [_task(row) for row in source.get(name) or []] for name in ("tasks", "phases", "plans", "slices")
+        name: [_task(row) for row in _records(source, name)] for name in ("tasks", "phases", "plans", "slices")
     }
     doc.update(
-        freezes=[_fields(row, ["verb", "target", "by", "quote"]) for row in source.get("freezes") or []],
+        freezes=[_fields(row, ["verb", "target", "by", "quote"]) for row in _records(source, "freezes")],
         watched_focus=bool(source.get("watched_focus")),
         trimmed=bool(source.get("trimmed")),
     )
