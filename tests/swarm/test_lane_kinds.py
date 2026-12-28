@@ -30,7 +30,7 @@ TABLES: dict[str, Collection[str]] = {
 }
 TASK_LANE = {*TABLES, "moving numbered seat", "capped seat"}
 PLACED = {
-    "master": {"default profile", "configurable lane", "lane cap"},
+    "master": {"default profile", "configurable lane", "lane cap", "moving numbered seat"},
     "slave": {"default profile", "ledger task lane", "moving numbered seat"},
     "eng": TASK_LANE,
     "ci": TASK_LANE,
@@ -81,15 +81,13 @@ def test_a_worker_or_dispatcher_launch_range_is_the_swarm_range(lane: str) -> No
         ("slave@sw", True),
         ("slave-2@sw", True),
         ("slaves@sw", False),
-        ("master@sw", False),
-        ("master-2@sw", False),
+        ("master@sw", True),
+        ("master-2@sw", True),
         ("dispatch-2@sw", False),
         ("eng@sw", False),
     ],
 )
-def test_lane_and_dispatcher_seat_mail_moves_with_its_occupant_and_master_seat_mail_stays(
-    seat: str, moves: bool
-) -> None:
+def test_lane_dispatcher_and_master_seat_mail_moves_with_its_occupant(seat: str, moves: bool) -> None:
     assert bool(exits.MOVING_SEAT.fullmatch(seat)) is moves
 
 
