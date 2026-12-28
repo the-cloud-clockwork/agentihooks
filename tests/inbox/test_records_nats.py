@@ -17,10 +17,12 @@ from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
 from scripts.inbox import store_calls
-from scripts.inbox.record_client import StoreClient
+from scripts.inbox.record_client import ON_RECORDS, StoreClient
 from scripts.inbox.record_layout import INLINE_ITEMS
+from scripts.inbox.record_store import Answering
 from scripts.inbox.records import (
     ANSWERS,
+    GATE,
     NAMED,
     ROOM,
     TOGETHER,
@@ -822,7 +824,10 @@ def test_a_missing_record_reads_as_revision_zero(records: Records) -> None:
 
 
 @pytest.mark.feature("swarm-launch-bounded-reads")
-def test_hash_pages_read_the_first_bounded_table_batch_among_foreign_records(records: Records) -> None:
+def test_hash_pages_read_the_first_bounded_table_batch_among_foreign_records(bus: Any) -> None:
+    records = Answering(bus, "inbox-proof")
+    records.provision()
+    put(records, **{GATE: ON_RECORDS.encode()})
     client = StoreClient(lambda: records)
     with client.pipeline() as pipe:
         for number in range(2000):
