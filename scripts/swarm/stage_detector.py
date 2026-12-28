@@ -24,6 +24,7 @@ THRESHOLD_HOURS = {
 class Settings:
     ticks: int = 1
     window_ms: int = bottleneck.WINDOW_MS
+    compute: Callable[..., dict] | None = None
 
 
 def settings(environ: Mapping[str, str] = os.environ) -> Settings:
@@ -106,16 +107,14 @@ def record(
     slug: str,
     now_ms: int,
     tasks: list,
-    environ: Mapping[str, str] = os.environ,
+    environ: Mapping[str, str] | Settings = os.environ,
     ready: Callable[[dict], bool] | None = None,
-    *,
-    compute: Callable[..., dict] | None = None,
 ) -> dict:
-    config = settings(environ)
+    config = environ if isinstance(environ, Settings) else settings(environ)
     count = store.redis.incr(store.key(slug, "stage-detector-ticks"))
     if (count - 1) % config.ticks:
         return stages.read(store, slug)
-    found = (compute or report)(stages.read_rows(box, slug, now_ms), tasks, now_ms, config.window_ms, ready)
+    found = (config.compute or report)(stages.read_rows(box, slug, now_ms), tasks, now_ms, config.window_ms, ready)
     update_findings(store, slug, found, now_ms)
     box.append(stages.TABLE, stages.stage_rows(slug, found))
     store.redis.set(store.key(slug, stages.KEY), json.dumps(found))
