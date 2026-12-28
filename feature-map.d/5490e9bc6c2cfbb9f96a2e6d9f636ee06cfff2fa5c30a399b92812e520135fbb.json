@@ -5,7 +5,7 @@
   "behaviour": "Development test legs and focused proofs derive the per-test timeout and stack dump method from the full gate command.",
   "seam": "The focused test action and the full Tests unit invocation",
   "tests": [
-    "tests/ci/test_pytest_plugins.py::test_focused_callers_pass_every_full_check_disable",
+    "tests/ci/test_pytest_plugins.py::test_reader_tracks_timeout_policy_changes",
     "tests/ci/test_pytest_plugins.py::test_reader_refuses_missing_or_ambiguous_timeout"
   ]
 }
