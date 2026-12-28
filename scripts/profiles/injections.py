@@ -13,7 +13,7 @@ from typing import Any, NamedTuple, cast
 
 HOOK_OUTPUT = frozenset({"hook_additional_context", "hook_success"})
 COMPACTED = "compact_boundary"
-GROUPS = ("banner", "enforcement", "quota", "tool memory", "inbox", "doctrine", "connector")
+GROUPS: tuple[str, ...] = ("banner", "enforcement", "quota", "tool memory", "inbox", "doctrine", "connector")
 CALLS = frozenset({"function_call", "local_shell_call", "custom_tool_call"})
 HEADING = re.compile(r"^=== .+? ===[ \t]*$|^\[?QUOTA [A-Z]")
 
@@ -37,13 +37,17 @@ def _row(line: str) -> dict[str, Any]:
     return cast(dict[str, Any], row) if isinstance(row, dict) else {}
 
 
+def _mapping(value: object) -> dict[str, Any]:
+    return cast(dict[str, Any], value) if isinstance(value, dict) else {}
+
+
 def _text(content: object) -> str:
     if isinstance(content, str):
         return content
     if isinstance(content, list):
         return "\n".join(
-            item if isinstance(item, str) else str(item.get("text", ""))
-            for item in content
+            item if isinstance(item, str) else str(_mapping(item).get("text", ""))
+            for item in cast(list[object], content)
             if isinstance(item, (str, dict))
         )
     return ""
@@ -51,13 +55,13 @@ def _text(content: object) -> str:
 
 def _delivered(row: dict[str, Any]) -> tuple[str, str] | None:
     if row.get("type") == "attachment":
-        attachment = row.get("attachment")
-        if not isinstance(attachment, dict) or attachment.get("type") not in HOOK_OUTPUT:
+        attachment = _mapping(row.get("attachment"))
+        if attachment.get("type") not in HOOK_OUTPUT:
             return None
         text = _text(attachment.get("content"))
         return (str(attachment.get("hookEvent") or "unknown"), text) if text.strip() else None
-    item = row.get("payload")
-    if row.get("type") != "response_item" or not isinstance(item, dict):
+    item = _mapping(row.get("payload"))
+    if row.get("type") != "response_item":
         return None
     if item.get("type") != "message" or item.get("role") not in ("system", "developer"):
         return None
@@ -80,8 +84,7 @@ def _scan(lines: Iterable[str]) -> tuple[dict[str, Tally], dict[str, int], int, 
     seen: set[tuple[str, str]] = set()
     calls, session = 0, ""
     for row in map(_row, lines):
-        payload = row.get("payload")
-        item = payload if isinstance(payload, dict) else {}
+        item = _mapping(row.get("payload"))
         if row.get("subtype") == COMPACTED or row.get("type") == "compacted":
             seen.clear()
         if row.get("type") == "session_meta":
@@ -89,11 +92,11 @@ def _scan(lines: Iterable[str]) -> tuple[dict[str, Tally], dict[str, int], int, 
         session = str(row.get("sessionId") or session)
         if row.get("type") == "response_item" and item.get("type") in CALLS:
             calls += 1
-        message = row.get("message")
-        if row.get("type") == "assistant" and isinstance(message, dict):
+        message = _mapping(row.get("message"))
+        if row.get("type") == "assistant":
             content = message.get("content")
             if isinstance(content, list):
-                calls += sum(isinstance(block, dict) and block.get("type") == "tool_use" for block in content)
+                calls += sum(_mapping(block).get("type") == "tool_use" for block in cast(list[object], content))
         if (delivered := _delivered(row)) is None:
             continue
         event, text = delivered
