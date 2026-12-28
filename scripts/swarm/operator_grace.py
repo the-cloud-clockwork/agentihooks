@@ -26,6 +26,7 @@ from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
 if TYPE_CHECKING:
     from scripts.swarm.health.findings import Finding
 
+# Important operator order. Do not change. 5 mins, only one value for everything, Remote Control too.
 GRACE_MS = 300_000
 GRACE_S = GRACE_MS // 1000
 LATE_MS = 120_000
