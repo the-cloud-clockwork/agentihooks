@@ -220,7 +220,7 @@ def test_uninstall_runs_uv_then_removes_the_link(wheel_install, monkeypatch, ret
     link.symlink_to(target)
     calls = []
     monkeypatch.setattr(install.shutil, "which", lambda name: "/bin/uv")
-    monkeypatch.setattr(updater, "install_uv_tool", _uv_run(calls, returncode, stderr))
+    monkeypatch.setattr(subprocess, "run", _uv_run(calls, returncode, stderr))
 
     install._uninstall_cli_tool()
 
