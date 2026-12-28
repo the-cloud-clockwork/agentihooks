@@ -1,0 +1,16 @@
+{
+  "id": "metrics-report-process",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-metrics-step-own-process",
+  "behaviour": "The metrics step computes its profiled stage report in a dedicated child with its original rows, readiness and time. The parent stores identical stage rows on the existing cadence; one report runs at once, and child death or timeout fails visibly and reaps the child before retry.",
+  "seam": "scripts.swarm.metrics_process.report, stage_detector.record and the metrics tick input",
+  "tests": [
+    "tests/swarm/test_metrics_process.py::test_report_runs_in_its_own_process_with_the_same_input_result_and_time",
+    "tests/swarm/test_metrics_process.py::test_record_stores_the_same_rows_at_the_original_time_and_keeps_its_cadence",
+    "tests/swarm/test_metrics_process.py::test_the_tick_pass_hands_the_report_child_its_deadline_without_replacing_its_snapshot",
+    "tests/swarm/test_metrics_process.py::test_a_dead_or_timed_out_child_is_reported_reaped_and_replaced_before_retry",
+    "tests/swarm/test_metrics_process.py::test_a_second_report_waits_for_the_same_child_and_never_starts_after_its_deadline",
+    "tests/swarm/test_metrics.py::test_record_pass_uses_its_tick_document_and_client_without_reading_a_new_revision",
+    "tests/swarm/test_metrics.py::test_ledger_and_swarm_collectors_run_once_per_interval_while_every_pass_writes_its_tick_row"
+  ]
+}
