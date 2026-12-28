@@ -7,7 +7,6 @@ import pytest
 
 from hooks.mcp import culture, enforcement
 from scripts.feature_checks import mcp_tool_tags
-from scripts.mcp_serving.visibility import GuardedTools
 from scripts.swarm import fresh_proof
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
@@ -32,14 +31,14 @@ def _always_asking(monkeypatch: pytest.MonkeyPatch) -> None:
     def asks(_self: Any) -> bool:
         return True
 
-    monkeypatch.setattr(GuardedTools, "_asks", asks)
+    monkeypatch.setattr("scripts.mcp_serving.visibility.GuardedTools._asks", asks)
 
 
 def _never_asking(monkeypatch: pytest.MonkeyPatch) -> None:
     def asks(_self: Any) -> bool:
         return False
 
-    monkeypatch.setattr(GuardedTools, "_asks", asks)
+    monkeypatch.setattr("scripts.mcp_serving.visibility.GuardedTools._asks", asks)
 
 
 @pytest.mark.feature("mcp-swarm-visibility")
