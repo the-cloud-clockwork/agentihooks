@@ -548,7 +548,9 @@ patched names: 1 errors in 2 changed modules
 
 It takes the names each changed module under `hooks` and `scripts` had at its top level at the merge base and has no
 more: functions, classes, values and imports. It then reads the tests that write one of them in a `patch`,
-`patch.object`, `setattr` or `delattr` call and resolves the patched module by the imports of the test. It runs no test.
+`patch.object`, `setattr` or `delattr` call and resolves the patched module by the imports of the test. A name joined from
+plain text by an f-string or `+` is read as well, and so is one taken from a `for` loop over a literal tuple, list or
+set, row by row. It runs no test.
 
 | Not refused | Why |
 |---|---|
@@ -556,8 +558,11 @@ more: functions, classes, values and imports. It then reads the tests that write
 | A patch with `raising=False` or `create=True` | It allows a missing name. |
 | A name found as text anywhere in a module with a `__getattr__` of its own | The module can still answer it. |
 | Any name of a module with a star import | The module can still hold it. |
+| A built name with a part that is not plain text, or stored again in the loop | The check cannot know the name. |
+| A name from a loop that branches | A branch can leave that name out. |
 
-It does not see a name held in a variable, a module given a second name by an assignment (`gate = intent`) or by another
+It does not see a name held in a variable, also a loop over one, a name from `parametrize`, a module whose
+own last name is split in parts, a module given a second name by an assignment (`gate = intent`) or by another
 module that imports it under that name, a member of a class or the built in `setattr`. The stage is left out of a push
 that changes no such module and of a repository without `scripts/ci_patched_names.py`.
 

@@ -227,6 +227,7 @@ def test_the_helper_two_loops_patched_is_refused_with_both_files(
         'for owner, name in (("scripts.gates", "_stands"), ("scripts.other", "_beyond_ruling")):\n'
         '        monkeypatch.setattr(f"{owner}.intent.{name}", 1)',
         'for name in ("_beyond_ruling",):\n        monkeypatch.setattr(intent, name, 1, raising=False)',
+        'for *_, name in (("_beyond_ruling", *NAMES, "_stands"),):\n        monkeypatch.setattr(intent, name, 1)',
     ],
     ids=[
         "part from a call",
@@ -239,6 +240,7 @@ def test_the_helper_two_loops_patched_is_refused_with_both_files(
         "after the loop",
         "parts of two rows",
         "raising",
+        "rows of another length",
     ],
 )
 def test_a_built_name_that_is_not_plain_text_or_not_of_the_module_passes(

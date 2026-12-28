@@ -5,16 +5,28 @@ when the patch allows a missing name."""
 
 import argparse
 import ast
+import os
 import re
 import subprocess
 from collections.abc import Callable, Collection, Iterator
 from functools import cache
 from pathlib import Path
+from types import UnionType
 
 Imports = Callable[[str], dict[str, str]]
 NESTED = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
 ALLOWED = {"raising": False, "create": True}
-ARGUMENT = r"\(\s*(?:[^\"'(),]+(?:\([^()]*\)[^\"'(),]*)?,\s*[\"']|[\"'][\w.]*\.)(WORDS)[\"']"
+LOOPS = ast.For | ast.AsyncFor
+BRANCHES = ast.If | ast.Match | ast.Try | ast.TryStar | ast.While
+OWNER = r"\(\s*(?:[^\"'(),]+(?:\([^()]*\)[^\"'(),]*)?,\s*"
+ARGUMENT = OWNER + r"[\"']|[\"'][\w.]*\.)(WORDS)[\"']"
+PATCH = r"(?:setattr|delattr|patch|object)" + OWNER + ")?"
+JOINED = re.compile(PATCH + r"(?:f([\"'])(?P<shape>[^\"']*)\1(?=\s*[,)])|f[\"']|[\"'][^\"']*[\"']\s*\+|\w+\s*\+)")
+LOOPED = re.compile(PATCH + r"\w+\s*(?:\)|,(?!\s*[\"']))")
+SPLIT = (
+    r"(^ *|(setattr|delattr|patch|object)\(([^\"'(),]+, *)?)"
+    r"(f[\"'][A-Za-z0-9_.]*\{[A-Za-z0-9_.{}]*[\"']|[\"'][A-Za-z0-9_.]*[\"'] \+|[A-Za-z0-9_]+ \+ [\"'])"
+)
 
 
 def _module(name: str) -> str:
@@ -47,13 +59,13 @@ def _now(module: str) -> ast.Module:
     return ast.parse(path.read_bytes() if path else b"")
 
 
-def _own(node: ast.AST) -> Iterator[ast.AST]:
-    """The nodes below the node, without those inside a nested function or class."""
+def _own(node: ast.AST, apart: UnionType = NESTED) -> Iterator[ast.AST]:
+    """The nodes below the node, without those inside a nested function or class or another node set apart."""
     stack = [*ast.iter_child_nodes(node)]
     while stack:
         child = stack.pop()
         yield child
-        if not isinstance(child, NESTED):
+        if not isinstance(child, apart):
             stack.extend(ast.iter_child_nodes(child))
 
 
@@ -122,7 +134,50 @@ def _imported(node: ast.AST, outer: dict[str, str]) -> dict[str, str]:
     return {name: module for name, module in outer.items() if name not in shadowed} | known
 
 
-def _target(call: ast.Call, known: dict[str, str]) -> tuple[str, str]:
+def _text(node: ast.AST, texts: dict[str, str]) -> str | None:
+    """The text the expression is when each of its parts is plain text, by the loop variables in ``texts``."""
+    match node:
+        case ast.Constant(value=str(text)):
+            return text
+        case ast.Name(id=name):
+            return texts.get(name)
+        case ast.FormattedValue(value=value, conversion=-1, format_spec=None):
+            return _text(value, texts)
+        case ast.BinOp(left=left, op=ast.Add(), right=right):
+            parts = [_text(left, texts), _text(right, texts)]
+        case ast.JoinedStr(values=values):
+            parts = [_text(value, texts) for value in values]
+        case _:
+            return None
+    plain = [part for part in parts if part is not None]
+    return "".join(plain) if len(plain) == len(parts) else None
+
+
+def _rows(loop: ast.For | ast.AsyncFor, texts: dict[str, str]) -> Iterator[dict[str, str]]:
+    """The plain text each name holds in the body, once for each row of a loop over a literal. A name the body stores
+    again holds none, and in a loop that branches neither does a name of the loop, since a branch can leave a row out."""
+    body = [node for child in loop.body for node in ast.walk(child)]
+    stored = {node.id for node in body if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)}
+    stored |= {node.arg for node in body if isinstance(node, ast.arg)}
+    targets = {node.id for node in ast.walk(loop.target) if isinstance(node, ast.Name)}
+    around = {name: text for name, text in texts.items() if name not in stored | targets}
+    branches = bool(loop.orelse) or any(isinstance(node, BRANCHES) for node in body)
+    if branches or not isinstance(loop.iter, ast.Tuple | ast.List | ast.Set):
+        yield around
+        return
+    for row in loop.iter.elts:
+        pairs = [(loop.target, row)]
+        if isinstance(loop.target, ast.Tuple) and isinstance(row, ast.Tuple | ast.List):
+            pairs = [*zip(loop.target.elts, row.elts, strict=True)] if len(loop.target.elts) == len(row.elts) else []
+        held = {
+            name.id: text
+            for name, value in pairs
+            if isinstance(name, ast.Name) and name.id not in stored and (text := _text(value, texts)) is not None
+        }
+        yield around | held
+
+
+def _target(call: ast.Call, known: dict[str, str], texts: dict[str, str]) -> tuple[str, str]:
     """The dotted owner and the name the call patches by text, both empty for any other call and for a patch that allows a
     missing name."""
     for word in call.keywords:
@@ -130,28 +185,30 @@ def _target(call: ast.Call, known: dict[str, str]) -> tuple[str, str]:
             return "", ""
     match call:
         case ast.Call(
-            func=ast.Attribute(attr="setattr" | "delattr" | "patch") | ast.Name(id="patch"),
-            args=[ast.Constant(value=str(whole)), *_],
-        ):
+            func=ast.Attribute(attr="setattr" | "delattr" | "patch") | ast.Name(id="patch"), args=[first, *_]
+        ) if whole := _text(first, texts):
             owner, _, name = whole.rpartition(".")
             return owner, name
-        case ast.Call(
-            func=ast.Attribute(attr="setattr" | "delattr" | "object"), args=[owner, ast.Constant(value=str(name)), *_]
-        ):
-            return _dotted(owner, known), name
+        case ast.Call(func=ast.Attribute(attr="setattr" | "delattr" | "object"), args=[owner, second, *_]):
+            return _dotted(owner, known), _text(second, texts) or ""
         case _:
             return "", ""
 
 
-def _patches(node: ast.AST, outer: dict[str, str], test: str = "") -> Iterator[tuple[str, str, int, str]]:
-    """The owner, name, line and enclosing test of every patch by text below the node."""
-    known = _imported(node, outer)
-    for child in _own(node):
-        if isinstance(child, NESTED):
+def _patches(
+    node: ast.AST, outer: dict[str, str], texts: dict[str, str], test: str = ""
+) -> Iterator[tuple[str, str, int, str]]:
+    """The owner, name, line and enclosing test of every patch by text below the node, in a loop for each of its rows."""
+    known = outer if isinstance(node, LOOPS) else _imported(node, outer)
+    for child in _own(node, NESTED | LOOPS):
+        if isinstance(child, LOOPS):
+            for row in _rows(child, texts):
+                yield from _patches(child, known, row, test)
+        elif isinstance(child, NESTED):
             inner = test if isinstance(child, ast.ClassDef) else test or child.name
-            yield from _patches(child, known, inner)
+            yield from _patches(child, known, texts, inner)
         elif isinstance(child, ast.Call):
-            owner, name = _target(child, known)
+            owner, name = _target(child, known, texts)
             if owner:
                 yield owner, name, child.lineno, test
 
@@ -165,20 +222,38 @@ def _home(owner: str, taken: Collection[str], imports: Imports, seen: tuple[str,
     return _home(through, taken, imports, (*seen, owner))
 
 
+def _joins(text: str, names: set[str]) -> bool:
+    """Whether a patch in the text joins parts which can become one of the names, told by what an f-string writes after
+    its last dot and without a look at the parts of any other join."""
+    for match in JOINED.finditer(text):
+        if match["shape"] is None:
+            return True
+        last = re.sub(r"\{[^}]*\}", "\0", match["shape"]).rpartition(".")[2]
+        shape = re.compile(".*".join(re.escape(part) for part in last.split("\0")))
+        if any(shape.fullmatch(name) for name in names):
+            return True
+    return False
+
+
 def _holding(taken: dict[str, set[str]]) -> Iterator[tuple[str, ast.Module]]:
-    """The tests that write a taken name as the last part of a first or as a second argument, each parsed. A test that
-    does not write the module's own name is left out unread, since a name such as time stands in hundreds of tests."""
+    """The tests that write a taken name as the last part of a first or as a second argument, or build the name they
+    patch, each parsed. A test that writes a whole name and not the module's own name is left out unread, since a name
+    such as time stands in hundreds of tests."""
     if not taken:
         return
-    words = "|".join(sorted({re.escape(name) for gone in taken.values() for name in gone}))
-    command = ["git", "grep", "-l", "-z", "-E", f"[\"'.]({words})[\"']", "--", "tests/*.py"]
-    argument = re.compile(ARGUMENT.replace("WORDS", words))
+    names = {name for gone in taken.values() for name in gone}
+    words = "|".join(sorted(re.escape(name) for name in names))
+    whole = f"[\"'.]({words})[\"']"
+    command = ["git", "grep", "-l", "-z", "-E", "-e", whole, "-e", SPLIT, "--", "tests/*.py"]
+    argument, quoted = re.compile(ARGUMENT.replace("WORDS", words)), re.compile(whole)
     owners = [(*module.rpartition("."), gone) for module, gone in taken.items()]
-    for test in subprocess.run(command, capture_output=True, text=True).stdout.split("\0")[:-1]:
+    plain = {**os.environ, "LC_ALL": "C"}
+    for test in subprocess.run(command, capture_output=True, text=True, env=plain).stdout.split("\0")[:-1]:
         text = Path(test).read_text()
-        found = set(argument.findall(text))
+        joined = _joins(text, names)
+        found = {match[1] for match in quoted.finditer(text)} if LOOPED.search(text) else set(argument.findall(text))
         if any(
-            found & gone and (f".{last}" in text or package in text and last in text)
+            last in text and (joined or found & gone and (f".{last}" in text or package in text))
             for package, _, last, gone in owners
         ):
             yield test, ast.parse(text)
@@ -197,11 +272,11 @@ def main(argv: list[str] | None = None) -> int:
     def imports(module: str) -> dict[str, str]:
         return _imported(_now(module), {})
 
-    errors: list[str] = []
+    errors = set[str]()
     for test, tree in _holding(taken):
-        for owner, name, line, inside in _patches(tree, {}):
+        for owner, name, line, inside in _patches(tree, {}, {}):
             if name in names and name in taken.get(home := _home(owner, taken, imports), ()):
-                errors.append(f"{test}:{line} {inside} patches {name} of {home}")
+                errors.add(f"{test}:{line} {inside} patches {name} of {home}")
     print(f"patched names: {len(errors)} errors in {len(modules)} changed modules")
     for error in sorted(errors):
         print(f"::error::{error}, which this push takes away; patch a name the module has now")
