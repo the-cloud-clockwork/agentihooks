@@ -12,6 +12,7 @@ rules:
     options:
       go_deeper_stmt: false
       constant_propagation: false
+      unify_ids_strictly: false
     patterns:
       - pattern: |
           $NAME = $FIRST
