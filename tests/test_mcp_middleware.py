@@ -142,7 +142,7 @@ async def test_refresh_tools_report_progress_and_context_diagnostics(
 @pytest.mark.feature("mcp-middleware-observability")
 async def test_http_list_answers_advertise_private_cache_lifetimes() -> None:
     server = build_server([])
-    async with asgi_client(server, mode="modern", cache=True) as client:
+    async with asgi_client(server, mode="2026-07-28", cache=True) as client:
         results = [await client.list_tools_mcp(), await client.list_resources_mcp(), await client.list_prompts_mcp()]
         for result in results:
             assert result.ttl_ms > 0
