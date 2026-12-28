@@ -31,7 +31,10 @@ def sets(name: str, seat: str) -> bool:
     """Whether the agent on the seat sets lanes."""
     from scripts.swarm_v2 import slave_seats
 
-    return slave_seats.sets_lanes(name, lambda: SimpleNamespace(get=lambda _: seat))
+    def seat_of(_: str) -> str:
+        return seat
+
+    return slave_seats.sets_lanes(name, lambda: SimpleNamespace(get=seat_of))
 
 
 def answers() -> bool:
