@@ -368,6 +368,98 @@ def test_focused_proofs_fetch_full_history_only_for_selected_tests_that_read_it(
     assert ("-f full_history=true" in result.stdout) is (shallow == "true" and not fetched)
 
 
+def _fetch_history(
+    tmp_path: Path, failures: int, said: str, code: int, complete_after: int = 0
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    step = next(
+        s
+        for s in _workflow()["jobs"]["tests-docker"]["steps"]
+        if s.get("name") == "Fetch the history selected tests read"
+    )
+    (tmp_path / "tests").mkdir()
+    shutil.copy(_ROOT / "tests/swarm/test_parser_equivalence.py", tmp_path / "tests/test_reader.py")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "calls"
+    calls.touch()
+    stubs = {
+        "git": (
+            f'tries=$(grep -c "^git fetch" "{calls}" || true)\n'
+            'if [[ "$1" == rev-parse ]]; then\n'
+            f"  if (( {complete_after} && tries >= {complete_after} )); then echo false; else echo true; fi\n"
+            "  exit 0\n"
+            "fi\n"
+            f'echo "git $*" >> "{calls}"\n'
+            f"(( tries < {failures} )) || exit 0\n"
+            f'[[ -z "{said}" ]] || echo "{said} $((tries + 1))" >&2\n'
+            f"exit {code}\n"
+        ),
+        "sleep": f'echo "sleep $*" >> "{calls}"\n',
+        "timeout": f'echo "timeout $1 $2" >> "{calls}"\nshift 2\nexec "$@"\n',
+    }
+    for name, body in stubs.items():
+        (bin_dir / name).write_text(f"#!/usr/bin/env bash\n{body}")
+        (bin_dir / name).chmod(0o755)
+    result = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env={
+            **os.environ,
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "TEST_PATHS": "tests/test_reader.py",
+            "FULL_HISTORY": "false",
+            "GITHUB_SHA": "a" * 40,
+            "HISTORY_READS": step["env"]["HISTORY_READS"],
+        },
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    return result, calls.read_text().splitlines()
+
+
+@pytest.mark.feature("focused-tests-history-fetch-retries")
+def test_a_history_fetch_that_fails_once_is_tried_again_and_names_the_try_that_worked(tmp_path: Path) -> None:
+    result, calls = _fetch_history(tmp_path, failures=1, said="fatal: Could not resolve host", code=128)
+    assert result.returncode == 0, result.stdout + result.stderr
+    fetches = [call for call in calls if call.startswith("git fetch")]
+    assert len(fetches) == 2
+    assert fetches[0] == fetches[1]
+    assert calls.count("timeout --kill-after=5s 90s") == 2
+    assert calls.count("sleep 5") == 1
+    assert "Try 1 of 3 failed: exit 128, fatal: Could not resolve host 1" in result.stdout
+    assert "Try 2 of 3 worked." in result.stdout
+
+
+@pytest.mark.feature("focused-tests-history-fetch-retries")
+@pytest.mark.parametrize(
+    ("said", "code", "last"),
+    [
+        ("fatal: Could not resolve host", 128, "exit 128, fatal: Could not resolve host 3"),
+        ("", 124, "exit 124, no output"),
+    ],
+)
+def test_a_history_fetch_that_always_fails_ends_red_with_the_last_error_after_three_tries(
+    said: str, code: int, last: str, tmp_path: Path
+) -> None:
+    result, calls = _fetch_history(tmp_path, failures=9, said=said, code=code)
+    assert result.returncode == code, result.stdout + result.stderr
+    assert len([call for call in calls if call.startswith("git fetch")]) == 3
+    assert calls.count("timeout --kill-after=5s 90s") == 3
+    assert calls.count("sleep 5") == 2
+    errors = [line for line in result.stdout.splitlines() if line.startswith("::error")]
+    assert errors == [f"::error title=History fetch failed::No try of 3 worked. Last: {last}"]
+    assert "of 3 worked." not in result.stdout.replace(errors[0], "")
+
+
+@pytest.mark.feature("focused-tests-history-fetch-retries")
+def test_a_history_fetch_retry_leaves_out_unshallow_once_the_history_is_complete(tmp_path: Path) -> None:
+    result, calls = _fetch_history(tmp_path, failures=1, said="error: cannot lock ref", code=1, complete_after=1)
+    assert result.returncode == 0, result.stdout + result.stderr
+    fetches = [call for call in calls if call.startswith("git fetch")]
+    assert ["--unshallow" in fetch for fetch in fetches] == [True, False]
+    assert fetches[0].replace(" --unshallow", "") == fetches[1]
+
+
 @pytest.mark.parametrize(
     ("paths", "code"),
     [
