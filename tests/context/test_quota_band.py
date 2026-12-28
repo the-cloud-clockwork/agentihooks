@@ -95,7 +95,7 @@ def test_the_registered_check_passes_on_the_week_only_banner() -> None:
 
 @pytest.mark.feature("quota-banner-by-band")
 def test_the_check_fails_once_the_five_hours_count_or_the_week_stays_silent(monkeypatch: pytest.MonkeyPatch) -> None:
-    told, band = quota_usage.quota_banner, quota_usage._bands
+    told, band = quota_usage.quota_banner_if_changed, quota_usage._bands
 
     def with_five_line(session: str) -> str | None:
         banner = told(session)
@@ -105,7 +105,7 @@ def test_the_check_fails_once_the_five_hours_count_or_the_week_stays_silent(monk
         return {**band(limits), "five_hour": int(limits["five_hour"]["used_percentage"] > 40)}
 
     changed: tuple[tuple[str, Any], ...] = (
-        ("quota_banner", with_five_line),
+        ("quota_banner_if_changed", with_five_line),
         ("_bands", with_five_band),
         ("banner_on_change", lambda session: None),
     )
