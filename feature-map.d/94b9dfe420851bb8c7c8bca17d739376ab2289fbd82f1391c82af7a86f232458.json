@@ -13,6 +13,7 @@
     "tests/gates/test_intent_pull_ruling.py::test_a_ruling_does_not_invalidate_a_stored_pass",
     "tests/gates/test_intent_pull_ruling.py::test_only_pull_scope_questions_read_the_ruling",
     "tests/gates/test_intent_pull_ruling.py::test_a_failed_pull_stays_refused_through_ruling_refresh_outages",
-    "tests/gates/test_intent_pull_ruling.py::test_an_inflight_pull_judgment_is_replaced_after_a_newer_ruling"
+    "tests/gates/test_intent_pull_ruling.py::test_an_inflight_pull_judgment_is_replaced_after_a_newer_ruling",
+    "tests/swarm/test_pull_ruling_fresh_check.py::test_the_fresh_pull_ruling_check_detects_a_stale_or_blind_judgment"
   ]
 }
