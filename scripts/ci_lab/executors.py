@@ -40,6 +40,7 @@ from scripts.ci_lab import (
     run_mutation,
     run_static,
     run_tests,
+    scan_timing,
     venvs,
     worker,
     worktrees,
@@ -330,7 +331,10 @@ def static(pod: Pod, lease: Lease, root: Path) -> Finished:
     names, on its base side alone; a gate whose step rewrites its tree runs in a private tree of
     the head, dropped when it ends, and every other in the shared one; the report counts the git and uv cache lookups
     it made, and each secret value the steps printed reads *** in the log and the summary, as Actions masks it. A
-    lease that names a graded commit reads and checks out that test merge instead of the bare head."""
+    lease that names a graded commit reads and checks out that test merge instead of the bare head.
+    """
+    measured = lease.unit.members[0] == scan_timing.BASELINE
+    preparing = time.monotonic() if measured else 0.0
     take_peak()
     reading = lease.graded_commit or lease.head
     if lease.graded_commit:
@@ -348,7 +352,10 @@ def static(pod: Pod, lease: Lease, root: Path) -> Finished:
             venvs.lend_base(viewed, base, head, lockfile_digest(base), pod.venvs, pod.build)
         packs = {rule_packs.VARIABLE: str(pod.rule_packs)} if pod.rule_packs else {}
         whitelist = {**pod.whitelist, **packs}
+        if measured:
+            whitelist["PATH"] = scan_timing.instrument(root, run_static.tool_path(viewed, {}))
         options = run_static.Settings(root, viewed, pod.ports, whitelist, pod.timeout, context, slots=lease.slots)
+        preparation_seconds = time.monotonic() - preparing if measured else 0.0
         started = pod.clock()
         result = run_static.run(found, tree, base, grader, options)
         seconds = pod.clock() - started
@@ -356,7 +363,9 @@ def static(pod: Pod, lease: Lease, root: Path) -> Finished:
     if secrets:
         result.log.write_bytes(_masked(result.log.read_bytes(), secrets))
     summary = _masked(result.report.read_bytes(), secrets).decode()
-    record = {"gate": result.gate, "code": result.code, "skipped": result.skipped, "summary": summary}
+    record: dict[str, Any] = {"gate": result.gate, "code": result.code, "skipped": result.skipped, "summary": summary}
+    if measured:
+        record["timing"] = scan_timing.report(result.report.parent, preparation_seconds, lease.slots)
     lookups = caches.report(fetched, [built])
     report = _report(root, {**record, "seconds": seconds, caches.KEY: lookups})
     return Finished(PASSED if result.green else FAILED, report, result.log)
