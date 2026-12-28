@@ -14,6 +14,7 @@ import json
 from collections import Counter
 from collections.abc import Coroutine, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from nats.aio.client import Client
@@ -96,6 +97,18 @@ async def at(client: Client, stream: str, sequence: int) -> Record:
     return record((await ask(client, f"STREAM.MSG.GET.{stream}", {"seq": sequence}))["message"])
 
 
+async def stored(client: Client, stream: str, sequence: int) -> datetime:
+    """When the servers stored a record of the stream: the time its leader took it, kept by every copy."""
+    said: str = (await ask(client, f"STREAM.MSG.GET.{stream}", {"seq": sequence}))["message"]["time"]
+    return datetime.fromisoformat(said)
+
+
+async def ended(client: Client, stream: str) -> datetime:
+    """When the servers stored the last record the stream took."""
+    said: str = (await ask(client, f"STREAM.INFO.{stream}"))["state"]["last_ts"]
+    return datetime.fromisoformat(said)
+
+
 async def last(client: Client, stream: str, subject: str) -> Record | None:
     try:
         return record((await ask(client, f"STREAM.MSG.GET.{stream}", {"last_by_subj": subject}))["message"])
@@ -137,14 +150,16 @@ def take(found: dict[str, tuple[int, str]], server: str, subjects: Mapping[str, 
 @dataclass(frozen=True)
 class Floor:
     """`last` is the last sequence the leading copy held when it was secured, 0 for a stream that was made anew;
-    `void` is the sequence below which a stream made anew holds nothing that counts."""
+    `void` is the sequence below which a stream made anew holds nothing that counts; `own` are the sequences above
+    `last` that the leader committed from its own log once it led, which no write after the return made."""
 
     last: int
     void: int = 0
+    own: frozenset[int] = frozenset()
 
     def newer(self, sequence: int) -> bool:
         """Whether a record of the live stream was written after the stream came back."""
-        return sequence > self.last and sequence > self.void
+        return sequence > self.last and sequence > self.void and sequence not in self.own
 
 
 def lacking(

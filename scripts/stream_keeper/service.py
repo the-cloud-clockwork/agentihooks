@@ -397,6 +397,33 @@ class Keeper:
         refusal stops the repair, since a new record would take the sequence of a lost one."""
         await mend.ask(client, f"STREAM.PURGE.{name}", {"seq": above + 1})
 
+    async def tail(
+        self, client: Client, stream: watch.Stream, copies: Mapping[str, Path], lasts: Mapping[str, int], floor: int
+    ) -> frozenset[int]:
+        """The records above the floor that the leader committed from its own log once it led: a copy that becomes
+        the leader counts the entries it had taken and not yet counted when it was secured. The servers stored
+        them no later than the last record of the newest copy; a write after the return is later. The gate and the
+        keeper's own filling are no part of it, and a record that has gone since it was listed is passed over."""
+        name, left = stream.name, (self.settings.gate_subject,)
+        shown = (await self.shown(client, name)).subjects
+        above = sorted(
+            at for subject, at in shown.items() if at > floor and subject not in left and FILLER not in subject
+        )
+        if not above:
+            return frozenset()
+        newest = min(lasts, key=lambda one: (-lasts[one], one))
+        async with self.reading(stream, copies[newest]) as reader:
+            cut = await mend.ended(reader, name)
+        own = set[int]()
+        for at in above:
+            try:
+                if await mend.stored(client, name, at) <= cut:
+                    own.add(at)
+            except mend.Refused:
+                continue
+        self.note(name, "own log", {"records": len(own), "above": len(above), "newest": newest})
+        return frozenset(own)
+
     async def repair(self, client: Client, stream: watch.Stream) -> Outcome:
         """The steps of the module's head for one stream. Until the first copy is taken out nothing of the servers
         has changed, so a failure before that leaves no trace but its journal lines and is tried again."""
@@ -427,7 +454,8 @@ class Keeper:
                 held_at = await self.hold(client)
                 void = 0 if led.kept else held_at
             outcome.filled = await self.fill(client, stream.name, top) if led.kept else 0
-            floor = mend.Floor(outcome.floor, void)
+            own = await self.tail(client, stream, copies, lasts, outcome.floor) if led.kept else frozenset[int]()
+            floor = mend.Floor(outcome.floor, void, own)
             if stream.history:
                 newest = min(lasts, key=lambda one: (-lasts[one], one))
                 async with self.reading(stream, copies[newest]) as reader:

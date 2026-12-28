@@ -35,6 +35,14 @@ and every copy is in sight. For a due stream it:
 5. Writes back what the leading stream lacks and reads every subject back.
 6. Opens the gate as the copies held it, as its last step.
 
+A write that reached a key after the stream came back is newer than any copy, so the keeper leaves that key alone. It
+tells such a write by its place above the floor, the last record the leading copy held when it was secured. A copy that
+becomes the leader also commits the entries of its own log that it had taken and not yet counted when it was secured,
+and these stand above the floor too, though no write after the return made them. So before it writes back, the keeper
+reads when the servers stored each record above the floor: one stored no later than the last record of the newest copy
+is the leader's own log, and its key is written back like any other; a later one is a write after the return. The
+journal line `own log` counts both.
+
 A step that fails after a copy was taken out stops the keeper for that stream:
 the copies stay in the rescue folder, the gate stays held, and the journal says
 where it stopped. Nothing is tried again for that stream until `stopped.json` is
@@ -176,6 +184,7 @@ step.
 | `seen`, `secured`, `read`, `begun`, `led`, `mended`, `opened` | The steps of a repair; `read` also carries each copy's own count of messages beside its subjects, and for a stream with a history `mended` also carries the name of the newest copy and how many of its records the stream was owed |
 | `list read again` | A list of the stream ended before a record the stream holds and is read again: the record it `ends` at and the record the stream `holds` |
 | `too large to repair` | A kept stream holds more keys, or for a stream with a history that the keeper mends more records, than a repair can take in the keeper's memory: `keys` of its largest copy, the bytes it `needs` and the `room` there is; once for as long as it lasts, with `alert` |
+| `own log` | A leader that kept its records held records above the floor of the repair before anything was written back: `records` of them the servers stored no later than the last record of the `newest` copy, so they are the leader's own log and their keys are written back like any other; the rest of the `above` are writes after the return and their keys are left alone |
 | `short of the newest copy` | A stream with a history was mended and holds fewer records of a subject than its newest copy did: `records` and `subjects` count them, `first` names up to five subjects; the repair goes on; carries `alert` |
 | `waits` | A stream has no leader and a copy is out of sight, so nothing is done; carries `alert` |
 | `silent` | A server gave no page for `leaderless_s` seconds; once for as long as it lasts, with `alert` |
