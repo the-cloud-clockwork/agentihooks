@@ -1300,6 +1300,38 @@ def test_a_stopping_hive_writes_a_recovery_handoff_for_each_agent_still_running_
     ]
 
 
+@pytest.mark.parametrize("handed", [False, True])
+@pytest.mark.feature("hive-drain-settle-releases-ghosts")
+def test_a_member_settle_releases_its_claim_after_handoff_and_keeps_its_sibling(
+    store: Any, tmp_path: Path, handed: bool
+) -> None:
+    hive = _member(store)
+    at = 1_793_500
+    registry.join(store.redis, hive, "old", at - 5_000)
+    registry.join(store.redis, hive, "new", at - 1_000)
+    own = _claimed(store, hive, "engineer@1", "t1")
+    sibling = _claimed(store, hive, "engineer@2", "t2")
+    for agent in store.agents(SLUG):
+        store.put_agent(SLUG, replace(agent, member="old" if agent.task == "t1" else "new"))
+    if handed:
+        store.put_handoff(SLUG, "t1", "agent handoff", seat=SEAT, envelope={"agent": "engineer@1"})
+    ledger = Ledger([own, sibling])
+    clock = Clock(store, hive, 99)
+    host = replace(_host(clock, Run(), tmp_path, ledger), namespace=lambda: "boot/old")
+
+    remove.settle(store, hive, 0, host, "old")
+
+    assert [agent.name for agent in store.agents(SLUG)] == ["engineer@2"]
+    assert store.claimant(SLUG, "t1") is None
+    assert ledger.rows["t1"]["state"] == "open"
+    assert ledger.rows["t1"]["claimed_by"] == ""
+    assert store.handoff_envelope(SLUG, "t1")["agent"] == "engineer@1"
+    assert store.handoff(SLUG, "t1")
+    assert store.claimant(SLUG, "t2") == "engineer@2"
+    assert ledger.rows["t2"]["state"] == "claimed"
+    assert registry.show(store.redis, hive)["draining"] == "no"
+
+
 @pytest.mark.feature("hive-roll-loses-no-work")
 @pytest.mark.parametrize(("wait_s", "recovery_at"), [(30, 30), (180, 180), (300, 180), (375, 195), (1200, 1020)])
 def test_a_release_roll_starts_recovery_180_seconds_before_its_wait_ends_and_never_cuts_a_short_wait(

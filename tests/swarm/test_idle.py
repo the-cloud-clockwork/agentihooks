@@ -38,6 +38,14 @@ def test_an_agent_is_idle_only_when_pane_heartbeat_and_wait_all_say_so(pane, hea
     assert idle.verdict(pane, heartbeat, wait, NOW) == expected
 
 
+@pytest.mark.parametrize("heartbeat", [None, {"state": "working", "at": NOW}])
+@pytest.mark.feature("tick-retires-dead-hosted-codex-pane")
+def test_a_dead_hosted_pane_is_dead_even_with_a_recent_working_heartbeat(
+    heartbeat: dict[str, object] | None,
+) -> None:
+    assert idle.verdict("dead", heartbeat, {"until": NOW + 1}, NOW) == "dead"
+
+
 def test_a_recorded_heartbeat_and_wait_are_read_back(redis):
     idle.beat(redis, "sw", "sw-eng-1", idle.WORKING, NOW)
     idle.declare_wait(redis, "sw", "sw-eng-1", NOW + 60_000, "deploy run", NOW)
