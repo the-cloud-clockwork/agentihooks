@@ -43,20 +43,21 @@ def limit_process(amount: int) -> None:
 
 
 class MemoryFailures:
+    def __init__(self) -> None:
+        vars(self).update(
+            pytest_runtest_makereport=self.report,
+            pytest_exception_interact=self.report,
+            pytest_internalerror=self.end,
+        )
+
     @staticmethod
     def end(excinfo: Any) -> None:
         if excinfo is not None and is_memory_error(excinfo.value):
             os._exit(MEMORY_EXIT)
 
     @pytest.hookimpl(tryfirst=True)
-    def pytest_runtest_makereport(self, call: Any) -> None:
+    def report(self, call: Any) -> None:
         self.end(call.excinfo)
-
-    def pytest_exception_interact(self, call: Any) -> None:
-        self.end(call.excinfo)
-
-    def pytest_internalerror(self, excinfo: Any) -> None:
-        self.end(excinfo)
 
 
 def watch_memory_errors(execute_pytest: Callable[..., int]) -> Callable[..., int]:
