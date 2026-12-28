@@ -11,7 +11,7 @@ from typing import Any
 
 from scripts.inbox.record_client import StoreClient
 from scripts.inbox.seats import is_seat
-from scripts.inbox.store import InboxStore, now_ms, redelivery_ms
+from scripts.inbox.store import InboxStore, now_ms, redelivery_ms  # pyright: ignore[reportUnknownVariableType]
 from scripts.storage.errors import StoreError
 from scripts.swarm import naming
 from scripts.swarm.store import MASTER

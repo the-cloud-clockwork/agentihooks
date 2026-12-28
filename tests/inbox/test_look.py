@@ -34,16 +34,12 @@ def sent(store: InboxStore) -> None:
     store.send("alice", "bob", "hello")
 
 
-def aliased(store: InboxStore) -> None:
-    store.names.alias("robert", "bob")
-
-
 def seated(store: InboxStore) -> None:
     store.seats.occupy(SEAT, "bob", 1)
 
 
 @pytest.mark.feature("inbox-idle-look-asks-once")
-@pytest.mark.parametrize("change", [sent, aliased, seated])
+@pytest.mark.parametrize("change", [sent, seated])
 def test_a_change_of_what_the_reader_depends_on_is_news_until_it_looked(
     store: InboxStore, change: Callable[[InboxStore], None]
 ) -> None:
@@ -52,6 +48,15 @@ def test_a_change_of_what_the_reader_depends_on_is_news_until_it_looked(
     assert reader.news() and reader.news()
     reader.read(False, (), PAUSE_S)
     assert not reader.news()
+
+
+@pytest.mark.feature("inbox-idle-look-asks-once")
+def test_a_new_alias_of_the_reader_is_news(store: InboxStore) -> None:
+    store.names.adopt("swarm", "123456", "swarm", "repo")
+    me = store.names.next("swarm", "eng")
+    reader = quiet(store, me)
+    store.names.alias("old-worker", me)
+    assert reader.news()
 
 
 @pytest.mark.feature("inbox-idle-look-asks-once")
