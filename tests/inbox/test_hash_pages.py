@@ -83,3 +83,21 @@ def test_hash_pages_preserve_long_fields_and_overflow_values() -> None:
     assert cursor == 0
     assert found == expected
     assert held.whole == []
+
+
+@pytest.mark.feature("swarm-launch-bounded-reads")
+def test_hash_pages_take_the_first_table_batch_beside_thousands_of_foreign_keys() -> None:
+    held = Paged()
+    client = StoreClient(lambda: held)
+    with client.pipeline() as pipe:
+        for number in range(2000):
+            pipe.set(f"foreign-{number}", "x")
+        pipe.execute()
+    expected = {f"task-{number}": f"report-{number}" for number in range(INLINE_ITEMS + 1)}
+    client.hset("reports", mapping=expected)
+    held.whole.clear()
+    cursor, page = client.hash_page("reports", count=3)
+    assert cursor
+    assert len(page) == 3
+    assert page.items() <= expected.items()
+    assert held.whole == []
