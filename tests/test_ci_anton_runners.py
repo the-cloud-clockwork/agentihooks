@@ -32,6 +32,7 @@ def pool(label):
 
 
 MOVED = {
+    ("proofs.yml", "lab-memory-replay"): LIGHT,
     (EXECUTOR_FILE, "admission"): LIGHT,
     ("pages.yml", "build"): STANDARD,
     ("pages.yml", "deploy"): LIGHT,
