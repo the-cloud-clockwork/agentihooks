@@ -279,7 +279,7 @@ def fault_run(network: str, image: str, case: int, fault: str) -> dict[str, str]
 
 def finish_logs() -> None:
     while FOLLOWED:
-        container, follower, kept = FOLLOWED.pop()
+        container, follower, kept = FOLLOWED[-1]
         try:
             try:
                 subprocess.run(["docker", "kill", container], check=False, capture_output=True, timeout=DRAIN_SECONDS)
@@ -290,10 +290,16 @@ def finish_logs() -> None:
                 print("the kept message server log may miss its last lines", file=sys.stderr)
             from hooks.secrets import redact
 
-            kept.write_text(redact(redact(kept.read_text(), mode="strict"), mode="memory"))
+            redacted = kept.with_suffix(".redacted")
+            redacted.write_text(redact(redact(kept.read_text(), mode="strict"), mode="memory"))
+            redacted.replace(kept)
         except Exception:
-            kept.unlink(missing_ok=True)
+            try:
+                kept.unlink(missing_ok=True)
+            except OSError:
+                kept.write_bytes(b"")
             print("message server log removed: could not safely retain its contents", file=sys.stderr)
+        FOLLOWED.pop()
 
 
 def cleanup_resources(name: str) -> None:
