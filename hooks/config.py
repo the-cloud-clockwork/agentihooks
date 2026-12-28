@@ -732,6 +732,11 @@ def hook_collector(environ) -> tuple[str, str]:
     return endpoint, protocol
 
 
+SAMPLING_BASE_URL = os.environ.get("AGENTIHOOKS_SAMPLING_BASE_URL", "")
+SAMPLING_API_KEY_ENV = os.environ.get("AGENTIHOOKS_SAMPLING_API_KEY_ENV", "")
+SAMPLING_MODEL = os.environ.get("AGENTIHOOKS_SAMPLING_MODEL", "")
+
+
 OTEL_LANGFUSE_ENDPOINT, OTEL_LANGFUSE_HOST_HEADER = langfuse_route(os.environ)
 OTEL_LANGFUSE_PUBLIC_KEY = os.getenv("OTEL_LANGFUSE_PUBLIC_KEY", "") or os.getenv("LANGFUSE_PUBLIC_KEY", "")
 OTEL_LANGFUSE_SECRET_KEY = os.getenv("OTEL_LANGFUSE_SECRET_KEY", "") or os.getenv("LANGFUSE_SECRET_KEY", "")
