@@ -186,6 +186,13 @@ def test_a_reader_is_recorded_once_on_the_ledger_task_under_a_guard_on_the_reade
     ]
 
 
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_recording_a_reader_reports_only_a_new_record() -> None:
+    ledger = ReviewLedger()
+    assert review_rounds.record_reader("sw", "t1", "spec-reader", ledger, ME) is True
+    assert review_rounds.record_reader("sw", "t1", "spec-reader", ledger, ME) is False
+
+
 class Racing(ReviewLedger):
     """A ledger where another writer lands a reader between this writer's read and each of its first writes."""
 
@@ -233,6 +240,30 @@ def test_a_reader_the_guard_keeps_refusing_is_refused_after_five_writes():
     assert str(refused.value) == "reader spec-reader not recorded on task t1: its review readers changed under 5 writes"
     assert "spec-reader" not in ledger.rows["t1"]["review_readers"]
     assert len(ledger.writes) == 5
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_removing_a_reader_keeps_racing_readers_and_removes_it_once() -> None:
+    ledger = Racing(races=1)
+    ledger.rows["t1"]["review_readers"] = ["spec-reader", "standards-reader"]
+    review_rounds.remove_reader("sw", "t1", "spec-reader", ledger, ME)
+    assert ledger.rows["t1"]["review_readers"] == ["other-0", "standards-reader"]
+    assert [write["if_match"] for write in ledger.writes] == [
+        {"review_readers": ["spec-reader", "standards-reader"]},
+        {"review_readers": ["other-0", "spec-reader", "standards-reader"]},
+    ]
+    review_rounds.remove_reader("sw", "t1", "spec-reader", ledger, ME)
+    assert len(ledger.writes) == 2
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_a_reader_removal_the_guard_refuses_stops_after_five_writes() -> None:
+    ledger = Racing(races=review_rounds.WRITES)
+    ledger.rows["t1"]["review_readers"] = ["spec-reader"]
+    with pytest.raises(SwarmError, match="not removed from task t1"):
+        review_rounds.remove_reader("sw", "t1", "spec-reader", ledger, ME)
+    assert len(ledger.writes) == review_rounds.WRITES
+    assert "spec-reader" in ledger.rows["t1"]["review_readers"]
 
 
 class RacingRounds(ReviewLedger):
