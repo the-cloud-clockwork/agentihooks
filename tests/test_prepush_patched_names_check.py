@@ -20,3 +20,5 @@ def test_the_registered_check_fails_once_the_step_is_gone_or_refuses_none_or_any
         assert not check()
     with patch.object(ci_patched_names, "_home", return_value="scripts.gates.tool"):
         assert not check()
+    with patch.object(ci_patched_names, "_rows", return_value=iter(())):
+        assert not check()

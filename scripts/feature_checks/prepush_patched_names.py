@@ -1,5 +1,6 @@
-"""Live check that the push check refuses a push that renames a function a test still patches by its name in text, by
-test and name, and passes the push when the test patches that name in another module of the same name."""
+"""Live check that the push check refuses a push that renames a function a test still patches by its name in text or
+by one a loop builds, by test and name, and passes the push when the test patches that name in another module of the
+same name."""
 
 import subprocess
 from contextlib import chdir, redirect_stdout
@@ -18,8 +19,12 @@ PATCHED = (
     'from scripts.gates import tool\n\n\ndef test_probe(monkeypatch):\n    monkeypatch.setattr(tool, "_helper", 1)\n'
 )
 ELSEWHERE = PATCHED.replace("gates", "other") + "\n\ndef test_both():\n    from scripts.gates import tool\n"
+LOOPED = (
+    'def test_probe(monkeypatch):\n    for area, name in (("gates", "_helper"), ("other", "main")):\n'
+    '        monkeypatch.setattr(f"scripts.{area}.tool.{name}", 1)\n'
+)
 COUNTED = "patched names: {} errors in 1 changed modules\n"
-NAMED = f"::error::{TEST}:5 test_probe patches _helper of scripts.gates.tool, "
+NAMED = f"::error::{TEST}:{{}} test_probe patches _helper of scripts.gates.tool, "
 
 
 def _push(root: Path, files: dict[str, str]) -> None:
@@ -51,8 +56,10 @@ def verdict(test: str) -> tuple[int, str] | None:
 
 
 def refuses() -> bool:
-    """Whether the push is refused by test, line and name, and passes when the test patches the other module."""
-    refused, passed = verdict(PATCHED), verdict(ELSEWHERE)
-    if refused is None or refused[0] != 1 or not refused[1].startswith(COUNTED.format(1) + NAMED):
-        return False
-    return passed == (0, COUNTED.format(0))
+    """Whether the push is refused by test, line and name, also when a loop over text builds the name, and passes when the
+    test patches the other module."""
+    for line, test in ((5, PATCHED), (3, LOOPED)):
+        refused = verdict(test)
+        if refused is None or refused[0] != 1 or not refused[1].startswith(COUNTED.format(1) + NAMED.format(line)):
+            return False
+    return verdict(ELSEWHERE) == (0, COUNTED.format(0))
