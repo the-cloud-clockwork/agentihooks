@@ -953,18 +953,6 @@ jobs:
           key: ${{ steps.day.outputs.key }}-counts-v1-${{ github.event.inputs.head || github.sha }}
           restore-keys: ${{ steps.day.outputs.key }}-counts-v1-
 
-      - &count-token
-        name: Mint the token that reads the dev count record
-        id: app-token
-        if: github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository)
-        uses: actions/create-github-app-token@v3.2.0
-        with:
-          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
-          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-          repositories: ${{ github.event.repository.name }}
-          permission-actions: read
-          permission-pull-requests: read
-
       - name: Install what only the base still needs
         run: bash .github/scripts/base-only-deps.sh "$RUNNER_TEMP/base/.github/test-requirements.lock" .github/test-requirements.lock uv pip install --python "$HOME/venv/bin/python"
 
@@ -1029,7 +1017,16 @@ jobs:
       - *install
       - *use-venv
 
-      - *count-token
+      - name: Mint the token that reads the dev count record
+        id: app-token
+        if: github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository)
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: read
+          permission-pull-requests: read
 
       # The protected grader plans, so a queued change cannot widen what it reuses.
       - name: Plan the tests whose inputs did not change
