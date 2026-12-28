@@ -9693,10 +9693,21 @@ name. It is refused, before it reads a ledger, when the proof has to bring its o
 does this only when every swarm of its store is such a proof; a store that also holds a real swarm, or a proof on the
 live ledger, ticks on the live one.
 
-`agentihooks swarm <id> start`, `pause`, `stop` and `restore` of a proof swarm take that same folder before they read or
-write a ledger, and are refused, with nothing changed, when the proof names none: set the `LEDGER_DIR` the proof was
-made with. A `restore` of a proof its store lost reads from the snapshot which kind of proof it is. What `start` and
-`stop` do for the whole computer, its services and seat crons, keeps the settings of the shell.
+Every `agentihooks swarm <id> <command>` typed for a proof swarm takes that same folder before it reads or writes a
+ledger, `close`, `reopen`, `set`, `snapshot` and `status` included, and is refused, with nothing changed, when the proof
+names none: set the `LEDGER_DIR` the proof was made with. A new command needs no entry anywhere to be covered. Three are
+left out by name:
+
+| Command | Why |
+|---|---|
+| `tick` | It makes the same choice itself |
+| `remove` | It opens no ledger, and it also clears a proof that a restore left half written |
+| `proof-control` | It works as the engineer of the parent swarm, on a proof of the controller |
+
+A `restore`, `reopen`, `take-master` or `master up` of a proof its store lost reads from the snapshot which kind of proof
+it is; `create` reads it from the ledger folder in force. The operator stays the operator on a proof: the process keeps
+the swarm the command was typed from in `AGENTIHOOKS_PROOF_CALLER_SWARM`, which nobody sets by hand. What a command does
+for the whole computer, its services and seat crons, keeps the settings of the shell.
 
 ## Talking to the swarm
 

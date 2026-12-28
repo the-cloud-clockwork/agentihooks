@@ -1,7 +1,7 @@
 """Live check that the installed tick, start, pause, stop, restore, close, reopen, set and snapshot commands work on the
 ledger folder of their proof swarm while the env files and the shell name the live ledger, that a real swarm keeps the
-live one, and that a proof naming no folder is refused. It opens no ledger and runs no pass: it reads the settings in force when a pass would begin,
-on a throwaway home with made up addresses."""
+live one, and that a proof naming no folder is refused. It opens no ledger and runs no pass: it reads the settings in
+force when a pass would begin, on a throwaway home with made up addresses."""
 
 import os
 import sys

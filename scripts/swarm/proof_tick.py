@@ -1,5 +1,7 @@
-"""Which ledger a tick, a start, a pause, a stop or a restore typed by hand works on: for a proof swarm the ledger folder
-of the proof, by the choice a session of that proof gets; for every other swarm the live one."""
+"""Which ledger a tick or a command typed by hand works on: for a proof swarm the ledger folder of the proof, by the choice
+a session of that proof gets; for every other swarm the live one. Three commands are left out: a tick settles itself, a
+removal opens no ledger and also clears a swarm with no config, and the control of a proof works as the engineer of the
+parent swarm."""
 
 import argparse
 import os
@@ -10,8 +12,10 @@ from scripts import operator_env, proof_own_ledger
 from scripts.swarm import naming, restore_parts, snapshot
 from scripts.swarm.runtime import proof_ledger
 from scripts.swarm.store import RedisStore, SwarmError
+from scripts.swarm_ledger import ledger_creator
 
-COMMANDS = frozenset({"start", "pause", "stop", "restore"})
+LEFT_OUT = frozenset({"tick", "remove", "proof-control"})
+BRING_BACK = frozenset({"restore", "reopen", "take-master", "master"})
 
 
 def settle(store: RedisStore, slugs: Sequence[str]) -> None:
@@ -25,6 +29,7 @@ def settle(store: RedisStore, slugs: Sequence[str]) -> None:
 
 
 def _take(slug: str) -> None:
+    caller = os.environ.get(proof_own_ledger.CALLER, os.environ.get("AGENTIHOOKS_SWARM", ""))
     files = operator_env.values(os.environ)
     filled = {name for name in proof_own_ledger.KEPT if name in files and files[name] == os.environ.get(name)}
     named = {name: value for name, value in os.environ.items() if name not in filled}
@@ -34,21 +39,24 @@ def _take(slug: str) -> None:
         raise SwarmError(str(reason)) from None
     for name in proof_own_ledger.NAMES - set(chosen):
         os.environ.pop(name, None)
-    os.environ.update(chosen)
+    os.environ.update({**chosen, proof_own_ledger.CALLER: caller})
 
 
 def begin(store: RedisStore, args: argparse.Namespace) -> dict[str, str] | None:
-    """Settle the ledger of a command that starts, pauses, stops or restores a proof, before it reads any. The answer is
-    the environment of the shell, for ``outside``."""
-    if args.command not in COMMANDS or not naming.PROOF_RE.fullmatch(args.slug):
+    """Settle the ledger of a command typed for a proof, before it reads any. The answer is the environment of the
+    shell, for ``outside``."""
+    if args.command in LEFT_OUT or not naming.PROOF_RE.fullmatch(args.slug):
         return None
     shell = dict(os.environ)
     if store.redis.exists(store.key(args.slug, "config")):
         settle(store, [args.slug])
-    elif args.command != "restore":
+    elif args.command == "create":
+        if not ledger_creator.shared(os.environ):
+            _take(args.slug)
+    elif args.command not in BRING_BACK:
         restore_parts.check(store, args.slug)
         raise SwarmError(f"no swarm {args.slug}")
-    elif _saved_own(store, args.slug, args.source):
+    elif _saved_own(store, args.slug, vars(args).get("source", "")):
         _take(args.slug)
     return shell
 

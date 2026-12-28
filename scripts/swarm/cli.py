@@ -1171,7 +1171,7 @@ def cmd_close(store: RedisStore, args: argparse.Namespace) -> None:
     ledger.summarize(args.slug, args.note, by)
     path = snapshot.take(store, args.slug, now_ms())
     store.update(args.slug, state="stopping")
-    seat_crons.on_stop(args.slug)
+    proof_tick.outside(args, seat_crons.on_stop, args.slug)
     agents = store.agents(args.slug)
     left = _retire_each(store, args.slug, runtime, [a for a in agents if a.lane != MASTER])
     for row in ledger.tasks(args.slug):
@@ -1221,7 +1221,7 @@ def cmd_take_master(store: RedisStore, args: argparse.Namespace) -> None:
     record, transfer = take_master.take(store, args.slug, Who.from_env().name, runtime, now_ms(), args.replace, admit)
     if store.config(args.slug).state in ("stopped", "stopping"):
         store.update(args.slug, state="running")
-        timer.ensure(timer.entry_point())
+        proof_tick.outside(args, timer.ensure, timer.entry_point())
     config = store.config(args.slug)
     task = {
         "id": MASTER,
@@ -1259,7 +1259,7 @@ def cmd_master(store: RedisStore, args: argparse.Namespace) -> None:
         ledger.reopen(args.slug, launched.master)
     if store.config(args.slug).state in ("stopped", "stopping"):
         store.update(args.slug, state="paused")
-        timer.ensure(timer.entry_point())
+        proof_tick.outside(args, timer.ensure, timer.entry_point())
     print(json.dumps(asdict(launched)))
 
 
