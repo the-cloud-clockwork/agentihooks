@@ -2,10 +2,15 @@
   "id": "master-login-stop-told",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-dead-spare-login-told",
-  "behaviour": "A renewal of a stored claude ai login that ends in a captcha, a signed out browser or a browser holding another account is told once for that login: one login mail to the operator, a statement with the slot, its account, how many other logins have room and the one command that signs it in, and one inbox item to the front door seat of each open swarm, or to the next live master while that seat is empty, and one to a running expert whose mission is the logins. The process of the clock and a renewal an agent asked for tell at their end, the hourly check tells what is left. A timeout, a running try or a login never tried tells nobody, a later try hides no stop, and only a new sign in ends it. The login in use with under a day of room at the rate of its last six hours, while no login of any machine has room, gives one mail and item that start with Critical, once until another login has room. A send that failed is tried again, two machines send one mail, a silent store fails no check. agentihooks progress-email logins prints one line with the good, renewed and stopped logins, also when all are good.",
+  "behaviour": "A renewal of a stored claude ai login that ends in a captcha, a signed out browser or a browser holding another account is told once for that login: one inbox item to the front door seat of each open swarm, a statement with the slot, its account, how many other logins have room and the one command that signs it in, or to the next live master while that seat is empty, and one to a running expert whose mission is the logins. The operator gets no mail while any master login answers. Once none answers any more he gets one login mail for that login, under a subject that says so: what broke, when the login was last signed in, that this sign in had not run out while its date is ahead, and the one command. A mail that is held back takes no claim. The process of the clock and a renewal an agent asked for tell at their end, the hourly check tells what is left. A timeout, a running try or a login never tried tells nobody, a later try hides no stop, and only a new sign in ends it. The login in use with under a day of room at the rate of its last six hours, while no login of any machine has room, gives one item that starts with Critical, once until another login has room, and no mail. A send that failed is tried again, two machines send one mail, a silent store fails no check. agentihooks progress-email logins prints one line with the good, renewed and stopped logins, also when all are good.",
   "seam": "scripts.routing.login_notices.check and line; scripts.routing.login_clock.main, scripts.routing.login_schedule.main and scripts.claude_login.renewing; agentihooks progress-email logins; the play scripts.feature_checks.login_stop_told",
   "tests": [
     "tests/routing/test_login_notices.py::test_a_renewal_only_a_person_can_finish_is_told_once_with_the_one_command",
+    "tests/routing/test_login_notices.py::test_no_mail_goes_out_while_another_master_login_works",
+    "tests/routing/test_login_notices.py::test_one_mail_goes_out_once_no_master_login_works_any_more",
+    "tests/routing/test_login_notices.py::test_the_mail_never_says_a_login_past_its_date_had_not_run_out",
+    "tests/routing/test_login_notices.py::test_a_login_stored_without_an_end_gets_no_date_in_the_mail",
+    "tests/routing/test_login_notices.py::test_the_mail_names_the_stopped_login_with_room_and_none_goes_out_with_no_stopped_one",
     "tests/routing/test_login_notices.py::test_nobody_is_told_while_a_renewal_works_or_can_still_work",
     "tests/routing/test_login_notices.py::test_a_later_try_hides_no_stop_and_a_new_sign_in_ends_it",
     "tests/routing/test_login_notices.py::test_a_login_another_machine_signed_in_is_stopped_nowhere",
@@ -29,6 +34,7 @@
     "tests/routing/test_login_notices.py::test_the_hourly_check_starts_the_clock_first_and_then_tells",
     "tests/routing/test_login_notices.py::test_both_notices_use_the_login_mail_that_exists",
     "tests/test_login_stop_told_check.py::test_the_registered_check_fails_once_a_part_of_the_notices_is_gone",
-    "tests/test_login_stop_told_check.py::test_the_registered_check_fails_when_wrong_account_is_left_out"
+    "tests/test_login_stop_told_check.py::test_the_registered_check_fails_when_wrong_account_is_left_out",
+    "tests/integration/test_master_login_notices.py::test_a_stopped_renewal_mails_only_once_no_login_is_left_and_a_saved_one_ends_it"
   ]
 }
