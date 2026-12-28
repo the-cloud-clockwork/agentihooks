@@ -208,14 +208,18 @@ def test_record_failure_names_the_gh_error_text():
     assert plan.record_failure(garbled) == "CalledProcessError: gh: bad � byte"
 
 
-def test_every_test_selection_passes_the_planner_contracts_on_this_tree():
+def test_every_test_selection_holds_only_test_modules_and_each_one_a_source_selects():
     root = Path(__file__).resolve().parent.parent
     everything = plan.every_test(root)
     assert set(everything) >= {
         path for source in ("scripts/ci_mutation/plan.py",) for path in plan.select_tests(root, Path(source))
     }
     assert all(Path(path).name.startswith("test_") for path in everything)
-    plan.validate_tests(root, everything)
+
+
+def test_every_test_selection_passes_the_planner_contracts_on_this_tree():
+    root = Path(__file__).resolve().parent.parent
+    plan.validate_tests(root, plan.every_test(root))
 
 
 def test_refine_grades_the_planned_selection_without_selecting_again(tmp_path, monkeypatch):
