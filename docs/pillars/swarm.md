@@ -4946,7 +4946,9 @@ waits for no fresh session check, and a reopen clears the claim and the judge an
 ledger's reason and two commands to run: the message to the front door master seat, with the claim, the link and the
 exact comment to write on the task, and the wait on that reply. The same `done` then closes the task. It refuses a
 `--pr` or `--commit`. A recorded pull request that is open has to be closed first; a merged one, or a recorded commit,
-means a change landed, so the task closes with its fix. No flag names the judge. An unproven cause is not refuted: it
+means a change landed, so the task closes with its fix. That refusal beside a landing is a registered hold,
+`done_gate.refuted_landing`: it leaves after 48 hours unless fewer refuted closes were reopened than in the 48 hours
+before. No flag names the judge. An unproven cause is not refuted: it
 closes with `--filed` and a proposed follow up, or the task blocks.
 
 The ledger also accepts kind `review`, paired exclusively with lane `review`. Supply both when adding a
