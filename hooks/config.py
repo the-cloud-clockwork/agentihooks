@@ -614,8 +614,12 @@ def _manifesto_front(text: str) -> tuple[dict, str]:
     return (data, text[match.end() :].lstrip("\n")) if isinstance(data, dict) else ({}, text)
 
 
-def manifesto_body(path: str | Path) -> str:
-    return _manifesto_front(Path(path).read_text(encoding="utf-8"))[1]
+def manifesto_body(path: str | Path | None = None, *, text: str | None = None) -> str:
+    if text is None:
+        if path is None:
+            raise TypeError("manifesto_body requires a path or text")
+        text = Path(path).read_text(encoding="utf-8")
+    return _manifesto_front(text)[1]
 
 
 def manifesto_roles(path: str | Path) -> list[str] | None:

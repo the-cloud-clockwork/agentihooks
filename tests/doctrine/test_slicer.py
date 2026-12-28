@@ -33,6 +33,15 @@ def test_sections_recognize_both_heading_styles_and_strip_front_matter() -> None
 
 
 @pytest.mark.feature("doctrine-numbered-slicer")
+def test_manifesto_body_accepts_raw_text_and_paths_identically() -> None:
+    text = FIXTURE.read_text()
+    assert config.manifesto_body(text=text) == config.manifesto_body(FIXTURE)
+    assert config.manifesto_body(text="## 1 Heading\nBody\n") == "## 1 Heading\nBody\n"
+    with pytest.raises(TypeError):
+        config.manifesto_body()
+
+
+@pytest.mark.feature("doctrine-numbered-slicer")
 def test_slice_depth_selects_numeric_children_at_either_heading_level() -> None:
     slicer = import_module("hooks.doctrine.slicer")
     text = FIXTURE.read_text()

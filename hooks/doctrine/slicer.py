@@ -1,9 +1,9 @@
 import re
 from dataclasses import dataclass
 
-from hooks.config import _manifesto_front
+from hooks import config
 
-NUMBERED = re.compile(r"^(?:##|###) (\d+(?:\.\d+)*)\.?[ \t]+(.+?)\s*$")
+NUMBERED = re.compile(r"^(?:##|###) (\d+(?:\.\d+)*)\.?[ \t]+(.+)")
 FENCE = re.compile(r"(```|~~~)")
 
 
@@ -15,7 +15,7 @@ class Section:
 
 
 def sections(text: str) -> list[Section]:
-    body = _manifesto_front(text)[1]
+    body = config.manifesto_body(text=text)
     cuts: list[tuple[int, re.Match[str]]] = []
     offset, fenced = 0, False
     for line in body.splitlines(keepends=True):
@@ -25,7 +25,7 @@ def sections(text: str) -> list[Section]:
             cuts.append((offset, match))
         offset += len(line)
     ends = [*(offset for offset, _ in cuts[1:]), len(body)]
-    return [Section(match.group(1), match.group(2), body[start:end]) for (start, match), end in zip(cuts, ends)]
+    return [Section(match.group(1), match.group(2).strip(), body[start:end]) for (start, match), end in zip(cuts, ends)]
 
 
 def slice(text: str, number: str, depth: int | None = None) -> str:
