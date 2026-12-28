@@ -54,7 +54,7 @@ def _workflow(name: str) -> dict:
 
 
 def _jobs() -> dict:
-    return {**_workflow("test.yml")["jobs"], **mutation_run.jobs()}
+    return {**_workflow("test.yml")["jobs"], **_workflow("lab-sandbox.yml")["jobs"], **mutation_run.jobs()}
 
 
 def _all_jobs():
