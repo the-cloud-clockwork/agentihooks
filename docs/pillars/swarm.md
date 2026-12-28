@@ -8811,9 +8811,12 @@ hold back the others and is tried again in the next pass; an outage of the ledge
 tick reads the ledger events since its own `priority-cursor`. Each comment,
 comment edit, answer or chat line by the operator or an agent on an item that carries a priority (a chat line
 counts for an item whose id it names) asks the classifier one yes or no question, with purpose
-`priority-resolve`: does this write resolve what the priority asks. A yes clears the priority, marks a follow up
-done, records an operator comment on a question as its answer and comments the classifier's verdict on the item.
-A no, or no classifier answer, leaves it. A priority that waits on an operator decision (a question, a task
+`priority-resolve`: does this write resolve what the priority asks. A yes clears the priority, and once the ledger
+cleared it comments the classifier's verdict on the item, marks a follow up done and records an operator comment on a
+question as its answer. When the ledger refuses that clear, no comment is posted: the refusal and its reason go to
+the tick's stderr, and the clear is kept in the hash `priority-refused` of the swarm and sent again on the next pass
+without asking the classifier. It is forgotten once the priority is gone, was raised again after the write or became
+an operator decision that the write does not count for. A no, or no classifier answer, leaves it. A priority that waits on an operator decision (a question, a task
 awaiting merge approval, a follow up flagged for the operator, a plan escalated to him) counts only the operator's
 writes, a master `relay` carrying his verified words among them: an agent's comment, answer or chat line on it is
 never judged, even one that asks him for the decision. Every automatic clear is a `priority cleared` event by `swarm` with a

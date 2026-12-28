@@ -584,6 +584,15 @@ class LedgerClient:
                 refused.update(named)
         return refused
 
+    def comment_cleared(self, slug: str, item: str, text: str, reason: str) -> None:
+        """Comment as the swarm on a blocked task whose priority was cleared, and clear in the same write the ask that
+        comment becomes, so the priority does not come back."""
+        comment = _op("add", "swarm", thread=f"{item}/comments", text=notice_text.plain(text, "comment"))
+        try:
+            self._call(slug, [comment, _op("priority_clear", "swarm", target=item, reason=reason)])
+        except LedgerRefused as exc:
+            print(f"swarm notice on {item} not settled, the ledger refused it: {exc}", file=sys.stderr)
+
     def comment_item(self, slug, item, text):
         self._write(slug, _op("add", "swarm", thread=f"{item}/comments", text=text))
 
