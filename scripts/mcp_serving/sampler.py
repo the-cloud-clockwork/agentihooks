@@ -124,12 +124,7 @@ async def borrow_caller_model(prompt: str, system: str = "", max_tokens: int = T
                 raise ToolError(REFUSED)
             return answer.content.text
         return InputRequiredResult(input_requests={INPUT_KEY: request}, request_state=state)
-    if not session.can_send_request:
-        raise ToolError(REFUSED)
-    answer = await session.send_request(request, CreateMessageResult)
-    if not isinstance(answer.content, TextContent):
-        raise ToolError(REFUSED)
-    return answer.content.text
+    raise ToolError(REFUSED)
 
 
 @dataclass(frozen=True)
@@ -145,11 +140,13 @@ class CallerSampler:
 
 
 def configured(environ: Mapping[str, str]) -> Sampler:
+    from hooks.config import sampling_settings
+
     kind = environ.get(PREFIX, "").strip().lower()
     if kind == BORROW:
         return CallerSampler()
     keys = ("BASE_URL", "MODEL", "API_KEY_ENV")
-    values = tuple(environ.get(f"AGENTIHOOKS_SAMPLING_{name}", "").strip() for name in keys)
+    values = sampling_settings(environ)
     modern = any(values)
     url, model, key_variable = values if modern else (environ.get(f"{PREFIX}_{name}", "").strip() for name in NAMED)
     if (modern or kind == GATEWAY) and url and model and environ.get(key_variable):
