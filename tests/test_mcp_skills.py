@@ -4,8 +4,9 @@ import hashlib
 import json
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+import mcp.types as mt
 import pytest
 from fastmcp import Client, FastMCP
 from fastmcp.utilities.skills import sync_skills
@@ -58,14 +59,19 @@ async def test_dev_cycle_resource_equals_the_bundle_file(home: Path, bundle: Pat
     async with caller(build_server(["doctrine", "disclosure"]), home) as client:
         resource = await client.read_resource("skill://dev-cycle/SKILL.md")
         listed = {str(row.uri): row for row in await client.list_resources()}
-    assert resource[0].text.encode() == (bundle / ".claude/skills/dev-cycle/SKILL.md").read_bytes()
+    assert (
+        cast(mt.TextResourceContents, resource[0]).text.encode()
+        == (bundle / ".claude/skills/dev-cycle/SKILL.md").read_bytes()
+    )
     assert "skill" in tags(listed["skill://dev-cycle/SKILL.md"])
 
 
 @pytest.mark.feature("mcp-skills-contract")
 async def test_manifest_hashes_equal_sha256(home: Path, bundle: Path) -> None:
     async with caller(build_server(["doctrine", "disclosure"]), home) as client:
-        manifest = json.loads((await client.read_resource("skill://dev-cycle/_manifest"))[0].text)
+        manifest = json.loads(
+            cast(mt.TextResourceContents, (await client.read_resource("skill://dev-cycle/_manifest"))[0]).text
+        )
         listed = {str(row.uri): row for row in await client.list_resources()}
     folder = bundle / ".claude/skills/dev-cycle"
     assert {row["path"] for row in manifest["files"]} == {"SKILL.md", "references/proof.md"}
@@ -109,7 +115,7 @@ async def test_layer_provider_uses_bundle_then_package_and_does_not_reload(
     async with Client(server) as client:
         body = await client.read_resource("skill://dev-cycle/SKILL.md")
         listed = {str(row.uri): row for row in await client.list_resources()}
-    assert body[0].text == (bundle / ".claude/skills/dev-cycle/SKILL.md").read_text()
+    assert cast(mt.TextResourceContents, body[0]).text == (bundle / ".claude/skills/dev-cycle/SKILL.md").read_text()
     assert "skill://package-only/SKILL.md" in listed
     assert "skill://late/SKILL.md" not in listed
     assert all("skill" in tags(row) for row in listed.values())
