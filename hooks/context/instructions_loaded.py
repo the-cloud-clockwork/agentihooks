@@ -1,19 +1,14 @@
-"""Accounting of the instruction files Claude Code reads into a session after its start.
-
-Each load is one row of the injection trace. The load at the start is measured by `agentihooks profile measure --static`,
-and the matcher of the base settings leaves it out, because every file starts one hook process.
-"""
-
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from hooks.context import injection_trace
 
 LAYER = "instructions"
-START = "session_start"
 
 
 def _characters(path: Path) -> int | None:
@@ -23,15 +18,26 @@ def _characters(path: Path) -> int | None:
         return None
 
 
+def log_path() -> Path:
+    from hooks import config
+
+    return Path(config.AGENTIHOOKS_HOME) / "logs" / "instructions.jsonl"
+
+
 def record(payload: Mapping[str, Any]) -> None:
-    """Add one loaded file to the session's trace: where it is, why it was loaded and its size."""
     file, reason = str(payload.get("file_path") or ""), str(payload.get("load_reason") or "")
-    if not file or reason == START:
+    session = str(payload.get("session_id") or "")
+    if not file or not session:
         return
     size = _characters(Path(file))
     locator = {"path": file, "reason": reason, "characters": size}
     kind = str(payload.get("memory_type") or "unknown")
-    injection_trace.record(str(payload.get("session_id") or ""), LAYER, file, f"{kind} loaded by {reason}", locator)
+    injection_trace.record(session, LAYER, file, f"{kind} loaded by {reason}", locator)
+    row = {"session": session, "reason": reason, "path": file, "chars": size, "at": datetime.now(UTC).isoformat()}
+    path = log_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as output:
+        output.write(json.dumps(row) + "\n")
 
 
 def totals(session_id: str) -> dict[str, tuple[int, int]]:

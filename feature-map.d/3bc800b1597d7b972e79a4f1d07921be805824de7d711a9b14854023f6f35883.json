@@ -16,8 +16,8 @@
     "tests/profiles/test_injections.py::test_the_command_adds_the_instruction_files_of_the_session",
     "tests/profiles/test_injections.py::test_a_missing_transcript_is_an_error",
     "tests/context/test_instructions_loaded.py::test_loads_are_counted_by_reason_with_their_characters",
-    "tests/context/test_instructions_loaded.py::test_the_start_load_is_left_to_the_static_measure",
+    "tests/context/test_instructions_loaded.py::test_the_start_load_is_recorded",
     "tests/context/test_instructions_loaded.py::test_a_file_that_cannot_be_read_is_counted_without_characters",
-    "tests/context/test_instructions_loaded.py::test_the_base_settings_wire_every_reason_but_the_start"
+    "tests/context/test_instructions_loaded.py::test_the_base_settings_wire_every_reason"
   ]
 }
