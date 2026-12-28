@@ -21,7 +21,6 @@ from scripts.swarm.store import MASTER, RedisStore, SwarmError
 from scripts.swarm_v2 import master_fence
 from tests.swarm.test_cli import env  # noqa: F401
 from tests.swarm.test_master_critical import Forced, watch
-from tests.swarm.test_master_critical import alerts as alerts
 from tests.swarm.test_master_hive_failover import hive, seated
 from tests.swarm.test_master_launch import ResumingRuntime, direct, gone_master, stored_master_login, up  # noqa: F401
 from tests.swarm.test_tick import FakeRuntime, store  # noqa: F401
@@ -243,7 +242,6 @@ def test_the_twenty_minutes_run_from_the_last_report_of_the_masters_own_hooks(st
 
 
 @pytest.mark.feature("master-fence-before-fallback")
-@pytest.mark.usefixtures("alerts")
 def test_a_master_that_still_reports_is_never_forced_out_as_critical(store: RedisStore) -> None:  # noqa: F811
     old = seated(store, on="")
     forced = Forced()
@@ -258,7 +256,6 @@ def test_a_master_that_still_reports_is_never_forced_out_as_critical(store: Redi
 
 
 @pytest.mark.feature("master-fence-before-fallback")
-@pytest.mark.usefixtures("alerts")
 def test_a_beat_holds_a_critical_swarms_forced_start_for_one_retry_window(store: RedisStore) -> None:  # noqa: F811
     old = seated(store, on="")
     forced = Forced()

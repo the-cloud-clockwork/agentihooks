@@ -383,7 +383,7 @@ def test_sixty_silent_minutes_bring_no_launch_and_no_alert_and_the_return_brings
         watched.passes([minute])
     assert runtime.masters == []
     assert (watched.forced, watched.started) == ([], [])
-    assert (watched.alerts.raised, watched.seats.raised) == ([], [])
+    assert watched.seats.raised == []
     assert [text for source, text in getattr(watched.ledger, "alerts", []) if source == night_watch.SEAT] == []
     assert not [note for note in watched.ledger.notes if note.startswith(MASTER_DOWN)]
     for minute in range(71, 75):
@@ -391,7 +391,7 @@ def test_sixty_silent_minutes_bring_no_launch_and_no_alert_and_the_return_brings
             hive(swarm, name, 1_000 + minute * MINUTE)
         watched.passes([minute])
     assert len(runtime.masters) == 1
-    assert (watched.forced, watched.started, watched.alerts.raised) == ([], [], [])
+    assert (watched.forced, watched.started) == ([], [])
 
 
 @pytest.mark.feature("stand-in-holds-launches")

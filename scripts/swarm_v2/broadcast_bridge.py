@@ -9,6 +9,8 @@ from pathlib import Path
 GRANT_FILE = "AGENTIHOOKS_LAUNCH_GRANT_FILE"
 GRANT_NAME = "launch-grant"
 API_URL = "AGENTIHOOKS_SWARM_API_URL"
+JSON_HEADERS = {"Content-Type": "application/json"}
+AUTHORIZATION = "Authorization"
 
 
 def grant_path(attempt: Path) -> Path:
