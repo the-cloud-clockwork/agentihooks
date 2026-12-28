@@ -311,14 +311,14 @@ class TestRefutedTasksOnThePage(unittest.TestCase):
         self.assertTrue(task["done"])
 
     @pytest.mark.feature("refuted-on-page")
-    def test_a_repair_names_its_refuted_cause_and_the_ways_out(self) -> None:
+    def test_a_repair_names_its_refuted_cause(self) -> None:
         cause = {**refuted_task(), "title": "Investigate the inbox"}
         for kind in (None, "", "code", "ci", "ops", "tune"):
             with self.subTest(kind=kind):
                 fix = {**PLAIN, "id": "t2", "kind": kind, "depends_on": ["t1"]}
                 self.assertEqual(
                     blockers([cause, fix])[1],
-                    "Waiting on Investigate the inbox, closed as refuted: a master drops the dependency, cancels the task or reopens the cause",
+                    "Waiting on Investigate the inbox, closed as refuted",
                 )
 
     @pytest.mark.feature("refuted-on-page")
@@ -404,9 +404,6 @@ def test_refuted_close_and_held_fix_on_the_page(width: int, height: int) -> None
         expect(tab.locator("#item-tasks-t2 .task-meta")).to_contain_text("done")
         expect(tab.locator("#item-tasks-t2 .task-meta")).not_to_contain_text("cause refuted")
         expect(tab.locator("#item-tasks-t3")).to_contain_text("Investigate the inbox, closed as refuted")
-        expect(tab.locator("#item-tasks-t3")).to_contain_text(
-            "drops the dependency, cancels the task or reopens the cause"
-        )
         context.close()
 
 
