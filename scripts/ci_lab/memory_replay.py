@@ -16,7 +16,7 @@ from typing import Any
 from scripts import dep_manifest
 from scripts.ci_lab import expand_tests, manifest_cache, manifests, memory_trace, mutation_build, pass_times, scheduler
 from scripts.ci_lab.digests import Toolchain
-from scripts.ci_lab.grade_hash import StoredGrade, grade_fields
+from scripts.ci_lab.grade_hash import grade_fields
 from scripts.ci_lab.grade_state import Flags, Slot, State
 from scripts.ci_lab.units import Priority
 from scripts.swarm_ledger.repository import heap
@@ -142,7 +142,7 @@ def replay(
     return _report("encoded", started, counts)
 
 
-def _queue_document(count: int, tier: Priority) -> StoredGrade:
+def _queue_document(count: int, tier: Priority) -> dict[str, str]:
     name = tier.name.lower()
     slots = {
         f"{number:064x}": Slot(
