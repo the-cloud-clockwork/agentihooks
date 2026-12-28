@@ -930,6 +930,27 @@ def test_the_changed_check_refuses_an_added_entry_with_the_verdict_of_the_full_v
 
 
 @pytest.mark.feature("prepush-changed-map-entries")
+def test_the_changed_check_refuses_a_feature_rule_an_entry_lists_and_none_owns(
+    mapped_repo: tuple[Path, Path, dict], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, path, entry = mapped_repo
+    (root / ".semgrep/features/more.yml").write_text("rules:\n  - id: feature-more\n  - id: feature-unnamed\n")
+    listing = {**entry, "rules": ["feature-login", "feature-more"]}
+    _rewrite(path, listing)
+
+    with pytest.raises(ValueError, match=re.escape("unmapped rule: ['feature-more']")):
+        _check_changed(root, tmp_path / "absent", monkeypatch)
+
+    (root / "tests/test_more.py").write_text((root / "tests/test_login.py").read_text().replace('"login"', '"more"'))
+    _rewrite(
+        path,
+        listing,
+        {**entry, "id": "more", "semgrep_rule": "feature-more", "behaviour_test": "tests/test_more.py::test_shared"},
+    )
+    _check_changed(root, tmp_path / "absent", monkeypatch)
+
+
+@pytest.mark.feature("prepush-changed-map-entries")
 def test_the_changed_check_passes_a_sound_entry_and_reads_only_the_test_files_it_names(
     mapped_repo: tuple[Path, Path, dict],
     tmp_path: Path,

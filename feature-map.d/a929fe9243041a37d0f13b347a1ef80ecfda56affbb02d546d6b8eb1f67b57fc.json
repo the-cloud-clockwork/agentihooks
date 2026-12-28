@@ -2,7 +2,7 @@
   "id": "prepush-fresh-checks-proof",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-fresh-check-proof",
-  "behaviour": "A landing whose commits change the register of fresh session checks or the code of one is told in one warning, with the command that starts it, while GitHub holds no green proofs run of its branch, with the same change to those files, that ran the whole test of all registered checks. A missing, red, stale or unfinished run and a GitHub that does not answer are named, and each such landing adds one row to the swarm's gate log. The landing always goes, a typed push to dev that asked nobody is logged too, and a landing that touches no check asks GitHub nothing.",
+  "behaviour": "A landing whose commits change the register of fresh session checks or the code of one is told in one warning, with the command that starts it, while GitHub holds no green proofs run of its branch, with the same change to those files, that ran the whole test of all registered checks. A missing, red, stale or unfinished run and a GitHub that does not answer are named, and each such landing adds one row to the swarm's gate log. The same holds for a hold on the claim, stop, push or close path, a tick step or its page, a locked test and a ledger task field, each with the test that reads its list, and one command names every test the landing still lacks. The landing always goes, a typed push to dev that asked nobody is logged too, and a landing that touches no check asks GitHub nothing.",
   "seam": "scripts.ci_prepush.run on a temporary git repository with GitHub's answer replaced, and hooks.context.prepush_guard.check_prepush",
   "tests": [
     "tests/test_ci_prepush_fresh_checks.py::test_a_landing_without_a_run_of_the_test_goes_with_the_one_command_and_one_log_row",
@@ -21,6 +21,11 @@
     "tests/swarm/test_landing.py::test_a_head_whose_pass_is_none_for_a_landing_is_checked_again_before_it_lands",
     "tests/context/test_prepush_guard.py::test_a_typed_push_to_dev_that_asked_nobody_about_its_fresh_checks_goes_and_is_logged",
     "tests/test_prepush_fresh_checks_check.py::test_the_check_fails_once_no_or_every_push_is_asked_and_no_or_every_landing_is_told",
-    "tests/test_prepush_fresh_checks_check.py::test_the_registered_fresh_checks_check_answers_with_the_landing_notice"
+    "tests/test_prepush_fresh_checks_check.py::test_the_registered_fresh_checks_check_answers_with_the_landing_notice",
+    "tests/test_ci_prepush_fresh_checks.py::test_a_landing_that_changes_a_list_is_told_its_test_and_goes_silent_once_it_ran_green",
+    "tests/test_ci_prepush_fresh_checks.py::test_a_landing_that_changes_two_lists_is_told_one_run_of_the_tests_it_still_lacks",
+    "tests/test_ci_prepush_fresh_checks.py::test_a_hold_is_seen_in_each_way_it_is_written",
+    "tests/test_ci_prepush_fresh_checks.py::test_an_ordinary_edit_of_a_file_that_holds_a_list_asks_nothing",
+    "tests/test_ci_prepush_fresh_checks.py::test_the_places_exist_and_hold_every_entry_the_hold_test_reads"
   ]
 }

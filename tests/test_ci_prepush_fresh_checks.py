@@ -15,6 +15,7 @@ from scripts import ci_prepush
 from scripts.ci_budget import rate_limit
 from scripts.ci_prepush import fresh_checks_proof
 from scripts.swarm import merge_queue
+from tests.swarm import hold_discovery
 from tests.test_ci_prepush import GITHUB, _commit, _git, _Runner, repo
 
 __all__ = ["repo"]
@@ -26,6 +27,11 @@ TEST = "tests/swarm/test_fresh_proof.py"
 RUNS = "https://github.com/the-cloud-clockwork/agentihooks/actions/runs"
 COMMAND = f"gh workflow run proofs.yml --ref eng/one -f proof=tests -f tests={TEST}"
 REGISTERED = "CHECKS = [\n    1,\n    2,\n]\n"
+HOLDS = "tests/swarm/test_hold_registry.py"
+TICK = "tests/test_docs_tick.py"
+LOCKED = "tests/test_locked_tests.py"
+FIELDS = "tests/swarm_ledger/test_task_state_guard.py"
+REFUSES = "def f(task):\n    raise SwarmError(task)\n"
 Row = tuple[int, str, str | None, list[str]]
 Land = Callable[[Path], str]
 
@@ -285,3 +291,99 @@ def test_a_check_of_commits_dev_already_holds_says_nothing(push: Path, capfd: py
     assert ci_prepush.run(push, "base", _Runner()) == 0
     assert "::warning::" not in capfd.readouterr().out
     assert ci_prepush.lands(push)
+
+
+def _instead(root: Path, files: dict[str, str]) -> None:
+    """Have the branch change these files alone."""
+    _git(root, "reset", "-q", "--hard", "base")
+    _commit(root, files, "another change")
+
+
+@pytest.mark.feature("prepush-fresh-checks-proof")
+@pytest.mark.parametrize(
+    ("name", "text", "test"),
+    [
+        ("scripts/swarm/publish.py", REFUSES, HOLDS),
+        ("scripts/tick/steps/reap.py", "STEP = 1\n", TICK),
+        ("docs/reference/tick-step-catalogue.md", "| reap |\n", TICK),
+        ("tests/test_secrets.py", "def test_one():\n    assert 1\n", LOCKED),
+        ("tests/LOCKED_MANIFEST.json", "{}\n", LOCKED),
+        ("scripts/swarm_ledger/ledger_tasks.py", 'UPDATABLE = (\n    "review_readers",\n)\n', FIELDS),
+    ],
+    ids=["hold", "tick step", "tick page", "locked test", "locked manifest", "task field"],
+)
+def test_a_landing_that_changes_a_list_is_told_its_test_and_goes_silent_once_it_ran_green(
+    push: Path, land: Land, monkeypatch: pytest.MonkeyPatch, name: str, text: str, test: str
+) -> None:
+    _instead(push, {name: text})
+    _github(monkeypatch, [])
+
+    said = land(push)
+
+    assert said.startswith(f"::warning::no green run of {test} on the branch")
+    assert said.endswith(f"gh workflow run proofs.yml --ref eng/one -f proof=tests -f tests={test}")
+    assert len(_logged()) == 1
+    _github(monkeypatch, [(3, _head(push), "success", [test])])
+    assert (land(push), len(_logged())) == ("", 1)
+
+
+@pytest.mark.feature("prepush-fresh-checks-proof")
+def test_a_landing_that_changes_two_lists_is_told_one_run_of_the_tests_it_still_lacks(
+    push: Path, land: Land, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _instead(push, {"scripts/swarm/publish.py": REFUSES, "scripts/tick/steps/reap.py": "STEP = 1\n"})
+    reads = _github(monkeypatch, [])
+
+    said = land(push)
+
+    assert said.count("gh workflow run") == len(reads) == 1
+    assert said.endswith(f"-f tests='{HOLDS} {TICK}'")
+    _github(monkeypatch, [(3, _head(push), "success", [HOLDS])])
+    assert land(push).endswith(f"-f tests={TICK}")
+    _github(monkeypatch, [(4, _head(push), "success", [TICK]), (3, _head(push), "success", [HOLDS])])
+    assert land(push) == ""
+
+
+@pytest.mark.feature("prepush-fresh-checks-proof")
+@pytest.mark.parametrize(
+    "line",
+    [
+        "    raise SwarmError(task)",
+        "        raise _Refused(task)",
+        '    return f"task {task} waits"',
+        '    return "the task waits"',
+        "    return PROTECTION_REFUSAL",
+        "        or planted(task)",
+        "    if full := places.refusal(task):",
+        "    steps.extend(_planted_step(root))",
+        '    "planted": HoldSpec("planted", MERGED, UP, GITHUB),',
+        '    Enforcement("planted"),',
+    ],
+)
+def test_a_hold_is_seen_in_each_way_it_is_written(push: Path, line: str) -> None:
+    _instead(push, {"scripts/swarm/publish.py": f"{line}\n"})
+
+    assert fresh_checks_proof.needed(push, "base", ["scripts/swarm/publish.py"]) == [HOLDS]
+
+
+@pytest.mark.feature("prepush-fresh-checks-proof")
+@pytest.mark.parametrize("name", ["scripts/swarm/publish.py", "scripts/swarm_ledger/ledger_tasks.py"])
+def test_an_ordinary_edit_of_a_file_that_holds_a_list_asks_nothing(
+    push: Path, land: Land, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    reads = _github(monkeypatch, [])
+    _instead(push, {name: "LIMIT = 1\n"})
+
+    assert (land(push), _logged(), reads) == ("", [], [])
+
+
+@pytest.mark.feature("prepush-fresh-checks-proof")
+def test_the_places_exist_and_hold_every_entry_the_hold_test_reads() -> None:
+    root = hold_discovery.ROOT
+    places = {row.test: row.places for row in fresh_checks_proof.LISTS}
+    entries = {entry.module.replace(".", "/") for entry in hold_discovery.ENTRIES}
+    files = {f"{name}/__init__.py" if (root / name).is_dir() else f"{name}.py" for name in entries}
+
+    assert [place for row in places.values() for place in row if not any(root.glob(place))] == []
+    assert [test for test in places if not (root / test).is_file()] == []
+    assert sorted(files - set(places[HOLDS])) == []
