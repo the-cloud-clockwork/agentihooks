@@ -1447,6 +1447,11 @@ class InboxStore:
         self.pool.distribute_all()
         return moved
 
+    def oldest_delivered(self) -> int:
+        """When the item that falls due for redelivery first was delivered, 0 when none is."""
+        first: list[tuple[str, float]] = self.redis.zrange(self.key("delivered"), 0, 0, withscores=True)
+        return int(first[0][1]) if first else 0
+
     def _build_delivered(self, since):
         """Index the items a store without the delivered index left delivered after since; older ones stay as they are."""
         prefix = self.key("item", "")

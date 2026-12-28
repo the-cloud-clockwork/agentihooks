@@ -13,6 +13,7 @@ CLIENTS = {
     "scripts/feature_checks/ended_agent_sender.py": "records held in memory for a live check",
     "scripts/feature_checks/forked_process_bus.py": "a stand in connection for a live check, which asks no server",
     "scripts/feature_checks/held_draft_wake.py": "records held in memory for a live check",
+    "scripts/feature_checks/inbox_idle_look.py": "records held in memory for a live check",
     "scripts/feature_checks/own_checks_wait.py": "records held in memory for a live check",
     "scripts/feature_checks/quiet_steady_work.py": "records held in memory for a live check",
     "scripts/feature_checks/refused_login_seats.py": "records held in memory for a live check",

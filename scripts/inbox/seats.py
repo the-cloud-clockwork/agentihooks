@@ -291,6 +291,10 @@ class SeatRegistry:
             for name, seat in known.items()
         }
 
+    def keys_of(self, name: str, seat: str) -> list[str]:
+        """The keys that say which seat name holds and whether it left it; seat is the one it holds now, '' for none."""
+        return [f"{PREFIX}-of:{name}", f"{PREFIX}-of:{name}:exit", *([self.key(seat)] if seat else [])]
+
     def history(self, address):
         return [json.loads(entry) for entry in self.redis.lrange(f"{self.key(address)}:history", 0, -1)]
 

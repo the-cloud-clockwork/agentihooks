@@ -95,6 +95,10 @@ class Answering(Records):
         with as_redis():
             return super().since(root, after, revision)
 
+    def moved(self, keys: list[str], after: int) -> tuple[bool, int]:
+        with as_redis():
+            return super().moved(keys, after)
+
     def notes(self, root: str) -> dict[str, dict[str, str]]:
         with as_redis():
             return super().notes(root)

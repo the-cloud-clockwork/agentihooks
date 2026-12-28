@@ -478,6 +478,19 @@ class Records:
             return None
         return {subject.removeprefix(self._prefix): _record(last) for subject, last in found.items()}
 
+    @property
+    def tells_moves(self) -> bool:
+        """Whether this login may ask for several records in one answer, which moved needs."""
+        return self._direct
+
+    def moved(self, keys: list[str], after: int) -> tuple[bool, int]:
+        """Whether one of keys was written after the sequence after, asked in one request, and the sequence up to which
+        that is known. The gate is asked for as well, so an answer that holds nothing names how far its server is; one
+        that names nothing counts as moved. A server that is not as far as after leaves after as it was."""
+        subjects = [*{self._prefix + key: None for key in (*keys, GATE)}]
+        found, upto, _ = self._run(self._together(subjects, seq=after + 1))
+        return bool(found) or upto < 0, max(after, upto)
+
     async def _since(self, wanted: str, after: int, revision: int) -> dict[str, nats_batch.Last] | None:
         if not self._direct:
             return None
