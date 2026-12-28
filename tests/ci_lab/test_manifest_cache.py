@@ -386,3 +386,17 @@ def test_note_memory_counts_use_existing_reads_and_evict_with_the_cache(
         cache(objects, base, folder)
     assert cache.sizes.keys() == cache.read.keys()
     assert len(cache.sizes) == manifest_cache.FOLDERS
+
+
+@pytest.mark.feature("lab-scheduler-note-memory-diagnostic")
+def test_a_new_manifest_clears_previous_note_metadata_even_when_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.ci_lab import manifest_cache, memory_trace
+
+    trace = memory_trace.Trace(lambda: None)
+    monkeypatch.setattr(memory_trace, "TRACE", trace)
+    bases = manifest_cache.Bases()
+    with trace.watching("pass") as work:
+        for _ in range(2):
+            trace.note(memory_trace.NoteStats("old", 9, 999, 99, 99))
+            assert bases("repo", "new", lambda: {"commit": "new"}) == {"commit": "new"}
+            assert work.notes == memory_trace.NoteStats("new", 0, 0, 0, 0)

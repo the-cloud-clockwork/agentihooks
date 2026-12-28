@@ -5,6 +5,7 @@
   "behaviour": "The existing memory threshold warning renders only Python code locations and bounded active manifest note counts and byte and fanout maxima. Exact archive replay can plant a labelled note without dropping records and reports the full workload before rejecting a memory budget.",
   "seam": "memory_trace threshold, manifest_cache Notes and memory_replay",
   "tests": [
+    "tests/ci_lab/test_manifest_cache.py::test_a_new_manifest_clears_previous_note_metadata_even_when_kept",
     "tests/ci_lab/test_memory_trace.py::test_threshold_warning_has_code_stacks_and_note_counts_but_no_frame_locals",
     "tests/ci_lab/test_memory_trace.py::test_note_metadata_follows_nested_work_and_never_a_later_work",
     "tests/ci_lab/test_manifest_cache.py::test_note_memory_counts_use_existing_reads_and_evict_with_the_cache",

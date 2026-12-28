@@ -55,6 +55,7 @@ class Bases:
     def __call__(self, slug: str, commit: str, load: Callable[[], Manifest]) -> Manifest:
         """Return the kept manifest of a repository's commit, loading it when none is kept, after the oldest of a full
         repository is dropped, so a load never runs beside `REVISIONS` kept ones."""
+        memory_trace.note(memory_trace.NoteStats(commit, 0, 0, 0, 0))
         key = (slug, commit)
         with self.lock:
             kept = self.found.setdefault(slug, {})
