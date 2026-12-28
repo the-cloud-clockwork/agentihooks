@@ -1,0 +1,124 @@
+import asyncio
+import threading
+import time
+from contextlib import closing
+from typing import Any
+
+import pytest
+
+from scripts.events import nats
+from scripts.events.bus import calls_within
+from scripts.events.subjects import subject
+from tests.events.test_nats_open_swarms import built_by
+from tests.events.test_nats_open_swarms import old as old
+from tests.events.test_nats_open_swarms import started
+from tests.events.test_scoped_nats import event
+from tests.hive.test_nats_grant import signer as signer
+
+pytestmark = [pytest.mark.unit, pytest.mark.feature("hub-skips-unreadable-swarm")]
+
+
+def received(bus: nats.NatsBus) -> set[str]:
+    deliveries = bus.events.consumer("isolation", "swarm.*.execution.started").fetch(10, 50)
+    for delivery in deliveries:
+        delivery.ack()
+    return {delivery.event.swarm for delivery in deliveries}
+
+
+@pytest.mark.parametrize("silent", [False, True])
+def test_one_unreadable_swarm_leaves_healthy_events_within_the_round(
+    old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch, silent: bool
+) -> None:
+    attempts: list[str] = []
+
+    def broken(root: nats.NatsBus, swarm: str) -> None:
+        attempts.append(swarm)
+        if swarm == "rig":
+            if silent:
+                root._loop.run(asyncio.sleep(60))
+            raise RuntimeError("no quorum")
+
+    built_by(monkeypatch, broken)
+    assert old.events.publish(subject("other", "execution", "started"), event("other"))
+    with closing(started(signer)) as hub:
+        began = time.monotonic()
+        with calls_within(1):
+            assert received(hub) == {"other"}
+        assert time.monotonic() - began < 1
+        began = time.monotonic()
+        with calls_within(0.2):
+            assert received(hub) == set()
+        assert time.monotonic() - began < 0.2
+        assert attempts.count("rig") == 1
+
+
+def test_a_constructor_that_never_returns_cannot_hold_the_healthy_swarm(
+    old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    released = threading.Event()
+
+    def blocked(root: nats.NatsBus, swarm: str) -> None:
+        if swarm == "rig":
+            released.wait(3)
+
+    built_by(monkeypatch, blocked)
+    assert old.events.publish(subject("other", "execution", "started"), event("other"))
+    try:
+        with closing(started(signer)) as hub, calls_within(1):
+            began = time.monotonic()
+            assert received(hub) == {"other"}
+            assert time.monotonic() - began < 1
+    finally:
+        released.set()
+
+
+def test_a_failed_swarm_is_retried_and_served_after_its_own_pause(
+    old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broken = threading.Event()
+    broken.set()
+
+    def refuse(root: nats.NatsBus, swarm: str) -> None:
+        if swarm == "rig" and broken.is_set():
+            raise RuntimeError("no quorum")
+
+    built_by(monkeypatch, refuse)
+    with closing(started(signer)) as hub:
+        assert received(hub) == set()
+        broken.clear()
+        monkeypatch.setattr(nats, "SWARM_RETRY_S", 0)
+        assert old.events.publish(subject("rig", "execution", "started"), event())
+        assert received(hub) == {"rig"}
+
+
+def test_each_swarm_failure_cause_is_logged_once_until_recovery(
+    old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    causes = ["no quorum"]
+
+    def refuse(root: nats.NatsBus, swarm: str) -> None:
+        if swarm == "rig":
+            raise RuntimeError(causes[0])
+
+    built_by(monkeypatch, refuse)
+    monkeypatch.setattr(nats, "SWARM_RETRY_S", 0, raising=False)
+    with closing(started(signer)) as hub:
+        received(hub)
+        received(hub)
+        causes[0] = "permission refused"
+        received(hub)
+    said = capsys.readouterr().err
+    assert said.count("swarm 'rig' skipped: RuntimeError: no quorum") == 1
+    assert said.count("swarm 'rig' skipped: RuntimeError: permission refused") == 1
+
+
+def test_every_swarm_failing_still_raises_an_outage(
+    old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(root: nats.NatsBus, swarm: str) -> None:
+        raise RuntimeError("store unavailable")
+
+    built_by(monkeypatch, refuse)
+    with closing(started(signer)) as hub:
+        with pytest.raises(RuntimeError, match="store unavailable"):
+            received(hub)
