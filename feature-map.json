@@ -7627,7 +7627,7 @@
       "id": "swarm-launch-bounded-reads",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-bounded-reads-launch",
-      "behaviour": "The launch path reads its Redis hashes by named field or page by page with a counted hash scan, never in one whole hash read: placement, launch checks, launch jobs, local slots, preemption, prerequisite waits, failed panes, run window marks, the dispatcher red dev hold and sent triggers and remote control failures. The tick judges the agents it lists from their own launch check reports, read by task in one keyed read, never from a scan of every report. Status reads only displayed task reports; cleanup uses bounded live record hash pages.",
+      "behaviour": "The launch path reads its Redis hashes by named field or page by page with a counted hash scan, never in one whole hash read: placement, launch checks, launch jobs, local slots, preemption, prerequisite waits, failed panes, run window marks, the dispatcher red dev hold and sent triggers and remote control failures. The tick judges the agents it lists from their own launch check reports, read by task in one keyed read, never from a scan of every report. Status reads only displayed task reports; cleanup uses bounded live record hash pages scoped to the table so foreign records cannot consume its page.",
       "seam": "hash_pages.fields and hash_pages.picked through each launch path reader on a store that refuses a whole hash read",
       "tests": [
         "tests/swarm/test_launch_bounded_reads.py::test_fields_reads_every_field_across_pages",
@@ -7649,6 +7649,8 @@
         "tests/inbox/test_hash_pages.py::test_hash_pages_bound_live_record_values_and_finish_after_empty_pages",
         "tests/inbox/test_hash_pages.py::test_hash_scan_iterator_follows_empty_pages_and_applies_match",
         "tests/inbox/test_hash_pages.py::test_hash_pages_preserve_long_fields_and_overflow_values",
+        "tests/inbox/test_hash_pages.py::test_hash_pages_take_the_first_table_batch_beside_thousands_of_foreign_keys",
+        "tests/inbox/test_records_nats.py::test_hash_pages_read_the_first_bounded_table_batch_among_foreign_records",
         "tests/swarm/test_launch_report_retention.py::test_cleanup_drains_the_backlog_in_pages_and_keeps_moving_past_live_tasks"
       ]
     },

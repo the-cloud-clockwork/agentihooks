@@ -17,6 +17,8 @@ from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
 from scripts.inbox import store_calls
+from scripts.inbox.record_client import StoreClient
+from scripts.inbox.record_layout import INLINE_ITEMS
 from scripts.inbox.records import (
     ANSWERS,
     NAMED,
@@ -817,3 +819,18 @@ def test_a_batch_the_server_keeps_refusing_raises_its_refusal_and_stores_nothing
 
 def test_a_missing_record_reads_as_revision_zero(records: Records) -> None:
     assert records.get("nothing") == Record(None, 0)
+
+
+@pytest.mark.feature("swarm-launch-bounded-reads")
+def test_hash_pages_read_the_first_bounded_table_batch_among_foreign_records(records: Records) -> None:
+    client = StoreClient(lambda: records)
+    with client.pipeline() as pipe:
+        for number in range(2000):
+            pipe.set(f"foreign-{number}", "x")
+        pipe.execute()
+    expected = {f"task-{number}": f"report-{number}" for number in range(INLINE_ITEMS + 1)}
+    client.hset("reports", mapping=expected)
+    cursor, page = client.hash_page("reports", count=3)
+    assert cursor
+    assert len(page) == 3
+    assert page.items() <= expected.items()
