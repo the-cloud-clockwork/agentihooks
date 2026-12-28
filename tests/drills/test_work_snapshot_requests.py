@@ -101,6 +101,25 @@ def test_a_listed_key_that_a_read_of_many_never_answers_fails_the_capture() -> N
 
 @pytest.mark.unit
 @pytest.mark.feature("drill-work-ledger")
+def test_one_failed_run_of_many_fails_the_capture_with_its_own_error() -> None:
+    names = {f"{ROOT}key-{number}": 1 for number in range(KEYS)}
+
+    async def many(js: Any, stream: str, subjects: list[str]) -> dict[str, nats_batch.Last]:
+        if f"{ROOT}key-700" in subjects:
+            raise TimeoutError("no answer")
+        return {name: nats_batch.Last(b"value", {}, 1) for name in subjects}
+
+    with (
+        patch.object(work_sources, "listed", new=AsyncMock(return_value=(names, 1))),
+        patch.object(nats_batch, "last_per_subject", new=many),
+        pytest.raises(work_sources.Unreadable, match="^the state could not be read: TimeoutError: no answer$"),
+        work_sources.reading("state"),
+    ):
+        asyncio.run(work_sources.latest(object(), STREAM))
+
+
+@pytest.mark.unit
+@pytest.mark.feature("drill-work-ledger")
 def test_claims_are_read_in_batches(monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.store_double import StoreDouble
 

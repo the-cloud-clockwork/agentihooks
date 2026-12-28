@@ -52,12 +52,12 @@ class Unreadable(RuntimeError):
 @contextmanager
 def timed(step: str) -> Generator[None, None, None]:
     """Says on stderr that step starts and, once it ended or failed, its wall and processor seconds."""
-    wall, processor = time.perf_counter(), time.process_time()
+    begun, worked = time.perf_counter(), time.process_time()
     print(f"{step}: started", file=sys.stderr, flush=True)
     try:
         yield
     finally:
-        wall, processor = time.perf_counter() - wall, time.process_time() - processor
+        wall, processor = time.perf_counter() - begun, time.process_time() - worked
         print(f"{step}: {wall:.1f} s, {processor:.1f} s of processor", file=sys.stderr, flush=True)
 
 
