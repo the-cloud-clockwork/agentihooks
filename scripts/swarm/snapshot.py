@@ -97,8 +97,8 @@ def stale(files: list[Path]) -> list[Path]:
     return files[: len(files) - kept]
 
 
-def newest(slug):
-    found = [p for p in (path(slug), *automatic(slug)) if p.exists()]
+def newest(slug: str) -> Path:
+    found: list[Path] = [p for p in (path(slug), *automatic(slug)) if p.exists()]
     if not found:
         raise SwarmError(f"no snapshot of swarm {slug}; take one with agentihooks swarm {slug} snapshot")
     return max(found, key=lambda p: json.loads(p.read_text(encoding="utf-8"))["taken_at"])

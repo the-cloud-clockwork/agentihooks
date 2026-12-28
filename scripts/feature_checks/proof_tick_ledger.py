@@ -54,9 +54,15 @@ def _typed(word: str) -> Callable[[Any, str], None]:
         def refused(_args: Any, _who: Any, reason: Exception) -> int:
             raise reason
 
+        def key(*parts: str) -> str:
+            return ":".join(parts)
+
+        def exists(name: str) -> int:
+            return int(name == key(slug, "config"))
+
         store.names.swarm_slug.return_value = slug
-        store.key.side_effect = lambda *parts: ":".join(parts)
-        store.redis.exists.side_effect = lambda key: int(key == f"{slug}:config")
+        store.key.side_effect = key
+        store.redis.exists.side_effect = exists
         with (
             patch.object(cli, "connect", return_value=store),
             patch.object(cli.clearance, "admitted", return_value=store),
@@ -67,7 +73,7 @@ def _typed(word: str) -> Callable[[Any, str], None]:
             patch.object(cli, "failed", refused),
             patch.object(cli, f"cmd_{word}", handler),
         ):
-            cli.main([slug, word])
+            cli.dispatch([slug, word])
 
     return command
 
