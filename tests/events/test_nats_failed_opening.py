@@ -89,6 +89,25 @@ def test_an_opening_cut_by_the_deadline_its_calls_share_leaves_no_connection(
 
 
 @pytest.mark.feature("failed-bus-opening-closes-client")
+def test_an_opening_cut_inside_its_first_handshake_leaves_no_connection(
+    server: tuple[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, monitoring = server
+    entered: list[int] = []
+
+    async def handshake(client: nats.Client) -> None:
+        entered.append(_connections(monitoring, 1))
+        await nats.asyncio.sleep(60)
+
+    monkeypatch.setattr(nats.Client, "_process_connect_init", handshake)
+    with pytest.raises(CallRanOut, match="_first_connect had no end after") as caught, calls_within(2):
+        nats.open_bus(BusConfig(backend="nats", url=url))
+    assert entered == [1]
+    remaining = _connections(monitoring, 0)
+    assert remaining == 0, f"{remaining} connection remains after {caught.value}"
+
+
+@pytest.mark.feature("failed-bus-opening-closes-client")
 def test_a_bus_that_opens_keeps_its_connection_until_it_is_closed(server: tuple[str, str]) -> None:
     url, monitoring = server
     opened = nats.open_bus(BusConfig(backend="nats", url=url))
