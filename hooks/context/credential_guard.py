@@ -376,7 +376,7 @@ def shell_nodes(
         yield node, ctx, downstream, redirects
     elif node.type != "heredoc_body":
         for child in node.named_children:
-            if node.type == "heredoc_redirect" and child.start_point.row != node.start_point.row:
+            if node.type == "heredoc_redirect" and child.start_byte >= node.start_byte + (node.text or b"").find(b"\n"):
                 continue
             inner = (
                 Context(ctx.cwd, ctx.recursive, ctx.allow_rewrite)
