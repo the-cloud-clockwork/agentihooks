@@ -1,13 +1,17 @@
-"""Warn of a landing that changes a list one test reads whole, the fresh session checks first, while GitHub holds no
-green run of that test.
+"""Refuse a landing that changes a fresh session check, and warn of one that changes another list one test reads whole,
+while GitHub holds no green run of that test.
 
-The run counts when it is of the landing's branch, ran the whole test file and held the change to the list the landing
-makes. The change is compared, not the files: a rebase on a dev that registered another check keeps the proof."""
+The run counts when it is of the landing's branch, ran the whole test file with none of its cases broken, whatever else
+in it failed, and held the change to the list the landing makes. The change is compared, not the files: a rebase on a
+dev that registered another check, or took a part of the change, keeps the proof. A GitHub that does not answer refuses
+no landing."""
 
 import argparse
 import hashlib
 import io
 import json
+import os
+import re
 import shlex
 import subprocess
 import time
@@ -21,7 +25,7 @@ from urllib.parse import quote
 
 from scripts import locked_tests
 from scripts.ci_budget import rate_limit
-from scripts.ci_proof_legs import covers, normalized
+from scripts.ci_proof_legs import BROKE, RAN, covers, normalized
 from scripts.ci_proof_outcome import RECORD
 
 CHECKS = (
@@ -35,6 +39,9 @@ REPORT = "proof-reports"
 RUNS = 30
 READ_S = 30
 LIMIT_WAIT_S = 60
+REFUSED = 3
+UNENDED = "has not ended"
+RUN_LINK = re.compile(r"/actions/runs/(\d+)")
 HOLDS = (
     "hooks/context/approval_guard.py",
     "hooks/context/blocker_window.py",
@@ -148,8 +155,8 @@ def _read(path: str) -> bytes:
     return gh_api([path], timeout=READ_S).stdout
 
 
-def _ran(repository: str, run: int) -> list[str]:
-    """Return the test paths the legs of a finished run reported."""
+def _ran(repository: str, run: int) -> list[dict[str, Any]]:
+    """Return the record of the newest attempt of each leg a finished run reported."""
     listed = json.loads(_read(f"repos/{repository}/actions/runs/{run}/artifacts?name={REPORT}"))["artifacts"]
     held = [item["id"] for item in listed if not item["expired"]]
     if not held:
@@ -157,38 +164,94 @@ def _ran(repository: str, run: int) -> list[str]:
     with zipfile.ZipFile(io.BytesIO(_read(f"repos/{repository}/actions/artifacts/{max(held)}/zip"))) as archive:
         records = [name for name in archive.namelist() if Path(name).match(RECORD.format("*"))]
         reports: list[dict[str, Any]] = [json.loads(archive.read(name)) for name in records]
-    return [normalized(path) for report in reports for path in report["paths"]]
+    reports.sort(key=lambda report: report.get("attempt", 0))
+    return list({report.get("leg"): report for report in reports}.values())
 
 
-def _refusal(root: Path, base: str, listed: Listed, runs: list[dict[str, Any]], ran: Callable[[int], list[str]]) -> str:
+def _passed(record: dict[str, Any], test: str) -> bool:
+    """Whether a leg of a red run reached an outcome for every case it collected and broke none of this test."""
+    counts, items = record.get("counts", {}), record.get("items")
+    if not items or sum(counts.get(name, 0) for name in RAN) < items:
+        return False
+    return not any(counts.get(name) for name in BROKE) or test not in (record.get("broke") or [test])
+
+
+def _green(run: dict[str, Any], records: list[dict[str, Any]], test: str) -> bool | None:
+    """Whether a finished run shows the whole test green, whatever else in it failed, or None when it did not run it."""
+    own = [record for record in records if any(covers(normalized(path), test) for path in record["paths"])]
+    if not own:
+        return None
+    return run["conclusion"] == "success" or all(_passed(record, test) for record in own)
+
+
+def _touched(root: Path, base: str, commit: str, listed: Listed) -> set[str]:
+    command = ["git", "-C", str(root), "diff", "--name-only", "--no-renames", "-z", f"{base}...{commit}", "--"]
+    named = subprocess.run([*command, *listed.places], capture_output=True, text=True).stdout
+    return set(named.split("\0")) - {""}
+
+
+def _holds(root: Path, base: str, commit: str, listed: Listed) -> bool:
+    """Whether commit holds the change HEAD makes to the list: the same one, or in each file either changed the same
+    change or the same content, as when dev took a part of it since."""
+    made, held = change(root, base, "HEAD", listed), change(root, base, commit, listed)
+    if not made or not held or made == held:
+        return bool(made) and made == held
+    for name in _touched(root, base, "HEAD", listed) | _touched(root, base, commit, listed):
+        one = listed._replace(places=(name,))
+        alike = ["git", "-C", str(root), "diff", "--quiet", "HEAD", commit, "--", name]
+        if change(root, base, "HEAD", one) != change(root, base, commit, one) and subprocess.run(alike).returncode:
+            return False
+    return True
+
+
+def _refusal(
+    root: Path, base: str, listed: Listed, runs: list[dict[str, Any]], ran: Callable[[int], list[dict[str, Any]]]
+) -> str:
     """Return why no run proves the change to one list, or nothing when the newest finished run of it is green."""
-    test, made = listed.test, change(root, base, "HEAD", listed)
-    heads = {run["head_sha"] for run in runs}
-    proven = {head for head in heads if made and change(root, base, head, listed) == made}
+    test = listed.test
+    proven = {head for head in {run["head_sha"] for run in runs} if _holds(root, base, head, listed)}
     same = [run for run in runs if run["head_sha"] in proven]
     for run in same:
-        if run["conclusion"] in ("success", "failure") and any(covers(path, test) for path in ran(run["id"])):
-            return "" if run["conclusion"] == "success" else f"red run {run['html_url']} of {test}"
+        if run["conclusion"] in ("success", "failure"):
+            green = _green(run, ran(run["id"]), test)
+            if green is not None:
+                return "" if green else f"red run {run['html_url']} of {test}"
     for run in same:
         if run["status"] != "completed":
-            return f"no green run of {test} yet; {run['html_url']} has not ended, land again when it is green"
+            wait = f"agentihooks swarm {os.environ.get('AGENTIHOOKS_SWARM') or 'ID'} wait --on checks {run['html_url']}"
+            return f"no green run of {test} yet; {run['html_url']} {UNENDED}, land again when it is green: {wait}"
     for run in runs:
-        if run not in same and run["conclusion"] == "success" and any(covers(path, test) for path in ran(run["id"])):
+        if run not in same and run["conclusion"] == "success" and _green(run, ran(run["id"]), test):
             held = "the checks" if listed is FRESH else listed.what
             return f"stale run {run['html_url']} of {test}: it held another change to {held}"
     return f"no green run of {test} on the branch"
+
+
+def _left_out(root: Path, repository: str, branch: str, runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return the runs of the pushed branch commit that its check record names and the list of runs, which names none of
+    that commit, left out."""
+    command = ["git", "-C", str(root), "rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}"]
+    tip = subprocess.run(command, capture_output=True, text=True).stdout.strip()
+    if not tip or any(run["head_sha"] == tip for run in runs):
+        return []
+    checks = json.loads(_read(f"repos/{repository}/commits/{tip}/check-runs?check_name=tests&per_page=100"))
+    links = [check["details_url"] or "" for check in checks["check_runs"] if check["conclusion"] != "skipped"]
+    numbers = {int(found[1]) for link in links if (found := RUN_LINK.search(link))}
+    named = [json.loads(_read(f"repos/{repository}/actions/runs/{number}")) for number in sorted(numbers)[::-1]]
+    return [run for run in named if run["path"].endswith("/proofs.yml")]
 
 
 def refusals(root: Path, base: str, repository: str, branch: str, tests: Sequence[str] = (TEST,)) -> dict[str, str]:
     """Return why no run proves the landing by each of these tests that has none, reading each run once."""
     query = f"branch={quote(branch, safe='')}&event=workflow_dispatch&per_page={RUNS}"
     runs = json.loads(_read(f"repos/{repository}/actions/workflows/proofs.yml/runs?{query}"))["workflow_runs"]
+    runs = [*_left_out(root, repository, branch, runs), *runs]
     ran = cache(partial(_ran, repository))
     said = {listed.test: _refusal(root, base, listed, runs, ran) for listed in LISTS if listed.test in tests}
     return {test: why for test, why in said.items() if why}
 
 
-def keep(root: Path, branch: str, tool: str, said: str) -> None:
+def keep(root: Path, branch: str, tool: str, said: str, kind: str = "observe") -> None:
     """Add the landing to the gate log of the swarm it is made in, where a later refusal is judged before it holds."""
     from scripts.gates import base, log
 
@@ -198,21 +261,25 @@ def keep(root: Path, branch: str, tool: str, said: str) -> None:
         head = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=True)
         if who.swarm:
             reason = f"branch={branch or '?'} head={head.stdout.strip()} {said}"
-            rows.append(who.swarm, rows.Row.of("fresh-checks", "observe", who, tool, reason))
+            rows.append(who.swarm, rows.Row.of("fresh-checks", kind, who, tool, reason))
     except Exception as error:
         print(f"ci_prepush: fresh session checks notice not logged: {error}")
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, root: Path | None = None) -> int:
+    """Return REFUSED for a landing whose fresh session checks GitHub says are unproven, when asked to refuse one, 1 for
+    any other notice, a GitHub that does not answer among them, and 0 when every test ran green."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", required=True)
     parser.add_argument("--repository", required=True)
     parser.add_argument("--branch", default="")
     parser.add_argument("--tests", nargs="+", default=[TEST])
+    parser.add_argument("--refuse", action="store_true")
     args = parser.parse_args(argv)
+    root = root or Path.cwd()
     rate_limit.deadline = time.monotonic() + LIMIT_WAIT_S
     try:
-        missing = refusals(Path.cwd(), args.base, args.repository, args.branch, args.tests)
+        missing = refusals(root, args.base, args.repository, args.branch, args.tests)
         said = "; ".join(missing.values())
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as error:
         detail = error.stderr if isinstance(error, subprocess.CalledProcessError) else None
@@ -222,9 +289,12 @@ def main(argv: list[str] | None = None) -> int:
     if not missing:
         print(f"{' and '.join(args.tests)} ran green on {args.branch} with this change")
         return 0
-    print(f"::warning::{said}; this landing {notice(args.branch, list(missing))}")
-    keep(Path.cwd(), args.branch, "landing", said)
-    return 1
+    refused = args.refuse and bool(missing.get(TEST))
+    lacking = [test for test, why in missing.items() if UNENDED not in why]
+    told = f"; this landing {notice(args.branch, lacking)}" if lacking else ""
+    print(f"::{'error' if refused else 'warning'}::{said}{told}")
+    keep(root, args.branch, "landing", said, "deny" if refused else "observe")
+    return REFUSED if refused else 1
 
 
 if __name__ == "__main__":
