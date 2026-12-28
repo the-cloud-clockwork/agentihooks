@@ -268,10 +268,17 @@ def _left_out(root: Path, repository: str, branch: str, runs: list[dict[str, Any
 
 
 def refusals(root: Path, base: str, repository: str, branch: str, tests: Sequence[str] = (TEST,)) -> dict[str, str]:
-    """Return why no run proves the landing by each of these tests that has none, reading each run once."""
     query = f"branch={quote(branch, safe='')}&event=workflow_dispatch&per_page={RUNS}"
-    runs = json.loads(_read(f"repos/{repository}/actions/workflows/proofs.yml/runs?{query}"))["workflow_runs"]
+    route = f"repos/{repository}/actions/workflows/proofs.yml/runs?"
+    runs = json.loads(_read(f"{route}{query}"))["workflow_runs"]
     runs = [*_left_out(root, repository, branch, runs), *runs]
+    head = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+    ).stdout.strip()
+    exact = json.loads(_read(f"{route}head_sha={head}&event=workflow_dispatch&per_page={RUNS}"))["workflow_runs"]
+    runs += [run for run in exact if run["head_sha"] == head]
+    named = {run["id"]: run for run in runs}
+    runs = [named[number] for number in sorted(named, reverse=True)]
     ran = cache(partial(_ran, repository))
     said = {listed.test: _refusal(root, base, listed, runs, ran) for listed in LISTS if listed.test in tests}
     return {test: why for test, why in said.items() if why}

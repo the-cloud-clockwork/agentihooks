@@ -101,3 +101,13 @@ def test_a_newer_branch_red_outranks_an_older_generated_ref_green(
     _runs(monkeypatch, "eng/one", [(5, old, "failure", [TEST])], [(4, _head(push), "success", [TEST])])
 
     assert f"red run {RUNS}/5" in refuse(push)
+
+
+@pytest.mark.feature("landing-current-branch-proof")
+def test_a_newer_generated_ref_red_of_the_same_head_outranks_the_branch_green(
+    push: Path, refuse: Land, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    head = _head(push)
+    _runs(monkeypatch, "eng/one", [(3, head, "success", [TEST])], [(4, head, "failure", [TEST])])
+
+    assert f"red run {RUNS}/4" in refuse(push)
