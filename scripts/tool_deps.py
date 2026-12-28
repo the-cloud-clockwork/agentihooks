@@ -16,9 +16,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
-from packaging.requirements import Requirement
-from packaging.utils import canonicalize_name
-
 from hooks.context import profile_chain
 from scripts import dependency_environment
 
@@ -65,6 +62,9 @@ def updated(before: dict[str, str]) -> list[str]:
 
 def _holds(found: dict[str, importlib.metadata.Distribution], specs: list[str]) -> bool:
     """Whether *found* satisfies the requirements and, one after the other, those of each package they name."""
+    from packaging.requirements import Requirement
+    from packaging.utils import canonicalize_name
+
     waiting = [(Requirement(spec), "") for spec in specs]
     seen: set[tuple[str, str]] = set()
     while waiting:
@@ -92,6 +92,8 @@ def _offered(project: dict[str, Any]) -> set[tuple[str, str, str]]:
 
 
 def _unchanged(site: Path, checkout: Path) -> bool:
+    from packaging.utils import canonicalize_name
+
     packages = importlib.metadata.distributions(path=[str(site)])
     found: dict[str, importlib.metadata.Distribution] = {
         canonicalize_name(name): package for package in packages if (name := package.name)
