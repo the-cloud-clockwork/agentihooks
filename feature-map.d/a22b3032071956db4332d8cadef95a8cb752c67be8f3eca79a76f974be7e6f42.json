@@ -6,6 +6,6 @@
   "seam": "scripts.stream_keeper.service.run and connected, scheduler.service.ensure_running observed through the keeper's real wait",
   "tests": [
     "tests/stream_keeper/test_service.py::test_the_keeper_waits_between_looks_without_starting_a_scheduler",
-    "tests/stream_keeper/test_service.py::test_the_keeper_looks_again_after_each_wait_of_the_scheduler_whatever_fails_in_between"
+    "tests/stream_keeper/test_service.py::test_the_keeper_looks_again_after_each_wait_whatever_fails_in_between"
   ]
 }
