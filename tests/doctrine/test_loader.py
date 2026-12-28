@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib
 import os
 import subprocess
 import sys
@@ -11,11 +10,13 @@ from types import ModuleType
 import pytest
 import yaml
 
+from hooks.doctrine import cite, layers, loader, schema
+
 pytestmark = pytest.mark.feature("doctrine-core-loader")
 
 
 def _core(name: str) -> ModuleType:
-    return importlib.import_module(f"hooks.doctrine.{name}")
+    return {"cite": cite, "layers": layers, "loader": loader, "schema": schema}[name]
 
 
 def _write(root: Path, data: dict[str, object]) -> None:
