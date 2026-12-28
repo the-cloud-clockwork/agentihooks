@@ -51,6 +51,7 @@ class Declared(TypedDict, total=False):
     feature: str
     kept: bool
     placing: bool
+    completing: bool
 
 
 def placed(tick: Any, placing: bool) -> AbstractContextManager[object]:
@@ -82,6 +83,7 @@ class CallStep:
         self.feature = declared.get("feature", "")
         self.kept = declared.get("kept", False)
         self.placing = declared.get("placing", False)
+        self.completing = declared.get("completing", False)
         self.name = name
         self.needs = needs
         self.group = group
