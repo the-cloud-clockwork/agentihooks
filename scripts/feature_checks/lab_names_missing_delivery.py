@@ -8,7 +8,11 @@ from scripts.ci_lab.units import Priority
 
 def check() -> bool:
     request = GradeRequest("probe", "head", "base", Priority.PROMOTION, "probe", False, promotion="graded")
-    git = Mock(side_effect=lambda *args: "tree\ntree\n" if args[0] == "rev-parse" else "")
+
+    def shown(*args: str) -> str:
+        return "tree\ntree\n" if args[0] == "rev-parse" else ""
+
+    git = Mock(side_effect=shown)
     workflows = Mock()
     try:
         release_gate.flagged(request, Mock(), git, ["lint"], workflows)

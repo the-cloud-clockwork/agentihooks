@@ -1,3 +1,3 @@
-from scripts.feature_checks.lab_names_missing_delivery import check
+from scripts.feature_checks import lab_names_missing_delivery
 
-__all__ = ["check"]
+check = lab_names_missing_delivery.check
