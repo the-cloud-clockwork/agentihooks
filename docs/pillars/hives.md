@@ -5642,7 +5642,8 @@ went quiet together with its hive is a line of evidence on the hive's own findin
 worker pools leave the masters member out. The hub tells the member the name of its hive at the invite and at every
 `hive refresh`, as `AGENTIHOOKS_HIVE_PART_OF` in its login; its live gauges carry that name as `hive.name` and
 `hive.part_of`, and their reader adds its agents to the hive.
-A joined hive may not read the link, so its own `hive list` prints the two apart. Placement, limits and settings keep
+A joined hive may not read the link, so its own `hive list` prints the two apart, and one run
+of its `swarm <slug> status` asks for the links once. Placement, limits and settings keep
 treating them as two: pass the member's own id to `hive set`. `agentihooks hive remove <hive>` removes the masters
 member first, then the hive; `hive remove` with the member's own code removes only that member.
 

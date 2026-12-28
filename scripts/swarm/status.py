@@ -124,11 +124,12 @@ def task_counts(tasks):
 @contextmanager
 def one_run() -> Iterator[None]:
     """One run of the status command: the hive members, each swarm's agents, launches and launch check reports and the
-    live masters are read once, and the findings read beside each other."""
+    live masters are read once, links of masters members the login may not read are asked for once, and the findings
+    read beside each other."""
     from scripts.hive import scope
     from scripts.routing import master_account
 
-    with scope.one_pass(), one_listing(), master_account.one_reading():
+    with scope.one_pass(), one_listing(), master_account.one_reading(), fold.one_refusal():
         yield
 
 

@@ -2,10 +2,36 @@
 
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from threading import Lock
 from typing import Any
 
 from scripts.events import state
 from scripts.hive import auth
+
+
+@dataclass
+class _Run:
+    """The clients one run was refused the links with; ``lock`` holds a second reader until the first is answered."""
+
+    refused: set[Any] = field(default_factory=set)
+    lock: Any = field(default_factory=Lock)
+
+
+_RUN: ContextVar[_Run | None] = ContextVar("hive_fold_run", default=None)
+
+
+@contextmanager
+def one_refusal() -> Iterator[None]:
+    """Ask a store that refuses the links once per client until the block ends. Never for the life of a process: the
+    store can name a timeout a refusal, and a service would then hide links its login may read."""
+    token = _RUN.set(_Run())
+    try:
+        yield
+    finally:
+        _RUN.reset(token)
 
 
 def owners(client: Any, hives: Iterable[Mapping[str, Any]]) -> dict[str, str]:
@@ -13,10 +39,15 @@ def owners(client: Any, hives: Iterable[Mapping[str, Any]]) -> dict[str, str]:
     among them has no entry and shows as a hive of its own, and so does every one for a login that may not read the
     links."""
     listed = {str(hive["id"]) for hive in hives}
-    try:
-        parts = auth.parts(client)
-    except state.refused():
-        return {}
+    run = _RUN.get() or _Run()
+    with run.lock:
+        if client in run.refused:
+            return {}
+        try:
+            parts = auth.parts(client)
+        except state.refused():
+            run.refused.add(client)
+            return {}
     return {part: hive for part, hive in parts.items() if hive in listed}
 
 
