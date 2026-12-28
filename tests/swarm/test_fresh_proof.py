@@ -27,6 +27,7 @@ from tests.swarm.hold_discovery import tracked
 READ_PULL = ledger_events.view
 SEAT_LAUNCH_SPAWN = True
 FEATURE = "swarm-fix-fresh-session-proof"
+ROOT = Path(__file__).resolve().parents[2]
 TEST_PACKAGES = {"pytest", "mutmut", "libcst", "coverage"}
 ON_TEST_PACKAGES = ("scripts.ci_mutation.", "scripts.ci_lab.", "scripts.ci_leg_evidence")
 ASK_FOR_COVERAGE = {"coverage-loss-named", "coverage-beside-red-shard"}
@@ -310,18 +311,41 @@ def test_a_real_mutation_package_import_is_still_hidden(monkeypatch: pytest.Monk
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize(
+    ("generated", "origin"),
+    [
+        ("_mutmut_mutated", "mutmut.mutation.trampoline"),
+        ("_mutmut_Config", "mutmut.configuration"),
+        ("_mutmut_package", "mutmut"),
+    ],
+)
 def test_tick_step_imports_stay_isolated_when_mutation_instrumentation_is_hidden(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, generated: str, origin: str
 ) -> None:
     from scripts.tick.steps import agents
 
-    monkeypatch.setattr(agents, "_mutmut_mutated", ModuleType("mutmut.mutation.trampoline"), raising=False)
+    monkeypatch.setattr(agents, generated, ModuleType(origin), raising=False)
     before = tick_registry.steps()
     assert "scripts.tick.steps.agents" not in holding_test_packages()
     for _ in range(2):
         with without_test_packages():
             assert tuple(step.name for step in tick_registry.steps()) == tuple(step.name for step in before)
     assert tick_registry.steps() == before
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize(("folder", "hidden"), [("mutants", False), ("agentihooks", True)])
+def test_only_the_copy_a_mutation_run_tests_keeps_the_package_its_changed_files_load(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, folder: str, hidden: bool
+) -> None:
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path / folder)
+
+    def needs(package: str) -> Callable[[], bool]:
+        return lambda: import_module(package) is not None
+
+    with without_test_packages():
+        refused = failing({package: needs(package) for package in sorted(TEST_PACKAGES)})
+    assert set(refused) == (TEST_PACKAGES if hidden else TEST_PACKAGES - {"mutmut"})
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
