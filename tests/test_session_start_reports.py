@@ -54,7 +54,7 @@ def test_a_slow_store_does_not_hold_session_start(
 
     def connect() -> None:
         calls.append(slow_report)
-        released.wait(2)
+        released.wait(10)
         raise store.Unreachable("store unavailable")
 
     monkeypatch.setattr(store, "connect", connect)
@@ -144,7 +144,7 @@ def test_a_session_ended_during_background_checks_stays_ended(
 
     def startup(*args: Any) -> dict[str, bool]:
         hive_join.run({**payload, "reason": "logout", "exit_status": 0}, "end")
-        return checks
+        return dict(checks)
 
     monkeypatch.setattr(join_checks, "startup", startup)
     monkeypatch.setattr(fresh_receipt, "run", lambda *args, **kwargs: [])

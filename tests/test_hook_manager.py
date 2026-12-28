@@ -366,6 +366,7 @@ def test_windows_session_start_registers_no_broadcast_session(
     monkeypatch.setattr("hooks.context.account_sessions.agent_pid", Mock(return_value=1))
     monkeypatch.setattr("hooks.context.account_sessions.session_account", Mock(return_value=""))
     monkeypatch.setattr("hooks.context.broadcast.register_session", register)
+    monkeypatch.setattr("hooks._async.fork_and_call", Mock())
     monkeypatch.setattr(sys, "platform", "win32")
 
     EVENT_HANDLERS["SessionStart"]({"session_id": "windows", "cwd": str(tmp_path)})
