@@ -55,7 +55,7 @@ def test_ten_seconds_of_store_reads_finish_successfully(walls: int) -> None:
 
     record = copy_context().run(run)
     assert record.outcome == engine.OK
-    assert record.budget_s == 20.0
+    assert record.budget_s == 30.0
     assert record.result is not None
     assert record.result.writes[0].value == ["seated"]
 
