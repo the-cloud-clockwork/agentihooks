@@ -10,7 +10,8 @@ Design constraints:
     hook processes may lose the tail on exit, but hooks MUST NOT block
     on OTel I/O.
   - No-op when OTEL SDK not installed or endpoint not configured
-  - A normal exit flushes once, for FLUSH_TIMEOUT_SEC at most
+  - A normal exit flushes once, for FLUSH_TIMEOUT_SEC at most; the SDK's own
+    exit handlers would join their export threads for up to 30s each
 """
 
 from __future__ import annotations
@@ -237,7 +238,6 @@ def _init_sdk() -> None:
         trace.set_tracer_provider(tp)
         _tracer = trace.get_tracer("agentihooks")
 
-        # Metrics — periodic export
         reader = PeriodicExportingMetricReader(
             OTLPMetricExporter(endpoint=endpoints["metrics"]), export_interval_millis=60_000
         )
@@ -250,7 +250,6 @@ def _init_sdk() -> None:
         lp.add_log_record_processor(BatchLogRecordProcessor(OTLPLogExporter(endpoint=endpoints["logs"])))
         _log_emitter = lp.get_logger("agentihooks")
         _providers.extend((tp, mp, lp))
-        # The SDK's own exit handlers join their export threads for up to 30s each.
         atexit.register(_flush_at_exit)
 
     except Exception:
