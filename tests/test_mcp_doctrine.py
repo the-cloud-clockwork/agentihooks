@@ -1,0 +1,137 @@
+import json
+from collections import OrderedDict
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastmcp.exceptions import ToolError
+from mcp.types import PromptReference, ResourceTemplateReference
+
+from hooks.mcp import _session, build_server
+from hooks.mcp._library import LIBRARY
+from tests.mcp_homes import caller, reply, write_home
+
+pytestmark = [pytest.mark.asyncio, pytest.mark.feature("mcp-doctrine-contract")]
+
+
+@pytest.fixture(autouse=True)
+def isolated(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
+    monkeypatch.setattr(LIBRARY, "_homes", OrderedDict())
+    monkeypatch.setattr(LIBRARY, "_changed", set())
+    monkeypatch.setattr(LIBRARY, "_left", {})
+    for name in ("ALLOWED_TOOLS", "MCP_CATEGORIES", "AGENTIHOOKS_DOCTRINE_SAMPLER"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def home(tmp_path: Path) -> Path:
+    return write_home(
+        tmp_path / "engineer",
+        {
+            "CI-MANIFESTO#3.1": "## 3.1 Branches\nROOT\n### 3.1.1 Children\nCHILD\n#### 3.1.1.1 Deep\nDEEP\n",
+            "CI-MANIFESTO#3.2": "## 3.2 Landing\nLAND\n",
+            "rule/one": "# One rule\nRULE\n",
+        },
+        role="engineer",
+    )
+
+
+def server() -> Any:
+    return build_server(["doctrine", "disclosure"])
+
+
+async def test_index_lists_canonical_resources_and_role_tags(home: Path) -> None:
+    async with caller(server(), home) as client:
+        index = json.loads((await client.read_resource("doctrine://index"))[0].text)
+        resources = {str(item.uri): item for item in await client.list_resources()}
+        templates = await client.list_resource_templates()
+    assert {row["id"] for row in index["documents"]} >= {"ci.3.1", "ci.3.1.1", "ci.3.2", "rule/one"}
+    for uri in ("doctrine://index", "doctrine://manifesto/ci", "doctrine://rule/one", "doctrine://ci/3.1"):
+        assert uri in resources
+        assert {"doctrine", "role:engineer"} <= set(resources[uri].meta["fastmcp"]["tags"])
+    assert "doctrine://{doc}/{section}{?format,depth}" in {item.uri_template for item in templates}
+
+
+@pytest.mark.parametrize("format", ["md", "json", "digest"])
+async def test_resource_and_tool_formats_obey_depth(home: Path, format: str) -> None:
+    async with caller(server(), home) as client:
+        resource = (await client.read_resource(f"doctrine://ci/3.1?format={format}&depth=0"))[0]
+        tool = await reply(client, "doctrine_read", id="ci.3.1", format=format, depth=0)
+        deeper = (await client.read_resource("doctrine://ci/3.1?depth=1"))[0]
+    assert "CHILD" not in resource.text and "DEEP" not in resource.text
+    assert "CHILD" in deeper.text and "DEEP" not in deeper.text
+    assert {"doctrine/etag", "doctrine/disclosure", "doctrine/version"} <= resource.meta.keys()
+    assert tool["success"] is True
+    assert tool["text"] == resource.text
+    if format == "json":
+        assert resource.mimeType == "application/json"
+        assert json.loads(resource.text)["text"] == "## 3.1 Branches\nROOT\n"
+    elif format == "md":
+        assert resource.mimeType == "text/markdown"
+        assert resource.text == "## 3.1 Branches\nROOT\n"
+    else:
+        assert resource.text.strip()
+        assert len(resource.text) < len(deeper.text)
+
+
+async def test_lookup_returns_ranked_metadata_and_preserves_words(home: Path) -> None:
+    async with caller(server(), home) as client:
+        found = await reply(client, "doctrine_lookup", query="Branches")
+        legacy = await reply(client, "doctrine_lookup", words="Branches")
+        tools = {item.name: item for item in await client.list_tools()}
+    assert found["matches"] == legacy["matches"]
+    assert 0 < len(found["matches"]) <= 5
+    for row in found["matches"]:
+        assert {"id", "title", "disclosure", "digest", "uri", "score"} <= row.keys()
+        assert row["uri"].startswith("doctrine://")
+        assert isinstance(row["score"], (int, float)) and row["score"] > 0
+    for name in ("doctrine_lookup", "doctrine_read"):
+        assert tools[name].annotations.readOnlyHint is True
+        assert "doctrine" in tools[name].meta["fastmcp"]["tags"]
+
+
+async def test_completion_uses_index_for_tool_and_template(home: Path) -> None:
+    async with caller(server(), home) as client:
+        ids = await client.complete(PromptReference(name="doctrine_read"), {"name": "id", "value": "ci.3"})
+        sections = await client.complete(
+            ResourceTemplateReference(uri="doctrine://{doc}/{section}{?format,depth}"),
+            {"name": "section", "value": "3.1"},
+            context={"arguments": {"doc": "ci"}},
+        )
+    assert {"ci.3.1", "ci.3.1.1", "ci.3.2"} <= set(ids.values)
+    assert all(value.startswith("ci.3") for value in ids.values)
+    assert {"3.1", "3.1.1"} <= set(sections.values)
+
+
+async def test_unknown_tool_id_names_lookup(home: Path) -> None:
+    async with caller(server(), home) as client:
+        with pytest.raises(ToolError, match="unknown id; call doctrine_lookup"):
+            await client.call_tool("doctrine_read", {"id": "missing"})
+
+
+@pytest.mark.parametrize("id", ["..", "../one", "/etc/passwd", "%2e%2e", "%2fetc%2fpasswd"])
+async def test_unsafe_tool_identifiers_are_rejected(home: Path, id: str) -> None:
+    async with caller(server(), home) as client:
+        with pytest.raises(ToolError):
+            await client.call_tool("doctrine_read", {"id": id})
+
+
+@pytest.mark.parametrize("uri", ["doctrine://ci/..", "doctrine://ci/%2e%2e", "doctrine://ci/%2fetc%2fpasswd"])
+async def test_default_resource_security_rejects_paths(home: Path, uri: str) -> None:
+    async with caller(server(), home) as client:
+        with pytest.raises(Exception):
+            await client.read_resource(uri)
+
+
+async def test_provider_invalidation_refreshes_index(home: Path) -> None:
+    from scripts.mcp_serving.content import DoctrineProvider
+
+    provider = DoctrineProvider()
+    instance = server()
+    async with caller(instance, home) as client:
+        await client.read_resource("doctrine://index")
+        write_home(home, {"rule/new": "NEW\n"}, role="engineer")
+        provider.invalidate()
+        index = json.loads((await client.read_resource("doctrine://index"))[0].text)
+    assert {row["id"] for row in index["documents"]} == {"rule/new"}
