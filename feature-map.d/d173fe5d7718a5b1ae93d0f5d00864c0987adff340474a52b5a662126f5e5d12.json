@@ -2,7 +2,7 @@
   "id": "emit-through-inbox",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-broadcast-emit-by-inbox",
-  "behaviour": "A broadcast or a channel message reaches the inbox of every live session that listens, and no hook gives a session a broadcast text: the delivery module, its message store, the worker side of fleet broadcasts and the channel tools of the store are gone, a connector block names no channel, and a text an older install stored reaches no session at its start, at a prompt or around a tool call.",
+  "behaviour": "A broadcast or a channel message reaches the inbox of every live session that listens, and no hook gives a session a broadcast text: the delivery module, its message store, the fleet broadcast store with its claim route and the channel tools of the store are gone, a connector block names no channel, and a text an older install stored reaches no session at its start, at a prompt or around a tool call.",
   "seam": "Broadcast and channel commands, the channel tool, fleet timers, the session list, the hook dispatch of hooks.hook_manager and the session inbox hook",
   "tests": [
     "tests/inbox/test_channel_send.py::test_a_broadcast_is_read_in_the_inbox_of_every_live_session",
