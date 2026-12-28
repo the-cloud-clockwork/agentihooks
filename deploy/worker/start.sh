@@ -1,9 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+read -ra master_services <<< "${HIVE_MASTER_SERVICES-}"
+masterless=
+if [[ -n "${KUBERNETES_SERVICE_HOST:-}" ]]; then
+  export AGENTIHOOKS_HIVE_CLUSTER_POD=true
+  (( ${#master_services[@]} )) || masterless=yes
+fi
+if [[ -n "$masterless" && -n "${OPENBAO_URL+set}${OPENBAO_TOKEN+set}" ]]; then
+  exec env -u OPENBAO_URL -u OPENBAO_TOKEN bash "$0" "$@"
+fi
+drop_master_inputs() {
+  [[ -z "$masterless" ]] || python3 -m scripts.hive.master_services
+}
+
 if [[ -n "${HIVE_READY_FILE:-}" ]]; then
   rm -f -- "$HIVE_READY_FILE"
 fi
+umask 077
+export AGENTIHOOKS_HOME="${AGENTIHOOKS_HOME:-$HOME/.agentihooks}"
+drop_master_inputs
 
 if [[ -z "${HIVE_GITHUB_AUTH_MODE:-}" ]]; then
   if [[ -n "${GITHUB_APP_PRIVATE_KEY:-}" ]]; then
@@ -18,8 +34,6 @@ if [[ -n "${HIVE_GITHUB_AUTH_MODE:-}" ]]; then
     exec python3 -m scripts.github_app_cli exec bash "$0" "$@"
   fi
 fi
-umask 077
-export AGENTIHOOKS_HOME="${AGENTIHOOKS_HOME:-$HOME/.agentihooks}"
 export HIVE_REPO_ROOT="${HIVE_REPO_ROOT:-$HOME/dev}"
 mkdir -p "$AGENTIHOOKS_HOME" "$HIVE_REPO_ROOT" "$HOME/dev/tcc-ecosystem"
 if [[ -n "${HIVE_BRAIN_BINDING_FILE:-}" ]]; then
@@ -67,9 +81,6 @@ elif [[ -n "${HIVE_BUNDLE_URL:-}" ]]; then
     || echo "worker-hive: bundle fast forward failed; init runs on the kept clone" >&2
 fi
 
-if [[ -n "${KUBERNETES_SERVICE_HOST:-}" ]]; then
-  export AGENTIHOOKS_HIVE_CLUSTER_POD=true
-fi
 python3 - <<'PY'
 import os, re, shlex, sys
 from pathlib import Path
@@ -142,6 +153,7 @@ elif [[ ! -f "$AGENTIHOOKS_HOME/hive.env" ]]; then
     sleep 2
   done
 fi
+drop_master_inputs
 if [[ -n "${AGENTIHOOKS_HIVE_URL:-}" ]]; then
   # hive refresh from an ssh shell has no pod environment, so it reads the endpoint from hive.env.
   python3 - <<'PY'
@@ -213,7 +225,6 @@ place_ledger_ca
 unset LEDGER_CA_PEM
 agentihooks deps ensure \
   || echo "worker-hive: agentihooks deps ensure failed; each launch retries the bundle dependencies" >&2
-read -ra master_services <<< "${HIVE_MASTER_SERVICES-}"
 services_retry=()
 if ! python3 -m scripts.hive.master_services "${master_services[@]}"; then
   echo "worker-hive: a declared master service is not restored; the hive is not ready until a retry restores it" >&2

@@ -88,6 +88,7 @@ HIVE_ONLY_BY_REASON = {
 }
 HIVE_ONLY = {name: reason for reason, names in HIVE_ONLY_BY_REASON.items() for name in names}
 SIGNED_IN = {"login=per master": "login=ok"}
+NOT_NEEDED = "not needed"
 SHIPPED_DEFAULTS = Path(__file__).resolve().parents[2] / "profiles" / "_base" / "env.defaults.json"
 
 
@@ -125,13 +126,16 @@ def required_names(member: bool = True) -> tuple[str, ...]:
 
 
 def required(environ: Mapping[str, str], member: bool) -> dict[str, str]:
-    return {name: "set" if environ.get(name) else "missing" for name in required_names(member)}
+    from scripts.hive import master_services
+
+    unset = dict.fromkeys(master_services.INPUTS, NOT_NEEDED) if master_services.masterless(environ) else {}
+    return {name: "set" if environ.get(name) else unset.get(name, "missing") for name in required_names(member)}
 
 
 def missing(report: Mapping[str, object], member: bool) -> list[str]:
     """Every required name a report leaves out is missing, so a partial report never reads complete."""
     unreported = [name for name in required_names(member) if name not in report]
-    return unreported + [name for name, state in report.items() if state != "set"]
+    return unreported + [name for name, state in report.items() if state not in ("set", NOT_NEEDED)]
 
 
 def _installed(path: Path) -> dict:
@@ -200,12 +204,15 @@ def _deps() -> list[str]:
     return sorted(dep.id for dep in declared if deps_preflight.satisfied(dep))
 
 
-def _graded(found: Mapping[str, Any], section: str) -> set[str]:
-    from scripts.hive import setup
+def _graded(found: Mapping[str, Any], section: str, masterless: bool) -> set[str]:
+    """The names of a section to compare; where one of the two hives serves no masters, neither OpenBao name counts."""
+    from scripts.hive import master_services, setup
 
     names = {str(name) for name in found.get(section, [])}
+    if masterless and section == "openbao":
+        return set()
     if section == "settings":
-        return names - setup.HOST_ONLY.keys()
+        return names - setup.HOST_ONLY.keys() - set(master_services.INPUTS if masterless else ())
     if section == "gws":
         return {SIGNED_IN.get(name, name) for name in names}
     return names
@@ -222,8 +229,9 @@ def differences(
     from scripts.hive import config_inventory
 
     lines = []
+    masterless = config_probes.NO_MASTERS in [*base.get("openbao", []), *other.get("openbao", [])]
     for section in sections:
-        mine, theirs = _graded(base, section), _graded(other, section)
+        mine, theirs = _graded(base, section, masterless), _graded(other, section, masterless)
         if section == "settings" and workstation == "base":
             theirs -= HIVE_ONLY.keys() - mine
         elif section == "settings" and workstation == "other":

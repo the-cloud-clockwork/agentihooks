@@ -1,3 +1,4 @@
+import os
 from collections.abc import Mapping
 from io import StringIO
 from pathlib import Path
@@ -41,10 +42,13 @@ def persist_deployment(home: Path) -> bool:
 
 
 def save(home: Path, url: str, grant: dict, settings: Mapping[str, str]) -> Path:
+    from scripts.hive import master_services
+
+    left_out = master_services.INPUTS if master_services.masterless(os.environ) else ()
     path = auth.write_env(home, url, grant)
     with path.open("a") as stream:
         for name in SETTINGS:
-            if settings.get(name):
+            if settings.get(name) and name not in left_out:
                 stream.write(f"{name}={settings[name]}\n")
         if ledger_url := settings.get("AGENTIHOOKS_SWARM_URL"):
             stream.write(f"SWARM_URL={ledger_url}\n")
