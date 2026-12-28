@@ -238,6 +238,41 @@ def test_a_long_test_name_and_an_unclosed_heading_are_read_in_linear_time(swarm:
 
 
 @pytest.mark.feature("dev-push-red-round-tells-its-landers")
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("'/home/runner/_work/r/r/scripts/one.py'", ["scripts/one.py"]),
+        ('"/root/a/a/scripts/one.py" /root/b/b/scripts/two.py', ["scripts/one.py", "scripts/two.py"]),
+        ("prefix/root/a/a/scripts/one.py", ["scripts/one.py"]),
+        ("/root/a/a/scripts/one.py/b/b/scripts/two.py", ["scripts/two.py"]),
+        ("//r/r/scripts/one.py", ["scripts/one.py"]),
+        ("/r/r/scripts/one.py", []),
+        ("/root/r/s/scripts/one.py", []),
+        ("/root/a/a/ignored scripts/two.py", ["scripts/two.py"]),
+        ("/root/a/A/scripts/one.py", []),
+    ],
+)
+def test_checkout_paths_keep_the_same_named_files(text: str, expected: list[str]) -> None:
+    assert watch._named(text, ["scripts/one.py", "scripts/two.py"]) == expected
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_forty_thousand_slashes_are_read_in_linear_time(swarm: Swarm) -> None:
+    mine, other = swarm.lander("a", "t-one"), swarm.lander("b", "t-two")
+    swarm.github.touching = {"scripts/one.py": ["a"], "scripts/two.py": ["b"]}
+    failure = f"{'/' * 40_000}\n'/home/runner/_work/r/r/scripts/one.py:3: in find'"
+    swarm.github.round(900, {7: _pytest_log(test_it=failure)})
+    started = time.perf_counter()
+    swarm.refresh()
+    elapsed = time.perf_counter() - started
+    (text,) = swarm.mail(mine)
+    assert TEST_ERROR in text and "Your landing of t-one" in text
+    assert swarm.mail(other) == []
+    assert elapsed < 1
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
 def test_a_failure_that_names_no_module_of_the_round_still_reaches_every_lander(swarm: Swarm) -> None:
     mine, other = swarm.lander("a", "t-one"), swarm.lander("b", "t-two")
     swarm.github.touching = {"scripts/one.py": ["a"], "scripts/two.py": ["b"]}
