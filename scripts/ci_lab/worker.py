@@ -121,7 +121,7 @@ class Lost(RuntimeError):
     """The scheduler refused a heartbeat's lease token, so the lease is no longer this worker's."""
 
 
-class Malformed(ValueError):
+class Malformed(ValueError, http.client.HTTPException):
     """The scheduler answered a call with something other than what its route answers."""
 
 
@@ -207,7 +207,11 @@ class Client:
             "free_memory_bytes": capacity if free_memory_bytes is None else free_memory_bytes,
             "memory_bytes": capacity,
         }
-        return [_lease(grant) for grant in self._send("/lease", body)["leases"]]
+        reply = self._send("/lease", body)
+        try:
+            return [_lease(grant) for grant in reply["leases"]]
+        except (KeyError, TypeError) as error:
+            raise Malformed("the answer to /lease holds no readable units") from error
 
     def heartbeat(self, job: str, token: str) -> int | None:
         """Extend the lease and return its new expiry, or None when the token no longer holds it; ValueError when the
@@ -318,8 +322,9 @@ class Worker:
         """Lease units into the free slots and start each on its executor, or wait for a running unit to end while
         every slot is busy; return the leases started. With memory left for not even the least charge it waits up to
         wait_ms for a running unit to end, and asks without being held when none did. A lease call the scheduler does
-        not answer, or answers with a server error, starts nothing and waits out its backoff; a restart answer stops
-        the worker without raising or backing off, since the lab wants another image; any other error answer raises."""
+        not answer, or answers with a server error or a malformed answer, starts nothing and waits out its backoff; a
+        restart answer stops the worker without raising or backing off, since the lab wants another image; any other
+        error answer raises."""
         free = self.free()
         memory = self.memory_bytes - sum(
             max(lease.memory_bytes, requirements.memory_for(lease.unit.kind, lease.unit.members))
@@ -435,10 +440,10 @@ class Worker:
             raise Lost
         try:
             expires_ms = self.client.heartbeat(lease.job, lease.token)
-        except (OSError, http.client.HTTPException):
-            return
         except ValueError:
             print(f"ci-lab worker: heartbeat of {lease.job} skipped, its answer is malformed", file=sys.stderr)
+            return
+        except (OSError, http.client.HTTPException):
             return
         if expires_ms is None:
             lost.set()
@@ -466,7 +471,7 @@ class Worker:
         while not (lost.is_set() or self.abandoned.is_set()):
             try:
                 return call()
-            except (*UNANSWERED, Malformed) as error:
+            except UNANSWERED as error:
                 if isinstance(error, urllib.error.HTTPError) and error.code < SERVER_ERROR:
                     raise
                 if time.monotonic() + delay + self.client.timeout > until:
