@@ -6,6 +6,7 @@ import gc
 import json
 import os
 import signal
+import time
 import traceback
 from pathlib import Path
 from typing import Any
@@ -57,6 +58,14 @@ def arm(which: int, seconds: float) -> Any:
     return real_setitimer(which, seconds)
 
 
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    if order := os.environ.get("REPLAY_ORDER"):
+        place = {node: number for number, node in enumerate(Path(order).read_text().splitlines())}
+        place[next(item.nodeid for item in items if TARGET in item.nodeid)] = len(place)
+        items[:] = sorted((item for item in items if item.nodeid in place), key=lambda item: place[item.nodeid])
+        say(wanted=len(place), found=len(items))
+
+
 def pytest_configure() -> None:
     builtins.__import__ = noted
     gc.callbacks.append(collecting)
@@ -74,9 +83,16 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
 def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> bool | None:
     if TARGET not in item.nodeid:
         return None
-    stood = 0
+    stood = tried = 0
+    if not os.environ.get("REPLAY_ORDER"):
+        runtestprotocol(item, nextitem=item, log=False)
+    faulthandler.cancel_dump_traceback_later()
+    ends = time.monotonic() + 90
     say(target=item.nodeid, phases=len(PHASES), generations=gc.get_count(), threshold=gc.get_threshold())
     for phase in PHASES:
+        if time.monotonic() > ends:
+            break
+        tried += 1
         child = os.fork()
         if child == 0:
             state.update(phase=phase, target=True)
@@ -89,5 +105,5 @@ def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> 
             stood += code == 1
         if stood == 3:
             break
-    say(stood=stood)
+    say(stood=stood, tried=tried)
     return True
