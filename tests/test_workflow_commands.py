@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.workflow_commands import carrying_commands, refuse_commands
+from scripts.ci_test_ids import COMMAND, plain
 
 pytestmark = pytest.mark.unit
 
@@ -30,17 +30,13 @@ COMMANDS = [
 ]
 
 
-def test_a_node_id_carrying_the_error_command_fails_collection():
-    nodeid = 'tests/test_x.py::test_y[echo "::error::boom"]'
-    with pytest.raises(pytest.UsageError, match="1 test node ids carry a GitHub workflow command") as raised:
-        refuse_commands(["tests/test_x.py::test_plain", nodeid])
-    assert nodeid in str(raised.value)
-
-
 @pytest.mark.parametrize("command", COMMANDS)
 @pytest.mark.parametrize("ending", [" file=a.py", "::"], ids=["with_parameters", "bare"])
-def test_every_command_form_is_found(command, ending):
-    assert carrying_commands([f"tests/test_x.py::test_y[::{command}{ending}]"]) != []
+def test_every_command_form_is_found(command: str, ending: str) -> None:
+    nodeid = f"tests/test_x.py::test_y[:::{command}{ending}]"
+    assert COMMAND.search(nodeid)
+    assert plain(nodeid) == f"tests/test_x.py::test_y[:__{command}{ending}]"
+    assert not COMMAND.search(plain(nodeid))
 
 
 def test_ordinary_node_ids_pass():
@@ -50,8 +46,7 @@ def test_ordinary_node_ids_pass():
         "tests/test_x.py::errors::test_y",
         "tests/test_x.py::test_y[error]",
     ]
-    assert carrying_commands(nodeids) == []
-    refuse_commands(nodeids)
+    assert [plain(nodeid) for nodeid in nodeids] == nodeids
 
 
 PROBES = """

@@ -28,6 +28,7 @@ database_guard.drop_session_settings()
 database_guard.install()
 
 from scripts.ci_cpu_quota import request_workers, requested_cpus
+from scripts.ci_test_ids import refuse
 from scripts.shard_sizing import FIRST_SHARD_FILES, SECONDS_PER_SOURCE_BYTE, source_sizes
 from tests import installer_isolation, ledger_guard, mutation_trace, redis_key_guard
 from tests.browser_marker import pytest_runtest_makereport as pytest_runtest_makereport
@@ -43,7 +44,7 @@ from tests.shards import (
     slowest_first,
     warm_imports,
 )
-from tests.workflow_commands import refuse_commands, short_id
+from tests.workflow_commands import short_id
 
 sys.path.append(str(Path(__file__).parent.parent / "scripts"))
 
@@ -89,6 +90,7 @@ def _refuse_redis_connect_ex(sock, address):
 
 
 COLLECTED_NODEIDS = pytest.StashKey[list[str]]()
+REFUSED_ID = pytest.StashKey[bool]()
 SHARD_FILES = pytest.StashKey[frozenset[str]]()
 NODE_SHARDS = pytest.StashKey[dict[str, int]]()
 FILE_SHARDS = pytest.StashKey[dict[str, list[int]]]()
@@ -138,7 +140,6 @@ def pytest_itemcollected(item: pytest.Item) -> None:
 
 
 def pytest_collection_modifyitems(config, items):
-    refuse_commands([item.nodeid for item in items])
     reused = _reused(config)[0]
     if reused:
         kept = [item for item in items if re.sub(r"@[^\[\]]*$", "", item.nodeid) not in reused]
@@ -161,7 +162,15 @@ def pytest_collection_modifyitems(config, items):
         durations = json.loads((config.rootpath / ".test_durations").read_text())
         order = {nodeid: i for i, nodeid in enumerate(slowest_first([item.nodeid for item in items], durations, 0.1))}
         items.sort(key=lambda item: order[item.nodeid])
+    for item in refuse(items):
+        item.stash[REFUSED_ID] = True
     config.stash[COLLECTED_NODEIDS] = [item.nodeid for item in items]
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_call(item: pytest.Item) -> None:
+    if REFUSED_ID in item.stash:
+        pytest.fail("this test id carries a GitHub workflow command; give it a plain parametrize id", pytrace=False)
 
 
 def pytest_addoption(parser):
