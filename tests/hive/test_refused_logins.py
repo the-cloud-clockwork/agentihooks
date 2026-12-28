@@ -11,7 +11,7 @@ import pytest
 from hooks.context import account_sessions, operator_words
 from scripts import herdr_host
 from scripts import master_claude_login as login
-from scripts.hive import refused_logins
+from scripts.hive import master_login_recovery, refused_logins
 from scripts.routing import claude_ai, native_login
 from scripts.swarm import idle, typed_time
 from scripts.swarm.store import AgentRecord
@@ -131,7 +131,7 @@ def test_the_words_he_sent_since_the_login_died_and_the_ones_he_typed_are_kept_w
 
 @pytest.mark.feature("master-login-refused-seats-restart")
 @pytest.mark.parametrize(("answered", "kept"), [(None, True), (NOW - 100, False), (NOW - 25, True)])
-def test_his_last_message_counts_unless_a_turn_ended_after_it_before_the_login_died(
+def test_his_last_message_counts_unless_a_turn_ended_after_it_a_minute_before_the_dead_line_was_seen(
     store: Store, answered: float | None, kept: bool
 ) -> None:
     _slot(3, "", MASTER.name, refused=True)
@@ -195,6 +195,18 @@ def test_the_probe_asks_nothing_while_no_session_runs_on_a_refused_login(monkeyp
     _slot(2)
     refused_logins.probe({}, {})
     assert asked == []
+
+
+@pytest.mark.feature("master-login-refused-seats-restart")
+def test_a_probe_that_breaks_comes_after_the_front_door_was_told(monkeypatch: pytest.MonkeyPatch) -> None:
+    told = Mock()
+    monkeypatch.setattr(master_login_recovery, "_snapshot", (0.0, dict[int, str]()))
+    monkeypatch.setattr(master_login_recovery, "_tell", told)
+    monkeypatch.setattr(master_login_recovery.openbao_kv, "from_env", Mock(return_value=None))
+    monkeypatch.setattr(refused_logins, "probe", Mock(side_effect=RuntimeError("broken probe")))
+    with pytest.raises(RuntimeError, match="broken probe"):
+        master_login_recovery.refresh({})
+    told.assert_called_once_with({})
 
 
 @pytest.mark.feature("master-login-refused-seats-restart")

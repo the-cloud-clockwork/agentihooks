@@ -28,7 +28,7 @@ READ_S = 5.0
 ANSWER_S = 300.0
 TRY_AGAIN_S = 120.0
 BEFORE_S = 60.0
-NAME = b"AGENTIHOOKS_AGENT_NAME="
+NAME, FOLDER = b"AGENTIHOOKS_AGENT_NAME", login.SELECTORS[1].encode()
 FAILED = "hive refused logins failed ({kind}: {error}); retrying next beat"
 _answered: dict[int, float] = {}
 _tried: dict[int, float] = {}
@@ -43,7 +43,7 @@ def refused(number: int) -> bool:
 def _named(entry: Path) -> tuple[str, str]:
     """The agent name and the login folder a process was started with, each empty when it has none."""
     found = {name: value for name, _, value in (part.partition(b"=") for part in _environ(entry))}
-    return found.get(NAME[:-1], b"").decode(), found.get(login.SELECTORS[1].encode(), b"").decode()
+    return found.get(NAME, b"").decode(), found.get(FOLDER, b"").decode()
 
 
 def _environ(entry: Path) -> list[bytes]:
@@ -111,10 +111,10 @@ def probe(environ: Mapping[str, str], offered: Mapping[int, str]) -> None:
 
 
 def ready(now: float) -> bool:
-    """Whether another login answered within the last five minutes and was not refused or failed since."""
-    return any(
-        now - at < ANSWER_S and not refused(number) and not login.failed(number) for number, at in _answered.items()
-    )
+    """Whether another login answered within the last five minutes and was not refused or failed since. The keeper pass
+    writes the answers from its own thread, so this reads a copy."""
+    answers = list(_answered.items())
+    return any(now - at < ANSWER_S and not refused(number) and not login.failed(number) for number, at in answers)
 
 
 def _sent(slug: str, name: str, since: float) -> list[str]:
@@ -136,11 +136,12 @@ def _unsent(slug: str, pane_id: str) -> list[str]:
     return [pane.typed_input(screen)] if operator_words.unsent(screen, slug) else []
 
 
-def _reading(slug: str, agent: "AgentRecord", number: int, herdr: Any, since: float) -> idle.RefusedLogin:
+def _waits(slug: str, agent: "AgentRecord", herdr: Any, since: float) -> tuple[bool, list[str]]:
+    """Whether the session shows the dead login line, and the operator words that wait in it."""
     pane_id = agent.pane_id or herdr_host.agent_name(agent.name)
     silent = bool(pane.login_expired(agent.harness, herdr.pane_tail(pane_id, TAIL_LINES)))
     words = [*(_sent(slug, agent.name, since) if silent else []), *_unsent(slug, pane_id)]
-    return idle.RefusedLogin(slot=number, silent=silent, words=[redact(text, mode="strict") for text in words], at=0)
+    return silent, [redact(text, mode="strict") for text in words]
 
 
 def step(
@@ -160,7 +161,8 @@ def step(
             if not login.failed(number):
                 login.mark_failed(number)
             since = episodes.get(agent.name, {}).get("since", now)
-            reading = _reading(slug, agent, number, herdr, since)
-            idle.refuse_login(redis, slug, agent.name, {**reading, "at": int(now * 1000)})
+            silent, words = _waits(slug, agent, herdr, since)
+            reading = idle.RefusedLogin(slot=number, silent=silent, words=words, at=int(now * 1000))
+            idle.refuse_login(redis, slug, agent.name, reading)
         except Exception as exc:
             print(FAILED.format(kind=type(exc).__name__, error=exc), file=sys.stderr)

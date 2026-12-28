@@ -611,12 +611,14 @@ def _free_refused_login(
     slug: str, store: Any, ledger: Any, runtime: Any, rows: dict[str, dict[str, Any]], agent: AgentRecord, now_ms: int
 ) -> list[str]:
     """End a master or slave on a refused master login with a runtime handoff, so its seat starts on the next login. A
-    master that still answers the operator stays while he talks to it."""
+    master that still answers the operator stays while he talks to it, and its slave with it, since a slave starts on
+    the login of its master."""
     found = tick.revoked_seats.refused_login(store, slug, agent, now_ms)
     if found is None:
         return []
-    if operator_grace.keeps(store, slug, agent, True, now_ms):
-        return [f"holding {agent.name} in its seat: {operator_grace.TALKING}"]
+    lead = agent if agent.lane == tick.MASTER else tick.revoked_seats.refused_master(store, slug, agent, now_ms)
+    if lead and operator_grace.keeps(store, slug, lead, True, now_ms):
+        return [f"holding {agent.name} in its seat, {lead.name} stays: {operator_grace.TALKING}"]
     text, said = tick.revoked_seats.seated_handoff(slug, agent, found), f"master login slot {found['slot']} was refused"
     if agent.lane == tick.MASTER:
         tick.master_retire.forget(store, slug, agent.name, said)
