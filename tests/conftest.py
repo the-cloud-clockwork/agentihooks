@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 import zlib
-from collections.abc import Iterator, MutableMapping
+from collections.abc import Generator, Iterator, MutableMapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -28,7 +28,7 @@ database_guard.drop_session_settings()
 database_guard.install()
 
 from scripts.ci_cpu_quota import request_workers, requested_cpus
-from scripts.ci_test_ids import refuse
+from scripts.ci_test_ids import plain, refuse
 from scripts.shard_sizing import FIRST_SHARD_FILES, SECONDS_PER_SOURCE_BYTE, source_sizes
 from tests import installer_isolation, ledger_guard, mutation_trace, redis_key_guard
 from tests.browser_marker import pytest_runtest_makereport as pytest_runtest_makereport
@@ -137,6 +137,16 @@ def pytest_make_parametrize_id(val: object, argname: str) -> str | None:
 def pytest_itemcollected(item: pytest.Item) -> None:
     if on_records(item.path) and item.get_closest_marker("timeout") is None:
         item.add_marker(pytest.mark.timeout(RECORDS_LIMIT_S))
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_collection(session: pytest.Session) -> Generator[None, object, object]:
+    # xdist prints a worker's shouldfail; the usage error itself ends the worker with nothing said.
+    try:
+        return (yield)
+    except pytest.UsageError as error:
+        session.shouldfail = plain("\n".join(map(str, error.args)))
+        raise pytest.UsageError(session.shouldfail) from error
 
 
 def pytest_collection_modifyitems(config, items):
