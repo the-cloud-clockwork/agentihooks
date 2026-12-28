@@ -3160,7 +3160,8 @@ hive can pull the next offer.
 A spoke also ignores a claim or launch held by a hive whose presence expired, 45 seconds after its last beat. Every
 five minutes, the `reconciler` reactor rebuilds any missing `execution.started` from the swarm's agent records. It ends
 any execution that a hive reports gone. An execution on a lost hive ends with reason `lost`, once this hub has looked
-at the beats for 45 seconds without a gap, so a hub that starts after an outage ends nothing before the hives beat again.
+at the beats for 45 seconds without a gap or a failed look, so after an outage it ends nothing before the hives beat
+again. An execution that a fresh hive report shows in a live pane is kept, though the hive's beat expired.
 
 ### When a machine comes back
 

@@ -332,7 +332,7 @@ class Reconciler(Polled):
         self._lifecycle = lifecycle
         self._clock = clock
         self._looked = 0
-        self._watching = self._polled = clock()
+        self._watching = self._watched = clock()
         self._held: dict[str, list[str]] = {}
         self._skip_causes: dict[str, set[str]] = {}
 
@@ -341,15 +341,14 @@ class Reconciler(Polled):
 
     def poll(self, guard: Callable[[], bool] = lambda: True) -> None:
         """A pass every INTERVAL_MS, and one at the first look after a hive reported a pod started since the last pass.
-        Every look, LOOK_MS apart, follows the resume orders that hold an exit. A gap between two polls longer than
-        one beat starts the watch over: a hive reads as lost after it until its next beat."""
+        Every look, LOOK_MS apart, follows the resume orders that hold an exit. A look that failed or was left
+        out starts the watch over: a hive reads as lost after an outage until its next beat."""
         if not guard():
             return
         entry = self._state.get(COMPLETED)
         now = self._clock()
-        if now - self._polled > LOOK_MS:
+        if now - self._watched >= 2 * LOOK_MS:
             self._watching = now
-        self._polled = now
         completed = int(entry.value) if entry is not None else None
         due = completed is None or now >= completed + INTERVAL_MS
         if not due and now < self._looked + LOOK_MS:
@@ -366,6 +365,7 @@ class Reconciler(Polled):
             finally:
                 self._grants.sweep(self._store, guard)
         self._follow(self._store, now, guard)
+        self._watched = now
 
     def _pass(
         self,
@@ -472,10 +472,11 @@ class Reconciler(Polled):
         """Hand ``lifecycle`` the exit the hive shows for ``agent``, or release the agent's open exit hold while its
         hive report shows its pane live."""
         report = reports.judged(snapshots.get(hive), agent)
-        ending = _ending(self._lost(event.swarm, hive, now), report, event, agent, now)
+        live = _live(report, event, agent, now)
+        ending = _ending(not live and self._lost(event.swarm, hive, now), report, event, agent, now)
         if ending is not None:
             lifecycle.handle(ending)
-        elif _live(report, event, agent, now):
+        elif live:
             exit_holds.note(self._store, event.swarm, agent, "", now)
 
     def _lost(self, slug: str, hive: str, now: int) -> bool:
