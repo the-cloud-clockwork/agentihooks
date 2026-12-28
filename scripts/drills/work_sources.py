@@ -144,7 +144,7 @@ async def listed(js: Any, stream: str, wanted: str) -> tuple[dict[str, int], int
 async def readable(js: Any, stream: str, names: list[str]) -> dict[str, nats_batch.Last]:
     """The last message of each of names that holds one, in their order. More than READERS are read in runs of WIDE
     names, whose messages the server sends without a confirmation, which the hub's login may not give on these streams.
-    A page of a large value is asked for by itself, so what waits for the connection stays far below 64 MiB."""
+    A page of a large value is asked for by itself, because the server closes a connection with 64 MiB waiting."""
     many = len(names) > nats_batch.READERS
     singly = [name for name in names if not many or "._chunks." in name]
     found = zip(singly, await nats_batch.one_by_one(js, stream, singly), strict=True)
