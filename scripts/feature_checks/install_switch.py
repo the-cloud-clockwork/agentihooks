@@ -44,7 +44,7 @@ def _installs(root: Path, code: int) -> bool:
     stand_in = SimpleNamespace(run=run, CompletedProcess=subprocess.CompletedProcess)
     with patch.object(updater, "subprocess", stand_in):
         done = updater.install_uv_tool(COMMAND)
-    switched = link.resolve(strict=True) != old
+    switched = link.readlink() != old
     return done.returncode == code and all(held) and switched is (code == 0) and old.resolve() == link.resolve()
 
 
