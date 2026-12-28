@@ -29,7 +29,7 @@ class Backend:
     def cursor(self) -> "Backend":
         return self
 
-    def execute(self, sql: str, parameters: tuple = ()) -> None:
+    def execute(self, sql: str, parameters: tuple[Any, ...] = ()) -> None:
         pass
 
     def commit(self) -> None:
@@ -55,10 +55,14 @@ def probe() -> bool:
     from scripts.swarm_ledger.repository import postgres
 
     raw = Backend()
-    connection = postgres.Connection.__new__(postgres.Connection)
-    connection.raw = raw
-    connection.export = None
-    connection._after_commit = []
+
+    class Connection(postgres.Connection):
+        def __init__(self) -> None:
+            self.raw = raw
+            self.export = None
+            self._after_commit = []
+
+    connection = Connection()
     output = Output(raw)
     handler = logging.StreamHandler(output)
     logger = logging.getLogger(lock_timing.__name__)
@@ -71,7 +75,11 @@ def probe() -> bool:
         with TemporaryDirectory() as folder:
             path = Path(folder) / "ledger.sqlite3"
             writer = cast(Any, storage.build(path))
-            writer.create(SLUG, {"title": "Proof", "phases": [], "chat": []}, size="swarm")
+            writer.create(
+                SLUG,
+                {"title": "Proof", "phases": [{"id": "p1", "title": "Proof", "tasks": []}], "chat": []},
+                size="swarm",
+            )
             logger.addHandler(handler)
             with (
                 patch.object(lock_timing, "sample", side_effect=stamps),
