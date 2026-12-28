@@ -33,11 +33,13 @@ def live_names() -> set[str]:
 
 
 def wait_until_due(state: StateStore, held: lease.Lease, due: float) -> float:
-    waited = max(0.0, due - time.time())
+    planned, slept = max(0.0, due - time.time()), 0.0
     while (left := due - time.time()) > 0:
+        start = time.monotonic()
         time.sleep(min(left + 0.1, lease.RENEW_SECONDS))
+        slept += time.monotonic() - start
         lease.renew(state, held)
-    return waited
+    return min(planned, slept)
 
 
 def dispatch_scheduler(scheduler: Scheduler, stale: lease.Lease | None = None) -> dict[str, Any]:
