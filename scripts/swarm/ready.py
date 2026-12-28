@@ -9,10 +9,12 @@ reopen the task for the next engineer, who continues from the stored handoff.
 import json
 import os
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
+from time import monotonic
 from typing import Any, cast
 
 from scripts.gates import intent
@@ -105,6 +107,14 @@ CLEARED = "its merge problem cleared on a fresh read"
 OWNED = "a live agent still owns it"
 UNRELEASED = "the ledger or its ready record changed before the swarm could release it"
 SPLIT = "the done gate refuses its split pull requests"
+PARTS_EVENT = "swarm_merge_pass_parts"
+NAMED = "named landed fixes"
+UNNAMED = "unnamed landed fixes"
+MERGED = "merged pull requests"
+UNMERGEABLE = "unmergeable pull requests"
+ADVANCES = "advances"
+DEPENDENTS = "dependents"
+PARTS = (NAMED, UNNAMED, MERGED, UNMERGEABLE, ADVANCES, DEPENDENTS)
 
 
 def awaiting(task):
@@ -296,30 +306,68 @@ class Pass:
     room: Room = field(default_factory=Room)
 
 
+@dataclass
+class _Parts:
+    """The count and seconds of each part of one merge pass."""
+
+    began: float = field(default_factory=lambda: monotonic())
+    counts: dict[str, int] = field(default_factory=lambda: dict.fromkeys(PARTS, 0))
+    seconds: dict[str, float] = field(default_factory=lambda: dict.fromkeys(PARTS, 0.0))
+
+    @contextmanager
+    def timed(self, part: str) -> Iterator[None]:
+        """Count one task of ``part`` and add the seconds its work takes, also when it raises."""
+        began = monotonic()
+        try:
+            yield
+        finally:
+            self.counts[part] += 1
+            self.seconds[part] += monotonic() - began
+
+    def tell(self, slug: str) -> None:
+        """Log one line with every part and the seconds of the whole pass."""
+        parts = {part: {"count": self.counts[part], "seconds": round(self.seconds[part], 3)} for part in PARTS}
+        line = {"event": PARTS_EVENT, "slug": slug, "wall_s": round(monotonic() - self.began, 3), "parts": parts}
+        print(json.dumps(line), file=sys.stderr, flush=True)
+
+
 def merge_pass(run: Pass, rows: Mapping[str, dict[str, Any]]) -> list[str]:
+    """Run one merge pass over ``rows`` and log the count and seconds of each of its parts, whatever ends it."""
+    parts = _Parts()
+    try:
+        return _merge_rows(run, rows, parts)
+    finally:
+        parts.tell(run.slug)
+
+
+def _merge_rows(run: Pass, rows: Mapping[str, dict[str, Any]], parts: _Parts) -> list[str]:
     actions: list[str] = []
     closed: set[str] = set()
     for task_id, row in _turns(run, rows):
         row = dict(row)
         if row.get("awaiting") == fresh_proof.FRESH:
             if task_id not in closed:
-                actions += _close_fresh(run, rows, row, closed)
+                with parts.timed(NAMED if row.get(fresh_proof.FIELD) else UNNAMED):
+                    actions += _close_fresh(run, rows, row, closed)
             continue
         if row.get("awaiting") != AWAITING:
             if row.get("state") == "pr" and row.get("pr_url"):
                 pull = run.github(row["pr_url"])
                 if pull is not None and pull.state == "OPEN" and pull.merge_problem:
                     found = {"url": row["pr_url"], "agent": row.get("claimed_by")}
-                    actions += _unmergeable(run, row, found, pull)
+                    with parts.timed(UNMERGEABLE):
+                        actions += _unmergeable(run, row, found, pull)
                 if pull is not None and pull.state == "MERGED" and task_id not in closed:
-                    actions += _close_merged(run, rows, row, closed)
+                    with parts.timed(MERGED):
+                        actions += _close_merged(run, rows, row, closed)
             continue
         found = record(run.store, run.slug, task_id)
         if not awaiting(row) or found is None or found["agent"] != row.get("claimed_by"):
             actions += _leave(run, task_id, row)
             continue
-        actions += _advance(run, rows, row, found, closed)
-    return actions + _dependents(run, rows, closed)
+        with parts.timed(ADVANCES):
+            actions += _advance(run, rows, row, found, closed)
+    return actions + _dependents(run, rows, closed, parts)
 
 
 def _close_fresh(run: Pass, rows: Mapping[str, dict[str, Any]], row: dict[str, Any], closed: set[str]) -> list[str]:
@@ -429,7 +477,7 @@ def _roomless(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> bool:
     return True
 
 
-def _dependents(run: Pass, rows: Mapping[str, dict[str, Any]], closed: set[str]) -> list[str]:
+def _dependents(run: Pass, rows: Mapping[str, dict[str, Any]], closed: set[str], parts: _Parts) -> list[str]:
     """Read each open dependent pull request of a task this pass closed fresh and tell the live owners of one that
     no longer merges, so its restack starts before its queue turn."""
     actions: list[str] = []
@@ -437,13 +485,14 @@ def _dependents(run: Pass, rows: Mapping[str, dict[str, Any]], closed: set[str])
         merged = sorted(closed.intersection([*(row.get("depends_on") or []), *(row.get("parked_on") or [])]))
         if not merged or task_id in closed or row.get("state") not in ("claimed", "pr") or not row.get("pr_url"):
             continue
-        pull = _dependent_read(run, row["pr_url"])
-        if pull is None or pull.state != "OPEN" or not pull.merge_problem:
-            continue
-        if _working_owner(run, dict(row), pull):
-            actions.append(
-                f"task {task_id} {row['pr_url']} {pull.merge_problem} after task {merged[0]} merged, its owner was told"
-            )
+        with parts.timed(DEPENDENTS):
+            pull = _dependent_read(run, row["pr_url"])
+            if pull is None or pull.state != "OPEN" or not pull.merge_problem:
+                continue
+            if _working_owner(run, dict(row), pull):
+                actions.append(
+                    f"task {task_id} {row['pr_url']} {pull.merge_problem} after task {merged[0]} merged, its owner was told"
+                )
     return actions
 
 

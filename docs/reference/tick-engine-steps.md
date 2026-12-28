@@ -143,6 +143,10 @@ and its budget; see
 runner, in the parallel eager runner and for slow lane steps handed off to run
 after the critical lane.
 
+Two controller log lines tell where a pass loses time. `swarm_tick_step_left_out` names a stall watch, live agents,
+snapshot job or quiet pass a recording pass left out, with the `reason` of its record: `skipped`, `cut`, `held` or
+`rested`. `swarm_merge_pass_parts` gives the wall seconds of one merge pass and the count and seconds of each part.
+
 The end of a run is stored only while the pass is recording, for every step
 whatever its interval or lane. Resting uses only the ends of steps whose
 interval is above one cron minute. The idle count check in

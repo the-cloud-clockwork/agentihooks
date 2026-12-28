@@ -52,6 +52,8 @@ HELD = "held"
 SKIPPED = "skipped"
 CUT = "cut"
 CUT_EVENT = "swarm_tick_step_cut"
+LEFT_OUT_EVENT = "swarm_tick_step_left_out"
+WATCHED = frozenset({"stall watch", "live agents", "snapshot job", "quiet pass"})
 SETTLE_S = 0.05
 
 _RUNNING: dict[tuple[str | None, str], Thread] = {}
@@ -497,6 +499,12 @@ def _critical(step: Step) -> bool:
     return step.lane != SLOW and not (found is not None and found.handed_of((step.name,)))
 
 
+def _left_out(record: StepRecord) -> str:
+    """Return why the pass left the step of ``record`` out: rested, skipped, held or cut; empty when it did not."""
+    reasons = {"rested": record.rested, SKIPPED: record.skipped, HELD: record.held, CUT: record.cut}
+    return next((reason for reason, found in reasons.items() if found), "")
+
+
 def _journal(step: Step, record: StepRecord, offset: float | None) -> StepRecord:
     """Append one ``tick:records`` row for ``record`` while a pass is recording, and return the record unchanged.
 
@@ -531,6 +539,9 @@ def _journal(step: Step, record: StepRecord, offset: float | None) -> StepRecord
         "dropped": dropped,
         "conflicts": len(record.conflicts),
     }
+    if step.name in WATCHED and (reason := _left_out(record)):
+        line = {"event": LEFT_OUT_EVENT, "slug": slug, "pass_id": current["pass_id"], "step": step.name}
+        print(json.dumps({**line, "reason": reason, "lane": step.lane, "ready_s": offset}), file=sys.stderr, flush=True)
     if record.outcome in (OK, FAILED):
         timing.step_ended(store, slug, step.name, time.time())
     if start is not None and _critical(step):
