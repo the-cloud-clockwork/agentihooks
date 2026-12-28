@@ -2,7 +2,7 @@
   "id": "mutation-gate-keeps-results",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-rmb-kept-verdicts",
-  "behaviour": "The release gate on dev keeps the raw rows of every completely graded file under a key of the file, its changed lines, its selected tests with their helpers and conftests, the grading modules, the dependency files, the mutmut version and the Python version. The next gate mutates no file whose key still matches, plans the others by fewest selected tests until its shards or statistics parts are full, names the rest as left for the next gate and stays red while one is left. Survivors, lost shards and unsettled mutants stay red, only finished runs on dev are read, and every other run behaves as before. The closing report names each planned file a lost or short shard left without all its rows, and the reason.",
+  "behaviour": "The release gate on dev keeps the raw rows of every completely graded file under a key of the file, its changed lines, its selected tests with their helpers and conftests, the grading modules, the dependency files, the mutmut version and the Python version. The next gate mutates no file whose key still matches, plans the others by fewest selected tests until its shards or statistics parts are full, names the rest as left for the next gate and stays red while one is left. A record that cannot be downloaded is named in the plan output and every other record still counts. Survivors, lost shards and unsettled mutants stay red, only finished runs on dev are read, and every other run behaves as before. The closing report names each planned file a lost or short shard left without all its rows, and the reason.",
   "seam": "scripts.ci_mutation.plan.main, scripts.ci_mutation.runner.run_gate, scripts.ci_mutation.merge.main and scripts.ci_mutation.kept over a faked GitHub API",
   "tests": [
     "tests/test_ci_mutation_kept.py::test_a_second_gate_grades_only_the_files_the_first_one_left",
@@ -16,7 +16,8 @@
     "tests/test_ci_mutation_kept.py::test_a_red_gate_on_dev_hands_its_rows_on",
     "tests/test_ci_mutation_kept.py::test_a_pull_request_a_fork_or_an_unfinished_run_is_never_read",
     "tests/test_ci_mutation_kept.py::test_a_store_that_cannot_be_reached_keeps_nothing",
-    "tests/test_ci_mutation_kept.py::test_a_store_lost_between_two_records_keeps_nothing_of_the_first",
+    "tests/test_ci_mutation_kept.py::test_one_lost_record_is_named_and_every_other_one_still_counts",
+    "tests/test_ci_mutation_kept.py::test_a_store_that_loses_every_record_is_asked_for_five_and_keeps_nothing",
     "tests/test_ci_mutation_kept.py::test_a_record_that_cannot_be_read_keeps_nothing_and_an_older_one_still_counts",
     "tests/test_ci_mutation_kept.py::test_the_newest_five_records_are_read_and_the_newest_wins",
     "tests/test_ci_mutation_kept.py::test_a_kept_survivor_keeps_the_gate_red_until_a_clearance_covers_it",

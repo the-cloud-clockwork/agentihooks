@@ -4,7 +4,6 @@ import json
 import os
 import re
 import time
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +12,7 @@ import pytest
 from scripts.ci_mutation import kept, killers, measured, merge, plan, probed, runner
 from scripts.ci_mutation.probe import probe_results
 from tests.test_ci_mutation_file_shards import early_plan
-from tests.test_ci_mutation_kept import ENTRY, REPOSITORY, Gate, Store, gate, packed, row, store, write
+from tests.test_ci_mutation_kept import REPOSITORY, Gate, Store, gate, packed, row, store, write
 
 pytestmark = pytest.mark.unit
 
@@ -291,15 +290,19 @@ def test_a_record_with_a_figure_that_is_no_time_keeps_nothing(store: Store, name
 
 
 @pytest.mark.feature("mutation-gate-prices-from-kept-results")
-def test_a_store_lost_between_two_records_prices_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    def torn(repository: str) -> Iterator[bytes]:
-        yield packed(ENTRY)
-        raise OSError("lost")
-
-    monkeypatch.setattr(kept, "records", torn)
-    earlier: dict[str, list[dict[str, Any]]] = {}
-    assert kept.load(REPOSITORY, {"scripts/a.py": "key"}, earlier) == {}
-    assert earlier == {}
+def test_a_lost_record_costs_only_its_own_files_their_price(
+    recorded: Gate, store: Store, capsys: pytest.CaptureFixture[str]
+) -> None:
+    own, gone = "scripts/arrival.py", "scripts/hand_start_smoke.py"
+    recorded.changes = {own: {2}, gone: {2}}
+    for path, planned in (("scripts/other.py", 40.0), (gone, 100.0), (own, 10.0)):
+        store.add(packed({path: {"path": path, "rows": [{**row("x_f__mutmut_1"), "planned": planned}]}}))
+    store.lost = ("artifacts/2/zip",)
+    assert plan.main() == 0
+    said = capsys.readouterr().out
+    assert "Files of this gate: 2, 3 mutants priced at 45 seconds\n" in said
+    assert "Files of this gate priced from earlier results: 1\n" in said
+    assert "::Record 2 of run 2 is lost, the others still count: TimeoutExpired: " in said
 
 
 @pytest.mark.feature("mutation-gate-prices-from-kept-results")
