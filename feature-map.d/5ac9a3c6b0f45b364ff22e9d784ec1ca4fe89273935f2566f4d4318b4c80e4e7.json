@@ -1,0 +1,12 @@
+{
+  "id": "hive-restart-waits-login-renewal",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-full-day-proof",
+  "behaviour": "A hive whose checkout moved keeps beating while a pass of its login keeper runs, since ending a renewal under way spends the one time key and loses the login. It starts no other pass meanwhile and restarts on the new code once the pass ended, or once the pass is ten minutes old.",
+  "seam": "scripts.hive.daemon.run restart wait over scripts.hive.master_login_recovery.running",
+  "tests": [
+    "tests/hive/test_daemon_checkout_restart.py::test_a_moved_checkout_waits_for_a_running_login_pass_and_starts_no_other",
+    "tests/hive/test_daemon_checkout_restart.py::test_a_login_pass_that_hangs_holds_the_restart_ten_minutes_at_most",
+    "tests/hive/test_daemon_checkout_restart.py::test_the_login_keeper_goes_on_while_the_checkout_stays"
+  ]
+}
