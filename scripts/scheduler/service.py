@@ -136,7 +136,8 @@ async def run(scheduler: Scheduler, stop: asyncio.Event | None = None) -> bool:
     with machine_lock("runner"):
         while not stopped.is_set():
             try:
-                await asyncio.to_thread(scheduled_backup.ensure, scheduler)
+                if os.environ.get("AGENTIHOOKS_BACKUP_SCHEDULE"):
+                    await asyncio.to_thread(scheduled_backup.ensure, scheduler)
                 await asyncio.to_thread(_serve_seats, scheduler)
                 await asyncio.to_thread(scheduler.run_due)
                 await asyncio.to_thread(scheduler.collect_runs)

@@ -1,6 +1,8 @@
 import json
+import sys
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
@@ -61,7 +63,9 @@ def test_real_scheduler_dispatches_configured_backup_without_blocking(
 ) -> None:
     monkeypatch.setattr(backup.Settings, "load", classmethod(lambda cls: settings))
     spawn = Mock()
-    monkeypatch.setattr(backup.subprocess, "Popen", spawn)
+    monkeypatch.setattr(backup, "subprocess", SimpleNamespace(Popen=spawn, DEVNULL=backup.subprocess.DEVNULL))
+    monkeypatch.delitem(sys.modules, "croniter", raising=False)
+    monkeypatch.delitem(sys.modules, "croniter.croniter", raising=False)
     scheduler = Scheduler(state, machine="backup-proof")
     entry = backup.ensure(scheduler, now=100)
     assert backup.ensure(scheduler, now=101) == entry
@@ -181,6 +185,7 @@ def test_scheduler_service_registers_backup_before_dispatch(
 
     from scripts.scheduler import service
 
+    monkeypatch.setenv("AGENTIHOOKS_BACKUP_SCHEDULE", settings.schedule)
     monkeypatch.setattr(backup.Settings, "load", classmethod(lambda cls: settings))
     scheduler = Scheduler(state, machine="service-proof")
     stopped = asyncio.Event()
