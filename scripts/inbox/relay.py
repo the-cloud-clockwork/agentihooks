@@ -3,11 +3,12 @@ below its own hive key; the controller moves each such item to its address's inb
 member does not run, save at a seat whose mail the exits sweep moves to its next occupant. The history
 of an item a stand in got for the front door pair goes on naming the seat it was written to."""
 
+from contextlib import suppress
 from typing import Any
 
 from scripts.hive import scope
 from scripts.inbox.exits import MOVING_SEAT
-from scripts.inbox.store import CLOSED, MOVE_ATTEMPTS, DuplicateItem, InboxStore, Item
+from scripts.inbox.store import CLOSED, MOVE_ATTEMPTS, DuplicateItem, Gone, InboxStore, Item
 
 RELAYER = "inbox"
 RELAYED = "relayed to its address's inbox"
@@ -22,7 +23,8 @@ def relay_item(world: InboxStore, item: Item) -> str:
         return ""
     if world.home(item.sender) != world.world:
         if not MOVING_SEAT.fullmatch(item.address):
-            world.withdraw(item.id, RELAYER, FOREIGN_SENDER)
+            with suppress(Gone):
+                world.withdraw(item.id, RELAYER, FOREIGN_SENDER)
         return ""
     central = InboxStore(world.redis, world="")
     home = stand_in.origin(world.history(item.id), item.address.partition("@")[2])
@@ -41,7 +43,8 @@ def relay_item(world: InboxStore, item: Item) -> str:
                 central.home_store(placed.address).note(item.id, "relayed", RELAYER, reason, placed.created_at)
             sent = item.id
             break
-    world.withdraw(item.id, RELAYER, RELAYED)
+    with suppress(Gone):
+        world.withdraw(item.id, RELAYER, RELAYED)
     return sent
 
 
