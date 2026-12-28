@@ -28,15 +28,17 @@ def rig(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(outages_module.boot_clock, "boot_id", lambda: "")
     store = RedisStore(StoreDouble())
     store.create(SwarmConfig("rig", "/repo", 1, 1))
-    bus = cast(Any, open_bus(BusConfig()))
+    bus = cast(Any, open_bus(BusConfig(scoped=True)))
     now = [T0]
     for hive_id in ("hive-a", "hive-b", "hive-c"):
         registry.update(store.redis, hive_id, ["ui=no"])
     return SimpleNamespace(store=store, bus=bus, now=now, outages=Outages(bus, lambda: now[0], store=store))
 
 
-def _presence(rig, hive_id: str, machine: str, boot_s: int, heartbeat_ms: int, boot_id: str = "") -> None:
-    state = rig.bus.state(presence.BUCKET)
+def _presence(
+    rig, hive_id: str, machine: str, boot_s: int, heartbeat_ms: int, boot_id: str = "", slug: str = "rig"
+) -> None:
+    state = rig.bus.for_swarm(slug).state(presence.BUCKET)
     value = json.dumps(
         {
             "heartbeat_ms": heartbeat_ms,
@@ -60,6 +62,82 @@ def _items(rig, slug: str = "rig"):
 def _tick(rig, by: int = outages_module.POLL_MS) -> None:
     rig.now[0] += by
     rig.outages.poll()
+
+
+def _boots(rig) -> dict[str, dict[str, Any]]:
+    entry = rig.bus.state(outages_module.BUCKET).get(outages_module.INDEX)
+    return json.loads(entry.value)["boots"] if entry else {}
+
+
+def _silent(rig, monkeypatch: pytest.MonkeyPatch, *slugs: str) -> None:
+    answered = rig.bus.for_swarm
+
+    def for_swarm(slug: str) -> Any:
+        if slug in slugs:
+            raise TimeoutError("no answer in time")
+        return answered(slug)
+
+    monkeypatch.setattr(rig.bus, "for_swarm", for_swarm)
+
+
+@pytest.mark.feature("outage-leaves-one-item-for-the-master")
+def test_the_index_names_the_machine_and_boot_of_every_hive_that_beats_into_its_swarms_scope(rig, monkeypatch):
+    for hive_id, node in (("hive-a", "node-1"), ("hive-b", "node-2")):
+        monkeypatch.setattr(outages_module.boot_clock, "read", lambda node=node: (node, 500))
+        monkeypatch.setattr(outages_module.boot_clock, "boot_id", lambda node=node: f"boot-of-{node}")
+        presence.beat(rig.bus.for_swarm("rig"), hive_id, T0 - 1_000)
+    monkeypatch.setattr(outages_module.boot_clock, "read", lambda: None)
+    rig.outages.poll()
+    assert _boots(rig) == {
+        "hive-a": {"machine": "node-1", "booted_s": 500, "boot_id": "boot-of-node-1"},
+        "hive-b": {"machine": "node-2", "booted_s": 500, "boot_id": "boot-of-node-2"},
+    }
+
+
+@pytest.mark.feature("outage-leaves-one-item-for-the-master")
+@pytest.mark.parametrize("newest", ["other", "rig"])
+def test_a_hive_of_two_swarms_is_judged_by_its_newest_beat(rig, newest):
+    rig.store.create(SwarmConfig("other", "/repo", 1, 1))
+    older = "rig" if newest == "other" else "other"
+    _presence(rig, "hive-a", "node-old", 100, T0 - 50_000, slug=older)
+    _presence(rig, "hive-a", "node-new", 500, T0 - 1_000, slug=newest)
+    rig.outages.poll()
+    assert _boots(rig) == {"hive-a": {"machine": "node-new", "booted_s": 500, "boot_id": ""}}
+
+
+@pytest.mark.feature("outage-leaves-one-item-for-the-master")
+@pytest.mark.parametrize("silent", ["a-swarm", "z-swarm"])
+def test_a_swarm_that_does_not_answer_is_left_out_with_its_reason_and_the_others_are_read(
+    rig, monkeypatch, capsys, silent
+):
+    rig.store.create(SwarmConfig(silent, "/repo", 1, 1))
+    _presence(rig, "hive-a", "node-1", 500, T0 - 1_000)
+    _silent(rig, monkeypatch, silent)
+    rig.outages.poll()
+    assert _boots(rig)["hive-a"]["machine"] == "node-1"
+    said = f"hub: outages read no beats of swarm {silent}; TimeoutError: no answer in time"
+    assert said in capsys.readouterr().err
+
+
+@pytest.mark.feature("outage-leaves-one-item-for-the-master")
+def test_while_no_swarm_answers_the_poll_fails_and_an_open_outage_waits(rig, monkeypatch):
+    _presence(rig, "hive-a", "node-1", 500, T0 - 1_000)
+    _presence(rig, "hive-b", "node-1", 500, T0 - 1_000)
+    rig.outages.poll()
+    _presence(rig, "hive-a", "node-1", 900, T0 + 10_000)
+    _tick(rig)
+    before = rig.bus.state(outages_module.BUCKET).get(outages_module.INDEX)
+    with monkeypatch.context() as patched:
+        _silent(rig, patched, "rig")
+        rig.now[0] = 900_000 + outages_module.WORK_AFTER_S * 1000
+        with pytest.raises(TimeoutError, match="no answer in time"):
+            rig.outages.poll()
+    assert rig.bus.state(outages_module.BUCKET).get(outages_module.INDEX) == before
+    assert _items(rig) == []
+    _presence(rig, "hive-b", "node-1", 900, rig.now[0])
+    _tick(rig)
+    items = _items(rig)
+    assert len(items) == 1 and items[0].fyi is True
 
 
 @pytest.mark.feature("outage-leaves-one-item-for-the-master")
