@@ -13,7 +13,7 @@ from scripts.swarm_ledger import ledger_tasks
 from scripts.swarm_ledger.api import mutations, resources
 from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
 from tests.swarm.test_fresh_proof import redis
-from tests.swarm.test_tests_only_proof import SHA, proof
+from tests.swarm.test_tests_only_proof import OLD, SHA, proof
 from tests.swarm_ledger.test_task_update_narrow_write import LARGE, large, services
 
 _fixture = proof
@@ -81,6 +81,54 @@ def test_a_tests_only_fix_closes_with_every_github_read_before_the_lock(closing:
     assert closing.repository.read(LARGE, "tasks/t2")["tasks"][0]["state"] == "done"
     assert closing.reads
     assert not any(closing.reads)
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_a_task_added_event_excludes_an_older_landing_with_a_reused_id(
+    closing: Closing, proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    document = closing.repository.export_document(LARGE)
+    document["_meta"]["events"].append(
+        {"rev": 1, "at": 1766534400000, "by": "swarm", "kind": "added", "target": "tasks/t2"}
+    )
+    closing.repository.import_document(LARGE, document, replace=True)
+    proof["earlier"] = [{"sha": OLD, "commit": {"message": "first fix task t2"}}]
+    read = fresh_proof._read
+
+    def history(path: str) -> Any:
+        rows = read(path)
+        if "commits?" in path and "since=2025-12-24T00%3A00%3A00%2B00%3A00" in path:
+            return [row for row in rows if row["sha"] == SHA]
+        return rows
+
+    monkeypatch.setattr(fresh_proof, "_read", history)
+    assert closing.close()["rejected"] == []
+    task = closing.repository.read(LARGE, "tasks/t2")["tasks"][0]
+    assert task["state"] == "done"
+    assert "_history_since" not in task
+    assert any("since=2025-12-24" in path for path in proof["reads"])
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize(
+    "event",
+    [
+        None,
+        {"kind": "updated", "target": "tasks/t2", "at": 1766534400000},
+        {"kind": "added", "target": "tasks/t1", "at": 1766534400000},
+        {"kind": "added", "target": "tasks/t2", "at": "unknown"},
+    ],
+)
+def test_unknown_task_creation_keeps_the_complete_landing_history(
+    closing: Closing, proof: dict[str, Any], event: dict[str, Any] | None
+) -> None:
+    document = closing.repository.export_document(LARGE)
+    document["_meta"]["events"] = [{"rev": 1, "by": "swarm", **event}] if event else []
+    closing.repository.import_document(LARGE, document, replace=True)
+    proof["earlier"] = [{"sha": OLD, "commit": {"message": "first fix task t2"}}]
+    assert NAMELESS in " ".join(closing.close()["rejected"])
+    history = [path for path in proof["reads"] if "commits?" in path]
+    assert history and all("since=" not in path for path in history)
 
 
 @pytest.mark.feature("fix-close-asks-github-unlocked")
