@@ -8,7 +8,7 @@ from typing import Protocol
 from scripts.ci_gate_dispatch import PROMOTED
 from scripts.ci_lab import git_auth
 from scripts.ci_lab.intake import GradeRequest
-from scripts.ci_lab.manifests import FetchUnanswered
+from scripts.ci_lab.manifests import FetchLimited, FetchUnanswered
 from scripts.github_app import GitAuthRefused
 
 UNREAD = (subprocess.SubprocessError, GitAuthRefused)
@@ -56,6 +56,8 @@ def resolved(request: GradeRequest, bases: Bases, actions: list[str]) -> GradeRe
         try:
             return replace(request, base=bases.gate_base(request.repo, request.head, request.named_base))
         except (subprocess.SubprocessError, ValueError) as error:
+            if isinstance(error, GitAuthRefused) and error.limited_until is not None:
+                raise FetchLimited(_unresolved(request, error), error.limited_until) from error
             actions.append(_unresolved(request, error))
             return replace(request, base="") if isinstance(error, UNREAD) else None
     return request
@@ -69,4 +71,6 @@ def read_again(request: GradeRequest, bases: Bases) -> GradeRequest:
     try:
         return replace(request, base=bases.gate_base(request.repo, request.head, request.named_base))
     except UNREAD as error:
+        if isinstance(error, GitAuthRefused) and error.limited_until is not None:
+            raise FetchLimited(_unresolved(request, error), error.limited_until) from error
         raise BaseUnread(_unresolved(request, error)) from error

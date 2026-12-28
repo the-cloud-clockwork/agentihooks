@@ -118,3 +118,41 @@ def test_ten_true_gate_base_failures_refuse_with_limits_between_them(
     assert "no token" in refused
     lab.tick(2000 + 60_000 * (2 * scheduler.UNANSWERED_FETCHES))
     assert len(asked) == 1 + 2 * scheduler.UNANSWERED_FETCHES
+
+
+@pytest.mark.feature("lab-limited-gate-base-waits")
+def test_the_registered_check_passes_on_the_installed_lab() -> None:
+    from scripts.feature_checks import lab_limited_gate_base
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["lab-limited-gate-base-waits"] is lab_limited_gate_base.waits
+    assert lab_limited_gate_base.waits() is True
+
+
+@pytest.mark.feature("lab-limited-gate-base-waits")
+@pytest.mark.parametrize("broken", ["intake", "retry", "deadline", "budget", "failure-limit"])
+def test_the_registered_check_rejects_lost_limits_and_failure_budgets(
+    monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    from scripts.ci_lab import head_bases, manifests
+    from scripts.feature_checks import lab_limited_gate_base
+
+    if broken == "intake":
+        monkeypatch.setattr(head_bases, "resolved", lambda request, bases, actions: request)
+    elif broken == "retry":
+        original = head_bases.read_again
+
+        def counted(request: scheduler.GradeRequest, bases: head_bases.Bases) -> scheduler.GradeRequest:
+            try:
+                return original(request, bases)
+            except manifests.FetchLimited as error:
+                raise head_bases.BaseUnread(str(error)) from error
+
+        monkeypatch.setattr(head_bases, "read_again", counted)
+    elif broken == "deadline":
+        monkeypatch.setattr(scheduler, "limit_of", lambda error, now_ms: {"limited_ms": now_ms + 30_000})
+    elif broken == "budget":
+        monkeypatch.setattr(scheduler, "limit_of", lambda error, now_ms: {})
+    else:
+        monkeypatch.setattr(scheduler, "UNANSWERED_FETCHES", 11)
+    assert lab_limited_gate_base.waits() is False
