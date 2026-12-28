@@ -33,6 +33,12 @@
     "tests/swarm/test_ci_only_sources.py::test_unresolved_dynamic_imports_keep_the_session_requirement",
     "tests/swarm/test_ci_only_sources.py::test_incomplete_packaging_evidence_keeps_the_session_requirement",
     "tests/swarm/test_ci_only_sources.py::test_a_truncated_source_tree_keeps_the_session_requirement",
-    "tests/swarm/test_ci_only_sources.py::test_a_ci_source_fix_requires_execution_of_its_recorded_consumers"
+    "tests/swarm/test_ci_only_sources.py::test_a_ci_source_fix_requires_execution_of_its_recorded_consumers",
+    "tests/feature_checks/test_tests_only_close.py::test_the_registered_check_passes_and_asks_github_nothing",
+    "tests/feature_checks/test_tests_only_close.py::test_the_check_fails_when_a_commit_of_another_task_on_the_same_issue_counts",
+    "tests/feature_checks/test_tests_only_close.py::test_the_check_fails_when_a_name_that_only_starts_like_a_script_counts",
+    "tests/feature_checks/test_tests_only_close.py::test_the_check_fails_when_a_computed_import_is_let_through",
+    "tests/feature_checks/test_tests_only_close.py::test_the_check_fails_when_every_landing_gets_one_answer",
+    "tests/feature_checks/test_tests_only_close.py::test_the_check_fails_when_a_run_counts_without_the_changed_tests"
   ]
 }
