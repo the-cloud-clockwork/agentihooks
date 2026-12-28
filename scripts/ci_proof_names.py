@@ -40,22 +40,26 @@ def _may_hold(scope: ast.AST, parts: Sequence[str]) -> bool:
     return False
 
 
+def _tree(file: Path) -> ast.Module:
+    """The parsed file; an absent file holds no name, and one whose names cannot be read may hold any."""
+    if not file.is_file():
+        return ast.Module([], [])
+    source = file.read_text()
+    unreadable = ast.parse("from unreadable import *")
+    try:
+        return unreadable if "globals()" in source else ast.parse(source)
+    except SyntaxError:
+        return unreadable
+
+
 def missing(requested: Sequence[str]) -> list[str]:
     """The requested node ids whose file does not define the named test."""
+    named = [path for path in requested if "::" in path]
+    trees = {file: _tree(Path(file)) for file in {path.partition("::")[0] for path in named}}
     gone: list[str] = []
-    for path in requested:
-        file, named, node = path.partition("::")
-        if not named:
-            continue
-        if not Path(file).is_file():
-            gone.append(path)
-            continue
-        source = Path(file).read_text()
-        try:
-            tree = ast.parse(source)
-        except SyntaxError:
-            continue
-        if "globals()" not in source and not _may_hold(tree, node.partition("[")[0].split("::")):
+    for path in named:
+        file, _, node = path.partition("::")
+        if not _may_hold(trees[file], node.partition("[")[0].split("::")):
             gone.append(path)
     return gone
 

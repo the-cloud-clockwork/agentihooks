@@ -290,7 +290,7 @@ def test_focused_proofs_check_out_shallow_unless_they_compare_history() -> None:
     checkout = next(step for step in job["steps"] if step.get("uses") == "actions/checkout@v4")
     assert checkout["with"]["fetch-depth"] == "${{ fromJSON(inputs.context).history && '0' || '1' }}"
     names = [step.get("name") for step in job["steps"]]
-    history = job["steps"][names.index("Require explicit test paths") + 1]
+    history = job["steps"][names.index("Refuse a named test that does not exist") + 1]
     assert history["name"] == "Fetch the history selected tests read"
     assert history["env"]["FULL_HISTORY"] == "${{ fromJSON(inputs.context).history }}"
     assert not [step for step in job["steps"] if "GH_TOKEN" in step.get("env", {})]

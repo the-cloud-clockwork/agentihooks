@@ -57,6 +57,12 @@ runs:
         if [[ "${EXISTING_ONLY:-false}" == true ]]; then
           echo "TEST_PATHS=${selected[*]}" >> "$GITHUB_ENV"
         fi
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Refuse a named test that does not exist
+      shell: bash -e {0}
+      run: python -m scripts.ci_proof_names
     - name: Fetch the history selected tests read
       shell: bash -e {0}
       env:
@@ -91,12 +97,6 @@ runs:
         done
         echo "::error title=History fetch failed::No try of 3 worked. Last: $last"
         exit "$code"
-    - uses: actions/setup-python@v5
-      with:
-        python-version: '3.12'
-    - name: Refuse a named test that does not exist
-      shell: bash -e {0}
-      run: python -m scripts.ci_proof_names
     - name: Set up uv
       uses: ./.github/actions/setup-uv
       with:

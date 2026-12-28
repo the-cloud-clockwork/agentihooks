@@ -173,8 +173,8 @@ def test_existing_only_is_red_when_no_requested_test_exists(
     ("job", "work"),
     [
         ("tests-plan", "Split the requested tests into legs by recorded durations"),
-        ("tests-one", "Install dependencies"),
-        ("tests-docker", "Install dependencies"),
+        ("tests-one", "Fetch the history selected tests read"),
+        ("tests-docker", "Fetch the history selected tests read"),
     ],
 )
 def test_the_proof_checks_the_names_before_its_work_starts(job: str, work: str) -> None:
