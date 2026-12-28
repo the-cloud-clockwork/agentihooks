@@ -6,7 +6,7 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -24,6 +24,8 @@ STORES = (
 HALTED = Event()
 SYSTEM = Path("/proc")
 LONGEST_SECONDS = 660
+DRAIN_SECONDS = 10
+FOLLOWED: list[tuple[str, subprocess.Popen[bytes]]] = []
 
 
 def docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -275,7 +277,19 @@ def fault_run(network: str, image: str, case: int, fault: str) -> dict[str, str]
     raise RuntimeError(f"{fault} planted fault unexpectedly passed")
 
 
+def finish_logs() -> None:
+    while FOLLOWED:
+        container, follower = FOLLOWED.pop()
+        try:
+            subprocess.run(["docker", "kill", container], check=False, capture_output=True, timeout=DRAIN_SECONDS)
+            follower.wait(timeout=DRAIN_SECONDS)
+        except subprocess.TimeoutExpired:
+            follower.kill()
+            print("the kept message server log may miss its last lines", file=sys.stderr)
+
+
 def cleanup_resources(name: str) -> None:
+    finish_logs()
     label = f"label=agentihooks.failover={name}"
     for kind in ("container", "network"):
         found = subprocess.run(
@@ -302,9 +316,10 @@ def install_cleanup(name: str) -> None:
 
 def follow_log(container: str, kept: Path) -> None:
     with kept.open("w") as log:
-        subprocess.Popen(
+        follower = subprocess.Popen(
             ["docker", "logs", "--follow", "--timestamps", container], stdout=log, stderr=subprocess.STDOUT
         )
+    FOLLOWED.append((container, follower))
 
 
 def machine_load() -> dict[str, str]:
@@ -317,18 +332,18 @@ def machine_load() -> dict[str, str]:
     return load
 
 
-def watch_load(kept: Path, stopped: Event) -> None:
+def watch_load(kept: Path, stopped: Callable[[float], bool]) -> None:
     with kept.open("w", buffering=1) as readings:
         for _ in range(LONGEST_SECONDS):
             readings.write(json.dumps({"at": time.time(), **machine_load()}) + "\n")
-            if stopped.wait(1):
+            if stopped(1):
                 return
 
 
 @contextmanager
 def watched_load(kept: Path) -> Generator[None]:
     stopped = Event()
-    watcher = Thread(target=watch_load, args=(kept, stopped), name="machine-load", daemon=True)
+    watcher = Thread(target=watch_load, args=(kept, stopped.wait), name="machine-load", daemon=True)
     watcher.start()
     try:
         yield
@@ -338,6 +353,8 @@ def watched_load(kept: Path) -> Generator[None]:
 
 
 def start_services(name: str, image: str, output: Path) -> None:
+    server_log = output / "message-server.log"
+    server_log.touch()
     common = ["run", "-d", "--network", name, "--label", f"agentihooks.failover={name}"]
     nats = docker(
         *common,
@@ -351,7 +368,7 @@ def start_services(name: str, image: str, output: Path) -> None:
         "-c",
         STORES,
     )
-    follow_log(nats.stdout.strip(), output / "message-server.log")
+    follow_log(nats.stdout.strip(), server_log)
     cluster = docker(
         *common,
         "--label",

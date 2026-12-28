@@ -6,7 +6,7 @@ import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
@@ -31,6 +31,21 @@ class Clock:
         self.now = round(self.now + seconds, 3)
 
 
+class Follower:
+    def __init__(self) -> None:
+        self.stuck = False
+        self.ends: list[str] = []
+
+    def wait(self, timeout: float) -> int:
+        self.ends.append(f"wait {timeout}")
+        if self.stuck:
+            raise subprocess.TimeoutExpired("docker", timeout)
+        return 0
+
+    def kill(self) -> None:
+        self.ends.append("kill")
+
+
 class Docker:
     def __init__(self) -> None:
         self.calls: list[tuple[str, ...]] = []
@@ -38,9 +53,11 @@ class Docker:
         self.answer: Callable[[tuple[str, ...]], tuple[int, str, str] | str] = lambda args: ""
         self.after: Callable[[], None] = lambda: None
         self.followed: list[tuple[list[str], str, Any, int]] = []
+        self.follower = Follower()
 
-    def follow(self, command: list[str], stdout: Any, stderr: Any) -> None:
+    def follow(self, command: list[str], stdout: Any, stderr: Any) -> Follower:
         self.followed.append((command, stdout.name, stderr, len(self.calls)))
+        return self.follower
 
     def run(self, command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
         args = tuple(command[1:]) if command[0] == "docker" else tuple(command)
@@ -57,6 +74,7 @@ def docker(monkeypatch: pytest.MonkeyPatch) -> Iterator[Docker]:
     fake = Docker()
     monkeypatch.setattr(drill.subprocess, "run", fake.run)
     monkeypatch.setattr(drill.subprocess, "Popen", fake.follow)
+    monkeypatch.setattr(drill, "FOLLOWED", [])
     drill.HALTED.clear()
     yield fake
     drill.HALTED.clear()
@@ -715,6 +733,22 @@ def test_the_message_server_log_is_kept_from_its_start(docker: Docker, clock: Cl
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
+@pytest.mark.parametrize(("stuck", "ends"), [(False, ["wait 10"]), (True, ["wait 10", "kill"])])
+def test_cleanup_ends_the_server_and_reads_its_log_out_first(
+    docker: Docker, tmp_path: Path, capsys: pytest.CaptureFixture[str], stuck: bool, ends: list[str]
+) -> None:
+    docker.follower.stuck = stuck
+    drill.follow_log("nats-id", tmp_path / "message-server.log")
+    drill.cleanup_resources("net")
+    assert [call[:2] for call in docker.calls] == [("kill", "nats-id"), ("container", "ls"), ("network", "ls")]
+    assert docker.options[0] == {"check": False, "capture_output": True, "timeout": 10}
+    assert docker.follower.ends == ends
+    assert ("may miss its last lines" in capsys.readouterr().err) is stuck
+    drill.cleanup_resources("net")
+    assert docker.follower.ends == ends
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_a_message_server_that_never_starts_leaves_an_empty_log(docker: Docker, tmp_path: Path) -> None:
     def refused(args: tuple[str, ...]) -> str:
         raise subprocess.CalledProcessError(125, "docker")
@@ -806,7 +840,7 @@ def test_the_machine_load_is_read_every_second_until_stopped(
     (system / "pressure/cpu").write_text("some avg10=2.00\n")
     monkeypatch.setattr(drill, "SYSTEM", system)
     stopped = Seconds(2)
-    drill.watch_load(tmp_path / "machine-load.jsonl", cast(threading.Event, stopped))
+    drill.watch_load(tmp_path / "machine-load.jsonl", stopped.wait)
     reading = {
         "at": 5000.0,
         "loadavg": "9.50 4.00 2.00 3/900 77",
