@@ -386,6 +386,7 @@ STEPS = (
         FOUND,
         pass_domains("found", "view") | hook_domains("doc", "count"),
         lane=SLOW,
+        feature="metrics-report-process",
     ),
     CallStep("bottleneck status", "wrapper metrics", held(_bottleneck_status), lane=SLOW),
     CallStep(
