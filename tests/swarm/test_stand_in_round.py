@@ -250,6 +250,8 @@ def test_a_front_door_whose_hive_is_back_before_the_next_one_is_seated_stays_ref
     play.after(SECOND_MS)
     assert "End this session now" in seat_fence.refusal(play.store.redis, play.front.name, "sw")
     assert play.front.execution_id in play.store.redis.hkeys(master_move.fenced("root"))
+    assert stand_in.leased_by(play.store.redis, "sw") == ""
+    assert not stand_in.may_act_here("sw").may
 
 
 @pytest.mark.feature("stand-in-takeover")
