@@ -391,6 +391,7 @@ def test_outage_rules_for_tests_scan_every_test_file_with_the_head_and_the_grade
         ".semgrep-incidents/test-server-close-leaves-request-threads.yml",
         ".semgrep-incidents/package-copy-takes-the-python-cache.yml",
         ".semgrep-incidents/module-constant-assigned-twice.yml",
+        ".semgrep-incidents/terminal-size-stub-refuses-fallback.yml",
     ]
     configs = " ".join(f"--config {rule} --config {tmp_path}/grader/{rule}" for rule in rules)
     assert _run_test_rules(tmp_path, graded=True) == (
@@ -522,6 +523,12 @@ def test_the_package_copy_rule_reaches_every_test_file_and_names_the_folders_tha
         "page_words.PAGE",
     )
     assert [text for text in (*held, *left) if source.match(text)] == [*held]
+
+
+@pytest.mark.feature("terminal-size-stub-takes-the-fallback")
+def test_the_terminal_size_rule_reaches_every_test_file() -> None:
+    name = ".semgrep-incidents/terminal-size-stub-refuses-fallback.yml"
+    assert name in _test_rules_step()["env"]["RULES"].split()
 
 
 WAIT_BOUNDS = "New test waits keep a bound of ten seconds or more"
