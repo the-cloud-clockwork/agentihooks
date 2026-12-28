@@ -143,9 +143,7 @@ def test_earlier_task_product_commit_keeps_the_check(proof: dict[str, Any]) -> N
 
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 @pytest.mark.parametrize("message", ["fixes #42", "first fix task other-task refs #42"])
-def test_shared_issue_commits_do_not_require_a_session_receipt(
-    proof: dict[str, Any], message: str
-) -> None:
+def test_shared_issue_commits_do_not_require_a_session_receipt(proof: dict[str, Any], message: str) -> None:
     proof["earlier"] = [{"sha": OLD, "commit": {"message": message}}]
     result = fresh_proof.require(
         None,
