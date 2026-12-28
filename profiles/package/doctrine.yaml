@@ -20,7 +20,7 @@ instructions: 'agentihooks keeps this session''s rules and skills on demand. Bef
 sections:
   skill/fastmcp-build:
     digest: 'Build an MCP server or client from the installed FastMCP release: print a signature before writing
-      the call, one function composes the server, the caller comes from the request, tests go through a client.
+      the call, one function composes the server, shared daemon identity comes from the request, and tests go through a client.
 
       '
     assets:
