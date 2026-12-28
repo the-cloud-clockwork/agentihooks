@@ -103,8 +103,11 @@ def _played() -> bool:
     store.seats.occupy(seat, old, NOW_MS)
     sessions.live.add(old)
 
+    ledger = Mock()
+    ledger.task.return_value = None
+
     def hands_off(agent: Any) -> None:
-        cast(Any, cli)._hand_off(store, SLUG, agent, DOCUMENT, "recycle", Mock(**{"task.return_value": None}))
+        cast(Any, cli)._hand_off(store, SLUG, agent, DOCUMENT, "recycle", ledger)
 
     sessions.seen, sessions.stays = hands_off, True
     _pass(store, sessions)
@@ -118,7 +121,7 @@ def _played() -> bool:
     if len(sessions.started) != 1:
         return False
     [(new, task, beside)], [holder] = sessions.started, store.agents(SLUG)
-    given = task["transfer"] or {}
+    given: dict[str, Any] = task["transfer"] or {}
     if beside or (holder.name, holder.seat) != (new, seat) or given.get("handoff") != DOCUMENT:
         return False
     others = [replace(holder, name=name) for name in (old, store.next_name(SLUG, MASTER))]
