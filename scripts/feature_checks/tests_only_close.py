@@ -56,6 +56,7 @@ def refusal(changed: str, runtime: str = "", log: str = RAN) -> str:
     fields = {"state": "done", "pr_url": f"https://github.com/o/r/commit/{LANDED}"}
     with (
         patch.object(store, "connect", return_value=MagicMock()),
+        patch.object(store, "shared_client", return_value=None),
         patch.object(fresh_proof, "_unloaded", return_value=False),
         patch.object(fresh_proof, "_read", read),
         patch.object(ci_test_plan, "find_record", return_value=("record", CONSUMERS)),
