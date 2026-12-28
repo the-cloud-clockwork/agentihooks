@@ -54,7 +54,6 @@
   "hooks/context/quota_usage.py",
   "hooks/context/retry_breaker.py",
   "hooks/context/rules_refresh.py",
-  "hooks/context/scheduled_broadcasts.py",
   "hooks/context/serena_edit_guard.py",
   "hooks/context/shell_commands.py",
   "hooks/context/swarm_gates.py",

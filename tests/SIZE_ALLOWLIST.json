@@ -36,13 +36,13 @@
   "PLR0912": 15
  },
  "hooks/hook_manager.py::on_post_tool_use": {
-  "C901": 50,
-  "PLR0912": 50
+  "C901": 48,
+  "PLR0912": 48
  },
  "hooks/hook_manager.py::on_pre_tool_use": {
-  "C901": 65,
-  "PLR0912": 70,
-  "function-lines": 423
+  "C901": 64,
+  "PLR0912": 69,
+  "function-lines": 414
  },
  "hooks/hook_manager.py::on_session_end": {
   "C901": 18,
@@ -90,9 +90,6 @@
   "C901": 24,
   "PLR0912": 26
  },
- "hooks/mcp/channels.py::register": {
-  "C901": 17
- },
  "hooks/mcp/conditions.py::register.condition_set": {
   "PLR0913": 10
  },
@@ -135,7 +132,7 @@
   "PLR0912": 24
  },
  "scripts/install.py": {
-  "file-lines": 5653
+  "file-lines": 5578
  },
  "scripts/install.py::_clean_state_dir": {
   "C901": 14,
@@ -180,8 +177,7 @@
  "scripts/install.py::main": {
   "C901": 67,
   "PLR0912": 70,
-  "PLR0915": 302,
-  "function-lines": 603
+  "function-lines": 590
  },
  "scripts/install.py::uninstall_global": {
   "C901": 34,

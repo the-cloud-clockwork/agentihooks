@@ -102,8 +102,8 @@ def _quiet_pretool(monkeypatch, *, policy: bool):
     monkeypatch.setattr("hooks.context.quota_usage.banner_on_change", Mock(return_value="BANNER"))
     monkeypatch.setattr("hooks.context.context_recycle.directive", Mock(return_value="RECYCLE"))
     monkeypatch.setattr("hooks.lifecycle.guard.pretool", Mock(return_value=None))
-    casts = [("alert", "  - [CRITICAL] (id:b1) CAST"), ("brain", BRAIN)]
-    monkeypatch.setattr("hooks.context.broadcast.pretool_blocks", Mock(return_value=casts))
+    casts = [("alert", "CAST"), ("brain", BRAIN)]
+    monkeypatch.setattr("hooks.connectors.lifecycle.tool_call", Mock(return_value=casts))
     monkeypatch.setattr("hooks.context.enforcement.get_pretool_enforcements", Mock(return_value="RULES"))
     monkeypatch.setattr(
         "hooks.context.conditions.pre_effect",
@@ -121,8 +121,8 @@ def _quiet_pretool(monkeypatch, *, policy: bool):
 @pytest.mark.parametrize(
     ("policy", "payload_cwd", "cwd", "middle"),
     [
-        (True, {"cwd": "/w"}, "/w", ["RECYCLE", "POLICY", "  - [CRITICAL] (id:b1) CAST"]),
-        (False, {}, "", ["RECYCLE", "  - [CRITICAL] (id:b1) CAST"]),
+        (True, {"cwd": "/w"}, "/w", ["RECYCLE", "POLICY", "CAST"]),
+        (False, {}, "", ["RECYCLE", "CAST"]),
     ],
 )
 def test_tool_call_blocks_rank_by_kind(monkeypatch, capsys, policy, payload_cwd, cwd, middle):

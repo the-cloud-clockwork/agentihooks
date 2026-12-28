@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import uuid
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -14,7 +15,7 @@ except ImportError:
 
 
 @contextlib.contextmanager
-def _file_lock(path):
+def _file_lock(path: Path | str) -> Iterator[None]:
     """Best-effort exclusive lock via a sidecar ``<path>.lock`` file.
 
     Serializes the read-modify-write on the shared JSON stores so concurrent

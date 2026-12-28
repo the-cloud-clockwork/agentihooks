@@ -32,7 +32,7 @@ def claude_pretool(monkeypatch):
     monkeypatch.setattr("hooks.context.context_recycle.directive", Mock(return_value=None))
     monkeypatch.setattr("hooks.lifecycle.guard.pretool", Mock(return_value=None))
     monkeypatch.setattr(
-        "hooks.context.broadcast.pretool_blocks",
+        "hooks.connectors.lifecycle.tool_call",
         Mock(return_value=[("brain", "BRAIN CONTEXT\n" + "\n".join("* arc " + "a" * 90 for _ in range(80)))]),
     )
     monkeypatch.setattr("hooks.context.enforcement.get_pretool_enforcements", Mock(return_value=_enforcements()))

@@ -119,7 +119,7 @@
   "BLE001": 1
  },
  "hooks/hook_manager.py": {
-  "BLE001": 101,
+  "BLE001": 99,
   "S110": 18,
   "S112": 1
  },
@@ -193,7 +193,7 @@
   "S110": 1
  },
  "hooks/mcp/channels.py": {
-  "BLE001": 6
+  "BLE001": 3
  },
  "hooks/mcp/conditions.py": {
   "BLE001": 4
@@ -276,8 +276,8 @@
   "S110": 1
  },
  "hooks/telemetry.py": {
-  "BLE001": 10,
-  "S110": 6
+  "BLE001": 9,
+  "S110": 5
  },
  "scripts/gates/entry.py": {
   "BLE001": 1
