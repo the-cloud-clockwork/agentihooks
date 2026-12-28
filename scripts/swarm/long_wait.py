@@ -16,7 +16,7 @@ from typing import Any
 
 from scripts.gates import Who, modes, quiet
 from scripts.gates import log as gate_log
-from scripts.swarm import agent_reads, done_gate, idle, waits
+from scripts.swarm import agent_reads, done_gate, hash_pages, idle, waits
 from scripts.swarm.store import AgentRecord
 
 MINUTE_MS = 60_000
@@ -65,6 +65,14 @@ class Pass:
         return str(self.store.key(self.slug, name))
 
 
+@dataclass(frozen=True)
+class Seen:
+    """When the long waits seen before began, by the agents asked about, and how many the store keeps in all."""
+
+    starts: dict[str, str]
+    count: int
+
+
 def _thing(held: dict[str, Any]) -> tuple[str, str]:
     on: dict[str, str] = held.get("on") or {}
     return on.get("kind", ""), on.get("target", "")
@@ -101,13 +109,13 @@ def why(held: dict[str, Any], start: int, now_ms: int) -> str:
 
 def run(work: Pass) -> list[str]:
     """Close the waiting tasks whose wait ended, then log or hand over each long wait of a worker by the gate mode."""
-    opened, seen = _records(work)
+    opened: dict[str, str] = hash_pages.fields(work.store.redis, work.key(OPEN))
     closed = _close(work, opened)
     actions = [*closed.values()]
     mode = str(modes.configured(GATE, work.gates))  # pyright: ignore[reportUnknownMemberType]
     if mode == "off":
         return actions
-    waiting, stored = _waiting(work, closed)
+    waiting, stored, seen = _waiting(work, closed)
     kept, lines = dict[str, int](), list[gate_log.Row]()
     for agent, wait in waiting:
         try:
@@ -117,29 +125,21 @@ def run(work: Pass) -> list[str]:
             kept[agent.name] = start
             if mode == "enforce":
                 actions += _hand_over(work, agent, wait, reason, opened.get(agent.task))
-            elif seen.get(agent.name) != str(start):
+            elif seen.starts.get(agent.name) != str(start):
                 lines.append(_log(work, agent, reason))
                 actions.append(f"would free the place of {agent.name}: {reason}")
         except Exception as exc:
             print(f"long wait of {agent.name} failed: {exc}", file=sys.stderr)
-    if seen != {name: str(start) for name, start in kept.items()}:
+    if seen.count != len(kept) or any(seen.starts.get(name) != str(start) for name, start in kept.items()):
         _replace(work, kept, lines)
     return actions
 
 
-def _records(work: Pass) -> tuple[dict[str, str], dict[str, str]]:
-    """The open waiting tasks by the task that hangs on them and the long waits seen, read in one call."""
-    with work.store.redis.pipeline(transaction=False) as pipe:
-        pipe.hgetall(work.key(OPEN))
-        pipe.hgetall(work.key(SEEN))
-        opened, seen = pipe.execute()
-    return opened, seen
-
-
 def _waiting(
     work: Pass, closed: dict[str, str]
-) -> tuple[list[tuple[AgentRecord, dict[str, Any]]], dict[str, dict[str, str]]]:
-    """Each worker that holds its claim and waits now, with its wait, and by name the stored waits of them all."""
+) -> tuple[list[tuple[AgentRecord, dict[str, Any]]], dict[str, dict[str, str]], Seen]:
+    """Each worker that holds its claim and waits now, with its wait, by name the stored waits of them all, and the long
+    waits seen before."""
     redis = work.store.redis
     agents = [
         agent
@@ -148,9 +148,23 @@ def _waiting(
     ]
     names = [agent.name for agent in agents]
     resolved = agent_reads.resolutions(redis, work.slug, names)
-    held = idle.waits(redis, work.slug, names, resolved)
-    waiting = [(agent, wait) for agent in agents if (wait := held[agent.name]) and wait["until"] > work.now_ms]
-    return waiting, idle.stored_waits(redis, work.slug, {agent.name: resolved[agent.name] for agent, _ in waiting})
+    held, seen = _held(work, names, resolved)
+    waiting = [(agent, wait) for agent in agents if (wait := held.get(agent.name)) and wait["until"] > work.now_ms]
+    stored = idle.stored_waits(redis, work.slug, {agent.name: resolved[agent.name] for agent, _ in waiting})
+    return waiting, stored, seen
+
+
+def _held(work: Pass, names: list[str], resolved: idle.Resolved) -> tuple[dict[str, dict[str, Any]], Seen]:
+    """The declared wait of each of ``names`` that has one and the long waits seen before, read in one call."""
+    with work.store.redis.pipeline(transaction=False) as pipe:
+        pipe.hlen(work.key(SEEN))
+        if names:
+            pipe.hmget(work.key(SEEN), names)
+            pipe.mget([idle.key(work.slug, "wait", *resolved[name]) for name in names])
+        count, *found = pipe.execute()
+    starts, raws = found or ([], [])
+    held = {name: json.loads(raw) for name, raw in zip(names, raws, strict=True) if raw}
+    return held, Seen({name: start for name, start in zip(names, starts, strict=True) if start}, count)
 
 
 def _long(work: Pass, stored: dict[str, str], wait: dict[str, Any]) -> tuple[int, str]:

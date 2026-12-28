@@ -394,6 +394,23 @@ def test_a_refused_write_keeps_no_line_and_the_next_pass_logs_the_wait_again(
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
+@pytest.mark.parametrize("gone", [False, True])
+def test_a_long_wait_that_ended_is_forgotten_with_its_agent_there_or_gone(rig: Callable[..., Rig], gone: bool) -> None:
+    held = rig("")
+    held.crew(2)
+    held.wait(240, TIME)
+    held.run()
+    seen = held.store.key("sw", long_wait.SEEN)
+    assert set(held.store.redis.hgetall(seen)) == {ME, "engineer@a1b2c3-1001"}
+    if gone:
+        del held.rows["t1"]
+    else:
+        idle.end_wait(held.store.redis, "sw", ME, NOW + MINUTE)
+    assert held.run(NOW + 2 * MINUTE) == []
+    assert set(held.store.redis.hgetall(seen)) == {"engineer@a1b2c3-1001"}
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
 @pytest.mark.parametrize("mode", ["", "enforce"])
 def test_the_step_judges_the_agents_its_pass_listed_and_never_reads_the_registry(
     rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch, mode: str
