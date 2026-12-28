@@ -43,7 +43,7 @@ NEEDS = {
 }
 
 
-def kind(task):
+def kind(task: dict[str, Any]) -> str:
     return task.get("kind") or "code"
 
 

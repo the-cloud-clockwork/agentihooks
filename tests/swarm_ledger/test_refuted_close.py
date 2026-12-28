@@ -88,6 +88,13 @@ def test_a_judge_may_write_the_link_in_the_case_and_place_they_like() -> None:
 
 
 @pytest.mark.feature("refuted-close-needs-judge")
+def test_a_link_that_ends_in_a_bracket_is_the_same_link() -> None:
+    link = "https://example.com/wiki/Queue_(data)"
+    doc = ledger(comment(SLAVE, f"Cause refuted: {link} shows it"))
+    assert close(doc, refuted="nothing lost", evidence=link) == (True, "")
+
+
+@pytest.mark.feature("refuted-close-needs-judge")
 @pytest.mark.parametrize(
     "thread",
     [
