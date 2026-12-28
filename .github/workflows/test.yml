@@ -2847,13 +2847,20 @@ jobs:
               | if all(.[]; (.path | safe) and .object.isBinary == false and .object.isTruncated == false
                   and (.object.text | type) == "string" and (.object.text | utf8bytelength) == .object.byteSize)
                 then {revision: $commit.oid, files: .} else error("Missing or incomplete infrastructure file") end')
-          while IFS= read -r entry; do
-            path=$(jq -r '.path' <<< "$entry")
-            mkdir -p "$DESTINATION/$(dirname "$path")"
-            jq -j '.object.text' <<< "$entry" > "$DESTINATION/$path"
-          done < <(jq -c '.files[]' <<< "$payload")
-          revision=$(jq -r '.revision' <<< "$payload")
-          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          python -c '
+          import json
+          import os
+          from pathlib import Path
+          import sys
+
+          payload = json.load(sys.stdin)
+          for entry in payload["files"]:
+              path = Path(os.environ["DESTINATION"]) / entry["path"]
+              path.parent.mkdir(parents=True, exist_ok=True)
+              path.write_bytes(entry["object"]["text"].encode("utf-8"))
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+              output.write("revision=" + payload["revision"] + "\n")
+          ' <<< "$payload"
 
       - name: Run every Swarm Ledger dashboard query against this head's metrics tables
         if: ${{ !cancelled() }}
