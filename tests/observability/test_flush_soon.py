@@ -8,7 +8,6 @@ import pytest
 from hooks.observability import otel
 
 pytestmark = pytest.mark.unit
-FEATURE = "swarm-controller-pass-telemetry"
 
 
 class Provider:
@@ -29,7 +28,7 @@ def waiting(monkeypatch: pytest.MonkeyPatch) -> "queue.Queue[tuple[object, ...]]
     return stuck
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("swarm-controller-pass-telemetry")
 def test_one_flush_waits_behind_a_stuck_export_and_the_next_waits_once_it_ran(
     waiting: "queue.Queue[tuple[object, ...]]", monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -44,7 +43,7 @@ def test_one_flush_waits_behind_a_stuck_export_and_the_next_waits_once_it_ran(
     assert waiting.qsize() == 1
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("swarm-controller-pass-telemetry")
 def test_a_full_queue_drops_the_flush_and_a_later_one_still_waits(
     waiting: "queue.Queue[tuple[object, ...]]",
 ) -> None:
@@ -56,14 +55,14 @@ def test_a_full_queue_drops_the_flush_and_a_later_one_still_waits(
     assert [waiting.get_nowait()[0] for _ in range(2)] == ["gauge", "flush"]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("swarm-controller-pass-telemetry")
 def test_a_process_that_sent_nothing_queues_no_flush(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(otel, "_q", None)
     otel.flush_soon()
     assert otel._q is None
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("swarm-controller-pass-telemetry")
 @pytest.mark.parametrize("alive", [True, False])
 def test_the_exit_flushes_only_while_the_worker_lives(monkeypatch: pytest.MonkeyPatch, alive: bool) -> None:
     ended = threading.Thread(target=int)

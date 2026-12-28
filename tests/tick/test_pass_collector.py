@@ -15,7 +15,6 @@ import pytest
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
-FEATURE = "swarm-controller-pass-telemetry"
 PASS_END = b"agentihooks.swarm.tick.pass.end"
 HELD_S = 10.0
 FREE_S = 5.0
@@ -82,7 +81,7 @@ def silent() -> Generator[socket.socket, None, None]:
 
 
 @pytest.mark.wall_clock
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("swarm-controller-pass-telemetry")
 def test_a_collector_that_never_answers_holds_no_pass(tmp_path: Path, silent: socket.socket) -> None:
     with _passes(tmp_path, silent.getsockname()[1], HELD_S) as process:
         asked, told = _pipes(process)
@@ -96,7 +95,7 @@ def test_a_collector_that_never_answers_holds_no_pass(tmp_path: Path, silent: so
 
 
 @pytest.mark.wall_clock
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("swarm-controller-pass-telemetry")
 def test_a_collector_that_never_answers_does_not_hold_the_exit(tmp_path: Path, silent: socket.socket) -> None:
     with _passes(tmp_path, silent.getsockname()[1], 1.0) as process:
         asked, told = _pipes(process)
@@ -109,7 +108,7 @@ def test_a_collector_that_never_answers_does_not_hold_the_exit(tmp_path: Path, s
             assert process.wait(EXIT_S) == 0
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("swarm-controller-pass-telemetry")
 def test_a_finished_pass_reaches_the_collector_before_the_next_export_is_due(tmp_path: Path) -> None:
     arrived = threading.Event()
 
