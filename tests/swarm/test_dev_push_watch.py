@@ -91,7 +91,7 @@ class GitHub:
                 raise subprocess.CalledProcessError(1, argv, stderr="HTTP 403")
         elif path.endswith("/annotations"):
             rows = self.notes.get(path.split("/")[-2], [])
-        elif "/runs?" in path and "select" not in jq:
+        elif "/workflows/" in path and "select" not in jq:
             rows = self.runs
         elif "/actions/runs?event=" in path:
             if self.scheduled is None:
