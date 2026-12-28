@@ -101,9 +101,13 @@ def _installed() -> str:
         return "0"
 
 
-needs_fastmcp_4 = pytest.mark.skipif(
-    not _runs_on(_installed()), reason=f"the contract holds from FastMCP 4, installed is {_installed()}"
-)
+@pytest.fixture
+def fastmcp_4() -> None:
+    if not _runs_on(_installed()):
+        pytest.skip(f"the contract holds from FastMCP 4, installed is {_installed()}")
+
+
+needs_fastmcp_4 = pytest.mark.usefixtures("fastmcp_4")
 
 
 def _found(dotted: str) -> object:
