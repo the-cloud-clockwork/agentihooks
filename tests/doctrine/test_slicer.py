@@ -7,11 +7,11 @@ import pytest
 from hooks import config
 from scripts.profiles import doctrine
 
-pytestmark = pytest.mark.feature("doctrine-numbered-slicer")
 FIXTURE = Path(__file__).parent / "fixtures" / "headings.md"
 MANIFESTOS = Path(__file__).resolve().parents[2] / "profiles" / "package" / "manifestos"
 
 
+@pytest.mark.feature("doctrine-numbered-slicer")
 def test_existing_sections_preserve_preamble_fences_and_unnumbered_headings() -> None:
     body = config.manifesto_body(FIXTURE)
     parts = doctrine._numbered(body)
@@ -21,6 +21,7 @@ def test_existing_sections_preserve_preamble_fences_and_unnumbered_headings() ->
     assert "Forbidden body belongs to worktrees." in next(text for number, _, text in parts if number == "3.1")
 
 
+@pytest.mark.feature("doctrine-numbered-slicer")
 def test_sections_recognize_both_heading_styles_and_strip_front_matter() -> None:
     slicer = import_module("hooks.doctrine.slicer")
     parts = slicer.sections(FIXTURE.read_text())
@@ -31,6 +32,7 @@ def test_sections_recognize_both_heading_styles_and_strip_front_matter() -> None
     assert "Image body." not in slicer.slice(FIXTURE.read_text(), "4.1", 0)
 
 
+@pytest.mark.feature("doctrine-numbered-slicer")
 def test_slice_depth_selects_numeric_children_at_either_heading_level() -> None:
     slicer = import_module("hooks.doctrine.slicer")
     text = FIXTURE.read_text()
@@ -47,6 +49,7 @@ def test_slice_depth_selects_numeric_children_at_either_heading_level() -> None:
         slicer.slice(text, "4", -1)
 
 
+@pytest.mark.feature("doctrine-numbered-slicer")
 def test_catalogue_exposes_three_hash_citations_and_reconstructs_the_body() -> None:
     layers = doctrine.Layers({}, [], {}, [FIXTURE], {}, [])
     docs, aliases = doctrine.catalogue(layers)
@@ -59,6 +62,7 @@ def test_catalogue_exposes_three_hash_citations_and_reconstructs_the_body() -> N
 
 
 @pytest.mark.parametrize("name", ["CI-MANIFESTO.md", "DEVELOPMENT-MANIFESTO.md"])
+@pytest.mark.feature("doctrine-numbered-slicer")
 def test_manifesto_numbers_equal_the_bundle_role_profile_parser(name: str) -> None:
     slicer = import_module("hooks.doctrine.slicer")
     path = MANIFESTOS / name

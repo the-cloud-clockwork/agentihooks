@@ -5,7 +5,6 @@ import pytest
 from hooks.context.injection_budget import units
 from scripts.profiles import doctrine_check
 
-pytestmark = pytest.mark.feature("doctrine-shared-budgets")
 LIMITS = {
     "kernel": 12_000,
     "role": 4_000,
@@ -18,6 +17,7 @@ LIMITS = {
 }
 
 
+@pytest.mark.feature("doctrine-shared-budgets")
 def test_existing_checker_keeps_its_advisory_limits_and_opening_name() -> None:
     assert doctrine_check.BUDGETS == {
         name: LIMITS[name] for name in ("kernel", "role", "trigger", "digest", "instructions")
@@ -25,6 +25,7 @@ def test_existing_checker_keeps_its_advisory_limits_and_opening_name() -> None:
 
 
 @pytest.mark.parametrize(("kind", "limit"), LIMITS.items())
+@pytest.mark.feature("doctrine-shared-budgets")
 def test_every_named_limit_accepts_its_boundary_and_reports_overflow(kind: str, limit: int) -> None:
     budget = import_module("hooks.doctrine.budget")
     assert getattr(budget, kind.upper()) == limit
@@ -35,6 +36,7 @@ def test_every_named_limit_accepts_its_boundary_and_reports_overflow(kind: str, 
 
 
 @pytest.mark.parametrize(("kind", "limit"), LIMITS.items())
+@pytest.mark.feature("doctrine-shared-budgets")
 def test_measure_uses_injection_budget_units(kind: str, limit: int) -> None:
     budget = import_module("hooks.doctrine.budget")
     text = "😀" * (limit // 2) + "x"
@@ -42,6 +44,7 @@ def test_measure_uses_injection_budget_units(kind: str, limit: int) -> None:
     assert budget.measure(kind, text).actual == units(text)
 
 
+@pytest.mark.feature("doctrine-shared-budgets")
 def test_section_alias_uses_the_soft_limit_and_unknown_kinds_fail() -> None:
     budget = import_module("hooks.doctrine.budget")
     assert budget.measure("section", "x" * 8_000) is None
