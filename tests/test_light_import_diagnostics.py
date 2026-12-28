@@ -21,11 +21,12 @@ def test_failed_child_reports_its_output(tmp_path: Path, stream: str) -> None:
 
 
 @pytest.mark.feature("import-check-child-diagnostics")
-def test_failed_child_output_is_redacted_before_it_is_bounded(tmp_path: Path) -> None:
+@pytest.mark.parametrize("tail_length", [16, 2016])
+def test_failed_child_output_is_redacted_before_it_is_bounded(tmp_path: Path, tail_length: int) -> None:
     secret = "ghp_" + "a" * 36
     code = (
         "import sys; "
-        f"print('x' * 4080 + {secret!r} + 'y' * 4080, file=sys.stderr); "
+        f"print('x' * 4080 + {secret!r} + 'y' * {tail_length}, file=sys.stderr); "
         "print('last diagnostic', file=sys.stderr); sys.exit(1)"
     )
     with pytest.raises(AssertionError) as caught:
@@ -33,7 +34,9 @@ def test_failed_child_output_is_redacted_before_it_is_bounded(tmp_path: Path) ->
     message = str(caught.value)
     rendered = "".join(traceback.format_exception(caught.value))
     assert secret not in rendered
-    assert "a" * 20 not in message
+    assert "a" * 10 not in message
+    if tail_length == 16:
+        assert "[REDACTED:" in message
     assert "last diagnostic" in message
     assert len(message) <= 4300
     assert caught.value.__cause__ is None
