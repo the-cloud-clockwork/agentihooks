@@ -105,9 +105,9 @@ def test_only_workstation_room_can_start_a_marked_expert(
     write_hive(setup, id="root", ui="yes", excluded=[], max_agents=20)
     lineage = expert_lineage.start(setup.store, "fixture", GOOD, "/missions/batch.md", "xhigh", MASTER, 1_000)
     mark(setup.store, "fixture", lineage.id)
-    for _ in range(live):
+    for index in range(live):
         name = setup.store.next_name("fixture", "eng")
-        setup.store.put_agent("fixture", AgentRecord(name, "eng", name, hive="root"))
+        setup.store.put_agent("fixture", AgentRecord(name, "eng", name, hive="root", seat=f"eng-{index + 1}@fixture"))
     launch = Mock(return_value=["started the expert"])
     monkeypatch.setattr(seat_launch, "start", launch)
     actions = expert_seat.run("fixture", setup.config, setup.store, runtime, NOW)
@@ -151,3 +151,14 @@ def test_a_new_workstation_mark_releases_an_existing_remote_hive_hold(
     mark(rig.store, SLUG, lineage)
     after = lanes.HiveCount(rig.store, "hive-a").left(None)
     assert after is not None and after.other == 1
+
+
+@pytest.mark.feature("expert-workstation-lineage")
+def test_the_fresh_session_check_sees_a_lost_workstation_mark() -> None:
+    from unittest.mock import patch
+
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["expert-workstation"]()
+    with patch.object(expert_lineage, "placement_task", side_effect=lambda lineage: {"id": lineage.id}):
+        assert not fresh_proof.CHECKS["expert-workstation"]()

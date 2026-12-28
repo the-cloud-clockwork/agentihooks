@@ -256,7 +256,9 @@ class HiveCount:
             self._waiting = [
                 (slug, lineage.id)
                 for slug, agents in agent_lists.everywhere(slugs, self.agents).rows.items()
-                for lineage in expert_lineage.waiting(self.store, slug, agents)
+                for lineage in expert_lineage.on_hive(
+                    self.store, expert_lineage.waiting(self.store, slug, agents), self.hive
+                )
             ]
         return self._waiting
 

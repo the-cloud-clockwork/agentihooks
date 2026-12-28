@@ -54,9 +54,12 @@ class Lineage:
     ended_by: str = ""
     ended_at: int = 0
     note: str = ""
+    workstation: bool = False
 
 
-def start(store: Any, slug: str, text: str, source: str, effort: str, by: str, at: int) -> Lineage:
+def start(
+    store: Any, slug: str, text: str, source: str, effort: str, by: str, at: int, *, workstation: bool = False
+) -> Lineage:
     """Save the mission text and open a running lineage for it; a malformed mission or another effort is refused."""
     found = expert_mission.problems(text)
     if found:
@@ -74,6 +77,7 @@ def start(store: Any, slug: str, text: str, source: str, effort: str, by: str, a
         state=RUNNING,
         started_by=by,
         started_at=at,
+        workstation=workstation,
     )
     with store.redis.pipeline() as pipe:
         pipe.hset(store.key(slug, MISSIONS), expert_mission.digest(text), text)
@@ -89,6 +93,38 @@ def get(store: Any, slug: str, name: str) -> Lineage:
     if not raw:
         raise SwarmError(f"swarm {slug} has no expert lineage {name}")
     return Lineage(**json.loads(raw))
+
+
+def mark_workstation(store: Any, slug: str, name: str) -> Lineage:
+    key = store.key(slug, LINEAGES)
+
+    def write(pipe: Any) -> Lineage:
+        raw = pipe.hget(key, name)
+        if not raw:
+            raise SwarmError(f"swarm {slug} has no expert lineage {name}")
+        found = Lineage(**json.loads(raw))
+        if found.state != RUNNING:
+            raise SwarmError(f"expert lineage {name} is {found.state}, not {RUNNING}")
+        changed = replace(found, workstation=True)
+        pipe.multi()
+        pipe.hset(key, name, json.dumps(asdict(changed)))
+        return changed
+
+    return store.redis.transaction(write, key, value_from_callable=True)
+
+
+def placement_task(lineage: Lineage) -> dict[str, Any]:
+    return {"id": lineage.id, **({"workstation": True} if getattr(lineage, "workstation", False) else {})}
+
+
+def on_hive(store: Any, lineages: list[Lineage], hive: str) -> list[Lineage]:
+    if not any(getattr(lineage, "workstation", False) for lineage in lineages):
+        return lineages
+    from scripts.hive import placement, registry
+    from scripts.swarm.commands import hive_id
+
+    workstations = {each["id"] for each in placement.workstation_hives(registry.hives(store.redis), hive_id())}
+    return [lineage for lineage in lineages if not getattr(lineage, "workstation", False) or hive in workstations]
 
 
 def runs(store: Any, slug: str, name: str) -> bool:
