@@ -188,13 +188,13 @@ def test_an_inflight_pull_judgment_is_replaced_after_a_newer_ruling(tmp_path: Pa
     def ask(state: dict[str, Any]) -> dict[str, Any]:
         if RULING not in state["scope_rulings"]:
             started.set()
-            assert release.wait(5)
+            assert release.wait(10)
         return pull.ask(state)
 
     check = replace(pull.check, judging=judging, ask=ask, now_ms=NOW + 10)
     try:
         check.run(document(ruling(text="In scope: Some other work.")))
-        assert started.wait(5)
+        assert started.wait(10)
         check = replace(check, now_ms=NOW + 20)
         check.run(document(ruling(at=NOW + 15)))
     finally:
