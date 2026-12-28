@@ -230,11 +230,11 @@ def test_a_copy_that_fails_in_its_middle_leaves_no_half_behind(
     settled(root, "KV_first", b'{"name":"KV_first","num_replicas":3}')
     settled(root, "KV_second", b'{"name":"KV_second","num_replicas":3}')
 
-    def torn(source: Path, target: Path, **how: Any) -> None:
-        if source.name == "KV_second":
-            target.mkdir(parents=True)
+    def torn(source: Path, target: Path, *how: Any, **named: Any) -> None:
+        if Path(source).name == "KV_second":
+            Path(target).mkdir(parents=True)
             raise fault
-        copy(source, target, **how)
+        copy(source, target, *how, **named)
 
     monkeypatch.setattr(shutil, "copytree", torn)
 

@@ -231,7 +231,8 @@ class Server:
         """Start the server under the disk watch, after the copy of its record streams that the step before a
         live server's start takes. A plain server, which never loses power, runs without the watch, so it can be
         held still."""
-        files.keep(self.data, self.before, COPIED, time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
+        with suppress(files.NoCopy):
+            files.keep(self.data, self.before, COPIED, time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
         watch = [] if self.plain else [sys.executable, "-m", "tests.chaos.disk", str(self.journal)]
         with self.log.open("a") as out:
             self.process = subprocess.Popen(

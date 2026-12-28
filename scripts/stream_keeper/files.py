@@ -63,42 +63,47 @@ def whole(into: Path | None, name: str) -> Path | None:
 def copied(root: Path) -> list[tuple[str, str]]:
     """Every stream of the store whose own settings ask for more than one copy, the streams the keeper keeps; one
     whose settings can not be read counts too."""
-    found = list[tuple[str, str]]()
+    found: list[tuple[str, str]] = []
     for meta in sorted(root.glob("jetstream/*/streams/*/meta.inf")):
         try:
             alone = int(json.loads(meta.read_bytes())["num_replicas"]) < 2
-        except (OSError, ValueError, TypeError, KeyError):
+        except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
             alone = False
         if not alone:
             found.append((meta.parents[2].name, meta.parent.name))
     return found
 
 
-def keep(root: Path, into: Path, names: Sequence[tuple[str, str]], stamp: str) -> Path | None:
+class NoCopy(Exception):
+    """Why a start made no copy; every older copy stays."""
+
+
+def keep(root: Path, into: Path, names: Sequence[tuple[str, str]], stamp: str) -> Path:
     """Copy the folder of every named stream the store holds into a new folder under `into`, as it stands before its
     server starts: a waiting server deletes at its start what its snapshot names. With none named, every stream that
-    `copied` finds. The copy counts once it has its name, and one that fails leaves no half. None, and no copy, when
-    the store holds none of the streams, the folder has no room for them or it holds `MOST_KEPT` copies already; the
-    older copies stay either way, only `prune` removes them."""
+    `copied` finds. The copy counts once it has its name, and one that ends for any reason leaves no half. `NoCopy`
+    with the reason when the store holds none of the streams, the folder holds `MOST_KEPT` copies already or has no
+    room for them; the older copies stay either way, only `prune` removes them."""
     found = [
         (account, stream, held) for account, stream in names or copied(root) if (held := folder(root, account, stream))
     ]
     if not found:
-        return None
+        raise NoCopy("the store holds none of the streams")
     into.mkdir(parents=True, exist_ok=True)
     for half in into.glob(f"*{PART}"):
         shutil.rmtree(half)
-    size = sum(one for _, _, held in found for _, one, _ in listing(held))
-    if len(kept(into)) >= MOST_KEPT or shutil.disk_usage(into).free < size * ROOM:
-        return None
+    if len(kept(into)) >= MOST_KEPT:
+        raise NoCopy(f"the folder holds {MOST_KEPT} copies already")
+    if shutil.disk_usage(into).free < sum(one for _, _, held in found for _, one, _ in listing(held)) * ROOM:
+        raise NoCopy("the folder has no room for the copy")
     part = into / f"{stamp}{PART}"
     try:
         for account, stream, held in found:
-            shutil.copytree(held, part / "jetstream" / account / "streams" / stream)
-    except OSError:
+            shutil.copytree(held, part / "jetstream" / account / "streams" / stream, symlinks=True)
+        return part.rename(into / stamp)
+    except BaseException:
         shutil.rmtree(part, ignore_errors=True)
         raise
-    return part.rename(into / stamp)
 
 
 def prune(into: Path) -> None:
@@ -240,8 +245,8 @@ if __name__ == "__main__":
         streams = [(account, stream) for account, _, stream in (name.partition("/") for name in sys.argv[4:])]
         try:
             print(keep(Path(sys.argv[2]), Path(sys.argv[3]), streams, time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())))
-        except OSError as error:
-            print(f"no copy: {error}")
+        except Exception as error:
+            print(f"no copy: {type(error).__name__}: {error}")
     else:
         address, _, number = sys.argv[2].rpartition(":")
         before = Path(sys.argv[4]) if len(sys.argv) > 4 else None
