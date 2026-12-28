@@ -16,7 +16,7 @@ from tests.swarm.test_expert_mission import GOOD
 from tests.swarm.test_host_gate import _decide
 from tests.swarm.test_tick import FakeRuntime
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("expert-launch-live-hive-room")]
+pytestmark = pytest.mark.unit
 _fixtures = (setup, store)
 
 NOW = 1_800_000_000_000
@@ -51,6 +51,7 @@ def fenced(setup: Any, monkeypatch: pytest.MonkeyPatch, deployment: str, room: i
     return runtime
 
 
+@pytest.mark.feature("expert-launch-live-hive-room")
 def test_a_stored_room_of_zero_starts_the_expert_a_hive_has_a_place_for(store: RedisStore) -> None:
     started(store)
     _decide(store, 0, granted_at=NOW)
@@ -62,6 +63,7 @@ def test_a_stored_room_of_zero_starts_the_expert_a_hive_has_a_place_for(store: R
     assert expert_lineage.launch_waits(store, "sw") == {}
 
 
+@pytest.mark.feature("expert-launch-live-hive-room")
 @pytest.mark.parametrize("deployment", ["compose", "hybrid"])
 def test_the_controller_starts_the_expert_on_the_live_room_of_a_hive(
     setup: Any, monkeypatch: pytest.MonkeyPatch, deployment: str
@@ -69,6 +71,7 @@ def test_the_controller_starts_the_expert_on_the_live_room_of_a_hive(
     assert go(setup.store, fenced(setup, monkeypatch, deployment, 0), "fixture") == [STARTED]
 
 
+@pytest.mark.feature("expert-launch-live-hive-room")
 @pytest.mark.parametrize("room", [0, 9])
 def test_full_hives_hold_the_expert_whatever_the_stored_room_says(
     setup: Any, monkeypatch: pytest.MonkeyPatch, room: int
@@ -80,6 +83,7 @@ def test_full_hives_hold_the_expert_whatever_the_stored_room_says(
     assert expert_lineage.launch_waits(setup.store, "fixture")["expert-1"]["reason"].startswith(FULL)
 
 
+@pytest.mark.feature("expert-launch-live-hive-room")
 @pytest.mark.parametrize(("cpus", "starts"), [(10, True), (1, False)])
 def test_an_expert_no_hive_has_room_for_follows_the_live_room_of_this_machine(
     setup: Any, monkeypatch: pytest.MonkeyPatch, cpus: int, starts: bool
@@ -92,6 +96,7 @@ def test_an_expert_no_hive_has_room_for_follows_the_live_room_of_this_machine(
     assert line.startswith(FULL) is not starts
 
 
+@pytest.mark.feature("expert-launch-live-hive-room")
 @pytest.mark.parametrize(
     ("runtime", "reason"),
     [(OnHives(refusal="no live hive takes expert"), "no live hive takes expert"), (OnHives(full=True), NO_SLOT)],
@@ -103,6 +108,7 @@ def test_the_other_waits_still_hold_an_expert_placed_on_hives(store: RedisStore,
     assert runtime.spawned == []
 
 
+@pytest.mark.feature("expert-launch-live-hive-room")
 def test_a_swarm_without_hives_still_waits_on_the_stored_room(store: RedisStore) -> None:
     started(store)
     _decide(store, 0, granted_at=NOW)
@@ -112,10 +118,12 @@ def test_a_swarm_without_hives_still_waits_on_the_stored_room(store: RedisStore)
     assert runtime.spawned == []
 
 
+@pytest.mark.feature("expert-launch-live-hive-room")
 def test_the_registered_check_passes() -> None:
     assert fresh_proof.CHECKS[CHECK]()
 
 
+@pytest.mark.feature("expert-launch-live-hive-room")
 def test_the_check_refuses_a_launch_that_asks_the_stored_room_beside_a_hive() -> None:
     def asks(runtime: Any, lane: str, task: dict[str, str]) -> str:
         return runtime.placement_refusal(lane, task) or seat_spawn.host_hold("probe", None, 1, lane)
@@ -124,12 +132,14 @@ def test_the_check_refuses_a_launch_that_asks_the_stored_room_beside_a_hive() ->
         assert not fresh_proof.CHECKS[CHECK]()
 
 
+@pytest.mark.feature("expert-launch-live-hive-room")
 @pytest.mark.parametrize("wait", ["placed_elsewhere", "no_slot"])
 def test_the_check_refuses_a_launch_that_lost_another_wait(wait: str) -> None:
     with patch.object(seat_spawn, wait, return_value=""):
         assert not fresh_proof.CHECKS[CHECK]()
 
 
+@pytest.mark.feature("expert-launch-live-hive-room")
 def test_the_check_refuses_a_launch_that_waits_on_nothing() -> None:
     with patch.object(expert_seat, "_hold", return_value=""):
         assert not fresh_proof.CHECKS[CHECK]()
