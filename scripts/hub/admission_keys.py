@@ -8,7 +8,7 @@ from scripts.codex_session.binding import PUBLISHING
 from scripts.events.redis_state import RedisStateStore
 from scripts.hive import hive_state, lane_places, registry
 from scripts.inbox import seats
-from scripts.swarm import expert_lineage, fencing, preempt
+from scripts.swarm import expert_lineage, fencing, name_state, preempt
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import PREFIX
 from scripts.swarm_v2 import masters
@@ -88,7 +88,8 @@ def claimed(store: Any, slug: str, task: str, offer: str) -> list[str]:
     own = [store.key(slug, part) for part in (*AGENTS, *CLAIMED)]
     seat = store.key(slug, "handoff-seat", task)
     lane = [store.key(slug, part) for part in LANE_PLACES]
-    return [claim, f"{claim}:generation", claiming(offer), seat, *own, *lane, *fenced, *_state(store, fencing.BUCKET)]
+    states = [*_state(store, fencing.BUCKET), *_state(store, name_state.BUCKET)]
+    return [claim, f"{claim}:generation", claiming(offer), seat, *own, *lane, *fenced, *states]
 
 
 def handed(store: Any, slug: str, task: str, seat: str, name: str, offer: str) -> list[str]:
