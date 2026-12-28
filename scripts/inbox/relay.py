@@ -14,6 +14,15 @@ RELAYER = "inbox"
 RELAYED = "relayed to its address's inbox"
 
 
+def _refuse_foreign(world: InboxStore, item: Item) -> None:
+    with suppress(Gone):
+        if not MOVING_SEAT.fullmatch(item.address):
+            world.withdraw(item.id, RELAYER, FOREIGN_SENDER)
+        elif MASTER_SEAT.fullmatch(item.address):
+            history = world.seats.histories([item.address])[item.address]
+            refuse_master_mail(world, item, history, RELAYER)
+
+
 def relay_item(world: InboxStore, item: Item) -> str:
     from scripts.swarm.store_faults import Changed
     from scripts.swarm_v2 import stand_in
@@ -27,12 +36,7 @@ def relay_item(world: InboxStore, item: Item) -> str:
     if item.state in CLOSED or world.home(item.address) == world.world:
         return ""
     if world.home(item.sender) != world.world:
-        with suppress(Gone):
-            if not MOVING_SEAT.fullmatch(item.address):
-                world.withdraw(item.id, RELAYER, FOREIGN_SENDER)
-            elif MASTER_SEAT.fullmatch(item.address):
-                history = world.seats.histories([item.address])[item.address]
-                refuse_master_mail(world, item, history, RELAYER)
+        _refuse_foreign(world, item)
         return ""
     central = InboxStore(world.redis, world="")
     home = stand_in.origin(world.history(item.id), item.address.partition("@")[2])
