@@ -83,6 +83,10 @@ def fitted_plan(plan: dict[str, Any], budget: float, memory: KillMemory | None =
         budget - plan["probe"]["seconds"],
         lambda left: probed_plan(without_files(plan, left), budget, memory),
     )
+    if fitted.get("by_file"):
+        from scripts.ci_mutation.continuation import bounded
+
+        fitted = bounded(fitted, budget - plan["probe"]["seconds"])
     return {**fitted, "probe": {**plan["probe"], "plan": plan_fingerprint(fitted)}}
 
 

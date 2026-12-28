@@ -360,6 +360,9 @@ def graded_names(
     left: LeftOut,
 ) -> list[str]:
     """Return the mutants to grade, and note in left each module a test set aside or a lost part is selected for."""
+    from scripts.ci_mutation.continuation import completed
+
+    finished = completed(root)
     graded: list[str] = []
     for path, (lines, tests) in scope.items():
         generated = selected_mutant_names(path, (root / path).read_text(), lines)
@@ -367,7 +370,9 @@ def graded_names(
             left.failing[kept.module(path)] = stopped
         if parts := lost.reaching(gone, tests):
             left.lost[kept.module(path)] = parts
-        (left.idle if stopped or parts else graded).extend(get_mutant_name(Path(path), name) for name in generated)
+        (left.idle if stopped or parts else graded).extend(
+            full for name in generated if (full := get_mutant_name(Path(path), name)) not in finished
+        )
     return graded
 
 
@@ -516,6 +521,10 @@ def main() -> int:
         if refined.get("splits")
         else within_budget(refined, args.budget, lambda left: without_modules(refined, left, args.budget))
     )
+    if plan.get("by_file"):
+        from scripts.ci_mutation.continuation import bounded
+
+        plan = bounded(plan, args.budget)
     (args.stats / "plan.json").write_text(json.dumps(plan))
     print(f"Measured mutation worker seconds: {plan['estimated_worker_seconds']:.1f}")
     print(f"Measured mutation shards: {plan['shards']}; assigned mutants: {len(plan['assignments'])}")
