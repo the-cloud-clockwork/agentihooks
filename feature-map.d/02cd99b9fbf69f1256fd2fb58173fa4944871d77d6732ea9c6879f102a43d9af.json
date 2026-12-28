@@ -9,6 +9,9 @@
     "tests/test_ci_hive_nats_grants.py::test_the_controller_grant_names_every_store_the_hub_opens_for_its_reactors",
     "tests/test_ci_hive_nats_grants.py::test_the_controller_grant_covers_every_bucket_and_queue_the_hub_opens",
     "tests/hive/test_hub_stores_granted.py::test_every_store_the_hub_s_own_code_opens_is_one_its_login_may_write",
-    "tests/hive/test_hub_stores_granted.py::test_only_the_hub_s_login_may_write_the_store_of_the_outage_watch"
+    "tests/hive/test_hub_stores_granted.py::test_only_the_hub_s_login_may_write_the_store_of_the_outage_watch",
+    "tests/feature_checks/test_hub_own_stores.py::test_the_registered_check_proves_the_installed_rights",
+    "tests/feature_checks/test_hub_own_stores.py::test_the_check_refuses_a_hub_without_the_right_on_its_store",
+    "tests/feature_checks/test_hub_own_stores.py::test_the_check_refuses_a_hive_member_with_the_right"
   ]
 }
