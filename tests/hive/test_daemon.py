@@ -1337,7 +1337,7 @@ def test_service_contract(monkeypatch: pytest.MonkeyPatch) -> None:
         "EnvironmentFile=-%h/.agentihooks/hive.env\n"
         "EnvironmentFile=-%h/.agentihooks/root-bus/bus.env\n"
         'ExecStart="/bin/agentihooks" hive run\n'
-        "Restart=always\nRestartSec=5\n\n"
+        "KillMode=mixed\nTimeoutStopSec=90\nRestart=always\nRestartSec=5\n\n"
         "[Install]\nWantedBy=default.target\n"
     )
 
