@@ -165,15 +165,9 @@ def test_a_failed_launch_revokes_the_still_valid_cached_front_lease(play: Round)
 @pytest.mark.feature("front-seat-empty-passes-duties")
 def test_no_qualified_stand_in_starts_automation_after_the_grace(play: Round, hive: str, state: str) -> None:
     leaves(play, play.front)
-    other = replace(
-        play.second,
-        hive=hive,
-        state=state,
-        runtime_target={**play.second.runtime_target, "host_id": hive},
-    )
-    play.store.put_agent("sw", other)
-    for name in play.on:
-        play.on[name] = [agent for agent in play.on[name] if agent.name != other.name]
+    leaves(play, play.second)
+    before = replace(play.second, hive=hive, runtime_target={**play.second.runtime_target, "host_id": hive})
+    other = succeeds(play, before, state)
     play.on[hive].append(other)
     play.beat()
     play.store.update("sw", master_move_grace=17)
