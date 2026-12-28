@@ -1,0 +1,13 @@
+{
+  "id": "keeper-acts-with-the-rights-it-names",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "What a stream keeper that acts asks of the servers and where it publishes is named by one function for the streams it keeps: six asks for each stream, its info, a record by its place, taking a copy out, its settings, handing the lead on and the purge above a sequence, and the stream's own subjects for the records it writes back, the gate and its own record among them; it hears on its inbox alone. A repair of the played power cut runs through with a login that may publish nothing else, the servers refuse that login any other ask, and no server writes a refusal of the keeper down. Every ask in the keeper's own code is one of those named, and none is named that the code never makes.",
+  "seam": "scripts.stream_keeper.rights.publishes, ASKS and HEARS; the calls of scripts.stream_keeper.mend.ask read from the keeper's source; tests.chaos.power.play over the scene night-keeper-login, Cluster.users and Cluster.login_held",
+  "semgrep_rule": "keeper-asks-the-servers-through-its-rights",
+  "tests": [
+    "tests/stream_keeper/test_rights.py::test_an_acting_keeper_publishes_its_six_asks_for_each_stream_and_on_each_stream_s_own_subjects",
+    "tests/stream_keeper/test_rights.py::test_every_ask_of_the_keeper_s_own_code_is_one_its_rights_name_and_none_is_named_that_it_never_asks",
+    "tests/chaos/test_power.py::test_the_stream_keeper_repairs_with_a_login_that_may_publish_only_what_its_rights_name"
+  ]
+}

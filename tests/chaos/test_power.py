@@ -89,6 +89,19 @@ def test_the_stream_keeper_brings_the_record_streams_back_on_three_servers_with_
 
 
 @pytest.mark.timeout(500)
+@pytest.mark.feature("keeper-acts-with-the-rights-it-names")
+def test_the_stream_keeper_repairs_with_a_login_that_may_publish_only_what_its_rights_name(tmp_path: Path) -> None:
+    report = gate.played(tmp_path, power.SCENES["night-keeper-login"], gate.WITHIN_S, binary())
+
+    assert gate.misses(report) == [], power.told(report)
+    assert report["keeper_login_refused"] is True, power.told(report)
+    assert any(one["way"].startswith(gate.BY_THE_KEEPER) for one in report["streams"].values()), power.told(report)
+    played = tmp_path / str(report["cuts"] - 1)
+    logs = "".join((played / name / "server.log").read_text(errors="replace") for name in report["servers"])
+    assert logs.count("Violation") == 1, power.told(report)
+
+
+@pytest.mark.timeout(500)
 @pytest.mark.feature("keeper-waits-until-a-copy-is-let-go")
 @pytest.mark.parametrize("scene", ["night-keeper-stands", "night-keeper-three-stands"])
 def test_the_stream_keeper_brings_back_streams_whose_older_copy_stands_beside_two_newer_ones_that_wait(
