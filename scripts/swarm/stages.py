@@ -197,7 +197,6 @@ class Claim:
         return readiness.ready(task, self.rows, self.doc, self.graph, self.fix_phase, admitted_queue, self.slug)
 
     def opens(self, task: dict) -> tuple[list[tuple[str, str | None]], Callable[["Mark"], bool]]:
-        """The kinds and targets of the events that open the task, and whether a focus or unfreeze mark opens it."""
         chain = freeze.ancestry(task, self.graph)
         phase = next((row for row in self.doc.get("phases", []) if row["id"] == task.get("phase")), {})
         node = f"phases/{phase['id']}" if phase else None
@@ -252,8 +251,6 @@ def _cleared(event: dict) -> list:
 
 
 class Marks:
-    """The marks of one walk: the ascending times of each kind and target, and the focus marks, newest first."""
-
     def __init__(self, events: list[dict[str, Any]]) -> None:
         self.times: dict[tuple[str, str | None], list[float]] = {}
         self.focus: list[Mark] = []
@@ -290,7 +287,6 @@ def _grouped(events: list[dict[str, Any]], key: str) -> dict[str, list[dict[str,
 
 
 def _own_rows(rows: dict[str, Any]) -> Callable[[str], dict[str, Any]]:
-    """The rows one task's timeline reads: its agent and delivery events and the joins of its agents, in their order."""
     agents, deliveries = _grouped(rows["agent_events"], "task"), _grouped(rows["delivery_events"], "task")
     joins = _grouped([event for event in rows["ledger_events"] if event["kind"] == JOINED], "by")
 

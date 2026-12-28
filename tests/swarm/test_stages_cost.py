@@ -15,6 +15,7 @@ H = 60 * M
 NOW = 1_800_000_000_000
 WINDOW = 4 * H
 REPORT_CPU_S = 10.0
+FULL_SCAN_DIGEST = "12d138dece1c39591b9ce980799011587fa3d9dcad38215534c5dafbad10d756"
 Row = dict[str, Any]
 
 
@@ -32,7 +33,6 @@ def rows(**found: list[Row]) -> dict[str, list[Row]]:
 
 
 def mixed(seed: int) -> tuple[dict[str, list[Row]], Row]:
-    """A small ledger in which every kind of mark meets shared times, unsorted rows and agents seen on several tasks."""
     draw = random.Random(seed)
     phases: list[Row] = [{"id": "p0"}, {"id": "p1", "depends_on": ["p0"]}, {"id": "p2", "depends_on": ["p0", "p1"]}]
     tasks: list[Row] = [
@@ -75,7 +75,6 @@ def mixed(seed: int) -> tuple[dict[str, list[Row]], Row]:
 
 
 def opened(mark: stages.Mark, task: Row, claim: stages.Claim) -> bool:
-    """The claim rules read against one mark, with no lookup."""
     chain = freeze.ancestry(task, claim.graph)
     phase: Row = next((row for row in claim.doc["phases"] if row["id"] == task.get("phase")), {})
     kind, target = mark.event["kind"], mark.event["target"]
@@ -136,8 +135,38 @@ def test_a_timeline_is_the_one_its_own_rows_give(seed: int) -> None:
         assert next(found for found in alone if found.task == timeline.task) == timeline
 
 
+def launches(source: dict[str, list[Row]], timeline: stages.Timeline) -> list[stages.Span]:
+    mine = [row for row in source["agent_events"] if row["task"] == timeline.task]
+    stops = {row["agent"]: row["ts_ms"] for row in mine if row["kind"] == "retire"}
+    other = {row["agent"] for row in mine if row["kind"] in ("launch_failed", "launch_waiting")}
+    found: list[stages.Span] = []
+    for row in mine:
+        if row["kind"] != "spawn" or row["agent"] in other:
+            continue
+        stop = min(stops.get(row["agent"], timeline.end), timeline.end)
+        joins = [
+            join["ts_ms"]
+            for join in source["ledger_events"]
+            if (join["kind"], join["by"]) == (stages.JOINED, row["agent"]) and join["ts_ms"] >= row["ts_ms"]
+        ]
+        found.append(stages.Span("launch", row["ts_ms"], min([stop, *joins]), row["harness"]))
+    return found
+
+
+@pytest.mark.feature("stage-timeline-walk-cost")
+def test_each_launch_ends_at_the_join_a_full_scan_finds() -> None:
+    joined = 0
+    for seed in range(12):
+        source, doc = mixed(seed)
+        for timeline in stages.timelines(source, doc["tasks"], NOW, stages.claimable(doc, "")):
+            expected = launches(source, timeline)
+            assert [span for span in timeline.overlays if span.stage == "launch"] == expected
+            joins = {row["ts_ms"] for row in source["ledger_events"] if row["kind"] == stages.JOINED}
+            joined += sum(span.end in joins and span.end < timeline.end for span in expected)
+    assert joined
+
+
 def live_size() -> tuple[dict[str, list[Row]], Row]:
-    """As many tasks and events as the profile of the metrics step holds, with a focus history beside them."""
     tasks: list[Row] = [
         {
             "id": f"t{index}",
@@ -177,5 +206,5 @@ def test_a_report_at_the_live_size_takes_seconds_of_processor() -> None:
     spent = time.process_time() - begun
     digest = hashlib.sha256(json.dumps(found, sort_keys=True).encode()).hexdigest()
     warnings.warn(f"stage report cpu_s={spent:.2f} digest={digest} total_s={found['total']}", stacklevel=1)
-    assert found["total"] > 0
+    assert digest == FULL_SCAN_DIGEST
     assert spent < REPORT_CPU_S
