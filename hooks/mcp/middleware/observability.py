@@ -17,13 +17,10 @@ def log(message: str, payload: dict[str, Any] | None = None) -> None:
 
 class ServerLog(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
-        log("MCP request", json.loads(record.getMessage()))
+        log(record.getMessage())
 
 
 class SafeLogging(LoggingMiddleware):
-    def _format_message(self, message: dict[str, str | int | float]) -> str:
-        return json.dumps(message)
-
     def _create_error_message(
         self, context: MiddlewareContext[Any], start_time: float, error: Exception
     ) -> dict[str, str | int | float]:
@@ -60,5 +57,4 @@ def middleware() -> list[Middleware]:
         return []
     logger = logging.Logger("agentihooks.mcp", level=logging.INFO)
     logger.addHandler(ServerLog())
-    requests = SafeLogging(logger=logger)
-    return [requests, SafeTiming(logger=logger)]
+    return [SafeLogging(logger=logger), SafeTiming(logger=logger)]

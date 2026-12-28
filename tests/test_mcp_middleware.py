@@ -96,8 +96,8 @@ async def test_server_failures_use_the_mcp_log_without_argument_or_exception_val
     records = [json.loads(line) for line in text.splitlines()]
     assert any(record["message"] == "MCP request failed" for record in records)
     if enabled:
-        assert any("duration_ms" in record.get("payload", {}) for record in records)
-        assert any("event" in record.get("payload", {}) for record in records)
+        assert any("duration_ms" in record["message"] for record in records)
+        assert any("event=request_start" in record["message"] for record in records)
 
 
 @pytest.mark.parametrize("operation", ["connector_refresh", "doctrine_reload"])
