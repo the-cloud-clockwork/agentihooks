@@ -30,6 +30,7 @@ from nats.js.errors import (
     NoStreamResponseError,
     NotFoundError,
     ServerError,
+    ServiceUnavailableError,
 )
 from nats.js.kv import KeyValue
 
@@ -452,16 +453,15 @@ class NatsConsumer:
         self._credentials = credentials
         self.created: int | None = None
         self.recover: Callable[[], object] | None = None
-        self._next_recovery = 0.0
 
     def fetch(self, batch: int, timeout_ms: int) -> list[NatsDelivery]:
-        deliveries = self._loop.run(self._fetch(batch, timeout_ms))
-        if deliveries:
-            self._next_recovery = 0.0
-        elif self.recover is not None and time.monotonic() >= self._next_recovery:
-            self._next_recovery = time.monotonic() + 60.0
+        try:
+            return self._loop.run(self._fetch(batch, timeout_ms))
+        except (NotFoundError, ServiceUnavailableError):
+            if self.recover is None:
+                raise
             self.recover()
-        return deliveries
+            return self._loop.run(self._fetch(batch, timeout_ms))
 
     def delivered(self) -> int:
         """The last stream sequence the consumer delivered; every message still stored up to it was taken once."""
@@ -1195,11 +1195,7 @@ class NatsBus:
         if self._config.provision:
             swarms = self._loop.run(discover_swarms(self._js))
             with self._scan_lock, calls_within(SWARM_OPEN_S):
-<<<<<<< HEAD
-                self._scan_swarms(swarms)
-=======
-                self._scan_swarms(self._selected(self._loop.run(discover_swarms(self._js))))
->>>>>>> c41cff54ba (Limit hub readers to eligible swarms and preserve reopened cursors; t-hub-readers-running-swarms, closes #17453)
+                self._scan_swarms(self._selected(swarms))
         with self._lock:
             legacy = [getattr(self, f"_legacy_{kind}")] if self._config.provision else []
             return legacy + [

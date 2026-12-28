@@ -222,7 +222,6 @@ def test_a_hub_that_missed_the_end_recovers_its_idle_reader_after_another_hub_re
             second.open_swarms(20)
             assert information(second, "kept") is None
             states["kept"] = "running"
-            assert reader.fetch(10, 2000) == []
             again = reader.fetch(10, 2000)
             assert [delivery.event.id for delivery in again] == ["pending"]
             again[0].ack()
