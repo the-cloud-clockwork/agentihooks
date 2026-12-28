@@ -167,6 +167,23 @@ def test_the_limit_of_a_leg_is_the_one_its_test_step_has() -> None:
     assert ci_gate_shards.step_limit() == step_seconds("unit")
 
 
+@pytest.mark.feature("cut-unit-leg-named-by-its-time-limit")
+@pytest.mark.parametrize("fault", ["", "no leg named", "every failed leg named"])
+def test_the_registered_check_fails_once_a_cut_leg_goes_unnamed_or_a_failed_test_reads_as_a_cut(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.swarm import fresh_proof
+
+    def every(failed: list[dict[str, Any]]) -> list[str]:
+        return [f"{job['name']} was cut by its time limit" for job in failed]
+
+    if fault:
+        monkeypatch.setattr(ci_gate_shards, "cut_by_limit", every if fault.startswith("every") else lambda failed: [])
+    monkeypatch.setattr(ci_gate_shards, "WORKFLOW", Path("/no/workflow/in/an/installed/package.yml"))
+
+    assert fresh_proof.CHECKS["cut-leg-named"]() is not bool(fault)
+
+
 @pytest.mark.parametrize("event", ["pull_request", "push", "workflow_dispatch", "merge_group"])
 def test_the_workflow_waits_for_recovery_only_in_the_queue(event):
     with (
