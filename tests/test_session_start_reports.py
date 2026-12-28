@@ -130,3 +130,43 @@ def test_a_background_join_keeps_the_required_miss_named_and_failed(
     assert report["agent"] == agent.name
     assert report["grade"] == "failed"
     assert report["misses"] == {missing: {"required": True}}
+
+
+@pytest.mark.feature("session-start-background-reports")
+def test_a_session_ended_during_background_checks_stays_ended(
+    reports: list[Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.hive import join_checks, join_report
+
+    client, agent, payload = _root_session(monkeypatch, tmp_path)
+    checks = dict.fromkeys((*join_report.REQUIRED, *join_report.OPTIONAL), True)
+
+    def startup(*args: Any) -> dict[str, bool]:
+        hive_join.run({**payload, "reason": "logout", "exit_status": 0}, "end")
+        return checks
+
+    monkeypatch.setattr(join_checks, "startup", startup)
+    monkeypatch.setattr(fresh_receipt, "run", lambda *args, **kwargs: [])
+    hook_manager.on_session_start(payload)
+    finish(reports)
+    report = join_report.read(client.redis, agent)
+    assert report["status"] == 0
+    assert report["exit_reason"] == "logout"
+
+
+@pytest.mark.feature("session-start-background-reports")
+def test_a_delayed_background_join_does_not_replace_a_newer_session(
+    reports: list[Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.hive import join_checks, join_report
+
+    client, agent, payload = _root_session(monkeypatch, tmp_path)
+    now = [1234.0]
+    monkeypatch.setattr(time, "time", lambda: now[0])
+    monkeypatch.setattr(join_checks, "startup", lambda *args: dict.fromkeys(join_report.REQUIRED, True))
+    monkeypatch.setattr(fresh_receipt, "run", lambda *args, **kwargs: [])
+    hook_manager.on_session_start(payload)
+    now[0] += 60
+    hive_join.run({**payload, "session_id": "newer"}, "start")
+    finish(reports)
+    assert join_report.read(client.redis, agent)["session_id"] == "newer"

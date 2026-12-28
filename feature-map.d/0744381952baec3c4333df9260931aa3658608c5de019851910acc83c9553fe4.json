@@ -8,6 +8,8 @@
     "tests/test_session_start_reports.py::test_a_slow_store_does_not_hold_session_start",
     "tests/test_session_start_reports.py::test_a_delayed_report_keeps_the_parent_start_and_join_precedes_receipt",
     "tests/test_session_start_reports.py::test_background_errors_reach_the_hook_log_and_both_reports_are_attempted",
-    "tests/test_session_start_reports.py::test_a_background_join_keeps_the_required_miss_named_and_failed"
+    "tests/test_session_start_reports.py::test_a_background_join_keeps_the_required_miss_named_and_failed",
+    "tests/test_session_start_reports.py::test_a_session_ended_during_background_checks_stays_ended",
+    "tests/test_session_start_reports.py::test_a_delayed_background_join_does_not_replace_a_newer_session"
   ]
 }
