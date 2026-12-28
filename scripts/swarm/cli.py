@@ -2331,32 +2331,13 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
         landed = link or commit or url or ""
         if not ready.wait_fresh(ledger, args.slug, row, {**fields, "pr_url": landed}, agent.name, exc):
             raise
-        return _leave_waiting(store, args.slug, agent, landed, bool(row.get(fresh_proof.FIELD)))
+        named = bool(row.get(fresh_proof.FIELD))
+        return print(json.dumps(name_wait.end(store, args.slug, agent, landed, named)))
     _close_members(ledger, args.slug, agent, row, {**fields, "pr_url": link or row.get("pr_url")})
     left = after_save.done(store, ledger, args.slug, agent, closed, now_ms())
     fallback = {"pull_request": pull.fallback} if pull is not None and pull.fallback else {}
     ended = {"task": agent.task, "state": "done", **fallback, **left}
     print(json.dumps({**ended, "next": "stop now; the swarm closes this session"}))
-
-
-def _wait_for_name(
-    store: RedisStore, slug: str, agent: AgentRecord, ledger: LedgerClient, row: dict[str, Any], link: str
-) -> None:
-    """Leave a task that landed by ``link`` and lacks only the name of its check to the wait for that name."""
-    fields = {"pr_url": link, "proof": done_gate.evidenced(row, {}, link)}
-    if not ready.wait_fresh(ledger, slug, row, fields, agent.name, SwarmError(fresh_proof.NAMELESS)):
-        raise SwarmError(f"task {agent.task} is no longer claimed by {agent.name}")
-    _leave_waiting(store, slug, agent, link, named=False)
-
-
-def _leave_waiting(store: RedisStore, slug: str, agent: AgentRecord, link: str, named: bool) -> None:
-    """End the agent of a landed fix that waits for its fresh session check, or for the name of that check first; the
-    merge pass closes the task."""
-    left = after_save.landed(store, slug, agent)
-    asks = "" if named else "asks the slave seat for the name of its fresh session check, "
-    after = f"stop now; the swarm {asks}closes the task once its fresh session check passes, and closes this session"
-    found = {"task": agent.task, "state": "open", "awaiting": fresh_proof.FRESH, "pr_url": link, **left, "next": after}
-    print(json.dumps(found))
 
 
 def _workflow_proof(
@@ -2400,11 +2381,11 @@ def cmd_block(store: RedisStore, args: argparse.Namespace) -> None:
     from scripts.swarm import publish
 
     if not args.dev_red and (refused := _block_refusal(store, args.slug, row)):
-        link = name_wait.landing(store, args.slug, agent, ledger, row, _local_repo(store, args.slug))
-        if not link:
-            raise SwarmError(refused)
-        ledger.comment(args.slug, agent.task, args.note, by=agent.name)
-        return _wait_for_name(store, args.slug, agent, ledger, row, link)
+        note = partial(ledger.comment, args.slug, agent.task, args.note, by=agent.name)
+        repo = _local_repo(store, args.slug)
+        if waiting := name_wait.leave(store, args.slug, agent, ledger, row, repo, note):
+            return print(json.dumps(waiting))
+        raise SwarmError(refused)
     pushed, held = publish.block_branches(_local_repo(store, args.slug), row, agent, args.slug)
     red_run = _dev_red_run(store, args.slug) if args.dev_red else None
     if pushed:
@@ -2566,11 +2547,9 @@ def cmd_park(store: RedisStore, args: argparse.Namespace) -> None:
     text = _read(args.doc, "handoff document")
     ledger, repo = LedgerClient(), _local_repo(store, args.slug)
     row = ledger.task(args.slug, agent.task) or {}
-    if link := name_wait.landing(store, args.slug, agent, ledger, row, repo):
-        if found := handoff_check.problems(text, Resolver(args.slug, store.redis, ledger.item)):
-            raise SwarmError(handoff_check.refusal(found))
-        store.put_handoff(args.slug, agent.task, text, seat=agent.seat)
-        return _wait_for_name(store, args.slug, agent, ledger, row, link)
+    handoff = partial(name_wait.keep_handoff, store, args.slug, agent, text, ledger)
+    if waiting := name_wait.leave(store, args.slug, agent, ledger, row, repo, handoff):
+        return print(json.dumps(waiting))
     fields, top = stack.park(store, args.slug, agent, text, ledger, repo)
     store.mark_restart(args.slug, agent.task, "park")
     _hand_off(store, args.slug, agent, text, "exit", ledger)

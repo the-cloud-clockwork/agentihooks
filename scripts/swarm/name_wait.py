@@ -1,13 +1,16 @@
-"""A fix that landed on dev and lacks only the name of its fresh session check waits for that name with no agent.
+"""A fix that landed on dev waits for its fresh session check, or first for the name of that check, with no agent.
 
 Only a planning seat sets the name, so the merge pass asks the slave seat for it once for each landing, with the names
 of the checks the task's own commits registered. A block the protocol refuses and a park with no open dependency ask
 here whether the name is all their task still lacks."""
 
+from collections.abc import Callable
 from typing import Any, cast
 
+from scripts.handoff import check as handoff_check
+from scripts.handoff.resolve import Resolver
 from scripts.inbox.store import InboxStore
-from scripts.swarm import change_class, done_gate, fresh_proof, ledger_events, stack
+from scripts.swarm import after_save, change_class, done_gate, fresh_proof, ledger_events, stack
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_kinds
@@ -71,3 +74,42 @@ def landing(
     except SwarmError:
         return ""
     return link if fresh_proof.NAMELESS in refused else ""
+
+
+def leave(
+    store: RedisStore,
+    slug: str,
+    agent: AgentRecord,
+    ledger: LedgerClient,
+    task: dict[str, Any],
+    repo: str,
+    keep: Callable[[], object],
+) -> dict[str, Any]:
+    """Leave the task of ``agent`` to the wait for the name of its check when that is all it lacks, after ``keep`` kept
+    what the agent has to say, and end the agent. Returns the report for the agent, empty for any other task."""
+    from scripts.swarm import ready
+
+    link = landing(store, slug, agent, ledger, task, repo)
+    if not link:
+        return {}
+    keep()
+    fields = {"pr_url": link, "proof": done_gate.evidenced(task, {}, link)}
+    if not ready.wait_fresh(ledger, slug, task, fields, agent.name, SwarmError(fresh_proof.NAMELESS)):
+        raise SwarmError(f"task {agent.task} is no longer claimed by {agent.name}")
+    return end(store, slug, agent, link, named=False)
+
+
+def keep_handoff(store: RedisStore, slug: str, agent: AgentRecord, text: str, ledger: LedgerClient) -> None:
+    """Keep the handoff a parking agent wrote with its task, or refuse one that is not complete."""
+    if found := handoff_check.problems(text, Resolver(slug, store.redis, ledger.item)):
+        raise SwarmError(handoff_check.refusal(found))
+    store.put_handoff(slug, agent.task, text, seat=agent.seat)
+
+
+def end(store: RedisStore, slug: str, agent: AgentRecord, link: str, named: bool) -> dict[str, Any]:
+    """End the agent of a landed fix that waits for its fresh session check, or for the name of that check first, and
+    return the report for it; the merge pass closes the task."""
+    left = after_save.landed(store, slug, agent)
+    asks = "" if named else "asks the slave seat for the name of its fresh session check, "
+    after = f"stop now; the swarm {asks}closes the task once its fresh session check passes, and closes this session"
+    return {"task": agent.task, "state": "open", "awaiting": fresh_proof.FRESH, "pr_url": link, **left, "next": after}
