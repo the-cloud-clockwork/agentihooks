@@ -44,6 +44,7 @@ class Follower:
 
     def kill(self) -> None:
         self.ends.append("kill")
+        self.stuck = False
 
 
 class Docker:
@@ -733,7 +734,7 @@ def test_the_message_server_log_is_kept_from_its_start(docker: Docker, clock: Cl
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
-@pytest.mark.parametrize(("stuck", "ends"), [(False, ["wait 10"]), (True, ["wait 10", "kill"])])
+@pytest.mark.parametrize(("stuck", "ends"), [(False, ["wait 10"]), (True, ["wait 10", "kill", "wait 10"])])
 def test_cleanup_ends_the_server_and_reads_its_log_out_first(
     docker: Docker, tmp_path: Path, capsys: pytest.CaptureFixture[str], stuck: bool, ends: list[str]
 ) -> None:
