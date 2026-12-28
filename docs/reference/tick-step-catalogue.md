@@ -24,7 +24,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | conversations | close | slow | 2 | 120 | none | none | none |
 | handoff transfers | close | tick | 2 | 60 | none | none | none |
 | session models | close | slow | 2 | 120 | none | none | none |
-| settle | close | tick | 2 | 60 | dispatch seat, launch checks, orphans, overrun pass, quiet pass, reap, track outages, verify | none | none |
+| settle | close | tick | 2 | 60 | dispatch seat, launch checks, orphans, overrun pass, quiet pass, reap, track outages, verify | none | tick-settle-after-finished-prerequisites |
 | heartbeat | closing | closing | 2 | 60 | none | none | none |
 | last tick | closing | closing | 2 | 60 | none | none | none |
 | status publish | closing | closing | 2 | 60 | health findings | none | tick-status-publish-last-findings |
