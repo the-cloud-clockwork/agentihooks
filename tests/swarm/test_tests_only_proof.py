@@ -89,6 +89,8 @@ def _read(state: dict[str, Any], path: str) -> Any:
         if state["history_pages"]:
             return state["history_pages"].get(int(path.rsplit("page=", 1)[1]), [])
         return [{"sha": SHA, "commit": {"message": "task t1"}}, *state["earlier"]]
+    if path == f"{ROOT}issues/42":
+        return {"created_at": "2026-12-24T00:00:00Z"}
     if "/compare/" in path:
         return {"status": state["comparison"]}
     if "/actions/workflows/" in path:
@@ -137,6 +139,26 @@ def test_earlier_task_product_commit_keeps_the_check(proof: dict[str, Any]) -> N
     proof["earlier"] = [{"sha": OLD, "commit": {"message": "first fix task t1"}}]
     assert "registered fresh session check" in close()
     assert not proof["downloads"]
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("message", ["fixes #42", "first fix task other-task refs #42"])
+def test_shared_issue_commits_do_not_require_a_session_receipt(
+    proof: dict[str, Any], message: str
+) -> None:
+    proof["earlier"] = [{"sha": OLD, "commit": {"message": message}}]
+    result = fresh_proof.require(
+        None,
+        "sw",
+        {
+            "id": "t1",
+            "change": "fix",
+            "issue_url": "https://github.com/o/r/issues/42",
+            "pr_url": f"https://github.com/o/r/commit/{SHA}",
+        },
+    )
+    assert result == ""
+    assert proof["downloads"]
 
 
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")

@@ -2,7 +2,7 @@
   "id": "tests-only-fix-closes-on-dev-tests",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-tests-only-fix-closes",
-  "behaviour": "A fix whose entire landing changes only tests, changelog fragments or feature map records closes on a successful GitHub dev run at its landing or a later dev descendant whose current attempt executed all changed tests. Mixed landings and earlier product changes still require a registered fresh session check; omitted, skipped, expired, stale or unrelated test evidence cannot close the task.",
+  "behaviour": "A fix whose entire landing changes only tests, changelog fragments or feature map records closes on a successful GitHub dev run at its landing or a later dev descendant whose current attempt executed all changed tests. Mixed landings and earlier product changes still require a registered fresh session check; omitted, skipped, expired, stale or unrelated test evidence cannot close the task. Task history includes only commits naming the task itself; issue-only commits belonging to other work do not impose a session requirement.",
   "seam": "scripts.swarm.fresh_proof.require",
   "tests": [
     "tests/swarm/test_tests_only_proof.py::test_tests_only_landing_closes_on_its_executed_green_dev_tests",
@@ -22,6 +22,7 @@
     "tests/swarm/test_tests_only_proof.py::test_fixture_without_executed_consumers_stays_refused",
     "tests/swarm/test_tests_only_proof.py::test_registered_passed_receipt_keeps_its_existing_closure",
     "tests/swarm/test_tests_only_proof.py::test_focused_proofs_on_dev_can_prove_the_changed_tests",
-    "tests/swarm/test_tests_only_proof.py::test_focused_proofs_on_dev_must_execute_the_changed_tests"
+    "tests/swarm/test_tests_only_proof.py::test_focused_proofs_on_dev_must_execute_the_changed_tests",
+    "tests/swarm/test_tests_only_proof.py::test_shared_issue_commits_do_not_require_a_session_receipt"
   ]
 }
