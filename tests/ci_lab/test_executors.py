@@ -447,6 +447,7 @@ def test_the_baseline_scan_reports_preparation_and_scanner_phases(
     name = "semgrep/scan/fail-on-findings-new-against-the-base"
     summary = folder(tmp_path, "run", {"summary.md": ""}) / "summary.md"
     (summary.parent / "scan-profile.1.json").write_text('{"config_time":1.5,"core_time":4.25}')
+    (summary.parent / "scan-time.1.json").write_text('{"real_seconds":6.0,"user_seconds":4.0,"system_seconds":0.5}')
     ran = Recorder(run_static.Result(name, 0, tmp_path / "log.txt", summary))
     monkeypatch.setattr(executors.run_static, "run", ran)
     pod = pod_of(tmp_path, baseline_trees)
