@@ -73,7 +73,8 @@ def test_a_worker_marked_working_before_its_ack_completes_too(setup: SimpleNames
     admitted = setup.store.execution_registry.get("fixture", order.execution_id)
     setup.store.execution_registry.update("fixture", replace(admitted, state="working"))
     assert setup.launcher.complete(order, ack).ok
-    assert setup.store.execution_registry.get("fixture", order.execution_id).runtime_target == ack.target
+    stored = setup.store.execution_registry.get("fixture", order.execution_id)
+    assert (stored.state, stored.runtime_target["pid"], stored.pane_id) == ("working", 12, "pane")
 
 
 @pytest.mark.feature("hive-master-ack-after-start-watch")

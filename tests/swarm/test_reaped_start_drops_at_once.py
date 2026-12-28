@@ -43,7 +43,8 @@ def receipt(store: RedisStore, agent: AgentRecord, generation: int = 0) -> str:
 
 
 def answer(store: RedisStore, key: str, status: str) -> None:
-    store.redis.hset(key, mapping={"sent": "1", "ack": Ack(status, {}).encode()})
+    ack = Ack(status, {"host_id": HIVE, "pid": 12})
+    store.redis.hset(key, mapping={"sent": "1", "ack": ack.encode()})
 
 
 def lives(store: RedisStore, agent: AgentRecord) -> bool:
@@ -99,6 +100,23 @@ def test_the_reap_of_another_generation_says_nothing(store: RedisStore, slept: l
     answer(store, receipt(store, agent, agent.generation + 1), "done")
     assert lives(store, agent)
     assert slept == []
+
+
+@pytest.mark.feature("slave-start-ack-own-beat")
+def test_an_end_that_names_no_process_keeps_the_start(store: RedisStore, slept: list[float]) -> None:
+    agent = admitted(store)
+    ack = Ack("done", {"host_id": HIVE})
+    store.redis.hset(receipt(store, agent), mapping={"sent": "1", "ack": ack.encode()})
+    assert lives(store, agent)
+
+
+@pytest.mark.feature("slave-start-ack-own-beat")
+def test_a_reopened_session_is_not_judged_by_the_end_of_its_earlier_process(
+    store: RedisStore, slept: list[float]
+) -> None:
+    agent = admitted(store)
+    answer(store, receipt(store, agent), "done")
+    assert lives(store, replace(agent, launched_at=5))
 
 
 @pytest.mark.feature("slave-start-ack-own-beat")

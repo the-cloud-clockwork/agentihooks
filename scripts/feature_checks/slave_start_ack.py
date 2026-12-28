@@ -70,7 +70,7 @@ def _kept(status: str) -> bool:
     agent = _started("slave", "working", {"host_id": HIVE})
     store = Mock()
     store.redis.hexists.return_value = True
-    store.redis.hget.return_value = json.dumps(asdict(Ack(status, {})))
+    store.redis.hget.return_value = json.dumps(asdict(Ack(status, TARGET)))
     runtime = SimpleNamespace(live_names=lambda: {agent.name})
     return seat_spawn.may_live(store, SWARM, runtime, agent, SwarmError("no match"), False, 1)
 
