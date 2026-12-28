@@ -13,6 +13,7 @@ from weakref import WeakKeyDictionary
 
 from scripts.swarm_ledger import heap_snapshot, ledger_closed, ledger_swarm_lane, models, ports, request_metrics
 
+from ..ledger_tasks import TaskUpdateRefusal
 from ..repository import hierarchy, live_rows, refresh
 from ..repository.fragments import Fragment, exported, members
 from ..repository.rows import children, encode
@@ -637,6 +638,8 @@ def handle(handler: object, services: Services) -> None:
         status = 200
     except APIError as exc:
         status, result = exc.status, exc.envelope()
+    except TaskUpdateRefusal as exc:
+        status, result = 409, APIError(409, "operation_refused", str(exc)).envelope()
     except (OSError, ValueError):
         logging.getLogger(__name__).exception("Ledger API storage failure")
         status, result = 500, APIError(500, "storage_error", "Resource could not be read or written").envelope()

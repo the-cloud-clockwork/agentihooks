@@ -178,6 +178,10 @@ PUBLISH = (
 )
 
 
+class TaskUpdateRefusal(ValueError):
+    pass
+
+
 def check_lane(task: dict) -> None:
     if task.get("lane", "eng") not in LANES:
         raise ValueError(f"lane must be one of {LANES}")
@@ -977,7 +981,11 @@ def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     _flush_pending_comments(task, fields, ctx)
     fields, refusal = ledger_refuted.settled(task, fields)
     after = {**task, **fields}
-    check_lane(after)
+<<    try:
+        check_lane(after)
+    except ValueError as exc:
+        holder = (task or {}).get("claimed_by") or after.get("claimed_by") or "nobody"
+        raise TaskUpdateRefusal(f"{task_id}: {exc}; held by {holder}") from exc
     if refusal := refusal or _done_refusal(doc, op, after, ctx.slug):
         ctx.refused.append(refusal)
         return False
