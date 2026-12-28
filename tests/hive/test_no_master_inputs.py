@@ -155,6 +155,7 @@ def test_the_invite_command_asks_for_a_masters_member_only_with_its_flag(
     monkeypatch.setattr(cli, "redis_client", lambda: None)
     monkeypatch.setattr(cli.ledger_ca, "served", lambda: "")
     monkeypatch.setattr(invite, "identity", lambda redis, label: (label, label))
+    monkeypatch.setattr(invite, "masters_identity", lambda redis, label: ("hive-cd45", "hive-cd45", "main"))
     monkeypatch.setattr(invite, "invite", build)
     assert cli.main(["invite", "hive-ab23", *(["--masters"] if masters else [])]) == 0
     assert [request.masters for request in seen] == [masters]

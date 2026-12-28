@@ -71,13 +71,21 @@ def view(store: Any, now_ms: int) -> list[dict[str, Any]]:
 
 
 def _rows(store: Any, now_ms: int, refused: dict[str, str], pending: Callable[[Any, str], int]) -> list[dict[str, Any]]:
-    leads = masters(store)
-    hives = [hive for hive in ports.hive().launch.loaded_hives(store, pending) if shown(hive, now_ms)]
-    counted = ports.hive().reports.census(
-        {hive["id"]: ports.hive().headroom.read(store.redis, hive["id"], now_ms) for hive in hives},
-        (agent for slug in store.slugs() for agent in store.agents(slug)),
+    leads, fold = masters(store), ports.hive().fold
+    loaded = ports.hive().launch.loaded_hives(store, pending)
+    listed = [hive for hive in loaded if shown(hive, now_ms)]
+    inside = fold.owners(store.redis, listed)
+    hives = [hive for hive in listed if hive["id"] not in inside]
+    parts = [hive for hive in loaded if hive["id"] in inside]
+    counted = fold.summed(
+        ports.hive().reports.census(
+            {hive["id"]: ports.hive().headroom.read(store.redis, hive["id"], now_ms) for hive in (*hives, *parts)},
+            (agent for slug in store.slugs() for agent in store.agents(slug)),
+        ),
+        inside,
     )
     for hive in hives:
+        own = [part for part in parts if inside[part["id"]] == hive["id"]]
         hive["live"] = registry.live(hive, now_ms)
         hive["admission_unreadable"] = refused.get(hive["id"], "")
         sessions: dict[str, Any] | None = {}
@@ -87,16 +95,23 @@ def _rows(store: Any, now_ms: int, refused: dict[str, str], pending: Callable[[A
         hive["name"] = ports.hive().hive_names.called(store.redis, hive)
         hive["agents_at"] = hive["heartbeat_at"]
         hive["agents"] = sum(counted[hive["id"]].values())
-        hive["master"] = leads.get(hive["id"])
+        hive["master"] = next((leads[each["id"]] for each in (hive, *own) if each["id"] in leads), None)
         hive["slots"] = [
             {**slot, "agents": None if sessions is None else sessions.get(f"{slot['harness']}:{slot['account']}", 0)}
             for slot in hive["slots"]
+        ]
+        hive["master_logins"] = [login for each in (hive, *own) for login in each.get("master_logins", [])]
+        hive["parts"] = [
+            {**{key: part[key] for key in ("id", "name", "heartbeat_at")}, "live": registry.live(part, now_ms)}
+            for part in own
         ]
     return hives
 
 
 def one(store: object, hive_id: str, now_ms: int) -> dict:
-    found = next((hive for hive in view(store, now_ms) if hive["id"] == hive_id), None)
+    """The row of a hive, asked for by its own id or by that of its masters member."""
+    rows = view(store, now_ms)
+    found = next((hive for hive in rows if hive_id in (hive["id"], *(part["id"] for part in hive["parts"]))), None)
     if found is None:
         raise APIError(404, MISSING, "No such hive")
     return found
