@@ -9,6 +9,7 @@ from scripts.feature_checks import hive_image_users
 from scripts.swarm import fresh_proof, lab_start_check
 from scripts.swarm_v2.runtime.base import HIVE_LANES
 from tests.deployment import test_worker_hive as worker
+from tests.test_port_owner import Listener, other_container
 
 pytestmark = pytest.mark.unit
 
@@ -134,6 +135,43 @@ def test_a_start_as_the_worker_user_asks_for_no_secret(tmp_path: Path, monkeypat
     assert result.returncode == 0, result.stderr
     assert not (own / ".agentihooks" / SERVERS).exists()
     assert NAMES[0] not in (own / ".agentihooks/hive-container.env").read_text()
+
+
+def _beside(tmp_path: Path) -> str:
+    """The search path of a start that sees the listeners of this machine and none of the processes that hold them."""
+    tree, site = other_container(tmp_path / "other"), tmp_path / "site"
+    site.mkdir()
+    (site / "sitecustomize.py").write_text(
+        f"from pathlib import Path\n\nfrom scripts import port_owner\n\nport_owner.PROC = Path({str(tree)!r})\n"
+    )
+    return f"{site}:{worker.ROOT}"
+
+
+@pytest.mark.feature("own-servers-port-owner")
+@pytest.mark.parametrize("name", ["MCP_PORT", "AGENTIHOOKS_SERENA_ROUTER_PORT", "HIVE_SSH_PORT"])
+def test_a_start_as_the_master_user_stops_before_a_server_whose_port_is_held_outside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    taken = Listener()
+    settings = {"HIVE_RUNS": "masters", "PYTHONPATH": _beside(tmp_path), name: str(taken.port)}
+    result, lines, _ = _start(tmp_path, monkeypatch, user="master", settings=settings)
+    assert taken.received() == b""
+    assert result.returncode == 1, result.stderr
+    assert f"worker-hive: port {taken.port} is held by user {os.getuid()} outside this container" in result.stderr
+    assert not [line for line in lines if not line.startswith("sshd -t")], "neither sshd nor the hive came up"
+
+
+@pytest.mark.feature("own-servers-port-owner")
+def test_a_start_as_the_worker_user_asks_nobody_who_holds_a_port(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    taken = Listener()
+    held = dict.fromkeys(["MCP_PORT", "AGENTIHOOKS_SERENA_ROUTER_PORT", "HIVE_SSH_PORT"], str(taken.port))
+    settings = {"PYTHONPATH": _beside(tmp_path), **held}
+    result, lines, own = _start(tmp_path, monkeypatch, user="worker", settings=settings)
+    assert taken.received() == b""
+    assert result.returncode == 0, result.stderr
+    assert _registered(lines) == [f"hive join --wait {own}/.agentihooks/hive.env", *worker.RUN]
 
 
 @pytest.mark.feature("hive-image-master-user")
