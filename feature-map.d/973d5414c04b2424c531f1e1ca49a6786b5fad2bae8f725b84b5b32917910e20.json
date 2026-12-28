@@ -17,7 +17,7 @@
     "tests/test_credential_guard_shell_forms.py::test_a_group_keeps_its_redirects_and_each_command_in_its_pipeline",
     "tests/test_credential_guard_shell_forms.py::test_a_count_still_protects_the_dump_in_a_compound_pipeline",
     "tests/test_credential_guard_shell_forms.py::test_a_group_or_launcher_keeps_the_script_its_input_runs",
-    "tests/test_credential_guard_shell_forms.py::test_an_uncalled_function_cannot_change_the_directory_of_a_later_search",
+    "tests/test_credential_guard_shell_forms.py::test_an_isolated_scope_cannot_change_the_directory_of_a_later_search",
     "tests/test_credential_guard_shell_forms.py::test_ionice_keeps_the_recursive_search_scan_and_rewrite"
   ]
 }

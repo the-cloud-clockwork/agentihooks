@@ -174,12 +174,15 @@ def test_a_group_or_launcher_keeps_the_script_its_input_runs(command: str) -> No
     assert _decision(command)
 
 
+@pytest.mark.parametrize(
+    "scope", ["f() { cd safe; }", "(cd safe)", "if false; then cd safe; fi", "case word in other) cd safe;; esac"]
+)
 @pytest.mark.feature("credential-guard-shell-forms")
-def test_an_uncalled_function_cannot_change_the_directory_of_a_later_search(tmp_path: Path) -> None:
+def test_an_isolated_scope_cannot_change_the_directory_of_a_later_search(tmp_path: Path, scope: str) -> None:
     (tmp_path / ".env").write_text("PLANTED_ONLY=yes\n")
     (tmp_path / "safe").mkdir()
     assert guard.evaluate(
-        {"tool_name": "Bash", "tool_input": {"command": "f() { cd safe; }; grep -R planted ."}, "cwd": str(tmp_path)}
+        {"tool_name": "Bash", "tool_input": {"command": f"{scope}; grep -R planted ."}, "cwd": str(tmp_path)}
     ).block
 
 

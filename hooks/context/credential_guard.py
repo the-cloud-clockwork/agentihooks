@@ -378,9 +378,14 @@ def shell_nodes(
         yield node, ctx, downstream, redirects
     elif node.type != "heredoc_body":
         for child in node.named_children:
-            ctx.find_filters = None
-            ctx.find_roots = []
-            yield from shell_nodes(child, ctx, downstream, redirects)
+            inner = (
+                Context(ctx.cwd, ctx.recursive, ctx.allow_rewrite)
+                if node.type.endswith("_statement") and node.type != "compound_statement"
+                else ctx
+            )
+            inner.find_filters = None
+            inner.find_roots = []
+            yield from shell_nodes(child, inner, downstream, redirects)
 
 
 def shell_command_verdict(text: str, ctx: Context, downstream: tuple[str, ...]) -> Verdict:
