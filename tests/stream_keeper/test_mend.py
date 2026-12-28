@@ -117,6 +117,26 @@ def test_a_record_of_an_atomic_write_is_written_back_as_one_plain_write() -> Non
     assert held.digest == mend.Record(K1, {"KV-Operation": "DEL"}, b"body").digest
 
 
+def test_a_refusal_carries_the_number_the_servers_gave_it_and_none_when_no_answer_came() -> None:
+    class Says:
+        def __init__(self, answer: bytes) -> None:
+            self.answer = answer
+
+        async def request(self, subject: str, data: bytes, timeout: float) -> SimpleNamespace:
+            if not self.answer:
+                raise nats.errors.TimeoutError
+            return SimpleNamespace(data=self.answer)
+
+    no_place = b'{"error": {"code": 503, "err_code": 10075, "description": "peer remap failed"}}'
+
+    with pytest.raises(mend.Refused, match="peer remap failed") as refused:
+        asyncio.run(mend.ask(cast(Client, Says(no_place)), "STREAM.PEER.REMOVE.KV_kept", {"peer": "nats-0"}))
+    with pytest.raises(mend.Refused, match="TimeoutError") as unheard:
+        asyncio.run(mend.ask(cast(Client, Says(b"")), "STREAM.UPDATE.KV_kept"))
+
+    assert (refused.value.code, unheard.value.code) == (10075, 0)
+
+
 def test_a_record_written_back_with_a_lifetime_that_has_ended_since_is_not_missing() -> None:
     wanted, floor = {K1: (5, "a"), K2: (6, "a")}, mend.Floor(4)
     done = mend.Mended({K1: ("digest", 11), K2: ("digest", 12)}, [], {K1})

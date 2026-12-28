@@ -36,6 +36,13 @@ def test_a_stream_is_led_when_the_server_it_names_says_so_itself_and_a_copy_wait
     assert (stale.streams["KV_kept"].leader, stale.meta_leader) == ("", "")
 
 
+def test_a_stream_carries_the_settings_its_servers_show_and_is_the_same_stream_whatever_they_are() -> None:
+    view = watch.joined({A: (C, {("$G", "KV_kept"): held("", 14)}, {})})
+
+    assert view.streams["KV_kept"].settings == {"num_replicas": 3}
+    assert view.streams["KV_kept"] == watch.Stream("KV_kept", "$G", 3, (watch.Copy(A, 5, 1, 14),))
+
+
 def test_a_server_whose_page_does_not_answer_is_named_silent() -> None:
     view = watch.read({A: "http://127.0.0.1:9"})
 

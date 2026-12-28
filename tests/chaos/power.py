@@ -51,7 +51,7 @@ STORES = (*BUCKETS, BESIDE)
 KEYS, FILL, WRITERS, COLD, REMEMBERED = 400, 2000, 4, 300, 64
 GATE = f"$KV.{BUCKET}._gate"
 OPEN = b"records"
-KEEPER_WAITS_S, KEEPER_LOOKS_S, KEEPER_HELD_S = 8.0, 2.0, 20.0
+KEEPER_WAITS_S, KEEPER_LOOKS_S, KEEPER_HELD_S, COPIES_S = 8.0, 2.0, 20.0, 60.0
 MOST_WRITE_S, LEAST_RECORDS, COMPACTED_S = 40.0, 12_000, 20.0
 MOST_NAMED = 4
 GONE, DELETED, ENDS = 100, "KV-Operation", "Nats-TTL"
@@ -778,6 +778,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
             report["starters"] = await starting.back(within_s)
             stages["starters back"] = since(began)
         report["leaderless"] = await asyncio.to_thread(leaderless, cluster)
+        report["short_of_copies"] = await asyncio.to_thread(short_of_copies, cluster)
         report["back"] = report["back"] and not report["leaderless"]
     except BaseException as error:
         report |= {"ended_by": repr(error), "keeper": journal(folder)}
@@ -799,6 +800,24 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
 def leaderless(cluster: Cluster) -> list[str]:
     view = pages.read({one.name: f"http://127.0.0.1:{one.monitor}" for one in cluster.servers})
     return sorted(one.name for one in view.streams.values() if one.wanted > 1 and not one.leader)
+
+
+def short_of_copies(cluster: Cluster, within_s: float = COPIES_S) -> dict[str, str]:
+    """The streams that lead without the copies the scene made them with, each with what the servers show of it. They
+    are asked again until none is short or the time is over, since the servers make a copy anew in the seconds after
+    its stream leads."""
+    monitors = {one.name: f"http://127.0.0.1:{one.monitor}" for one in cluster.servers}
+    wanted, stop = len(cluster.scene.copies), time.monotonic() + within_s
+    while True:
+        view = pages.read(monitors)
+        short = {
+            one.name: f"set to {one.wanted} copies, held by {list(one.holders)}, late {list(one.late)}"
+            for one in view.streams.values()
+            if one.leader and (one.wanted != wanted or len(one.copies) != wanted or one.late)
+        }
+        if not short or time.monotonic() > stop:
+            return short
+        time.sleep(0.5)
 
 
 def since(began: float) -> float:
@@ -860,6 +879,8 @@ def told(report: dict[str, Any]) -> str:
         lines.append(f"    the files that lost most: {report['most_not_synced'][name]}")
     if report.get("leaderless"):
         lines.append(f"  with more than one copy and no leader after the way back: {report['leaderless']}")
+    if report.get("short_of_copies"):
+        lines.append(f"  leading short of their copies after the way back: {report['short_of_copies']}")
     if starters := report.get("starters"):
         lines.append(
             f"  the starters: at work after {starters['at_work_after_s']} s; ended before the cut "

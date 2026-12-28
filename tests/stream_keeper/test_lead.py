@@ -82,3 +82,98 @@ def test_a_stream_that_does_not_lead_after_its_copies_went_says_which_copies_wer
 
     with pytest.raises(lead.Refused, match=r"KV_kept has no leader; taken out were \['nats-0', 'nats-2'\]"):
         asyncio.run(lead.lead(cast(Client, None), {}, stuck))
+
+
+SETTINGS = {"name": "KV_kept", "num_replicas": 3, "storage": "file"}
+OUT, COPIES = "STREAM.PEER.REMOVE.KV_kept", "STREAM.UPDATE.KV_kept"
+
+
+def refusal(code: int) -> lead.Refused:
+    found = lead.Refused(f"the servers said {code}")
+    found.code = code
+    return found
+
+
+def servers(
+    monkeypatch: pytest.MonkeyPatch, refusals: list[int], one_copy: int = 0, answers: int = 3
+) -> tuple[watch.Stream, list[tuple[str, object]], list[tuple[str, object]]]:
+    stuck = replace(stream(waits(A), stands(B), waits(C)), settings=SETTINGS)
+    sent, told = list[tuple[str, object]](), list[tuple[str, object]]()
+
+    async def seen(monitors: dict[str, str], name: str) -> watch.Stream:
+        return stuck
+
+    async def gone(monitors: dict[str, str], name: str, server: str, before: watch.Copy) -> None:
+        return None
+
+    async def led(monitors: dict[str, str], name: str) -> str:
+        return B
+
+    async def ask(client: None, subject: str, body: dict[str, object], wait_s: float = 0.0) -> dict[str, object]:
+        sent.append((subject, body))
+        if subject == OUT and refusals:
+            raise refusal(refusals.pop(0))
+        if subject == COPIES and body["num_replicas"] == 1:
+            raise refusal(one_copy)
+        return {"success": True, "config": {"num_replicas": answers}}
+
+    for name, double in (("seen", seen), ("gone", gone), ("ask", ask), ("led", led)):
+        monkeypatch.setattr(lead, name, double)
+    return stuck, sent, told
+
+
+def test_a_stream_is_set_to_one_copy_when_no_other_server_can_take_a_copy_and_back_to_its_own_once_it_leads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stuck, sent, told = servers(monkeypatch, [lead.NO_PLACE])
+
+    found = asyncio.run(lead.lead(cast(Client, None), {}, stuck, lambda step, said: told.append((step, said))))
+
+    assert found == lead.Led(B, (A, C), True)
+    assert sent == [
+        (OUT, {"peer": A}),
+        (COPIES, SETTINGS | {"num_replicas": 1}),
+        (OUT, {"peer": A}),
+        (OUT, {"peer": C}),
+        (COPIES, SETTINGS),
+    ]
+    assert told == [("lowered", {"copies": 1, "of": 3}), ("raised", {"copies": 3})]
+
+
+def test_a_stream_keeps_its_copies_while_the_servers_have_another_server_for_each_copy_taken_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stuck, sent, told = servers(monkeypatch, [])
+
+    found = asyncio.run(lead.lead(cast(Client, None), {}, stuck, lambda step, said: told.append((step, said))))
+
+    assert (found, told) == (lead.Led(B, (A, C), True), [])
+    assert sent == [(OUT, {"peer": A}), (OUT, {"peer": C})]
+
+
+@pytest.mark.parametrize(
+    ("refusals", "one_copy", "asked"),
+    [
+        ([10008], 0, [OUT]),
+        ([lead.NO_PLACE, lead.NO_PLACE], 0, [OUT, COPIES, OUT]),
+        ([lead.NO_PLACE], 10052, [OUT, COPIES]),
+    ],
+)
+def test_a_refusal_the_one_copy_does_not_end_stops_the_way_and_nothing_more_is_asked(
+    monkeypatch: pytest.MonkeyPatch, refusals: list[int], one_copy: int, asked: list[str]
+) -> None:
+    stuck, sent, _ = servers(monkeypatch, refusals, one_copy)
+
+    with pytest.raises(lead.Refused, match="the servers said"):
+        asyncio.run(lead.lead(cast(Client, None), {}, stuck))
+
+    assert [subject for subject, _ in sent] == asked
+
+
+def test_a_stream_that_does_not_answer_with_its_own_copies_again_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    stuck, _, told = servers(monkeypatch, [lead.NO_PLACE], answers=1)
+
+    with pytest.raises(lead.Refused, match="KV_kept holds 1 of its 3 copies"):
+        asyncio.run(lead.lead(cast(Client, None), {}, stuck, lambda step, said: told.append((step, said))))
+
+    assert told == [("lowered", {"copies": 1, "of": 3})]

@@ -9,6 +9,8 @@ import pytest
 from tests.chaos import gate, power
 from tests.events.nats_server import binary
 
+WAY_AT_ONE_COPY = ("begun", "lowered", "raised", "led")
+
 
 def leaderless(tmp_path: Path) -> dict[str, Any]:
     """Play the night's cut without the keeper until it meets the fault: every copy of both record streams waits
@@ -65,6 +67,11 @@ def test_the_stream_keeper_brings_the_record_streams_back_on_three_servers_with_
     assert gate.misses(report) == [], power.told(report)
     assert sorted(report["servers"]) == list(power.SERVERS[:3]), power.told(report)
     assert report["leaderless"] == [], power.told(report)
+    assert report["short_of_copies"] == {}, power.told(report)
+    steps = [(line["stream"], line["step"]) for line in report["keeper"]]
+    for name in report["streams"]:
+        marks = [steps.index((name, step)) if (name, step) in steps else -1 for step in WAY_AT_ONE_COPY]
+        assert -1 not in marks and marks == sorted(marks), power.told(report)
 
 
 @pytest.mark.timeout(500)
