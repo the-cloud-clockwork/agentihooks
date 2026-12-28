@@ -392,6 +392,8 @@ def protection_refusal(payload: dict[str, Any]) -> str:
     command, cwd = str((payload.get("tool_input") or {}).get("command")), str(payload.get("cwd") or "")
     if not is_master(payload.get("session_id")):
         return ""
-    if PROTECTION.search(command) or _changes_protection(command, cwd) or _unread_address(command):
+    if PROTECTION.search(command) or _changes_protection(command, cwd):
         return PROTECTION_REFUSAL
-    return SETTINGS_REFUSAL if _hidden_settings(command, cwd) else ""
+    if not unread_change(command, cwd):
+        return ""
+    return PROTECTION_REFUSAL if _unread_address(command) else SETTINGS_REFUSAL
