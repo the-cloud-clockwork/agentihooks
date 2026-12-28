@@ -13,7 +13,6 @@
     "tests/gates/test_build_landing.py::test_dev_content_is_not_attributed_to_the_shell_edit",
     "tests/gates/test_build_landing.py::test_a_rename_out_of_an_unplanned_area_names_the_source",
     "tests/gates/test_build_landing.py::test_a_deleted_unplanned_file_is_named",
-    "tests/gates/test_build_landing.py::test_an_unreadable_dev_diff_is_visible_in_the_log",
-    "tests/swarm/tick_scenarios/test_characterisation.py::test_tick_matches_golden"
+    "tests/gates/test_build_landing.py::test_an_unreadable_dev_diff_is_visible_in_the_log"
   ]
 }
