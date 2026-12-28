@@ -12,7 +12,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.swarm import metrics, stage_detector, stages
+from scripts.swarm import metrics, stage_detector, stages, swarm_lanes
 from scripts.swarm.metrics_outbox import Outbox, Settings
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.tick import cpu_worker
@@ -146,7 +146,7 @@ def test_projection_preserves_current_readiness_and_historical_opening_rules(
             {
                 "scope": {"out_of_scope": True},
                 "park": {"parked_on": ["missing"]},
-                "receipt": {"awaiting": "fresh_session", "fresh_check": "probe"},
+                "receipt": {"awaiting": "fresh", "fresh_check": "probe"},
                 "feature": {"change": "feature", "territory": ["scripts/swarm/"], "ordered": {"at": NOW - 1000}},
             }[rule]
         )
@@ -155,7 +155,9 @@ def test_projection_preserves_current_readiness_and_historical_opening_rules(
     elif rule == "watched":
         doc["watched_focus"] = True
     else:
-        task.update(kind="review", description="Review tasks/t1", swarm_lane=1)
+        task.update(kind="review", description="Review. Author task t1.")
+        task.pop("swarm_lane")
+        doc["freezes"] = [{"verb": "focus", "target": "phases/p-doc-two", "by": "operator"}]
     rows["ledger_events"].extend(
         [
             {"kind": "added", "target": "tasks/waiting", "ts_ms": NOW - 5000},
@@ -176,6 +178,7 @@ def test_projection_preserves_current_readiness_and_historical_opening_rules(
         compact_rows, compact_tasks, _, _, compact_ready = payload
         assert compact_ready.seats == ready.seats and compact_ready.fix_phase == ready.fix_phase
         assert [compact_ready(row) for row in compact_tasks] == [ready(row) for row in tasks]
+        assert swarm_lanes.work_lanes(compact_ready.doc) == swarm_lanes.work_lanes(doc)
         marks = stages.history(rows["ledger_events"])
         for original, compact in zip(tasks, compact_tasks, strict=True):
             assert list(map(ready.opens(original), marks)) == list(map(compact_ready.opens(compact), marks))
