@@ -16,7 +16,9 @@ def test_the_fresh_check_rejects_broken_hook_failure_isolation(monkeypatch: pyte
     elif fault == "host never held":
         monkeypatch.setattr(hook_records, "_silent", lambda url: hook_records._unanswered.add(url))
     else:
-        monkeypatch.setattr(hook_records, "_silent", lambda url: hook_records._remember(f"{url} gave one hook no answer"))
+        monkeypatch.setattr(
+            hook_records, "_silent", lambda url: hook_records._remember(f"{url} gave one hook no answer")
+        )
     assert check() is False
 
 
