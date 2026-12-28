@@ -24,7 +24,7 @@ def registrations(monkeypatch: pytest.MonkeyPatch, name: str, status: str = "add
         if "/commits/" in path:
             return {
                 "files": [
-                    {"filename": "scripts/product.py", "status": "modified"},
+                    {"filename": "scripts/product.json", "status": "modified"},
                     {"filename": f"scripts/feature_checks/registered/{name.replace('-', '_')}.py", "status": status},
                 ]
             }
