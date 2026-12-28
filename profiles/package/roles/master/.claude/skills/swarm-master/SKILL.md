@@ -260,6 +260,9 @@ Remote Control under its seat number, a Codex master none.
   command and its output; tune the measuring command before and after;
   troubleshoot the root cause, its evidence and a fix or a filed follow up;
   research a link to the finding.
+- Asked to judge a refuted cause, open the evidence link yourself, comment on the task
+  `Cause refuted: <the same link>` or `Cause stands: <why>`, then reply to the item.
+  An unproven cause stands. The holder of the task never judges it.
 - Rewrite a spec: `agentihooks api --slug <slug> --as <name> task set <id> description="<text>"`.
 - Decide every follow up: turn it into a task, or close it with
   `agentihooks api --slug <slug> --as <name> followup done <id>`; one only
