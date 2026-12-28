@@ -12,9 +12,6 @@ from scripts.swarm import store
 from tests.test_hive_join_hook import _root_session
 from tests.test_hook_manager import quiet_session_start as quiet_session_start
 
-pytestmark = pytest.mark.feature("session-start-background-reports")
-
-
 @pytest.fixture
 def reports(
     quiet_session_start: None, monkeypatch: pytest.MonkeyPatch
@@ -45,6 +42,7 @@ def finish(jobs: list[tuple[Callable[..., Any], tuple[Any, ...], dict[str, Any]]
 
 
 @pytest.mark.parametrize("slow_report", ["join", "receipt"])
+@pytest.mark.feature("session-start-background-reports")
 def test_a_slow_store_does_not_hold_session_start(
     reports: list[Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, slow_report: str
 ) -> None:
@@ -71,6 +69,7 @@ def test_a_slow_store_does_not_hold_session_start(
     assert calls == [slow_report]
 
 
+@pytest.mark.feature("session-start-background-reports")
 def test_a_delayed_report_keeps_the_parent_start_and_join_precedes_receipt(
     reports: list[Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -86,6 +85,7 @@ def test_a_delayed_report_keeps_the_parent_start_and_join_precedes_receipt(
     assert seen == ["join", ("original", "startup", 1234000)]
 
 
+@pytest.mark.feature("session-start-background-reports")
 def test_background_errors_reach_the_hook_log_and_both_reports_are_attempted(
     reports: list[Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -108,6 +108,7 @@ def test_background_errors_reach_the_hook_log_and_both_reports_are_attempted(
     ]
 
 
+@pytest.mark.feature("session-start-background-reports")
 def test_a_background_join_keeps_the_required_miss_named_and_failed(
     reports: list[Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
