@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import os
 import re
 import secrets
 import shlex
@@ -23,7 +22,7 @@ from typing import TYPE_CHECKING, Any, cast
 from scripts import mcp_daemon
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from starlette.middleware import Middleware
     from starlette.types import ASGIApp, Receive, Scope, Send
@@ -97,12 +96,12 @@ def guards(held: str) -> list[Middleware]:
     return [Middleware(Guard, held)] if held else []
 
 
-def keep(path: Path) -> None:
+def keep(path: Path, container: Mapping[str, str]) -> None:
     """Write the settings file: the secret it already holds or a new one, and the ports the container names or its own."""
     lines = path.read_text().splitlines() if path.is_file() else []
     held = next((line.partition("=")[2] for line in lines if line.startswith(f"{VARIABLE}=")), "")
     settings = {VARIABLE: held or secrets.token_hex(32)}
-    settings |= {name: os.environ.get(name) or port for name, port in MASTERS_PORTS.items()}
+    settings |= {name: container.get(name) or port for name, port in MASTERS_PORTS.items()}
     following = path.with_suffix(".next")
     following.touch()
     following.chmod(0o600)
@@ -111,4 +110,6 @@ def keep(path: Path) -> None:
 
 
 if __name__ == "__main__":
-    keep(mcp_daemon.state_dir() / FILE)
+    from hooks.config import environ_without_files
+
+    keep(mcp_daemon.state_dir() / FILE, environ_without_files())
