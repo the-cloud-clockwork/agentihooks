@@ -16,7 +16,7 @@ from scripts.swarm import idle
 from scripts.swarm.store import AgentRecord, RedisStore
 from tests.store_double import StoreDouble
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("quiet-gate-knows-steady-work")]
+pytestmark = pytest.mark.unit
 SLUG, ME = "demo", "ci@100001-0001"
 MIN = 60_000
 RECORDED = ("18:03:27", "18:05:20", "18:05:38", "18:05:54", "18:06:11")
@@ -69,6 +69,7 @@ def every(rig: SimpleNamespace, minutes: int, answers: Any, command: str = "pyth
     return done
 
 
+@pytest.mark.feature("quiet-gate-knows-steady-work")
 def test_the_replayed_agent_that_never_paused_is_not_flagged_at_any_of_its_five_recorded_calls(
     rig: SimpleNamespace,
 ) -> None:
@@ -80,6 +81,7 @@ def test_the_replayed_agent_that_never_paused_is_not_flagged_at_any_of_its_five_
     assert gate.raised(rig.store, SLUG, 0) == []
 
 
+@pytest.mark.feature("quiet-gate-knows-steady-work")
 def test_an_agent_that_stops_after_steady_work_is_flagged_thirty_minutes_after_its_last_new_result(
     rig: SimpleNamespace,
 ) -> None:
@@ -89,6 +91,7 @@ def test_an_agent_that_stops_after_steady_work_is_flagged_thirty_minutes_after_i
     assert rig.tick(clock("18:20")) == [f"raised the quiet flag on {ME}: 30 minutes with no progress on task t1"]
 
 
+@pytest.mark.feature("quiet-gate-knows-steady-work")
 def test_an_agent_with_no_call_for_thirty_minutes_and_no_wait_is_flagged(rig: SimpleNamespace) -> None:
     assert rig.tick(clock("18:00")) == []
     assert rig.tick(clock("18:01")) == [f"raised the quiet flag on {ME}: 30 minutes with no progress on task t1"]
@@ -102,6 +105,7 @@ def test_an_agent_with_no_call_for_thirty_minutes_and_no_wait_is_flagged(rig: Si
         "Chunk ID: 4f{n}a\nWall time: {n}.2 seconds\nOutput:\nstill going",
     ],
 )
+@pytest.mark.feature("quiet-gate-knows-steady-work")
 def test_a_poll_that_brings_the_same_answer_is_no_work(rig: SimpleNamespace, answer: Any) -> None:
     def told(n: int) -> Any:
         return answer.replace("{n}", str(n)) if isinstance(answer, str) else {"stdout": answer["stdout"].format(n=n)}
@@ -109,20 +113,24 @@ def test_a_poll_that_brings_the_same_answer_is_no_work(rig: SimpleNamespace, ans
     assert len(every(rig, 3, told, "gh run view 52")) == 1
 
 
+@pytest.mark.feature("quiet-gate-knows-steady-work")
 def test_talk_to_the_swarm_is_no_work(rig: SimpleNamespace) -> None:
     said = every(rig, 3, lambda n: {"stdout": f"sent {'x' * n}"}, f"agentihooks swarm {SLUG} say 'still {{n}}'")
     assert len(said) == 1
 
 
 @pytest.mark.parametrize(("minutes", "flags"), [(10, 0), (12, 1)])
+@pytest.mark.feature("quiet-gate-knows-steady-work")
 def test_only_results_at_most_ten_minutes_apart_are_steady_work(rig: SimpleNamespace, minutes: int, flags: int) -> None:
     assert len(every(rig, minutes, lambda n: {"stdout": "x" * n})) == flags
 
 
+@pytest.mark.feature("quiet-gate-knows-steady-work")
 def test_a_call_with_no_result_is_no_work(rig: SimpleNamespace) -> None:
     assert len(every(rig, 3, lambda n: None)) == 1
 
 
+@pytest.mark.feature("quiet-gate-knows-steady-work")
 def test_steady_work_leaves_the_minutes_the_health_findings_read(rig: SimpleNamespace) -> None:
     every(rig, 3, lambda n: {"stdout": "x" * n})
     agents = rig.store.agents(SLUG)
@@ -130,6 +138,7 @@ def test_steady_work_leaves_the_minutes_the_health_findings_read(rig: SimpleName
 
 
 @pytest.mark.parametrize("on", [None, {"kind": "checks", "target": "https://github.com/o/r/pull/7"}])
+@pytest.mark.feature("quiet-gate-knows-steady-work")
 def test_a_declared_wait_lifts_the_standing_flag_with_no_pass_and_no_beat(
     rig: SimpleNamespace, on: dict[str, str] | None
 ) -> None:
@@ -141,6 +150,7 @@ def test_a_declared_wait_lifts_the_standing_flag_with_no_pass_and_no_beat(
     assert rig.tick(clock("18:07")) == []
 
 
+@pytest.mark.feature("quiet-gate-knows-steady-work")
 def test_a_wait_that_names_nothing_leaves_the_flag(rig: SimpleNamespace) -> None:
     rig.tick(clock("18:03"))
     idle.declare_wait(rig.store.redis, SLUG, ME, clock("18:11"), " ", clock("18:06"))
