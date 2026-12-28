@@ -217,8 +217,9 @@ def ready(out: TextIO, paint: Paint, home: Path, base: str, name: str) -> None:
 
 
 def apply(home: Path, timeout: int) -> list[str]:
-    """The command that leaves only declared services running. An adopted stack may run the tailnet fronts, so their
-    overlay is read too: its profile keeps them declared and unstarted, and its address is demanded even then."""
+    """The command that leaves only declared services running. An adopted stack also reads the overlay of the tailnet
+    fronts, or Compose would remove them as undeclared. Compose fills in the overlay's address even though the inactive
+    profile starts neither front, so the command names a stand in."""
     up = ("up", "--detach", "--no-build", "--remove-orphans", "--wait", "--wait-timeout", str(timeout))
     if not read_env(home / ".env").get("SWARM_ADOPT_LEDGER_DIR"):
         return compose(home, *up)

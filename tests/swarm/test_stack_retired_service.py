@@ -73,7 +73,7 @@ def test_one_apply_removes_a_retired_service_and_keeps_every_declared_one(
     (home / ".env").write_text(f"SWARM_COMPOSE_PROJECT={project}\n{adoption}")
     kept = (*stack_init.SERVICES, "hive", *(FRONTS if adopted else ()))
     older = write(tmp_path / "older.yaml", dict.fromkeys((*kept, RETIRED), SERVICE))
-    docker("compose", "--project-name", project, "--file", str(older), "up", "--detach", "--pull", "never")
+    docker("compose", "--project-name", project, "--file", str(older), "up", "--wait", "--pull", "never")
     before = containers(project)
     assert set(before) == {*kept, RETIRED}
 
