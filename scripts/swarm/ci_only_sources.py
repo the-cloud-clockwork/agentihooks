@@ -1,0 +1,173 @@
+import ast
+import base64
+import re
+import tomllib
+from collections.abc import Callable
+from importlib.util import resolve_name
+from pathlib import PurePosixPath
+from typing import Any
+
+import yaml
+
+from scripts.swarm.store import SwarmError
+
+LOADERS = {"import_module", "__import__", "run_module", "run_path", "spec_from_file_location", "exec", "eval"}
+PATH = re.compile(r"[\w./-]+\.(?:py|sh)\b")
+MODULE = re.compile(r"\b[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\b")
+
+
+class Sources:
+    def __init__(self, repo: str, sha: str, read: Callable[[str], Any]) -> None:
+        self.root, self.read = f"repos/{repo}/git", read
+        tree = read(f"{self.root}/trees/{sha}?recursive=1")
+        if tree["truncated"]:
+            raise ValueError("incomplete source tree")
+        self.blobs = {row["path"]: row["sha"] for row in tree["tree"] if row["type"] == "blob"}
+        self.executables = {row["path"] for row in tree["tree"] if row.get("mode") == "100755"}
+        self.modules = {
+            path.removesuffix("/__init__.py").removesuffix(".py").replace("/", "."): path
+            for path in self.blobs
+            if path.endswith(".py") and not path.startswith("tests/")
+        }
+        self.texts: dict[str, str] = {}
+
+    def text(self, path: str) -> str:
+        if path not in self.texts:
+            blob = self.read(f"{self.root}/blobs/{self.blobs[path]}")
+            if blob["encoding"] != "base64":
+                raise ValueError("unsupported source encoding")
+            self.texts[path] = base64.b64decode(blob["content"]).decode()
+        return self.texts[path]
+
+    def module(self, name: str) -> set[str]:
+        parts = name.split(".")
+        return {
+            self.modules[prefix]
+            for end in range(1, len(parts) + 1)
+            if (prefix := ".".join(parts[:end])) in self.modules
+        }
+
+    def references(self, text: str) -> set[str]:
+        paths = {path.removeprefix("./") for path in PATH.findall(text)}
+        if any(path not in self.blobs for path in paths):
+            raise ValueError("unresolved script reference")
+        for name in MODULE.findall(text):
+            paths.update(self.module(name))
+        return paths
+
+    def dependencies(self, path: str) -> set[str]:
+        text = self.text(path)
+        if not path.endswith(".py"):
+            if "$" in text:
+                raise ValueError("unresolved shell reference")
+            return self.references(text)
+        tree = ast.parse(text)
+        package = (
+            path.removesuffix("/__init__.py").replace("/", ".")
+            if path.endswith("/__init__.py")
+            else path.rpartition("/")[0].replace("/", ".")
+        )
+        found: set[str] = set()
+        aliases: set[str] = set(LOADERS)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    found.update(self.module(alias.name))
+            elif isinstance(node, ast.ImportFrom):
+                name = (
+                    resolve_name("." * node.level + (node.module or ""), package) if node.level else node.module or ""
+                )
+                found.update(self.module(name))
+                for alias in node.names:
+                    found.update(self.module(f"{name}.{alias.name}"))
+                    if alias.name in LOADERS:
+                        aliases.add(alias.asname or alias.name)
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                found.update(self.references(node.value))
+        found.update(self.loads(tree, aliases))
+        return found
+
+    def loads(self, tree: ast.AST, aliases: set[str]) -> set[str]:
+        calls = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+        found: set[str] = set()
+        for node in ast.walk(tree):
+            name = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else ""
+            if name in aliases and isinstance(getattr(node, "ctx", None), ast.Load) and id(node) not in calls:
+                raise ValueError("unresolved dynamic loader alias")
+            if not isinstance(node, ast.Call):
+                continue
+            name = (
+                node.func.id
+                if isinstance(node.func, ast.Name)
+                else node.func.attr
+                if isinstance(node.func, ast.Attribute)
+                else ""
+            )
+            if name not in aliases:
+                continue
+            if (
+                name in {"exec", "eval"}
+                or not node.args
+                or node.keywords
+                or any(not isinstance(arg, ast.Constant) or not isinstance(arg.value, str) for arg in node.args)
+            ):
+                raise ValueError("unresolved dynamic import")
+            for arg in node.args:
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                    found.update(self.references(arg.value))
+        return found
+
+    def walk(self, roots: set[str]) -> set[str]:
+        found: set[str] = set()
+        pending = set(roots)
+        while pending:
+            path = pending.pop()
+            if path in found:
+                continue
+            found.add(path)
+            pending.update(self.dependencies(path) - found)
+        return found
+
+
+def eligible(repo: str, sha: str, read: Callable[[str], Any]) -> set[str]:
+    try:
+        source = Sources(repo, sha, read)
+        packaging = tomllib.loads(source.text("pyproject.toml"))
+        scripts = packaging.get("project", {}).get("scripts", {})
+        runtime = {path for target in scripts.values() for path in source.module(target.split(":")[0])}
+        ci: set[str] = set()
+        for path in source.blobs:
+            if path.startswith(".github/workflows/") and path.endswith((".yml", ".yaml")):
+                workflow = yaml.safe_load(source.text(path))
+                for job in workflow.get("jobs", {}).values():
+                    for step in job.get("steps", []):
+                        ci.update(source.references(step.get("run", "")))
+        if not ci:
+            return set()
+        ci = source.walk(ci)
+        for path in source.blobs:
+            if path.startswith(("tests/", ".github/")):
+                continue
+            if path.endswith((".py", ".sh")) and path not in ci:
+                runtime.add(path)
+            elif path not in ci and (
+                path in source.executables or path.endswith((".bash", ".zsh", ".js", ".ts", ".go", ".rs"))
+            ):
+                raise ValueError("unresolved runtime source")
+            elif path.endswith((".json", ".toml", ".yaml", ".yml")) or PurePosixPath(path).name.startswith(
+                "Dockerfile"
+            ):
+                runtime.update(source.references(source.text(path)))
+        return ci - source.walk(runtime)
+    except (
+        SwarmError,
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        ImportError,
+        SyntaxError,
+        yaml.YAMLError,
+    ):
+        return set()
