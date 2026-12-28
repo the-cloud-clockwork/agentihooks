@@ -34,7 +34,19 @@ def test_installed_plugin_check_tracks_the_full_command(checkout: Path, monkeypa
 
 
 @pytest.mark.feature("proofs-same-plugins")
-@pytest.mark.parametrize("broken", ["former-action", "missing-reader", "one-route", "proofs-route", "dev-route"])
+@pytest.mark.parametrize(
+    "broken",
+    [
+        "former-action",
+        "missing-reader",
+        "one-route",
+        "proofs-route",
+        "dev-route",
+        "timeout-limit",
+        "timeout-method",
+        "timeout-evidence",
+    ],
+)
 def test_installed_plugin_check_refuses_divergent_commands(
     checkout: Path, monkeypatch: pytest.MonkeyPatch, broken: str
 ) -> None:
@@ -44,6 +56,18 @@ def test_installed_plugin_check_refuses_divergent_commands(
         action.write_text(action.read_text().replace(' "${plugins[@]}"', ""))
     elif broken == "missing-reader":
         (checkout / "scripts/ci_test_plugins.py").write_text("raise SystemExit(1)\n")
+    elif broken.startswith("timeout-"):
+        action = checkout / ".github/jobs/proofs/focused-tests/action.yml"
+        command = action.read_text()
+        if broken == "timeout-evidence":
+            command = command.replace(
+                'read -r -a plugins <<< "$plugin_args"',
+                'read -r -a plugins <<< "${plugin_args//-p tests.ci_leg_evidence/}"',
+            )
+        else:
+            option = "--timeout=0" if broken == "timeout-limit" else "--timeout-method=signal"
+            command = command.replace('"${plugins[@]}"', f'"${{plugins[@]}}" {option}')
+        action.write_text(command)
     elif broken == "one-route":
         workflow = checkout / ".github/workflows/proofs.yml"
         workflow.write_text(workflow.read_text().replace('"job": "proofs/focused-tests"', '"job": "proofs/tests-plan"'))
