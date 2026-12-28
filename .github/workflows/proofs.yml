@@ -20,11 +20,11 @@ on:
         required: true
         default: origin/dev
       tests:
-        description: Space separated test paths or node ids under tests for the tests and tests-docker proofs, or the files, directories or modules the mutation proof mutates
+        description: Test paths or mutation modules; memory replay instead accepts two planted note counts, tests and outside paths
         required: false
         default: ''
       plants:
-        description: Space separated lab plant names; memory replay instead accepts two counts, tests and outside paths; empty means no note plant
+        description: Space separated names of the plants under tests/ci_lab/plants the lab-plants proof grades; empty grades lint and gate-script
         type: string
         required: false
         default: ''
@@ -81,7 +81,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LAB_ARTIFACT: ${{ inputs.archive }}
           LAB_HEAD: ${{ inputs.head }}
-          LAB_NOTE_PLANT: ${{ inputs.plants }}
+          LAB_NOTE_PLANT: ${{ inputs.tests }}
         run: |
           set -euo pipefail
           [[ "$LAB_ARTIFACT" =~ ^[0-9]+$ ]]

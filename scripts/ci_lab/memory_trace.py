@@ -10,6 +10,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import FrameType
+from typing import cast
 
 MIB = 1024**2
 WARNING = 2048 * MIB
@@ -86,15 +87,15 @@ class NoteStats:
 
 
 def _stack(frame: FrameType | None) -> str:
-    found = []
-    while frame is not None and len(found) < 8:
+    found: list[str] = []
+    while frame is not None and len(found) < 16:
         found.append(f"{frame.f_code.co_name}@{Path(frame.f_code.co_filename).name}:{frame.f_lineno}")
         frame = frame.f_back
     return " <- ".join(found)
 
 
 def _stacks() -> str:
-    frames = sys._current_frames()
+    frames = cast(dict[int, FrameType], getattr(sys, "_current_frames")())
     try:
         return " | ".join(f"{thread}: {_stack(frame)}" for thread, frame in sorted(frames.items()))
     finally:

@@ -45,8 +45,13 @@ def _files(store: Path, commit: str) -> dict[str, str]:
     return files
 
 
+def _planted_note(manifest: Mapping[str, Any], count: int, paths: Sequence[str]) -> dict[str, list[str]]:
+    tests: Mapping[str, Any] = manifest["tests"]
+    return {"tests": list(islice(tests, count)), "outside": list(paths)}
+
+
 def planted(manifest: Mapping[str, Any], count: int, paths: Sequence[str]) -> dict[str, Any]:
-    note = {"tests": list(islice(manifest["tests"], count)), "outside": list(paths)}
+    note = _planted_note(manifest, count, paths)
     return manifest_cache.merged(dict(manifest), [note])
 
 
@@ -59,7 +64,7 @@ def _full_payloads(
     durations = json.loads(tree.get(".test_durations", b"{}"))
     toolchain = Toolchain("3.12", {}, "", "", "archive-replay", {})
     paths = sorted(files)[: plant[1]] if plant[0] else []
-    note = {"tests": list(islice(manifest["tests"], plant[0])), "outside": paths}
+    note = _planted_note(manifest, plant[0], paths)
     summary = memory_trace.NoteStats(
         manifest["commit"],
         int(bool(note["tests"])),
