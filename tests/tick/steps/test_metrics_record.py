@@ -9,7 +9,7 @@ from scripts.tick.steps import RAISED, CallStep
 
 
 @pytest.mark.feature("metrics-report-process")
-def test_a_dead_metrics_child_is_kept_as_the_pass_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_metrics_record(monkeypatch: pytest.MonkeyPatch) -> None:
     failure = cpu_worker.WorkerError("metrics child died")
     box: dict[str, Any] = {"found": []}
     values: dict[str, Any] = {
