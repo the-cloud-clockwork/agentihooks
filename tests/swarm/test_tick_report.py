@@ -414,6 +414,7 @@ def counting_rows(store: Any, monkeypatch: pytest.MonkeyPatch) -> dict[str, int]
     return rows
 
 
+@pytest.mark.feature("tick-report-reads-asked-passes")
 def test_the_report_reads_only_the_rows_of_the_passes_it_is_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
     store = store_of(range(300))
     rows = counting_rows(store, monkeypatch)
@@ -421,6 +422,7 @@ def test_the_report_reads_only_the_rows_of_the_passes_it_is_asked_for(monkeypatc
     assert rows == {"passes": 2, "steps": 2 * ROWS, "records": 2 * ROWS}
 
 
+@pytest.mark.feature("tick-report-reads-asked-passes")
 def test_a_report_with_no_recorded_pass_reads_no_step_or_record_row(monkeypatch: pytest.MonkeyPatch) -> None:
     store = store_of(range(0), running=0)
     rows = counting_rows(store, monkeypatch)
