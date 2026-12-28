@@ -1,14 +1,8 @@
-import sys
-from pathlib import Path
-
 import pytest
 
+from scripts.swarm_ledger import new_ledger
 from tests.swarm_ledger.chrome import launch
 from tests.swarm_ledger.ledger_page import ledger_state, shell_html, show
-
-SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import new_ledger  # noqa: E402
 
 AUTHORS = ["operator", "swarm-buildout-eng-3", "swarm-buildout-master-2", "codex"]
 THREAD = [{"id": f"c{n}", "by": by, "at": n + 1, "text": f"line {n}"} for n, by in enumerate(AUTHORS)]

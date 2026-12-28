@@ -1,0 +1,12 @@
+{
+  "id": "dev-push-repair-one-holder",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3265",
+  "behaviour": "agentihooks swarm SLUG repair RUN_URL takes the repair of a red Dev push round. The first live agent holds it for a day, a later one is told who holds it, and once the holder left the next one takes it. Each notice of a red round names the command, and once a live agent holds the repair the later notices of that round name that agent instead of asking for a repair. A link that is no GitHub Actions run is refused.",
+  "seam": "scripts.swarm.dev_push_watch.repair_command, called by agentihooks swarm SLUG repair, and scripts.swarm.dev_push_watch.refresh",
+  "tests": [
+    "tests/swarm/test_dev_push_watch.py::test_the_first_taker_holds_the_repair_and_later_notices_of_the_round_name_it",
+    "tests/swarm/test_dev_push_watch.py::test_a_holder_that_left_is_not_named_and_its_repair_can_be_taken",
+    "tests/swarm/test_dev_push_watch.py::test_the_repair_of_something_that_is_no_run_is_refused"
+  ]
+}

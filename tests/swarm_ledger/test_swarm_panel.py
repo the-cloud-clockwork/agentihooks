@@ -1,28 +1,24 @@
 import json
 import re
 import subprocess
-import sys
 import threading
 import unittest
 import urllib.error
 import urllib.request
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
+from scripts.swarm_ledger import (
+    api_service,
+    new_ledger,
+)
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import ledger_server as server
 from tests.joined_server import JoinedServer
+from tests.swarm_ledger import legacy_page
+from tests.swarm_ledger.ledger_front import Front
 from tests.swarm_ledger.ledger_page import page_source
-
-SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger_core as core  # noqa: E402
-import new_ledger  # noqa: E402
-
-from scripts.swarm_ledger import api_service  # noqa: E402
-from scripts.swarm_ledger import ledger_server as server  # noqa: E402
-from tests.swarm_ledger import legacy_page  # noqa: E402
-from tests.swarm_ledger.ledger_front import Front  # noqa: E402
 
 SLUG = "swarm-panel-2026-01-01"
 STATUS = {

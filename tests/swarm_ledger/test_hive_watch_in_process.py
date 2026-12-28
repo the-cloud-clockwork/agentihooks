@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import pytest
 
+from scripts import swarm_ledger
 from scripts.hive import auth
 from scripts.swarm_ledger import storage, watch_ledger
 
@@ -163,7 +164,7 @@ def test_a_remote_watch_takes_no_credentials_and_a_local_watch_follows_the_ledge
         opened.append((request.full_url, timeout))
         raise Refused
 
-    monkeypatch.setitem(sys.modules, "ledger", types.SimpleNamespace(credentials=fetch))
+    monkeypatch.setattr(swarm_ledger, "ledger", types.SimpleNamespace(credentials=fetch), raising=False)
     monkeypatch.setattr(watch_ledger, "polled", polled)
     monkeypatch.setattr(watch_ledger.ledger_link, "remote", lambda environ=None, slug="": slug == "far")
     monkeypatch.setattr(watch_ledger.ledger_link, "base", lambda: "http://h:1")

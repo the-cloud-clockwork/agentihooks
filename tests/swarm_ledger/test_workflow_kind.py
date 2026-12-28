@@ -1,21 +1,17 @@
 import argparse
 import json
-import sys
 import unittest.mock
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger_core as core  # noqa: E402
-
-from scripts.swarm import cli as swarm_cli  # noqa: E402
-from scripts.swarm_ledger import ledger, ledger_kinds, workflow_task  # noqa: E402
-from tests.helpers.seat import SLUG, seat_agent  # noqa: E402
-from tests.swarm.test_cli import env, run  # noqa: E402, F401
-from tests.swarm_ledger import test_task_kinds as kinds  # noqa: E402
+from scripts.swarm import cli as swarm_cli
+from scripts.swarm_ledger import ledger, ledger_kinds, workflow_task
+from scripts.swarm_ledger import ledger_core as core
+from tests.helpers.seat import SLUG, seat_agent
+from tests.swarm.test_cli import env, run  # noqa: F401
+from tests.swarm_ledger import test_task_kinds as kinds
 
 NAME = "engineer@a1b2c3-0001"
 WORKFLOW = {"task": "t1", "title": "run the loop", "lane": "eng", "kind": "workflow", "workflow": "simple-workflow"}

@@ -2,11 +2,8 @@ import json
 import re
 import subprocess
 import unittest
-from pathlib import Path
 
 from tests.swarm_ledger.ledger_page import page_source
-
-SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
 
 
 def page():

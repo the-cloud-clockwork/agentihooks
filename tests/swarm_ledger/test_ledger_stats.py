@@ -1,12 +1,7 @@
-import sys
-from pathlib import Path
-
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-
-from scripts.swarm import freeze  # noqa: E402
-from scripts.swarm_ledger import ledger_core, ledger_stats  # noqa: E402
+from scripts.swarm import freeze
+from scripts.swarm_ledger import ledger_core, ledger_stats
 
 HOUR = 3_600_000
 NOW = 10 * HOUR
@@ -340,7 +335,7 @@ class TestStatsSyncEvent:
             def fail(*args):
                 raise ValueError("synthetic calculation failure")
 
-            control.setattr("ledger_stats.calculate", fail)
+            control.setattr("scripts.swarm_ledger.ledger_stats.calculate", fail)
             assert ledger_core.record_sync(d, {"op": "stats_sync", "id": "failed"}, ctx)
         assert d["time_left_minutes"] == 400
         assert ctx.meta["stats_refresh"]["state"] == "failed"

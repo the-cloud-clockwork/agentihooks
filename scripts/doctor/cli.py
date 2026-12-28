@@ -54,6 +54,7 @@ from collections import Counter
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
+from types import ModuleType
 from typing import cast
 
 from scripts.doctor import (
@@ -77,7 +78,6 @@ from scripts.swarm import clearance, engine_migration, scheduled_tick
 from scripts.swarm import cli as swarm
 from scripts.swarm.health.findings import MINUTE_MS, Finding, limits
 from scripts.swarm.health.verdicts import VERDICTS
-from scripts.swarm.ledger_client import LEDGER_DIR
 from scripts.swarm.store import RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_creator, ledger_life, ledger_link, ledger_relay
 
@@ -125,10 +125,8 @@ def linked_bundle():
     return _get_bundle_path()
 
 
-def _new_ledger():
-    if str(LEDGER_DIR) not in sys.path:
-        sys.path.insert(0, str(LEDGER_DIR))
-    import new_ledger
+def _new_ledger() -> ModuleType:
+    from scripts.swarm_ledger import new_ledger
 
     return new_ledger
 

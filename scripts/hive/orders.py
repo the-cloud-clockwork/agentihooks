@@ -27,7 +27,9 @@ RECEIPT_SECONDS = 86400
 RESUME_RUN_SECONDS = 120
 RESUME_RENEW_SECONDS = 30
 RESUME_RUNS = 3
-RESUME_DEADLINE_MS = 1_800_000
+RESUME_DEADLINE_MS = 300_000
+RESUME_HELD_MS = RESUME_RUNS * RESUME_RUN_SECONDS * 1000
+ABANDONED = "its hive never answered"
 
 
 @dataclass(frozen=True)
@@ -186,6 +188,21 @@ class Orders:
             except Changed:
                 return None
         return None
+
+    def abandoned(self, hive: str, order_id: str, forced: bool = False) -> Ack | None:
+        """Close an unanswered resume order for the hub and return its stored answer, the hive's own when one landed
+        first. None while a process of the hive runs the order, unless ``forced``: the hub takes the order's running
+        marker, so no process of the hive is recording a reopened pane and none starts, before the task goes to a
+        fresh agent."""
+        receipt = self.command_receipt(hive, order_id)
+        redis: Any = self.redis
+        running = f"{receipt}:running"
+        if forced:
+            redis.set(running, ABANDONED, ex=RESUME_RUN_SECONDS)
+        elif not redis.set(running, ABANDONED, nx=True, ex=RESUME_RUN_SECONDS) and redis.get(running) != ABANDONED:
+            return None
+        answer(redis, receipt, Ack(FAILED, {}, ABANDONED))
+        return self.command_ack(hive, order_id)
 
     def forget(self, hive: str, order_id: str) -> None:
         self.redis.delete(self.command_receipt(hive, order_id))

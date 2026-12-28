@@ -1,16 +1,15 @@
-import sys
 import unittest
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger_comments as comments  # noqa: E402
-import ledger_core as core  # noqa: E402
-import ledger_gate as gate  # noqa: E402
-import ledger_link  # noqa: E402
-import new_ledger  # noqa: E402
-
-from tests.swarm_ledger import legacy_page  # noqa: E402
+from scripts.swarm_ledger import ledger_comments as comments
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import ledger_gate as gate
+from scripts.swarm_ledger import (
+    ledger_link,
+    new_ledger,
+)
+from tests.swarm_ledger import legacy_page
 
 SLUG = "status-2026-01-01"
 
@@ -334,7 +333,7 @@ class Audit(unittest.TestCase):
 
 class FollowupReopen(unittest.TestCase):
     def test_the_cli_reopens_a_followup(self):
-        import ledger
+        from scripts.swarm_ledger import ledger
 
         args = ledger.build_parser().parse_args(["--slug", SLUG, "--as", "boss", "followup", "open", "f1"])
         self.assertEqual((args.action, args.value), ("open", "f1"))

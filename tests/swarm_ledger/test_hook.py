@@ -12,11 +12,9 @@ from pathlib import Path
 import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger_core as core  # noqa: E402
-import new_ledger  # noqa: E402
-
-from tests.swarm_ledger import legacy_page  # noqa: E402
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import new_ledger
+from tests.swarm_ledger import legacy_page
 
 SLUG = "hook-2026-01-01"
 SID = "sess-1"
@@ -29,7 +27,7 @@ def setUpModule():
     CLOSED_PORT.bind(("127.0.0.1", 0))
     RUNNER_ERR = tempfile.TemporaryFile()
     RUNNER = subprocess.Popen(
-        [sys.executable, "-c", RUN_HOOKS, str(SCRIPTS)],
+        [sys.executable, "-c", RUN_HOOKS, str(SCRIPTS.parents[1])],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=RUNNER_ERR,
@@ -73,7 +71,7 @@ def make_ledger(done=False):
 RUN_HOOKS = """
 import io, json, os, sys
 sys.path.insert(0, sys.argv[1])
-import ledger_hook
+from scripts.swarm_ledger import ledger_hook
 requests, out = sys.stdin, sys.stdout
 for line in requests:
     request = json.loads(line)
@@ -171,7 +169,7 @@ class TestGate(unittest.TestCase):
         self.assertNotIn("python3", text)
 
     def test_only_the_agent_cli_counts_as_a_ledger_command(self):
-        import ledger_hook
+        from scripts.swarm_ledger import ledger_hook
 
         self.assertTrue(ledger_hook.is_ledger_cli(["python3", "/x/swarm_ledger/ledger.py", "say"]))
         self.assertTrue(ledger_hook.is_ledger_cli(["agentihooks", "ledger", "say"]))
@@ -194,7 +192,7 @@ class TestGate(unittest.TestCase):
         self.assertEqual((session["slug"], session["name"], session["role"]), (SLUG, "worker", "member"))
 
     def test_the_old_environment_names_do_not_bind_a_session(self):
-        import ledger_hook
+        from scripts.swarm_ledger import ledger_hook
 
         old = {"PLAN_LEDGER": SLUG, "PLAN_LEDGER_AS": "boss", "PLAN_LEDGER_ROLE": "orchestrator"}
         with unittest.mock.patch.dict(os.environ, old):

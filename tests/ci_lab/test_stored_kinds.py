@@ -48,13 +48,17 @@ def test_the_line_names_the_stored_messages_by_kind_once(capsys: pytest.CaptureF
     stored = stored_kinds.STORED
     stored.add([f"{HEAD}queue.job.a", "$KV.ci-lab-records._check.0", "$KV.ci-lab-records._check.1"])
     stored.add([f"{HEAD}queue.leased", "$KV.ci-lab-records._check.0"])
+    stored.add([f"{HEAD}queue.offers"])
     holds = turn_times.Holds(read=lambda: None)
     lines: list[str] = []
     for _ in range(2):
         with holds.taken(Lock(), "claim"):
             seconds.now += turn_times.EVERY_S
         lines.append(printed(capsys))
-    assert "stored 5 messages in 2 batches: 3 check, 1 queue job, 1 queue leased; a hand over" in lines[0]
+    assert (
+        "stored 6 messages in 3 steps, 2 of them batches: 3 check, 1 queue job, 1 queue leased, 1 queue offers; a hand over"
+        in lines[0]
+    )
     assert "claim 60.0 s in 1; a hand over" in lines[1]
 
 
@@ -68,7 +72,7 @@ def test_a_claim_and_a_refused_step_are_counted_as_the_server_stored_them(client
         assert jobs.claim(found(jobs, name), "w", f"token-{name}", 100, 50)
     assert not jobs.claim(found(jobs, names[0]), "w", "late", 100, 50)
     last = client.store.records._run(client.store.records._info())["state"]["last_seq"]
-    kinds, batches = stored.take()
+    kinds, steps, batches = stored.take()
     assert sum(kinds.values()) == last - first
-    assert (batches, kinds["queue job"]) == (4, 4)
-    assert stored.take() == ({}, 0)
+    assert (steps, batches, kinds["queue job"]) == (4, 4, 4)
+    assert stored.take() == ({}, 0, 0)

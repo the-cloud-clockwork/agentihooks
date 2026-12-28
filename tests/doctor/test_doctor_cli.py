@@ -1,6 +1,5 @@
 import json
 import os
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -14,13 +13,13 @@ from scripts.swarm.health.findings import Finding
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.status import status_report
 from scripts.swarm.store import RedisStore, SwarmError
-from scripts.swarm_ledger import ledger_link
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import (
+    ledger_link,
+    new_ledger,
+)
 from tests.swarm.test_delivery import FakeHerdr
 from tests.swarm.test_tick import FakeRuntime
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-import ledger_core as core  # noqa: E402
-import new_ledger  # noqa: E402
 
 WATCHED, DOCTOR = "watch", "watch-doctor"
 PR = "https://github.com/o/r/pull/9"

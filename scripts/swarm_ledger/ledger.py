@@ -115,26 +115,24 @@ LEDGER_AUTOSTART=0 (never start a server on a failed request).
 """
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import ledger_authority as authority  # noqa: E402
-import ledger_comments  # noqa: E402
-import ledger_core as core  # noqa: E402
-import ledger_gate as gate  # noqa: E402
-import ledger_kinds  # noqa: E402
-import ledger_link  # noqa: E402
-import ledger_publish  # noqa: E402
-import ledger_tasks  # noqa: E402
-import ledger_workspace  # noqa: E402
-
 from scripts.gates.base import Who
+from scripts.swarm_ledger import ledger_authority as authority
 from scripts.swarm_ledger import (
+    ledger_comments,
+    ledger_kinds,
+    ledger_link,
     ledger_plans,
+    ledger_publish,
     ledger_swarm_lane,
     ledger_task_duplicates,
+    ledger_tasks,
+    ledger_workspace,
     ports,
     storage,
     task_branches,
 )
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import ledger_gate as gate
 from scripts.swarm_ledger.adapters import hooks
 from scripts.swarm_ledger.repository import postgres
 
@@ -818,7 +816,7 @@ def cmd_alert(args):
 
 def his_words(args: argparse.Namespace, what: str) -> None:
     """Exit unless the quoted words are the operator's."""
-    import ledger_relay
+    from scripts.swarm_ledger import ledger_relay
 
     if not ledger_relay.verified(args.name, args.quote):
         sys.exit(f"{what} {NOT_HIS}")
@@ -877,8 +875,8 @@ def swarm_autonomy(slug):
         return ""
 
 
-def cmd_answer(args):
-    import ledger_answer
+def cmd_answer(args: argparse.Namespace) -> None:
+    from scripts.swarm_ledger import ledger_answer
 
     reason = ledger_answer.refusal(swarm_autonomy(args.slug))
     if reason:

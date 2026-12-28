@@ -35,16 +35,17 @@ from collections.abc import Generator, Iterator
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(1, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-import ledger_core as core  # noqa: E402
-import ledger_gate as gate  # noqa: E402
-import ledger_link  # noqa: E402
-
-from scripts.inbox import seen  # noqa: E402
-from scripts.swarm_ledger import ledger_closed, ports  # noqa: E402
-from scripts.swarm_ledger.events import Expired, patch  # noqa: E402
-from scripts.swarm_ledger.events import stream as events_stream  # noqa: E402
+from scripts.inbox import seen
+from scripts.swarm_ledger import (
+    ledger_closed,
+    ledger_link,
+    ports,
+)
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import ledger_gate as gate
+from scripts.swarm_ledger.events import Expired, patch
+from scripts.swarm_ledger.events import stream as events_stream
 
 STREAM_TIMEOUT_S = 3 * events_stream.HEARTBEAT_S
 READS = (
@@ -66,7 +67,7 @@ def credentials(slug: str) -> dict[str, str]:
     which reads the ledger in process and so never fetches an agent token."""
     if remote(slug):
         return {}
-    import ledger
+    from scripts.swarm_ledger import ledger
 
     return ledger.credentials(slug)
 

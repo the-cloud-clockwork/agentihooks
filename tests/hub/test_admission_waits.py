@@ -196,6 +196,37 @@ def test_a_claim_granted_in_time_prints_one_line_with_its_milliseconds_and_steps
     assert line.endswith(" primed=0 transfer=0 cpu=0 runqueue=0")
 
 
+@pytest.mark.feature("hub-admission-step-timing")
+@pytest.mark.parametrize(
+    "read, step", [("_heads", "heads"), ("_seeds", "copied"), ("seat_memory", "notes"), ("place", "placed")]
+)
+def test_a_claim_line_names_which_read_beside_the_ledger_write_the_claim_waited_for(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], read: str, step: str
+) -> None:
+    now, aside = [7_000], rig.admitter._aside
+    rig.admitter.clock = lambda: now[0]
+
+    def beside(side: Any) -> Any:
+        started = aside(side)
+        if getattr(getattr(side, "func", None), "__name__", "") != read:
+            return started
+
+        def late() -> Any:
+            now[0] += 700
+            return started.result()
+
+        return SimpleNamespace(result=late)
+
+    monkeypatch.setattr(rig.admitter, "_aside", beside)
+
+    rig.admitter.admit(SLUG, ask())
+
+    [line] = timed_lines(capsys.readouterr().out)
+    waited = {name: 700 if name == step else 0 for name in ("heads", "copied", "notes", "placed")}
+    named = " ".join(f"{name}={ms}" for name, ms in waited.items())
+    assert f" ledger=0 {named} continuation=0 " in line
+
+
 @pytest.mark.feature("hub-admission-request-counts")
 def test_a_claim_line_names_the_store_requests_of_each_step_and_those_made_one_after_another(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

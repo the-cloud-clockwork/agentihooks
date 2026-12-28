@@ -1,18 +1,16 @@
 import sys
-from pathlib import Path
 
 import pytest
 
-SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger_core as core  # noqa: E402
-import ledger_gate as gate  # noqa: E402
-import new_ledger  # noqa: E402
-import watch_ledger  # noqa: E402
-
-from scripts.inbox import seen  # noqa: E402
-from scripts.swarm_ledger.storage import default as default_repository  # noqa: E402
-from tests.swarm_ledger import legacy_page  # noqa: E402
+from scripts.inbox import seen
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import ledger_gate as gate
+from scripts.swarm_ledger import (
+    new_ledger,
+    watch_ledger,
+)
+from scripts.swarm_ledger.storage import default as default_repository
+from tests.swarm_ledger import legacy_page
 
 repository = default_repository()
 

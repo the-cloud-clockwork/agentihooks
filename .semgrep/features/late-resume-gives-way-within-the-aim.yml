@@ -1,0 +1,18 @@
+rules:
+  - id: late-resume-gives-way-within-the-aim
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The hub holds the exit of an ended agent for a resume order nobody answers for RESUME_DEADLINE_MS, and after a
+      power loss that wait stands between a hive that is back and a fresh agent on the task. It was thirty minutes;
+      the aim from power back to agents at work is ten. Keep it at five minutes or less: every whole play of the
+      power cut counts it on top of its own seconds and fails past the aim.
+    paths:
+      include:
+        - /scripts/hive/orders.py
+        - late-resume-gives-way-within-the-aim.test.py
+    patterns:
+      - pattern: RESUME_DEADLINE_MS = $WAIT
+      - metavariable-comparison:
+          metavariable: $WAIT
+          comparison: $WAIT > 300000

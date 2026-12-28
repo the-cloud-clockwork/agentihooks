@@ -1,16 +1,15 @@
-import sys
 import unittest
 from pathlib import Path
 from typing import cast
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger_core as core  # noqa: E402
-import new_ledger  # noqa: E402
-
-from scripts.swarm_ledger import ledger_agent_ops  # noqa: E402
-from scripts.swarm_ledger.op_context import OpContext  # noqa: E402
-from tests.swarm_ledger import legacy_page  # noqa: E402
+from scripts.swarm_ledger import (
+    ledger_agent_ops,
+    new_ledger,
+)
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger.op_context import OpContext
+from tests.swarm_ledger import legacy_page
 
 SLUG = "gate-lift-2026-01-01"
 

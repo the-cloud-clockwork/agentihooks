@@ -17,8 +17,6 @@ from collections.abc import Callable, Mapping
 from importlib import import_module
 from typing import Any
 
-from scripts.swarm_ledger import HERE
-
 COMMAND = "agentihooks plan read"
 MARGIN = 10
 LINK = re.compile(r"\]\(#([\w.-]+)\)")
@@ -26,10 +24,8 @@ ANCHOR = re.compile(r'<a id="[\w.-]+"></a>')
 MARKER = re.compile(r"^(?:[-*+]|#{1,6}|\d+[.)])\s+")
 
 
-def _ledger(name: str):
-    # ledger_core imports its siblings by bare name; loading it lazily keeps it out of hook processes.
-    if str(HERE) not in sys.path:
-        sys.path.insert(0, str(HERE))
+def _ledger(name: str) -> Any:
+    """A ledger module, loaded at the call so that ledger_core stays out of hook processes."""
     return import_module(f"scripts.swarm_ledger.{name}")
 
 

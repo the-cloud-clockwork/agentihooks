@@ -29,7 +29,7 @@ def scratch(monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("LEDGER_PORT", "18999")
     monkeypatch.setenv(postgres.URL, DATABASE_URL)
     monkeypatch.delenv(postgres.SCRATCH_SHARED, raising=False)
-    monkeypatch.setattr(sys.modules["ledger_core"], "LEDGER_DIR", folder)
+    monkeypatch.setattr(sys.modules["scripts.swarm_ledger.ledger_core"], "LEDGER_DIR", folder)
     monkeypatch.setattr(postgres, "PostgresLedgerRepository", refuse_shared)
     monkeypatch.setattr(postgres, "Database", refuse_shared)
     return folder

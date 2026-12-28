@@ -1,13 +1,10 @@
 import hashlib
-import sys
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-
-from scripts.swarm_ledger import ledger_core as core  # noqa: E402
-from scripts.swarm_ledger import page_assets  # noqa: E402
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import page_assets
 
 PAGES = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
 MOVED = ("SEED_RE", "PAGE_RE", "PAGES", "PALETTE", "TOOLTIPS", "MODULES", "SHELL", "HOME", "TOKEN_RE")

@@ -10,14 +10,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import ledger_core as core
-import new_ledger
 import pytest
 
 from scripts.hive import auth as hive_auth
 from scripts.swarm import ledger_read, profile_choice, prompt
 from scripts.swarm.store import SwarmError
-from scripts.swarm_ledger import api_service, ledger, ledger_close, ledger_server
+from scripts.swarm_ledger import api_service, ledger, ledger_close, ledger_server, new_ledger
+from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_ledger.api.client import ResourceClient
 from scripts.swarm_ledger.storage import default as default_repository
 from scripts.swarm_v2.auth_context import GrantRefused

@@ -1,14 +1,10 @@
-import sys
-from pathlib import Path
-
-SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger_agent_ops  # noqa: E402
-import ledger_core as core  # noqa: E402
-import ledger_gate  # noqa: E402
-import new_ledger  # noqa: E402
-
-from tests.swarm_ledger import legacy_page  # noqa: E402
+from scripts.swarm_ledger import (
+    ledger_agent_ops,
+    ledger_gate,
+    new_ledger,
+)
+from scripts.swarm_ledger import ledger_core as core
+from tests.swarm_ledger import legacy_page
 
 SLUG = "atsign-2026-01-01"
 NAME = "engineer@a1b2c3-0002"

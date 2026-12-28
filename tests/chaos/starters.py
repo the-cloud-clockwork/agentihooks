@@ -1,9 +1,10 @@
 """The swarm's own starters in the play of the power cut.
 
-A hub, a hive endpoint, a controller and a worker's join run as the real commands on the played servers. They end
-with the servers at the cut and start again with them under a supervisor that waits after each exit as a kubelet
-does, ten seconds doubling up to five minutes. A starter that gives up before the records are back is so seen by its
-exit, and felt in the seconds until it is at work again.
+A hub, a hive endpoint, a controller and a worker's join run as the real commands on the played servers, and beside
+them a hive that runs agents on real tasks. They end with the servers at the cut, each with every process it
+started, and start again with them under a supervisor that waits after each exit as a kubelet does, ten seconds
+doubling up to five minutes. A starter that gives up before the records are back is so seen by its exit, and felt in
+the seconds until it is at work again. The hive is at work once every task has an agent launched since its start.
 
 The hub of the play keeps a local ledger. Such a hub needs no record to start and serves while the gate is still
 held, so its early seconds are no hole of the wait. The hosted hub, which waits for the records at its credential
@@ -16,6 +17,7 @@ home of its environment names, and writes the worker's invite for the hive endpo
 import asyncio
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -26,6 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from tests.chaos.journal import now_ms as journal_now_ms
 from tests.inbox import records_process
 
 RESTART_S = (10.0, 20.0, 40.0, 80.0, 160.0, 300.0)
@@ -53,7 +56,9 @@ class Starter:
     def start(self) -> None:
         self.since = self.log.stat().st_size if self.log.exists() else 0
         with self.log.open("ab") as out:
-            self.process = subprocess.Popen(self.argv, env=self.env, stdout=out, stderr=subprocess.STDOUT)
+            self.process = subprocess.Popen(
+                self.argv, env=self.env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True
+            )
 
     def code(self) -> int | None:
         return None if self.process is None else self.process.poll()
@@ -67,10 +72,12 @@ class Starter:
             return log.read().decode(errors="replace")
 
     def end(self) -> None:
-        """End the starter as a power cut does, without a word to it."""
-        if self.process is not None and self.process.poll() is None:
-            self.process.kill()
-            self.process.wait(30)
+        """End the starter and every process it started as a power cut does, without a word to any of them."""
+        if self.process is None:
+            return
+        with suppress(ProcessLookupError):
+            os.killpg(self.process.pid, signal.SIGKILL)
+        self.process.wait(30)
 
 
 def listens(port: int) -> bool:
@@ -86,10 +93,30 @@ class Starters:
         self.folder, self.url, self.port = folder, url, port
         self.serving = folder / "hub" / "serving"
         self.invite = folder / "worker" / "hive.env"
+        self.ledger_dir = folder / "ledger"
+        self.tasks_swarm, self.tasks_hive = "chaos-tasks", "chaos-hive"
+        self.tasks_repo = folder / "tasks-repo"
+        self.tasks_journal = folder / "tasks.jsonl"
+        self.task_ids: list[str] = []
+        self._tasks_since_ms = 0
+        self.tasks = self.one(
+            "tasks",
+            ["run", "--url", url, "--swarm", self.tasks_swarm, "--hive", self.tasks_hive],
+            lambda _: self._tasks_at_work(),
+            {"LEDGER_DIR": str(self.ledger_dir)},
+            command=[sys.executable, "-m", "tests.chaos.tasks"],
+        )
+        self.tasks.argv += ["--journal", str(self.tasks_journal)]
         self.all = [
             self.one("hub", ["hub", "run"], lambda _: self.serving.exists(), self.hub()),
-            self.one("endpoint", ["hive", "serve", "--port", str(port)], lambda _: listens(port), {}),
+            self.one(
+                "endpoint",
+                ["hive", "serve", "--port", str(port)],
+                lambda _: listens(port),
+                {"SWARM_HIVE_ID": self.tasks_hive},
+            ),
             self.one("controller", ["controller", "run"], lambda one: PASSED in one.said(), {"SWARM_HIVE_ID": "play"}),
+            self.tasks,
         ]
         self.worker = Starter(
             "worker",
@@ -110,9 +137,17 @@ class Starters:
             "AGENTIHOOKS_BUS_URL": self.url,
             "HOSTNAME": "hub-a",
             "AGENTIHOOKS_HUB_SERVING_FILE": str(self.serving),
+            "LEDGER_DIR": str(self.ledger_dir),
         }
 
-    def one(self, name: str, argv: list[str], works: Callable[[Starter], bool], more: dict[str, str]) -> Starter:
+    def one(
+        self,
+        name: str,
+        argv: list[str],
+        works: Callable[[Starter], bool],
+        more: dict[str, str],
+        command: list[str] | None = None,
+    ) -> Starter:
         home = self.folder / name
         home.mkdir(parents=True, exist_ok=True)
         env = {
@@ -121,13 +156,58 @@ class Starters:
             "HOME": str(home),
             "AGENTIHOOKS_DEPLOYMENT": "local",
             "AGENTIHOOKS_CONTROLLER_REDIS_GRACE_S": GRACE_S,
+            "AGENTIHOOKS_SERENA": "false",
             **more,
         }
-        return Starter(name, [*COMMAND, *argv], env, self.folder / f"{name}.log", works)
+        return Starter(name, [*(command or COMMAND), *argv], env, self.folder / f"{name}.log", works)
+
+    def _tasks_at_work(self) -> bool:
+        """Whether every task has an agent the hive launched since it was last started and that still runs."""
+        from tests.chaos import tasks
+
+        found = tasks.history(self.tasks_journal, self.task_ids, self._tasks_since_ms)
+        return bool(found) and all(
+            one["successors_after_the_cut"] and one["working_at_the_end"] for one in found.values()
+        )
+
+    def provision_tasks(self) -> list[str]:
+        """Creates the chaos swarm and its local ledger with ready tasks for the tasks starter to take; their ids,
+        kept on ``self.task_ids`` for the play's report."""
+        from tests.chaos import tasks
+
+        env = {**os.environ, "LEDGER_DIR": str(self.ledger_dir)}
+        made = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "tests.chaos.tasks",
+                "provision",
+                "--url",
+                self.url,
+                "--swarm",
+                self.tasks_swarm,
+                "--repo",
+                str(self.tasks_repo),
+                "--count",
+                str(tasks.TASK_COUNT),
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=tasks.PROVISION_S,
+            check=False,
+        )
+        if made.returncode:
+            raise RuntimeError(f"the chaos tasks were not provisioned: {made.stderr[-TAIL:]}")
+        self.task_ids = json.loads(made.stdout)
+        self.tasks.argv += ["--fresh", self.task_ids[0]]
+        return self.task_ids
 
     async def work(self) -> None:
-        """Start every starter on the open records and return once each is at work: the worker's member is minted
-        once the hive endpoint answers, and its join is the last to start."""
+        """Start every starter on the open records and return once each is at work: the chaos swarm and its ledger
+        are provisioned first, so the tasks starter has ready tasks to take; the worker's member is minted once the
+        hive endpoint answers, and its join is the last to start."""
+        self.provision_tasks()
         self.start(self.all)
         if not await self.working(WORKS_S):
             raise RuntimeError(f"the starters did not all work before the cut: {self.short()}")
@@ -152,6 +232,7 @@ class Starters:
         """Start the starters, all of them again after a cut, and watch them from now on."""
         self.began, self.exits, self.at_work = time.monotonic(), [], {}
         self.serving.unlink(missing_ok=True)
+        self._tasks_since_ms = journal_now_ms()
         for one in starters or self.all:
             one.exits, one.again_at = 0, None
             one.start()

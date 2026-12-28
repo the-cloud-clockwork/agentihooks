@@ -1,24 +1,21 @@
 import json
 import re
-import sys
 import threading
 import urllib.error
 import urllib.request
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import ledger_server as server
+from scripts.swarm_ledger import (
+    new_ledger,
+    page_assets,
+)
 from tests.joined_server import JoinedServer
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-import ledger_core as core  # noqa: E402
-import new_ledger  # noqa: E402
-
-from scripts.swarm_ledger import ledger_server as server  # noqa: E402
-from scripts.swarm_ledger import page_assets  # noqa: E402
-from tests.swarm_ledger import legacy_page  # noqa: E402
-from tests.swarm_ledger.ledger_page import (  # noqa: E402
+from tests.swarm_ledger import legacy_page
+from tests.swarm_ledger.ledger_page import (
     PAGE_URL,
     chromium,
     ledger_state,

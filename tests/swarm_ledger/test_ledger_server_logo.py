@@ -1,21 +1,16 @@
 import io
 import re
-import sys
 import threading
 import urllib.error
 import urllib.request
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import ledger_server as server
 from tests.joined_server import JoinedServer
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-
-from scripts.swarm_ledger import ledger_core as core  # noqa: E402
-from scripts.swarm_ledger import ledger_server as server  # noqa: E402
-from tests.swarm_ledger.ledger_page import chromium, page_source, rendered_home  # noqa: E402
+from tests.swarm_ledger.ledger_page import chromium, page_source, rendered_home
 
 LOGO_LINK = '<a class="logo-link" href="/" aria-label="HOME"><span class="logo" aria-hidden="true"></span></a>'
 BRAND = f'<header>{LOGO_LINK}<span class="brand">agentihooks</span>'

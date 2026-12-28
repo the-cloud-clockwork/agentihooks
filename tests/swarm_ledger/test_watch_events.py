@@ -3,20 +3,19 @@ import io
 import sys
 import types
 import urllib.error
-from pathlib import Path
 from typing import Any
 
 import pytest
 
-SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger_core as core  # noqa: E402
-import new_ledger  # noqa: E402
-
-from scripts.swarm_ledger import watch_ledger  # noqa: E402
-from scripts.swarm_ledger.events import Expired, stream  # noqa: E402
-from scripts.swarm_ledger.events.patch import diff  # noqa: E402
-from tests.swarm_ledger import legacy_page  # noqa: E402
+from scripts import swarm_ledger
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import (
+    new_ledger,
+    watch_ledger,
+)
+from scripts.swarm_ledger.events import Expired, stream
+from scripts.swarm_ledger.events.patch import diff
+from tests.swarm_ledger import legacy_page
 
 SLUG = "watchevents-2026-01-01"
 MEMBERS = {"me": {"claims": ["phases/p1"]}, "boss": {"role": "orchestrator"}, "other": {}}
@@ -179,7 +178,9 @@ def test_stream_turns_only_a_410_into_expired(monkeypatch, code, raised):
 
 
 def test_credentials_come_from_the_ledger_cli_for_the_slug(monkeypatch):
-    monkeypatch.setitem(sys.modules, "ledger", types.SimpleNamespace(credentials=lambda slug: {"slug": slug}))
+    monkeypatch.setattr(
+        swarm_ledger, "ledger", types.SimpleNamespace(credentials=lambda slug: {"slug": slug}), raising=False
+    )
     assert watch_ledger.credentials(SLUG) == {"slug": SLUG}
 
 

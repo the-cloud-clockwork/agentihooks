@@ -66,6 +66,7 @@ HEADS_GRADED_TOTAL = "ci_lab_heads_graded_total"
 UNITS_REDELIVERED_TOTAL = "ci_lab_units_redelivered_total"
 UNITS_LOST_TOTAL = "ci_lab_units_lost_total"
 UNITS_OVERDUE = "ci_lab_units_overdue"
+OLDEST_UNIT_AGE_SECONDS = "ci_lab_oldest_unit_age_seconds"
 WORKERS_READY = "ci_lab_workers_ready"
 GITHUB_RATE_REMAINING = "ci_lab_github_rate_remaining"
 VERDICT_MISMATCH_TOTAL = "ci_lab_verdict_mismatch_total"
@@ -91,6 +92,7 @@ METRICS: Mapping[str, tuple[str, ...]] = {
     UNITS_REDELIVERED_TOTAL: (),
     UNITS_LOST_TOTAL: (),
     UNITS_OVERDUE: ("kind", "middle", "slow", "limit"),
+    OLDEST_UNIT_AGE_SECONDS: ("kind", "middle", "slow", "limit"),
     WORKERS_READY: (),
     GITHUB_RATE_REMAINING: (),
     VERDICT_MISMATCH_TOTAL: ("gate",),

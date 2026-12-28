@@ -4,7 +4,6 @@ ledger server running; which repository the database URL selects is the storage 
 import importlib
 import io
 import json
-import sys
 import urllib.error
 from collections.abc import Iterator
 from email.message import Message
@@ -24,10 +23,9 @@ from scripts.tick.adapters import database_ledger
 from scripts.tick.adapters.ledger import ClientLedger, resource_client
 from scripts.tick.deadline import Deadline
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-cli_ledger: Any = importlib.import_module("ledger")
-core: Any = importlib.import_module("ledger_core")
-new_ledger: Any = importlib.import_module("new_ledger")
+cli_ledger: Any = importlib.import_module("scripts.swarm_ledger.ledger")
+core: Any = importlib.import_module("scripts.swarm_ledger.ledger_core")
+new_ledger: Any = importlib.import_module("scripts.swarm_ledger.new_ledger")
 
 pytestmark = pytest.mark.unit
 

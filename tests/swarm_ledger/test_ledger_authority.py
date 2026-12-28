@@ -1,34 +1,33 @@
 import http.client
 import json
 import os
-import sys
 import threading
 import uuid
-from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 import pytest
 
+from scripts.swarm.ledger_client import LedgerClient
+from scripts.swarm.store import SwarmError
+from scripts.swarm_ledger import (
+    api_service,
+    ledger,
+    ledger_server,
+    new_ledger,
+)
+from scripts.swarm_ledger import ledger_authority as authority
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger.storage import default as default_repository
 from tests.joined_server import JoinedServer
+from tests.mutation_trace import traced
+from tests.swarm_ledger import legacy_page
+from tests.swarm_ledger.api_fakes import as_services
+from tests.swarm_ledger.ledger_front import Front
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-import ledger as cli_ledger  # noqa: E402
-import ledger_core as core  # noqa: E402
-import new_ledger  # noqa: E402
-
-from scripts.swarm.ledger_client import LedgerClient  # noqa: E402
-from scripts.swarm.store import SwarmError  # noqa: E402
-from scripts.swarm_ledger import api_service, ledger, ledger_server  # noqa: E402
-from scripts.swarm_ledger import ledger_authority as authority  # noqa: E402
-from scripts.swarm_ledger.storage import default as default_repository  # noqa: E402
-from tests.mutation_trace import traced  # noqa: E402
-from tests.swarm_ledger import legacy_page  # noqa: E402
-from tests.swarm_ledger.api_fakes import as_services  # noqa: E402
-from tests.swarm_ledger.ledger_front import Front  # noqa: E402
-
+cli_ledger: Any = ledger
 server = ledger_server
-from tests.swarm_ledger.test_media import png  # noqa: E402
+from tests.swarm_ledger.test_media import png
 
 repository = default_repository()
 

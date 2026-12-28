@@ -163,6 +163,8 @@ class MasterGrants:
             raise GrantRefused(f"{named} is not a master")
         if not _placed(store, ask, agent.name):
             raise GrantRefused(f"{named} does not run on hive {ask.hive!r}")
+        if not agent_hives.may_host_master(store.redis, ask.hive, ask.swarm, agent.name):
+            raise GrantRefused(f"{named} runs on hive {ask.hive!r}, which is not in masterMembers")
         if agent.generation != ask.generation:
             raise GrantRefused(f"{named} is not generation {ask.generation}")
         if ask.row in self._rows():

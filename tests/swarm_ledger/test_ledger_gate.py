@@ -1,6 +1,6 @@
-import ledger_gate
-import ledger_hook
 import pytest
+
+from scripts.swarm_ledger import ledger_gate, ledger_hook
 
 
 def test_a_relay_counts_as_ledger_progress():

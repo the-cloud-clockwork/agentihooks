@@ -7,8 +7,7 @@ awaiting merge approval and follow-up flagged for the operator, and drops it onc
 import re
 from typing import Any
 
-import ledger_comments
-
+from scripts.swarm_ledger import ledger_comments
 from scripts.swarm_ledger.op_context import OpContext
 
 ITEM_RE = re.compile(r"^(phases|questions|followups|tasks)/[^/]+$")

@@ -1689,19 +1689,29 @@ def test_the_hand_started_master_check_fails_once_a_bare_record_stays_or_a_guard
 
 
 @pytest.mark.feature("hub-admission-expert-room-reserve")
-def test_the_expert_room_check_fails_once_a_hold_is_gone_never_ends_or_takes_a_spare_room() -> None:
+def test_the_expert_room_check_fails_once_waiting_priority_opens_or_never_releases() -> None:
     from scripts.hub.admission import Admission
     from scripts.swarm import expert_lineage
 
-    def once(store: Any, slug: str, name: str, hive: str, now: int) -> bool:
-        return now < expert_lineage.HOLD_MS
-
     check = fresh_proof.CHECKS["expert-room-hold"]
     assert check()
-    for held in (False, True):
-        with patch.object(expert_lineage, "room_held", return_value=held):
-            assert not check()
-    with patch.object(expert_lineage, "room_held", once):
+    original = Admission._expert_hold
+
+    def spare(admission: Admission, hive: str, waiting: list[tuple[str, str]], free: int | None, capped: str) -> str:
+        if waiting and admission._expert_room(hive) == 26:
+            return ""
+        return original(admission, hive, waiting, free, capped)
+
+    def expired(admission: Admission, hive: str, waiting: list[tuple[str, str]], free: int | None, capped: str) -> str:
+        if admission.clock() >= expert_lineage.HOLD_MS:
+            return ""
+        return original(admission, hive, waiting, free, capped)
+
+    with patch.object(Admission, "_expert_hold", return_value=""):
+        assert not check()
+    with patch.object(Admission, "_expert_hold", spare):
+        assert not check()
+    with patch.object(Admission, "_expert_hold", expired):
         assert not check()
     with patch.object(expert_lineage, "waiting", return_value=[SimpleNamespace(id="expert-1")]):
         assert not check()

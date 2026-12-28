@@ -411,6 +411,19 @@ def test_each_session_keeps_its_own_receipt_for_the_time_the_setting_names(
 
 
 @pytest.mark.feature("connector-brain-counted")
+@pytest.mark.parametrize("unset", ["AGENTIHOOKS_SWARM", "AGENTIHOOKS_SWARM_TASK"])
+def test_a_delivery_outside_a_swarm_task_reads_no_receipt_and_records_nothing(
+    world: tuple, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, unset: str
+) -> None:
+    metrics, grant, _, _, _, _ = world
+    monkeypatch.delenv(unset)
+    monkeypatch.setattr(consultation, "consulted", lambda _: pytest.fail("read a receipt without a swarm task"))
+    consultation.connector(grant.principal, "context", "refresh")
+    assert metrics.events(grant) == []
+    assert "consultation metrics unavailable" not in caplog.text
+
+
+@pytest.mark.feature("connector-brain-counted")
 def test_recalled_text_that_quotes_the_markers_is_still_a_delivery() -> None:
     quoted = f"* {consultation.UNREACHABLE}\n* {consultation.NO_MEMORY}"
     assert consultation.classify(quoted) == "delivered"

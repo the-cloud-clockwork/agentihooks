@@ -49,11 +49,11 @@ def _waited(asked: store_calls.Count) -> str:
 
 def _stored() -> str:
     """The messages all steps of this process stored since the last line, those outside the turn included."""
-    kinds, batches = stored_kinds.STORED.take()
-    if not batches:
+    kinds, steps, batches = stored_kinds.STORED.take()
+    if not steps:
         return ""
     named = ", ".join(f"{count} {kind}" for kind, count in kinds.most_common())
-    return f"all steps stored {kinds.total()} messages in {batches} batches: {named}; "
+    return f"all steps stored {kinds.total()} messages in {steps} steps, {batches} of them batches: {named}; "
 
 
 class Holds:

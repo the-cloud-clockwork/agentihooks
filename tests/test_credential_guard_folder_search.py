@@ -170,6 +170,52 @@ def test_a_startup_file_the_refusal_names_can_be_left_out_by_name(tmp_path: Path
     assert guard.evaluate(_bash("grep -rn --exclude=.bashrc NEEDLE .", tmp_path)) == guard.ALLOW
 
 
+@pytest.fixture
+def startup_tree(tmp_path: Path) -> Path:
+    (tmp_path / "sub").mkdir()
+    for name in guard.SHELL_RC:
+        (tmp_path / name).write_text(PLANTED + "\n")
+        (tmp_path / "sub" / name).write_text(PLANTED + "\n")
+    (tmp_path / "a.py").write_text("NEEDLE in code\n")
+    subprocess.run(["git", "init", "-q", "."], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "-A", "-f"], cwd=tmp_path, check=True)
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["grep -rn NEEDLE .", "git grep -n NEEDLE", "find . -type f | xargs grep -n NEEDLE", "rg --hidden NEEDLE ."],
+)
+@pytest.mark.feature("credential-guard-folder-search")
+def test_a_narrowed_search_prints_no_line_of_a_shell_startup_file(startup_tree: Path, command: str) -> None:
+    rewritten = _guarded(command, startup_tree)
+    assert [name for name in sorted(guard.SHELL_RC) if name not in rewritten] == []
+    if shutil.which(command.split()[0]):
+        assert PLANTED in _run(command, startup_tree)
+        printed = _run(rewritten, startup_tree)
+        assert "NEEDLE in code" in printed
+        assert PLANTED not in printed
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"grep {guard.GREP_EXCLUDES} -rn NEEDLE .",
+        f"rg --hidden {guard.RG_EXCLUDES} NEEDLE .",
+        f"git grep -n NEEDLE -- {guard.GIT_EXCLUDES}",
+    ],
+)
+@pytest.mark.feature("credential-guard-folder-search")
+def test_the_way_the_refusal_names_leaves_startup_files_out(startup_tree: Path, command: str) -> None:
+    assert guard.evaluate(_bash(command, startup_tree)) == guard.ALLOW
+
+
+@pytest.mark.feature("credential-guard-folder-search")
+def test_the_grep_tool_excludes_name_each_credential_file_once() -> None:
+    names = guard.GREP_TOOL_EXCLUDES.partition("{")[2].partition("}")[0].split(",")
+    assert sorted(names) == sorted({".env", ".env.*", "*.env", *guard.CREDENTIAL_FILES, *guard.SHELL_RC})
+
+
 @pytest.mark.parametrize(
     ("command", "expected"),
     [

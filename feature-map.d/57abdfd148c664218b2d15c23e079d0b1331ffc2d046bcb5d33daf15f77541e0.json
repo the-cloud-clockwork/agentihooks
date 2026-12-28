@@ -14,6 +14,8 @@
     "tests/hive/test_server_removal.py::test_a_values_file_that_does_not_settle_it_is_refused",
     "tests/hive/test_server_removal.py::test_the_command_hands_on_what_was_asked_and_needs_a_signer",
     "tests/hive/test_server_removal.py::test_another_name_given_the_second_time_asks_no_server",
+    "tests/hive/test_server_removal.py::test_a_group_that_no_staying_server_leads_for_all_is_shown_as_such",
+    "tests/hive/test_server_removal.py::test_names_that_cannot_be_read_are_missing_and_the_rest_is_read",
     "tests/hive/test_server_removal_nats.py::test_a_stopped_server_is_removed_once_under_writes",
     "tests/hive/test_server_removal_nats.py::test_a_removal_without_an_answer_is_not_sent_again"
   ]

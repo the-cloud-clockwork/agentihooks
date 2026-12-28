@@ -229,8 +229,8 @@ def tick_inputs(meta):
     return (meta.get("time_left") or {}).get("inputs")
 
 
-def review(doc, meta, now, calculation=None):
-    from ledger_gate import plural
+def review(doc: dict[str, Any], meta: dict[str, Any], now: int, calculation: dict[str, Any] | None = None) -> str:
+    from scripts.swarm_ledger.ledger_gate import plural
 
     events = meta.get("events", [])
     counts = task_counts(doc)

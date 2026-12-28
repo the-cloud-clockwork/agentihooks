@@ -273,13 +273,8 @@ def _check(root: Path, python: str, head: str) -> None:
     command = [python, "-m", "scripts.ci_prepush", "--landing"]
     if not (root / "scripts" / "ci_prepush" / "__main__.py").is_file():
         command = [python, "-I", str(Path(__file__).with_name("publish_gate.py"))]
-    done = subprocess.run(command, cwd=root, capture_output=True, text=True)
-    if done.returncode:
-        reason = "\n".join((done.stderr + done.stdout).strip().splitlines()[-REASON_LINES:])
-        raise SwarmError(
-            f"the prepush check is red on {head[:12]}, nothing was pushed; fix it on this rebased head:\n{reason}"
-        )
-    ci_prepush.show_warnings(done.stdout)
+    red = f"the prepush check is red on {head[:12]}, nothing was pushed; fix it on this rebased head:\n"
+    ci_prepush.show_warnings(publish.prepush(command, root, red))
     if not ci_prepush.passed(root) or publish.git(root, "rev-parse", "HEAD") != head:
         raise SwarmError("the committed HEAD has no passing prepush evidence")
 

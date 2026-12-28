@@ -1,0 +1,19 @@
+{
+  "id": "power-cut-plays-interrupted-tasks",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "The whole play of the power cut holds three real tasks whose agents are at work before the cut: a hive with a real spoke takes them through the real hub and counts as at work only once each has an agent running. The cut ends the hive and every process it started. The hive that starts again reports as a real one does on a new pod, and the play is green only when each task was held at the cut and has exactly one successor still at work, never two owners at one moment: the agents that recorded a conversation are resumed by the hub's order through the hive's own order consumer, the one that recorded none gets a fresh agent. A task first launched after the cut is a miss, which the play once counted as a successor while nothing ran before the cut.",
+  "seam": "tests.chaos.tasks.StandIn, tasks.history, tasks.misses and tasks.way; tests.chaos.starters.Starter.end and Starters._tasks_at_work; tests.chaos.gate.misses and gate.line",
+  "semgrep_rule": "power-cut-plays-interrupted-tasks",
+  "tests": [
+    "tests/chaos/test_power.py::test_the_swarms_starters_wait_out_that_cut_and_are_at_work_behind_the_open_gate",
+    "tests/chaos/test_tasks.py::test_an_agent_at_work_at_the_cut_ended_there_and_its_own_resume_is_the_one_successor",
+    "tests/chaos/test_tasks.py::test_an_agent_that_recorded_no_conversation_is_followed_by_one_fresh_agent",
+    "tests/chaos/test_tasks.py::test_a_task_first_launched_after_the_cut_was_never_interrupted_and_is_a_miss",
+    "tests/chaos/test_tasks.py::test_a_task_with_no_successor_after_the_cut_is_a_miss",
+    "tests/chaos/test_tasks.py::test_a_task_with_two_successors_after_the_cut_is_a_miss",
+    "tests/chaos/test_tasks.py::test_two_agents_that_hold_one_task_at_the_same_moment_are_a_miss",
+    "tests/chaos/test_tasks.py::test_a_successor_that_ended_before_the_play_did_is_a_miss",
+    "tests/chaos/test_tasks.py::test_a_successor_that_came_the_other_way_than_its_agents_conversation_asks_is_a_miss"
+  ]
+}

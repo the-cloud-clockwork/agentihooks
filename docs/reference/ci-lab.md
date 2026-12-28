@@ -405,6 +405,7 @@ reach.
 | `ci_lab_units_redelivered_total` | | `UNITS_REDELIVERED_TOTAL` |
 | `ci_lab_units_lost_total` | | `UNITS_LOST_TOTAL` |
 | `ci_lab_units_overdue` | `kind`, `middle`, `slow`, `limit` | `UNITS_OVERDUE` |
+| `ci_lab_oldest_unit_age_seconds` | `kind`, `middle`, `slow`, `limit` | `OLDEST_UNIT_AGE_SECONDS` |
 | `ci_lab_workers_ready` | | `WORKERS_READY` |
 | `ci_lab_github_rate_remaining` | | `GITHUB_RATE_REMAINING` |
 | `ci_lab_verdict_mismatch_total` | `gate` | `VERDICT_MISMATCH_TOTAL` |
@@ -419,6 +420,7 @@ the served load's age and the GitHub calls left, on one `scripts.ci_lab.metrics.
 | `ci_lab_slots_wanted` | `scripts.ci_lab.capacity.slots_wanted`: running and pending slots of every class but backfill, so backfill never raises it |
 | `ci_lab_workers_ready` | The workers that offered free slots on a lease poll within `READY_MS` |
 | `ci_lab_units_overdue` | Per unit kind, the leased units whose lease started, as `Queue.claim` stores it, longer ago than the [limit of the kind](#limit-per-kind); the labels name the kind, its measured seconds and its limit; a lease claimed before the start was stored is not counted |
+| `ci_lab_oldest_unit_age_seconds` | Per unit kind, the seconds since the earliest stored lease start of its leased units, under the labels of `ci_lab_units_overdue`; 0 while no unit of the kind is leased. Units that follow each other keep the overdue count above zero, but never add up to one age |
 | `ci_lab_core_seconds_total` | Each finished attempt's slots times its report's `seconds`, counted once (`Queue.tally`) in the most urgent class of the live grades holding its job; an attempt whose worker uploaded no report adds nothing |
 | `ci_lab_unit_duration_seconds` | The last finished attempt's report `seconds` per unit kind |
 | `ci_lab_unit_peak_memory_bytes` | The last finished attempt's report `peak_memory_bytes` per unit kind: the largest resident set of any one process the unit's sandboxed runs reaped, read through `os.wait4`; a report with no positive peak sets nothing |
@@ -491,6 +493,7 @@ waits until 15 seconds have passed since the failed one started.
 | `workers_ready` | The workers whose latest lease poll is within `READY_MS` |
 | `image` | The image the scheduler's own pod runs, with its digest, read over the Kubernetes API from the pod `HOSTNAME` names, at most once a minute until it is known and never again after; the document leaves the field out while it is unknown and outside a cluster |
 | `overdue` | Per unit kind, the leased jobs whose lease started longer ago than the [limit of the kind](#limit-per-kind) |
+| `oldest` | Per unit kind, the seconds since the earliest stored lease start of its leased jobs (`unit_limits.oldest`) |
 
 A worker's lease poll records the free slots its free memory can fill when the poll starts and what
 its grants leave when it returns (`Queue.offer`); each load forgets the offers older than the ready window with
@@ -530,6 +533,7 @@ limit must stay well under 15 minutes for a unit that hangs to be named before i
 | `running_slots`, `pending_slots` | `{}` | Slots running and pending units take, keyed by class; `scripts.ci_lab.capacity.slots_wanted` reads them for `ci_lab_slots_wanted` |
 | `workers_ready` | `0` | Workers that offered slots within the ready window |
 | `overdue` | `{}` | Leased units past the limit of their kind, keyed by kind |
+| `oldest` | `{}` | Seconds the oldest leased unit has run, keyed by kind |
 
 `python -m scripts.ci_lab.load_measure [--builds N]` measures what one load build costs. It runs
 `Scheduler.load` N times, 3 by default, on a scheduler over the lab's records and prints
@@ -851,7 +855,7 @@ loop rebuilds on its own cadence (see [Capacity document](#capacity-document)):
 - `ci_lab_units_queued`, `ci_lab_units_running` and
   `ci_lab_queue_wait_seconds`, once for each of the five classes
 - `ci_lab_slots_total`, `ci_lab_slots_busy` and `ci_lab_slots_wanted`
-- `ci_lab_workers_ready` and `ci_lab_units_overdue`
+- `ci_lab_workers_ready`, `ci_lab_units_overdue` and `ci_lab_oldest_unit_age_seconds`
 
 These gauges hold a sample from the first scrape of a running scheduler. Every other series has
 none until the scheduler first sets or counts it: the registry writes only the `HELP` and `TYPE`
@@ -862,6 +866,7 @@ lines of a metric with no sample, so Prometheus stores no series for it until th
 |---|---|---|
 | `ci_lab_slots_wanted` | `CILabSchedulerBlind`, the slots panels, the worker ScaledObject | `metrics.observe_load`, from `scripts.ci_lab.capacity.slots_wanted` of the served load snapshot on every scrape after the scheduler's first build finishes, so it lags the queue by that snapshot's age and `CILabSchedulerBlind` fires only while Prometheus scrapes no running scheduler; a stale series never fires it, and `ci_lab_load_age_seconds` shows a refresh that stopped |
 | `ci_lab_units_overdue` | `CILabUnitsOverdue` | `metrics.observe_load`, on every scrape |
+| `ci_lab_oldest_unit_age_seconds` | No alert or panel | `metrics.observe_load`, on every scrape |
 | `ci_lab_workers_ready` | Workers ready against desired, as its `heartbeat` line | `metrics.observe_load`, on every scrape |
 | `ci_lab_core_seconds_total` | Core minutes per merged pull request | `metrics.observe_unit`, which `Scheduler._finished` calls once for each finished attempt whose worker uploaded a report |
 | `ci_lab_heads_graded_total` | Core minutes per merged pull request | `Scheduler._advance`, once for each grade it closes |
@@ -964,7 +969,7 @@ python -c 'from scripts.ci_lab import metrics; from scripts.ci_lab.capacity impo
 ```
 
 ```text
-['ci_lab_queue_wait_seconds', 'ci_lab_slots_busy', 'ci_lab_slots_total', 'ci_lab_slots_wanted', 'ci_lab_units_overdue', 'ci_lab_units_queued', 'ci_lab_units_running', 'ci_lab_workers_ready']
+['ci_lab_oldest_unit_age_seconds', 'ci_lab_queue_wait_seconds', 'ci_lab_slots_busy', 'ci_lab_slots_total', 'ci_lab_slots_wanted', 'ci_lab_units_overdue', 'ci_lab_units_queued', 'ci_lab_units_running', 'ci_lab_workers_ready']
 ```
 
 ### Verify
@@ -2790,10 +2795,12 @@ it raised.
 
 Once a minute the scheduler also names on stderr which writes held that turn (`scripts.ci_lab.turn_times`): `turn of the
 queue held 52.1 of 60.3 s: enqueue 31.0 s in 4, extend 9.1 s in 60, ...; it waited 50.2 s for all 190 requests, 31.0 s
-for 64 of commit, 9.8 s for 70 of last sequence; all steps stored 2300 messages in 90 batches: 900 check, 300 queue job,
+for 64 of commit, 9.8 s for 70 of last sequence; all steps stored 2300 messages in 90 steps, 50 of them batches: 900 check, 300 queue job,
 ...; a hand over between threads took 4 ms, a store read 210 ms`. The stored messages are those of every step of the
 scheduler since the last line, outside the turn too, by the first name of their key, the first two for the queue (`scripts.ci_lab.stored_kinds`);
-`check` is a message for a record a step read and did not change, and a refused step counts none. A write that holds the turn does little more than wait for the last two, so they tell a busy process from a slow
+`check` is a message for a record a step read and did not change, and a refused step counts none. A step of one message
+goes out by itself; one of several goes as a batch, for which a message server that holds the only copy of the stream
+builds and syncs a store on disk before it takes the next write. A write that holds the turn does little more than wait for the last two, so they tell a busy process from a slow
 store. `all requests` holds the parts named after it: a stored step waits for the
 answer to its `commit`, and only when it is sent again for the `first answer` to its batch too; what they leave are
 reads, most of which also wait for the `last sequence` of the leader. The

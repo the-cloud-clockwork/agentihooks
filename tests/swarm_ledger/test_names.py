@@ -2,11 +2,8 @@ import os
 import sys
 import unittest
 import unittest.mock
-from pathlib import Path
 
-SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger  # noqa: E402
+from scripts.swarm_ledger import ledger
 
 
 def run(argv, env):

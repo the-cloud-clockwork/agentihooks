@@ -102,7 +102,7 @@ def scratch(env, home, monkeypatch, tmp_path):
     ledgers = tmp_path / "stack-ledgers"
     ledgers.mkdir()
     as_lane(monkeypatch, "operator", ledgers)
-    monkeypatch.setattr(importlib.import_module("ledger_core"), "LEDGER_DIR", ledgers)
+    monkeypatch.setattr(importlib.import_module("scripts.swarm_ledger.ledger_core"), "LEDGER_DIR", ledgers)
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(home))
     monkeypatch.setattr(Stack, "ledgers", ledgers)
     return env[0]

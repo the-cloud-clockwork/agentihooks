@@ -1,11 +1,6 @@
-import sys
-from pathlib import Path
-
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-
-from scripts.swarm_ledger import ledger_core, ledger_stats, ledger_time_left  # noqa: E402
+from scripts.swarm_ledger import ledger_core, ledger_stats, ledger_time_left
 
 HOUR = 3_600_000
 MINUTE = 60_000

@@ -346,7 +346,7 @@ def test_ledger_operation_renames_crew_and_old_author_resolves(store, monkeypatc
     from scripts.swarm.ledger_client import _ledger
 
     _ledger()
-    import ledger_core as core
+    from scripts.swarm_ledger import ledger_core as core
 
     old = "sw-eng-1"
     new = store.next_name("sw", "eng")

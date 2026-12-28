@@ -3,24 +3,21 @@ import sys
 import threading
 import time
 import types
-from pathlib import Path
 from typing import Any
 
 import pytest
 
+from scripts.inbox import seen
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import ledger_server as server
+from scripts.swarm_ledger import (
+    new_ledger,
+    watch_ledger,
+)
+from scripts.swarm_ledger.events import Expired, Hub, stream
+from scripts.swarm_ledger.storage import default as default_repository
 from tests.joined_server import JoinedServer
-
-SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger_core as core  # noqa: E402
-import new_ledger  # noqa: E402
-
-from scripts.inbox import seen  # noqa: E402
-from scripts.swarm_ledger import ledger_server as server  # noqa: E402
-from scripts.swarm_ledger import watch_ledger  # noqa: E402
-from scripts.swarm_ledger.events import Expired, Hub, stream  # noqa: E402
-from scripts.swarm_ledger.storage import default as default_repository  # noqa: E402
-from tests.swarm_ledger import legacy_page  # noqa: E402
+from tests.swarm_ledger import legacy_page
 
 repository = default_repository()
 

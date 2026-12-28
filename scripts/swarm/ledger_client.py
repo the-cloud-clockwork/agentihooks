@@ -138,10 +138,8 @@ def _accepted(slug, state):
         raise LedgerUnreachable(f"ledger {slug}: the server is not answering, the post waits in the local outbox")
 
 
-def _ledger():
-    if str(LEDGER_DIR) not in sys.path:
-        sys.path.insert(0, str(LEDGER_DIR))
-    import ledger
+def _ledger() -> Any:
+    from scripts.swarm_ledger import ledger
 
     return ledger
 

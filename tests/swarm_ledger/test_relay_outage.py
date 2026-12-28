@@ -1,20 +1,18 @@
 import sqlite3
-import sys
 import threading
-from pathlib import Path
 
 import pytest
 
-SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger_core as core  # noqa: E402
-import new_ledger  # noqa: E402
-
-from scripts.inbox import seen  # noqa: E402
-from scripts.inbox.store import InboxStore  # noqa: E402
-from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig  # noqa: E402
-from scripts.swarm_ledger import api_service, ledger_server  # noqa: E402
-from tests.swarm_ledger import legacy_page  # noqa: E402
+from scripts.inbox import seen
+from scripts.inbox.store import InboxStore
+from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm_ledger import (
+    api_service,
+    ledger_server,
+    new_ledger,
+)
+from scripts.swarm_ledger import ledger_core as core
+from tests.swarm_ledger import legacy_page
 
 SLUG = "relay-outage-2026-01-01"
 ENG = AgentRecord("ro-eng-1", "eng", "t1", pane_id="p1", seat=f"eng-1@{SLUG}")

@@ -1,4 +1,3 @@
-import sys
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -6,11 +5,9 @@ from pathlib import Path
 from tests.swarm_ledger.ledger_page import page_source
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger_core as core  # noqa: E402
-import new_ledger  # noqa: E402
-
-from tests.swarm_ledger import legacy_page  # noqa: E402
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import new_ledger
+from tests.swarm_ledger import legacy_page
 
 SLUG = "tasks-2026-01-01"
 
@@ -396,7 +393,7 @@ class OwnershipOperationContract(unittest.TestCase):
 
 class TaskCli(unittest.TestCase):
     def test_task_commands_send_task_ops(self):
-        import ledger
+        from scripts.swarm_ledger import ledger
 
         sent = []
         with unittest.mock.patch.object(ledger, "send", lambda args, kind, **f: sent.append((kind, f))):
@@ -500,7 +497,7 @@ class TaskDependencies(unittest.TestCase):
             core.validate({**base, "tasks": [{"id": "t1", "title": "a", "depends_on": "t0"}]})
 
     def test_task_cli_takes_dependencies_and_territory_as_comma_lists(self):
-        import ledger
+        from scripts.swarm_ledger import ledger
 
         sent = []
         with unittest.mock.patch.object(ledger, "send", lambda args, kind, **f: sent.append((kind, f))):
@@ -525,7 +522,7 @@ class TaskDependencies(unittest.TestCase):
                 core.check_op(op("task_add", 3, task="t4", title="d", lane="ci", gain=bad))
 
     def test_task_cli_sends_the_gain(self):
-        import ledger
+        from scripts.swarm_ledger import ledger
 
         sent = []
         with unittest.mock.patch.object(ledger, "send", lambda args, kind, **f: sent.append((kind, f))):

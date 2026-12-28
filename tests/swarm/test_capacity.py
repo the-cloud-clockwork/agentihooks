@@ -1271,7 +1271,7 @@ def test_the_capacity_comment_passes_the_ledger_schema(monkeypatch):
     from scripts.swarm import ledger_client
 
     ledger_client._ledger()
-    import ledger_core
+    from scripts.swarm_ledger import ledger_core
 
     sent = []
     monkeypatch.setattr(
@@ -1297,7 +1297,7 @@ def test_warned_capacity_comment_passes_the_ledger_schema(monkeypatch):
     from scripts.swarm import ledger_client
 
     ledger_client._ledger()
-    import ledger_core
+    from scripts.swarm_ledger import ledger_core
 
     sent = []
     monkeypatch.setattr(

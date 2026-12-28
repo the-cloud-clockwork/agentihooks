@@ -421,9 +421,7 @@ def test_server_closes_its_socket_and_cancels_the_watch_on_exit(tmp_path, monkey
 
 
 def test_hook_pins_the_run_before_detaching_the_ensure_process(tmp_path, monkeypatch):
-    import ledger_link
-
-    from scripts.swarm_ledger import ledger_hook
+    from scripts.swarm_ledger import ledger_hook, ledger_link
 
     (tmp_path / "sample.json").write_text("{}")
     monkeypatch.setenv("LEDGER_AUTOSTART", "1")

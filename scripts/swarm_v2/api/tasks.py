@@ -1,5 +1,5 @@
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from scripts.storage.errors import StoreError
 from scripts.swarm.store import SwarmError
@@ -201,7 +201,7 @@ class WorkerGate:
         self.digest = revision([op, expected])
         self.op = {**op, "id": f"w-{revision([api.slug, scope.task_id, request['operation_id']])[:16]}"}
 
-    def apply(self, doc: dict, op: dict, ctx: object, apply_op) -> bool:
+    def apply(self, doc: dict, op: dict, ctx: object, apply_op: Callable[..., bool]) -> bool:
         generation = self.request["task_generation"]
         holder = self.api._hold(self.scope, generation)
         receipts = ctx.meta.setdefault(RECEIPTS, {}).get(self.scope.task_id)
@@ -218,7 +218,7 @@ class WorkerGate:
             raise GrantRefused("invalid_request", "the task is not on the ledger")
         if self.expected is not None and spec_revision(task) != self.expected:
             raise self.api._conflict(task)
-        import ledger_core
+        from scripts.swarm_ledger import ledger_core
 
         write = {**op, "by": holder}
         try:

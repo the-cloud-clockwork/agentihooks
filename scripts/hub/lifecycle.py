@@ -1,13 +1,13 @@
 import json
 from collections.abc import Callable
 from copy import copy
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import TYPE_CHECKING, Any, cast
 
 from scripts.events.bus import Bus
 from scripts.events.envelope import Envelope
 from scripts.hive.launch import release as release_slot
-from scripts.hive.orders import DONE, RESUME_DEADLINE_MS, CommandOrder, Orders
+from scripts.hive.orders import DONE, RESUME_DEADLINE_MS, RESUME_HELD_MS, CommandOrder, Orders
 from scripts.hub import exit_holds
 from scripts.hub.registry import Reactor
 from scripts.inbox.record_step import step
@@ -20,6 +20,9 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
 if TYPE_CHECKING:
     from scripts.inbox.record_client import StorePipeline
     from scripts.inbox.record_store import Commands
+
+UNANSWERED = "resume order unanswered"
+FOLLOWS = "follows_resume"
 
 
 def release_claim(client: Any, key: str, holder: str) -> Any:
@@ -98,6 +101,19 @@ class Lifecycle:
         self._settle(event, agent)
         claims.update(key, json.dumps({**value, "state": "exited"}).encode(), revision)
 
+    def follow(self, start: Envelope, agent: AgentRecord, now: int) -> None:
+        """Handle at ``now`` the exit of the execution ``start`` began while its resume order still names the launch
+        and pane ``agent`` records. Such an exit only reads that order's answer and deadline, it never orders a resume
+        itself; an agent its hive has moved to a new pane is left as it is."""
+        entry = self.bus.for_swarm(start.swarm).state("spoke-work").get(start.data["claim_key"])
+        pending = json.loads(entry.value).get("resume") if entry else None
+        if not pending or (pending["launched_at"], pending["pane_id"]) != (agent.launched_at, agent.pane_id):
+            return
+        data = {**start.data, FOLLOWS: True}
+        self.handle(
+            replace(start, id=f"exited:{start.id}", type="execution.exited", time=now, cause=start.id, data=data)
+        )
+
     def _record_hold(
         self, event: Envelope, agent: AgentRecord, claims: Any, key: Any, value: dict[str, Any], revision: int
     ) -> bool:
@@ -151,16 +167,18 @@ class Lifecycle:
             return ""
         orders, pending = Orders(held.redis), value.get("resume")
         if pending and (pending["launched_at"], pending["pane_id"]) == (agent.launched_at, agent.pane_id):
-            ack = orders.command(hive, CommandOrder(**pending["order"]))
-            if ack is None and event.time - pending["ordered_at"] < RESUME_DEADLINE_MS:
-                return "resume order unanswered"
-            if ack is not None and ack.status == DONE:
+            sent = CommandOrder(**pending["order"])
+            ack, waited = orders.command(hive, sent), event.time - pending["ordered_at"]
+            if ack is None and waited >= RESUME_DEADLINE_MS:
+                ack = orders.abandoned(hive, sent.id, forced=waited >= RESUME_DEADLINE_MS + RESUME_HELD_MS)
+            if ack is None:
+                return UNANSWERED
+            if ack.status == DONE:
                 return "resume order done"
-            failure = ack.failure if ack is not None else "its hive never answered"
             ledger: Any = self.ledger
-            ledger.notify(event.swarm, FRESH_NOTICE.format(name=agent.name, reason=f"resume failed: {failure}"))
+            ledger.notify(event.swarm, FRESH_NOTICE.format(name=agent.name, reason=f"resume failed: {ack.failure}"))
             return ""
-        if pending and event.time < agent.launched_at:
+        if pending and (event.time < agent.launched_at or data.get(FOLLOWS)):
             return "exit predates its resume"
         attempts: int = value.get("resumes", 0)
         if attempts >= RECOVERY_ATTEMPTS or not self._owned(event, agent):
@@ -184,7 +202,7 @@ class Lifecycle:
         }
         claims.update(key, json.dumps({**value, "resumes": attempts + 1, "resume": resume}).encode(), revision)
         orders.command(hive, order)
-        return "resume order unanswered"
+        return UNANSWERED
 
     def _owned(self, event: Envelope, agent: AgentRecord) -> bool:
         """Whether the dead agent may reopen: the swarm runs, its task row still names it at the exit's claim

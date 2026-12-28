@@ -13,7 +13,7 @@ from scripts.swarm_ledger import ledger_server as server
 from scripts.swarm_ledger.repository import artifact_files, bin_storage, media_files, outbox, postgres
 from scripts.swarm_ledger.storage import default as default_repository
 
-core: Any = importlib.import_module("ledger_core")
+core: Any = importlib.import_module("scripts.swarm_ledger.ledger_core")
 repository: Any = default_repository()
 HOUR = 60 * 60 * 1000
 DAY = 24 * HOUR

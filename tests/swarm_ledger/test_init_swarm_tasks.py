@@ -1,19 +1,18 @@
 import re
 import shlex
-import sys
 import unittest.mock
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "swarm_ledger"))
-import ledger  # noqa: E402
-import ledger_core as core  # noqa: E402
-import ledger_kinds  # noqa: E402
-import new_ledger  # noqa: E402
-
-from tests.swarm_ledger import legacy_page  # noqa: E402
+from scripts.swarm_ledger import (
+    ledger,
+    ledger_kinds,
+    new_ledger,
+)
+from scripts.swarm_ledger import ledger_core as core
+from tests.swarm_ledger import legacy_page
 
 pytestmark = pytest.mark.unit
 

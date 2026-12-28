@@ -4,17 +4,15 @@ import json
 import subprocess
 import sys
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
-SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger  # noqa: E402
-import ledger_core as core  # noqa: E402
-import new_ledger  # noqa: E402
-
-from scripts.swarm_ledger.storage import default as default_repository  # noqa: E402
-from tests.swarm_ledger import legacy_page  # noqa: E402
+from scripts.swarm_ledger import (
+    ledger,
+    new_ledger,
+)
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger.storage import default as default_repository
+from tests.swarm_ledger import legacy_page
 
 storage = default_repository()
 

@@ -2,16 +2,13 @@ import contextlib
 import json
 import re
 import subprocess
-import sys
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-
-from scripts.swarm_ledger import ledger_server as server  # noqa: E402
-from tests.swarm_ledger.ledger_page import chromium, rendered_home, served  # noqa: E402
+from scripts.swarm_ledger import ledger_server as server
+from tests.swarm_ledger.ledger_page import chromium, rendered_home, served
 
 URL = "/"
 NOW = 700 * 60000

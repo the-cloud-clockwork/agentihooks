@@ -1,4 +1,3 @@
-import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -8,21 +7,17 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import ledger_server as server
+from scripts.swarm_ledger import new_ledger
+from scripts.swarm_ledger.events import Hub, patch, stream
 from tests.joined_server import JoinedServer
+from tests.swarm_ledger import legacy_page
+from tests.swarm_ledger.ledger_front import Front
 from tests.swarm_ledger.ledger_page import MODULES, fulfill_events, is_events, open_body, serve_modules, shell_html
 from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
 from tests.swarm_ledger.test_patch import CASES
 from tests.swarm_ledger.test_tabs import DOC, SWARM, URL
-
-SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger_core as core  # noqa: E402
-import new_ledger  # noqa: E402
-
-from scripts.swarm_ledger import ledger_server as server  # noqa: E402
-from scripts.swarm_ledger.events import Hub, patch, stream  # noqa: E402
-from tests.swarm_ledger import legacy_page  # noqa: E402
-from tests.swarm_ledger.ledger_front import Front  # noqa: E402
 
 browser = chromium_browser
 ROOT = Path(__file__).resolve().parents[2]

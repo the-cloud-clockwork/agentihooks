@@ -2786,19 +2786,21 @@
       "id": "hub-admission-expert-room-reserve",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-expert-room-reserve",
-      "behaviour": "While an expert lineage of any swarm runs with no expert in a state that has not ended, never seated, finished on a handoff or ended and waiting on the reap, the hub keeps room for one expert per such lineage on an asking hive that takes experts. A lane offer is held, before any claim, execution, seat or ledger write, when it would take the last slots under the hive's max agents, or when the room an expert launch reads on that hive, from its cap, computed ceiling and fresh headroom reading, is not above the number of those lineages; a hive with no cap is held by its measured room, and one with no fresh reading by its cap alone. The held answer names the room kept for expert lineages; once the successor is seated the reserve ends. A lineage whose expert is live, a lineage that was stopped or completed, and a hive that excludes the expert lane keep nothing. The tick's expert seats step places the successor through its own launch path, never this admission. The hold of a lineage on a hive ends fifteen minutes after the first offer it held, so a lineage that cannot launch never keeps a hive empty; it may hold that hive again after fifteen more minutes, and the lineage's next expert starts with a fresh hold.",
-      "seam": "expert_lineage.waiting and room_held through Admission.admit and Admission._full for a hive spoke request, over the room hive.launch.loaded_hives reads",
+      "behaviour": "While an expert lineage of any swarm waits for an expert, hub admission holds every worker offer on hives eligible for experts until that expert is seated or the lineage ends. Rising measured room, missing headroom readings and elapsed hold periods never reopen admission. Refusal occurs before claim, execution, seat or ledger writes. Existing caps, root reservations and expert seat launch ordering stay unchanged; ineligible hives and lineages with live experts keep nothing.",
+      "seam": "expert_lineage.waiting through Admission.admit, Admission._full and the existing expert seat pass",
       "tests": [
+        "tests/hub/test_expert_priority.py::test_workers_leave_rising_room_for_the_expert_until_the_expert_seat_pass",
+        "tests/hub/test_expert_priority.py::test_waiting_expert_priority_outlives_readings_and_old_hold_periods_until_the_lineage_ends",
         "tests/hub/test_admission.py::test_the_hub_holds_a_launch_on_a_hive_one_below_max_agents_while_a_running_expert_lineage_waits",
         "tests/hub/test_admission.py::test_a_lineage_of_another_swarm_waiting_for_an_expert_also_holds_the_hive",
         "tests/hub/test_admission.py::test_the_hub_admits_a_launch_below_max_agents_while_no_running_expert_lineage_waits",
         "tests/hub/test_admission.py::test_the_slot_kept_for_a_waiting_lineage_goes_to_its_successor_and_then_the_hive_is_full",
         "tests/hub/test_admission.py::test_a_hive_that_takes_no_expert_keeps_no_slot_for_a_waiting_lineage",
         "tests/hub/test_expert_room.py::test_a_waiting_expert_and_not_an_ordinary_task_gets_the_last_measured_room_of_a_hive_far_below_its_cap",
-        "tests/hub/test_expert_room.py::test_the_hub_admits_a_launch_beside_a_waiting_expert_with_measured_room_for_both_or_no_reading",
-        "tests/hub/test_expert_room.py::test_the_room_kept_for_a_lineage_that_cannot_launch_goes_to_ordinary_tasks_after_the_limit",
+        "tests/hub/test_expert_room.py::test_the_hub_holds_a_launch_beside_a_waiting_expert_with_measured_room_for_both_or_no_reading",
+        "tests/hub/test_expert_room.py::test_the_room_kept_for_a_waiting_lineage_stays_kept_after_the_old_limit",
         "tests/swarm/test_expert_lineage.py::test_the_room_hold_of_a_lineage_ends_after_its_limit_on_each_hive_and_starts_fresh_for_its_next_expert",
-        "tests/swarm/test_fresh_checks.py::test_the_expert_room_check_fails_once_a_hold_is_gone_never_ends_or_takes_a_spare_room"
+        "tests/swarm/test_fresh_checks.py::test_the_expert_room_check_fails_once_waiting_priority_opens_or_never_releases"
       ],
       "rules": []
     },
@@ -4176,11 +4178,12 @@
       "id": "hub-admission-step-timing",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-admission-step-timing",
-      "behaviour": "A late hub admission's printed line also names the elapsed milliseconds of each step from the release check through the ledger claim write, and a claim granted in time prints one line on standard output with its milliseconds and the same steps.",
+      "behaviour": "A late hub admission's printed line also names the elapsed milliseconds of each step from the release check through the ledger claim write, and a claim granted in time prints one line on standard output with its milliseconds and the same steps. The line names apart how long the claim waited for each read that runs beside the ledger write.",
       "seam": "Admission.admit on the hub",
       "tests": [
         "tests/hub/test_admission.py::test_a_late_admission_line_names_the_elapsed_milliseconds_of_each_step",
-        "tests/hub/test_admission_waits.py::test_a_claim_granted_in_time_prints_one_line_with_its_milliseconds_and_steps"
+        "tests/hub/test_admission_waits.py::test_a_claim_granted_in_time_prints_one_line_with_its_milliseconds_and_steps",
+        "tests/hub/test_admission_waits.py::test_a_claim_line_names_which_read_beside_the_ledger_write_the_claim_waited_for"
       ]
     },
     {
@@ -18818,7 +18821,8 @@
       "behaviour": "A refused start names every account of the requested harnesses once with its quota warning, occupied place count, or closed reason, retaining the opening words and routing.",
       "seam": "HerdrRuntime.spawn account refusal",
       "tests": [
-        "tests/swarm/test_quota_refusal.py::test_a_refused_start_names_each_requested_account_and_its_reason"
+        "tests/swarm/test_quota_refusal.py::test_a_refused_start_names_each_requested_account_and_its_reason",
+        "tests/swarm/test_quota_refusal_check.py::test_the_refusal_check_rejects_missing_or_wrong_account_reasons"
       ]
     }
   ],

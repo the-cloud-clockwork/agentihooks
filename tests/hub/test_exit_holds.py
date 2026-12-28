@@ -281,8 +281,8 @@ def test_an_ordered_resume_holds_as_unanswered_until_its_deadline_then_releases(
     from scripts.hive.orders import RESUME_DEADLINE_MS
 
     rig.react.poll()
-    _at(rig, NOW + 5 * MINUTE)
-    rig.life.handle(_ended(rig, NOW + 5 * MINUTE))
+    _at(rig, NOW + RESUME_DEADLINE_MS - 1)
+    rig.life.handle(_ended(rig, NOW + RESUME_DEADLINE_MS - 1))
     assert _holds(rig) == [_span("resume order unanswered", NOW)]
     _at(rig, NOW + RESUME_DEADLINE_MS)
     rig.life.handle(_ended(rig, NOW + RESUME_DEADLINE_MS))

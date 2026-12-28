@@ -15,6 +15,7 @@
     "tests/connectors/test_brain_counted.py::test_the_feed_age_is_the_newest_read_of_the_connector_or_the_adapter",
     "tests/connectors/test_brain_counted_check.py::test_the_registered_check_fails_once_a_delivery_is_not_one_record_or_the_feed_has_no_age",
     "tests/observability/test_consultation_effectiveness.py::test_each_session_keeps_its_own_receipt_for_the_time_the_setting_names",
+    "tests/observability/test_consultation_effectiveness.py::test_a_delivery_outside_a_swarm_task_reads_no_receipt_and_records_nothing",
     "tests/observability/test_consultation_effectiveness.py::test_recalled_text_that_quotes_the_markers_is_still_a_delivery",
     "tests/observability/test_consultation_effectiveness.py::test_a_binding_names_the_task_row_and_reads_no_ledger_without_both_names"
   ]

@@ -13,7 +13,7 @@ from typing import Any
 from scripts.auth import switch
 from scripts.events import state
 from scripts.events.bus import StateConflict, StateStore
-from scripts.hive import auth, both_stores, hive_state
+from scripts.hive import auth, both_stores, bus_revocations, hive_state
 from scripts.swarm import naming
 from scripts.swarm.store import MASTER, RedisStore
 
@@ -87,14 +87,33 @@ def refused(member: str, slug: str, named: str, placed: str | None) -> None:
     print(f"hive agent token: refused {member} the token of {named} in {slug}, {where}", file=sys.stderr)
 
 
-def holds(store: RedisStore, member: str, slug: str, name: str) -> bool:
-    """Whether the member runs the agent its record names it for; an unplaced one passes, logged, until enforced.
+@lru_cache(maxsize=4096)
+def unlisted(member: str, slug: str, named: str, enforced: bool) -> None:
+    """Say once per process that a member outside masterMembers runs a master or slave."""
+    outcome = "refused" if enforced else f"{switch.MASTER_HOSTS_ENV}={switch.ENFORCE} refuses it"
+    print(
+        f"hive master host: {member} runs {named} in {slug} and is not in masterMembers; {outcome}",
+        file=sys.stderr,
+    )
 
-    A member may write any text as an agent's name in its record, so the log shows only a name the swarm gives."""
+
+def may_host_master(redis: Any, member: str, slug: str, named: str) -> bool:
+    """Whether the member may run a master or slave, since a placement can follow the hive record it wrote itself.
+
+    The workstation, whose id is none a member is minted with, always may; a member outside masterMembers may, logged,
+    until enforced."""
+    if not bus_revocations.MEMBER_ID.fullmatch(member) or member in auth.masters(redis):
+        return True
+    enforced = switch.master_hosts_enforced(os.environ)
+    unlisted(member, slug, named, enforced)
+    return not enforced
+
+
+def _runs(store: RedisStore, member: str, slug: str, name: str, named: str) -> bool:
+    """Whether the member runs the agent its record names it for; an unplaced one passes, logged, until enforced."""
     placed = hive_of(store, slug, name)
     if placed == member:
         return True
-    named = name if naming.NAME_RE.fullmatch(name) else "an agent with a malformed name"
     if placed is None:
         if _self_started(store.redis, member, name):
             return True
@@ -103,6 +122,17 @@ def holds(store: RedisStore, member: str, slug: str, name: str) -> bool:
             return True
     refused(member, slug, named, placed)
     return False
+
+
+def holds(store: RedisStore, member: str, slug: str, name: str) -> bool:
+    """Whether the member may have the agent's token: it runs the agent and, for a master or slave, may host one.
+
+    A member may write any text as an agent's name in its record, so the log shows only a name the swarm gives."""
+    named = name if naming.NAME_RE.fullmatch(name) else "an agent with a malformed name"
+    if not _runs(store, member, slug, name, named):
+        return False
+    seats_master = naming.lane_of(name) in naming.MASTER_KINDS or naming.master_lane(name)
+    return not seats_master or may_host_master(store.redis, member, slug, named)
 
 
 def settle(redis: Any, member: str, slug: str, name: str) -> None:

@@ -2,8 +2,7 @@
 
 from typing import Any
 
-import ledger_stats
-
+from scripts.swarm_ledger import ledger_stats
 from scripts.swarm_ledger.op_context import OpContext
 
 OPS = ("time_left",)

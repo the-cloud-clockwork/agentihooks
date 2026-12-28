@@ -2163,9 +2163,7 @@ def scope_ruling_verdict() -> bool:
 
 
 def expert_room_hold() -> bool:
-    """Whether a hive with measured room for one agent, far below its cap, keeps that room from ordinary agents while
-    an expert waits, until the hold runs out and again once the hive was open as long as it may be, and keeps none
-    with room for one more or with no expert waiting."""
+    """Whether worker admission stays behind waiting experts through room changes and old hold periods."""
     from scripts.hive import registry
     from scripts.hub.admission import Admission
     from scripts.swarm import expert_lineage
@@ -2199,12 +2197,12 @@ def expert_room_hold() -> bool:
             return admission._full("probe", 0)
 
     waiting = [SimpleNamespace(id="expert-1")]
-    kept = "room for 1 more on the hive with 1 kept" in refusal(1, waiting)
-    spare = refusal(2, waiting) or refusal(1, [])
+    kept = all("kept for expert lineages waiting for an expert" in refusal(room, waiting) for room in (1, 13, 26, 1))
+    released = not refusal(1, [])
     now[0] += expert_lineage.HOLD_MS
-    ended = not refusal(1, waiting)
+    after_hold = bool(refusal(26, waiting))
     now[0] += expert_lineage.OPEN_MS
-    return kept and not spare and ended and bool(refusal(1, waiting))
+    return kept and released and after_hold and bool(refusal(1, waiting))
 
 
 def inbox_every_hive() -> bool:

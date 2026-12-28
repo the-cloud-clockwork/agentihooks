@@ -1,13 +1,15 @@
 from types import SimpleNamespace
 
-import ledger_alerts
-import ledger_artifacts
-import ledger_media
-import ledger_notifications
-import ledger_plans
-import ledger_priorities
 import pytest
 
+from scripts.swarm_ledger import (
+    ledger_alerts,
+    ledger_artifacts,
+    ledger_media,
+    ledger_notifications,
+    ledger_plans,
+    ledger_priorities,
+)
 from scripts.swarm_ledger.repository import mutation
 
 

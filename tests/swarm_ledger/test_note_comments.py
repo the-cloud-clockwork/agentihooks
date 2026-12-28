@@ -1,12 +1,14 @@
 import json
 from types import SimpleNamespace
 
-import ledger_core as core
-import ledger_server
-import new_ledger
 import pytest
 
-from scripts.swarm_ledger import api_service  # noqa: E402
+from scripts.swarm_ledger import (
+    api_service,
+    ledger_server,
+    new_ledger,
+)
+from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_ledger import ledger_server as packaged_ledger_server  # noqa: E402
 from tests.joined_server import JoinedServer
 from tests.swarm_ledger import legacy_page  # noqa: E402
@@ -84,7 +86,7 @@ def test_addressed_note_comment_reaches_addressee(inbox):
 
 
 def test_agent_comment_command_stores_reply_under_note(monkeypatch, capsys):
-    import ledger
+    from scripts.swarm_ledger import ledger
 
     make_note()
     monkeypatch.setattr(ledger, "call", lambda slug, ops: {**core.sync(slug, ops=ops)[0]})
@@ -94,7 +96,7 @@ def test_agent_comment_command_stores_reply_under_note(monkeypatch, capsys):
 
 
 def test_note_comment_owner_matches_the_addressed_note(inbox):
-    import ledger_gate
+    from scripts.swarm_ledger import ledger_gate
 
     make_note("@engineer Answer here.")
     state, _ = core.sync(SLUG, ops=[note_comment()])
@@ -107,7 +109,7 @@ def test_server_accepts_note_comment_and_agent_command_reply(inbox, monkeypatch,
     import threading
     import urllib.request
 
-    import ledger
+    from scripts.swarm_ledger import ledger
 
     make_note()
     httpd = JoinedServer(("127.0.0.1", 0), Front)

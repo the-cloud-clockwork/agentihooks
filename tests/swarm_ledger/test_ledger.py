@@ -48,9 +48,7 @@ WRITES = [
 
 @pytest.fixture
 def cli(monkeypatch, tmp_path):
-    import ledger_relay
-
-    from scripts.swarm_ledger import ledger_phase_cli
+    from scripts.swarm_ledger import ledger_phase_cli, ledger_relay
 
     plan = tmp_path / "plan.json"
     plan.write_text("[]")

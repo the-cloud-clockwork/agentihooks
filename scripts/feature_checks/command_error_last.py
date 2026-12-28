@@ -20,8 +20,9 @@ class _Shown(logging.Handler):
 async def _end_upgraded_connection() -> None:
     loop = asyncio.get_running_loop()
     upgraded = asyncio.StreamReaderProtocol(asyncio.StreamReader(loop=loop), loop=loop)
+    context = ssl.create_default_context()
     tls = cast(Any, SSLProtocol)(
-        loop, upgraded, ssl.create_default_context(), None, server_hostname="probe.invalid", call_connection_made=False
+        loop, upgraded, context, None, server_hostname="probe.invalid", call_connection_made=False
     )
     tls._call_eof_received()
 

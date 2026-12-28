@@ -1,15 +1,12 @@
-import sys
 import unittest
 from pathlib import Path
 from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger_core as core  # noqa: E402
-import new_ledger  # noqa: E402
-
-from scripts.swarm_ledger import ledger_blockers as blockers  # noqa: E402
-from tests.swarm_ledger import legacy_page  # noqa: E402
+from scripts.swarm_ledger import ledger_blockers as blockers
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import new_ledger
+from tests.swarm_ledger import legacy_page
 
 SLUG = "blocker-2026-01-01"
 BOSS = "boss"
