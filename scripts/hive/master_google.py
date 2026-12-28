@@ -159,9 +159,15 @@ class Holder:
             self.reason = _reason(exc)
 
     def renew(self) -> None:
-        if self._bao is not None:
-            with contextlib.suppress(openbao_kv.OpenBaoError, HTTPException):
-                openbao_kv.renew_self(self._bao)
+        """Extend the token's life; a renewal that fails is reported by its error's type alone, whose message may hold
+        a value, and never raises, so the next one still runs."""
+        if self._bao is None:
+            return
+        try:
+            openbao_kv.renew_self(self._bao)
+        except Exception as exc:
+            failed = type(exc).__name__
+            print(f"the Google sign in holder failed to renew its token: {failed}", file=sys.stderr, flush=True)
 
     def revoke(self) -> None:
         """End the token; the hub ends it too when the session's exit reaches it, so a failure here is left to that."""
