@@ -127,3 +127,24 @@ class GoodRuntime:
         forced = front_door_route.check(agent.profile, title, [])
         route = forced or ["--route", "interactive"]
         return route
+
+
+def _agent_command(spec, report, name, agent_args, environ, directory):
+    # ruleid: feature-front-door-no-token
+    environ["ANTHROPIC_API_KEY"] = credential
+    return ["agentihooks", "claude", *agent_args]
+
+
+class TokenRuntime:
+    def spawn(self, config, lane, name, task):
+        forced = front_door_route.check(profile, title, [])
+        route_kind = self._route_kind(lane, task, forced)
+        route = forced or ["--route", "interactive"]
+        # ruleid: feature-front-door-no-token
+        return launch_token(route_kind, route)
+
+    def resume(self, config, agent, text):
+        forced = front_door_route.check(agent.profile, title, [])
+        route = forced or ["--route", "interactive"]
+        # ruleid: feature-front-door-no-token
+        return login.launch_token(binary, route, environ, report)

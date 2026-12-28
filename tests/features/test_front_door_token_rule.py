@@ -1,66 +1,51 @@
 import ast
-import json
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
+
+from tests.features import front_door_token_rule as probe
 
 
 @pytest.mark.feature("front-door-token-rule-protected")
-def test_front_door_token_rule_rejects_fallbacks(tmp_path: Path) -> None:
-    root = Path(__file__).resolve().parents[2]
-    rules = root / ".semgrep" / "features"
-    rule = tmp_path / "front-door-login.yml"
-    fixture = tmp_path / "front-door-login.test.py"
-    shutil.copyfile(rules / rule.name, rule)
-    shutil.copyfile(rules / fixture.name, fixture)
-
-    checked = subprocess.run(
-        ["semgrep", "--metrics", "off", "--test", "--strict", str(tmp_path)],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-    assert checked.returncode == 0, checked.stdout + checked.stderr
-
-    scanned = subprocess.run(
-        [
-            "semgrep",
-            "scan",
-            "--config",
-            str(rule),
-            "--json",
-            "--strict",
-            "--metrics",
-            "off",
-            "--disable-version-check",
-            "--no-git-ignore",
-            "--no-rewrite-rule-ids",
-            "--jobs",
-            "1",
-            str(fixture),
-        ],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-    assert scanned.returncode == 0, scanned.stdout + scanned.stderr
-    report = json.loads(scanned.stdout)
-    assert report["errors"] == []
-    reported = {
-        result["start"]["line"] for result in report["results"] if result["check_id"] == "feature-front-door-no-token"
+def test_the_fixture_refuses_every_token_of_the_front_door_seat() -> None:
+    source = probe.FIXTURE.read_text()
+    lines = source.splitlines()
+    tokens = probe.seat_tokens(source)
+    assert [found for found in tokens if lines[found[2] - 2].strip() != f"# ruleid: {probe.RULE_ID}"] == []
+    assert {function for function, _, _ in tokens} == probe.SEAT
+    assert {token for _, token, _ in tokens} == {
+        "launch_token",
+        "login.launch_token",
+        "AH_CC_TOKEN_worker",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "ANTHROPIC_API_KEY",
     }
-    fallbacks = {
-        node.lineno
-        for function in ast.walk(ast.parse(fixture.read_text()))
-        if isinstance(function, ast.FunctionDef) and function.name == "launch_claude"
-        for node in ast.walk(function)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "launch_token"
+
+
+@pytest.mark.feature("front-door-token-rule-protected")
+def test_the_fixture_keeps_the_fallback_of_every_refused_login() -> None:
+    launches = {line for _, token, line in probe.seat_tokens(probe.FIXTURE.read_text()) if "launch_token" in token}
+    refused = {
+        ast.unparse(branch.test)
+        for branch in ast.walk(ast.parse(probe.FIXTURE.read_text()))
+        if isinstance(branch, ast.If) and branch.body[0].lineno in launches
     }
-    assert len(fallbacks) == 4, "the fixture must retain forced, expired and drained login fallbacks"
-    assert fallbacks <= reported, f"front door token fallback escaped Semgrep at lines {sorted(fallbacks - reported)}"
+    assert refused == {
+        "forced",
+        "front",
+        "front and str(exc) == native_login.EXPIRED",
+        "front and login.drained_or_held(exc)",
+        "forced or (front and str(exc) == native_login.EXPIRED)",
+        "forced or (front and (str(exc) == native_login.EXPIRED or login.drained_or_held(exc)))",
+    }
+
+
+@pytest.mark.feature("front-door-token-rule-protected")
+def test_the_semgrep_feature_job_runs_the_rule_over_its_fixture() -> None:
+    workflow = yaml.safe_load((probe.ROOT / ".github/workflows/semgrep.yml").read_text())
+    commands = [
+        line for step in workflow["jobs"]["feature-tests"]["steps"] for line in step.get("run", "").splitlines()
+    ]
+    script = Path(probe.__file__).relative_to(probe.ROOT).as_posix()
+    assert f"python -m pytest -q --noconftest {script}" in commands

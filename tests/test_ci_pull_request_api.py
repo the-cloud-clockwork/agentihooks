@@ -342,6 +342,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/dep_child.py",
         "tests/dep_git.py",
         "tests/dev_durations.py",
+        "tests/features/front_door_token_rule.py",
         "tests/fixtures/ci_for_substitution/red.sh",
         "tests/flake_budget.py",
         "tests/integration/herdr_remote/run_in_worker_image.sh",

@@ -315,12 +315,10 @@ jobs:
       - name: Install PyYAML
         run: python -m pip install --constraint .github/ci-tools/semgrep.lock pyyaml==6.0.2
 
-      - name: Front door token rule regression
-        env:
-          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+      - name: Front door token rule reports every token of the seat
         run: |
-          python -m pip install pytest==9.1.1
-          python -m pytest -c /dev/null --noconftest -p no:cacheprovider -o 'markers=feature(name): mapped feature' tests/features/test_front_door_token_rule.py -v
+          python -c "import pytest" 2>/dev/null || python -m pip install --constraint .github/test-requirements.lock pytest==9.1.1
+          python -m pytest -q --noconftest tests/features/front_door_token_rule.py
 
       - name: Operator feature regressions and passing fixtures
         env:
