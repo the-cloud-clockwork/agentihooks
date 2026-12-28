@@ -7,6 +7,7 @@ def metrics_report_process() -> bool:
     from unittest.mock import Mock, patch
 
     from scripts.swarm import metrics, metrics_process, naming, stage_detector, stages, timing
+    from scripts.swarm.store import RedisStore
     from scripts.tick.cpu_worker import Worker
     from scripts.tick.deadline import Deadline
     from scripts.tick.steps import report
@@ -30,7 +31,7 @@ def metrics_report_process() -> bool:
     expected_rows = stage_rows(slug, expected)
     sample: dict[str, Any] = {}
     stored: list[tuple[int, list[dict[str, Any]]]] = []
-    store: Any = SimpleNamespace(redis=Mock(incr=Mock(return_value=1)))
+    store = RedisStore(Mock(incr=Mock(return_value=1)))
 
     def keep(_table: Any, found: list[dict[str, Any]]) -> None:
         stored.append((os.getpid(), found))
