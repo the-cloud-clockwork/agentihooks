@@ -27,7 +27,6 @@ from scripts.swarm import (
     capabilities,
     drain_watch,
     failed_panes,
-    freeze,
     hash_pages,
     idle,
     lab_capacity,
@@ -87,7 +86,6 @@ from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.store import ASSIST, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.tick import LANES, STARTUP_GRACE_MS, Runtime, agent_status
 from scripts.swarm_ledger import plan_shape
-from scripts.swarm_ledger.repository import hierarchy
 from scripts.swarm_v2 import front_door, telemetry
 from scripts.swarm_v2.reconciliation import accounts as account_reconciliation
 from scripts.swarm_v2.runtime import observe
@@ -485,7 +483,8 @@ def agent_reads(store: RedisStore, slug: str, agents: list[AgentRecord]) -> dict
 
 def lane_rows(state: dict[str, Any], config: SwarmConfig, agents: list[AgentRecord]) -> dict[str, dict[str, Any]]:
     """For each swarm lane its unfinished tasks in scope, the live worker agents whose task works in it, the share of
-    those agents its weight gives it while it has an agent or a task an agent may claim now, and its intent line."""
+    those agents its weight gives it while it has an agent or a task an agent may claim now, and its intent line.
+    While no agent works every share is 0, so no task is judged."""
     working = swarm_lanes.work_lanes(state)
     left = [task for task in state.get("tasks", []) if task["id"] in working and not task.get("out_of_scope")]
     tasks = Counter(working[task["id"]] for task in left)
@@ -512,21 +511,11 @@ def _claimable_lanes(
     tasks: list[dict[str, Any]],
     working: dict[str, int],
 ) -> set[int]:
-    """The swarm lanes of ``tasks`` that hold one the hub would offer now, each lane judged up to its first; a pause of
-    the swarm holds every lane alike and is left out."""
+    """The swarm lanes of ``tasks`` that hold one the hub would offer now, each lane judged up to its first."""
     found: set[int] = set()
     if not tasks:
         return found
-    owned = {agent.task for agent in agents if agent.state not in TERMINAL_STATES}
-    view = readiness.Snapshot(
-        config.slug,
-        {task["id"]: task for task in state["tasks"]},
-        state,
-        hierarchy.project(state)[0],
-        freeze.fix_phase(config),
-        owned.__contains__,
-        lambda _: True,
-    )
+    view = readiness.view_of(config, state, {agent.task for agent in agents if agent.state not in TERMINAL_STATES})
     for task in tasks:
         lane = working[task["id"]]
         if lane not in found and readiness.offerable(task, view):

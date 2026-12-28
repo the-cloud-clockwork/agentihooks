@@ -25,7 +25,7 @@ from scripts.swarm import (
 )
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.probe import ROOT
-from scripts.swarm.store import EVENTS_ENGINE, SLAVE, RedisStore, SwarmError, connect
+from scripts.swarm.store import EVENTS_ENGINE, SLAVE, RedisStore, SwarmConfig, SwarmError, connect
 from scripts.swarm_ledger.repository import hierarchy
 
 AUTHOR = "readiness"
@@ -275,6 +275,15 @@ def offerable(task: dict[str, Any], view: Snapshot) -> bool:
         and (not task.get("workstation") or task.get("hive") in (None, "", ROOT))
         and claimable(task, task["lane"], view)
     )
+
+
+def view_of(config: SwarmConfig, doc: dict[str, Any], held: Iterable[str]) -> Snapshot:
+    """The claim view of a ledger while agents hold the tasks ``held``, for the shares of the swarm lanes; it reads a
+    paused swarm as a running one, since a pause holds every lane alike."""
+    owned = tuple(held)
+    rows = {task["id"]: task for task in doc["tasks"]}
+    graph, fix = hierarchy.project(doc)[0], freeze.fix_phase(config)
+    return Snapshot(config.slug, rows, doc, graph, fix, owned.__contains__, lambda _: True, config.lane_weights, owned)
 
 
 def _line(view: Snapshot) -> list[dict[str, Any]]:

@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 
 from scripts.inbox.seats import SeatRegistry
-from scripts.swarm import capacity, change_class, cli, fresh_proof, readiness, status
+from scripts.swarm import capacity, change_class, cli, dispatcher, fresh_proof, readiness, status
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2 import slave_seats
 from tests.swarm.test_lane_offers import SLUG, doc, lanes, offered, seated, store, task, view
@@ -67,6 +67,26 @@ def test_held_features_ahead_in_a_lane_take_no_turn_in_the_claim_order(store: Re
     expected = offered(view(store, tasks))
     assert expected == ["two1", "one1", "one2"]
     assert [row["id"] for row in capacity.ready_work(SLUG, store, doc(tasks))[1]["eng"]] == expected
+
+
+@pytest.mark.feature("swarm-lane-offer-split")
+@pytest.mark.parametrize(
+    ("count", "fields", "owned"),
+    [(4, {"workstation": True, "hive": "h2"}, False), (1, {}, True)],
+    ids=["pinned to another hive", "held by an agent"],
+)
+def test_work_the_hub_does_not_offer_takes_no_turn_in_the_claim_order(
+    store: RedisStore,  # noqa: F811
+    count: int,
+    fields: dict[str, Any],
+    owned: bool,
+) -> None:
+    ahead, ready = [task(f"ahead{n}", 2, **fields) for n in range(count)], lanes(one=2, two=1)
+    busy = seated(store, 6)
+    held = [row["id"] for row in (*busy, *(ahead if owned else ()))]
+    key = dispatcher.claim_key(store.config(SLUG), doc([*busy, *ahead, *ready]), held)
+    assert key is not None
+    assert [row["id"] for row in sorted(ready, key=key)] == ["two1", "one1", "one2"]
 
 
 def slaves(found: Any) -> None:

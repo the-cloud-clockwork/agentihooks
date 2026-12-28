@@ -21,7 +21,7 @@ task.
 import json
 import math
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any
@@ -169,11 +169,13 @@ def lane_caps(config: SwarmConfig, doc: dict[str, Any] | None = None) -> dict[st
 
 
 def claim_key(
-    config: SwarmConfig, doc: dict[str, Any], held: Iterable[str] = ()
+    config: SwarmConfig, doc: dict[str, Any], held: Collection[str] = ()
 ) -> Callable[[dict[str, Any]], tuple[int, int]] | None:
     """The claim order of a task as its band and its place, the live worker agents holding the tasks ``held``. With
     startable tasks in several swarm lanes each one but the urgent is a band of its own, so nothing a reader sorts by
     inside a band outweighs the shares; resumed work then goes first inside the rank band of its own swarm lane."""
+    from scripts.swarm import readiness
+
     if config.autonomy not in APPLIES:
         return None
     fix = freeze.fix_phase(config)
@@ -184,7 +186,8 @@ def claim_key(
     known = {t["id"]: t for t in doc["tasks"]}
     startable: set[str] = set()
     if split.several(lined):
-        startable = _claimable(known, doc, hierarchy.project(doc)[0], fix, set(), config.slug).intersection(lined)
+        view = readiness.view_of(config, doc, held)
+        startable = {task_id for task_id in lined if readiness.offerable(known[task_id], view)}
     if not split.several(startable):
         position = {task_id: index for index, task_id in enumerate(lined)}
         return lambda task: (_band(task, fixed, guard, back), position.get(task["id"], len(lined)))
