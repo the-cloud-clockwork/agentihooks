@@ -121,6 +121,45 @@ def test_hive_layer_only_links_files_onto_the_base_so_the_build_never_unpacks_it
     assert 'test "$(getent passwd worker | cut -d: -f7)" = /bin/bash' in PROOF.read_text()
 
 
+@pytest.mark.feature("hive-image-master-user")
+def test_the_base_adds_a_master_user_with_its_own_home_and_leaves_the_home_to_the_user_it_starts_as() -> None:
+    base = (ROOT / "docker/swarm-node/Dockerfile").read_text().split(" AS worker\n", 1)[1]
+    assert (
+        "    && groupadd --gid 10002 master \\\n"
+        "    && useradd --uid 10002 --gid master --no-create-home --home-dir /home/master --shell /bin/bash master \\\n"
+        "    && install -d -o master -g master -m 0700 /home/master \\\n"
+    ) in base
+    fixed = re.findall(r"^ENV (?:.+\\\n)*.+$", base, re.M)
+    assert fixed
+    assert not any(re.search(r"\bHOME=", names) for names in fixed)
+    assert base.index("ARG HOME=/home/worker\n") < base.index("RUN ")
+    assert re.findall(r"^USER (.+)$", base, re.M) == ["10001:10001"]
+
+
+@pytest.mark.feature("hive-image-master-user")
+def test_kind_proof_starts_the_image_as_the_master_user_beside_a_worker_home_it_must_leave_empty() -> None:
+    proof = PROOF.read_text()
+    [pod] = [
+        spec
+        for text in re.findall(r"^kubectl apply -f - <<EOF\n(.*?)^EOF$", proof, re.M | re.S)
+        for spec in yaml.safe_load_all(text)
+        if spec["metadata"]["name"] == "hive-masters"
+    ]
+    assert pod["spec"]["securityContext"] == {"runAsUser": 10002, "runAsGroup": 10002, "fsGroup": 10002}
+    [masters] = pod["spec"]["containers"]
+    settings = {entry["name"]: entry.get("value") for entry in masters["env"]}
+    assert masters["image"] == "$image" and "command" not in masters
+    assert settings["HIVE_RUNS"] == "masters"
+    assert not {"HOME", "PATH", "NPM_CONFIG_PREFIX", "HIVE_EXCLUDED"} & set(settings)
+    volumes = {volume["name"]: volume for volume in pod["spec"]["volumes"]}
+    mounts = {mount["mountPath"]: volumes[mount["name"]] for mount in masters["volumeMounts"]}
+    assert mounts["/home/worker"]["emptyDir"] == {}
+    assert mounts["/run/hive-join"]["secret"]["secretName"] == "hive-masters-member"
+    assert '  test -z "$(ls -A /home/worker)"\n' in proof
+    assert "  test ! -r /usr/local/libexec/gws\n" in proof
+    assert 'prove_worker "$masters_member" ci,dispatch,eng,expert,plan,review ' in proof
+
+
 def test_hive_build_tools_install_in_a_layer_cached_apart_from_the_source() -> None:
     env = worker_stage("build-env")
     assert env.startswith("FROM mirror.gcr.io/library/python:3.12-slim-bookworm AS build-env\n")
