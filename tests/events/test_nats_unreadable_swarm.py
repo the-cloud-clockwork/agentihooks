@@ -10,6 +10,7 @@ import pytest
 from scripts.events import nats, nats_scope
 from scripts.events.bus import CALLS_UNTIL, calls_within
 from scripts.events.subjects import subject
+from tests.events.test_nats_hub_readers import retired
 from tests.events.test_nats_open_swarms import built_by, read_swarms, started
 from tests.events.test_nats_open_swarms import old as old
 from tests.events.test_scoped_nats import event
@@ -126,6 +127,76 @@ def test_the_listing_of_one_loop_holds_no_other_loop(
     with closing(started(signer)) as hub:
         assert hub.open_swarms(20) == {}
         monkeypatch.setattr(nats_scope, "discover_swarms", met)
+        with ThreadPoolExecutor(2) as loops:
+            found = [loop.result() for loop in [loops.submit(hub._logs, "events") for _ in range(2)]]
+    assert [len(logs) for logs in found] == [3, 3]
+
+
+@pytest.mark.parametrize("silent", [False, True])
+@pytest.mark.feature("hub-skips-unreadable-swarm")
+def test_a_choice_of_swarms_slower_than_an_opening_ends_no_round(
+    old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch, silent: bool
+) -> None:
+    left: list[float] = []
+    states = {"rig": "running", "other": "running", "ended": "stopped"}
+
+    def hang(root: nats.NatsBus, swarm: str) -> None:
+        if swarm == "rig" and silent:
+            left.append(CALLS_UNTIL.get() - time.monotonic())
+            root._loop.run(asyncio.sleep(60))
+
+    old.for_swarm("ended")
+    built = built_by(monkeypatch, hang)
+    healthy = {"other"} if silent else {"rig", "other"}
+    with closing(started(signer)) as hub:
+
+        def slow(swarms: list[str]) -> dict[str, str | None]:
+            hub._loop.run(asyncio.sleep(1))
+            return {swarm: states.get(swarm) for swarm in swarms}
+
+        hub.select_swarms(slow, ("hub-isolation",))
+        for swarm in healthy:
+            hub.for_swarm(swarm)
+        for swarm in {*healthy, "ended"}:
+            assert old.events.publish(subject(swarm, "execution", "started"), event(swarm))
+        assert read_swarms(hub) == healthy
+        retired()
+    assert "ended" not in built
+    assert len(left) == int(silent)
+    assert all(limit <= nats.SWARM_OPEN_S for limit in left)
+
+
+@pytest.mark.feature("hub-skips-unreadable-swarm")
+def test_a_choice_of_swarms_that_never_answers_ends_by_its_own_limit(
+    old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    left: list[float] = []
+    monkeypatch.setattr(nats, "SWARM_SELECT_S", 0.2, raising=False)
+    with closing(started(signer)) as hub:
+
+        def silent(swarms: list[str]) -> dict[str, str | None]:
+            left.append(CALLS_UNTIL.get() - time.monotonic())
+            hub._loop.run(asyncio.sleep(60))
+            return dict.fromkeys(swarms, "running")
+
+        hub.select_swarms(silent, ("hub-isolation",))
+        with pytest.raises(TimeoutError):
+            hub._logs("events")
+    assert len(left) == 1
+    assert left[0] <= 0.2
+
+
+@pytest.mark.feature("hub-skips-unreadable-swarm")
+def test_the_choice_of_swarms_of_one_loop_holds_no_other_loop(old: nats.NatsBus, signer: Any) -> None:
+    both = threading.Barrier(2)
+
+    def met(swarms: list[str]) -> dict[str, str | None]:
+        both.wait(10)
+        return dict.fromkeys(swarms, "running")
+
+    with closing(started(signer)) as hub:
+        assert hub.open_swarms(20) == {}
+        hub.select_swarms(met, ("hub-isolation",))
         with ThreadPoolExecutor(2) as loops:
             found = [loop.result() for loop in [loops.submit(hub._logs, "events") for _ in range(2)]]
     assert [len(logs) for logs in found] == [3, 3]
