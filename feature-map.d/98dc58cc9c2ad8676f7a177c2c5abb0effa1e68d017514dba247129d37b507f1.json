@@ -13,6 +13,7 @@
     "tests/swarm/test_expert_workstation.py::test_only_workstation_room_can_start_a_marked_expert",
     "tests/swarm/test_expert_workstation.py::test_a_workstation_wait_leaves_remote_hub_workers_free",
     "tests/swarm/test_expert_workstation.py::test_a_new_workstation_mark_releases_an_existing_remote_hive_hold",
-    "tests/swarm/test_expert_workstation.py::test_the_fresh_session_check_sees_a_lost_workstation_mark"
+    "tests/swarm/test_expert_workstation.py::test_the_fresh_session_check_sees_a_lost_workstation_mark",
+    "tests/swarm/test_expert_workstation.py::test_a_workstation_filling_during_spawn_is_named_in_the_wait"
   ]
 }

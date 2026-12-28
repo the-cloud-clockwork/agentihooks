@@ -162,3 +162,23 @@ def test_the_fresh_session_check_sees_a_lost_workstation_mark() -> None:
     assert fresh_proof.CHECKS["expert-workstation"]()
     with patch.object(expert_lineage, "placement_task", side_effect=lambda lineage: {"id": lineage.id}):
         assert not fresh_proof.CHECKS["expert-workstation"]()
+
+
+@pytest.mark.feature("expert-workstation-lineage")
+def test_a_workstation_filling_during_spawn_is_named_in_the_wait(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm.tick import SpawnError
+
+    lineage = started(store)
+    mark(store, "sw", lineage.id)
+    runtime = Placing()
+
+    def full(*args: Any) -> None:
+        raise SpawnError("no hive has room " + "x" * 400)
+
+    monkeypatch.setattr(runtime, "spawn", full)
+    actions = go(store, runtime)
+    assert len(actions) == 1 and "workstation" in actions[0].lower()
+    assert "workstation" in expert_lineage.launch_waits(store, "sw")[lineage.id]["reason"].lower()
+    assert experts(store) == []
