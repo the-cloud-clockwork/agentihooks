@@ -95,7 +95,6 @@ def run_until(monkeypatch: pytest.MonkeyPatch, held: Settings, looks: int, until
     """Run the keeper for `looks` looks, each failing once and writing an alert line afterwards, then wait until the
     topic holds `until` messages or twenty seconds passed; the times of the looks."""
     at = list[float]()
-    sleep = asyncio.sleep
 
     async def look(self: Keeper, client: Connection, now: float) -> list[object]:
         at.append(time.monotonic())
@@ -105,18 +104,19 @@ def run_until(monkeypatch: pytest.MonkeyPatch, held: Settings, looks: int, until
         self.note("KV_hub-leases", "seen")
         return []
 
-    async def wait(delay: float) -> None:
-        await sleep(delay)
+    async def wait(delay: float, *, start_scheduler: bool) -> None:
+        assert not start_scheduler
+        await asyncio.sleep(delay)
         if len(at) >= looks:
             stop = time.monotonic() + 20
             while len(drill.posted) < until and time.monotonic() < stop:
-                await sleep(0.01)
+                await asyncio.sleep(0.01)
             raise Ended
 
     monkeypatch.setattr(service, "Client", Connection)
     monkeypatch.setattr(service, "AGAIN_S", 0.01)
     monkeypatch.setattr(Keeper, "tick", look)
-    monkeypatch.setattr(asyncio, "sleep", wait)
+    monkeypatch.setattr(service, "scheduled_wait", wait)
     with pytest.raises(Ended):
         asyncio.run(service.run(held, lambda line: None))
     return at

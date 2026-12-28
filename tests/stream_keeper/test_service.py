@@ -64,7 +64,6 @@ def test_the_keeper_looks_again_after_each_wait_whatever_fails_in_between(
 ) -> None:
     looks, waits, asked, closed = list[float](), list[float](), list[str](), list[bool]()
     told = list[dict[str, object]]()
-    sleep = asyncio.sleep
 
     class Connection:
         async def connect(self, url: str, **options: object) -> None:
@@ -81,19 +80,16 @@ def test_the_keeper_looks_again_after_each_wait_whatever_fails_in_between(
             raise ValueError("a page that is no page")
         return []
 
-    async def wait(delay: float) -> None:
-        if delay == 0:
-            await sleep(delay)
-            return
+    async def wait(delay: float, *, start_scheduler: bool) -> None:
+        assert not start_scheduler
         waits.append(delay)
         if len(waits) == 3:
             raise Ended
-        await sleep(0)
 
     monkeypatch.setattr(service, "Client", Connection)
-    monkeypatch.setattr(service, "AGAIN_S", 0)
+    monkeypatch.setattr(service, "AGAIN_S", 0.01)
     monkeypatch.setattr(Keeper, "tick", look)
-    monkeypatch.setattr(asyncio, "sleep", wait)
+    monkeypatch.setattr(service, "scheduled_wait", wait)
 
     with pytest.raises(Ended):
         asyncio.run(service.run(replace(settings(tmp_path), tick_s=0.01, machine="worker-9"), told.append))
