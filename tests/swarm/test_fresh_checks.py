@@ -473,6 +473,16 @@ def test_the_master_fallback_check_fails_once_a_slow_start_is_cut_or_its_output_
     assert capsys.readouterr().out == ""
 
 
+@pytest.mark.feature("master-fence-before-tick")
+def test_the_tick_fence_check_fails_once_the_supersede_call_is_omitted() -> None:
+    from scripts.swarm import master_move
+
+    check = fresh_proof.CHECKS["master-fence-before-tick"]
+    assert check()
+    with patch.object(master_move, "supersede", return_value=[]):
+        assert not check()
+
+
 @pytest.mark.feature("master-fence-before-fallback")
 def test_the_master_fence_check_fails_once_a_start_fences_nobody_or_a_door_or_the_beat_is_ignored(
     capsys: pytest.CaptureFixture[str],
