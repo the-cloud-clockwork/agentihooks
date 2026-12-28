@@ -2018,7 +2018,7 @@ Known limit: a change in other product code, or in a data file a test reads, doe
 
 ### Where kept results come from
 
-The plan reads the five newest `mutation-kept` artifacts of completed Tests and mutation runs on `dev`, checked by `_recorded` in `scripts/ci_test_plan.py`. A run of a pull request, a fork, another branch or another workflow is never read. The newest record wins when two hold the same key. A record that cannot be read keeps nothing, and a store that cannot be reached keeps nothing at all: the gate then grades from the start and passes no file for it. Both print a `Kept mutation results` warning. Artifacts live seven days.
+The plan reads the five newest `mutation-kept` artifacts of completed Tests and mutation runs on `dev`, checked by `_recorded` in `scripts/ci_test_plan.py`. A run of a pull request, a fork, another branch or another workflow is never read. The newest record wins when two hold the same key. A record whose run or download cannot be read is lost alone: the warning names its artifact and run, it counts as one of the five, and every other record still counts. Files only that record held are priced at the mean of the kept rows. A record that cannot be parsed keeps nothing, and a store whose list cannot be read keeps nothing at all: the gate then grades from the start and passes no file for it. Each case prints a `Kept mutation results` warning. Artifacts live seven days.
 
 ### Size of one gate
 
