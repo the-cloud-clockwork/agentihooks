@@ -2612,6 +2612,7 @@ def test_a_head_that_predates_the_local_actions_gets_them_from_the_workflow_revi
     assert git("status", "--porcelain", "--", ".github") == ""
 
 
+@pytest.mark.feature("shared-checkout-one-request")
 @pytest.mark.parametrize("failure", ["", "revision", "archive"])
 def test_antoncore_app_rest_retains_all_checker_inputs_when_git_is_refused(tmp_path, failure):
     step = next(s for s in _workflow()["jobs"]["lint-actions"]["steps"] if s.get("id") == "antoncore-checkout")
@@ -2628,9 +2629,11 @@ def test_antoncore_app_rest_retains_all_checker_inputs_when_git_is_refused(tmp_p
         target = source / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(value)
+    revision = "0123456789abcdef0123456789abcdef01234567"
+    root = "antoncore-dev" if failure == "revision" else f"the-cloud-clockwork-antoncore-{revision}"
     archive = tmp_path / "source.tar.gz"
     with tarfile.open(archive, "w:gz") as tar:
-        tar.add(source, arcname="antoncore-revision")
+        tar.add(source, arcname=root)
     tools = tmp_path / "bin"
     tools.mkdir()
     for name, body in {
@@ -2639,8 +2642,7 @@ def test_antoncore_app_rest_retains_all_checker_inputs_when_git_is_refused(tmp_p
             '[[ "$GH_TOKEN" == fixture-app ]]\n'
             'echo "$*" >> "$CALLS"\n'
             'case "$*" in\n'
-            '  *commits/dev*) [[ "$FAILURE" != revision ]]; echo trusted-revision ;;\n'
-            '  *tarball/trusted-revision*) [[ "$FAILURE" != archive ]]; cat "$ARCHIVE" ;;\n'
+            '  *tarball/dev) [[ "$FAILURE" != archive ]]; cat "$ARCHIVE" ;;\n'
             "  *) exit 1 ;;\n"
             "esac\n"
         ),
@@ -2673,11 +2675,56 @@ def test_antoncore_app_rest_retains_all_checker_inputs_when_git_is_refused(tmp_p
         for path, value in inputs.items():
             assert (tmp_path / ".antoncore" / path).read_text() == value
         assert not (tmp_path / ".antoncore/unselected.txt").exists()
-        assert output.read_text() == "revision=trusted-revision\n"
-    assert calls.read_text().splitlines() == (
-        ["api repos/the-cloud-clockwork/antoncore/commits/dev --jq .sha"]
-        + ([] if failure == "revision" else ["api repos/the-cloud-clockwork/antoncore/tarball/trusted-revision"])
+        assert output.read_text() == f"revision={revision}\n"
+    assert calls.read_text().splitlines() == ["api repos/the-cloud-clockwork/antoncore/tarball/dev"]
+
+
+@pytest.mark.feature("shared-checkout-one-request")
+@pytest.mark.parametrize("failure", ["", "revision", "archive"])
+def test_the_bundle_is_read_whole_with_one_request(tmp_path: Path, failure: str) -> None:
+    step = next(s for s in _workflow()["jobs"]["lint-actions"]["steps"] if s.get("id") == "bundle-checkout")
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "CLAUDE.md").write_text("rules")
+    revision = "0123456789abcdef0123456789abcdef01234567"
+    root = "bundle-dev" if failure == "revision" else f"the-cloud-clockwork-agentihooks-bundle-{revision}"
+    archive = tmp_path / "source.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.add(source, arcname=root)
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    gh = tools / "gh"
+    gh.write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\n"
+        'echo "$*" >> "$CALLS"\n'
+        '[[ "$*" == *tarball/dev && "$FAILURE" != archive ]]\n'
+        'cat "$ARCHIVE"\n'
     )
+    gh.chmod(0o755)
+    calls = tmp_path / "calls"
+    output = tmp_path / "output"
+    result = subprocess.run(
+        ["bash", "-c", step["run"]],
+        env={
+            **os.environ,
+            **step["env"],
+            "PATH": f"{tools}:{os.environ['PATH']}",
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_OUTPUT": str(output),
+            "CALLS": str(calls),
+            "ARCHIVE": str(archive),
+            "FAILURE": failure,
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert (result.returncode == 0) == (not failure), result.stderr
+    if failure:
+        assert not output.exists()
+    else:
+        assert (tmp_path / "bundle/CLAUDE.md").read_text() == "rules"
+        assert output.read_text() == f"revision={revision}\n"
+    assert calls.read_text().splitlines() == ["api repos/the-cloud-clockwork/agentihooks-bundle/tarball/dev"]
 
 
 def test_lint_keeps_the_pinned_archive_on_the_same_antoncore_app():

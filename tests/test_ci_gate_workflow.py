@@ -213,6 +213,7 @@ def test_lint_actions_grades_dashboard_columns_with_the_antoncore_dev_checker() 
     assert "No module named" in check["run"]
 
 
+@pytest.mark.feature("shared-checkout-one-request")
 @pytest.mark.parametrize("failure", ["", "missing", "api"])
 def test_rest_checkout_reads_selected_files_from_one_revision_and_fails_closed(tmp_path, failure):
     import io
@@ -222,13 +223,14 @@ def test_rest_checkout_reads_selected_files_from_one_revision_and_fails_closed(t
     script = next(
         step for step in _workflow()["jobs"]["lint-actions"]["steps"] if step.get("id") == "antoncore-checkout"
     )["run"]
+    revision = "0123456789abcdef0123456789abcdef01234567"
     archive = tmp_path / "source.tar.gz"
     with tarfile.open(archive, "w:gz") as bundle:
         for name in ("checker.py", "dashboards/one.json", "unselected.txt"):
             if failure == "missing" and name == "checker.py":
                 continue
             data = name.encode()
-            member = tarfile.TarInfo(f"source-revision/{name}")
+            member = tarfile.TarInfo(f"owner-repo-{revision}/{name}")
             member.size = len(data)
             bundle.addfile(member, io.BytesIO(data))
     tools = tmp_path / "bin"
@@ -237,8 +239,7 @@ def test_rest_checkout_reads_selected_files_from_one_revision_and_fails_closed(t
     gh.write_text(
         "#!/usr/bin/env bash\nset -euo pipefail\n"
         'case "$2" in\n'
-        "  repos/owner/repo/commits/dev) echo source-revision ;;\n"
-        "  repos/owner/repo/tarball/source-revision)\n"
+        "  repos/owner/repo/tarball/dev)\n"
         '    [[ "$FAILURE" != api ]] || exit 19\n'
         '    cat "$ARCHIVE" ;;\n'
         "  *) exit 17 ;;\n"
@@ -271,7 +272,7 @@ def test_rest_checkout_reads_selected_files_from_one_revision_and_fails_closed(t
         assert (destination / "checker.py").read_text() == "checker.py"
         assert (destination / "dashboards/one.json").read_text() == "dashboards/one.json"
         assert not (destination / "unselected.txt").exists()
-        assert output.read_text() == "revision=source-revision\n"
+        assert output.read_text() == f"revision={revision}\n"
 
 
 def test_lint_actions_prepares_the_dashboard_checker_in_the_background_before_its_other_steps() -> None:

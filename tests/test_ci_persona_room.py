@@ -342,9 +342,11 @@ def test_lint_actions_reads_bundle_dev_with_the_app_token_before_it_measures() -
     }
     assert checkout["run"].splitlines() == [
         "set -euo pipefail",
-        'revision=$(gh api "repos/$REPOSITORY/commits/$REF" --jq .sha)',
         'mkdir "$RUNNER_TEMP/bundle"',
-        'gh api "repos/$REPOSITORY/tarball/$revision" | tar -xz --strip-components=1 -C "$RUNNER_TEMP/bundle"',
+        'names=$(gh api "repos/$REPOSITORY/tarball/$REF" | tar -xzv --strip-components=1 -C "$RUNNER_TEMP/bundle")',
+        "root=${names%%/*}",
+        "revision=${root##*-}",
+        '[[ "$revision" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::The archive of $REPOSITORY names no commit."; exit 1; }',
         'echo "revision=$revision" >> "$GITHUB_OUTPUT"',
     ]
     assert kernel["with"]["path"] == ".marker-kernel"
