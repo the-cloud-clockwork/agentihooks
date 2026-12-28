@@ -8307,7 +8307,7 @@ ls ~/.agentihooks/swarm-activity/<id>/<master name>.open/
 |---|---|
 | A master busy for longer than the threshold is not recycled | A tool call is still open, it declared a wait, its pane does not read `working`, or the swarm is stopping. List its open markers; a leftover one from a failed call means the `PostToolUseFailure` hook is not installed. |
 | The ask arrives but the master keeps working | Expected: its next tool call withdraws the ask as resumed. |
-| A proof swarm stopped instead of recycling its master | Its parent task is blocked. Nothing restarts the proof swarm when the parent task is unblocked; run `agentihooks swarm <id> start` to continue the proof. |
+| A proof swarm stopped instead of recycling its master | Its parent task is blocked. Nothing restarts the proof swarm when the parent task is unblocked; run `agentihooks swarm <id> start` with the proof's own `LEDGER_DIR` to continue the proof. |
 | The successor starts with unknown Done and Stopped at | Expected for a recovery handoff; it rebuilds its state from the ledger and the master inbox. |
 
 ### Master on a Claude login limit
@@ -9687,6 +9687,11 @@ ledger as the sessions of that proof: the folder in `LEDGER_DIR`, whatever ledge
 name. It is refused, before it reads a ledger, when the proof has to bring its own folder and names none. `swarm tick`
 does this only when every swarm of its store is such a proof; a store that also holds a real swarm, or a proof on the
 live ledger, ticks on the live one.
+
+`agentihooks swarm <id> start`, `pause`, `stop` and `restore` of a proof swarm take that same folder before they read or
+write a ledger, and are refused, with nothing changed, when the proof names none: set the `LEDGER_DIR` the proof was
+made with. A `restore` of a proof its store lost reads from the snapshot which kind of proof it is. What `start` and
+`stop` do for the whole computer, its services and seat crons, keeps the settings of the shell.
 
 ## Talking to the swarm
 

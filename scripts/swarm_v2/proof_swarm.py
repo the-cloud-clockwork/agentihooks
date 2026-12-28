@@ -74,8 +74,8 @@ def reconcile(
     if asked is not None:
         if slug not in store.slugs():
             lines.append(_create(environ, store, slug, ledger, asked))
-        _configured(environ, slug, ledger, asked, require)
         store.redis.set(store.key(slug, SERVED_KEY), "1")
+        _configured(environ, slug, ledger, asked, require)
     for name, entry in listed.items():
         if name not in store.slugs():
             try:

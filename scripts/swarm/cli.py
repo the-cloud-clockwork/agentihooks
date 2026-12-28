@@ -1066,7 +1066,7 @@ def _state(store, args, state):
     if state == "running":
         store.redis.delete(store.key(args.slug, "master-retired-tasks"))
     store.update(args.slug, state=state)
-    if state == "running" and not timer.ensure(timer.entry_point()):
+    if state == "running" and not proof_tick.outside(args, timer.ensure, timer.entry_point()):
         print(
             "warning: the scheduled swarm tick or swarm services could not be enabled; "
             "run agentihooks swarm tick yourself",
@@ -1085,7 +1085,7 @@ def cmd_start(store: RedisStore, args: argparse.Namespace) -> None:
         print(f"warning: {shape['warning']}", file=sys.stderr, flush=True)
     plan_cap_floor.restore(store, args.slug)
     _state(store, args, "running")
-    seat_crons.on_start(store, args.slug)
+    proof_tick.outside(args, seat_crons.on_start, store, args.slug)
     print(ledger_link.page_line(args.slug))
 
 
@@ -1108,10 +1108,10 @@ def cmd_stop(store: RedisStore, args: argparse.Namespace) -> None:
     _snapshot(store, args.slug)
     if not args.now:
         _state(store, args, "stopping")
-        seat_crons.on_stop(args.slug)
+        proof_tick.outside(args, seat_crons.on_stop, args.slug)
         return
     config, left = stop_now(store, args.slug, routed(herdr=HerdrRuntime()), LedgerClient())
-    seat_crons.on_stop(args.slug)
+    proof_tick.outside(args, seat_crons.on_stop, args.slug)
     print(json.dumps({"swarm": args.slug, "state": config.state, "still_running": left}))
 
 
@@ -2814,6 +2814,7 @@ def dispatch(argv: list[str]) -> Any:
             return 0
         if "slug" in args:
             args.slug = store.names.swarm_slug(args.slug)
+            args.shell = proof_tick.begin(store, args)
         action = getattr(args, "command", "")
         before = control_notifications.master(store, args.slug) if action in control_notifications.CONTROLS else None
         if action in clearance.COMMANDS:

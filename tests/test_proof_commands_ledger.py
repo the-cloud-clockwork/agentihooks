@@ -62,11 +62,12 @@ class Machine:
         with patch.dict(os.environ, {**self.environ, **named}, clear=True):
             return cli.main([slug, *command])
 
-    def saved(self, slug: str) -> None:
+    def saved(self, slug: str) -> Path:
         """Leaves the snapshot a restore of the swarm reads."""
         with patch.dict(os.environ, self.environ, clear=True):
-            snapshot.take(self.store, slug, 1)
+            taken = snapshot.take(self.store, slug, 1)
         self.looks.clear()
+        return taken
 
 
 class _Ledger:
@@ -108,11 +109,11 @@ def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Machine:
     return made
 
 
-def _made(machine: Machine, slug: str = PROOF, scratch: bool = True, served: bool = False) -> None:
+def _made(machine: Machine, slug: str = PROOF, scratch: bool = True, served: bool = False) -> Path:
     machine.store.create(SwarmConfig(slug, "/repo", 1, 0, scratch=scratch, state="running"))
     if served:
         machine.store.redis.set(machine.store.key(slug, SERVED_KEY), "1")
-    machine.saved(slug)
+    return machine.saved(slug)
 
 
 def _own(folder: Path) -> dict[str, Any]:
@@ -221,11 +222,10 @@ def test_the_settings_of_the_proof_return_after_the_work_for_the_whole_computer_
 def test_a_restore_of_a_proof_whose_store_is_lost_reads_its_kind_from_the_snapshot(
     tmp_path: Path, machine: Machine, kind: str, given: bool
 ) -> None:
-    _made(machine, PROOF, kind != "made on the shared ledger", kind == "made by the controller")
+    saved = _made(machine, PROOF, kind != "made on the shared ledger", kind == "made by the controller")
     command = ["restore"]
     if given:
-        file = Path(machine.environ["AGENTIHOOKS_HOME"]) / "swarm" / PROOF / "snapshot.json"
-        command += ["--from", str(file.rename(tmp_path / "kept.json"))]
+        command += ["--from", str(saved.rename(tmp_path / "kept.json"))]
     machine.store.redis.flushall()
     named = {**LIVE, **({"LEDGER_DIR": str(tmp_path / "own-ledger"), "LEDGER_PORT": "9871"} if kind == "own" else {})}
     assert machine.run(PROOF, command, named) == 0

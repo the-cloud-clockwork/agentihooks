@@ -315,6 +315,14 @@ def _write(out: TextIO, value: object, depth: int) -> None:
     out.write("}")
 
 
+def document(source: Path) -> dict[str, Any]:
+    """The snapshot a file holds."""
+    try:
+        return json.loads(source.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise SwarmError(f"no snapshot at {source}") from exc
+
+
 def restore(
     store: RedisStore,
     slug: str,
@@ -344,10 +352,7 @@ def _restore(
 ) -> list[resume.Outcome]:
     """Write the snapshot back, the newest unless a source file is given; returns each agent's restore outcome."""
     source = Path(source) if source else newest(slug)
-    try:
-        doc = json.loads(source.read_text(encoding="utf-8"))
-    except FileNotFoundError as exc:
-        raise SwarmError(f"no snapshot at {source}") from exc
+    doc = document(source)
     saved = doc["state"]["keys"].get(store.key(slug, "agents"), {}).get("value", {})
     running = sorted((set(saved) | {a.name for a in store.agents(slug)}) & set(live))
     if running:
