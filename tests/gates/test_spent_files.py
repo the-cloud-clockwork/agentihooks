@@ -177,6 +177,51 @@ def test_the_pass_runs_every_five_minutes_and_asks_for_a_hundred_tasks_at_once(r
     assert ([len(ids) for ids in rig.asked], list(counts.iterdir())) == ([100, 30], [])
 
 
+@pytest.mark.parametrize("state", ["running", None])
+@pytest.mark.feature("gate-count-files-leave")
+def test_every_old_task_gets_its_turn_even_when_none_can_leave(rig: SimpleNamespace, state: str | None) -> None:
+    names = [f"t{number:03d}" for number in range(230)]
+    budgets = [spent("subagents", name, 3 * DAY) for name in names]
+    rig.states = dict.fromkeys(names, state) if state else {}
+    for _ in range(3):
+        rig.beat()
+        then = time.time() - 6 * MINUTE
+        os.utime(rig.gates / "cleaned", (then, then))
+    assert rig.asked == [names[:100], names[100:200], names[200:] + names[:70]]
+    assert set().union(*map(set, rig.asked)) == set(names)
+    assert all(budget.spent(name, "launches") == 1 for budget, name in zip(budgets, names, strict=True))
+
+
+@pytest.mark.feature("gate-count-files-leave")
+def test_rotation_continues_after_the_previous_folder_disappears(rig: SimpleNamespace) -> None:
+    names = [f"t{number:03d}" for number in range(130)]
+    for name in names:
+        spent("subagents", name, 3 * DAY)
+    rig.states = {names[99]: "done"}
+    rig.beat()
+    assert not (rig.gates / "subagents" / "counts" / names[99]).exists()
+    then = time.time() - 6 * MINUTE
+    os.utime(rig.gates / "cleaned", (then, then))
+    rig.beat()
+    assert rig.asked == [names[:100], names[100:] + names[:70]]
+
+
+@pytest.mark.feature("gate-count-files-leave")
+def test_a_failed_ledger_read_does_not_pin_the_rotation(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    names = [f"t{number:03d}" for number in range(130)]
+    for name in names:
+        spent("subagents", name, 3 * DAY)
+    failed = Mock(side_effect=SwarmError("the ledger is offline"))
+    with monkeypatch.context() as patch:
+        patch.setattr(ledger_client.LedgerClient, "tasks_where", failed)
+        rig.beat()
+    assert failed.call_args.kwargs["ids"] == names[:100]
+    then = time.time() - 6 * MINUTE
+    os.utime(rig.gates / "cleaned", (then, then))
+    rig.beat()
+    assert rig.asked == [names[100:] + names[:70]]
+
+
 @pytest.mark.parametrize(
     "error",
     [
