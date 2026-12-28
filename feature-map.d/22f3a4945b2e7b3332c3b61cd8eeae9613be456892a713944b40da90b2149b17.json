@@ -9,6 +9,7 @@
     "tests/swarm/test_metrics_process.py::test_record_stores_the_same_rows_at_the_original_time_and_keeps_its_cadence",
     "tests/swarm/test_metrics_process.py::test_the_tick_pass_hands_the_report_child_its_deadline_without_replacing_its_snapshot",
     "tests/swarm/test_metrics_process.py::test_a_dead_or_timed_out_child_is_reported_reaped_and_replaced_before_retry",
-    "tests/swarm/test_metrics_process.py::test_a_second_report_waits_for_the_same_child_and_never_starts_after_its_deadline"
+    "tests/swarm/test_metrics_process.py::test_a_second_report_waits_for_the_same_child_and_never_starts_after_its_deadline",
+    "tests/swarm/test_fresh_proof.py::test_the_metrics_fresh_check_rejects_a_lost_process_or_parent_write"
   ]
 }

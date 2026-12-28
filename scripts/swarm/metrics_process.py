@@ -10,13 +10,13 @@ WORKER = Worker(frozenset({JOB}))
 atexit.register(WORKER.close)
 
 
-def compute(payload: tuple[dict, list, int, int, stages.Claim | None]) -> dict:
+def compute(payload: tuple[dict[str, Any], list[dict[str, Any]], int, int, stages.Claim | None]) -> dict[str, Any]:
     return stage_detector.report(*payload)
 
 
 def report(
-    rows: dict,
-    tasks: list,
+    rows: dict[str, Any],
+    tasks: list[dict[str, Any]],
     now_ms: int,
     window_ms: int,
     ready: stages.Claim | None,
