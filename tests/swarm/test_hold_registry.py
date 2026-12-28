@@ -120,7 +120,6 @@ PATHS_PREDATE_RULE = {
             "publish_queue.require_unqueued",
             "publish_queue.require_unqueued 2",
             "gate_python",
-            "execute",
             "through_lab",
         }
     ),

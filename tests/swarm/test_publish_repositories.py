@@ -730,6 +730,27 @@ def test_bundle_without_a_gate_uses_the_named_touched_file_fallback(
         assert git(p.bundle, "ls-remote", "origin", "refs/heads/engineer-test") == ""
 
 
+@pytest.mark.feature("publish-cuts-long-findings")
+def test_a_ruff_warning_does_not_hide_the_findings_of_the_fallback(
+    repositories: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm.store import SwarmError
+
+    p = repositories
+    (p.bundle / "ruff.toml").write_text('select = ["F"]\n')
+    git(p.bundle, "add", "ruff.toml")
+    git(p.bundle, "commit", "-qm", "Configure ruff in its deprecated form")
+    git(p.bundle, "push", "origin", "dev")
+    p.task["repositories"] = [str(p.bundle)]
+    root = Path(publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)["worktree"])
+    (root / "chosen.py").write_text("import os\n")
+    monkeypatch.chdir(p.swarm)
+    with pytest.raises(SwarmError) as refused:
+        publish.publish("swarm", p.agent, str(p.swarm), p.ledger, "Bad bundle", ["chosen.py"])
+    assert "are deprecated" in str(refused.value)
+    assert "chosen.py:1:8: F401 " in str(refused.value)
+
+
 @pytest.mark.parametrize("shape", ["script", "package"])
 def test_native_gate_without_a_scripts_package_runs_its_own_entry_point(repositories, monkeypatch, shape):
     from pathlib import Path

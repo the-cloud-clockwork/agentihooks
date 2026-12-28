@@ -96,3 +96,69 @@ def test_a_refused_landing_names_each_failed_gate_with_its_findings(bench: Bench
         *NAMED,
     ]
     assert bench.dev() == dev
+
+
+def long_gate(findings: int) -> str:
+    return (
+        "import sys\n"
+        "print('ci_prepush: ruff check')\n"
+        f"print('\\n'.join(f'probe.py:{{row}}: a finding' for row in range(1, {findings + 1})))\n"
+        "print('ci_prepush: ruff check took 0.10s')\n"
+        "print('ci_prepush: changelog fragments\\nchangelog.d/probe.md: starts with no heading')\n"
+        "print('ci_prepush: changelog fragments took 0.10s', flush=True)\n"
+        f"{SCANNER}"
+        "print('ci_prepush: public page words took 0.10s')\n"
+        "print('ci_prepush: ruff check, changelog fragments failed; fix them, commit and run again before pushing.')\n"
+        "sys.exit(1)\n"
+    )
+
+
+def rows(first: int, last: int) -> list[str]:
+    return [f"probe.py:{row}: a finding" for row in range(first, last + 1)]
+
+
+HEADED = ["ruff check, changelog fragments", "ci_prepush: ruff check"]
+NEXT_GATE = ["ci_prepush: changelog fragments", "changelog.d/probe.md: starts with no heading"]
+CUT = [
+    *HEADED,
+    *rows(1, 19),
+    "... 961 lines left out; python -m scripts.ci_prepush shows them ...",
+    *rows(981, 1000),
+    *NEXT_GATE,
+]
+
+
+@pytest.mark.feature("publish-cuts-long-findings")
+@pytest.mark.parametrize(
+    "findings, shown",
+    [
+        pytest.param(39, [*HEADED, *rows(1, 39), *NEXT_GATE], id="at the limit"),
+        pytest.param(1000, CUT, id="above the limit"),
+    ],
+)
+def test_a_refused_publish_cuts_long_findings_and_still_shows_the_next_failed_gate(
+    publication: SimpleNamespace,  # noqa: F811
+    findings: int,
+    shown: list[str],
+) -> None:
+    assert refusal(publication, long_gate(findings)).splitlines() == shown
+
+
+@pytest.mark.feature("publish-cuts-long-findings")
+def test_a_refused_landing_cuts_long_findings(bench: Bench) -> None:  # noqa: F811
+    (bench.root / "scripts" / "ci_prepush" / "__main__.py").write_text(long_gate(1000))
+    git(bench.root, "commit", "-qm", "Change the gate", "scripts/ci_prepush/__main__.py")
+
+    with pytest.raises(SwarmError) as refused:
+        bench.land()
+
+    assert str(refused.value).splitlines()[1:] == CUT
+
+
+@pytest.mark.feature("publish-cuts-long-findings")
+def test_the_registered_check_fails_once_long_findings_are_shown_whole() -> None:
+    check = fresh_proof.CHECKS["publish-long-findings"]
+    assert check is publish_failed_gate.cut
+    assert check()
+    with patch.object(publish, "SHOWN", 1000):
+        assert not check()
