@@ -80,7 +80,7 @@ def test_command_stays_available_during_real_init(tmp_path: Path) -> None:
     samples = [before]
     with tempfile.TemporaryFile(mode="w+") as log:
         with subprocess.Popen(
-            [str(command), "init", "--target", "codex", "--profile", "default", "--herdr", "no"],
+            [str(command), "init", "--target", "codex", "--profile", "default", "--herdr", "no", "--verbose"],
             cwd=REPO,
             env=env,
             stdin=subprocess.DEVNULL,
@@ -100,10 +100,10 @@ def test_command_stays_available_during_real_init(tmp_path: Path) -> None:
     samples.append(_sample(command, env))
     failures = [item for item in samples if item["command_rc"] or item["dependency_rc"]]
     report = json.dumps({"before": before, "after": samples[-1], "samples": len(samples), "failures": failures})
-    assert returncode == 0, output
-    assert "CLI installed via:" in output, output
-    assert len(samples) > 2, report
     assert not failures, report
+    assert returncode == 0, output + report
+    assert "CLI installed via:" in output, output + report
+    assert len(samples) > 2, report
 
 
 @pytest.mark.parametrize("existing", [False, True])
