@@ -184,3 +184,34 @@ def test_a_failed_evidence_write_preserves_the_hook_failure_and_hold(
     assert len(lines) == 1
     assert json.loads(lines[0][len(PREFIX) :])["previous"] == "unknown"
     assert hook_records._recently(URL)
+
+
+@pytest.mark.feature("hooks-follow-the-records")
+def test_a_failed_rewrite_does_not_name_an_expired_failure_as_recent(
+    fail: Callable[[str], None], monkeypatch: pytest.MonkeyPatch, hold_lines: Callable[[], list[str]]
+) -> None:
+    real_time = time.time
+    old = real_time() - 16
+    monkeypatch.setattr(time, "time", lambda: old)
+    monkeypatch.setattr(os, "getpid", lambda: 101)
+    fail("opening")
+    first = mark(f"{URL} gave one hook no answer")
+    os.utime(first, (old, old))
+    monkeypatch.setattr(time, "time", real_time)
+
+    def refused(path: Path, data: str, encoding: str | None = None) -> int:
+        raise PermissionError("test evidence rewrite refused")
+
+    monkeypatch.setattr(Path, "write_text", refused)
+    monkeypatch.setattr(hook_records, "_unanswered", set())
+    monkeypatch.setattr(os, "getpid", lambda: 202)
+    fail("gate")
+    assert hold_lines() == []
+    monkeypatch.setattr(hook_records, "_unanswered", set())
+    monkeypatch.setattr(os, "getpid", lambda: 303)
+    fail("gate")
+    lines = hold_lines()
+    assert len(lines) == 1
+    facts = json.loads(lines[0][len(PREFIX) :])
+    assert facts["previous"] == "unknown"
+    assert facts["current"]["pid"] == 303
