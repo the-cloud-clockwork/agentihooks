@@ -1,6 +1,6 @@
 """Live check that the installed build reads the brain feed when a session starts and on none of forty tool calls, and
-that the fleet panel's age of the feed still comes from the last good read. One new process, in a home of its own, which ends
-after every process it left behind, so nothing writes in that home any more when it is deleted."""
+that the fleet panel's age of the feed still comes from the last good read. One new process, in a home of its own,
+which ends after every process it left behind, so nothing writes in that home any more when it is deleted."""
 
 import json
 import os
