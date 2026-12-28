@@ -6,9 +6,11 @@ import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
-from threading import Event
+from threading import Event, Thread
 from typing import Any
 
 from scripts.packaging.failover_evidence import SCENARIOS, EvidenceError, crons, grade, inventory
@@ -20,6 +22,7 @@ STORES = (
     'nats-server --jetstream --port "$port" --store_dir "/tmp/$port" & done; wait'
 )
 HALTED = Event()
+SYSTEM = Path("/proc")
 
 
 def docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -296,9 +299,46 @@ def install_cleanup(name: str) -> None:
     signal.signal(signal.SIGINT, terminate)
 
 
-def start_services(name: str, image: str) -> None:
+def follow_log(container: str, kept: Path) -> None:
+    with kept.open("w") as log:
+        subprocess.Popen(
+            ["docker", "logs", "--follow", "--timestamps", container], stdout=log, stderr=subprocess.STDOUT
+        )
+
+
+def machine_load() -> dict[str, str]:
+    load: dict[str, str] = {}
+    for source in ("loadavg", "pressure/cpu", "pressure/io", "pressure/memory"):
+        try:
+            load[source] = (SYSTEM / source).read_text().strip()
+        except OSError as error:
+            load[source] = f"unreadable: {error.strerror}"
+    return load
+
+
+def watch_load(kept: Path, stopped: Event) -> None:
+    with kept.open("w", buffering=1) as readings:
+        while True:
+            readings.write(json.dumps({"at": time.time(), **machine_load()}) + "\n")
+            if stopped.wait(1):
+                return
+
+
+@contextmanager
+def watched_load(kept: Path) -> Iterator[None]:
+    stopped = Event()
+    watcher = Thread(target=watch_load, args=(kept, stopped), name="machine-load", daemon=True)
+    watcher.start()
+    try:
+        yield
+    finally:
+        stopped.set()
+        watcher.join()
+
+
+def start_services(name: str, image: str, output: Path) -> None:
     common = ["run", "-d", "--network", name, "--label", f"agentihooks.failover={name}"]
-    docker(
+    nats = docker(
         *common,
         "--label",
         "agentihooks.failover.service=nats",
@@ -310,6 +350,7 @@ def start_services(name: str, image: str) -> None:
         "-c",
         STORES,
     )
+    follow_log(nats.stdout.strip(), output / "message-server.log")
     cluster = docker(
         *common,
         "--label",
@@ -433,8 +474,9 @@ def main() -> None:
             Drill(name, image, 0).start("workstation")
             os.kill(os.getpid(), signal.SIGTERM)
         else:
-            start_services(name, image)
-            suite(name, image, args.output)
+            with watched_load(args.output / "machine-load.jsonl"):
+                start_services(name, image, args.output)
+                suite(name, image, args.output)
     finally:
         cleanup_resources(name)
     if not args.interrupt_proof:

@@ -6,7 +6,7 @@ import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -736,7 +736,7 @@ def test_the_machine_load_is_read_every_second_until_stopped(
     (system / "pressure/cpu").write_text("some avg10=2.00\n")
     monkeypatch.setattr(drill, "SYSTEM", system)
     stopped = Seconds(2)
-    drill.watch_load(tmp_path / "machine-load.jsonl", stopped)
+    drill.watch_load(tmp_path / "machine-load.jsonl", cast(threading.Event, stopped))
     reading = {
         "at": 5000.0,
         "loadavg": "9.50 4.00 2.00 3/900 77",
