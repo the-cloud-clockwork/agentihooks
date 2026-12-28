@@ -1,0 +1,19 @@
+rules:
+  - id: live-names-read-seat-holders-once
+    languages: [python]
+    severity: ERROR
+    message: Read the records of the managed agents inside live_binding.one_look, or live_names reads the whole list of seat holders again for every managed agent and the status command waits seconds on it.
+    patterns:
+      - pattern: |
+          def live_names(...):
+              ...
+      - pattern-not: |
+          def live_names(...):
+              ...
+              with live_binding.one_look():
+                  ...
+              ...
+    paths:
+      include:
+        - /scripts/swarm/runtime.py
+        - '*.test.py'

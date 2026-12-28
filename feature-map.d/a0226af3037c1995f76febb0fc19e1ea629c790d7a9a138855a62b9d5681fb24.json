@@ -1,0 +1,13 @@
+{
+  "id": "live-names-read-seat-holders-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-page-in-seconds",
+  "behaviour": "A look at the live names of a host reads the seat holders of each swarm once for all its managed agents, so the status command and every other caller no longer read the whole list of seat holders again for each managed agent.",
+  "seam": "scripts.swarm.runtime.HerdrRuntime.live_names and scripts.swarm.live_binding.one_look with transport",
+  "semgrep_rule": "live-names-read-seat-holders-once",
+  "tests": [
+    "tests/swarm/test_live_names_read_once.py::test_one_look_at_eight_agents_of_two_swarms_reads_the_seat_holders_of_each_swarm_once",
+    "tests/swarm/test_live_names_read_once.py::test_a_look_that_ended_keeps_nothing_for_the_next",
+    "tests/swarm/test_live_names_read_once.py::test_the_live_names_of_a_host_look_at_all_its_managed_agents_in_one_look"
+  ]
+}
