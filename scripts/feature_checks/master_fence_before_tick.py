@@ -1,5 +1,4 @@
 import os
-from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, cast
@@ -38,11 +37,11 @@ class Sessions:
 
 def _scenario(live: bool = False) -> tuple[Any, Sessions, str]:
     from scripts.inbox.seats import seat_address
-    from scripts.swarm import fresh_proof
+    from scripts.swarm import fresh_proof, operator_grace
     from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
 
     lab = cast(Any, fresh_proof)
-    store = RedisStore(lab._lab_client(lab._LabRecords()))
+    store: Any = RedisStore(lab._lab_client(lab._LabRecords()))
     store.create(SwarmConfig(SLUG, "/repo", 1, 0, lanes={MASTER: {"agent": "claude"}}))
     old = store.next_name(SLUG, MASTER)
     record = store.start_execution(
@@ -53,7 +52,7 @@ def _scenario(live: bool = False) -> tuple[Any, Sessions, str]:
     if live:
         sessions.live.add(old)
     else:
-        store.put_agent(SLUG, replace(record, state="finished"))
+        operator_grace.end(store, SLUG, record)
     return store, sessions, old
 
 
@@ -70,9 +69,12 @@ def _refused(store: Any, old: str) -> bool:
     from scripts.inbox.store import InboxError
     from scripts.swarm_v2.master_fence import Fence
 
+    def apply(_doc: Any, _done: Any, _seen: Any) -> bool:
+        return True
+
     context = SimpleNamespace(author=str, refused=[])
     fence = Fence(SLUG, connect=lambda: store.redis)
-    applied = fence.apply({}, {"op": "join", "by": old}, context, lambda doc, done, seen: True)
+    applied = fence.apply({}, {"op": "join", "by": old}, context, apply)
     try:
         inbox_cli.refuse_replaced(store, old)
     except InboxError:
