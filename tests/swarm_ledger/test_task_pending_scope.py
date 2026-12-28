@@ -217,6 +217,28 @@ def test_the_swarm_a_master_and_a_slave_take_a_held_piece_out(by: str) -> None:
     assert drop_held(by, 1) == ([], ["second piece"])
 
 
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
+@pytest.mark.parametrize("by", [ENGINEER, MASTER, SLAVE])
+def test_a_new_description_beside_the_unchanged_held_list_is_held(by: str) -> None:
+    claim_in_pr()
+    first, _ = update("t1", {"description": "first piece"})
+    pieces = row(first, "t1")["pending_scope"]
+    state, rejected = update("t1", {"description": "wider scope", "pending_scope": pieces}, by=by)
+    assert rejected == []
+    assert row(state, "t1")["description"] == ""
+    assert row(state, "t1")["pending_scope"] == [*pieces, {"by": by, "text": "wider scope"}]
+
+
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
+def test_a_master_who_empties_the_held_list_has_the_new_description_held() -> None:
+    claim_in_pr()
+    update("t1", {"description": "first piece"}, by=ENGINEER)
+    state, rejected = update("t1", {"description": "new scope", "pending_scope": []}, by=MASTER)
+    assert rejected == []
+    assert row(state, "t1")["description"] == ""
+    assert row(state, "t1")["pending_scope"] == [{"by": MASTER, "text": "new scope"}]
+
+
 def send_held(entries: dict[str, dict[str, str]], by: str) -> dict[str, dict[str, str]]:
     op = {
         "op": "task_update",

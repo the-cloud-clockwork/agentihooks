@@ -61,6 +61,8 @@
     "tests/swarm/test_delivery_scope.py::test_only_an_open_pull_request_keeps_its_description_from_being_cleared",
     "tests/swarm/test_delivery_scope.py::test_only_the_swarm_a_master_and_a_slave_take_a_held_piece_out",
     "tests/swarm/test_held_scope_refused_check.py::test_the_registered_check_passes_on_the_installed_ledger",
-    "tests/swarm/test_held_scope_refused_check.py::test_the_check_fails_once_the_refusal_is_broken"
+    "tests/swarm/test_held_scope_refused_check.py::test_the_check_fails_once_the_refusal_is_broken",
+    "tests/swarm_ledger/test_task_pending_scope.py::test_a_new_description_beside_the_unchanged_held_list_is_held",
+    "tests/swarm_ledger/test_task_pending_scope.py::test_a_master_who_empties_the_held_list_has_the_new_description_held"
   ]
 }
