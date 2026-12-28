@@ -1,5 +1,7 @@
 import io
 import shutil
+import subprocess
+import sys
 import tarfile
 import threading
 import urllib.error
@@ -11,6 +13,8 @@ import pytest
 
 from scripts.stream_keeper import files
 from tests.joined_server import joined
+
+REPO = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture
@@ -168,6 +172,68 @@ def test_only_the_newest_copy_from_before_a_start_stays_once_every_stream_leads(
     files.prune(into)
 
     assert files.kept(into) == [into / "20261227T040200Z"]
+
+
+def settled(root: Path, name: str, meta: bytes) -> None:
+    stream = root / "jetstream" / "ACME" / "streams" / name
+    (stream / "msgs").mkdir(parents=True)
+    (stream / "msgs" / "1.blk").write_bytes(b"records")
+    (stream / "meta.inf").write_bytes(meta)
+
+
+def test_with_no_stream_named_every_stream_that_asks_for_more_than_one_copy_is_copied_and_an_unread_one_too(
+    tmp_path: Path,
+) -> None:
+    root, into = tmp_path / "store", tmp_path / "before"
+    settled(root, "KV_three", b'{"name":"KV_three","num_replicas":3}')
+    settled(root, "KV_one", b'{"name":"KV_one","num_replicas":1}')
+    settled(root, "KV_torn", b'{"name":"KV_to')
+
+    whole = files.keep(root, into, [], "20261228T080000Z")
+
+    assert whole == into / "20261228T080000Z"
+    assert sorted(one.name for one in (whole / "jetstream" / "ACME" / "streams").iterdir()) == ["KV_three", "KV_torn"]
+
+
+def test_a_start_that_finds_three_copies_from_before_makes_no_new_one_and_removes_none(tmp_path: Path) -> None:
+    into, names = tmp_path / "before", [("ACME", "KV_kept")]
+    root = store(tmp_path)
+    held = [files.keep(root, into, names, f"20261228T08000{second}Z") for second in range(3)]
+
+    assert files.keep(root, into, names, "20261228T080100Z") is None
+
+    assert files.kept(into) == held
+
+
+def test_a_copy_that_fails_in_its_middle_leaves_no_half_behind(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    into = tmp_path / "before"
+
+    def torn(source: Path, target: Path) -> None:
+        target.mkdir(parents=True)
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(shutil, "copytree", torn)
+
+    with pytest.raises(OSError, match="No space left"):
+        files.keep(store(tmp_path), into, [("ACME", "KV_kept")], "20261228T080000Z")
+
+    assert list(into.iterdir()) == []
+
+
+def test_the_step_before_a_server_s_start_ends_well_whether_it_copied_or_could_not(tmp_path: Path) -> None:
+    root, taken = tmp_path / "store", tmp_path / "taken"
+    settled(root, "KV_three", b'{"name":"KV_three","num_replicas":3}')
+    taken.write_text("a file where the folder of the copies should be")
+    step = [sys.executable, "-m", "scripts.stream_keeper.files", "keep", str(root)]
+
+    copied = subprocess.run([*step, str(tmp_path / "before")], capture_output=True, text=True, cwd=REPO, timeout=60)
+    refused = subprocess.run([*step, str(taken)], capture_output=True, text=True, cwd=REPO, timeout=60)
+
+    assert (copied.returncode, [one.name for one in files.kept(tmp_path / "before")]) == (
+        0,
+        [Path(copied.stdout.strip()).name],
+    )
+    assert refused.returncode == 0 and refused.stdout.startswith("no copy: ") and "taken" in refused.stdout
 
 
 @pytest.mark.parametrize(
