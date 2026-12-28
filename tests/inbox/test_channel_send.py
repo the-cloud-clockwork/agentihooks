@@ -19,7 +19,7 @@ from scripts.scheduler.slots import BroadcastSlot
 from tests.mcp_doubles import served
 from tests.store_double import StoreDouble
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
 PLAIN = "plain-session-id"
 NAMED = "named-session-id"
