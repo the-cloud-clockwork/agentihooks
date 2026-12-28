@@ -865,13 +865,15 @@ class InboxStore:
         return [json.loads(entry) for entry in self.redis.lrange(self.key("history", item_id), 0, -1)]
 
     def histories(self, item_ids: list[str]) -> dict[str, list[dict]]:
-        if not item_ids:
-            return {}
-        with self.redis.pipeline(transaction=False) as pipe:
-            for item_id in item_ids:
-                pipe.lrange(self.key("history", item_id), 0, -1)
-            rows = pipe.execute()
-        return {item_id: [json.loads(entry) for entry in row] for item_id, row in zip(item_ids, rows)}
+        found: dict[str, list[dict]] = {}
+        for start in range(0, len(item_ids), ROW_BATCH):
+            batch = item_ids[start : start + ROW_BATCH]
+            with self.redis.pipeline(transaction=False) as pipe:
+                for item_id in batch:
+                    pipe.lrange(self.key("history", item_id), 0, -1)
+                rows = pipe.execute()
+            found |= {item_id: [json.loads(entry) for entry in row] for item_id, row in zip(batch, rows)}
+        return found
 
     def keys_at(self, addresses: list[str]) -> tuple[list[str], dict[str, list[str]]]:
         """The keys of the given addresses, their items and their histories, their receipts journals, and those

@@ -586,6 +586,17 @@ class NameRegistry:
         found = self.names_state.get("name", name, self._legacy_name(name))
         return {"name": name, **found} if found else {}
 
+    def entries(self, names: list[str]) -> dict[str, dict[str, Any]]:
+        """``entry`` of each of ``names``, read together."""
+        if not names:
+            return {}
+        current = self.resolve_many(names)
+        rows = self.names_state.get_many("name", list(current.values()), self._legacy_names)
+        return {
+            name: {"name": held, **found} if found else {}
+            for (name, held), found in zip(current.items(), rows, strict=True)
+        }
+
     def note(self, name, **fields):
         name = self.resolve(name)
         self.names_state.amend(

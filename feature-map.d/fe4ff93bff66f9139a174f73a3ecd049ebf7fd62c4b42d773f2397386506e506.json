@@ -12,7 +12,8 @@
     "tests/inbox/test_exits_busy_seats.py::test_the_histories_of_many_messages_are_read_in_pages",
     "tests/inbox/test_exits_busy_seats.py::test_the_histories_of_many_seats_are_those_of_each_in_one_request",
     "tests/inbox/test_exits_busy_seats.py::test_the_entries_of_many_names_are_those_of_each",
-    "tests/inbox/test_exits_busy_seats.py::test_the_current_tasks_of_many_agents_are_those_of_each_at_its_seat_in_one_request"
+    "tests/inbox/test_exits_busy_seats.py::test_the_current_tasks_of_many_agents_are_those_of_each_at_its_seat_in_one_request",
+    "tests/inbox/test_exits_busy_seats.py::test_the_registered_check_fails_once_a_read_goes_seat_by_seat"
   ],
   "rules": []
 }

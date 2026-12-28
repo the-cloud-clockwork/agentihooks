@@ -116,6 +116,14 @@ def _stale(row: dict[str, Any], head: dict[str, Any], newest: dict[str, Any], li
     return row["generation"] < head["generation"] and row["name"] not in listed
 
 
+def _task_at(raw: str | None, seat: str) -> str | None:
+    """The task of an agent's stored row, None once the agent finished, ended, left or changed seat."""
+    if raw is None:
+        return None
+    agent = _record(json.loads(raw))
+    return None if agent.state in TERMINAL_STATES or (seat and agent.seat != seat) else agent.task
+
+
 class ExecutionRegistry:
     def __init__(self, store: RedisStore) -> None:
         self.store = store
@@ -246,11 +254,15 @@ class ExecutionRegistry:
     def current_task(self, slug: str, name: str, seat: str = "") -> str | None:
         """The task of the agent as its own row holds it now, None once it finished, ended, left or changed seat."""
         redis: Any = self.store.redis
-        raw = redis.hget(self.store.key(slug, "agents"), name)
-        if raw is None:
-            return None
-        agent = _record(json.loads(raw))
-        return None if agent.state in TERMINAL_STATES or (seat and agent.seat != seat) else agent.task
+        return _task_at(redis.hget(self.store.key(slug, "agents"), name), seat)
+
+    def current_tasks(self, slug: str, seats: dict[str, str]) -> dict[str, str | None]:
+        """``current_task`` of each agent at the seat it maps to, read together."""
+        if not seats:
+            return {}
+        redis: Any = self.store.redis
+        rows = redis.hmget(self.store.key(slug, "agents"), list(seats))
+        return {name: _task_at(raw, seat) for (name, seat), raw in zip(seats.items(), rows, strict=True)}
 
     def put(self, slug: str, agent: AgentRecord) -> None:
         managed = _has_identity(agent) or self.managed(slug, agent.name)

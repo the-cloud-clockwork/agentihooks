@@ -294,6 +294,16 @@ class SeatRegistry:
     def history(self, address):
         return [json.loads(entry) for entry in self.redis.lrange(f"{self.key(address)}:history", 0, -1)]
 
+    def histories(self, addresses: list[str]) -> dict[str, list[dict[str, Any]]]:
+        """``history`` of each of ``addresses``, read together."""
+        if not addresses:
+            return {}
+        with self.redis.pipeline(transaction=False) as pipe:
+            for address in addresses:
+                pipe.lrange(f"{self.key(address)}:history", 0, -1)
+            rows = pipe.execute()
+        return {address: [json.loads(entry) for entry in row] for address, row in zip(addresses, rows, strict=True)}
+
     def note(self, address, event, detail, at):
         """An event on the seat's history that leaves its occupant and generation unchanged."""
         seat = self.occupant(address)

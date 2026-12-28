@@ -5,10 +5,13 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks import exits_batched
 from scripts.hive import auth, scope
 from scripts.inbox import exits
 from scripts.inbox import store as inbox_store
+from scripts.inbox.seats import SeatRegistry
 from scripts.inbox.store import InboxStore
+from scripts.swarm.execution import ExecutionRegistry
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
@@ -205,3 +208,32 @@ def test_the_current_tasks_of_many_agents_are_those_of_each_at_its_seat_in_one_r
     assert found == {"working": "t1", "over": None, "moved": None, "absent": None}
     assert found == {name: registry.current_task("sw", name, seat) for name, seat in asked.items()}
     assert registry.current_tasks("sw", {}) == {}
+
+
+@pytest.mark.feature("exits-sweep-busy-seats")
+@pytest.mark.parametrize(
+    ("owner", "name"),
+    [
+        (InboxStore, "open_items_of"),
+        (InboxStore, "histories"),
+        (SeatRegistry, "histories"),
+        (ExecutionRegistry, "current_tasks"),
+    ],
+)
+def test_the_registered_check_fails_once_a_read_goes_seat_by_seat(
+    monkeypatch: pytest.MonkeyPatch, owner: type, name: str
+) -> None:
+    from scripts.swarm import fresh_proof
+
+    check, together = exits_batched.batched_reads, getattr(owner, name)
+    assert fresh_proof.CHECKS["exits-batched-reads"] is check
+    assert check()
+
+    def alone(self: object, *asked: Any) -> dict[str, Any]:
+        """Each of the last argument's keys in a read of its own."""
+        *before, keys = asked
+        ones = [{key: keys[key]} if isinstance(keys, dict) else [key] for key in keys]
+        return {key: found for one in ones for key, found in together(self, *before, one).items()}
+
+    monkeypatch.setattr(owner, name, alone)
+    assert not check()

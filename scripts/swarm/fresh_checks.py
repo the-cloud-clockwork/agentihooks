@@ -1140,66 +1140,6 @@ def reap_batched_reads() -> bool:
     return requests(8) == requests(1)
 
 
-def exits_batched_reads() -> bool:
-    """Whether an exits sweep over eight live agents, open mail at one seat, makes as many requests as over one."""
-    from dataclasses import replace
-
-    from scripts.hive import scope
-    from scripts.inbox import exits
-    from scripts.inbox.store import InboxStore
-    from scripts.swarm import name_state, naming
-    from scripts.swarm.store import RedisStore
-
-    def requests(count: int) -> int:
-        counted, names, bare = _counting_store(count)
-        agents = [
-            replace(agent, name=naming.build("engineer", "abc123", n + 1), seat=f"eng-{n}@probe")
-            for n, agent in enumerate(bare)
-        ]
-        holders = {agent.seat: agent.name for agent in agents}
-        client: Any = counted.redis
-        pipes: list[Any] = []
-
-        def answer(command: str, key: str) -> Any:
-            if command == "smembers":
-                return set[str]()
-            if command == "hgetall":
-                held = holders.get(key.rpartition(":")[2])
-                return {"occupant": held, "generation": "1"} if held else {}
-            return int(command == "zcard" and key.endswith(":open:eng-0@probe"))
-
-        def pipeline(**options: Any) -> Any:
-            pipe: Any = MagicMock()
-
-            def answers() -> list[Any]:
-                return [answer(command, args[0]) for command, args, _ in pipe.method_calls[:-1]]
-
-            pipe.__enter__.return_value = pipe
-            pipe.configure_mock(**{"execute.side_effect": answers})
-            pipes.append(pipe)
-            return pipe
-
-        def unlisted(key: str) -> set[str]:
-            return set()
-
-        client.configure_mock(
-            **{"pipeline.side_effect": pipeline, "smembers.side_effect": unlisted, "hget.return_value": None}
-        )
-        store: Any = RedisStore(client)
-        with (
-            patch.object(scope, "member", return_value="probe"),
-            patch.object(name_state, "shared_store", return_value=names),
-            patch.object(store, "agents", return_value=agents) as listed,
-        ):
-            cast(Any, exits).sweep(InboxStore(client), "probe", store, dict[str, Any])
-        asked = [args[0] for pipe in pipes for command, args, _ in pipe.method_calls if command == "hgetall"]
-        seats = [key for key in asked if key.rpartition(":")[2] in holders]
-        whole = len(seats) == count and len(asked) == count + 1
-        return len(client.mock_calls) + len(names.mock_calls) + listed.call_count if whole else -count
-
-    return requests(8) == requests(1)
-
-
 def codex_ended_rows() -> bool:
     """Whether a tick deletes the rows of ended Codex launches and keeps a running, an unknown and a listed one."""
     from dataclasses import asdict, replace
