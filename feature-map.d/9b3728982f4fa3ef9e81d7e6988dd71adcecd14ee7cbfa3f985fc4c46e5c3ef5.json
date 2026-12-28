@@ -1,0 +1,13 @@
+{
+  "id": "hub-readers-running-swarms",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-readers-running-swarms",
+  "behaviour": "A hub opens readers only for eligible swarms, retires only its readers of ended swarms, and restores reopened swarms without losing pending events or changing active and paused cursors. Streams, records and archive readers remain.",
+  "seam": "Hub startup selection, NatsBus merged discovery, JetStream consumer metadata and persisted acknowledgment checkpoints",
+  "tests": [
+    "tests/events/test_nats_hub_readers.py::test_a_hub_start_opens_running_readers_only_and_reopen_restores_them",
+    "tests/events/test_nats_hub_readers.py::test_ending_removes_only_hub_readers_and_restart_replays_pending_events",
+    "tests/events/test_nats_hub_readers.py::test_eligible_readers_keep_their_cursor_when_another_swarm_ends",
+    "tests/events/test_nats_hub_readers.py::test_generic_archive_access_still_reads_ended_streams"
+  ]
+}
