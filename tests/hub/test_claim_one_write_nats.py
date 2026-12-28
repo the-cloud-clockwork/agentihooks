@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from threading import Barrier, Event, local
 from traceback import extract_stack
 from types import SimpleNamespace
@@ -15,11 +16,11 @@ from typing import Any, cast
 import pytest
 
 from scripts.hive import admission as hive_admission
-from scripts.hive import lane_places, registry
+from scripts.hive import lane_places, pod_identity, registry
 from scripts.hub import admission
 from scripts.inbox import record_layout, records, store_calls
 from scripts.inbox.record_store import joined
-from scripts.swarm import admission_view, capacity, launch_check, offer_quota
+from scripts.swarm import admission_view, capacity, fencing, launch_check, offer_quota
 from scripts.swarm import store as swarm_store
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.events.nats_server import running
@@ -32,6 +33,7 @@ MOST_IN_A_ROW = 25
 MOST_FOR_ACCOUNTS = 14
 MOST_FOR_A_CLAIM = 6
 MOST_FOR_AN_EXECUTION = 4
+MOST_FOR_THE_PLACEMENT = 5
 _names = itertools.count()
 
 
@@ -148,6 +150,37 @@ def test_the_write_of_a_claim_asks_for_what_a_name_is_made_from_together(
     assert in_a_row["execution"] <= MOST_FOR_AN_EXECUTION, in_a_row
     assert first is not None and second is not None
     assert len({first["name"], second["name"]}) == 2
+
+
+@pytest.mark.feature("hub-claim-one-write")
+def test_the_first_checks_of_a_handed_off_task_ask_for_its_last_agent_together(
+    url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(record_layout, "INLINE_ITEMS", 0)
+    monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
+    monkeypatch.setenv(pod_identity.SETTING, "true")
+    with swarm(url) as rig:
+        store, now = rig.store, datetime.now(UTC)
+        fencing.migrate_records(store, SLUG, writers_upgraded=True)
+        for hive in ("hive-a", "hive-b"):
+            registry.beat(store.redis, hive, {"heartbeat_at": round(now.timestamp() * 1000)})
+        registry.join(store.redis, "hive-a", "pod-0", round(now.timestamp() * 1000))
+        hub = rig.hub()
+        first = hub.admit(SLUG, ask(member="pod-0"))
+        assert first is not None
+        store.put_handoff(SLUG, "t1", "carry on", envelope={"agent": first["name"], "time": now.isoformat()})
+        assert hub.reopen(SLUG, ask(member="pod-0")) is True
+        assert store.execution_registry.archive(SLUG) == 1
+        again = ask(hive="hive-b", generation=rig.rows["t1"]["claim_generation"])
+        hub._hold(SLUG, again, "no free seat")
+        store.redis.set(f"{registry.key('hive-b')}:sessions", json.dumps({"claude:one": 1}))
+        store.redis.forget()
+        capsys.readouterr()
+        second = hub.admit(SLUG, again)
+
+    found = re.search(r" placement=\d+/(\d+)/\d+", line := capsys.readouterr().out)
+    assert second is not None and second["hive"] == "hive-b"
+    assert found is not None and int(found[1]) <= MOST_FOR_THE_PLACEMENT, line
 
 
 @pytest.mark.feature("hub-claim-one-write")
