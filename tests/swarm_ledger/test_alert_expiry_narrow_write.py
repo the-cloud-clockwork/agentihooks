@@ -8,8 +8,10 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks.claim_write_rows import Counted
 from scripts.swarm_ledger import api_service, request_metrics
 from scripts.swarm_ledger.events.publishing import Publishing
+from scripts.swarm_ledger.repository import alert_write
 from scripts.swarm_ledger.repository.entry import Entry
 from scripts.swarm_ledger.repository.rows import encode
 from scripts.swarm_ledger.repository.sqlite import Missing, SQLiteLedgerRepository
@@ -138,6 +140,22 @@ def test_a_ledger_missing_a_part_the_whole_write_creates_takes_the_whole_write(
 def test_an_expiry_on_a_missing_ledger_names_it(tmp_path: Path) -> None:
     with pytest.raises(Missing, match="absent"):
         old(tmp_path).expire_alerts("absent")
+
+
+def fetched(folder: Path, tasks: int) -> int:
+    folder.mkdir()
+    aged(large(folder, tasks=tasks), LARGE)
+    repository: Any = SQLiteLedgerRepository(folder / "large.sqlite3")
+    with repository.connect() as connection, connection:
+        counted = Counted(connection)
+        assert alert_write.expire(repository, counted, LARGE) is True
+    assert len(closings(repository, LARGE)) == 1
+    return counted.fetched
+
+
+@pytest.mark.feature("ledger-alert-expiry-narrow-write")
+def test_an_expiry_fetches_no_more_rows_for_more_tasks(tmp_path: Path) -> None:
+    assert fetched(tmp_path / "many", 60) == fetched(tmp_path / "few", 2)
 
 
 @pytest.mark.feature("ledger-alert-expiry-narrow-write")
