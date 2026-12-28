@@ -122,8 +122,14 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[SimpleNames
 
 
 def _lose_hive(rig: SimpleNamespace) -> None:
-    """Let the root hive's presence expire, as a hub reading a stalled bus sees it."""
+    """Let the root hive's presence expire, as a hub reading a stalled bus sees it, and look until the next pass."""
+    from scripts.hub import reconciler
+
     rig.bus.state("hive-presence").create(HIVE, json.dumps({"expires_ms": 0}).encode())
+    rig.react.poll()
+    for _ in range(reconciler.INTERVAL_MS // reconciler.LOOK_MS):
+        rig.clock.return_value += reconciler.LOOK_MS
+        rig.react.poll()
 
 
 @contextmanager
@@ -194,7 +200,6 @@ def test_an_open_outage_holds_a_hub_agent_whose_hive_is_lost(rig: SimpleNamespac
     _open_outage(rig, kind)
     assert outage.open_records(SLUG) == []
     _lose_hive(rig)
-    rig.react.poll()
     _kept(rig)
 
 
@@ -227,7 +232,6 @@ def test_after_recovery_the_held_hub_agent_gets_the_resume_prompt(rig: SimpleNam
     runtime = _runtime(rig, nudged)
     _open_outage(rig, "redis")
     _lose_hive(rig)
-    rig.react.poll()
     with _on_tick(rig):
         resume.track_outages(SLUG, rig.store, runtime, {"task": dict(rig.row)}, NOW)
     _close_outages(rig, NOW + 1_000)
@@ -244,7 +248,6 @@ def test_once_no_outage_holds_it_the_exit_retires_and_reclaims(rig: SimpleNamesp
     _open_outage(rig, "ledger")
     _close_outages(rig, NOW - 500)
     _lose_hive(rig)
-    rig.react.poll()
     assert rig.store.agents(SLUG) == []
     assert (rig.row["state"], rig.row["claimed_by"]) == ("open", "")
     assert len(rig.returned) == 1
