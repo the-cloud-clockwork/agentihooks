@@ -8,6 +8,7 @@ import secrets
 import subprocess
 import sys
 import time
+import unicodedata
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -74,7 +75,8 @@ def root_name(node: ast.expr) -> str:
 def calls_in(source: str, path: Path) -> list[tuple[str, int, str, str]]:
     """The calls of one source into a module that starts children or holds the secret, by full name and function."""
     result: list[tuple[str, int, str, str]] = []
-    if not (NAMED_MODULE.search(source) and NAMED_CALL.search(source)):
+    text = unicodedata.normalize("NFKC", source)
+    if not (NAMED_MODULE.search(text) and NAMED_CALL.search(text)):
         return result
     tree = ast.parse(source)
     aliases = source_aliases(tree, ".".join(path.parent.parts))
@@ -135,6 +137,7 @@ def test_each_way_to_start_a_child_or_read_the_secret_is_found_and_a_source_with
         "from os import forkpty\nforkpty()\n": "os.forkpty",
         "from os import system as run\nrun('x')\n": "os.system",
         "import os as o\no.popen('x').read()\n": "os.popen",
+        "import \uff4f\uff53\n\uff4f\uff53.system('x')\n": "os.system",
         "from scripts.swarm_ledger import authority_context as a\na.secret()\n": SECRET_READER,
         "from .authority_context import secret as s\ns()\n": SECRET_READER,
         "from . import authority_context\nauthority_context.secret()\n": SECRET_READER,
