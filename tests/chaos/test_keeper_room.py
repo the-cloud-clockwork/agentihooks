@@ -1,7 +1,10 @@
 """What a repair needs of the keeper's memory, measured on real servers for two sizes of a stream of one record a
 key: the keeper's own lists and the one lone server it runs at a time. The slope is the need of every further key.
-The base the measure finds leaves out what the keeper's own process holds before a repair, which the trace does not
-see, and moves by some MiB from run to run, so the keeper's base may stand up to sixteen times above it.
+The base the measure finds leaves out what the keeper's own process holds before a repair and moves by some MiB from
+run to run, so the keeper's base may stand up to sixteen times above it.
+
+The repair runs in a process of its own and its need is the growth of the most that process held. Tracing every
+allocation found the same, 31 MiB against 30 to 35 for 40 thousand keys, and took 28 to 33 seconds against 5 to 6.
 
 The sizes are the smallest that show the slope: measured three times each on 28 December 2026, a larger size of 20
 thousand keys gave 1004 to 2687 bytes a key and one of 40 thousand 1334 to 1601, against the 900 to 1800 the tests
@@ -9,12 +12,9 @@ hold. The time grows with the keys the stream lacks and with the copies, so the 
 copies, which changes neither the lists the keeper holds nor how many lone servers run at once."""
 
 import asyncio
-import gc
-import json
 import multiprocessing
 import subprocess
-import time
-import tracemalloc
+from collections.abc import Mapping
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 from pathlib import Path
@@ -54,39 +54,60 @@ async def fill(url: str, keys: int, config: dict[str, Any] = CONFIG) -> None:
         await client.close()
 
 
-def most_resident(pid: int) -> int:
-    """The most memory the process has held, in bytes."""
-    for line in Path(f"/proc/{pid}/status").read_text().splitlines():
-        if line.startswith("VmHWM:"):
+def memory(process: int | str, what: str) -> int:
+    """What the system says the process holds, in bytes: `VmRSS` is what it holds now, `VmHWM` the most it has held."""
+    for line in Path(f"/proc/{process}/status").read_text().splitlines():
+        if line.startswith(f"{what}:"):
             return int(line.split()[1]) * 1024
     return 0
 
 
-async def repaired(keeper: Keeper, url: str, copies: dict[str, Path], keys: int, kept: watch.Stream) -> tuple[int, int]:
-    """Read the copies and write back the eighth the live stream lacks, as a repair does; the most memory the
-    keeper's own objects took and how many records it wrote. A stream with a history is written back from its newest copy,
-    with the newest record of every subject still held as in a repair."""
-    live = await nats.connect(url)
-    tracemalloc.start()
+async def repaired(keeper: Keeper, url: str, copies: dict[str, Path], keys: int, kept: watch.Stream) -> int:
+    """Read the copies and write back the eighth the live stream lacks, as a repair does; how many records it wrote. A
+    stream with a history is written back from its newest copy, with the newest record of every subject still held as
+    in a repair."""
+    live, floor = await nats.connect(url), mend.Floor(keys - keys // LACKS)
     try:
         wanted, _ = await keeper.read(kept, copies, service.Outcome(kept.name, "measured"))
         if kept.history:
             async with keeper.reading(kept, copies["nats-0"]) as reader:
-                mended = await keeper.written_back_history(
-                    live, reader, kept.name, mend.Floor(keys - keys // LACKS), True
-                )
-            written = mended.written if len(wanted) == keys else -1
-        else:
-            written = len(
-                (await keeper.written_back(live, kept, copies, wanted, mend.Floor(keys - keys // LACKS))).written
-            )
-        return tracemalloc.get_traced_memory()[1], written
+                mended = await keeper.written_back_history(live, reader, kept.name, floor, True)
+            return mended.written if len(wanted) == keys else -1
+        return len((await keeper.written_back(live, kept, copies, wanted, floor)).written)
     finally:
-        tracemalloc.stop()
         await live.close()
 
 
-def measured(tmp_path: Path, keys: int, monkeypatch: pytest.MonkeyPatch, kept: watch.Stream = KEPT) -> dict[str, int]:
+def apart(
+    kind: type[Keeper], held: service.Settings, url: str, copies: dict[str, Path], keys: int, kept: watch.Stream
+) -> dict[str, int]:
+    """One repair in the process this runs in, which does nothing else: what the process grew by at most, the most a
+    lone server held, how many of them ran at once and how many records were written."""
+    keeper, lone, peaks, at_once, start = kind(held), list[subprocess.Popen[bytes]](), [0], [0], subprocess.Popen
+    with pytest.MonkeyPatch.context() as patch:
+
+        def started(*command: Any, **options: Any) -> subprocess.Popen[bytes]:
+            process = start(*command, **options)
+            lone.append(process)
+            at_once[0] = max(at_once[0], sum(1 for one in lone if one.poll() is None))
+            end = process.terminate
+
+            def ended() -> None:
+                peaks.append(memory(process.pid, "VmHWM"))
+                end()
+
+            patch.setattr(process, "terminate", ended)
+            return process
+
+        patch.setattr(subprocess, "Popen", started)
+        before = memory("self", "VmRSS")
+        Path("/proc/self/clear_refs").write_text("5")
+        written = asyncio.run(repaired(keeper, url, copies, keys, kept))
+        grown = memory("self", "VmHWM") - before
+    return {"keys": keys, "python": grown, "lone": max(peaks), "at_once": at_once[0], "written": written}
+
+
+def measured(tmp_path: Path, keys: int, kept: watch.Stream = KEPT, kind: type[Keeper] = Keeper) -> dict[str, int]:
     store, config = tmp_path / f"store-{keys}", CONFIG | ({"max_msgs_per_subject": 64} if kept.history else {})
     with running(store, on_disk=True) as url:
         asyncio.run(fill(url, keys, config))
@@ -94,28 +115,11 @@ def measured(tmp_path: Path, keys: int, monkeypatch: pytest.MonkeyPatch, kept: w
         f"nats-{number}": alone.secure(store, tmp_path / f"copy-{keys}-{number}", "$G", STREAM)
         for number in range(COPIES)
     }
-    keeper = Keeper(replace(settings(tmp_path), binary=binary(), mends_history=kept.history))
-    lone, peaks, at_once, start = list[subprocess.Popen[bytes]](), list[int](), [0], subprocess.Popen
-
-    def started(*command: Any, **options: Any) -> subprocess.Popen[bytes]:
-        process = start(*command, **options)
-        lone.append(process)
-        at_once[0] = max(at_once[0], sum(1 for one in lone if one.poll() is None))
-        end = process.terminate
-
-        def ended() -> None:
-            peaks.append(most_resident(process.pid))
-            end()
-
-        monkeypatch.setattr(process, "terminate", ended)
-        return process
-
+    held = replace(settings(tmp_path), binary=binary(), mends_history=kept.history)
     with running(tmp_path / f"live-{keys}", on_disk=True) as url:
         asyncio.run(fill(url, keys - keys // LACKS, config))
-        with monkeypatch.context() as patch:
-            patch.setattr(subprocess, "Popen", started)
-            python, written = asyncio.run(repaired(keeper, url, copies, keys, kept))
-    return {"keys": keys, "python": python, "lone": max(peaks), "at_once": at_once[0], "written": written}
+        with ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn")) as own:
+            return own.submit(apart, kind, held, url, copies, keys, kept).result()
 
 
 def slope(small: dict[str, int], large: dict[str, int]) -> tuple[float, float, str]:
@@ -129,9 +133,9 @@ def slope(small: dict[str, int], large: dict[str, int]) -> tuple[float, float, s
 @pytest.mark.timeout(240)
 @pytest.mark.feature("keeper-repairs-within-its-memory")
 def test_a_repair_needs_no_more_memory_for_every_key_than_the_keeper_counts_and_runs_one_lone_server_at_a_time(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
-    small, large = (measured(tmp_path, keys, monkeypatch) for keys in SIZES)
+    small, large = (measured(tmp_path, keys) for keys in SIZES)
     per_key, base, said = slope(small, large)
 
     assert (small["at_once"], large["at_once"]) == (1, 1), said
@@ -145,10 +149,10 @@ def test_a_repair_needs_no_more_memory_for_every_key_than_the_keeper_counts_and_
 @pytest.mark.timeout(240)
 @pytest.mark.feature("keeper-repairs-within-its-memory")
 def test_a_repair_of_a_stream_with_a_history_needs_no_more_memory_for_every_record_than_the_keeper_counts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     """Every record is the only one of its key: the most a record of a stream with a history can need."""
-    small, large = (measured(tmp_path, records, monkeypatch, replace(KEPT, history=True)) for records in SIZES)
+    small, large = (measured(tmp_path, records, replace(KEPT, history=True)) for records in SIZES)
     per_record, base, said = slope(small, large)
 
     assert (small["at_once"], large["at_once"]) == (1, 1), said
@@ -158,83 +162,20 @@ def test_a_repair_of_a_stream_with_a_history_needs_no_more_memory_for_every_reco
     assert per_record >= service.ROOM_PER_RECORD / 2, said
 
 
-def resident(name: str) -> int:
-    for line in Path("/proc/self/status").read_text().splitlines():
-        if line.startswith(f"{name}:"):
-            return int(line.split()[1]) * 1024
-    return 0
+class Heavier(Keeper):
+    """A keeper that holds, beside its lists, as many bytes for every key as the keeper counts for the whole repair."""
+
+    async def read(
+        self, stream: watch.Stream, copies: Mapping[str, Path], outcome: service.Outcome
+    ) -> tuple[dict[str, tuple[int, str]], mend.Record | None]:
+        wanted, gate = await super().read(stream, copies, outcome)
+        self.more = [b"x" * service.ROOM_PER_KEY for _ in wanted]
+        return wanted, gate
 
 
-async def bare(keeper: Keeper, url: str, copies: dict[str, Path], keys: int, kept: watch.Stream) -> int:
-    live = await nats.connect(url)
-    floor = mend.Floor(keys - keys // LACKS)
-    try:
-        wanted, _ = await keeper.read(kept, copies, service.Outcome(kept.name, "measured"))
-        if kept.history:
-            async with keeper.reading(kept, copies["nats-0"]) as reader:
-                return (await keeper.written_back_history(live, reader, kept.name, floor, True)).written
-        return len((await keeper.written_back(live, kept, copies, wanted, floor)).written)
-    finally:
-        await live.close()
+@pytest.mark.feature("keeper-repairs-within-its-memory")
+def test_the_measure_sees_a_keeper_that_holds_more_for_every_key_than_it_counts(tmp_path: Path) -> None:
+    """The keeper's own part alone, since the lone server needs more a key at small sizes than at large ones."""
+    small, large = (measured(tmp_path, keys, kind=Heavier) for keys in (2_000, 10_000))
 
-
-def timed(how: str, held: service.Settings, url: str, copies: dict[str, Path], keys: int, kept: watch.Stream) -> Any:
-    keeper, lone, peaks, start = Keeper(held), list[subprocess.Popen[bytes]](), list[int](), subprocess.Popen
-
-    def started(*command: Any, **options: Any) -> subprocess.Popen[bytes]:
-        process = start(*command, **options)
-        lone.append(process)
-        end = process.terminate
-
-        def ended() -> None:
-            peaks.append(most_resident(process.pid))
-            end()
-
-        process.terminate = ended
-        return process
-
-    subprocess.Popen = started
-    try:
-        gc.collect()
-        before, reset = resident("VmRSS"), True
-        try:
-            Path("/proc/self/clear_refs").write_text("5")
-        except OSError:
-            reset = False
-        began = time.monotonic()
-        if how == "traced":
-            python, written = asyncio.run(repaired(keeper, url, copies, keys, kept))
-        else:
-            written = asyncio.run(bare(keeper, url, copies, keys, kept))
-            python = resident("VmHWM") - before
-        seconds = round(time.monotonic() - began, 1)
-    finally:
-        subprocess.Popen = start
-    return {"how": how, "keys": keys, "python": python, "lone": max(peaks), "s": seconds, "n": written, "reset": reset}
-
-
-@pytest.mark.timeout(800)
-@pytest.mark.parametrize("history", [False, True])
-def test_measure_only_never_lands(tmp_path: Path, history: bool) -> None:
-    kept, found = replace(KEPT, history=history), list[Any]()
-    for keys in SIZES:
-        store, config = tmp_path / f"store-{keys}", CONFIG | ({"max_msgs_per_subject": 64} if history else {})
-        with running(store, on_disk=True) as url:
-            asyncio.run(fill(url, keys, config))
-        held = replace(settings(tmp_path), binary=binary(), mends_history=history)
-        for number, how in enumerate(("traced", "plain", "apart", "apart", "apart")):
-            copies = {
-                f"nats-{one}": alone.secure(store, tmp_path / f"copy-{keys}-{number}-{one}", "$G", STREAM)
-                for one in range(COPIES)
-            }
-            with running(tmp_path / f"live-{keys}-{number}", on_disk=True) as url:
-                asyncio.run(fill(url, keys - keys // LACKS, config))
-                if how == "apart":
-                    began = time.monotonic()
-                    with ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn")) as pool:
-                        one = pool.submit(timed, how, held, url, copies, keys, kept).result()
-                    one["whole"] = round(time.monotonic() - began, 1)
-                else:
-                    one = timed(how, held, url, copies, keys, kept)
-            found.append(one)
-    pytest.fail("MEASURED " + json.dumps(found))
+    assert large["python"] - small["python"] > service.ROOM_PER_KEY * (large["keys"] - small["keys"]), (small, large)
