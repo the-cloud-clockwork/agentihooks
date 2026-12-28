@@ -221,8 +221,7 @@ def holding_test_packages() -> set[str]:
         name: {
             source
             for key, value in list(vars(module).items())
-            if (source := refers(value)) != f"{name}.{key}"
-            and not (key in {"_mutmut_mutated", "MutantDict"} and source == "mutmut.mutation.trampoline")
+            if (source := refers(value)) != f"{name}.{key}" and not key.startswith(("_mutmut_", "MutantDict"))
         }
         for name, module in ours.items()
     }
@@ -238,12 +237,14 @@ def holding_test_packages() -> set[str]:
 
 @contextmanager
 def without_test_packages() -> Generator[None]:
-    """Hide test packages with their consumers, lending tick registrations only while their provider modules stay loaded."""
+    """Hide test packages with their consumers, lending tick registrations only while their provider modules stay loaded.
+    The copy a mutation run tests keeps mutmut, which the header of every changed file loads."""
+    hidden = TEST_PACKAGES - {"mutmut"} if ROOT.name == "mutants" else TEST_PACKAGES
     tick_registry.steps()
     aside = {name: name.rpartition(".") for name in holding_test_packages()}
     spaces = {parent: vars(sys.modules[parent]) for parent, _, _ in aside.values()}
     kept = {parent: dict(space) for parent, space in spaces.items()}
-    packages = {name for name in sys.modules if name.partition(".")[0] in TEST_PACKAGES} | TEST_PACKAGES
+    packages = {name for name in sys.modules if name.partition(".")[0] in hidden} | hidden
     registry = tick_registry.Registry()
     for module in tick_registry.registry._providers:
         registry.require(module)
