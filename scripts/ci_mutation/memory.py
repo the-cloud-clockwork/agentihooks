@@ -3,7 +3,7 @@ import resource
 import sys
 from collections.abc import Callable
 from types import TracebackType
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -22,7 +22,7 @@ def is_memory_error(error: BaseException) -> bool:
             return True
         pending.extend(part for part in (current.__cause__, current.__context__) if part is not None)
         if isinstance(current, BaseExceptionGroup):
-            pending.extend(current.exceptions)
+            pending.extend(cast(BaseExceptionGroup[BaseException], current).exceptions)
     return False
 
 
