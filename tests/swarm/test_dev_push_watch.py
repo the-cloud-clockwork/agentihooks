@@ -406,11 +406,49 @@ def test_a_test_no_green_round_ran_is_looked_for_in_a_few_rounds_only(ranged: Sw
 
 
 @pytest.mark.feature("dev-push-red-round-tells-its-landers")
-def test_a_cancelled_round_alone_tells_nobody(ranged: Swarm) -> None:
+@pytest.mark.parametrize("status", ["queued", "in_progress"])
+def test_a_cancelled_round_behind_a_newer_one_tells_nobody(ranged: Swarm, status: str) -> None:
     ranged.github.round(900, {})
     seat = ranged.lander("a", "t-one")
     ranged.github.round(901, {7: PAGE_LOG}, conclusion="cancelled")
-    assert ranged.refresh() == [] and ranged.mail(seat) == []
+    ranged.github.round(902, {}, status=status)
+    assert _passes(ranged) == [] and ranged.mail(seat) == []
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_a_failure_of_the_newest_round_is_told_once_though_the_round_was_cancelled(ranged: Swarm) -> None:
+    ranged.github.round(900, {})
+    seat = ranged.lander("a", "t-one")
+    ranged.github.round(901, {7: PAGE_LOG}, conclusion="cancelled")
+    _passes(ranged)
+    (text,) = ranged.mail(seat)
+    assert TEST_ERROR in text and URL.format(901) in text and ranged.github.started == []
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_a_cancelled_round_that_starts_again_is_read_to_its_end(swarm: Swarm) -> None:
+    seat = swarm.lander("a", "t-one")
+    swarm.github.round(901, {}, conclusion="cancelled")
+    assert _passes(swarm) == []
+    swarm.github.runs[-1] |= {"conclusion": "failure", "run_attempt": 2}
+    swarm.github.failed[901] = [{"id": 8, "name": "short / job 8 / execute_job"}]
+    swarm.github.logs[8] = TEST_LOG
+    _passes(swarm)
+    (text,) = swarm.mail(seat)
+    assert TEST_ERROR in text
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_a_cancelled_round_repairs_no_error_the_round_before_held(swarm: Swarm) -> None:
+    seat = swarm.lander("a", "t-one")
+    swarm.github.round(900, {7: TYPE_LOG})
+    _passes(swarm)
+    swarm.github.round(901, {8: TEST_LOG}, conclusion="cancelled")
+    _passes(swarm)
+    swarm.github.round(902, {9: TYPE_LOG})
+    _passes(swarm)
+    texts = swarm.mail(seat)
+    assert len(texts) == 2 and sum(TYPE_ERROR in text for text in texts) == 1
 
 
 @pytest.mark.feature("dev-push-red-round-tells-its-landers")
