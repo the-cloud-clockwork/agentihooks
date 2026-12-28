@@ -228,10 +228,11 @@ def hook_state(services: Services, slug: str, state: Doc) -> Doc:
     since = min([meta["rev"], *(rev for slugs in held.values() for rev in slugs.get(slug, []))])
     events: list[Doc] = meta["events"]
     alerts: list[Doc] = state["alerts"]
+    relays: Callable[[Doc], bool] = ports.swarm().operator_mail.relays
     named = {
         "/".join(event["target"].split("/")[:2])
         for event in events
-        if since <= event["rev"] and event.get("by") == "operator" and event["target"].startswith("tasks/")
+        if since <= event["rev"] and event["target"].startswith("tasks/") and relays(event)
     } | {
         alert["item"]
         for alert in alerts

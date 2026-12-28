@@ -9253,6 +9253,12 @@ make that visible.
   of one, and the read of one target names its own paged read. A ledger server on a release older than the paged read
   answers it `404 resource_missing`. The swarm's Doctor fix phase is read from the swarm store; without one the read
   uses no fix phase.
+- **Comments of one task.** `agentihooks ledger --slug <id> get tasks/<task>/comments` (ledger API
+  `GET /api/v1/ledgers/<id>/tasks/<task>/comments`) prints the newest comments of a task as JSON, newest last, each
+  with its writer in `by` and its time in `at`, in UTC. It prints 20, or as many as `--limit N` names, and says on
+  standard error when it left older ones out; deleted comments are not printed. The ledger API itself answers the
+  thread oldest first in pages of at most 100 with times in milliseconds. The read of the task alone,
+  `get tasks/<task>`, holds only `comments_count`.
 - **One orders read.** `agentihooks api --slug <id> get orders` (ledger API `GET /api/v1/ledgers/<id>/orders`) lists
   every phase or task that carries the operator's order and is neither done nor out of scope, oldest order first:
   `item`, `title`, `by`, `at`, his `quote` or the `request` entry id, `claimable`, `busy` (the count claimed or in a
@@ -9705,6 +9711,11 @@ A chat line sent To swarm (`@swarm`) is one item for every live agent, master in
 images; the page shows it once, marked as sent to the whole swarm. Only the master's item is work it must answer;
 every other agent's copy is information only and asks for no reply. With no live master the item waits at the
 master seat for the next one, and the tick tells the page chat that the master is down.
+A comment of a live master seat, or of the live slave of one, on a claimed task reaches the inbox the same way: one
+item for the live agent that holds the task, under the writer's name and with the whole text, also when it amends the
+writer's last comment. An answer goes back to that writer and is not posted on the page. Nothing is sent when the
+writer holds the task, nobody live holds it, the writer's seat is not live, the comment answers the operator or is a
+notice, or the release of held scope already sends the text. Comments of every other agent send nothing.
 A stopped swarm whose master seat holds a pending item is paused, so the tick starts its master and no engineer.
 The ledger hook, the ledger watch and the inbox share one seen mark per agent and write. Stable item ids keep
 relay retries from creating a second item; an unconfirmed delivery may still be shown again through another

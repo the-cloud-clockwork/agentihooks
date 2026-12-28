@@ -339,14 +339,14 @@ def refresh_quota(slug: str) -> tuple[dict[str, Any] | None, str]:
 
 
 def relay_to_inbox(slug: str, state: dict[str, Any]) -> list[Any]:
-    """Operator writes since the oldest revision not yet relayed become inbox items for the swarm on this ledger."""
+    """Operator writes and masters' task comments since the oldest revision not yet relayed become inbox items for the
+    swarm on this ledger."""
     meta = state["_meta"]
     since = unrelayed_since(RELAY, slug, meta["rev"])
     if since <= meta.get("events_trimmed", -1):
         since = record_trimmed(slug, since, meta["events_trimmed"])
-    events = [
-        e for e in meta.get("events", []) if since <= e.get("rev", -1) <= meta["rev"] and e.get("by") == "operator"
-    ]
+    relays: Callable[[dict[str, Any]], bool] = ports.swarm().operator_mail.relays
+    events = [e for e in meta.get("events", []) if since <= e.get("rev", -1) <= meta["rev"] and relays(e)]
     if not events:
         relayed(RELAY, slug, since, meta["rev"])
         return []
@@ -359,7 +359,8 @@ def relay_to_inbox(slug: str, state: dict[str, Any]) -> list[Any]:
         store: Any = swarm.store.RedisStore(inbox.redis)
         sent: list[Any] = swarm.operator_mail.relay(inbox, store, slug, state, events, cast(Any, watch_ledger).line)
         addresses = [swarm.masters.lead_of(slug, []), *swarm.masters.held(store.redis, slug, store.agents(slug))]
-        cast(Any, chat_receipts).post(server.repository, inbox, slug, events, addresses)
+        his = [e for e in events if e.get("by") == "operator"]
+        cast(Any, chat_receipts).post(server.repository, inbox, slug, his, addresses)
     except Exception as exc:
         sys.stderr.write(f"inbox relay for {slug}: {exc}\n")
         unrelayed_on(RELAY, slug, meta["rev"])

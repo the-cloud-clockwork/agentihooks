@@ -14,6 +14,7 @@ import urllib.error
 import urllib.request
 import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -53,6 +54,8 @@ Usage: ledger.py --slug SLUG --as NAME <command> [args]
                                       masters never run it, it slows every write
   get ITEM                            print one item through the ledger API: tasks/<id>, phases/<id>, followups/<id>
                                       or priorities/<id> (no --as needed)
+  get tasks/<id>/comments [--limit N]
+                                      print the newest comments of a task, newest last, with writer and time
   tasks [--state S] [--lane L] [--text T]
                                       list open tasks, one line each, by state, lane or title text (no --as needed)
   priority add ITEM TEXT              operator and swarm only, at most 20 words; agents are refused; ITEM may
@@ -152,13 +155,17 @@ SHOW_JSON = functools.partial(json.dumps, indent=1, ensure_ascii=False)
 ITEM_ID = "[A-Za-z0-9][A-Za-z0-9._-]*"
 FOCUS_TARGET = f"(?:(?:plans|phases|slices|tasks)/{ITEM_ID}|(?:lane|kind):{ITEM_ID})"
 FOCUS_TASKS = re.compile(f"focus/{FOCUS_TARGET}/tasks")
+TASK_COMMENTS = re.compile(f"tasks/{ITEM_ID}/comments")
 LEDGER_ITEM = re.compile(
-    f"tasks|freezes|focus|orders|(?:tasks|phases|followups|priorities)/{ITEM_ID}|focus/{FOCUS_TARGET}(?:/tasks)?"
+    f"tasks|freezes|focus|orders|(?:tasks|phases|followups|priorities)/{ITEM_ID}|{TASK_COMMENTS.pattern}"
+    f"|focus/{FOCUS_TARGET}(?:/tasks)?"
 )
 ITEM_FORMS = (
-    "tasks/<id>, phases/<id>, followups/<id>, priorities/<id>, focus/<target>, focus/<target>/tasks, "
-    "tasks, freezes, focus or orders"
+    "tasks/<id>, tasks/<id>/comments, phases/<id>, followups/<id>, priorities/<id>, focus/<target>, "
+    "focus/<target>/tasks, tasks, freezes, focus or orders"
 )
+COMMENTS_SHOWN = 20
+COMMENT_TIMES = ("at", "edited_at")
 OBJECT_FORMS = {
     "proof": (ledger_kinds.PROOF_KEYS, "proof.evidence=E proof.output=O"),
     "contract": (
@@ -460,8 +467,32 @@ def cmd_tree(args):
 
 
 def cmd_get(args: argparse.Namespace) -> None:
+    if TASK_COMMENTS.fullmatch(args.item):
+        return print_comments(args.slug, args.item, args.limit or COMMENTS_SHOWN)
+    if args.limit:
+        sys.exit(f"--limit counts comments: use it with tasks/<id>/comments, not {args.item}")
     listed = "/" not in args.item or bool(FOCUS_TASKS.fullmatch(args.item))
     print(SHOW_JSON(resource(args.slug, args.item, collection=listed)))
+
+
+def newest_comments(rows: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    """The last limit comments of a thread stored oldest first, each time as UTC text."""
+    return [
+        {key: _utc(value) if key in COMMENT_TIMES else value for key, value in row.items() if key != "revision"}
+        for row in rows[-limit:]
+    ]
+
+
+def _utc(at_ms: int) -> str:
+    return datetime.fromtimestamp(at_ms // 1000, UTC).isoformat()
+
+
+def print_comments(slug: str, item: str, limit: int) -> None:
+    rows = cast(list[dict[str, Any]], resource(slug, item, collection=True))
+    live = [row for row in rows if not row.get("deleted")]
+    print(SHOW_JSON(newest_comments(live, limit)))
+    if len(live) > limit:
+        print(f"the newest {limit} of {len(live)} comments; --limit N prints more", file=sys.stderr)
 
 
 def cmd_tasks(args):
@@ -910,6 +941,12 @@ def _ledger_item(value: str) -> str:
     return value
 
 
+def _count(value: str) -> int:
+    if not value.isdecimal() or int(value) < 1:
+        raise argparse.ArgumentTypeError("a limit is a whole number from 1")
+    return int(value)
+
+
 def cmd_time_left(args):
     send(args, "set", path="time_left_minutes", value=args.minutes)
     print(json.dumps({"time_left_minutes": args.minutes}))
@@ -1241,13 +1278,19 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("tree", help="print a plan, phase, slice or task and everything under it, with states").add_argument(
         "node", nargs="?", help="plans/<id>, phases/<id>, slices/<id> or tasks/<id>; default the whole ledger"
     )
-    sub.add_parser(
+    got = sub.add_parser(
         "get",
         help=(
-            "print one task, phase, follow up, priority or focus target, the tasks of a focus target, "
-            "or every task, freeze or focus, through the ledger API"
+            "print one task, phase, follow up, priority or focus target, the comments of a task, "
+            "the tasks of a focus target, or every task, freeze or focus, through the ledger API"
         ),
-    ).add_argument("item", type=_ledger_item, help=ITEM_FORMS)
+    )
+    got.add_argument("item", type=_ledger_item, help=ITEM_FORMS)
+    got.add_argument(
+        "--limit",
+        type=_count,
+        help=f"how many of the newest comments of tasks/<id>/comments to print, {COMMENTS_SHOWN} without it",
+    )
     tasks = sub.add_parser("tasks", help="list open tasks, one line each, filtered by state, lane or title text")
     for flag in ("--state", "--lane", "--text"):
         tasks.add_argument(flag)

@@ -114,4 +114,4 @@ def flush_pending_comments(task: dict[str, Any], fields: dict[str, Any], ctx: Sc
             continue
         thread.append({"id": entry_id, **entry, "at": ctx.at})
         details = {key: value for key, value in entry.items() if key != "by"}
-        ctx.record(entry["by"], "comment added", target, id=entry_id, **details)
+        ctx.record(entry["by"], "comment added", target, id=entry_id, **details, released=True)
