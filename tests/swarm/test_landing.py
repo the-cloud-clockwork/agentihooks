@@ -422,6 +422,23 @@ def test_the_command_lands_the_worktree_of_the_agents_task_while_the_agent_holds
         assert landing.land("sw", agent, repo, ledger)["head"] == bench.dev() != dev
 
 
+@pytest.mark.feature("landing-current-branch-proof")
+def test_a_refused_landing_preserves_the_tasks_owned_branch(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> None:
+    held = {"id": "t1", "claimed_by": "engineer@test", "state": "claimed", "branch": "engineer-test"}
+    saved = dict(held)
+    ledger: Any = SimpleNamespace(task=lambda slug, task_id: dict(held))
+    monkeypatch.setattr(publish, "gate_python", lambda primary: sys.executable)
+    monkeypatch.setattr(landing, "_check", lambda *args: (_ for _ in ()).throw(SwarmError("proof is red")))
+    monkeypatch.chdir(bench.root)
+    before = bench.dev()
+
+    with pytest.raises(SwarmError, match="proof is red"):
+        landing.land("sw", AgentRecord("engineer@test", "eng", "t1"), str(bench.root.parent / "first"), ledger)
+
+    assert held == saved
+    assert bench.dev() == before
+
+
 @pytest.mark.feature("one-landing-step")
 @pytest.mark.parametrize("lost", [False, True])
 def test_an_expert_lands_its_own_worktree_with_no_task_while_it_holds_its_seat(

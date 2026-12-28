@@ -1,0 +1,11 @@
+{
+  "id": "landing-current-branch-proof",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-land-reads-current-branch",
+  "behaviour": "Landing reads fresh proofs of the current branch and exact committed head even when dispatched on a generated ref. Missing, red, running and older tree proofs remain refused. A newer relevant red proof wins over an older recovered green. Changelog upstream naming and task branch ownership remain unchanged.",
+  "seam": "scripts.ci_prepush.run with branch filtered GitHub answers and scripts.swarm.landing.land refusal",
+  "tests": [
+    "tests/test_landing_branch_proof.py",
+    "tests/swarm/test_landing.py::test_a_refused_landing_preserves_the_tasks_owned_branch"
+  ]
+}
