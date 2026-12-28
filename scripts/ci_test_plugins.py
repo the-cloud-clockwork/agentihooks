@@ -18,11 +18,17 @@ def plugin_args(workflow: Path) -> list[str]:
     plugins = re.findall(r"(?:^|\s)-p\s+(no:[\w.-]+)(?=\s|$)", lines[0])
     if not plugins:
         raise ValueError("the full pytest command has no plugin exclusions")
-    return [token for plugin in plugins for token in ("-p", plugin)]
+    options = [token for plugin in plugins for token in ("-p", plugin)]
+    for name in ("timeout", "timeout-method"):
+        values = re.findall(rf"(?:^|\s)(--{name}=\S+)(?=\s|$)", lines[0])
+        if len(values) != 1:
+            raise ValueError(f"expected one --{name} option in the full pytest command")
+        options.extend(values)
+    return options
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Read plugin exclusions from the full Tests command.")
+    parser = argparse.ArgumentParser(description="Read plugin exclusions and timeout policy from the full Tests command.")
     parser.add_argument(
         "workflow", nargs="?", type=Path, default=Path(__file__).resolve().parents[1] / ".github/workflows/test.yml"
     )
