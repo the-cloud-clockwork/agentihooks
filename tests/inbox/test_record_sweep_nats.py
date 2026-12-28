@@ -120,7 +120,8 @@ def test_a_sweep_finishes_when_grouped_head_reads_do_not_answer(
 ) -> None:
     leave_parts(records, "first", "second")
     client = StoreClient(lambda: records)
-    client.hset("live", mapping={"held": "now"})
+    live = {f"f{number}": "now" for number in range(500)}
+    client.hset("live", mapping=live)
     answer = records._answer
 
     async def grouped(subjects: list[str], **start: int) -> tuple[dict[str, nats_batch.Last], int, int]:
@@ -130,8 +131,8 @@ def test_a_sweep_finishes_when_grouped_head_reads_do_not_answer(
 
     monkeypatch.setattr(records, "_answer", grouped)
     sweep_from_the_start(records)
-    assert client.hgetall("live") == {"held": "now"}
-    assert len(records.under(PARTS)) == 1
+    assert client.hgetall("live") == live
+    assert len(records.under(PARTS)) == len(live)
 
 
 @pytest.mark.feature("swarm-record-sweep")
