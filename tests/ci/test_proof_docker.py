@@ -40,21 +40,25 @@ def selections(tmp_path: Path) -> Path:
         (["tests/"], ["tests/test_marked.py", "tests/test_mixed.py"]),
     ],
 )
+@pytest.mark.feature("focused-tests-refuse-docker-before-install")
 def test_only_marked_selections_need_the_docker_proof(
     selections: Path, requested: list[str], expected: list[str]
 ) -> None:
     assert proof.docker_tests(selections, requested) == expected
 
 
+@pytest.mark.feature("focused-tests-refuse-docker-before-install")
 def test_marks_in_strings_do_not_require_docker(selections: Path) -> None:
     (selections / "tests/test_text.py").write_text('text = "pytestmark = pytest.mark.docker"\n')
     assert proof.docker_tests(selections, ["tests/test_text.py"]) == []
 
 
+@pytest.mark.feature("focused-tests-refuse-docker-before-install")
 def test_mutation_and_focused_proofs_share_mark_reading(selections: Path) -> None:
     assert browser.needs_docker(selections, ["tests/test_marked.py"])
 
 
+@pytest.mark.feature("focused-tests-refuse-docker-before-install")
 def test_refusal_names_only_docker_tests_and_prints_a_ready_command(
     selections: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -81,6 +85,7 @@ def test_refusal_names_only_docker_tests_and_prints_a_ready_command(
     ]
 
 
+@pytest.mark.feature("focused-tests-refuse-docker-before-install")
 def test_plain_tests_pass_the_docker_check(
     selections: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -90,6 +95,7 @@ def test_plain_tests_pass_the_docker_check(
     assert capsys.readouterr().out == ""
 
 
+@pytest.mark.feature("focused-tests-refuse-docker-before-install")
 def test_plan_refuses_before_reading_durations_or_writing_a_matrix(
     selections: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -103,6 +109,7 @@ def test_plan_refuses_before_reading_durations_or_writing_a_matrix(
 
 
 @pytest.mark.parametrize("kind", ["tests-docker", "coverage-loss", ""])
+@pytest.mark.feature("focused-tests-refuse-docker-before-install")
 def test_other_plans_keep_docker_tests(selections: Path, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
     monkeypatch.chdir(selections)
     monkeypatch.setenv("TEST_PATHS", "tests/test_marked.py")
@@ -116,6 +123,7 @@ def test_other_plans_keep_docker_tests(selections: Path, monkeypatch: pytest.Mon
     assert "tests/test_marked.py" in output.read_text()
 
 
+@pytest.mark.feature("focused-tests-refuse-docker-before-install")
 def test_focused_refusal_precedes_install_and_only_gates_the_tests_proof() -> None:
     action = yaml.safe_load((ROOT / ".github/jobs/proofs/focused-tests/action.yml").read_text())
     steps = action["runs"]["steps"]
