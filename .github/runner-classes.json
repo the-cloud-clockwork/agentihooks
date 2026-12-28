@@ -147,6 +147,5 @@
   "tick-equivalence.yml/tick-equivalence": "batch",
   "vm-release.yml/raise": "light",
   "writer-lock.yml/inputs": "light",
-  "writer-lock.yml/lab-sandbox": "hosted",
   "writer-lock.yml/scenario": "standard"
 }
