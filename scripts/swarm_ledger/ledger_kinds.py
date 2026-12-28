@@ -108,7 +108,7 @@ def refuted(task: dict[str, Any]) -> bool:
     return bool(str((task.get("proof") or {}).get(REFUTED, "")).strip())
 
 
-def unmet(task):
+def unmet(task: dict[str, Any]) -> list[str]:
     """The proof fields a task still lacks before it may be marked done; empty when its contract is met."""
     proof = task.get("proof") or {}
     if kind(task) == "troubleshoot" and refuted(task):
