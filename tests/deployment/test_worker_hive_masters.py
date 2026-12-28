@@ -147,7 +147,17 @@ def test_masters_adds_an_isolated_unprivileged_container_and_keeps_worker_resour
         memory = masters["resources"][side]["memory"]
         assert re.fullmatch(r"[0-9]+Mi", memory)
         assert int(memory[:-2]) >= 100 + 1700 // members
-    assert len([document for document in docs if document["kind"] in {"Deployment", "StatefulSet"}]) == 1
+    assert (
+        len(
+            [
+                document
+                for document in docs
+                if document["kind"] in {"Deployment", "StatefulSet"}
+                and document["metadata"]["labels"].get("app.kubernetes.io/component") == "worker-hive"
+            ]
+        )
+        == 1
+    )
     if members == 2:
         budget = next(document for document in docs if document["kind"] == "PodDisruptionBudget")
         assert budget["spec"]["minAvailable"] == 1

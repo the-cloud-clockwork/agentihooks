@@ -93,6 +93,7 @@ folders() {
 }
 
 moving=(--set workers.firstMember=1 --set workers.keepDeployment=true)
+kubectl delete job/proof-agentihooks-swarm-storage --ignore-not-found --wait=true
 render worker-hive "${moving[@]}" | only job | kubectl apply -f -
 kubectl wait --for=condition=complete job/proof-agentihooks-swarm-storage --timeout=90s
 render hive-rollout | only rest | kubectl apply -f -
@@ -144,6 +145,9 @@ sleep 3
 kill "$recorder"
 ordered "$out/ordered-update.txt" | tee -a "$out/two-pods.txt"
 folders "$one" "$own"
+for pod in "$zero" "$one"; do
+  kubectl exec "$pod" -c masters -- bash -ec 'test "$(cat "$HOME/proof-private")" = private; test "$(cat /tmp/proof-home)" = "$HOME"'
+done
 hook release
 [[ -z "$(lease '{.spec.holderIdentity}')" ]]
 echo 'the rollout hooks held the lease for 5400 seconds and freed it once both pods served' | tee -a "$out/two-pods.txt"
