@@ -11699,7 +11699,8 @@
         "tests/tick/test_placement_worker.py::test_a_write_step_is_kept_only_when_it_declares_kept",
         "tests/tick/test_master_steps_kept.py::test_the_placing_steps_of_the_place_and_masters_modules_but_quota_notice_are_kept",
         "tests/tick/test_master_steps_kept.py::test_every_placing_step_of_the_tick_is_kept",
-        "tests/tick/test_master_steps_kept.py::test_expert_seats_runs_after_the_lane_ended"
+        "tests/tick/test_master_steps_kept.py::test_expert_seats_runs_after_the_lane_ended",
+        "tests/swarm/test_fresh_checks.py::test_the_placing_steps_check_fails_once_expert_seats_is_not_kept_or_not_placing"
       ]
     },
     {
