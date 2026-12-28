@@ -191,6 +191,23 @@ def test_apply_links_phases_and_slices_then_a_rerun_is_already_ingested(
     assert len(core.sync(served["slug"])[0]["phases"]) == 3
 
 
+@pytest.mark.feature("plan-revision-keeps-slices")
+def test_ingest_refuses_a_revision_that_drops_a_slice_before_publishing(
+    served: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(tmp_path, capsys)
+    before = core.sync(served["slug"])[0]
+    text = MARKED.split("<!-- slice:", 1)[0] + "<!-- slice: replacement -->\n### Replacement\nShortened work.\n"
+    uploads: list[str] = []
+    monkeypatch.setattr(ledger, "upload_artifact", lambda *args: uploads.append("upload"))
+    path = tmp_path / "revision.md"
+    path.write_text(text)
+    assert cli.main(["ingest", str(path), "--ledger", "plan-proof"], SEAT) == 1
+    assert "missing" in capsys.readouterr().err.lower()
+    assert uploads == []
+    assert core.sync(served["slug"])[0] == before
+
+
 def test_a_master_author_sends_no_note(
     served: dict[str, Any], tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
