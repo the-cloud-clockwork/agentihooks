@@ -399,6 +399,7 @@ class Admission:
         task_id, lane, generation = request["task"], request["lane"], request["generation"]
         view = self.view.task(slug, task_id, timer.mark)
         kept_slots = self._aside(lambda: self._reserved(slug, view.rows[task_id], request["hive"]))
+        self._aside(partial(self.store.agents, slug))
         if withdrawn := admission_view.withdrawal(
             SimpleNamespace(key=task_id, version=generation, data={"lane": lane}), view
         ):
