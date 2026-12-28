@@ -5,6 +5,9 @@
   "behaviour": "Credential reads and bare environment dumps are refused in Bash case arms, functions, background commands, redirected commands, launchers, control flow and groups, while allowed reads, ordinary awk loops, complete count pipelines and search rewrites retain their behavior and credential reads with parse errors stay refused.",
   "seam": "hooks.context.credential_guard.decide and evaluate on Bash tool inputs",
   "tests": [
+    "tests/test_credential_guard_runtime.py::test_non_shell_guard_imports_need_only_the_standard_library",
+    "tests/test_credential_guard_runtime.py::test_shell_commands_fail_closed_when_the_parser_is_missing",
+    "tests/test_credential_guard_runtime.py::test_each_hook_runtime_declares_the_pinned_bash_parser",
     "tests/test_credential_guard_shell_forms.py::test_a_shell_form_keeps_the_credential_read_refusal",
     "tests/test_credential_guard_shell_forms.py::test_a_shell_form_refuses_a_bare_environment_dump",
     "tests/test_credential_guard_shell_forms.py::test_a_shell_form_keeps_allowed_reads_and_file_names",

@@ -30,10 +30,10 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterator, Mapping
 from glob import glob as matching_paths
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
-import tree_sitter_bash
-from tree_sitter import Language, Node, Parser
+if TYPE_CHECKING:
+    from tree_sitter import Node
 
 SAFE_SUFFIXES = (".example", ".sample", ".template", ".dist", ".tpl")
 
@@ -409,6 +409,11 @@ def shell_command_verdict(text: str, ctx: Context, downstream: tuple[str, ...]) 
 
 
 def shell_verdict(command: str, ctx: Context) -> Verdict | None:
+    try:
+        import tree_sitter_bash
+        from tree_sitter import Language, Parser
+    except ImportError:
+        return Verdict(block="BLOCKED: credential guard Bash parser unavailable; repair the runtime dependencies.")
     source = command.encode()
     root = Parser(Language(tree_sitter_bash.language())).parse(source).root_node
     if root.has_error:
