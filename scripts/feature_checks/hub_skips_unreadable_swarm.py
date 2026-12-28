@@ -5,13 +5,14 @@ import time
 from collections.abc import Coroutine
 from concurrent.futures import Future
 from contextlib import redirect_stderr
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import Mock, patch
 
 
 async def _listed_late(js: Any) -> list[str]:
     await asyncio.sleep(0.06)
-    return ["blocked", "served"]
+    return ["blocked", "served", "ended"]
 
 
 def _opening_isolated(silent: bool) -> bool:
@@ -27,7 +28,7 @@ def _opening_isolated(silent: bool) -> bool:
     root = cast(Any, object.__new__(nats.NatsBus))
     root._config, root._lock, root._scan_lock = config, threading.Lock(), threading.Lock()
     root._views = dict[str, Future[Bus]]()
-    root._skipped_views, root._open_causes, root._readers = {}, {}, None
+    root._skipped_views, root._open_causes = {}, {}
     legacy = memory.open_bus(BusConfig())
     root._js, root._legacy_events = Mock(), legacy.events
 
@@ -35,6 +36,13 @@ def _opening_isolated(silent: bool) -> bool:
         return asyncio.run(asyncio.wait_for(coro, min(10, CALLS_UNTIL.get() - time.monotonic())))
 
     root._loop = Mock(closed=False, run=run)
+    choice_s = [0.06]
+
+    def choose(swarms: list[str]) -> list[str]:
+        run(asyncio.sleep(choice_s[0]))
+        return [swarm for swarm in swarms if swarm != "ended"]
+
+    root._readers = Mock(select=choose)
     log = RoutedLog(lambda swarm: root.for_swarm(swarm).events, lambda: root._logs("events"), config.queue)
     consumer = log.consumer("isolation", "swarm.*.execution.started")
     released = threading.Event()
@@ -47,7 +55,7 @@ def _opening_isolated(silent: bool) -> bool:
             released.wait(0.5)
         elif mode[0] == "all" or swarm == "blocked" and mode[0] == "refused":
             raise RuntimeError("no quorum")
-        return backend.for_swarm(swarm)
+        return SimpleNamespace(events=backend.for_swarm(swarm).events, select_readers=lambda readers: None)
 
     def receive() -> set[str]:
         deliveries = consumer.fetch(10, 10)
@@ -69,8 +77,15 @@ def _opening_isolated(silent: bool) -> bool:
             )
             if receive() != {"served"} or receive() or attempts.count("blocked") != 1:
                 return False
-            if said.getvalue().count("swarm 'blocked' skipped:") != 1:
+            if said.getvalue().count("swarm 'blocked' skipped:") != 1 or "ended" in attempts:
                 return False
+            choice_s[0] = 1
+            with patch.object(nats, "SWARM_SELECT_S", 0.03):
+                try:
+                    receive()
+                    return False
+                except TimeoutError:
+                    choice_s[0] = 0.06
             mode[0] = "ok"
             released.set()
             with patch.object(nats, "SWARM_RETRY_S", 0):
