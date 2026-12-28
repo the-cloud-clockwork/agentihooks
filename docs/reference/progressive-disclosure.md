@@ -222,7 +222,8 @@ A size over budget is a fault, and so are these; one fault makes the exit code 1
 - a front door skill or template that no layer ships;
 - a citation such as `§4.4` in a profile's `CLAUDE.md` that names no document, or one that two documents answer.
 
-A section on demand over 8,000 characters is printed as a `NOTE` and does not fail the check.
+A section on demand over 8,000 characters and a skill that repeats 240 characters of the persona are printed as a
+`NOTE` and do not fail the check.
 
 The check reads this session's home, or another one:
 
