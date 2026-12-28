@@ -231,7 +231,7 @@ class Client:
         match reply:
             case None:
                 return None
-            case {"url": str(url)}:
+            case {"url": str(url)} if "://" in url:
                 return url
             case _:
                 raise Malformed("the answer to /upload-url holds no url")
