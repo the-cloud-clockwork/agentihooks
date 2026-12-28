@@ -532,6 +532,8 @@ def run(connect: Callable[[], tuple["StoreClient", "StoreClient"]]) -> None:
                     Path(marker).touch()
                 if local_id in CONFIG_READS:
                     writes.settle("config", CONFIG_READS.pop(local_id))
+                # Important operator order. Do not change. Nothing of ours may stop a login renewal while it runs: a key
+                # sent twice makes Claude revoke the whole login.
                 if not (renewing := master_login_recovery.running(*recovery)) and not _launching() and _moved(loaded):
                     return
                 now = time.monotonic()
@@ -608,7 +610,7 @@ def unit(binary: str) -> str:
         "EnvironmentFile=-%h/.agentihooks/hive.env\n"
         "EnvironmentFile=-%h/.agentihooks/root-bus/bus.env\n"
         f'ExecStart="{binary}" hive run\n'
-        "Restart=always\nRestartSec=5\n\n"
+        "KillMode=mixed\nTimeoutStopSec=90\nRestart=always\nRestartSec=5\n\n"
         "[Install]\nWantedBy=default.target\n"
     )
 

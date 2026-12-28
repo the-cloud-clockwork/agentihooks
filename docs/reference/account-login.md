@@ -389,12 +389,19 @@ other container settings.
 A renewal key works once. A process that is ended after it sent the key and before
 it saved the answer loses the login, and Claude Code sends the same key again when
 only the answer was lost; the service then refuses the key and ends the login. So
-our own code waits for a running renewal: a hive on a moved checkout
-restarts after a running pass of its keeper, and `terminate-agent` sends a Claude
-session its first signal once no slot of this machine renews, thirty seconds later
-at most. Claude Code marks a renewal by the folder `.oauth_refresh.lock` in the
+our own code waits for a running renewal. A hive on a moved checkout restarts, and
+a stopped hive service ends, after a running pass of its keeper: the restart waits
+ten minutes at most, the stop eighty seconds, and the unit's `KillMode=mixed` keeps
+systemd from signalling the renewal itself. `terminate-agent` and the end of a
+retired or recycled seat send their first signal once no slot of this machine
+renews, thirty seconds later at most. Claude Code marks a renewal by the folder `.oauth_refresh.lock` in the
 slot's `claude` folder. A lost answer, a renewal that outlasts these waits, a
-crash or a service stopped by hand can still lose a login.
+crash or a forced kill can still lose a login.
+
+Claude Code empties the login file when the service refused the key. The machine
+that renews that login then marks it as refused in its record and restores it
+without the key, so no session sends the spent key again. A stored login that was
+renewed since comes back whole.
 
 The hive service keeps the logins, one pass a minute over every slot that holds
 a login file on the machine, whether a session reads the slot or not:

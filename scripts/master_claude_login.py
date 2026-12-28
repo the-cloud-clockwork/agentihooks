@@ -628,11 +628,24 @@ def unnote(number: int) -> None:
             (folder / MOVED).unlink(missing_ok=True)
 
 
+def _refused_here(bao: openbao_kv.OpenBao, number: int, record: dict[str, str]) -> dict[str, str]:
+    """The record to restore from. Claude Code empties the login file when the service refused the renewal key, so the
+    stored login this machine renews and held last is marked as refused, and no session sends its key again."""
+    full, local = stored_grant(record), _grant(home(number))
+    emptied = bool(local) and not (local.get("accessToken") or local.get(RENEWAL))
+    held = order(full)[1] == master_login_provenance.read(root(number))["access_expires_at"]
+    renewer = bool(full.get(RENEWAL)) and renews() and record.get("renewer") == machine()
+    if not (emptied and held and renewer) or marked(record):
+        return record
+    note(root(number), home(number), "refused", master_login_history.KEY, full)
+    return renewal(bao, number, time.time(), _marks(full))
+
+
 def sync(environ: Mapping[str, str], number: int, read: bool = False) -> str:
     """Bring slot ``number`` of this machine and its record in OpenBao to one login, also under live holders, and
     name the way taken; ``read`` only names it. A slot with no login file here, or no store, stays as it is, and a
     record that could not be read changes nothing. The former login of the slot is kept aside before the stored one
-    replaces it."""
+    replaces it, and a login whose key was refused here is marked in its record before it comes back without the key."""
     bao, target = openbao_kv.from_env(environ), home(number)
     if bao is None or _private(target) is None:
         return CURRENT
@@ -647,7 +660,7 @@ def sync(environ: Mapping[str, str], number: int, read: bool = False) -> str:
         if found == TAKE:
             if left:
                 _set_aside(folder, target)
-            restore(record, target, replace=left)
+            restore(_refused_here(bao, number, record), target, replace=left)
             return found
         if keep(bao, target, int(_read(folder / OWNER).get("epoch", 0)), number):
             return found
@@ -750,6 +763,8 @@ def in_use(number: int, proc: Path = homes.PROC) -> bool:
 def await_renewal() -> None:
     """Wait, ``RENEWAL_WAIT_S`` at most, until Claude Code renews no login here: a renewal cut short loses its login."""
     ends = time.monotonic() + RENEWAL_WAIT_S
+    # Important operator order. Do not change. Nothing of ours may stop a login renewal while it runs: a key sent twice
+    # makes Claude revoke the whole login.
     while any((home(number) / REFRESH_LOCK).exists() for number in numbers()) and time.monotonic() < ends:
         time.sleep(0.1)
 
