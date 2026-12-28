@@ -2791,7 +2791,7 @@ Once a minute the scheduler also names on stderr which writes held that turn (`s
 queue held 52.1 of 60.3 s: enqueue 31.0 s in 4, extend 9.1 s in 60, ...; it waited 50.2 s for all 190 requests, 31.0 s
 for 64 of commit, 9.8 s for 70 of last sequence; all steps stored 2300 messages in 90 batches: 900 check, 300 queue job,
 ...; a hand over between threads took 4 ms, a store read 210 ms`. The stored messages are those of every step of the
-scheduler since the last line, outside the turn too, by the first name of their key (`scripts.ci_lab.stored_kinds`);
+scheduler since the last line, outside the turn too, by the first name of their key, the first two for the queue (`scripts.ci_lab.stored_kinds`);
 `check` is a message for a record a step read and did not change, and a refused step counts none. A write that holds the turn does little more than wait for the last two, so they tell a busy process from a slow
 store. `all requests` holds the parts named after it: a stored step waits for the
 answer to its `commit`, and only when it is sent again for the `first answer` to its batch too; what they leave are

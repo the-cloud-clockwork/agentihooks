@@ -33,8 +33,8 @@ def opened(environ: Mapping[str, str]) -> Any:
         bus = open_bus(config)
         try:
             records = Answering(bus, LAB_BUCKET)
-            records.run(gated)
             records.on_stored = stored_kinds.STORED.add
+            records.run(gated)
         except Exception:
             bus.close()
             raise

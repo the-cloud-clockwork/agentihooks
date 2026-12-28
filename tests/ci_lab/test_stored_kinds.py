@@ -34,6 +34,9 @@ def client(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
         (f"{PART}waiting.9b2e.17", "waiting part"),
         ("$KV.ci-lab-records._check.3", "check"),
         ("$KV.ci-lab-records._gate", "other"),
+        ("$KV.ci-lab-records.k.agentihooks-ci", "other"),
+        (f"{HEAD}queue", "queue"),
+        ("short", "other"),
     ],
 )
 def test_a_kind_names_what_a_record_holds_and_never_a_commit_or_a_job(subject: str, kind: str) -> None:
@@ -41,11 +44,8 @@ def test_a_kind_names_what_a_record_holds_and_never_a_commit_or_a_job(subject: s
 
 
 @pytest.mark.feature("lab-queue-turn-line")
-def test_the_line_names_the_stored_messages_by_kind_once(
-    capsys: pytest.CaptureFixture[str], seconds: Seconds, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    stored = stored_kinds.Stored()
-    monkeypatch.setattr(stored_kinds, "STORED", stored)
+def test_the_line_names_the_stored_messages_by_kind_once(capsys: pytest.CaptureFixture[str], seconds: Seconds) -> None:
+    stored = stored_kinds.STORED
     stored.add([f"{HEAD}queue.job.a", "$KV.ci-lab-records._check.0", "$KV.ci-lab-records._check.1"])
     stored.add([f"{HEAD}queue.leased", "$KV.ci-lab-records._check.0"])
     holds = turn_times.Holds(read=lambda: None)

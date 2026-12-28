@@ -87,8 +87,12 @@ def test_the_scheduler_counts_every_message_its_steps_store(url: str, monkeypatc
     stored = stored_kinds.Stored()
     monkeypatch.setattr(stored_kinds, "STORED", stored)
     _hub_start(url)
-    Queue(lab_records.opened(_environ(url))).enqueue([unit("a")], "head", {})
-    assert stored.take()[0]["queue job"] == 1
+    client = lab_records.opened(_environ(url))
+    Queue(client).enqueue([unit("a")], "head", {})
+    records = client.store.records
+    kinds, _ = stored.take()
+    assert (kinds["queue job"], kinds["other"]) == (1, 1)
+    assert kinds.total() == records._run(records._info())["state"]["last_seq"]
 
 
 @pytest.mark.feature("lab-records-store")

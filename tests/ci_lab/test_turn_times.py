@@ -5,7 +5,7 @@ from threading import Event, Lock
 
 import pytest
 
-from scripts.ci_lab import queue, turn_times
+from scripts.ci_lab import queue, stored_kinds, turn_times
 from scripts.inbox import store_calls
 from scripts.storage.errors import StoreSilent
 from tests.ci_lab.test_leases import unit
@@ -24,6 +24,7 @@ class Seconds:
 def seconds(monkeypatch: pytest.MonkeyPatch) -> Seconds:
     clock = Seconds()
     monkeypatch.setattr(turn_times, "clock", clock)
+    monkeypatch.setattr(stored_kinds, "STORED", stored_kinds.Stored())
     return clock
 
 

@@ -13,15 +13,16 @@ __all__ = ["STORED", "Stored", "kind"]
 
 def kind(subject: str) -> str:
     """What the record of a stored subject holds: the first name of its key, for the queue the second one too. What
-    follows names a commit, a job or a generation, so it is left out and the kinds stay few."""
-    _, _, sort, *key = subject.split(".")
-    if sort == CHECKS:
-        return "check"
-    if sort not in (HEADS, PARTS):
-        return "other"
-    _, *names = key
-    held = " ".join(names[: 2 if names[0] == "queue" else 1])
-    return f"{held} part" if sort == PARTS else held
+    follows names a commit, a job or a generation, so it is left out and the kinds stay few. It is asked once the write
+    is stored, so any other subject is one of `other` and none raises."""
+    match subject.split(".")[2:]:
+        case [sort, *_] if sort == CHECKS:
+            return "check"
+        case [sort, _, first, *rest] if sort in (HEADS, PARTS):
+            held = " ".join([first, *rest[:1]]) if first == "queue" else first
+            return f"{held} part" if sort == PARTS else held
+        case _:
+            return "other"
 
 
 class Stored:
