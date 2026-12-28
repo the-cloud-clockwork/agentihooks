@@ -937,7 +937,10 @@ HIDDEN_CHANGES = (
     "json = {}",
     "form = a=b",
     "-T body.json",
-    "get\ndata = x",
+    "get\nnext\ndata = x",
+    "get\nno-get\ndata = x",
+    "get\njson = {}",
+    "get\ndata = x\nrequest = DELETE",
     "config = other",
     "-K other",
     'variable = m=DELETE\nexpand-request = "{{m}}"',
@@ -1011,6 +1014,8 @@ def test_the_shell_guard_blocks_a_master_curl_call_whose_settings_or_target_it_c
         f"F=./login; curl -K $F {RULE}; curl -K $F {GITHUB}/repos/o/r",
         "curl -K read",
         "curl -K read -o out",
+        "curl -K query",
+        f"curl -G -K page {RULE}",
         f"curl -K login {GITHUB}/repos/o/r/issues -d @body.json",
         "curl -K post",
         "curl -K other -d @body.json",
@@ -1027,6 +1032,8 @@ def test_the_shell_guard_leaves_a_master_plain_reads_and_other_services_with_a_s
     (master / "read").write_text(f'# rules\nsilent\nmax-time = 9\n-H "Accept: x"\nrequest = GET\nurl = "{RULE}"\n')
     (master / "post").write_text("request = POST\nurl = https://example.com/hook\ndata = x\n")
     (master / "other").write_text("url = https://example.com/hook\n")
+    (master / "query").write_text(f"get\ndata = per_page=9\nurl = {RULE}\n")
+    (master / "page").write_text("data-urlencode = per_page=9\n")
     judged(command)
 
 

@@ -58,6 +58,9 @@ _SETTINGS_BYTES = 65536
 _SETTING = re.compile(r"(?P<name>-\S+|[^\s=:]+)[\s=:]*(?P<value>.*)")
 _QUOTED_SETTING = re.compile(r'"((?:\\.|[^"\\])*)')
 _CHANGING_SETTINGS = ("--request-target", "--data", "--form", "--json", "--upload-file", "--config")
+_AS_QUERY = frozenset({"-G", "--get"})
+_QUERY_ENDS = frozenset({"-:", "--next", "--no-get"})
+_DATA = re.compile(r"-d|--data(?:-[a-z]+)?")
 _HOST = re.compile(r"(?:https?://)?(?:[^/@]*@)?api\.github\.com(?![\w.-])", re.IGNORECASE)
 READS = frozenset({"GET", "HEAD"})
 _NUMBER = re.compile(r"[\d\0]+")
@@ -229,6 +232,9 @@ def hides_in_settings(call: list[str], folder: Path, named: set[str], writes: bo
     read = [None if Path(file).name in named else _settings(file, folder) for file in files]
     settings = [option for found in read for option in found or []]
     plain, given = _addresses(options), _addresses(settings)
-    if None in read or any(_may_write(name, value) for name, value in settings):
+    used = {name for name, _ in (*options, *settings)}
+    queried = bool(used & _AS_QUERY) and not used & _QUERY_ENDS
+    changes = [name for name, value in settings if _may_write(name, value)]
+    if None in read or any(not (queried and _DATA.fullmatch(name)) for name in changes):
         return not (plain if None in read else [*plain, *given]) or any(map(_on_github, [*plain, *given]))
     return writes and any(map(_on_github, given))
