@@ -501,11 +501,16 @@ def review_close(
 ) -> list[str]:
     """Close the stale reviews of a swarm whose review lane cap is zero, consuming no event and queueing nothing."""
 
-    @cache
-    def group_of(head: str) -> record.Group | None:
-        return record.group_of(store, slug, head)
+    groups: dict[str, record.Group | None] = {}
 
-    return _backfill(bus, slug, doc, ledger, store, set(), ReviewReads(state, group_of))
+    def groups_of(heads: Sequence[str]) -> None:
+        missing = [head for head in dict.fromkeys(heads) if head not in groups]
+        groups.update(record.groups_of(store, slug, missing))
+
+    def group_of(head: str) -> record.Group | None:
+        return groups[head]
+
+    return _backfill(bus, slug, doc, ledger, store, set(), ReviewReads(state, group_of, groups_of))
 
 
 def _oldest(created: int | None, now_ms: int) -> int:
