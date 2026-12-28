@@ -1,11 +1,13 @@
 import pytest
 
+from scripts.feature_checks import plan_retention
 from scripts.plans import retention
 from scripts.swarm import fresh_proof
 
 
 @pytest.mark.feature("plan-revision-keeps-slices")
 def test_registered_check_passes() -> None:
+    assert fresh_proof.CHECKS["plan-retention"] is plan_retention.keeps_slices
     assert fresh_proof.CHECKS["plan-retention"]()
 
 
