@@ -14,6 +14,7 @@
     "tests/test_package_doctrine.py::TestPackageContent::test_enforcement_mapping_covers_every_lint_section",
     "tests/test_package_doctrine.py::test_package_layer_alone_passes_the_doctrine_gate",
     "tests/test_package_role_skills.py::test_fastmcp_build_passes_the_package_skill_standard",
+    "tests/test_package_role_skills.py::test_fastmcp_reference_contracts",
     "tests/profiles/test_package_fastmcp_content.py::test_every_disclosed_package_role_carries_the_sidecar_and_passes_the_check",
     "tests/profiles/test_package_fastmcp_content.py::test_a_package_that_lost_an_asset_is_refused",
     "tests/profiles/test_package_fastmcp_content.py::test_an_engineer_reads_a_section_by_its_citation",
