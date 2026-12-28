@@ -1,5 +1,4 @@
 import json
-import logging
 import os
 import sys
 from collections.abc import Callable, Iterator
@@ -14,11 +13,27 @@ from scripts.inbox import hook_records
 from scripts.inbox.record_client import GATE
 from scripts.storage.errors import StoreGone, StoreSilent
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hooks-follow-the-records")]
+pytestmark = pytest.mark.unit
 
 URL = "nats://private.invalid:4222"
 PRIVATE = "private.invalid password-value\nforged hold line"
 PREFIX = "nats host hold "
+
+
+@pytest.fixture
+def hold_lines(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[], list[str]]:
+    from hooks import common
+
+    path = tmp_path / "holds.log"
+    monkeypatch.setattr(common, "LOG_FILE", str(path))
+    monkeypatch.setattr(common, "LOG_ENABLED", True)
+
+    def read() -> list[str]:
+        if not path.exists():
+            return []
+        return [json.loads(line)["message"] for line in path.read_text().splitlines()]
+
+    return read
 
 
 @pytest.fixture
@@ -50,28 +65,28 @@ def fail(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Callable[[
     hook_records._opened.cache_clear()
 
 
+@pytest.mark.feature("hooks-follow-the-records")
 @pytest.mark.parametrize("first_step", ["opening", "gate"])
 @pytest.mark.parametrize("step", ["opening", "gate"])
 def test_a_hold_names_both_failed_processes_once(
     fail: Callable[[str], None],
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
+    hold_lines: Callable[[], list[str]],
     first_step: str,
     step: str,
 ) -> None:
-    caplog.set_level(logging.WARNING)
     monkeypatch.setattr(os, "getpid", lambda: 101)
     monkeypatch.setattr(sys, "argv", ["/bin/agentihooks", PRIVATE])
     fail(first_step)
     fail(first_step)
-    assert not [record for record in caplog.records if record.message.startswith(PREFIX)]
+    assert not hold_lines()
     assert not hook_records._recently(URL)
     monkeypatch.setattr(hook_records, "_unanswered", set())
     monkeypatch.setattr(os, "getpid", lambda: 202)
     monkeypatch.setattr(sys, "argv", ["/package/hooks/__main__.py", PRIVATE])
     fail(step)
     fail(step)
-    lines = [record.message for record in caplog.records if record.message.startswith(PREFIX)]
+    lines = hold_lines()
     assert len(lines) == 1
     facts = json.loads(lines[0][len(PREFIX) :])
     for key, program, pid, failed in (
@@ -89,10 +104,11 @@ def test_a_hold_names_both_failed_processes_once(
     assert all(value not in lines[0] for value in ("private", "password", "forged", "\n", "://"))
 
 
+@pytest.mark.feature("hooks-follow-the-records")
 @pytest.mark.parametrize("body", ["", "broken json", "x" * 2048, '{"program":"password-value"}'])
 def test_a_hold_keeps_unknown_legacy_evidence_out_of_its_line(
     fail: Callable[[str], None],
-    caplog: pytest.LogCaptureFixture,
+    hold_lines: Callable[[], list[str]],
     monkeypatch: pytest.MonkeyPatch,
     body: str,
 ) -> None:
@@ -101,7 +117,7 @@ def test_a_hold_keeps_unknown_legacy_evidence_out_of_its_line(
     mark(first).write_text(body)
     monkeypatch.setattr(sys, "argv", [PRIVATE, PRIVATE])
     fail("gate")
-    lines = [record.message for record in caplog.records if record.message.startswith(PREFIX)]
+    lines = hold_lines()
     assert len(lines) == 1
     facts = json.loads(lines[0][len(PREFIX) :])
     assert facts["previous"] == "unknown"
