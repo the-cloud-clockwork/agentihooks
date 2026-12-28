@@ -1,0 +1,198 @@
+"""One scheduler supervisor runs per store of a machine, whatever home folder it is started from."""
+
+import os
+import signal
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from scripts.scheduler import service
+
+pytestmark = [pytest.mark.unit, pytest.mark.feature("scheduler-one-per-machine-store")]
+
+REPO = Path(__file__).resolve().parents[2]
+SUPERVISOR = """
+import sys
+from pathlib import Path
+from scripts.scheduler import service
+service.real_home = lambda: Path(sys.argv[1])
+service._command = lambda mode: [sys.executable, "-c", "import time; time.sleep(60)"]
+sys.exit(service.main(["supervise"]))
+"""
+STORE = {
+    "AGENTIHOOKS_DEPLOYMENT": "distributed",
+    "AGENTIHOOKS_HIVE_ID": "one",
+    "AGENTIHOOKS_SWARM_STORE": "records",
+    "AGENTIHOOKS_BUS": "nats",
+    "AGENTIHOOKS_BUS_URL": "nats://store.invalid:4222",
+}
+Start = Callable[..., "subprocess.Popen[str]"]
+
+
+def _until(read: Callable[[], object], what: str) -> None:
+    deadline = time.monotonic() + 40
+    while not read():
+        assert time.monotonic() < deadline, f"never seen: {what}"
+        time.sleep(0.05)
+
+
+def _serves(home: Path) -> bool:
+    return any((home / ".cache" / "agentihooks" / "scheduler").rglob(service.RECORD))
+
+
+@pytest.fixture
+def start(tmp_path: Path) -> Iterator[Start]:
+    """Start a real supervisor with a stand in runner from one home folder of the account in tmp_path."""
+    begun: list[subprocess.Popen[str]] = []
+
+    def begin(home: str, **settings: str) -> "subprocess.Popen[str]":
+        folder = tmp_path / home
+        folder.mkdir(exist_ok=True)
+        environ = {"HOME": str(folder), "PATH": os.environ["PATH"], **STORE, **settings}
+        begun.append(
+            subprocess.Popen(
+                [sys.executable, "-c", SUPERVISOR, str(tmp_path / "account")],
+                cwd=REPO,
+                env=environ,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+        )
+        return begun[-1]
+
+    (tmp_path / "account").mkdir()
+    yield begin
+    for process in begun:
+        if process.poll() is None:
+            process.terminate()
+        process.communicate(timeout=20)
+
+
+def test_a_supervisor_from_another_home_ends_while_a_live_one_holds_the_store(tmp_path: Path, start: Start) -> None:
+    first = start("account")
+    _until(lambda: _serves(tmp_path / "account"), "the first supervisor")
+    second = start("private")
+    _, said = second.communicate(timeout=30)
+    assert second.returncode == 2, said
+    assert "is already running" in said
+    assert first.poll() is None
+    assert not _serves(tmp_path / "private")
+
+
+def test_the_place_of_a_killed_supervisor_is_taken_at_once_from_any_home(tmp_path: Path, start: Start) -> None:
+    first = start("private")
+    _until(lambda: _serves(tmp_path / "private"), "the first supervisor")
+    first.kill()
+    first.wait(timeout=10)
+    second = start("account")
+    _until(lambda: _serves(tmp_path / "account"), "the second supervisor")
+    assert second.poll() is None
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"AGENTIHOOKS_BUS_URL": "nats://store.invalid:4333"},
+        {"AGENTIHOOKS_HIVE_ID": "two"},
+        {"AGENTIHOOKS_SWARM_KEY_PREFIX": "proof"},
+        {"AGENTIHOOKS_STATE_BACKEND": "bus", "AGENTIHOOKS_BUS": "memory"},
+    ],
+    ids=["another server", "another member", "another prefix", "a store in memory"],
+)
+def test_the_supervisor_of_a_separate_store_runs_beside_it(
+    tmp_path: Path, start: Start, settings: dict[str, str]
+) -> None:
+    first = start("account")
+    _until(lambda: _serves(tmp_path / "account"), "the first supervisor")
+    second = start("private", **settings)
+    _until(lambda: _serves(tmp_path / "private"), "the supervisor of the separate store")
+    assert (first.poll(), second.poll()) == (None, None)
+
+
+def test_the_unit_takes_over_from_a_supervisor_of_another_home(tmp_path: Path, start: Start) -> None:
+    outside = start("private")
+    _until(lambda: _serves(tmp_path / "private"), "the supervisor started outside the unit")
+    unit = start("account", **{service.UNIT_ENV: "1"})
+    assert outside.wait(timeout=30) == 0
+    _until(lambda: _serves(tmp_path / "account"), "the supervisor of the unit")
+    assert unit.poll() is None
+
+
+@pytest.fixture
+def spawned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mock:
+    """A caller in a private home of the account in tmp_path, whose spawned supervisors are only counted."""
+    monkeypatch.setattr(service, "real_home", lambda: tmp_path / "account", raising=False)
+    monkeypatch.setattr(service.Path, "home", lambda: tmp_path / "caller")
+    monkeypatch.setattr(service, "installed", lambda: True)
+    spawn = Mock()
+    monkeypatch.setattr(service, "subprocess", SimpleNamespace(Popen=spawn, DEVNULL=subprocess.DEVNULL))
+    return spawn
+
+
+def test_a_caller_starts_none_while_the_supervisor_of_another_home_lives(
+    tmp_path: Path, start: Start, spawned: Mock
+) -> None:
+    first = start("account")
+    _until(lambda: _serves(tmp_path / "account"), "the first supervisor")
+    assert service.ensure_running(STORE) is False
+    spawned.assert_not_called()
+    assert service.ensure_running({**STORE, "AGENTIHOOKS_BUS_URL": "nats://store.invalid:4333"}) is True
+    first.send_signal(signal.SIGKILL)
+    first.wait(timeout=10)
+    assert service.ensure_running(STORE) is True
+    assert spawned.call_count == 2
+
+
+def test_a_login_in_the_address_and_the_order_of_the_servers_name_the_same_store(
+    tmp_path: Path, start: Start, spawned: Mock
+) -> None:
+    start("account", AGENTIHOOKS_BUS_URL="nats://a.invalid:4222,nats://b.invalid:4222")
+    _until(lambda: _serves(tmp_path / "account"), "the first supervisor")
+    given = "tls://made:up@b.invalid:4222,nats://a.invalid"
+    assert service.ensure_running({**STORE, "AGENTIHOOKS_BUS_URL": given}) is False
+    spawned.assert_not_called()
+
+
+def _loaded_from(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
+    """The code runs from root, which the package metadata does not name, as in every checkout on a hive."""
+    root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(service, "ROOT", root)
+    monkeypatch.setattr("scripts.install.AGENTIHOOKS_ROOT", root)
+
+
+def _wheel(monkeypatch: pytest.MonkeyPatch, folder: Path) -> Path:
+    """An agentihooks package installed from a wheel, first on the search path."""
+    info = folder / "agentihooks-2.0.0.dist-info"
+    info.mkdir(parents=True)
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: agentihooks\nVersion: 2.0.0\n")
+    code = folder / "scripts" / "scheduler"
+    code.mkdir(parents=True)
+    (code / "service.py").write_text("")
+    monkeypatch.syspath_prepend(str(folder))
+    return folder
+
+
+def test_a_copy_beside_an_installed_package_is_not_the_installed_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    package = _wheel(monkeypatch, tmp_path / "site-packages")
+    _loaded_from(monkeypatch, tmp_path / "copy")
+    assert service.installed() is False
+    _loaded_from(monkeypatch, package)
+    assert service.installed() is True
+
+
+def test_a_git_worktree_is_never_the_installed_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("scripts.install.install_root", lambda: service.ROOT)
+    _loaded_from(monkeypatch, tmp_path / "checkout")
+    (tmp_path / "checkout" / ".git").mkdir()
+    assert service.installed() is True
+    _loaded_from(monkeypatch, tmp_path / "worktree")
+    (tmp_path / "worktree" / ".git").write_text("gitdir: /made/up\n")
+    assert service.installed() is False
