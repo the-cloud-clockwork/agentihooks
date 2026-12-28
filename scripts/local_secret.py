@@ -8,7 +8,8 @@ the command line and the probes of that home send it. While it is unset nothing 
 
 makes the settings file of a masters container: the secret, kept from the last start, and the ports of its two servers.
 It ends with a named reason while a listener outside the container holds one of them; with ports as arguments it writes
-nothing and asks for those.
+nothing and asks for those. With `hold` it keeps the ports of both servers bound for as long as the container's start
+script runs, so no other container can take one while a server is down.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import hmac
 import re
 import secrets
 import shlex
+import socket
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -64,6 +66,24 @@ def carried(port: int) -> dict[str, str]:
     if held := refusal(port):
         raise port_owner.Taken(held)
     return {HEADER: secret} if (secret := configured()) else {}
+
+
+def sockets(host: str, port: int) -> list[socket.socket] | None:
+    """What a server of this home listens on, beside the hold of its port; None without a secret, where it binds itself."""
+    if not configured():
+        return None
+    addresses = dict.fromkeys(str(found[4][0]) for found in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM))
+    return port_owner.bound(port, addresses, socket.SO_REUSEADDR)
+
+
+def hold() -> None:
+    """Keep the ports of both servers bound, with or without a server, until the shell that started this ends."""
+    ports = (mcp_daemon.configured_port(), router_port())
+    held = [taken for port in ports for taken in port_owner.bound(port, port_owner.LOOPBACKS)]
+    print("held", flush=True)
+    sys.stdin.read()
+    for taken in held:
+        taken.close()
 
 
 def reference() -> dict[str, str]:
@@ -129,12 +149,21 @@ def keep(path: Path, container: Mapping[str, str]) -> dict[str, str]:
     return settings
 
 
-if __name__ == "__main__":
-    from hooks.config import environ_without_files
-
-    named = sys.argv[1:]
+def main(named: list[str]) -> None:
+    if named == ["hold"]:
+        hold()
+        return
     if not named:
+        from hooks.config import environ_without_files
+
         kept = keep(mcp_daemon.state_dir() / FILE, environ_without_files())
         named = [kept[name] for name in MASTERS_PORTS]
     if held := refusal(*map(int, named)):
-        sys.exit(f"worker-hive: {held}")
+        raise port_owner.Taken(held)
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except port_owner.Taken as taken:
+        sys.exit(f"worker-hive: {taken}")

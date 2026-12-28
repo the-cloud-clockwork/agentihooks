@@ -51,6 +51,11 @@ if [[ -n "${HIVE_GITHUB_AUTH_MODE:-}" ]]; then
     exec python3 -m scripts.github_app_cli exec bash "$0" "$@"
   fi
 fi
+if [[ "$HIVE_RUNS" == masters ]]; then
+  coproc HOLD { exec python3 -m scripts.local_secret hold; }
+  exec {hold_out}<&"${HOLD[0]}"
+  read -r -u "$hold_out" || { echo 'worker-hive: the ports of the masters servers are not held' >&2; exit 1; }
+fi
 export HIVE_REPO_ROOT="${HIVE_REPO_ROOT:-$HOME/dev}"
 mkdir -p "$AGENTIHOOKS_HOME" "$HIVE_REPO_ROOT" "$HOME/dev/tcc-ecosystem"
 if [[ -n "${HIVE_BRAIN_BINDING_FILE:-}" ]]; then
@@ -276,11 +281,16 @@ supervise_writer &
 writer_supervisor=$!
 agentihooks hive run &
 hive_pid=$!
+hold_watch=()
 stop_children() {
-  kill "$writer_supervisor" "$hive_pid" "${services_retry[@]}" 2>/dev/null || true
-  wait "$writer_supervisor" "$hive_pid" "${services_retry[@]}" 2>/dev/null || true
+  kill "$writer_supervisor" "$hive_pid" "${services_retry[@]}" "${hold_watch[@]}" 2>/dev/null || true
+  wait "$writer_supervisor" "$hive_pid" "${services_retry[@]}" "${hold_watch[@]}" 2>/dev/null || true
 }
 trap stop_children EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
+if [[ "$HIVE_RUNS" == masters ]]; then
+  { read -r -u "$hold_out" || true; echo 'worker-hive: the hold of the masters ports ended; the container ends with it' >&2; kill -TERM "$$"; } &
+  hold_watch=("$!")
+fi
 wait "$hive_pid"

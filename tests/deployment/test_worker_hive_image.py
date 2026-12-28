@@ -200,14 +200,14 @@ def test_kind_proof_starts_a_masters_container_beside_a_worker_that_took_its_por
 
 
 @pytest.mark.feature("own-servers-port-owner")
-def test_kind_proof_asks_a_worker_for_the_port_of_a_masters_server_that_was_stopped() -> None:
+def test_kind_proof_asks_a_worker_for_the_port_of_a_masters_server_that_died() -> None:
     proof = PROOF.read_text()
-    step = "\na_stopped_server_leaves_no_port hive-masters worker\n"
+    step = "\na_dead_server_leaves_no_port hive-masters worker\n"
     assert proof.count(step) == 1
     assert proof.index("\nworker_is_refused hive-masters ") < proof.index(step)
-    asked = proof.split("a_stopped_server_leaves_no_port() {\n", 1)[1].split("\n}\n", 1)[0]
-    stop, start = "-c masters -- agentihooks mcp stop\n", "-c masters -- agentihooks mcp start < /dev/null"
-    assert asked.index(stop) < asked.index('kubectl exec -i "$1" -c "$2" -- python3 -') < asked.index(start)
+    asked = proof.split("a_dead_server_leaves_no_port() {\n", 1)[1].split("\n}\n", 1)[0]
+    killed, again = "os.kill(pid, signal.SIGKILL)", "-c masters -- agentihooks mcp start < /dev/null"
+    assert asked.index(killed) < asked.index('kubectl exec -i "$1" -c "$2" -- python3 -') < asked.index(again)
     assert "socket.SO_REUSEPORT" in asked and "errno.EADDRINUSE" in asked and "ConnectionRefusedError" in asked
 
 
