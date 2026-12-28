@@ -15,7 +15,7 @@ def _queues(runner_id: int) -> bool:
     from scripts.swarm.store import SwarmError
 
     ended: dict[str, Any] = {"conclusion": "cancelled", "started_at": AT, "completed_at": AT}
-    jobs = [
+    jobs: list[dict[str, Any]] = [
         {**ended, "id": 1, "name": queue_exit.GATE, "runner_id": 3, "steps": [{"name": "Verify"}]},
         {**ended, "id": 2, "name": "Promotion ready", "runner_id": runner_id, "steps": []},
     ]
@@ -40,7 +40,7 @@ def _queues(runner_id: int) -> bool:
         kept = "/jobs/1/" in args[1]
         return SimpleNamespace(returncode=0 if kept else 1, stdout=STALE if kept else "")
 
-    removal = {"resource": {"timelineItems": {"nodes": []}}}
+    removal: dict[str, Any] = {"resource": {"timelineItems": {"nodes": []}}}
     with (
         patch.object(merge_queue, "rest", side_effect=rest),
         patch.object(merge_queue, "graphql", return_value=removal),
