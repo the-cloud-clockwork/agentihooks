@@ -48,7 +48,8 @@ def settle(
     if record.state:
         return _go_on(slug, config, store, lost, runtime, now_ms)
     if not fronts:
-        if not stand_in.front_empty(store, config, runtime.live_names(), now_ms):
+        empty = stand_in.front_empty(store, config, runtime.live_names(), now_ms)
+        if empty is None or not empty.due:
             return Switch([])
         to = stand_in.candidate(store, config, now_ms)
         if to is None:
@@ -241,7 +242,7 @@ def _tell(slug: str, store: RedisStore) -> list[str]:
             text = (
                 "First repair the front door: inspect why the launch reported no hook and its startup failure "
                 "evidence; start it on the next slot that holds a login, never again on one whose login has "
-                "run out. Then " + text
+                "run out. Then " + text[0].lower() + text[1:]
             )
         inbox.send(stand_in.TAKER, record.seat, text, ref=ref, item_id=stable_id("stand-in", slug, epoch, record.seat))
         told.append(f"told {record.seat} that it acts as front door")

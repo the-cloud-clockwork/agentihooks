@@ -18,6 +18,8 @@
     "tests/swarm/test_front_seat_empty.py::test_with_no_second_live_master_the_automation_fallback_starts_after_the_same_grace",
     "tests/swarm/test_front_seat_empty.py::test_a_master_report_without_its_first_hook_does_not_hide_the_failed_launch",
     "tests/swarm/test_front_seat_empty.py::test_the_fresh_check_detects_an_empty_front_that_never_passes_duties",
-    "tests/swarm/test_front_seat_empty.py::test_a_failed_launch_revokes_the_still_valid_cached_front_lease"
+    "tests/swarm/test_front_seat_empty.py::test_a_failed_launch_revokes_the_still_valid_cached_front_lease",
+    "tests/swarm/test_front_seat_empty.py::test_no_qualified_stand_in_starts_automation_after_the_grace",
+    "tests/swarm/test_front_seat_empty.py::test_a_missed_front_hook_does_not_shorten_the_automation_grace"
   ]
 }
