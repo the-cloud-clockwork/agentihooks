@@ -2458,7 +2458,7 @@ however long it took. Each timing is the milliseconds since the mark before it, 
 | `row` | Reading the task row |
 | `rows` | Reading the rows it names and the running rows |
 | `parts` | Reading its phase and the overview, or the whole document for a `plan` task |
-| `withdrawal` | The local checks and the ledger's claim gate verdict |
+| `withdrawal` | The local checks and the ledger's claim gate verdict. A read of the swarm's stored agent lists starts beside it, whose copy `full` and `claim` borrow while a list is unchanged |
 | `placement` | Whether the asking hive may run the task and has a free account seat for it. When no harness is permitted at all, the held answer names the lane, the harness it is set to and the one the task requires |
 | `cap` | The lane agent, required harness and profile check |
 | `turn` | What is left of the root slot count, which starts beside `withdrawal`, then waiting for the hive's admission turn |
