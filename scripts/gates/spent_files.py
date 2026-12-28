@@ -21,7 +21,8 @@ MARK = "cleaned"
 def clean(slug: str, now: float) -> None:
     """One pass over the gate files of a swarm, at most one every EVERY_S. A call file is read only by the hook process
     that wrote it. A task's counts leave only on the ledger's answer that it is done, TASK_KEPT_S after its last spend,
-    since the done gate reopens a task for a day. GitHub reruns nothing older than HEAD_KEPT_S."""
+    since the done gate reopens a task for a day. safe_name writes "_" for several characters, so a folder holding one
+    may stand for another task and stays. GitHub reruns nothing older than HEAD_KEPT_S."""
     gates: Path = gates_dir(slug)
     mark = gates / MARK
     if not gates.is_dir() or (mark.exists() and now - mark.stat().st_mtime < EVERY_S):
@@ -32,7 +33,6 @@ def clean(slug: str, now: float) -> None:
             call.unlink(missing_ok=True)
     for head in _idle(gates / RerunBudget.name, now - HEAD_KEPT_S):
         _drop(head)
-    # safe_name writes "_" for several characters, so such a folder may stand for another task.
     idle = [folder for folder in _idle(gates / SubagentBudget.name, now - TASK_KEPT_S) if "_" not in folder.name]
     asked = {folder.name: folder for folder in random.sample(idle, min(ASKED, len(idle)))}
     if not asked:
