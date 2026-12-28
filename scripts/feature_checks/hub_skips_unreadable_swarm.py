@@ -2,17 +2,40 @@ import asyncio
 import io
 import threading
 import time
-from collections.abc import Coroutine
+from collections.abc import Callable, Coroutine
 from concurrent.futures import Future
 from contextlib import redirect_stderr
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import Mock, patch
 
+CHOICE_S = 0.06
+
 
 async def _listed_late(js: Any) -> list[str]:
     await asyncio.sleep(0.06)
     return ["blocked", "served", "ended"]
+
+
+def _chosen_late(run: Callable[[Coroutine[Any, Any, Any]], Any], choice_s: list[float]) -> Any:
+    def choose(swarms: list[str]) -> list[str]:
+        run(asyncio.sleep(choice_s[0]))
+        return [swarm for swarm in swarms if swarm != "ended"]
+
+    return SimpleNamespace(select=choose)
+
+
+def _silent_choice_ends(receive: Callable[[], set[str]], choice_s: list[float]) -> bool:
+    from scripts.events import nats
+
+    choice_s[0] = 1
+    with patch.object(nats, "SWARM_SELECT_S", 0.03):
+        try:
+            receive()
+        except TimeoutError:
+            choice_s[0] = CHOICE_S
+            return True
+    return False
 
 
 def _opening_isolated(silent: bool) -> bool:
@@ -36,13 +59,8 @@ def _opening_isolated(silent: bool) -> bool:
         return asyncio.run(asyncio.wait_for(coro, min(10, CALLS_UNTIL.get() - time.monotonic())))
 
     root._loop = Mock(closed=False, run=run)
-    choice_s = [0.06]
-
-    def choose(swarms: list[str]) -> list[str]:
-        run(asyncio.sleep(choice_s[0]))
-        return [swarm for swarm in swarms if swarm != "ended"]
-
-    root._readers = Mock(select=choose)
+    choice_s = [CHOICE_S]
+    root._readers = _chosen_late(run, choice_s)
     log = RoutedLog(lambda swarm: root.for_swarm(swarm).events, lambda: root._logs("events"), config.queue)
     consumer = log.consumer("isolation", "swarm.*.execution.started")
     released = threading.Event()
@@ -77,15 +95,9 @@ def _opening_isolated(silent: bool) -> bool:
             )
             if receive() != {"served"} or receive() or attempts.count("blocked") != 1:
                 return False
-            if said.getvalue().count("swarm 'blocked' skipped:") != 1 or "ended" in attempts:
+            told_once = said.getvalue().count("swarm 'blocked' skipped:") == 1
+            if not told_once or "ended" in attempts or not _silent_choice_ends(receive, choice_s):
                 return False
-            choice_s[0] = 1
-            with patch.object(nats, "SWARM_SELECT_S", 0.03):
-                try:
-                    receive()
-                    return False
-                except TimeoutError:
-                    choice_s[0] = 0.06
             mode[0] = "ok"
             released.set()
             with patch.object(nats, "SWARM_RETRY_S", 0):
