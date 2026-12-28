@@ -1,7 +1,9 @@
 import base64
 import io
 import json
+import os
 import re
+import subprocess
 import urllib.error
 import urllib.request
 import zipfile
@@ -519,55 +521,127 @@ def test_build_listing_keeps_live_tag_and_hive_grace(github: GitHub, monkeypatch
     assert github.deleted == []
 
 
+def inventory_git(root: Path, *arguments: str) -> str:
+    return subprocess.run(
+        [
+            "git",
+            "-C",
+            str(root),
+            "-c",
+            "user.name=Inventory",
+            "-c",
+            "user.email=inventory@example.test",
+            "-c",
+            "commit.gpgsign=false",
+            *arguments,
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"},
+    ).stdout.strip()
+
+
 @pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
-def test_repository_inventory_keeps_main_and_open_change_pins(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_repository_inventory_keeps_main_and_open_change_pins(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    origin = tmp_path / "source"
+    origin.mkdir()
+    inventory_git(origin, "init", "--initial-branch=inventory")
+    (origin / "values.yaml").write_text(f"image: example@{digest(1)}\ntag: dev-1234567\n")
+    inventory_git(origin, "add", ".")
+    inventory_git(origin, "commit", "-m", "Main fixture")
+    main = inventory_git(origin, "rev-parse", "HEAD")
+    (origin / "change.yaml").write_text(f"pin: {digest(2)}\ntag: sha-" + "a" * 40)
+    inventory_git(origin, "add", ".")
+    inventory_git(origin, "commit", "-m", "Open change fixture")
+    change = inventory_git(origin, "rev-parse", "HEAD")
+    checkout = tmp_path / "antoncore-source"
+    checkout.mkdir()
+    inventory_git(checkout, "init", "--initial-branch=inventory")
+    inventory_git(checkout, "remote", "add", "origin", str(origin))
+    calls: list[str] = []
+
     def source(path: str) -> bytes:
+        calls.append(path)
         if path.endswith("/git/ref/heads/main"):
-            return b'{"object": {"sha": "main-head"}}'
+            return json.dumps({"object": {"sha": main}}).encode()
         if "/pulls?" in path:
             page = int(parse_qs(urlparse(path).query)["page"][0])
             rows = (
-                [
-                    {"number": number, "head": {"sha": f"change-{number}"}, "base": {"sha": "main-head"}}
-                    for number in range(100)
-                ]
+                [{"number": number, "head": {"sha": change}, "base": {"sha": main}} for number in range(100)]
                 if page == 1
                 else []
             )
             return json.dumps(rows).encode()
         if "/git/trees/" in path:
-            name = path.split("/git/trees/")[1].split("?")[0]
-            blob = "main-blob" if name == "main-head" else "change-blob"
-            return json.dumps({"truncated": False, "tree": [{"type": "blob", "sha": blob, "mode": "100644"}]}).encode()
-        if "/git/blobs/" in path:
-            text = (
-                f"image: ghcr.io/the-cloud-clockwork/example@{digest(1)}\ntag: dev-1234567"
-                if path.endswith("main-blob")
-                else f"pin: {digest(2)}\ntag: sha-" + "a" * 40
-            )
-            return json.dumps({"encoding": "base64", "content": base64.b64encode(text.encode()).decode()}).encode()
-        raise AssertionError(path)
+            commit = path.split("/git/trees/")[1].split("?")[0]
+            rows = [
+                {"type": "blob", "sha": line.split()[2]}
+                for line in inventory_git(origin, "ls-tree", "-r", commit).splitlines()
+            ]
+            return json.dumps({"truncated": False, "tree": rows}).encode()
+        raise AssertionError(f"source blobs must use local git, not REST: {path}")
 
     monkeypatch.setattr(cleanup, "gh", source)
+    monkeypatch.setenv("READ_TOKEN", "reader")
+    monkeypatch.chdir(tmp_path)
     pins, tags, snapshots = cleanup.repository_pins()
     assert pins == {digest(1), digest(2)}
     assert tags == {"dev-1234567", "sha-" + "a" * 40}
-    assert snapshots["main"] == "main-head"
+    assert snapshots["main"] == main
     assert len(snapshots) == 201
+    assert not any("/git/blobs/" in path for path in calls)
+    assert not any("/git/trees/" in path for path in calls)
 
 
 @pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
-def test_repository_inventory_refuses_truncated_tree(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_failed_source_fetch_stops_before_registry(
+    github: GitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    checkout = tmp_path / "antoncore-source"
+    checkout.mkdir()
+    inventory_git(checkout, "init", "--initial-branch=inventory")
+    inventory_git(checkout, "remote", "add", "origin", str(tmp_path / "missing"))
+    github.add(1, "dev-1234567")
+    github.lists[0][0].update(
+        {
+            "pods": [],
+            "charts": [f"ghcr.io/the-cloud-clockwork/{APP}:dev-1234567"],
+            "unread_charts": [],
+        }
+    )
+    refs = tmp_path / "references.json"
+    refs.write_text(
+        json.dumps(
+            {
+                "observed_at": NOW.isoformat(),
+                "sources": ["pods", "workloads", "runner_sets"],
+                "images": [f"ghcr.io/the-cloud-clockwork/{APP}:dev-1234567"],
+            }
+        )
+    )
+
     def source(path: str) -> bytes:
+        if "/actions/artifacts" in path:
+            return github.gh(path)
         if path.endswith("/git/ref/heads/main"):
-            return b'{"object": {"sha": "main-head"}}'
+            return json.dumps({"object": {"sha": "a" * 40}}).encode()
         if "/pulls?" in path:
             return b"[]"
-        return b'{"truncated": true, "tree": []}'
+        if "/git/trees/" in path:
+            return b'{"truncated": false, "tree": []}'
+        raise AssertionError(path)
 
     monkeypatch.setattr(cleanup, "gh", source)
-    with pytest.raises(RuntimeError, match="truncated"):
-        cleanup.repository_pins()
+    monkeypatch.chdir(tmp_path)
+    assert run(tmp_path, "--include-build-tags", "--image-references", str(refs), apply=False) == 1
+    assert github.tokens == []
+    assert github.deleted == []
 
 
 @pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
