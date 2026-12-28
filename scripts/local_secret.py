@@ -16,6 +16,7 @@ import hmac
 import os
 import re
 import secrets
+import shlex
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -56,11 +57,12 @@ def reference() -> dict[str, str]:
 def to_router(spec: dict[str, Any]) -> dict[str, Any]:
     """A copy of a client entry; one that names the Serena router at its default address follows the port and the secret
     of this home."""
-    url, found = _ROUTER_URL.subn(rf"\g<1>{router_port()}", str(spec.get("url", "")))
-    if not found:
+    url = str(spec.get("url", ""))
+    if not _ROUTER_URL.search(url):
         return dict(spec)
     headers = {**cast("dict[str, str]", spec.get("headers") or {}), **reference()}
-    return {**spec, "url": url, **({"headers": headers} if headers else {})}
+    moved = _ROUTER_URL.sub(rf"\g<1>{router_port()}", url)
+    return {**spec, "url": moved, **({"headers": headers} if headers else {})}
 
 
 def stamp() -> dict[str, list[str]]:
@@ -102,8 +104,9 @@ def keep(path: Path) -> None:
     settings = {VARIABLE: held or secrets.token_hex(32)}
     settings |= {name: os.environ.get(name) or port for name, port in MASTERS_PORTS.items()}
     following = path.with_suffix(".next")
-    following.touch(mode=0o600)
-    following.write_text("".join(f"{name}={value}\n" for name, value in settings.items()))
+    following.touch()
+    following.chmod(0o600)
+    following.write_text("".join(f"{name}={shlex.quote(value)}\n" for name, value in settings.items()))
     following.replace(path)
 
 
