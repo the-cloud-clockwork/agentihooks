@@ -455,10 +455,18 @@ SLAVE = f"slave@{SLUG}"
 AGAIN = "repos/{{owner}}/{{repo}}/actions/runs/{}/rerun-failed-jobs"
 
 
+@pytest.fixture
+def slave(swarm: Swarm) -> None:
+    name = "slave@abcdef-0003"
+    swarm.store.put_agent(SLUG, AgentRecord(name, "slave", "slave", seat=SLAVE, state="working"))
+    swarm.store.seats.occupy(SLAVE, name, at=2)
+
+
 def _passes(swarm: Swarm, count: int = 4) -> list[str]:
     return [action for _ in range(count) for action in swarm.refresh()]
 
 
+@pytest.mark.usefixtures("slave")
 @pytest.mark.feature("dev-push-lost-runner-blames-nobody")
 def test_a_round_that_lost_its_runner_asks_no_landing_and_starts_again_once(swarm: Swarm) -> None:
     seat = swarm.lander("a", "t-one")
@@ -471,6 +479,7 @@ def test_a_round_that_lost_its_runner_asks_no_landing_and_starts_again_once(swar
     assert swarm.github.started == [AGAIN.format(lost["id"])]
 
 
+@pytest.mark.usefixtures("slave")
 @pytest.mark.feature("dev-push-lost-runner-blames-nobody")
 def test_only_the_failed_test_of_a_mixed_round_asks_its_landings(swarm: Swarm) -> None:
     seat = swarm.lander("a", "t-one")
@@ -486,6 +495,7 @@ def test_only_the_failed_test_of_a_mixed_round_asks_its_landings(swarm: Swarm) -
     assert swarm.github.started == [AGAIN.format(lost["id"])]
 
 
+@pytest.mark.usefixtures("slave")
 @pytest.mark.feature("dev-push-lost-runner-blames-nobody")
 @pytest.mark.parametrize(
     ("status", "conclusion", "starts"),
@@ -503,6 +513,7 @@ def test_a_lost_round_behind_a_newer_one_is_not_started_again(
     assert len(swarm.github.started) == starts and ("newer round" in text) == (not starts)
 
 
+@pytest.mark.usefixtures("slave")
 @pytest.mark.feature("dev-push-lost-runner-blames-nobody")
 def test_the_second_attempt_of_a_lost_round_is_read_and_not_started_again(swarm: Swarm) -> None:
     seat = swarm.lander("a", "t-one")
@@ -520,6 +531,7 @@ def test_the_second_attempt_of_a_lost_round_is_read_and_not_started_again(swarm:
     assert ["before" in text for text in sorted(swarm.mail(SLAVE), key=lambda text: "before" in text)] == [False, True]
 
 
+@pytest.mark.usefixtures("slave")
 @pytest.mark.feature("dev-push-lost-runner-blames-nobody")
 def test_a_refused_start_is_told_and_the_round_is_done(swarm: Swarm) -> None:
     swarm.github.refused = True
@@ -530,6 +542,7 @@ def test_a_refused_start_is_told_and_the_round_is_done(swarm: Swarm) -> None:
     assert int(swarm.store.redis.get(watch.key(SLUG, "done")) or 0) == lost["id"]
 
 
+@pytest.mark.usefixtures("slave")
 @pytest.mark.feature("dev-push-lost-runner-blames-nobody")
 @pytest.mark.parametrize("told", ["failed step", "other note"])
 def test_a_job_whose_step_failed_or_whose_runner_is_not_known_lost_asks_its_landings(swarm: Swarm, told: str) -> None:
@@ -546,6 +559,7 @@ def test_a_job_whose_step_failed_or_whose_runner_is_not_known_lost_asks_its_land
     assert TEST_ERROR in asked and swarm.mail(SLAVE) == [] and swarm.github.started == []
 
 
+@pytest.mark.usefixtures("slave")
 @pytest.mark.feature("dev-push-lost-runner-blames-nobody")
 def test_an_error_held_before_a_lost_round_is_not_told_again_after_it(swarm: Swarm) -> None:
     seat = swarm.lander("a", "t-one")
