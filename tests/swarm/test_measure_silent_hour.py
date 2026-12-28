@@ -13,7 +13,9 @@ from tests.swarm.test_tick import FakeRuntime, store  # noqa: F401
 pytestmark = pytest.mark.unit
 
 
-@pytest.mark.parametrize("plant", ["none", "no-record", "no-hold", "not-seated", "watch-only", "late-hold", "late-seat"])
+@pytest.mark.parametrize(
+    "plant", ["none", "no-record", "no-hold", "not-seated", "watch-only", "late-hold", "late-seat"]
+)
 @pytest.mark.parametrize("kind", ["old", "new"])
 def test_plant(watched: Watched, monkeypatch: pytest.MonkeyPatch, kind: str, plant: str) -> None:
     swarm, runtime = watched.store, FakeRuntime()
