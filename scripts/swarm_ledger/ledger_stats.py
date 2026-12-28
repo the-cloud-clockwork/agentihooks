@@ -230,7 +230,7 @@ def tick_inputs(meta):
 
 
 def review(doc, meta, now, calculation=None):
-    from ledger_gate import plural
+    from scripts.swarm_ledger.ledger_gate import plural
 
     events = meta.get("events", [])
     counts = task_counts(doc)

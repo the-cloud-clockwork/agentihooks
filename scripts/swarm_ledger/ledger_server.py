@@ -54,21 +54,18 @@ LOADED_CODE = server_code.LoadedCode()
 if __name__ == "__main__":
     LOADED_CODE.install(sys._getframe().f_code)
 
-import ledger_artifacts  # noqa: E402
-import ledger_authority as authority  # noqa: E402
-import ledger_bin  # noqa: E402
-import ledger_core as core  # noqa: E402
-import ledger_gate  # noqa: E402
-import ledger_layout  # noqa: E402
-import ledger_link  # noqa: E402
-import ledger_media  # noqa: E402
-
 from scripts.auth import switch  # noqa: E402
 from scripts.swarm_ledger import (  # noqa: E402
     composition,
     heap_snapshot,
+    ledger_artifacts,
+    ledger_bin,
     ledger_closed,
+    ledger_gate,
+    ledger_layout,
     ledger_life,
+    ledger_link,
+    ledger_media,
     page_policy,
     ports,
     request_body,
@@ -78,6 +75,8 @@ from scripts.swarm_ledger import (  # noqa: E402
     server_lifetime,
     storage,
 )
+from scripts.swarm_ledger import ledger_authority as authority  # noqa: E402
+from scripts.swarm_ledger import ledger_core as core  # noqa: E402
 from scripts.swarm_ledger.events import Hub  # noqa: E402
 from scripts.swarm_ledger.events.publishing import Publishing, publishing  # noqa: E402
 from scripts.swarm_ledger.repository import hierarchy, postgres  # noqa: E402

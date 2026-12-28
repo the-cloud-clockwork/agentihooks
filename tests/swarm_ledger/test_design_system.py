@@ -12,9 +12,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts" / "swarm_ledger"
 sys.path.insert(0, str(SCRIPTS))
-import ledger_core as core  # noqa: E402
-import ledger_server as server  # noqa: E402
-
+from scripts.swarm_ledger import ledger_core as core  # noqa: E402
+from scripts.swarm_ledger import ledger_server as server  # noqa: E402
 from scripts.swarm_ledger import page_assets  # noqa: E402
 from tests.swarm_ledger.ledger_page import page_source, rendered_home  # noqa: E402
 from tests.swarm_ledger.test_swarm_layout import NOW_MS, browser, open_page, status  # noqa: E402, F401

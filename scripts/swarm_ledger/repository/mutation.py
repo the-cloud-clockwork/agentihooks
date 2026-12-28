@@ -1,9 +1,6 @@
 from typing import Any
 
-import ledger_alerts
-import ledger_notifications
-import ledger_plans
-import ledger_priorities
+from scripts.swarm_ledger import ledger_alerts, ledger_notifications, ledger_plans, ledger_priorities
 
 from .events import keep_events
 from .stamp_retention import keep_stamps
@@ -22,8 +19,7 @@ def apply(
     created: bool = False,
 ) -> tuple[list[str], Any]:
     """Fold checkbox changes and ops into the stored state in place; returns (rejected ids, the context)."""
-    import ledger_artifacts
-    import ledger_media
+    from scripts.swarm_ledger import ledger_artifacts, ledger_media
 
     doc, meta = state, state.pop("_meta")
 

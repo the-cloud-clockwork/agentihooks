@@ -19,7 +19,7 @@ def check(op):
 
 
 def check_notice(op):
-    from ledger_core import AUTHOR_RE
+    from scripts.swarm_ledger.ledger_core import AUTHOR_RE
 
     if set(op) != {"op", "id", "by", "text"} or not isinstance(op["text"], str) or not op["text"].strip():
         raise ValueError("notice takes only id, by and text, for the operator's notifications panel")

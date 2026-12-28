@@ -5,9 +5,8 @@ from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
 sys.path.insert(0, str(SCRIPTS))
-import ledger_core as core  # noqa: E402
-import ledger_server as server  # noqa: E402
-
+from scripts.swarm_ledger import ledger_core as core  # noqa: E402
+from scripts.swarm_ledger import ledger_server as server  # noqa: E402
 from tests.swarm_ledger.test_task_kinds import SLUG, make_ledger, op  # noqa: E402
 from tests.swarm_ledger.test_task_proof_page import PLAIN, render, texts  # noqa: E402
 
@@ -24,7 +23,7 @@ class WorkspaceField(unittest.TestCase):
             core.check_op(op("task_add", 1, task="t1", title="a", lane="eng", workspace=["/w"]))
 
     def test_task_add_scaffold_creates_the_folder_in_the_same_call(self):
-        import ledger
+        from scripts.swarm_ledger import ledger
 
         sent = []
         argv = ["--slug", SLUG, "--as", "liaison", "task", "add", "t9", "build", "it", "--description", "seams"]

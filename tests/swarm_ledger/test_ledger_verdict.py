@@ -11,10 +11,11 @@ from tests.swarm_ledger.test_one_line_ids import function_source, style
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
 sys.path.insert(0, str(SCRIPTS))
-import ledger_core as core  # noqa: E402
-import ledger_verdict  # noqa: E402
-import new_ledger  # noqa: E402
-
+from scripts.swarm_ledger import ledger_core as core  # noqa: E402
+from scripts.swarm_ledger import (
+    ledger_verdict,
+    new_ledger,
+)
 from tests.swarm_ledger import legacy_page  # noqa: E402
 
 SLUG = "verdict-2026-01-01"

@@ -5,11 +5,11 @@ import sys
 import urllib.error
 from typing import Any
 
-import ledger_core as core
 import pytest
 
 from scripts.inbox import outbox
 from scripts.swarm_ledger import ledger, new_ledger
+from scripts.swarm_ledger import ledger_core as core
 
 SLUG = "outbox-2026-01-01"
 ENG = "eng-1@demo"

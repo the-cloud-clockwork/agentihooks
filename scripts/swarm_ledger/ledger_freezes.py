@@ -95,7 +95,7 @@ def autonomy(slug: str) -> str:
 
 def author(op: dict, ctx: OpContext) -> tuple[str, str] | None:
     """(writer, the operator's quoted words) when the op may write freezes, else None."""
-    import ledger_relay
+    from scripts.swarm_ledger import ledger_relay
 
     by = op.get("by")
     if by is None:
@@ -240,7 +240,7 @@ def _released(
     """Whether the write may displace, clear or rewrite the operator ordered row: his own hand, or his verified words
     recorded after the row was written, in a message that holds no row's quote, that no row's quote holds, and that
     names the row or the write's target whenever it names a ledger item or a lane or kind selector."""
-    import ledger_relay
+    from scripts.swarm_ledger import ledger_relay
 
     if by == "operator":
         return True

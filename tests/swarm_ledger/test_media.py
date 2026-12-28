@@ -13,10 +13,9 @@ from tests.joined_server import JoinedServer
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
 sys.path.insert(0, str(SCRIPTS))
-import ledger_bin  # noqa: E402
-import ledger_core as core  # noqa: E402
-import ledger_media as media  # noqa: E402
-
+from scripts.swarm_ledger import ledger_bin  # noqa: E402
+from scripts.swarm_ledger import ledger_core as core  # noqa: E402
+from scripts.swarm_ledger import ledger_media as media  # noqa: E402
 from scripts.swarm_ledger import ledger_server as server  # noqa: E402
 from tests.swarm_ledger import legacy_page  # noqa: E402
 from tests.swarm_ledger.ledger_front import Front  # noqa: E402

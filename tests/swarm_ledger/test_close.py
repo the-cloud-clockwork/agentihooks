@@ -11,12 +11,13 @@ from tests.swarm_ledger.ledger_page import browser_home, page_source
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
 sys.path.insert(0, str(SCRIPTS))
-import ledger_close  # noqa: E402
-import ledger_core as core  # noqa: E402
-import ledger_server as server  # noqa: E402
-import new_ledger  # noqa: E402
-
-from scripts.swarm_ledger import api_service  # noqa: E402
+from scripts.swarm_ledger import (
+    api_service,
+    ledger_close,
+    new_ledger,
+)
+from scripts.swarm_ledger import ledger_core as core  # noqa: E402
+from scripts.swarm_ledger import ledger_server as server  # noqa: E402
 from tests.swarm_ledger import legacy_page  # noqa: E402
 
 SLUG = "close-2026-01-01"

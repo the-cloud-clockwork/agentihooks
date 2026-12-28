@@ -197,7 +197,7 @@ def test_a_failed_write_gives_the_held_copy_back_and_the_next_write_lands(tmp_pa
 
 
 def test_a_mutation_that_raises_gives_the_held_copy_back_unchanged(tmp_path, monkeypatch):
-    import ledger_priorities
+    from scripts.swarm_ledger import ledger_priorities
 
     repo = store(tmp_path)
     repo.apply_ops("ledger", ops=[CLAIM])

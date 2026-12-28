@@ -5,10 +5,13 @@ from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
 
-import ledger_alerts  # pyright: ignore[reportMissingImports]
 import pytest
 
-from scripts.swarm_ledger import api_service, request_metrics
+from scripts.swarm_ledger import (
+    api_service,
+    ledger_alerts,
+    request_metrics,
+)
 from scripts.swarm_ledger.api import mutations, resources
 from scripts.swarm_ledger.api.errors import APIError
 from scripts.swarm_ledger.events.publishing import Publishing

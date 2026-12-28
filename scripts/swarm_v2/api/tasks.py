@@ -218,7 +218,7 @@ class WorkerGate:
             raise GrantRefused("invalid_request", "the task is not on the ledger")
         if self.expected is not None and spec_revision(task) != self.expected:
             raise self.api._conflict(task)
-        import ledger_core
+        from scripts.swarm_ledger import ledger_core
 
         write = {**op, "by": holder}
         try:

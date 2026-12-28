@@ -22,8 +22,8 @@ from tests.swarm_ledger.test_request_metrics_steps import CLAIM, CONTENT, STEP_K
 from tests.swarm_ledger.test_sqlite import chat
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-core: Any = importlib.import_module("ledger_core")
-new_ledger: Any = importlib.import_module("new_ledger")
+core: Any = importlib.import_module("scripts.swarm_ledger.ledger_core")
+new_ledger: Any = importlib.import_module("scripts.swarm_ledger.new_ledger")
 
 SLUG = "timing"
 DOWN = "http://127.0.0.1:9"

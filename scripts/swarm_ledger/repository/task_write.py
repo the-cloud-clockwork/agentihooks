@@ -4,9 +4,10 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-import ledger_priorities  # pyright: ignore[reportMissingImports]
-
-from scripts.swarm_ledger import request_metrics
+from scripts.swarm_ledger import (
+    ledger_priorities,
+    request_metrics,
+)
 
 from . import mutation, outbox, refresh
 from .entry import thawed

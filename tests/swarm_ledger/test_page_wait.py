@@ -1,6 +1,6 @@
-import new_ledger
 import pytest
 
+from scripts.swarm_ledger import new_ledger
 from tests.swarm_ledger.ledger_page import ledger_state, shell_html, show
 from tests.swarm_ledger.test_comment_author_lines import browser as browser
 

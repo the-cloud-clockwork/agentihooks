@@ -70,7 +70,7 @@ def test_tool_calls_without_progress_never_nudge_or_block_the_stop(
 def test_unhandled_operator_events_still_block_the_stop(
     hook: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr("ledger_gate.unhandled_for", lambda *a: [{"rev": 1}])
+    monkeypatch.setattr("scripts.swarm_ledger.ledger_gate.unhandled_for", lambda *a: [{"rev": 1}])
     hook.module.on_stop({}, hook.session, hook.state, hook.sfile)
     out = json.loads(capsys.readouterr().out)
     assert out["decision"] == "block"
@@ -159,7 +159,7 @@ def test_an_unparsable_command_counts_as_a_plain_call(hook: Any) -> None:
 def test_stop_holds_while_plan_mode_is_on(
     hook: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr("ledger_gate.unhandled_for", lambda *a: [{"rev": 1}])
+    monkeypatch.setattr("scripts.swarm_ledger.ledger_gate.unhandled_for", lambda *a: [{"rev": 1}])
     hook.module.on_stop({"permission_mode": "plan"}, hook.session, hook.state, hook.sfile)
     assert capsys.readouterr().out == ""
     assert hook.session["blocks"] == 0

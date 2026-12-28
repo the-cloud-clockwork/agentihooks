@@ -42,7 +42,7 @@ def planted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert shell.count(ANCHOR) == 1
     page = tmp_path / "shell.html"
     page.write_text(shell.replace(ANCHOR, ADDED + ANCHOR), encoding="utf-8")
-    monkeypatch.setattr("ledger_core.SHELL", page)
+    monkeypatch.setattr("scripts.swarm_ledger.ledger_core.SHELL", page)
 
 
 def replay(folder: Path, hidden: dict[str, int], side: str) -> str:

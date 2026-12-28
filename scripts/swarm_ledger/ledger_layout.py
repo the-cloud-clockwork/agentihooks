@@ -3,7 +3,7 @@
 import json
 import re
 
-import ledger_core as core
+from scripts.swarm_ledger import ledger_core as core
 
 ROWS = {
     "capacity-box": ("height",),

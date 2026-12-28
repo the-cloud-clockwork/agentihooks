@@ -24,7 +24,7 @@ from tests.swarm.test_tick import FakeLedger, FakeRuntime
 from tests.swarm_ledger import legacy_page
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-import ledger_core as core  # noqa: E402
+from scripts.swarm_ledger import ledger_core as core  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

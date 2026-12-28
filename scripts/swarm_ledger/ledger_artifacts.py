@@ -7,11 +7,9 @@ import xml.etree.ElementTree as ET
 from pathlib import PurePath
 from typing import Any
 
-import ledger_comments
-import ledger_core as core
-import ledger_media as media
-
-from scripts.swarm_ledger import ports
+from scripts.swarm_ledger import ledger_comments, ports
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import ledger_media as media
 from scripts.swarm_ledger.op_context import OpContext
 from scripts.swarm_ledger.repository import artifact_files
 

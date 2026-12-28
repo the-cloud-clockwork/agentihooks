@@ -19,9 +19,8 @@ from tests.inbox.records_process import answered, child_environ, served
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts" / "swarm_ledger"
 sys.path.insert(0, str(SCRIPTS))
-import ledger_core as core  # noqa: E402
-import new_ledger  # noqa: E402
-
+from scripts.swarm_ledger import ledger_core as core  # noqa: E402
+from scripts.swarm_ledger import new_ledger  # noqa: E402
 from tests.swarm_ledger import legacy_page  # noqa: E402
 
 SLUG, ME, SID = "pushexec-2026-01-01", "engineer@abcdef-0001", "sid-push"

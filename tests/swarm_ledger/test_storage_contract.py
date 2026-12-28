@@ -14,9 +14,8 @@ from tests.joined_server import JoinedServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
 
-import ledger_core as core  # noqa: E402
-
 from scripts.swarm_ledger import api_service  # noqa: E402
+from scripts.swarm_ledger import ledger_core as core  # noqa: E402
 from scripts.swarm_ledger import ledger_server as server  # noqa: E402
 from scripts.swarm_ledger.repository.sqlite import DATABASE  # noqa: E402
 from scripts.swarm_ledger.storage import default as default_repository  # noqa: E402

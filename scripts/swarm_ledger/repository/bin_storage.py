@@ -6,11 +6,9 @@ from dataclasses import replace
 from itertools import batched
 from typing import Any
 
-import ledger_bin as domain
-import ledger_media
-
+from scripts.swarm_ledger import ledger_bin as domain
 from scripts.swarm_ledger import ledger_life as life
-from scripts.swarm_ledger import ports, request_metrics
+from scripts.swarm_ledger import ledger_media, ports, request_metrics
 
 from .sqlite import BEGIN, BEGIN_IMMEDIATE
 

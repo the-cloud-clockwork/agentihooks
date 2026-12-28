@@ -9,10 +9,9 @@ import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
 sys.path.insert(0, str(SCRIPTS))
-import ledger_core as core  # noqa: E402
-
 from scripts.swarm import cli as swarm_cli  # noqa: E402
 from scripts.swarm_ledger import ledger, ledger_kinds, workflow_task  # noqa: E402
+from scripts.swarm_ledger import ledger_core as core  # noqa: E402
 from tests.helpers.seat import SLUG, seat_agent  # noqa: E402
 from tests.swarm.test_cli import env, run  # noqa: E402, F401
 from tests.swarm_ledger import test_task_kinds as kinds  # noqa: E402

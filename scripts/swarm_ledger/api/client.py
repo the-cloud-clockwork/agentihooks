@@ -160,7 +160,7 @@ class ResourceClient:
 
     def snapshot(self, slug: str) -> dict:
         state = self.export(slug) if KEPT is not None else self.stored_export(slug)
-        import ledger_gate
+        from scripts.swarm_ledger import ledger_gate
 
         state["_meta"]["crew"] = ledger_gate.crew(state["_meta"])
         return state

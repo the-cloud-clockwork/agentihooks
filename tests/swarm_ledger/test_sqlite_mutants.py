@@ -3,10 +3,9 @@ import sqlite3
 from pathlib import Path
 from unittest.mock import Mock, call
 
-import ledger_core
-import new_ledger
 import pytest
 
+from scripts.swarm_ledger import ledger_core, new_ledger
 from scripts.swarm_ledger.repository import bin_storage, legacy, sqlite
 from scripts.swarm_ledger.repository.rows import encode
 from scripts.swarm_ledger.repository.sqlite import (

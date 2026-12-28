@@ -9,7 +9,7 @@ from tests.swarm_ledger.ledger_page import page_source
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
 sys.path.insert(0, str(SCRIPTS))
-import new_ledger  # noqa: E402
+from scripts.swarm_ledger import new_ledger  # noqa: E402
 
 CONTENT = {
     "title": "Demo",

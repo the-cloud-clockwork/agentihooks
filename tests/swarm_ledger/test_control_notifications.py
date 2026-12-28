@@ -5,15 +5,14 @@ import threading
 import urllib.error
 import urllib.request
 
-import ledger_core as core
-import new_ledger
 import pytest
 
 from scripts.doctor import cli as doctor
 from scripts.inbox.store import InboxStore
 from scripts.swarm import cli
 from scripts.swarm.health.findings import Finding
-from scripts.swarm_ledger import api_service
+from scripts.swarm_ledger import api_service, new_ledger
+from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_ledger import ledger_server as server
 from tests.joined_server import JoinedServer
 from tests.swarm.test_control_notifications import controls as controls

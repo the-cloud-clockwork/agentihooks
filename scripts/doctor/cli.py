@@ -128,7 +128,7 @@ def linked_bundle():
 def _new_ledger():
     if str(LEDGER_DIR) not in sys.path:
         sys.path.insert(0, str(LEDGER_DIR))
-    import new_ledger
+    from scripts.swarm_ledger import new_ledger
 
     return new_ledger
 

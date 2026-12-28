@@ -6,15 +6,11 @@ import pytest
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
 sys.path.insert(0, str(SCRIPTS))
 
-import api_service
-import ledger_core as core
-import ledger_hook
-import ledger_media as media
-import new_ledger
-import watch_ledger
-
 from scripts.inbox.store import InboxStore
 from scripts.swarm.store import RedisStore, SwarmConfig
+from scripts.swarm_ledger import api_service, ledger_hook, new_ledger, watch_ledger
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import ledger_media as media
 from tests.swarm_ledger import legacy_page  # noqa: E402
 
 SLUG = "image-delivery"

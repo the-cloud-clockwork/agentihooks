@@ -107,9 +107,7 @@ class Missing(KeyError, ValueError):
 
 
 def summarize(slug: str, state: dict) -> dict:
-    import ledger_bin
-    import ledger_close
-    import ledger_size
+    from scripts.swarm_ledger import ledger_bin, ledger_close, ledger_size
 
     items = [i for i in state.get("tasks") or state.get("phases") or [] if not i.get("out_of_scope")]
     done = sum(1 for i in items if i.get("done") is True)
@@ -551,7 +549,7 @@ class SQLiteLedgerRepository:
     @property
     def domain(self):
         if self._domain is None:
-            import ledger_core
+            from scripts.swarm_ledger import ledger_core
 
             self._domain = ledger_core
         return self._domain

@@ -340,7 +340,7 @@ class TestStatsSyncEvent:
             def fail(*args):
                 raise ValueError("synthetic calculation failure")
 
-            control.setattr("ledger_stats.calculate", fail)
+            control.setattr("scripts.swarm_ledger.ledger_stats.calculate", fail)
             assert ledger_core.record_sync(d, {"op": "stats_sync", "id": "failed"}, ctx)
         assert d["time_left_minutes"] == 400
         assert ctx.meta["stats_refresh"]["state"] == "failed"

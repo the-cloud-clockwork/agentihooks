@@ -13,14 +13,17 @@ import pytest
 from tests.joined_server import JoinedServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-import ledger as cli_ledger  # noqa: E402
-import ledger_core as core  # noqa: E402
-import new_ledger  # noqa: E402
-
 from scripts.swarm.ledger_client import LedgerClient  # noqa: E402
 from scripts.swarm.store import SwarmError  # noqa: E402
-from scripts.swarm_ledger import api_service, ledger, ledger_server  # noqa: E402
+from scripts.swarm_ledger import (  # noqa: E402
+    api_service,
+    ledger,
+    ledger_server,
+    new_ledger,
+)
+from scripts.swarm_ledger import ledger as cli_ledger  # noqa: E402
 from scripts.swarm_ledger import ledger_authority as authority  # noqa: E402
+from scripts.swarm_ledger import ledger_core as core  # noqa: E402
 from scripts.swarm_ledger.storage import default as default_repository  # noqa: E402
 from tests.mutation_trace import traced  # noqa: E402
 from tests.swarm_ledger import legacy_page  # noqa: E402

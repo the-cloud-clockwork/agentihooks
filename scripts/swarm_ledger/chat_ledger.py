@@ -15,7 +15,7 @@ import urllib.error
 import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import ledger  # noqa: E402
+from scripts.swarm_ledger import ledger  # noqa: E402
 
 
 def main():
