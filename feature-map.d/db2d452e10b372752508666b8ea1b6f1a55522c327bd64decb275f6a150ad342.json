@@ -9,6 +9,8 @@
     "tests/test_mcp_http.py::test_a_call_without_identity_is_refused_and_never_answered_from_the_servers_shell",
     "tests/test_mcp_peer.py::test_the_holder_is_the_process_at_the_clients_end",
     "tests/test_mcp_peer.py::test_two_live_callers_on_one_port_keep_their_own_session_and_authority",
+    "tests/feature_checks/test_mcp_caller_by_address.py::test_the_registered_check_keeps_two_live_callers_separate",
+    "tests/feature_checks/test_mcp_caller_by_address.py::test_the_check_refuses_two_callers_named_as_one",
     "tests/test_mcp_peer.py::test_a_connection_from_another_machine_has_no_holder",
     "tests/test_mcp_peer.py::test_only_the_named_variables_of_a_process_are_read",
     "tests/test_mcp_peer.py::test_a_worker_run_that_sends_no_header_still_cannot_nest_a_run",
