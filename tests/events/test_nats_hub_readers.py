@@ -34,7 +34,7 @@ def retired() -> None:
             assert not thread.is_alive()
 
 
-def received(reader: Consumer) -> list[str]:
+def received(reader: Consumer | nats.NatsConsumer) -> list[str]:
     deliveries = reader.fetch(10, 2000)
     for delivery in deliveries:
         delivery.ack()

@@ -52,11 +52,12 @@ class Readers:
             raise RuntimeError("no swarm record was readable; reader cleanup is withheld")
         with self._lock:
             running = {swarm for swarm in swarms if states.get(swarm) not in {None, "stopped", "drained"}}
-            self._active = running - {self._retiring}
+            working = self._worker is not None and self._worker.is_alive()
+            self._active = running - {self._retiring if working else None}
             self._retired -= running
             self._ended -= running
             self._ended = {swarm for swarm in swarms if self._over(swarm, states.get(swarm))}
-            if self._due() is not None and (self._worker is None or not self._worker.is_alive()):
+            if not working and self._due() is not None:
                 self._worker = threading.Thread(target=self._retire_due, name=RETIRE_THREAD, daemon=True)
                 self._worker.start()
             return [swarm for swarm in swarms if swarm in self._active]

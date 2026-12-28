@@ -77,20 +77,39 @@ def test_the_check_refuses_a_build_that_meets_the_refusal_in_its_rounds(
 
 
 @pytest.mark.feature("hub-retire-refused-beside-rounds")
-def test_a_swarm_that_runs_again_during_its_retirement_keeps_its_other_readers(server: Any) -> None:
+@pytest.mark.parametrize("unreadable", [False, True])
+def test_a_swarm_that_runs_again_during_its_retirement_keeps_its_other_readers(
+    server: Any, monkeypatch: pytest.MonkeyPatch, unreadable: bool
+) -> None:
     states = {probe.RUNNING: "running", probe.STOPPED: "stopped"}
     readers = hub(server, states, "hub-one", "hub-two")
-    delete, meanwhile = server.delete_consumer, list[list[str]]()
+    delete, meanwhile = server.delete_consumer, list[object]()
+
+    def lost(_: str, state: str | None) -> bool:
+        raise ConnectionError("the place store gave no answer")
 
     async def reopened(stream: str, name: str) -> bool:
         states[probe.STOPPED] = "running"
-        meanwhile.append(readers.select([probe.RUNNING, probe.STOPPED]))
+        with monkeypatch.context() as patched:
+            if unreadable:
+                patched.setattr(readers, "_over", lost)
+            try:
+                meanwhile.append(readers.select([probe.RUNNING, probe.STOPPED]))
+            except ConnectionError:
+                meanwhile.append("unreadable")
         return await delete(stream, name)
 
     server.delete_consumer = reopened
     assert retiring(readers) == [probe.RUNNING]
-    assert meanwhile == [[probe.RUNNING]]
+    assert meanwhile == ["unreadable" if unreadable else [probe.RUNNING]]
     assert server.gone == {"hub-one"}
+    assert retiring(readers) == [probe.RUNNING, probe.STOPPED]
+
+
+@pytest.mark.feature("hub-retire-refused-beside-rounds")
+def test_a_swarm_whose_retirement_died_opens_when_it_runs_again(server: Any) -> None:
+    readers: Any = hub(server, {probe.RUNNING: "running", probe.STOPPED: "running"})
+    readers._retiring = probe.STOPPED
     assert retiring(readers) == [probe.RUNNING, probe.STOPPED]
 
 
