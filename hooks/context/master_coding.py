@@ -396,9 +396,9 @@ def protection_refusal(payload: dict[str, Any]) -> str:
         return PROTECTION_REFUSAL
     if not unread_change(command, cwd):
         return ""
-    from hooks._redis import get_redis
     from scripts.swarm import hold_expiry
+    from scripts.swarm.store import shared_client
 
-    if not hold_expiry.live(get_redis(), "protection_refusal"):
+    if not hold_expiry.live(shared_client(), "protection_refusal"):
         return ""
     return PROTECTION_REFUSAL if _unread_address(command) else SETTINGS_REFUSAL

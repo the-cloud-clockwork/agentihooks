@@ -1059,7 +1059,7 @@ def test_retiring_unread_request_holds_keeps_explicit_protection_refusals(
     from tests.store_double import StoreDouble
 
     redis = StoreDouble()
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: redis)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: redis)
     spec = hold_expiry.HOLDS["protection_refusal"]
     redis.set(
         f"{hold_expiry.KEY}:{spec.name}",
