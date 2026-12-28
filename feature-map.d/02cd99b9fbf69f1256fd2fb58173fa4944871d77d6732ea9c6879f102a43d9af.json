@@ -2,10 +2,13 @@
   "id": "hub-grant-names-every-reactor-store",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-refused-stream-requests",
-  "behaviour": "The bus login of the hub and the controller may write and purge every state store that the hub opens when it starts its reactors, the outage watch among them, so no reactor is refused on its own store. No other login gets a right on it.",
-  "seam": "scripts.hub.runner.HubRunner over scripts.hub.registry.configured, scripts.hive.nats_grant.CONTROLLER_BUCKETS",
+  "behaviour": "The bus login of the hub and the controller may write and purge every state store that the hub opens when it starts its reactors, the outage watch among them, so no reactor is refused on its own store. No other login gets a right on it. A store the hub opens only later in a round is held as well: every call that opens a store is read from the code of the hub itself with the constant it names, and one that is missing from the login's list, or whose name can not be read from the code, fails by its module and line.",
+  "seam": "scripts.hub.runner.HubRunner over scripts.hub.registry.configured, scripts.hive.nats_grant.CONTROLLER_BUCKETS; the source of the modules of scripts.hub, read as syntax trees for each call of state; scripts.events.nats_names.permits on logins signed with controller_claims, member_claims and hive_join_claims",
+  "semgrep_rule": "hub-store-opened-by-a-readable-name",
   "tests": [
     "tests/test_ci_hive_nats_grants.py::test_the_controller_grant_names_every_store_the_hub_opens_for_its_reactors",
-    "tests/test_ci_hive_nats_grants.py::test_the_controller_grant_covers_every_bucket_and_queue_the_hub_opens"
+    "tests/test_ci_hive_nats_grants.py::test_the_controller_grant_covers_every_bucket_and_queue_the_hub_opens",
+    "tests/hive/test_hub_stores_granted.py::test_every_store_the_hub_s_own_code_opens_is_one_its_login_may_write",
+    "tests/hive/test_hub_stores_granted.py::test_only_the_hub_s_login_may_write_the_store_of_the_outage_watch"
   ]
 }

@@ -1,0 +1,38 @@
+rules:
+  - id: hub-store-opened-by-a-readable-name
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The hub's login may write only the stores its list names, and the test that holds that list reads each
+      store's name from the hub's code. Open a store of the hub by a string, by a constant in capitals or by a
+      constant of another module, never by a name built while the hub runs: that test can not read it, and the
+      message servers refuse every record of a store the login does not name.
+    paths:
+      include:
+        - /scripts/hub/
+        - hub-store-opened-by-a-readable-name.test.py
+    patterns:
+      - pattern-not: $BUS.state("...")
+      - pattern-not: $BUS.state(bucket="...")
+      - pattern-not: self._source.state(...)
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: $BUS.state($NAME)
+                  - pattern: $BUS.state(bucket=$NAME)
+              - pattern-not-inside: |
+                  for $NAME in $EACH:
+                      ...
+              - metavariable-regex:
+                  metavariable: $NAME
+                  regex: ^(?!(\w+\.)?[A-Z][A-Z0-9_]*$)
+          - patterns:
+              - pattern-either:
+                  - pattern: $BUS.state($NAME)
+                  - pattern: $BUS.state(bucket=$NAME)
+              - pattern-inside: |
+                  for $NAME in $EACH:
+                      ...
+              - metavariable-regex:
+                  metavariable: $EACH
+                  regex: ^(?!(\w+\.)?[A-Z][A-Z0-9_]*$)
