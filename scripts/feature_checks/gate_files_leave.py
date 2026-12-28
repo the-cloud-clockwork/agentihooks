@@ -27,7 +27,8 @@ def cleaned() -> bool:
         old = time.time() - 2 * spent_files.TASK_KEPT_S
         for task in ("closed", "running"):
             budget.spend(task, "launches", 1, task)
-            for path in (budget.path(task, "launches"), budget.call_path(task)):
+            count = budget.path(task, "launches")
+            for path in (count, count.parent, budget.call_path(task)):
                 os.utime(path, (old, old))
         spent_files.clean(SLUG, time.time())
         calls = [budget.call_path(task).exists() for task in ("closed", "running")]

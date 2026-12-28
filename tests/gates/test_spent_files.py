@@ -47,7 +47,8 @@ def spent(gate: str, subject: str, age_s: float, counter: str = "launches", call
     budget = Budget(SLUG, gate)
     budget.spend(subject, counter, 8, call)
     then = time.time() - age_s
-    for path in [budget.path(subject, counter), *([budget.call_path(call)] if call else [])]:
+    count = budget.path(subject, counter)
+    for path in [count, count.parent, *([budget.call_path(call)] if call else [])]:
         os.utime(path, (then, then))
     return budget
 
@@ -103,6 +104,51 @@ def test_a_name_that_may_stand_for_another_task_keeps_its_count(rig: SimpleNames
     rig.states = {"t_1": "done", "t.1": "open"}
     rig.beat()
     assert budget.spent("t.1", "launches") == 1
+
+
+@pytest.mark.feature("gate-count-files-leave")
+def test_a_task_that_spends_while_the_ledger_answers_keeps_its_count(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    budget = spent("subagents", "t1", 3 * DAY)
+
+    def reopened(self: object, slug: str, ids: list[str], fields: tuple[str, ...]) -> list[dict[str, Any]]:
+        budget.spend("t1", "launches", 8)
+        return [{"id": "t1", "state": "done"}]
+
+    monkeypatch.setattr(ledger_client.LedgerClient, "tasks_where", reopened)
+    rig.beat()
+    assert budget.spent("t1", "launches") == 2
+
+
+@pytest.mark.feature("gate-count-files-leave")
+def test_a_folder_a_spend_has_just_made_stays_for_its_first_count(rig: SimpleNamespace) -> None:
+    fresh = Budget(SLUG, "reruns").path("c" * 40, "reruns").parent
+    fresh.mkdir(parents=True)
+    rig.beat()
+    assert fresh.is_dir()
+
+
+@pytest.mark.feature("gate-count-files-leave")
+def test_a_call_file_that_goes_during_the_pass_costs_no_other_file(rig: SimpleNamespace) -> None:
+    budget = spent("subagents", "t1", 3 * DAY, call="ended")
+    budget.call_path("gone").symlink_to(rig.gates / "nowhere")
+    rig.states = {"t1": "done"}
+    rig.beat()
+    assert not budget.call_path("ended").exists()
+    assert not budget.path("t1", "launches").parent.exists()
+
+
+@pytest.mark.feature("gate-count-files-leave")
+def test_a_folder_that_cannot_be_read_never_ends_the_beat(
+    rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    budget = spent("subagents", "t1", 3 * DAY)
+    (rig.gates / "subagents" / "counts" / "stray").write_text("no folder")
+    rig.states = {"t1": "done"}
+    rig.beat()
+    assert budget.spent("t1", "launches") == 1
+    assert f"gate files of {SLUG} not cleaned" in capsys.readouterr().err
 
 
 @pytest.mark.feature("gate-count-files-leave")
