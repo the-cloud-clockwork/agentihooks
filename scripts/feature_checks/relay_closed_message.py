@@ -5,7 +5,6 @@ from scripts.swarm import naming
 
 
 def goes_on() -> bool:
-    """One of three listed messages is gone at its withdraw: the relay sends each one centrally once and ends."""
     from scripts.hive import scope
     from scripts.inbox import relay
     from scripts.inbox.store import Gone, Item

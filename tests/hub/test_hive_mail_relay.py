@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from threading import Barrier, Lock
 from types import SimpleNamespace
 from typing import Any
@@ -272,12 +273,5 @@ def test_the_closed_message_check_rejects_a_relay_that_ends_at_a_gone_message(
     from scripts.feature_checks.relay_closed_message import goes_on
 
     assert goes_on()
-    relaying = relay.relay_item
-
-    def ends(world: InboxStore, item: Item) -> str:
-        if item.id == "b":
-            raise Gone(item.id)
-        return relaying(world, item)
-
-    monkeypatch.setattr(relay, "relay_item", ends)
+    monkeypatch.setattr(relay, "suppress", lambda *errors: nullcontext())
     assert not goes_on()
