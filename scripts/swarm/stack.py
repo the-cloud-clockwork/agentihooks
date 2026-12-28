@@ -354,7 +354,8 @@ def _ledger_note(open_: list[dict[str, Any]], landed: bool) -> str:
 
 
 def _landing(git: list[str], row: dict[str, Any]) -> str:
-    """The commit on dev a task landed by: the one its link gives, else the newest that names the task or its issue."""
+    """The commit on dev a task landed by: the one its link gives, else the newest that names the task or its issue, else
+    the head of dev for a merged pull request."""
     from scripts.swarm import done_gate
 
     url = str(row.get("pr_url") or "")
@@ -363,13 +364,12 @@ def _landing(git: list[str], row: dict[str, Any]) -> str:
     if ledger_kinds.COMMIT_LINK.fullmatch(url):
         return url.rpartition("/")[2]
     _fetch_origin(git, "dev", "cannot fetch dev")
-    if url:
-        return _out([*git, "rev-parse", "origin/dev"], "cannot resolve origin/dev")
     names = [row["id"], *([f"#{row['issue_url'].rpartition('/')[2]}"] if row.get("issue_url") else [])]
     wanted = ["--fixed-strings", *(f"--grep={name}" for name in names)]
     log = _out([*git, "log", "-z", "--format=%H %B", *wanted, "origin/dev"], "cannot read the commits of dev")
     commits = (entry.partition(" ") for entry in log.split("\0"))
-    return next((sha for sha, _, message in commits if done_gate.names_task(row, message)), "")
+    named = next((sha for sha, _, message in commits if done_gate.names_task(row, message)), "")
+    return named if named or not url else _out([*git, "rev-parse", "origin/dev"], "cannot resolve origin/dev")
 
 
 def _refuse_left_branches(git: list[str], row: dict[str, Any], agent: AgentRecord) -> None:

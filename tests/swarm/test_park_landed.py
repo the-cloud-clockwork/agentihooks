@@ -8,7 +8,7 @@ import pytest
 
 from scripts.swarm import stack
 from tests.swarm.test_cli import env
-from tests.swarm.test_stack import AGENT, Parked, _dev_answers, park, parked
+from tests.swarm.test_stack import AGENT, DEPENDENCY_PR, Parked, _dev_answers, _state, park, parked
 
 _fixture = env, parked
 
@@ -281,6 +281,22 @@ def test_park_takes_the_recorded_landing_from_a_folder_outside_git(
     stand_outside_git(monkeypatch, tmp_path)
     assert_parked(parked, capsys, "")
     assert parked[1].rows["t1"]["stacked_base"] == landed
+
+
+@pytest.mark.parametrize("named", [True, False])
+@pytest.mark.feature("swarm-park-after-landing")
+def test_park_takes_the_commit_dev_names_for_a_merged_pull_request(
+    parked: Parked,
+    landed_tree: tuple[Path, Path, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    named: bool,
+) -> None:
+    repo, landed = clean_up(landed_tree, monkeypatch, "fix: the parser; task t1" if named else "fix: the parser")
+    parked[1].rows["t1"]["pr_url"] = DEPENDENCY_PR
+    monkeypatch.setattr(stack, "change", lambda url, refused: _state(merged=True))
+    assert_parked(parked, capsys, "")
+    assert parked[1].rows["t1"]["stacked_base"] == (landed if named else git(repo, "rev-parse", "origin/dev"))
 
 
 @pytest.mark.feature("swarm-park-after-landing")
