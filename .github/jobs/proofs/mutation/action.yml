@@ -6,6 +6,9 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Disable SDK camelcase compatibility
+      shell: bash -e {0}
+      run: echo 'FASTMCP_MCP_CAMELCASE_COMPAT=false' >> "$GITHUB_ENV"
     - uses: actions/checkout@v4
       with:
         fetch-depth: 0
