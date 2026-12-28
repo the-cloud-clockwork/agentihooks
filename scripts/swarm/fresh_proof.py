@@ -16,7 +16,6 @@ import math
 import os
 import re
 import subprocess
-import tarfile
 import time
 import urllib.error
 import urllib.request
@@ -1085,7 +1084,7 @@ def unmarked(task: dict[str, Any]) -> str:
             if isinstance(shown, str):
                 return shown
             path, why = shown.path, f" ({shown.why})"
-    except (SwarmError, KeyError, TypeError, OSError, subprocess.SubprocessError, tarfile.TarError) as exc:
+    except tests_only_proof.UNREADABLE as exc:
         raise SwarmError(f"could not read what {url} changed on GitHub, try again when it answers: {exc}") from exc
     if not path:
         return ""

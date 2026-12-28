@@ -77,7 +77,7 @@ def github(path: str, changed: tuple[str, ...], step: str) -> Any:
         "status": "completed",
         "conclusion": "failure",
     }
-    jobs = [
+    jobs: list[dict[str, Any]] = [
         {"name": "image", "conclusion": "success", "steps": [{"name": STEP, "conclusion": step}]},
         {"name": "lint", "conclusion": "failure", "steps": []},
     ]

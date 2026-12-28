@@ -82,13 +82,19 @@ def _owns(task: dict[str, Any], message: str) -> bool:
     return done_gate.names_task({"id": task["id"]}, message)
 
 
-def _changed(task: dict[str, Any], repo: str, sha: str, read: Callable[[str], Any]) -> tuple[set[str], set[str]] | Held:
-    """The tests and the scripts the task's own commits changed, or the file that needs a session check."""
+def _changed(
+    task: dict[str, Any], repo: str, sha: str, read: Callable[[str], Any]
+) -> tuple[set[str], ci_only_sources.Placed] | Held:
+    """The tests and the placed scripts the task's own commits changed, or the file that needs a session check. The
+    landed commit is judged before the history is read."""
     root = f"repos/{repo}"
     tests: set[str] = set()
     scripts: set[str] = set()
     if held := _collect(_pages(f"{root}/commits/{sha}", "files", read), tests, scripts):
         return held
+    placed = ci_only_sources.place(repo, sha, scripts, read) if scripts else {}
+    if isinstance(placed, Held):
+        return placed
     history = f"{root}/commits?sha={sha}"
     issue = re.fullmatch(rf"https://github.com/{re.escape(repo)}/issues/(\d+)", task.get("issue_url") or "")
     if issue:
@@ -104,7 +110,9 @@ def _changed(task: dict[str, Any], repo: str, sha: str, read: Callable[[str], An
                 if held := _collect(_pages(f"{root}/commits/{row['sha']}", "files", read), tests, scripts):
                     return held
         if len(rows) < 100:
-            return tests, scripts
+            if scripts != set(placed):
+                placed = ci_only_sources.place(repo, sha, scripts, read)
+            return placed if isinstance(placed, Held) else (tests, placed)
     raise SwarmError("GitHub did not return the complete task landing history")
 
 
@@ -231,7 +239,8 @@ def _ran(step: ci_only_sources.Step, job: dict[str, Any]) -> bool:
     """Whether a job of a run is the step's job and it and the step are green."""
     if job["conclusion"] != "success" or not _like(step.job, MATRIX.sub("", job["name"])):
         return False
-    return any(one["conclusion"] == "success" and _like(step.name, one["name"]) for one in job.get("steps") or [])
+    shown: list[dict[str, Any]] = job.get("steps") or []
+    return any(one["conclusion"] == "success" and _like(step.name, one["name"]) for one in shown)
 
 
 def _unrun(repo: str, sha: str, placed: ci_only_sources.Placed, read: Callable[[str], Any]) -> set[str]:
@@ -286,12 +295,8 @@ def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | Held | No
         landed = _changed(task, repo, sha, read)
         if isinstance(landed, Held):
             return landed
-        tests, scripts = landed
-        if scripts:
-            placed = ci_only_sources.place(repo, sha, scripts, read)
-            if isinstance(placed, Held):
-                return placed
-            left = _unrun(repo, sha, placed, read)
+        tests, placed = landed
+        left = _unrun(repo, sha, placed, read)
         if not tests and not left:
             return ""
         for run in _green_runs(repo, sha, read):

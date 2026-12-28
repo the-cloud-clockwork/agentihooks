@@ -78,7 +78,7 @@ def refusal(changed: str, runtime: str = SUMMED, log: str = RAN) -> str:
 def archive(files: dict[str, str]) -> bytes:
     """The files of a commit packed as GitHub packs them, below one folder."""
     packed = io.BytesIO()
-    with tarfile.open(fileobj=packed, mode="w:gz") as content:
+    with tarfile.open(fileobj=packed, mode="w:gz") as content:  # NOSONAR: writes an archive, expands nothing
         for name, text in files.items():
             entry = tarfile.TarInfo(f"o-r-probe/{name}")
             entry.size = len(text.encode())

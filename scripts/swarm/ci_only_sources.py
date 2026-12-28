@@ -16,14 +16,16 @@ from functools import cached_property
 from hashlib import sha256
 from importlib.util import resolve_name
 from pathlib import Path, PurePosixPath
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
 import yaml
 
 from scripts.swarm import done_gate, github_reads, merge_queue
+from scripts.swarm.store import SwarmError
 from scripts.tick.deadline import Deadline
 
 CI, WORKFLOWS = ".github/", ".github/workflows/"
+CALLED = frozenset(("workflow_call",))
 YAML = (".yml", ".yaml")
 ACTIONS = ("/action.yml", "/action.yaml")
 SCRIPTS = (".py", ".sh")
@@ -40,8 +42,18 @@ OWN_PACKAGE = re.compile(r"\{__(?:package|name)__\}")
 BESIDE = re.compile(r"/(?:\$\{?\w+\}?|\*)\.(?:sh|py)\b")
 COMPUTED = r"[/.](?:[*{$%]|[\"']\s*[+%])"
 ENDS = re.compile(r"[\s\"'`,;)\]|]")
-WRITES = re.compile(r"(?:^COPY\b.*<<.*|>\s*[\"']?)$")
+JOINED = r"[\"'/]{last}[\"']\s*/\s*(?:[A-Za-z_]\w*\b(?![\"'])|f[\"'])"
+CUT = re.compile(r"&&|\|\||[;|\n]")
+INSIDE = re.compile(r"\$\(([^()]*)\)")
+ASSIGNED = re.compile(r"[A-Za-z_]\w*=")
+BOUND = re.compile(r"(?:for\s+)?(\w+)\s*(?::[^=\n]{1,80})?(?:=|in\s)")
+SPAN = re.compile(r"\d+[smh]?")
+WRAPPERS = frozenset(("if", "!", "then", "do", "else", "elif", "while", "until", "time", "timeout"))
+PASSING = WRAPPERS | {"env", "sudo", "nice", "uv", "run", "exec"}
+RUNNERS = frozenset(("bash", "sh", "zsh", "python", "python3", "node", "source", ".", "from", "import"))
+MAY_FAIL = ("|| true", "|| :")
 READ_S = 60
+FILES, TEXT_BYTES, TREE_BYTES = 200_000, 8_000_000, 400_000_000
 UNSTARTED = "no workflow step starts it"
 NAMED = "it is also named in {by}"
 RULE = sha256(Path(__file__).read_bytes()).hexdigest()[:12]
@@ -78,34 +90,76 @@ def _folders(path: str) -> tuple[str, ...]:
     return PurePosixPath(path).parent.parts
 
 
-def _load(text: str) -> dict[str, Any]:
+def _load(text: str) -> dict[Any, Any]:
     try:
         body = yaml.load(text, Loader=LOADER)
     except yaml.YAMLError:
         return {}
-    return body if isinstance(body, dict) else {}
+    return cast(dict[Any, Any], body) if isinstance(body, dict) else {}
+
+
+def _starts_a_file(command: str) -> bool:
+    """Whether a shell command runs a file or a module of the tree: not one that only reads, copies or tests it."""
+    words = command.split()
+    for at, word in enumerate(words):
+        bare = word.strip("\"'(){}!&")
+        if not bare or bare in PASSING or bare.startswith("-") or ASSIGNED.match(bare) or SPAN.fullmatch(bare):
+            continue
+        name, rest = bare.rpartition("/")[2], words[at + 1 :]
+        if name.endswith(CI_SCRIPTS):
+            return True
+        if name not in RUNNERS and not (name.startswith("$") and rest[:1] == ["-m"]) or rest[:1] == ["-n"]:
+            return False
+        return "-m" not in rest or "." in "".join(rest[rest.index("-m") + 1 :][:1])
+    return False
+
+
+def _started(text: str) -> str:
+    """The commands of a shell text that start a file and whose failure is not passed over."""
+    lines = text.replace("\\\n", " ").splitlines()
+    kept = "\n".join(line for line in lines if not line.rstrip().endswith(MAY_FAIL))
+    return "\n".join(part for part in (*CUT.split(kept), *INSIDE.findall(kept)) if _starts_a_file(part))
 
 
 def _writes(base: str, text: str) -> bool:
     """Whether the text itself makes a file of that name, by a redirect or a COPY of text it holds."""
     for line in text.splitlines():
         head, found, _ = line.partition(base)
-        if found and WRITES.search(head.rstrip(PATH)):
+        before = head.rstrip(PATH).rstrip(" \"'")
+        if found and (before.endswith(">") or line.startswith("COPY ") and "<<" in before):
             return True
     return False
 
 
 def _imported(path: str, text: str) -> Iterator[tuple[str, list[str]]]:
     """The modules a Python file imports, each with the names taken from it; none from a file Python cannot load."""
-    with contextlib.suppress(SyntaxError, ValueError, ImportError):
-        for node in ast.walk(ast.parse(text)):
-            if isinstance(node, ast.Import):
-                yield from ((alias.name, []) for alias in node.names)
-            elif isinstance(node, ast.ImportFrom):
-                name = node.module or ""
-                if node.level:
+    try:
+        nodes = list(ast.walk(ast.parse(text)))
+    except (SyntaxError, ValueError):
+        return
+    for node in nodes:
+        if isinstance(node, ast.Import):
+            yield from ((alias.name, []) for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            name = node.module or ""
+            if node.level:
+                with contextlib.suppress(ImportError):
                     name = resolve_name("." * node.level + name, ".".join(_folders(path)))
-                yield name, [alias.name for alias in node.names]
+            yield name, [alias.name for alias in node.names]
+
+
+def _listed(last: str, text: str) -> bool:
+    """Whether a line lists the folder of that name, or a name the text bound to it on another line."""
+    lines = text.splitlines()
+    listing = [line for line in lines if LISTING.search(line)]
+    if not listing:
+        return False
+    word = re.compile(rf"\b{re.escape(last)}\b")
+    if any(word.search(line) for line in listing):
+        return True
+    quoted = re.compile(rf"[\"'/]{re.escape(last)}[\"']")
+    bound = {found[1] for line in lines if quoted.search(line) and (found := BOUND.match(line.strip()))}
+    return any(re.search(rf"\b{name}\b", line) for name in bound for line in listing)
 
 
 class Tree:
@@ -179,9 +233,10 @@ class Tree:
 
     def _folder_named(self, target: str, where: str, text: str) -> bool:
         folders = _folders(target)
-        lines = [line for line in text.splitlines() if LISTING.search(line)]
         if folders == _folders(where) and (
-            BESIDE.search(text) or OWN_PACKAGE.search(text) or any(OWN_FOLDER.search(line) for line in lines)
+            BESIDE.search(text)
+            or OWN_PACKAGE.search(text)
+            or any(LISTING.search(line) and OWN_FOLDER.search(line) for line in text.splitlines())
         ):
             return True
         if not folders or folders[-1] not in text:
@@ -195,7 +250,7 @@ class Tree:
             other = re.fullmatch(r"\.\w+", ending) and ending != PurePosixPath(target).suffix
             if not other and _shared(folders, parts) == min(len(folders), len(parts)):
                 return True
-        return any(re.search(rf"\b{last}\b", line) for line in lines)
+        return bool(re.search(JOINED.format(last=last), text)) or _listed(folders[-1], text)
 
     def names(self, target: str, where: str, text: str) -> bool:
         """Whether the text of a file names the target as something it can start."""
@@ -207,17 +262,16 @@ class Tree:
         )
 
     def _starts(self, target: str, where: str, step: dict[str, Any]) -> bool:
-        used = str(step.get("uses", ""))
         if target.endswith(ACTIONS):
+            used = str(step.get("uses", ""))
             return used.startswith("./") and used.endswith(f"/{PurePosixPath(target).parent}")
-        lines = str(step.get("run", "")).splitlines()
-        return self.names(target, where, "\n".join(line for line in lines if not line.lstrip().startswith("#")))
+        return self.names(target, where, _started(str(step.get("run", ""))))
 
     def _jobs(self, workflow: str, below: tuple[str, ...] = ()) -> Iterator[tuple[str, str]]:
         """The workflows whose runs hold the jobs of this one, each with what stands before a job's name there."""
         body = self._workflows[workflow]
-        events = body.get("on", body.get(True)) or {}
-        if set([events] if isinstance(events, str) else events) - {"workflow_call"}:
+        events: Any = body.get("on", body.get(True)) or ()
+        if {events} - CALLED if isinstance(events, str) else set(events) - CALLED:
             yield workflow, ""
         for caller, other in self._workflows.items():
             for key, job in other.get("jobs", {}).items():
@@ -269,29 +323,48 @@ class Tree:
         started = {path for path, found in steps.items() if found}
         while more := {path for path, by in named.items() if path not in started and started & set(by)}:
             started |= more
-        if loose := sorted(set(named) - started):
-            return Held(target, UNSTARTED if target in loose else NAMED.format(by=first[loose[0]]))
-        return frozenset(step for found in steps.values() for step in found)
+        if loose := sorted(set(named) - started - {target}):
+            return Held(target, NAMED.format(by=first[loose[0]]))
+        found = frozenset(step for path in self._starters(target, named) for step in steps[path])
+        return found or Held(target, UNSTARTED)
+
+    def _starters(self, target: str, named: Mapping[str, list[str]]) -> set[str]:
+        """The target and the files that start it, straight or through one another, not those that only read it."""
+        found: set[str] = set()
+        waiting = [target]
+        while waiting:
+            path = waiting.pop()
+            found.add(path)
+            waiting += [
+                where
+                for where in named[path]
+                if where not in found
+                and (not where.endswith(".sh") or self.names(path, where, _started(self.texts[where])))
+            ]
+        return found
 
 
 def _tree(repo: str, sha: str, paths: frozenset[str]) -> Tree:
     content = merge_queue.READER.download(f"repos/{repo}/tarball/{sha}", deadline=Deadline.after(READ_S))
     texts: dict[str, str] = {}
-    with tarfile.open(fileobj=io.BytesIO(content)) as archive:
-        for entry in archive:
+    expanded = 0
+    with tarfile.open(fileobj=io.BytesIO(content)) as archive:  # NOSONAR: count and size bounded, nothing unpacked
+        for count, entry in enumerate(archive):
+            expanded += entry.size
+            if count > FILES or expanded > TREE_BYTES:
+                raise SwarmError(f"the tree of {sha} is larger than this rule reads")
             path = entry.name.partition("/")[2]
-            if path not in paths or not (path.startswith(CI) or done_gate.visible(path)):
-                continue
-            held = archive.extractfile(entry) if entry.isfile() else None
+            wanted = path in paths and (path.startswith(CI) or done_gate.visible(path))
+            held = archive.extractfile(entry) if wanted and entry.isfile() else None
             if held is not None:
-                texts[path] = held.read().decode(errors="replace")
+                texts[path] = held.read(TEXT_BYTES).decode(errors="replace")
     return Tree(paths, texts)
 
 
 def _judged(repo: str, sha: str, scripts: list[str], read: Callable[[str], Any]) -> str:
     listed = read(f"repos/{repo}/git/trees/{sha}?recursive=1")
     if listed["truncated"]:
-        return json.dumps({"held": Held(scripts[0], "GitHub did not return the whole tree of its commit")})
+        return json.dumps({"held": Held(scripts[0], "its commit holds more files than GitHub lists at once")})
     paths = frozenset(row["path"] for row in listed["tree"] if row["type"] == "blob")
     if absent := [script for script in scripts if script not in paths]:
         return json.dumps({"held": Held(absent[0], UNSTARTED)})
