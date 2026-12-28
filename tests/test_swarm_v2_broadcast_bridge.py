@@ -78,6 +78,13 @@ def test_a_rewritten_grant_replaces_the_previous_one(tmp_path):
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
+@pytest.mark.feature("emit-through-inbox")
+def test_a_worker_claims_no_fleet_broadcast_into_a_text_file():
+    assert not hasattr(broadcast_bridge, "claim")
+    assert not hasattr(broadcasts, "sync_local")
+    assert not hasattr(hook_manager, "_prompt_broadcasts")
+
+
 def test_the_grant_is_staged_beside_its_file_and_never_in_the_shared_temporary_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "absent"))
     path = tmp_path / "run" / "launch-grant"

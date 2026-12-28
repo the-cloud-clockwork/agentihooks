@@ -11,6 +11,10 @@
     "tests/inbox/test_channel_send.py::test_a_channel_message_reaches_only_the_sessions_that_listen",
     "tests/inbox/test_channel_send.py::test_a_wildcard_session_hears_every_channel",
     "tests/inbox/test_channel_send.py::test_the_channel_tool_puts_its_message_in_the_inbox_of_who_listens",
-    "tests/inbox/test_channel_send.py::test_a_fleet_timer_reaches_the_inbox_of_who_listens_its_owner_too"
+    "tests/inbox/test_channel_send.py::test_a_fleet_timer_reaches_the_inbox_of_who_listens_its_owner_too",
+    "tests/test_no_deleted_injections.py::test_a_broadcast_an_older_install_stored_reaches_no_session",
+    "tests/connectors/test_host.py::test_a_connector_that_names_a_channel_loses_its_own_text_and_stores_nothing",
+    "tests/test_swarm_v2_broadcast_bridge.py::test_a_worker_claims_no_fleet_broadcast_into_a_text_file",
+    "tests/test_mcp_registry.py::TestToolFilters::test_the_channels_keep_the_send_and_no_tool_of_the_message_store"
   ]
 }

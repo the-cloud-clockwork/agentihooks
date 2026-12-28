@@ -142,6 +142,21 @@ def test_channel_blocks_replace_what_the_connector_published_and_reach_a_subscri
     assert held() == []
 
 
+@pytest.mark.feature("emit-through-inbox")
+def test_a_connector_that_names_a_channel_loses_its_own_text_and_stores_nothing(home: Homes, install: Install) -> None:
+    def to_a_channel(_event: Event) -> Any:
+        return [Block("to all", channel="news")]  # pyright: ignore[reportCallIssue]
+
+    install(loud=Fake(does={"start": to_a_channel}), good=Fake(says={"start": [Block("good")]}))
+    caller = host.Caller(home({"loud": {}, "good": {}}, target="codex"), "one", "/w", "codex")
+
+    said = host.ask(caller, "start", ["loud", "good"])
+
+    assert said.texts == [("connector", "good")]
+    assert said.faults == {"loud": "TypeError"}
+    assert not Path(broadcast.BROADCAST_FILE).exists()
+
+
 @pytest.mark.feature("connector-blocks")
 def test_a_connector_that_fails_or_answers_badly_loses_only_its_own_text(
     home: Homes, install: Install, monkeypatch: pytest.MonkeyPatch

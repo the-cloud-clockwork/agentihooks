@@ -36,7 +36,9 @@ DELETED_MODULES = (
     "hooks.context.task_context",
     "hooks.context.project_memory",
     "hooks.context.project_render",
+    "hooks.context.broadcast_text",
 )
+STORED = {"severity": "critical", "persistent": True, "ttl_seconds": 3600, "expires_at": "2999-01-01T00:00:00Z"}
 CALLS = [
     ("ExitPlanMode", {"plan": "# Ship it", "planFilePath": "/plans/ship.md"}, {"plan": "# Ship it"}),
     ("Bash", {"command": "pip install requests"}, {"stdout": "", "stderr": "No matching distribution", "exitCode": 1}),
@@ -151,6 +153,39 @@ def test_a_prompt_tells_no_emergency_signal_and_asks_no_brain_for_one(
     assert "fleet halt" in told, "the fleet message is missing, so this run proves nothing"
     assert "the vault disk is full" not in told
     asked.assert_not_called()
+
+
+@pytest.mark.feature("emit-through-inbox")
+@pytest.mark.parametrize("target", ["claude", "codex", "copilot"])
+def test_a_broadcast_an_older_install_stored_reaches_no_session(
+    target: str, session: dict[str, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from hooks import config
+    from hooks.context import broadcast
+    from hooks.hook_manager import EVENT_HANDLERS
+    from hooks.targets import emitter
+
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", target)
+    monkeypatch.setattr(config, "BROADCAST_ENABLED", True)
+    monkeypatch.setattr(broadcast, "BROADCAST_ENABLED", True)
+    stored = Path(broadcast.BROADCAST_FILE)
+    stored.parent.mkdir(parents=True, exist_ok=True)
+    rows = [
+        {**STORED, "id": "old-fleet", "message": "fleet halt", "source": "operator", "delivered_to": []},
+        {**STORED, "id": "old-ops", "message": "ops freeze", "source": "operator", "channel": "*"},
+    ]
+    stored.write_text(json.dumps(rows), encoding="utf-8")
+    emitter.drain()
+    call = {**session, "tool_name": "Glob", "tool_input": {"pattern": "*.md"}, "tool_use_id": "call-1"}
+
+    EVENT_HANDLERS["SessionStart"]({**session, "hook_event_name": "SessionStart", "source": "startup"})
+    EVENT_HANDLERS["UserPromptSubmit"]({**session, "hook_event_name": "UserPromptSubmit", "prompt": "Go on."})
+    EVENT_HANDLERS["PreToolUse"]({**call, "hook_event_name": "PreToolUse"})
+    EVENT_HANDLERS["PostToolUse"]({**call, "hook_event_name": "PostToolUse", "tool_response": {"filenames": []}})
+
+    told = capsys.readouterr().out + "\n".join(text for _, text in emitter.drain_blocks())
+    assert "session_id is `no-deleted-text`" in told, "the kept start text is missing, so this run proves nothing"
+    assert [text for text in ("fleet halt", "ops freeze") if text in told] == []
 
 
 @pytest.mark.feature("hook-modules-marked")

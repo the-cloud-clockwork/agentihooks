@@ -149,6 +149,14 @@ class TestToolFilters:
         monkeypatch.setenv("ALLOWED_TOOLS", "Channel_List, timer_add")
         assert tool_names(build_server(["channels", "culture"])) == ["channel_list"]
 
+    @pytest.mark.feature("emit-through-inbox")
+    def test_the_channels_keep_the_send_and_no_tool_of_the_message_store(self) -> None:
+        from hooks.mcp import build_server, tool_names
+
+        names = tool_names(build_server(["channels"]))
+        assert "channel_publish" in names
+        assert [name for name in names if name in ("channel_list", "channel_acknowledge", "channel_clear")] == []
+
     def test_a_selection_that_serves_no_tool_warns(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], serve: Callable[[], None]
     ) -> None:
