@@ -371,11 +371,12 @@ def _flush_at_exit() -> None:
 
 def flush_soon() -> None:
     """Queue a flush and return at once; while one waits, later signals go with the next export."""
-    if _q is None or _flush_waits.is_set():
+    waiting: Any = _q
+    if waiting is None or _flush_waits.is_set():
         return
     _flush_waits.set()
     try:
-        _q.put_nowait(("flush", _threading.Event(), [False]))
+        waiting.put_nowait(("flush", _threading.Event(), [False]))
     except _queue.Full:
         _flush_waits.clear()
 

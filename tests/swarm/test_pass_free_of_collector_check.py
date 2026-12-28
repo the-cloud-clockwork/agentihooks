@@ -21,4 +21,4 @@ def test_the_registered_check_fails_once_a_pass_waits_or_sends_nothing(
     if fault == "no flush":
         monkeypatch.setattr(metrics.otel, "flush_soon", lambda: None)
     assert fresh_proof.CHECKS[CHECK] is pass_free_of_collector.free
-    assert fresh_proof._observe(CHECK) is not bool(fault)
+    assert fresh_proof._observe(CHECK) is (not fault)

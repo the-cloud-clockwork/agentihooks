@@ -20,7 +20,7 @@ def free() -> bool:
     with (
         patch.object(otel, "_q", queued),
         patch.object(otel, "_initialized", True),
-        patch.object(otel, "_counts", {}),
+        patch.object(otel, "_counts", dict[tuple[str, str, str], int]()),
         patch.object(otel, "_flush_waits", Event()),
         patch.object(otel, "FLUSH_TIMEOUT_SEC", HELD_S),
     ):
