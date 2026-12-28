@@ -1,0 +1,11 @@
+{
+  "gate": "semgrep/charts/ci-runner-sets-reach-the-public-web-only-and-refuse-outside-jobs",
+  "reason": "test_a_set_reaches_only_dns_and_public_web_ports_and_nothing_reaches_it: the rule no longer names incoming traffic, so anything may reach a runner",
+  "edits": [
+    {
+      "path": "deploy/helm/agentihooks-ci-runners/templates/networkpolicy.yaml",
+      "before": "    - Ingress\n",
+      "after": ""
+    }
+  ]
+}

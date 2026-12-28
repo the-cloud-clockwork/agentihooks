@@ -447,6 +447,9 @@ jobs:
       - name: CI box settings reach the named machines only
         run: python -m pytest -q --confcutdir=tests/ci_charts tests/ci_charts/box_settings.py
 
+      - name: CI runner sets reach the public web only and refuse outside jobs
+        run: python -m pytest -q --confcutdir=tests/ci_charts tests/ci_charts/runners.py
+
       - name: Hive rollout hooks render their window, budget and refusals
         run: python tests/chart_hive_rollout.py
 

@@ -1,0 +1,12 @@
+{{- if .Values.resourceQuota.create }}
+{{- if not .Values.resourceQuota.hard }}
+{{- fail "ci-runners: resourceQuota.hard must name at least one limit" }}
+{{- end }}
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: {{ .Values.resourceQuota.name }}
+spec:
+  hard:
+    {{- toYaml .Values.resourceQuota.hard | nindent 4 }}
+{{- end }}

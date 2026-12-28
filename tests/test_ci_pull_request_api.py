@@ -331,6 +331,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/ci_charts/box_settings.py",
         "tests/ci_charts/chart_pod_templates.py",
         "tests/ci_charts/chart_timers.py",
+        "tests/ci_charts/runners.py",
         "tests/count_floor.py",
         "scripts/coverage_check.py",
         "tests/coverage_grade.py",

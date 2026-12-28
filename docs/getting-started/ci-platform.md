@@ -15,11 +15,11 @@ but CI, and settings that keep job files out of the drive.
 
 | Part | Where it comes from | State |
 |---|---|---|
-| Runner controller and runner sets | GitHub's own Actions Runner Controller charts | ready, maintained by GitHub |
+| Runner controller | GitHub's own Actions Runner Controller chart | ready, maintained by GitHub |
+| [Runner sets](../reference/ci-runners.md) with a network rule and a refusal of outside jobs | the chart `ci-runners` from this repository, on GitHub's chart | published |
 | [CI box settings](../reference/ci-box-settings.md) | the chart `ci-box-settings` from this repository | published; runs on six machines |
 | Saving in drive writes | the box settings, and Docker layers kept in memory | from 45 TB a day to a rate of 8 TB on six machines, measured over an hour |
 | Docker inside jobs, kept in memory too | a Docker sidecar image | runs on the same six machines, not published yet |
-| Priorities, spreading, network rules and tested runner examples | charts of this repository | planned, not published |
 | [CI lab](../reference/ci-lab.md) | this repository | its chart is not published |
 
 ## What you need
@@ -54,49 +54,28 @@ helm upgrade --install arc oci://ghcr.io/actions/actions-runner-controller-chart
   --version <arc version> --namespace ci-controller --create-namespace
 ```
 
-The controller and the runner sets must have the same version. Raise both in one change.
+The controller and the runner sets must have the same version. The one of the runner sets stands in the `Chart.yaml` of
+`ci-runners`.
 
 ## 4. Install a runner set
 
-One release of the runner set chart is one set, and its release name is the name a job writes in `runs-on`. Write
-`runners.yaml`:
-
-```yaml
-githubConfigUrl: https://github.com/<organisation>
-githubConfigSecret: <name of the Secret from step 1>
-minRunners: 0
-maxRunners: 10
-template:
-  spec:
-    nodeSelector:
-      example.com/node-pool: ci
-    tolerations:
-    - key: example.com/workload
-      operator: Equal
-      value: ci
-      effect: NoSchedule
-    containers:
-    - name: runner
-      image: ghcr.io/actions/actions-runner:latest
-      command: ["/home/runner/run.sh"]
-      resources:
-        requests:
-          cpu: "1"
-          memory: 4Gi
-        limits:
-          memory: 6Gi
-```
+One release of the chart `ci-runners` is one set, and `runnerScaleSetName` is the name a job writes in `runs-on`. Start
+from the tested example,
+[small.yaml](https://github.com/the-cloud-clockwork/agentihooks/blob/dev/deploy/helm/agentihooks-ci-runners/examples/small.yaml),
+as `runners.yaml`. Change the address of your organisation, the name of the Secret from step 1, the label and the taint
+from step 2, and the sizes.
 
 ```bash
-helm upgrade --install ci-small oci://ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set \
-  --version <arc version> --namespace ci-runners -f runners.yaml
+helm upgrade --install ci-small oci://ghcr.io/the-cloud-clockwork/charts/ci-runners \
+  --version <version> --namespace ci-runners -f runners.yaml
 ```
 
 Run one test job with `runs-on: ci-small`. Give a set a memory request that matches what its jobs use, because the box
 settings need free memory. Make one set per size of job rather than one large set.
 
-Never let a pull request from outside your organisation run on these runners. A public repository needs a rule in every
-workflow that sends such a job to GitHub's own machines.
+Never let a pull request from outside your organisation run on these runners. The example ends such a job
+[before its first step](../reference/ci-runners.md#the-refusal-of-outside-jobs). A public repository also needs a rule in
+every workflow that sends such a job to GitHub's own machines.
 
 The workflows of AgentiHooks itself name the runner sets of its maintainers and a list of trusted accounts. The jobs of
 a fork run on GitHub's machines, and no setting changes that yet.

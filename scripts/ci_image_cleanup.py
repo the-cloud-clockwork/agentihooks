@@ -43,6 +43,7 @@ PACKAGES = (
     "agentihooks-worker-proof",
     "charts/agentihooks-swarm",
     "charts/ci-box-settings",
+    "charts/ci-runners",
 )
 KEEP = timedelta(days=14)
 KEEP_LONGER = {"agentihooks-hive-worker": timedelta(days=45)}

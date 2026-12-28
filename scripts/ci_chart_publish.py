@@ -17,6 +17,7 @@ from scripts.ci_gate_dispatch import contains, graded, short_runs
 
 SOURCE = "deploy/helm"
 PREFIX = "agentihooks-ci-"
+CHECKSUMS = "deps.sha256"
 REGISTRY = "oci://ghcr.io/the-cloud-clockwork/charts"
 CLOCK = "%Y%m%d%H%M%S"
 PAUSE = timedelta(minutes=2)
@@ -24,8 +25,8 @@ LIMIT = timedelta(minutes=100)
 TIMEOUT_S = 120
 
 
-def _run(*command: str) -> None:
-    subprocess.run(command, check=True, stdout=subprocess.DEVNULL, timeout=TIMEOUT_S)
+def _run(*command: str, cwd: Path | None = None) -> None:
+    subprocess.run(command, cwd=cwd, check=True, stdout=subprocess.DEVNULL, timeout=TIMEOUT_S)
 
 
 def newest_green(repository: str, commit: str) -> str | None:
@@ -48,7 +49,9 @@ def wait_for_green(repository: str, commit: str, now: Callable[[], datetime], sl
 
 
 def package(chart: Path, commit: str, version: str, app_version: str, destination: Path) -> Path:
-    """Pack the chart, name its commit in it and render the packed file with every example it ships."""
+    """Check the charts it brings along, pack it, name its commit in it and render the pack with every example."""
+    if (chart / CHECKSUMS).is_file():
+        _run("sha256sum", "-c", CHECKSUMS, cwd=chart)
     with (chart / "Chart.yaml").open("a") as output:
         output.write(f'annotations:\n  agentihooks/commit: "{commit}"\n')
     _run("helm", "package", str(chart), "--version", version, "--app-version", app_version, "-d", str(destination))

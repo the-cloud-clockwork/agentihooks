@@ -3,6 +3,7 @@
 import re
 import subprocess
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -34,9 +35,11 @@ class Registry:
             (chart / "examples/small.yaml").write_text("a: 1\n")
         monkeypatch.setattr(charts, "_run", self.run)
 
-    def run(self, *command: str) -> None:
+    def run(self, *command: str, cwd: Path | None = None) -> None:
         self.calls.append(list(command))
-        if command[:2] == ("git", "archive"):
+        if command[0] == "sha256sum":
+            subprocess.run(command, cwd=cwd, check=True, capture_output=True)
+        elif command[:2] == ("git", "archive"):
             subprocess.run(["tar", "-cf", command[3], "-C", str(self.source), charts.SOURCE], check=True)
         elif command[0] == "tar":
             subprocess.run(command, check=True)
@@ -107,6 +110,22 @@ def test_a_chart_whose_example_does_not_render_stops_every_push(registry: Regist
     registry.broken = "agentihooks-ci-two"
     with pytest.raises(subprocess.CalledProcessError):
         charts.main(["--commit", PUSHED, "--release", "v2.18.3"])
+    assert registry.pushed() == []
+
+
+@pytest.mark.feature("ci-charts-published-from-green-dev-and-releases")
+def test_a_chart_that_brings_a_changed_archive_along_stops_every_push(registry: Registry) -> None:
+    chart = registry.source / charts.SOURCE / "agentihooks-ci-two"
+    (chart / "charts").mkdir()
+    (chart / "charts/other-1.0.0.tgz").write_text("as recorded")
+    digest = sha256(b"as recorded").hexdigest()
+    (chart / charts.CHECKSUMS).write_text(f"{digest}  charts/other-1.0.0.tgz\n")
+    assert charts.main(["--commit", PUSHED, "--release", "v2.18.3"]) == 0
+    assert len(registry.pushed()) == 2
+    registry.calls.clear()
+    (chart / "charts/other-1.0.0.tgz").write_text("changed")
+    with pytest.raises(subprocess.CalledProcessError):
+        charts.main(["--commit", PUSHED, "--release", "v2.18.4"])
     assert registry.pushed() == []
 
 
