@@ -187,6 +187,26 @@ the login of the swarm from `AGENTIHOOKS_BUS_URL` and
 `AGENTIHOOKS_BUS_CREDENTIALS`, as every other part does. A change of the
 settings starts the pod again.
 
+## The rights of a keeper that acts
+
+`scripts.stream_keeper.rights` names what a keeper that acts publishes, for the
+streams it keeps. Its login holds exactly this and no more:
+
+| Right | For |
+|---|---|
+| `$JS.API.STREAM.INFO.<stream>` | The stream's state, its settings and the list of its subjects |
+| `$JS.API.STREAM.MSG.GET.<stream>` | One record by its sequence or the last one of a subject |
+| `$JS.API.STREAM.PEER.REMOVE.<stream>` | Taking a waiting copy out of the stream's group |
+| `$JS.API.STREAM.UPDATE.<stream>` | One copy while copies are taken out, then the stream's own count again |
+| `$JS.API.STREAM.LEADER.STEPDOWN.<stream>` | Handing the lead to the server `lead_on` names |
+| `$JS.API.STREAM.PURGE.<stream>` | Starting a stream the servers made anew above every sequence a copy held |
+| The stream's own subjects | The records written back, the gate, the keeper's record beside it and its filling |
+
+It subscribes to `_INBOX.>` for the answers. `rights.publishes` gives the list for
+a mapping of stream names to their subjects. The play's scene `night-keeper-login`
+repairs the played power cut with a login that holds that list alone, and asks
+with it for a stream's deletion, which the servers refuse.
+
 ## What it tells
 
 Every line is JSON on the pod's standard output. Lines about a stream are also
