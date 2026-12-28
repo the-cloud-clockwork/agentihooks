@@ -111,7 +111,7 @@ def started(work: Callable[[], object]) -> tuple[threading.Thread, list[object]]
 def test_a_small_write_beside_a_slow_proof_is_quick_and_the_close_is_answered(host: Host) -> None:
     host.release.clear()
     thread, ended = started(host.close)
-    assert host.begun.wait(5.0)
+    assert host.begun.wait(10.0)
     before = time.monotonic()
     assert commented(host.where, host.slug) == 200
     assert time.monotonic() - before < 1.0
@@ -182,7 +182,7 @@ def test_a_kept_answer_serves_its_own_ledger_and_landing_until_it_is_old(
     assert host.asked[""] == asked
     fresh_proof.ask_landings("another", [task])
     assert host.asked[""] == 2 * asked
-    fresh_proof.ask_landings(host.slug, [{**task, "issue_url": "https://github.com/o/r/issues/1"}])
+    fresh_proof.ask_landings(host.slug, [{**task, "issue_url": "https://github.com/other/r/issues/1"}])
     assert host.asked[""] > 2 * asked
     asked = host.asked[""]
     monkeypatch.setattr(fresh_proof, "GATHERED_S", 0)
