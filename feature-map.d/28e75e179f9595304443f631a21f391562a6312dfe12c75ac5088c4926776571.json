@@ -2,7 +2,7 @@
   "id": "first-read-checkpoint-opening",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-first-read-paged-brief",
-  "behaviour": "A master seat's brief opens with its checkpoint block, and the first read gate reads it as a seat brief by that header line: a brief the harness saved to a file becomes pending, the refusal names the saved file and paged Reads of every line unlock the session; a plain brief marks; a Codex truncated brief is rendered whole and unlocks by shell pages even when the cut dropped its Seat line. A first line that only resembles the header is not a brief.",
+  "behaviour": "A master seat's brief opens with its checkpoint block, and the first read gate reads it as a seat brief by that header line: a brief the harness saved to a file becomes pending, the refusal names the saved file and paged Reads of every line unlock the session; a plain master, lane or quick seat brief opens with its Seat line then Handoff, marks the session and lets its next command through; a Codex truncated brief is rendered whole and unlocks by shell pages even when the cut dropped its Seat line. A first line that only resembles the header is not a brief.",
   "seam": "scripts.gates.first_read mark and FirstRead.decide through the package pre, post Bash and post Read conditions, on text printed by scripts.seat_brief.brief_text",
   "rules": [
     "first-read-brief-opening-recognizer"

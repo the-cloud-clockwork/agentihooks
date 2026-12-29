@@ -103,9 +103,9 @@ def test_a_saved_master_brief_becomes_pending_and_unlocks_after_paged_reads(tmp_
     ("seat", "checkpoints", "opening"),
     [
         ("master@proof", 2, "Checkpoints:\n# Checkpoint 1\n"),
-        ("master@proof", 0, "Seat master@proof.\nCulture:\n"),
-        ("eng-1@proof", 2, "Seat eng-1@proof.\nCulture:\n"),
-        (QUICK, 0, f"Seat {QUICK}.\nCulture:\n"),
+        ("master@proof", 0, "Seat master@proof.\nHandoff:\n"),
+        ("eng-1@proof", 2, "Seat eng-1@proof.\nHandoff:\n"),
+        (QUICK, 0, f"Seat {QUICK}.\nHandoff:\n"),
     ],
 )
 def test_every_brief_the_printer_prints_marks_as_plain_output(
@@ -115,6 +115,7 @@ def test_every_brief_the_printer_prints_marks_as_plain_output(
     assert content.startswith(opening)
     _brief(content)
     assert first_read.marker_path("one").read_text() == "1"
+    assert _decide("Bash", {"command": "git status"}).allowed
 
 
 @pytest.mark.feature("first-read-checkpoint-opening")

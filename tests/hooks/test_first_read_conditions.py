@@ -495,7 +495,7 @@ def test_the_brief_command_saves_the_outage_notice_it_printed(
 
     monkeypatch.setattr(seat_brief, "seat_text", down)
     monkeypatch.setattr(seat_brief, "offline_words", words)
-    assert seat_brief.main(["brief"], {"CODEX_SESSION_ID": "one"}) == 0
+    assert seat_brief.main(["brief"], {"CODEX_SESSION_ID": "one"}) == 1
     saved = first_read.marker_path("one").parent / ".briefs" / "one"
     assert saved.read_text() == capsys.readouterr().out == f"{seat_brief.UNREACHABLE}\ntyped words\n"
 
