@@ -44,7 +44,7 @@ def _claude_desktop(name: str, entry: dict[str, Any]) -> str:
 
 
 def _gemini_cli(name: str, entry: dict[str, Any]) -> str:
-    """Every release of Gemini CLI reads httpUrl as streamable HTTP; an older one takes url for SSE."""
+    """Older releases of Gemini CLI take url for SSE, so the entry keeps httpUrl, which new ones call deprecated."""
     if "url" not in entry:
         return _servers(name, entry)
     return _servers(name, {"httpUrl": entry["url"], "headers": entry["headers"]})
@@ -100,5 +100,5 @@ def main(argv: list[str]) -> int:
     [(name, entry)] = servers.items()
     print(render(client, name, entry))
     if client == "cursor":
-        print(f"Or open this install link: {cursor_link(name, entry)}", file=sys.stderr)
+        print(f"Install link, not tried in Cursor for an address: {cursor_link(name, entry)}", file=sys.stderr)
     return 0

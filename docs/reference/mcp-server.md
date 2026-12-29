@@ -95,14 +95,16 @@ extensions:
 
 ## The FastMCP install targets
 
-`fastmcp install` has targets for these clients, but each takes a server file and registers a command that starts a new
+`fastmcp install` has targets for Claude Desktop, Cursor, Gemini CLI, Goose and plain JSON, but each takes a server file and registers a command that starts a new
 server from it. The agentihooks server already runs, so only the part that takes a ready entry is used: the Cursor link.
 The other forms are written by `agentihooks mcp config` itself.
 
 ## What the entry leaves out
 
 - **No secret.** With `AGENTIHOOKS_LOCAL_SECRET` set, the server refuses a request without it. Add the
-  `x-local-server-secret` header by hand.
+  `x-local-server-secret` header by hand, as a reference and not as the value: Cursor fills
+  `${env:AGENTIHOOKS_LOCAL_SECRET}`, and `mcp-remote` fills `${AGENTIHOOKS_LOCAL_SECRET}`, each from the variables the
+  client was started with.
 - **No session.** The entry names no caller, so a tool that depends on the caller asks for an argument, such as `home`
   for `doctrine_read`. [Caller identity](../hooks/mcp-transport.md#caller-identity) lists the headers a client may add.
 
