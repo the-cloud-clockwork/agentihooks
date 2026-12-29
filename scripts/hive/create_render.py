@@ -1,9 +1,10 @@
 """agentihooks hive create: one hive's antoncore files from the antoncore hive template."""
 
+import math
 from dataclasses import dataclass
 from string import Template
 
-from scripts.hive import auth
+from scripts.hive import admission, auth
 
 TEMPLATE_PATH = "k8s/templates/agentihooks-hive.yaml"
 FILE_MARK = "#@ file: "
@@ -12,7 +13,8 @@ SHARED_IP_ANNOTATION = "metallb.universe.tf/allow-shared-ip"
 SHARED_IP_KEY = "agentihooks-swarm"
 SSH_PORT_FIRST = 2222
 MAX_AGENTS = 28
-AGENT_CPU_M = 500
+AGENT_CPU_M = admission.AGENT_CENTI * 10 * 100 // admission.HOST_PERCENT
+HIVE_MB = 512
 CPU_REQUEST_M = 8000
 
 
@@ -28,6 +30,11 @@ class Hive:
 
 def _cpu(millis: int) -> str:
     return f"{millis}m" if millis % 1000 else str(millis // 1000)
+
+
+def _memory_limit(agents: int) -> int:
+    """MiB for each agent under which the hive itself and every agent fit below the admission's memory line."""
+    return math.ceil((admission.AGENT_MB * agents + HIVE_MB) * 100 / (admission.HOST_PERCENT * agents))
 
 
 def check_agents(template: str, max_agents: int) -> None:
@@ -48,6 +55,7 @@ def render(template: str, hive: Hive) -> dict[str, str]:
             max_agents=str(hive.max_agents),
             cpu_limit=_cpu(limit),
             cpu_request=_cpu(min(CPU_REQUEST_M, limit)),
+            memory_limit=str(_memory_limit(hive.max_agents)),
         )
     except KeyError as exc:
         raise auth.HiveError(f"the hive template names an unknown placeholder {exc}") from None

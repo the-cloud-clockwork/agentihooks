@@ -32,7 +32,7 @@ workers:
   worktreeMinFreeGb: 1
   memoryPerAgentMi:
     request: 128
-    limit: 512
+    limit: ${memory_limit}
   resources:
     requests:
       cpu: "${cpu_request}"

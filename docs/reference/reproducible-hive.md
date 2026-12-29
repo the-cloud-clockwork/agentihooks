@@ -42,8 +42,11 @@ agentihooks hive create --node <kubernetes node> --max-agents <N>
 ```
 
 `--node` is the node the hive runs on, `worker-001` when left out. `--max-agents` is the most agents it runs at once, 28
-when left out. The rendered values give the pod a CPU limit of half a CPU for each agent and a CPU request of 8, or of
-the limit where that is lower. The chart gives it the template's memory per agent times the number.
+when left out. The command sizes the pod so that this many agents pass the hive's own [admission](../pillars/hives.md#headroom),
+which counts half a CPU and 850 MB for each agent under 80 percent of the pod's limits. The CPU limit is 625m for each
+agent, the memory limit 1063 MiB for each agent and 640 MiB for the hive itself, and the CPU request 8, or the CPU limit
+where that is lower. The memory request for each agent stands in the template. Five agents get 3125m CPU and 5955 MiB;
+28 get 17500m and 30408 MiB. The node needs room for the requests, not for the limits.
 
 | Step | What it does | Skipped on a rerun when |
 |---|---|---|
