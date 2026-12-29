@@ -626,9 +626,17 @@ class PostgresLedgerRepository(SQLiteLedgerRepository):
                 text = f"The ledger writer at {address} was refused: {refusal(version, floor)}"
                 ledger_alerts.warning_raised(state, rev, at, (ledger_alerts.WRITER, text), before)
 
-    def _write(self, connection: sqlite3.Connection, slug: str, entry: Entry, state: dict, events: list) -> Entry:
+    def _write(
+        self,
+        connection: sqlite3.Connection,
+        slug: str,
+        entry: Entry,
+        state: dict[str, Any],
+        events: list[dict[str, Any]],
+        prepared: hierarchy.Prepared | None = None,
+    ) -> Entry:
         self.admit(connection, state)
-        return super()._write(connection, slug, entry, state, events)
+        return super()._write(connection, slug, entry, state, events, prepared)
 
     @contextmanager
     def snapshot(self) -> Iterator[Snapshot]:

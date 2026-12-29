@@ -882,14 +882,14 @@ class SQLiteLedgerRepository:
             stored, events = fetched(connection, slug, (["tasks"],))
         return row[0], meta, assembled(slug, stored, events).get("tasks") or []
 
-    def _prepare(self, slug: str) -> None:
-        """Bring this process's copy up to date and make the writer copy of its next write, unless a write has that
-        out; called before that write takes the ledger lock."""
+    def _prepare(self, slug: str) -> hierarchy.Prepared:
         cached: Entry | None = self._cache.get(self._key(slug))
         lent = cached is not None and cached.out
         entry = self.current(slug)
         if not lent:
             entry.prepare()
+        with self.connect() as connection, transaction(connection):
+            return hierarchy.Prepared(stored_generation(connection, slug), hierarchy.stored(connection, slug))
 
     def apply_ops(
         self,
@@ -903,7 +903,7 @@ class SQLiteLedgerRepository:
         from . import mutation
 
         self._adopt(slug)
-        self._prepare(slug)
+        prepared = self._prepare(slug)
         with request_metrics.locked(self.domain.LOCK.ledger(slug)), self.connect() as connection, ExitStack() as loan:
             with connection:
                 request_metrics.begin_ledger(connection, slug, BEGIN_IMMEDIATE)
@@ -913,13 +913,21 @@ class SQLiteLedgerRepository:
                     lock_timing.operation("apply_ops")
                     with request_metrics.step("mutation_apply"):
                         rejected, ctx = mutation.apply(slug, state, self.domain, changes, ops, gate)
-                    written = self._write(connection, slug, entry, state, ctx.events if ctx.changed else [])
+                    written = self._write(connection, slug, entry, state, ctx.events if ctx.changed else [], prepared)
             artifact_files.drop(slug, ctx.unstored)
             media_files.drop(slug, ctx.unstored)
             self._remember(slug, written)
         return (written.mutable() if copy_state else written.state), rejected
 
-    def _write(self, connection: sqlite3.Connection, slug: str, entry: Entry, state: dict, events: list) -> Entry:
+    def _write(
+        self,
+        connection: sqlite3.Connection,
+        slug: str,
+        entry: Entry,
+        state: dict[str, Any],
+        events: list[dict[str, Any]],
+        prepared: hierarchy.Prepared | None = None,
+    ) -> Entry:
         meta, previous = state["_meta"], entry.state["_meta"]
         meta["task_revision"] = (
             meta["rev"]
@@ -934,7 +942,8 @@ class SQLiteLedgerRepository:
         with request_metrics.step("row_write"):
             paths = write_rows(connection, slug, before, after)
         with request_metrics.step("hierarchy_sync"):
-            hierarchy.sync(connection, slug, state)
+            relations = prepared.rows if prepared is not None and prepared.generation == entry.generation else None
+            hierarchy.sync(connection, slug, state, relations)
         kept = len(state["_meta"].get("events", []))
         with request_metrics.step("event_append"):
             append_events(connection, slug, events, kept)
