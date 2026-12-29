@@ -1,7 +1,7 @@
-from pathlib import Path
 from typing import Any, cast
+from unittest.mock import patch
 
-from scripts.hive.orders import DONE, FAILED, RECEIPT_SECONDS, Ack
+from scripts.hive.orders import FAILED, RECEIPT_SECONDS
 from scripts.hive.run_consumer import IDENTITY, RunConsumer
 from scripts.hive.run_orders import RunOrder, RunOrders
 
@@ -29,25 +29,18 @@ class _Keys:
         self.deleted.append((name, item))
 
 
-class _Consumer(RunConsumer):
-    started = False
-
-    def apply(self, order: RunOrder, case: Path) -> Ack | None:
-        self.started = True
-        return Ack(DONE, {})
-
-
 def refused() -> bool:
     keys = _Keys()
     orders = RunOrders(keys)
-    consumer = _Consumer(cast(Any, keys), "probe")
+    consumer = RunConsumer(cast(Any, keys), "probe")
     order = RunOrder("probe-run", "probe", "case", "github.com/o/r", "probe", (), "another", 2_000_000)
-    consumer.consume("1-0", {"order": order.encode()})
+    with patch.object(RunConsumer, "apply", return_value=None) as start:
+        consumer.consume("1-0", {"order": order.encode()})
     ack = orders.refusal("probe", "1-0")
     return (
         ack is not None
         and (ack.status, ack.failure) == (FAILED, IDENTITY)
-        and not consumer.started
+        and not start.called
         and keys.deleted == [(orders.stream("probe"), "1-0")]
         and keys.expiry == RECEIPT_SECONDS
     )
