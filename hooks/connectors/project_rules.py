@@ -115,6 +115,7 @@ class ProjectRules:
         event.state.clear()
 
     def status(self, event: Event) -> dict[str, Any]:
+        from hooks import config
         from hooks.context.project_bridge import memory_file
         from hooks.mcp._session import caller_environ
         from hooks.targets.capabilities import loads_project_rules
@@ -128,6 +129,7 @@ class ProjectRules:
             "rules": rules,
             "memory": str(memory or ""),
             "read_by_the_harness": loads_project_rules(event.target),
+            "settings": {name: value for name, value in vars(config).items() if name.startswith(self.settings_prefix)},
         }
 
     def provider(self) -> Provider:
