@@ -406,20 +406,28 @@ def syncing(number: int | None, read: bool, environ: Mapping[str, str]) -> int:
     return int(found in (login.UNPUBLISHED, login.OTHER, login.UNREAD))
 
 
-def renewing(number: int | None, environ: Mapping[str, str], console: Console) -> int:
-    """Sign one slot in again under its live holders: by the person at this terminal, else in the browser that holds
-    the account. The link native Claude prints is shown only on a terminal."""
+def renewing(
+    number: int | None, environ: Mapping[str, str], console: Console, chrome_profile: str | None = None
+) -> int:
     from scripts import master_claude_login as login
+    from scripts import master_login_profile_cli as profile_cli
+    from scripts import master_login_profiles as profiles
     from scripts import master_login_renewal as renewal
 
     number = login.slot() if number is None else number
     if number not in login.numbers():
         _fail(login.SLOT_RANGE.format(number=number, cap=login.MAX_SLOTS))
         return 2
-    attended = console.tty() and sys.stdout.isatty()
+    attended = bool(chrome_profile) or (console.tty() and sys.stdout.isatty())
     try:
-        print(renewal.renew(number, environ, renewal.by_hand if attended else renewal.by_browser))
-    except (login.LoginRefused, openbao_kv.OpenBaoError) as exc:
+        given = dict(environ)
+        given[profiles.SLOT] = str(number)
+        if attended:
+            selected = profile_cli.choose(number, environ, console, chrome_profile)
+            if selected is not None:
+                given["AGENTIHOOKS_CHROME_PROFILE"] = selected.directory
+        print(renewal.renew(number, given, renewal.by_hand if attended else renewal.by_browser))
+    except (login.LoginRefused, profiles.ProfileRefused, openbao_kv.OpenBaoError) as exc:
         _fail(UNCHANGED.format(number=number, reason=exc))
         if renewal.needs_person(number):
             from scripts.routing import login_notices
