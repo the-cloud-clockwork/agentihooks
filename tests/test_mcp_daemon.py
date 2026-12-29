@@ -410,7 +410,7 @@ class TestEnsureRunning:
         monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
         monkeypatch.setattr(mcp_daemon, "_stop_unlocked", lambda: False)
         monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a, **k: 777)
-        monkeypatch.setattr(mcp_daemon, "healthy", lambda *a, **k: True)  # someone answers
+        monkeypatch.setattr(mcp_daemon, "healthy", lambda *a, **k: True)
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: False)  # but not us
 
         state = mcp_daemon.ensure_running("sse", "/venv/bin/python", "/repo")
