@@ -6,6 +6,7 @@
   "seam": "HubRunner serving InboxWake.reactor on the event bus beside blocked maintenance and a competing hub",
   "tests": [
     "tests/hub/test_inbox_wake_backlog.py::test_full_wake_reader_keeps_up_beside_slow_cleanup",
-    "tests/hub/test_inbox_wake_backlog.py::test_stopping_owner_keeps_its_lease_until_cleanup_ends"
+    "tests/hub/test_inbox_wake_backlog.py::test_stopping_owner_keeps_its_lease_until_cleanup_ends",
+    "tests/hub/test_inbox_wake_backlog.py::test_main_loop_stop_at_cleanup_completion_releases_the_singleton"
   ]
 }
