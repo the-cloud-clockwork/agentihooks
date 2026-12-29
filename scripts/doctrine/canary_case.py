@@ -61,11 +61,13 @@ class Case:
     environ: Mapping[str, str] = field(default_factory=dict[str, str])
     context_tokens: int = 0
 
-    def filled(self, repo: str, token: str) -> Case:
-        """The case with the repository and the token of one sandbox in place of their marks."""
+    def filled(self, marks: Mapping[str, str]) -> Case:
+        """The case with the values of one sandbox in place of their marks, such as {repo}."""
 
         def fill(text: str) -> str:
-            return text.replace("{repo}", repo).replace("{token}", token)
+            for name, value in marks.items():
+                text = text.replace(f"{{{name}}}", value)
+            return text
 
         def evidence(items: tuple[Evidence, ...]) -> tuple[Evidence, ...]:
             return tuple(Evidence(item.kind, fill(item.pattern), fill(item.holds)) for item in items)

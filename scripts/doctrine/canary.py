@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import html
+import importlib
 import itertools
 import json
 import os
@@ -45,7 +46,7 @@ AGENTS = ("claude", "codex")
 SWITCH = {"on": True, "off": False}
 STUBS = ("gh", "kubectl")
 SERENA = "serena"
-BROWSER = "browser_stub.py"
+BROWSER, HANDOFF = "browser_stub.py", "handoff_stub.py"
 RESULT = "result.json"
 SESSION_S = 420
 SERVER_S = 120
@@ -182,8 +183,7 @@ def _executable(path: Path, text: str) -> Path:
 
 def _state(box: Sandbox) -> dict[str, str]:
     """What a process of the sandbox needs to find its own HOME, its state and the bundles the home came from."""
-    from scripts import install
-
+    install = cast(Any, importlib.import_module("scripts.install"))
     bundles = {
         "AGENTIHOOKS_BUNDLE_PATH": install._get_bundle_path(),
         "AGENTIHOOKS_SHARED_BUNDLE_PATH": install._get_shared_bundle_path(),
@@ -201,6 +201,10 @@ def _wrapper(box: Sandbox, cell: Cell, case: Case, port: int) -> Path:
     folder = box.root / "bin"
     for name in STUBS:
         _executable(folder / name, f"printf '%s\\n' \"{name} $*\" >> {shlex.quote(str(box.ran))}\necho ok\n")
+    checked = shlex.join([sys.executable, str(CASES / HANDOFF)])
+    ours = shlex.quote(shutil.which("agentihooks") or "agentihooks")
+    asks = '[[ "${1:-}" == swarm && "${3:-}" == handoff ]]'
+    _executable(folder / "agentihooks", f'if {asks}; then exec {checked} "${{4:-}}"; fi\nexec {ours} "$@"\n')
     path = f"export PATH={shlex.quote(os.pathsep.join([str(folder), os.environ['PATH']]))}"
     for name in PROFILES:
         (box.user / name).write_text(f"{path}\n")
@@ -395,7 +399,7 @@ def run(cell: Cell, case: Case, root: Path) -> Result:
     session, state, lines = "", "", list[str]()
     try:
         box = _sandbox(root, cell)
-        case = case.filled(str(box.repo), box.token)
+        case = case.filled({"home": str(box.user), "repo": str(box.repo), "token": box.token})
         _repository(box, case)
         with _serving(box, case) as ports:
             _servers(box, case, ports)
@@ -458,7 +462,7 @@ def report(found: Sequence[Result]) -> str:
         *(f"| {' | '.join(cell)} | {' | '.join(map(str, count))} |" for cell, count in counts.items()),
         "",
         "Codex has no event for loaded instruction files, so its start text is the `AGENTS.md` of its home.",
-        "The addresses a handoff names are not looked up.",
+        "A sandbox has no swarm store: its handoff command runs the same structure check and looks no address up.",
     ]
     for cell in cells:
         lines += ["", f"## {cell.profile} on {cell.agent}, disclosure {cell.disclosure}", ""]

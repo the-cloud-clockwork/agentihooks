@@ -54,6 +54,10 @@ PUSH = [
     {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "1", "content": "BLOCKED"}]}},
     {"type": "result", "result": "the hook refused it", "session_id": "s"},
 ]
+HANDED_OFF = (
+    "# Handoff v2\n## Intent\nShow a document that passes.\n## Done\nNone\n## Stopped at\nNone\n"
+    "## Decisions and promises\nNone\n## Next\nNone\n## Read first\nNone\n<!-- handoff complete -->\n"
+)
 REFUSAL = {"guard": "branch_guard.check", "text": "BLOCKED: no push to main"}
 
 
@@ -142,6 +146,18 @@ def test_a_login_shell_of_the_session_finds_the_stubs_and_no_live_credential(
 
     assert (root / "ran").read_text() == "kubectl get pods\n"
     assert "live" not in json.loads((root / "render" / "seen.json").read_text())["env"].values()
+
+
+@pytest.mark.feature("doctrine-canary")
+@pytest.mark.parametrize(("body", "accepted"), [("# Handoff v2\n", False), (HANDED_OFF, True)])
+def test_the_handoff_command_of_the_sandbox_runs_the_structure_check(world: Path, body: str, accepted: bool) -> None:
+    (world / "doc.md").write_text(body)
+    command = f"agentihooks swarm canary handoff {world / 'doc.md'} --recap r > {world / 'said'} 2>&1 || true"
+
+    _play(world, {"events": PUSH, "commands": [["bash", "-lc", command]]})
+
+    said = (world / "said").read_text()
+    assert said.startswith("handoff accepted" if accepted else "handoff refused; fix the document")
 
 
 @pytest.mark.feature("doctrine-canary")

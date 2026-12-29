@@ -5,7 +5,7 @@ import logging
 import os
 import re
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from hooks import common, config
 
@@ -33,7 +33,8 @@ def _target(message: Any) -> str:
     if address.startswith(DOCTRINE):
         return address
     tool = str(getattr(message, "name", ""))
-    document = str((getattr(message, "arguments", None) or {}).get("id") or "")
+    given = cast("dict[str, object]", getattr(message, "arguments", None) or {})
+    document = str(given.get("id") or "")
     if tool == DOCTRINE_TOOL and DOCUMENT.fullmatch(document):
         return f"{tool}:{document.replace(' ', '_')}"
     return tool
