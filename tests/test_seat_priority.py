@@ -37,6 +37,33 @@ def test_priority_never_opens_a_place_past_the_operator_cap(lane: str) -> None:
 
 
 @pytest.mark.feature("seat-priority-hive-order")
+@pytest.mark.parametrize("higher", ["master", "expert"])
+def test_a_workstation_slave_still_waits_for_a_higher_class(higher: str) -> None:
+    p = policy()
+    waiting = p.Wait(p.Request("first", higher), 10, "no free place")
+    found = p.decide(p.Request("slave", "slave"), p.Room("hive:root", 2, 2, waits=(waiting,)))
+    assert not found.allowed
+    assert higher in found.reason
+
+
+@pytest.mark.feature("seat-priority-hive-order")
+def test_a_workstation_slave_exception_keeps_its_count_for_the_next_worker() -> None:
+    p = policy()
+    room = p.Room("hive:root", 2, 2)
+    assert p.decide(p.Request("slave", "slave"), room).allowed
+    found = p.decide(p.Request("worker", "eng"), p.Room("hive:root", 2, 3))
+    assert not found.allowed
+    assert "3 of 2" in found.reason
+
+
+@pytest.mark.feature("seat-priority-hive-order")
+@pytest.mark.parametrize("lane", ["master", "expert", "eng"])
+def test_the_workstation_cap_still_applies_to_every_other_class(lane: str) -> None:
+    p = policy()
+    assert not p.decide(p.Request("next", lane), p.Room("hive:root", 2, 2)).allowed
+
+
+@pytest.mark.feature("seat-priority-hive-order")
 def test_a_request_receives_credit_for_only_its_own_reservation() -> None:
     p = policy()
     request = p.Request("next", "expert")
