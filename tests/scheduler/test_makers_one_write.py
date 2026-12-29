@@ -31,11 +31,12 @@ LOGIN = "scripts.routing.login_schedule:fire"
 TICK = "scripts.swarm.scheduled_tick:fire"
 REFRESH = "scripts.swarm_v2.herdr.operator_setup:refresh"
 SYNC = "scripts.swarm_v2.herdr.operator_setup:sync"
+WATCH = "scripts.swarm_v2.herdr.operator_setup:watch"
 DUE = {
     "guard": {GUARD: 60},
     "login": {LOGIN: 20 * 60 + 20},
     "tick": {TICK: 20},
-    "terminal": {REFRESH: 900, SYNC: 15},
+    "terminal": {REFRESH: 900, SYNC: 15, WATCH: 120},
 }
 
 
