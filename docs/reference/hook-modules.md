@@ -92,7 +92,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/master_coding.py` | Refuses ruleset and branch protection changes and the removal of a repository by the master, sent with gh or curl to the REST paths or as GraphQL, inside eval too, refuses a change at an address it cannot read, one held whole in a variable too when a login goes with it that is one of GitHub or may be, a token variable or a file curl reads, refuses a curl call to GitHub or to no readable address whose settings file cannot be read or holds more than a plain read, and holds the hotfix window | Played on 26 December: refused a master's `gh api` call that creates a ruleset, and let a read of the pull requests through | works |
 | `hooks/context/master_question.py` | Refuses a worker's stop with a question, and the master's question tool, while the operator is away | 1 live refusal, on 26 December, 03:27 UTC: a worker's stop with a question. The refused question tool of a master is not seen | works |
 | `hooks/context/operator_expiry.py` | Support of `operator_mode` | Takes the mark of `operator_mode` | works |
-| `hooks/context/operator_mode.py` | Refuses question tools while the operator is away; adds the away notice | 1414 live refusals, last on 14 December, all of the reply limit removed on 15 December; the notice reached 1338 sessions | works |
+| `hooks/context/operator_mode.py` | Refuses question tools while the operator is away; adds the away notice; observes quick worker question tools and MCP elicitation before enforcement | 1414 live refusals, last on 14 December, all of the reply limit removed on 15 December; the notice reached 1338 sessions | works |
 | `hooks/context/operator_words.py` | Keeps the operator's typed lines so an order can be checked | Its log was written on 24 December | works |
 | `hooks/context/pane_texts.py` | Support of `operator_mode` | Takes the mark of `operator_mode` | works |
 | `hooks/context/plan_read_guard.py` | Refuses a plan read outside `agentihooks plan read` | 24 live refusals, last on 23 December | works |
@@ -228,6 +228,26 @@ These scripts live in the operator's bundle repository.
 | `hooks/context/project_render.py` | Nothing by itself: it drew the pack | [`d844c85bf`](https://github.com/the-cloud-clockwork/agentihooks/commit/d844c85bfd3dafac890dd30a1043ffd17927f069) |
 | `hooks/context/broadcast_text.py` | Broadcast text at session start, at a prompt and around a tool call; `agentihooks broadcast`, `broadcast emit`, `channel publish`, the `channel_publish` tool and fleet timers send one inbox message to every live session that listens | [`31561aa03`](https://github.com/the-cloud-clockwork/agentihooks/commit/31561aa03e6c0f3165a04642871ea6d75dc17232) |
 | `hooks/context/scheduled_broadcasts.py` | Nothing by itself: it kept the receipts of scheduled broadcast text | [`31561aa03`](https://github.com/the-cloud-clockwork/agentihooks/commit/31561aa03e6c0f3165a04642871ea6d75dc17232) |
+
+## Quick worker questions
+
+Quick workers use the same check for their question tool and a tool server's
+elicitation. Registered launch variables or pane membership identify the worker;
+the quick master and plain sessions keep their existing behavior.
+
+The check starts in observation mode. Each attempted question writes a
+`quick worker question` entry to the hook log, with mode, quick swarm, seat,
+session and source. Question contents are omitted. Logging must be enabled
+(`CLAUDE_HOOK_LOG_ENABLED=true`); `CLAUDE_HOOK_LOG_FILE` selects the log,
+defaulting to `logs/hooks.log` under the AgentiHooks home.
+
+Read those entries and compare their seats and sources with the actual quick
+workers before enabling enforcement in the launch configuration through the
+normal code delivery cycle. Set `AGENTIHOOKS_QUICK_WORKER_QUESTIONS=enforce`
+only after that review. It declines both question routes, including a worker
+with an old operator presence mark, and routes the worker to its quick master
+inbox. An unset or other value observes. Live quick worker observations have
+not yet been verified.
 
 ## Add a module or a condition
 
