@@ -4,6 +4,7 @@
 import argparse
 import collections
 import functools
+import http.client
 import itertools
 import json
 import os
@@ -862,7 +863,18 @@ def order_command(args: argparse.Namespace) -> None:
 
 
 def fresh_checks_command(args: argparse.Namespace) -> None:
-    print("\n".join(sorted(ports.swarm().fresh_proof.CHECKS)))
+    if args.served:
+        try:
+            request = urllib.request.Request(f"{base(args.slug).rstrip('/')}/api/v1/fresh-checks")
+            with ledger_link.urlopen(request, REQUEST_TIMEOUT) as response:
+                names = json.load(response)["data"]
+            if not isinstance(names, list) or any(not isinstance(name, str) for name in names):
+                raise ValueError
+        except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+            sys.exit("served fresh checks could not be read")
+    else:
+        names = ports.swarm().fresh_proof.CHECKS
+    print("\n".join(sorted(names)))
 
 
 def cmd_relay(args: argparse.Namespace) -> None:
@@ -1249,6 +1261,9 @@ def build_parser() -> argparse.ArgumentParser:
     order.add_argument("--clear", action="store_true", help="remove the mark, with --quote")
     order.set_defaults(handler=order_command)
     checks = sub.add_parser("fresh-checks", help="print the registered checks --fresh-check takes, one per line")
+    checks.add_argument(
+        "--served", action="store_true", help="read the configured service registry instead of the local package"
+    )
     checks.set_defaults(handler=fresh_checks_command)
     followup = sub.add_parser("followup")
     followup.add_argument("action", choices=["add", "done", "open", "flag", "unflag"])
