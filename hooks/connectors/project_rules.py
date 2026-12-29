@@ -103,3 +103,7 @@ class ProjectRules:
         offered = LocalProvider()
         tool(offered, reads=True, name="read")(read_rule)
         return offered
+
+
+def connector() -> ProjectRules:
+    return ProjectRules()
