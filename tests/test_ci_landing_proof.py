@@ -25,7 +25,10 @@ def test_landing_runs_both_halves_in_parallel_with_existing_runners() -> None:
     assert '"landing": true' in tests["with"]["command"]
     assert "inputs.tests" not in tests["with"]["command"]
     assert set(jobs["landing"]["needs"]) == {
-        "branch-type-gate", "branch-dead-code", "branch-own-rules", "landing-tests"
+        "branch-type-gate",
+        "branch-dead-code",
+        "branch-own-rules",
+        "landing-tests",
     }
     assert "always()" in jobs["landing"]["if"]
 

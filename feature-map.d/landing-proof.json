@@ -1,0 +1,13 @@
+{
+  "id": "landing-proof",
+  "origin": "feature",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-landing-proof-in-one-run",
+  "behaviour": "A single landing proof runs the existing type and static checks beside a curated regression selection, and accepts only their complete successful aggregate.",
+  "seam": "Proofs dispatch and focused tests carrier",
+  "tests": [
+    "tests/test_ci_landing_proof.py::test_landing_runs_both_halves_in_parallel_with_existing_runners",
+    "tests/test_ci_landing_proof.py::test_landing_verdict_refuses_every_incomplete_half",
+    "tests/test_ci_landing_proof.py::test_manifest_is_read_before_path_validation_and_cannot_use_dispatch_overrides",
+    "tests/test_ci_landing_proof.py::test_committed_landing_selection_is_explicit_existing_python_files"
+  ]
+}
