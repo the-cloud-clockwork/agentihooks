@@ -105,8 +105,10 @@ def judge(commands: Commands, request: Request, room: Room) -> Decision:
     return result
 
 
-def check(redis: StoreClient, request: Request, room: Room) -> Decision:
+def check(redis: StoreClient, request: Request, room: Room, *, dry_run: bool = False) -> Decision:
     def body(commands: Commands) -> Decision:
+        if dry_run:
+            return decide(request, replace(room, waits=(*room.waits, *_read(commands, room.resource))))
         return judge(commands, request, room)
 
     return step(redis, body, (key(room.resource),))

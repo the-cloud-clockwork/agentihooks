@@ -58,6 +58,7 @@ class Reservation:
     expires: int
     predecessor: str = ""
     previous: float | None = None
+    own_previous: float | None = None
 
 
 @dataclass(frozen=True)
@@ -334,24 +335,32 @@ def reserve(
 
 
 def reserve_successor(
-    redis: "StoreClient", machine: str, member: str, limit: int, predecessor: str = ""
+    redis: "StoreClient", machine: str, member: str | seat_priority.Request, limit: int, predecessor: str = ""
 ) -> Reservation | None:
     name = key(machine)
+    request = member if isinstance(member, seat_priority.Request) else seat_priority.Request(member)
+    resource = f"hive:{machine}"
 
-    def body(commands: "Commands") -> tuple[int, float | None] | None:
+    def body(commands: "Commands") -> tuple[int, float | None, float | None] | None:
         now = commands.now_ms()
         commands.zremrangebyscore(name, "-inf", now)
         previous = commands.zscore(name, predecessor) if predecessor else None
-        if commands.zcard(name) - int(previous is not None) >= limit:
+        own = commands.zscore(name, request.member)
+        credit = int(own is not None) + int(previous is not None and predecessor != request.member)
+        room = seat_priority.Room(resource, limit, commands.zcard(name), credit)
+        if not seat_priority.judge(commands, request, room).allowed:
             return None
         if previous is not None:
             commands.zrem(name, predecessor)
-        commands.zadd(name, {member: now + PENDING_MS})
+        expires = max(now + PENDING_MS, int(own or 0) + 1)
+        commands.zadd(name, {request.member: expires})
         commands.pexpire(name, PENDING_MS)
-        return now + PENDING_MS, previous
+        return expires, previous, own
 
-    taken = step(redis, body, (name,))
-    return Reservation(machine, member, taken[0], predecessor, taken[1]) if taken is not None else None
+    taken = step(redis, body, (name, seat_priority.key(resource)))
+    return (
+        Reservation(machine, request.member, taken[0], predecessor, taken[1], taken[2]) if taken is not None else None
+    )
 
 
 def restore(redis: "StoreClient", reservation: Reservation) -> None:
@@ -361,6 +370,9 @@ def restore(redis: "StoreClient", reservation: Reservation) -> None:
         if commands.zscore(name, reservation.member) != reservation.expires:
             return
         commands.zrem(name, reservation.member)
+        if reservation.own_previous is not None and reservation.own_previous > commands.now_ms():
+            commands.zadd(name, {reservation.member: reservation.own_previous})
+            commands.pexpire(name, PENDING_MS)
         if (
             reservation.previous is not None
             and reservation.previous > commands.now_ms()

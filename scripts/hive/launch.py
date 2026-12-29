@@ -1103,7 +1103,7 @@ class HiveLaunch:
             running = local_slots.running(self.store, self.slug, request.task["id"])
             bound = local_slots.maximum(self.store, self.slug, running + limit, request.lane)
             bound = local_slots.workstation_bound(self.store, selected.hive, request.lane, bound, running, reading)
-            taken = local_slots.claim(self.store, selected.hive, self.slug, request.task["id"], request.name, bound)
+            taken = local_slots.claim(self.store, selected.hive, self.slug, request.task["id"], identity, bound)
             if taken >= bound:
                 refused = f"no hive has room{placement.LOCAL_FULL}{taken} of its {bound} agents"
                 return refused  # nosemgrep: python.flask.security.audit.directly-returned-format-string.directly-returned-format-string
@@ -1209,7 +1209,8 @@ class HiveLaunch:
             return Outcome("spawn", Status.REFUSED, HIVE, detail=LATE)
         from scripts import seat_priority
 
-        seat_priority.forget(self.store.redis, f"hive:{order.hive}", f"{self.slug}/{order.task}")
+        for resource in (f"hive:{order.hive}", f"slots:{order.hive}"):
+            seat_priority.forget(self.store.redis, resource, f"{self.slug}/{order.task}")
         ledger_workspace.launched_on(self.store, self.slug, order.task, order.hive)
         placed = Placed(
             agent.pane_id,
