@@ -38,14 +38,14 @@ def resolved_master_login(order, account, placement, decision):
     return order.route_kind == "master-login" and order.lane != SLAVE and bool(account)
 
 
-# ruleid: feature-seat-class-hub-order
 def class_accounts(hives, held, rows):
+    # ruleid: feature-seat-class-hub-order
     closed = frozenset(row.name for row in rows if row.harness == CLAUDE and _master_closed(row))
     return hives, placement.class_logins(hives, seat_classes.slot(held.login), closed, floor)
 
 
-# ok: feature-seat-class-hub-order
 def class_accounts(hives, held, rows):
     unheld = [row for row in capacity.unreserved(rows) if row.harness == CLAUDE]
+    # ok: feature-seat-class-hub-order
     closed = frozenset(row.name for row in unheld if _master_closed(row))
     return hives, placement.class_logins(hives, seat_classes.slot(held.login), closed, floor)

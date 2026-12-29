@@ -26,14 +26,10 @@ rules:
                 ...
           - pattern: ... and $ORDER.lane == MASTER and ...
       - patterns:
-          - pattern: |
+          - pattern-inside: |
               def class_accounts(...):
                 ...
-          - pattern-not: |
-              def class_accounts(...):
-                ...
-                $OPEN = [... for $ROW in capacity.unreserved(...) if ...]
-                ...
+          - pattern: frozenset($KEY for $ROW in rows if $CLOSED)
     paths:
       include:
         - /scripts/hive/launch.py
