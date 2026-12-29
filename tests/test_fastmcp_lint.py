@@ -80,7 +80,7 @@ def test_reader_annotations_resolve_named_constants() -> None:
             table = f"async def items_list(): pass\nTOOLS = (items_list,)\nREADERS = {readers}\n"
             table += f"for function in TOOLS:\n    mcp.tool(function, annotations=ToolAnnotations({field}=function in READERS))"
             assert fastmcp_lint.source_faults("plant.py", table) == []
-            assert fastmcp_lint.source_faults("plant.py", table.replace(readers, "()"))
+            assert fastmcp_lint.source_faults("plant.py", table.replace(f"READERS = {readers}", "READERS = ()"))
             assert fastmcp_lint.source_faults("plant.py", table.replace("function in READERS", "other in READERS"))
             aliased = table.replace(
                 "    mcp.tool(function,",
