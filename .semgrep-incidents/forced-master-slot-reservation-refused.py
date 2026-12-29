@@ -5,28 +5,29 @@ class Launch(Protocol):
     def start(self, request: Any, account: Any, execution: str) -> str: ...
 
 
-class RefusesForced(Launch):
+class PoolsNativeLogin(Launch):
     def start(self, request: Any, account: Any, execution: str) -> str:
-        reading = self.slots.reserve_reading(account.name, execution, account.cap, 1000)
         # ruleid: forced-master-slot-reservation-refused
+        reading = self.slots.reserve_reading(account.name, execution, account.cap, 1000)
         if not reading.accepted:
             return "account reservation is full"
         return "sent"
 
 
-class PassesForced(Launch):
+class KeepsNativeLogin(Launch):
     def start(self, request: Any, account: Any, execution: str) -> str:
-        reading = self.slots.reserve_reading(account.name, execution, account.cap, 1000)
-        # ok: forced-master-slot-reservation-refused
-        if not reading.accepted and not request.task.get("forced"):
-            return "account reservation is full"
+        if selected.route_kind != placement.MASTER_LOGIN:
+            # ok: forced-master-slot-reservation-refused
+            reading = self.slots.reserve_reading(account.name, execution, account.cap, 1000)
+            if not reading.accepted:
+                return "account reservation is full"
         return "sent"
 
 
 class OtherStep:
     def reserve_room(self, request: Any, account: Any, execution: str) -> str:
-        reading = self.slots.reserve_reading(account.name, execution, account.cap, 1000)
         # ok: forced-master-slot-reservation-refused
+        reading = self.slots.reserve_reading(account.name, execution, account.cap, 1000)
         if not reading.accepted:
             return "account reservation is full"
         return "sent"

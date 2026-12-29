@@ -18,6 +18,9 @@
     "tests/hive/test_seat_priority_paths.py::test_each_grant_refuses_a_lineage_on_the_wrong_hive",
     "tests/hub/test_seat_priority.py::test_hub_grant_holds_a_worker_behind_a_waiting_master",
     "tests/hub/test_seat_priority.py::test_hub_counts_master_and_slave_against_the_hive_cap",
-    "tests/hub/test_seat_priority.py::test_hub_releases_a_finished_record_without_waiting_for_reaping"
+    "tests/hub/test_seat_priority.py::test_hub_releases_a_finished_record_without_waiting_for_reaping",
+    "tests/hive/test_seat_priority_handover.py::test_handover_requires_clean_pushed_work_on_the_owning_hive",
+    "tests/hive/test_seat_priority_handover.py::test_admission_discovers_only_fresh_safe_matching_execution_candidates",
+    "tests/hive/test_seat_priority_handover.py::test_priority_notifications_are_queued_until_delivery_and_sent_once"
   ]
 }

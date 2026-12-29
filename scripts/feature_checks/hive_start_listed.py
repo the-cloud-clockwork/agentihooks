@@ -57,6 +57,9 @@ def _taken(**listed: list[str]) -> str:
         patch.object(launcher, "hives", return_value=list(hives.values())),
         patch.object(launcher, "user_bundle_refusal", return_value=""),
         patch.object(registry, "show", show),
+        patch.object(
+            launch.headroom, "read", return_value={"cpus": 1000, "load5": 0, "total_mb": 100000, "available_mb": 100000}
+        ),
         patch.object(launch.placement_waits, "observe"),
         patch.object(launch, "hosted_profiles", return_value={name: frozenset({"master"}) for name in hives}),
         patch.object(launch.lease, "now_ms", return_value=NOW),
