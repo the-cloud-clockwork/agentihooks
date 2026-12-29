@@ -16,7 +16,7 @@ def test_the_registered_check_runs_the_installed_writer_in_a_bare_child() -> Non
 
 @pytest.mark.feature("ledger-lock-fresh-session-proof")
 def test_the_probe_uses_the_installed_operation_tag(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lock_timing, "operation", lambda name: None)
+    monkeypatch.setattr(lock_timing, "operation", lambda name, kinds=(): None)
     assert not ledger_lock_hold.probe()
     assert lock_timing.CURRENT.get() is None
 
