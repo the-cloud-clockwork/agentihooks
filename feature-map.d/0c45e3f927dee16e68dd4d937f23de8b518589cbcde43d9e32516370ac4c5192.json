@@ -12,6 +12,11 @@
     "tests/test_hook_instructions_loaded.py::test_base_settings_deliver_startup_loads",
     "tests/test_hook_instructions_loaded.py::test_profile_loaded_summarizes_only_the_requested_session",
     "tests/test_hook_instructions_loaded.py::test_profile_loaded_without_records_reports_an_empty_summary",
-    "tests/test_profile_render.py::test_cli_usage"
+    "tests/test_profile_render.py::test_cli_usage",
+    "tests/test_instruction_start_log_check.py::test_instruction_start_log_check_is_registered_and_passes",
+    "tests/test_instruction_start_log_check.py::test_instruction_start_log_check_rejects_missing_start_rows",
+    "tests/test_instruction_start_log_check.py::test_instruction_start_log_check_rejects_wrong_recorded_characters",
+    "tests/test_instruction_start_log_check.py::test_instruction_start_log_check_rejects_wrong_command_sum",
+    "tests/test_instruction_start_log_check.py::test_instruction_start_log_check_rejects_a_missing_startup_matcher"
   ]
 }

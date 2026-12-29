@@ -6,7 +6,7 @@ import secrets
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -264,8 +264,7 @@ def test_a_store_nobody_listens_for_is_still_opened_after_a_while(monkeypatch: p
 def test_concurrent_new_store_opening_survives_two_thousand_leader_elections(
     tmp_path: Path, opening_s: float | None
 ) -> None:
-    failures: list[str] = []
-    attempts = 2001
+    attempts, lanes = 2001, 8
 
     def written(bus: nats.NatsBus, name: str, key: str) -> int:
         request = bus._js._api_request
@@ -282,24 +281,29 @@ def test_concurrent_new_store_opening_survives_two_thousand_leader_elections(
             bus._js._api_request = request
         return store.create(key, b"x")
 
-    with (
-        nats_server.cluster(tmp_path / "cluster") as servers,
-        _opened_bus(servers[0], replicas=3) as one,
-        _opened_bus(servers[1], replicas=3) as other,
-        ThreadPoolExecutor(2) as both,
-    ):
-        for number in range(attempts):
-            name = f"opened{number}"
-            writes = [both.submit(written, bus, name, key) for bus, key in ((one, "one"), (other, "other"))]
-            revisions: list[int] = []
-            for write in writes:
-                try:
-                    revisions.append(write.result())
-                except Exception as error:
-                    failures.append(f"{number}: {type(error).__name__}: {error}")
-            if revisions and len(revisions) == 2 and sorted(revisions) != [1, 2]:
-                failures.append(f"{number}: revisions {revisions}")
-            one._loop.run(one._js.delete_stream(f"KV_{name}"))
+    def opened(one: nats.NatsBus, other: nats.NatsBus, numbers: range) -> list[str]:
+        failures: list[str] = []
+        with ThreadPoolExecutor(2) as both:
+            for number in numbers:
+                name = f"opened{number}"
+                writes = [both.submit(written, bus, name, key) for bus, key in ((one, "one"), (other, "other"))]
+                revisions: list[int] = []
+                for write in writes:
+                    try:
+                        revisions.append(write.result())
+                    except Exception as error:
+                        failures.append(f"{number}: {type(error).__name__}: {error}")
+                if revisions and len(revisions) == 2 and sorted(revisions) != [1, 2]:
+                    failures.append(f"{number}: revisions {revisions}")
+                one._loop.run(one._js.delete_stream(f"KV_{name}"))
+        return failures
+
+    with nats_server.cluster(tmp_path / "cluster") as servers, ExitStack() as buses, ThreadPoolExecutor(lanes) as pool:
+        ones, others = (
+            [buses.enter_context(_opened_bus(url, replicas=3)) for _ in range(lanes)] for url in servers[:2]
+        )
+        shares = [range(lane, attempts, lanes) for lane in range(lanes)]
+        failures = [failure for failed in pool.map(opened, ones, others, shares) for failure in failed]
     print(f"concurrent opening: {attempts} fresh stores, {len(failures)} failures")
     assert not failures, f"{len(failures)} failures in {attempts} trials: {failures[:10]}"
 

@@ -97,7 +97,7 @@ def _quiet_pretool(monkeypatch, *, policy: bool):
         monkeypatch.setattr(config, flag, True)
     monkeypatch.setattr(config, "QUOTA_POLICY_ENABLED", policy)
     monkeypatch.setattr("hooks.context.quota_policy.pretool", Mock(return_value=(None, "POLICY")))
-    monkeypatch.setattr("hooks.context.quota_usage.banner_on_change", Mock(return_value="BANNER"))
+    monkeypatch.setattr("hooks.context.quota_usage.quota_banner_if_changed", Mock(return_value="BANNER"))
     monkeypatch.setattr("hooks.context.context_recycle.directive", Mock(return_value="RECYCLE"))
     monkeypatch.setattr("hooks.lifecycle.guard.pretool", Mock(return_value=None))
     casts = [("alert", "CAST"), ("brain", BRAIN)]
@@ -119,7 +119,7 @@ def _quiet_pretool(monkeypatch, *, policy: bool):
 @pytest.mark.parametrize(
     ("policy", "payload_cwd", "cwd", "middle"),
     [
-        (True, {"cwd": "/w"}, "/w", ["RECYCLE", "POLICY", "CAST"]),
+        (True, {"cwd": "/w"}, "/w", ["RECYCLE", "POLICY", "BANNER", "CAST"]),
         (False, {}, "", ["RECYCLE", "CAST"]),
     ],
 )

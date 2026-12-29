@@ -204,6 +204,8 @@ bytes as before.
 The layers of a home are the package, the bundles and the profiles of its chain, linked ones included. The chain is
 the one the home was rendered for, or the installed one for a home `agentihooks init` wrote.
 
+A write that would leave one file over its [budget](doctrine.md#budgets) is refused before it runs.
+
 A size over budget is a fault, and so are these; one fault makes the exit code 1:
 
 - a guard named in inline code, such as `branch_guard.py`, that no hook module, role guard or condition of the

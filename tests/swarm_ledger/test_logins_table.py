@@ -20,6 +20,8 @@ def _login(slot: int, account: str, **fields: object) -> dict[str, object]:
 def _page(browser: Any, monkeypatch: pytest.MonkeyPatch, hives: list[dict[str, Any]]) -> HivesPage:
     monkeypatch.setattr("tests.swarm_ledger.test_hives_panel.HIVES", hives)
     page = HivesPage(browser, status(), 1920)
+    page.tab.clock.set_fixed_time(0)
+    page.tab.reload()
     page.tab.locator("#swarm-hives tr#hive-desk").wait_for(timeout=3000)
     return page
 

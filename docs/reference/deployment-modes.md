@@ -914,6 +914,10 @@ python -c 'from scripts.swarm_ledger import ledger_link; print(ledger_link.remot
 stored on the ledger. It resolves the client mode with the rules above, without naming a ledger, so a `SWARM_URL`
 makes it remote whichever ledger `AGENTIHOOKS_SWARM` names.
 
+`--section C.1` prints the numbered section of the task's own plan. A task read lists the numbers and titles
+of sections cited by its text or slice. An unknown number lists the available sections. A section read cannot
+print the whole plan, combine with `--phase`, or select another task or swarm inside a task session.
+
 | Client | Tasks, phases and artifacts | Stored plan text |
 |---|---|---|
 | Local | The local ledger folder | The local artifact folder |
@@ -932,12 +936,13 @@ On a worker hive whose environment carries the hub address, inside a swarm task 
 # AGENTIHOOKS_DEPLOYMENT=compose, LEDGER_URL=https://swarm.example.internal:8765,
 # AGENTIHOOKS_SWARM and AGENTIHOOKS_SWARM_TASK set by the launch
 agentihooks plan read
+agentihooks plan read --section C.1
 agentihooks plan read --phase <phase id>
 agentihooks plan read --slug rig-grade-swarm --task <task id>
 ```
 
 A task without plan lines prints `This task has no plan lines; its description is the whole spec.` and the task
-description, in both modes.
+description, in both modes. If its text cites sections and its plan can be read, their names follow the description.
 
 | Output | Cause |
 |---|---|
