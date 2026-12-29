@@ -20,7 +20,7 @@ from hooks.connectors import brain
 from hooks.context import profile_chain
 from hooks.mcp import _session
 from hooks.mcp._library import UNREADABLE, Home, caller_home
-from hooks.mcp._tags import AUDIENCES, CONNECTOR, DEPRECATED, REPLACED_BY, ROLE, SWARM, replaced_by, session_tags
+from hooks.mcp._tags import AUDIENCES, CONNECTOR, DEPRECATED, KEEP_SHORT, REPLACED_BY, ROLE, SWARM, replaced_by, session_tags
 from scripts.swarm import brain_binding
 
 if TYPE_CHECKING:
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from fastmcp.tools import Tool
     from fastmcp.utilities.versions import VersionSpec
 
-ASKING = frozenset({"condition_set", "condition_clear"})
+ASKING = frozenset({"condition_set", "condition_clear", "enforcement_clear"})
 GUARDED = ASKING | {"enforcement_clear"}
 AGENT_VARIABLES = ("AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_SWARM", _session.WORKER_RUN)
 ASK = {"anthropic/requiresUserInteraction": True}
@@ -193,11 +193,10 @@ class OldName(Transform):
 
 
 class GuardedTools(Transform):
-    """Marks the tools that change the operator's rules as destructive and, for a person, two as asking on each call.
+    """The interaction mark advertises a possible question; a filtered clear skips the question inside its call.
 
-    The mark cannot tell a clear of one enforcement from a clear of all, so that tool asks inside the call. An agent
-    must never stop at a question on screen, so unless the setting decides it for everyone the mark stands only for a
-    Claude Code session that says so of itself and is no named agent, no swarm session and no worker run.
+    An agent must never stop at a question on screen, so unless the setting decides it for everyone the mark
+    stands only for a Claude Code session that is no named agent, no swarm session and no worker run.
     """
 
     def __init__(self, ask: bool | None) -> None:
@@ -211,6 +210,8 @@ class GuardedTools(Transform):
 
     def _marked(self, tool: Tool) -> Tool:
         names = {tool.name, (tool.meta or {}).get(REPLACED_BY)}
+        if tool.name == "read_resource":
+            tool = tool.model_copy(update={"meta": {**(tool.meta or {}), **KEEP_SHORT}})
         if GUARDED.isdisjoint(names):
             return tool
         asks = not ASKING.isdisjoint(names) and self._asks()

@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from hooks.mcp._tags import DOCTRINE, KEEP_SHORT, SAMPLING, SKILL
+from hooks.mcp._tags import DOCTRINE, SAMPLING, SKILL
 from hooks.mcp.doctrine import ALWAYS_LOAD, answer
 
 PIECE = 40_000
@@ -182,7 +182,7 @@ def register(mcp: Any) -> None:
     document(content.read_document)
     mcp.completion(content.complete)
     mcp.tool(output_schema=None, annotations=reads, tags={DOCTRINE}, meta=ALWAYS_LOAD)(doctrine_lookup)
-    mcp.tool(output_schema=None, annotations=reads, meta=KEEP_SHORT)(resource_read)
+    mcp.tool(output_schema=None, annotations=reads)(resource_read)
     for tool in (resource_list, prompt_get):
         mcp.tool(output_schema=None, annotations=reads)(tool)
     if not isinstance(sampler.configured(os.environ), sampler.NoSampler):
