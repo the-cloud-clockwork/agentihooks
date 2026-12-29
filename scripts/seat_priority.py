@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, replace
+from typing import Any, cast
+
+from hooks.context.agent_class import of_agent
+from scripts.inbox.record_client import StoreClient
+from scripts.inbox.record_step import step
+from scripts.inbox.record_store import Commands
+
+ORDER = {"master": 0, "expert": 1, "slave": 2}
+
+
+@dataclass(frozen=True)
+class Request:
+    member: str
+    lane: str = ""
+    profile: str = ""
+    hive: str = ""
+
+    @property
+    def rank(self) -> int:
+        return ORDER.get(of_agent(self.lane, self.profile), 3)
+
+
+@dataclass(frozen=True)
+class Wait:
+    request: Request
+    since: int
+    reason: str
+
+
+@dataclass(frozen=True)
+class Room:
+    resource: str
+    limit: int
+    taken: int
+    own: int = 0
+    waits: tuple[Wait, ...] = ()
+
+
+@dataclass(frozen=True)
+class Decision:
+    allowed: bool
+    reason: str = ""
+
+
+def decide(request: Request, room: Room) -> Decision:
+    if request.hive and room.resource.startswith("hive:") and room.resource != f"hive:{request.hive}":
+        return Decision(False, f"lineage belongs to hive {request.hive}")
+    taken = max(0, room.taken - room.own)
+    if taken >= room.limit:
+        return Decision(False, f"{taken} of {room.limit} places on {room.resource}")
+    ahead = [wait for wait in room.waits if wait.request.member != request.member and wait.request.rank < request.rank]
+    if ahead:
+        first = min(ahead, key=lambda wait: (wait.request.rank, wait.since, wait.request.member))
+        kind = of_agent(first.request.lane, first.request.profile)
+        return Decision(False, f"place kept for waiting {kind} {first.request.member} on {room.resource}")
+    return Decision(True)
+
+
+def key(resource: str) -> str:
+    return f"swarm:seat-priority:waiting:{resource}"
+
+
+def _read(commands: Commands, resource: str) -> tuple[Wait, ...]:
+    rows = cast(dict[str, str], commands.hgetall(key(resource)))
+    waits: list[Wait] = []
+    for raw in rows.values():
+        row: dict[str, Any] = json.loads(raw)
+        waits.append(Wait(Request(**row["request"]), int(row["since"]), str(row["reason"])))
+    return tuple(waits)
+
+
+def _remember(commands: Commands, resource: str, request: Request, reason: str) -> None:
+    previous = next((wait for wait in _read(commands, resource) if wait.request.member == request.member), None)
+    wait = Wait(request, previous.since if previous is not None else commands.now_ms(), reason)
+    commands.hset(key(resource), request.member, json.dumps(asdict(wait)))
+
+
+def remember(redis: StoreClient, resource: str, request: Request, reason: str) -> None:
+    def body(commands: Commands) -> None:
+        _remember(commands, resource, request, reason)
+
+    step(redis, body, (key(resource),))
+
+
+def judge(commands: Commands, request: Request, room: Room) -> Decision:
+    result = decide(request, replace(room, waits=(*room.waits, *_read(commands, room.resource))))
+    if not result.allowed:
+        _remember(commands, room.resource, request, result.reason)
+    return result
+
+
+def check(redis: StoreClient, request: Request, room: Room) -> Decision:
+    def body(commands: Commands) -> Decision:
+        return judge(commands, request, room)
+
+    return step(redis, body, (key(room.resource),))
+
+
+def forget(redis: StoreClient, resource: str, member: str) -> None:
+    redis.hdel(key(resource), member)

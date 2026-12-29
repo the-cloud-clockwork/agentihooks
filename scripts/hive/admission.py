@@ -9,6 +9,7 @@ import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from scripts import seat_priority
 from scripts.inbox.record_step import step
 from scripts.swarm.keyspace import ROOT
 
@@ -303,22 +304,27 @@ def key(machine: str) -> str:
     return f"{ROOT}:admission:{machine}"
 
 
-def reserve(redis: "StoreClient", machine: str, member: str, limit: int, ttl_ms: int = PENDING_MS) -> tuple[bool, int]:
+def reserve(
+    redis: "StoreClient", machine: str, member: str | seat_priority.Request, limit: int, ttl_ms: int = PENDING_MS
+) -> tuple[bool, int]:
     name = key(machine)
+    request = member if isinstance(member, seat_priority.Request) else seat_priority.Request(member)
+    resource = f"hive:{machine}"
 
     def body(commands: "Commands") -> list[int]:
         now = commands.now_ms()
         commands.zremrangebyscore(name, "-inf", now)
         held = commands.zcard(name)
-        if commands.zscore(name, member) is not None:
-            return [1, held]
-        if held >= limit:
+        own = int(commands.zscore(name, request.member) is not None)
+        if not seat_priority.judge(commands, request, seat_priority.Room(resource, limit, held, own)).allowed:
             return [0, held]
-        commands.zadd(name, {member: now + ttl_ms})
+        if own:
+            return [1, held]
+        commands.zadd(name, {request.member: now + ttl_ms})
         commands.pexpire(name, ttl_ms)
         return [1, held]
 
-    admitted, held = step(redis, body, (name,))
+    admitted, held = step(redis, body, (name, seat_priority.key(resource)))
     return bool(admitted), int(held)
 
 
@@ -383,6 +389,7 @@ def pending(redis: "StoreClient", machine: str) -> int:
 
 def release(redis: "StoreClient", machine: str, member: str) -> None:
     redis.zrem(key(machine), member)
+    seat_priority.forget(redis, f"hive:{machine}", member)
 
 
 def category(reason: str) -> str:
