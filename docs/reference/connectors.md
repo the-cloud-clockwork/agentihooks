@@ -192,7 +192,7 @@ Claude Code it says nothing. For Codex a start also links the repository's skill
 
 In every harness the shared MCP server lists the rule files of the caller's repository as the resource `project://rules`,
 served under the connector's name as `project://project_rules/rules`, and the tool `project_rules_read` reads one by
-name. `connector_status` names the repository's root, the number of rules and the memory file.
+name. `connector_status` names the repository's root, the number of rules, the memory file and both settings.
 
 [agentibrain-kernel](https://github.com/The-Cloud-Clockwork/agentibrain-kernel/tree/dev) is the second reference, on its
 `dev` branch. `agentibrain/connector` is a connector in a package of its own, with context, a refresh, an alert check

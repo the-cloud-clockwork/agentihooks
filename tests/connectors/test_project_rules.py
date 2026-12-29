@@ -136,6 +136,8 @@ def test_the_status_names_root_rule_count_and_memory_file(
     memory = _remember(monkeypatch, tmp_path / "claude", repo, "remember this")
     assert said(repo / "deep") == {"root": str(repo), "count": 2, "memory": str(memory)}
     assert said(bare) == {"root": "", "count": 0, "memory": ""}
+    status = host.status(host.Caller(root, "", str(repo), "codex"), "project-rules")["status"]
+    assert status["settings"] == {"PROJECT_BRIDGE_ENABLED": True, "PROJECT_BRIDGE_MAX_BYTES": 0}
 
 
 @pytest.mark.feature("codex-repo-skills-link")
