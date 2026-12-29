@@ -5,9 +5,9 @@ from collections.abc import Generator
 from typing import Any
 
 import pytest
-from scripts.swarm.store import AgentRecord
 
 from scripts.swarm import cli, close_outcome, ledger_client, ledger_workspace
+from scripts.swarm.store import AgentRecord
 from tests.helpers.seat import SLUG, seat_agent
 from tests.swarm.test_cli import env as cli_env
 from tests.swarm.test_cli import run
@@ -191,14 +191,13 @@ def test_dispatcher_close_has_a_named_deadline(
     monkeypatch.setattr(ledger, "state", never)
     assert run("sw", "done") == 1
     assert "dispatcher close" in capsys.readouterr().err
-    assert store.agent("sw", name).state == "working"
+    assert next(agent for agent in store.agents("sw") if agent.name == name).state == "working"
 
 
 @pytest.mark.feature("done-close-bounded")
 def test_steps_share_a_total_deadline_and_restore_the_previous_timer(monkeypatch: pytest.MonkeyPatch) -> None:
-    from scripts.swarm.store import SwarmError
-
     from scripts.swarm import close_steps
+    from scripts.swarm.store import SwarmError
 
     monkeypatch.setattr(close_steps, "STEP_SECONDS", 1)
     monkeypatch.setattr(close_steps, "TOTAL_SECONDS", 0.08)
