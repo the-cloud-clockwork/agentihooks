@@ -261,6 +261,19 @@ def test_installer_resolver_respects_profile_override(tmp_path: Path, monkeypatc
 
 
 @pytest.mark.feature("doctrine-compiler-core")
+@pytest.mark.parametrize("on", [False, True])
+def test_installer_resolver_keeps_the_value_for_a_list_of_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, on: bool
+) -> None:
+    from hooks import config
+    from scripts.profiles import native
+
+    monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", on)
+    (tmp_path / "profile.yml").write_text("disclosure:\n  skills: [handoff]\n")
+    assert getattr(native, "_resolve_disclosure")([("engineer", tmp_path)]) is on
+
+
+@pytest.mark.feature("doctrine-compiler-core")
 def test_installer_resolver_chain_and_invalid_metadata(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks import config
     from hooks.doctrine.schema import DoctrineError
