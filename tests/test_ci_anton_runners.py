@@ -332,10 +332,15 @@ UNTRUSTED_EVENTS = [
 ]
 
 
-@pytest.mark.parametrize(("workflow", "job"), sorted(MOVED))
-def test_each_job_runs_on_its_isolated_anton_pool_only_for_trusted_actors(workflow, job):
-    if (workflow, job) in CONSOLIDATED and job not in workflows()[workflow]["jobs"]:
-        pytest.skip("consolidated into its workflow's remaining smoke job")
+@pytest.mark.parametrize(
+    ("workflow", "job"),
+    sorted(
+        (workflow, job)
+        for workflow, job in MOVED
+        if (workflow, job) not in CONSOLIDATED or job in workflows()[workflow]["jobs"]
+    ),
+)
+def test_each_job_runs_on_its_isolated_anton_pool_only_for_trusted_actors(workflow: str, job: str) -> None:
     spec = workflows()[workflow]["jobs"][job]
     if spec.get("uses") == EXECUTOR_CALL:
         assert CLASS_POOLS[spec["with"]["pool"]] == MOVED[(workflow, job)]
