@@ -41,6 +41,14 @@ def _tool_call(node: ast.AST) -> bool:
     return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "tool"
 
 
+def _decorated(function: Function) -> Iterator[tuple[Function, dict[str, ast.expr]]]:
+    for decorator in function.decorator_list:
+        if isinstance(decorator, ast.Call) and _tool_call(decorator):
+            yield function, _keywords(decorator)
+        elif isinstance(decorator, ast.Attribute) and decorator.attr == "tool":
+            yield function, {}
+
+
 def _registered(tree: ast.AST) -> Iterator[tuple[Function, dict[str, ast.expr]]]:
     functions = {
         node.name: node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
@@ -48,11 +56,7 @@ def _registered(tree: ast.AST) -> Iterator[tuple[Function, dict[str, ast.expr]]]
     values = _assignments(tree)
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            for decorator in node.decorator_list:
-                if isinstance(decorator, ast.Call) and _tool_call(decorator):
-                    yield node, _keywords(decorator)
-                elif isinstance(decorator, ast.Attribute) and decorator.attr == "tool":
-                    yield node, {}
+            yield from _decorated(node)
         elif isinstance(node, ast.Call):
             registration = node if _tool_call(node) else node.func
             if isinstance(registration, ast.Call) and _tool_call(registration):
@@ -66,18 +70,41 @@ def _registered(tree: ast.AST) -> Iterator[tuple[Function, dict[str, ast.expr]]]
                 yield functions[item.id], _table_options(tree, item, values)
 
 
-def _table_options(tree: ast.AST, item: ast.Name, values: dict[str, ast.expr]) -> dict[str, ast.expr]:
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name) or node.func.id != "tool":
+def _table_calls(tree: ast.AST) -> Iterator[tuple[str, ast.Call]]:
+    for loop in ast.walk(tree):
+        if not isinstance(loop, ast.For) or not isinstance(loop.target, ast.Name):
             continue
-        reads = _keywords(node).get("reads")
-        if isinstance(reads, ast.Constant) and reads.value is True:
-            return {"annotations": ast.Dict(keys=[ast.Constant("readOnlyHint")], values=[ast.Constant(True)])}
-        if isinstance(reads, ast.Compare) and len(reads.ops) == 1 and isinstance(reads.ops[0], ast.In):
-            choices = _resolve(reads.comparators[0], values)
-            if isinstance(choices, (ast.Tuple, ast.List, ast.Set)):
-                if any(isinstance(choice, ast.Name) and choice.id == item.id for choice in choices.elts):
-                    return {"annotations": ast.Dict(keys=[ast.Constant("readOnlyHint")], values=[ast.Constant(True)])}
+        if not isinstance(loop.iter, ast.Name) or loop.iter.id != "TOOLS":
+            continue
+        for node in ast.walk(loop):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Call):
+                if any(isinstance(arg, ast.Name) and arg.id == loop.target.id for arg in node.args):
+                    yield loop.target.id, node.func
+
+
+def _reads_item(reads: ast.expr | None, variable: str, item: ast.Name, values: dict[str, ast.expr]) -> bool:
+    if isinstance(reads, ast.Constant):
+        return reads.value is True
+    if not isinstance(reads, ast.Compare) or len(reads.ops) != 1 or not isinstance(reads.ops[0], ast.In):
+        return False
+    if not isinstance(reads.left, ast.Name) or reads.left.id != variable:
+        return False
+    choices = _resolve(reads.comparators[0], values)
+    if isinstance(choices, ast.Call) and isinstance(choices.func, ast.Name) and choices.func.id in {"set", "frozenset"}:
+        choices = choices.args[0] if choices.args else ast.Tuple(elts=[])
+    return isinstance(choices, (ast.Tuple, ast.List, ast.Set)) and any(
+        isinstance(choice, ast.Name) and choice.id == item.id for choice in choices.elts
+    )
+
+
+def _table_options(tree: ast.AST, item: ast.Name, values: dict[str, ast.expr]) -> dict[str, ast.expr]:
+    for variable, call in _table_calls(tree):
+        options = _keywords(call)
+        if isinstance(call.func, ast.Name) and call.func.id == "tool":
+            if _reads_item(options.get("reads"), variable, item, values):
+                return {"annotations": ast.Dict(keys=[ast.Constant("readOnlyHint")], values=[ast.Constant(True)])}
+        elif _tool_call(call) and _read_only(options, values):
+            return options
     return {}
 
 
@@ -105,8 +132,8 @@ def _tool_faults(function: Function, options: dict[str, ast.expr], values: dict[
         yield f"{function.name} must be async def"
     description = options.get("description")
     text = description.value if isinstance(description, ast.Constant) and isinstance(description.value, str) else None
-    paragraph = (text if text is not None else ast.get_docstring(function) or "").split("\n\n", 1)[0]
-    if len(paragraph) > 1024:
+    paragraphs = [(text or "").split("\n\n", 1)[0], (ast.get_docstring(function) or "").split("\n\n", 1)[0]]
+    if any(len(paragraph) > 1024 for paragraph in paragraphs):
         yield f"{function.name} docstring first paragraph exceeds 1024 characters"
     named = options.get("name")
     name = named.value if isinstance(named, ast.Constant) and isinstance(named.value, str) else function.name
