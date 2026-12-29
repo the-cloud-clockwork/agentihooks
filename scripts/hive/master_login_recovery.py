@@ -38,6 +38,7 @@ def refresh(environ: Mapping[str, str]) -> None:
     if bao is not None:
         master_claude_login.share_history(bao)
     _tell(refused)
+    _tell_unplaced(offered)
     refused_logins.probe(environ, offered)
 
 
@@ -55,6 +56,24 @@ def _tell(refused: Mapping[int, tuple[str, str]]) -> None:
     for number, (account, marked) in waiting.items():
         if slugs and all([login_expiry.warn_refused(slug, number, account, marked) for slug in slugs]):
             _told.add(marked)
+
+
+def _tell_unplaced(offered: Mapping[int, str]) -> None:
+    """Tell the front door seat of every running swarm, once, of each login the keeper of this machine kept beside a
+    slot because it had no place in the record. A hive member names it on its error output alone."""
+    from scripts.routing import login_expiry, login_schedule
+
+    found = [
+        (number, path) for number in master_claude_login.numbers() for path in master_claude_login.unplaced(number)
+    ]
+    waiting = [(number, path) for number, path in found if str(path) not in _told]
+    if not waiting or scope.member():
+        return
+    slugs = login_schedule.running()
+    for number, path in waiting:
+        account = offered.get(number, "")
+        if slugs and all([login_expiry.warn_unplaced(slug, number, account, path) for slug in slugs]):
+            _told.add(str(path))
 
 
 def logins(now: float | None = None) -> dict[int, str]:

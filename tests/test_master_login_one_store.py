@@ -1447,6 +1447,8 @@ def test_a_slot_of_another_machine_takes_a_renewed_login_whose_sign_in_ends_soon
     target = _slot(SHORT)
     assert login.sync({}, 1) == "take"
     assert _held(target) == SOONER_KEYLESS
+    assert login.restore(_record(NEW, renewer="workstation"), target) is False
+    assert _held(target) == SOONER_KEYLESS
 
 
 @pytest.mark.feature("master-login-renewed-login-replaces-its-own")
@@ -1475,10 +1477,56 @@ def test_a_login_the_keeper_cannot_place_is_kept_beside_the_slot_and_named_and_t
     assert _unplaced() == [RENEWED]
     assert not (_own() / login.CREDENTIALS).exists()
     said = capsys.readouterr().err
-    assert "master login slot 1" in said and "unplaced-login-" in said
+    assert str(login.root(1) / "unplaced-login-") in said
     assert "renewed-" not in said
     login.remove(1, None)
     assert _unplaced() == []
+
+
+@pytest.mark.feature("master-login-renewed-login-replaces-its-own")
+@pytest.mark.parametrize("gone", ["the store does not answer", "the login file of the slot", "the record"])
+def test_a_renewed_login_not_stored_yet_outlives_a_store_a_slot_file_or_a_record_that_is_gone(
+    monkeypatch: pytest.MonkeyPatch, gone: str
+) -> None:
+    lease = {"asked": f"{int(DUE) - 200}:1:0a0b0c0d"}
+    store = Store(monkeypatch, {**_record(NEW, renewer="workstation"), **lease})
+    target = _slot(SHORT)
+    _own().mkdir(parents=True)
+    (_own() / login.CONFIG).write_text(json.dumps({login.ACCOUNT: ACCOUNT}))
+    (_own() / login.CREDENTIALS).write_text(json.dumps({login.GRANT: SOONER}))
+    seen = _keeper(monkeypatch, None)
+
+    def sealed(bao: object, path: str) -> tuple[dict[str, str], int]:
+        raise openbao_kv.OpenBaoError(503, "sealed")
+
+    if gone.startswith("the store"):
+        monkeypatch.setattr(openbao_kv, "read", sealed)
+        assert login.tend({}, 1, now=DUE) == "not published"
+        assert _held(_own()) == SOONER
+    elif gone.startswith("the login file"):
+        (target / login.CREDENTIALS).unlink()
+        login.tend({}, 1, now=DUE)
+        assert store.grant() == SOONER
+    else:
+        store.record.clear()
+        assert login.tend({}, 1, now=DUE) == "current"
+        assert _unplaced() == [SOONER]
+        assert store.record == {}
+    assert seen == []
+
+
+@pytest.mark.feature("master-login-renewed-login-replaces-its-own")
+def test_a_slot_login_with_a_key_of_its_own_is_kept_beside_the_slot_before_the_stored_one_replaces_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    Store(monkeypatch, _record(ANEW, renewer="workstation"))
+    target = _slot(NEW)
+    assert login.sync({}, 1) == "take"
+    assert _held(target) == _without_renewal(ANEW)
+    assert _unplaced() == [NEW]
+    assert str(login.root(1) / "unplaced-login-") in capsys.readouterr().err
+    assert login.sync({}, 1) == "current"
+    assert _unplaced() == [NEW]
 
 
 @pytest.mark.feature("master-login-renewed-login-replaces-its-own")

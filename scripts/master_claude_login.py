@@ -100,6 +100,8 @@ FAULT = "pass failed"
 TEND_FAILED = "master login slot {number} was not tended: {error}"
 OTHER_ACCOUNT = "the master login here is of {here} and the stored one of {kept}: neither replaces the other"
 FORMER = "former-login-{at}.json"
+UNPLACED = "unplaced-login-{at}.json"
+UNPLACED_KEPT = "a master login with its renewal key has no place in the record and is kept in {path}"
 MOVED = "account-moved.json"
 SEATS = ("master", "slave")
 RENEW_AHEAD_S = 285
@@ -241,7 +243,7 @@ def remove(number: int, bao: openbao_kv.OpenBao | None) -> str:
             openbao_kv.merge(bao, creds(number), {}, RECORD_KEYS)
         shutil.rmtree(folder / "claude")
         (keeper_folder(number) / CREDENTIALS).unlink(missing_ok=True)
-        for aside in folder.glob(FORMER.format(at="*")):
+        for aside in (*folder.glob(FORMER.format(at="*")), *unplaced(number)):
             aside.unlink()
         master_login_provenance.clear(folder, int(_read(folder / OWNER).get("epoch", 0)))
     return found
@@ -489,8 +491,9 @@ def _date(grant: Mapping[str, object], name: str) -> int:
 
 
 def order(grant: Mapping[str, object]) -> tuple[int, int]:
-    """Where a login stands among the logins of one slot: by the end date of its sign in, which no renewal moves,
-    then by the end of its access, which each renewal moves. A holder counter never orders two logins."""
+    """Where a login of unknown origin stands among the logins of one slot: by the end date of its sign in, then by
+    the end of its access, which each renewal moves. A renewal may bring the end of the sign in forward, so the
+    outcome of a renewal is never judged by it. A holder counter never orders two logins."""
     return _date(grant, ENDS), _date(grant, "expiresAt")
 
 
@@ -586,9 +589,11 @@ def after(one: Mapping[str, object], other: Mapping[str, object]) -> bool:
 
 
 def _keeps(local: Mapping[str, object], full: Mapping[str, object]) -> bool:
-    """Whether the local login stays against the stored one: it holds a key, is another login and is no older."""
+    """Whether the local login stays against the stored one: it holds a key, is another login and is no older. A copy
+    without the renewal key came from the record at some time, so the end of its access alone says which is older."""
     held = bool(local.get("accessToken") or local.get(RENEWAL))
-    return held and local.get("accessToken") != full.get("accessToken") and not after(full, local)
+    older = after(full, local) if local.get(RENEWAL) else order(full)[1] > order(local)[1]
+    return held and local.get("accessToken") != full.get("accessToken") and not older
 
 
 def marks(bao: openbao_kv.OpenBao | None, number: int) -> tuple[str, str]:
@@ -661,6 +666,11 @@ def unnote(number: int) -> None:
             (folder / MOVED).unlink(missing_ok=True)
 
 
+def _unread(number: int) -> bool:
+    """Whether the last read of the record of slot ``number`` failed, which answers like an empty record."""
+    return master_login_provenance.read(root(number))["recovery_store_result"] == "failed"
+
+
 def _refused_here(bao: openbao_kv.OpenBao, number: int, record: dict[str, str]) -> dict[str, str]:
     """The record to restore from. Claude Code empties the login file when the service refused the renewal key, so the
     stored login this machine renews and held last is marked as refused, and no session sends its key again."""
@@ -684,7 +694,7 @@ def sync(environ: Mapping[str, str], number: int, read: bool = False) -> str:
         return CURRENT
     with _locked(root(number)) as folder:
         record = stored(bao, number)
-        if not record and master_login_provenance.read(folder)["recovery_store_result"] == "failed":
+        if not record and _unread(number):
             return UNREAD
         left = former(record, number)
         found = TAKE if left else way(record, target)
@@ -807,32 +817,68 @@ def keeper_folder(number: int) -> Path:
     return root(number) / RENEWING
 
 
+def unplaced(number: int) -> list[Path]:
+    """The logins found in the keeper's folder of slot ``number`` that it could not place, kept beside the slot."""
+    return sorted(root(number).glob(UNPLACED.format(at="*")))
+
+
+def _keep_unplaced(folder: Path, source: Path) -> None:
+    """Keep the login ``source`` holds, whose key may still be good, beside the slot in ``folder`` and name its
+    file."""
+    path = folder / UNPLACED.format(at=time.time_ns())
+    account = cast("dict[str, object]", _read(source / CONFIG)).get(ACCOUNT)
+    _write(path, {"grant": _grant(source), "account": account})
+    print(UNPLACED_KEPT.format(path=path), file=sys.stderr)
+
+
+def _succeeds(record: Mapping[str, str], left: Mapping[str, object], sent: Mapping[str, object] | None) -> bool:
+    """Whether the login ``left`` in the keeper's folder takes the place of the login ``record`` holds. The outcome
+    of the renewal of that very login does, whatever its dates say, since the old key is spent: the record still
+    holds the login ``sent``, or names a request of this machine whose outcome it did not take. A login of unknown
+    origin does when it is newer by its dates."""
+    full = stored_grant(record)
+    asked = bool(record.get(ASKED)) and record.get("renewer") == machine()
+    own = full == sent if sent is not None else asked
+    return bool(full and left.get(RENEWAL)) and digest(left) != digest(full) and (own or after(left, full))
+
+
 def _settle(bao: openbao_kv.OpenBao, number: int, now: float, sent: Mapping[str, object] | None = None) -> bool:
     """Settle what a renewal left in the keeper's folder of slot ``number`` and say whether a renewed login still
-    waits there for its record. A login newer than the stored one is published from there. The login ``sent``, come
+    waits there for its record. A login that succeeds the stored one is published from there. The login ``sent``, come
     back with both keys blank, was refused, which is how Claude Code answers a refused key, and is marked in its
-    record. The login file goes once the record holds its login or a newer one, so the key lies in that folder only
-    while its renewal is not stored; a pass that sent nothing itself leaves it while the request of another pass may
-    be under way. Where the slot holds no login file any more it was removed: nothing is stored and the file goes."""
+    record. The login file goes once the record holds its login, so the key lies in that folder only while its
+    renewal is not stored; a pass that sent nothing itself leaves it while the request of another pass may be under
+    way. A login with a key that has no place in the record is kept beside the slot and named. Where the slot holds
+    no login file any more and its record no login, it was removed: nothing is stored and the file goes. While the
+    record cannot be read the file waits."""
     folder = keeper_folder(number)
     if _private(folder) is None:
         return False
-    if _private(home(number)) is None:
-        (folder / CREDENTIALS).unlink(missing_ok=True)
-        return False
+    if not stored(bao, number):
+        if _unread(number):
+            return True
+        if _private(home(number)) is None:
+            (folder / CREDENTIALS).unlink(missing_ok=True)
+            return False
     left = _grant(folder)
     if sent is not None and not left.get("accessToken"):
         note(root(number), folder, "refused", master_login_history.KEY, sent)
         renewal(bao, number, now, _marks(sent))
     record = stored(bao, number)
-    waits = bool(left.get(RENEWAL)) and after(left, stored_grant(record))
-    if waits:
-        keep(bao, folder, _date(cast("dict[str, object]", _read(root(number) / OWNER)), "epoch"), number, renewed=True)
+    if not record and _unread(number):
+        return True
+    if _succeeds(record, left, sent):
+        epoch = _date(cast("dict[str, object]", _read(root(number) / OWNER)), "epoch")
+        keep(bao, folder, epoch, number, renewed=True, replaces=stored_grant(record))
         record = stored(bao, number)
-        waits = after(left, stored_grant(record))
-    if not waits and (sent is not None or not _resting(record, now)):
-        (folder / CREDENTIALS).unlink(missing_ok=True)
-    return waits
+        if _succeeds(record, left, sent) or (not record and _unread(number)):
+            return True
+    if sent is None and _resting(record, now):
+        return False
+    if left.get(RENEWAL) and digest(left) != digest(stored_grant(record)):
+        _keep_unplaced(root(number), folder)
+    (folder / CREDENTIALS).unlink(missing_ok=True)
+    return False
 
 
 def _renew(
@@ -942,10 +988,11 @@ def publish(
     replaces: Mapping[str, object] | None = None,
 ) -> bool:
     """Write a newer login, replace a dead stored login, or publish an answered hand sign in over its original grant
-    ``replaces``, in one check-and-set step, and name this machine its renewer, unless it never renews. A
-    login of another account goes in only with ``replace``, which the sign in command passes. The outcome of a
-    renewal, ``renewed``, goes only into a record that still holds a login: a record emptied meanwhile is a removed
-    slot, read in that same step, since a plain read that failed answers like an empty record."""
+    or a renewed login over the one it came from, ``replaces``, in one check-and-set step, and name this machine its
+    renewer, unless it never renews. A login of another account goes in only with ``replace``, which the sign in
+    command passes. The outcome of a renewal, ``renewed``, goes only into a record that still holds a login: a
+    record emptied meanwhile is a removed slot, read in that same step, since a plain read that failed answers like
+    an empty record."""
     grant = _grant(target)
     generation = order(grant)[1]
     if not grant.get(RENEWAL):
@@ -974,7 +1021,7 @@ def publish(
             else not renewed
         )
         known = bool(current.get("grant")) and not other_account(current, target)
-        refreshed[:] = [known and order(stored_grant(current))[0] == order(grant)[0]]
+        refreshed[:] = [known and (renewed or order(full)[0] == order(grant)[0])]
         refusals[:] = [] if newer and not other else [other]
         return {} if refusals else entries | {key: "" for key in (ASKED, REFUSED) if current.get(key)}
 
@@ -994,7 +1041,8 @@ def publish(
 def restore(stored: Mapping[str, str], target: Path, force: bool = False, replace: bool = False) -> bool:
     """Write the stored login into ``target`` as this machine holds it. A local login that is another one and no
     older stays, forced or not, and so does a login of another account unless ``replace``, which the sync passes
-    for the former login of the slot once it is kept aside."""
+    for the former login of the slot once it is kept aside. Any other local login that still holds a renewal key of
+    its own is kept beside the slot before it is replaced."""
     if not stored.get("grant"):
         master_login_provenance.recovery(target.parent, "missing", forced=force)
         return False
@@ -1004,10 +1052,12 @@ def restore(stored: Mapping[str, str], target: Path, force: bool = False, replac
     if grant == local:
         master_login_provenance.recovery(target.parent, "identical", epoch, generation, expires, force)
         return False
-    if _keeps(local, full) or (not replace and other_account(stored, target)):
+    if not replace and (_keeps(local, full) or other_account(stored, target)):
         master_login_provenance.recovery(target.parent, "local_newer", epoch, generation, expires, force)
         return False
     try:
+        if local.get(RENEWAL) and digest(local) != digest(full) and not replace:
+            _keep_unplaced(target.parent, target)
         _write(target / CREDENTIALS, {**_read(target / CREDENTIALS), GRANT: grant})
         _write(target / CONFIG, {**_read(target / CONFIG), ACCOUNT: json.loads(stored["account"])})
     except OSError:
@@ -1095,13 +1145,18 @@ def stored(bao: openbao_kv.OpenBao | None, number: int | None = None) -> dict[st
 
 
 def keep(
-    bao: openbao_kv.OpenBao | None, target: Path, epoch: int, number: int | None = None, renewed: bool = False
+    bao: openbao_kv.OpenBao | None,
+    target: Path,
+    epoch: int,
+    number: int | None = None,
+    renewed: bool = False,
+    replaces: Mapping[str, object] | None = None,
 ) -> bool:
     if bao is None:
         master_login_provenance.publication(target.parent, "unconfigured", epoch)
         return False
     try:
-        return publish(bao, target, epoch, number, renewed=renewed)
+        return publish(bao, target, epoch, number, renewed=renewed, replaces=replaces)
     except openbao_kv.OpenBaoError as exc:
         print(PUBLISH_FAILED.format(error=exc), file=sys.stderr)
         return False

@@ -422,7 +422,15 @@ a login file on the machine, whether a session reads the slot or not:
    once the record holds the login, and brings the slot to the record. A renewed
    login the record did not take, because OpenBao did not answer, stays in that
    folder: the next pass publishes it before anything else and sends no key
-   until then. A pass that sent nothing itself leaves a login file it finds
+   until then. A login that came back from the renewal of the record's own login
+   takes its place whatever its dates say, because the old key is spent once the
+   service answered: the service may name a sooner end of the sign in with each
+   renewal, and Claude Code keeps the sooner one. The end of the sign in orders
+   only logins of unknown origin. A login with a renewal key that has no place in
+   the record is never deleted: it is kept beside the slot as
+   `unplaced-login-TIME.json`, its path is printed, and the front door seat of
+   every running swarm gets one inbox item for it. `--remove` takes that file
+   away with the slot. A pass that sent nothing itself leaves a login file it finds
    there while the request of another pass may be under way, 90 seconds from
    the lease. Removing a slot takes the login file out of that folder, and a
    renewal that ends after the removal stores nothing. Every other machine takes the renewed login
