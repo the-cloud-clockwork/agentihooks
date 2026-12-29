@@ -23,10 +23,10 @@ from hooks.context import profile_chain
 from hooks.doctrine import gate, loader
 from hooks.doctrine.layers import Layer
 from hooks.doctrine.schema import Doctrine, Section
-from hooks.mcp._library import LIBRARY, Document, Home, _files, _skills, etag, named_homes
+from hooks.mcp._library import LIBRARY, Document, Home, etag, file_stamp, named_homes
 from hooks.mcp._session import caller_value
+from scripts import install
 from scripts.profiles import doctrine as store
-from scripts.profiles import sidecar
 from scripts.scheduler.process_timer import async_wait as scheduled_wait
 
 logger = logging.getLogger(__name__)
@@ -109,7 +109,7 @@ def _layers(home: Path | None = None) -> tuple[Layer, ...]:
     chain = profile_chain.rendered_chain(home) if home is not None else []
     names = ",".join(chain) if chain else source.active_profile(state) or "default"
     dirs = profile_chain.rendered_dirs(bundle, names, source.linked_profiles(state), user, shared)
-    roots = list(profile_chain.package_layer(dirs, ("package", sidecar.PACKAGE)))
+    roots = list(profile_chain.package_layer(dirs, ("package", install.PACKAGE_FEATURES_DIR)))
     labels = {"root": "bundle", "shared": "shared bundle", "user": "user bundle"}
     roots += [(labels[name], path) for name, path in profile_chain.bundle_roots(state, layer=True)]
     roots += dirs
@@ -120,7 +120,7 @@ def _layers(home: Path | None = None) -> tuple[Layer, ...]:
 def _source_documents(
     layers: tuple[Layer, ...], index: Doctrine
 ) -> tuple[dict[str, store.Doc], dict[str, Section], dict[str, list[str]]]:
-    catalogue = gate._catalogue(layers)
+    catalogue = gate.catalogue(layers)
     documents = dict(catalogue.docs)
     sections: dict[str, Section] = {}
     for key, document in index.documents.items():
@@ -130,7 +130,7 @@ def _source_documents(
         if section.text:
             identifier, text = key, section.text
         else:
-            found = gate._source(key, section, index, catalogue)
+            found = gate.source(key, section, index, catalogue)
             identifier, text = found.id, found.text
         owners = sorted((name for name in index.documents if key.startswith(f"{name}.")), key=len)
         owner = section.document or next(reversed(owners), "")
@@ -188,16 +188,14 @@ def source_home(home: Home) -> Home:
         ".claude/CLAUDE.md",
     )
     watched = tuple(layer.root / name for layer in layers for name in paths)
-    folders = {key.removeprefix("skill/"): doc.skill for key, doc in docs.items() if doc.skill is not None}
     assets = {f"{key}/{name}": file for key, section in sections.items() for name, file in section.assets.items()}
     return replace(
         home,
         documents=documents,
         instructions=index.instructions or home.instructions,
         assets=assets,
-        skills=dict(_skills(folders)),
         watched=watched,
-        files=_files(watched),
+        files=file_stamp(watched),
         source_texts={key: doc.text for key, doc in docs.items()},
         source_aliases=aliases,
     )
@@ -208,10 +206,23 @@ def _inputs(change: Change, file: str) -> bool:
         return False
     parts = Path(file).parts
     return (
-        parts[-1] == "doctrine.yaml"
+        parts[-1] in ("doctrine.yaml", ".claude")
         or "manifestos" in parts
         or "templates" in parts
         or any(parts[position : position + 2] == (".claude", "skills") for position in range(len(parts) - 1))
+    )
+
+
+def _belongs(file: str, layer: Path) -> bool:
+    path = Path(file)
+    if not path.is_relative_to(layer):
+        return False
+    parts = path.relative_to(layer).parts
+    return bool(parts) and (
+        parts == ("doctrine.yaml",)
+        or parts[0] in ("manifestos", "templates")
+        or parts[:2] == (".claude", "skills")
+        or parts == (".claude",)
     )
 
 
@@ -220,9 +231,10 @@ def _memberships() -> dict[Path, tuple[Path, ...]]:
 
 
 def _watch_paths(members: dict[Path, tuple[Path, ...]]) -> tuple[Path, ...]:
-    layers = (*source_layers(), *(root for roots in members.values() for root in roots))
-    names = ("doctrine.yaml", "manifestos", "templates", ".claude/skills")
-    return tuple(dict.fromkeys(layer / name for layer in layers for name in names if (layer / name).exists()))
+    layers = tuple(dict.fromkeys((*source_layers(), *(root for roots in members.values() for root in roots))))
+    return tuple(
+        layer for layer in layers if not any(layer != parent and layer.is_relative_to(parent) for parent in layers)
+    )
 
 
 async def _watch_sources(mcp: FastMCP[Any]) -> None:
@@ -245,8 +257,9 @@ async def _watch_sources(mcp: FastMCP[Any]) -> None:
                     affected = frozenset(
                         home
                         for home, layers in members.items()
-                        if any(Path(file).is_relative_to(layer) for _, file in batch for layer in layers)
+                        if any(_belongs(file, layer) for _, file in batch for layer in layers)
                     )
+                    await asyncio.to_thread(LIBRARY.refresh)
                     invalidate(mcp)
                     await tell_changed(mcp, affected)
                 if _memberships() != members or _watch_paths(members) != roots:
