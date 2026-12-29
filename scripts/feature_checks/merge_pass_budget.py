@@ -83,11 +83,15 @@ def _receives_deadline() -> bool:
 def holds() -> bool:
     top = budgets.FLOORS["merge pass"].top_s
     walls = [700.0] * budgets.WINDOW
+    capped = budgets.live_budget(walls, top)
+    uncapped = budgets.live_budget(walls)
     return (
         top is not None
         and isclose(top, 60.0)
-        and isclose(budgets.live_budget(walls, top), top)
-        and isclose(budgets.live_budget(walls), 1050.0)
+        and capped is not None
+        and isclose(capped, top)
+        and uncapped is not None
+        and isclose(uncapped, 1050.0)
         and all(value.top_s is None for name, value in budgets.FLOORS.items() if name != "merge pass")
         and _resumes()
         and _receives_deadline()
