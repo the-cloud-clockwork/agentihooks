@@ -87,7 +87,7 @@ sections:
     level: request
   fastmcp.5:
     document: fastmcp
-    title: Visibility by tag and the version policy
+    title: Tag visibility and versions
     level: request
   fastmcp.7:
     document: fastmcp
@@ -95,7 +95,7 @@ sections:
     level: request
   fastmcp.8:
     document: fastmcp
-    title: Elicitation guard pattern and the Elicitation hook
+    title: Elicitation guard and hook
     level: request
   fastmcp.9:
     document: fastmcp
@@ -103,11 +103,11 @@ sections:
     level: request
   fastmcp.10:
     document: fastmcp
-    title: Middleware, logging, progress, pagination, caching and error masking
+    title: 'Middleware: logs, progress, pages, cache, error masking'
     level: request
   fastmcp.11:
     document: fastmcp
-    title: Lazy discovery front and the topology decision rule
+    title: Lazy discovery and topology decisions
     level: request
   fastmcp.12:
     document: fastmcp
@@ -119,11 +119,11 @@ sections:
     level: request
   fastmcp.14:
     document: fastmcp
-    title: External references
+    title: References
     level: request
   fastmcp.15:
     document: fastmcp
-    title: Enforcement mapping
+    title: Enforcement
     level: request
 documents:
   ci:
@@ -136,6 +136,17 @@ documents:
     path: manifestos/FASTMCP-MANIFESTO.md
     title: FastMCP Manifesto
 rules:
+  rule/agent-class:
+    path: rules/agent-class.md
+    title: Class
+    level: trigger
+    digest: |
+      Create, change, import or review: each profile requires its own otel.agent_class in profile.yml; hub packages in command.yml. Use lowercase dashed words; kind: overlay declares none.
+      ```yaml
+      otel:
+        agent_class: engineer
+      ```
+      Swarm agents use profile class; master/slave use seat name. Unresolved agents start as unclassified; only the class check rejects missing declarations.
   rule.worktrees:
     path: rules/worktrees.md
     level: trigger
