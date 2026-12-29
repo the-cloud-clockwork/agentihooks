@@ -89,6 +89,25 @@ def test_the_login_moves_to_the_next_slot_when_the_week_of_the_first_is_used(exp
 
 
 @pytest.mark.feature("seat-class-hub-order")
+@pytest.mark.parametrize("held", ["slot:2", "slot:3"])
+@pytest.mark.parametrize("unanswered", [False, True], ids=["live-master", "no-answer-about-masters"])
+def test_the_hold_of_an_account_for_a_live_master_closes_no_login_to_an_expert(
+    expert: Any, held: str, unanswered: bool
+) -> None:
+    _tied(expert, login=held)
+    reason = "reserved master slot: workers stop at 70% of the week left"
+    expert.herdr._quota_accounts = [
+        Account("claude", name, "CLOSED", 1, None, 35.0, 0, reserved=reason, unreserved_cap=6, unanswered=unanswered)
+        for name in ("second", "third")
+    ]
+    selected = expert.launcher.select(expert.config, "expert", _task(expert))
+    assert isinstance(selected, launch.Selection)
+    assert (selected.hive, selected.account.name) == ("root", "second" if held == "slot:2" else "third")
+    pooled = expert.launcher.select(replace(expert.config, classes={}), "expert", _task(expert))
+    assert isinstance(pooled, placement.Wait)
+
+
+@pytest.mark.feature("seat-class-hub-order")
 @pytest.mark.parametrize(
     "changes",
     [
