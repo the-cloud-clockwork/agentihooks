@@ -5,8 +5,9 @@ from dataclasses import dataclass, replace
 
 from hooks.context import quota_refresh
 from scripts.inbox.store import InboxStore
+from scripts.routing.slots import account_key
 from scripts.swarm import capacity, quota_notice
-from scripts.swarm.store import MASTER, RedisStore
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore
 from scripts.swarm_v2 import front_door
 
 
@@ -28,6 +29,24 @@ def master_thresholds(thresholds: Thresholds) -> Thresholds:
     from scripts.routing import reservation
 
     return replace(thresholds, week=100 - reservation.primary_reserve_pct(os.environ))
+
+
+def judged(
+    slug: str, agent: AgentRecord, account: capacity.Account, thresholds: Thresholds
+) -> tuple[capacity.Account, Thresholds]:
+    """The account and the thresholds a running agent is warned by. The hold of an account for a live master warns
+    workers only. An agent of another lane on a claude ai login is warned at the line that login closes to its
+    successor, so the next one never starts on the login its predecessor was told to leave."""
+    from scripts.routing import reservation
+
+    if agent.lane == MASTER:
+        limits = master_thresholds(thresholds) if front_door.holds(slug, agent.seat) else thresholds
+        return replace(account, reserved=""), limits
+    if agent.lane == SLAVE or agent.route_kind not in front_door.LOGIN_ROUTES:
+        return account, thresholds
+    primary = account_key(account.name) == account_key(reservation.primary_login())
+    line = 100 - reservation.master_week_floor(os.environ) if primary else reservation.master_leaves()
+    return replace(account, reserved=""), replace(thresholds, week=line)
 
 
 def windows(account: capacity.Account, thresholds: Thresholds) -> list[str]:
@@ -109,10 +128,8 @@ def warn(slug: str, store: RedisStore, environ: dict, now_ms: int | None = None)
         account = accounts.get((agent.harness, agent.account))
         if agent.state == "finished" or account is None:
             continue
-        account = replace(account, reserved="") if agent.lane == MASTER else account
-        front = agent.lane == MASTER and front_door.holds(slug, agent.seat)
+        account, limits = judged(slug, agent, account, thresholds)
         life, due = str(agent.started_at), []
-        limits = master_thresholds(thresholds) if front else thresholds
         crossed_now = windows(account, limits)
         waiting = account.unanswered and account.harness in unsure
         sure = windows(replace(account, reserved=""), limits) if waiting else crossed_now
