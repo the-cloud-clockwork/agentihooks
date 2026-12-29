@@ -42,9 +42,16 @@ def test_an_empty_operation_list_is_still_a_write(timeouts: list) -> None:
 
 
 @pytest.mark.feature("ledger-write-timeout")
-def test_a_read_keeps_the_request_timeout(timeouts: list) -> None:
+def test_a_whole_read_waits_the_export_limit(timeouts: list) -> None:
     assert ledger.request("ledger") == {"read": "ledger"}
-    assert timeouts == [("ledger", 10)]
+    assert timeouts == [("ledger", 30)]
+    assert ledger.EXPORT_TIMEOUT == 30
+
+
+@pytest.mark.feature("ledger-write-timeout")
+def test_an_explicit_timeout_wins_for_a_read(timeouts: list) -> None:
+    assert ledger.request("ledger", timeout=2) == {"read": "ledger"}
+    assert timeouts == [("ledger", 2)]
 
 
 @pytest.mark.feature("ledger-write-timeout")

@@ -1,0 +1,18 @@
+rules:
+  - id: feature-ledger-whole-read-export-limit
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A read through scripts/swarm_ledger/ledger.py request reads the whole ledger, which is an export, so it
+      waits EXPORT_TIMEOUT and not the plain REQUEST_TIMEOUT: the warm writer needed up to 7.5 seconds to work
+      out the changes on a busy hive, and the swarm status command, held to ten seconds, ended with the ledger
+      server not answering in five of nine runs.
+    patterns:
+      - pattern-inside: |
+          def request(...):
+              ...
+      - pattern: REQUEST_TIMEOUT if ops is None else $WRITE
+    paths:
+      include:
+        - /scripts/swarm_ledger/ledger.py
+        - '*.test.py'
