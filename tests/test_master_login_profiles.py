@@ -34,7 +34,7 @@ def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     return environ
 
 
-@pytest.mark.parametrize("system", ["linux", "darwin", "wsl"])
+@pytest.mark.parametrize("system", ["linux", "darwin", "wsl", "wsl_service"])
 @pytest.mark.feature("login-slot-chrome-profile")
 def test_discovers_signed_in_profiles_on_each_system(
     system: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -48,11 +48,14 @@ def test_discovers_signed_in_profiles_on_each_system(
     if system == "darwin":
         folder = tmp_path / "Library" / "Application Support" / "Google" / "Chrome"
         monkeypatch.setattr(profiles, "MAC_CHROME", executable)
-    elif system == "wsl":
+    elif system.startswith("wsl"):
         users = tmp_path / "Users"
         monkeypatch.setattr(profiles, "WINDOWS_USERS", users)
         monkeypatch.setattr(profiles, "WINDOWS_CHROME", (executable,))
-        environ["WSL_DISTRO_NAME"] = "Synthetic"
+        if system == "wsl":
+            environ["WSL_DISTRO_NAME"] = "Synthetic"
+        else:
+            monkeypatch.setattr(profiles.platform, "release", lambda: "6.6.1-microsoft-standard-WSL2")
         folder = users / "invented" / "AppData" / "Local" / "Google" / "Chrome" / "User Data"
     else:
         folder = tmp_path / ".config" / "google-chrome"
@@ -88,6 +91,27 @@ def test_saved_slot_opens_only_its_exact_chrome_profile(
     ]
     assert "wslview" not in str(argv)
     assert "BROWSER" not in json.dumps(profiles.rows())
+
+
+@pytest.mark.feature("login-slot-chrome-profile")
+def test_windows_chrome_receives_its_native_path_and_exact_profile(monkeypatch: pytest.MonkeyPatch) -> None:
+    profiles = module()
+    run = Mock()
+    monkeypatch.setattr(profiles.subprocess, "Popen", run)
+    selected = profiles.Profile(
+        "invented@example.test",
+        "Profile 6",
+        "Six",
+        Path("/mnt/c/Users/Fake Person/AppData/Local/Google/Chrome/User Data"),
+        "/mnt/c/Program Files/Google/Chrome/Application/chrome.exe",
+    )
+    profiles.open_url(selected, "https://example.com/", {})
+    assert run.call_args.args[0] == [
+        "/mnt/c/Program Files/Google/Chrome/Application/chrome.exe",
+        r"--user-data-dir=C:\Users\Fake Person\AppData\Local\Google\Chrome\User Data",
+        "--profile-directory=Profile 6",
+        "https://example.com/",
+    ]
 
 
 @pytest.mark.feature("login-slot-chrome-profile")

@@ -546,9 +546,10 @@ profile's `.mcp.json`, and every `${NAME}` it refers to must be set where the
 command runs. A valid Chrome row is required before any authorization link
 opens, even when the browser server is configured.
 
-One short Claude session on a pool token gets that one server and five of its
-tools: navigate, snapshot, find, click and tabs. It has no tool that types, runs
-page code or reads a file. It opens the link in one tab, reads the account the page
+One short Claude session on a pool token gets that one server and four of its
+tools: tabs, snapshot, find and click. It has no tool that types, navigates, runs
+page code or reads a file. Chrome opens the link in the mapped profile; the session
+selects that exact existing tab or refuses, then reads the account the page
 shows, clicks authorize when it is the right one, and closes its tab. It solves no
 CAPTCHA and never signs out. It reports what it saw, and code decides:
 

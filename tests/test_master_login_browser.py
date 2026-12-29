@@ -136,14 +136,17 @@ def through_google(text):
 
 say(dict(type="system", subtype="init", mcp_servers=[dict(name=name, status="connected")]))
 link = re.search(r"http://\S+", asked).group(0)
+if mode == "missing tab":
+    call("browser_tabs")
+    answer("missing_tab")
 wanted = re.search(r"[\w.]+@[\w.]+\w", asked).group(0)
 google = link.partition("/oauth/")[0] + "/google"
 try:
     text = urllib.request.urlopen(link).read().decode()
 except urllib.error.URLError:
-    call("browser_navigate", failed=True)
+    call("browser_tabs", failed=True)
     answer("other")
-call("browser_navigate")
+call("browser_tabs")
 (folder / "page.yml").write_text(text)
 call("browser_snapshot")
 if "captcha" in text:
@@ -574,7 +577,16 @@ def test_the_session_holds_one_browser_and_only_its_tools(environ: Environ, page
     assert args[args.index("--tools") + 1] == ""
     assert args[args.index("--permission-mode") + 1] == "dontAsk"
     allowed = args[args.index("--allowedTools") + 1].split(",")
-    assert allowed == [f"mcp__{SERVER}__browser_{tool}" for tool in ("navigate", "snapshot", "find", "click", "tabs")]
+    assert allowed == [f"mcp__{SERVER}__browser_{tool}" for tool in ("tabs", "snapshot", "find", "click")]
+
+
+@pytest.mark.feature("login-slot-chrome-profile")
+def test_a_browser_without_the_mapped_tab_clicks_nothing(environ: Environ, page: Imitate) -> None:
+    shown = page(AUTHORIZE.format(EMAIL))
+    assert (
+        browser.authorize(shown.link, ACCOUNT, {**environ, "STAND_IN": "missing tab"}) is Outcome.BROWSER_NOT_REACHABLE
+    )
+    assert shown.clicks == []
 
 
 @pytest.mark.feature("master-login-browser-click")

@@ -41,7 +41,7 @@ elif "Google as other" in text:
     page = "other_account"
 elif "Google" in text:
     clicks = [False, "stuck" in text]
-for number, (tool, failed) in enumerate([("navigate", False), *(("click", failed) for failed in clicks)]):
+for number, (tool, failed) in enumerate([("tabs", False), *(("click", failed) for failed in clicks)]):
     used = dict(type="tool_use", id=str(number), name="mcp__" + name + "__browser_" + tool)
     result = dict(type="tool_result", tool_use_id=str(number), is_error=failed)
     print(json.dumps(dict(type="assistant", message=dict(content=[used]))))

@@ -2,7 +2,7 @@
   "id": "master-login-browser-click",
   "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/lr-browser-click",
-  "behaviour": "The authorization page of a claude ai login is clicked by one short agent session that holds only the browser server the bundle table names for the account. Code decides the outcome from what the session saw and did: success, captcha, signed out, wrong account, browser not reachable or timeout. On a sign in page that offers it the session goes on through Continue with Google, picks only the signed in Google account of the login and confirms the question to go on to Claude. A captcha, a password, a code, a phone request, a signed out or another Google account and the page of another account are not clicked, and the link stands in no argument and stays in no file.",
+  "behaviour": "The authorization page of a claude ai login is clicked by one short agent session that holds only the browser server of the machine slot map and selects the exact tab Chrome already opened in that profile. The agent has no navigation tool. Code decides success, captcha, signed out, wrong account, browser not reachable or timeout. It follows Continue with Google only through the signed in account of the slot. A captcha, password, code, phone request, signed out or other account is left alone. The link is passed to Chrome and stays out of the headless agent's arguments and persistent files.",
   "seam": "scripts.master_login_browser.authorize and its command, which take the link and the account and give the outcome the renew form receives",
   "tests": [
     "tests/test_master_login_browser.py::test_the_page_of_the_account_is_authorized_with_one_click",
