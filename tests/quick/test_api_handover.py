@@ -10,7 +10,7 @@ import pytest
 from scripts import herdr_host, init_agent
 from scripts.quick import cli, recovery, registry
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("quick-api-handover")]
+pytestmark = pytest.mark.unit
 
 BASE = "ANTHROPIC_BASE_URL"
 TOKEN = "ANTHROPIC_AUTH_TOKEN"
@@ -94,6 +94,7 @@ def _start(tmp_path: Path, caller: Mapping[str, str], *extra: str) -> int:
     return init_agent.main([*place, "--start-timeout", "0.5", "--route-timeout", "0.5", *extra], env)
 
 
+@pytest.mark.feature("quick-api-handover")
 def test_a_seat_in_mode_api_gets_the_values_its_caller_runs_on_and_they_stand_nowhere_else(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:
@@ -119,6 +120,7 @@ def test_a_seat_in_mode_api_gets_the_values_its_caller_runs_on_and_they_stand_no
     assert kept and not [p for p in kept if CALLER[TOKEN].encode() in p.read_bytes()]
 
 
+@pytest.mark.feature("quick-api-handover")
 def test_the_shell_left_in_the_pane_holds_none_of_the_handed_values(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -127,6 +129,7 @@ def test_the_shell_left_in_the_pane_holds_none_of_the_handed_values(
     assert pane.seen("left")["env"] == {}
 
 
+@pytest.mark.feature("quick-api-handover")
 def test_a_pane_that_has_its_own_endpoint_and_token_keeps_both(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     own = {BASE: "https://gateway.invalid/pane", TOKEN: "dummy word of the pane"}
     pane = _pane(monkeypatch, tmp_path, own)
@@ -136,6 +139,7 @@ def test_a_pane_that_has_its_own_endpoint_and_token_keeps_both(monkeypatch: pyte
     assert pane.handed() == []
 
 
+@pytest.mark.feature("quick-api-handover")
 @pytest.mark.parametrize(
     "own",
     [
@@ -153,6 +157,7 @@ def test_a_pane_with_half_a_set_never_mixes_it_with_the_callers(
     assert pane.seen("harness")["env"] == CALLER
 
 
+@pytest.mark.feature("quick-api-handover")
 def test_a_pane_with_its_own_key_keeps_it_when_the_caller_runs_on_a_plain_key(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -161,6 +166,7 @@ def test_a_pane_with_its_own_key_keeps_it_when_the_caller_runs_on_a_plain_key(
     assert pane.seen("harness")["env"] == {KEY: "dummy key of the pane"}
 
 
+@pytest.mark.feature("quick-api-handover")
 def test_an_env_file_of_the_operator_does_not_replace_the_callers_endpoint(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -171,6 +177,7 @@ def test_an_env_file_of_the_operator_does_not_replace_the_callers_endpoint(
     assert pane.seen("harness")["env"] == CALLER
 
 
+@pytest.mark.feature("quick-api-handover")
 @pytest.mark.parametrize("failure", ["raises", "silent"])
 def test_a_launch_that_fails_or_times_out_leaves_no_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str
@@ -182,12 +189,14 @@ def test_a_launch_that_fails_or_times_out_leaves_no_file(
     assert pane.handed() == []
 
 
+@pytest.mark.feature("quick-api-handover")
 def test_a_dry_run_writes_no_values(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     pane = _pane(monkeypatch, tmp_path, {})
     assert _start(tmp_path, CALLER, "--auth", "api", "--dry-run") == 0
     assert pane.handed() == [] and pane.modes == []
 
 
+@pytest.mark.feature("quick-api-handover")
 @pytest.mark.parametrize("mode", [["--auth", "default"], ["--auth", "named:alpha"], ["--routed-only"], []])
 def test_every_other_mode_gets_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: list[str]) -> None:
     pane = _pane(monkeypatch, tmp_path, {})
@@ -196,6 +205,7 @@ def test_every_other_mode_gets_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path
     assert pane.modes == []
 
 
+@pytest.mark.feature("quick-api-handover")
 def test_a_codex_agent_and_a_caller_without_an_endpoint_get_nothing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -218,6 +228,7 @@ class BusyPanes:
         return "idle"
 
 
+@pytest.mark.feature("quick-api-handover")
 def test_status_names_the_masters_pane_for_an_api_seat_that_is_down(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -239,6 +250,7 @@ def test_status_names_the_masters_pane_for_an_api_seat_that_is_down(
     assert CALLER[TOKEN] not in out
 
 
+@pytest.mark.feature("quick-api-handover")
 def test_the_notices_of_a_failed_start_send_only_an_api_seat_to_the_masters_pane(tmp_path: Path) -> None:
     api = registry.Seat(2, "eng-1", "w1:p2", "claude", "q-eng-1", auth="api")
     routed = registry.Seat(3, "eng-2", "w1:p3", "claude", "q-eng-2")
