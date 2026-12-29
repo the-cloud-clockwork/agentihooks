@@ -214,6 +214,8 @@ def _proven(bench: Bench, monkeypatch: pytest.MonkeyPatch, answer: Exception | N
         "checkRuns": {"nodes": [{"status": "COMPLETED", "conclusion": "SUCCESS"}]},
     }
 
+    suite["landingChecks"] = suite["checkRuns"]
+
     def graphql(query: str, variables: dict[str, str], timeout: float) -> dict[str, Any]:
         return {"resource": {"runs": {"nodes": [{"url": PROOF, "checkSuite": suite}]}}}
 

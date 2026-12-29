@@ -3,6 +3,7 @@
 import subprocess
 import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Thread
 from typing import Any, cast
@@ -13,10 +14,12 @@ from scripts.swarm.store import SwarmError
 WAIT_S = 2.0
 READ_S = 15
 GREEN = "green"
+LANDING_REQUIRED_AT = datetime(2026, 12, 30, 21, tzinfo=UTC)
 QUERY = """query($url: URI!) { resource(url: $url) { ... on Workflow {
   runs(first: 100, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { url checkSuite {
     branch { name } commit { tree { oid } }
     checkRuns(first: 1, filterBy: {checkName: "branch-type-gate"}) { nodes { status conclusion } }
+    landingChecks: checkRuns(first: 1, filterBy: {checkName: "landing"}) { nodes { status conclusion } }
   } } } } } }"""
 
 
@@ -29,13 +32,18 @@ class Push:
     landing: bool
 
 
-def newest(runs: list[dict[str, Any]], push: Push) -> tuple[str, str]:
-    """Return the state and link of the newest finished proof of the pushed tree, of a newer one still running when that
-    one is red or missing, else of the newest green one its branch had on an earlier tree."""
+def landing_kind(now: datetime | None = None) -> str:
+    return "landing" if (now or datetime.now(UTC)) >= LANDING_REQUIRED_AT else "type-gate"
+
+
+def newest(runs: list[dict[str, Any]], push: Push, proof: str = "type-gate") -> tuple[str, str]:
     unfinished = earlier = ("", "")
     for run in runs:
         suite, link = run["checkSuite"], run["url"]
-        for job in suite["checkRuns"]["nodes"]:
+        aggregate = suite.get("landingChecks", {}).get("nodes", [])
+        landing = [job for job in aggregate if job["conclusion"] != "SKIPPED"]
+        jobs = landing if landing else [] if proof == "landing" else suite["checkRuns"]["nodes"]
+        for job in jobs:
             green = job["conclusion"] == "SUCCESS"
             if suite["commit"]["tree"]["oid"] != push.tree:
                 if green and not earlier[0] and suite["branch"] == {"name": push.branch}:
@@ -50,8 +58,9 @@ def newest(runs: list[dict[str, Any]], push: Push) -> tuple[str, str]:
 class Asked:
     """One question to GitHub, asked in a thread of its own: the type proof of a push and the findings that hold it."""
 
-    def __init__(self, push: Push) -> None:
+    def __init__(self, push: Push, proof: str = "type-gate") -> None:
         self.push = push
+        self.proof = proof
         self.found: list[tuple[str, str]] = []
         self.graded = ""
         self.findings: list[tuple[str, str]] = []
@@ -63,7 +72,11 @@ class Asked:
         try:
             workflow = merge_queue.graphql(QUERY, {"url": url}, timeout=READ_S)["resource"]
             if workflow:
-                self.found.append(newest(workflow["runs"]["nodes"], self.push))
+                self.found.append(newest(workflow["runs"]["nodes"], self.push, self.proof))
+                if self.push.landing and self.proof == "type-gate":
+                    state, link = newest(workflow["runs"]["nodes"], self.push, "landing")
+                    if state != GREEN:
+                        _keep(self.push, state, link, "landing")
                 if link := self.found[0][1]:
                     self.graded, self.findings = run_wait.static_findings(link, "prepush.type_proof")
         except run_wait.Unfinished:
@@ -81,15 +94,14 @@ class Asked:
         ]
 
     def warning(self) -> str:
-        """Return the one warning line of a push without a green proof and log it, or nothing when the proof is green or
-        GitHub has not answered WAIT_S seconds after the other stages."""
         self.reader.join(WAIT_S)
         if not self.found or self.found[0][0] == GREEN:
             return ""
         state, link = self.found[0]
-        _keep(self.push, state, link)
-        named = f"{state} type proof of tree {self.push.tree[:12]}" + (f", {link}" if link else "")
-        command = f"gh workflow run proofs.yml --ref {self.push.branch or 'BRANCH'} -f proof=type-gate"
+        _keep(self.push, state, link, self.proof)
+        label = "landing" if self.proof == "landing" else "type"
+        named = f"{state} {label} proof of tree {self.push.tree[:12]}" + (f", {link}" if link else "")
+        command = f"gh workflow run proofs.yml --ref {self.push.branch or 'BRANCH'} -f proof={self.proof}"
         return f"{named}; run it and land on green: {command}"
 
     def warnings(self, root: Path) -> list[str]:
@@ -103,8 +115,7 @@ class Asked:
         ]
 
 
-def _keep(push: Push, state: str, link: str) -> None:
-    """Add the push to the gate log of the swarm it is made in, where the pushes without a proof are counted."""
+def _keep(push: Push, state: str, link: str, proof: str = "type-gate") -> None:
     from scripts.gates import base, log
 
     rows, tool = cast(Any, log), "landing" if push.landing else "push"
@@ -112,6 +123,7 @@ def _keep(push: Push, state: str, link: str) -> None:
     try:
         who = cast(Any, base).Who.from_env()
         if who.swarm:
-            rows.append(who.swarm, rows.Row.of("type-proof", "observe", who, tool, reason))
+            gate = "landing-proof" if proof == "landing" else "type-proof"
+            rows.append(who.swarm, rows.Row.of(gate, "observe", who, tool, reason))
     except Exception as error:
-        print(f"ci_prepush: type proof notice not logged: {error}")
+        print(f"ci_prepush: proof notice not logged: {error}")
