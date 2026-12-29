@@ -187,9 +187,10 @@ def test_hub_alert_cleanup_stops_writing_when_its_guard_expires(rig: SimpleNames
     for item in items:
         rig.inbox.redis.sadd(rig.inbox.key(wake.ALERTED, "sw"), item.id)
         rig.inbox.settle(item.id, "sw-eng-1", "done", "answered")
-    rig.hub.flush(guard=lambda: len(rig.ledger.cleared) < 1)
-    assert len(rig.ledger.cleared) == 1
-    assert len(rig.inbox.redis.smembers(rig.inbox.key(wake.ALERTED, "sw"))) == 1
+    last, cursor = max(item.id for item in items), rig.inbox.key("alert-cursor", "sw")
+    rig.hub.flush(guard=lambda: rig.inbox.redis.get(cursor) != last)
+    assert rig.ledger.cleared == []
+    assert len(rig.inbox.redis.smembers(rig.inbox.key(wake.ALERTED, "sw"))) == 2
     rig.hub.flush()
     assert len(rig.ledger.cleared) == 2
 

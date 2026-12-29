@@ -1,0 +1,23 @@
+{
+  "id": "inbox-alert-clear-one-write",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
+  "behaviour": "The inbox wake closes the stale alerts of one pass in one ledger write, one alert close for each message whose alert ends, and a pass with nothing to close does not touch the ledger. What that write left open, refused in part or whole, is closed one by one, so one refused alert does not hold the others; a ledger that cannot be reached is asked once and every alert stays; the guard is asked before the one write and before each single one. The ledger client sends the closes of many items in as few writes as the operations limit allows and returns the items the ledger refused.",
+  "seam": "scripts.inbox.wake.clear_alerts with a recording ledger, and LedgerClient.close_items_alerts with a recording ledger call",
+  "tests": [
+    "tests/inbox/test_alert_clear_one_write.py::test_the_stale_alerts_of_a_pass_close_in_one_ledger_write",
+    "tests/inbox/test_alert_clear_one_write.py::test_an_open_message_stays_out_of_the_one_write_and_keeps_its_alert",
+    "tests/inbox/test_alert_clear_one_write.py::test_what_the_one_write_left_open_is_closed_one_by_one",
+    "tests/inbox/test_alert_clear_one_write.py::test_a_ledger_that_cannot_be_reached_is_asked_once_and_every_alert_stays",
+    "tests/inbox/test_alert_clear_one_write.py::test_a_guard_that_ends_before_the_one_write_writes_nothing",
+    "tests/inbox/test_alert_clear_one_write.py::test_a_guard_that_ends_among_the_single_closes_stops_them",
+    "tests/inbox/test_alert_clear_one_write.py::test_a_pass_with_nothing_stale_does_not_touch_the_ledger",
+    "tests/swarm/test_ledger_client_alert_closes.py::test_the_alerts_of_many_items_close_in_one_write_as_the_swarm",
+    "tests/swarm/test_ledger_client_alert_closes.py::test_no_item_writes_nothing",
+    "tests/swarm/test_ledger_client_alert_closes.py::test_more_items_than_one_write_takes_go_out_in_the_fewest_writes",
+    "tests/swarm/test_ledger_client_alert_closes.py::test_an_item_the_ledger_rejects_is_returned_and_the_others_are_closed",
+    "tests/swarm/test_ledger_client_alert_closes.py::test_a_write_refused_whole_returns_each_of_its_items_and_the_next_write_goes_out",
+    "tests/swarm/test_ledger_client_alert_closes.py::test_an_outage_ends_the_closes_at_the_write_that_met_it"
+  ],
+  "semgrep_rule": "feature-inbox-alert-clear-one-write"
+}

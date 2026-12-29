@@ -20,6 +20,9 @@ class Ledger:
     def close_item_alerts(self, slug, item, outcome):
         pass
 
+    def close_items_alerts(self, slug, items, outcome):
+        return set()
+
     def state(self, slug):
         return self.doc
 
