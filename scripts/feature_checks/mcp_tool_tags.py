@@ -53,7 +53,7 @@ def probe() -> bool:
     return (
         (person.culture, agent.culture) == (frozenset(), {"swarm_culture", "swarm_seat"})
         and person.operator == agent.operator == rules != frozenset()
-        and person.asking == {"enforcement_clear"}
+        and person.asking == frozenset({"enforcement_clear"})
         and not agent.asking
     )
 
