@@ -53,10 +53,11 @@ def test_a_swarm_worker_declines_while_the_operator_is_absent(
 
 
 @pytest.mark.feature("elicitation-declined-operator-away")
+@pytest.mark.parametrize(("agent", "task"), [("engineer@1", "t-one"), ("master@1", "master")])
 def test_operator_on_leaves_the_question_to_him_until_operator_off(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], agent: str, task: str
 ) -> None:
-    _seat(monkeypatch, "engineer@1", "t-one")
+    _seat(monkeypatch, agent, task)
     operator_mode.observe(SID, "operator on", typed=True)
     assert _answer(capsys) is None
     operator_mode.observe(SID, "operator off", typed=True)
@@ -64,17 +65,17 @@ def test_operator_on_leaves_the_question_to_him_until_operator_off(
 
 
 @pytest.mark.feature("elicitation-declined-operator-away")
-def test_the_master_seat_keeps_its_question(
+def test_the_master_seat_declines_while_the_operator_is_absent(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _seat(monkeypatch, "master@1", "master")
-    assert _answer(capsys) is None
+    assert _answer(capsys) == DECLINED
 
 
 @pytest.mark.feature("elicitation-declined-operator-away")
-def test_a_master_seat_taken_by_hand_keeps_its_question(capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_master_seat_taken_by_hand_declines_while_the_operator_is_absent(capsys: pytest.CaptureFixture[str]) -> None:
     master_coding.record_seat(SID, "demo", "master@1")
-    assert _answer(capsys) is None
+    assert _answer(capsys) == DECLINED
 
 
 @pytest.mark.feature("elicitation-declined-operator-away")
