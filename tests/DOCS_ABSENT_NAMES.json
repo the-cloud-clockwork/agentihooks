@@ -1,7 +1,7 @@
 {
   "CONTRIBUTING.md": [
-    "hooks/mcp/tools/slack.py",
-    "hooks/mcp/tools/yourcat.py",
+    "hooks/mcp/slack.py",
+    "hooks/mcp/yourcat.py",
     "your_file.py"
   ],
   "NEXT.md": [
@@ -15,7 +15,7 @@
     "tests/unit/automation/test_lan_plan.py"
   ],
   "docs/extending.md": [
-    "hooks.mcp.tools.mytools",
+    "hooks.mcp.mytools",
     "hooks/integrations/myservice.py",
     "integrations/myservice.py",
     "mytools.py"
@@ -221,7 +221,7 @@
     "services/mcp/app/tools/arcs.py"
   ],
   "index.md": [
-    "hooks.mcp.tools.mytools",
-    "hooks/mcp/tools/mytools.py"
+    "hooks.mcp.mytools",
+    "hooks/mcp/mytools.py"
   ]
 }

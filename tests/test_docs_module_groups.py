@@ -192,7 +192,8 @@ def name_faults(files: dict[str, str]) -> list[str]:
         ("`install.py`, `scripts/install.py`, `tools/channels.py` and `.github/checks/lint.py`", []),
         ("`hooks.mcp.tools`, `hooks.mcp.tools.channels.TOOLS` and `hooks.mcp.tools.CATEGORY_MODULES`", []),
         ("`hooks/mcp/tools/<category>.py`, `tests/test_*.py`, `/opt/app/gone.py`, `~/gone.py`, `$DIR/gone.py`", []),
-        ("The files hooks.json and scripts.md, the host scripts.example-host", []),
+        ("[code](../../scripts/gone.py), `./gone.py` and `../scripts/install.py`", ["gone.py", "scripts/gone.py"]),
+        ("The files hooks.json, tests.yml and scripts.md, the host scripts.example-host", []),
         ("https://example.com/blob/dev/gone.py and gone.pyc", []),
     ],
 )
