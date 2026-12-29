@@ -14,7 +14,7 @@ from scripts.ci_changelog_fragments import expected_name
 from scripts.ci_gate_dispatch import PROMOTED
 from scripts.ci_mutation.scope import select_tests
 from scripts.ci_prepush import type_proof
-from scripts.module_groups import PAGE, coordination
+from scripts.module_groups import PAGE, contributor_page, coordination
 from scripts.swarm import hold_expiry
 from scripts.swarm import store as stores
 
@@ -468,11 +468,17 @@ def _untested_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
 
 
 def _module_page_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
-    """Return the step that refuses a push whose modules the module groups page does not match, or none when the branch
-    adds, removes and moves no module of that page, the repository holds no such check or page, or the hold is retired.
-    Its number is the red dev push runs per landing, which can be red for any cause, not only the page."""
-    turned = _git(root, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=AD", f"{base}...HEAD")
-    if not coordination(turned.split("\0")) or not all((root / name).is_file() for name in (MODULE_PAGE_GRADER, PAGE)):
+    """Return the step that refuses a push whose modules the module groups page does not match or that leaves a
+    contributor page naming a Python file or module that does not exist, or none when the branch adds, removes and moves
+    no module of that page, removes no Python file and touches no contributor page, the repository holds no such check
+    or page, or the hold is retired. Its number is the red dev push runs per landing, which can be red for any cause,
+    not only the page."""
+    listing = ("diff", "--name-only", "-z", "--no-renames")
+    turned, gone, touched = (
+        _git(root, *listing, f"--diff-filter={kind}", f"{base}...HEAD").split("\0") for kind in ("AD", "D", "AMD")
+    )
+    concerned = coordination(turned) or any(map(contributor_page, touched)) or any(n.endswith(".py") for n in gone)
+    if not concerned or not all((root / name).is_file() for name in (MODULE_PAGE_GRADER, PAGE)):
         return []
     if not hold_expiry.live(_redis(), MODULE_PAGE_HOLD):
         return []

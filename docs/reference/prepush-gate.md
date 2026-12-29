@@ -11,7 +11,7 @@ before a push, in this order: `ruff check`, `ruff format --check`, the size
 and complexity grader, the Python comment gate, the changelog fragment
 check, the gate lint stage, for a push that adds a Python file the
 [untested modules stage](#untested-modules-stage), for a push that adds or removes a
-coordination module, the [module groups page stage](#module-groups-page-stage), for a push that
+coordination module, removes a Python file or changes a contributor page, the [module groups page stage](#module-groups-page-stage), for a push that
 changes a file the list of allowed dead code counts, the [dead code list stage](#dead-code-list-stage), for a push that
 changes a module under `hooks` or `scripts`, the [patched names stage](#patched-names-stage), for a
 push that touches a public page, the [public page words stage](#public-page-words-stage), for a push that adds or
@@ -537,16 +537,19 @@ answers, the stage runs.
 ## Module groups page stage
 
 [Coordination module groups](module-groups.md) lists every Python module of nine folders under `scripts`, and its test
-turns the dev round red when a module is missing from it. For a push that adds, removes or moves a module of those
-folders this stage reads the page with the same functions the test calls, those of `scripts/module_groups.py`:
+turns the dev round red when a module is missing from it, or when any contributor page
+[names a Python file or module](module-groups.md#names-on-every-contributor-page) that does not exist. For a push that
+adds, removes or moves a module of those folders, removes any Python file or changes a contributor page, this stage
+reads the pages with the same functions the test calls, those of `scripts/module_groups.py`:
 
 ```bash
 python -m scripts.module_groups --base origin/dev
 ```
 
 ```text
-module groups page: 1 new faults
+module groups page: 2 new faults
 ::error::scripts/hub/fresh.py stands in no group; correct docs/reference/module-groups.md
+::error::docs/extending.md names scripts/lost.py, which does not exist; correct the page, or list a sample name or a name of another repository in tests/DOCS_ABSENT_NAMES.json
 ```
 
 It grades the committed `HEAD` and names only the faults the merge base does not have, so a module another push left out

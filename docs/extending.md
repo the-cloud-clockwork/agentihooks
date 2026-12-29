@@ -215,14 +215,14 @@ After adding assets, run `agentihooks init` to re-symlink.
 
 ## Architecture reference
 
-The `register()` pattern keeps each category self-contained. `_registry.py` maps string keys to module paths, and `build_server()` in `hooks/mcp/__init__.py` imports and calls `register()` for each active category at startup.
+The `register()` pattern keeps each category self-contained. `CATEGORY_MODULES` in `hooks/mcp/tools/__init__.py` maps string keys to module paths, and `build_server()` in `hooks/mcp/__init__.py` imports and calls `register()` for each active category at startup.
 
 Hook handlers follow the same pattern: `hook_manager.py` dispatches by `hook_event_name` string, and each handler is a standalone function.
 
 ```mermaid
 flowchart LR
     subgraph "MCP extension"
-        R[_registry.py] -->|import| M[mytools.py]
+        R[CATEGORY_MODULES] -->|import| M[mytools.py]
         M -->|calls| I[integrations/myservice.py]
     end
 

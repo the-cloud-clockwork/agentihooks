@@ -1,0 +1,227 @@
+{
+  "CONTRIBUTING.md": [
+    "hooks/mcp/tools/slack.py",
+    "hooks/mcp/tools/yourcat.py",
+    "your_file.py"
+  ],
+  "NEXT.md": [
+    "agenticore/agenticore/hooks.py"
+  ],
+  "docs/ci-timing.md": [
+    "automation/router_lan.py",
+    "close-proof.py",
+    "router_lan.py",
+    "tests/unit/arc_runners_oss/test_batch_separation.py",
+    "tests/unit/automation/test_lan_plan.py"
+  ],
+  "docs/extending.md": [
+    "hooks.mcp.tools.mytools",
+    "hooks/integrations/myservice.py",
+    "integrations/myservice.py",
+    "mytools.py"
+  ],
+  "docs/getting-started/compose-quick-start.md": [
+    "scripts.inbox.records_move"
+  ],
+  "docs/getting-started/kubernetes-quick-start.md": [
+    "bring-old-keys.py",
+    "scripts.inbox.records_move"
+  ],
+  "docs/hooks/conditions.md": [
+    "post-bash.pytest-trim.py",
+    "pre-bash.git-short_log.py",
+    "pre-mcp__gateway-tools__github-create_pull_request-audit.py"
+  ],
+  "docs/hooks/events.md": [
+    "file.py"
+  ],
+  "docs/pillars/guardrails.md": [
+    "pkg/mod.py",
+    "pkg/old.py",
+    "tests/proof_probe.py"
+  ],
+  "docs/pillars/hives.md": [
+    "scripts/parser.py",
+    "tests/swarm/test_legacy_spawn_coverage.py"
+  ],
+  "docs/pillars/load-balancing.md": [
+    "scripts.run_eval"
+  ],
+  "docs/pillars/swarm.md": [
+    "mod.py",
+    "scripts/ci_coverage.py",
+    "scripts/ci_prepush.py",
+    "scripts/reconcile.py",
+    "scripts/unrelated.py",
+    "tests/test_ci_coverage.py"
+  ],
+  "docs/reference/CODEX-COMPAT.md": [
+    "hooks.state"
+  ],
+  "docs/reference/ci-lab-node-cache.md": [
+    "tests/unit/ci_lab/test_node_cache.py"
+  ],
+  "docs/reference/ci-lab.md": [
+    "scripts.alpha.x_second",
+    "scripts.alpha.x_second__mutmut_",
+    "scripts.alpha.x_second__mutmut_1",
+    "scripts.alpha.x_second__mutmut_200",
+    "scripts.alpha.x_second__mutmut_201",
+    "scripts.alpha.x_second__mutmut_400",
+    "scripts.inbox.records_move",
+    "scripts.sample.xǁBoxǁgrow",
+    "scripts/alpha.py",
+    "scripts/ci_lab_seat_hold.py",
+    "scripts/dashboards/build.py",
+    "test_chaos.py",
+    "tests/test_alpha.py",
+    "tests/test_beta.py",
+    "tests/unit/arc_runners_oss/test_runner_quota.py",
+    "tests/unit/ci_lab/test_chaos.py",
+    "tests/unit/ci_lab/test_network.py",
+    "tests/unit/ci_lab/test_observability.py",
+    "tests/unit/ci_lab/test_packing.py",
+    "tests/unit/ci_lab/test_remote.py",
+    "tests/unit/ci_lab/test_scaledobject.py",
+    "tests/unit/ci_lab/test_worker_isolation.py",
+    "tests/unit/ci_lab/test_worker_spread.py",
+    "tests/unit/swarm_nats/test_lab_notice.py"
+  ],
+  "docs/reference/ci-metrics.md": [
+    "tests/unit/agentihooks_swarm/test_ci_metrics_cronjob.py"
+  ],
+  "docs/reference/ci-result-cache.md": [
+    "scripts.limits",
+    "test_cases.py",
+    "tests.dep_manifest",
+    "tests/chart_storage.py",
+    "tests/ci_lab/test_lab_fail_once.py",
+    "tests/reused_coverage.py",
+    "tests/some_test.py"
+  ],
+  "docs/reference/ci-tool-pins.md": [
+    "package/module.py",
+    "package/module/__main__.py",
+    "path/to/file.py"
+  ],
+  "docs/reference/connectors.md": [
+    "services/mcp/app/server.py"
+  ],
+  "docs/reference/delivery-tiers.md": [
+    "coverage_spread.py",
+    "grade_head.py",
+    "hooks/sample.py",
+    "scripts.ci_queue_rebuild",
+    "tests/swarm/test_plain.py",
+    "tests/test_a.py",
+    "tests/test_b.py",
+    "tests/test_example.py",
+    "tests/test_g.py",
+    "tests/test_gone.py",
+    "tests/test_other.py"
+  ],
+  "docs/reference/deployment-modes.md": [
+    "checkpoint_render.py",
+    "controller_github_render.py",
+    "ledger_tls_render.py",
+    "tests/unit/agentihooks_swarm/hive_join_render.py"
+  ],
+  "docs/reference/feature-map.md": [
+    "hooks/example.py",
+    "tests/test_handoff.py",
+    "tests/test_login.py",
+    "tests/type-baseline/hooks/example.py"
+  ],
+  "docs/reference/grader-gate-steps.md": [
+    "gates/one.py",
+    "gates/two.py"
+  ],
+  "docs/reference/headless-clamp.md": [
+    "hooks.state"
+  ],
+  "docs/reference/index.md": [
+    "router_lan.py"
+  ],
+  "docs/reference/ledger-ports.md": [
+    "scripts.swarmish"
+  ],
+  "docs/reference/mutation-gate.md": [
+    "hooks.example.x_example",
+    "hooks/context/sample.py",
+    "hooks/example.py",
+    "hooks/sample.py",
+    "scripts/another.py",
+    "scripts/example.py",
+    "tests/test_example.py",
+    "tests/test_legacy_verdicts.py",
+    "tests/test_sample.py",
+    "tests/test_verdicts.py"
+  ],
+  "docs/reference/prepush-gate.md": [
+    "caller.py",
+    "helper.py",
+    "scripts.tool",
+    "scripts/beta.py",
+    "scripts/hub/fresh.py",
+    "scripts/lost.py",
+    "scripts/reconcile.py",
+    "scripts/tool.py",
+    "tests/new/test_speed.py",
+    "tests/test_tool.py"
+  ],
+  "docs/reference/presentation-layer.md": [
+    "profile_write.py",
+    "stamps_scale.py"
+  ],
+  "docs/reference/project-scoped-brain-memory.md": [
+    "amygdala.py",
+    "brain_apply.py",
+    "brain_keeper.py",
+    "brain_tick_prompt.py",
+    "cluster.py",
+    "embed_arcs.py",
+    "feed.py",
+    "main.py",
+    "markers.py",
+    "outbox_drain.py",
+    "reasoner_feedback.py",
+    "services/brain-api/app/feed.py"
+  ],
+  "docs/reference/test-count-floor.md": [
+    "pkg/impl.py",
+    "pkg/legacy.py",
+    "pkg/limits.py",
+    "test_a.py",
+    "test_b.py",
+    "tests/test_limits.py",
+    "tests/test_mod.py"
+  ],
+  "docs/reference/tick-pattern-gate.md": [
+    "base/scripts/tick_pattern.py",
+    "scripts.inboxes",
+    "scripts/tick/steps/one.py"
+  ],
+  "docs/reference/tick-step-scaffold.md": [
+    "scripts.tick.steps.widgets",
+    "scripts.tick.steps.widgets._probe_widgets",
+    "scripts/tick/steps/widgets.py",
+    "tests/tick/steps/test_probe_widgets.py"
+  ],
+  "docs/reference/tick-step-skill.md": [
+    "tests/tick/steps/test_eval_probe.py"
+  ],
+  "docs/swarm-v2/baseline.md": [
+    "agentibrain/config.py",
+    "services/brain-api/app/feed.py",
+    "services/brain-ops/brain_apply.py",
+    "services/brain-ops/brain_tick_prompt.py",
+    "services/brain-ops/cluster.py",
+    "services/brain-ops/embed_arcs.py",
+    "services/brain-ops/extract.py",
+    "services/mcp/app/tools/arcs.py"
+  ],
+  "index.md": [
+    "hooks.mcp.tools.mytools",
+    "hooks/mcp/tools/mytools.py"
+  ]
+}

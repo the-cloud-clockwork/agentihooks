@@ -371,6 +371,8 @@ No event starts the Tests workflow for a pull request any more, so its selected 
 
 A changed file under `docs/`, `evidence/` or `changelog.d/`, or the root `README.md`, always selects `tests/test_docs_sanity.py`, the check that keeps private names out of public pages. The dev round uses the same rule. It never replaces the whole suite or the fixed set of a dev round: a change that would run those still does.
 
+A changed Markdown file, and any added, removed or moved file, selects `tests/test_docs_module_groups.py`, which reports a [contributor page that names a Python file or module](module-groups.md#names-on-every-contributor-page) this repository does not hold.
+
 The merge queue always runs the whole suite. `tests/test_suite_speed.py` holds a whole suite check that reads every test module mentioning `store_double`: `test_modules_on_the_store_double_run_on_every_worker`. Each of those modules imports, and none carries an `xdist_group` mark, so they spread across every pytest worker.
 
 Before pull request 4220 these checks ran only in full suite runs, so a pull request with a `selected` scope could pass its own tier and then be ejected from the queue. On 17 October that happened to two Doctor pull requests. Each ejection cost a merge group run.
