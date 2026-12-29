@@ -349,7 +349,10 @@ def setting(key: str, default: str) -> str:
 def served_transport(named: str) -> str:
     """The transport a setting asks for; a stdio stored by an earlier release names a server that is gone."""
     chosen = named.strip().lower()
-    return "streamable-http" if chosen in ("", "stdio") else chosen
+    if chosen in ("sse", "streamable-http", "streamable_http"):
+        print(f"[agentihooks] MCP_TRANSPORT={chosen!r} is an HTTP alias; use MCP_TRANSPORT=http.", file=sys.stderr)
+        return "http"
+    return chosen or "http"
 
 
 def configured_transport() -> str:

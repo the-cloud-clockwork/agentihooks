@@ -29,9 +29,11 @@ One `agentihooks` MCP server runs per machine and every Claude Code, Codex and C
 edit drives the `~/.claude.json` entry, the systemd unit, and the running process
 together.
 
-**A machine that stored `MCP_TRANSPORT=stdio`** needs no edit: the value reads as
-`streamable-http`, and the next `agentihooks init` rewrites the entry. A session
-opened before that keeps the process it spawned until it ends.
+**HTTP is the only transport.** The canonical value is `http`; `sse`,
+`streamable-http` and `streamable_http` settings are warned aliases for HTTP. A stored
+`stdio` is refused with a message naming HTTP. Init and rendered homes migrate
+legacy built-in SSE and command registrations to HTTP. An unrelated
+operator-owned command under the same name is preserved.
 
 **Init restarts the server only when something it runs changed.** Every session
 shares the process, so a restart cuts each call in flight. The server answers

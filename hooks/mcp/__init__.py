@@ -59,17 +59,12 @@ def _env_choice(key: str) -> bool | None:
     return True if raw in ("1", "true", "yes", "on") else False if raw in ("0", "false", "no", "off") else None
 
 
-def resolve_transport() -> Literal["sse", "streamable-http"]:
-    """The transport MCP_TRANSPORT names, streamable HTTP when it is unset, unknown or still the retired stdio."""
+def resolve_transport() -> Literal["http"]:
+    from scripts.mcp_daemon import served_transport
+
     raw = os.getenv("MCP_TRANSPORT", "").strip().lower()
-    if raw == "sse":
-        return "sse"
-    if raw not in ("", DEFAULT_TRANSPORT, RETIRED_TRANSPORT):
-        print(
-            f"[agentihooks] WARNING: unknown MCP_TRANSPORT={raw!r}; serving {DEFAULT_TRANSPORT}. "
-            f"Valid values: {DEFAULT_TRANSPORT}, sse",
-            file=sys.stderr,
-        )
+    if served_transport(raw) != DEFAULT_TRANSPORT:
+        raise SystemExit(f"MCP_TRANSPORT={raw!r} is refused; use MCP_TRANSPORT=http.")
     return DEFAULT_TRANSPORT
 
 

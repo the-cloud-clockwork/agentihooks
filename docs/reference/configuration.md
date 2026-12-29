@@ -53,7 +53,7 @@ reaches over HTTP. See [MCP Transport](../hooks/mcp-transport.md).
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `MCP_TRANSPORT` | `http` | HTTP only; `streamable-http` is a warned alias. Foreground starts refuse `stdio`, `sse` and unknown values; init migrates legacy client entries to HTTP. |
+| `MCP_TRANSPORT` | `http` | HTTP only; `sse`, `streamable-http` and `streamable_http` are warned aliases. `stdio` and unknown values are refused; init migrates legacy client entries to HTTP. |
 | `MCP_HOST` | `localhost` | Bind address for network transports, and the host written into the `~/.claude.json` url. The loopback bind is the only access boundary unless `AGENTIHOOKS_LOCAL_SECRET` is set. Spelled `localhost` rather than `127.0.0.1` deliberately: an enterprise policy was observed dropping a dotted-quad entry from the client's configured-server set outright. See [MCP Transport]({{ site.baseurl }}/hooks/mcp-transport/). |
 | `MCP_SCHEME` | `http` | Scheme in the `~/.claude.json` url. The daemon serves plaintext, which is correct for a loopback bind; set `https` only when a TLS reverse proxy fronts it. |
 | `AGENTIHOOKS_MCP_SUPERVISOR` | `auto` | Daemon supervisor: `systemd` where a user bus exists, `pidfile` otherwise. Force either to exercise both paths on one machine; `none` leaves the server to whoever runs the container; an unrecognised value warns on stderr and falls back to detection. Drive the daemon with `agentihooks mcp start\|stop\|restart\|status`. |

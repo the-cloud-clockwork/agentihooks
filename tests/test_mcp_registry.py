@@ -111,17 +111,26 @@ class TestTransportResolution:
         assert resolve_transport() == "streamable-http"
         assert capsys.readouterr().err == ""
 
+    @pytest.mark.parametrize("value", ["http", "sse", "streamable-http", "streamable_http", "SSE", " sse "])
+    @pytest.mark.feature("mcp-composition-root")
+    def test_accepts_valid_transports(self, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+        from hooks.mcp import resolve_transport
+
+        monkeypatch.setenv("MCP_TRANSPORT", value)
+        assert resolve_transport() == "http"
+
+    @pytest.mark.parametrize("value", [" STREAMABLE-HTTP ", "streamable_http", "sse", "SSE", " sse "])
     @pytest.mark.feature("mcp-composition-root")
     def test_streamable_http_is_a_warned_alias(
-        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], value: str
     ) -> None:
         from hooks.mcp import resolve_transport
 
-        monkeypatch.setenv("MCP_TRANSPORT", " STREAMABLE-HTTP ")
+        monkeypatch.setenv("MCP_TRANSPORT", value)
         assert resolve_transport() == "http"
         assert "MCP_TRANSPORT=http" in capsys.readouterr().err
 
-    @pytest.mark.parametrize("value", ["stdio", "STDIO", "sse", "SSE", "websocket"])
+    @pytest.mark.parametrize("value", ["stdio", "STDIO", "websocket"])
     @pytest.mark.feature("mcp-composition-root")
     def test_other_transports_are_refused(self, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
         from hooks.mcp import resolve_transport
@@ -203,10 +212,12 @@ class TestToolFilters:
 
 
 class TestServerNetworkSettings:
+    @pytest.mark.parametrize("transport", ["http", "sse", "streamable-http", "streamable_http"])
     @pytest.mark.feature("mcp-composition-root")
-    def test_defaults(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_defaults(self, monkeypatch: pytest.MonkeyPatch, transport: str) -> None:
         from hooks.mcp import http_binding
 
+        monkeypatch.setenv("MCP_TRANSPORT", transport)
         for var in ("MCP_HOST", "MCP_PORT", "MCP_STREAMABLE_HTTP_PATH", "MCP_STATELESS_HTTP"):
             monkeypatch.delenv(var, raising=False)
         assert http_binding() == {
@@ -216,10 +227,13 @@ class TestServerNetworkSettings:
             "stateless_http": True,
         }
 
+    @pytest.mark.parametrize("transport", ["http", "sse", "streamable-http", "streamable_http"])
     @pytest.mark.feature("mcp-composition-root")
-    def test_env_overrides(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_env_overrides(self, monkeypatch: pytest.MonkeyPatch, transport: str) -> None:
         from hooks.mcp import http_binding
 
+        monkeypatch.setenv("MCP_TRANSPORT", transport)
+        monkeypatch.setenv("MCP_SSE_PATH", "/events")
         monkeypatch.setenv("MCP_HOST", "0.0.0.0")
         monkeypatch.setenv("MCP_PORT", "9001")
         monkeypatch.setenv("MCP_STREAMABLE_HTTP_PATH", "/rpc")
@@ -397,7 +411,7 @@ def test_retained_legacy_tools_keep_json_errors(monkeypatch: pytest.MonkeyPatch)
 
 
 @pytest.mark.feature("mcp-composition-root")
-@pytest.mark.parametrize("stored", ["stdio", "sse", "streamable-http"])
+@pytest.mark.parametrize("stored", ["sse", "streamable-http", "streamable_http"])
 def test_installer_and_daemon_migrate_legacy_settings(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stored: str
 ) -> None:
@@ -409,3 +423,22 @@ def test_installer_and_daemon_migrate_legacy_settings(
     assert mcp_daemon.configured_transport() == "http"
     assert install._build_mcp_config()["mcpServers"]["agentihooks"]["type"] == "http"
     assert "MCP_TRANSPORT=http" in capsys.readouterr().err
+
+
+@pytest.mark.feature("mcp-composition-root")
+def test_installer_and_daemon_refuse_stdio_settings(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts import install, mcp_daemon
+
+    monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "stdio")
+    monkeypatch.setenv("MCP_TRANSPORT", "stdio")
+    launch = mock.Mock()
+    monkeypatch.setattr(mcp_daemon, "ensure_running", launch)
+    with pytest.raises(SystemExit):
+        install._validate_mcp_transport_or_exit()
+    assert mcp_daemon.configured_transport() == "stdio"
+    assert not mcp_daemon.ensure()
+    launch.assert_not_called()
+    output = capsys.readouterr().err
+    assert "stdio" in output and "http" in output

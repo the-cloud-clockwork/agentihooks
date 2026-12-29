@@ -106,7 +106,7 @@ class TestServeSetsFallbackPolicy:
 
         assert resolve_session_id() == "own-session"
 
-    @pytest.mark.parametrize("transport", ["http", "streamable-http"])
+    @pytest.mark.parametrize("transport", ["http", "sse", "streamable-http", "streamable_http"])
     def test_serving_drops_the_identity_of_the_shell_that_started_it(
         self, monkeypatch: pytest.MonkeyPatch, transport: str, serve: Callable[[], None]
     ) -> None:
