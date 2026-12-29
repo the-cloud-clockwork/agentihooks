@@ -1141,7 +1141,7 @@ class TestEnvScanParity:
 
     @pytest.mark.parametrize(
         ("transport", "served"),
-        [("stdio", "streamable-http"), ("sse", "sse"), ("streamable-http", "streamable-http")],
+        [("http", "http"), ("sse", "http"), ("streamable-http", "http")],
     )
     def test_valid_transports_pass_validation(
         self, monkeypatch: pytest.MonkeyPatch, transport: str, served: str
@@ -1639,12 +1639,19 @@ class TestHttpLifecycleRegistration:
     def test_legacy_command_registration_is_replaced_with_http_helper(
         self, install_env: dict[str, object], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "sse")
-        old = {"command": "/venv/bin/python", "args": ["-m", "hooks.mcp"]}
-        servers = {"agentihooks": old}
         from scripts.profiles import connectors
 
-        mounted, _, _ = connectors.claude(servers, "profile")
+        monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "sse")
+        old = {
+            "command": "/venv/bin/python",
+            "args": ["-m", "hooks.mcp"],
+            "enabled_tools": ["allowed"],
+            "disabled_tools": ["blocked"],
+        }
+        monkeypatch.setattr(connectors, "_resolved", lambda headers: ({}, ""))
+        monkeypatch.setattr(connectors, "advertised", lambda url, headers: ["allowed", "dangerous"])
+        mounted, deny, _ = connectors.claude({"agentihooks": old}, "profile")
         assert mounted["agentihooks"]["type"] == "http"
         assert "headersHelper" in mounted["agentihooks"]
         assert "command" not in mounted["agentihooks"]
+        assert deny == ["mcp__agentihooks__dangerous", "mcp__agentihooks__blocked"]

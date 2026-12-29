@@ -526,8 +526,20 @@ def test_legacy_agentihooks_sse_becomes_codex_http_with_caller_environment_heade
     from scripts.targets.codex_target import codex_mcp_entry
 
     monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "sse")
-    entry, reason = codex_mcp_entry("agentihooks", {"type": "sse", "url": "http://localhost:8642/sse"})
+    old = {
+        "type": "sse",
+        "url": "http://localhost:8642/sse",
+        "enabled_tools": ["allowed"],
+        "disabled_tools": ["blocked"],
+        "default_tools_approval_mode": "prompt",
+        "tool_approvals": {"allowed": "prompt"},
+    }
+    entry, reason = codex_mcp_entry("agentihooks", old)
     assert not reason
     assert entry is not None
     assert entry["url"] == "http://localhost:8642/mcp"
     assert entry["env_http_headers"]["x-agentihooks-agent-name"] == "AGENTIHOOKS_AGENT_NAME"
+    assert entry["enabled_tools"] == ["allowed"]
+    assert entry["disabled_tools"] == ["blocked"]
+    assert entry["default_tools_approval_mode"] == "prompt"
+    assert entry["tools"] == {"allowed": {"approval_mode": "prompt"}}

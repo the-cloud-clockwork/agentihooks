@@ -2595,8 +2595,21 @@ def _state_claim_mcp(names: set[str]) -> None:
 
 
 def _is_legacy_mcp(name: str, config: object) -> bool:
-    """A stdio Serena registered by hand before the router replaced it, or our own server's retired stdio entry."""
-    if not isinstance(config, dict) or config.get("type", "stdio") != "stdio":
+    if not isinstance(config, dict):
+        return False
+    if name == MCP_SERVER_NAME and config.get("type") == "sse":
+        from urllib.parse import urlsplit
+
+        try:
+            url = urlsplit(str(config.get("url", "")))
+        except ValueError:
+            return False
+        return (
+            url.scheme in ("http", "https")
+            and url.hostname in {"localhost", "127.0.0.1", "::1", os.environ.get("MCP_HOST", "localhost")}
+            and url.path.rstrip("/") == os.environ.get("MCP_SSE_PATH", "/sse").rstrip("/")
+        )
+    if config.get("type", "stdio") != "stdio":
         return False
     args = config.get("args") or []
     if name == MCP_SERVER_NAME:
@@ -2819,10 +2832,8 @@ def _ensure_mcp_daemon(transport: str) -> None:
     that reports the launch, code, packages and settings of the disk keeps running; any other is restarted."""
     mcp_daemon = _mcp_daemon_module()
     launch = (transport, str(_resolve_server_python()), str(AGENTIHOOKS_ROOT))
-    if mcp_daemon.serves_current(*launch):
-        _cprint("  [OK] Daemon already runs the current code, packages and settings; not restarted")
-        return
-    state = mcp_daemon.ensure_running(*launch, restart=True)
+    current = mcp_daemon.serves_current(*launch)
+    state = mcp_daemon.ensure_running(*launch, restart=not current)
     if state.running:
         pid = f", pid {state.pid}" if state.pid else ""
         _cprint(f"  [OK] Daemon running ({state.backend}, {transport}{pid}) — {state.detail}")
