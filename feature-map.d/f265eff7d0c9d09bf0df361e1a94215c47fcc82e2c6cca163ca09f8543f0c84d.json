@@ -17,6 +17,7 @@
     "tests/hive/test_swarm_record_grants.py::test_two_keys_a_hive_reads_one_by_one_are_never_of_two_steps",
     "tests/hive/test_swarm_record_grants.py::test_a_step_is_refused_by_the_name_of_the_record_it_may_not_write",
     "tests/hive/test_swarm_record_grants.py::test_a_master_hive_of_three_swarms_keeps_a_login_the_server_takes",
-    "tests/hive/test_swarm_record_grants.py::test_a_key_pattern_covers_its_heads_and_its_parts"
+    "tests/hive/test_swarm_record_grants.py::test_a_key_pattern_covers_its_heads_and_its_parts",
+    "tests/hive/test_transfer_grants.py::test_a_hive_login_writes_every_transfer_index_and_its_successor_reads_the_document"
   ]
 }
