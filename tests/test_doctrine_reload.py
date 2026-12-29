@@ -260,10 +260,11 @@ def test_whole_rules_go_only_to_a_home_with_the_switch_off(
 
 @pytest.mark.feature("doctrine-reload")
 def test_a_home_whose_index_cannot_be_read_gets_the_notice_without_ids(
-    sessions: dict[str, Path], disclosed: Path, heard: Callable[[str], str]
+    doctrine_world: dict[str, Path], sessions: dict[str, Path], disclosed: Path, heard: Callable[[str], str]
 ) -> None:
+    _change(doctrine_world, "TWO ONE MARKER", "TWO ONE CHANGED")
     (disclosed / "doctrine" / "docs").rename(disclosed / "doctrine" / "gone")
     assert rules_refresh.doctrine_index(disclosed) is None
     assert cli.main(["reload"]) == 0
     told = heard("s1")
-    assert BANNER in told and "Changed:" not in told
+    assert BANNER in told and "doctrine://" not in told
