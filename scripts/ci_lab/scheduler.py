@@ -879,10 +879,10 @@ class Scheduler:
         self.objects = objects
         self.store = Store(client, objects)
         self.times = MeasuredTimes(objects)
-        self.queue = Queue(client)
         self.ports = ports
         self.settings = settings
         self.registry = metrics.Registry(REAPED.values())
+        self.queue = Queue(client, observed_wait=partial(metrics.observe_wait, self.registry))
         self.held: defaultdict[str, int] = defaultdict(int)
         self._demand_cache: dict[str, tuple[str, _Demand]] = {}
         self._quiets: dict[str, _Quiet] = {}

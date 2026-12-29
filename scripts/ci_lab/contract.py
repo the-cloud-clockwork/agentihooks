@@ -53,6 +53,9 @@ SLOTS_TOTAL = "ci_lab_slots_total"
 SLOTS_BUSY = "ci_lab_slots_busy"
 SLOTS_WANTED = "ci_lab_slots_wanted"
 QUEUE_WAIT_SECONDS = "ci_lab_queue_wait_seconds"
+UNIT_WAIT_SECONDS_TOTAL = "ci_lab_unit_wait_seconds_total"
+UNIT_WAITS_TOTAL = "ci_lab_unit_waits_total"
+UNIT_WAIT_SECONDS_BUCKET = "ci_lab_unit_wait_seconds_bucket"
 UNIT_DURATION_SECONDS = "ci_lab_unit_duration_seconds"
 UNIT_PEAK_MEMORY_BYTES = "ci_lab_unit_peak_memory_bytes"
 JOB_MEMORY_HIGH_BYTES = "ci_lab_job_memory_high_bytes"
@@ -79,6 +82,9 @@ METRICS: Mapping[str, tuple[str, ...]] = {
     SLOTS_BUSY: (),
     SLOTS_WANTED: (),
     QUEUE_WAIT_SECONDS: ("class",),
+    UNIT_WAIT_SECONDS_TOTAL: ("class", "kind"),
+    UNIT_WAITS_TOTAL: ("class", "kind"),
+    UNIT_WAIT_SECONDS_BUCKET: ("class", "kind", "le"),
     UNIT_DURATION_SECONDS: ("kind",),
     UNIT_PEAK_MEMORY_BYTES: ("kind",),
     JOB_MEMORY_HIGH_BYTES: ("kind", "job"),

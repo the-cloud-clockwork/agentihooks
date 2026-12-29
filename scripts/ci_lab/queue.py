@@ -84,6 +84,7 @@ class Job:
     lease_history: tuple[dict[str, int | str], ...] = ()
     crash: str = ""
     lag: int = 0
+    enqueued_ms: int | None = None
 
     def reaped(self, state: str) -> list[str]:
         """Return the lines that name this job's reap and, when its worker recorded one, its crash reason."""
@@ -165,6 +166,7 @@ def _decode(job: str, record: Mapping[str, str]) -> Job | None:
         lease_history=tuple(json.loads(record.get("lease_history", "[]"))),
         crash=record.get("crash", ""),
         lag=int(record.get("lag", 0)),
+        enqueued_ms=int(record["enqueued_ms"]) if "enqueued_ms" in record else None,
     )
 
 
@@ -179,8 +181,9 @@ def _same(record: Job | None) -> Job | None:
 class Queue:
     """Job records and their state sets; every transition is one step on the records, so a crash never strands a job."""
 
-    def __init__(self, client: Any) -> None:
+    def __init__(self, client: Any, observed_wait: Callable[[int, str, float], None] | None = None) -> None:
         self.client = client
+        self.observed_wait = observed_wait
         self.turn, self.offering = Lock(), Lock()
         self.joined = Joined(Holds(lambda: client.exists(_key("seq"))))
         self._taken: dict[str, float] = {}
@@ -248,6 +251,7 @@ class Queue:
                 "outcome": "",
                 "rank": rank,
                 "graded_commit": graded_commit,
+                "enqueued_ms": int(time.time() * 1000),
             }
             lag = _lag(unit, rank, need.gate)
             if lag:
@@ -521,6 +525,13 @@ class Queue:
             won = bool(self._claim(keys=keys, args=args, ahead=self._held()))
             if won:
                 self.turns.took(job.rank, job.lag)
+                if (
+                    self.observed_wait is not None
+                    and job.enqueued_ms is not None
+                    and job.attempts == 0
+                    and leased_ms >= job.enqueued_ms
+                ):
+                    self.observed_wait(job.rank, job.unit.kind, (leased_ms - job.enqueued_ms) / 1000)
                 now = time.monotonic()
                 self._taken = {name: at for name, at in self._taken.items() if at > now - TAKEN_S} | {job.id: now}
         finally:

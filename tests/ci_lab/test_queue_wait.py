@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Any
 from unittest.mock import patch
 
@@ -5,6 +6,8 @@ import pytest
 
 from scripts.ci_lab import metrics, queue
 from scripts.ci_lab.units import Unit
+from tests.ci_lab.test_scheduler import Run
+from tests.ci_lab.test_scheduler import lab as lab
 from tests.store_double import StoreDouble
 
 
@@ -76,3 +79,23 @@ def test_observed_wait_uses_only_bounded_rank_and_kind_labels() -> None:
     registry = metrics.Registry()
     metrics.observe_wait(registry, 99, "test", 1.0)
     assert 'ci_lab_unit_waits_total{class="unranked",kind="test"} 1.0' in registry.render()
+
+
+@pytest.mark.feature("lab-real-queue-wait")
+def test_scheduler_claims_feed_its_served_registry(lab: Callable[..., Run]) -> None:
+    run = lab({})
+    with patch("scripts.ci_lab.queue.time.time", return_value=1000):
+        run.engine.queue.enqueue([unit()], "h", {}, rank=3)
+    run.lab.now = 1003000
+    assert len(run.lease()) == 1
+    assert 'ci_lab_unit_waits_total{class="promotion",kind="test"} 1.0' in run.engine.registry.render()
+
+
+@pytest.mark.feature("lab-real-queue-wait")
+def test_a_clock_that_moved_backwards_adds_no_invented_wait() -> None:
+    seen: list[tuple[int, str, float]] = []
+    jobs = queue.Queue(StoreDouble(), observed_wait=lambda *args: seen.append(args))
+    with patch("scripts.ci_lab.queue.time.time", return_value=1000):
+        [job] = jobs.enqueue([unit()], "h", {})
+    assert jobs.claim(found(jobs, job), "worker", "lease", 1010000, 999000)
+    assert seen == []

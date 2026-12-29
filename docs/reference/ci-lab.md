@@ -424,6 +424,9 @@ reach.
 | `ci_lab_slots_busy` | | `SLOTS_BUSY` |
 | `ci_lab_slots_wanted` | | `SLOTS_WANTED` |
 | `ci_lab_queue_wait_seconds` | `class` | `QUEUE_WAIT_SECONDS` |
+| `ci_lab_unit_wait_seconds_total` | `class`, `kind` | `UNIT_WAIT_SECONDS_TOTAL` |
+| `ci_lab_unit_waits_total` | `class`, `kind` | `UNIT_WAITS_TOTAL` |
+| `ci_lab_unit_wait_seconds_bucket` | `class`, `kind`, `le` | `UNIT_WAIT_SECONDS_BUCKET` |
 | `ci_lab_unit_duration_seconds` | `kind` | `UNIT_DURATION_SECONDS` |
 | `ci_lab_unit_peak_memory_bytes` | `kind` | `UNIT_PEAK_MEMORY_BYTES` |
 | `ci_lab_job_memory_high_bytes` | `kind`, `job` | `JOB_MEMORY_HIGH_BYTES` |
@@ -449,6 +452,7 @@ the served load's age and the GitHub calls left, on one `scripts.ci_lab.metrics.
 
 | Metric | Set from |
 |---|---|
+| `ci_lab_unit_wait_seconds_total`, `ci_lab_unit_waits_total`, `ci_lab_unit_wait_seconds_bucket` | `metrics.observe_wait` on each successful first `Queue.claim`: seconds from the persisted initial enqueue time, counted by queue class and unit kind |
 | `ci_lab_slots_wanted` | `scripts.ci_lab.capacity.slots_wanted`: running and pending slots of every class but backfill, so backfill never raises it |
 | `ci_lab_workers_ready` | The workers that offered free slots on a lease poll within `READY_MS` |
 | `ci_lab_units_overdue` | Per unit kind, the leased units whose lease started, as `Queue.claim` stores it, longer ago than the [limit of the kind](#limit-per-kind); the labels name the kind, its measured seconds and its limit; a lease claimed before the start was stored is not counted |
@@ -483,6 +487,38 @@ through `rate()` or `increase()`.
 
 [Alerts and dashboard](#alerts-and-dashboard) lists the series the scheduler sets today and the
 alerts and panels that read each one.
+
+### Observed unit queue wait
+
+`Queue.enqueue` stores `enqueued_ms` when a fresh unit enters the queue. Duplicate enqueues and
+rank changes keep it. The first successful claim records its elapsed seconds through
+`metrics.observe_wait`, wired to the scheduler's registry. Failed claims, retries, old records
+without an entry clock and clocks that moved backwards add no observation. A replacement of a
+unit that ended without a verdict gets a fresh entry time. The observation ends at successful
+lease claim, before the worker receives the grant or starts its process.
+
+The three observed wait series are cumulative counters. Buckets are inclusive at 1, 5, 15, 30,
+60, 120, 300, 600, 900, 1200, 1800 and 3600 seconds, plus `+Inf`. Labels contain queue class,
+unit kind and the bucket bound only. A scrape retains claims made between scrapes; counters
+reset with the scheduler process. `ci_lab_queue_wait_seconds` remains the capacity forecast.
+
+Read a day's observed p90 by class after the series has been collected for a full day:
+
+```promql
+histogram_quantile(0.9, sum by (class, le) (increase(ci_lab_unit_wait_seconds_bucket[24h])))
+```
+
+Keep the observation count beside the percentile:
+
+```promql
+sum by (class) (increase(ci_lab_unit_waits_total[24h]))
+```
+
+Absent samples mean no measured first claim, not zero wait. Pending units have no completed
+wait observation. Compare the same series before and after a capacity change; neither this
+measurement nor the forecast authorizes one. Historical waits from before the entry clock
+cannot be reconstructed. Lease grant lines can identify the kinds and static jobs granted,
+but naming the exact longest slot holders requires contemporaneous lease records.
 
 ## Capacity document
 
