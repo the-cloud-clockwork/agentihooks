@@ -6790,7 +6790,7 @@ still serving.
 
 #### Antoncore hives
 
-The antoncore swarm hives are one ArgoCD Application each, `swarm-hive-001` and `swarm-hive-003`, with values in
+The antoncore Kubernetes hives are one ArgoCD Application each, `swarm-hive-003` and `swarm-hive-005`, with values in
 `k8s/values-overlays/<hive>/values.yaml`. Each takes the `agentihooks-swarm` chart from
 `ghcr.io/the-cloud-clockwork/charts`, runs the hive worker image at tag `release` with
 `pullPolicy: Always`, and sets `workers.rollout.enabled: true` (the chart default is false), keeping the other
@@ -6805,12 +6805,11 @@ workers:
     enabled: true
 ```
 
-The release hive, `swarm-hive-001`, follows `targetRevision: '*'` and rolls at most once per automated sync window
-onto the newest chart. Manual syncs remain allowed. The stable hive, `swarm-hive-003`, pins its chart and keeps its
-daily manual drain then chart bump.
+Each hive belongs to one server and uses its allocation there. The Applications pin their chart revisions and
+enable automated sync: a chart revision update selects what ArgoCD deploys. There is no scheduled sync window
+or separate release and stable hive cadence. A hive configured with zero worker replicas has no worker pod to roll.
 
-ArgoCD syncs the release hive inside its automated sync window and the stable hive after its manual bump. Pod
-templates carry no chart version label
+Pod templates carry no chart version label
 ([#10072](https://github.com/the-cloud-clockwork/agentihooks/pull/10072)), but each leased worker hive on the `release`
 tag carries the synced chart's `appVersion` as its `release` stamp, so each newly synced chart changes it once and rolls the hive
 ([#12360](https://github.com/the-cloud-clockwork/agentihooks/issues/12360)). A rolled pod pulls the current `:release`
@@ -6829,17 +6828,19 @@ from down to serving again in 53 seconds to 6 minutes 42 seconds, and no sample 
 state other than Running or Terminating. 17 of its 104 samples showed two hives not ready. In those samples one
 replacement pod failed readiness on Redis socket timeouts. A replacement pod that cannot reach Redis stays unready,
 because its readiness marker ages past 60 seconds. The Lease then stays with that hive, and no other hive takes its
-turn while it is down.
+turn while it is down. Today a replacement must also pass the start probe before the Lease is freed; the next
+hive then waits for the cool off, 1800 seconds by default. Removing the scheduled window leaves the shared Lease,
+bounded drain, health checks and cool off in place.
 
 Watch a roll:
 
 ```bash
 kubectl get lease agentihooks-hive-rollout -n default -o jsonpath='{.spec.holderIdentity} {.spec.renewTime}{"\n"}'
-for n in 001 003; do
+for n in 003 005; do
   kubectl -n swarm-hive-$n get pods -l app.kubernetes.io/component=worker-hive \
     -o jsonpath='{range .items[*]}{.metadata.name} {.status.phase} {.status.containerStatuses[0].ready}{"\n"}{end}'
 done
-kubectl -n swarm-hive-001 get jobs | grep rollout
+kubectl -n swarm-hive-005 get jobs | grep rollout
 ```
 
 An empty holder means no roll is in progress. A holder naming `swarm-hive-<n>/swarm-hive-<n>` means that hive has its
