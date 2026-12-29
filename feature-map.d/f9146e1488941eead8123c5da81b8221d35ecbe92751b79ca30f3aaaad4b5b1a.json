@@ -2,7 +2,7 @@
   "id": "mcp-daemon-memory-topology",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t10-1",
-  "behaviour": "One shared HTTP MCP daemon with 10 and with 30 connected client sessions holds less memory than one server process per session took, 29 of 42 MiB, and answers healthz while 1,000 requests run. The probe reports memory and p95 latency and exits 1 on a broken limit.",
+  "behaviour": "One shared HTTP MCP daemon with 10 and with 30 connected client sessions holds less memory than one server process per session took, 29 of 42 MiB, and answers healthz while 1,000 requests run. The probe reports memory and p95 latency and exits 1 on a broken limit. The listed tests hold its counting and its limits; tests/mcp_memory_topology_probe.py measures the real daemon when a proof runs it by name.",
   "seam": "scripts.mcp_memory_probe over an isolated hooks.mcp server",
   "tests": [
     "tests/test_mcp_memory_probe.py::test_the_budget_is_what_one_server_process_per_session_took",
