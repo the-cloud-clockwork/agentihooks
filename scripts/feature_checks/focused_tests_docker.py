@@ -21,6 +21,8 @@ def check() -> bool:
             if step.get("name") == "Refuse Docker tests before installation"
         )
         command = shlex.split(guard["run"])
+        if guard.get("continue-on-error", False) is not False:
+            return False
         if guard.get("if") != "github.event.inputs.proof == 'tests'" or command != [
             "python",
             "-m",

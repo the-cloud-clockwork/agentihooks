@@ -38,7 +38,7 @@ def test_registered_check_proves_the_carried_refusal(checkout: Path) -> None:
     assert fresh_proof.CHECKS[NAME]()
 
 
-@pytest.mark.parametrize("broken", ["missing", "late", "condition", "command"])
+@pytest.mark.parametrize("broken", ["missing", "late", "condition", "command", "continue", "continue-expression"])
 @pytest.mark.feature("focused-docker-session-check")
 def test_check_refuses_an_unguarded_install(checkout: Path, broken: str) -> None:
     path = checkout / ACTION
@@ -52,6 +52,8 @@ def test_check_refuses_an_unguarded_install(checkout: Path, broken: str) -> None
         steps.append(guard)
     elif broken == "condition":
         guard["if"] = "github.event.inputs.proof == 'tests-docker'"
+    elif broken.startswith("continue"):
+        guard["continue-on-error"] = True if broken == "continue" else "${{ always() }}"
     else:
         guard["run"] = "true"
     path.write_text(yaml.safe_dump(action))
