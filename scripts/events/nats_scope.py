@@ -1,10 +1,11 @@
 import re
 import threading
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from nats.js import JetStreamContext
-from nats.js.api import StreamConfig
+from nats.js.api import StreamConfig, StreamInfo, StreamsListIterator
 
 from . import nats_replicas
 from .bus import StateStore, WorkQueue
@@ -41,17 +42,18 @@ async def discover_swarms(js: JetStreamContext) -> list[str]:
 async def reconcile_event_age(js: JetStreamContext, age: float | None) -> dict[str, str]:
     offset = 0
     failed: dict[str, str] = {}
+    update = cast(Callable[..., Awaitable[StreamInfo]], js.update_stream)
     try:
         while True:
-            page = await js.streams_info_iterator(offset=offset)
+            page = cast(StreamsListIterator, await js.streams_info_iterator(offset=offset))
             for info in page:
                 name = info.config.name
-                if not re.fullmatch(r"AGENTIHOOKS[-_](?:[0-9a-f]+[-_])?EVENTS", name):
+                if name is None or not re.fullmatch(r"AGENTIHOOKS[-_](?:[0-9a-f]+[-_])?EVENTS", name):
                     continue
                 if info.config.max_age == age or not info.config.max_age and not age:
                     continue
                 try:
-                    await js.update_stream(config=replace(info.config, max_age=age))
+                    await update(config=replace(info.config, max_age=age))
                 except Exception as error:
                     failed[name] = f"{type(error).__name__}: {error}"
             offset += len(page.streams)
