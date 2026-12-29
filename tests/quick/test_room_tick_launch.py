@@ -343,6 +343,24 @@ def test_saved_native_authentication_reaches_the_launcher(
     ]
 
 
+@pytest.mark.feature("quick-native-authentication")
+def test_the_api_mode_never_puts_the_inherited_token_in_argv_or_the_registry(tmp_path: Path) -> None:
+    import dataclasses
+    import json
+
+    seat = registry.Seat(2, "eng-1", "w1:p2", "claude", "quick-proof-eng-1", auth="api")
+    swarm = registry.Swarm("quick-proof", str(tmp_path), (seat,))
+    prompt = tmp_path / "prompt.md"
+    stand_in = "stand-in-anthropic-token-never-real"
+    base = {"ANTHROPIC_BASE_URL": "https://gateway.example/v1", "ANTHROPIC_AUTH_TOKEN": stand_in}
+    arguments = launch.argv(swarm, seat, prompt, base)
+    assert arguments[-2:] == ["--auth", "api"]
+    assert stand_in not in arguments
+    registry.save(tmp_path, swarm)
+    assert stand_in not in json.dumps(dataclasses.asdict(swarm))
+    assert stand_in not in registry.path(tmp_path).read_text()
+
+
 def test_a_successor_opening_carries_its_seed_and_the_handoff(tmp_path):
     swarm = _swarm(tmp_path, eng_state=registry.LAUNCHING)
     paths.handoff(tmp_path, "eng-1").write_text("# Handoff v2\nthe body\n")
