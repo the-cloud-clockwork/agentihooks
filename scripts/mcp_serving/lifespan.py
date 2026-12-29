@@ -102,11 +102,18 @@ def source_layers(home: Path | None = None) -> tuple[Path, ...]:
     return tuple(layer.root for layer in _layers(home))
 
 
+def _bundles(source: ChainState, state: dict[str, Any]) -> tuple[Path | None, Path | None, Path | None]:
+    return (
+        source.bundle_path(state, os.environ),
+        source.user_bundle_path(state, os.environ),
+        source.shared_bundle_path(state, os.environ),
+    )
+
+
 def _layers(home: Path | None = None) -> tuple[Layer, ...]:
     source = cast(ChainState, profile_chain)
     state = source.read_state()
-    bundle = source.bundle_path(state, os.environ)
-    user, shared = source.user_bundle_path(state, os.environ), source.shared_bundle_path(state, os.environ)
+    bundle, user, shared = _bundles(source, state)
     chain = profile_chain.rendered_chain(home) if home is not None else []
     names = ",".join(chain) if chain else source.active_profile(state) or "default"
     dirs = profile_chain.rendered_dirs(bundle, names, source.linked_profiles(state), user, shared)
@@ -152,8 +159,7 @@ def _source_documents(
 def _layer_gone(rendered: Mapping[str, Any]) -> bool:
     source = cast(ChainState, profile_chain)
     state = source.read_state()
-    bundle = source.bundle_path(state, os.environ)
-    user, shared = source.user_bundle_path(state, os.environ), source.shared_bundle_path(state, os.environ)
+    bundle, user, shared = _bundles(source, state)
     for slot, path in (("bundle", bundle), ("shared_bundle", shared), ("user_bundle", user)):
         recorded = cast(dict[str, str], state.get(slot) or {})
         if path is None and (rendered.get(f"{slot}_commit") or recorded.get("path")):
