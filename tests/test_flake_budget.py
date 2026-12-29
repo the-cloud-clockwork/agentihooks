@@ -193,7 +193,8 @@ def test_a_dev_push_keeps_the_flake_history_and_publishes_the_budget() -> None:
         "Restore the flake history, wait before attempt 2",
         "Restore the flake history, attempt 2",
         "Download this run's flake reports",
-        "Say that lab flakes are not counted",
+        "Install the lab flakes exporter",
+        "Export lab flake reports",
         "Count flaky tests over seven days",
         "Publish the flake budget",
         "Save the flake history",
@@ -274,14 +275,59 @@ def test_the_budget_names_each_runs_source_in_its_json_and_summary(
 
 
 @pytest.mark.feature("flake-budget-job-wiring")
-def test_the_job_reads_no_lab_store_and_its_summary_says_lab_flakes_are_not_counted(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("unavailable", "actions"), [(False, True), (True, True), (True, False), (False, False)])
+def test_the_job_exports_lab_flakes_and_grades_whichever_reports_arrive(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], unavailable: bool, actions: bool
+) -> None:
     workflow = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/test.yml").read_text())
     job = workflow["jobs"]["flake-budget"]
-    text = json.dumps(job)
-    assert [word for word in ("secrets.", "CI_LAB", "MINIO", "agentihooks ci lab") if word in text] == []
-    [step] = [step for step in job["steps"] if step.get("name") == "Say that lab flakes are not counted"]
-    assert "if" not in step
-    summary = tmp_path / "summary.md"
-    env = {"PATH": os.environ["PATH"], "GITHUB_STEP_SUMMARY": str(summary)}
-    subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], env=env, check=True, timeout=60)
-    assert summary.read_text().startswith("Lab flakes are not counted.")
+    steps = {step.get("name", step.get("uses")): step for step in job["steps"]}
+    assert "Say that lab flakes are not counted" not in steps
+    assert steps["Download this run's flake reports, attempt 2"]["continue-on-error"] is True
+    install = steps["Install the lab flakes exporter"]
+    assert install["continue-on-error"] is True
+    assert "python -m pip install" in install["run"]
+    assert "--constraint .github/test-requirements.lock ." in install["run"]
+    export = steps["Export lab flake reports"]
+    for setting in ("ENDPOINT", "BUCKET", "ACCESS_KEY", "SECRET_KEY"):
+        assert export["env"][f"CI_LAB_MINIO_{setting}"].startswith("${{ secrets.")
+    assert "timeout 60s agentihooks ci lab flakes" in export["run"]
+    assert '--out "$HOME/flake-reports/lab" --hours 168' in export["run"]
+    assert "if" not in export
+
+    reports = tmp_path / "flake-reports"
+    if actions:
+        (reports / "flakes-3.12-1").mkdir(parents=True)
+        (reports / "flakes-3.12-1" / "flakes.jsonl").write_text(json.dumps(_report(run="20")) + "\n")
+    executable = tmp_path / "agentihooks"
+    executable.write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\n"
+        '[[ "$*" == "ci lab flakes --out "* ]]\n'
+        '[[ "$LAB_UNAVAILABLE" == "false" ]] || exit 1\n'
+        'mkdir -p "$5"\n'
+        'printf "%s\\n" "$LAB_REPORT" > "$5/lab-flakes.jsonl"\n'
+    )
+    executable.chmod(0o755)
+    env = {
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "HOME": str(tmp_path),
+        "LAB_UNAVAILABLE": str(unavailable).lower(),
+        "LAB_REPORT": json.dumps(_report(run=UNIT)),
+    }
+    result = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", export["run"]], env=env, capture_output=True, text=True, timeout=70
+    )
+    assert result.returncode == 0, result.stderr
+    assert ("::warning::" in result.stdout) is unavailable
+    out = tmp_path / "flake-budget.json"
+    argv = ["--history", str(tmp_path / "h.jsonl"), "--reports", str(reports), "--out", str(out), "--now", str(NOW)]
+    assert flake_budget.main(argv) == (1 if unavailable and not actions else 0)
+    if unavailable and not actions:
+        assert not out.exists()
+        assert "No flake reports" in capsys.readouterr().out
+        return
+    [retried] = json.loads(out.read_text())["retried"]
+    assert retried["runs"] == sorted((["20"] if actions else []) + ([] if unavailable else [UNIT]))
+    if not unavailable:
+        assert retried["sources"] == ({"20": "actions", UNIT: "lab"} if actions else {UNIT: "lab"})
+        assert f"{UNIT} (lab)" in capsys.readouterr().out
