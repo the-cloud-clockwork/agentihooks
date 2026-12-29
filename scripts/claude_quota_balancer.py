@@ -1018,7 +1018,7 @@ def format_selection(decision: RouteDecision, include_fable: bool = False) -> st
         f"account={result.account}",
         f"routing_left={_percent(result.routing_left)}",
         f"5h_left={_percent(result.five_hour.remaining)}",
-        f"week_left={_percent(result.seven_day.remaining)}",
+        f"7d_left={_percent(result.seven_day.remaining)}",
     ]
     if include_fable:
         parts.append(f"fable_left={_percent(result.fable.remaining)}")
