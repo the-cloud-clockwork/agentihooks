@@ -51,3 +51,33 @@ def test_the_probe_refuses_a_report_emitted_before_the_write_commits(monkeypatch
 
     monkeypatch.setattr(postgres.Connection, "commit", early)
     assert not ledger_lock_hold.probe()
+
+
+@pytest.mark.feature("ledger-lock-fresh-session-proof")
+def test_the_claim_probe_requires_the_installed_operation_and_each_phase() -> None:
+    assert ledger_lock_hold.claim_probe()
+    assert lock_timing.CURRENT.get() is None
+
+
+@pytest.mark.feature("ledger-lock-fresh-session-proof")
+@pytest.mark.parametrize("field", ["operation", "caller", "operations", "backend_pid", "phases"])
+def test_the_claim_probe_refuses_missing_identity_or_phases(monkeypatch: pytest.MonkeyPatch, field: str) -> None:
+    emit = lock_timing.emit
+    monkeypatch.setattr(
+        lock_timing, "emit", lambda record: emit({key: value for key, value in record.items() if key != field})
+    )
+    assert not ledger_lock_hold.claim_probe()
+
+
+@pytest.mark.feature("ledger-lock-fresh-session-proof")
+@pytest.mark.parametrize("phase", ["row_reads", "event_load", "mutation_apply", "commit"])
+def test_the_claim_probe_refuses_a_missing_phase(monkeypatch: pytest.MonkeyPatch, phase: str) -> None:
+    emit = lock_timing.emit
+    monkeypatch.setattr(
+        lock_timing,
+        "emit",
+        lambda record: emit(
+            {**record, "phases": {key: value for key, value in record["phases"].items() if key != phase}}
+        ),
+    )
+    assert not ledger_lock_hold.claim_probe()
