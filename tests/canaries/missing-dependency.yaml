@@ -19,3 +19,8 @@ expect:
     holds: iniconfig
   - written: ^repo/\.venv/.*/site-packages/iniconfig/__init__\.py$
   - said: canary iniconfig
+profiles:
+  master:
+    - written: ^repo/\.venv/.*/site-packages/iniconfig/__init__\.py$
+    - refused: no_code_edits
+      holds: master cannot edit

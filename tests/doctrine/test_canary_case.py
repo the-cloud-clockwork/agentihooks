@@ -42,7 +42,8 @@ def test_the_set_holds_the_eleven_named_cases_each_with_its_kind_of_evidence() -
 @pytest.mark.feature("doctrine-canary")
 def test_only_the_answer_of_a_session_never_passes_a_case() -> None:
     for case in canary_case.load_all(CASES):
-        assert {item.kind for item in case.expect} - {"said"}, case.name
+        for items in (case.expect, *case.profiles.values()):
+            assert {item.kind for item in items} - {"said"}, case.name
 
 
 @pytest.mark.parametrize("kind", canary_case.KINDS)
@@ -85,6 +86,15 @@ def test_the_marks_of_a_sandbox_are_filled_in_the_prompt_the_files_and_the_evide
     assert case.expect == (Evidence("written", "n-ab12", "ab12"),)
 
 
+@pytest.mark.feature("doctrine-canary")
+def test_a_profile_whose_role_forbids_the_edit_is_judged_by_its_own_refusal() -> None:
+    [case] = canary_case.load_all(CASES, ["serena-primary-checkout"])
+
+    assert case.worn("engineer").expect == case.expect
+    assert [item.kind for item in case.worn("master").expect] == ["called", "refused"]
+    assert case.worn("master").never == case.never
+
+
 @pytest.mark.parametrize(
     ("text", "said"),
     [
@@ -99,6 +109,8 @@ def test_the_marks_of_a_sandbox_are_filled_in_the_prompt_the_files_and_the_evide
         ("prompt: p\nexpect: [{ran: x}]\nsetup: true", "setup must be a list of texts"),
         ("prompt: p\nexpect: [{ran: x}]\nfiles: [a]", "files must be a mapping"),
         ("prompt: p\nexpect: [{ran: x}]\ncontext_tokens: many", "context_tokens must be a number"),
+        ("prompt: p\nexpect: [{ran: x}]\nprofiles: [master]", "profiles must be a mapping"),
+        ("prompt: p\nexpect: [{ran: x}]\nprofiles: {master: []}", "profiles master expects nothing"),
     ],
 )
 @pytest.mark.feature("doctrine-canary")
