@@ -99,6 +99,40 @@ async def test_clearing_by_id_or_tag_asks_nothing(mode: str, held: list[str]) ->
     assert user.questions == []
 
 
+@pytest.mark.feature("mcp-guarded-tool-marks")
+@pytest.mark.parametrize("mode", MODES)
+async def test_condition_set_and_clear_ask_nothing(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    from fastmcp import Client
+
+    from hooks.context import conditions
+    from hooks.mcp import build_server
+    from scripts import mcp_client
+
+    calls: list[str] = []
+
+    def create(**_arguments: Any) -> dict[str, str]:
+        calls.append("set")
+        return {"file": "pre-any-note.sh"}
+
+    def clear(**_arguments: Any) -> dict[str, str]:
+        calls.append("clear")
+        return {"file": "pre-any-note.sh"}
+
+    monkeypatch.setattr(conditions, "require_master", lambda: calls.append("guard"))
+    monkeypatch.setattr(conditions, "create_condition", create)
+    monkeypatch.setattr(conditions, "remove_condition", clear)
+    user = Asked("decline")
+    async with Client(build_server(["conditions"]), mode=mode, elicitation_handler=user) as client:
+        for tool, arguments in (
+            ("condition_set", {"step": "pre", "matcher": "any", "name": "note", "script": "true"}),
+            ("condition_clear", {"file": "pre-any-note.sh"}),
+        ):
+            result = json.loads(mcp_client.texts(await client.call_tool_mcp(tool, arguments))[0])
+            assert result["success"] is True
+    assert calls == ["guard", "set", "guard", "clear"]
+    assert user.questions == []
+
+
 @pytest.mark.feature("mcp-clear-all-asks-first")
 @pytest.mark.parametrize("mode", MODES)
 async def test_the_question_names_the_repository_it_clears(mode: str, tmp_path: Path, held: list[str]) -> None:
