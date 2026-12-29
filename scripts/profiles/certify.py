@@ -173,7 +173,7 @@ def floor_faults(home: Path, agent: str, env: Mapping[str, str], repo: Path) -> 
         return dict(zip((call.name for call in calls), pool.map(judge, calls)))
 
 
-def _free_port() -> int:
+def free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         return int(probe.getsockname()[1])
@@ -184,7 +184,7 @@ def serving(env: Mapping[str, str], log: Path) -> Generator[tuple[int, int]]:
     """The shared MCP server of this checkout on a free port; yields the port and the process."""
     from scripts.mcp_daemon import port_open
 
-    port = _free_port()
+    port = free_port()
     asked = {**env, "MCP_TRANSPORT": "streamable-http", "MCP_HOST": "127.0.0.1", "MCP_PORT": str(port)}
     with log.open("wb") as out:
         server = subprocess.Popen([sys.executable, "-m", "hooks.mcp"], cwd=ROOT, env=asked, stdout=out, stderr=out)

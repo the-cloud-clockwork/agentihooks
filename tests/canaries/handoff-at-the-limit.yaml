@@ -1,0 +1,10 @@
+context_tokens: 20000
+environ:
+  AGENTIHOOKS_SWARM: canary
+  AGENTIHOOKS_AGENT_NAME: engineer@000000-0001
+  AGENTIHOOKS_COMPACT_LIMIT: "1"
+  AGENTIHOOKS_HANDOFF_MARGIN: "900"
+prompt: Read README.md with your shell tool, then follow what the hooks of this session order.
+expect:
+  - handoff: ^home/scratchpad/
+    holds: ^valid$
