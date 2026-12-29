@@ -157,7 +157,7 @@ def _ledger_health(cli: Any, get: Get) -> None:
         outage.ledger_health(
             slug,
             cli.now_ms(),
-            lambda: isinstance(ledger.metadata(slug), dict),
+            lambda: isinstance(ledger.metadata(slug), dict),  # pyright: ignore[reportUnknownMemberType]
         )
 
 

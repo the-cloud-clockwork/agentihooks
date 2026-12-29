@@ -19,7 +19,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | strays | agents | slow | 2 | 120 | drained resume, recover master | none | none |
 | ledger health | before | tick | 2 | 120 | none | none | none |
 | ledger probe | before | tick | 7 | 120 | ledger watchdog | none | none |
-| ledger stop | before | tick | 2 | 60 | ledger health | swarm-tick-step-isolation | running |
+| ledger stop | before | tick | 2 | 60 | ledger health | none | swarm-tick-step-isolation |
 | ledger watchdog | before | tick | 2 | 120 | ledger stop | none | none |
 | close space | close | tick | 2 | 60 | drained resume | none | none |
 | conversations | close | slow | 2 | 120 | none | none | none |

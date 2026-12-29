@@ -69,7 +69,7 @@ def _history(record: dict) -> list:
     return [*record.get("past", []), [record["started_at"], record["ended_at"]]][-PAST_SPANS:]
 
 
-def open_records(slug: str) -> list[dict]:
+def open_records(slug: str) -> list[dict[str, Any]]:
     return [record for record in read(slug).values() if record["ended_at"] is None]
 
 

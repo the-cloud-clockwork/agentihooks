@@ -6066,8 +6066,8 @@ second, and never under the step's declared floor; with fewer than 60 walls it i
 60 seconds for a step that belongs in every pass, 120 seconds for a wide sweep and 600 seconds for a slow job. Floors
 and intervals live in the checked in timing table `scripts.tick.steps.budgets.FLOORS`; a step the table does not name
 is refused when the step is built.
-A step whose interval is above 60 seconds rests on a pass that starts within its interval less 60 seconds of the end of
-its last `ok` or `failed` run: a 120 second step runs every other pass and a 600 second step about one pass in ten. A
+A step whose interval is above 60 seconds rests on every pass that starts before its whole interval has elapsed since
+the end of its last `ok` or `failed` run: with a pass each minute a 120 second step runs about every third pass. A
 resting step starts no thread, ends at once for the steps that need it, and leaves a `skipped` record with `rested`
 true. The end of each run is kept in the swarm's `tick:step-ran` hash; a late or held run stores no end, so the step
 stays due on the next pass, and a step with no stored end or an unreadable hash is due. A step that writes the pass
@@ -7644,7 +7644,8 @@ pass: in `rig-grade-swarm` one automatic snapshot took 330 seconds wall and 120 
 killed at its start timeout. Pull request [4420](https://github.com/the-cloud-clockwork/agentihooks/pull/4420)
 ([issue 4411](https://github.com/the-cloud-clockwork/agentihooks/issues/4411)) moved it out.
 
-On each pass the step calls `snapshot_job.start`, which starts the job only when both hold:
+The step rests ten minutes between runs. Each run calls `snapshot_job.start`, which starts the job only when both
+hold:
 
 1. **A snapshot is due.** `snapshot.due` is true when the swarm state is `running`, its interval is above 0 and at
    least that many minutes have passed since the newest `snapshots/auto-<ms>.json`, or no automatic snapshot exists
