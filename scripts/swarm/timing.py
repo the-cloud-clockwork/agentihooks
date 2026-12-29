@@ -339,7 +339,7 @@ def _store_fields(requests: store_calls.Count) -> dict[str, Any]:
         if part.startswith("exits:")
     }
     if parts:
-        fields["store_parts"] = parts
+        fields.update(store_parts=parts, store_in_row=requests.in_row, store_in_row_s=requests.in_row_s)
     return fields
 
 

@@ -370,30 +370,51 @@ def notice_address(inbox: "InboxStore", item: "Item") -> str:
     return master
 
 
+def _sweep_part[T](inbox: "InboxStore", slug: str, phase: str, read: "Callable[[], T]") -> T:
+    with _mail_calls(inbox, slug, f"sweep.{phase}"):
+        return read()
+
+
 def sweep(inbox: "InboxStore", slug: str, store: "RedisStore", live_rows: "Callable[[], dict]") -> list[str]:
     """live_rows reads the ledger's tasks at sweep time: a task closed after the tick's own read settles as closed.
     Returns a line for each world skipped this pass because its Redis timed out or dropped, and one for a page of the
-    whole listing left out for the same reason."""
-    worlds = _WorldPass(inbox.worlds())
-    _take_reopened(worlds, slug, store)
-    seats = store.seats.unsettled_seats(slug)
-    page, left_out = _listed_page(slug, store)
+    whole listing left out for the same reason.
+    """
+    worlds = _sweep_part(inbox, slug, "phase.discover", lambda: _WorldPass(inbox.worlds()))
+    _sweep_part(inbox, slug, "phase.reopened", lambda: _take_reopened(worlds, slug, store))
+    seats = _sweep_part(inbox, slug, "phase.unsettled_seats", lambda: store.seats.unsettled_seats(slug))
+    page, left_out = _sweep_part(inbox, slug, "phase.listing", lambda: _listed_page(slug, store))
     settled = set[str]()
     if page is not None:
         known = {name for name, _ in seats}
         fresh = [entry for entry in page.seats if entry[0] not in known]
-        settled = _settled_everywhere(worlds, [name for name, _ in [*seats, *fresh]])
+        settled = _sweep_part(
+            inbox,
+            slug,
+            "phase.already_settled",
+            lambda: _settled_everywhere(worlds, [name for name, _ in [*seats, *fresh]]),
+        )
         seats = seats if worlds.skipped else [*seats, *fresh]
-    live = [agent for agent in store.agents(slug) if agent.state != "finished"]
+    live = [
+        agent
+        for agent in _sweep_part(inbox, slug, "phase.live_agents", lambda: store.agents(slug))
+        if agent.state != "finished"
+    ]
     active = {agent.name for agent in live}
-    store.seats.reopen_exits(slug, active - {name for name, _ in seats})
-    tasks = {row.get("claimed_by"): row for row in live_rows().values()}
+    _sweep_part(
+        inbox, slug, "phase.reopen_exits", lambda: store.seats.reopen_exits(slug, active - {name for name, _ in seats})
+    )
+    tasks = {row.get("claimed_by"): row for row in _sweep_part(inbox, slug, "phase.live_tasks", live_rows).values()}
     gone = [(name, seat) for name, seat in seats if name not in active and name not in settled]
-    outcomes = store.seats.exits([name for name, _ in gone])
+    outcomes = _sweep_part(inbox, slug, "phase.exit_outcomes", lambda: store.seats.exits([name for name, _ in gone]))
     pending = gone
     for _ in range(len(gone)):
         names = [name for name, _ in pending]
-        quiets = {w: q for w in list(worlds.up) if (q := worlds.run(w, lambda w: w.quiet(names))) is not None}
+        quiets = {
+            w: q
+            for w in list(worlds.up)
+            if (q := _sweep_part(w, slug, "phase.quiet", lambda: worlds.run(w, lambda w: w.quiet(names)))) is not None
+        }
         quiet = set.intersection(*quiets.values()) if quiets else set()
         due = [(name, seat) for name, seat in pending if not (outcomes[name] and name in quiet)]
         if not due:
@@ -401,22 +422,43 @@ def sweep(inbox: "InboxStore", slug: str, store: "RedisStore", live_rows: "Calla
         pending = [entry for entry in pending if entry not in due]
         leaving = [address for entry in due for address in entry]
         for world, found in quiets.items():
-            worlds.run(world, lambda w: worlds.mail.read_ahead(w, leaving, found))
+            _sweep_part(
+                world,
+                slug,
+                "phase.read_mail",
+                lambda: worlds.run(world, lambda w: worlds.mail.read_ahead(w, leaving, found)),
+            )
         for name, seat in due:
             goes_to, exit_text = _gone_exit(seat, tasks.get(name, {}).get("state"), outcomes[name])
-            settle(inbox, name, goes_to, exit_text, worlds)
-    marked = _mark_settled(worlds, [name for name, _ in pending])
+            _sweep_part(inbox, slug, "phase.settle", lambda: settle(inbox, name, goes_to, exit_text, worlds))
+    marked = _sweep_part(
+        inbox, slug, "phase.mark_settled", lambda: _mark_settled(worlds, [name for name, _ in pending])
+    )
     listed = page.seats if page is not None else []
-    held = store.seats.swept_seats(slug, {seat for _, seat in [*seats, *listed]})
+    held = _sweep_part(
+        inbox, slug, "phase.held_seats", lambda: store.seats.swept_seats(slug, {seat for _, seat in [*seats, *listed]})
+    )
     if not worlds.skipped:
         if page is not None:
-            store.seats.list_exits(slug, {name for name, _ in seats} - settled - marked, page.after)
-        store.seats.close_exits(slug, marked)
-    if _all_quiet(worlds, held | {agent.seat for agent in live if agent.seat}):
+            _sweep_part(
+                inbox,
+                slug,
+                "phase.record_listing",
+                lambda: store.seats.list_exits(slug, {name for name, _ in seats} - settled - marked, page.after),
+            )
+        _sweep_part(inbox, slug, "phase.close_exits", lambda: store.seats.close_exits(slug, marked))
+    if _sweep_part(
+        inbox, slug, "phase.all_quiet", lambda: _all_quiet(worlds, held | {agent.seat for agent in live if agent.seat})
+    ):
         return [*worlds.skipped, *left_out]
-    _move_seat_mail(inbox, worlds, live)
+    _sweep_part(inbox, slug, "phase.move_seat_mail", lambda: _move_seat_mail(inbox, worlds, live))
     for world in list(worlds.up):
-        worlds.run(world, lambda w: _settle_world_seats(w, slug, store, held, live, active))
+        _sweep_part(
+            world,
+            slug,
+            "phase.seat_sweep",
+            lambda: worlds.run(world, lambda w: _settle_world_seats(w, slug, store, held, live, active)),
+        )
     return [*worlds.skipped, *left_out]
 
 
@@ -597,14 +639,21 @@ def _settle_world_seats(
     inbox: "InboxStore", slug: str, store: "RedisStore", seats: set[str], live: list, active: set
 ) -> None:
     """The open mail of every seat is read once for all steps, so a step may meet an item the one before it closed or
-    moved, which each write checks on the item itself."""
+    moved, which each write checks on the item itself.
+    """
     filled = {agent.seat for agent in live if agent.seat}
-    mail = {seat: items for seat, items in inbox.open_items_of(sorted(seats | filled)).items() if items}
-    _settle_seat_notices(inbox, {seat: items for seat, items in mail.items() if seat in seats}, active)
-    _settle_peer_mail(inbox, slug, store, active, live, mail)
+    opened = _sweep_part(inbox, slug, "seats.open_mail", lambda: inbox.open_items_of(sorted(seats | filled)))
+    mail = {seat: items for seat, items in opened.items() if items}
+    _sweep_part(
+        inbox,
+        slug,
+        "seats.notices",
+        lambda: _settle_seat_notices(inbox, {seat: items for seat, items in mail.items() if seat in seats}, active),
+    )
+    _sweep_part(inbox, slug, "seats.peer", lambda: _settle_peer_mail(inbox, slug, store, active, live, mail))
     empty = {seat: items for seat, items in mail.items() if seat not in filled}
-    if empty and slug in store.slugs():
-        _settle_unfillable(inbox, store, slug, empty)
+    if empty and _sweep_part(inbox, slug, "seats.known_swarm", lambda: slug in store.slugs()):
+        _sweep_part(inbox, slug, "seats.unfillable", lambda: _settle_unfillable(inbox, store, slug, empty))
 
 
 def _settle_seat_notices(inbox: "InboxStore", mail: "dict[str, list[Item]]", active: set[str]) -> None:
@@ -622,7 +671,7 @@ def _settle_seat_notices(inbox: "InboxStore", mail: "dict[str, list[Item]]", act
                 notices.setdefault(seat, []).append(item)
             elif item.state != "pending":
                 taken.setdefault(seat, []).append(item)
-    _settle_left_behind(inbox, taken, active)
+    _sweep_part(inbox, "*", "seats.left_behind", lambda: _settle_left_behind(inbox, taken, active))
     occupancies = inbox.seats.histories(list(notices))
     owned = [(seat, item, _owner(occupancies[seat], item)) for seat, items in notices.items() for item in items]
     outcomes = inbox.seats.exits(sorted({owner for _, _, owner in owned if owner} - active))
