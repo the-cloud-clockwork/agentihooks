@@ -1,10 +1,14 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: cycle-workstation, namespace: workstation}
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
   name: cycle-workstation
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}
 subjects:
-  - {kind: ServiceAccount, name: default, namespace: workstation}
+  - {kind: ServiceAccount, name: cycle-workstation, namespace: workstation}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -16,9 +20,13 @@ spec:
   template:
     metadata: {labels: {cycle: openbao}}
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: openbao
           image: mirror.gcr.io/openbao/openbao:2.4.4
+          resources:
+            requests: {memory: 128Mi}
+            limits: {memory: 512Mi}
           args: [server, -dev, -dev-root-token-id=cycle, "-dev-listen-address=0.0.0.0:8200"]
           env:
             - {name: BAO_ADDR, value: "http://127.0.0.1:8200"}
@@ -40,9 +48,13 @@ spec:
   template:
     metadata: {labels: {cycle: postgres}}
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: postgres
           image: mirror.gcr.io/library/postgres:16
+          resources:
+            requests: {memory: 128Mi}
+            limits: {memory: 512Mi}
           env:
             - {name: POSTGRES_HOST_AUTH_METHOD, value: trust}
             - {name: POSTGRES_DB, value: ledger}
@@ -75,7 +87,11 @@ apiVersion: v1
 kind: Pod
 metadata: {name: workstation, namespace: workstation}
 spec:
+  serviceAccountName: cycle-workstation
   securityContext: {runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001}
   containers:
     - name: workstation
       image: localhost:5001/agentihooks-hive-worker:workstation
+      resources:
+        requests: {memory: 1Gi}
+        limits: {memory: 4Gi}
