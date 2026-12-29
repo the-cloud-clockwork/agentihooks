@@ -262,3 +262,23 @@ async def test_sidecar_edit_exposes_a_new_uri_and_notifies_on_the_next_request(
         await untouched.list_resources()
         assert not unrelated.methods
         assert (home / store.DIR / store.INDEX).read_bytes() == rendered
+
+
+@pytest.mark.parametrize("missing", ["profile", "bundle_commit", "shared_bundle_commit", "user_bundle_commit"])
+async def test_an_unavailable_source_layer_preserves_the_rendered_catalogue(
+    missing: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import profile_chain
+    from hooks.doctrine.layers import Layer
+    from scripts.mcp_serving import lifespan
+
+    home = write_home(tmp_path / "home", {"rule/stored": "STORED\n\n"})
+    rendered = {"profiles": "source", "chain": ["missing"] if missing == "profile" else []}
+    if missing != "profile":
+        rendered[missing] = "rendered-revision"
+    (home / profile_chain.RENDER_STAMP).write_text(json.dumps({"render": rendered}))
+    monkeypatch.setattr(lifespan, "_layers", lambda _home=None: (Layer("package", tmp_path),))
+    async with caller(server(), home) as client:
+        assert "doctrine://rule/stored" in {str(resource.uri) for resource in await client.list_resources()}
+        [result] = await client.read_resource("doctrine://rule/stored")
+        assert result.text == "STORED\n\n"
