@@ -15,11 +15,11 @@ EARLIER = {"id": "earlier", "phase": "p1", "kind": "code"}
 
 def holds() -> bool:
     """Whether the shared phase holds the new task with no slice, and the all plan phase refuses it by its slice."""
-    shared, unrefused = _added([PLANNED, EARLIER])
+    shared, shared_refusals = _added([PLANNED, EARLIER])
     planned, refused = _added([PLANNED])
     return (
         shared == ["planned", "earlier", "repair"]
-        and not unrefused
+        and not shared_refusals
         and planned == ["planned"]
         and len(refused) == 1
         and refused[0].startswith("phase p1 has a plan with slice anchors")
@@ -28,7 +28,7 @@ def holds() -> bool:
 
 
 def _added(tasks: list[dict[str, Any]]) -> tuple[list[str], list[str]]:
-    """The tasks of the phase and the refusals once a master added a task without a slice beside the given ones."""
+    """The ledger's task ids and its refusals once a master added a task without a slice beside the given ones."""
     op_context_typed.importable()
     from scripts.swarm_ledger import ledger_artifacts, ledger_tasks
 
