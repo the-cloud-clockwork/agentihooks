@@ -68,7 +68,7 @@ RELOAD_PATH = "/agentihooks/reload"
 STATE_WAIT_SECONDS = 10
 PORT_WAIT_SECONDS = 4
 
-NETWORK_TRANSPORTS = ("sse", "streamable-http")
+NETWORK_TRANSPORTS = ("http",)
 
 # The process is identified by its module path, not by the interpreter that runs
 # it — the venv python differs per machine, `-m hooks.mcp` does not.
@@ -347,9 +347,8 @@ def setting(key: str, default: str) -> str:
 
 
 def served_transport(named: str) -> str:
-    """The transport a setting asks for; a stdio stored by an earlier release names a server that is gone."""
     chosen = named.strip().lower()
-    return "streamable-http" if chosen in ("", "stdio") else chosen
+    return "http" if chosen in ("", "http", "sse", "streamable-http", "streamable_http") else chosen
 
 
 def configured_transport() -> str:
@@ -511,11 +510,13 @@ def _already_running() -> bool:
     return pid_alive(read_pidfile().get("pid"))
 
 
-def _answer(method: str, path: str) -> bytes | None:
+def _answer(method: str, path: str, *, timeout: float = 10) -> bytes | None:
     """What the running server answers this home, which sends its secret when it keeps one; None when it gives none."""
     from scripts import local_secret
 
-    server = http.client.HTTPConnection(configured_host(), configured_port(), timeout=10)
+    if local_secret.refusal(configured_port()):
+        return None
+    server = http.client.HTTPConnection(configured_host(), configured_port(), timeout=timeout)
     try:
         server.request(method, path, headers=local_secret.carried(configured_port()))
         answer = server.getresponse()
@@ -524,6 +525,10 @@ def _answer(method: str, path: str) -> bytes | None:
         return None
     finally:
         server.close()
+
+
+def healthy() -> bool:
+    return _answer("GET", "/healthz", timeout=0.5) is not None
 
 
 def serves_current(transport: str, python: str, cwd: str) -> bool:
@@ -553,51 +558,50 @@ def reload() -> bool:
 
 
 def ensure_running(transport: str, python: str, cwd: str, *, restart: bool = True) -> DaemonState:
-    """Bring the daemon up on *transport*, restarting a running one.
-
-    ``restart=True`` is unconditional: whoever asks for it, ``agentihooks mcp restart``
-    among them, gets a new process. ``agentihooks init`` asks ``serves_current`` first,
-    because a restart cuts the calls in flight of every session on the machine.
-
-    The whole decide-stop-spawn-record sequence runs under one lock. Checking
-    liveness outside it was a real race: two concurrent starts both saw "not
-    running", both spawned, and the loser — whose bind failed on the taken port —
-    still overwrote the pidfile with its own pid before dying. The pidfile then
-    named a corpse while the live daemon went untracked, so `stop` reported
-    "nothing running" and the real process could not be killed through the CLI.
-    """
     from scripts import local_secret
 
+    transport = served_transport(transport)
     if transport not in NETWORK_TRANSPORTS:
         return DaemonState(
-            running=False, backend="none", transport=transport, detail=f"unknown transport {transport!r}"
+            running=False,
+            backend="none",
+            transport=transport,
+            detail=f"MCP transport {transport!r} is refused; use http",
         )
-    if resolve_backend() == "none":
+    backend = resolve_backend()
+    if held := local_secret.refusal(configured_port()):
+        return DaemonState(running=False, backend=backend, transport=transport, detail=held)
+    if backend == "none":
         return DaemonState(
-            running=False, backend="none", transport=transport, detail="supervised elsewhere, not started"
+            running=healthy(),
+            backend=backend,
+            transport=transport,
+            detail="supervised externally",
         )
-
     with _lock():
         if restart:
             _stop_unlocked()
-        elif _already_running():
+        elif healthy():
             pid = read_pidfile().get("pid")
             return DaemonState(
                 running=True,
-                backend=resolve_backend(),
+                backend=backend,
                 pid=int(pid) if pid_alive(pid) else None,
                 transport=transport,
-                detail="already running",
+                detail="healthz answers",
             )
-
+        elif _already_running():
+            _stop_unlocked()
         if held := local_secret.refusal(configured_port()):
-            return DaemonState(running=False, backend=resolve_backend(), transport=transport, detail=held)
-        if resolve_backend() == "systemd":
+            return DaemonState(running=False, backend=backend, transport=transport, detail=held)
+        if backend == "systemd":
             return _start_systemd(transport)
         return _start_pidfile(transport, python, cwd)
 
 
 def _start_systemd(transport: str) -> DaemonState:
+    from scripts import local_secret
+
     if not unit_installed():
         return DaemonState(
             running=False,
@@ -623,7 +627,14 @@ def _start_systemd(transport: str) -> DaemonState:
             transport=transport,
             detail=(proc.stderr or proc.stdout or "").strip(),
         )
-    return DaemonState(running=True, backend="systemd", transport=transport, detail=f"{UNIT_NAME} active")
+    deadline = time.monotonic() + PORT_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        if held := local_secret.refusal(configured_port()):
+            return DaemonState(running=False, backend="systemd", transport=transport, detail=held)
+        if healthy():
+            return DaemonState(running=True, backend="systemd", transport=transport, detail=f"{UNIT_NAME} healthy")
+        time.sleep(0.02)
+    return DaemonState(running=False, backend="systemd", transport=transport, detail="healthz did not answer")
 
 
 def _start_pidfile(transport: str, python: str, cwd: str) -> DaemonState:
@@ -647,11 +658,10 @@ def _start_pidfile(transport: str, python: str, cwd: str) -> DaemonState:
         }
     )
 
-    # Liveness is checked before the port, deliberately. An open port is not proof
-    # that OUR child is serving it — a daemon we failed to stop, or another
-    # process, answers identically. Our own pid dying is unambiguous.
     deadline = time.monotonic() + PORT_WAIT_SECONDS
     while time.monotonic() < deadline:
+        if held := local_secret.refusal(port):
+            return DaemonState(running=False, backend="pidfile", pid=pid, transport=transport, detail=held)
         if not pid_alive(pid):
             _clear_pidfile()
             return DaemonState(
@@ -660,18 +670,16 @@ def _start_pidfile(transport: str, python: str, cwd: str) -> DaemonState:
                 transport=transport,
                 detail=f"daemon exited immediately — see {logfile()}",
             )
-        if port_open(host, port, timeout=0.25):
-            held = local_secret.refusal(port)
-            detail = held or f"{host}:{port}"
-            return DaemonState(running=not held, backend="pidfile", pid=pid, transport=transport, detail=detail)
+        if healthy():
+            return DaemonState(running=True, backend="pidfile", pid=pid, transport=transport, detail=f"{host}:{port}")
         time.sleep(0.02)
 
     return DaemonState(
-        running=True,
+        running=False,
         backend="pidfile",
         pid=pid,
         transport=transport,
-        detail=f"started (pid {pid}) but {host}:{port} not answering yet",
+        detail=f"healthz at {host}:{port} did not answer (pid {pid})",
     )
 
 
@@ -680,19 +688,20 @@ def restart(transport: str, python: str, cwd: str) -> DaemonState:
 
 
 def ensure() -> bool:
-    """Start the server when nothing answers on its port. A launch goes on without it: its tools are missing, the
-    session is not. A port held outside this container is not taken as the server's."""
     from scripts import local_secret
 
-    answers = port_open(configured_host(), configured_port())
+    transport = configured_transport()
+    if transport not in NETWORK_TRANSPORTS:
+        print(f"agentihooks MCP_TRANSPORT={transport!r} is refused; use http.", file=sys.stderr)
+        return False
     if held := local_secret.refusal(configured_port()):
         print(f"agentihooks MCP server is down: {held}", file=sys.stderr)
         return False
-    if answers:
+    if healthy():
         return True
     try:
         python = str(tool_deps.command_python() or sys.executable)
-        state = ensure_running(configured_transport(), python, str(ROOT), restart=False)
+        state = ensure_running(transport, python, str(ROOT), restart=False)
     except (OSError, subprocess.SubprocessError) as error:
         print(f"agentihooks MCP server failed to start: {error}", file=sys.stderr)
         return False
@@ -757,7 +766,7 @@ def status() -> DaemonStatus:
             live_port = record.get("port")
             st.live_port = int(live_port) if isinstance(live_port, int) else None
 
-    st.port_open = port_open(host, port, timeout=0.5)
+    st.port_open = healthy()
 
     if transport not in NETWORK_TRANSPORTS:
         st.divergences.append(f"transport {transport!r} is not one the server speaks: {', '.join(NETWORK_TRANSPORTS)}")
@@ -775,7 +784,7 @@ def status() -> DaemonStatus:
 
     shown = _client_file()
     if entry:
-        expected_type = "sse" if transport == "sse" else "http"
+        expected_type = "http"
         if "command" in entry and not entry.get("url"):
             # A stdio entry has no `type` at all in the older shape, so reporting
             # "type None" would send the reader looking for a typo instead of at
@@ -846,6 +855,9 @@ def format_status(st: DaemonStatus) -> str:
 def main(action: str, python: str, cwd: str) -> int:
     """CLI entry. Returns the process exit code."""
     transport = configured_transport()
+
+    if action == "ensure":
+        return 0 if ensure() else 1
 
     if action == "status":
         st = status()

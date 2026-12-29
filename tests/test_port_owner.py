@@ -29,6 +29,8 @@ class _Hear(socketserver.BaseRequestHandler):
         self.request.settimeout(10)
         if (sent := self.request.recv(65536)) and isinstance(self.server, Listener):
             self.server.heard.append(sent)
+            if self.server.healthy:
+                self.request.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
 
 
 class Listener(socketserver.ThreadingTCPServer):
@@ -40,6 +42,7 @@ class Listener(socketserver.ThreadingTCPServer):
     def __init__(self, port: int = 0) -> None:
         super().__init__(("127.0.0.1", port), _Hear)
         self.heard: list[bytes] = []
+        self.healthy = False
         threading.Thread(target=self.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
 
     @property
@@ -226,6 +229,7 @@ def test_a_home_without_a_secret_takes_an_open_port_as_its_running_server(
     taken: Listener, monkeypatch: pytest.MonkeyPatch, start: str
 ) -> None:
     monkeypatch.delenv(VARIABLE)
+    taken.healthy = True
     assert STARTS[start]() is True
     assert account_slots.execute("claude", "a", {"KEEP": "yes"}, lambda child: child) == {"KEEP": "yes"}
 
@@ -236,6 +240,7 @@ def test_a_home_with_a_secret_takes_its_own_listener_as_its_running_server(
     taken: Listener, monkeypatch: pytest.MonkeyPatch, start: str
 ) -> None:
     monkeypatch.setattr(port_owner, "PROC", Path("/proc"))
+    taken.healthy = True
     assert STARTS[start]() is True
     assert account_slots.execute("claude", "a", {"KEEP": "yes"}, lambda child: child) == {"KEEP": "yes"}
 

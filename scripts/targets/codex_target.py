@@ -422,6 +422,12 @@ def _carry_oauth(entry: dict[str, Any], spec: dict[str, Any]) -> None:
 
 def codex_mcp_entry(name: str, spec: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
     """A declared (Claude-shaped) MCP server as its codex entry, or None and why it cannot mount."""
+    if name == "agentihooks" and (spec.get("type") == "sse" or "hooks.mcp" in spec.get("args", [])):
+        spec = {
+            key: value
+            for key, value in spec.items()
+            if key not in {"type", "url", "command", "args", "env", "headers", "headersHelper"}
+        } | _install_module()._build_mcp_config("codex")["mcpServers"][name]
     spec = to_router(spec)
     if drop_if_credentialed(name, spec, "config.toml"):
         return None, "credential-shaped literal in url, command or args"

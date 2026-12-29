@@ -123,4 +123,4 @@ class TestServeSetsFallbackPolicy:
 
         assert resolve_session_id() == ""
         assert not {"CLAUDE_CODE_SESSION_ID", "AGENTIHOOKS_SWARM"} & os.environ.keys()
-        assert runs == [{"transport": transport, "show_banner": False, **network_settings(transport)}]
+        assert runs == [{"transport": "http", "show_banner": False, **network_settings("http")}]

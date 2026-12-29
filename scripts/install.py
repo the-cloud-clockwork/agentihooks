@@ -2595,8 +2595,21 @@ def _state_claim_mcp(names: set[str]) -> None:
 
 
 def _is_legacy_mcp(name: str, config: object) -> bool:
-    """A stdio Serena registered by hand before the router replaced it, or our own server's retired stdio entry."""
-    if not isinstance(config, dict) or config.get("type", "stdio") != "stdio":
+    if not isinstance(config, dict):
+        return False
+    if name == MCP_SERVER_NAME and config.get("type") == "sse":
+        from urllib.parse import urlsplit
+
+        try:
+            url = urlsplit(str(config.get("url", "")))
+        except ValueError:
+            return False
+        return (
+            url.scheme in ("http", "https")
+            and url.hostname in {"localhost", "127.0.0.1", "::1", os.environ.get("MCP_HOST", "localhost")}
+            and url.path.rstrip("/") == os.environ.get("MCP_SSE_PATH", "/sse").rstrip("/")
+        )
+    if config.get("type", "stdio") != "stdio":
         return False
     args = config.get("args") or []
     if name == MCP_SERVER_NAME:
@@ -2682,7 +2695,7 @@ def _remove_mcp_from_user_scope(servers: dict) -> None:
         _cprint(f"  [--] Not found (already removed?)  : {', '.join(missing)}")
 
 
-VALID_MCP_TRANSPORTS = ("sse", "streamable-http")
+VALID_MCP_TRANSPORTS = ("http",)
 
 
 def _resolve_installer_mcp_transport() -> str:
@@ -2769,41 +2782,32 @@ def _resolve_server_python() -> Path:
 
 
 def _build_mcp_config(target: str = "claude") -> dict:
-    """The agentihooks MCP entry of a harness: the url of this machine's server and the headers that say who calls.
-
-    The server's own ``~/.agentihooks/.env`` decides its category set for every client pointing at it.
-    """
     from hooks.mcp._session import registration_headers
 
     transport = _resolve_installer_mcp_transport()
     if transport not in VALID_MCP_TRANSPORTS:
-        print(
-            f"ERROR: unknown transport {transport!r} (from AGENTIHOOKS_MCP_TRANSPORT "
-            "or ~/.agentihooks/.env MCP_TRANSPORT).\n"
-            "Valid values: sse, streamable-http.",
-            file=sys.stderr,
-        )
+        print(f"ERROR: MCP transport {transport!r} is refused; use http.", file=sys.stderr)
         sys.exit(1)
-
     host = os.environ.get("MCP_HOST", "localhost")
     try:
         port = int(os.environ.get("MCP_PORT", "8642"))
     except ValueError:
         print("ERROR: MCP_PORT is not an integer.", file=sys.stderr)
         sys.exit(1)
-
-    if transport == "sse":
-        path = os.environ.get("MCP_SSE_PATH", "/sse")
-        client_type = "sse"
-    else:
-        path = os.environ.get("MCP_STREAMABLE_HTTP_PATH", "/mcp")
-        client_type = "http"
     scheme = os.environ.get("MCP_SCHEME", "http").strip().lower()
     if scheme not in ("http", "https"):
         print(f"ERROR: MCP_SCHEME must be http or https, got {scheme!r}.", file=sys.stderr)
         sys.exit(1)
+    path = os.environ.get("MCP_STREAMABLE_HTTP_PATH", "/mcp")
+    entry = {
+        "type": "http",
+        "url": f"{scheme}://{host}:{port}{path}",
+        "headers": registration_headers(target),
+    }
+    if target == "claude":
+        import shlex
 
-    entry = {"type": client_type, "url": f"{scheme}://{host}:{port}{path}", "headers": registration_headers(target)}
+        entry["headersHelper"] = f"{shlex.quote(sys.executable)} -m hooks.mcp --headers"
     return {"mcpServers": {MCP_SERVER_NAME: entry}}
 
 
@@ -2828,10 +2832,8 @@ def _ensure_mcp_daemon(transport: str) -> None:
     that reports the launch, code, packages and settings of the disk keeps running; any other is restarted."""
     mcp_daemon = _mcp_daemon_module()
     launch = (transport, str(_resolve_server_python()), str(AGENTIHOOKS_ROOT))
-    if mcp_daemon.serves_current(*launch):
-        _cprint("  [OK] Daemon already runs the current code, packages and settings; not restarted")
-        return
-    state = mcp_daemon.ensure_running(*launch, restart=True)
+    current = mcp_daemon.serves_current(*launch)
+    state = mcp_daemon.ensure_running(*launch, restart=not current)
     if state.running:
         pid = f", pid {state.pid}" if state.pid else ""
         _cprint(f"  [OK] Daemon running ({state.backend}, {transport}{pid}) — {state.detail}")
@@ -2839,8 +2841,9 @@ def _ensure_mcp_daemon(transport: str) -> None:
     if state.backend == "none":
         _cprint(f"  [--] MCP daemon: {state.detail}")
         return
-    _cprint(f"  [WARN] Daemon did not start ({state.backend}): {state.detail}")
-    _cprint("         Retry with: agentihooks mcp start")
+    _cprint(f"  [ERROR] Daemon did not start ({state.backend}): {state.detail}")
+    _cprint("          Retry with: agentihooks mcp start")
+    raise SystemExit(1)
 
 
 def _systemd_user_unit_path() -> Path:
