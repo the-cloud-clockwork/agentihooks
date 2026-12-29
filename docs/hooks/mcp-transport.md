@@ -30,7 +30,7 @@ edit drives the `~/.claude.json` entry, the systemd unit, and the running proces
 together.
 
 **HTTP is the only transport.** The canonical value is `http`; `sse`,
-`streamable-http` and `streamable_http` settings are aliases for HTTP. A stored
+`streamable-http` and `streamable_http` settings are warned aliases for HTTP. A stored
 `stdio` is refused with a message naming HTTP. Init and rendered homes migrate
 legacy built-in SSE and command registrations to HTTP. An unrelated
 operator-owned command under the same name is preserved.
@@ -73,7 +73,7 @@ hooks.
 
 ### Which transport
 
-Use `http`. Legacy SSE and streamable HTTP settings normalize to HTTP; they
+Use `http`. Legacy SSE and streamable HTTP settings warn and resolve to HTTP; they
 use `MCP_STREAMABLE_HTTP_PATH`, never the old SSE endpoint.
 
 Note the naming mismatch, which is easy to get wrong: the SDK calls it
