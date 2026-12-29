@@ -1,0 +1,11 @@
+{
+  "id": "doctrine-index-line-carries-the-whole-title",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t7-1",
+  "behaviour": "The start of a profile with disclosure names its documents on demand in an index, one line for each. A line whose document is not a skill carries the whole title of the document on one line, so the agent picks the document from its title and not from its id alone; cut at 16 characters every line read like CI-MANIFESTO#4, package: 4. PR. A skill's line keeps the cut, because a skill's description runs to 477 characters and the skills an agent may start are listed by name beside the index. Whole titles cost 3,138 to 3,496 characters at the start of the fleet's profiles, 3,298 for the 87 documents of anton, counted from the rendered homes of 29 December 2026.",
+  "seam": "scripts.profiles.doctrine.index_text for a document and for a skill, and the CLAUDE.md of a home rendered for a profile with disclosure against scripts.profiles.doctrine.record of that home",
+  "semgrep_rule": "feature-doctrine-index-line-carries-the-whole-title",
+  "tests": [
+    "tests/profiles/test_disclosure.py::test_an_index_line_carries_the_whole_title_of_its_document_and_a_skill_line_stays_cut"
+  ]
+}

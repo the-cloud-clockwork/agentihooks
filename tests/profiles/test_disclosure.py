@@ -139,6 +139,30 @@ def test_the_index_says_when_a_document_is_read_between_the_read_line_and_the_fi
     assert WHEN_TO_READ in doctrine.index(disclosed)
 
 
+@pytest.mark.feature("doctrine-index-line-carries-the-whole-title")
+def test_an_index_line_carries_the_whole_title_of_its_document_and_a_skill_line_stays_cut(
+    disclosed: Path, tmp_path: Path
+) -> None:
+    from scripts.profiles import doctrine
+
+    title = "package: 3. Branch Model — the Integration Branch Integrates, the Release Branch Releases"
+    rows = [
+        ("CI-MANIFESTO#3", title.replace(", ", ",\n  ")),
+        ("rule/delivery-tiers", title),
+        ("skill/dev-cycle", title),
+    ]
+    lines = doctrine.index_text(rows, tmp_path).splitlines()
+    assert f"- CI-MANIFESTO#3 — {title}" in lines
+    assert f"- rule/delivery-tiers — {title}" in lines
+    assert "- skill/dev-cycle — package: 3.…" in lines
+    persona = (disclosed / "CLAUDE.md").read_text().splitlines()
+    demand = [row for row in doctrine.record(disclosed)["docs"] if row["place"] == "demand"]
+    documents = [row for row in demand if not row["id"].startswith("skill/")]
+    assert documents
+    for row in documents:
+        assert f"- {row['id']} — {' '.join(row['description'].split()) or row['id']}" in persona
+
+
 @pytest.mark.feature("profile-disclosure-start-persona")
 def test_every_on_demand_doc_reads_back_byte_equal_to_its_source(
     disclosed: Path, doctrine_world: dict[str, Path]
