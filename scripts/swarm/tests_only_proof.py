@@ -196,12 +196,16 @@ def _landed_change(
     return set(answer["tests"]), placed
 
 
-def _affected(repo: str, changed: set[str], run: dict[str, Any]) -> set[str] | None:
-    tests = {path for path in changed if PurePosixPath(path).name.startswith("test_") and path.endswith(".py")}
-    support = changed - tests
+def _affected(repo: str, changed: set[str], run: dict[str, Any], deadline: Deadline) -> dict[str, set[str]] | None:
+    tests = {path: {path} for path in changed if PurePosixPath(path).name.startswith("test_") and path.endswith(".py")}
+    support = changed - tests.keys()
     if not support:
         return tests
-    found = ci_test_plan.find_record(repo, run["created_at"])
+
+    def ended(step: str) -> None:
+        deadline.live()
+
+    found = ci_test_plan.find_record(repo, run["created_at"], lambda commit: None, lambda commit: True, ended)
     if found is None:
         return None
     _, manifest = found
@@ -214,7 +218,7 @@ def _affected(repo: str, changed: set[str], run: dict[str, Any]) -> set[str] | N
         }
         if not consumers:
             return None
-        tests.update(consumers)
+        tests[path] = consumers
     return tests
 
 
@@ -222,7 +226,7 @@ def _selected(path: str, selected: str) -> bool:
     return "::" not in selected and (path == selected or path.startswith(f"{selected.rstrip('/')}/"))
 
 
-def _log(repo: str, job: int) -> str:
+def _log(repo: str, job: int, deadline: Deadline) -> str:
     path = f"repos/{repo}/actions/jobs/{job}/logs"
 
     def fetch() -> str:
@@ -233,45 +237,59 @@ def _log(repo: str, job: int) -> str:
                 capture_output=True,
                 text=True,
                 check=True,
-                timeout=60,
+                timeout=deadline.child(30).live(),
             ).stdout
         )
 
+    deadline.live()
     return github_reads.job_log(path, fetch)
 
 
-def _executed(repo: str, run: dict[str, Any], tests: set[str], read: Callable[[str], Any]) -> bool:
+def _executed(
+    repo: str,
+    run: dict[str, Any],
+    tests: dict[str, set[str]],
+    read: Callable[[str], Any],
+    deadline: Deadline,
+    missing: set[str],
+) -> bool:
     root = f"repos/{repo}/actions"
     artifacts = _pages(f"{root}/runs/{run['id']}/artifacts", "artifacts", read)
     jobs = _pages(f"{root}/runs/{run['id']}/attempts/{run['run_attempt']}/jobs", "jobs", read)
+    candidates = {test for consumers in tests.values() for test in consumers}
+    selected: set[str] = set()
     covered: set[str] = set()
+    rejected: set[str] = set()
     for artifact in artifacts:
+        deadline.live()
         found = ARTIFACT.fullmatch(artifact["name"])
         if not found or artifact.get("expired") or int(found[2]) != run["run_attempt"]:
             continue
         leg = int(found[1])
-        content = merge_queue.READER.download(f"{root}/artifacts/{artifact['id']}/zip", deadline=Deadline.after(60))
+        content = merge_queue.READER.download(f"{root}/artifacts/{artifact['id']}/zip", deadline=deadline.child(30))
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             record = json.loads(archive.read(f"focused-leg-{leg}.json"))
         if record["attempt"] != run["run_attempt"] or record["leg"] != leg or not record["items"]:
             continue
+        chosen = {path for path in candidates if any(_selected(path, entry) for entry in record["paths"])}
+        selected.update(chosen)
         counts = record["counts"]
         if not counts.get("passed") or counts.get("failed") or counts.get("error") or counts.get("errors"):
             continue
-        selected = {path for path in tests if any(_selected(path, entry) for entry in record["paths"])}
-        if not selected:
+        if not chosen:
             continue
         for job in jobs:
             matching = job["name"].endswith(f"tests leg {leg}") or leg == 1 and job["name"].startswith("tests-one /")
             if job["conclusion"] != "success" or not matching:
                 continue
-            outcomes = OUTCOME.findall(ANSI.sub("", _log(repo, job["id"])))
-            passed = {path for outcome, path in outcomes if outcome == "PASSED"}
-            skipped = {path for outcome, path in outcomes if outcome != "PASSED"}
-            covered.update(selected.intersection(passed).difference(skipped))
-        if tests <= covered:
-            return True
-    return False
+            outcomes = OUTCOME.findall(ANSI.sub("", _log(repo, job["id"], deadline)))
+            covered.update(chosen.intersection(path for outcome, path in outcomes if outcome == "PASSED"))
+            rejected.update(path for outcome, path in outcomes if outcome != "PASSED")
+    covered.difference_update(rejected)
+    for path, consumers in tests.items():
+        required = consumers if path in consumers else consumers.intersection(selected)
+        missing.update(required - covered if required else {path})
+    return not missing
 
 
 def _holds(repo: str, sha: str, run: dict[str, Any], read: Callable[[str], Any]) -> bool:
@@ -399,7 +417,7 @@ def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | Held | No
     if link is None:
         return None
     repo, sha = link.groups()
-    left: set[str] = set()
+    pending: set[str] = set()
     try:
         landed = _landed_change(task, repo, sha, read)
         if isinstance(landed, Held):
@@ -410,10 +428,25 @@ def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | Held | No
             return _needs_run(task, sorted(left))
         if not tests and not left:
             return ""
-        for run in _green_runs(repo, sha, read):
-            affected = _affected(repo, tests | left, run)
-            if affected is not None and (not affected or _executed(repo, run, affected, read)):
+        pending = tests | left
+        deadline = Deadline.after(90)
+
+        def bounded(path: str) -> Any:
+            deadline.live()
+            return read(path)
+
+        for index, run in enumerate(_green_runs(repo, sha, bounded)):
+            if index == 4:
+                break
+            affected = _affected(repo, tests | left, run, deadline)
+            if affected is None:
+                continue
+            missing: set[str] = set()
+            if not affected or _executed(repo, run, affected, bounded, deadline, missing):
                 return ""
+            if len(missing) <= len(pending):
+                pending = missing
     except UNREADABLE:
-        return None
-    return _needs_run(task, [*(["its changed tests"] if tests else []), *sorted(left)])
+        if not pending:
+            return None
+    return _needs_run(task, sorted(pending))
