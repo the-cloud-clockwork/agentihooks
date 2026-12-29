@@ -109,14 +109,18 @@ def claim(
     machine: str,
     slug: str,
     task: str,
-    name: str,
+    name: str | seat_priority.Request,
     local_max: int,
     cache: PassCache | None = None,
-    **ordering: seat_priority.Request,
 ) -> int:
     from scripts.storage.errors import Changed
 
-    request = ordering.get("request") or seat_priority.recorded(store.redis, f"{slug}/{name}", machine)
+    request = (
+        name
+        if isinstance(name, seat_priority.Request)
+        else seat_priority.recorded(store.redis, f"{slug}/{name}", machine)
+    )
+    name = request.name
     while True:
         with store.redis.pipeline() as pipe:
             try:
