@@ -1,17 +1,16 @@
 """A worker whose wait cannot end soon hands its task over and frees its place; a successor starts when the wait ends.
 
 A wait for a time more than thirty minutes away, on another task, or a bare wait of more than thirty minutes is long
-from its start. Any other wait is long once it passes one hour, counted over waits declared again on the same thing.
-The long-wait gate picks the mode in the swarm config: observe, the default, logs each long wait once and touches
-nothing else. enforce hangs the agent's task on a waiting task in the slave lane, which no worker claims, and asks the
-agent to park with its handoff. The agent keeps its place until that document arrives. The waiting task is closed when
-the wait ends, in every mode, so no parked task stays held.
+from its start. Any other wait is long once it passes one hour, counted over waits declared again on the same thing,
+but a wait on checks or a lab check never is. The long-wait gate picks the mode in the swarm config: enforce, the
+default, hangs the agent's task on a waiting task in the slave lane, which no worker claims, and asks the agent to park
+with its handoff. The agent keeps its place until that document arrives. observe logs each long wait once and touches
+nothing else. The waiting task is closed when the wait ends, in every mode, so no parked task stays held.
 """
 
 import json
 import sys
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from typing import Any
 
 from scripts.gates import Who, modes, quiet
@@ -26,14 +25,16 @@ GAP_MS = 10 * MINUTE_MS
 OPEN = "long-waits"
 SEEN = "long-waits-seen"
 LOGGED = "long-waits-logged"
+KEPT = ("checks", "lab")
 LANE = "slave"
 SENDER = "swarm"
 CLOSABLE = ("open", "claimed", "blocked")
 NOT_DUPLICATE = "each long wait holds its own parked task"
 TEXT = (
     "Your wait on task {task} is long: {reason}. The swarm hung the task on the waiting task {waiting}, which it closes "
-    "when the wait ends, and a successor then starts from your document. Commit and push your branch, write a Handoff "
-    "v2 with the handoff skill, run agentihooks swarm {slug} park <doc> and stop. When park refuses because the task "
+    "when the wait ends, and a successor then starts from your document. If the task has other work you can do meanwhile, "
+    "do that work first. Once only the wait is left, commit and push your branch, write a Handoff v2 with the handoff "
+    "skill, run agentihooks swarm {slug} park <doc> and stop. When park refuses because the task "
     "records no branch, run agentihooks swarm {slug} handoff <doc> --reason exit instead. You keep your place until "
     "the document arrives. When the wait already ended, go on with the task and close this message with agentihooks "
     "msg close and its id, done."
@@ -43,7 +44,7 @@ TEXT = (
 @dataclass(frozen=True)
 class LongWaitGate:
     name: str = "long-wait"
-    default_mode: str = "observe"
+    default_mode: str = "enforce"
 
 
 GATE = LongWaitGate()
@@ -93,6 +94,8 @@ def since(history: list[dict[str, Any]], held: dict[str, Any]) -> int:
 def why(held: dict[str, Any], start: int, now_ms: int) -> str:
     """Why the wait ``held``, begun at ``start``, frees its agent's place, or '' while the agent keeps it."""
     kind, target = _thing(held)
+    if kind in KEPT:
+        return ""
     if kind == "task":
         return f"it waits on task {target}"
     if kind == "time" and (waits.time_ms(target) or 0) - held["at"] > START_MS:
@@ -208,7 +211,7 @@ def _hand_over(work: Pass, agent: AgentRecord, wait: dict[str, Any], reason: str
     _save(work, agent.task, record)
     row = rows[agent.task]
     if waiting not in rows:
-        work.ledger.add_task(work.slug, _waiting_task(row, waiting, reason, work.now_ms), SENDER)
+        work.ledger.add_task(work.slug, _waiting_task(row, waiting, reason), SENDER)
     depends: list[str] = (work.ledger.task(work.slug, agent.task) or row).get("depends_on") or []
     live = work.ledger.update_task(
         work.slug,
@@ -242,11 +245,10 @@ def _save(work: Pass, task: str, record: dict[str, Any]) -> None:
     work.store.redis.hset(work.key(OPEN), task, json.dumps(record))
 
 
-def _waiting_task(row: dict[str, Any], waiting: str, reason: str, now_ms: int) -> dict[str, Any]:
-    at = datetime.fromtimestamp(now_ms / 1000, timezone.utc).strftime("%H:%M UTC on %d %B")
+def _waiting_task(row: dict[str, Any], waiting: str, reason: str) -> dict[str, Any]:
     return {
         "task": waiting,
-        "title": f"Holds a parked task until its wait ends, begun {at}",
+        "title": "Holds a parked task until its wait ends",
         "lane": LANE,
         "kind": "ops",
         "phase": row.get("phase", ""),

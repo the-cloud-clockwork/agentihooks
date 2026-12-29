@@ -2094,15 +2094,18 @@ An agent that only waits holds a place another task could use. The tick step `lo
 | On a time more than 30 minutes away | At once |
 | On another task | At once |
 | A bare wait of more than 30 minutes | At once |
+| On checks or a lab check | Never |
 | Any other wait, and bare waits declared again and again | Once it passed one hour, counted over waits on the same thing with at most 10 minutes between them |
 
-The `long-wait` gate sets what follows. It is log only by default: each long wait writes one `observe` row to the gate log of the machine that ran the tick, and the same row stays in the swarm's store (`long-waits-logged`) for 7 days. The rows of one pass are stored in one write; when the store refuses it, the next pass logs those waits again. Nothing else changes.
-
-When the gate enforces, the swarm:
+The `long-wait` gate sets what follows. It enforces by default, and the swarm:
 
 1. adds a waiting task in the slave lane, which no worker claims, and hangs the agent's task on it;
-2. asks the agent once, by inbox, to push its branch and run `park` with its handoff, or `handoff --reason exit` when the task records no branch. The agent keeps its place until that document arrives;
+2. asks the agent once, by inbox, to finish any other work the task has, then to push its branch and run `park` with its handoff, or `handoff --reason exit` when the task records no branch. The agent keeps its place until that document arrives;
 3. closes the waiting task when the wait ends, so a successor starts from the document. An agent that never handed off goes on with its task.
+
+In log only mode each long wait writes one `observe` row to the gate log of the machine that ran the tick instead, and the same row stays in the swarm's store (`long-waits-logged`) for 7 days. The rows of one pass are stored in one write; when the store refuses it, the next pass logs those waits again. Nothing else changes.
+
+The gate was turned on after one day of that log, 28 December 11:00 to 29 December 11:00 UTC, was compared with what the agents did: 164 marked waits, none on checks. The 114 with an exact record held their places about 102 hours past the mark; 34 of those agents wrote on the ledger after it, which nothing before the mark foretold, so the ask lets the agent finish other work first.
 
 ## Blocking with unpushed commits
 
