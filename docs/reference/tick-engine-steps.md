@@ -159,8 +159,9 @@ idle retirement window, or, while no pass ever completed, within that window of
 the wait's declaration. A pass records the time it ran, its `now_ms`, only once
 it completes, as epoch milliseconds, under the swarm key `waits:ended`
 (`scripts.swarm.waits.mark_ended` and `ended_at`). The step end is
-written when the step's record is journalled, as epoch seconds, into the hash
-`tick:step-ran` under the swarm's Redis key prefix, one field per step name
+written as soon as the run ends, not when its lane is journalled, since a slow
+lane can end after the next pass started. It is stored as epoch seconds in the
+hash `tick:step-ran` under the swarm's Redis key prefix, one field per step name
 (`scripts.swarm.timing.step_ended` and `step_ends`).
 
 | Outcome of the run | Records an end | Next pass |

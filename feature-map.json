@@ -5145,6 +5145,7 @@
         "tests/tick/test_intervals.py::test_a_skipped_step_in_a_parallel_pass_ends_for_its_dependents",
         "tests/tick/test_intervals.py::test_a_handed_off_slow_lane_step_in_a_parallel_pass_rests_inside_its_interval",
         "tests/tick/test_intervals.py::test_a_failed_run_records_its_end_and_a_late_run_does_not",
+        "tests/tick/test_intervals.py::test_a_run_stores_its_end_while_the_rest_of_its_lane_still_runs",
         "tests/tick/test_intervals.py::test_nothing_rests_without_a_recording_store",
         "tests/tick/test_intervals.py::test_a_step_never_recorded_is_due",
         "tests/tick/test_intervals.py::test_nothing_rests_with_a_swarm_but_no_store",

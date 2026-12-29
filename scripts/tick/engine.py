@@ -461,7 +461,16 @@ def _sequential(step: Step, ctx: Context, apply: Appliers, rest: frozenset[str])
     offset = _offset()
     if step.name in rest:
         return _journal(step, _rested(step), offset)
-    return _journal(step, _applied(run_step(step, ctx), apply), offset)
+    return _journal(step, _ran(step, _applied(run_step(step, ctx), apply)), offset)
+
+
+def _ran(step: Step, record: StepRecord) -> StepRecord:
+    """Store the end of an ok or failed run in ``tick:step-ran`` as soon as the run ends, for a recording pass, and
+    return the record. The rest of its lane may end after the next pass started, which would find no end to rest on."""
+    store, slug = timing.STORE.get(), timing.SWARM.get()
+    if store is not None and slug is not None and timing.PASS.get() is not None and record.outcome in (OK, FAILED):
+        timing.step_ended(store, slug, step.name, time.time())
+    return record
 
 
 def _rested(step: Step) -> StepRecord:
@@ -506,7 +515,6 @@ def _journal(step: Step, record: StepRecord, offset: float | None) -> StepRecord
     its run began, the ready offset when it never ran. A step on the critical chain moves the pass record's
     ``critical_end_s`` to its start offset plus its wall time when that is later. An
     abandoned step that started counts every write domain it declares as dropped, since its result never applies.
-    An ok or failed run of any step also stores its end time in ``tick:step-ran``.
     """
     store, slug, current = timing.STORE.get(), timing.SWARM.get(), timing.PASS.get()
     if store is None or slug is None or current is None:
@@ -536,8 +544,6 @@ def _journal(step: Step, record: StepRecord, offset: float | None) -> StepRecord
     if step.name in WATCHED and (reason := _left_out(record)):
         line = {"event": LEFT_OUT_EVENT, "slug": slug, "pass_id": current["pass_id"], "step": step.name}
         print(json.dumps({**line, "reason": reason, "lane": step.lane, "ready_s": offset}), file=sys.stderr, flush=True)
-    if record.outcome in (OK, FAILED):
-        timing.step_ended(store, slug, step.name, time.time())
     if start is not None and _critical(step):
         current["critical_end_s"] = max(current.get("critical_end_s", 0.0), start + record.wall_s)
     timing.append_record(store, slug, "tick:records", row)
@@ -706,7 +712,7 @@ def _expire(
     dropped, cut = lost
     for future in [future for future in running if future.done()]:
         step, _, _ = running.pop(future)
-        records[step.name] = _ended(found, _applied(future.result(), apply))
+        records[step.name] = _ended(found, _ran(step, _applied(future.result(), apply)))
         record = records[step.name]
         dropped.update({step.name} if record.skipped or record.abandoned else ())
         cut.update({step.name} if record.cut else ())

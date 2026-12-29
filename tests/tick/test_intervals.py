@@ -3,6 +3,7 @@
 import json
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from threading import Event
 from typing import Any
 
 import pytest
@@ -178,10 +179,36 @@ def test_a_failed_run_records_its_end_and_a_late_run_does_not(recording: Any) ->
             (engine.StepRecord("late", 9.0, 5.0), False),
             (engine.StepRecord("held", 0.0, 5.0, held=True), False),
         ):
-            engine._journal(Counted(record.name, budgets.WIDE_S), record, 0.0)
+            engine._ran(Counted(record.name, budgets.WIDE_S), record)
             assert (record.name in store.redis.hgetall(store.key("sw", timing.STEP_RAN))) is kept
     finally:
         timing.PASS.reset(token)
+
+
+@pytest.mark.feature("swarm-tick-step-isolation")
+@pytest.mark.parametrize("lane", [Lane("tick"), engine.SLOW])
+def test_a_run_stores_its_end_while_the_rest_of_its_lane_still_runs(
+    recording: Any, lane: Lane, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.tick import pool
+
+    stored = Event()
+    seen: list[bool] = []
+
+    class Long(Counted):
+        def run(self, ctx: Context) -> Result:
+            seen.append(stored.wait(10))
+            return Result()
+
+    monkeypatch.setattr(timing, "step_ended", lambda _store, _slug, name, _at: stored.set() if name == "wide" else None)
+    steps = (Counted("wide", budgets.WIDE_S, lane=lane), Long("long", budgets.CRITICAL_S, lane=lane, budget_s=20.0))
+    token = timing.PASS.set({"pass_id": "p0", "start_ms": BASE_S * 1000})
+    try:
+        with pool.running(workers=2, critical_s=30.0, slow_s=30.0):
+            engine.run_group("place", Context(View(), Deadline.after(60.0)), steps)
+    finally:
+        timing.PASS.reset(token)
+    assert seen == [True]
 
 
 @pytest.mark.feature("swarm-tick-step-isolation")

@@ -173,7 +173,7 @@ def _held_waits_end(store: Store, monkeypatch: pytest.MonkeyPatch) -> Callable[[
         try:
             with monkeypatch.context() as clock, timing.tick("rig", store):
                 clock.setattr(engine.time, "time", lambda: now / 1000)
-                engine._journal(step, engine.StepRecord(WAITS_END, 1.0, step.budget_s), 0.0)
+                engine._journal(step, engine._ran(step, engine.StepRecord(WAITS_END, 1.0, step.budget_s)), 0.0)
         finally:
             timing.PASS.reset(token)
 
