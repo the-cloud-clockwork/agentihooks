@@ -114,3 +114,24 @@ def test_dead_and_stop_streams_still_refuse_a_different_age(url: str, resource: 
         assert bus._loop.run(bus._js.stream_info(name)).config == before.config
     finally:
         bus.close()
+
+
+@pytest.mark.feature("handled-streams-open-any-age")
+def test_the_fresh_check_is_registered_and_rejects_lost_age_preservation(monkeypatch: pytest.MonkeyPatch) -> None:
+    from typing import Any
+
+    from nats.js.api import StreamInfo
+
+    from scripts.feature_checks import event_stream_age
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["event-stream-age"] is event_stream_age.opened_unchanged
+    assert event_stream_age.opened_unchanged()
+    create_stream = nats_replicas.create
+
+    async def lost_age(*args: Any, **kwargs: Any) -> StreamInfo:
+        kwargs["keep_age"] = False
+        return await create_stream(*args, **kwargs)
+
+    monkeypatch.setattr(nats_replicas, "create", lost_age)
+    assert not event_stream_age.opened_unchanged()
