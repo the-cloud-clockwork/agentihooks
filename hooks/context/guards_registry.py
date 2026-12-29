@@ -16,6 +16,7 @@ GUARDS = frozenset(
         "branch_guard",
         "controls_toggle",
         "credential_guard",
+        "doctrine_write_guard",
         "kubectl_mutation_guard",
         "local_test_guard",
         "master_coding",
