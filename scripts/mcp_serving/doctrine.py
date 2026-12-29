@@ -52,7 +52,9 @@ def entries(home: Home) -> tuple[Entry, ...]:
 @lru_cache(maxsize=HOMES_KEPT)
 def catalogue(root: Path, _revision: str) -> tuple[Entry, ...]:
     home = LIBRARY.home(root)
-    texts = store.texts(root)
+    from hooks.mcp._library import texts as home_texts
+
+    texts = home_texts(root)
     found: dict[str, Entry] = {}
     for document in home.documents.values():
         prefix = short_name(document.group)
@@ -106,7 +108,9 @@ def resolve(home: Home, id: str) -> Entry:
         return found
     record = store.record(home.root)
     known = {value for row in rows for value in (row.source, row.id)}
-    selected = store.resolve(wanted, known, store.aliases_of(record))
+    selected = store.resolve(
+        wanted, known, home.source_aliases if home.source_aliases is not None else store.aliases_of(record)
+    )
     return next(row for row in rows if selected in (row.id, row.source))
 
 
@@ -116,7 +120,9 @@ def render(home: Home, id: str, format: str = "md", depth: int = 1) -> tuple[str
     if depth < 0:
         raise ValueError("depth must be nonnegative")
     row = resolve(home, id)
-    text = store.read(home.root, row.source.partition("#")[0] if row.section else row.source)
+    from hooks.mcp._library import read
+
+    text = read(home.root, row.source.partition("#")[0] if row.section else row.source)
     if row.section:
         try:
             text = slicer.slice(text, row.section, depth)
@@ -143,11 +149,32 @@ def resource_id(home: Home, uri: str) -> str:
 
 
 def lookup(home: Home, query: str, limit: int) -> list[dict[str, str | float]]:
+    from hooks.doctrine.schema import Doctrine, Section
+    from hooks.doctrine.search import scored
     from scripts.profiles import doctrine_check
 
+    if home.source_texts is None:
+        ranked = doctrine_check.scored(home.root, query, limit)
+    else:
+        sections = {
+            key: Section(
+                document.digest,
+                (),
+                (),
+                {},
+                id=key,
+                title=f"{key} {document.description} " * doctrine_check.TITLE_WEIGHT,
+                text=home.source_texts[key],
+            )
+            for key, document in home.documents.items()
+        }
+        ranked = [
+            (key, home.documents[key].description, score)
+            for key, _, score in scored(Doctrine(sections=sections), query, (), max(limit, 1))
+        ]
     return [
         {**resolve(home, id).row(), "id": id, "description": description, "score": round(score, 4)}
-        for id, description, score in doctrine_check.scored(home.root, query, limit)
+        for id, description, score in ranked
     ]
 
 
