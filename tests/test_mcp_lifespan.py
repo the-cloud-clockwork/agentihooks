@@ -262,4 +262,3 @@ async def test_sidecar_edit_exposes_a_new_uri_and_notifies_on_the_next_request(
         await untouched.list_resources()
         assert not unrelated.methods
         assert (home / store.DIR / store.INDEX).read_bytes() == rendered
-
