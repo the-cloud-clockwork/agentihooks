@@ -15,17 +15,22 @@ rules:
               - pattern-inside: |
                   def format_selection(...):
                       ...
-              - pattern: parts = $PARTS
+              - pattern-either:
+                  - pattern: parts = $PARTS
+                  - pattern: "parts: $TYPE = $PARTS"
               - metavariable-regex:
                   metavariable: $PARTS
                   regex: (?s)^(?!.*f"account=\{.*f"7d_left=\{).*$
           - patterns:
-              - pattern: RESTARTING = $TEXT
+              - pattern-either:
+                  - pattern: RESTARTING = $TEXT
+                  - pattern: "RESTARTING: $TYPE = $TEXT"
               - metavariable-regex:
                   metavariable: $TEXT
                   regex: (?s)^(?!.*did not run. the code of the agentihooks server changed.*the server restarts now).*$
+                  constant-propagation: true
     paths:
       include:
         - /scripts/claude_quota_balancer.py
         - /scripts/mcp_serving/restart.py
-        - '*.test.py'
+        - evaluation-reads-launch-line-and-restart-notice.test.py
