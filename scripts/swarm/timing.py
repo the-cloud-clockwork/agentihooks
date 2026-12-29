@@ -392,7 +392,7 @@ def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
             current["failed_steps"].append(name)
         if (store := STORE.get()) is not None:
             rows = nested.close()
-            if report or around is None or not around.keep(slug, [*rows, record]):
+            if around is None or not around.keep(slug, [*rows, record]):
                 append_step(store, slug, record, rows)
         tick_stop.progressed()
 
