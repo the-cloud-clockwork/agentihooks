@@ -2,11 +2,9 @@
 the stand-in GitOps repository become the cluster's state, and every ExternalSecret becomes its Secret."""
 
 import base64
-import io
 import json
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
 from pathlib import Path
@@ -17,6 +15,12 @@ import yaml
 CHART = "deploy/helm/agentihooks-swarm"
 WORKSTATION = ("-n", "workstation", "workstation")
 POLL_S = 2
+LIFE_S = 1800
+FILES = """import json
+from pathlib import Path
+repo = Path.home() / "gitops/repo"
+print(json.dumps({str(one.relative_to(repo)): one.read_text() for one in repo.rglob("k8s/**/*") if one.is_file()}))
+"""
 
 
 def note(text: str) -> None:
@@ -103,36 +107,28 @@ class Cluster:
 
 def repository(folder: Path) -> bool:
     """Copy the stand-in repository out of the workstation, false while it has none."""
-    archive = [
-        "kubectl",
-        "exec",
-        *WORKSTATION,
-        "--",
-        "bash",
-        "-c",
-        "cd gitops/repo 2>/dev/null && tar -cf - k8s || true",
-    ]
-    packed = call(archive)
-    if not packed:
-        return False
-    with tarfile.open(fileobj=io.BytesIO(packed)) as held:
-        held.extractall(folder, filter="data")
-    return True
+    held = json.loads(call(["kubectl", "exec", *WORKSTATION, "--", "python3", "-c", FILES]))
+    for name, text in held.items():
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    return bool(held)
 
 
 def main() -> int:
-    """Sync until the proof ends this process."""
-    cluster, told = Cluster(), ""
-    while True:
+    """Sync until the proof ends this process, at most as long as its job may run."""
+    cluster, told, ends = Cluster(), "", time.monotonic() + LIFE_S
+    while time.monotonic() < ends:
         try:
             with tempfile.TemporaryDirectory() as folder:
                 if repository(Path(folder)):
                     cluster.sync_applications(Path(folder))
             cluster.sync_secrets()
-        except (RuntimeError, KeyError, ValueError, OSError, tarfile.TarError) as error:
+        except (RuntimeError, KeyError, ValueError, OSError) as error:
             if told != (told := f"{type(error).__name__}: {error}"):
                 note(f"stand in waits: {told}")
         time.sleep(POLL_S)
+    return 1
 
 
 if __name__ == "__main__":

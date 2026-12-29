@@ -75,11 +75,17 @@ spec:
     name: ${name}
   data:
   - secretKey: credential
-    remoteRef: {key: ${record}, property: credential}
+    remoteRef:
+      key: ${record}
+      property: credential
   - secretKey: authorized_keys
-    remoteRef: {key: ${record}, property: ssh_authorized_keys}
+    remoteRef:
+      key: ${record}
+      property: ssh_authorized_keys
   - secretKey: host_key
-    remoteRef: {key: ${record}, property: ssh_host_key}
+    remoteRef:
+      key: ${record}
+      property: ssh_host_key
 ---
 apiVersion: external-secrets.io/v1beta1
 kind: ExternalSecret
@@ -91,9 +97,13 @@ spec:
     name: ${name}-env
   data:
   - secretKey: SWARM_URL
-    remoteRef: {key: ${record}, property: swarm_url}
+    remoteRef:
+      key: ${record}
+      property: swarm_url
   - secretKey: LEDGER_CA_PEM
-    remoteRef: {key: ${record}, property: ca_pem}
+    remoteRef:
+      key: ${record}
+      property: ca_pem
 ---
 apiVersion: external-secrets.io/v1beta1
 kind: ExternalSecret
