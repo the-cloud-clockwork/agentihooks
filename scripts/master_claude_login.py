@@ -105,7 +105,7 @@ SEATS = ("master", "slave")
 RENEW_AHEAD_S = 285
 TAKEOVER_AHEAD_S = 120
 REQUEST_S = 90
-SEND_WITHIN_S = 30
+SEND_WITHIN_S = 20
 RENEWING = "renewal"
 REFRESH_LOCK = ".oauth_refresh.lock"
 RENEWAL_WAIT_S = 30.0
@@ -812,7 +812,7 @@ def _settle(bao: openbao_kv.OpenBao, number: int, now: float, sent: Mapping[str,
     record = stored(bao, number)
     waits = bool(left.get(RENEWAL)) and after(left, stored_grant(record))
     if waits:
-        keep(bao, folder, _date(cast("dict[str, object]", _read(root(number) / OWNER)), "epoch"), number)
+        keep(bao, folder, _date(cast("dict[str, object]", _read(root(number) / OWNER)), "epoch"), number, renewed=True)
         record = stored(bao, number)
         waits = after(left, stored_grant(record))
     if not waits and (sent is not None or not _resting(record, now)):
@@ -918,11 +918,18 @@ def tend_all(environ: Mapping[str, str]) -> dict[int, str]:
 
 
 def publish(
-    bao: openbao_kv.OpenBao, target: Path, epoch: int, number: int | None = None, replace: bool = False
+    bao: openbao_kv.OpenBao,
+    target: Path,
+    epoch: int,
+    number: int | None = None,
+    replace: bool = False,
+    renewed: bool = False,
 ) -> bool:
     """Write the login of folder ``target`` into the record of its slot when it is newer than the stored one,
     compared and written in one check-and-set step, and name this machine its renewer, unless it never renews. A
-    login of another account goes in only with ``replace``, which the sign in command passes."""
+    login of another account goes in only with ``replace``, which the sign in command passes. The outcome of a
+    renewal, ``renewed``, goes only into a record that still holds a login: a record emptied meanwhile is a removed
+    slot, read in that same step, since a plain read that failed answers like an empty record."""
     grant = _grant(target)
     generation = order(grant)[1]
     if not grant.get(RENEWAL):
@@ -940,7 +947,7 @@ def publish(
 
     def change(current: dict[str, str]) -> dict[str, str]:
         other = "" if replace else other_account(current, target)
-        newer = not current.get("grant") or after(grant, stored_grant(current))
+        newer = after(grant, stored_grant(current)) if current.get("grant") else not renewed
         known = bool(current.get("grant")) and not other_account(current, target)
         refreshed[:] = [known and order(stored_grant(current))[0] == order(grant)[0]]
         refusals[:] = [] if newer and not other else [other]
@@ -1008,8 +1015,10 @@ def _usable(target: Path, environ: Mapping[str, str], found: str) -> bool:
 
 
 def _awaited(stored: Mapping[str, str], now: float) -> bool:
-    """Whether a pass other than this process may have a renewal request of this record's login under way."""
-    return _resting(stored, now) and (stored.get(ASKED) or "").split(":")[1:2] != [str(os.getpid())]
+    """Whether a pass other than this process may have a renewal request of this record's login under way. A login
+    whose key the service refused has none, though its mark leaves the time of that request in the record."""
+    asked_here = (stored.get(ASKED) or "").split(":")[1:2] == [str(os.getpid())]
+    return _resting(stored, now) and not marked(stored) and not asked_here
 
 
 def _tended(target: Path, environ: Mapping[str, str]) -> bool:
@@ -1060,12 +1069,14 @@ def stored(bao: openbao_kv.OpenBao | None, number: int | None = None) -> dict[st
     return record
 
 
-def keep(bao: openbao_kv.OpenBao | None, target: Path, epoch: int, number: int | None = None) -> bool:
+def keep(
+    bao: openbao_kv.OpenBao | None, target: Path, epoch: int, number: int | None = None, renewed: bool = False
+) -> bool:
     if bao is None:
         master_login_provenance.publication(target.parent, "unconfigured", epoch)
         return False
     try:
-        return publish(bao, target, epoch, number)
+        return publish(bao, target, epoch, number, renewed=renewed)
     except openbao_kv.OpenBaoError as exc:
         print(PUBLISH_FAILED.format(error=exc), file=sys.stderr)
         return False

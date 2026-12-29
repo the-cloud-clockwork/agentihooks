@@ -371,8 +371,8 @@ only when the record then holds exactly its own value. For 90 seconds after it
 nobody takes the renewal or sends the key again, not the renewer either, so two
 machines that want one slot in the same second, and two passes of one machine,
 send its key once. The time is read at that write, and a pass that then waits
-more than 30 seconds for the slot sends nothing, so the 90 seconds always cover
-the whole request. A value that is no time, or lies more than 90 seconds ahead,
+more than 20 seconds for the slot sends nothing, so the 90 seconds cover the
+whole request, a probe of 60 seconds at most, with ten to spare. A value that is no time, or lies more than 90 seconds ahead,
 holds nothing back. A launch that takes the renewal sets the field too, though it
 sends nothing: the session it starts may. `refused` is the digest of a login
 whose renewal key the service refused: no machine sends that key or takes its
