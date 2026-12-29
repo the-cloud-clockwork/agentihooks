@@ -270,7 +270,8 @@ class LaunchSlots:
         heartbeats = (
             {hive["id"]: hive["heartbeat_at"] for hive in registry.hives(self.redis)} if mode == "reserve" else {}
         )
-        request = request or seat_priority.recorded(self.redis, execution)
+        if mode == "reserve":
+            request = request or seat_priority.recorded(self.redis, execution)
         launch = _Launch(f"{ROOT}:launch-slots", ROOT, slot, execution, cap, ttl_ms, previous, heartbeats, request)
         return step(self.redis, getattr(launch, mode), (launch.listed, launch.row_key(execution), seat_priority.WAITS))
 

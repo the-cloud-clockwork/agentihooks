@@ -3,12 +3,10 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from scripts.inbox.record_step import step
-
-if TYPE_CHECKING:
-    from scripts.inbox.record_store import Commands
+from scripts.inbox.record_store import Commands
 from scripts.swarm.keyspace import ROOT
 
 WAITS = f"{ROOT}:seat-priority:waits"
@@ -151,7 +149,7 @@ def decide(
                 commands.hset(WAITS, name, encoded)
         return result.allowed, result.reason, result.handover.name if result.handover else "", result.overdue
 
-    allowed, reason, victim, overdue = body(redis) if hasattr(redis, "now_ms") else step(redis, body, (WAITS,))
+    allowed, reason, victim, overdue = body(redis) if isinstance(redis, Commands) else step(redis, body, (WAITS,))
     chosen = next((candidate for candidate in candidates if candidate.name == victim), None)
     return Decision(allowed, reason, chosen, overdue)
 
