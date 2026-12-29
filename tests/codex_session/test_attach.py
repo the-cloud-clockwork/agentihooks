@@ -98,7 +98,7 @@ def test_a_viewer_refused_slower_than_the_old_early_exit_is_still_retried():
 
     def run(command):
         ran.append(command)
-        clock.now += 8.0  # slower than the old EARLY_EXIT_S (5.0), which used to end the retry at once
+        clock.now += 8.0
         return 1
 
     code = attach.attach(reads(RECORD), run, "codex", 10, clock, clock.sleep)
