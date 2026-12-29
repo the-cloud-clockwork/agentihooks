@@ -12,6 +12,7 @@ CLIENTS = {
     "scripts/feature_checks/codex_idle_look.py": "records held in memory for a live check",
     "scripts/feature_checks/cut_runs_counted.py": "records held in memory for a live check",
     "scripts/feature_checks/ended_agent_sender.py": "records held in memory for a live check",
+    "scripts/feature_checks/exits_moved_message.py": "records held in memory for a live check",
     "scripts/feature_checks/forked_process_bus.py": "a stand in connection for a live check, which asks no server",
     "scripts/feature_checks/held_draft_wake.py": "records held in memory for a live check",
     "scripts/feature_checks/inbox_idle_look.py": "records held in memory for a live check",

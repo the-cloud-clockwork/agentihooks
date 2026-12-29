@@ -99,13 +99,12 @@ def _slave_seats_closed(store: "RedisStore", slug: str, held: list[str]) -> dict
 
 @contextmanager
 def _left_when_moving(item_id: str) -> "Iterator[None]":
-    """A message another writer changed at every try is left as it is, with a line in the log; the next sweep finds it
-    open and tries again."""
-    from scripts.inbox.store import Contended
+    """Leave a message another writer changed at every try as it is, with a line in the log."""
+    from scripts.inbox.store import Contended, Moved
 
     try:
         yield
-    except Contended:
+    except (Contended, Moved):
         print(f"agentihooks inbox: left message {item_id} as it is: it changed at every try", file=sys.stderr)
 
 
@@ -523,15 +522,17 @@ def _move_world_mail(world: "InboxStore", candidates: list) -> None:
         where = f"hive {home.world}" if home.world else "the controller"
         history = histories.get(agent.seat, [])
         for item in world.open_items(agent.seat):
+            master = MASTER_SEAT.fullmatch(agent.seat)
             with _left_when_moving(item.id):
-                master = MASTER_SEAT.fullmatch(agent.seat)
                 if master and refuse_master_mail(world, item, history, BY):
                     continue
                 if master:
                     from scripts.inbox.store import now_ms
 
                     stamp = _master_mail_stamp(item, home.world)
-                    if not any(e.get("event") == "mail-moved" and e.get("detail") == stamp for e in history):
+                    if not any(
+                        entry.get("event") == "mail-moved" and entry.get("detail") == stamp for entry in history
+                    ):
                         world.seats.note(item.address, "mail-moved", stamp, now_ms())
                         history.append({"event": "mail-moved", "detail": stamp})
                 world.move_world(item.id, home, BY, f"moved to {where}, where {agent.name} runs {agent.seat}")

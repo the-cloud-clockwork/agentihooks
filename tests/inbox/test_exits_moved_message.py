@@ -6,8 +6,8 @@ from typing import Any
 import pytest
 
 from scripts.hive import auth, handoff_order, scope
-from scripts.inbox import exits, wake
-from scripts.inbox.store import InboxError, InboxStore
+from scripts.inbox import exits, outbox, wake
+from scripts.inbox.store import MOVE_ATTEMPTS, InboxError, InboxStore
 from scripts.storage.errors import Changed
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
@@ -82,7 +82,7 @@ def test_one_of_three_messages_that_keeps_moving_waits_for_the_next_sweep(
         tries = fail_writes(patched, items[1], Changed())
         assert exits.sweep(inbox, "sw", store, dict) == []
         assert [inbox.get(item).address for item in items] == [seats[0], gone[1], seats[2]]
-        assert tries == ["_try_redirect"] * 3
+        assert tries == ["_try_redirect"] * MOVE_ATTEMPTS
         lines = capsys.readouterr().err.splitlines()
         assert [line for line in lines if items[1] in line] == lines
         assert len(lines) == 1
@@ -194,6 +194,23 @@ def test_any_other_refusal_of_a_message_still_ends_the_sweep(fleet: Fleet, monke
     fail_writes(monkeypatch, item, InboxError("no such address"))
     with pytest.raises(InboxError, match="^no such address$"):
         exits.sweep(inbox, "sw", store, dict)
+
+
+@pytest.mark.feature("exits-sweep-moved-message")
+def test_a_command_that_moves_a_moving_message_is_refused_and_not_queued(
+    fleet: Fleet, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, inbox = fleet
+    item = inbox.send("sender", "somebody", "contract").id
+    fail_writes(monkeypatch, item, Changed())
+
+    def handed_over(store: InboxStore, entry: dict[str, Any]) -> dict[str, Any]:
+        store.redirect(entry["item"], "somebody", SEAT, "handed over")
+        return entry
+
+    with pytest.raises(InboxError, match=f"^message {item} changed meanwhile; run the command again$"):
+        outbox.submit(inbox, {"item": item, "op": "reply"}, handed_over)
+    assert not outbox.waiting()
 
 
 @pytest.mark.feature("exits-sweep-moved-message")
