@@ -10,6 +10,7 @@ from nats.js.errors import APIError, NotFoundError
 from scripts.events import nats_replicas, nats_scope
 from scripts.events.config import BusConfig
 from scripts.events.nats import NatsBus
+from scripts.events.nats_legacy import EVENTS_MAX_AGE_S
 from scripts.events.subjects import STOPS, stream_name, subject
 
 
@@ -39,8 +40,12 @@ def opened_unchanged() -> bool:
         (STOPS, False, False),
     ):
         name = stream_name(swarm, resource)
-        wanted = StreamConfig(subjects=[f"{subject(swarm, resource.lower())}.>"], duplicate_window=120.0)
-        kept = replace(wanted, name=name, num_replicas=1, max_age=1_209_600)
+        wanted = StreamConfig(
+            subjects=[f"{subject(swarm, resource.lower())}.>"],
+            duplicate_window=120.0,
+            max_age=EVENTS_MAX_AGE_S if resource == "EVENTS" else None,
+        )
+        kept = replace(wanted, name=name, num_replicas=1, max_age=3_600)
         if changed:
             kept = replace(kept, subjects=[f"{subject('event-age-other', 'events')}.>"])
         server = _Server(kept)
@@ -62,6 +67,6 @@ def opened_unchanged() -> bool:
         else:
             if not accepted:
                 return False
-        if server.kept[name] != kept or wanted.max_age is not None:
+        if server.kept[name] != kept:
             return False
     return True

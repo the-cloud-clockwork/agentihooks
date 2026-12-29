@@ -11,6 +11,7 @@
     "tests/events/test_nats_event_expiry.py::test_short_age_expires_running_and_ended_streams_and_preserves_a_reader",
     "tests/events/test_nats_event_expiry.py::test_fresh_check_is_registered_and_rejects_an_unchanged_unlimited_stream",
     "tests/hub/test_event_expiry_start.py::test_hub_names_a_failed_stream_and_becomes_ready",
-    "tests/hub/test_event_expiry_start.py::test_hub_inventory_failure_does_not_prevent_readiness"
+    "tests/hub/test_event_expiry_start.py::test_hub_inventory_failure_does_not_prevent_readiness",
+    "tests/hub/test_event_expiry_start.py::test_hub_outer_deadline_does_not_prevent_readiness"
   ]
 }

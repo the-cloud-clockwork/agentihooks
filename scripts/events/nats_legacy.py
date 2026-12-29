@@ -9,7 +9,7 @@ from .memory import subject_matches
 from .subjects import PREFIX
 
 LEGACY_EVENTS = ["swarm.*.execution.>", "legacy.swarm.>"]
-EVENTS_MAX_AGE_S = 7 * 24 * 3600.0
+EVENTS_MAX_AGE_S = 14 * 24 * 3600.0
 EVENTS_MAX_BYTES = 1 << 30
 
 
