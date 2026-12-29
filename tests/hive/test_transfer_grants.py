@@ -17,7 +17,7 @@ from tests.hive.test_nats_grant import signer as signer
 pytestmark = pytest.mark.unit
 
 SLUG = "cycle"
-DOCUMENT = "## Next\n1. Read the drained engineer proof.\n"
+DOCUMENT = "## Next\n- Read the drained engineer proof.\n"
 
 
 @pytest.mark.feature("swarm-record-grants")
