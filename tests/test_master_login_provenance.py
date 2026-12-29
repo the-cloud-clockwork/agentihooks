@@ -150,7 +150,16 @@ def test_store_refusal_keeps_successful_completion(
     "stored,refresh,result,changed",
     [
         ({}, True, "published", True),
-        ({"grant": json.dumps({"expiresAt": 3000}), "epoch": "8", "generation": "3000"}, True, "superseded", False),
+        (
+            {
+                "grant": json.dumps({"accessToken": "kept", "refreshToken": "kept", "expiresAt": 3000}),
+                "epoch": "8",
+                "generation": "3000",
+            },
+            True,
+            "superseded",
+            False,
+        ),
         ({}, False, "missing_refresh", False),
     ],
 )
