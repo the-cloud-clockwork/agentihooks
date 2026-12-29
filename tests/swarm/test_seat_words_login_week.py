@@ -6,15 +6,12 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
-from scripts.swarm.models import SwarmConfig
 
 from scripts import master_claude_login as login
 from scripts import master_logins, openbao_kv
 from scripts.swarm import seat_words_smoke as smoke
-from scripts.swarm.store import RedisStore
+from scripts.swarm.store import RedisStore, SwarmConfig
 from tests.store_double import StoreDouble, StoreServer
-
-pytestmark = pytest.mark.feature("seat-words-login-week")
 
 
 @pytest.fixture
@@ -55,6 +52,7 @@ def store() -> Any:
     ("ceiling", "used_week", "expected", "locked"),
     [(98.0, 97.9, "long", 1), (98.0, 98.0, "fallback", 2), (91.0, 90.9, "long", 1), (91.0, 91.0, "fallback", 2)],
 )
+@pytest.mark.feature("seat-words-login-week")
 def test_the_run_uses_the_same_week_boundary_as_master_start(
     store: Any,
     quota_logins: tuple[dict[str, float], list[int]],
@@ -73,6 +71,7 @@ def test_the_run_uses_the_same_week_boundary_as_master_start(
     assert locks == [locked]
 
 
+@pytest.mark.feature("seat-words-login-week")
 def test_the_run_names_every_exhausted_week_without_playing_or_taking_a_slot(
     store: Any,
     quota_logins: tuple[dict[str, float], list[int]],
@@ -104,6 +103,7 @@ def test_the_run_names_every_exhausted_week_without_playing_or_taking_a_slot(
 
 
 @pytest.mark.parametrize("account", ["longatexample_com", ""])
+@pytest.mark.feature("seat-words-login-week")
 def test_a_held_or_unknown_master_login_keeps_its_refusal_before_any_slot_lock(
     store: Any,
     quota_logins: tuple[dict[str, float], list[int]],
