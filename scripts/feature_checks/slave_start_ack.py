@@ -43,6 +43,7 @@ def _bound(lane: str, state: str, target: dict[str, Any]) -> bool:
 
     agent = _started(lane, state, target)
     store = Mock()
+    store.redis.hgetall.return_value = {}
     store.execution_registry.get.return_value = agent
     store.execution_occupants.return_value = {agent.seat: agent}
     launcher: Any = launch.HiveLaunch(store, SWARM, Mock(), Mock())
