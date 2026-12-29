@@ -44,16 +44,12 @@ def ended(pid: int, seconds: float) -> bool:
     return False
 
 
-def cleanup(pid: int | None, handle: int | None) -> None:
-    if handle is None:
+def cleanup(pid: int | None) -> None:
+    if pid is None:
         return
-    try:
-        if pid is not None:
-            with suppress(ProcessLookupError):
-                signal.pidfd_send_signal(handle, signal.SIGKILL)
-            ended(pid, 1)
-    finally:
-        os.close(handle)
+    with suppress(ProcessLookupError):
+        os.kill(pid, signal.SIGKILL)
+    ended(pid, 1)
 
 
 def probe(root: Path) -> bool:
@@ -79,12 +75,9 @@ def probe(root: Path) -> bool:
         }
     )
     pid: int | None = None
-    handle: int | None = None
     try:
         first = mcp_daemon.ensure_running("http", sys.executable, str(ROOT), restart=False)
         pid = first.pid
-        if pid is not None:
-            handle = os.pidfd_open(pid)
         if not first.running or pid is None:
             print(first.detail, file=sys.stderr)
             if mcp_daemon.logfile().is_file():
@@ -107,7 +100,7 @@ def probe(root: Path) -> bool:
             pid = None
         return stopped
     finally:
-        cleanup(pid, handle)
+        cleanup(pid)
 
 
 def read() -> bool:
