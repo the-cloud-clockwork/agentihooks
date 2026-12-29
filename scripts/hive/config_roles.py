@@ -4,8 +4,8 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-from scripts.profiles import binding
-from scripts.profiles.render import split_key
+from scripts.profiles import binding, compiled
+from scripts.profiles.render import STAMP, split_key
 
 
 def _git(repo: str, *args: str) -> str:
@@ -63,8 +63,10 @@ def grade(
                 notes.append("legacy package skill inventory unavailable")
         present = {path.parent.name for path in (home / "skills").glob("*/SKILL.md") if path.is_file()}
         errors = [f"role {label} skills missing {name}" for name in sorted(expected - present)]
-        if home.name == "claude" and (home / "rules").exists():
-            errors.append(f"role {label} rules directory unexpected")
+        if home.name == "claude" and (home / compiled.RULES).exists():
+            stamp: dict[str, Any] = json.loads((home / STAMP).read_text())
+            if stamp.get(compiled.KEY) is not True:
+                errors.append(f"role {label} rules directory unexpected")
         live = {root.name: str(root) for root in current}
         revisions: dict[str, str | None] = data["revisions"]
         stale = unversioned or any(
