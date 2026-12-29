@@ -21,7 +21,7 @@ AgentiHooks supports Claude Code and Codex. Shared hook handlers use target capa
 
 ### 1. Create the module
 
-Create `hooks/mcp/<category>.py` with module-level async tools and a `TOOLS` tuple:
+Create `hooks/mcp/tools/<category>.py` with module-level async tools and a `TOOLS` tuple:
 
 ```python
 import json
@@ -52,7 +52,7 @@ Add the category to `CATEGORY_MODULES` in `hooks/mcp/tools/__init__.py`:
 
 ```python
 CATEGORY_MODULES = {
-    "mytools": "hooks.mcp.mytools",
+    "mytools": "hooks.mcp.tools.mytools",
 }
 ```
 

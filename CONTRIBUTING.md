@@ -13,7 +13,7 @@ Only maintainers and contributors added to this repository can open pull request
 
 ## What to Contribute
 
-- **New MCP tool categories** -- add a module to `hooks/mcp/`, register it in `CATEGORY_MODULES`
+- **New MCP tool categories** -- add a module to `hooks/mcp/tools/`, register it in `CATEGORY_MODULES`
 - **New integrations** -- add a client to `hooks/integrations/`
 - **New hook handlers** -- extend `hooks/hook_manager.py`
 - **Bug fixes** -- always welcome
@@ -21,7 +21,7 @@ Only maintainers and contributors added to this repository can open pull request
 
 ## Adding a New MCP Tool Category
 
-1. Create `hooks/mcp/yourcat.py` with module-level async tools, a `TOOLS` tuple and a `register(mcp)` function
+1. Create `hooks/mcp/tools/yourcat.py` with module-level async tools, a `TOOLS` tuple and a `register(mcp)` function
 2. Add the entry to `hooks/mcp/tools/__init__.py`
 3. Test with: `MCP_PORT=8700 MCP_CATEGORIES=yourcat python -m hooks.mcp`, which serves `http://localhost:8700/mcp`
 
@@ -128,7 +128,7 @@ Use clear, descriptive commit messages:
 ```
 Add Slack integration MCP tools
 
-New hooks/mcp/slack.py with 3 async tools: slack_send_message,
+New hooks/mcp/tools/slack.py with 3 async tools: slack_send_message,
 slack_list_channels, slack_upload_file. Registered in
 CATEGORY_MODULES.
 ```

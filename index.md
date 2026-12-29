@@ -302,8 +302,8 @@ AgentiHooks is a platform, not just a tool. Fork the repo and you immediately in
 
 **Add your own tools in three steps:**
 
-1. Create `hooks/mcp/mytools.py` with module-level async tools, a `TOOLS` tuple and a `register(server)` function
-2. Add `"mytools": "hooks.mcp.mytools"` to `CATEGORY_MODULES` in `hooks/mcp/tools/__init__.py`
+1. Create `hooks/mcp/tools/mytools.py` with module-level async tools, a `TOOLS` tuple and a `register(server)` function
+2. Add `"mytools": "hooks.mcp.tools.mytools"` to `CATEGORY_MODULES` in `hooks/mcp/tools/__init__.py`
 3. Run `agentihooks init` — your tools are live
 
 **Add your own profile:**
