@@ -26,7 +26,8 @@ async def connect(url: str, root: Path) -> bool:
             },
         )
         async with Client(transport, timeout=3) as client:
-            await client.ping()
+            if not await client.list_tools():
+                return False
     return True
 
 
@@ -89,15 +90,15 @@ def probe(root: Path) -> bool:
             if mcp_daemon.logfile().is_file():
                 print(mcp_daemon.logfile().read_text()[-4000:], file=sys.stderr)
             return False
-        registrations = []
+        registrations = list[str]()
         for _ in range(2):
             os.environ["CLAUDE_CODE_SESSION_ID"] = uuid4().hex
-            registrations.append(build_config()["mcpServers"][MCP_SERVER_NAME])
+            registrations.append(str(build_config()["mcpServers"][MCP_SERVER_NAME]["url"]))
             reused = mcp_daemon.ensure_running("http", sys.executable, str(ROOT), restart=False)
             if not reused.running or reused.pid != pid:
                 return False
         url = f"http://127.0.0.1:{port}/mcp"
-        if any(entry.get("url") != url for entry in registrations) or not asyncio.run(connect(url, root)):
+        if any(entry != url for entry in registrations) or not asyncio.run(connect(url, root)):
             return False
         if not mcp_daemon.stop():
             return False

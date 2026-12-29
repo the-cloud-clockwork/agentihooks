@@ -26,7 +26,8 @@ async def inspect(root: Path) -> bool:
     skill = folder / "skills" / "probe"
     skill.mkdir(parents=True)
     (skill / "SKILL.md").write_text("---\nname: probe\ndescription: Synthetic skill\n---\n\n" + TEXT)
-    (folder / "body.md").write_text(TEXT)
+    (folder / "docs").mkdir()
+    (folder / "docs" / "body.md").write_text(TEXT)
     (folder / doctrine.INDEX).write_text(
         json.dumps(
             {
@@ -38,7 +39,7 @@ async def inspect(root: Path) -> bool:
                         "group": "skill/probe",
                         "description": "Synthetic skill",
                         "place": "demand",
-                        "file": f"{doctrine.DIR}/body.md",
+                        "file": f"{doctrine.DIR}/docs/body.md",
                     }
                 ],
             }
