@@ -170,7 +170,8 @@ Measured on 29 December 2026 with FastMCP 4.2.12, 1,000 tool listings at each le
 | 10 | 110.6 MiB | 150.3 ms | every request answered |
 | 30 | 113.6 MiB | 255.7 ms | every request answered |
 
-One server process per session took 1,218 MiB, 29 processes of about 42 MiB. With `MCP_STATELESS_HTTP=false` the
+The budget is 1,218 MiB: 29 server processes of about 42 MiB, one per session, the figure of the plan of
+19 October 2026, not measured again. With `MCP_STATELESS_HTTP=false` the
 daemon held 109.2 and 115.0 MiB. The latency is that of all sessions asking at once.
 
 `python -m scripts.mcp_memory_probe` measures it again on a daemon of its own and exits 1 on a broken limit;
