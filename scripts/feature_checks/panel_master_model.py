@@ -22,13 +22,17 @@ def shown() -> bool:
     published = SwarmConfig(SLUG, "/repo", 1, 1, claude_model=WORKERS)
     last_tick = json.dumps({"status": {"config": published.__dict__}})
 
+    def last_published(_key: str) -> str:
+        return last_tick
+
+    def key(slug: str, name: str) -> str:
+        return f"{slug}:{name}"
+
     def read(stored: str) -> tuple[Any, Any]:
-        config = replace(published, lanes={"master": {"model": stored}})
-        store = SimpleNamespace(
-            redis=SimpleNamespace(get=lambda _key: last_tick),
-            key=lambda slug, name: f"{slug}:{name}",
-            config=lambda _slug: config,
-        )
+        def config(_slug: str) -> SwarmConfig:
+            return replace(published, lanes={"master": {"model": stored}})
+
+        store = SimpleNamespace(redis=SimpleNamespace(get=last_published), key=key, config=config)
         with patch.object(ledger_server, "swarm_store", lambda: store):
             answer = ledger_server.swarm_part(SLUG, "config")["config"]
         return answer.get("master_model"), answer.get("claude_model")
