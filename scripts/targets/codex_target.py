@@ -827,13 +827,7 @@ class CodexAdapter:
         del doc[_LIMIT]
         return [_LIMIT]
 
-    def write_instructions(self, text: str, profile_chain: list[str]) -> None:
-        """
-        Codex applies project_doc_max_bytes (default 32 KiB) to the instruction files of a repository, added together,
-        and cuts what is over it. The global AGENTS.md written here does not count toward it and always loads whole.
-        The raised limit keeps repository files of up to 64 KiB whole.
-        It is written only where its line is missing or an install wrote it.
-        """
+    def write_instructions(self, text: str, profile_chain: list[str], *, disclosed: bool = False) -> None:
         _i = _install_module()
         home = self.home()
         dst = home / "AGENTS.md"
@@ -841,16 +835,18 @@ class CodexAdapter:
         doc = self._load_toml(config_path)
         managed = self._take_managed(home, doc)
         ours = _LIMIT not in doc or self._wrote_limit(doc, managed)
-        text = write_persona(dst, text, *self.markers)
-        if ours:
-            doc[_LIMIT] = self._limit_for(text)
-        managed[_LIMIT] = doc[_LIMIT] if ours else None
+        text = write_persona(dst, text, *self.markers, max_bytes=32_768 if disclosed else None)
+        if disclosed:
+            self._withdraw_limit(doc, managed)
+        else:
+            if ours:
+                doc[_LIMIT] = self._limit_for(text)
+            managed[_LIMIT] = doc[_LIMIT] if ours else None
         self._dump_toml(config_path, doc)
         _atomic_write(self._managed_sidecar(home), json.dumps(managed, indent=2) + "\n")
         _i._cprint(
             f"[OK] Wrote {dst} ({len(text.encode())} bytes; {len(profile_chain)} profile(s), "
-            f"{len(self._pending_rules)} rule(s)); {_LIMIT}={doc[_LIMIT]} for repository instruction files"
-            f"{'' if ours else ', set by hand and kept'}"
+            f"{len(self._pending_rules)} rule(s)); {_LIMIT}={doc.get(_LIMIT, 'default')} for repository instruction files"
         )
 
     def register_hooks_utils(self, profile_name: str) -> None:

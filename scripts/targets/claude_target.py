@@ -18,7 +18,6 @@ from __future__ import annotations
 import json
 import re
 import sys
-import tempfile
 from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
@@ -460,12 +459,13 @@ class ClaudeAdapter:
         return []
 
     def write_instructions(self, text: str, profile_chain: list[str]) -> None:
-        """The install's own CLAUDE.md writer, which keeps the operator's original and the blocks of other tools."""
+        from scripts.targets._common import write_persona
+
         _i = _install_module()
-        with tempfile.TemporaryDirectory(prefix=".agentihooks-", dir=self.home()) as folder:
-            Path(folder, "CLAUDE.md").write_text(text)
-            _i._install_system_prompt(Path(folder), profile_chain[-1])
-        _i._claim_claude_md_ownership(self.home() / "CLAUDE.md")
+        dst = self.home() / "CLAUDE.md"
+        _i._claim_claude_md_ownership(dst)
+        write_persona(dst, text, *self.markers)
+        _i._record_managed_claude_md(dst)
 
     def register_hooks_utils(self, profile_name: str) -> None:
         _install_module()._install_user_mcp(profile_name)

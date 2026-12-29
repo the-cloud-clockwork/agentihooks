@@ -13,7 +13,7 @@ import tempfile
 import uuid
 from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -251,6 +251,7 @@ class Disclosed(_Standing):
 
     dirs: Dirs
     compiled: Plan
+    rule_layers: list[tuple[str, Path]] = field(default_factory=list)
 
     def _skills(self) -> dict[str, Wanted]:
         placed = self.compiled.placed
@@ -265,6 +266,7 @@ class Disclosed(_Standing):
         Where a command becomes a skill folder, one a skill shares its name with stays out. Rules that are files of
         their own leave in install_persona, once the persona that holds them is written."""
         if subdir == "rules" and self.adapter.name not in SHARING:
+            self.rule_layers.extend(layers)
             return
         taken = set(self._skills()) if subdir == "commands" and self.adapter.name in SHARING else set[str]()
         self.adapter.install_features(
@@ -293,12 +295,24 @@ class Disclosed(_Standing):
         placed = self.adapter.placed_rules()
         rules = [f"<!-- rule: {name} ({label}) -->\n{text.strip()}" for label, name, text in placed]
         own = ["# Rules\n\n" + "\n\n---\n\n".join(rules)] if rules else []
-        compiled = replace(self.compiled, parts=[*self.compiled.parts, *own])
-        text = render.native_persona(compiled, self.dirs, self.adapter.markers)
-        with _published(target, folder, wanted), _doctrine(self.adapter.home(), self.compiled, target):
-            self.adapter.write_instructions(text, profile_chain)
+        parts = self.compiled.parts
         if target not in SHARING:
-            self.adapter.install_features("rules", [], Path.is_file)
+            parts = [part for part in parts if not part.startswith("# Rules for matching paths\n")]
+        compiled = replace(self.compiled, parts=[*parts, *own])
+        text = render.native_persona(compiled, self.dirs, self.adapter.markers)
+        writer = self.adapter.write_instructions
+        if target == "codex":
+            from functools import partial
+
+            writer = partial(writer, disclosed=True)
+        with _published(target, folder, wanted), _doctrine(self.adapter.home(), self.compiled, target):
+            writer(text, profile_chain)
+        if target not in SHARING:
+            from scripts.profiles.doctrine import path_rule
+
+            self.adapter.install_features(
+                "rules", self.rule_layers, lambda path: path.is_file() and path_rule(path.read_text())
+            )
         withdraw(target, {_doctrine_path(self.adapter), *(folder / name for name in wanted)})
 
 
