@@ -441,11 +441,15 @@ a login file on the machine, whether a session reads the slot or not:
 A fault on one slot, such as a folder that cannot be written, is printed with
 its slot number and leaves the pass to the other slots.
 
-A launch takes no renewal, since no session renews. A slot that lay idle past
-the end of its access is renewed by the next pass of a keeper, so on a machine
-with a store and no hive service nothing renews it. A session keeps sending its
-access key up to the real end and never empties the file; it reads a replaced
-file by itself, with no restart.
+A launch takes no renewal for its session, since no session renews. A launch
+whose login fails its check runs one keeper pass over that slot before it gives
+the slot up: a slot that lay idle past the end of its access is renewed there,
+in the keeper's own folder and under the same lease as every pass, and the
+check runs again. Where another pass has that request under way the launch
+sends nothing and takes its outcome, awaited 90 seconds at most. A fault of the
+pass is named and stops no launch, and a cluster pod sends no key. A session
+keeps sending its access key up to the real end and never empties the file; it
+reads a replaced file by itself, with no restart.
 
 ### A session that shows Login expired or OAuth token revoked
 
