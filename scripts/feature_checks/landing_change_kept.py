@@ -5,10 +5,10 @@ from typing import Any
 from unittest.mock import patch
 
 from scripts.feature_checks.source_answer_kept import REPO, Memory
-from scripts.feature_checks.tests_only_close import RUNTIME, TASK
+from scripts.feature_checks.tests_only_close import TASK
 
 LANDED, EARLIER, OTHER = "a" * 40, "b" * 40, "c" * 40
-FILES = {LANDED: "docs/page.md", EARLIER: RUNTIME, OTHER: "other.py"}
+FILES = {LANDED: "docs/page.md", EARLIER: "runtime.json", OTHER: "other.json"}
 
 
 def holds() -> bool:
@@ -39,4 +39,4 @@ def holds() -> bool:
         again = judged(LANDED)
         once = len(asked) == reads
         other = judged(OTHER)
-    return not unread and first == again == RUNTIME and once and other == FILES[OTHER]
+    return not unread and first == again == FILES[EARLIER] and once and other == FILES[OTHER]
