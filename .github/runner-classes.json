@@ -40,6 +40,7 @@
   "proofs.yml/branch-dead-code": "light",
   "proofs.yml/branch-own-rules": "light",
   "proofs.yml/branch-type-gate": "standard",
+  "proofs.yml/disclosure-baseline": "light",
   "proofs.yml/gate-mutation": "light",
   "proofs.yml/gate-mutation-stats": "batch",
   "proofs.yml/lab-memory-replay": "light",
