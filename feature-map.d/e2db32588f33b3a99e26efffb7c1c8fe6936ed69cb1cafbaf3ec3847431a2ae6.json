@@ -19,6 +19,7 @@
     "tests/test_install_validation.py::TestHttpLifecycleRegistration::test_claude_registration_uses_http_and_a_dynamic_headers_helper",
     "tests/test_install_validation.py::TestHttpLifecycleRegistration::test_init_fails_loudly_when_its_daemon_cannot_start",
     "tests/test_install_validation.py::TestHttpLifecycleRegistration::test_legacy_command_registration_is_replaced_with_http_helper",
-    "tests/test_ownership_scope.py::test_our_legacy_sse_entry_migrates_without_a_managed_server_record"
+    "tests/test_ownership_scope.py::test_our_legacy_sse_entry_migrates_without_a_managed_server_record",
+    "tests/test_mcp_daemon.py::test_health_failure_starts_the_systemd_user_unit"
   ]
 }
