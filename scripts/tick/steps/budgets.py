@@ -41,10 +41,11 @@ LIVE: ContextVar[Mapping[str, float]] = ContextVar("tick_live_budgets", default=
 
 
 class Timing(NamedTuple):
-    """The floor a step's budget never goes under and the interval it runs at."""
+    """A step's budget floor, interval and optional adaptive budget top."""
 
     floor_s: float
     interval_s: float
+    top_s: float | None = None
 
 
 FLOORS: dict[str, Timing] = {
@@ -122,7 +123,7 @@ FLOORS: dict[str, Timing] = {
     "done recheck": Timing(LIGHT_S, CRITICAL_S),
     "progress checks": Timing(LIGHT_S, CRITICAL_S),
     "waits end": Timing(3.0, CRITICAL_S),
-    "merge pass": Timing(LIGHT_S, CRITICAL_S),
+    "merge pass": Timing(LIGHT_S, CRITICAL_S, 60.0),
     "stall watch": Timing(18.0, CRITICAL_S),
     "overrun pass": Timing(LIGHT_S, CRITICAL_S),
     "quiet pass": Timing(LIGHT_S, CRITICAL_S),
@@ -205,16 +206,21 @@ def timing_of(name: str) -> tuple[float, float]:
     return budget_of(name), _declared(name).interval_s
 
 
-def live_budget(walls: list[float]) -> float | None:
-    """Return the p95 of ``walls`` with headroom when they fill the window, else None."""
+def live_budget(walls: list[float], top_s: float | None = None) -> float | None:
+    """Return the window p95 with headroom, bounded by its optional top."""
     if len(walls) < WINDOW:
         return None
-    return budget_s(sorted(walls)[ceil(len(walls) * 0.95) - 1])
+    found = budget_s(sorted(walls)[ceil(len(walls) * 0.95) - 1])
+    return found if top_s is None else min(found, top_s)
 
 
 def resolve(store: Any, slug: str) -> dict[str, float]:
-    """Set this pass's live budgets of swarm ``slug`` from each step's walls window and return them."""
-    live = {name: found for name, walls in _walls(store, slug).items() if (found := live_budget(walls)) is not None}
+    """Set this pass's live budgets from the walls windows and each step's optional top."""
+    live = {
+        name: found
+        for name, walls in _walls(store, slug).items()
+        if (found := live_budget(walls, FLOORS[name].top_s)) is not None
+    }
     LIVE.set(MappingProxyType(live))
     return live
 

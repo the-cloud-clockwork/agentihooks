@@ -99,6 +99,7 @@ def _merge_pass(cli: Any, get: Get) -> Any:
         ready.merge_pass,  # pyright: ignore[reportUnknownMemberType]
         ready.Pass(get("store"), get("slug"), get("ledger"), get("view"), _reread(get), cli.now_ms(), room=room),  # pyright: ignore[reportUnknownMemberType]
         get("rows"),
+        get(DEADLINE),
     )
 
 
