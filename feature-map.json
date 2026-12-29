@@ -8029,12 +8029,13 @@
       "id": "ledger-write-timeout",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-api-timeouts",
-      "behaviour": "A ledger command line write waits the server's whole writer lock budget plus the request timeout before it gives up, so a write the server queues behind other writers and then commits is never reported as a server that is not answering; a read of the whole ledger waits the export limit, because it is an export and the writer can take longer than a plain request to work out the changes, and an explicit timeout wins for a read as for a write.",
+      "behaviour": "A ledger command line write waits the server's whole writer lock budget plus the request timeout before it gives up, so a write the server queues behind other writers and then commits is never reported as a server that is not answering; a read of the whole ledger waits the export limit, because it is an export and the writer can take longer than a plain request to work out the changes, and an explicit timeout wins for a read as for a write; a read of one resource keeps the request timeout. Inside a tick pass every request is answered in process, so none of these limits holds a pass.",
       "seam": "scripts.swarm_ledger.ledger.request with a recording client",
       "tests": [
         "tests/swarm_ledger/test_ledger_write_timeout.py::test_a_write_waits_past_the_server_writer_lock_budget",
         "tests/swarm_ledger/test_ledger_write_timeout.py::test_an_empty_operation_list_is_still_a_write",
         "tests/swarm_ledger/test_ledger_write_timeout.py::test_a_whole_read_waits_the_export_limit",
+        "tests/swarm_ledger/test_ledger_write_timeout.py::test_a_single_resource_read_keeps_the_request_timeout",
         "tests/swarm_ledger/test_ledger_write_timeout.py::test_an_explicit_timeout_wins_for_a_read",
         "tests/swarm_ledger/test_ledger_write_timeout.py::test_an_explicit_timeout_wins_for_a_write"
       ],

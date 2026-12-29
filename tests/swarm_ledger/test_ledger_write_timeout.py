@@ -15,6 +15,9 @@ class Answering:
     def mutate(self, slug: str, ops: list) -> dict:
         return {"wrote": slug, "ops": ops}
 
+    def request(self, slug: str, path: str) -> dict:
+        return {"data": {"resource": path}}
+
 
 @pytest.fixture
 def timeouts(monkeypatch: pytest.MonkeyPatch) -> list:
@@ -46,6 +49,13 @@ def test_a_whole_read_waits_the_export_limit(timeouts: list) -> None:
     assert ledger.request("ledger") == {"read": "ledger"}
     assert timeouts == [("ledger", 30)]
     assert ledger.EXPORT_TIMEOUT == 30
+
+
+@pytest.mark.feature("ledger-write-timeout")
+def test_a_single_resource_read_keeps_the_request_timeout(timeouts: list) -> None:
+    assert ledger.resource("ledger", "metadata") == {"resource": "metadata"}
+    assert timeouts == [("ledger", 10)]
+    assert ledger.REQUEST_TIMEOUT == 10
 
 
 @pytest.mark.feature("ledger-write-timeout")
