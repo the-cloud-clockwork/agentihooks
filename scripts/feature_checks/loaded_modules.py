@@ -34,6 +34,8 @@ def lent(stand_ins: Mapping[str, Any]) -> Generator[None]:
         finally:
             for name in sys.modules.keys() - before.keys():
                 package, _, own = name.rpartition(".")
+                if package not in before:
+                    continue
                 kept, dropped = vars(sys.modules.get(package, object)), sys.modules[name]
                 gone = [key for key, value in list(kept.items()) if _came_with(name, dropped, own, key, value)]
                 for key in gone:
