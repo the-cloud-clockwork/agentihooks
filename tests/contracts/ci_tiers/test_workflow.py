@@ -281,7 +281,6 @@ def test_the_stages_of_the_mutation_run_wait_only_on_each_other_and_leave_runner
 
 
 @pytest.mark.feature("mutation-run-beside-the-next-gate")
-@pytest.mark.feature("landing-proof")
 def test_the_mutation_run_never_holds_the_place_of_a_gate_and_starts_only_when_chosen() -> None:
     proofs = mutation_run.workflow()
     beside = proofs["jobs"]
