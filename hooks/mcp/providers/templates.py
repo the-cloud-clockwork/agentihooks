@@ -5,7 +5,7 @@ import json
 import mimetypes
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -19,6 +19,7 @@ from pydantic import AnyUrl
 
 from hooks.context import profile_chain
 from hooks.doctrine import layers as doctrine_layers
+from hooks.doctrine import schema
 from hooks.mcp._library import caller_home
 
 __all__ = ["TemplatesProvider", "register"]
@@ -89,11 +90,14 @@ def _entries(layers: Sequence[Path]) -> dict[str, _Entry]:
         templates = cast(dict[str, object], document).get("templates", {})
         if not isinstance(templates, dict):
             raise ValueError("sidecar templates must map ids to paths")
-        for identifier, relative in cast(dict[object, object], templates).items():
-            if not isinstance(identifier, str) or not isinstance(relative, str):
-                raise ValueError("sidecar templates must map ids to paths")
-            kind, name = _parts(identifier)
-            found[identifier] = _Entry(root, _source(root, relative), kind, name)
+        for identifier, value in cast(dict[object, object], templates).items():
+            if not isinstance(identifier, str):
+                raise ValueError("sidecar templates must have string ids")
+            fields = {"path": value} if isinstance(value, str) else schema.aliased(value, ("file", "path", "kind"))
+            entry = schema.template_entry(identifier, fields, root)
+            key = identifier if "/" in identifier else f"{entry.kind or entry.path.stem.split('-', 1)[0]}/{identifier}"
+            kind, name = _parts(key)
+            found[key] = _Entry(root, _source(root, schema.text(fields, "path")), kind, name)
     return found
 
 
@@ -103,11 +107,18 @@ def _caller_entries(home: Path) -> dict[str, _Entry] | None:
         return None
     if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]*", name) or ".." in name for name in chain):
         raise ValueError("invalid rendered profile chain")
-    state = profile_chain.read_state()
-    bundle = profile_chain.bundle_path(state, os.environ)
-    shared = profile_chain.shared_bundle_path(state, os.environ)
-    user = profile_chain.user_bundle_path(state, os.environ)
-    dirs = profile_chain.rendered_dirs(bundle, ",".join(chain), profile_chain.linked_profiles(state), user, shared)
+    state = cast(Callable[[], dict[str, Any]], profile_chain.read_state)()
+    bundle = cast(Callable[[dict[str, Any], Mapping[str, str]], Path | None], profile_chain.bundle_path)(
+        state, os.environ
+    )
+    shared = cast(Callable[[dict[str, Any], Mapping[str, str]], Path | None], profile_chain.shared_bundle_path)(
+        state, os.environ
+    )
+    user = cast(Callable[[dict[str, Any], Mapping[str, str]], Path | None], profile_chain.user_bundle_path)(
+        state, os.environ
+    )
+    linked = cast(Callable[[dict[str, Any]], dict[str, Path]], profile_chain.linked_profiles)(state)
+    dirs = profile_chain.rendered_dirs(bundle, ",".join(chain), linked, user, shared)
     global_layers = [
         (name, profile_chain.layer_root(root)) for name, root in (("shared", shared), ("user", user)) if root
     ]
