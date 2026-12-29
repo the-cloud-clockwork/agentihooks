@@ -20,6 +20,14 @@ class SentenceKept:
     )
 
 
+class FirstSentenceDropped:
+    # ruleid: feature-doctrine-index-says-when-to-read
+    READ_FIRST: str = "It is answered only after the document that covers it was read."
+
+
 class SentenceKeptWithType:
     # ok: feature-doctrine-index-says-when-to-read
-    READ_FIRST: str = "It is answered only after the document that covers it was read."
+    READ_FIRST: str = (
+        "A line below only names a document; the rule stands in the document. "
+        "It is answered only after the document that covers it was read."
+    )
