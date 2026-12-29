@@ -7,7 +7,7 @@ import os
 import random
 import time
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import asdict, replace
 from multiprocessing.connection import Connection
 from typing import Any
@@ -117,9 +117,7 @@ def _replayed(url: str, bucket: str) -> dict[str, Any]:
 
 
 @pytest.mark.feature("lab-load-reads-changes")
-def test_a_cold_load_reads_slots_without_the_waiting_records_payloads(
-    url: str, request: pytest.FixtureRequest, record_property: Callable[[str, object], None]
-) -> None:
+def test_a_cold_load_reads_slots_without_the_waiting_records_payloads(url: str, request: pytest.FixtureRequest) -> None:
     bucket = f"cold-load-{abs(hash(request.node.name))}"
     members = tuple(f"tests/part_{number:04}.py::test_{'case_' * 10}{number:04}" for number in range(1000))
     units = [replace(unit(f"u{number:04}"), members=members) for number in range(WAITING)]
@@ -129,7 +127,9 @@ def test_a_cold_load_reads_slots_without_the_waiting_records_payloads(
         for grade in range(120):
             _grade(client, f"grade-{grade}", Priority.PROMOTION, names[grade::120])
     results = [_replayed(url, bucket) for _ in range(3)]
-    record_property("cold_load_replay", json.dumps({"waiting": WAITING, "grades": 120, "results": results}))
+    request.node.user_properties.append(
+        ("cold_load_replay", json.dumps({"waiting": WAITING, "grades": 120, "results": results}))
+    )
     expected = [scheduler.UNIT_ESTIMATE_S * (1 + number % 3) for number in range(WAITING)]
     for result in results:
         cold, *warm = result["builds"]
