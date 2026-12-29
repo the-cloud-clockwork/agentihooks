@@ -1489,3 +1489,22 @@ def test_a_launch_in_a_cluster_pod_sends_no_key_for_a_stored_login_that_ended(
     assert login.checked(target, {}, "masteratexample_com") is False
     assert sent == []
     assert (store.claims, store.leases) == (0, 0)
+
+
+@pytest.mark.feature("master-login-key-in-keeper-folder")
+def test_a_pass_leaves_the_login_a_request_under_way_was_started_on_in_the_keepers_folder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    under_way = f"{int(DUE)}:{os.getpid() + 1}:0a0b0c0d"
+    Store(monkeypatch, {**_record(NEW, renewer="workstation"), "asked": under_way})
+    _slot(SHORT)
+    _own().mkdir(parents=True)
+    (_own() / login.CONFIG).write_text(json.dumps({login.ACCOUNT: ACCOUNT}))
+    (_own() / login.CREDENTIALS).write_text(json.dumps({login.GRANT: NEW}))
+    seen = _keeper(monkeypatch, RENEWED)
+    assert login.tend({}, 1, now=DUE + 1) == "current"
+    assert seen == []
+    assert _held(_own()) == NEW
+    assert login.tend({}, 1, now=DUE + login.REQUEST_S) == "take"
+    assert len(seen) == 1
+    assert not (_own() / login.CREDENTIALS).exists()
