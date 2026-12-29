@@ -149,6 +149,23 @@ def _source_documents(
     return documents, sections, {name: list(ids) for name, ids in catalogue.aliases.items()}
 
 
+def _layer_gone(rendered: Mapping[str, Any]) -> bool:
+    """Whether a bundle or profile the home was rendered from cannot be found."""
+    source = cast(ChainState, profile_chain)
+    state = source.read_state()
+    bundle = source.bundle_path(state, os.environ)
+    user, shared = source.user_bundle_path(state, os.environ), source.shared_bundle_path(state, os.environ)
+    for slot, path in (("bundle", bundle), ("shared_bundle", shared), ("user_bundle", user)):
+        if path is None and (rendered.get(f"{slot}_commit") or (state.get(slot) or {}).get("path")):
+            return True
+    chain = cast(list[str], rendered.get("chain") or [])
+    try:
+        dirs = profile_chain.rendered_dirs(bundle, ",".join(chain), source.linked_profiles(state), user, shared)
+    except ValueError:
+        return True
+    return not set(chain) <= {name for name, _ in dirs}
+
+
 def source_home(home: Home) -> Home:
     stamp = (
         cast(dict[str, Any], json.loads((home.root / profile_chain.RENDER_STAMP).read_text()))
@@ -156,7 +173,7 @@ def source_home(home: Home) -> Home:
         else {}
     )
     rendered = stamp.get("render", stamp)
-    if "profiles" not in rendered:
+    if "profiles" not in rendered or _layer_gone(rendered):
         return home
     layers = _layers(home.root)
     index = loader.load(layers)
