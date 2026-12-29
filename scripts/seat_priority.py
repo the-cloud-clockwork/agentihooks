@@ -135,18 +135,19 @@ def forget(redis: StoreClient, resource: str, member: str) -> None:
     step(redis, body, (key(resource), index))
 
 
-def forget_owner(redis: StoreClient, owner: str, *, member: str = "") -> None:
+def forget_owner(redis: StoreClient, owner: str, *, member: str = "", known: tuple[str, ...] = ()) -> None:
     index = owner_key(owner)
     while True:
-        resources = cast(dict[str, str], redis.hgetall(index))
+        indexed = cast(dict[str, str], redis.hgetall(index))
+        resources = tuple(dict.fromkeys((*known, *indexed)))
         if not resources:
             return
 
         def body(commands: Commands) -> bool:
-            if commands.hgetall(index) != resources:
+            if commands.hgetall(index) != indexed:
                 return False
-            for resource, held_by in resources.items():
-                if member and held_by != member:
+            for resource in resources:
+                if member and indexed.get(resource) != member:
                     continue
                 commands.hdel(key(resource), owner)
                 commands.hdel(index, resource)

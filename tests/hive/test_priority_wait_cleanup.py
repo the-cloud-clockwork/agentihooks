@@ -1,5 +1,6 @@
+import json
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import asdict, replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -81,6 +82,34 @@ def test_verified_hive_seating_clears_the_intents_account_wait_too(setup: Simple
     setup.launcher.complete(order, ack)
 
     assert setup.store.redis.hgetall(p.key("account:claude:chosen")) == {}
+
+
+@pytest.mark.feature("seat-priority-wait-cleanup")
+@pytest.mark.parametrize("kind", ["native", "hive"])
+def test_successful_seating_still_clears_waits_written_before_the_owner_index(
+    setup: SimpleNamespace, kind: str
+) -> None:
+    order = ack = None
+    if kind == "hive":
+        _, order, ack = live_order(setup, "subscription")
+        identity = p.Request(f"fixture/{order.execution_id}", "expert", owner=f"fixture/{order.task}")
+        machine = order.hive
+    else:
+        identity = p.Request("next", "expert", owner="intent")
+        machine = "host"
+        request = local_slots.Successor(machine, setup.config.slug, "next", 1, priority=identity)
+        launch_admission.CURRENT.set((setup.store, request))
+    resources = (f"hive:{machine}", f"slots:{machine}")
+    for resource in resources:
+        setup.store.redis.hset(p.key(resource), identity.identity, json.dumps(asdict(p.Wait(identity, 1, "no place"))))
+
+    if order is not None and ack is not None:
+        setup.launcher.complete(order, ack)
+    else:
+        launch_admission.finish(True)
+
+    for resource in resources:
+        assert setup.store.redis.hgetall(p.key(resource)) == {}
 
 
 @pytest.mark.feature("seat-priority-wait-cleanup")
