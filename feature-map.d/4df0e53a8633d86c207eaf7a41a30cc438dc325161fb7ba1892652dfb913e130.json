@@ -1,0 +1,12 @@
+{
+  "id": "doctrine-slicer-budget-fresh-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t2-2",
+  "behaviour": "A fresh session verifies numbered doctrine slices within the shared section budget and refuses broken slicing or unlimited measurement.",
+  "seam": "scripts.feature_checks.register.Register doctrine-slicer-budget check",
+  "tests": [
+    "tests/feature_checks/test_doctrine_slicer_budget.py::test_registered_check_passes_in_a_fresh_process",
+    "tests/feature_checks/test_doctrine_slicer_budget.py::test_check_refuses_a_broken_slice",
+    "tests/feature_checks/test_doctrine_slicer_budget.py::test_check_refuses_unlimited_measurement"
+  ]
+}
