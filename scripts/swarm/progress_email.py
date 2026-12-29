@@ -188,7 +188,8 @@ def review_save(record: Record, given: dict[str, Any], now: float) -> None:
 def _valid_review(given: Any) -> bool:
     if not isinstance(given, dict):
         return False
-    return all(key in given for key in ("digest", "facts", "verdict")) and isinstance(given.get("facts"), list)
+    review = cast(dict[str, Any], given)
+    return all(key in review for key in ("digest", "facts", "verdict")) and isinstance(review["facts"], list)
 
 
 def sent(record: Record, report: dict[str, Any], now: float, by: tuple[str, str] | None = None) -> None:
