@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from scripts.events.bus import StateStore
-from scripts.swarm.naming import build, proof_slug
+from scripts.swarm.naming import build
 
 READER = "hub-position-proof"
 FLOOR = 9
@@ -56,9 +56,7 @@ def kept() -> bool:
     from scripts.events.config import BusConfig
     from scripts.events.subjects import consumer_name, stream_name
 
-    swarm = proof_slug(
-        {"AGENTIHOOKS_AGENT_NAME": build("engineer", "a1b2c3", 1), "AGENTIHOOKS_SWARM_TASK": "positions"}
-    )
+    swarm = build("engineer", "a1b2c3", 1)
     missing = swarm + "-missing"
     bus = memory.open_bus(BusConfig())
     old, lasting = bus.state("hub-versions"), bus.state("hub-leases")
