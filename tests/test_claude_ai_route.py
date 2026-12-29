@@ -884,6 +884,33 @@ def test_a_front_door_launch_ignores_a_chosen_slot_and_never_passes_it_on(
     assert executed[0][1] == install._claude_command("/opt/claude", [*login.SETTINGS, "--name", "master 1 · rig"])
 
 
+@pytest.mark.feature("master-login-key-in-keeper-folder")
+@pytest.mark.parametrize("renewed", [True, False])
+def test_a_front_door_launch_gives_its_first_login_one_keeper_pass_and_moves_only_when_that_left_it_refused(
+    rendered: Path, monkeypatch: pytest.MonkeyPatch, checked: list[tuple[str, str, str]], renewed: bool
+) -> None:
+    target, other = _slot(1, PREFERRED), _slot(2, SECOND)
+    monkeypatch.setattr(login, "prepare", lambda environ, cwd: (target, "nestor_coltatgmail_com"))
+    monkeypatch.setattr(native_login, "rejected", lambda child, found: True)
+    healed: list[tuple[Path, str]] = []
+    moves: list[Path] = []
+
+    def heal(found: Path, environ: dict[str, str], account: str) -> bool:
+        healed.append((found, account))
+        return renewed
+
+    def move(environ: dict[str, str], cwd: Path, refused: Path) -> tuple[Path, str]:
+        moves.append(refused)
+        return other, "thecloudclockworkatgmail_com"
+
+    monkeypatch.setattr(login, "healed", heal, raising=False)
+    monkeypatch.setattr(login, "move", move)
+    child, _, number = claude_ai._front(_front_door(rendered), rendered.parent)
+    assert healed == [(target, "nestor_coltatgmail_com")]
+    assert moves == ([] if renewed else [target])
+    assert (child[claude_ai.STORE], number) == ((str(target), 1) if renewed else (str(other), 2))
+
+
 @pytest.mark.feature("master-login-no-token")
 @pytest.mark.parametrize("flags", [[], ["--agentihooks-forced"]])
 @pytest.mark.parametrize(
