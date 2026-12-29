@@ -111,14 +111,28 @@ def test_a_started_lineage_gets_one_expert_on_its_seat_with_the_launch_an_expert
 
 
 @pytest.mark.feature("expert-seat-step")
-def test_a_seat_that_holds_a_record_in_any_state_gets_no_second_expert(store: RedisStore) -> None:
+def test_a_seat_that_holds_an_active_record_gets_no_second_expert(store: RedisStore) -> None:
     started(store)
     runtime = FakeRuntime()
     expert = launched(store, runtime)
     assert go(store, runtime, NOW + MINUTE) == []
-    store.put_agent("sw", replace(expert, state="finished"))
-    assert go(store, runtime, NOW + 2 * MINUTE) == []
     assert len(runtime.spawned) == 1 and expert_lineage.launches(store, "sw", "expert-1") == 1
+    assert experts(store) == [expert]
+
+
+@pytest.mark.feature("seat-reservation-release")
+@pytest.mark.parametrize("state", ["finished", "ended"])
+def test_a_terminal_record_frees_its_expert_seat_before_the_next_reap(store: RedisStore, state: str) -> None:
+    started(store)
+    runtime = FakeRuntime()
+    expert = launched(store, runtime)
+    store.put_agent("sw", replace(expert, state=state))
+    successor = launched(store, runtime, NOW + MINUTE)
+    assert successor.name != expert.name
+    assert len(runtime.spawned) == 2
+    assert expert_lineage.launches(store, "sw", "expert-1") == 2
+    assert go(store, runtime, NOW + 2 * MINUTE) == []
+    assert len(runtime.spawned) == 2
 
 
 def test_each_running_lineage_gets_its_own_expert_in_the_order_started(store: RedisStore) -> None:
