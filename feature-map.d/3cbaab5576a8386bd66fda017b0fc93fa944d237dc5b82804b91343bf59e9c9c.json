@@ -12,6 +12,8 @@
     "tests/test_mcp_doctrine.py::test_only_the_doctrine_tools_are_always_loaded",
     "tests/test_mcp_doctrine.py::test_completion_uses_index_for_tool_and_template",
     "tests/test_mcp_doctrine.py::test_unknown_tool_id_names_lookup",
+    "tests/test_mcp_doctrine.py::test_a_group_without_numbers_is_read_whole",
+    "tests/test_mcp_doctrine.py::test_a_section_gone_from_its_document_is_refused_by_name",
     "tests/test_mcp_doctrine.py::test_unsafe_tool_identifiers_are_rejected",
     "tests/test_mcp_doctrine.py::test_default_resource_security_rejects_paths",
     "tests/test_mcp_doctrine.py::test_provider_invalidation_refreshes_index"

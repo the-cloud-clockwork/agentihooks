@@ -9,7 +9,9 @@ from mcp.types import PromptReference, ResourceTemplateReference, TextResourceCo
 
 from hooks.mcp import _session, build_server
 from hooks.mcp._library import LIBRARY
-from scripts.mcp_serving.doctrine import TEMPLATE
+from scripts.mcp_serving.doctrine import TEMPLATE, entries, render
+from scripts.profiles import doctrine
+from scripts.profiles.sidecar import DoctrineError
 from tests.mcp_homes import caller, reply, write_home
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.feature("mcp-doctrine-contract")]
@@ -142,6 +144,28 @@ async def test_unknown_tool_id_names_lookup(home: Path) -> None:
     async with caller(server(), home) as client:
         with pytest.raises(ToolError, match="unknown id; call doctrine_lookup"):
             await client.call_tool("doctrine_read", {"id": "missing"})
+
+
+@pytest.mark.feature("mcp-doctrine-contract")
+async def test_a_group_without_numbers_is_read_whole(tmp_path: Path) -> None:
+    root = write_home(tmp_path / "grouped", {"shared#one": "ONE\n", "shared#two": "TWO\n"})
+    record = root / doctrine.DIR / doctrine.INDEX
+    kept = json.loads(record.read_text())
+    for row in kept["docs"]:
+        row["id"] = row["id"].replace("#", "/")
+    record.write_text(json.dumps(kept))
+    async with caller(server(), root) as client:
+        whole = await reply(client, "doctrine_read", id="shared")
+    assert whole["text"] == "ONE\nTWO\n"
+
+
+@pytest.mark.feature("mcp-doctrine-contract")
+async def test_a_section_gone_from_its_document_is_refused_by_name(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    kept = LIBRARY.home(home)
+    entries(kept)
+    monkeypatch.setattr(doctrine, "read", lambda *_: "## 9 Other\n")
+    with pytest.raises(DoctrineError, match="ci.3.1"):
+        render(kept, "ci.3.1")
 
 
 @pytest.mark.parametrize("id", ["..", "../one", "/etc/passwd", "%2e%2e", "%2fetc%2fpasswd"])
