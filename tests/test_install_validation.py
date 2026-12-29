@@ -1602,3 +1602,45 @@ class TestAgentienvUnderZsh:
         assert "command not found" not in r.stderr and "bad substitution" not in r.stderr, r.stderr
         assert "FAKE_ZSH_0002" in r.stderr
         assert self.FAKE_FIRST not in r.stdout + r.stderr and self.FAKE_REST not in r.stdout + r.stderr
+
+
+@pytest.mark.feature("mcp-http-daemon-lifecycle")
+class TestHttpLifecycleRegistration:
+    @pytest.mark.parametrize("alias", ["http", "sse", "streamable-http"])
+    def test_claude_registration_uses_http_and_a_dynamic_headers_helper(
+        self, monkeypatch: pytest.MonkeyPatch, alias: str
+    ) -> None:
+        monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", alias)
+        entry = install._build_mcp_config()["mcpServers"]["agentihooks"]
+        assert entry["type"] == "http"
+        assert entry["url"].endswith("/mcp")
+        assert "headersHelper" in entry
+        assert "hooks.mcp" in entry["headersHelper"]
+
+    def test_init_fails_loudly_when_its_daemon_cannot_start(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        daemon = SimpleNamespace(
+            serves_current=lambda *a: False,
+            ensure_running=lambda *a, **k: SimpleNamespace(
+                running=False, backend="pidfile", detail="healthz timed out"
+            ),
+        )
+        monkeypatch.setattr(install, "_mcp_daemon_module", lambda: daemon)
+        with pytest.raises(SystemExit) as failure:
+            install._ensure_mcp_daemon("http")
+        assert failure.value.code != 0
+        assert "healthz timed out" in capsys.readouterr().out
+
+    def test_legacy_command_registration_is_replaced_with_http_helper(
+        self, install_env: dict[str, object], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "sse")
+        old = {"command": "/venv/bin/python", "args": ["-m", "hooks.mcp"]}
+        servers = {"agentihooks": old}
+        from scripts.profiles import connectors
+
+        mounted, _, _ = connectors.claude(servers, "profile")
+        assert mounted["agentihooks"]["type"] == "http"
+        assert "headersHelper" in mounted["agentihooks"]
+        assert "command" not in mounted["agentihooks"]

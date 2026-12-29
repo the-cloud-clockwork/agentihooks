@@ -688,3 +688,66 @@ def test_os_environ_is_not_leaked_by_config_reads(state_dir):
     before = os.environ.copy()
     mcp_daemon.configured_transport()
     assert os.environ == before
+
+
+@pytest.mark.feature("mcp-http-daemon-lifecycle")
+class TestHttpDaemonLifecycle:
+    @pytest.mark.parametrize("alias", ["", "http", "sse", "streamable-http", "streamable_http", " HTTP "])
+    def test_transport_aliases_name_only_http(self, alias: str) -> None:
+        assert mcp_daemon.NETWORK_TRANSPORTS == ("http",)
+        assert mcp_daemon.served_transport(alias) == "http"
+
+    def test_stdio_is_refused_even_when_a_port_answers(
+        self, state_dir: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        monkeypatch.setenv("MCP_TRANSPORT", "stdio")
+        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)
+        assert mcp_daemon.ensure() is False
+        assert "stdio" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("answer", [None, b"ok"])
+    def test_ensure_uses_healthz_instead_of_an_open_tcp_port(
+        self, state_dir: Path, monkeypatch: pytest.MonkeyPatch, answer: bytes | None
+    ) -> None:
+        probes = []
+        starts = []
+        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)
+
+        def probe(method: str, path: str, **kwargs: object) -> bytes | None:
+            probes.append((method, path))
+            return answer
+
+        def start(transport: str, python: str, cwd: str, *, restart: bool) -> mcp_daemon.DaemonState:
+            starts.append((transport, restart))
+            return mcp_daemon.DaemonState(running=True, backend="pidfile")
+
+        monkeypatch.setattr(mcp_daemon, "_answer", probe)
+        monkeypatch.setattr(mcp_daemon, "ensure_running", start)
+        assert mcp_daemon.ensure()
+        assert probes == [("GET", "/healthz")]
+        assert starts == ([("http", False)] if answer is None else [])
+
+    def test_an_unhealthy_live_process_is_repaired_under_the_start_lock(
+        self, state_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        events = []
+        monkeypatch.setattr(mcp_daemon, "_answer", lambda *a, **k: None)
+        monkeypatch.setattr(mcp_daemon, "resolve_backend", lambda: "pidfile")
+        monkeypatch.setattr(mcp_daemon, "_already_running", lambda: True)
+        monkeypatch.setattr(mcp_daemon, "_stop_unlocked", lambda: events.append("stop"))
+        monkeypatch.setattr(
+            mcp_daemon,
+            "_start_pidfile",
+            lambda *a: events.append("start") or mcp_daemon.DaemonState(running=True, backend="pidfile"),
+        )
+        assert mcp_daemon.ensure_running("http", sys.executable, str(state_dir), restart=False).running
+        assert events == ["stop", "start"]
+
+    def test_pidfile_readiness_timeout_is_a_failure(self, state_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a: 123)
+        monkeypatch.setattr(mcp_daemon, "pid_alive", lambda *a: True)
+        monkeypatch.setattr(mcp_daemon, "_answer", lambda *a, **k: None)
+        monkeypatch.setattr(mcp_daemon, "PORT_WAIT_SECONDS", 0)
+        state = mcp_daemon._start_pidfile("http", sys.executable, str(state_dir))
+        assert not state.running
+        assert "health" in state.detail.lower()

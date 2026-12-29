@@ -1,0 +1,17 @@
+{
+  "id": "mcp-http-daemon-lifecycle",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t3-4",
+  "behaviour": "The shared HTTP MCP daemon exposes healthz, starts before session connections, refuses stdio, migrates harness registrations, fails init on startup errors and restarts under container supervision. Two Claude request identities send inbox messages under their own senders.",
+  "seam": "HTTP serving, daemon ensure, SessionStart, install registrations, rendered homes and swarm entrypoint",
+  "tests": [
+    "tests/test_mcp_daemon.py::TestHttpDaemonLifecycle",
+    "tests/test_install_validation.py::TestHttpLifecycleRegistration",
+    "tests/test_targets.py::test_legacy_agentihooks_sse_becomes_codex_http_with_caller_environment_headers",
+    "tests/test_mcp_http.py::test_two_claude_sessions_send_messages_as_their_own_agents",
+    "tests/test_mcp_kick.py::test_session_start_waits_for_the_daemon_kick",
+    "tests/test_mcp_kick.py::test_the_session_kick_starts_a_stopped_daemon",
+    "tests/test_mcp_kick.py::test_a_failed_session_kick_is_reported",
+    "tests/test_swarm_node_entrypoint.py::test_the_container_restarts_a_crashed_mcp_child_and_reaps_it_on_termination"
+  ]
+}

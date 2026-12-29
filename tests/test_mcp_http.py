@@ -76,6 +76,7 @@ def url(tmp_path: Path, state: Path, loaded_file: Path) -> Iterator[str]:
     startup = (
         "import importlib.util, runpy, sys; from pathlib import Path; "
         "from hooks.mcp import _current; "
+        "from tests.test_mcp_http import _capture_sends; _capture_sends(Path(sys.argv[2])); "
         "path = Path(sys.argv[1]); "
         "spec = importlib.util.spec_from_file_location('hooks.linked_probe', path); "
         "module = importlib.util.module_from_spec(spec); "
@@ -85,7 +86,11 @@ def url(tmp_path: Path, state: Path, loaded_file: Path) -> Iterator[str]:
     )
     with log.open("wb") as out:
         server = subprocess.Popen(
-            [sys.executable, "-c", startup, str(loaded_file)], cwd=ROOT, env=env, stdout=out, stderr=out
+            [sys.executable, "-c", startup, str(loaded_file), str(tmp_path / "sends.jsonl")],
+            cwd=ROOT,
+            env=env,
+            stdout=out,
+            stderr=out,
         )
     try:
         deadline = time.monotonic() + 60
@@ -243,3 +248,47 @@ async def test_a_process_that_holds_a_master_seat_writes_a_condition(url: str, r
     reply = await _call(url, "condition_set", {**CONDITION, "cwd": str(repo)})
     assert reply["success"] is True, reply
     assert Path(reply["path"]).is_relative_to(repo)
+
+
+def _capture_sends(path: Path) -> None:
+    from scripts.inbox import channel_send, cli, outbox
+    from scripts.inbox.store import InboxStore, Item
+    from tests.store_double import StoreDouble
+
+    store = InboxStore(StoreDouble())
+    cli.connected = lambda operation: store
+    channel_send.receivers = lambda channel, skipped: (("http-proof-recipient",), ())
+    original = outbox.post
+
+    def post(live: Any, message: outbox.Post) -> Item | None:
+        item = original(live, message)
+        assert item is not None
+        with path.open("a") as output:
+            output.write(json.dumps({"sender": item.sender, "text": item.text}) + "\n")
+        return item
+
+    outbox.post = post
+
+
+@pytest.mark.feature("mcp-http-daemon-lifecycle")
+async def test_two_claude_sessions_send_messages_as_their_own_agents(url: str, tmp_path: Path) -> None:
+    import httpx
+
+    async with httpx.AsyncClient() as client:
+        response = await client.get(url.removesuffix("/mcp") + "/healthz")
+        assert response.status_code == 200
+    names = ("first-claude-agent", "second-claude-agent")
+    answers = await asyncio.gather(
+        *(
+            _call(
+                url,
+                "channel_publish",
+                {"channel": "http-proof", "message": name, "ttl_seconds": 0},
+                {"X-Agentihooks-Agent": name, "x-agentihooks-target": "claude"},
+            )
+            for name in names
+        )
+    )
+    assert all(answer["success"] for answer in answers)
+    rows = [json.loads(row) for row in (tmp_path / "sends.jsonl").read_text().splitlines()]
+    assert {(row["sender"], row["text"]) for row in rows} == {(name, name) for name in names}
