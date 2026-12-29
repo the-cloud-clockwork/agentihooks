@@ -325,9 +325,14 @@ def test_a_finished_create_whose_hive_is_gone_names_a_new_hive(world: SimpleName
     for member in list(auth.members(world.tools.redis)):
         auth.revoke(world.tools.redis, member)
 
-    done = create.create(world.tools, create.Options(dry_run=True))
+    lines = len(world.lines)
 
-    assert done.startswith("dry run of hive create hive-") and NAME not in done
+    create.create(world.tools, create.Options(dry_run=True))
+
+    later = world.lines[lines:]
+    assert not [line for line in later if "already made" in line]
+    assert [line for line in later if "invite: would mint a hive member" in line]
+    assert [line for line in later if line.startswith("--- ")]
 
 
 def test_a_second_create_that_stops_early_is_saved_unfinished_under_the_next_name(world):
