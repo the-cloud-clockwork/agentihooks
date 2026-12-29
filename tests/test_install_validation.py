@@ -1142,7 +1142,7 @@ class TestEnvScanParity:
 
     @pytest.mark.parametrize(
         ("transport", "served"),
-        [("stdio", "streamable-http"), ("sse", "sse"), ("streamable-http", "streamable-http")],
+        [("http", "http"), ("sse", "http"), ("streamable-http", "http"), ("streamable_http", "http")],
     )
     def test_valid_transports_pass_validation(
         self, monkeypatch: pytest.MonkeyPatch, transport: str, served: str

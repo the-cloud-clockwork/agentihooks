@@ -108,7 +108,7 @@ class TestTransportResolution:
             monkeypatch.delenv("MCP_TRANSPORT", raising=False)
         else:
             monkeypatch.setenv("MCP_TRANSPORT", value)
-        assert resolve_transport() == "streamable-http"
+        assert resolve_transport() == "http"
         assert capsys.readouterr().err == ""
 
     @pytest.mark.parametrize("value", ["http", "sse", "streamable-http", "streamable_http", "SSE", " sse "])
