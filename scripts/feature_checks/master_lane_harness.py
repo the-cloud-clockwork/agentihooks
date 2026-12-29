@@ -36,6 +36,9 @@ def _chosen(agent: str, *harnesses: str) -> str:
     config = SwarmConfig("probe", REPO, 1, 1, lanes={"master": {"agent": agent}} if agent else {})
     store = Mock()
     store.redis.get.return_value = None
+    store.redis.hgetall.return_value = {}
+    store.redis.run_step.side_effect = lambda body, _keys: body(store.redis)
+    store.slugs.return_value = []
     launcher: Any = launch.HiveLaunch(store, config.slug, Mock(), herdr)
     with (
         patch.object(launcher, "hives", return_value=[hive]),

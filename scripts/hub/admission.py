@@ -445,15 +445,15 @@ class Admission:
         accounts = self._aside(partial(self._accounts, found.slugs))
         heads = self._aside(partial(self._heads, slug, row))
         reserved = kept_slots.result()
+        identity = seat_priority.Request(
+            f"{slug}/{request['task']}", lane, str((row.get("launch_assignment") or {}).get("profile", ""))
+        )
         with self._turn(request["hive"], offer) as busy, SwarmTurn(self.store, slug) as swarm:
             timer.mark("turn")
 
             def refusal() -> tuple[dict[str, Any] | None, str]:
                 if not busy and (kept := self._kept(slug, request, offer)):
                     return kept, ""
-                identity = seat_priority.Request(
-                    f"{slug}/{request['task']}", lane, str((row.get("launch_assignment") or {}).get("profile", ""))
-                )
                 full = (
                     busy
                     or self._account_hold(slug, lane, row, accounts)
