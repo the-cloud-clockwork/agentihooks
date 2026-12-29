@@ -449,8 +449,11 @@ def release(store: RedisStore, slug: str, agent: AgentRecord) -> None:
 def class_accounts(
     hives: list[dict[str, Any]], held: seat_classes.Settings, rows: list[capacity.Account]
 ) -> tuple[list[dict[str, Any]], list[capacity.Account]]:
+    """The hives that start a class on a login and the stored logins open to it. The hold of an account for a live master
+    keeps workers off it, and no class that runs on the login itself."""
     hives = [hive for hive in _master_logins(hives) if placement.starts_class_logins(hive)]
-    closed = frozenset(placement.account_key(row.name) for row in rows if row.harness == CLAUDE and _master_closed(row))
+    unheld = [row for row in capacity.unreserved(rows) if row.harness == CLAUDE]
+    closed = frozenset(placement.account_key(row.name) for row in unheld if _master_closed(row))
     floor = 100.0 - master_leaves()
     logins = [
         capacity.Account(CLAUDE, name, "room", index, None, None, kind=placement.MASTER_LOGIN)
