@@ -9,6 +9,7 @@ from tests.store_double import StoreDouble
 pytestmark = pytest.mark.feature("seat-priority-hive-order")
 
 
+@pytest.mark.feature("seat-priority-hive-order")
 def test_atomic_hive_reservation_refuses_a_lower_class_behind_a_waiter() -> None:
     from scripts import seat_priority as p
 
@@ -19,6 +20,7 @@ def test_atomic_hive_reservation_refuses_a_lower_class_behind_a_waiter() -> None
     assert admission.reserve(redis, "remote", p.Request("fixture/master", "master"), 1) == (True, 0)
 
 
+@pytest.mark.feature("seat-priority-hive-order")
 def test_final_reservation_rechecks_a_higher_waiter_after_selection(setup: SimpleNamespace) -> None:
     from scripts import seat_priority as p
     from scripts.swarm.profile_choice import ProfileDecision
@@ -32,6 +34,7 @@ def test_final_reservation_rechecks_a_higher_waiter_after_selection(setup: Simpl
     assert admission.pending(setup.store.redis, "remote") == 0
 
 
+@pytest.mark.feature("seat-priority-hive-order")
 def test_a_higher_wait_on_one_hive_does_not_consume_another_hives_place() -> None:
     from scripts import seat_priority as p
 
@@ -40,6 +43,7 @@ def test_a_higher_wait_on_one_hive_does_not_consume_another_hives_place() -> Non
     assert admission.reserve(redis, "two", p.Request("fixture/worker", "eng"), 1) == (True, 0)
 
 
+@pytest.mark.feature("seat-priority-hive-order")
 def test_recording_or_releasing_the_launch_removes_its_priority_wait() -> None:
     from scripts import seat_priority as p
 
