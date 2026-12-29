@@ -900,17 +900,18 @@ def _current(decision: dict[str, Any], config: SwarmConfig) -> bool:
 def caps(decision: dict[str, Any], config: SwarmConfig, demand: dict[str, int] | None = None) -> dict[str, int]:
     if _current(decision, config):
         return decision["effective"]
-    ready = demand or {}
-    return _configured(_capped(plan_cap_floor.manual(config, ready), decision.get("effective", {}), ready))
+    return _configured(plan_cap_floor.manual(config, demand or {}))
 
 
 def shown(decision: dict[str, Any], config: SwarmConfig, demand: dict[str, int]) -> dict[str, Any]:
     if not decision or _current(decision, config):
         return decision
-    held = caps(decision, config, demand)
-    cut = held != _configured(plan_cap_floor.manual(config, demand))
-    caps_text = f"the configured caps{f' cut to max agents {config.max_agents}' if cut else ''}"
-    reason = f"{caps_text} are in force under {config.scaling} scaling; {decision['reason']}"
+    stored = caps(decision, config, demand)
+    split = decision.get("configured", {})
+    last = {lane: min(cap, split.get(lane, 0)) for lane, cap in stored.items()}
+    held = autoscale.trimmed(stored, last, demand, config.max_agents)
+    cut = f" cut to max agents {config.max_agents}" if held != stored else ""
+    reason = f"the configured caps{cut} are in force under {config.scaling} scaling; {decision['reason']}"
     return {**decision, "configured": held, "effective": held, "reason": reason}
 
 

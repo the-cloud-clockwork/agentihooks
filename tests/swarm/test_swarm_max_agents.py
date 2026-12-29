@@ -221,12 +221,36 @@ def test_the_trim_order_and_a_second_trim_changes_nothing(
 
 
 @pytest.mark.feature("swarm-max-agents-setting")
-@pytest.mark.parametrize("effective", [{}, {"eng": 2, "ci": 1, "plan": 0, "review": 0}, CAPS])
-def test_every_reader_of_the_manual_caps_gets_them_inside_the_total(effective: dict[str, int]) -> None:
-    decision = {"configured": effective, "effective": effective, "reason": "accounts have quota"} if effective else {}
-    held = capacity.caps(decision, swarm((6, 4, 0, 2), 5), {"plan": 1})
-    assert sum(held.values()) == 5
-    assert held["plan"] == 1
+@pytest.mark.parametrize("split", [{"eng": 2, "ci": 1, "plan": 0, "review": 0}, CAPS])
+def test_the_shown_manual_caps_hold_the_plan_floor_inside_the_total(split: dict[str, int]) -> None:
+    decision = {"configured": split, "effective": split, "reason": "accounts have quota"}
+    held = capacity.shown(decision, swarm((6, 4, 0, 2), 5), {"plan": 1})
+    assert held["configured"] == held["effective"]
+    assert sum(held["configured"].values()) == 5
+    assert held["configured"]["plan"] == 1
+
+
+@pytest.mark.feature("swarm-max-agents-setting")
+def test_the_lane_gates_read_the_stored_caps_and_leave_the_total_to_its_own_count() -> None:
+    decision = {"configured": {"eng": 1, "ci": 2}, "effective": {"eng": 1, "ci": 2}, "reason": ""}
+    for found in ({}, decision):
+        assert capacity.caps(found, swarm((6, 4, 2, 0), 3)) == {"eng": 6, "ci": 4, "plan": 2, "review": 0}
+
+
+@pytest.mark.feature("swarm-max-agents-setting")
+@pytest.mark.parametrize(
+    ("caps", "max_agents", "split", "expected"),
+    [
+        ((3, 3, 0, 0), 3, {"eng": 0, "ci": 3}, {"eng": 0, "ci": 3, "plan": 0, "review": 0}),
+        ((2, 3, 0, 0), 5, {"eng": 5, "ci": 0}, {"eng": 2, "ci": 3, "plan": 0, "review": 0}),
+    ],
+    ids=["the split the last tick made by ready work", "an old split above a lowered lane cap leaves its seats"],
+)
+def test_the_shown_manual_caps_keep_the_last_split_inside_the_lane_caps(
+    caps: tuple[int, int, int, int], max_agents: int, split: dict[str, int], expected: dict[str, int]
+) -> None:
+    decision = {"configured": split, "effective": split, "reason": "accounts have quota"}
+    assert capacity.shown(decision, swarm(caps, max_agents), {})["effective"] == expected
 
 
 @pytest.mark.feature("swarm-max-agents-setting")
