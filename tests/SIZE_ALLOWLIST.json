@@ -49,8 +49,8 @@
   "PLR0912": 17
  },
  "hooks/hook_manager.py::on_session_start": {
-  "C901": 16,
-  "PLR0912": 15
+  "C901": 14,
+  "PLR0912": 13
  },
  "hooks/hook_manager.py::on_stop": {
   "C901": 23,
