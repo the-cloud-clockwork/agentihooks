@@ -64,7 +64,8 @@ it started. If one was, the call does not run: it answers one line that says the
 server restarts, and the server runs its own command again in the same process
 once the calls in flight ended, after 30 seconds at the latest. A call never
 runs old modules beside new ones. Under any supervisor the process number stays
-the same.
+the same. In the pidfile fallback the server renews its recorded start time as it
+restarts, so the start limit counts from there.
 
 The server keeps no protocol session by default, so a session's next call after
 a restart simply works.

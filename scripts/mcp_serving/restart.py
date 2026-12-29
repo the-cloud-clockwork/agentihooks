@@ -16,6 +16,7 @@ from fastmcp.tools import ToolResult
 from hooks import config
 from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 from hooks.mcp import _current
+from scripts import mcp_daemon
 
 RESTARTING = (
     "This call did not run: the code of the agentihooks server changed on disk, so the server restarts now. "
@@ -27,6 +28,7 @@ ANSWER_SECONDS = 1.0
 
 def replace_process() -> None:
     """Run the same command again in this process, so its supervisor keeps the number it knows."""
+    mcp_daemon.renew_start()
     os.execve(sys.executable, [sys.executable, *sys.orig_argv[1:]], config.environ_without_files())
 
 
