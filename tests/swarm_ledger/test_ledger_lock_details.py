@@ -8,9 +8,10 @@ from scripts.swarm_ledger import lock_timing
 from tests.swarm_ledger.test_ledger_lock_timing import Clock, Raw, connection
 from tests.swarm_ledger.test_ledger_lock_timing import measured as measured
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("ledger-lock-holder-timing")]
+pytestmark = pytest.mark.unit
 
 
+@pytest.mark.feature("ledger-lock-holder-timing")
 def test_a_hold_names_its_caller_and_operation_kinds_without_recording_payloads(
     measured: tuple[Clock, list[dict[str, Any]]],
 ) -> None:
@@ -27,6 +28,7 @@ def test_a_hold_names_its_caller_and_operation_kinds_without_recording_payloads(
     assert "PRIVATE PAYLOAD" not in json.dumps(record)
 
 
+@pytest.mark.feature("ledger-lock-holder-timing")
 def test_a_rollback_names_the_exception_and_its_origin_without_its_message(
     measured: tuple[Clock, list[dict[str, Any]]],
 ) -> None:
@@ -43,6 +45,7 @@ def test_a_rollback_names_the_exception_and_its_origin_without_its_message(
     assert "PRIVATE PAYLOAD" not in json.dumps(records)
 
 
+@pytest.mark.feature("ledger-lock-holder-timing")
 def test_a_failed_commit_keeps_its_exception_until_rollback_releases_the_lock(
     measured: tuple[Clock, list[dict[str, Any]]],
 ) -> None:

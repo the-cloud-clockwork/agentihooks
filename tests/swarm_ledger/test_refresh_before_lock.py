@@ -6,10 +6,11 @@ from tests.swarm_ledger.test_copy_before_lock import SECOND, STAMPS, STORE, Held
 from tests.swarm_ledger.test_copy_before_lock import repo as repo
 from tests.swarm_ledger.test_repository_outbox import CHAT
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("ledger-write-refreshes-copy-before-lock")]
+pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize("at_lock", [False, True])
+@pytest.mark.feature("ledger-write-refreshes-copy-before-lock")
 def test_preparation_catches_a_second_writer_before_locking_and_keeps_the_final_delta(
     repo: Any, monkeypatch: pytest.MonkeyPatch, at_lock: bool
 ) -> None:
@@ -57,6 +58,7 @@ def test_preparation_catches_a_second_writer_before_locking_and_keeps_the_final_
     assert stored == repo.get_document("ledger") == STAMPS.cached(repo).writer
 
 
+@pytest.mark.feature("ledger-write-refreshes-copy-before-lock")
 def test_a_writer_continuously_overtaken_during_preparation_still_commits(
     repo: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
