@@ -5,9 +5,9 @@ import os
 import socket
 import subprocess
 import sys
-import threading
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -99,14 +99,14 @@ def test_a_second_start_keeps_the_server_that_is_still_starting(slow: Slow) -> N
 @pytest.mark.wall_clock
 @pytest.mark.feature("mcp-http-daemon-lifecycle")
 def test_a_session_start_during_the_wait_of_init_neither_waits_longer_nor_stops_the_server(slow: Slow) -> None:
-    root = slow(start=10)
-    init = threading.Thread(target=_init)
-    init.start()
-    time.sleep(5)
-    first, begun = _pid(), time.monotonic()
-    state = _session_start(root)
-    waited = time.monotonic() - begun
-    init.join()
+    root = slow(start=15)
+    with ThreadPoolExecutor(1) as pool:
+        init = pool.submit(_init)
+        time.sleep(5)
+        first, begun = _pid(), time.monotonic()
+        state = _session_start(root)
+        waited = time.monotonic() - begun
+        init.result()
     assert _pid() == first
     assert not state.running
     assert waited < mcp_daemon.PORT_WAIT_SECONDS + 1
