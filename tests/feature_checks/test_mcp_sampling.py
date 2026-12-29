@@ -28,7 +28,9 @@ def test_sampling_check_refuses_an_optional_kit_import(
     else:
         (tmp_path / "start.py").write_text("import fastmcp\n")
         planted = f"import scripts.swarm_v2.worker\nscripts.swarm_v2.worker.__path__.insert(0, {str(tmp_path)!r})\n"
-    monkeypatch.setattr(mcp_sampling, "IMPORTS", mcp_sampling.IMPORTS.replace("import hooks\n", planted + "import hooks\n"))
+    monkeypatch.setattr(
+        mcp_sampling, "IMPORTS", mcp_sampling.IMPORTS.replace("import hooks\n", planted + "import hooks\n")
+    )
     assert mcp_sampling.probe() is False
 
 
