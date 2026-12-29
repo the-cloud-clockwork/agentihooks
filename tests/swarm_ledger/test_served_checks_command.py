@@ -8,9 +8,7 @@ import pytest
 from scripts.swarm import fresh_proof
 from scripts.swarm_ledger import ledger
 
-pytestmark = pytest.mark.feature("service-pod-served-checks-read")
-
-
+@pytest.mark.feature("service-pod-served-checks-read")
 def test_the_served_option_reads_the_configured_service_instead_of_local_names(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -32,6 +30,7 @@ def test_the_served_option_reads_the_configured_service_instead_of_local_names(
 
 
 @pytest.mark.parametrize("reply", [urllib.error.URLError("offline"), b"invalid", b'{"data":false}', b'{"data":[23]}'])
+@pytest.mark.feature("service-pod-served-checks-read")
 def test_a_failed_served_read_never_substitutes_local_names(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], reply: bytes | OSError
 ) -> None:
@@ -51,6 +50,7 @@ def test_a_failed_served_read_never_substitutes_local_names(
     assert capsys.readouterr().out == ""
 
 
+@pytest.mark.feature("service-pod-served-checks-read")
 def test_the_default_still_prints_the_local_registry_without_a_request(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
