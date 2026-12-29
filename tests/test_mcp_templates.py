@@ -45,10 +45,7 @@ def layers(tmp_path: Path) -> tuple[Path, Path]:
 def _server(layers: tuple[Path, ...]) -> FastMCP[Any]:
     from fastmcp import FastMCP
 
-    from hooks.mcp.providers.templates import TemplatesProvider
-    from scripts.mcp_serving.templates import TemplatesProvider as ServedTemplates
-
-    assert TemplatesProvider is ServedTemplates
+    from scripts.mcp_serving.templates import TemplatesProvider
     provider = TemplatesProvider(layers)
     server: FastMCP[Any] = FastMCP("templates")
     server.add_provider(provider)
