@@ -2,7 +2,7 @@
   "id": "hive-cycle-proof",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/loyal-proof",
-  "behaviour": "The worker hive pod workflow, asked for its cycle, creates one hive on a throwaway cluster with agentihooks hive create, sees an engineer of a scratch swarm work on it, removes that same hive with agentihooks hive remove and prints the time of every step; without the input the workflow runs its pod proof as before. After that removal, a replacement throwaway hive launches the drained engineer successor, which reads the exact saved document and confirms its first Next action; a refused handoff command fails the stand in instead of counting as a successful transfer.",
+  "behaviour": "The worker hive pod workflow, asked for its cycle, creates one hive on a throwaway cluster with agentihooks hive create, sees an engineer of a scratch swarm work on it, removes that same hive with agentihooks hive remove and prints the time of every step; without the input the workflow runs its pod proof as before. After that removal, a replacement throwaway hive launches the drained engineer successor, which reads the exact saved document and confirms its first Next action; a refused handoff command fails the stand in instead of counting as a successful transfer. The cycle hub gives every container a positive memory request and limit, disables backing service account tokens, and binds the workstation token to its own account.",
   "seam": "the cycle script's two commands, the stand-in GitOps repository behind the real create_github calls, and the timing table",
   "tests": [
     "tests/deployment/test_hive_cycle_proof.py::test_the_cycle_runs_the_two_commands_unchanged_on_the_hive_it_created",
@@ -13,6 +13,7 @@
     "tests/deployment/test_hive_cycle_proof.py::test_the_table_times_each_step_from_the_one_before_it",
     "tests/deployment/test_hive_cycle_proof.py::test_the_table_refuses_a_cycle_of_two_hives",
     "tests/deployment/test_hive_cycle_proof.py::test_the_cycle_engineer_fails_when_its_handoff_command_is_refused",
-    "tests/deployment/test_hive_cycle_proof.py::test_the_cycle_successor_refuses_a_missing_or_different_document"
+    "tests/deployment/test_hive_cycle_proof.py::test_the_cycle_successor_refuses_a_missing_or_different_document",
+    "tests/deployment/test_hive_cycle_proof.py::test_cycle_hub_bounds_memory_and_scopes_service_account_tokens"
   ]
 }

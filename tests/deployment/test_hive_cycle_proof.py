@@ -103,6 +103,39 @@ def test_every_file_of_the_cycle_hive_is_valid_yaml_in_its_own_namespace() -> No
 
 
 @pytest.mark.feature("hive-cycle-proof")
+def test_cycle_hub_bounds_memory_and_scopes_service_account_tokens() -> None:
+    documents = list(yaml.safe_load_all((CYCLE / "hub.yaml").read_text()))
+    pods = {
+        one["metadata"]["name"]: one["spec"]["template"]["spec"] if one["kind"] == "Deployment" else one["spec"]
+        for one in documents
+        if one["kind"] in {"Deployment", "Pod"}
+    }
+    assert set(pods) == {"openbao", "postgres", "workstation"}
+    for name, pod in pods.items():
+        for container in pod["containers"]:
+            resources = container["resources"]
+            request = resources["requests"]["memory"]
+            limit = resources["limits"]["memory"]
+            units = {"Mi": 1, "Gi": 1024}
+            assert 0 < int(request[:-2]) * units[request[-2:]] <= int(limit[:-2]) * units[limit[-2:]]
+        if name != "workstation":
+            assert pod["automountServiceAccountToken"] is False
+    workstation = pods["workstation"]
+    assert workstation.get("automountServiceAccountToken", True) is True
+    account_name = workstation["serviceAccountName"]
+    assert account_name != "default"
+    [account] = [one for one in documents if one["kind"] == "ServiceAccount"]
+    assert account["metadata"] == {"name": account_name, "namespace": "workstation"}
+    [binding] = [one for one in documents if one["kind"] == "ClusterRoleBinding"]
+    assert binding["subjects"] == [{"kind": "ServiceAccount", "name": account_name, "namespace": "workstation"}]
+    assert binding["roleRef"] == {
+        "apiGroup": "rbac.authorization.k8s.io",
+        "kind": "ClusterRole",
+        "name": "cluster-admin",
+    }
+
+
+@pytest.mark.feature("hive-cycle-proof")
 def test_the_table_times_each_step_from_the_one_before_it() -> None:
     marks = [
         (100, "command: agentihooks hive create"),
