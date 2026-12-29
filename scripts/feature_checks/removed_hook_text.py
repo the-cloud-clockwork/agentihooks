@@ -112,5 +112,5 @@ def silent() -> bool:
     a Codex session and its helper once each and Claude, which reads the rules itself, never."""
     with TemporaryDirectory() as folder, ThreadPoolExecutor(len(TARGETS)) as pool:
         texts = dict(zip(TARGETS, pool.map(told, [Path(folder) / target for target in TARGETS], TARGETS), strict=True))
-    bannered = all(texts[target].count(RULE) == starts for target, starts in BANNERS.items())
+    bannered = [texts[target].count(RULE) for target in TARGETS] == [BANNERS[target] for target in TARGETS]
     return bannered and all(KEPT in text and not any(gone in text for gone in REMOVED) for text in texts.values())
