@@ -192,6 +192,7 @@ def claim_successor(store: RedisStore, request: Successor, *, dry_run: bool = Fa
                     key(request.machine), seat_priority.key(resource), *(budget.key for budget in request.budgets)
                 )
                 now = lease.now_ms(store)
+                budgets = [(budget, _budget_room(pipe, budget, request, now)) for budget in request.budgets]
                 taken, settled = _held(store, hash_pages.fields(pipe, key(request.machine)), None, now)
                 names = {name.split("/", 1)[-1] for name in taken}
                 names.discard(request.predecessor)
@@ -203,7 +204,6 @@ def claim_successor(store: RedisStore, request: Successor, *, dry_run: bool = Fa
                 )
                 if not decision.allowed:
                     return max(request.maximum, len(names))
-                budgets = [(budget, _budget_room(pipe, budget, request, now)) for budget in request.budgets]
                 if dry_run:
                     return len(names)
                 receipts = _successor_receipts(pipe, request, now)
