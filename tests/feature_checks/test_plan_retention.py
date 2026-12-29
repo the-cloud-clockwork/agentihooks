@@ -37,3 +37,12 @@ def test_registered_check_detects_a_disconnected_write_guard(seam: str, monkeypa
     }[seam]
     monkeypatch.setattr(module, name, lambda *args, **kwargs: None)
     assert fresh_proof.CHECKS["plan-retention"]() is False
+
+
+@pytest.mark.feature("plan-read-section")
+@pytest.mark.parametrize("seam", ["text", "names"])
+def test_registered_check_detects_a_cited_section_nobody_can_read(seam: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.plans import sections
+
+    monkeypatch.setattr(sections, seam, lambda *args: "")
+    assert fresh_proof.CHECKS["plan-retention"]() is False
