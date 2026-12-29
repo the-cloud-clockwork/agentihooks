@@ -365,3 +365,30 @@ def test_a_preview_writes_no_rule_or_trigger_file(
     scratch = tmp_path / "preview"
     assert render.persona("rb-role", scratch) == (out / "CLAUDE.md").read_text()
     assert [path.name for path in scratch.rglob("*") if path.is_file()] == ["claude.sources.json"]
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
+@pytest.mark.parametrize("target", ["claude", "codex"])
+@pytest.mark.parametrize("role", ["ROLE PERSONA MARKER 界界界\n", ""])
+def test_the_doctrine_check_measures_a_compiled_home_by_its_own_parts(
+    fleet_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, target: str, role: str
+) -> None:
+    from hooks.context.injection_budget import units
+    from scripts.profiles import doctrine_check
+
+    for path in (fleet_world["role"], fleet_world["bundle"] / "profiles" / "rb-base"):
+        _write(path / "CLAUDE.md", role)
+    built: list[Compiled] = []
+    start_text = compiled.start_text
+
+    def kept(found: Compiled, markers: tuple[str, str]) -> str:
+        built.append(found)
+        return start_text(found, markers)
+
+    monkeypatch.setattr(compiled, "start_text", kept)
+    _switch(monkeypatch, True)
+    sizes = doctrine_check.measured(_rendered(target))
+
+    assert sizes["kernel"] == units(built[0].kernel.strip())
+    assert sizes["role"] == units(built[0].role.strip())
+    assert sizes["trigger"] == max(units(row.digest) for row in built[0].triggers.values())
