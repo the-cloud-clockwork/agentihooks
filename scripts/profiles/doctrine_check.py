@@ -20,7 +20,7 @@ from hooks.doctrine.loader import load
 from hooks.doctrine.schema import Doctrine, Section
 from hooks.doctrine.search import rank as rank_doctrine
 from hooks.doctrine.search import scored as scored_doctrine
-from scripts.profiles import binding, doctrine, sidecar
+from scripts.profiles import binding, compiled, doctrine, sidecar
 from scripts.profiles.sidecar import DoctrineError
 
 BUDGETS = {
@@ -67,11 +67,22 @@ def _sections(found: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
 
 
 def _outputs(home: Path, found: Mapping[str, Any]) -> dict[str, str]:
-    """What the persona loads: its role, its trigger index, and as the kernel everything beside the two."""
+    """What the persona loads: its role, its trigger index, and as the kernel everything beside the two. A compiled
+    home tells its trigger rows one by one, so there the longest row stands for them."""
     persona = _persona(home)
+    load = cast(dict[str, list[int]], found["load"])["role"]
+    table = home / compiled.TRIGGERS
+    if table.is_file():
+        rows = cast(dict[str, dict[str, str]], json.loads(table.read_text()))
+        kernel, role = compiled.parts(persona, load[2])
+        return {
+            "kernel": kernel,
+            "role": role,
+            "trigger": max((row["digest"] for row in rows.values()), key=units, default=""),
+        }
     texts = [(home / row["file"]).read_text() for row in _rows(found) if row["place"] == "role"]
     wide = sum(len(text.encode()) - len(text) for text in texts)
-    size = cast(dict[str, list[int]], found["load"])["role"][0] - wide
+    size = load[0] - wide
     opening = ROLE.search(persona) if texts else None
     start = opening.start() if opening else 0
     role = persona[start : start + size]
