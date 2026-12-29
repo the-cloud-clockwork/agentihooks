@@ -1,1 +1,3 @@
-from scripts.feature_checks.focused_tests_docker import check as check
+from scripts.feature_checks import focused_tests_docker
+
+check = focused_tests_docker.check
