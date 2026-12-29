@@ -11,7 +11,7 @@ from scripts.inbox.store import InboxError, InboxStore
 from scripts.storage.errors import Changed
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("exits-sweep-moved-message")]
+pytestmark = pytest.mark.unit
 SEAT = "eng-1@sw"
 WRITES = ("_try_redirect", "_try_move", "_try_move_world")
 Fleet = tuple[RedisStore, InboxStore]
@@ -70,6 +70,7 @@ def found(inbox: InboxStore, item_id: str) -> tuple[str, str, str]:
     return world.world, item.address, item.state
 
 
+@pytest.mark.feature("exits-sweep-moved-message")
 def test_one_of_three_messages_that_keeps_moving_waits_for_the_next_sweep(
     fleet: Fleet, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -135,6 +136,7 @@ def mail_for_another_hive(store: RedisStore, inbox: InboxStore) -> list[str]:
     return items
 
 
+@pytest.mark.feature("exits-sweep-moved-message")
 @pytest.mark.parametrize(
     ("mail", "settled"),
     [
@@ -170,6 +172,7 @@ def test_every_step_of_the_sweep_leaves_a_moving_message_and_settles_the_other(
     assert found(inbox, moving) == expected
 
 
+@pytest.mark.feature("exits-sweep-moved-message")
 def test_a_raised_copy_that_keeps_moving_ends_neither_the_sweep_nor_the_notice_to_the_sender(
     fleet: Fleet, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -184,6 +187,7 @@ def test_a_raised_copy_that_keeps_moving_ends_neither_the_sweep_nor_the_notice_t
     assert raised in capsys.readouterr().err
 
 
+@pytest.mark.feature("exits-sweep-moved-message")
 def test_any_other_refusal_of_a_message_still_ends_the_sweep(fleet: Fleet, monkeypatch: pytest.MonkeyPatch) -> None:
     store, inbox = fleet
     item = inbox.send("sender", left(store, SEAT), "contract").id
@@ -192,6 +196,7 @@ def test_any_other_refusal_of_a_message_still_ends_the_sweep(fleet: Fleet, monke
         exits.sweep(inbox, "sw", store, dict)
 
 
+@pytest.mark.feature("exits-sweep-moved-message")
 def test_the_registered_check_fails_once_a_moving_message_ends_the_sweep_or_is_lost(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
