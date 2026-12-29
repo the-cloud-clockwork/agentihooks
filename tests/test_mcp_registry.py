@@ -165,7 +165,6 @@ class TestToolFilters:
 
         monkeypatch.setattr(FastMCP, "run", lambda self, **options: None)
         monkeypatch.setenv("MCP_CATEGORIES", "nonsense")
-        monkeypatch.setenv("ALLOWED_TOOLS", "absent")
         serve()
         assert "ZERO tools" in capsys.readouterr().err
 

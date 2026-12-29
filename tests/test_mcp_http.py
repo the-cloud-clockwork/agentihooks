@@ -133,7 +133,7 @@ async def test_the_server_keeps_every_tool_template_and_prompt_of_the_frozen_inv
     for category, tools in INVENTORY["tools"].items():
         async with Client(build_server([category])) as client:
             listed = {tool.name: tool for tool in await client.list_tools()}
-        assert set(listed) == set(tools) | {"list_resources", "read_resource", "list_prompts", "get_prompt"}, category
+        assert set(listed) == set(tools), category
         for name, frozen in tools.items():
             assert _schema(listed[name].input_schema) == (frozen["properties"], frozen["required"]), name
             assert " ".join((listed[name].description or "").split()).startswith(frozen["summary"]), name

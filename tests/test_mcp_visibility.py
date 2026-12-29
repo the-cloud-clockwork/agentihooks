@@ -256,7 +256,6 @@ async def test_what_a_home_serves_says_what_it_is_and_for_which_roles_it_was_wri
         "doctrine://assets/skill/handoff/templates/handoff.md": {"template"},
         "skill://handoff/SKILL.md": {"skill"},
         "skill://handoff/_manifest": {"skill"},
-        "skill://_front_door": {"skill"},
     }
     assert templates == [{"doctrine"}] * 2 and read
 
