@@ -12,6 +12,7 @@
     "tests/swarm/test_landing_change_kept.py::test_an_answer_of_other_judging_code_is_not_taken",
     "tests/swarm/test_landing_change_kept.py::test_a_landing_without_a_green_run_closes_once_the_run_shows_its_tests",
     "tests/swarm/test_landing_change_kept.py::test_a_store_that_fails_changes_no_answer",
+    "tests/swarm/test_landing_change_kept.py::test_a_kept_answer_that_cannot_be_read_is_asked_again",
     "tests/swarm/test_landing_change_kept.py::test_a_kept_landing_expires",
     "tests/swarm/test_landing_change_kept.py::test_a_second_pass_over_a_check_no_release_holds_reads_no_commit",
     "tests/swarm/test_landing_change_kept.py::test_a_landing_not_on_dev_yet_is_asked_again",

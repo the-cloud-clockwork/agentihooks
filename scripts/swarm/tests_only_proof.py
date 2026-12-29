@@ -128,7 +128,7 @@ def remembered(kind: str, asked: tuple[object, ...], ask: Callable[[], Any]) -> 
     named = sha256(json.dumps(asked).encode()).hexdigest()
     key, client = f"{store.PREFIX}:landing-kept:{JUDGE}:{kind}:{named}", store.shared_client()
     if client is not None:
-        with contextlib.suppress(*store.store_errors()):
+        with contextlib.suppress(*store.store_errors(), ValueError):
             if (kept := client.get(key)) is not None:
                 return json.loads(kept)
     found = ask()

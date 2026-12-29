@@ -145,6 +145,18 @@ def test_a_store_that_fails_changes_no_answer(
 
 
 @pytest.mark.feature("landed-change-read-once")
+def test_a_kept_answer_that_cannot_be_read_is_asked_again(landing: dict[str, Any], kept: StoreDouble) -> None:
+    close()
+    (key,) = kept.scan_iter(f"{store.PREFIX}:landing-kept:*")
+    kept.set(key, "{")
+    commits(landing)
+    assert close() == ""
+    assert commits(landing)
+    assert close() == ""
+    assert commits(landing) == []
+
+
+@pytest.mark.feature("landed-change-read-once")
 def test_a_kept_landing_expires(landing: dict[str, Any], kept: StoreDouble) -> None:
     close()
     (key,) = kept.scan_iter(f"{store.PREFIX}:landing-kept:*")
