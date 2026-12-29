@@ -146,7 +146,7 @@ async def test_the_guarded_tools_are_destructive_and_ask_a_person_but_never_an_a
     assert {name: mark for name, mark in marks.items() if mark != (False, False)} == {
         "condition_set": (True, asks),
         "condition_clear": (True, asks),
-        "enforcement_clear": (True, False),
+        "enforcement_clear": (True, asks),
     }
 
 
@@ -303,7 +303,7 @@ async def test_three_tools_and_no_other_ask_the_client_to_keep_a_long_answer_out
     assert {name: size for name, size in sizes.items() if size} == {
         "connector_status": 8_000,
         "doctrine_read": 8_000,
-        "resource_read": 8_000,
+        "read_resource": 8_000,
     }
 
 
