@@ -57,6 +57,9 @@ def replaced() -> bool:
         write(target, new)
         return ""
 
+    def read(store: object, key: str) -> tuple[dict[str, str], int]:
+        return dict(record), 1
+
     def update(store: object, key: str, change: Callable[[dict[str, str]], dict[str, str]]) -> None:
         record.update(change(dict(record)))
 
@@ -72,7 +75,7 @@ def replaced() -> bool:
         TemporaryDirectory() as folder,
         patch.object(login.hooks_config, "AGENTIHOOKS_HOME", Path(folder)),
         patch.object(openbao_kv, "from_env", return_value=bao),
-        patch.object(openbao_kv, "read", side_effect=lambda store, key: (dict(record), 1)),
+        patch.object(openbao_kv, "read", side_effect=read),
         patch.object(openbao_kv, "update", side_effect=update),
         patch.object(login, "logins", side_effect=lambda: {1: login.login_account(1)}),
         patch.object(login, "sync", return_value=login.TAKE),
