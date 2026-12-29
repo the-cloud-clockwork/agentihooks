@@ -21,13 +21,14 @@ def _asked(failures: list[Exception]) -> tuple[int, str, object]:
             raise left.pop(0)
         return ANSWER
 
-    found: tuple[str, object]
+    kind: str
+    value: object
     with contextlib.redirect_stderr(io.StringIO()):
         try:
-            found = (RETURNED, asyncio.run(work_sources.read_step("probe", operation)))
+            kind, value = RETURNED, asyncio.run(work_sources.read_step("probe", operation))
         except Exception as failure:
-            found = (RAISED, failure)
-    return (asked, *found)
+            kind, value = RAISED, failure
+    return asked, kind, value
 
 
 def told() -> bool:
