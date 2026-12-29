@@ -1,0 +1,13 @@
+{
+  "id": "exits-sweep-store-attribution",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-exits-sweep-one-write",
+  "behaviour": "The finished exits sweep log attributes actual store requests and their wait seconds to each settlement function, inbox world and mailbox address while preserving mail outcomes and enclosing request totals. Nested function counts include their children.",
+  "seam": "exits.sweep and the finished timing.step JSON record",
+  "tests": [
+    "tests/inbox/test_exits_store_calls.py::test_attribution_preserves_mail_outcomes_and_request_totals",
+    "tests/inbox/test_exits_store_calls.py::test_finished_sweep_attributes_requests_to_each_function_and_address",
+    "tests/inbox/test_exits_store_calls.py::test_failed_mail_scope_keeps_actual_requests_and_restores_the_parent"
+  ],
+  "rules": []
+}
