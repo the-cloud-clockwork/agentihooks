@@ -26,7 +26,7 @@ def test_hierarchy_reads_finish_before_the_writer_lock(prepared_repo: store.SQLi
     statements: list[str] = []
     prepared_repo.trace = statements.append
 
-    assert run(prepared_repo, "task_update", item="tasks/t1", fields={"title": "Renamed"})[1] == []
+    assert run(prepared_repo, "task_update", item="tasks/t1", fields={"description": "Renamed"})[1] == []
 
     locked = statements.index("BEGIN IMMEDIATE")
     reads = [
@@ -49,7 +49,7 @@ def test_an_intervening_writer_survives_when_its_relation_is_reversed(
 
     def after_preparing(slug: str) -> Any:
         result = prepare(slug)
-        assert run(competing, "task_update", item="tasks/t1", fields={"title": "Another writer"})[1] == []
+        assert run(competing, "task_update", item="tasks/t1", fields={"description": "Another writer"})[1] == []
         assert run(competing, "task_update", item="tasks/t2", fields={"depends_on": []})[1] == []
         return result
 
@@ -58,5 +58,5 @@ def test_an_intervening_writer_survives_when_its_relation_is_reversed(
     assert run(prepared_repo, "task_update", item="tasks/t2", fields={"depends_on": ["t1"]})[1] == []
 
     document = prepared_repo.get_document(SLUG)
-    assert next(task for task in document["tasks"] if task["id"] == "t1")["title"] == "Another writer"
+    assert next(task for task in document["tasks"] if task["id"] == "t1")["description"] == "Another writer"
     assert rows(prepared_repo) == hierarchy.project(document)
