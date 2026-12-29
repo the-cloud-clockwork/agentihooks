@@ -30,9 +30,19 @@ from scripts.hive.auth import HiveError
 from scripts.hive.orders import STALE_EPOCH, Ack, CommandOrder, Orders, Start
 from scripts.inbox.record_step import as_one
 from scripts.quota_state import CLOSED
-from scripts.routing.reservation import LaunchSlots, master_week_floor
+from scripts.routing.reservation import LaunchSlots, master_leaves, master_week_floor
 from scripts.routing.slots import account_key
-from scripts.swarm import affinity, agent_lists, capacity, launch_endings, lease, profile_choice, readiness, slave_login
+from scripts.swarm import (
+    affinity,
+    agent_lists,
+    capacity,
+    launch_endings,
+    lease,
+    profile_choice,
+    readiness,
+    seat_classes,
+    slave_login,
+)
 from scripts.swarm.store import PREFIX, ROUND_ROBIN, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.tick import Placed
 from scripts.swarm_ledger import ledger_workspace
@@ -545,7 +555,9 @@ class HiveLaunch:
         if refused:
             return self._record_wait(lane, task, refused)
         listed = tuple(hives)
-        hives = [hive for hive in hosting(hives, profile, advertised) if placement.hosts(lane, hive, (profile,))]
+        held = seat_classes.settings(config, lane, profile)
+        hives = placement.of_class(hosting(hives, profile, advertised), seat_classes.tied(held))
+        hives = [hive for hive in hives if placement.hosts(lane, hive, (profile,))]
         required: str | None = task.get("requires_harness")
         pinned: str = chosen.get("agent") or "auto"
         if required and pinned not in ("auto", required):
@@ -580,7 +592,7 @@ class HiveLaunch:
                     taken = local_slots.held(self.store, hive["id"], self.slug, task["id"])
                     hives[index] = _local_capped(hive, taken, bound)
         placing = _Placing(config, task, saved, decision, role, rows, hives, now, listed, (lane, decision.profile))
-        found = self._account_selection(placing, harness)
+        found = self._class_selection(placing, held, harness) or self._account_selection(placing, harness)
         if auto and harness == "codex" and isinstance(found, placement.Wait):
             claude = self._account_selection(placing, "claude")
             found = claude if isinstance(claude, Selection) else found
@@ -599,7 +611,31 @@ class HiveLaunch:
             return placement.Wait(
                 f"no {harness.capitalize()} account has room after hive sessions: {seats}{pinned}", role
             )
-        route_kind = task.get("route_kind", "subscription")
+        return self._first_selection(placing, harness, candidates, task.get("route_kind", "subscription"))
+
+    def _class_selection(
+        self, placing: _Placing, held: seat_classes.Settings, harness: str
+    ) -> Selection | placement.Wait | None:
+        """Place a seat of a class on a login slot on a hive that stores a claude ai login with quota left and says it
+        starts such a class, or make it wait; None for a master, a slave, a class on the pool and another harness."""
+        if harness != CLAUDE or not seat_classes.starts_on_slot(held):
+            return None
+        hives = [hive for hive in _master_logins(placing.hives) if placement.starts_class_logins(hive)]
+        rows = [row for row in placing.rows if row.harness == CLAUDE and _master_closed(row)]
+        closed = frozenset(placement.account_key(row.name) for row in rows)
+        floor = 100.0 - master_leaves()
+        logins = [
+            capacity.Account(CLAUDE, name, "room", index, None, None, kind=placement.MASTER_LOGIN)
+            for index, name in enumerate(placement.class_logins(hives, seat_classes.slot(held.login), closed, floor))
+        ]
+        if not logins:
+            return placement.Wait(seat_classes.NO_HIVE, placing.role)
+        return self._first_selection(replace(placing, hives=hives), CLAUDE, logins, placement.MASTER_LOGIN)
+
+    def _first_selection(
+        self, placing: _Placing, harness: str, candidates: list[capacity.Account], route_kind: str
+    ) -> Selection | placement.Wait:
+        task, role = placing.task, placing.role
         repo, hives = placing.config.repo, placing.hives
         found = _first_choice(
             candidates, lambda name: placement.choose(role, harness, name, route_kind, repo, hives, placing.now)

@@ -534,13 +534,14 @@ lane. A class with no setting of its own takes the settings of the class of its 
 
 | Setting | Default | Description |
 |----------|---------|-------------|
-| `class.<name>.hives` | `any` | `any` or a comma list of hive names. For `master` it is the swarm's `master-hives`. For every other class it is stored and shown, and placement does not read it yet |
+| `class.<name>.hives` | `any` | `any` or a comma list of hive names. For `master` it is the swarm's `master-hives`. A seat of any other class is offered to no other hive and waits when none of them has room. For `slave` it has no effect: a slave runs beside its master |
 | `class.<name>.login` | `pool`; `master` is `slots` | `pool` starts on a pool account. `slots` starts on a stored claude ai login as a master does, never on a pool token: from the current slot, then the next one with quota left, and waiting while none has any. `slot:<N>` starts from slot N. A slot with no login on this machine is refused. `master` takes only `slots`, and a slave always runs on the login of its master |
 | `class.<name>.remote` | `off`; `master` is `on` | `on` starts the agent with Remote Control under its kind, number and seat, such as `expert 0530 · expert-20 · my-swarm`. It needs a login slot. It cannot be set for a slave |
 
-A start the hub orders for a hive keeps the pool account of its order, so a login slot and Remote Control apply only to
-a start without such an order. A worker on the account of a slot keeps its own week line: only the account of a live
-master closes to workers at 70 percent.
+The hub orders a class on a login slot only on a hive whose release says it starts one, with a claude ai login that has
+quota left there, and the seat waits otherwise. An agent already ordered on a pool account keeps it when it resumes. A
+worker on the account of a slot keeps its own week line: only the account of a live master closes to workers at 70
+percent.
 
 ---
 

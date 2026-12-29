@@ -908,7 +908,7 @@ class HerdrRuntime:
         if want and plugins.claude_only(profile) and want != "claude":
             kind = "master affinity" if lane == MASTER else "lane harness"
             raise SpawnError(f"{kind} {want} cannot mount the claude only profile {profile}", "unsupported")
-        hub_order = bool(task.get("admitted_execution_id"))
+        hub_order = task.get("route_kind") or "subscription" if task.get("admitted_execution_id") else ""
         seated = seat_classes.seated(config, lane, profile, name, task.get("seat", ""), hub_order)
         named = _named(seated, profile, name)
         asked = want or requested or saved.get("harness") or _login_harness(lane, task, seated.login)
@@ -1094,7 +1094,8 @@ class HerdrRuntime:
             agent.overlays,
         )
         argv += _pinned(agent.overlays, agent.profile_decision.get("bundle_revision"))
-        seated = seat_classes.seated(config, agent.lane, agent.profile, agent.name, agent.seat, bool(agent.hive))
+        hub_order = agent.route_kind if agent.hive else ""
+        seated = seat_classes.seated(config, agent.lane, agent.profile, agent.name, agent.seat, hub_order)
         forced = front_door_route.check(*_named(seated, agent.profile, agent.name), [], agent.harness, seated.login)
         _login_wait(seated, forced)
         kind = self._route_kind(agent.lane, agent.harness, {"route_kind": agent.route_kind}, forced)
