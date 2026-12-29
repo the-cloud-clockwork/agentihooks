@@ -1,5 +1,7 @@
 import json
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from email.message import Message
 from typing import Any, cast
 
 import pytest
@@ -130,6 +132,23 @@ def test_a_request_without_a_verified_signature_is_answered_and_stores_nothing(
         sent = request(ingress, path, BODY, length, cls, {**headers("stranger"), **changed})
     assert sent[0] == ("status", answer)
     assert bus.state("hub-github").get("delivery-answers") == before
+    bus.close()
+
+
+@pytest.mark.parametrize("respelled", [str.title, str.lower], ids=["go proxy", "http 2 proxy"])
+@pytest.mark.feature("github-webhook-delivery-audit")
+def test_an_answer_is_kept_when_a_proxy_respells_the_header_names(respelled: Callable[[str], str]) -> None:
+    bus = cast(Bus, memory.open_bus(BusConfig()))
+    audit = DeliveryLog(bus, clock=lambda: 100.0)
+    ingress = github_webhooks.Ingress(github_webhooks.LazyPulls(bus), SECRET)
+    received = Message()
+    for name, value in headers("proxied").items():
+        received[respelled(name)] = value
+    sent = request(ingress, body=BODY, cls=github_webhooks.handler(ingress, audit), headers=received)
+    assert sent[0] == ("status", 200)
+    found = audit.find("proxied")
+    assert found is not None
+    assert (found["event"], found["answer"], found["time"]) == ("push", 200, 100.0)
     bus.close()
 
 

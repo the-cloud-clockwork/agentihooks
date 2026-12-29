@@ -33,7 +33,7 @@ def kept() -> bool:
             threading.Thread(target=server.handle_request, daemon=True).start()
             sender = HTTPConnection("127.0.0.1", server.server_port, timeout=TIMEOUT_S)
             try:
-                headers = {"X-GitHub-Delivery": delivery, "X-GitHub-Event": "push", github_webhooks.SIGNATURE: signed}
+                headers = {"X-Github-Delivery": delivery, "X-Github-Event": "push", github_webhooks.SIGNATURE: signed}
                 sender.request("POST", github_webhooks.PATH, body, headers)
                 return sender.getresponse().status
             finally:

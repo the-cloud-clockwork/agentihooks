@@ -9,6 +9,7 @@
     "tests/hub/test_github_webhook_deliveries.py::test_records_expire_and_the_collection_is_bounded",
     "tests/hub/test_github_webhook_deliveries.py::test_rejected_answers_retain_only_safe_metadata",
     "tests/hub/test_github_webhook_deliveries.py::test_a_request_without_a_verified_signature_is_answered_and_stores_nothing",
+    "tests/hub/test_github_webhook_deliveries.py::test_an_answer_is_kept_when_a_proxy_respells_the_header_names",
     "tests/hub/test_github_webhook_deliveries.py::test_compare_and_swap_retries_without_losing_another_delivery",
     "tests/hub/test_github_webhook_deliveries.py::test_a_store_outage_returns_a_retryable_answer",
     "tests/hub/test_github_webhook_deliveries.py::test_delivery_lookup_does_not_start_a_receiver",
