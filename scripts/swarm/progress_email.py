@@ -43,15 +43,19 @@ class Sender(TypedDict):
     at: str
 
 
-class Review(TypedDict):
-    digest: str
-    facts: list[Any]
-    verdict: str
-    at: float
-    author: str
-    reviewer: str
-    doc_at: float | None
-    left_at: float | None
+Review = TypedDict(
+    "Review",
+    {
+        "digest": str,
+        "facts": list[Any],
+        "verdict": str,
+        "at": float,
+        "author": str,
+        "reviewer": str,
+        "doc_at": float | None,
+        "left_at": float | None,
+    },
+)
 
 
 class Record(TypedDict):

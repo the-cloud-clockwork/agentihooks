@@ -19,6 +19,28 @@ REPO, ADDRESS = "probe", "probe@example.invalid"
 def _command(argv: list[str], *, input: str | None = None, **_: Any) -> subprocess.CompletedProcess[str]:
     from scripts.swarm import progress_email
 
+    if argv[2] == "sent":
+        now = progress_email.time.time()
+        author = progress_email.os.environ.get("AGENTIHOOKS_AGENT_NAME") or progress_email.socket.gethostname()
+
+        def reviewed(record: progress_email.Record) -> tuple[int, str]:
+            progress_email.review_save(
+                record,
+                {
+                    "digest": "probe",
+                    "author": author,
+                    "reviewer": f"{author}:reader",
+                    "verdict": "ok",
+                    "facts": [{"fact": "isolated report", "verdict": "right", "looked_at": "probe fixture"}],
+                    "doc_at": now,
+                    "left_at": now,
+                },
+                now,
+            )
+            return 0, "saved"
+
+        progress_email.change(progress_email.swarm_store.connect(), argv[3], Path.home(), reviewed)
+        input = json.dumps({**json.loads(input or "{}"), "digest": "probe"})
     shown = StringIO()
     with redirect_stdout(shown), patch.object(sys, "stdin", StringIO(input or "")):
         code = progress_email.main(argv[2:])

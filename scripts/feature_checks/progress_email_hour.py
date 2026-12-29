@@ -14,6 +14,13 @@ def kept() -> bool:
     record = progress_email.Record(
         state={"enabled": True, "cadence_hours": 4}, history={}, lock=None, set_at=FIRST, review=None
     )
+    try:
+        progress_email.sent(record, {"left": 1, "commits": []}, FIRST)
+    except ValueError:
+        if record["history"]:
+            return False
+    else:
+        return False
     sent: list[int] = []
     for check in range(FIRST, FIRST + 4 * CADENCE, 1800):
         if progress_email.lock(record, "probe", check + 5):

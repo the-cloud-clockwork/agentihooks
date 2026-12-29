@@ -554,8 +554,8 @@ def test_a_review_saved_on_one_computer_is_the_one_another_reads(
 ) -> None:
     now = at("25T08:28")
     monkeypatch.setattr(progress_email, "time", SimpleNamespace(time=lambda: now))
-    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "reader")
     move("workstation")
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "reader")
     assert email("review") == (0, "null")
     facts = [{"fact": "3 tasks left", "verdict": "right", "looked_at": "the priorities doc"}]
     given = {"digest": "d1", "facts": facts, "verdict": "ok", "author": "writer", "doc_at": now, "left_at": now}
