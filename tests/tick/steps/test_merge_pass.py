@@ -113,3 +113,18 @@ def test_the_merge_step_passes_its_deadline_to_the_row_loop(monkeypatch: pytest.
     monkeypatch.setattr(report, "_reread", lambda get: lambda url: None)
     assert report._merge_pass(cli, state.__getitem__) == []
     assert received == [deadline]
+
+
+@pytest.mark.feature("merge-pass-stops-at-budget")
+def test_the_registered_budget_check_detects_missing_resumption_or_top(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import merge_pass_budget
+    from scripts.swarm import ready
+    from scripts.tick.steps import budgets
+
+    assert merge_pass_budget.holds()
+    with monkeypatch.context() as changed:
+        changed.setattr(ready, "_bounded_rows", lambda *args: [])
+        assert not merge_pass_budget.holds()
+    with monkeypatch.context() as changed:
+        changed.setattr(budgets, "live_budget", lambda walls, top_s=None: 1050.0)
+        assert not merge_pass_budget.holds()
