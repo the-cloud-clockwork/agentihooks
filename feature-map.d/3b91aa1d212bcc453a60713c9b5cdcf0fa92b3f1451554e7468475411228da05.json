@@ -1,0 +1,22 @@
+{
+  "id": "dead-pane-watch",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dead-pane-watch",
+  "behaviour": "A running swarm agent's owned viewer recovers with retained process evidence and bounded retries while closed, unowned and unreachable panes remain untouched.",
+  "seam": "Codex attach readiness and the operator scheduler's fake herdr watch actions, audit and findings",
+  "tests": [
+    "tests/codex_session/test_dead_pane_watch.py::test_attach_waits_for_persisted_session_beyond_early_exit_window",
+    "tests/codex_session/test_dead_pane_watch.py::test_unpersisted_session_has_one_bounded_deadline",
+    "tests/codex_session/test_dead_pane_watch.py::test_long_viewer_closure_is_not_retried_after_readiness",
+    "tests/codex_session/test_dead_pane_watch.py::test_missing_viewer_is_saved_before_supported_reopen",
+    "tests/codex_session/test_dead_pane_watch.py::test_live_viewer_ignores_failure_text",
+    "tests/codex_session/test_dead_pane_watch.py::test_closed_unowned_and_unknown_panes_are_never_touched",
+    "tests/codex_session/test_dead_pane_watch.py::test_ended_agent_reason_is_kept_before_pane_close",
+    "tests/codex_session/test_dead_pane_watch.py::test_retry_budget_and_single_notice_survive_new_watch_instances",
+    "tests/codex_session/test_dead_pane_watch.py::test_unreachable_machine_is_recorded_without_mutation_and_other_machine_recovers",
+    "tests/codex_session/test_dead_pane_watch.py::test_stale_live_hive_refreshes_each_authoritative_pod_after_five_minutes",
+    "tests/codex_session/test_dead_pane_watch.py::test_missing_hive_address_notifies_once_and_changes_nothing",
+    "tests/codex_session/test_dead_pane_watch.py::test_last_day_evidence_and_grouped_findings",
+    "tests/codex_session/test_dead_pane_watch.py::test_watch_is_registered_on_operator_scheduler_every_two_minutes"
+  ]
+}
