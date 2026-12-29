@@ -111,6 +111,8 @@ async def test_the_brief_of_the_gateway_holds_three_sections_in_four_hundred_cha
     gateway = _gateway(monkeypatch, "word " * 200)
     server = _server(monkeypatch, GATEWAY)
     async with caller(server, home) as client:
+        brief = next(tool for tool in await client.list_tools() if tool.name == "doctrine_brief")
+        assert set((brief.meta or {})["fastmcp"]["tags"]) == {"doctrine", "sampling"}
         answer = await reply(client, "doctrine_brief", words="landing")
         nothing = await reply(client, "doctrine_brief", words="zebra")
     request = gateway.asked[0]

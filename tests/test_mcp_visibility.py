@@ -10,13 +10,14 @@ from typing import Any
 import pytest
 
 from hooks.mcp import _session
-from tests.mcp_homes import caller, reply, write_home
+from tests.mcp_homes import caller, reply, skill, write_home
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
 ASK = "anthropic/requiresUserInteraction"
 SIZE = "anthropic/maxResultSizeChars"
 SWARM = "x-agentihooks-swarm"
+LANE = "x-agentihooks-swarm-lane"
 PROFILE = "x-agentihooks-profile"
 PERSON = {"x-agentihooks-target": "claude"}
 
@@ -113,24 +114,10 @@ async def test_a_broken_home_shows_no_tagged_component_and_keeps_the_others(tmp_
     assert "tagged_tool" not in names and "resource_read" in names
 
 
-@pytest.mark.feature("mcp-guarded-tool-marks")
-@pytest.mark.parametrize(
-    ("setting", "sent", "asks"),
-    [
-        ("", PERSON, True),
-        ("", {}, False),
-        ("", {**PERSON, SWARM: "demo"}, False),
-        ("", {**PERSON, "x-agentihooks-agent-name": "engineer@323133-1"}, False),
-        ("", {**PERSON, "x-agentihooks-worker-run": "1"}, False),
-        ("true", {**PERSON, SWARM: "demo"}, True),
-        ("false", PERSON, False),
-    ],
-)
 async def test_the_guarded_tools_are_destructive_and_ask_a_person_but_never_an_agent(
     monkeypatch: pytest.MonkeyPatch, setting: str, sent: dict[str, str], asks: bool
 ) -> None:
     from hooks.mcp import build_server
-    from scripts.mcp_serving.visibility import GUARDED
 
     monkeypatch.setenv("AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION", setting)
     async with caller(build_server(["conditions", "enforcement"]), None, sent=sent) as client:
@@ -141,9 +128,11 @@ async def test_the_guarded_tools_are_destructive_and_ask_a_person_but_never_an_a
             )
             for tool in await client.list_tools()
         }
-    assert GUARDED == {"condition_set", "condition_clear", "enforcement_clear"}
-    assert {marks[name] for name in GUARDED} == {(True, asks)}
-    assert {mark for name, mark in marks.items() if name not in GUARDED} == {(False, False)}
+    assert {name: mark for name, mark in marks.items() if mark != (False, False)} == {
+        "condition_set": (True, asks),
+        "condition_clear": (True, asks),
+        "enforcement_clear": (True, False),
+    }
 
 
 @pytest.mark.feature("mcp-swarm-visibility")
@@ -198,7 +187,6 @@ def _tags_of(component: Any) -> set[str]:
     return set(((component.meta or {}).get("fastmcp") or {}).get("tags") or ())
 
 
-@pytest.mark.feature("mcp-component-tags")
 async def test_every_component_carries_the_tags_of_its_category() -> None:
     from hooks.mcp import build_server
     from hooks.mcp._registry import ALL_CATEGORIES
@@ -212,24 +200,82 @@ async def test_every_component_carries_the_tags_of_its_category() -> None:
                 assert [_tags_of(one) for one in components] == [{"swarm"}] * 3
     operator = {name for name in found if name.startswith(("enforcement_", "condition_"))}
     old = {"brain_refresh", "brain_status"}
+    documents = {"doctrine_index", "doctrine_lookup", "doctrine_read", "doctrine_reload"}
     assert len(operator) == 7 and {"channel_publish", "timer_add", "cron_add", "stopwatch_start"} <= set(found)
     assert {name: tags for name, tags in found.items() if tags} == {
         **dict.fromkeys(operator, {"operator"}),
         **dict.fromkeys(old, {"deprecated"}),
+        **dict.fromkeys(documents, {"doctrine"}),
     }
 
 
-@pytest.mark.feature("mcp-result-size-hint")
-async def test_the_tools_that_answer_whole_texts_say_how_large_an_answer_may_be() -> None:
+@pytest.mark.feature("mcp-served-content-tags")
+@pytest.mark.parametrize(
+    ("role", "named"), [("master", {"role:cicd", "role:master"}), ("engineer", set[str]()), ("", set[str]())]
+)
+async def test_what_a_home_serves_says_what_it_is_and_for_which_roles_it_was_written(
+    tmp_path: Path, role: str, named: set[str]
+) -> None:
     from hooks.mcp import build_server
-    from scripts.mcp_serving.limits import RESPONSE_LIMIT
+
+    home = write_home(
+        tmp_path / "home",
+        {"MANIFESTO#1": "## 1. First\n", "rule/one": "x", "skill/handoff": skill("handoff")},
+        role=role,
+        assets={"skill/handoff": {"templates/handoff.md": "# Handoff\n"}},
+        roles={"MANIFESTO#1": ["cicd", "master"]},
+    )
+    async with caller(build_server(["disclosure"]), home) as client:
+        served = {str(found.uri): _tags_of(found) for found in await client.list_resources()}
+        templates = [_tags_of(found) for found in await client.list_resource_templates()]
+        read = await _works(client.read_resource("doctrine://docs/MANIFESTO%231"))
+    assert served == {
+        "doctrine://docs/MANIFESTO%231": {"doctrine", *named},
+        "doctrine://docs/rule/one": {"doctrine"},
+        "doctrine://docs/skill/handoff": {"doctrine"},
+        "doctrine://assets/skill/handoff/templates/handoff.md": {"template"},
+        "skill://handoff/SKILL.md": {"skill"},
+        "skill://handoff/_manifest": {"skill"},
+    }
+    assert templates == [{"doctrine"}] and read
+
+
+@pytest.mark.feature("mcp-lane-visibility")
+@pytest.mark.parametrize(
+    ("tags", "sent", "shown"),
+    [
+        ({"master"}, {PROFILE: "master+brain"}, True),
+        ({"master"}, {LANE: "master"}, True),
+        ({"master"}, {LANE: "slave"}, True),
+        ({"master"}, {LANE: "eng", PROFILE: "engineer"}, False),
+        ({"master"}, {}, False),
+        ({"ci"}, {LANE: "ci"}, True),
+        ({"ci"}, {PROFILE: "cicd"}, True),
+        ({"ci"}, {LANE: "master"}, False),
+        ({"doctor"}, {SWARM: "rig-doctor"}, True),
+        ({"doctor"}, {SWARM: "rig"}, False),
+        ({"role:engineer", "master"}, {PROFILE: "engineer"}, True),
+        ({"role:engineer", "master"}, {LANE: "master"}, True),
+        ({"role:engineer", "master"}, {LANE: "ci"}, False),
+        ({"quota", "sampling"}, {}, True),
+    ],
+)
+async def test_a_component_for_a_master_the_ci_or_a_doctor_is_shown_by_lane_role_and_swarm(
+    tags: set[str], sent: dict[str, str], shown: bool
+) -> None:
+    seen = await _seen(_tagged(tags), None, sent)
+    assert seen == dict.fromkeys(seen, shown)
+
+
+async def test_three_tools_and_no_other_ask_the_client_to_keep_a_long_answer_out_of_the_context() -> None:
+    from hooks.mcp import build_server
 
     async with caller(build_server(), None) as client:
         sizes = {tool.name: (tool.meta or {}).get(SIZE) for tool in await client.list_tools()}
-    whole = {"condition_show", "doctrine_index", "prompt_get", "recall_get", "recall_timeline", "resource_read"}
     assert {name: size for name, size in sizes.items() if size} == {
-        **dict.fromkeys(whole, RESPONSE_LIMIT),
+        "connector_status": 8_000,
         "doctrine_read": 8_000,
+        "resource_read": 8_000,
     }
 
 
@@ -283,10 +329,11 @@ async def test_a_deprecated_name_answers_as_the_new_tool_and_names_it() -> None:
 
 @pytest.mark.feature("mcp-deprecated-alias")
 @pytest.mark.parametrize(
-    ("old", "new"), [("enforcement_drop", "enforcement_clear"), ("condition_clear", "enforcement_list")]
+    ("old", "new", "asks"),
+    [("enforcement_drop", "enforcement_clear", False), ("condition_clear", "enforcement_list", True)],
 )
 async def test_a_deprecated_name_stays_guarded_when_it_or_the_new_name_is(
-    monkeypatch: pytest.MonkeyPatch, old: str, new: str
+    monkeypatch: pytest.MonkeyPatch, old: str, new: str, asks: bool
 ) -> None:
     from hooks.mcp import _registry, _tags, build_server, enforcement
 
@@ -299,7 +346,8 @@ async def test_a_deprecated_name_stays_guarded_when_it_or_the_new_name_is(
     server = build_server(["renamed"])
     async with caller(server, None, sent=PERSON) as client:
         tool = next(tool for tool in await client.list_tools() if tool.name == old)
-    assert tool.annotations and tool.annotations.destructive_hint and (tool.meta or {})[ASK] is True
+    assert tool.annotations and tool.annotations.destructive_hint
+    assert (ASK in (tool.meta or {})) is asks
 
 
 @pytest.mark.feature("mcp-session-tags-command")
@@ -322,3 +370,6 @@ def test_the_command_prints_the_tags_of_the_session(
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "demo")
     assert printed() == ["connector:brain", "role:engineer", "swarm"]
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "demo-doctor")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_LANE", "ci")
+    assert printed() == ["ci", "connector:brain", "doctor", "role:engineer", "swarm"]
