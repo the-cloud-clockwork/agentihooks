@@ -36,22 +36,24 @@ def _page_ends_at_an_expired_check() -> bool:
 def _reads_on_from_its_place() -> bool:
     """Whether the sweep reads page after page from its kept place and never lists every part."""
     from scripts.inbox.record_client import GATE, ON_RECORDS
-    from scripts.inbox.record_sweep import PARTS, Sweeper
-    from scripts.inbox.records import Record
+    from scripts.inbox.record_sweep import PARTS, PLACE, Sweeper
+    from scripts.inbox.records import Record, parts_of
 
     def get(key: str) -> Record:
-        return Record(ON_RECORDS.encode() if key == GATE else b"3", 1)
-
-    def many(keys: list[str]) -> dict[str, Record]:
-        return dict.fromkeys(keys, Record(None, 0))
+        return Record({GATE: ON_RECORDS.encode(), PLACE: b"3"}.get(key), 1)
 
     records = cast(Any, MagicMock())
-    records.get.side_effect, records.many.side_effect = get, many
+    records.get.side_effect = get
     records.stored.side_effect = [({f"{PARTS}.probe.0a.f": 5}, 6), ({}, 0)]
     records.names.return_value = []
     swept = Sweeper(records).sweep()
     listed = call(PARTS) in records.names.call_args_list
-    return swept is not None and records.stored.call_args_list == [call(3), call(6)] and not listed
+    return (
+        swept is not None
+        and records.stored.call_args_list == [call(3), call(6)]
+        and not listed
+        and records.names.call_args_list == [call(*parts_of(f"{PARTS}.probe.0a"))]
+    )
 
 
 def paged() -> bool:
