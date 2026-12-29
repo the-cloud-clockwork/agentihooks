@@ -1,20 +1,27 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import mimetypes
+import os
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 import yaml
+from fastmcp import FastMCP
 from fastmcp.resources import Resource, ResourceContent, ResourceResult, ResourceTemplate
 from fastmcp.server.providers import Provider
 from mcp import types as mt
 from pydantic import AnyUrl
 
-__all__ = ["TemplatesProvider"]
+from hooks.context import profile_chain
+from hooks.doctrine import layers as doctrine_layers
+from hooks.mcp._library import caller_home
+
+__all__ = ["TemplatesProvider", "register"]
 
 TEMPLATE = "template://{kind}/{name}{?format}"
 PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
@@ -90,23 +97,54 @@ def _entries(layers: Sequence[Path]) -> dict[str, _Entry]:
     return found
 
 
+def _caller_entries(home: Path) -> dict[str, _Entry] | None:
+    chain = profile_chain.rendered_chain(home)
+    if not chain:
+        return None
+    if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]*", name) or ".." in name for name in chain):
+        raise ValueError("invalid rendered profile chain")
+    state = profile_chain.read_state()
+    bundle = profile_chain.bundle_path(state, os.environ)
+    shared = profile_chain.shared_bundle_path(state, os.environ)
+    user = profile_chain.user_bundle_path(state, os.environ)
+    dirs = profile_chain.rendered_dirs(bundle, ",".join(chain), profile_chain.linked_profiles(state), user, shared)
+    global_layers = [
+        (name, profile_chain.layer_root(root)) for name, root in (("shared", shared), ("user", user)) if root
+    ]
+    roots = doctrine_layers.roots(
+        profile_chain.layer_root(bundle) if bundle else None,
+        [*global_layers, *profile_chain.unlayered(dirs, (bundle, shared, user))],
+    )
+    return _entries(tuple(layer.root.resolve() for layer in roots))
+
+
 class _TemplateResource(Resource):
     entry: _Entry
 
     async def read(self) -> ResourceResult:
-        return ResourceResult([ResourceContent(self.entry.text(), mime_type=self.mime_type)])
+        text = await asyncio.to_thread(self.entry.text)
+        return ResourceResult([ResourceContent(text, mime_type=self.mime_type)])
 
 
 class TemplatesProvider(Provider):
-    def __init__(self, layers: Sequence[Path]) -> None:
+    def __init__(self, layers: Sequence[Path] | None = None) -> None:
         super().__init__()
-        self.layers = tuple(root.resolve() for root in layers)
+        self.layers = tuple(root.resolve() for root in layers) if layers is not None else None
         self.invalidate()
 
     def invalidate(self) -> None:
-        self._entries = _entries(self.layers)
+        self._entries = _entries(self.layers) if self.layers is not None else {}
 
-    def index(self) -> ResourceResult:
+    async def _current(self) -> dict[str, _Entry] | None:
+        if self.layers is not None:
+            return self._entries
+        home = await caller_home()
+        return None if home is None else await asyncio.to_thread(_caller_entries, home.root)
+
+    async def index(self) -> ResourceResult:
+        current = await self._current()
+        if current is None:
+            raise ValueError("templates require a rendered caller home")
         entries = [
             {
                 "id": key,
@@ -115,11 +153,14 @@ class TemplatesProvider(Provider):
                 "uri": f"template://{key}",
                 "mime_type": _mime(entry.file),
             }
-            for key, entry in sorted(self._entries.items())
+            for key, entry in sorted(current.items())
         ]
         return ResourceResult([ResourceContent(json.dumps(entries), mime_type="application/json")])
 
     async def _list_resources(self) -> Sequence[Resource]:
+        current = await self._current()
+        if current is None:
+            return []
         index = Resource.from_function(
             self.index, "template://index", name="templates", mime_type="application/json", tags={"template"}
         )
@@ -133,20 +174,25 @@ class TemplatesProvider(Provider):
                     tags={"template"},
                     entry=entry,
                 )
-                for key, entry in sorted(self._entries.items())
+                for key, entry in sorted(current.items())
             ),
         ]
 
     async def _list_resource_templates(self) -> Sequence[ResourceTemplate]:
+        if self.layers is None:
+            home = await caller_home()
+            if home is None or not await asyncio.to_thread(profile_chain.rendered_chain, home.root):
+                return []
         return [ResourceTemplate.from_function(self.read, TEMPLATE, name="template", tags={"template"})]
 
-    def read(self, kind: str, name: str, format: Literal["md", "json", "text"] | None = None) -> ResourceResult:
+    async def read(self, kind: str, name: str, format: Literal["md", "json", "text"] | None = None) -> ResourceResult:
         identifier = f"{kind}/{name}"
         _parts(identifier)
-        if identifier not in self._entries:
+        current = await self._current()
+        if current is None or identifier not in current:
             raise ValueError("unknown template; call template://index")
-        entry = self._entries[identifier]
-        text = entry.text()
+        entry = current[identifier]
+        text = await asyncio.to_thread(entry.text)
         mime_type = _mime(entry.file)
         if format == "json":
             value = json.loads(text) if entry.file.suffix.lower() == ".json" else {"id": identifier, "content": text}
@@ -167,17 +213,37 @@ class TemplatesProvider(Provider):
     ) -> list[str] | None:
         if not isinstance(ref, mt.ResourceTemplateReference) or ref.uri != TEMPLATE:
             return None
+        current = await self._current()
+        if current is None:
+            return []
         arguments = context.arguments if context and context.arguments else {}
         if argument.name == "name":
             options = {
-                entry.name
-                for entry in self._entries.values()
-                if not arguments.get("kind") or entry.kind == arguments["kind"]
+                entry.name for entry in current.values() if not arguments.get("kind") or entry.kind == arguments["kind"]
             }
         elif argument.name == "kind":
-            options = {entry.kind for entry in self._entries.values()}
+            options = {entry.kind for entry in current.values()}
         elif argument.name == "format":
             options = {"md", "json", "text"}
         else:
             return None
         return sorted(option for option in options if option.startswith(argument.value))
+
+
+def register(mcp: FastMCP[Any], categories: Sequence[str]) -> None:
+    if "disclosure" not in categories:
+        return
+    from scripts.mcp_serving import content
+
+    provider = TemplatesProvider()
+    mcp.add_provider(provider)
+
+    async def complete(
+        ref: mt.PromptReference | mt.ResourceTemplateReference,
+        argument: mt.CompletionArgument,
+        context: mt.CompletionContext | None,
+    ) -> list[str] | None:
+        result = await provider.complete(ref, argument, context)
+        return await content.complete(ref, argument, context) if result is None else result
+
+    mcp.completion(complete)
