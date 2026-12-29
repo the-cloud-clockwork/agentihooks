@@ -34,7 +34,7 @@ def test_a_stored_room_of_zero_starts_the_dispatcher_a_hive_has_a_place_for() ->
 def fenced(setup: Any, monkeypatch: pytest.MonkeyPatch, deployment: str, room: int) -> Any:
     runtime = hybrid(setup, monkeypatch, deployment)
     setup.herdr._profile_decision.return_value = ProfileDecision("dispatcher", "task", "dispatcher")
-    setup.store.update("fixture", state="running")
+    setup.store.update("fixture", state="running", autonomy="full")
     _decide(setup.store, room, slug="fixture", granted_at=NOW)
     return runtime
 
