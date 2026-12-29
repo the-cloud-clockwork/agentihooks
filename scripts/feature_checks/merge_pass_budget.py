@@ -1,0 +1,84 @@
+from collections.abc import Mapping
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import patch
+
+from scripts.swarm import fresh_proof, naming, ready
+from scripts.tick.deadline import Deadline
+from scripts.tick.steps import budgets, report
+
+
+class Memory:
+    def __init__(self) -> None:
+        self.redis = self
+        self.values: dict[str, str] = {}
+
+    def key(self, slug: str, suffix: str) -> str:
+        return f"{slug}:{suffix}"
+
+    def get(self, key: str) -> str | None:
+        return self.values.get(key)
+
+    def set(self, key: str, value: str) -> None:
+        self.values[key] = value
+
+    def delete(self, key: str) -> None:
+        self.values.pop(key, None)
+
+
+def _resumes() -> bool:
+    now = [0.0]
+    visited: list[str] = []
+    store = Memory()
+    slug = naming.build("engineer", "abc123", 1)
+    rows = {name: {"id": name, "awaiting": fresh_proof.FRESH} for name in ("first", "second", "third")}
+
+    def close(run: ready.Pass, rows: Mapping[str, dict[str, Any]], row: dict[str, Any], closed: set[str]) -> list[str]:
+        now[0] += 2.0
+        visited.append(row["id"])
+        closed.add(row["id"])
+        return []
+
+    with patch.object(ready, "_close_fresh", close):
+        for seconds in (0.0, 1.0, 1.0, 1.0, 1.0):
+            run = ready.Pass(store, slug, object(), lambda url: None, lambda url: None, 0)
+            ready.merge_pass(run, rows, Deadline(now[0] + seconds, lambda: now[0]))
+            if seconds == 0.0 and visited:
+                return False
+    return visited == list(rows) and not store.values
+
+
+def _receives_deadline() -> bool:
+    deadline = Deadline.after(1.0)
+    received: list[Deadline | None] = []
+
+    def merge(run: ready.Pass, rows: Mapping[str, dict[str, Any]], deadline: Deadline | None = None) -> list[str]:
+        received.append(deadline)
+        return []
+
+    state = {
+        "store": object(),
+        "slug": naming.build("engineer", "abc123", 1),
+        "ledger": object(),
+        "view": lambda url: None,
+        "rows": {},
+        "config": SimpleNamespace(merge_groups=0),
+        "deadline": deadline,
+    }
+    cli = SimpleNamespace(now_ms=lambda: 0, skip_refused=lambda function, *args: function(*args))
+    with patch.object(ready, "merge_pass", merge), patch.object(report, "_reread", return_value=lambda url: None):
+        report._merge_pass(cli, state.__getitem__)
+    return received == [deadline]
+
+
+def holds() -> bool:
+    top = budgets.FLOORS["merge pass"].top_s
+    walls = [700.0] * budgets.WINDOW
+    return (
+        top == 60.0
+        and budgets.live_budget(walls, top) == top
+        and budgets.live_budget(walls) == 1050.0
+        and all(value.top_s is None for name, value in budgets.FLOORS.items() if name != "merge pass")
+        and _resumes()
+        and _receives_deadline()
+    )
