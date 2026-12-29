@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -8,6 +8,7 @@ from tests.store_double import StoreDouble
 
 @pytest.fixture(params=["hive", "successor", "account", "launch", "local", "local-successor"])
 def grant(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Callable[[Any, int], bool]:
+    from scripts.events.bus import Bus
     from scripts.events.config import BusConfig
     from scripts.events.memory import open_bus
     from scripts.hive import account_slots, admission
@@ -21,7 +22,7 @@ def grant(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Ca
     monkeypatch.setattr(local_slots, "live", lambda: set())
     bus = open_bus(BusConfig())
     report: dict[str, Any] = {"slots": [{"harness": "claude", "account": "a", "cap": 1}], "sessions": {"claude:a": 0}}
-    slots = account_slots.Slots(bus, "root", lambda: report)
+    slots = account_slots.Slots(cast(Bus, bus), "root", lambda: report)
     launcher = LaunchSlots(redis)
 
     def call(agent: Any, maximum: int) -> bool:

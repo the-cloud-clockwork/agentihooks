@@ -1054,7 +1054,7 @@ class HiveLaunch:
         local = selected.hive == hive_id()
         limit = admission.room(reading, first=selected.first).room
         if cap is not None:
-            limit = min(limit, max(0, cap - len(listed)))
+            limit = min(limit, max(0, cap - len(listed) + admission.pending(self.store.redis, selected.hive)))
         if local:
             running = local_slots.running(self.store, self.slug, request.task["id"])
             bound = local_slots.maximum(self.store, self.slug, running + limit, request.lane)

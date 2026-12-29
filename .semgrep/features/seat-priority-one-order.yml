@@ -28,3 +28,9 @@ rules:
       - pattern-not-inside: |
           $DECISION = seat_priority.decide(...)
           ...
+      - pattern-not-inside: |
+          def restore(...):
+              ...
+      - pattern-not-inside: |
+          def record(...):
+              ...

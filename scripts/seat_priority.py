@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from scripts.inbox.record_step import step
 from scripts.inbox.record_store import Commands
@@ -130,7 +130,7 @@ def decide(
     candidates: Sequence[Candidate] = (),
 ) -> Decision:
     if isinstance(redis, dict):
-        waits = redis.get("priority_waits", {})
+        waits = cast(dict[str, Any], redis).get("priority_waits", {})
         result = _decide(waits, request, resource, now_ms, candidates)
         if waits:
             redis["priority_waits"] = waits
@@ -163,7 +163,7 @@ def clear(redis: Any, request: Request, resource_key: str = "") -> None:
         )
 
     if isinstance(redis, dict):
-        waits = redis.setdefault("priority_waits", {})
+        waits = cast(dict[str, dict[str, Any]], cast(dict[str, Any], redis).setdefault("priority_waits", {}))
         for name in [name for name, row in waits.items() if matching(row)]:
             del waits[name]
         return
@@ -227,7 +227,7 @@ def hive_resource(redis: Any, request: Request, now_ms: int) -> Resource:
     pending = {
         name for name in pending if not any(name == member or name.startswith(member + "/") for member in members)
     }
-    reading = headroom.read(redis, hive, now_ms)
+    reading = cast(dict[str, Any] | None, getattr(headroom, "read")(redis, hive, now_ms))
     used = len(members) + len(pending) + agent_lists.unlisted(redis, hive, listed, cap or 0)
     if hive == readiness.ROOT:
         used = max(used, reports.sessions_on(store, hive, reading) + len(pending))
