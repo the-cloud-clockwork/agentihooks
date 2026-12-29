@@ -16,7 +16,7 @@ Function = ast.FunctionDef | ast.AsyncFunctionDef
 
 
 def _assignments(tree: ast.AST) -> dict[str, ast.expr]:
-    values = {}
+    values = dict[str, ast.expr]()
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign):
             values.update({target.id: node.value for target in node.targets if isinstance(target, ast.Name)})
@@ -26,7 +26,7 @@ def _assignments(tree: ast.AST) -> dict[str, ast.expr]:
 
 
 def _resolve(node: ast.expr, values: dict[str, ast.expr]) -> ast.expr:
-    seen = set()
+    seen = set[str]()
     while isinstance(node, ast.Name) and node.id in values and node.id not in seen:
         seen.add(node.id)
         node = values[node.id]
@@ -77,9 +77,12 @@ def _table_calls(tree: ast.AST) -> Iterator[tuple[str, ast.Call]]:
         if not isinstance(loop.iter, ast.Name) or loop.iter.id != "TOOLS":
             continue
         for node in ast.walk(loop):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Call):
+            if not isinstance(node, ast.Call):
+                continue
+            registration = node if _tool_call(node) else node.func
+            if isinstance(registration, ast.Call):
                 if any(isinstance(arg, ast.Name) and arg.id == loop.target.id for arg in node.args):
-                    yield loop.target.id, node.func
+                    yield loop.target.id, registration
 
 
 def _reads_item(reads: ast.expr | None, variable: str, item: ast.Name, values: dict[str, ast.expr]) -> bool:
@@ -114,7 +117,8 @@ def _read_only(options: dict[str, ast.expr], values: dict[str, ast.expr]) -> boo
         return False
     hint = _resolve(hint, values)
     if isinstance(hint, ast.Call):
-        mark = _keywords(hint).get("readOnlyHint")
+        fields = _keywords(hint)
+        mark = fields.get("readOnlyHint", fields.get("read_only_hint"))
         return isinstance(mark, ast.Constant) and mark.value is True
     if isinstance(hint, ast.Dict):
         return any(
@@ -180,7 +184,7 @@ def source_faults(name: str, text: str) -> list[str]:
 
 
 def instruction_faults(name: str, text: str) -> list[str]:
-    found = []
+    found = list[str]()
     if len(text) > 2000:
         found.append(f"{name}: instructions exceed 2000 characters")
     opening = text.split("\n\n", 1)[0].rstrip()
@@ -190,7 +194,7 @@ def instruction_faults(name: str, text: str) -> list[str]:
 
 
 def faults(root: Path) -> list[str]:
-    found = []
+    found = list[str]()
     for source in SOURCES:
         target = root / source
         paths = [target] if target.is_file() else sorted(target.rglob("*.py"))
