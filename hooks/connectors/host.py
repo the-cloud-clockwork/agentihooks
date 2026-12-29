@@ -105,28 +105,43 @@ def _cut(text: str, room: int) -> str:
     return text.encode()[:left].decode(errors="ignore") + CUT if left > 0 else ""
 
 
-def _within(blocks: Sequence[Block], room: int, overhead: int = 0) -> list[tuple[Block, str]]:
-    """Each block with the text it may say, all of one event's blocks sharing the room in their order."""
+def _within(
+    blocks: Sequence[Block], room: int, overhead: int = 0, chars: int | None = None, char_overhead: int = 0
+) -> list[tuple[Block, str]]:
     said: list[tuple[Block, str]] = []
     for block in blocks:
-        text = _cut(block.message, max(0, room - overhead))
+        message = block.message if chars is None else block.message[: max(0, chars - char_overhead)]
+        text = _cut(message, max(0, room - overhead))
         room -= len(text.encode()) + (overhead if text else 0)
+        if chars is not None:
+            chars -= len(text) + (char_overhead if text else 0)
         if text or not block.message:
             said.append((block, text))
     return said
 
 
-def _deliver(name: str, setting: Setting, answer: object, said: Said) -> None:
+def _deliver(name: str, setting: Setting, answer: object, said: Said, caller: Caller) -> None:
+    from hooks.connectors.channels import reconcile
+
     banner = f"=== CONNECTOR: {name} ===\n"
     try:
-        blocks = _within(contract.blocks(answer), setting.max_bytes, len(banner.encode()))
+        blocks = _within(
+            contract.blocks(answer), setting.max_bytes, len(banner.encode()), setting.max_chars, len(banner)
+        )
     except ConnectorError as exc:
         log("connector answer left out", {"connector": name, "reason": str(exc)})
         said.faults[name] = str(exc)
         return
-    texts = [(KIND if block.severity == "info" else "alert", text) for block, text in blocks if text]
+    texts = [
+        (KIND if block.severity == "info" else "alert", text) for block, text in blocks if text and not block.channel
+    ]
     said.texts += [(kind, f"{banner}{text}") for kind, text in texts]
     said.told[name] = [text for _, text in texts]
+    try:
+        reconcile(name, str(caller.home or ""), blocks)
+    except (ConnectorError, ValueError) as exc:
+        log("connector channel left out", {"connector": name, "reason": str(exc)})
+        said.faults[name] = str(exc)
 
 
 def ask(caller: Caller, method: str, names: Sequence[str], prompt: str = "") -> Said:
@@ -140,7 +155,7 @@ def ask(caller: Caller, method: str, names: Sequence[str], prompt: str = "") -> 
         if fault:
             said.faults[name] = fault
         else:
-            _deliver(name, setting, answer, said)
+            _deliver(name, setting, answer, said, caller)
     return said
 
 
@@ -196,7 +211,7 @@ def forget(caller: Caller) -> None:
 def status(caller: Caller, name: str) -> dict[str, Any]:
     """One connector of the home: how often it refreshes, how much it may say, its facets and what it reports."""
     setting = settings(caller.home)[name]
-    row: dict[str, Any] = {"every": setting.every, "max_bytes": setting.max_bytes}
+    row: dict[str, Any] = {"every": setting.every, "max_bytes": setting.max_bytes, "max_chars": setting.max_chars}
     try:
         connector = discovery.load(name)
     except ConnectorError as exc:
