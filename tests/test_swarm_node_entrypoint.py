@@ -106,3 +106,52 @@ def test_probes_and_reports_run_on_a_drifted_image_with_clean_output(tmp_path: P
     assert result.returncode == 0
     assert not trace.exists()
     assert result.stdout == "tini\n"
+
+
+@pytest.mark.feature("mcp-http-daemon-lifecycle")
+def test_the_container_restarts_a_crashed_mcp_child_and_reaps_it_on_termination(tmp_path: Path) -> None:
+    import time
+
+    starts = tmp_path / "starts"
+    interpreter = tmp_path / "python"
+    interpreter.write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\n"
+        'if [[ "$*" == "-m hooks.mcp" ]]; then\n'
+        '  printf "%s\\n" "$$" >> "$MCP_STARTS"\n'
+        '  if [[ "$(wc -l < "$MCP_STARTS")" == 1 ]]; then exit 9; fi\n'
+        "fi\n"
+        "trap 'exit 0' TERM INT\n"
+        "while true; do sleep 0.05; done\n"
+    )
+    interpreter.chmod(0o700)
+    client = tmp_path / "agentihooks"
+    client.write_text("#!/usr/bin/env bash\nexit 0\n")
+    client.chmod(0o700)
+    script = tmp_path / "entrypoint.sh"
+    script.write_text(
+        (Path(__file__).resolve().parents[1] / "docker/swarm-node/entrypoint.sh")
+        .read_text()
+        .replace("/opt/swarm-node/ssh/start.sh", "true")
+    )
+    process = subprocess.Popen(
+        ["bash", str(script), "python", "/opt/swarm-node/supervisor.py"],
+        env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "MCP_STARTS": str(starts)},
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.monotonic() + 15
+        while not starts.exists() or len(starts.read_text().splitlines()) < 2:
+            assert process.poll() is None
+            assert time.monotonic() < deadline, "MCP child did not restart"
+            time.sleep(0.05)
+        pids = [int(value) for value in starts.read_text().splitlines()]
+        process.terminate()
+        assert process.wait(timeout=15) in (0, 143)
+        for pid in pids:
+            with pytest.raises(ProcessLookupError):
+                os.kill(pid, 0)
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=15)
