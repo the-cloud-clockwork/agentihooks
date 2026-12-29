@@ -1,0 +1,121 @@
+from pathlib import Path
+
+import pytest
+import yaml
+
+from scripts import fastmcp_lint
+from scripts.ci_prepush import _lint_steps
+
+pytestmark = pytest.mark.feature("mcp-server-lint")
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.parametrize("attribute", sorted(fastmcp_lint.PRIVATE))
+def test_private_attributes_are_rejected(attribute: str) -> None:
+    assert fastmcp_lint.source_faults("plant.py", f"mcp.{attribute}")
+
+
+@pytest.mark.parametrize("root", fastmcp_lint.SOURCES)
+def test_every_source_root_is_scanned(tmp_path: Path, root: str) -> None:
+    target = tmp_path / root
+    if target.suffix != ".py":
+        target /= "nested/plant.py"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("mcp._local_provider\n")
+    assert any("_local_provider" in fault for fault in fastmcp_lint.faults(tmp_path))
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "@mcp.tool()\ndef action(): pass",
+        "def action(): pass\nmcp.tool()(action)",
+        "def action(): pass\nTOOLS = (action,)",
+        "def action(): pass\nTOOLS: tuple = (action,)",
+    ],
+)
+def test_sync_registrations_are_rejected(source: str) -> None:
+    assert any("async def" in fault for fault in fastmcp_lint.source_faults("plant.py", source))
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "@mcp.tool()\nasync def action(): pass",
+        "async def action(): pass\nmcp.tool()(action)",
+        "async def action(): pass\nTOOLS = (action,)",
+    ],
+)
+def test_async_registrations_pass(source: str) -> None:
+    assert fastmcp_lint.source_faults("plant.py", source) == []
+
+
+@pytest.mark.parametrize("name", ["a_list", "a_show", "a_status", "a_lookup", "a_read", "list_a", "read_a"])
+def test_reader_names_require_a_hint(name: str) -> None:
+    source = f"@mcp.tool()\nasync def {name}(): pass"
+    assert any("readOnlyHint" in fault for fault in fastmcp_lint.source_faults("plant.py", source))
+    source = f"@mcp.tool(annotations={{'readOnlyHint': True}})\nasync def {name}(): pass"
+    assert fastmcp_lint.source_faults("plant.py", source) == []
+
+
+def test_reader_annotations_resolve_named_constants() -> None:
+    source = "from mcp.types import ToolAnnotations\nREADS = ToolAnnotations(readOnlyHint=True)\n"
+    source += "@mcp.tool(annotations=READS)\nasync def items_list(): pass"
+    assert fastmcp_lint.source_faults("plant.py", source) == []
+
+
+def test_middle_reader_words_do_not_require_a_hint() -> None:
+    assert fastmcp_lint.source_faults("plant.py", "@mcp.tool()\nasync def a_list_b(): pass") == []
+
+
+@pytest.mark.parametrize("length,dirty", [(1024, False), (1025, True)])
+def test_docstring_boundary(length: int, dirty: bool) -> None:
+    source = f'@mcp.tool()\nasync def action():\n    """{"x" * length}\n\nRest."""'
+    assert bool(fastmcp_lint.source_faults("plant.py", source)) is dirty
+
+
+@pytest.mark.parametrize(
+    "options", ["", "on_duplicate='error'", "mask_error_details=True", "on_duplicate='warn', mask_error_details=True"]
+)
+def test_composition_policy_is_explicit(options: str) -> None:
+    assert fastmcp_lint.source_faults("plant.py", f"from fastmcp import FastMCP\nmcp = FastMCP('test', {options})")
+
+
+def test_composition_policy_passes() -> None:
+    source = "from fastmcp import FastMCP\nmcp = FastMCP('test', on_duplicate='error', mask_error_details=True)"
+    assert fastmcp_lint.source_faults("plant.py", source) == []
+
+
+def test_old_import_is_rejected() -> None:
+    assert fastmcp_lint.source_faults("plant.py", "from mcp.server.fastmcp import FastMCP")
+
+
+@pytest.mark.parametrize("text", ["x" * 2001 + ".", "x" * 512 + ".", "unfinished"])
+def test_instruction_plants_are_rejected(tmp_path: Path, text: str) -> None:
+    target = tmp_path / "hooks/mcp/_instructions.md"
+    target.parent.mkdir(parents=True)
+    target.write_text(text)
+    assert fastmcp_lint.faults(tmp_path)
+
+
+def test_instruction_boundaries_pass(tmp_path: Path) -> None:
+    target = tmp_path / "hooks/mcp/_instructions.md"
+    target.parent.mkdir(parents=True)
+    target.write_text("x" * 511 + "." + "\n\n" + "x" * 1486)
+    assert fastmcp_lint.faults(tmp_path) == []
+
+
+def test_current_tree_is_clean() -> None:
+    assert fastmcp_lint.faults(ROOT) == []
+
+
+def test_prepush_runs_ast_gate() -> None:
+    commands = [command for _, command in _lint_steps(ROOT)]
+    assert any(command[1:3] == ["-m", "scripts.fastmcp_lint"] for command in commands)
+
+
+def test_ci_lint_runs_ast_gate_beside_size_limits() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
+    steps = workflow["jobs"]["lint"]["steps"]
+    size = next(index for index, step in enumerate(steps) if "scripts.size_limits" in step.get("run", ""))
+    assert "scripts.fastmcp_lint" in steps[size + 1]["run"]
