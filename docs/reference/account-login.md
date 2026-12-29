@@ -422,7 +422,9 @@ a login file on the machine, whether a session reads the slot or not:
    once the record holds the login, and brings the slot to the record. A renewed
    login the record did not take, because OpenBao did not answer, stays in that
    folder: the next pass publishes it before anything else and sends no key
-   until then. Every other machine takes the renewed login
+   until then. A pass that sent nothing itself leaves a login file it finds
+   there while the request of another pass may be under way, 90 seconds from
+   the lease. Every other machine takes the renewed login
    at its next pass, normally before its copy ends. The service may refuse the
    old access as soon as the login is renewed, whatever its end date says, so a
    session on another machine can be refused in the seconds before that pass.
