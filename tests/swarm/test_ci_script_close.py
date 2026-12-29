@@ -38,7 +38,6 @@ jobs:
 
 @pytest.fixture(scope="module")
 def dev() -> dict[str, str]:
-    (landed_scripts.ROOT / LEFT).write_text(json.dumps([ROUNDS, MANY, DRILL]))
     return checkout()
 
 
