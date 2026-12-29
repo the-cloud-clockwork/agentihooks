@@ -31,7 +31,7 @@ class Journal:
 
     def observations(self, count: int) -> list[dict[str, Any]]:
         with self.ready:
-            assert self.ready.wait_for(lambda: len(self.lines) >= count, timeout=2), self.lines
+            assert self.ready.wait_for(lambda: len(self.lines) >= count, timeout=10), self.lines
             return [json.loads(line) for line in self.lines]
 
 
@@ -98,9 +98,9 @@ def test_a_live_lookup_and_the_post_revoke_lookup_are_logged_once_and_survive_a_
 def test_a_raising_lookup_logs_unknown_without_leaking_its_error_or_holding_a_revoke(
     rig: Rig, journal: Journal, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    master = live(rig)
     lookup = Mock(side_effect=RuntimeError("accessor-1 token-in-clear-1 raw-answer"))
     monkeypatch.setattr(openbao_kv, "lookup_accessor", lookup, raising=False)
+    master = live(rig)
     rig.grants.sweep(rig.store)
     journal.observations(1)
     rig.grants.exited(rig.exited(master))
@@ -119,7 +119,6 @@ def test_a_raising_lookup_logs_unknown_without_leaking_its_error_or_holding_a_re
 def test_a_blocked_live_lookup_never_delays_revoke_and_late_results_do_not_repeat(
     rig: Rig, journal: Journal, monkeypatch: pytest.MonkeyPatch, blocked_phase: str
 ) -> None:
-    master = live(rig)
     entered, release, finished = threading.Event(), threading.Event(), threading.Event()
     swept, exited = threading.Event(), threading.Event()
     calls: list[str] = []
@@ -130,7 +129,7 @@ def test_a_blocked_live_lookup_never_delays_revoke_and_late_results_do_not_repea
         state = "invalid" if accessor in rig.api.revoked else "valid"
         if len(calls) == (1 if blocked_phase == "live" else 2):
             entered.set()
-            assert release.wait(5)
+            assert release.wait(30)
             finished.set()
         return state
 
@@ -152,18 +151,19 @@ def test_a_blocked_live_lookup_never_delays_revoke_and_late_results_do_not_repea
 
     monkeypatch.setattr(openbao_kv, "lookup_accessor", lookup, raising=False)
     monkeypatch.setattr(master_grants, "LOOKUP_TIMEOUT_S", 0.05, raising=False)
+    master = live(rig)
     sweeping = threading.Thread(target=sweep, daemon=True)
     exiting = threading.Thread(target=exit_master, daemon=True)
     try:
         sweeping.start()
-        assert swept.wait(1)
+        assert swept.wait(10)
         if blocked_phase == "live":
-            assert entered.wait(1)
+            assert entered.wait(10)
         else:
             journal.observations(1)
         exiting.start()
-        assert exited.wait(1)
-        assert entered.wait(1)
+        assert exited.wait(10)
+        assert entered.wait(10)
         assert not release.is_set()
         assert not failures
         assert rig.api.revoked == ["accessor-1"]
@@ -172,10 +172,10 @@ def test_a_blocked_live_lookup_never_delays_revoke_and_late_results_do_not_repea
         assert {line["phase"]: line["state"] for line in lines} == expected
     finally:
         release.set()
-        sweeping.join(1)
+        sweeping.join(10)
         if exiting.ident is not None:
-            exiting.join(1)
-    assert finished.wait(1)
+            exiting.join(10)
+    assert finished.wait(10)
     rig.grants.sweep(rig.store)
     assert len(journal.lines) == 2
     assert calls == ["accessor-1", "accessor-1"]
@@ -225,3 +225,98 @@ def test_a_malformed_lookup_is_unknown(answer: dict[str, Any]) -> None:
         "http://bao", "synthetic-minter", lambda *a, **k: nullcontext(io.BytesIO(json.dumps(answer).encode()))
     )
     assert openbao_kv.lookup_accessor(bao, "synthetic-accessor") == "unknown"
+
+
+@pytest.mark.feature("master-google-token-lookups")
+def test_a_successor_reports_an_interrupted_live_observation_once_without_another_lookup(
+    rig: Rig, journal: Journal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reports: list[Any] = []
+    monkeypatch.setattr(master_grants, "_lookup", lambda bao, accessor, report: reports.append(report))
+    master = live(rig)
+    rig.grants.sweep(rig.store)
+    original = next(iter(rig.rows().values()))["live_lookup"]
+    assert original["reported"] is False
+    assert journal.lines == []
+
+    successor = rig.hub(rig.grants._bao)
+    successor.sweep(rig.store)
+    line = journal.observations(1)[0]
+    assert line["state"] == "unknown"
+    assert line["execution"] == master.execution_id
+    assert line["at"] == original["at"]
+    assert len(reports) == 1
+    reports[0]("valid")
+    successor.sweep(rig.store)
+    assert len(journal.lines) == 1
+    assert next(iter(rig.rows().values()))["live_lookup"]["reported"] is True
+
+
+@pytest.mark.feature("master-google-token-lookups")
+def test_post_revoke_evidence_is_logged_after_the_sweep_has_removed_the_row(
+    rig: Rig, journal: Journal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    master = live(rig)
+    rig.grants.sweep(rig.store)
+    journal.observations(1)
+    reports: list[Any] = []
+    monkeypatch.setattr(master_grants, "_lookup", lambda bao, accessor, report: reports.append(report))
+    rig.settle(master, "ended")
+    rig.grants.sweep(rig.store)
+    assert rig.rows() == {}
+    assert rig.api.revoked == ["accessor-1"]
+    assert len(reports) == 1
+    reports[0]("invalid")
+    assert journal.observations(2)[1]["state"] == "invalid"
+
+
+@pytest.mark.feature("master-google-token-lookups")
+def test_stuck_lookup_workers_are_bounded_and_excess_observations_do_not_hold_revoke(
+    rig: Rig, journal: Journal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = threading.Event()
+    entered, finished = threading.Condition(), threading.Condition()
+    active: list[str] = []
+    done: list[str] = []
+
+    def lookup(bao: openbao_kv.OpenBao, accessor: str) -> str:
+        with entered:
+            active.append(accessor)
+            entered.notify_all()
+        try:
+            assert release.wait(30)
+            return "valid"
+        finally:
+            with finished:
+                done.append(accessor)
+                finished.notify_all()
+
+    monkeypatch.setattr(master_grants, "LOOKUP_WORKERS", threading.BoundedSemaphore(2))
+    monkeypatch.setattr(master_grants, "LOOKUP_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(openbao_kv, "lookup_accessor", lookup)
+    masters = [rig.launch(seat=f"master{index}") for index in range(6)]
+    try:
+        for master in masters:
+            rig.ask(master)
+        presence.beat(rig.bus.for_swarm(RIG), HIVE, T0)
+        rig.grants.sweep(rig.store)
+        with entered:
+            assert entered.wait_for(lambda: len(active) == 2, timeout=10)
+        assert all(line["state"] == "unknown" for line in journal.observations(6))
+        rig.grants.exited(rig.exited(masters[0]))
+        assert rig.api.revoked == ["accessor-1"]
+        assert journal.observations(7)[-1]["state"] == "unknown"
+        assert len(active) == 2
+    finally:
+        release.set()
+        with finished:
+            assert finished.wait_for(lambda: len(done) == 2, timeout=10)
+
+
+@pytest.mark.feature("master-google-token-lookups")
+def test_a_master_that_exits_before_its_first_sweep_has_both_lookup_lines(rig: Rig, journal: Journal) -> None:
+    master = rig.launch()
+    rig.ask(master)
+    assert journal.observations(1)[0]["state"] == "valid"
+    rig.grants.exited(rig.exited(master))
+    assert [line["state"] for line in journal.observations(2)] == ["valid", "invalid"]

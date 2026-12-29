@@ -11,6 +11,7 @@ import json
 import os
 import sys
 import threading
+import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -45,6 +46,7 @@ MALFORMED = "a grant request names an execution, its generation and a public key
 EXPIRED = "invalid accessor"
 EDITS = 8
 LOOKUP_TIMEOUT_S = 1.0
+LOOKUP_WORKERS = threading.BoundedSemaphore(4)
 
 Row = dict[str, Any]
 
@@ -117,7 +119,7 @@ def _placed(store: RedisStore, ask: Ask, name: str) -> bool:
     return ask.hive in auth.masters(store.redis) if placed is None else placed == ask.hive
 
 
-def _lookup_claim(row: Row | None, field: str, stamp: dict[str, str], generation: int | None) -> Row | None:
+def _lookup_claim(row: Row | None, field: str, stamp: Row, generation: int | None) -> Row | None:
     if row is None or field in row or (field == "live_lookup" and row["state"] != GRANTED):
         return row
     return {**row, "generation": generation, field: stamp}
@@ -127,6 +129,7 @@ def _lookup(bao: openbao_kv.OpenBao, accessor: str, report: Callable[[str], None
     began = monotonic()
     completed = threading.Event()
     lock = threading.Lock()
+    slots = LOOKUP_WORKERS
 
     def finish(state: str) -> None:
         with lock:
@@ -147,14 +150,20 @@ def _lookup(bao: openbao_kv.OpenBao, accessor: str, report: Callable[[str], None
                 state = answer
         except Exception:
             pass
+        finally:
+            slots.release()
         finish(state)
 
     timer = threading.Timer(LOOKUP_TIMEOUT_S, finish, args=("unknown",))
     timer.daemon = True
+    if not slots.acquire(blocking=False):
+        finish("unknown")
+        return
     try:
         timer.start()
         threading.Thread(target=lookup, daemon=True).start()
     except Exception:
+        slots.release()
         finish("unknown")
 
 
@@ -171,6 +180,7 @@ class MasterGrants:
         self._store = functools.cache(store)
         self._clock = clock
         self._lost: dict[str, int] = {}
+        self._observer = uuid.uuid4().hex
 
     @property
     def configured(self) -> bool:
@@ -257,6 +267,8 @@ class MasterGrants:
         if after is not None and after["state"] == ENDING:
             self._try_end(ask.row, after["reason"])
             raise GrantRefused(f"execution {ask.execution} lost its grant while the token was made")
+        if after is not None:
+            self._observe(ask.row, after, "live")
 
     def exited(self, event: Envelope) -> None:
         """End the token of an exited execution; a failed revoke is raised, so the exit is delivered again."""
@@ -326,20 +338,30 @@ class MasterGrants:
             if EXPIRED not in exc.message:
                 raise
         self._change(name, lambda found: found and {**found, "state": ENDED, "accessor": ""})
+        self._observe(name, row, "live")
         self._observe(name, row, "revoked")
 
     def _observe(self, name: str, row: Row, phase: str) -> None:
         bao = self._bao
-        if bao is None or not row["accessor"]:
+        if bao is None:
             return
         try:
             generation = self._generation(row)
+            field = f"{phase}_lookup"
+            held = row.get(field)
+            if held is not None:
+                if not held.get("reported", True) and held["owner"] != self._observer:
+                    self._observed(name, row, phase, held, generation, "unknown")
+                return
+            if not row["accessor"]:
+                return
             stamp = {
                 "state": "unknown",
                 "at": datetime.fromtimestamp(self._clock() / 1000, UTC).isoformat(),
                 "release": installed_version(),
+                "owner": self._observer,
+                "reported": False,
             }
-            field = f"{phase}_lookup"
             before, after = self._change(name, lambda found: _lookup_claim(found, field, stamp, generation))
             if before == after:
                 return
@@ -354,21 +376,21 @@ class MasterGrants:
             return agent.generation if agent else None
         return generation
 
-    def _observed(
-        self, name: str, row: Row, phase: str, stamp: dict[str, str], generation: int | None, state: str
-    ) -> None:
+    def _observed(self, name: str, row: Row, phase: str, stamp: Row, generation: int | None, state: str) -> None:
         field = f"{phase}_lookup"
 
         def record(found: Row | None) -> Row | None:
             nonlocal state
             if phase == "live" and (found is None or found["state"] != GRANTED):
                 state = "unknown"
-            if found is None or found.get("generation") != generation:
+            if found is None or found.get(field) != stamp:
                 return found
-            return {**found, field: {**stamp, "state": state}}
+            return {**found, field: {**stamp, "state": state, "reported": True}}
 
         try:
-            self._change(name, record)
+            before, after = self._change(name, record)
+            if before == after and after is not None:
+                return
         except Exception:
             state = "unknown"
         print(
@@ -377,7 +399,8 @@ class MasterGrants:
                     "event": "master_token_lookup",
                     "execution": row["execution"],
                     "generation": generation,
-                    **stamp,
+                    "at": stamp["at"],
+                    "release": stamp["release"],
                     "state": state,
                     "phase": phase,
                 }

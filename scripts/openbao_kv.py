@@ -166,9 +166,12 @@ def revoke_accessor(bao: OpenBao, accessor: str) -> None:
 
 def lookup_accessor(bao: OpenBao, accessor: str) -> str:
     try:
-        reply = _call(bao, "lookup-accessor", {"accessor": accessor}, area="token", mount=AUTH_MOUNT, timeout_s=1.0)
-        data = reply.get("data")
-        return "valid" if isinstance(data, dict) and data.get("accessor") == accessor else "unknown"
+        reply: dict[str, object] = _call(
+            bao, "lookup-accessor", {"accessor": accessor}, area="token", mount=AUTH_MOUNT, timeout_s=1.0
+        )
+        found = reply.get("data")
+        data: dict[str, object] = found if isinstance(found, dict) else {}
+        return "valid" if data.get("accessor") == accessor else "unknown"
     except OpenBaoError as exc:
         return "invalid" if exc.status == 400 and exc.message == "invalid accessor" else "unknown"
     except Exception:

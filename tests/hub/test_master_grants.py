@@ -246,10 +246,11 @@ def test_until_enforced_a_worker_member_gets_its_masters_token_and_one_line_name
     master = rig.launch(placed=worker, hive=worker)
 
     assert rig.opened(master, rig.ask(master, hive=worker)) == "token-in-clear-1"
-    assert capsys.readouterr().err == (
+    expected = (
         f"hive master host: {worker} runs {master.name} in {RIG} and is not in masterMembers; "
-        f"{HOSTS_SWITCH}=enforce refuses it\n"
+        f"{HOSTS_SWITCH}=enforce refuses it"
     )
+    assert capsys.readouterr().err.splitlines().count(expected) == 1
 
 
 @pytest.mark.feature("hive-master-hosts")
@@ -340,7 +341,7 @@ def test_a_second_request_ends_the_first_token_once_and_is_journalled(
     assert rig.states() == [("ended", "")]
     journal = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
     entry = {"event": "master_grant_second_request", "swarm": RIG, "hive": HIVE, "execution": master.execution_id}
-    assert journal == [entry, entry]
+    assert [line for line in journal if line["event"] == "master_grant_second_request"] == [entry, entry]
 
 
 @pytest.mark.feature("master-google-grant")
