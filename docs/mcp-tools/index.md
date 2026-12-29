@@ -107,11 +107,13 @@ until `MCP_STATELESS_HTTP` is `false`.
 - A failed request leaves its method, component, kind of failure and duration in the hooks log, never an argument or
   a message.
 - A component tagged `role:<name>`, `master`, `ci`, `doctor`, `connector:<name>` or `swarm` is listed, read and called
-  only by callers that hold the tag; of several roles, `master`, `ci` and `doctor`, one is enough. The role and the connectors come from the caller's home; where the home names no role, the
-  `x-agentihooks-profile` header does, such as `master+brain`. A caller holds `swarm` when its `x-agentihooks-swarm`
-  header names one, so the culture resources and prompt are not offered outside a swarm. It holds `master` in the master
-  role or in a `master` or `slave` lane of the `x-agentihooks-swarm-lane` header, `ci` in the `cicd` role or the `ci`
-  lane, and `doctor` in the swarm of a Doctor. This chooses what is shown; it authorizes nothing. [`agentihooks mcp tags`](../reference/cli-commands.md#tags) prints what a session holds.
+  only by callers that hold the tag. Where a component carries more than one of the role, `master`, `ci` and `doctor`
+  tags, holding one of them is enough. The role and the connectors come from the caller's home; where the home names
+  no role, the `x-agentihooks-profile` header does, such as `master+brain`. A caller holds `swarm` when its
+  `x-agentihooks-swarm` header names one, so the culture resources and prompt are not offered outside a swarm. It
+  holds `master` in the master role or in a `master` or `slave` lane of the `x-agentihooks-swarm-lane` header, `ci` in
+  the `cicd` role or the `ci` lane, and `doctor` in the swarm of a Doctor. This chooses what is shown; it authorizes
+  nothing. [`agentihooks mcp tags`](../reference/cli-commands.md#tags) prints what a session holds.
 - The other tags say what a component is and are shown to everyone: `operator` on the enforcement and condition tools,
   `doctrine` on the doctrine tools and documents, `template` on template files, `skill` on skill files, `sampling` on
   the brief, `deprecated` on an old tool name, and `quota`, which no component carries yet.

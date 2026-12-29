@@ -193,7 +193,7 @@ class OldName(Transform):
 
 
 class GuardedTools(Transform):
-    """Marks the tools that change the operator's rules as destructive and, for a person, some as asking before each call.
+    """Marks the tools that change the operator's rules as destructive and, for a person, two as asking on each call.
 
     The mark cannot tell a clear of one enforcement from a clear of all, so that tool asks inside the call. An agent
     must never stop at a question on screen, so unless the setting decides it for everyone the mark stands only for a
