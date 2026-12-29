@@ -162,17 +162,21 @@ take a `session_id`. Set `MCP_SESSION_ID_BANNER_ENABLED=false` to suppress it.
 
 ### Measured memory and latency
 
-Measured on 29 December 2026 with FastMCP 4.2.12, 1,000 tool listings at each level and `GET /healthz` asked at least
+Measured on 29 December 2026 with FastMCP 4.2.11, 1,000 tool listings at each level and `GET /healthz` asked at least
 1,000 times beside them:
 
 | Connected sessions | Daemon memory | p95 of a tool listing | `/healthz` |
 |---|---|---|---|
-| 10 | 110.6 MiB | 150.3 ms | every request answered |
-| 30 | 113.6 MiB | 255.7 ms | every request answered |
+| 10 | 135.5 MiB | 187.1 ms | 1,065 of 1,065 answered |
+| 30 | 154.2 MiB | 524.4 ms | 1,000 of 1,000 answered |
 
 The budget is 1,218 MiB: 29 server processes of about 42 MiB, one per session, the figure of the plan of
 19 October 2026, not measured again. With `MCP_STATELESS_HTTP=false` the
-daemon held 109.2 and 115.0 MiB. The latency is that of all sessions asking at once.
+daemon held 134.6 and 152.0 MiB, with p95 latency of 180.6 and 449.6 ms; all 1,000 health requests at each level
+answered. The latency is that of all sessions asking at once. Memory is one RSS reading while the clients remain connected.
+
+The default health address is `http://localhost:8642/healthz`. The probe starts its own isolated daemon on an
+allocated loopback port and asks `http://127.0.0.1:<allocated-port>/healthz`.
 
 `python -m scripts.mcp_memory_probe` measures it again on a daemon of its own and exits 1 on a broken limit;
 `agentihooks mcp probe` loads the running one. The method and the runs are in
