@@ -26,7 +26,7 @@ def answered(monkeypatch: pytest.MonkeyPatch, answer: Answer, limit: int) -> lis
     return writes
 
 
-def taken(batch: list[dict[str, Any]]) -> dict[str, Any]:
+def accepted(batch: list[dict[str, Any]]) -> dict[str, Any]:
     return {"rejected": []}
 
 
@@ -36,7 +36,7 @@ def items(writes: list[list[dict[str, Any]]]) -> list[list[str]]:
 
 @pytest.mark.feature("inbox-alert-clear-one-write")
 def test_the_alerts_of_many_items_close_in_one_write_as_the_swarm(monkeypatch: pytest.MonkeyPatch) -> None:
-    writes = answered(monkeypatch, taken, 100)
+    writes = answered(monkeypatch, accepted, 100)
     assert ledger_client.LedgerClient().close_items_alerts("demo", ITEMS, OUTCOME) == set()
     assert items(writes) == [ITEMS]
     assert {(op["slug"], op["op"], op["by"], op["outcome"]) for op in writes[0]} == {
@@ -47,14 +47,14 @@ def test_the_alerts_of_many_items_close_in_one_write_as_the_swarm(monkeypatch: p
 
 @pytest.mark.feature("inbox-alert-clear-one-write")
 def test_no_item_writes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    writes = answered(monkeypatch, taken, 100)
+    writes = answered(monkeypatch, accepted, 100)
     assert ledger_client.LedgerClient().close_items_alerts("demo", [], OUTCOME) == set()
     assert writes == []
 
 
 @pytest.mark.feature("inbox-alert-clear-one-write")
 def test_more_items_than_one_write_takes_go_out_in_the_fewest_writes(monkeypatch: pytest.MonkeyPatch) -> None:
-    writes = answered(monkeypatch, taken, 2)
+    writes = answered(monkeypatch, accepted, 2)
     assert ledger_client.LedgerClient().close_items_alerts("demo", ITEMS, OUTCOME) == set()
     assert items(writes) == [["m-0", "m-1"], ["m-2"]]
 
