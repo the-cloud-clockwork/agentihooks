@@ -38,7 +38,9 @@ class TestPackageContent:
         document = doctrine.documents[name]
         assert document.path == PACKAGE / "manifestos" / filename
         assert document.path is not None and document.path.is_file()
-        assert not document.roles
+        source = document.path.read_text()
+        metadata = yaml.safe_load(source.split("---", 2)[1]) if source.startswith("---\n") else {}
+        assert document.roles == tuple(metadata.get("roles", ()))
 
     @pytest.mark.parametrize("number", NUMBERS)
     @pytest.mark.feature("package-fastmcp-doctrine")
