@@ -2250,6 +2250,19 @@ agentihooks unread-keys order-acks --apply   # give one family its 7 day life
 A process still on an older release goes on writing `state-history`, `order-acks` and `reclaims`, so apply once every
 host runs the release that stopped writing them.
 
+## `agentihooks api fresh-checks --served`
+
+Lists the fresh session checks registered by the configured ledger service, sorted one per line. Use this to inspect
+the deployed registry without running Python in a service pod:
+
+```bash
+agentihooks api --slug SLUG --as NAME fresh-checks --served
+```
+
+It reads the service's `/api/v1/fresh-checks` endpoint through the existing ledger transport and TLS settings.
+A failed or invalid response fails the command; it never substitutes the local registry. Without `--served`,
+`fresh-checks` continues to list the checks registered by the local package.
+
 ## `agentihooks pod-code`
 
 Says for each running service container whether it carries a code file as of a commit, and changes nothing. Use it
