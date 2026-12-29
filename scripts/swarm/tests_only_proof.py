@@ -410,6 +410,31 @@ def scripts_shown(
     return _needs_run(task, sorted(left)) if left else ""
 
 
+def _missing(repo: str, sha: str, changed: set[str], read: Callable[[str], Any]) -> set[str]:
+    pending = changed
+    deadline = Deadline.after(90)
+
+    def bounded(path: str) -> Any:
+        deadline.live()
+        return read(path)
+
+    try:
+        for index, run in enumerate(_green_runs(repo, sha, bounded)):
+            if index == 4:
+                break
+            affected = _affected(repo, changed, run, deadline)
+            if affected is None:
+                continue
+            missing: set[str] = set()
+            if not affected or _executed(repo, run, affected, bounded, deadline, missing):
+                return set()
+            if len(missing) <= len(pending):
+                pending = missing
+    except UNREADABLE:
+        pass
+    return pending
+
+
 def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | Held | None:
     from scripts.swarm import fresh_proof
 
@@ -417,7 +442,6 @@ def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | Held | No
     if link is None:
         return None
     repo, sha = link.groups()
-    pending: set[str] = set()
     try:
         landed = _landed_change(task, repo, sha, read)
         if isinstance(landed, Held):
@@ -428,25 +452,7 @@ def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | Held | No
             return _needs_run(task, sorted(left))
         if not tests and not left:
             return ""
-        pending = tests | left
-        deadline = Deadline.after(90)
-
-        def bounded(path: str) -> Any:
-            deadline.live()
-            return read(path)
-
-        for index, run in enumerate(_green_runs(repo, sha, bounded)):
-            if index == 4:
-                break
-            affected = _affected(repo, tests | left, run, deadline)
-            if affected is None:
-                continue
-            missing: set[str] = set()
-            if not affected or _executed(repo, run, affected, bounded, deadline, missing):
-                return ""
-            if len(missing) <= len(pending):
-                pending = missing
+        missing = _missing(repo, sha, tests | left, read)
+        return _needs_run(task, sorted(missing)) if missing else ""
     except UNREADABLE:
-        if not pending:
-            return None
-    return _needs_run(task, sorted(pending))
+        return None
