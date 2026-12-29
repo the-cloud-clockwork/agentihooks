@@ -1029,6 +1029,15 @@ class HiveLaunch:
         return self.wait(placed)
 
     def reserve_room(self, request: SpawnRequest, selected: Selection) -> str:
+        from scripts import seat_priority
+
+        profile = getattr(getattr(selected, "profile", None), "profile", "")
+        member = f"{self.slug}/{request.name}"
+        identity = seat_priority.Request(member, request.lane, profile, request.task.get("hive", ""))
+        resource = f"hive:{selected.hive}"
+        waiting = seat_priority.check(self.store.redis, identity, seat_priority.Room(resource, 1, 0))
+        if not waiting.allowed:
+            return waiting.reason
         if selected.master_placement is not None:
             return ""
         from scripts.swarm import local_slots
@@ -1046,7 +1055,7 @@ class HiveLaunch:
             if taken >= bound:
                 refused = f"no hive has room{placement.LOCAL_FULL}{taken} of its {bound} agents"
                 return refused  # nosemgrep: python.flask.security.audit.directly-returned-format-string.directly-returned-format-string
-        reserved, held = admission.reserve(self.store.redis, selected.hive, member, limit)
+        reserved, held = admission.reserve(self.store.redis, selected.hive, identity, limit)
         if reserved:
             return ""
         if local:
