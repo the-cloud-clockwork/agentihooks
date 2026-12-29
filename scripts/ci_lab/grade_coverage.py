@@ -2,7 +2,7 @@ from collections.abc import Iterable
 
 from scripts.ci_lab.grade_state import Slot, State
 from scripts.ci_lab.objects import Objects, grade_prefix, unit_path
-from scripts.ci_lab.outcomes import FAILED, PASSED, UNSTORED
+from scripts.ci_lab.outcomes import PASSED, UNGRADED, UNSTORED
 
 
 def coverage(slots: Iterable[Slot]) -> dict[str, dict[str, int]]:
@@ -11,7 +11,9 @@ def coverage(slots: Iterable[Slot]) -> dict[str, dict[str, int]]:
     for kind in ("static", "test"):
         selected = [slot for slot in units if slot.kind == kind]
         passed = sum(slot.outcome == PASSED for slot in selected)
-        failed = sum(slot.outcome == FAILED for slot in selected)
+        failed = sum(
+            bool(slot.outcome) and slot.outcome != PASSED and slot.outcome not in UNGRADED for slot in selected
+        )
         pending = sum(not slot.outcome for slot in selected)
         result[kind] = {
             "total": len(selected),

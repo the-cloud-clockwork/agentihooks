@@ -39,7 +39,7 @@ def test_static_green_and_units_ungraded_are_distinct_on_the_head_check(lab: Cal
 
 
 @pytest.mark.feature("lab-grade-link-with-units")
-@pytest.mark.parametrize("outcome", [outcomes.PASSED, outcomes.FAILED, outcomes.CANNOT_RUN])
+@pytest.mark.parametrize("outcome", [outcomes.PASSED, outcomes.FAILED, outcomes.CANNOT_RUN, outcomes.MISSING_MANIFEST])
 def test_the_whole_grade_links_the_report_or_record_of_each_test_unit(lab: Callable[..., Run], outcome: str) -> None:
     test = unit(2, "test")
     run = lab({HEAD_A: scheduler.Plan("tree", "grader", {"unit": (test,)})})
@@ -60,13 +60,14 @@ def test_the_whole_grade_links_the_report_or_record_of_each_test_unit(lab: Calla
         assert linked["outcome"] == outcome
         status, stored = _asked("GET", base + linked["url"])
         assert status == 200
-        if outcome == outcomes.CANNOT_RUN:
+        if outcome in outcomes.UNSTORED:
             assert stored["outcome"] == outcome
         else:
             assert stored == report
         coverage = grade["coverage"]["test"]
         assert coverage["graded"] == int(outcome != outcomes.CANNOT_RUN)
         assert coverage["ungraded"] == int(outcome == outcomes.CANNOT_RUN)
+        assert coverage["failed"] == int(outcome in (outcomes.FAILED, outcomes.MISSING_MANIFEST))
 
 
 @pytest.mark.feature("lab-grade-link-with-units")
