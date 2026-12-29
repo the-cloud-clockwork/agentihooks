@@ -1,0 +1,19 @@
+{
+  "id": "dispatcher-launch-live-hive-room",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dispatcher-launch-live-room",
+  "behaviour": "Dispatcher launches on hives follow live placement room despite stale stored host room. Full hives and missing session slots still hold the launch, hybrid placement follows live workstation room when hives are full, and swarms without hives retain the stored host hold. The dispatch-live-room fresh session check verifies these launch holds.",
+  "seam": "scripts.swarm.dispatch_seat.run over the fenced controller runtime and store; the dispatch-live-room registered fresh session check",
+  "tests": [
+    "tests/swarm/test_dispatch_live_room.py::test_a_stored_room_of_zero_starts_the_dispatcher_a_hive_has_a_place_for",
+    "tests/swarm/test_dispatch_live_room.py::test_the_controller_starts_the_dispatcher_on_the_live_room_of_a_hive",
+    "tests/swarm/test_dispatch_live_room.py::test_full_hives_hold_the_dispatcher_whatever_the_stored_room_says",
+    "tests/swarm/test_dispatch_live_room.py::test_a_dispatcher_no_hive_has_room_for_follows_the_live_room_of_this_machine",
+    "tests/swarm/test_dispatch_live_room.py::test_other_waits_still_hold_a_dispatcher_placed_on_hives",
+    "tests/swarm/test_dispatch_live_room.py::test_a_swarm_without_hives_still_waits_on_the_stored_room",
+    "tests/swarm/test_dispatch_live_room.py::test_the_registered_check_passes",
+    "tests/swarm/test_dispatch_live_room.py::test_the_check_refuses_a_launch_that_asks_the_stored_room_beside_a_hive",
+    "tests/swarm/test_dispatch_live_room.py::test_the_check_refuses_a_launch_that_lost_another_wait",
+    "tests/swarm/test_dispatch_live_room.py::test_the_check_refuses_a_launch_that_lost_the_host_hold"
+  ]
+}
