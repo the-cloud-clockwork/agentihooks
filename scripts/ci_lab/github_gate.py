@@ -186,10 +186,7 @@ class Reader:
             if len(listed) < 100:
                 break
             page += 1
-        logical = [
-            {**job, "name": "sonar"} if job["name"] == "sonar hand off" else job
-            for job in _logical(jobs, run)
-        ]
+        logical = [{**job, "name": "sonar"} if job["name"] == "sonar hand off" else job for job in _logical(jobs, run)]
         results = {
             name: _result(
                 [job for job in logical if job["name"] == name or job["name"].startswith((name + " (", name + " / "))],
