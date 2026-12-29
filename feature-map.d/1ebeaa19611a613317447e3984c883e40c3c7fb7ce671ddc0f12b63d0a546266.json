@@ -1,6 +1,6 @@
 {
   "id": "seat-priority-one-order",
-  "origin": "regression",
+  "origin": "operator",
   "behaviour": "All resources and handoff successors use the same class order, preserve hard caps, exclude self reservations, release finished requests, keep hive affinity and report overdue priority seats once.",
   "seam": "Shared admission decision for hive places, account sessions and launch slots",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-priority-in-code",
@@ -21,6 +21,10 @@
     "tests/hub/test_seat_priority.py::test_hub_releases_a_finished_record_without_waiting_for_reaping",
     "tests/hive/test_seat_priority_handover.py::test_handover_requires_clean_pushed_work_on_the_owning_hive",
     "tests/hive/test_seat_priority_handover.py::test_admission_discovers_only_fresh_safe_matching_execution_candidates",
-    "tests/hive/test_seat_priority_handover.py::test_priority_notifications_are_queued_until_delivery_and_sent_once"
-  ]
+    "tests/hive/test_seat_priority_handover.py::test_priority_notifications_are_queued_until_delivery_and_sent_once",
+    "tests/swarm/test_seat_priority_check.py::test_registered_priority_check_observes_the_six_policy_requirements",
+    "tests/swarm/test_seat_priority_check.py::test_priority_check_refutes_a_missing_class_order"
+  ],
+  "operator_words": "masters have the highest priority, then experts; not a rule, this should be a deterministic process depending on the agent type or profile, enforced by code",
+  "ordered_at": "2026-12-29"
 }
