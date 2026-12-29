@@ -1,18 +1,23 @@
-"""Link a Claude-shaped repo's skills where Codex looks for them.
+"""What a Claude-shaped repo gives a harness that does not load its .claude tree itself.
 
-Codex scans `<repo>/.agents/skills`, never `<repo>/.claude/skills`. The link is
-the one thing agentihooks writes inside a repo, with its line in the local
-exclude file. It adds no text to a session.
+The project banner carries the repo's rules and Claude's project memory. The
+skills link serves Codex, which scans `<repo>/.agents/skills`, never
+`<repo>/.claude/skills`: it is the one thing agentihooks writes inside a repo,
+with its line in the local exclude file. The project-rules connector uses both.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 
 from hooks.common import log
 
+RULES = Path(".claude", "rules")
+_BANNER_HEADER = "RULES IMPORTANT!! (HARD FLOOR) !!"
 _MAX_WALK_UP = 10
 
 
@@ -37,6 +42,8 @@ def _repo_root(cwd: str) -> Path | None:
 
     current = Path(cwd)
     for _ in range(_MAX_WALK_UP):
+        if current == Path.home():
+            break
         if (current / ".claude").is_dir():
             return current
         if current.parent == current:
@@ -109,11 +116,44 @@ def ensure_skills_root(root: Path) -> None:
     _exclude_locally(root, "/.agents/")
 
 
-def link_repo_skills(cwd: str) -> None:
+def rule_files(root: Path) -> dict[str, Path]:
+    """The rule files of a repository by name; a file that leads out of the repository is no rule."""
+    files = sorted((root / RULES).glob("*.md"))
+    return {
+        path.name: path
+        for path in files
+        if path.name != "README.md" and path.is_file() and path.resolve().is_relative_to(root.resolve())
+    }
+
+
+def memory_file(root: Path, environ: Mapping[str, str] | None = None) -> Path | None:
+    """The memory Claude Code keeps of the project at this root, None when it keeps none."""
+    from scripts.claude_config import claude_home
+
+    encoded = re.sub(r"[^A-Za-z0-9]", "-", str(root))
+    path = claude_home(environ) / "projects" / encoded / "memory" / "MEMORY.md"
+    return path if path.is_file() else None
+
+
+def build_banner(root: Path) -> str:
+    """The rule bodies and the project memory, or "" when the repository carries neither."""
+    sources = [((RULES / name).as_posix(), path) for name, path in rule_files(root).items()]
+    if memory := memory_file(root):
+        sources.append(("project memory", memory))
+    parts: list[str] = []
+    for title, path in sources:
+        try:
+            parts.append(f"--- {title} ---\n{path.read_text().strip()}")
+        except (OSError, UnicodeDecodeError) as e:
+            log("project_bridge: file left out of the banner", {"path": str(path), "error": str(e)})
+    return f"{_BANNER_HEADER}\n\n" + "\n\n".join(parts) + "\n" if parts else ""
+
+
+def link_repo_skills(cwd: str, target: str | None = None) -> None:
     """Link the skills of the Claude-shaped repo at *cwd* for a host that does not scan .claude/skills."""
     from hooks.targets.capabilities import needs_repo_skills_link
 
-    if not needs_repo_skills_link():
+    if not needs_repo_skills_link(target):
         return
     root = _repo_root(cwd)
     if root is not None:

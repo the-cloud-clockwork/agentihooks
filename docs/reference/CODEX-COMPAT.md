@@ -308,8 +308,9 @@ Status items carry fixed labels: `used-tokens` renders `<N> used`, the session's
 cumulative total, so the line pairs `context-used` with `context-window-size` and
 leaves the cumulative item out (codex-cli 0.160.0, `StatusLineItem`).
 
-**Project bridge.** `hooks/context/project_bridge.py` runs at SessionStart
-(flag `PROJECT_BRIDGE_ENABLED`) and adds no text to the session.
+**Project bridge.** The [`project-rules` connector](connectors.md#the-examples) runs at
+SessionStart (flag `PROJECT_BRIDGE_ENABLED`) and uses `hooks/context/project_bridge.py`.
+It gives the session the repository's rules and project memory, again after a compaction.
 It is the only part of agentihooks that writes **inside a repo**, and it writes
 exactly two things: the symlink `<repo>/.agents/skills -> .claude/skills`, and a
 `/.agents/` line in `<repo>/.git/info/exclude` (never `.gitignore`, which is
