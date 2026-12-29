@@ -63,4 +63,5 @@ def counted() -> bool:
         aged = metrics_fleet.feed_at_ms()
     outcomes = [(row["purpose"], row["delivery"], row["retrieval"], row["pack_bytes"]) for row in found]
     recorded = outcomes == [("refresh", "delivered", "delivered", len(TEXT))] and TEXT not in json.dumps(found)
-    return [text for _, text in told] == [TEXT] and recorded and unread == 0 < aged
+    expected = f"=== CONNECTOR: {brain.NAME} ===\n{TEXT}"
+    return [text for _, text in told] == [expected] and recorded and unread == 0 < aged

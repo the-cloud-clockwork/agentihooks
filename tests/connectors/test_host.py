@@ -46,7 +46,14 @@ def test_each_session_counts_its_own_tool_calls_and_keeps_its_own_state(codex: C
     for session in ("one", "two"):
         lifecycle.start(session, "/w")
     said = [lifecycle.tool_call({}, session) for session in ("one", "one", "two", "one", "one", "two")]
-    assert said == [[], [("connector", "one 1")], [], [], [("connector", "one 2")], [("connector", "two 1")]]
+    assert said == [
+        [],
+        [("connector", "=== CONNECTOR: fake ===\none 1")],
+        [],
+        [],
+        [("connector", "=== CONNECTOR: fake ===\none 2")],
+        [("connector", "=== CONNECTOR: fake ===\ntwo 1")],
+    ]
 
 
 @pytest.mark.feature("connector-session-state")
@@ -97,7 +104,10 @@ def test_direct_blocks_reach_the_session_and_a_severe_one_goes_with_the_alerts(c
     fake = codex(Fake(says={"start": [Block("calm", title="News")], "prompt": [Block("loud", severity="critical")]}))
     lifecycle.start("one", "/w")
     lifecycle.prompt({"prompt": "do it", "cwd": "/w"}, "one")
-    assert _told() == [("connector", "[News]\ncalm"), ("alert", "loud")]
+    assert _told() == [
+        ("connector", "=== CONNECTOR: fake ===\n[News]\ncalm"),
+        ("alert", "=== CONNECTOR: fake ===\nloud"),
+    ]
     assert [(event.prompt, event.cwd, event.target) for event in fake.events] == [
         ("", "/w", "codex"),
         ("do it", "/w", "codex"),
@@ -110,7 +120,7 @@ def test_the_blocks_of_one_event_share_the_size_its_profile_allows(codex: Callab
     codex(Fake(says={"start": blocks}), max_bytes=200)
     lifecycle.start("one", "/w")
     texts = [text for _, text in _told()]
-    assert texts[0] == "é" * 40
+    assert texts[0] == "=== CONNECTOR: fake ===\n" + "é" * 40
     assert texts[1].endswith(host.CUT)
     assert len(texts) == 2
     assert sum(len(text.encode()) for text in texts) <= 200
@@ -126,7 +136,8 @@ def test_a_connector_that_names_a_channel_loses_its_own_text_and_stores_nothing(
 
     said = host.ask(caller, "start", ["loud", "good"])
 
-    assert said.texts == [("connector", "good")]
+    assert said.texts == [("connector", "=== CONNECTOR: good ===\ngood")]
+    assert said.told == {"good": ["good"]}
     assert said.faults == {"loud": "TypeError"}
     assert not Path(broadcast.BROADCAST_FILE).exists()
 
@@ -142,7 +153,7 @@ def test_a_connector_that_fails_or_answers_badly_loses_only_its_own_text(
     install(failing=Fake(does={"start": fail}), wrong=Fake(does={"start": lambda _event: "text"}), good=good)
     home({"failing": {}, "wrong": {}, "missing": {}, "good": {}}, target="codex")
     lifecycle.start("one", "/w")
-    assert _told() == [("connector", "good")]
+    assert _told() == [("connector", "=== CONNECTOR: good ===\ngood")]
     monkeypatch.setattr(host, "begin", Mock(side_effect=PermissionError("read only")))
     lifecycle.start("one", "/w")
     assert _told() == []
@@ -237,3 +248,46 @@ def test_a_home_that_names_no_connector_loads_none_and_keeps_no_file(
         assert not lifecycle.active()
         index.write_text(json.dumps(["not a record"]))
     assert (fake.events, state_file.read(host.KEPT, "one", host.KEPT_S)) == ([], {})
+
+
+@pytest.mark.feature("session-injection-measure")
+@pytest.mark.parametrize("target", ["claude", "codex"])
+@pytest.mark.parametrize("name", ["rules", "notes"])
+@pytest.mark.parametrize("severe", [False, True])
+def test_connector_banner_reaches_transcript_measurement(
+    target: str,
+    name: str,
+    severe: bool,
+    home: Homes,
+    install: Install,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from scripts.profiles import render
+
+    message = "--- Project rules ---\nread the current rules"
+    block = Block(message, severity="critical" if severe else "info")
+    install(**{name: Fake(says={"start": [block]})})
+    home({name: {}}, target=target)
+    lifecycle.start("one", "/w")
+    content = capsys.readouterr().out + "\n".join(text for _, text in emitter.drain_blocks())
+    assert f"=== CONNECTOR: {name} ===\n{message}" in content
+    row = (
+        {"type": "attachment", "attachment": {"type": "hook_additional_context", "content": content}}
+        if target == "claude"
+        else {
+            "type": "response_item",
+            "payload": {
+                "type": "message",
+                "role": "developer",
+                "content": [{"type": "input_text", "text": content}],
+            },
+        }
+    )
+    path = tmp_path / "one.jsonl"
+    path.write_text(json.dumps(row))
+    assert render.main(["injections", str(path), "--json"]) == 0
+    session = json.loads(capsys.readouterr().out)["sessions"][0]
+    assert session["groups"]["connector"] == len(content) - len("=== CONTEXT INJECTION ===\n")
+    assert session["groups"]["connector"] > len(message)
+    assert session["total"]["characters"] == len(content)

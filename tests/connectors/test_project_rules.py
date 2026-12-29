@@ -36,13 +36,14 @@ def test_a_harness_that_does_not_read_the_rules_gets_them_whole_and_again_when_t
 ) -> None:
     from hooks.targets import emitter
 
+    banner = "=== CONNECTOR: project-rules ===\n"
     home({"project-rules": {"every": 1}}, target=target)
     lifecycle.start("one", str(repo))
-    assert [text.partition("\n")[2] for _, text in emitter.drain_blocks()] == [WHOLE]
+    assert [text.partition("\n")[2] for _, text in emitter.drain_blocks()] == [banner + WHOLE]
     call = {"cwd": str(repo)}
     assert lifecycle.tool_call(call, "one") == []
     (repo / ".claude/rules/b.md").write_text("changed")
-    assert lifecycle.tool_call(call, "one") == [("connector", WHOLE.replace("second", "changed"))]
+    assert lifecycle.tool_call(call, "one") == [("connector", banner + WHOLE.replace("second", "changed"))]
     lifecycle.compact("one", str(repo))
     assert len(lifecycle.tool_call(call, "one")) == 1
 
