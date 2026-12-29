@@ -553,3 +553,31 @@ def test_what_is_no_review_never_replaces_the_stored_one(
     email("review-save", given={"digest": "d1", "facts": [], "verdict": "bad"})
     assert email("review-save", given=given) == (1, "refused")
     assert json.loads(email("review")[1])["digest"] == "d1"
+
+
+@pytest.mark.feature("progress-email-review-gate")
+@pytest.mark.parametrize("defect", ["missing", "digest", "stale", "future", "wrong", "not provable", "evidence", "independence"])
+def test_sent_refuses_an_unreviewed_or_unproven_mail(defect: str) -> None:
+    record = progress_email.Record(state={}, history={}, lock=None, set_at=0, review=None)
+    given: dict[str, Any] = {
+        "digest": "d1", "author": "writer", "reviewer": "reader", "verdict": "ok",
+        "facts": [{"fact": "3 tasks left", "verdict": "right", "looked_at": "live doc"}],
+    }
+    reviewed_at = 1000.0
+    if defect == "digest":
+        given["digest"] = "other"
+    elif defect == "stale":
+        reviewed_at = 99.0
+    elif defect == "future":
+        reviewed_at = 1001.0
+    elif defect in ("wrong", "not provable"):
+        given["facts"][0]["verdict"] = defect
+    elif defect == "evidence":
+        given["facts"][0]["looked_at"] = ""
+    elif defect == "independence":
+        given["reviewer"] = "writer"
+    if defect != "missing":
+        progress_email.review_save(record, given, reviewed_at)
+    with pytest.raises(ValueError):
+        progress_email.sent(record, {"left": 3, "commits": [], "digest": "d1"}, 1000.0)
+    assert record["history"] == {}
