@@ -9,7 +9,7 @@ from unittest.mock import Mock
 import pytest
 
 from hooks import state_file
-from hooks.connectors import channels, host, lifecycle
+from hooks.connectors import channels, discovery, host, lifecycle
 from hooks.connectors.attempt import Outcome
 from hooks.connectors.contract import Block, Event
 from hooks.context import broadcast
@@ -219,6 +219,30 @@ def test_cadence_can_refresh_only_after_compaction(home: Homes, install: Install
     host.compact(caller)
     assert host.due(caller) == ["fake"]
     assert host.due(caller) == []
+
+
+@pytest.mark.feature("connector-session-state")
+def test_a_failing_cadence_does_not_remove_a_healthy_connector(home: Homes, install: Install) -> None:
+    from hooks.connectors.contract import Cadence
+
+    faulty = Fake()
+    setattr(faulty, "cadence", lambda: Cadence(every=1))
+    install(faulty=faulty, healthy=Fake(every=1, says={"refresh": [Block("healthy")]}))
+    caller = host.Caller(home({"faulty": {}, "healthy": {}}), "one", "/w", "codex")
+    discovery.load("faulty")
+
+    def fails() -> Cadence:
+        raise RuntimeError("configuration unavailable")
+
+    setattr(faulty, "cadence", fails)
+    host.begin(caller)
+    assert host.due(caller) == ["healthy"]
+    host.compact(caller)
+    assert host.due(caller) == ["healthy"]
+    assert host.ask(caller, "refresh", ["faulty", "healthy"]).texts == [
+        ("connector", "=== CONNECTOR: healthy ===\nhealthy")
+    ]
+    assert host.status(caller, "faulty")["fault"] == "cadence failed"
 
 
 @pytest.mark.feature("connector-blocks")
