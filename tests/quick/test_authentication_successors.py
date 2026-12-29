@@ -85,7 +85,7 @@ def test_initial_native_launch_binds_the_selected_engineer_before_ready(
 
 @pytest.mark.feature("quick-native-authentication")
 @pytest.mark.parametrize("harness", ["claude", "codex"])
-@pytest.mark.parametrize(("auth", "account"), [("routed", ""), ("default", ""), ("named", "alpha")])
+@pytest.mark.parametrize(("auth", "account"), [("routed", ""), ("default", ""), ("api", ""), ("named", "alpha")])
 @pytest.mark.parametrize("transition", ["handoff", "force", "retry"])
 def test_native_successors_retain_saved_authentication_when_caller_routing_changes(
     harness: str, auth: str, account: str, transition: str, tmp_path: Path
@@ -113,7 +113,9 @@ def test_native_successors_retain_saved_authentication_when_caller_routing_chang
         assert ended == [swarm.seats[1].name]
     else:
         assert launch.relaunch(tmp_path, "eng-1", changed, **options) == "started"
-    expected = ["--routed-only"] if auth == "routed" else ["--auth", "default" if auth == "default" else "named:alpha"]
+    expected = (
+        ["--routed-only"] if auth == "routed" else ["--auth", auth if auth in ("default", "api") else "named:alpha"]
+    )
     assert len(commands) == 1
     assert commands[0][-len(expected) :] == expected
     saved = registry.load(tmp_path)
