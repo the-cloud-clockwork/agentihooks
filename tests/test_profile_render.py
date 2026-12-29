@@ -8,6 +8,7 @@ import sys
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -2253,8 +2254,10 @@ def test_running_profile_validates_its_launched_persona_after_other_profile_rend
     assert binding.validate(refreshed["canary"])["persona"] == refreshed["persona"]
 
 
-def test_stamp_names_bundle_commit_and_chain(world):
+def test_stamp_names_bundle_commit_and_chain(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.profiles import render
+
+    monkeypatch.setenv("AGENTIHOOKS_CONNECTORS", "project-rules")
 
     head = _git(world["bundle"], "rev-parse", "HEAD").strip()
     chain = ["rb-base", "rb-kit", "rb-role"]
@@ -2265,6 +2268,7 @@ def test_stamp_names_bundle_commit_and_chain(world):
         "base": base,
         "profiles": profiles,
         "chain": chain,
+        "connectors": ["project-rules"],
         "overlays": [],
         "enabled_plugins": {},
         "mcp_urls": {},
@@ -2278,6 +2282,7 @@ def test_stamp_names_bundle_commit_and_chain(world):
         "base": base,
         "profiles": render._profiles_digest([]),
         "chain": [],
+        "connectors": ["project-rules"],
         "overlays": [],
         "enabled_plugins": {},
         "mcp_urls": {},

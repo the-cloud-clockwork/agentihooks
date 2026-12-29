@@ -7,8 +7,7 @@ import pytest
 from hooks.connectors.settings import settings
 from hooks.mcp import _library
 from scripts.profiles import doctrine, native, render
-from scripts.targets.claude_target import ClaudeAdapter
-from scripts.targets.codex_target import CodexAdapter
+from scripts.targets import get_adapter
 from tests.test_profile_render import _commit
 from tests.test_profile_render import world as world
 
@@ -43,7 +42,7 @@ def test_plain_native_install_keeps_instruction_bytes_and_names_its_connectors(
     world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, target: str
 ) -> None:
     monkeypatch.setenv("AGENTIHOOKS_CONNECTORS", "project-rules")
-    adapter = ClaudeAdapter() if target == "claude" else CodexAdapter()
+    adapter = get_adapter(target)
     dirs = render._chain("rb-role")
     installed = native.standing(adapter, dirs)
     installed.install_persona(dirs, [name for name, _ in dirs], world["bundle"])

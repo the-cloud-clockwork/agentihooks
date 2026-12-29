@@ -869,6 +869,10 @@ def _codex_agents(claude_agents: Path, out: Path) -> None:
 
 
 def _codex_persona(out: Path, claude: Path, master: bool, push: bool) -> None:
+    from hooks.connectors.metadata import FILE
+
+    if (claude / FILE).is_file():
+        _link(out / FILE, claude / FILE)
     if master:
         from scripts.profiles import codex_master
 

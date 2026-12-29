@@ -20,6 +20,7 @@ def read(home: Path) -> list[str] | None:
 
 
 def write(home: Path, names: Sequence[str]) -> None:
-    from scripts.targets._common import _atomic_write
+    from scripts.aicode_tokens import atomic_write
 
-    _atomic_write(home / FILE, json.dumps({"connectors": sorted(set(names))}) + "\n")
+    home.mkdir(parents=True, exist_ok=True)
+    atomic_write(home / FILE, (json.dumps({"connectors": sorted(set(names))}) + "\n").encode(), 0o600)
