@@ -2135,7 +2135,7 @@ def expert_room_hold() -> bool:
             patch.object(
                 Admission,
                 "_expert_waiting",
-                side_effect=lambda: {
+                side_effect=lambda _listed=None: {
                     "probe": [("probe", row.id) for row in expert_lineage.waiting(store, "probe", [])]
                 },
             ),
