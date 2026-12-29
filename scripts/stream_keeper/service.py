@@ -751,7 +751,8 @@ class Keeper:
         signs its login from the keeper's own list, so only this ask sees a login of the live servers that lacks
         a subject. When no answer comes the journal says so once with its alert for as long as it lasts, nothing
         is refused for it and the ask goes out again once `leaderless_s` have passed, the wait a stream without
-        a leader has before it is due, so one answer that did not come leaves no repair without a second ask."""
+        a leader has before it is due, so one answer that did not come leaves no repair without a second ask.
+        An answer is told on the log as `rights read`, with the kept streams and those the login is short for."""
         names = frozenset(one.name for one in kept(view))
         if names == self.rights_for and (self.allowed is not None or now < self.rights_again):
             return
@@ -763,6 +764,9 @@ class Keeper:
             if not self.unread:
                 self.unread = True
                 self.note("", RIGHTS_UNREAD, {"why": str(error), "alert": True})
+            return
+        short = sum(1 for one in kept(view) if self.lacks(one))
+        self.tell({"step": "rights read", "streams": len(names), "short": short})
 
     def lacks(self, stream: watch.Stream) -> list[str]:
         """The subjects a repair of the stream publishes on that the login's rights, as last read, do not cover or

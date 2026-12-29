@@ -243,7 +243,10 @@ such a stream when it is due, before anything is changed, leaves the gate as it
 is and repairs the others. When no answer comes within two seconds, as for a
 login that may not ask, the journal says `rights unread`, nothing is refused for
 it, and the ask goes out again every `leaderless_s` until it is answered, so a
-stream is due only after a second ask.
+stream is due only after a second ask. When the answer comes the keeper says
+`rights read` on its log with the count of the streams it keeps and of those its
+login is short for, so a keeper whose login can repair every stream says so
+and does not only stay silent.
 
 ## What it tells
 
@@ -263,6 +266,7 @@ be written goes on.
 |---|---|
 | `started` | The keeper began: `look_only`, `keeps` with what it keeps, the machine it runs on, its rescue folder and the room that holds, and `looked_before` with the `first` and the `last` look of the keeper before it and their `count`, empty when that keeper never looked; kept in the journal |
 | `first look` | The leader of each kept stream, the kept streams that keep a history as `history`, and the servers that gave no page, once after each start; a server that is not clustered has no raft page and is named silent |
+| `rights read` | The servers answered the ask for the rights of the keeper's own login: `streams` counts the kept streams and `short` those whose repair the login may not publish every subject of; once after each start, again when the kept streams change and when an ask that had failed is answered; on the pod's standard output alone |
 | `look not kept` | The hour of a look could not be written to the rescue volume, with `why`; once for as long as it lasts, on the pod's standard output alone, and the look goes on |
 | `would repair` | Look only: the stream is due |
 | `would refuse` | Look only: the stream is due, keeps a history and the settings do not carry `mends_history`, so a keeper that acts would refuse it; carries `alert`; or it is one the keeper would repair and needs more memory than the keeper may hold, with `why` `too large to repair`; or its login may not publish on every subject of its repair, which `why` says |
