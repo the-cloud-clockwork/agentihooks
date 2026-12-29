@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
 from types import FrameType
-from typing import Any
+from typing import Any, cast
 
 from scripts.swarm import ledger_events
 from scripts.swarm.after_save import block_agent
@@ -110,7 +110,7 @@ def workflow_proof(
 
 
 def close_members(ledger: Any, slug: str, agent: AgentRecord, lead: dict[str, Any], fields: dict[str, Any]) -> None:
-    for member in lead.get("group_members") or []:
+    for member in cast(list[str], lead.get("group_members") or []):
         task = ledger.task(slug, member)
         if task is not None and task["state"] != "done":
             ledger.update_task(slug, member, fields, by=agent.name)
