@@ -43,6 +43,7 @@ def test_enqueue_records_pending_jobs_in_order_per_head(jobs: queue.Queue) -> No
     assert job == queue.Job(
         id="h1:test:b",
         head="h1",
+        enqueued_ms=job.enqueued_ms,
         unit=unit("b"),
         requirement=queue.Requirement(slots=3, capabilities=frozenset({"net", "browser"}), memory_bytes=1024**3),
         state="pending",

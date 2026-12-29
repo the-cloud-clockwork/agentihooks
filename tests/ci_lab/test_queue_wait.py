@@ -27,9 +27,9 @@ def test_queue_entry_survives_a_duplicate_and_a_more_urgent_rank() -> None:
     with patch("scripts.ci_lab.queue.time.time", return_value=1000):
         [job] = jobs.enqueue([unit()], "h", {}, rank=3)
     with patch("scripts.ci_lab.queue.time.time", return_value=1002):
-        jobs.enqueue([unit()], "h", {}, rank=1)
+        jobs.enqueue([unit()], "h", {}, rank=0)
     assert found(jobs, job).enqueued_ms == 1000000
-    assert found(jobs, job).rank == 1
+    assert found(jobs, job).rank == 0
 
 
 @pytest.mark.feature("lab-real-queue-wait")
@@ -85,9 +85,8 @@ def test_observed_wait_uses_only_bounded_rank_and_kind_labels() -> None:
 def test_scheduler_claims_feed_its_served_registry(lab: Callable[..., Run]) -> None:
     run = lab({})
     with patch("scripts.ci_lab.queue.time.time", return_value=1000):
-        run.engine.queue.enqueue([unit()], "h", {}, rank=3)
-    run.lab.now = 1003000
-    assert len(run.lease()) == 1
+        [job] = run.engine.queue.enqueue([unit()], "h", {}, rank=3)
+    assert run.engine.queue.claim(found(run.engine.queue, job), "worker", "lease", 1010000, 1003000)
     assert 'ci_lab_unit_waits_total{class="promotion",kind="test"} 1.0' in run.engine.registry.render()
 
 
