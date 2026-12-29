@@ -826,7 +826,7 @@ class Admission:
         )
         if hive == readiness.ROOT:
             reading = headroom.read(self.store.redis, hive, swarm_lease.now_ms(self.store))
-            live = max(live, reports.sessions_among(listed.agents, hive, reading))
+            live = max(live, reports.sessions_on(self.store, hive, reading))
         waits = self._priority_waits(hive, listed)
         result = seat_priority.check(
             self.store.redis,
