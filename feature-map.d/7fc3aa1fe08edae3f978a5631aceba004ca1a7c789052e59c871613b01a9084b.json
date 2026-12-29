@@ -25,6 +25,7 @@
     "tests/test_master_login_one_store.py::test_a_launch_takes_the_outcome_of_a_renewal_another_pass_has_under_way_and_sends_nothing",
     "tests/test_master_login_one_store.py::test_a_launch_waits_for_no_renewal_of_a_login_whose_key_was_refused_or_whose_request_was_its_own",
     "tests/test_master_login_one_store.py::test_a_fault_of_the_keeper_pass_is_named_and_stops_no_launch",
-    "tests/test_master_login_one_store.py::test_a_launch_in_a_cluster_pod_sends_no_key_for_a_stored_login_that_ended"
+    "tests/test_master_login_one_store.py::test_a_launch_in_a_cluster_pod_sends_no_key_for_a_stored_login_that_ended",
+    "tests/test_master_login_one_store.py::test_a_pass_leaves_the_login_a_request_under_way_was_started_on_in_the_keepers_folder"
   ]
 }
