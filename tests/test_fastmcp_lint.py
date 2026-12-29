@@ -69,9 +69,13 @@ def test_reader_names_require_a_hint(name: str) -> None:
 
 @pytest.mark.feature("mcp-server-lint")
 def test_reader_annotations_resolve_named_constants() -> None:
-    source = "from mcp.types import ToolAnnotations\nREADS = ToolAnnotations(readOnlyHint=True)\n"
-    source += "@mcp.tool(annotations=READS)\nasync def items_list(): pass"
-    assert fastmcp_lint.source_faults("plant.py", source) == []
+    for field in ("readOnlyHint", "read_only_hint"):
+        source = f"from mcp.types import ToolAnnotations\nREADS = ToolAnnotations({field}=True)\n"
+        source += "@mcp.tool(annotations=READS)\nasync def items_list(): pass"
+        assert fastmcp_lint.source_faults("plant.py", source) == []
+        table = f"READS = ToolAnnotations({field}=True)\nasync def items_list(): pass\nTOOLS = (items_list,)\n"
+        table += "for function in TOOLS:\n    mcp.tool(function, annotations=READS)"
+        assert fastmcp_lint.source_faults("plant.py", table) == []
 
 
 @pytest.mark.feature("mcp-server-lint")
