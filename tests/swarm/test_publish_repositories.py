@@ -489,6 +489,64 @@ def test_prepare_names_the_worktree_after_its_agent_whatever_the_environment_hol
     assert fields["worktree"] == str(tmp_path / "worktrees" / "agentihooks" / "engineer-a1b2c3-0001")
 
 
+@pytest.mark.feature("worktree-prepare-without-name")
+@pytest.mark.parametrize("stream", ["stdout", "stderr", "empty"])
+def test_prepare_reports_the_failed_name_command(
+    repositories: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stream: str
+) -> None:
+    p = repositories
+    command = tmp_path / "bin" / "agentihooks"
+    command.parent.mkdir()
+    diagnostic = "name: cannot build a name for this session"
+    output = "" if stream == "empty" else f'echo "{diagnostic}"' + (" >&2" if stream == "stderr" else "")
+    command.write_text(f'#!/usr/bin/env bash\nset -euo pipefail\n[[ "$1" == name ]] || exit 0\n{output}\nexit 3\n')
+    command.chmod(0o755)
+    monkeypatch.setattr(stack, "WT_SCRIPT", WT_SCRIPT)
+    monkeypatch.setenv("PATH", str(command.parent), prepend=":")
+    monkeypatch.setenv("WORKTREE_ROOT", str(tmp_path / "worktrees"))
+    p.task["claimed_by"] = "engineer@a1b2c3-0001"
+    agent = AgentRecord("engineer@a1b2c3-0001", "eng", "t1")
+
+    with pytest.raises(publish.PublicationRefusal) as refused:
+        publish.prepare("swarm", agent, str(p.swarm), p.ledger)
+
+    said = str(refused.value)
+    assert "name worktree failed (exit 3)" in said
+    if stream != "empty":
+        assert diagnostic in said
+    assert "usage:" not in said
+    assert not p.updates
+    assert not (tmp_path / "worktrees").exists()
+
+
+@pytest.mark.feature("worktree-prepare-without-name")
+def test_prepare_keeps_the_absolute_cli_available_to_the_helper(
+    repositories: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = repositories
+    command = tmp_path / "bin" / "agentihooks"
+    command.parent.mkdir()
+    command.write_text(
+        f'#!/usr/bin/env bash\nset -euo pipefail\n[[ "$1" == name ]] || exit 0\n'
+        f'exec {sys.executable} -m scripts.gc_cli "$@"\n'
+    )
+    command.chmod(0o755)
+    monkeypatch.setattr(stack, "WT_SCRIPT", WT_SCRIPT)
+    monkeypatch.setattr(sys, "argv", [str(command), "swarm", "swarm", "prepare"])
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setenv("PYTHONPATH", str(WT_SCRIPT.parents[5]))
+    monkeypatch.setenv("WORKTREE_ROOT", str(tmp_path / "worktrees"))
+    monkeypatch.setenv("WT_MIN_FREE_GB", "0")
+    p.task["claimed_by"] = "engineer@a1b2c3-0001"
+    agent = AgentRecord("engineer@a1b2c3-0001", "eng", "t1")
+
+    fields = publish.prepare("swarm", agent, str(p.swarm), p.ledger)
+
+    assert fields["branch"] == p.task["branch"] == "engineer-a1b2c3-0001"
+    assert fields["worktree"] == str(tmp_path / "worktrees" / "agentihooks" / "engineer-a1b2c3-0001")
+    assert Path(fields["worktree"]).is_dir()
+
+
 @pytest.mark.feature("prepare-worktree-of-the-task")
 @pytest.mark.parametrize(
     "named",
