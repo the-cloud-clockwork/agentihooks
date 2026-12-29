@@ -13,8 +13,10 @@ else.
 
 ## What is proven
 
-- Six machines run with these settings. In 24 hours they wrote 45.4 TB before. In a full hour of normal work with
-  everything below turned on they wrote 331 GB, which is 8 TB a day. A whole day is not measured yet.
+- Six machines run with these settings. In 24 hours they wrote 45.4 TB before, and 10.2 TB in the first whole day with
+  everything below turned on, from 09:48 UTC on 28 December 2026. The busiest machine wrote 1.9 TB of it.
+- That day held more work, 2225 processor hours against 1884, in fewer jobs, 23 thousand job pods against 40 thousand.
+  For each processor hour the machines wrote 4.6 GB instead of 24.
 - Over 46 kinds of job the job times were 101% of those before.
 - Docker inside their jobs already kept its layers in memory too, which this chart does not do and the
   [Docker sidecar](ci-docker.md) does. Without it,
