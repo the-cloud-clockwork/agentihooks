@@ -379,9 +379,7 @@ class Admission:
                 selected.setdefault(chosen["id"], []).append((slug, lineage.id))
         return selected
 
-    def _priority_waits(
-        self, hive: str, listed: agent_lists.Listed | None = None
-    ) -> tuple[seat_priority.Wait, ...]:
+    def _priority_waits(self, hive: str, listed: agent_lists.Listed | None = None) -> tuple[seat_priority.Wait, ...]:
         return tuple(
             seat_priority.Wait(
                 seat_priority.Request(f"{slug}/{lineage}", "expert", hive=hive), self.clock(), "expert awaiting a place"
