@@ -7,7 +7,7 @@ from nats.aio.client import Client
 from scripts.stream_keeper import mend
 
 
-def check() -> bool:
+def kept() -> bool:
     async def scene() -> bool:
         records = [
             mend.Record("one", {}, b"v1"),
@@ -50,3 +50,6 @@ def check() -> bool:
         )
 
     return asyncio.run(scene())
+
+
+check = kept
