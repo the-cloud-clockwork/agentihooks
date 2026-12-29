@@ -6,6 +6,7 @@ from shutil import copyfile
 
 import pytest
 
+from hooks.context import quota_usage
 from scripts.profiles import render
 
 pytestmark = pytest.mark.unit
@@ -13,7 +14,7 @@ FIXTURES = Path(__file__).parent / "fixtures" / "injections"
 GROUPS = {
     "banner": "=== CONTEXT INJECTION ===\nagentihooks active\n",
     "enforcement": "=== ENFORCEMENTS [IMPORTANT] ===\nkeep branches safe\n",
-    "quota": "=== QUOTA WARNING ===\nweek changed\n",
+    "quota": "ATTENTION TO QOUTA USAGE\n7D REMAINING: 51% | resets Sun 11:00 UTC\n",
     "tool memory": "=== TOOL MEMORY ===\nread once\n",
     "inbox": "=== INBOX: message one from peer ===\nhello\n",
     "doctrine": "=== DOCTRINE ===\nread the rule\n",
@@ -32,6 +33,26 @@ def test_fixture_reports_every_group_and_tool_calls(
     assert session["tool_calls"] == calls
     assert session["total"]["characters"] == sum(map(len, GROUPS.values()))
     assert session["session_id"] == f"{harness}-fixture"
+
+
+@pytest.mark.parametrize(
+    "told",
+    [
+        quota_usage.quota_banner("s", limits={"seven_day": {"used_percentage": 49}}),
+        "QUOTA WARNING — Codex account one\nweek changed",
+    ],
+)
+@pytest.mark.feature("session-injection-measure")
+def test_quota_texts_without_a_title_line_count_as_quota(
+    told: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before = GROUPS["enforcement"]
+    row = {"type": "attachment", "attachment": {"type": "hook_additional_context", "content": before + told}}
+    path = tmp_path / "quota.jsonl"
+    path.write_text(json.dumps(row))
+    assert render.main(["injections", str(path), "--json"]) == 0
+    groups = json.loads(capsys.readouterr().out)["sessions"][0]["groups"]
+    assert groups == {**dict.fromkeys(GROUPS, 0), "enforcement": len(before), "quota": len(told)}
 
 
 @pytest.mark.parametrize("harness", ["claude", "codex"])

@@ -58,3 +58,27 @@ def sync(stored: dict[str, str], target: object, left: bool) -> None:
 def launch_restores(stored: dict[str, str], target: object) -> None:
     # ok: feature-master-login-former-login-kept-aside
     restore(stored, target, force=True)
+
+
+def _wanted(stored: dict[str, str]) -> dict[str, object]:
+    full = stored_grant(stored)
+    if renews() and (stored.get("renewer") or machine()) == machine():
+        # ruleid: feature-master-login-key-in-keeper-folder
+        return full
+    # ok: feature-master-login-key-in-keeper-folder
+    return {key: value for key, value in full.items() if key != RENEWAL}
+
+
+def _renew(environ: dict[str, str], number: int) -> None:
+    target, folder = home(number), keeper_folder(number)
+    # ruleid: feature-master-login-key-in-keeper-folder
+    native_login.rejected({**child(environ, folder), SELECTORS[1]: str(target)}, login_account(number))
+    # ruleid: feature-master-login-key-in-keeper-folder
+    native_login.rejected(child(environ, target), login_account(number))
+    # ok: feature-master-login-key-in-keeper-folder
+    native_login.rejected(child(environ, keeper_folder(number)), login_account(number))
+
+
+def _usable(session: dict[str, str], found: str) -> bool:
+    # ok: feature-master-login-key-in-keeper-folder
+    return not native_login.rejected(session, found)

@@ -11,11 +11,13 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, NamedTuple, cast
 
+from hooks.context.quota_usage import BANNER_TITLE
+
 HOOK_OUTPUT = frozenset({"hook_additional_context", "hook_success"})
 COMPACTED = "compact_boundary"
 GROUPS: tuple[str, ...] = ("banner", "enforcement", "quota", "tool memory", "inbox", "doctrine", "connector")
 CALLS = frozenset({"function_call", "local_shell_call", "custom_tool_call"})
-HEADING = re.compile(r"^=== .+? ===[ \t]*$|^\[?QUOTA [A-Z]")
+HEADING = re.compile(rf"^=== .+? ===[ \t]*$|^\[?QUOTA [A-Z]|^{re.escape(BANNER_TITLE)}$")
 
 
 class Tally(NamedTuple):
@@ -71,6 +73,8 @@ def _delivered(row: dict[str, Any]) -> tuple[str, str] | None:
 
 
 def _group(heading: str) -> str:
+    if heading.rstrip("\r\n") == BANNER_TITLE:
+        return "quota"
     title = heading.strip("= []\r\n").lower().replace("_", " ").replace("-", " ")
     for group in GROUPS[1:]:
         if title.startswith(group):

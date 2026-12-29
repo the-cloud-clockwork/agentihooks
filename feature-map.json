@@ -9342,12 +9342,13 @@
     {
       "id": "ledger-model-controls",
       "origin": "inventory",
-      "behaviour": "The model controls offer only catalog models, apply changed models and effort in one write, and return to the stored config when the apply fails.",
+      "behaviour": "The model controls offer only catalog models, apply changed models and effort in one write, and return to the stored config when the apply fails. The Claude picker says it moves workers only, and the effective master model stands beside it, read only.",
       "seam": "The model controls of the Swarm tab",
       "tests": [
         "tests/swarm_ledger/test_model_controls_page.py::test_select_options_come_only_from_catalog_route",
         "tests/swarm_ledger/test_model_controls_page.py::test_apply_sends_changed_models_and_xhigh_in_one_body",
-        "tests/swarm_ledger/test_model_controls_page.py::test_a_failed_apply_returns_the_panel_to_the_stored_config"
+        "tests/swarm_ledger/test_model_controls_page.py::test_a_failed_apply_returns_the_panel_to_the_stored_config",
+        "tests/swarm_ledger/test_model_controls_page.py::test_the_master_model_stands_beside_the_claude_picker_that_moves_workers_only"
       ]
     },
     {
@@ -16231,7 +16232,7 @@
       "ordered_at": "2026-11-22",
       "ledger_item": "ledger:rig-grade-swarm/phases/p130",
       "ledger_relay": "ledger:rig-grade-swarm/comments/relay-f93d579a4d",
-      "behaviour": "A mission follows one template (the operator's words, the problem, the evidence, the numbered deliverables, how to report) and a faulty one is refused with every fault named. The master or the operator starts a lineage from a mission file: the text is saved in the swarm store under its sha256, addressed mission:<swarm>/<sha256>, and a running lineage with its own numbered seat is recorded and indexed, so code that runs every pass reads the running lineages only. Status lists each running lineage with its expert and shows an ended one by name, stop ends one with a note and only once, and an expert reads the saved mission of its own lineage and no other.",
+      "behaviour": "A mission follows one template (the operator's words, the problem, the evidence, the numbered deliverables, how to report) and a faulty one is refused with every fault named. The master or the operator starts a lineage from a mission file: the text is saved in the swarm store under its sha256, addressed mission:<swarm>/<sha256>, and a running lineage with its own numbered seat is recorded and indexed, so code that runs every pass reads the running lineages only. Status lists each running lineage with its expert and shows an ended one by name, stop ends one with a note and only once, and an expert reads the saved mission of its own lineage and no other. Saved records are read by fields known to the build, unknown fields survive updates, new records omit declared defaults and missing required fields are refused by name. A known workstation mark remains usable.",
       "seam": "expert_mission.problems, deliverables and address; expert_lineage.start, get, running, mission and stop over the swarm store; the swarm command expert template, start, status, stop and mission; handoff.resolve.Resolver for a mission address; the live check scripts.feature_checks.expert_missions over the running lineages",
       "semgrep_rule": "feature-expert-lineage-store",
       "tests": [
@@ -16239,6 +16240,11 @@
         "tests/swarm/test_expert_mission.py::test_a_conforming_mission_has_no_problems_and_gives_its_title_and_deliverables",
         "tests/swarm/test_expert_mission.py::test_the_same_text_has_the_same_address_and_another_text_or_swarm_another",
         "tests/swarm/test_expert_lineage.py::test_start_saves_the_mission_and_records_a_running_lineage",
+        "tests/swarm/test_expert_lineage_compatibility.py::test_newer_rows_are_read_by_known_fields",
+        "tests/swarm/test_expert_lineage_compatibility.py::test_newer_fields_survive_lineage_updates",
+        "tests/swarm/test_expert_lineage_compatibility.py::test_failed_launch_reads_newer_rows_without_changing_them",
+        "tests/swarm/test_expert_lineage_compatibility.py::test_new_lineages_omit_fields_that_still_have_their_default",
+        "tests/swarm/test_expert_lineage_compatibility.py::test_missing_required_fields_are_refused_by_name",
         "tests/swarm/test_expert_lineage.py::test_each_start_takes_the_next_lineage_and_the_same_text_keeps_one_address",
         "tests/swarm/test_expert_lineage.py::test_stop_ends_a_running_lineage_with_its_note_and_only_once",
         "tests/swarm/test_expert_lineage.py::test_a_mission_address_resolves_while_the_swarm_holds_that_text",

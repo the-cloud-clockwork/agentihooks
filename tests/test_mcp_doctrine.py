@@ -1,11 +1,11 @@
+from __future__ import annotations
+
 import json
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from fastmcp.exceptions import ToolError
-from mcp.types import PromptReference, ResourceTemplateReference, TextResourceContents
 
 from hooks.mcp import _session, build_server
 from hooks.mcp._library import LIBRARY
@@ -14,7 +14,10 @@ from scripts.profiles import doctrine
 from scripts.profiles.sidecar import DoctrineError
 from tests.mcp_homes import caller, reply, write_home
 
-pytestmark = [pytest.mark.asyncio, pytest.mark.feature("mcp-doctrine-contract")]
+if TYPE_CHECKING:
+    from mcp.types import TextResourceContents
+
+pytestmark = [pytest.mark.asyncio, pytest.mark.xdist_group("mcp-sdk"), pytest.mark.feature("mcp-doctrine-contract")]
 
 
 @pytest.fixture(autouse=True)
@@ -46,6 +49,8 @@ def server() -> Any:
 
 
 async def resource_text(client: Any, uri: str) -> TextResourceContents:
+    from mcp.types import TextResourceContents
+
     result = (await client.read_resource(uri))[0]
     assert isinstance(result, TextResourceContents)
     return result
@@ -129,6 +134,8 @@ async def test_only_the_doctrine_tools_are_always_loaded(home: Path) -> None:
 
 @pytest.mark.feature("mcp-doctrine-contract")
 async def test_completion_uses_index_for_tool_and_template(home: Path) -> None:
+    from mcp.types import PromptReference, ResourceTemplateReference
+
     async with caller(server(), home) as client:
         ids = await client.complete(PromptReference(name="doctrine_read"), {"name": "id", "value": "ci.3"})
         sections = await client.complete(
@@ -143,6 +150,8 @@ async def test_completion_uses_index_for_tool_and_template(home: Path) -> None:
 
 @pytest.mark.feature("mcp-doctrine-contract")
 async def test_unknown_tool_id_names_lookup(home: Path) -> None:
+    from fastmcp.exceptions import ToolError
+
     async with caller(server(), home) as client:
         with pytest.raises(ToolError, match="unknown id; call doctrine_lookup"):
             await client.call_tool("doctrine_read", {"id": "missing"})
@@ -173,6 +182,8 @@ async def test_a_section_gone_from_its_document_is_refused_by_name(home: Path, m
 @pytest.mark.parametrize("id", ["..", "../one", "/etc/passwd", "%2e%2e", "%2fetc%2fpasswd"])
 @pytest.mark.feature("mcp-doctrine-contract")
 async def test_unsafe_tool_identifiers_are_rejected(home: Path, id: str) -> None:
+    from fastmcp.exceptions import ToolError
+
     async with caller(server(), home) as client:
         with pytest.raises(ToolError):
             await client.call_tool("doctrine_read", {"id": id})

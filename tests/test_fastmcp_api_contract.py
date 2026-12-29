@@ -1,8 +1,6 @@
 """The FastMCP and MCP SDK names, arguments and behaviours the disclosure plan relies on, each answered in its report."""
 
 import asyncio
-import importlib
-import inspect
 import re
 import sys
 from collections.abc import AsyncGenerator, Sequence
@@ -13,82 +11,13 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks.fastmcp_api_contract import CONTRACT, SKILLS, found, lacks
+
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
 REPORT = Path(__file__).resolve().parents[1] / "evidence" / "disclosure" / "fastmcp-4.1.1-api.md"
 ROW = re.compile(r"^\| `([^`]+)` \| (yes|no) \|", re.M)
 MEMORY = re.compile(r"^\| `import fastmcp` \| \d+\.\d MiB \|", re.M)
-PROVIDER = "fastmcp.server.providers.Provider"
-SKILLS = "fastmcp.server.providers.skills.SkillsDirectoryProvider"
-AUTH = "fastmcp.server.auth"
-FILTER = ("names", "keys", "version", "tags", "components")
-
-CONTRACT: dict[str, tuple[str, tuple[str, ...]]] = {
-    "Client(transport=FastMCP)": ("fastmcp.Client", ("transport",)),
-    "Client(roots=)": ("fastmcp.Client", ("roots",)),
-    "Client(elicitation_handler=)": ("fastmcp.Client", ("elicitation_handler",)),
-    "Client(message_handler=)": ("fastmcp.Client", ("message_handler",)),
-    "Client(log_handler=)": ("fastmcp.Client", ("log_handler",)),
-    "Client(progress_handler=)": ("fastmcp.Client", ("progress_handler",)),
-    "Client(mode=)": ("fastmcp.Client", ("mode",)),
-    "client.initialize_result": ("fastmcp.Client.initialize_result", ()),
-    "client.call_tool_mcp": ("fastmcp.Client.call_tool_mcp", ("name", "arguments")),
-    "client.read_resource_mcp": ("fastmcp.Client.read_resource_mcp", ("uri",)),
-    "client.get_prompt_mcp": ("fastmcp.Client.get_prompt_mcp", ("name", "arguments")),
-    "client.complete": ("fastmcp.Client.complete", ("ref", "argument")),
-    "Provider._list_tools": (f"{PROVIDER}._list_tools", ()),
-    "Provider._get_tool": (f"{PROVIDER}._get_tool", ("name", "version")),
-    "Provider._list_resources": (f"{PROVIDER}._list_resources", ()),
-    "Provider._get_resource": (f"{PROVIDER}._get_resource", ("uri", "version")),
-    "Provider._list_resource_templates": (f"{PROVIDER}._list_resource_templates", ()),
-    "Provider._get_resource_template": (f"{PROVIDER}._get_resource_template", ("uri", "version")),
-    "Provider._list_prompts": (f"{PROVIDER}._list_prompts", ()),
-    "Provider._get_prompt": (f"{PROVIDER}._get_prompt", ("name", "version")),
-    "Provider.lifespan": (f"{PROVIDER}.lifespan", ()),
-    "Resource.from_function": ("fastmcp.resources.Resource.from_function", ("fn", "uri", "mime_type", "tags")),
-    "ResourceTemplate.from_function with {path*}": (
-        "fastmcp.resources.ResourceTemplate.from_function",
-        ("fn", "uri_template"),
-    ),
-    "ResourceTemplate.from_function with {?q}": (
-        "fastmcp.resources.ResourceTemplate.from_function",
-        ("fn", "uri_template"),
-    ),
-    "ResourceResult": ("fastmcp.resources.ResourceResult", ("contents", "meta")),
-    "ResourceContent": ("fastmcp.resources.ResourceContent", ("content", "mime_type", "meta")),
-    "SkillsDirectoryProvider(roots, reload, main_file_name, supporting_files)": (
-        SKILLS,
-        ("roots", "reload", "main_file_name", "supporting_files"),
-    ),
-    "Visibility": ("fastmcp.server.transforms.Visibility", ("enabled", *FILTER)),
-    "Namespace": ("fastmcp.server.transforms.Namespace", ("prefix",)),
-    "ResourcesAsTools": ("fastmcp.server.transforms.ResourcesAsTools", ("provider",)),
-    "PromptsAsTools": ("fastmcp.server.transforms.PromptsAsTools", ("provider",)),
-    "BM25SearchTransform": (
-        "fastmcp.server.transforms.search.BM25SearchTransform",
-        ("max_results", "always_visible", "search_tool_name", "call_tool_name"),
-    ),
-    "mcp.enable": ("fastmcp.FastMCP.enable", (*FILTER, "only")),
-    "mcp.disable": ("fastmcp.FastMCP.disable", FILTER),
-    "ctx.enable_components": ("fastmcp.Context.enable_components", FILTER),
-    "ctx.disable_components": ("fastmcp.Context.disable_components", FILTER),
-    "ctx.reset_visibility": ("fastmcp.Context.reset_visibility", ()),
-    "ctx.send_notification": ("fastmcp.Context.send_notification", ("notification",)),
-    "get_http_headers": ("fastmcp.server.dependencies.get_http_headers", ("include_all", "include")),
-    "InputRequiredResult": ("mcp.types.InputRequiredResult", ("input_requests", "request_state")),
-    "ElicitRequest": ("mcp.types.ElicitRequest", ("params",)),
-    "CreateMessageRequest": ("mcp.types.CreateMessageRequest", ("params",)),
-    "sync_skills": ("fastmcp.utilities.skills.sync_skills", ("client", "target_dir", "overwrite")),
-    "create_proxy": ("fastmcp.server.create_proxy", ("target",)),
-    "TokenVerifier": (f"{AUTH}.TokenVerifier.verify_token", ("token",)),
-    "StaticTokenVerifier": (f"{AUTH}.StaticTokenVerifier", ("tokens", "required_scopes")),
-    "JWTVerifier": (f"{AUTH}.JWTVerifier", ("public_key", "jwks_uri", "issuer", "audience", "required_scopes")),
-    "DebugTokenVerifier": (f"{AUTH}.DebugTokenVerifier", ("validate", "required_scopes")),
-    "IntrospectionTokenVerifier": (
-        f"{AUTH}.providers.introspection.IntrospectionTokenVerifier",
-        ("introspection_url", "client_id", "client_secret"),
-    ),
-}
 
 
 def _runs_on(installed: str) -> bool:
@@ -109,34 +38,6 @@ def fastmcp_4() -> None:
 
 
 needs_fastmcp_4 = pytest.mark.usefixtures("fastmcp_4")
-
-
-def _found(dotted: str) -> object:
-    parts = dotted.split(".")
-    for size in range(len(parts), 0, -1):
-        name = ".".join(parts[:size])
-        try:
-            found: object = importlib.import_module(name)
-        except ModuleNotFoundError as missing:
-            if missing.name is None or not f"{name}.".startswith(f"{missing.name}."):
-                raise
-            continue
-        for part in parts[size:]:
-            found = getattr(found, part)
-        return found
-    raise ImportError(dotted)
-
-
-def _lacks(dotted: str, arguments: Sequence[str]) -> list[str]:
-    try:
-        found: Any = _found(dotted)
-    except (ImportError, AttributeError):
-        return [dotted]
-    if not arguments:
-        return []
-    called = found.__init__ if inspect.isclass(found) else found
-    taken = getattr(found, "model_fields", None) or inspect.signature(called).parameters
-    return [name for name in arguments if name not in taken]
 
 
 def _answers() -> dict[str, str]:
@@ -172,10 +73,10 @@ def test_the_gate_every_contract_test_uses_skips_an_older_release(
 
 @pytest.mark.feature("fastmcp-api-contract")
 def test_a_missing_name_and_a_missing_argument_are_found() -> None:
-    assert _lacks("json.dumps", ["obj", "indent"]) == []
-    assert _lacks("json.dumps", ["obj", "planted"]) == ["planted"]
-    assert _lacks("json.planted", []) == ["json.planted"]
-    assert _lacks("planted_package.name", ["obj"]) == ["planted_package.name"]
+    assert lacks("json.dumps", ["obj", "indent"]) == []
+    assert lacks("json.dumps", ["obj", "planted"]) == ["planted"]
+    assert lacks("json.planted", []) == ["json.planted"]
+    assert lacks("planted_package.name", ["obj"]) == ["planted_package.name"]
 
 
 @pytest.mark.feature("fastmcp-api-contract")
@@ -188,7 +89,7 @@ def test_the_report_answers_every_api_of_the_contract_and_the_import_memory() ->
 @needs_fastmcp_4
 @pytest.mark.parametrize("api", CONTRACT)
 def test_the_installed_release_has_each_api_as_the_report_answers(api: str) -> None:
-    assert ("no" if _lacks(*CONTRACT[api]) else "yes") == _answers()[api]
+    assert ("no" if lacks(*CONTRACT[api]) else "yes") == _answers()[api]
 
 
 @needs_fastmcp_4
@@ -418,8 +319,8 @@ async def test_a_skills_folder_is_listed_read_through_tools_and_synced(tmp_path:
     from fastmcp import Client, FastMCP
     from fastmcp.server.transforms import PromptsAsTools, ResourcesAsTools
 
-    skills: Any = _found(SKILLS)
-    sync: Any = _found("fastmcp.utilities.skills.sync_skills")
+    skills: Any = found(SKILLS)
+    sync: Any = found("fastmcp.utilities.skills.sync_skills")
     _relies_on(
         "SkillsDirectoryProvider(roots, reload, main_file_name, supporting_files)",
         "ResourcesAsTools",
@@ -526,10 +427,10 @@ async def test_the_search_transform_finds_and_calls_a_tool_it_does_not_list() ->
     server.add_transform(BM25SearchTransform(max_results=1, always_visible=["add"]))
     async with Client(server) as client:
         listed = {item.name for item in await client.list_tools()}
-        found = getattr((await client.call_tool("search_tools", {"query": "email"})).content[0], "text", "")
+        matched = getattr((await client.call_tool("search_tools", {"query": "email"})).content[0], "text", "")
         called = await client.call_tool("call_tool", {"name": "send_mail", "arguments": {}})
     assert listed == {"add", "search_tools", "call_tool"}
-    assert "send_mail" in found
+    assert "send_mail" in matched
     assert getattr(called.content[0], "text", None) == "sent"
 
 
@@ -559,9 +460,9 @@ async def test_a_token_verifier_guards_http_and_the_headers_leave_the_token_out(
 
     kinds = ("StaticTokenVerifier", "JWTVerifier", "DebugTokenVerifier", "IntrospectionTokenVerifier")
     _relies_on("get_http_headers", "TokenVerifier", *kinds)
-    found: list[Any] = [_found(CONTRACT[kind][0]) for kind in kinds]
-    assert all(issubclass(kind, auth.TokenVerifier) for kind in found)
-    verifier = found[0]({"known": {"client_id": "seat", "scopes": ["read"]}}, required_scopes=["read"])
+    verifiers: list[Any] = [found(CONTRACT[kind][0]) for kind in kinds]
+    assert all(issubclass(kind, auth.TokenVerifier) for kind in verifiers)
+    verifier = verifiers[0]({"known": {"client_id": "seat", "scopes": ["read"]}}, required_scopes=["read"])
     server = FastMCP("guarded", auth=verifier)
 
     @server.tool

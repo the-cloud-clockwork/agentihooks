@@ -69,3 +69,25 @@ rules:
         - scripts/routing/**
         - scripts/hive/master_login_recovery.py
         - '*.test.py'
+  - id: feature-master-login-key-in-keeper-folder
+    languages: [python]
+    severity: ERROR
+    message: The renewal key of a master claude ai login lies in its record and, for one renewal, in the keeper's own folder. _wanted gives a slot folder the stored login without that key, and _renew starts Claude Code on child(environ, keeper_folder(number)) alone, the keeper's folder for both folder settings. A request pointed at a slot folder, or a slot given the whole login, lets a session or a later write send an old key, which ended the login of slot 3 twice on 28 December 2026.
+    pattern-either:
+      - patterns:
+          - pattern-inside: |
+              def _renew(...):
+                  ...
+          - pattern: native_login.rejected($ENV, ...)
+          - pattern-not: native_login.rejected(child($ENVIRON, keeper_folder($NUMBER)), ...)
+      - patterns:
+          - pattern-inside: |
+              def _wanted(...):
+                  ...
+          - pattern: return $LOGIN
+          - pattern-not: |
+              return {$KEY: $VALUE for $KEY, $VALUE in $FULL.items() if $KEY != RENEWAL}
+    paths:
+      include:
+        - scripts/master_claude_login.py
+        - '*.test.py'

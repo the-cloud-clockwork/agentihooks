@@ -1,0 +1,19 @@
+{
+  "id": "unread-notice-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-unread-notice-feeds-itself",
+  "behaviour": "The unread items of one address give the master one open notice that names their number and the oldest and is renewed in place; a master notice of unread mail and a ledger alert about an unread message are never woken for, raised or alerted about. A real or operator message still reaches the master once and raises its ledger alert once, and its close clears that alert.",
+  "seam": "scripts.inbox.wake.decide, wake_pass and wake_item, and the registered unread-notice-once session check",
+  "tests": [
+    "tests/inbox/test_unread_notice.py::test_twenty_unread_messages_and_one_alert_give_one_notice_after_three_passes",
+    "tests/inbox/test_unread_notice.py::test_a_later_unread_message_renews_the_open_notice_in_place",
+    "tests/inbox/test_unread_notice.py::test_the_next_unread_message_after_a_closed_notice_reaches_the_master_again",
+    "tests/inbox/test_unread_notice.py::test_two_addresses_with_unread_mail_give_one_notice_each",
+    "tests/inbox/test_unread_notice.py::test_an_unread_alert_about_an_unread_message_wakes_and_raises_nothing",
+    "tests/inbox/test_unread_notice.py::test_a_notice_about_unread_mail_never_wakes_its_reader",
+    "tests/inbox/test_unread_notice.py::test_an_alert_about_other_trouble_and_a_login_notice_still_wake",
+    "tests/inbox/test_unread_notice.py::test_an_operator_message_still_escalates_and_its_close_clears_its_alert",
+    "tests/inbox/test_unread_notice.py::test_a_notice_no_live_master_can_answer_is_replaced_at_one_that_can",
+    "tests/swarm/test_unread_notice_check.py::test_the_registered_check_detects_a_notice_each_and_a_notice_about_an_alert"
+  ]
+}

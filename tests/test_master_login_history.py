@@ -214,10 +214,10 @@ def test_a_refused_renewal_key_adds_one_row_that_names_the_login_it_ended(
     monkeypatch: pytest.MonkeyPatch, store: Store
 ) -> None:
     store.records[login.creds(1)] = _record(OLD) | {"renewer": "workstation"}
-    target = _slot(OLD)
+    _slot(OLD)
 
     def empties(environ: Mapping[str, str], account: str) -> bool:
-        (target / login.CREDENTIALS).write_text(json.dumps({login.GRANT: {}}))
+        (Path(environ[login.SELECTORS[1]]) / login.CREDENTIALS).write_text(json.dumps({login.GRANT: {}}))
         return True
 
     monkeypatch.setattr(native_login, "rejected", empties)

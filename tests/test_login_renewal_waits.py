@@ -138,9 +138,9 @@ def test_a_login_whose_key_was_refused_comes_back_without_the_key(monkeypatch: p
 
 
 @pytest.mark.feature("refused-login-never-put-back")
-def test_a_login_renewed_since_the_file_was_emptied_comes_back_whole(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_login_renewed_since_the_file_was_emptied_comes_back_unmarked(monkeypatch: pytest.MonkeyPatch) -> None:
     store, held = _synced(monkeypatch, "workstation", 1_798_300_000_000)
-    assert held == HELD
+    assert held == KEYLESS
     assert "refused" not in store.record
 
 

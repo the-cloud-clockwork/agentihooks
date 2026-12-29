@@ -1,0 +1,15 @@
+{
+  "reviewed_by": ["standards-reader"],
+  "added": [
+    {
+      "selector": "#claude-model-scope",
+      "order": "Item 10 of the operator's FIX THE SWARM list gave masters a model setting of their own. Task t3020 has the panel say that the Claude model picker moves workers only.",
+      "matches": 1
+    },
+    {
+      "selector": "#master-model-cap",
+      "order": "Item 10 of the operator's FIX THE SWARM list gave masters a model setting of their own. Task t3020 has the panel show the effective master model beside the Claude model picker.",
+      "matches": 1
+    }
+  ]
+}

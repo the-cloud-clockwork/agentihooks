@@ -130,7 +130,7 @@ async def prompt_get(name: str = "", arguments: dict[str, str] | None = None) ->
     return _served({"text": "\n\n".join(texts)})
 
 
-async def doctrine_brief(words: str) -> str:
+async def doctrine_brief(query: str = "", words: str = "") -> Any:
     """Say in at most 400 characters what the three documents closest to some words hold, with their ids.
 
     Args:
@@ -138,8 +138,10 @@ async def doctrine_brief(words: str) -> str:
     """
     from fastmcp.exceptions import ToolError
 
-    from scripts.mcp_serving.sampler import configured
+    from scripts.mcp_serving.sampler import TOKENS, SamplingInputRequired, configured
     from scripts.profiles import doctrine
+
+    words = query or words
 
     def sections(root: Path) -> dict[str, Any]:
         texts = doctrine.texts(root)
@@ -156,7 +158,9 @@ async def doctrine_brief(words: str) -> str:
         [f"Words: {words}", *(f"<section id={key!r}>\n{body}\n</section>" for key, body in sources.items())]
     )
     try:
-        brief = " ".join((await configured(os.environ).sample(BRIEF, text)).split())
+        brief = " ".join((await configured(os.environ).complete(BRIEF, text, TOKENS)).split())
+    except SamplingInputRequired as exc:
+        return exc.result
     except ToolError as exc:
         return _refused(exc)
     return _served({"brief": brief[:BRIEF_LIMIT], "sources": list(sources)})
