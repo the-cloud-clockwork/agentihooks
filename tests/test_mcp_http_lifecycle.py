@@ -50,6 +50,18 @@ async def _send(url: str) -> None:
     await asyncio.gather(*(send(name) for name in ("first-claude-agent", "second-claude-agent")))
 
 
+def _wait_for_health(server: subprocess.Popen[bytes], url: str, log: Path) -> None:
+    deadline = time.monotonic() + 60
+    while True:
+        try:
+            with urlopen(url + "/healthz", timeout=1) as response:
+                assert response.status == 200
+                return
+        except (OSError, URLError):
+            assert server.poll() is None and time.monotonic() < deadline, log.read_text()
+            time.sleep(0.05)
+
+
 @pytest.mark.feature("mcp-http-daemon-lifecycle")
 def test_two_claude_sessions_send_messages_as_their_own_agents(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parents[1]
@@ -78,15 +90,7 @@ def test_two_claude_sessions_send_messages_as_their_own_agents(tmp_path: Path) -
             [sys.executable, "-c", startup, str(capture)], cwd=root, env=env, stdout=output, stderr=output
         )
     try:
-        deadline = time.monotonic() + 60
-        while True:
-            try:
-                with urlopen(url + "/healthz", timeout=1) as response:
-                    assert response.status == 200
-                    break
-            except (OSError, URLError):
-                assert server.poll() is None and time.monotonic() < deadline, log.read_text()
-                time.sleep(0.05)
+        _wait_for_health(server, url, log)
         client = subprocess.run(
             [
                 sys.executable,
