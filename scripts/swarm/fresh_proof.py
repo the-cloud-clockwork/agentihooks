@@ -1101,19 +1101,37 @@ def unmarked_landing(task: dict[str, Any], *links: str) -> str:
 
 
 def registered_by(task: dict[str, Any]) -> list[str]:
-    """The names of the checks the task's landing, the link in pr_url, registered. Raises when GitHub cannot say."""
-    from scripts.swarm import done_gate
+    """The names of the checks the task's landing, the link in pr_url, registered. Raises when GitHub cannot say. The
+    answer for a commit is asked once."""
+    from scripts.swarm import done_gate, tests_only_proof
+    from scripts.swarm.dev_push_watch import TASK
 
     url = task.get("pr_url") or ""
-    link = COMMIT_RE.match(url) or PULL_RE.match(url)
+    commit = COMMIT_RE.match(url)
+    link = commit or PULL_RE.match(url)
+    if link is None:
+        return []
+    repo, ref = link.groups()
+
+    def ask() -> list[str]:
+        return done_gate.registered_checks(task, repo, ref, _read)
+
+    asked = (repo, ref, task["id"], task.get("issue_url") or "", TASK.pattern)
     try:
-        return done_gate.registered_checks(task, link[1], link[2], _read) if link else []
+        return tests_only_proof.remembered("registered", asked, ask) if commit else ask()
     except (KeyError, TypeError) as exc:
         raise SwarmError(f"could not read what {url} changed on GitHub: {exc}") from exc
 
 
+def _landed(url: str) -> str | None:
+    """The message of a landed commit. One found on dev is kept, since dev only grows."""
+    from scripts.swarm import ledger_events, tests_only_proof
+
+    return tests_only_proof.remembered("message", (url,), lambda: ledger_events.landed(url))
+
+
 def landed_checks(task: dict[str, Any]) -> tuple[str, ...]:
-    from scripts.swarm import done_gate, ledger_events
+    from scripts.swarm import done_gate
 
     url = task.get("pr_url") or ""
     if not task.get(FIELD) or not COMMIT_RE.match(url):
@@ -1122,7 +1140,7 @@ def landed_checks(task: dict[str, Any]) -> tuple[str, ...]:
         checks = tuple(registered_by(task))
     except SwarmError:
         return ()
-    if task[FIELD] not in checks or done_gate.off_dev(task, url, ledger_events.landed):
+    if task[FIELD] not in checks or done_gate.off_dev(task, url, _landed):
         return ()
     return checks
 

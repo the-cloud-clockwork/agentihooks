@@ -1,3 +1,4 @@
+import contextlib
 import io
 import itertools
 import json
@@ -7,12 +8,13 @@ import tarfile
 import zipfile
 from collections.abc import Callable, Generator, Iterable
 from datetime import UTC, datetime
-from pathlib import PurePosixPath
+from hashlib import sha256
+from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import quote
 
 from scripts import ci_test_plan
-from scripts.swarm import ci_only_sources, done_gate, github_reads, merge_queue
+from scripts.swarm import ci_only_sources, done_gate, github_reads, merge_queue, store
 from scripts.swarm.ci_only_sources import Held
 from scripts.swarm.store import SwarmError
 from scripts.tick.deadline import Deadline
@@ -26,6 +28,10 @@ MATRIX = re.compile(r" \([^()]*\)$")
 EVENTS = ("push", "workflow_dispatch", "schedule")
 RUNS = 10
 SEEN = "a session or a service may load it"
+JUDGE = sha256(
+    b"".join(Path(source).read_bytes() for source in (__file__, done_gate.__file__)) + ci_only_sources.JUDGE.encode()
+).hexdigest()
+KEPT_S = ci_only_sources.KEPT_S
 UNREADABLE = (
     SwarmError,
     OSError,
@@ -114,6 +120,44 @@ def _changed(
                 placed = ci_only_sources.place(repo, sha, scripts, read)
             return placed if isinstance(placed, Held) else (tests, placed)
     raise SwarmError("GitHub did not return the complete task landing history")
+
+
+def remembered(kind: str, asked: tuple[object, ...], ask: Callable[[], Any]) -> Any:
+    """The JSON answer of ``ask`` about a landed commit, which never changes: kept in the swarm store under what was
+    asked and the judging code. An ask that raises, or answers None or an empty text, keeps nothing."""
+    named = sha256(json.dumps(asked).encode()).hexdigest()
+    key, client = f"{store.PREFIX}:landing-kept:{JUDGE}:{kind}:{named}", store.shared_client()
+    if client is not None:
+        with contextlib.suppress(*store.store_errors()):
+            if (kept := client.get(key)) is not None:
+                return json.loads(kept)
+    found = ask()
+    if client is not None and found is not None and found != "":
+        with contextlib.suppress(*store.store_errors()):
+            client.set(key, json.dumps(found), ex=KEPT_S)
+    return found
+
+
+def _landed_change(
+    task: dict[str, Any], repo: str, sha: str, read: Callable[[str], Any]
+) -> tuple[set[str], ci_only_sources.Placed] | Held:
+    """``_changed``, asked of GitHub once for each landing, task, issue and start of its history."""
+
+    def ask() -> dict[str, Any]:
+        found = _changed(task, repo, sha, read)
+        if isinstance(found, Held):
+            return {"held": found}
+        tests, placed = found
+        return {"tests": sorted(tests), "placed": {path: sorted(steps) for path, steps in placed.items()}}
+
+    asked = (repo, sha, task["id"], task.get("issue_url") or "", task.get("_history_since") or 0)
+    answer = remembered("changed", asked, ask)
+    if "held" in answer:
+        return Held(*answer["held"])
+    placed = {
+        path: frozenset(ci_only_sources.Step(*step) for step in steps) for path, steps in answer["placed"].items()
+    }
+    return set(answer["tests"]), placed
 
 
 def _affected(repo: str, changed: set[str], run: dict[str, Any]) -> set[str] | None:
@@ -292,7 +336,7 @@ def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | Held | No
     repo, sha = link.groups()
     left: set[str] = set()
     try:
-        landed = _changed(task, repo, sha, read)
+        landed = _landed_change(task, repo, sha, read)
         if isinstance(landed, Held):
             return landed
         tests, placed = landed
