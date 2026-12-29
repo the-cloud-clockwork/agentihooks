@@ -125,10 +125,10 @@ def main() -> int:
     cluster, told = Cluster(), ""
     while True:
         try:
-            cluster.sync_secrets()
             with tempfile.TemporaryDirectory() as folder:
                 if repository(Path(folder)):
                     cluster.sync_applications(Path(folder))
+            cluster.sync_secrets()
         except (RuntimeError, KeyError, ValueError, OSError, tarfile.TarError) as error:
             if told != (told := f"{type(error).__name__}: {error}"):
                 note(f"stand in waits: {told}")
