@@ -1,0 +1,35 @@
+rules:
+  - id: feature-seat-class-hub-order
+    languages: [python]
+    severity: ERROR
+    message: Ordered 2026-12-29, a class tied to a hive and a login slot is ordered, started and kept there as a master is. The hub asks the class before it takes a pool account, places a login order for any lane, and the hive keeps the stored login it resolved for a class too.
+    pattern-either:
+      - patterns:
+          - pattern: |
+              def _select(...):
+                ...
+          - pattern-not: |
+              def _select(...):
+                ...
+                hives = placement.of_class(..., seat_classes.tied(...))
+                ...
+                $FOUND = $SELF._class_selection(...) or $SELF._account_selection(...)
+                ...
+      - patterns:
+          - pattern-inside: |
+              def _checks(...):
+                ...
+          - pattern: $ROLE == MASTER and $ROUTE == MASTER_LOGIN
+      - patterns:
+          - pattern-inside: |
+              def resolved_master_login(...):
+                ...
+          - pattern-either:
+              - pattern: $LEFT and $ORDER.lane == MASTER
+              - pattern: $ORDER.lane == MASTER and $RIGHT
+    paths:
+      include:
+        - /scripts/hive/launch.py
+        - /scripts/hive/placement.py
+        - /scripts/hive/orders.py
+        - seat-class-hub-order.test.py
