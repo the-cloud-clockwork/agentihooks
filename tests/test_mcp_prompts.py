@@ -129,11 +129,11 @@ async def test_workflows_include_their_required_sources(
 async def test_workflow_resource_links_resolve(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, expected: set[str]
 ) -> None:
+    from mcp.types import TextResourceContents
+
     from hooks.mcp import build_server
 
     home = workflow_home(tmp_path / "home")
-    from mcp.types import TextResourceContents
-
     (home / profile_chain.RENDER_STAMP).write_text(json.dumps({"chain": [profile_chain.PACKAGE_PREFIX + "engineer"]}))
     monkeypatch.setattr(profile_chain, "read_state", lambda: {})
     repo = tmp_path / "repo"
