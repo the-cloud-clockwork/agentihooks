@@ -12,9 +12,9 @@ from tests.renewing_machine import renewing_machine  # noqa: F401
 
 
 @pytest.fixture
-def ah(tmp_path, monkeypatch):
+def ah(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", tmp_path / "ah")
-    monkeypatch.setattr(claude_login.shutil, "which", lambda name: f"/opt/{name}")
+    monkeypatch.setattr(claude_login.shutil, "which", lambda name, **kwargs: f"/opt/{name}")
     rendered = tmp_path / "profiles" / "master" / "claude"
     rendered.mkdir(parents=True)
     (rendered / "settings.json").write_text("{}")
@@ -39,7 +39,9 @@ def _owner() -> dict[str, object]:
     return json.loads((login.root() / login.OWNER).read_text())
 
 
-def test_master_mode_runs_the_native_login_in_the_private_home_only(ah, capsys):
+def test_master_mode_runs_the_native_login_in_the_private_home_only(
+    ah: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     runs = []
     environ = {
         "HOME": "/home/op",
@@ -51,7 +53,15 @@ def test_master_mode_runs_the_native_login_in_the_private_home_only(ah, capsys):
     argv, env = runs[0]
     assert argv == ["/opt/claude", "--settings", '{"forceLoginMethod":"claudeai"}', "auth", "login"]
     home = str(login.home())
-    assert env == {"HOME": "/home/op", "CLAUDE_CONFIG_DIR": home, "CLAUDE_SECURESTORAGE_CONFIG_DIR": home}
+    staged = Path(env["CLAUDE_CONFIG_DIR"])
+    assert staged != login.home() and staged.parent.parent == login.root()
+    assert env == {
+        "HOME": "/home/op",
+        "CLAUDE_CONFIG_DIR": str(staged),
+        "CLAUDE_SECURESTORAGE_CONFIG_DIR": str(staged),
+        "BROWSER": "true",
+    }
+    assert not staged.exists()
     assert not (login.home() / "settings.json").exists()
     assert {path.name for path in login.home().iterdir()} == {login.CONFIG}
     out = capsys.readouterr().out
@@ -231,13 +241,15 @@ def test_the_default_render_renders_the_profile_and_returns_its_claude_home(monk
     assert claude_login.Deps(console=_console()).render is None
 
 
-def test_a_slot_login_builds_its_own_home_and_becomes_the_active_master_login(ah, monkeypatch):
+def test_a_slot_login_builds_its_own_home_and_becomes_the_active_master_login(
+    ah: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv(login.SLOT_ENV, "1")
     runs = []
     assert claude_login.master(False, {"HOME": "/home/op"}, _deps(ah, runs), 2) == 0
     base = Path(login.hooks_config.AGENTIHOOKS_HOME)
-    home = str(base / "master-login-2" / "claude")
-    assert runs[0][1]["CLAUDE_CONFIG_DIR"] == home
+    staged = Path(runs[0][1]["CLAUDE_CONFIG_DIR"])
+    assert staged.parent.parent == base / "master-login-2" and not staged.exists()
     monkeypatch.delenv(login.SLOT_ENV)
     assert login.slot() == 2
     assert login.home() == base / "master-login-2" / "claude"
