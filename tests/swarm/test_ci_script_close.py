@@ -1,5 +1,8 @@
 """A landing of scripts that only GitHub workflows start closes on its commit and a green job that ran them."""
 
+import json
+import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -8,6 +11,7 @@ from scripts import ci_test_plan
 from scripts.swarm import fresh_proof, merge_queue, store
 from scripts.swarm.store import SwarmError
 from tests.store_double import StoreDouble
+from tests.swarm import landed_scripts
 from tests.swarm.landed_scripts import SHA, GitHub, checkout, step_of
 
 COMMIT = f"https://github.com/{fresh_proof.PACKAGE}/commit/{SHA}"
@@ -19,6 +23,7 @@ DRILL_CHECK = "scripts/feature_checks/drill_log.py"
 HOST = "tests/integration/workstation_failover/host.py"
 SCRIPT, HELPER, ORPHAN = "ci/proof.sh", "ci/lib/check.py", "ci/orphan.sh"
 STEP = "Prove it"
+LEFT = "collected.json"
 WORKFLOW = f"""
 on: {{push: {{branches: [dev]}}}}
 jobs:
@@ -33,6 +38,7 @@ jobs:
 
 @pytest.fixture(scope="module")
 def dev() -> dict[str, str]:
+    (landed_scripts.ROOT / LEFT).write_text(json.dumps([ROUNDS, MANY, DRILL]))
     return checkout()
 
 
@@ -343,3 +349,16 @@ def test_an_archive_that_lacks_a_listed_file_judges_nothing(
     with pytest.raises(SwarmError, match="could not read what"):
         unmarked()
     assert marked() != ""
+
+
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
+def test_a_file_a_job_left_in_the_checkout_is_no_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    tracked = {"pyproject.toml": "", "scripts/run.sh": "bash ci/proof.sh\n", ".github/workflows/check.yml": WORKFLOW}
+    left = {LEFT: json.dumps([SCRIPT]), "scripts/left.json": json.dumps([SCRIPT])}
+    for name, text in {**tracked, **left}.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", *tracked], cwd=tmp_path, check=True)
+    monkeypatch.setattr(landed_scripts, "ROOT", tmp_path)
+    assert checkout() == tracked
