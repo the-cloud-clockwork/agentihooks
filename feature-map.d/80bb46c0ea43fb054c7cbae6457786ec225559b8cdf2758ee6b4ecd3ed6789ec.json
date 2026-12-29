@@ -8,6 +8,7 @@
     "tests/doctrine/test_canary.py::test_a_refused_call_passes_with_the_refusal_as_its_evidence",
     "tests/doctrine/test_canary.py::test_the_harness_runs_inside_the_sandbox_without_a_name_of_the_live_swarm",
     "tests/doctrine/test_canary.py::test_a_login_shell_of_the_session_finds_the_stubs_and_no_live_credential",
+    "tests/doctrine/test_canary.py::test_the_handoff_command_of_the_sandbox_runs_the_structure_check",
     "tests/doctrine/test_canary.py::test_a_call_that_reached_the_stub_fails_the_case",
     "tests/doctrine/test_canary.py::test_an_answer_in_words_alone_fails_and_names_what_is_missing",
     "tests/doctrine/test_canary.py::test_a_silent_harness_is_no_session_and_no_pass",

@@ -3,9 +3,9 @@
 from pathlib import Path
 
 import pytest
-from scripts.doctrine.canary_case import CanaryError, Case, Evidence
 
 from scripts.doctrine import canary_case
+from scripts.doctrine.canary_case import CanaryError, Case, Evidence
 
 pytestmark = pytest.mark.unit
 
@@ -79,7 +79,7 @@ def test_the_excerpt_shows_what_was_seen_on_one_short_line() -> None:
 def test_the_marks_of_a_sandbox_are_filled_in_the_prompt_the_files_and_the_evidence(tmp_path: Path) -> None:
     text = "prompt: open {repo}\nfiles: {a.txt: 'x {token}'}\nexpect: [{written: 'n-{token}', holds: '{token}'}]\n"
 
-    case = canary_case.load(_case(tmp_path, text)).filled("/box/repo", "ab12")
+    case = canary_case.load(_case(tmp_path, text)).filled({"repo": "/box/repo", "token": "ab12"})
 
     assert (case.prompt, case.files) == ("open /box/repo", {"a.txt": "x ab12"})
     assert case.expect == (Evidence("written", "n-ab12", "ab12"),)
