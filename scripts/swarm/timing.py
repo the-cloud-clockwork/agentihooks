@@ -332,7 +332,7 @@ def pass_errors(store: Any, slug: str) -> list[dict[str, Any]]:
 
 
 @contextmanager
-def step(name: str, report: bool = True) -> Generator[dict[str, Any] | None, None, None]:
+def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
     slug = SWARM.get()
     if slug is None:
         yield
@@ -340,7 +340,7 @@ def step(name: str, report: bool = True) -> Generator[dict[str, Any] | None, Non
     started = time.monotonic()
     own = resource.getrusage(resource.RUSAGE_THREAD)
     child = resource.getrusage(resource.RUSAGE_CHILDREN)
-    record = {
+    record: dict[str, Any] = {
         "event": "swarm_tick_step",
         "phase": "started",
         "pid": os.getpid(),
