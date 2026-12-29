@@ -1510,14 +1510,13 @@ class TestInitDaemonLifecycle:
 
         assert self.daemon.calls == [("ensure_running", "streamable-http", True)]
 
-    def test_failure_to_start_warns_and_names_the_recovery_command(self, capsys):
+    def test_failure_to_start_warns_and_names_the_recovery_command(self, capsys: pytest.CaptureFixture[str]) -> None:
         self.daemon.ensure_running = lambda t, p, c, restart=True: SimpleNamespace(
             running=False, backend="pidfile", pid=None, transport=t, detail="port busy"
         )
-
-        install._ensure_mcp_daemon("sse")
+        with pytest.raises(SystemExit):
+            install._ensure_mcp_daemon("http")
         out = capsys.readouterr().out
-
         assert "port busy" in out
         assert "agentihooks mcp start" in out
 
@@ -1606,3 +1605,80 @@ class TestAgentienvUnderZsh:
         assert "command not found" not in r.stderr and "bad substitution" not in r.stderr, r.stderr
         assert "FAKE_ZSH_0002" in r.stderr
         assert self.FAKE_FIRST not in r.stdout + r.stderr and self.FAKE_REST not in r.stdout + r.stderr
+
+
+class TestHttpLifecycleRegistration:
+    @pytest.mark.parametrize("alias", ["http", "sse", "streamable-http"])
+    @pytest.mark.feature("mcp-http-daemon-lifecycle")
+    def test_claude_registration_uses_http_and_a_dynamic_headers_helper(
+        self, monkeypatch: pytest.MonkeyPatch, alias: str
+    ) -> None:
+        from hooks.mcp.__main__ import caller_headers
+        from hooks.mcp._session import CALLER_VARIABLES
+        from scripts import local_secret
+
+        monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", alias)
+        entry = install._build_mcp_config()["mcpServers"]["agentihooks"]
+        assert entry["type"] == "http"
+        assert entry["url"].endswith("/mcp")
+        assert "headersHelper" in entry
+        assert "hooks.mcp" in entry["headersHelper"]
+        for name in CALLER_VARIABLES:
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setattr(local_secret, "carried", lambda port: {})
+        for name in ("first-claude-agent", "second-claude-agent"):
+            monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
+            headers = caller_headers()
+            assert headers["x-agentihooks-agent"] == name
+            assert headers["x-agentihooks-agent-name"] == name
+            assert "x-agentihooks-profile" not in headers
+
+    @pytest.mark.feature("mcp-http-daemon-lifecycle")
+    def test_init_fails_loudly_when_its_daemon_cannot_start(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        daemon = SimpleNamespace(
+            serves_current=lambda *a: False,
+            ensure_running=lambda *a, **k: SimpleNamespace(
+                running=False, backend="pidfile", detail="healthz timed out"
+            ),
+        )
+        monkeypatch.setattr(install, "_mcp_daemon_module", lambda: daemon)
+        with pytest.raises(SystemExit) as failure:
+            install._ensure_mcp_daemon("http")
+        assert failure.value.code != 0
+        assert "healthz timed out" in capsys.readouterr().out
+
+    @pytest.mark.feature("mcp-http-daemon-lifecycle")
+    def test_init_names_external_supervision_even_without_a_user_bus(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from scripts import mcp_daemon
+
+        monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "none")
+        monkeypatch.setattr(mcp_daemon, "_systemctl_usable", lambda: False)
+        monkeypatch.setattr(mcp_daemon, "healthy", lambda: False)
+        monkeypatch.setattr(install, "_mcp_daemon_module", lambda: mcp_daemon)
+        install._ensure_mcp_daemon("http")
+        assert "supervised externally" in capsys.readouterr().out
+
+    @pytest.mark.feature("mcp-http-daemon-lifecycle")
+    def test_legacy_command_registration_is_replaced_with_http_helper(
+        self, install_env: dict[str, object], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from scripts.profiles import connectors
+
+        monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "sse")
+        old = {
+            "command": "/venv/bin/python",
+            "args": ["-m", "hooks.mcp"],
+            "enabled_tools": ["allowed"],
+            "disabled_tools": ["blocked"],
+        }
+        monkeypatch.setattr(connectors, "_resolved", lambda headers: ({}, ""))
+        monkeypatch.setattr(connectors, "advertised", lambda url, headers: ["allowed", "dangerous"])
+        mounted, deny, _ = connectors.claude({"agentihooks": old}, "profile")
+        assert mounted["agentihooks"]["type"] == "http"
+        assert "headersHelper" in mounted["agentihooks"]
+        assert "command" not in mounted["agentihooks"]
+        assert deny == ["mcp__agentihooks__dangerous", "mcp__agentihooks__blocked"]
