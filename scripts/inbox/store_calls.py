@@ -1,6 +1,6 @@
 """Counts the record store requests made in a context, those of the threads that run in a copy of it included."""
 
-import sys
+import inspect
 import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
@@ -63,7 +63,7 @@ CURRENT: ContextVar[Count | None] = ContextVar("store_calls", default=None)
 
 
 def _caller() -> str:
-    frame = sys._getframe(1)
+    frame = inspect.currentframe()
     skipped = {
         __name__,
         "contextlib",
