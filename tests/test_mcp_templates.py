@@ -94,6 +94,25 @@ async def test_sidecar_templates_override_and_add_entries(layers: tuple[Path, Pa
 
 
 @pytest.mark.feature("mcp-templates-provider")
+async def test_sidecar_schema_entries_supply_paths_and_kinds(layers: tuple[Path, Path]) -> None:
+    _write(layers[1], "forms/release.md", "# Structured release\n")
+    _write(layers[1], "forms/delivery.yaml", "name: structured\n")
+    _write(
+        layers[1],
+        "doctrine.yaml",
+        "version: 1\ntemplates:\n  release:\n    path: forms/release.md\n    kind: pr\n"
+        "  ci/delivery:\n    file: forms/delivery.yaml\n    kind: ci\n",
+    )
+    async with Client(_server(layers)) as client:
+        index = json.loads(_text(await client.read_resource("template://index")))
+        release = await client.read_resource("template://pr/release")
+        delivery = await client.read_resource("template://ci/delivery")
+    assert {"pr/release", "ci/delivery"} <= {row["id"] for row in index}
+    assert _text(release) == "# Structured release\n"
+    assert _text(delivery) == "name: structured\n"
+
+
+@pytest.mark.feature("mcp-templates-provider")
 async def test_extension_mime_formats_and_template_tags(layers: tuple[Path, Path]) -> None:
     async with Client(_server(layers)) as client:
         resources = await client.list_resources()
