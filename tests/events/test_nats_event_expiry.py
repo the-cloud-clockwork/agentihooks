@@ -77,57 +77,80 @@ def test_inventory_failure_and_empty_page_are_reported_without_raising() -> None
     assert "did not advance" in str(failed)
 
 
+@pytest.mark.feature("handled-events-expire")
+def test_fresh_check_is_registered_and_rejects_an_unchanged_unlimited_stream() -> None:
+    from unittest.mock import patch
+
+    from scripts.feature_checks import event_expiry
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["event-expiry"] is event_expiry.reconciled
+    assert event_expiry.reconciled()
+    with patch.object(nats_scope, "reconcile_event_age", AsyncMock(return_value={})):
+        assert not event_expiry.reconciled()
+
+
 def _event(swarm: str) -> Envelope:
     return create(type="started", swarm=swarm, entity="task", key="work", version=1, author="probe", data={})
 
 
 def _bus(url: str) -> nats.NatsBus:
-    return nats.open_bus(BusConfig(backend="nats", url=url, scoped=True, dedupe_window_ms=120_000))
+    return nats.open_bus(BusConfig(backend="nats", url=url, scoped=True, dedupe_window_ms=5_000))
+
+
+@pytest.fixture
+def url(tmp_path: Path) -> Iterator[str]:
+    with nats_server.running(tmp_path / "jetstream") as running:
+        yield running
 
 
 @pytest.mark.feature("handled-events-expire")
-def test_short_age_expires_running_and_ended_streams_and_preserves_a_reader(tmp_path: Path) -> None:
-    with nats_server.running(tmp_path / "jetstream") as url:
-        bus = _bus(url)
-        running = stream_name("rig", "EVENTS")
-        ended = legacy_stream_name("ended", "EVENTS")
-        try:
-            own = bus.for_swarm("rig")
-            bus._loop.run(bus._js.add_stream(StreamConfig(name=ended, subjects=[f"{subject('ended', 'events')}.>"])))
-            first, expired, kept = _event("rig"), _event("rig"), _event("rig")
-            assert own.events.publish(subject("rig", "events", "started"), first)
-            reader = own.events.consumer("expiry-reader", "swarm.rig.>")
-            [delivered] = reader.fetch(1, 1000)
-            delivered.ack()
-            created = reader.created
-            assert own.events.publish(subject("rig", "events", "started"), expired)
-            assert bus._loop.run(nats._publish(bus._js, subject("ended", "events", "started"), ended, _event("ended")))
-            time.sleep(0.7)
-            assert own.events.publish(subject("rig", "events", "started"), kept)
-            assert bus._loop.run(nats_scope.reconcile_event_age(bus._js, 1.0)) == {}
-            until = time.monotonic() + 5.0
-            while True:
-                live = bus._loop.run(bus._js.stream_info(running))
-                old = bus._loop.run(bus._js.stream_info(ended))
-                if live.state.first_seq == 3 and old.state.messages == 0:
-                    break
-                assert time.monotonic() < until
-                time.sleep(0.02)
-            [delivered] = reader.fetch(10, 1000)
-            assert delivered.event == kept
-            delivered.ack()
-            assert reader.fetch(1, 50) == []
-            assert bus._loop.run(nats_scope.reconcile_event_age(bus._js, None)) == {}
-            assert not bus._loop.run(bus._js.stream_info(running)).config.max_age
-        finally:
-            bus.close()
-        bus = _bus(url)
-        try:
-            own = bus.for_swarm("rig")
-            reader = own.events.consumer("expiry-reader", "swarm.rig.>")
-            assert reader.created == created
-            assert not own.events.publish(subject("rig", "events", "started"), kept)
-            assert reader.fetch(1, 50) == []
-            assert bus._loop.run(bus._js.stream_info(ended)).state.messages == 0
-        finally:
-            bus.close()
+def test_short_age_expires_running_and_ended_streams_and_preserves_a_reader(url: str) -> None:
+    bus = _bus(url)
+    running = stream_name("rig", "EVENTS")
+    ended = legacy_stream_name("ended", "EVENTS")
+    try:
+        own = bus.for_swarm("rig")
+        assert bus._loop.run(bus._js.stream_info(running)).config.max_age == 14 * 24 * 3600
+        bus._loop.run(
+            bus._js.add_stream(
+                StreamConfig(name=ended, subjects=[f"{subject('ended', 'events')}.>"], duplicate_window=5.0)
+            )
+        )
+        first, expired, kept = _event("rig"), _event("rig"), _event("rig")
+        assert own.events.publish(subject("rig", "events", "started"), first)
+        reader = own.events.consumer("expiry-reader", "swarm.rig.>")
+        [delivered] = reader.fetch(1, 1000)
+        delivered.ack()
+        created = reader.created
+        assert own.events.publish(subject("rig", "events", "started"), expired)
+        assert bus._loop.run(nats._publish(bus._js, subject("ended", "events", "started"), ended, _event("ended")))
+        time.sleep(4.0)
+        assert own.events.publish(subject("rig", "events", "started"), kept)
+        assert bus._loop.run(nats_scope.reconcile_event_age(bus._js, 6.0)) == {}
+        until = time.monotonic() + 5.0
+        while True:
+            live = bus._loop.run(bus._js.stream_info(running))
+            old = bus._loop.run(bus._js.stream_info(ended))
+            if live.state.first_seq == 3 and old.state.messages == 0:
+                break
+            assert time.monotonic() < until
+            time.sleep(0.02)
+        [delivered] = reader.fetch(10, 1000)
+        assert delivered.event == kept
+        delivered.ack()
+        assert reader.fetch(1, 50) == []
+        assert bus._loop.run(nats_scope.reconcile_event_age(bus._js, None)) == {}
+        assert not bus._loop.run(bus._js.stream_info(running)).config.max_age
+    finally:
+        bus.close()
+    bus = _bus(url)
+    try:
+        own = bus.for_swarm("rig")
+        reader = own.events.consumer("expiry-reader", "swarm.rig.>")
+        assert reader.created == created
+        assert not own.events.publish(subject("rig", "events", "started"), kept)
+        assert reader.fetch(1, 50) == []
+        assert bus._loop.run(bus._js.stream_info(ended)).state.messages == 0
+    finally:
+        bus.close()
