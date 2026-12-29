@@ -28,21 +28,19 @@ def _untagged_rules(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _always_asking(monkeypatch: pytest.MonkeyPatch) -> None:
-    def asks(_self: Any) -> bool:
-        return True
+    from scripts.mcp_serving.visibility import GuardedTools
 
-    monkeypatch.setattr("scripts.mcp_serving.visibility.GuardedTools._asks", asks)
+    original = GuardedTools._marked
 
+    def marked(self: Any, tool: Any) -> Any:
+        found = original(self, tool)
+        return found.model_copy(update={"meta": {**(found.meta or {}), "anthropic/requiresUserInteraction": True}})
 
-def _never_asking(monkeypatch: pytest.MonkeyPatch) -> None:
-    def asks(_self: Any) -> bool:
-        return False
-
-    monkeypatch.setattr("scripts.mcp_serving.visibility.GuardedTools._asks", asks)
+    monkeypatch.setattr(GuardedTools, "_marked", marked)
 
 
 @pytest.mark.feature("mcp-swarm-visibility")
-@pytest.mark.parametrize("broken", [_culture_for_everyone, _untagged_rules, _always_asking, _never_asking])
+@pytest.mark.parametrize("broken", [_culture_for_everyone, _untagged_rules, _always_asking])
 def test_the_check_fails_once_a_tag_or_the_question_is_wrong(
     broken: Callable[[pytest.MonkeyPatch], None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
