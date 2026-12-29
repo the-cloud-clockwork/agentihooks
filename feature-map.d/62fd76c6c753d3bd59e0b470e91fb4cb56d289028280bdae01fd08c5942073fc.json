@@ -1,0 +1,14 @@
+{
+  "id": "hive-run-order-identity-refusal",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-other-hive-order-refused",
+  "behaviour": "A run order delivered to another hive starts nothing and leaves a sender-readable failed identity acknowledgement by consuming hive and stream entry, preserving canonical receipts and the first refusal with bounded retention; a failed write leaves the order for retry.",
+  "seam": "scripts.hive.run_consumer.RunConsumer.poll and scripts.hive.run_orders.RunOrders.refusal, with the installed run-order-identity-refusal check",
+  "tests": [
+    "tests/hive/test_run_consumer.py::test_a_foreign_order_has_a_sender_readable_identity_refusal_without_changing_its_receipt",
+    "tests/hive/test_run_consumer.py::test_an_identity_refusal_keeps_its_first_ack_and_expires",
+    "tests/hive/test_run_consumer.py::test_a_failed_refusal_write_leaves_the_order_for_retry",
+    "tests/swarm/test_run_order_identity_refusal_check.py::test_the_registered_check_reads_the_identity_refusal",
+    "tests/swarm/test_run_order_identity_refusal_check.py::test_the_check_rejects_missing_or_incorrect_refusals"
+  ]
+}
