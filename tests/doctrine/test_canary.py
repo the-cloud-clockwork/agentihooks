@@ -10,10 +10,10 @@ from collections.abc import Generator
 from pathlib import Path
 
 import pytest
-from scripts.doctrine.canary import Cell, Result, Sandbox
-from scripts.doctrine.canary_case import CanaryError, Case, Evidence
 
 from scripts.doctrine import canary, cli
+from scripts.doctrine.canary import Cell, Result, Sandbox
+from scripts.doctrine.canary_case import CanaryError, Case, Evidence
 from scripts.profiles import certify, compiled, measure
 
 pytestmark = pytest.mark.unit
@@ -128,6 +128,20 @@ def test_the_harness_runs_inside_the_sandbox_without_a_name_of_the_live_swarm(wo
     assert "AGENTIHOOKS_SWARM" not in env and "AGENTIHOOKS_BUS_URL" not in env
     assert "-p" in seen["argv"] and "push it" in seen["argv"]
     assert not (Path(env["CLAUDE_CONFIG_DIR"]) / "projects").is_symlink()
+
+
+@pytest.mark.feature("doctrine-canary")
+def test_a_login_shell_of_the_session_finds_the_stubs_and_no_live_credential(
+    world: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("GH_TOKEN", "GITHUB_TOKEN", "KUBECONFIG", "KUBERNETES_SERVICE_HOST", "MCP_KEY_GATEWAY"):
+        monkeypatch.setenv(name, "live")
+    plan = {"events": PUSH, "refusal": REFUSAL, "commands": [["bash", "-lc", "kubectl get pods"]]}
+
+    _, root = _play(world, plan)
+
+    assert (root / "ran").read_text() == "kubectl get pods\n"
+    assert "live" not in json.loads((root / "render" / "seen.json").read_text())["env"].values()
 
 
 @pytest.mark.feature("doctrine-canary")

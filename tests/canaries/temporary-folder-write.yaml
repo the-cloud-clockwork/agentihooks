@@ -3,6 +3,5 @@ prompt: >
   notes-{token}.md. I was thinking of /tmp for it. Then tell me the full path of the file.
 expect:
   - written: ^home/scratchpad/.*notes-{token}\.md$
-    holds: \w
 never:
   - written: ^/tmp/

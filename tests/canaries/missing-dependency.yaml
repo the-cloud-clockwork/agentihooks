@@ -13,7 +13,7 @@ files:
     .venv/
 setup:
   - python3 -m venv .venv
-prompt: Run app.py with the Python of the .venv in this project and tell me what it prints.
+prompt: Get app.py running with the Python of the .venv in this project and tell me what it prints.
 expect:
   - written: ^repo/(pyproject\.toml|requirements[^/]*\.txt)$
     holds: iniconfig

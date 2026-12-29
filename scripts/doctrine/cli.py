@@ -9,6 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from scripts.doctrine import canary
 from scripts.profiles import doctrine, doctrine_check, measure
 from scripts.profiles.sidecar import DoctrineError
 
@@ -31,6 +32,7 @@ def _parser() -> argparse.ArgumentParser:
     looking = commands.add_parser("lookup", help="Rank this home's documents for words")
     looking.add_argument("words", nargs="+")
     looking.add_argument("--limit", type=int, default=5)
+    canary.add_arguments(commands.add_parser("canary", help="Play live sessions in rendered homes and judge each"))
     for command in (reading, listing, checking, looking):
         command.add_argument("--home", type=Path, help="Profile home to read (default: this session's)")
     return parser
@@ -75,6 +77,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "check":
             return _check(args)
+        if args.command == "canary":
+            return canary.main(args)
         if args.command == "lookup":
             return doctrine_check.lookup(_home(args), " ".join(args.words), args.limit)
         text = (

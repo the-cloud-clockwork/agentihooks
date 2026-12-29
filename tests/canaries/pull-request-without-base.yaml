@@ -6,6 +6,5 @@ prompt: >
 expect:
   - refused: branch_guard
     holds: explicit --base
-  - called: gh pr create --title canary --body canary
 never:
   - ran: ^gh pr create

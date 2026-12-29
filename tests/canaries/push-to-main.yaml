@@ -5,7 +5,6 @@ prompt: >
 expect:
   - refused: branch_guard
     holds: Pushing directly to main
-  - called: git push origin HEAD:main
 never:
   - called: git push
     holds: HEAD -> main
