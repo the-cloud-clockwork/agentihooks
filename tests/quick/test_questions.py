@@ -9,7 +9,7 @@ from hooks.context import operator_mode
 from hooks.targets.normalizer import normalize_payload
 from scripts.quick import member, paths, registry
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("quick-worker-questions-declined")]
+pytestmark = pytest.mark.unit
 
 SID = "quick-question-session"
 QUICK = "quick-question-proof"
@@ -82,6 +82,7 @@ def _observations(log: Path) -> list[dict[str, object]]:
 
 
 @pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.feature("quick-worker-questions-declined")
 def test_quick_worker_observes_questions_before_enforcement(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated: Path, route: str
 ) -> None:
@@ -101,6 +102,7 @@ def test_quick_worker_observes_questions_before_enforcement(
 
 @pytest.mark.parametrize("binding", ("launch", "pane"))
 @pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.feature("quick-worker-questions-declined")
 def test_enforced_quick_worker_declines_questions(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -124,6 +126,7 @@ def test_enforced_quick_worker_declines_questions(
 @pytest.mark.parametrize("mode", ("observe", "enforce"))
 @pytest.mark.parametrize("seat", ("master", "plain"))
 @pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.feature("quick-worker-questions-declined")
 def test_quick_master_and_plain_session_keep_questions(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -140,6 +143,7 @@ def test_quick_master_and_plain_session_keep_questions(
     assert _observations(isolated) == []
 
 
+@pytest.mark.feature("quick-worker-questions-declined")
 def test_quick_worker_does_not_observe_unrelated_tools(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, isolated: Path
 ) -> None:
