@@ -117,3 +117,25 @@ def restore(stored: dict[str, str], target: object) -> None:
     _write(target / CREDENTIALS, {**_read(target / CREDENTIALS), GRANT: grant})
     # ruleid: feature-master-login-key-in-keeper-folder
     _write(target / CREDENTIALS, {**_read(target / CREDENTIALS), GRANT: full})
+
+
+def _settle(bao: object, number: int, now: float, sent: object = None) -> bool:
+    folder = keeper_folder(number)
+    # ruleid: feature-master-login-key-in-keeper-folder
+    keep(bao, folder, 1, number)
+    # ok: feature-master-login-key-in-keeper-folder
+    keep(bao, folder, 1, number, renewed=True)
+    return False
+
+
+def _awaited(stored: dict[str, str], now: float) -> bool:
+    # ruleid: feature-master-login-key-in-keeper-folder
+    return _resting(stored, now) and stored.get(ASKED) != "here"
+
+
+def a_launch_awaits_no_request_of_a_refused_login(stored: dict[str, str], now: float) -> bool:
+    def _awaited(stored: dict[str, str], now: float) -> bool:
+        # ok: feature-master-login-key-in-keeper-folder
+        return _resting(stored, now) and not marked(stored) and stored.get(ASKED) != "here"
+
+    return _awaited(stored, now)
