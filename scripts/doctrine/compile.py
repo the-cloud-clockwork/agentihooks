@@ -87,13 +87,7 @@ def _path_rule(section: Section) -> str:
 
 
 def _identity(names: list[str]) -> str:
-    linked = {name.casefold() for name in _common.linked_profile_names()}
-    persona = next(
-        (name for name in reversed(names) if name.casefold() not in linked), names[0] if names else "default"
-    )
-    return _common.identity_preamble(
-        [persona, *(name for name in names if name != persona and name.casefold() in linked)]
-    )
+    return _common.identity_preamble(list(dict.fromkeys(names)))
 
 
 def compile(
