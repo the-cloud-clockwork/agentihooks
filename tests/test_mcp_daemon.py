@@ -739,3 +739,21 @@ class TestHttpDaemonLifecycle:
         state = mcp_daemon._start_pidfile("http", sys.executable, str(state_dir))
         assert not state.running
         assert "health" in state.detail.lower()
+
+
+@pytest.mark.feature("mcp-http-daemon-lifecycle")
+def test_health_failure_starts_the_systemd_user_unit(state_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    answers = iter((False, False, True))
+    commands = []
+    monkeypatch.setattr(mcp_daemon, "healthy", lambda: next(answers))
+    monkeypatch.setattr(mcp_daemon, "resolve_backend", lambda: "systemd")
+    monkeypatch.setattr(mcp_daemon, "_already_running", lambda: False)
+    monkeypatch.setattr(mcp_daemon, "unit_installed", lambda: True)
+
+    def systemctl(command: list[str], **kwargs: object) -> SimpleNamespace:
+        commands.append(command)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(mcp_daemon.subprocess, "run", systemctl)
+    assert mcp_daemon.ensure()
+    assert commands == [["systemctl", "--user", "enable", "--now", mcp_daemon.UNIT_NAME]]

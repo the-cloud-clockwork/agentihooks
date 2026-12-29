@@ -1612,12 +1612,25 @@ class TestHttpLifecycleRegistration:
     def test_claude_registration_uses_http_and_a_dynamic_headers_helper(
         self, monkeypatch: pytest.MonkeyPatch, alias: str
     ) -> None:
+        from hooks.mcp.__main__ import caller_headers
+        from hooks.mcp._session import CALLER_VARIABLES
+        from scripts import local_secret
+
         monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", alias)
         entry = install._build_mcp_config()["mcpServers"]["agentihooks"]
         assert entry["type"] == "http"
         assert entry["url"].endswith("/mcp")
         assert "headersHelper" in entry
         assert "hooks.mcp" in entry["headersHelper"]
+        for name in CALLER_VARIABLES:
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setattr(local_secret, "carried", lambda port: {})
+        for name in ("first-claude-agent", "second-claude-agent"):
+            monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
+            headers = caller_headers()
+            assert headers["x-agentihooks-agent"] == name
+            assert headers["x-agentihooks-agent-name"] == name
+            assert "x-agentihooks-profile" not in headers
 
     @pytest.mark.feature("mcp-http-daemon-lifecycle")
     def test_init_fails_loudly_when_its_daemon_cannot_start(
