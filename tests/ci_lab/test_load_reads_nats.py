@@ -5,6 +5,7 @@ import json
 import multiprocessing
 import os
 import random
+import resource
 import time
 from collections import Counter
 from collections.abc import Sequence
@@ -60,7 +61,11 @@ def _built(engine: scheduler.Scheduler) -> tuple[Load, int]:
     return load, received(engine.client) - before
 
 
-def _cold_replay(url: str, bucket: str, sender: Connection) -> None:
+def _full_pending_slots(jobs: queue.Queue) -> dict[str, int]:
+    return {name: job.requirement.slots for name, job in jobs._keep(*jobs._order()).items()}
+
+
+def _cold_replay(url: str, bucket: str, sender: Connection, members: int, before: bool) -> None:
     with opened(url, bucket) as client:
         records = client.store.records
         at_once, many, below = records.at_once, records.many, records.below
@@ -87,6 +92,7 @@ def _cold_replay(url: str, bucket: str, sender: Connection) -> None:
             patch.object(records, "at_once", heads),
             patch.object(records, "many", named),
             patch.object(records, "below", parts),
+            patch.object(queue.Queue, "pending_slots", _full_pending_slots if before else queue.Queue.pending_slots),
         ):
             for _ in range(3):
                 counts.clear()
@@ -94,16 +100,17 @@ def _cold_replay(url: str, bucket: str, sender: Connection) -> None:
                 load = engine.load(NOW)
                 cpu = time.process_time() - began
                 builds.append({"cpu": cpu, "reads": dict(counts), "load": asdict(load)})
+        peak_mib = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
         job = next(engine.queue.waiting())[1]()
-        assert job is not None and len(job.unit.members) == 1000
-        sender.send({"pid": os.getpid(), "builds": builds})
+        assert job is not None and len(job.unit.members) == members
+        sender.send({"pid": os.getpid(), "builds": builds, "peak_mib": peak_mib})
     sender.close()
 
 
-def _replayed(url: str, bucket: str) -> dict[str, Any]:
+def _replayed(url: str, bucket: str, members: int = 1000, before: bool = False) -> dict[str, Any]:
     context = multiprocessing.get_context("spawn")
     receiver, sender = context.Pipe(duplex=False)
-    process = context.Process(target=_cold_replay, args=(url, bucket, sender))
+    process = context.Process(target=_cold_replay, args=(url, bucket, sender, members, before))
     process.start()
     sender.close()
     try:
@@ -143,6 +150,48 @@ def test_a_cold_load_reads_slots_without_the_waiting_records_payloads(
         assert all(build["load"] == cold["load"] for build in warm)
         assert sum(cold["reads"].values()) <= 5 * WAITING, result
         assert sum(warm[-1]["reads"].values()) <= QUIET, result
+
+
+@pytest.mark.feature("lab-load-reads-changes")
+@pytest.mark.parametrize("waiting", [600, 29000])
+def test_the_live_sized_waiting_line_replay_preserves_demand_and_bounds_memory(
+    url: str, request: pytest.FixtureRequest, tmp_path: Path, waiting: int
+) -> None:
+    bucket = f"live-sized-load-{abs(hash(request.node.name))}"
+    promotion = round(waiting * 619 / 29000)
+    units = [unit(f"u{number:05}") for number in range(waiting)]
+    needs = {item.key: queue.Requirement(slots=1 + number % 3) for number, item in enumerate(units)}
+    with opened(url, bucket) as client:
+        names = queue.Queue(client).enqueue(units, "head", needs)
+        _grade(client, "promotion", Priority.PROMOTION, names[:promotion])
+        for grade in range(119):
+            _grade(client, f"backfill-{grade}", Priority.BACKFILL, names[promotion:][grade::119])
+    before = _replayed(url, bucket, members=2, before=True)
+    after = _replayed(url, bucket, members=2)
+    evidence = Path(os.environ.get("RUNNER_TEMP", str(tmp_path))) / "proof-reports" / f"line-load-{waiting}.txt"
+    evidence.parent.mkdir(parents=True, exist_ok=True)
+    evidence.write_text(
+        json.dumps(
+            {
+                "waiting": waiting,
+                "grades": 120,
+                "promotion": promotion,
+                "backfill": waiting - promotion,
+                "shape": "test_queue.unit: two test members, default inline job record",
+                "before": before,
+                "after": after,
+            }
+        )
+    )
+    expected = {
+        "promotion": [scheduler.UNIT_ESTIMATE_S * (1 + number % 3) for number in range(promotion)],
+        "backfill": [scheduler.UNIT_ESTIMATE_S * (1 + number % 3) for number in range(promotion, waiting)],
+    }
+    reference = before["builds"][0]["load"]
+    assert reference["pending"] == expected
+    for result in (before, after):
+        assert result["peak_mib"] < 1536, result["peak_mib"]
+        assert all(build["load"] == reference for build in result["builds"])
 
 
 @pytest.mark.feature("lab-load-reads-changes")
