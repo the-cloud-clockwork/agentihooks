@@ -52,16 +52,32 @@ def test_the_registered_check_passes_on_hooks_without_the_removed_text(
     assert removed_hook_text.silent() is True
 
 
+def start_text(target: str) -> str:
+    return removed_hook_text.KEPT + removed_hook_text.RULE * removed_hook_text.BANNERS[target]
+
+
 @pytest.mark.feature("hook-modules-marked")
 def test_the_sessions_are_played_side_by_side(monkeypatch: pytest.MonkeyPatch) -> None:
     both = threading.Barrier(len(removed_hook_text.TARGETS), timeout=5)
 
     def told(home: Path, target: str) -> str:
         both.wait()
-        return removed_hook_text.KEPT
+        return start_text(target)
 
     monkeypatch.setattr(removed_hook_text, "told", told)
     assert removed_hook_text.silent() is True
+
+
+@pytest.mark.feature("hook-modules-marked")
+@pytest.mark.parametrize(("target", "starts"), [("claude", 1), ("codex", 0), ("codex", 1), ("codex", 3)])
+def test_the_registered_check_fails_once_the_project_banner_comes_to_claude_or_not_once_a_start(
+    target: str, starts: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def told(home: Path, played: str) -> str:
+        return removed_hook_text.KEPT + removed_hook_text.RULE * starts if played == target else start_text(played)
+
+    monkeypatch.setattr(removed_hook_text, "told", told)
+    assert removed_hook_text.silent() is False
 
 
 @pytest.mark.feature("hook-modules-marked")
@@ -70,7 +86,7 @@ def test_the_registered_check_fails_once_one_session_alone_is_told_a_removed_tex
     target: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def told(home: Path, played: str) -> str:
-        return removed_hook_text.KEPT + (removed_hook_text.REMOVED[0] if played == target else "")
+        return start_text(played) + (removed_hook_text.REMOVED[0] if played == target else "")
 
     monkeypatch.setattr(removed_hook_text, "told", told)
     assert removed_hook_text.silent() is False

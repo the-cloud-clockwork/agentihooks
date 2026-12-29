@@ -21,7 +21,7 @@ from scripts.swarm_v2.keyspace import Namespace
 SCOPE = Namespace("probe-installation", "probe-brain", "probe-project")
 SESSION, TEXT = "probe-session", "the text of this check"
 BOUND = {"purpose": "task", "task": "probe", "revision": "one", "generation": 1, "brain": SCOPE.brain}
-SWARM = {"AGENTIHOOKS_SWARM": "probe", "AGENTIHOOKS_SWARM_TASK": "probe"}
+SWARM = {"AGENTIHOOKS_SWARM": "probe", "AGENTIHOOKS_SWARM_TASK": "probe", "AGENTIHOOKS_CONNECTORS": ""}
 
 
 def _installed(stack: ExitStack, root: Path) -> None:
