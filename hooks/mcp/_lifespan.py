@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from collections import OrderedDict
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, suppress
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Protocol, cast, runtime_checkable
 from weakref import WeakKeyDictionary
@@ -18,7 +20,12 @@ from starlette.responses import JSONResponse
 from watchfiles import Change, DefaultFilter
 
 from hooks.context import profile_chain
-from hooks.mcp._library import LIBRARY, named_homes
+from hooks.doctrine import gate, loader
+from hooks.doctrine.layers import Layer
+from hooks.doctrine.schema import Doctrine, Section
+from hooks.mcp._library import LIBRARY, Document, Home, _files, _skills, etag, named_homes
+from hooks.mcp._session import caller_value
+from scripts.profiles import doctrine as store
 from scripts.profiles import sidecar
 from scripts.scheduler.process_timer import async_wait as scheduled_wait
 
@@ -58,8 +65,9 @@ class Changes(Middleware):
         call_next: CallNext[mt.Request[Any, Any], Any],
     ) -> Any:
         ctx = context.fastmcp_context
-        if ctx is not None and ctx.request_context is not None and ctx.session.protocol_version < "2026-07-28":
-            session = ctx.session_id
+        if ctx is not None and ctx.request_context is not None:
+            identity = caller_value("AGENTIHOOKS_AGENT_NAME") if ctx.session.protocol_version >= "2026-07-28" else ""
+            session = f"caller:{identity}" if identity else ctx.session_id
             seen = self.seen.setdefault(session, {})
             pending = {home: self.dirty.get(home, 0) for home in named_homes()}
             if any(generation > seen.get(home, 0) for home, generation in pending.items()):
@@ -90,6 +98,10 @@ def invalidate(mcp: FastMCP[Any]) -> None:
 
 
 def source_layers(home: Path | None = None) -> tuple[Path, ...]:
+    return tuple(layer.root for layer in _layers(home))
+
+
+def _layers(home: Path | None = None) -> tuple[Layer, ...]:
     source = cast(ChainState, profile_chain)
     state = source.read_state()
     bundle = source.bundle_path(state)
@@ -97,10 +109,98 @@ def source_layers(home: Path | None = None) -> tuple[Path, ...]:
     chain = profile_chain.rendered_chain(home) if home is not None else []
     names = ",".join(chain) if chain else source.active_profile(state) or "default"
     dirs = profile_chain.rendered_dirs(bundle, names, source.linked_profiles(state), user, shared)
-    roots = [path for _, path in profile_chain.package_layer(dirs, ("package", sidecar.PACKAGE))]
-    roots += [path for _, path in profile_chain.bundle_roots(state, layer=True)]
-    roots += [path for _, path in dirs]
-    return tuple(dict.fromkeys(path.resolve() for path in roots if path.is_dir()))
+    roots = list(profile_chain.package_layer(dirs, ("package", sidecar.PACKAGE)))
+    labels = {"root": "bundle", "shared": "shared bundle", "user": "user bundle"}
+    roots += [(labels[name], path) for name, path in profile_chain.bundle_roots(state, layer=True)]
+    roots += dirs
+    held = {path.resolve(): name for name, path in reversed(roots) if path.is_dir()}
+    return tuple(Layer(name, path) for path, name in reversed(held.items()))
+
+
+def _source_documents(
+    layers: tuple[Layer, ...], index: Doctrine
+) -> tuple[dict[str, store.Doc], dict[str, Section], dict[str, list[str]]]:
+    catalogue = gate._catalogue(layers)
+    documents = dict(catalogue.docs)
+    sections: dict[str, Section] = {}
+    for key, document in index.documents.items():
+        if document.path is not None:
+            documents[key] = store.Doc(key, key, document.title, document.path.read_text(), roles=document.roles)
+    for key, section in {**index.sections, **index.rules}.items():
+        if section.text:
+            identifier, text = key, section.text
+        else:
+            found = gate._source(key, section, index, catalogue)
+            identifier, text = found.id, found.text
+        owners = sorted((name for name in index.documents if key.startswith(f"{name}.")), key=len)
+        owner = section.document or next(reversed(owners), "")
+        if owner and key.startswith(f"{owner}."):
+            identifier = f"{owner}#{key.removeprefix(owner + '.')}"
+        group = identifier.partition("#")[0]
+        old = documents.get(identifier)
+        roles = section.roles if section.roles is not None else old.roles if old else ()
+        documents[identifier] = store.Doc(identifier, group, section.title or store.describe(text), text, roles=roles)
+        sections[identifier] = section
+    return documents, sections, {name: list(ids) for name, ids in catalogue.aliases.items()}
+
+
+def source_home(home: Home) -> Home:
+    stamp = (
+        cast(dict[str, Any], json.loads((home.root / profile_chain.RENDER_STAMP).read_text()))
+        if (home.root / profile_chain.RENDER_STAMP).is_file()
+        else {}
+    )
+    rendered = stamp.get("render", stamp)
+    if "profiles" not in rendered:
+        return home
+    layers = _layers(home.root)
+    index = loader.load(layers)
+    docs, sections, aliases = _source_documents(layers, index)
+    documents: dict[str, Document] = {}
+    for key, doc in docs.items():
+        section = sections.get(key)
+        prior = home.documents.get(key)
+        place = (
+            {"request": "demand", "always": "start"}.get(section.level, section.level)
+            if section
+            else (prior.place if prior else "demand")
+        )
+        documents[key] = Document(
+            key,
+            doc.group,
+            doc.description,
+            place,
+            etag(doc.text),
+            len(doc.text),
+            section.digest if section else "",
+            section.triggers if section else (),
+            doc.roles,
+        )
+    paths = (
+        "doctrine.yaml",
+        "manifestos",
+        "templates",
+        ".claude/skills",
+        "skills",
+        "rules",
+        ".claude/rules",
+        "CLAUDE.md",
+        ".claude/CLAUDE.md",
+    )
+    watched = tuple(layer.root / name for layer in layers for name in paths)
+    folders = {key.removeprefix("skill/"): doc.skill for key, doc in docs.items() if doc.skill is not None}
+    assets = {f"{key}/{name}": file for key, section in sections.items() for name, file in section.assets.items()}
+    return replace(
+        home,
+        documents=documents,
+        instructions=index.instructions or home.instructions,
+        assets=assets,
+        skills=dict(_skills(folders)),
+        watched=watched,
+        files=_files(watched),
+        source_texts={key: doc.text for key, doc in docs.items()},
+        source_aliases=aliases,
+    )
 
 
 def _inputs(change: Change, file: str) -> bool:

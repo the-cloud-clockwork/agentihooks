@@ -31,7 +31,6 @@ from hooks.mcp._tags import TEMPLATE as TEMPLATE_FILE
 from hooks.mcp.doctrine import NETWORK
 from scripts.mcp_serving import doctrine as disclosure
 from scripts.mcp_serving.limits import RESPONSE_LIMIT
-from scripts.profiles import doctrine
 from scripts.profiles.sidecar import DoctrineError
 
 DOCUMENTS = "doctrine://docs/"
@@ -118,7 +117,9 @@ async def read_document(
 ) -> ResourceResult:
     """One document of the calling session's profile home, whole or in part."""
     try:
-        text = await asyncio.to_thread(doctrine.read, (await _home()).root, id)
+        from hooks.mcp._library import read
+
+        text = await asyncio.to_thread(read, (await _home()).root, id)
     except DoctrineError as exc:
         raise ResourceError(str(exc)) from exc
     whole = _piece(text, MARKDOWN, offset, limit)
@@ -188,7 +189,9 @@ async def _composed(composition: Composition, request: str) -> str:
     home = await caller_home()
     if home is None:
         raise PromptError(NETWORK)
-    text = await asyncio.to_thread(doctrine.read, home.root, composition.main)
+    from hooks.mcp._library import read
+
+    text = await asyncio.to_thread(read, home.root, composition.main)
     main = str(_piece(text.strip(), MARKDOWN, limit=PROMPT_LIMIT).contents[0].content)
     lines = [composition.lead, *([f"Asked for: {request}"] if request else []), "", main, ""]
     related = [home.documents[key] for key in composition.related if key in home.documents]
