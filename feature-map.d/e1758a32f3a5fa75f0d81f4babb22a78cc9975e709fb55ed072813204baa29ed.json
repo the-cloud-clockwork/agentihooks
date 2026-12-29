@@ -7,6 +7,8 @@
   "tests": [
     "tests/events/test_nats_limits.py::test_hub_versions_bucket_is_created_with_one_revision_and_neither_a_byte_cap_nor_an_age",
     "tests/events/test_nats_limits.py::test_a_hub_takes_over_the_versions_bucket_of_a_release_with_another_history_and_skips_what_that_one_handled",
-    "tests/events/test_nats_limits.py::test_an_uncapped_bucket_changes_its_history_by_one_settings_update_and_is_never_read_key_by_key"
+    "tests/events/test_nats_limits.py::test_an_uncapped_bucket_changes_its_history_by_one_settings_update_and_is_never_read_key_by_key",
+    "tests/swarm/test_hub_versions_newest_check.py::test_hub_versions_check_passes_on_the_shipped_history",
+    "tests/swarm/test_hub_versions_newest_check.py::test_hub_versions_check_refuses_an_old_or_missing_history"
   ]
 }
