@@ -45,7 +45,7 @@ def _hook_holds(folder: Path) -> bool:
         for kind in ("engineer", "master")
     )
     panes = (_declined(folder, worker), _declined(folder, master), _declined(folder, {}))
-    return EVENT in base["hooks"] and panes == (True, False, False)
+    return EVENT in base["hooks"] and panes == (True, True, False)
 
 
 async def _cleared(mode: str, action: Literal["accept", "decline"] | None) -> bool:

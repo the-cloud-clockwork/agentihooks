@@ -28,10 +28,15 @@ def _untagged_rules(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _always_asking(monkeypatch: pytest.MonkeyPatch) -> None:
-    def asks(_self: Any) -> bool:
-        return True
+    from scripts.mcp_serving.visibility import GuardedTools
 
-    monkeypatch.setattr("scripts.mcp_serving.visibility.GuardedTools._asks", asks)
+    original = GuardedTools._marked
+
+    def marked(self: Any, tool: Any) -> Any:
+        found = original(self, tool)
+        return found.model_copy(update={"meta": {**(found.meta or {}), "anthropic/requiresUserInteraction": True}})
+
+    monkeypatch.setattr(GuardedTools, "_marked", marked)
 
 
 def _never_asking(monkeypatch: pytest.MonkeyPatch) -> None:
