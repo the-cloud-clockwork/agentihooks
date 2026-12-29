@@ -9,8 +9,9 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+import anyio.to_thread
+
 from hooks.mcp._session import caller_environ, caller_folder, caller_path
-from hooks.mcp._tools import tool
 
 NESTED = "workflow_run is refused inside a worker run, so runs cannot nest"
 KINDS = ("timer", "cron")
@@ -89,12 +90,16 @@ def unscheduled(schedule_id: str) -> dict[str, Any]:
     return {"entry": commands.cancel(scheduler, record["kind"], schedule_id)}
 
 
-def workflow_list() -> str:
+async def workflow_list() -> str:
     """Every workflow loaded from the package, bundle, profile and project layers, with its layer and file."""
-    return _respond(listed)
+
+    def action() -> str:
+        return _respond(listed)
+
+    return await anyio.to_thread.run_sync(action)
 
 
-def workflow_run(name: str, case: str, wait: bool = True) -> str:
+async def workflow_run(name: str, case: str, wait: bool = True) -> str:
     """Run one workflow on a case; refused inside a worker run.
 
     Args:
@@ -103,19 +108,29 @@ def workflow_run(name: str, case: str, wait: bool = True) -> str:
         wait: true returns the finished run; false returns the running state at once,
             read later with workflow_status and its run id.
     """
-    return _respond(lambda: start(name, case, wait))
+
+    def action() -> str:
+        return _respond(lambda: start(name, case, wait))
+
+    return await anyio.to_thread.run_sync(action)
 
 
-def workflow_status(run: str) -> str:
+async def workflow_status(run: str) -> str:
     """The saved state of a workflow run.
 
     Args:
         run: the run id, as workflow_run returns it.
     """
-    return _respond(lambda: _module("scripts.workflows.store").load(_module("scripts.workflows.cli").run_folder(run)))
+
+    def action() -> str:
+        return _respond(
+            lambda: _module("scripts.workflows.store").load(_module("scripts.workflows.cli").run_folder(run))
+        )
+
+    return await anyio.to_thread.run_sync(action)
 
 
-def workflow_schedule(
+async def workflow_schedule(
     name: str,
     case: str,
     expression: str = "",
@@ -138,31 +153,47 @@ def workflow_schedule(
     Returns:
         JSON with the schedule entry and its id.
     """
-    tools = _module("hooks.mcp.scheduler")
-    moment = {"expression": expression, "when": when}
-    caller = partial(tools.owner, session_id, agent_name)
-    return tools.answer("workflow_schedule", lambda: scheduled(name, case, moment, timezone, caller))
+
+    def action() -> str:
+        tools = _module("hooks.mcp.scheduler")
+        moment = {"expression": expression, "when": when}
+        caller = partial(tools.owner, session_id, agent_name)
+        return tools.answer("workflow_schedule", lambda: scheduled(name, case, moment, timezone, caller))
+
+    return await anyio.to_thread.run_sync(action)
 
 
-def workflow_unschedule(schedule_id: str) -> str:
+async def workflow_unschedule(schedule_id: str) -> str:
     """Cancel a workflow schedule that has not ended.
 
     Args:
         schedule_id: the id workflow_schedule returned.
     """
-    return _module("hooks.mcp.scheduler").answer("workflow_unschedule", lambda: unscheduled(schedule_id))
+
+    def action() -> str:
+        return _module("hooks.mcp.scheduler").answer("workflow_unschedule", lambda: unscheduled(schedule_id))
+
+    return await anyio.to_thread.run_sync(action)
 
 
-TOOLS: tuple[Callable[..., str], ...] = (
+TOOLS = (
     workflow_list,
     workflow_run,
     workflow_status,
     workflow_schedule,
     workflow_unschedule,
 )
+READERS = (workflow_list, workflow_status)
 
 
 def register(mcp: Any) -> None:
-    """Register every workflows tool."""
+    from mcp.types import ToolAnnotations
+
     for function in TOOLS:
-        tool(mcp, reads=function in (workflow_list, workflow_status))(function)
+        mcp.tool(
+            function,
+            output_schema=None,
+            tags=None,
+            annotations=ToolAnnotations(read_only_hint=function in READERS),
+            meta=None,
+        )
