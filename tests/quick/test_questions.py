@@ -59,7 +59,7 @@ def _seat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seat: str, binding: s
         monkeypatch.setenv("HERDR_PANE_ID", "w1:p1" if seat == "master" else "w1:p2")
 
 
-def _question(route: str, capsys: pytest.CaptureFixture[str]) -> str | None:
+def _question(route: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> str | None:
     if route == "Elicitation":
         capsys.readouterr()
         hook_manager.on_elicitation({"session_id": SID, "mcp_server_name": "proof", "message": "Private choice"})
@@ -68,6 +68,7 @@ def _question(route: str, capsys: pytest.CaptureFixture[str]) -> str | None:
             assert json.loads(output) == {"hookSpecificOutput": {"hookEventName": "Elicitation", "action": "decline"}}
             return "declined"
         return None
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex" if route == "request_user_input" else "claude")
     payload = normalize_payload({"session_id": SID, "tool_name": route, "tool_input": {"questions": []}})
     try:
         hook_manager.on_pre_tool_use(payload)
@@ -87,7 +88,7 @@ def test_quick_worker_observes_questions_before_enforcement(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated: Path, route: str
 ) -> None:
     _seat(tmp_path, monkeypatch, "eng-1")
-    assert _question(route, capsys) is None
+    assert _question(route, capsys, monkeypatch) is None
     assert _observations(isolated) == [
         {
             "mode": "observe",
@@ -114,7 +115,7 @@ def test_enforced_quick_worker_declines_questions(
     _seat(tmp_path, monkeypatch, "eng-1", binding)
     monkeypatch.setenv(MODE, "enforce")
     operator_mode.observe(SID, "operator on", True)
-    refusal = _question(route, capsys)
+    refusal = _question(route, capsys, monkeypatch)
     assert refusal
     if route != "Elicitation":
         assert f"master@{QUICK}" in refusal
@@ -139,7 +140,7 @@ def test_quick_master_and_plain_session_keep_questions(
     if seat == "master":
         _seat(tmp_path, monkeypatch, seat)
     monkeypatch.setenv(MODE, mode)
-    assert _question(route, capsys) is None
+    assert _question(route, capsys, monkeypatch) is None
     assert _observations(isolated) == []
 
 
