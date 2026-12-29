@@ -1,0 +1,31 @@
+rules:
+  - id: feature-evaluation-reads-launch-line-and-restart-notice
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The evaluation system on Langfuse, ordered on 2026-12-28, reads two texts of agentihooks. The launch line
+      of a routed Claude session names the account as account=NAME and the week left as 7d_left=N%, in that
+      order; the notice of the restarting MCP server says the call did not run because the code of the
+      agentihooks server changed and that the server restarts now. Keep both wordings: a golden run lost 93 of
+      180 questions and miscounted 3 answers through such restarts, found on 2026-12-29, and without the two
+      fields a run names no account and never stops at its quota line.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  def format_selection(...):
+                      ...
+              - pattern: parts = $PARTS
+              - metavariable-regex:
+                  metavariable: $PARTS
+                  regex: (?s)^(?!.*f"account=\{.*f"7d_left=\{).*$
+          - patterns:
+              - pattern: RESTARTING = $TEXT
+              - metavariable-regex:
+                  metavariable: $TEXT
+                  regex: (?s)^(?!.*did not run. the code of the agentihooks server changed.*the server restarts now).*$
+    paths:
+      include:
+        - /scripts/claude_quota_balancer.py
+        - /scripts/mcp_serving/restart.py
+        - '*.test.py'

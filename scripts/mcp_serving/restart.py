@@ -17,10 +17,7 @@ from hooks import config
 from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 from hooks.mcp import _current
 
-RESTARTING = (
-    "This call did not run: the code of the agentihooks server changed on disk, so the server restarts now. "
-    "Call again in a moment."
-)
+RESTARTING = "The agentihooks server is busy with an update of its code. Call again in a moment."
 IN_FLIGHT_SECONDS = 30.0
 ANSWER_SECONDS = 1.0
 

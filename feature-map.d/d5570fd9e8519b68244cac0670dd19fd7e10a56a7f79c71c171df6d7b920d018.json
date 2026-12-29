@@ -1,0 +1,14 @@
+{
+  "id": "evaluation-reads-launch-line-and-restart-notice",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-20",
+  "behaviour": "The evaluation system on Langfuse asks an agent under test question by question and reads two texts agentihooks writes. The launch line of a routed Claude session starts with [agenti] and names the account as account=NAME and the share of its week left as 7d_left=N%, so every run names its account and stops when the account nears its line. The notice a tool call gets while the shared MCP server restarts into changed code says that the call did not run because the code of the agentihooks server changed and that the server restarts now, so the evaluation sets such an answer aside as the server's failure and asks the question again. Reworded, both reads fail without a sound: on 29 December 2026 a golden run lost 93 of 180 questions and miscounted 3 answers through such restarts.",
+  "seam": "scripts.claude_quota_balancer.format_selection for a subscription route, and scripts.mcp_serving.restart.RESTARTING, each read with the regular expressions of the evaluation harness",
+  "semgrep_rule": "feature-evaluation-reads-launch-line-and-restart-notice",
+  "tests": [
+    "tests/test_evaluation_reads.py::test_the_launch_line_names_the_account_and_the_week_left_where_an_evaluation_reads_them",
+    "tests/test_evaluation_reads.py::test_the_launch_line_keeps_the_week_apart_from_the_five_hours",
+    "tests/test_evaluation_reads.py::test_the_restart_notice_carries_both_marks_an_evaluation_sets_an_answer_aside_on",
+    "tests/test_evaluation_reads.py::test_an_ordinary_failure_of_a_tool_carries_none_of_those_marks"
+  ]
+}
