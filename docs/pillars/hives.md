@@ -777,8 +777,8 @@ line. Each new placement drops the names the swarm no longer lists.
 A placement can follow the hive record a member writes itself, so for a master or a slave, numbered seats included, the
 member must also be in [`masterMembers`](#master-members). The ledger and the auth service ask this for the agent token,
 the hub for the Google sign in grant. A member outside the list is served, with one `hive master host:` line in the
-server log for each agent, and refused once `AGENTIHOOKS_HIVE_MASTER_HOSTS=enforce`. Set it on the hub, the ledger
-server and the auth service once a day of their logs names no real master. The workstation is no member and always
+server log for each agent, and refused once `AGENTIHOOKS_HIVE_MASTER_HOSTS=enforce`. Set it on the hub, the ledger,
+the api and the auth service once a day of their logs names no real master. The workstation is no member and always
 passes.
 
 Limit: a master that a master member started itself has no placement until its first token. In that time another master
