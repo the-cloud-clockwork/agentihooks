@@ -5,6 +5,9 @@
   "behaviour": "Every role can read the numbered FastMCP manifesto sections from the package alone. The scope digest triggers on MCP paths, FastMCP commands and import content; detailed sections stay on request. Worktree and code intelligence rules have tool triggers, toolbelt headings disclose separately with two bounded always digests, and worktree and handoff are front door skills. Documentation and swarm creation route through skill descriptions. The FastMCP build skill supplies composition, provider and connector scaffolds and requires doctrine lookup, contract tests, inspection and a lint gate. Preserved assets and format templates remain validated without a bundle.",
   "seam": "profiles/package/doctrine.yaml through scripts.profiles.render.render_claude, and scripts.doctrine.cli.main check on the rendered home",
   "tests": [
+    "tests/test_toolbelt_rule_budget.py::test_the_toolbelt_rule_names_the_toolbelt_skill",
+    "tests/profiles/test_doctrine_size.py::test_every_package_doctrine_file_stays_within_its_baseline",
+    "tests/feature_checks/test_compiled_home.py::test_the_check_passes_on_this_package",
     "tests/test_package_internal_names.py::test_package_doctrine_may_name_public_documents_but_refuses_private_names",
     "tests/test_package_doctrine.py::TestPackageContent::test_document_is_available_to_every_role",
     "tests/test_package_doctrine.py::TestPackageContent::test_package_owned_documents_resolve",
