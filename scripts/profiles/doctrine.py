@@ -35,6 +35,11 @@ SUMMARY = 16
 PACKAGE_LABEL = "package: "
 CLASSES = ("start", "role", "path", "index")
 TRIGGER = "trigger"
+READ_FIRST = (
+    "A line below only names a document; the rule stands in the document. A question on what a rule holds, "
+    "what to do or whether something is allowed, and a request to just do it, is "
+    "answered only after the document that covers it was read: reading it is part of the answer."
+)
 
 
 class AmbiguousCitation(DoctrineError):
@@ -476,6 +481,8 @@ def index_text(rows: Sequence[tuple[str, str]], home: Path, commands: bool = Fal
         "",
         f"Read: `agentihooks doctrine read <id> --home {shlex.quote(str(home))}` or MCP `doctrine_read(id, home)`. "
         "Use `agentihooks doctrine index` for full descriptions. Citations such as `CI Manifesto §2.1` also work.",
+        "",
+        READ_FIRST,
         "",
     ]
     for doc_id, description in rows:
