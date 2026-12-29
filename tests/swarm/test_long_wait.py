@@ -142,6 +142,7 @@ class Rig:
 def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Rig]:
     monkeypatch.setattr(gate_log, "swarm_home", lambda: tmp_path)
     monkeypatch.setattr(waits.time, "time", lambda: NOW / 1000)
+    monkeypatch.setattr(records, "boot_s", lambda: NOW / 1000)
     return Rig
 
 
