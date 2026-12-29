@@ -33,7 +33,7 @@ def test_the_metrics_port_answers_the_grades_the_lease_port_answers(lab: Callabl
         base = exposition.removesuffix("/metrics")
         graded = _asked("GET", f"{base}/grades/{HEAD_A}")
         assert graded == (200, json.loads(_read(f"{api}/grades/{HEAD_A}")))
-        assert graded == (200, {"head": HEAD_A, "grades": [scheduler.summary(run.grade(HEAD_A))]})
+        assert graded == (200, {"head": HEAD_A, "grades": [scheduler.summary(run.grade(HEAD_A), run.lab.objects)]})
         assert _asked("GET", f"{base}/grades/{HEAD_B}") == (200, {"head": HEAD_B, "grades": []})
         refused = {"error": "a grade lookup names one full commit sha"}
         assert _asked("GET", f"{base}/grades/{HEAD_A[:39]}") == (400, refused)

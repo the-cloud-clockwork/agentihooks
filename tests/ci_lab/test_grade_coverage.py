@@ -67,3 +67,15 @@ def test_the_whole_grade_links_the_report_or_record_of_each_test_unit(lab: Calla
         coverage = grade["coverage"]["test"]
         assert coverage["graded"] == int(outcome != outcomes.CANNOT_RUN)
         assert coverage["ungraded"] == int(outcome == outcomes.CANNOT_RUN)
+
+
+@pytest.mark.feature("lab-grade-link-with-units")
+def test_a_pending_test_unit_is_not_reported_as_graded(lab: Callable[..., Run]) -> None:
+    test = unit(3, "test")
+    run = lab({HEAD_A: scheduler.Plan("tree", "grader", {"unit": (test,)})})
+    run.push(HEAD_A)
+    run.tick(1000)
+    shown = run.engine.grades_of(HEAD_A)[0]
+    assert shown["coverage"]["test"]["graded"] == 0
+    assert shown["coverage"]["test"]["pending"] == 1
+    assert shown["unit_reports"] == []

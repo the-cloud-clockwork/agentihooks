@@ -53,7 +53,7 @@ def _live(run: Run, head: str) -> set[str]:
 
 
 def _summaries(run: Run, head: str) -> list[dict[str, Any]]:
-    grades = [scheduler.summary(grade) for grade in run.grades() if grade.head == head]
+    grades = [scheduler.summary(grade, run.lab.objects) for grade in run.grades() if grade.head == head]
     return sorted(grades, key=lambda grade: str(grade["run"]))
 
 

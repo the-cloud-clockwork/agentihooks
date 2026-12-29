@@ -4567,6 +4567,10 @@ answer holds the wait. `tests/swarm/test_lab_grades_port.py` covers this as `lab
 
 Each grade is `scripts.ci_lab.scheduler.summary` of its state:
 
+The head's required check names static and unit test coverage separately. Its Details link opens this
+whole grade response on the metrics port when the lab address is configured. A green check can still
+leave unit tests ungraded; these coverage counts describe the work performed and do not change verdicts.
+
 | Field | Meaning |
 |---|---|
 | `run`, `repo`, `head`, `base`, `tree`, `grader` | What the grade grades and the grader revision it read |
@@ -4575,6 +4579,8 @@ Each grade is `scripts.ci_lab.scheduler.summary` of its state:
 | `superseded` | Whether a newer head of its lane cancelled it |
 | `units` | `total` units and how many are `final` |
 | `checks` | Each check run's last posted `status` and `conclusion`, `required` included |
+| `coverage` | Separate `static` and `test` counts: `total`, `graded`, `passed`, `failed`, `ungraded` and `pending`. No test units means unit tests are ungraded, even when the static checks pass |
+| `unit_reports` | Each available completed unit report or lost unit record, with its `kind`, `key`, `outcome` and a `url` relative to the lab host. Follow these links from the whole grade response to read the unit evidence |
 | `error` | Only on the failed grade of a head pushed to a grade ref that [could not expand](#a-head-that-cannot-expand): the error's type and text, such as `CutShort: 5 starts of <sha> in a row were begun and not finished`. Secrets in it are redacted |
 | `refusal` | Only on a grade [refused for its packages](#a-head-whose-packages-the-cache-lacks): the packages the lab's cache lacks |
 | `refused_checks` | Only on a grade with a completed check run GitHub answered as invalid: per check, its `conclusion` and the refusal text as `reason`, secrets redacted. `checks` keeps the last status GitHub took for that check, or leaves it out when GitHub took none |
