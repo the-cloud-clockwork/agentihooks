@@ -505,6 +505,7 @@ def test_cli_create_help_names_every_option(capsys):
         "branch the hive pull request merges into; defaults to dev",
         "OpenBao record to copy; defaults to the workstation hive's",
         "node the hive pod runs on; defaults to worker-001",
+        "most agents the hive runs at once; defaults to 28",
         "seconds each wait may take; defaults to 1800",
         "Print every step and file, and write nothing",
     ):

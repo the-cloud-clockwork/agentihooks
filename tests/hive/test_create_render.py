@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from scripts.hive import auth, create_render
@@ -41,6 +43,27 @@ def test_render_splits_the_template_into_its_named_files_with_every_placeholder_
 def test_render_refuses_a_template_it_cannot_fill_or_split(template, reason):
     with pytest.raises(auth.HiveError, match=reason):
         create_render.render(template, HIVE)
+
+
+@pytest.mark.feature("hive-create-max-agents")
+@pytest.mark.parametrize(
+    ("agents", "limit", "asked"),
+    [(28, "14", "8"), (87, "43500m", "8"), (16, "8", "8"), (5, "2500m", "2500m"), (1, "500m", "500m")],
+)
+def test_the_most_agents_set_the_cpu_limit_and_a_request_no_higher(agents: int, limit: str, asked: str) -> None:
+    template = "#@ file: a.yaml\nagents: ${max_agents}\nlimit: ${cpu_limit}\nrequest: ${cpu_request}\n"
+
+    assert create_render.render(template, replace(HIVE, max_agents=agents)) == {
+        "a.yaml": f"agents: {agents}\nlimit: {limit}\nrequest: {asked}\n"
+    }
+
+
+@pytest.mark.feature("hive-create-max-agents")
+def test_a_template_with_no_place_for_the_most_agents_refuses_another_number_than_its_own() -> None:
+    with pytest.raises(
+        auth.HiveError, match="^the hive template has no place for --max-agents 5; it fixes the number$"
+    ):
+        create_render.render(TEMPLATE, replace(HIVE, max_agents=5))
 
 
 def _service(ip, *ports):

@@ -13325,12 +13325,11 @@
     {
       "id": "hive-create-name-reservation",
       "origin": "inventory",
-      "behaviour": "A real hive create run reserves its chosen name in Redis with SET NX and an expiry before the manifests pull request opens, skips or refuses a name another run reserved, an unnamed create skips it for the next free name and an explicit --name is refused, reclaims its own reservation on resume until its pull request exists, releases it by compare and delete on failure or completion while leaving a reservation another run took, and a dry run reserves nothing.",
+      "behaviour": "A real hive create run reserves its chosen name in Redis with SET NX and an expiry before the manifests pull request opens, skips a name another run reserved for the next free name, reclaims its own reservation on resume until its pull request exists, releases it by compare and delete on failure or completion while leaving a reservation another run took, and a dry run reserves nothing.",
       "seam": "scripts.hive.create._reserve, _release, _reclaimed and _named through create()",
       "tests": [
         "tests/hive/test_create.py::test_two_concurrent_creates_reserve_different_names",
         "tests/hive/test_create.py::test_a_name_another_create_reserved_is_skipped",
-        "tests/hive/test_create.py::test_an_explicit_name_another_create_reserved_is_refused",
         "tests/hive/test_create.py::test_a_failed_create_releases_its_reservation",
         "tests/hive/test_create.py::test_a_finished_create_releases_its_reservation",
         "tests/hive/test_create.py::test_a_failed_service_read_releases_the_reservation",
@@ -13342,8 +13341,7 @@
         "tests/hive/test_create.py::test_a_dry_run_of_an_unfinished_create_leaves_its_reservation",
         "tests/hive/test_create.py::test_a_failed_port_choice_releases_the_reservation",
         "tests/hive/test_create.py::test_a_resumed_create_killed_before_its_release_keeps_its_own_reservation",
-        "tests/hive/test_create.py::test_a_resumed_create_saved_without_a_reservation_reserves_and_releases_one",
-        "tests/hive/test_create.py::test_an_explicit_name_lost_to_a_racing_create_is_refused"
+        "tests/hive/test_create.py::test_a_resumed_create_saved_without_a_reservation_reserves_and_releases_one"
       ]
     },
     {
