@@ -1,0 +1,10 @@
+{
+  "id": "quick-launch-without-nats",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "A seat launch reads the scheduler service environment where nats-py is not installed, so a quick swarm on an install without extras starts its seats.",
+  "seam": "scripts.scheduler.service.service_environ after import of scripts.init_agent and scripts.quick.cli without nats",
+  "tests": [
+    "tests/test_scheduler_service_no_nats.py::test_seat_launch_reads_scheduler_environment_without_nats_installed"
+  ]
+}

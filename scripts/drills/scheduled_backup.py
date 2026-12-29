@@ -18,7 +18,6 @@ from scripts.events.bus import StateStore
 from scripts.events.config import credentials_from
 from scripts.scheduler.core import OPEN, Scheduler
 from scripts.scheduler.lease import Busy, dispatch_lock, verify_lease
-from scripts.swarm_v2.backup_jetstream import Server, capture
 
 PREFIX = "AGENTIHOOKS_BACKUP_"
 ENV = frozenset(
@@ -148,7 +147,15 @@ def prune(client: Any, config: Settings, scheduled_at: float, check: Callable[[]
         _delete(client, config.bucket, pending)
 
 
+def capture(server: Any, store: ObjectStore, now: float) -> str:
+    from scripts.swarm_v2 import backup_jetstream
+
+    return backup_jetstream.capture(server, store, now)
+
+
 def run(config: Settings, state: StateStore, scheduled_at: float, client: Any) -> bool:
+    from scripts.swarm_v2.backup_jetstream import Server
+
     shared = Scheduler(state, machine=OWNER + "-" + config.scope(), namespace="")
     try:
         with dispatch_lock(state, shared.name("capture-lock")) as lease:
