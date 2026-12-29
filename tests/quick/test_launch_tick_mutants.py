@@ -270,16 +270,16 @@ def test_tell_reports_idle_when_nothing_is_waiting(tmp_path: Path) -> None:
 
 
 class _BareSpy:
-    def __init__(self, value: bool | None) -> None:
+    def __init__(self, value: bool | None, status: str = "unknown") -> None:
         self.calls: list[str] = []
-        self._value = value
+        self._value, self._status = value, status
 
     def bare(self, pane_id: str) -> bool | None:
         self.calls.append(pane_id)
         return self._value
 
     def status(self, pane_id: str) -> str:
-        return "idle"
+        return self._status
 
     def typed(self, pane_id: str) -> str:
         return ""
@@ -302,7 +302,7 @@ def test_outcome_relaunches_a_pending_seat_at_its_own_pane(tmp_path: Path) -> No
 
     outcome = tick._outcome(tmp_path, seat, herdr, relaunch, 0.0, relaunch)
     assert outcome == "relaunched-started"
-    assert herdr.calls == ["w1:p2"]
+    assert set(herdr.calls) == {"w1:p2"}
     assert relaunch_calls == [(tmp_path, "eng-1")]
 
 
@@ -429,7 +429,7 @@ def test_run_round_wires_its_relaunch_arguments_into_round_for(monkeypatch: pyte
     swarm = _swarm(tmp_path, eng_state=registry.PENDING)
     environ = {"AGENTIHOOKS_HOME": str(tmp_path / "home")}
     paths.register(environ, swarm.quick_id, tmp_path)
-    herdr = FakeHerdr(bare=True)
+    herdr = FakeHerdr(bare=True, status="unknown")
     calls: list[tuple[Path, str, dict[str, str], object, float]] = []
 
     def fake_relaunch(folder: Path, seat: str, base: dict[str, str], *, bare: object, wait_s: float) -> str:

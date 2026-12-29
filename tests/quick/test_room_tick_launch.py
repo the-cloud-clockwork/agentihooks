@@ -119,7 +119,7 @@ def test_an_idle_master_is_told_once_about_new_room_lines(tmp_path):
 @pytest.mark.feature("quick-swarm")
 def test_a_pending_seat_at_a_bare_shell_is_relaunched(tmp_path):
     _swarm(tmp_path, eng_state=registry.PENDING)
-    outcomes = _round(tmp_path, FakeHerdr(bare=True))
+    outcomes = _round(tmp_path, FakeHerdr(bare=True, status="unknown"))
     assert {"relaunched": "eng-1"} in outcomes
     assert not any(row.get("seat") == "eng-1" and row.get("outcome") == "nudged" for row in outcomes)
 
@@ -127,7 +127,33 @@ def test_a_pending_seat_at_a_bare_shell_is_relaunched(tmp_path):
 def test_a_pending_seat_whose_agent_still_runs_waits(tmp_path):
     _swarm(tmp_path, eng_state=registry.PENDING)
     outcomes = _round(tmp_path, FakeHerdr(bare=False))
-    assert {"seat": "eng-1", "outcome": "pending"} in outcomes and {"relaunched": "eng-1"} not in outcomes
+    assert {"seat": "eng-1", "outcome": "occupied"} in outcomes
+    assert not [row for row in outcomes if "relaunched" in row or "forced" in row]
+
+
+@pytest.mark.feature("quick-swarm")
+@pytest.mark.parametrize("status", ["idle", "working", "blocked", "done"])
+def test_a_pending_seat_herdr_still_tracks_an_agent_in_is_never_started_again(tmp_path: Path, status: str) -> None:
+    _swarm(tmp_path, eng_state=registry.PENDING)
+    herdr = FakeHerdr(bare=True, status=status)
+    outcomes = _round(tmp_path, herdr)
+    assert {"seat": "eng-1", "outcome": "occupied"} in outcomes
+    assert not [row for row in outcomes if "relaunched" in row or "forced" in row]
+    assert herdr.prompts == []
+
+
+@pytest.mark.feature("quick-swarm")
+@pytest.mark.parametrize(("bare", "outcome"), [(False, "room"), (True, "skipped-bare")])
+def test_a_master_kept_going_works_on_in_its_pane_and_is_never_started_again(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, bare: bool, outcome: str
+) -> None:
+    _swarm(tmp_path)
+    registry.set_state(tmp_path, "master", registry.PENDING)
+    monkeypatch.setattr(tick.grace, "withdrawn", lambda folder: True)
+    room.post(tmp_path, "eng-1", "master", "plan ready", 1)
+    outcomes = _round(tmp_path, FakeHerdr(bare=bare))
+    assert {"seat": "master", "outcome": outcome} in outcomes
+    assert {"relaunched": "master"} not in outcomes
 
 
 def test_a_seat_that_read_the_room_is_told_again_about_the_next_line(tmp_path):
@@ -222,8 +248,9 @@ def test_a_pane_herdr_cannot_read_is_never_typed_into_nor_relaunched(
     registry.set_state(tmp_path, "eng-1", registry.PENDING)
     assert _round(tmp_path, herdr) == [
         {"seat": "master", "outcome": "skipped-unknown"},
-        {"seat": "eng-1", "outcome": "pending"},
+        {"seat": "eng-1", "outcome": "occupied"},
     ]
+    assert _round(tmp_path, FakeHerdr(bare=None, status="unknown"))[1] == {"seat": "eng-1", "outcome": "pending"}
     assert herdr.prompts == []
 
 

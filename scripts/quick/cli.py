@@ -4,6 +4,7 @@ import argparse
 import dataclasses
 import json
 import os
+import shlex
 import sys
 import time
 from collections.abc import Mapping
@@ -194,8 +195,12 @@ def _status_row(seat: registry.Seat) -> dict[str, object]:
 
 def _status(environ: Mapping[str, str]) -> int:
     found = _member(environ)
+    herdr = tick.LiveHerdr(dict(environ))
     for seat in found.swarm.seats:
         ways = {"resume": recovery.resume(seat), "restart": recovery.restart(found.folder, seat)}
+        if seat.state == registry.PENDING and tick.occupant(seat, herdr):
+            adopt = ["agentihooks", "quick", "relaunch", seat.seat, "--folder", str(found.folder), "--adopt"]
+            ways["occupied"] = shlex.join(adopt)
         print(json.dumps({**_status_row(seat), **ways}))
     return 0
 
