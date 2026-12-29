@@ -16,7 +16,8 @@ from scripts import front_door_route, herdr_gc, init_agent, master_logins, termi
 from scripts import master_claude_login as login
 from scripts.feature_checks import seat_classes_read
 from scripts.routing import claude_ai, master_account, reservation
-from scripts.swarm import cli, fresh_proof, naming, remote_control, seat_classes, seat_spawn
+from scripts.swarm import cli, fresh_proof, naming, quota_handoff, remote_control, seat_classes, seat_spawn
+from scripts.swarm.capacity import Account
 from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm.tick import SpawnError
@@ -402,11 +403,10 @@ def test_a_worker_on_the_slot_account_of_an_expert_runs_to_its_own_line_and_not_
     assert gate.answered and [each.slug for each in master_account.load_live({})] == ["second"]
     assert gate.closes("second", 25.0) and not gate.closes("third", 25.0)
 
-    used = [75.0]
     for name in ("AH_ROUTE_API", "AGENTIHOOKS_TARGET"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", ENGINEER)
-    monkeypatch.setattr(quota_policy, "_session_windows", lambda _: (used[0], None))
+    monkeypatch.setattr(quota_policy, "_session_windows", lambda _: (75.0, None))
     monkeypatch.setattr(account_sessions, "agent_pid", lambda: 1)
     monkeypatch.setattr(account_sessions, "session_account", lambda _: "third")
     monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **_: {})
@@ -414,9 +414,11 @@ def test_a_worker_on_the_slot_account_of_an_expert_runs_to_its_own_line_and_not_
     monkeypatch.setattr(quota_policy, "_other_accounts", lambda *_: [quota_policy.Candidate("spare", 30.0, 0, 0.0, 6)])
     monkeypatch.setattr(quota_policy, "_api_accounts", lambda _: [])
     assert quota_policy.evaluate("s") is None
-    used[0] = 90.0
-    decided = quota_policy.evaluate("s")
-    assert decided is not None and (decided.action, decided.week_limit) == ("handoff", 90.0)
+    line = quota_handoff.Thresholds()
+    worked = Account("claude", "third", "OPEN", 1, None, 25.0)
+    assert not quota_handoff.trigger(worked, line)
+    assert not quota_handoff.trigger(replace(worked, week_left=11.0), line)
+    assert quota_handoff.trigger(replace(worked, week_left=10.0), line)
 
 
 @pytest.mark.feature("seat-classes-by-setting")
