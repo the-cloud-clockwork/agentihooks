@@ -112,5 +112,5 @@ def test_a_look_goes_on_when_its_hour_can_not_be_kept_and_the_hour_kept_before_s
         asyncio.run(keeper.tick(cast(Client, Answers()), now))
 
     assert left(tmp_path) == before and before["count"] == 1
-    assert [line["step"] for line in told] == ["first look", "look not kept", "would repair"]
+    assert [line["step"] for line in told] == ["first look", "rights read", "look not kept", "would repair"]
     assert journal(tmp_path) == [("KV_kept", "would repair")]

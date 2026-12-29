@@ -181,6 +181,65 @@ def test_the_rights_are_read_again_when_the_kept_streams_change(
     assert client.asked == 2 and not (tmp_path / "rescue" / "journal.jsonl").exists()
 
 
+def read(told: list[dict[str, object]]) -> list[dict[str, object]]:
+    return [line for line in told if line["step"] == "rights read"]
+
+
+@pytest.mark.feature("keeper-says-its-rights-are-read")
+def test_a_keeper_says_once_on_its_log_that_its_rights_are_read_and_that_no_stream_is_short(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    told = list[dict[str, object]]()
+    keeper = Keeper(replace(settings(tmp_path), look_only=True), told.append)
+    client = Told(rights.publishes(SUBJECTS))
+    led = view(of(LEASES, leader="nats-1"), of(NAMES, leader="nats-2"))
+    looks(monkeypatch, led, led, led)
+
+    for now in (0.0, 3.0, 8.0):
+        asyncio.run(keeper.tick(cast(Client, client), now))
+
+    assert [line["step"] for line in told] == ["first look", "rights read"]
+    assert told[1] == {"step": "rights read", "streams": 2, "short": 0}
+    assert not (tmp_path / "rescue" / "journal.jsonl").exists()
+
+
+@pytest.mark.feature("keeper-says-its-rights-are-read")
+def test_the_line_of_rights_read_counts_the_streams_its_login_could_not_repair(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    told = list[dict[str, object]]()
+    keeper = Keeper(replace(settings(tmp_path), look_only=True), told.append)
+    led = view(of(LEASES, leader="nats-1"), of(NAMES, leader="nats-2"), of("AGENTIHOOKS_EVENTS", "nats-1", True))
+    looks(monkeypatch, led)
+
+    asyncio.run(keeper.tick(cast(Client, Told(SHORT)), 0.0))
+
+    assert read(told) == [{"step": "rights read", "streams": 3, "short": 1}]
+
+
+@pytest.mark.feature("keeper-says-its-rights-are-read")
+def test_rights_read_is_said_when_an_ask_that_failed_is_answered_and_again_when_the_kept_streams_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    told = list[dict[str, object]]()
+    keeper = Keeper(replace(settings(tmp_path), look_only=True), told.append)
+    client = Told(None)
+    one, both = view(of(LEASES, leader="nats-1")), view(of(LEASES, leader="nats-1"), of(NAMES, leader="nats-2"))
+    looks(monkeypatch, one, one, both, both)
+
+    asyncio.run(keeper.tick(cast(Client, client), 0.0))
+    said_while_unread = read(told)
+    client.allowed = rights.publishes(SUBJECTS)
+    for now in (3.0, 6.0, 9.0):
+        asyncio.run(keeper.tick(cast(Client, client), now))
+
+    assert said_while_unread == []
+    assert read(told) == [
+        {"step": "rights read", "streams": 1, "short": 0},
+        {"step": "rights read", "streams": 2, "short": 0},
+    ]
+
+
 @pytest.mark.feature("keeper-reads-its-own-rights-before-a-repair")
 def test_rights_that_one_ask_did_not_bring_are_asked_again_before_a_stream_is_due_and_refuse_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

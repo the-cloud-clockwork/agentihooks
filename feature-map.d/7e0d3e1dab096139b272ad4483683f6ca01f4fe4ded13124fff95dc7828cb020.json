@@ -1,0 +1,13 @@
+{
+  "id": "keeper-says-its-rights-are-read",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "A keeper whose ask for the rights of its own login was answered says so once on its log, the line rights read with the count of the streams it keeps and of those its login is short for, also while it only looks. It says the line again when the kept streams change and when an ask that had failed is answered, and it writes nothing of it to the journal. Before, rights read well left no line at all: on 29 December 2026 the proof that the live keeper's new login could repair every stream was a log without the words rights unread and rights short.",
+  "seam": "scripts.stream_keeper.service.Keeper.own through the lines the keeper tells on its standard output",
+  "semgrep_rule": "keeper-says-its-rights-are-read",
+  "tests": [
+    "tests/stream_keeper/test_own_rights.py::test_a_keeper_says_once_on_its_log_that_its_rights_are_read_and_that_no_stream_is_short",
+    "tests/stream_keeper/test_own_rights.py::test_the_line_of_rights_read_counts_the_streams_its_login_could_not_repair",
+    "tests/stream_keeper/test_own_rights.py::test_rights_read_is_said_when_an_ask_that_failed_is_answered_and_again_when_the_kept_streams_change"
+  ]
+}

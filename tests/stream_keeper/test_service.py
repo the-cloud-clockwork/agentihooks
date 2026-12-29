@@ -443,7 +443,7 @@ def test_a_keeper_that_only_looks_writes_down_once_what_it_would_repair_and_asks
     first = json.loads((tmp_path / "rescue" / "journal.jsonl").read_text().splitlines()[0])
     assert [one["server"] for one in first["copies"]] == ["nats-0", "nats-1", "nats-2"]
     assert told[0] == {"step": "first look", "leaders": {"KV_kept": ""}, "silent": [], "history": []}
-    assert [line["step"] for line in told] == ["first look", "would repair", "would repair"]
+    assert [line["step"] for line in told] == ["first look", "rights read", "would repair", "would repair"]
 
 
 def test_settings_that_name_no_address_take_the_address_and_the_login_of_the_swarm_from_the_environment(
