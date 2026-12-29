@@ -7,7 +7,7 @@
   "tests": [
     "tests/codex_session/test_dead_pane_watch.py::test_attach_waits_for_persisted_session_beyond_early_exit_window",
     "tests/codex_session/test_dead_pane_watch.py::test_unpersisted_session_has_one_bounded_deadline",
-    "tests/codex_session/test_dead_pane_watch.py::test_long_viewer_closure_is_not_retried_after_readiness",
+    "tests/codex_session/test_dead_pane_watch.py::test_clean_viewer_closure_is_not_retried_after_readiness",
     "tests/codex_session/test_dead_pane_watch.py::test_missing_viewer_is_saved_before_supported_reopen",
     "tests/codex_session/test_dead_pane_watch.py::test_live_viewer_ignores_failure_text",
     "tests/codex_session/test_dead_pane_watch.py::test_closed_unowned_and_unknown_panes_are_never_touched",

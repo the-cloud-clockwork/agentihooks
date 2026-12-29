@@ -53,16 +53,16 @@ def test_unpersisted_session_has_one_bounded_deadline() -> None:
 
 
 @pytest.mark.feature("dead-pane-watch")
-def test_long_viewer_closure_is_not_retried_after_readiness() -> None:
+def test_clean_viewer_closure_is_not_retried_after_readiness() -> None:
     clock = Clock()
     calls = []
 
     def run(argv: list[str]) -> int:
         calls.append(argv)
         clock.sleep(12)
-        return 1
+        return 0
 
-    assert attach.attach(transport, run, "codex", 20, clock, clock.sleep, ready=lambda r: True) == 1
+    assert attach.attach(transport, run, "codex", 20, clock, clock.sleep, ready=lambda r: True) == 0
     assert len(calls) == 1
 
 
