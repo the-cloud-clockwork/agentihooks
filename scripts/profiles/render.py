@@ -29,6 +29,7 @@ from hooks.mcp._session import header
 from scripts import local_secret
 from scripts.claude_config import claude_home, claude_json
 from scripts.instruction_register import operator_rules
+from scripts.doctrine.compile import Compiled
 from scripts.profiles import (
     binding,
     brain_server,
@@ -529,10 +530,10 @@ def _plan(
     return doctrine.plan(disclosure, layers, home)
 
 
-def native_plan(dirs: list[tuple[str, Path]], home: Path) -> doctrine.Plan | None:
+def native_plan(dirs: list[tuple[str, Path]], home: Path, *, on: bool = False) -> doctrine.Plan | None:
     """What a chain compiles to for a harness's own home, None when it declares no disclosure. A front door skill
     nobody ships is warned of and left out, as in a live render."""
-    disclosure = _disclosed(dirs)
+    disclosure = _disclosed(dirs, on)
     if disclosure is None:
         return None
     bundle = _bundle()
@@ -546,7 +547,13 @@ def native_plan(dirs: list[tuple[str, Path]], home: Path) -> doctrine.Plan | Non
     return replace(compiled, docs=[replace(doc, text=lapsed.drop(doc.text)) for doc in compiled.docs])
 
 
-def native_persona(compiled: doctrine.Plan, dirs: list[tuple[str, Path]], markers: tuple[str, str]) -> str:
+def native_start(dirs: list[tuple[str, Path]]) -> Compiled | None:
+    if not native.switched(dirs):
+        return None
+    return compiled.build(_origins(_bundle(), dirs), dirs)
+
+
+def native_persona(compiled: doctrine.Plan | Compiled, dirs: list[tuple[str, Path]], markers: tuple[str, str]) -> str:
     """The start persona of a compiled chain for a harness's own home, between that harness's markers."""
     bundle = _bundle()
     text = build_persona(dirs, [name for name, _ in dirs], bundle, compiled, markers)

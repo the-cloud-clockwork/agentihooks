@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from scripts.doctrine.compile import Compiled
     from scripts.profiles.doctrine import Plan
 
 _PLACEHOLDER = re.compile(r"\$\{(\w+)(?::-([^}]*))?\}")
@@ -540,7 +541,7 @@ def build_persona(
     profile_dirs: list[tuple[str, Path]],
     profile_chain: list[str],
     bundle_dir: Path | None,
-    pending_rules: list[tuple[str, str, str]] | Plan,
+    pending_rules: list[tuple[str, str, str]] | Plan | Compiled,
     markers: tuple[str, str],
     user_dir: Path | None | Mapping[str, Path | None] = None,
     native: tuple[str, str] | None = None,
@@ -556,7 +557,11 @@ def build_persona(
     ``.codex/AGENTS.md`` instead, still contributes its persona through it.
     """
     from hooks.context.profile_chain import inherited, takes_package_features
+    from scripts.doctrine.compile import Compiled
+    from scripts.profiles.compiled import start_text
 
+    if isinstance(pending_rules, Compiled):
+        return start_text(pending_rules, markers)
     managed_header, managed_footer = markers
     later = user_dir if isinstance(user_dir, Mapping) else {"user bundle": user_dir}
     parents = inherited(profile_dirs)

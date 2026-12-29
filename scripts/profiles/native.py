@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, cast
 from scripts.profiles import skill_folders
 
 if TYPE_CHECKING:
+    from scripts.doctrine.compile import Compiled
     from scripts.profiles.doctrine import Plan
     from scripts.targets import TargetAdapter
 
@@ -203,7 +204,7 @@ def _inline_neighbour(target: str, folder: Path) -> bool:
 
 
 @contextmanager
-def _doctrine(home: Path, compiled: Plan, owner: str) -> Generator[None]:
+def _doctrine(home: Path, compiled: Plan, owner: str, start: Compiled | None = None) -> Generator[None]:
     """The compiled doctrine in the home for the time of the block, and for good once the block ends well."""
     from scripts.profiles import doctrine
 
@@ -212,6 +213,11 @@ def _doctrine(home: Path, compiled: Plan, owner: str) -> Generator[None]:
     with _stage(home) as stage:
         staged, last = stage / "new", stage / "last"
         doctrine.write(staged, compiled, home)
+        if start is not None:
+            rules = staged / doctrine.DIR / "rules"
+            rules.mkdir()
+            for name, text in start.path_rules.items():
+                (rules / f"{name.removeprefix('rule/').replace('/', '-')}.md").write_text(text)
         _record([_row(path, home, doctrine.DIR, skill_folders.digest(staged / doctrine.DIR), {owner})])
         held = path.exists()
         if held:
@@ -251,6 +257,7 @@ class Disclosed(_Standing):
 
     dirs: Dirs
     compiled: Plan
+    start: Compiled | None = None
     rule_layers: list[tuple[str, Path]] = field(default_factory=list)
 
     def _skills(self) -> dict[str, Wanted]:
@@ -283,6 +290,7 @@ class Disclosed(_Standing):
         user_dir: Path | None = None,
         shared_dir: Path | None = None,
     ) -> None:
+        from scripts.profiles import compiled as compiler
         from scripts.profiles import render
         from scripts.targets._common import reap_translated_commands
 
@@ -299,7 +307,9 @@ class Disclosed(_Standing):
         if target not in SHARING:
             parts = [part for part in parts if not part.startswith("# Rules for matching paths\n")]
         compiled = replace(self.compiled, parts=[*parts, *own])
-        text = render.native_persona(compiled, self.dirs, self.adapter.markers)
+        start = replace(self.start, role="\n\n".join([self.start.role, *own])) if self.start else None
+        text = render.native_persona(start or compiled, self.dirs, self.adapter.markers)
+        record = compiler.record(self.compiled, start) if start else self.compiled
         writer = self.adapter.write_instructions
         if target == "codex":
             from functools import partial
@@ -307,15 +317,16 @@ class Disclosed(_Standing):
             from scripts.targets.codex_target import CodexAdapter
 
             writer = partial(cast(CodexAdapter, self.adapter).write_instructions, disclosed=True)
-        with _published(target, folder, wanted), _doctrine(self.adapter.home(), self.compiled, target):
+        with _published(target, folder, wanted), _doctrine(self.adapter.home(), record, target, start):
             writer(text, profile_chain)
         if target not in SHARING:
             from scripts.profiles.doctrine import path_rule
 
-            if self.rule_layers:
+            layers = [("compiler", _doctrine_path(self.adapter) / "rules")] if start else self.rule_layers
+            if layers:
                 self.adapter.install_features(
                     "rules",
-                    self.rule_layers,
+                    layers,
                     lambda path: (
                         path.is_file()
                         and path.suffix == ".md"
@@ -358,12 +369,12 @@ def standing(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed | 
     from scripts.profiles import render
 
     path = _doctrine_path(adapter)
-    compiled = render.native_plan(dirs, adapter.home())
+    compiled = render.native_plan(dirs, adapter.home(), on=adapter.name != "copilot" and switched(dirs))
     if compiled is None:
         return Returned(adapter) if _folders() else adapter
     if not _ours(path, _ledger().get(str(path))):
         raise ValueError(f"{path} exists and agentihooks did not write it; move it away and run init again")
-    return Disclosed(adapter, dirs, compiled)
+    return Disclosed(adapter, dirs, compiled, render.native_start(dirs) if adapter.name != "copilot" else None)
 
 
 def _resolve_disclosure(dirs: Sequence[tuple[str, Path]] = ()) -> bool:
