@@ -754,6 +754,6 @@ def test_health_failure_starts_the_systemd_user_unit(state_dir: Path, monkeypatc
         commands.append(command)
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(mcp_daemon.subprocess, "run", systemctl)
+    monkeypatch.setattr(subprocess, "run", systemctl)
     assert mcp_daemon.ensure()
     assert commands == [["systemctl", "--user", "enable", "--now", mcp_daemon.UNIT_NAME]]
