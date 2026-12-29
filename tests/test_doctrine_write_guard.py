@@ -68,7 +68,7 @@ def _skill(size: int) -> str:
 @pytest.mark.feature("budget-write-guard")
 def test_an_edit_growing_a_digest_to_401_is_blocked(bundle: Path) -> None:
     path = _put(bundle / "doctrine.yaml", _digest(10))
-    edit = {"file_path": str(path), "old_string": "d" * 10}
+    edit: dict[str, Any] = {"file_path": str(path), "old_string": "d" * 10}
     assert _over("digest", 401, 400) in _refusal("Edit", **edit, new_string="d" * 401)
     assert _refusal("Edit", **edit, new_string="d" * 400) == ""
 
