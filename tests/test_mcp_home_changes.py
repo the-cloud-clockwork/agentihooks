@@ -3,6 +3,7 @@
 import asyncio
 import os
 import shutil
+from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AsyncExitStack
@@ -24,15 +25,13 @@ KINDS = 3
 
 @pytest.fixture
 def library(monkeypatch: pytest.MonkeyPatch) -> Library:
-    from scripts.mcp_serving import watch
-
-    fresh = Library()
     monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
-    monkeypatch.setattr(_library, "LIBRARY", fresh)
-    monkeypatch.setattr(watch, "LIBRARY", fresh)
+    monkeypatch.setattr(_library.LIBRARY, "_homes", OrderedDict())
+    monkeypatch.setattr(_library.LIBRARY, "_changed", set())
+    monkeypatch.setattr(_library.LIBRARY, "_left", {})
     for name in ("ALLOWED_TOOLS", "MCP_CATEGORIES", "AGENTIHOOKS_DOCTRINE_SAMPLER"):
         monkeypatch.delenv(name, raising=False)
-    return fresh
+    return _library.LIBRARY
 
 
 async def _heard(events: Any, into: list[str]) -> None:
