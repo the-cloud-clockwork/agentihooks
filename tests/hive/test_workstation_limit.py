@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from scripts import terminate_agent
-from scripts.hive import admission, headroom, launch, placement
+from scripts.hive import admission, headroom, launch, placement, registry
 from scripts.swarm import commands, controller, lease, readiness
 from scripts.swarm.store import AgentRecord
 from tests.hive.test_controller_launch import setup as setup
@@ -107,7 +107,7 @@ def test_a_placed_worker_start_reserves_no_slot_on_a_full_workstation(
 
 
 @pytest.mark.feature("hive-workstation-limit-counts-every-session")
-def test_a_workstation_past_its_limit_still_refuses_no_slave_start(
+def test_the_workstation_physical_cap_refuses_a_slave_start(
     setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fill(setup, monkeypatch, 8, extra=10)
@@ -118,7 +118,9 @@ def test_a_workstation_past_its_limit_still_refuses_no_slave_start(
 
     assert root_of(setup, "slave")["room"] > 0
     assert fenced.placement_refusal("slave", {"id": "slave"}) == ""
-    assert setup.launcher.reserve_room(request, selected) == ""
+    refusal = setup.launcher.reserve_room(request, selected)
+    assert f"places on hive:{readiness.ROOT}" in refusal
+    assert admission.pending(setup.store.redis, readiness.ROOT) == 0
     write_hive(setup, id=readiness.ROOT, ui="yes", excluded=[], max_agents=20, master_login={"claude": "login"})
     assigned = {"id": "slave", "launch_assignment": {"harness": "claude", "account": "login"}}
     assert getattr(setup.launcher.select(setup.config, "slave", assigned), "hive", "") == readiness.ROOT
@@ -129,6 +131,7 @@ def test_the_swarm_worker_limit_refuses_no_slave_start_on_the_workstation(
     setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fill(setup, monkeypatch, 8)
+    registry.update(setup.store.redis, readiness.ROOT, ["max-agents=30"])
     setup.store.update(setup.config.slug, local_max_agents=5)
     fenced = controller.FencedRuntime(setup.store, setup.config.slug, setup.held, setup.herdr, "local")
     selected = SimpleNamespace(hive=readiness.ROOT, master_placement=None, first=False)

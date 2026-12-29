@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass, replace
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from hooks.context.agent_class import of_agent
-from scripts.inbox.record_client import StoreClient
 from scripts.inbox.record_step import step
-from scripts.inbox.record_store import Commands
+
+if TYPE_CHECKING:
+    from scripts.inbox.record_client import StoreClient
+    from scripts.inbox.record_store import Commands
 
 ORDER = {"master": 0, "expert": 1, "slave": 2}
 
