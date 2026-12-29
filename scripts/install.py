@@ -2784,10 +2784,7 @@ def _resolve_server_python() -> Path:
 def _build_mcp_config(target: str = "claude") -> dict:
     from hooks.mcp._session import registration_headers
 
-    transport = _resolve_installer_mcp_transport()
-    if transport not in VALID_MCP_TRANSPORTS:
-        print(f"ERROR: MCP transport {transport!r} is refused; use http.", file=sys.stderr)
-        sys.exit(1)
+    _validate_mcp_transport_or_exit()
     host = os.environ.get("MCP_HOST", "localhost")
     try:
         port = int(os.environ.get("MCP_PORT", "8642"))
@@ -2798,9 +2795,10 @@ def _build_mcp_config(target: str = "claude") -> dict:
     if scheme not in ("http", "https"):
         print(f"ERROR: MCP_SCHEME must be http or https, got {scheme!r}.", file=sys.stderr)
         sys.exit(1)
+    path = os.environ.get("MCP_STREAMABLE_HTTP_PATH", "/mcp")
     entry = {
         "type": "http",
-        "url": f"{scheme}://{host}:{port}{os.environ.get('MCP_STREAMABLE_HTTP_PATH', '/mcp')}",
+        "url": f"{scheme}://{host}:{port}{path}",
         "headers": registration_headers(target),
     }
     if target == "claude":
@@ -2833,12 +2831,12 @@ def _ensure_mcp_daemon(transport: str) -> None:
     if state.running:
         pid = f", pid {state.pid}" if state.pid else ""
         _cprint(f"  [OK] Daemon running ({state.backend}, {transport}{pid}) — {state.detail}")
-        return
-    if state.backend == "none":
+    elif state.backend == "none":
         _cprint(f"  [--] MCP daemon: {state.detail}")
-        return
-    _cprint(f"  [ERROR] Daemon did not start ({state.backend}): {state.detail}\nRetry with: agentihooks mcp start")
-    raise SystemExit(1)
+    else:
+        _cprint(f"  [ERROR] Daemon did not start ({state.backend}): {state.detail}")
+        _cprint("          Retry with: agentihooks mcp start")
+        raise SystemExit(1)
 
 
 def _systemd_user_unit_path() -> Path:
