@@ -108,12 +108,18 @@ async def ready(js: JetStreamContext, name: str) -> StreamInfo:
 
 @opening
 async def create(
-    js: JetStreamContext, replicas: int, name: str, config: StreamConfig, new_replicas: int = 1
+    js: JetStreamContext,
+    replicas: int,
+    name: str,
+    config: StreamConfig,
+    new_replicas: int = 1,
+    *,
+    keep_age: bool = False,
 ) -> StreamInfo:
     """Create the stream ``name`` from ``config`` at the higher of the two counts; an existing stream is raised to
     ``replicas`` only, or keeps a higher count it holds.
 
-    Any other difference from the existing stream's configuration still fails with the server's name in use error.
+    With keep_age, the existing age is kept too. Every other difference still fails with the server's name in use error.
     """
     asked = max(replicas, new_replicas)
     try:
@@ -123,8 +129,10 @@ async def create(
         if exc.err_code != NAME_IN_USE:
             raise
         info = await js.stream_info(name)
-        if held(info) == asked:
+        if held(info) == asked and not keep_age:
             raise
+        if keep_age:
+            config = replace(config, max_age=info.config.max_age)
     info = await raised(js, info, replicas)
     kept = await js.add_stream(config, name=name, num_replicas=held(info))  # pyright: ignore[reportUnknownMemberType]
     return await heard(js, kept)
