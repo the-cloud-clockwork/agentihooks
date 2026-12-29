@@ -316,6 +316,31 @@ def test_finished_and_ended_agents_do_not_count_on_their_hive(setup, monkeypatch
     assert _remote_agents(setup, monkeypatch, ["working", "finished", "ended"], {}) == 1
 
 
+@pytest.mark.feature("seat-reservation-release")
+@pytest.mark.parametrize("state", ["finished", "ended"])
+def test_a_terminal_record_releases_its_local_place_while_its_process_is_still_scanned(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    name = "engineer@bbbbbb-0001"
+    setup.store.put_agent(setup.config.slug, AgentRecord(name, "eng", "old", state=state))
+    monkeypatch.setattr(terminate_agent, "sessions", lambda: [session(name)])
+    assert local_slots.occupancy(setup.store, "workstation") == (0, 0)
+    assert local_slots.claim(setup.store, "workstation", setup.config.slug, "new", "next", 1) == 0
+
+
+@pytest.mark.feature("seat-reservation-release")
+def test_retrying_its_own_pending_local_claim_keeps_the_last_slot_and_refuses_another_agent(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(terminate_agent, "sessions", lambda: [])
+    slug = setup.config.slug
+    assert local_slots.claim(setup.store, "workstation", slug, "task", "self", 1) == 0
+    assert local_slots.claim(setup.store, "workstation", slug, "task", "self", 1) == 0
+    assert set(setup.store.redis.hgetall(local_slots.key("workstation"))) == {f"{slug}/self"}
+    assert local_slots.claim(setup.store, "workstation", slug, "other", "other", 1) == 1
+    assert set(setup.store.redis.hgetall(local_slots.key("workstation"))) == {f"{slug}/self"}
+
+
 def test_each_unreported_live_agent_adds_to_the_processes_its_hive_reports(setup, monkeypatch):
     states = ["launching", "working", "suspect", "retiring"]
     assert _remote_agents(setup, monkeypatch, states, {"codex:other": 2}) == 5
