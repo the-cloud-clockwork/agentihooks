@@ -2,6 +2,8 @@
 
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -187,6 +189,10 @@ def name_faults(files: dict[str, str]) -> list[str]:
         ),
         ("R[_registry.py] -->|import| M", ["_registry.py"]),
         ("See `.github/checks/gone.py`.", [".github/checks/gone.py"]),
+        ("See `folder.with.dots/gone.py`.", ["folder.with.dots/gone.py"]),
+        ("See `./folder.with.dots/gone.py`.", ["folder.with.dots/gone.py"]),
+        ("See `../../folder.with.dots/gone.py`.", ["folder.with.dots/gone.py"]),
+        ("See `.hidden/gone.py`.", [".hidden/gone.py"]),
         ("Run `python -m hooks.mcp.tools.registry`.", ["hooks.mcp.tools.registry"]),
         ("The step `scripts.gone.run()` ends", ["scripts.gone.run"]),
         ("`install.py`, `scripts/install.py`, `tools/channels.py` and `.github/checks/lint.py`", []),
@@ -213,9 +219,19 @@ def test_a_history_page_may_name_what_is_gone(page: str) -> None:
 
 
 @pytest.mark.feature("docs-name-existing-modules")
-def test_only_the_deleted_section_of_a_page_may_name_what_is_gone() -> None:
-    page = "# Page\n\n## Deleted groups\n\n### Old\n\n`scripts/old.py`\n\n## Groups\n\n`scripts/gone.py`\n"
-    assert name_faults({GUIDE: page}) == [f"{GUIDE} names scripts/gone.py, which does not exist"]
+@pytest.mark.parametrize(
+    ("ending", "gone"),
+    [
+        ("", []),
+        ("\n## Groups\n\n`scripts/gone.py`\n", ["scripts/gone.py"]),
+        ("\n### Nested\n\n`scripts/gone.py`\n", []),
+        ("\n# Another title\n\n`scripts/gone.py`\n", []),
+        ("\n## Groups\n\n`scripts/gone.py`\n\n## Deleted again\n\n`scripts/other.py`", ["scripts/gone.py"]),
+    ],
+)
+def test_only_the_deleted_section_of_a_page_may_name_what_is_gone(ending: str, gone: list[str]) -> None:
+    page = "# Page\n\n## Deleted groups\n\n### Old\n\n`scripts/old.py`\n" + ending
+    assert name_faults({GUIDE: page}) == [f"{GUIDE} names {name}, which does not exist" for name in gone]
 
 
 @pytest.mark.feature("docs-name-existing-modules")
@@ -236,3 +252,54 @@ def test_every_contributor_page_names_only_files_and_modules_that_exist() -> Non
     pages = {path.relative_to(ROOT).as_posix() for path in [*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md")]}
     assert {"CONTRIBUTING.md", "index.md", "docs/extending.md"} <= pages & tree.paths
     assert module_groups.name_faults(tree) == []
+
+
+@pytest.mark.feature("docs-name-existing-modules")
+@pytest.mark.parametrize("prefix", ["", "./", "../../"])
+def test_a_present_file_in_a_dotted_folder_is_not_reported(prefix: str) -> None:
+    assert name_faults({GUIDE: f"See `{prefix}folder.with.dots/kept.py`.", "folder.with.dots/kept.py": ""}) == []
+
+
+@pytest.mark.feature("docs-name-existing-modules")
+@pytest.mark.parametrize(
+    "text",
+    [
+        "a" * 200_000,
+        "a." * 100_000,
+        "folder.with.dots/" * 20_000 + "unterminated",
+        "../" * 20_000 + "a" * 200_000,
+    ],
+    ids=["long-name", "dotted-name", "many-folders", "relative-name"],
+)
+def test_a_long_unterminated_filename_is_checked_within_five_seconds(text: str) -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; from scripts.module_groups import Tree, absent_names; "
+            "assert not absent_names(sys.stdin.read(), Tree(frozenset(), lambda _: ''))",
+        ],
+        input=text,
+        text=True,
+        capture_output=True,
+        check=True,
+        timeout=5,
+        cwd=ROOT,
+    )
+
+
+@pytest.mark.feature("docs-name-existing-modules")
+def test_every_contributor_page_keeps_the_same_discovered_names() -> None:
+    old_files = re.compile(
+        r"(?<![\w./~<>{}$*+-])(?:\.\.?/)*((?:\.?[\w-][\w.+-]*/)*[\w-][\w.+-]*\.py)(?![\w/*+-])"
+    )
+    tree = module_groups.checkout(ROOT)
+    empty = module_groups.Tree(frozenset(), lambda _: "")
+    for path in sorted(tree.paths):
+        if module_groups.contributor_page(path):
+            page = tree.read(path)
+            text = module_groups.DELETED.sub("", page)
+            expected = set(old_files.findall(text)) | {
+                name for name in module_groups.NAMED_MODULE.findall(text) if not name.endswith(module_groups.SUFFIXES)
+            }
+            assert module_groups.absent_names(page, empty) == expected, path
