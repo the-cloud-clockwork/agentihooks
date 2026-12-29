@@ -22,9 +22,11 @@ def prepared_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> store.SQLi
 
 
 @pytest.mark.feature("ledger-hierarchy-read-before-lock")
-def test_hierarchy_reads_finish_before_the_writer_lock(prepared_repo: store.SQLiteLedgerRepository) -> None:
+def test_hierarchy_reads_finish_before_the_writer_lock(
+    prepared_repo: store.SQLiteLedgerRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
     statements: list[str] = []
-    prepared_repo.trace = statements.append
+    monkeypatch.setattr(prepared_repo, "trace", statements.append)
 
     assert run(prepared_repo, "task_update", item="tasks/t1", fields={"description": "Renamed"})[1] == []
 

@@ -632,7 +632,7 @@ class PostgresLedgerRepository(SQLiteLedgerRepository):
         slug: str,
         entry: Entry,
         state: dict[str, Any],
-        events: list[dict[str, Any]],
+        events: list[Any],
         prepared: hierarchy.Prepared | None = None,
     ) -> Entry:
         self.admit(connection, state)

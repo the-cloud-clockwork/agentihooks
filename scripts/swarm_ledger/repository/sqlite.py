@@ -925,7 +925,7 @@ class SQLiteLedgerRepository:
         slug: str,
         entry: Entry,
         state: dict[str, Any],
-        events: list[dict[str, Any]],
+        events: list[Any],
         prepared: hierarchy.Prepared | None = None,
     ) -> Entry:
         meta, previous = state["_meta"], entry.state["_meta"]
