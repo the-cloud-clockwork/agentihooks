@@ -55,7 +55,6 @@ class Pane:
         shell = {
             "HOME": str(self.folder),
             "PATH": os.environ["PATH"],
-            "SHELL": str(self.folder / "left"),
             "SEEN_FOLDER": str(self.folder / "seen"),
             **self.own,
         }
@@ -89,7 +88,13 @@ def _pane(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, own: Mapping[str, str
 
 
 def _start(tmp_path: Path, caller: Mapping[str, str], *extra: str) -> int:
-    env = {"HOME": str(tmp_path), "XDG_RUNTIME_DIR": str(tmp_path / "runtime"), "PATH": os.environ["PATH"], **caller}
+    env = {
+        "HOME": str(tmp_path),
+        "XDG_RUNTIME_DIR": str(tmp_path / "runtime"),
+        "PATH": os.environ["PATH"],
+        "SHELL": str(tmp_path / "left"),
+        **caller,
+    }
     place = ("--host", "herdr", "--pane", "w1:p2", "--dir", str(tmp_path), "--name", "seat", "--prompt", "seed")
     return init_agent.main([*place, "--start-timeout", "0.5", "--route-timeout", "0.5", *extra], env)
 
