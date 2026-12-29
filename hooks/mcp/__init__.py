@@ -92,7 +92,7 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
         on_duplicate="error",
         mask_error_details=True,
     )
-    from hooks.mcp import _lifespan
+    from scripts.mcp_serving import lifespan as _lifespan
 
     watch.tell_by_home(mcp)
     _lifespan.register(mcp)
