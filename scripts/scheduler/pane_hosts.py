@@ -53,7 +53,7 @@ def pod_targets(
     hive: dict[str, Any], pods: list[dict[str, Any]], services: list[dict[str, Any]], user: str, now_ms: int
 ) -> dict[str, str]:
     live = set(registry.live_members(hive, now_ms))
-    result = {}
+    result: dict[str, str] = {}
     for pod in pods:
         meta, spec, status = pod.get("metadata", {}), pod.get("spec", {}), pod.get("status", {})
         name = meta.get("name", "")

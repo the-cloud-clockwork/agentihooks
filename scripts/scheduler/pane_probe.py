@@ -173,13 +173,29 @@ def act(expected: dict[str, Any], action: str, environ: dict[str, str]) -> None:
         raise RuntimeError("the observed processes changed before action")
 
 
+def session_environ(environ: dict[str, str], session: str | None) -> dict[str, str]:
+    if session is None:
+        return environ
+    done = subprocess.run(
+        [herdr_host.binary() or "herdr", "--session", session, "status", "server"],
+        capture_output=True,
+        text=True,
+        timeout=8,
+        env=environ,
+    )
+    path = next((line.partition(":")[2].strip() for line in done.stdout.splitlines() if line.startswith("socket:")), "")
+    if done.returncode or not path:
+        raise RuntimeError("the saved herdr session could not be resolved")
+    return {**environ, "HERDR_SOCKET_PATH": path}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=("probe", "reopen", "close"))
-    parser.add_argument("--session", default="default")
+    parser.add_argument("--session")
     args = parser.parse_args(argv)
-    environ = {**os.environ, "HERDR_SESSION": args.session}
     try:
+        environ = session_environ(dict(os.environ), args.session)
         if args.command == "probe":
             print(json.dumps(snapshot(environ)))
         else:

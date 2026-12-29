@@ -88,6 +88,15 @@ def test_action_rechecks_identity_without_touching_a_reused_pane(monkeypatch: py
         pane_probe.act(expected, "reopen", {})
 
 
+def test_remote_probe_resolves_its_saved_session_socket(monkeypatch: pytest.MonkeyPatch) -> None:
+    done = Mock(returncode=0, stdout="status: running\nsocket: /remote/named/herdr.sock\n")
+    called = Mock(return_value=done)
+    monkeypatch.setattr(pane_probe.subprocess, "run", called)
+    environ = pane_probe.session_environ({"HERDR_SOCKET_PATH": "/local/operator.sock"}, "swarm")
+    assert environ["HERDR_SOCKET_PATH"] == "/remote/named/herdr.sock"
+    assert called.call_args.args[0][-4:] == ["--session", "swarm", "status", "server"]
+
+
 def test_session_readiness_uses_persisted_thread_path_and_closes_connection(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
