@@ -50,6 +50,7 @@ class Landing:
         git(self.root, "commit", "-qm", "shell edit")
 
     def judge(self) -> None:
+        ci_prepush.stamp_path(self.root).write_text(git(self.root, "rev-parse", "HEAD") + "\n")
         landing.judge(self.root, SLUG)
 
     def rows(self) -> list[dict[str, Any]]:
@@ -89,7 +90,6 @@ def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Landing:
     monkeypatch.setattr(storage, "read_ledger", lambda *args: {})
     monkeypatch.setattr(storage, "read_ids", lambda *args: ())
     monkeypatch.setattr(landing.blocker_window, "held_push", lambda *args: None)
-    monkeypatch.setattr(landing, "_check_shell_guards", lambda payload: None)
     work = Landing(root, folder)
     work.plan()
     return work
@@ -299,4 +299,29 @@ def test_a_typed_dev_push_of_traced_work_has_no_scope_finding(work: Landing) -> 
 def test_other_pushes_do_not_check_landing_scope(work: Landing, command: str) -> None:
     work.shell_edit("power/generator.txt")
     typed_push(work, command)
+    assert work.rows() == []
+
+
+@pytest.mark.feature("typed-push-landing-scope")
+@pytest.mark.parametrize("source_kind", ["branch", "sha"])
+def test_a_typed_dev_push_checks_its_source_instead_of_head(work: Landing, source_kind: str) -> None:
+    work.shell_edit("power/generator.txt")
+    source = git(work.root, "rev-parse", "HEAD")
+    git(work.root, "branch", "outside", source)
+    git(work.root, "checkout", "-qb", "inside", "origin/dev")
+    if source_kind == "branch":
+        source = "outside"
+    typed_push(work, f"git push origin {source}:dev")
+    rows = work.rows()
+    assert len(rows) == 1
+    assert (rows[0]["gate"], rows[0]["kind"]) == ("build-land", "observe")
+    assert "power/generator.txt" in rows[0]["reason"]
+
+
+@pytest.mark.feature("typed-push-landing-scope")
+def test_a_typed_dev_push_does_not_attribute_other_head_changes_to_its_source(work: Landing) -> None:
+    work.shell_edit("light/lamp.txt")
+    git(work.root, "branch", "traced", "HEAD")
+    work.shell_edit("power/generator.txt")
+    typed_push(work, "git push origin traced:dev")
     assert work.rows() == []

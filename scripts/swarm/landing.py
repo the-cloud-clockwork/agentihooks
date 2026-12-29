@@ -341,6 +341,6 @@ def judge(root: Path, slug: str) -> None:
         raise SwarmError(str(blocked)) from blocked
     reason = io.StringIO()
     with redirect_stderr(reason):
-        refused = gate_entry.main(["build-land", "quiet", "one-push"], stdin=io.StringIO(json.dumps(payload)))
+        refused = gate_entry.main(["quiet", "one-push"], stdin=io.StringIO(json.dumps(payload)))
     if refused:
         raise SwarmError(reason.getvalue().strip())

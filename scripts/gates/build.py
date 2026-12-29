@@ -172,11 +172,11 @@ def refusal(who, outside, areas, plan):
     )
 
 
-def committed_paths(directory: Path) -> list[tuple[str, str]]:
+def committed_paths(directory: Path, revision: str = "HEAD") -> list[tuple[str, str]]:
     root = git_root(directory)
     if root is None:
         raise RuntimeError("cannot compare landing with origin/dev outside a Git repository")
-    result = _git(root, "diff", "--name-only", "--no-renames", "-z", "origin/dev...HEAD", "--")
+    result = _git(root, "diff", "--name-only", "--no-renames", "-z", f"origin/dev...{revision}", "--")
     if result.returncode:
         raise RuntimeError("cannot compare landing with origin/dev; the committed diff could not be read")
     repo = naming.repo_name(root)

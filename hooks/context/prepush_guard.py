@@ -149,23 +149,28 @@ def _unpassed(pushes: Iterator[tuple[Path, list[str]]], seen: list[tuple[Path, l
     return None
 
 
-def _check_landings(pushes: list[tuple[Path, list[str]]], payload: dict) -> None:
+def _check_landings(pushes: list[tuple[Path, list[str]]], payload: dict) -> str | None:
     from scripts.ci_prepush import fresh_checks_proof, lands, passed
     from scripts.gates.base import Call
     from scripts.gates.build_landing import BuildLandingGate
     from scripts.gates.entry import refused
 
     for root, args in pushes:
-        if not passed(root) or "dev" not in _branches(root, args)[1]:
+        if not passed(root):
+            continue
+        revisions = [source for source, branch in _refspecs(root, args)[1] if branch == "dev"]
+        if not revisions:
             continue
         call = Call.from_payload({**payload, "tool_name": "Bash", "cwd": str(root)})
-        if reason := refused(BuildLandingGate(), call, os.environ):
-            raise BlockAction(reason)
+        for revision in dict.fromkeys(revisions):
+            if reason := refused(BuildLandingGate(revision=revision), call, os.environ):
+                return reason
         if not lands(root):
             fresh_checks_proof.keep(root, "", "typed push", "GitHub was not asked")
+    return None
 
 
-def _branches(root: Path, args: list[str]) -> tuple[str, list[str]]:
+def _refspecs(root: Path, args: list[str]) -> tuple[str, list[tuple[str, str]]]:
     words, rest = [], iter(args)
     for arg in rest:
         if arg in _VALUE_OPTIONS:
@@ -183,14 +188,20 @@ def _branches(root: Path, args: list[str]) -> tuple[str, list[str]]:
         ).stdout.strip()
         remote, _, branch = pushed.partition("/")
         if branch:
-            return remote, [branch]
-    branches = []
+            return remote, [("HEAD", branch)]
+    refs = []
     for spec in words[1:] or ["HEAD"]:
         if _unspaced(spec):
             continue
-        branch = spec.removeprefix("+").split(":")[-1].removeprefix("refs/heads/")
-        branches.append(current if branch == "HEAD" else branch)
-    return (words[0] if words else "origin"), branches
+        source, separator, target = spec.removeprefix("+").partition(":")
+        branch = (target if separator else source).removeprefix("refs/heads/")
+        refs.append((source, current if branch == "HEAD" else branch))
+    return (words[0] if words else "origin"), refs
+
+
+def _branches(root: Path, args: list[str]) -> tuple[str, list[str]]:
+    remote, refs = _refspecs(root, args)
+    return remote, [branch for _, branch in refs]
 
 
 def _last_push(root: Path, remote: str, branch: str) -> float | None:
@@ -236,7 +247,7 @@ def check_prepush(payload: dict) -> None:
         root = _unpassed(_pushes(payload), pushes)
         refused = None if root else _crowded(pushes, time.time())
         if not root and not refused:
-            _check_landings(pushes, payload)
+            refused = _check_landings(pushes, payload)
     except BlockAction:
         raise
     except Exception as exc:

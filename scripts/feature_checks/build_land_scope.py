@@ -20,8 +20,11 @@ def _git(root: Path, *words: str) -> None:
 
 
 def _commit(root: Path, message: str) -> None:
+    from scripts.ci_prepush import stamp_path
+
     _git(root, "add", "--", "inside.txt", "outside.txt")
     _git(root, "-c", "commit.gpgsign=false", "commit", "-qm", message)
+    stamp_path(root).write_text(_git(root, "rev-parse", "HEAD") + "\n")
 
 
 def _plan(folder: Path) -> None:
@@ -39,11 +42,14 @@ def _plan(folder: Path) -> None:
 
 
 def _probe(root: Path, folder: Path, home: Path) -> bool:
+    from hooks.context.prepush_guard import check_prepush
+
     environ = {
         "AGENTIHOOKS_AGENT_NAME": naming.build("engineer", "a1b2c3", 1),
         "AGENTIHOOKS_SWARM": SLUG,
         "AGENTIHOOKS_SWARM_TASK": TASK,
         "AGENTIHOOKS_GATE_BUILD": "enforce",
+        "AGENTIHOOKS_GATE_BUILD_LAND": "observe",
         "AGENTIHOOKS_GATE_QUIET": "off",
         "AGENTIHOOKS_GATE_ONE_PUSH": "off",
     }
@@ -58,13 +64,15 @@ def _probe(root: Path, folder: Path, home: Path) -> bool:
         ("scripts.swarm_ledger.storage.read_ids", ()),
         ("scripts.gates.modes.swarm_gates", None),
         ("scripts.gates.lift._shared", None),
+        ("scripts.gates.log.swarm_home", home),
         ("scripts.gates.build_landing.connect", SimpleNamespace(redis=None)),
         ("scripts.swarm.landing.blocker_window.held_push", None),
-        ("scripts.swarm.landing._check_shell_guards", None),
     )
     with ExitStack() as stack:
         for target, answer in boundaries:
             stack.enter_context(patch(target, return_value=answer))
+        stack.enter_context(patch.dict(os.environ, environ))
+        stack.enter_context(patch("scripts.swarm.landing._check_shell_guards", side_effect=check_prepush))
         stack.enter_context(patch("scripts.swarm.landing.gate_entry.main", side_effect=judge))
         (root / "outside.txt").write_text("changed\n")
         _commit(root, "outside edit")
