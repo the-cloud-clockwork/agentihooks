@@ -136,6 +136,50 @@ def test_layer_then_id_order_and_last_override(tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("doctrine-compiler-core")
+@pytest.mark.parametrize("kind", ["kernel", "sections", "rules", "templates"])
+def test_merged_loader_preserves_winning_layer_order(tmp_path: Path, kind: str) -> None:
+    import yaml
+
+    from hooks.doctrine import layers, loader
+
+    selected = []
+    for name, identifiers in (("first", ("z", "shared")), ("last", ("a", "shared"))):
+        root = tmp_path / name
+        root.mkdir()
+        entries = {}
+        for identifier in identifiers:
+            text = f"{name}:{identifier}"
+            entries[identifier] = {
+                "kernel": {"text": text},
+                "sections": {"level": "role", "digest": text},
+                "rules": {
+                    "level": "trigger",
+                    "digest": text,
+                    "triggers": {"tools": ["bash.python"], "paths": ["**/*.py"]},
+                },
+                "templates": {"path": f"{identifier}.md"},
+            }[kind]
+            (root / f"{identifier}.md").write_text(text)
+        (root / "doctrine.yaml").write_text(yaml.safe_dump({"version": 1, kind: entries}))
+        selected.append(layers.Layer(name, root))
+    merged = loader.load(selected)
+    compiled = _compile()(merged, [("engineer", "Role")], "claude")
+    if kind in ("kernel", "sections"):
+        text = compiled.kernel if kind == "kernel" else compiled.role
+        assert "first:shared" not in text
+        assert text.index("first:z") < text.index("last:a") < text.index("last:shared")
+    elif kind == "rules":
+        assert list(compiled.path_rules) == ["z", "a", "shared"]
+        assert list(compiled.triggers) == ["z", "a", "shared"]
+    else:
+        assert list(compiled.instructions_files) == ["z", "a", "shared"]
+        assert compiled.instructions_files["shared"] == "last:shared"
+    if kind in ("sections", "rules"):
+        assert compiled.index.index("z —") < compiled.index.index("a —") < compiled.index.index("shared —")
+    assert compiled == _compile()(loader.load(selected), [("engineer", "Role")], "claude")
+
+
+@pytest.mark.feature("doctrine-compiler-core")
 @pytest.mark.parametrize("kind", ["kernel", "role", "index"])
 def test_oversize_complete_inputs_are_rejected(tmp_path: Path, kind: str) -> None:
     doctrine = Doctrine()
@@ -204,9 +248,9 @@ def test_disclosure_process_environment_overrides_dotenv(tmp_path: Path, monkeyp
 @pytest.mark.feature("doctrine-compiler-core")
 def test_installer_resolver_respects_profile_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks import config
-    from scripts import install
+    from scripts.profiles import native
 
-    resolve = getattr(install, "_resolve_disclosure")
+    resolve = getattr(native, "_resolve_disclosure")
     monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", False, raising=False)
     assert resolve() is False
     (tmp_path / "profile.yml").write_text("disclosure: on\n")
@@ -214,3 +258,57 @@ def test_installer_resolver_respects_profile_override(tmp_path: Path, monkeypatc
     (tmp_path / "profile.yml").write_text("disclosure: off\n")
     monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", True)
     assert resolve([("engineer", tmp_path)]) is False
+
+
+@pytest.mark.feature("doctrine-compiler-core")
+def test_installer_resolver_chain_and_invalid_metadata(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks import config
+    from hooks.doctrine.schema import DoctrineError
+    from scripts.profiles import native
+
+    resolve = getattr(native, "_resolve_disclosure")
+    monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", True)
+    first, last = tmp_path / "first", tmp_path / "last"
+    first.mkdir()
+    last.mkdir()
+    dirs = [("first", first), ("last", last)]
+    assert resolve(dirs) is True
+    (first / "profile.yml").write_text("disclosure: off\n")
+    assert resolve(dirs) is False
+    (last / "profile.yml").write_text("disclosure: on\n")
+    assert resolve(dirs) is True
+    (last / "profile.yml").write_text("disclosure: sometimes\n")
+    with pytest.raises(DoctrineError, match="disclosure"):
+        resolve(dirs)
+
+
+@pytest.mark.feature("doctrine-compiler-core")
+@pytest.mark.parametrize("harness", ["claude", "codex"])
+def test_real_package_doctrine_contract(harness: str) -> None:
+    from hooks.doctrine import layers, loader
+
+    package = Path(__file__).resolve().parents[2] / "profiles" / "package"
+    doctrine = loader.load([layers.Layer("package", package)])
+    compiled = _compile()(doctrine, [("engineer", "Role")], harness)
+    assert compiled == _compile()(doctrine, [("engineer", "Role")], harness)
+    assert budget.measure("kernel", compiled.kernel) is None
+    assert budget.measure("role", compiled.role) is None
+    assert len(compiled.index) <= 2500
+    assert all(f"{identifier} —" in compiled.index for identifier in doctrine.sections)
+    assert "<!-- manifesto:" not in compiled.kernel
+    for trigger in compiled.triggers.values():
+        assert all(tool_matcher.parse(token) for token in trigger.tools)
+
+
+@pytest.mark.feature("doctrine-compiler-core")
+def test_real_master_refusal_names_source_and_size() -> None:
+    from hooks.doctrine import layers, loader
+    from hooks.doctrine.schema import DoctrineError
+
+    package = Path(__file__).resolve().parents[2] / "profiles" / "package"
+    source = package / "roles" / "master" / "CLAUDE.md"
+    text = source.read_bytes().decode()
+    violation = budget.measure("role", text)
+    assert violation is not None
+    with pytest.raises(DoctrineError, match=f"master.*{violation.actual}"):
+        _compile()(loader.load([layers.Layer("package", package)]), [("master", source)], "claude")
