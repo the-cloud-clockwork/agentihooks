@@ -1,5 +1,7 @@
 import hashlib
 import json
+import os
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import cast
@@ -13,7 +15,7 @@ from scripts.feature_checks import login_renewed
 from scripts.feature_checks import master_login_one_store as one_store
 from scripts.hive import master_login_recovery, scope
 from scripts.inbox import store as inbox_store
-from scripts.routing import login_clock, login_schedule, native_login
+from scripts.routing import claude_ai, login_clock, login_schedule, native_login
 from tests.renewing_machine import renewing_machine  # noqa: F401
 
 ACCOUNT = {"emailAddress": "master@example.com"}
@@ -1379,3 +1381,111 @@ def test_the_live_check_fails_a_slot_that_holds_the_renewal_key_of_a_stored_logi
     assert one_store.fault(_record(NEW, renewer="workstation"), NEW, 0.0) == one_store.KEY_HELD
     assert one_store.fault(_record(NEW, renewer="workstation"), SHORT, 0.0) == ""
     assert one_store.fault({}, NEW, 0.0) == ""
+
+
+def _launch(monkeypatch: pytest.MonkeyPatch, renewed: dict[str, object] | None) -> list[dict[str, object]]:
+    """A launch check on slot 1 that the service answers only on the renewed login, beside Claude Code as the keeper
+    starts it. Returns each login the keeper's Claude Code was started on."""
+    sent: list[dict[str, object]] = []
+
+    def rejected(environ: Mapping[str, str], account: str) -> bool:
+        folder = Path(environ[login.SELECTORS[1]])
+        if folder != _own():
+            return _held(folder) != KEYLESS
+        sent.append(_held(folder))
+        if renewed is not None:
+            (folder / login.CREDENTIALS).write_text(json.dumps({login.GRANT: renewed}))
+        return False
+
+    monkeypatch.setattr(native_login, "rejected", rejected)
+    monkeypatch.setattr(native_login, "check", lambda environ, account: dict(native_login.PROOF))
+    monkeypatch.setattr(claude_ai, "session", lambda environ, target, found: {login.SELECTORS[1]: str(target)})
+    return sent
+
+
+@pytest.mark.feature("master-login-key-in-keeper-folder")
+def test_a_launch_on_a_stored_login_nobody_renewed_in_time_lets_one_keeper_pass_renew_it_and_goes_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    target = _slot(SHORT)
+    sent = _launch(monkeypatch, RENEWED)
+    assert login.checked(target, {}, "masteratexample_com") is True
+    assert sent == [NEW]
+    assert store.grant() == RENEWED
+    assert _held(target) == KEYLESS
+    assert not (_own() / login.CREDENTIALS).exists()
+
+
+@pytest.mark.feature("master-login-key-in-keeper-folder")
+def test_a_launch_takes_the_outcome_of_a_renewal_another_pass_has_under_way_and_sends_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    under_way = f"{int(time.time())}:{os.getpid() + 1}:0a0b0c0d"
+    store = Store(monkeypatch, {**_record(NEW, renewer="workstation"), "asked": under_way})
+    target = _slot(SHORT)
+    sent = _launch(monkeypatch, RENEWED)
+    waits: list[float] = []
+
+    def the_other_pass_publishes(seconds: float) -> None:
+        waits.append(seconds)
+        store.record = _record(RENEWED, renewer="workstation")
+
+    monkeypatch.setattr(login.time, "sleep", the_other_pass_publishes)
+    assert login.checked(target, {}, "masteratexample_com") is True
+    assert sent == []
+    assert len(waits) == 1
+    assert _held(target) == KEYLESS
+
+
+@pytest.mark.feature("master-login-key-in-keeper-folder")
+def test_a_launch_waits_for_no_renewal_of_a_login_whose_key_was_refused_or_whose_request_was_its_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    marked = hashlib.sha256(b"new-access").hexdigest()[:12]
+    store = Store(monkeypatch, {**_record(NEW, renewer="workstation"), "refused": marked})
+    target = _slot(SHORT)
+    sent = _launch(monkeypatch, None)
+    waits: list[float] = []
+    monkeypatch.setattr(login.time, "sleep", waits.append)
+    assert login.checked(target, {}, "masteratexample_com") is False
+    assert sent == []
+    store.record = _record(NEW, renewer="workstation")
+    assert login.checked(target, {}, "masteratexample_com") is False
+    assert sent == [NEW]
+    assert waits == []
+    assert _held(target) == SHORT
+
+
+@pytest.mark.feature("master-login-key-in-keeper-folder")
+def test_a_fault_of_the_keeper_pass_is_named_and_stops_no_launch(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    Store(monkeypatch, _record(NEW, renewer="workstation"))
+    target = _slot(SHORT)
+    _launch(monkeypatch, RENEWED)
+    answers = native_login.rejected
+
+    def no_room(environ: Mapping[str, str], account: str) -> bool:
+        if Path(environ[login.SELECTORS[1]]) == _own():
+            raise OSError("no room")
+        return answers(environ, account)
+
+    monkeypatch.setattr(native_login, "rejected", no_room)
+    assert login.checked(target, {}, "masteratexample_com") is False
+    assert "master login slot 1 was not tended: no room" in capsys.readouterr().err
+    assert _held(target) == SHORT
+
+
+@pytest.mark.feature("master-login-key-in-keeper-folder")
+@pytest.mark.parametrize("told", POD, ids=["hive service", "session"])
+def test_a_launch_in_a_cluster_pod_sends_no_key_for_a_stored_login_that_ended(
+    monkeypatch: pytest.MonkeyPatch, told: tuple[str, str]
+) -> None:
+    monkeypatch.setenv(*told)
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    target = _slot(SHORT)
+    sent = _launch(monkeypatch, RENEWED)
+    assert login.checked(target, {}, "masteratexample_com") is False
+    assert sent == []
+    assert (store.claims, store.leases) == (0, 0)
