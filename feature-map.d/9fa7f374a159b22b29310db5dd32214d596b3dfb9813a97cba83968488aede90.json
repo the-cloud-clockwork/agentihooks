@@ -1,6 +1,6 @@
 {
   "id": "landing-proof",
-  "origin": "feature",
+  "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-landing-proof-in-one-run",
   "behaviour": "A single landing proof runs the existing type and static checks beside a curated regression selection, and accepts only their complete successful aggregate.",
   "seam": "Proofs dispatch and focused tests carrier",
