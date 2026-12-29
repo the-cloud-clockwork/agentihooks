@@ -26,7 +26,10 @@ class TestPackageContent:
         assert not text.startswith("---\nroles:")
         assert "Copilot" not in text
 
-@pytest.mark.parametrize("name, filename", [("ci", "CI-MANIFESTO.md"), ("dev", "DEVELOPMENT-MANIFESTO.md"), ("fastmcp", "FASTMCP-MANIFESTO.md")])
+    @pytest.mark.parametrize(
+        "name, filename",
+        [("ci", "CI-MANIFESTO.md"), ("dev", "DEVELOPMENT-MANIFESTO.md"), ("fastmcp", "FASTMCP-MANIFESTO.md")],
+    )
     @pytest.mark.feature("package-fastmcp-doctrine")
     def test_package_owned_documents_resolve(self, name: str, filename: str) -> None:
         layers = importlib.import_module("hooks.doctrine.layers")
@@ -34,7 +37,7 @@ class TestPackageContent:
         doctrine = loader.load([layers.Layer("package", PACKAGE)])
         document = doctrine.documents[name]
         assert document.path == PACKAGE / "manifestos" / filename
-        assert document.path.is_file()
+        assert document.path is not None and document.path.is_file()
         assert not document.roles
 
     @pytest.mark.parametrize("number", NUMBERS)
