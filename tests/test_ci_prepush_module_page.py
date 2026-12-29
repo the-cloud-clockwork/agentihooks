@@ -149,6 +149,43 @@ def test_the_step_runs_only_for_a_push_that_adds_or_removes_a_module_of_the_page
     assert STEP in dict(ci_prepush.plan(paged, "base", tmp_path / "gone"))
 
 
+@pytest.mark.feature("docs-name-existing-modules")
+def test_a_push_that_removes_a_file_a_page_still_names_is_refused_by_page_and_name(
+    paged: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _commit(paged, {"docs/guide.md": "`scripts/tool.py`, `scripts/lost.py`\n", "scripts/tool.py": "T = 1\n"}, "guide")
+    _git(paged, "branch", "-f", "base")
+    _git(paged, "rm", "-q", "scripts/tool.py")
+    _git(paged, "commit", "-q", "-m", "gone")
+
+    assert _grade(paged, tmp_path / "grade", monkeypatch) == 1
+
+    assert capsys.readouterr().out.endswith(
+        "module groups page: 1 new faults\n"
+        "::error::docs/guide.md names scripts/tool.py, which does not exist; correct the page, or list a sample name or "
+        "a name of another repository in tests/DOCS_ABSENT_NAMES.json\n"
+    )
+
+
+@pytest.mark.feature("docs-name-existing-modules")
+def test_a_push_that_changes_a_page_is_refused_until_its_sample_name_is_listed(
+    paged: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _commit(paged, {"docs/guide.md": "`scripts/sample.py`\n"}, "guide")
+    assert _grade(paged, tmp_path / "grade", monkeypatch) == 1
+    assert "::error::docs/guide.md names scripts/sample.py, which does not exist; " in capsys.readouterr().out
+
+    _commit(paged, {"tests/DOCS_ABSENT_NAMES.json": '{"docs/guide.md": ["scripts/sample.py"]}\n'}, "list")
+    assert STEP in dict(ci_prepush.plan(paged, "base", tmp_path / "plan"))
+    assert _grade(paged, tmp_path / "again", monkeypatch) == 0
+
+
+@pytest.mark.feature("docs-name-existing-modules")
+def test_a_history_page_starts_no_step(paged: Path, tmp_path: Path) -> None:
+    _commit(paged, {"docs/research/rate.md": "`scripts/gone.py`\n", "changelog.d/b.md": "`scripts/gone.py`\n"}, "past")
+    assert STEP not in dict(ci_prepush.plan(paged, "base", tmp_path / "grade"))
+
+
 @pytest.mark.feature("prepush-module-page")
 @pytest.mark.parametrize("missing", [CHECK, PAGE])
 def test_the_step_is_left_out_of_a_repository_without_the_check_or_the_page(
