@@ -1,0 +1,30 @@
+rules:
+  - id: feature-seat-priority-one-order
+    languages: [python]
+    severity: ERROR
+    message: The operator ordered one class order on 29 December 2026; ask seat_priority.decide before granting a place.
+    paths:
+      include:
+        - /scripts/hive/admission.py
+        - /scripts/hive/account_slots.py
+        - /scripts/hive/launch.py
+        - /scripts/hub/admission.py
+        - /scripts/swarm/local_slots.py
+        - /scripts/routing/reservation.py
+        - seat-priority-one-order.test.py
+    patterns:
+      - pattern-either:
+          - pattern: $COMMANDS.zadd(...)
+          - pattern: $HOLDERS[$EXECUTION] = $ROW
+          - pattern: self.store(...)
+          - pattern: $PIPE.hset(...)
+          - pattern: self.store.start_execution(...)
+      - pattern-inside: |
+          def $FUNC(...):
+              ...
+      - metavariable-regex:
+          metavariable: $FUNC
+          regex: ^(body|reserve|claim|claim_successor|admit|_taken)$
+      - pattern-not-inside: |
+          $DECISION = seat_priority.decide(...)
+          ...

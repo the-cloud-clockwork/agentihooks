@@ -207,3 +207,38 @@ def tell(redis: Any, request: Request, decision: Decision) -> None:
             f"master@{request.slug}",
             f"The {request.lane} seat {request.name} has been empty for two minutes: {decision.reason}",
         )
+
+
+def hive_resource(redis: Any, request: Request, now_ms: int) -> Resource:
+    from scripts.hive import admission, headroom, registry, reports
+    from scripts.swarm import agent_lists, readiness
+    from scripts.swarm.store import RedisStore
+
+    store = RedisStore(redis)
+    hive = request.hive or readiness.ROOT
+    registered = registry.show(redis, hive) or {}
+    cap = registered.get("max_agents")
+    listed = agent_lists.everywhere(store.slugs(), store.execution_registry.agents)
+    members = {
+        f"{slug}/{agent.name}"
+        for slug, agents in listed.rows.items()
+        for agent in agents
+        if (agent.hive or readiness.ROOT) == hive and agent.state not in ("finished", "ended")
+    }
+    pending = set(redis.zrangebyscore(admission.key(hive), now_ms, "+inf"))
+    pending = {
+        name for name in pending if not any(name == member or name.startswith(member + "/") for member in members)
+    }
+    reading = headroom.read(redis, hive, now_ms)
+    used = len(members) + len(pending) + agent_lists.unlisted(redis, hive, listed, cap or 0)
+    if hive == readiness.ROOT:
+        used = max(used, reports.sessions_on(store, hive, reading) + len(pending))
+    if cap is None:
+        cap = used + admission.room(reading).room
+    own = sum(
+        name == f"{request.slug}/{identity}" or name.startswith(f"{request.slug}/{identity}/")
+        for name in members | pending
+        for identity in (request.name, request.predecessor)
+        if identity
+    )
+    return Resource(f"hive:{hive}", used, cap, min(1, own))

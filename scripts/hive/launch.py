@@ -460,11 +460,29 @@ class HiveLaunch:
     def _record_wait(
         self, lane: str, task: dict[str, Any], selected: Selection | placement.Wait
     ) -> Selection | placement.Wait:
-        reason = selected.reason if isinstance(selected, placement.Wait) else ""
         from scripts.swarm.commands import hive_id
 
+        reason = selected.reason if isinstance(selected, placement.Wait) else ""
         machine = hive_id() if task.get("workstation") else ""
-        placement_waits.observe(self.store, self.slug, lane, task["id"], reason, lease.now_ms(self.store), machine)
+        now = lease.now_ms(self.store)
+        placement_waits.observe(self.store, self.slug, lane, task["id"], reason, now, machine)
+        if reason and seat_priority.rank(lane) <= 1:
+            targets = [hive for hive in self.hives() if placement.hosts(lane, hive)]
+            targets, _ = _pinned(targets, task, lane)
+            resources = {f"seat:{self.slug}:{task['id']}"}
+            if any(word in reason.lower() for word in ("room", "slot", "account", "quota", "cap", "full")):
+                resources.update(f"hive:{hive['id']}" for hive in targets)
+                resources.update(
+                    f"account:{slot['harness']}:{slot['account']}" for hive in targets for slot in hive.get("slots", [])
+                )
+            ordered = seat_priority.Request(
+                self.slug, task["id"], lane, hive=machine or task.get("hive", ""), required_hive=task.get("hive", "")
+            )
+            for resource in sorted(resources):
+                decision = seat_priority.decide(
+                    self.store.redis, ordered, seat_priority.Resource(resource, 1, 0, detail=reason), now_ms=now
+                )
+                seat_priority.tell(self.store.redis, ordered, decision)
         return selected
 
     def select(self, config: SwarmConfig, lane: str, task: dict) -> Selection | placement.Wait:
@@ -1055,6 +1073,21 @@ class HiveLaunch:
     def admit(self, request: SpawnRequest, selected: Selection) -> AgentRecord:
         from scripts.swarm_v2.runtime import codex
 
+        ordered = seat_priority.Request(
+            self.slug,
+            request.name,
+            request.lane,
+            selected.profile.profile,
+            selected.hive,
+            required_hive=request.task.get("hive", ""),
+        )
+        now = lease.now_ms(self.store)
+        decision = seat_priority.decide(
+            self.store.redis, ordered, seat_priority.hive_resource(self.store.redis, ordered, now), now_ms=now
+        )
+        if not decision.allowed:
+            seat_priority.tell(self.store.redis, ordered, decision)
+            raise SwarmError(decision.reason)
         raw = self.store.redis.hget(self.store.key(self.slug, "agents"), request.name)
         started_at = json.loads(raw)["started_at"] if raw else lease.now_ms(self.store)
         agent = AgentRecord(
