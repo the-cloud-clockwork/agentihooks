@@ -1751,6 +1751,56 @@ def test_two_tests_failing_in_the_same_shards_each_get_one_fixer(store):
     assert all("sonar" in fields["description"] for _, fields, _ in ledger.added)
 
 
+def test_original_model_keeps_one_fixer_per_job_when_tests_share_causes(store: RedisStore) -> None:
+    ledger = Ledger()
+    refresh(
+        store,
+        ledger,
+        recorded_test_failure(
+            900,
+            [("3.12", 1), ("3.12", 2)],
+            tests=("tests/test_api.py::test_first", "tests/test_api.py::test_second"),
+            missing=False,
+        ),
+    )
+    assert len(ledger.added) == 2
+    for job in ("unit (3.12, 1)", "unit (3.12, 2)"):
+        owners = [fields for _, fields, _ in ledger.added if f"in the job {job} at commit" in fields["description"]]
+        assert len(owners) == 1
+        assert "tests/test_api.py::test_first" in owners[0]["description"]
+        assert "tests/test_api.py::test_second" in owners[0]["description"]
+    assert len(ledger.raised) == 1
+
+
+def test_original_model_keeps_infrastructure_jobs_as_fixer_owners(store: RedisStore) -> None:
+    ledger = Ledger()
+    refresh(
+        store,
+        ledger,
+        outage_run(
+            [(f"unit (3.12, {shard})", [], ["The runner has lost communication with the server."]) for shard in (1, 2)]
+        ),
+    )
+    assert len(ledger.added) == 2
+    assert len(ledger.raised) == 1
+
+
+def test_original_model_keeps_one_fixer_for_several_tests_in_one_job(store: RedisStore) -> None:
+    ledger = Ledger()
+    refresh(
+        store,
+        ledger,
+        recorded_test_failure(
+            900,
+            [("3.12", 1)],
+            tests=("tests/test_api.py::test_first", "tests/test_api.py::test_second"),
+            missing=False,
+        ),
+    )
+    assert len(ledger.added) == 1
+    assert "in the job unit (3.12, 1) at commit" in ledger.added[0][1]["description"]
+
+
 @pytest.mark.parametrize(
     "messages",
     [
