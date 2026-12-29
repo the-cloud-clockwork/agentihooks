@@ -20,9 +20,8 @@ DELETED_TEXT = (
     "Delivery requirements:",
     "LEDGER DECISION",
     "CI MANIFESTO",
-    "RULES IMPORTANT!!",
-    "a rule body of the project",
 )
+PROJECT_BANNER = ("RULES IMPORTANT!!", "a rule body of the project")
 DELETED_MODULES = (
     "hooks.tool_memory",
     "hooks.context.seat_notes",
@@ -124,6 +123,8 @@ def test_a_start_and_twenty_tool_calls_carry_no_text_of_a_deleted_module(
     told = capsys.readouterr().out + "\n".join(text for _, text in emitter.drain_blocks())
     assert "session_id is `no-deleted-text`" in told, "the kept start text is missing, so this run proves nothing"
     assert [text for text in DELETED_TEXT if text in told] == []
+    starts = 0 if target == "claude" else 2
+    assert [told.count(text) for text in PROJECT_BANNER] == [starts, starts]
 
 
 @pytest.mark.feature("hook-modules-marked")
