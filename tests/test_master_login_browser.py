@@ -638,7 +638,7 @@ def _link_in_an_argument(run: Callable[..., str | None]) -> Callable[..., str | 
     [
         ("", None),
         ("_decide", _always_success),
-        ("_browser", lambda account: None),
+        ("_browser", lambda account, environ=None: None),
         ("_run", _link_in_an_argument(browser._run)),
         ("tempfile", SimpleNamespace(TemporaryDirectory=lambda **_: nullcontext(tempfile.mkdtemp()))),
     ],
