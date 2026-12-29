@@ -130,6 +130,8 @@ def label(number: int) -> str:
 def command(options: argparse.Namespace, environ: Mapping[str, str], deps: cli.Deps) -> int | None:
     from scripts import claude_login as cli
 
+    if options.browser_server:
+        environ = {**environ, profiles.BROWSER_SERVER: options.browser_server}
     if options.browser_map or options.set_browser:
         return mapping(options.slot, options.chrome_profile, environ, options.set_browser)
     if options.list:

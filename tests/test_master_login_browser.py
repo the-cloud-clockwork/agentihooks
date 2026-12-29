@@ -584,9 +584,33 @@ def test_the_session_holds_one_browser_and_only_its_tools(environ: Environ, page
 def test_a_browser_without_the_mapped_tab_clicks_nothing(environ: Environ, page: Imitate) -> None:
     shown = page(AUTHORIZE.format(EMAIL))
     assert (
-        browser.authorize(shown.link, ACCOUNT, {**environ, "STAND_IN": "missing tab"}) is Outcome.BROWSER_NOT_REACHABLE
+        browser.authorize(shown.link, ACCOUNT, {**environ, "STAND_IN": "missing tab"})
+        is browser.Outcome.BROWSER_NOT_REACHABLE
     )
     assert shown.clicks == []
+
+
+@pytest.mark.feature("login-slot-chrome-profile")
+def test_selecting_a_profile_records_its_browser_server_without_the_old_table(
+    environ: Environ, page: Imitate, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import claude_login
+    from scripts import master_claude_login as login
+    from scripts import master_login_profiles as profiles
+
+    monkeypatch.setattr(login, "logins", lambda: {1: ACCOUNT})
+    assert (
+        claude_login.main(
+            ["--master", "--slot", "1", "--set-browser", "--chrome-profile", "Default", "--browser-server", "another"],
+            environ=environ,
+        )
+        == 0
+    )
+    assert profiles.rows()["1"]["server"] == "another"
+    shown = page(AUTHORIZE.format(EMAIL))
+    assert browser.authorize(shown.link, ACCOUNT, environ) is browser.Outcome.SUCCESS
+    args = shown.session()["args"]
+    assert list(json.loads(args[args.index("--mcp-config") + 1])["mcpServers"]) == ["another"]
 
 
 @pytest.mark.feature("master-login-browser-click")

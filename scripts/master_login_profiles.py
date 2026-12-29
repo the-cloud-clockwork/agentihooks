@@ -26,6 +26,7 @@ WINDOWS_CHROME = (
 )
 MAC_CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 SLOT = "AGENTIHOOKS_BROWSER_SLOT"
+BROWSER_SERVER = "AGENTIHOOKS_LOGIN_BROWSER_SERVER"
 MAP = "login-slot-browsers.json"
 
 
@@ -165,13 +166,24 @@ def select(number: int, account: str, environ: Mapping[str, str], directory: str
     raise _refused(number, account or "new account")
 
 
-def _server(email: str) -> dict[str, str]:
+def _server(email: str, environ: Mapping[str, str]) -> dict[str, str]:
     state = cast("dict[str, Any]", cast("Any", profile_chain).read_state())
+    wanted = environ.get(BROWSER_SERVER)
     for _, root in profile_chain.bundle_roots(state):
-        for path in sorted(root.glob("profiles/*/login-browsers.json")):
-            for account, server in _read(path).items():
-                if isinstance(server, str) and account_name(account) == account_name(email):
-                    return {"server_profile": str(path.parent), "server": server}
+        if wanted:
+            for path in sorted(root.glob("profiles/*/.claude/.mcp.json")):
+                entries = _read(path).get("mcpServers", {})
+                if isinstance(entries, dict) and wanted in cast("dict[str, Any]", entries):
+                    return {"server_profile": str(path.parent.parent), "server": wanted}
+        else:
+            for path in sorted(root.glob("profiles/*/login-browsers.json")):
+                for account, server in _read(path).items():
+                    if isinstance(server, str) and account_name(account) == account_name(email):
+                        return {"server_profile": str(path.parent), "server": server}
+    if wanted:
+        raise ProfileRefused(
+            f"{email}: browser server {wanted} is not registered here; choose an installed browser server"
+        )
     return {}
 
 
@@ -202,7 +214,11 @@ def completed(number: int, profile: Profile | None, account: str, environ: Mappi
             "directory": profile.directory,
             "name": profile.name,
             "user_data": str(profile.user_data),
-            **(server or _server(profile.email)),
+            **(
+                _server(profile.email, environ)
+                if environ.get(BROWSER_SERVER)
+                else (server or _server(profile.email, environ))
+            ),
         }
         descriptor, name = tempfile.mkstemp(prefix=f".{MAP}.", dir=folder)
         try:
