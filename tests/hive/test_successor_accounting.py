@@ -237,7 +237,9 @@ def test_a_successor_retries_a_conflicting_transaction_and_watches_all_budgets(
     watched = [watch for watch in watches if watch.called]
     assert len(watched) == 2
     for watch in watched:
-        watch.assert_called_once_with(local_slots.key("host"), "my-budget")
+        from scripts import seat_priority
+
+        watch.assert_called_once_with(local_slots.key("host"), seat_priority.key("slots:host"), "my-budget")
     clock.assert_called_once_with(setup.store)
     assert setup.store.redis.hgetall(local_slots.key("host")) == {"mine/next": "12345"}
     assert setup.store.redis.hgetall("my-budget") == {"next": "12345"}
