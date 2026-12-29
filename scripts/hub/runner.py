@@ -250,8 +250,15 @@ class HubRunner:
             self.stopped.set()
             self._holding.clear()
         deadline = monotonic() + IDLE_S
+        current = threading.current_thread()
         for loop in self._loops.values():
-            loop.join(max(0.0, deadline - monotonic()))
+            if loop is not current:
+                loop.join(max(0.0, deadline - monotonic()))
+        with self._lock:
+            polls = list(self._polls.values())
+        for poll in polls:
+            if poll.ident is not None and poll is not current:
+                poll.join(max(0.0, deadline - monotonic()))
         for name in self._leases:
             if name not in self._loops:
                 self._give_back(name)
