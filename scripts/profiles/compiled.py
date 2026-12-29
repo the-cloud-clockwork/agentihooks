@@ -11,7 +11,7 @@ from hooks.context import profile_chain, quarantine
 from hooks.doctrine import loader
 from hooks.doctrine.layers import Layer
 from hooks.doctrine.schema import Doctrine, RuleEntry, Section
-from scripts.doctrine.compile import Compiled, compile
+from scripts.doctrine.compile import MCP_POINTER, Compiled, compile
 from scripts.profiles import doctrine, sidecar, sources
 from scripts.targets._common import linked_profile_names
 
@@ -106,6 +106,12 @@ def start_text(compiled: Compiled, markers: tuple[str, str]) -> str:
     return JOINER.join([header, compiled.kernel.strip(), compiled.role.strip()]) + f"\n\n{footer}\n"
 
 
+def parts(persona: str, role: int) -> tuple[str, str]:
+    """The kernel and the role of a written start text whose role holds *role* characters."""
+    head, _, rest = persona.partition(f"{MCP_POINTER}{JOINER}")
+    return head.partition(JOINER)[2] + MCP_POINTER, rest[:role]
+
+
 def _place(doc: doctrine.Doc, place: str, rules: Mapping[str, str]) -> str:
     if doc.id.startswith(PREFIX) and (doc.id in rules or doc.id.removeprefix(PREFIX) in rules):
         return "path"
@@ -119,7 +125,7 @@ def record(plan: doctrine.Plan, compiled: Compiled) -> doctrine.Plan:
     opening text the home's doctrine server gives."""
     placed = {doc.id: _place(doc, plan.placed[doc.id], compiled.path_rules) for doc in plan.docs}
     kernel = compiled.kernel.replace(compiled.index, "", 1) if compiled.index else compiled.kernel
-    parts = zip(doctrine.CLASSES, ([kernel], [compiled.role], [], [compiled.index]))
+    parts = zip(doctrine.CLASSES, ([kernel], [compiled.role.strip()], [], [compiled.index]))
     opening = compiled.instructions_files.get(OPENING, "")
     sidecars = replace(plan.sidecars, instructions=opening) if plan.sidecars else None
     load = {name: doctrine.measure(part) for name, part in parts}
