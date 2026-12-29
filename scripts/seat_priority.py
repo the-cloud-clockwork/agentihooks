@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -130,7 +132,11 @@ def decide(
     candidates: Sequence[Candidate] = (),
 ) -> Decision:
     if isinstance(redis, dict):
-        return _decide(redis.setdefault("priority_waits", {}), request, resource, now_ms, candidates)
+        waits = redis.get("priority_waits", {})
+        result = _decide(waits, request, resource, now_ms, candidates)
+        if waits:
+            redis["priority_waits"] = waits
+        return result
 
     def body(commands: Commands) -> tuple[bool, str, str, bool]:
         raw = commands.hgetall(WAITS)

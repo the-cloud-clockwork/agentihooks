@@ -62,7 +62,7 @@ def _live(value, now):
 def _used(value: dict[str, Any]) -> int:
     holders = value["holders"]
     manual = sum(max(row["sessions"] - len(row["observed"]), 0) for row in value["hives"].values())
-    return len(holders) + manual
+    return sum(not row.get("master") for row in holders.values()) + manual
 
 
 def _replacement(
@@ -200,7 +200,7 @@ class Slots:
                     ),
                     now_ms=now,
                 )
-                if not decision.allowed:
+                if not decision.allowed or (not holder and not _slot_allowed(value, cap, master, previous, credit)):
                     return False
                 if holder:
                     return holder["hive"] == self.hive

@@ -10,6 +10,7 @@ from typing import Any
 
 from hooks.context import profile_chain
 from scripts import claude_quota_balancer as balancer
+from scripts import seat_priority
 from scripts.events.redis_state import RedisStateStore
 from scripts.hive import (
     admission,
@@ -955,9 +956,20 @@ class HiveLaunch:
         if selected.route_kind != placement.MASTER_LOGIN:
             account = selected.account
             reading = self.slots.reserve_reading(
-                f"{account.harness}:{account.name}", admitted.execution_id, account.cap, TTL_MS
+                f"{account.harness}:{account.name}",
+                admitted.execution_id,
+                account.cap,
+                TTL_MS,
+                request=seat_priority.Request(
+                    self.slug,
+                    request.name,
+                    request.lane,
+                    admitted.profile,
+                    selected.hive,
+                    required_hive=request.task.get("hive", ""),
+                ),
             )
-            if not reading.accepted and not request.task.get("forced"):
+            if not reading.accepted:
                 refused = (
                     f"{ACCOUNT_FULL}: account={account.harness}:{account.name} "
                     f"sessions={reading.sessions} cap={account.cap} "
@@ -987,24 +999,52 @@ class HiveLaunch:
         return self.wait(placed)
 
     def reserve_room(self, request: SpawnRequest, selected: Selection) -> str:
-        if selected.master_placement is not None:
-            return ""
         from scripts.swarm import local_slots
         from scripts.swarm.commands import hive_id
 
-        reading = headroom.read(self.store.redis, selected.hive, lease.now_ms(self.store))
+        now = lease.now_ms(self.store)
+        ordered = seat_priority.Request(
+            self.slug,
+            request.name,
+            request.lane,
+            selected.profile.profile,
+            selected.hive,
+            required_hive=request.task.get("hive", ""),
+        )
+        hive = registry.show(self.store.redis, selected.hive) or {}
+        listed = [
+            agent
+            for slug in self.store.slugs()
+            for agent in self.store.execution_registry.agents(slug)
+            if (agent.hive or hive_id()) == selected.hive and agent.state not in ("finished", "ended")
+        ]
+        cap = hive.get("max_agents")
+        if cap is not None:
+            decision = seat_priority.decide(
+                self.store.redis,
+                ordered,
+                seat_priority.Resource(
+                    f"hive:{selected.hive}", len(listed), cap, int(any(agent.name == request.name for agent in listed))
+                ),
+                now_ms=now,
+            )
+            if not decision.allowed:
+                seat_priority.tell(self.store.redis, ordered, decision)
+                return decision.reason
+        reading = headroom.read(self.store.redis, selected.hive, now)
         member = f"{self.slug}/{request.name}"
-        local = selected.hive == hive_id() and request.lane != placement.MASTER
+        local = selected.hive == hive_id()
         limit = admission.room(reading, first=selected.first).room
+        if cap is not None:
+            limit = min(limit, max(0, cap - len(listed)))
         if local:
             running = local_slots.running(self.store, self.slug, request.task["id"])
             bound = local_slots.maximum(self.store, self.slug, running + limit, request.lane)
             bound = local_slots.workstation_bound(self.store, selected.hive, request.lane, bound, running, reading)
-            taken = local_slots.claim(self.store, selected.hive, self.slug, request.task["id"], request.name, bound)
+            taken = local_slots.claim(self.store, selected.hive, self.slug, request.task["id"], ordered, bound)
             if taken >= bound:
-                refused = f"no hive has room{placement.LOCAL_FULL}{taken} of its {bound} agents"
-                return refused  # nosemgrep: python.flask.security.audit.directly-returned-format-string.directly-returned-format-string
-        reserved, held = admission.reserve(self.store.redis, selected.hive, member, limit)
+                return f"no hive has room{placement.LOCAL_FULL}{taken} of its {bound} agents"
+        reserved, held = admission.reserve(self.store.redis, selected.hive, member, limit, request=ordered)
         if reserved:
             return ""
         if local:
@@ -1155,6 +1195,8 @@ class HiveLaunch:
         )
         lease.require_epoch(self.store, self.slug, self.held.epoch)
         self.store.execution_registry.update(self.slug, live)
+        seat_priority.clear(self.store.redis, seat_priority.Request(self.slug, live.name, live.lane))
+        seat_priority.clear(self.store.redis, seat_priority.Request(self.slug, live.task, live.lane))
         return live
 
     def end(self, agent: AgentRecord, reason: str) -> None:

@@ -294,7 +294,7 @@ def _scanned(store: RedisStore) -> Records:
 def live() -> set[str]:
     from scripts.terminate_agent import sessions
 
-    return {row.name for row in sessions() if row.name and not is_master(row.name)}
+    return {row.name for row in sessions() if row.name}
 
 
 def is_master(name: str) -> bool:
@@ -308,7 +308,8 @@ def is_master(name: str) -> bool:
 def _workers(records: dict, own: str | None, cache: PassCache | None = None) -> set[str]:
     excluded = {agent.name for task, agent in records.values() if task == own}
     stored = {agent.name for task, agent in records.values() if _local_worker(agent)}
-    return (stored | (live() if cache is None else cache.once(live))) - excluded
+    terminal = {agent.name for _, agent in records.values() if agent.state in ("finished", "ended")}
+    return (stored | (live() if cache is None else cache.once(live))) - excluded - terminal
 
 
 def _pending(record, own: str | None, age: int) -> bool:
@@ -323,7 +324,6 @@ def _local_worker(agent: AgentRecord) -> bool:
     return (
         agent.runtime_backend == LOCAL
         and (placed == hive_id() or (not placed and not scope.member()))
-        and agent.lane not in (MASTER, SLAVE)
         and agent.state not in ("finished", "ended")
         and (agent.state != STARTING or bool(agent.pane_id))
     )

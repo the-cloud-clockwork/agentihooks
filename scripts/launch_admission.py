@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, ParamSpec, cast
 from uuid import uuid4
 
-from scripts import session_bands, terminate_agent
+from scripts import seat_priority, session_bands, terminate_agent
 from scripts.hive import account_slots, admission, ceiling, headroom, registry
 from scripts.hive import scope as hive_scope
 from scripts.quick import registry as quick_registry
@@ -137,7 +137,8 @@ def _host_limits(store: RedisStore, scope: Scope, records: list[tuple[str, Agent
     config = store.config(scope.slug) if scope.slug else None
     maximum = config.local_max_agents if config else DEFAULT_LOCAL_MAX_AGENTS
     running, held = local_slots.occupancy(store, scope.machine)
-    credit = int(scope.predecessor in local_slots.occupants(store, scope.machine))
+    occupants = local_slots.occupants(store, scope.machine)
+    credit = int(scope.predecessor in occupants or scope.name in occupants)
     result = [Limit("local slots", held, maximum, credit)]
     redis: Any = getattr(store, "redis")
     hive = registry.show(redis, scope.machine)
@@ -148,9 +149,7 @@ def _host_limits(store: RedisStore, scope: Scope, records: list[tuple[str, Agent
     found = admission.room(measured, running, max(0, held - running), top)
     if found.room + credit < 1:
         raise RuntimeError(f"hive room cap: {found.reason}: {found.detail}")
-    names = {
-        row.name for _, row in records if row.lane not in ("master", "slave") and _host_member(row, scope.machine)
-    } | local_slots.live()
+    names = {row.name for _, row in records if _host_member(row, scope.machine)} | local_slots.live()
     if hive is not None:
         cap = hive["max_agents"]
         if cap is not None:
@@ -165,7 +164,11 @@ def _host_limits(store: RedisStore, scope: Scope, records: list[tuple[str, Agent
     room = admission.room(measured, running, 0, top).room
     result.append(
         Limit(
-            "hive room", pending, room, int(scope.predecessor in names), previous_name if previous is not None else ""
+            "hive room",
+            pending,
+            room,
+            int(scope.predecessor in names or scope.name in names),
+            previous_name if previous is not None else "",
         )
     )
     return result, min(maximum, held + found.room)
@@ -289,6 +292,15 @@ def _claim(store: RedisStore, request: local_slots.Successor, resource: Limit, *
             f"{request.slug}/{request.name}/{uuid4().hex}",
             resource.maximum + resource.replacement,
             resource.reservation,
+            request=seat_priority.Request(
+                request.slug,
+                request.name,
+                request.lane,
+                request.profile,
+                request.machine,
+                request.predecessor,
+                request.required_hive,
+            ),
         )
         if held is None:
             raise RuntimeError("hive room cap: pending launches filled the resource room")
@@ -321,20 +333,20 @@ def check(environ: dict[str, str], name: str, agent: str, *, dry_run: bool = Fal
         if old is not None:
             environ[SESSION] = old.session_id
     scope = _scope(environ, name, live)
-    if scope.lane not in ("master", "slave"):
-        records = _records(store, live)
-        limits, maximum = _host_limits(store, scope, records)
-        require_room([*limits, *_lane_limits(store, scope, records)])
-        request = local_slots.Successor(
-            scope.machine,
-            scope.slug,
-            name,
-            maximum,
-            scope.predecessor,
-            _budgets(store, scope, records),
-            lane=scope.lane,
-        )
-        _claim(store, request, next(limit for limit in limits if limit.name == "hive room"), dry_run=dry_run)
+    records = _records(store, live)
+    limits, maximum = _host_limits(store, scope, records)
+    lane_limits = _lane_limits(store, scope, records) if scope.lane not in ("master", "slave") else []
+    require_room([*limits, *lane_limits])
+    request = local_slots.Successor(
+        scope.machine,
+        scope.slug,
+        name,
+        maximum,
+        scope.predecessor,
+        _budgets(store, scope, records) if scope.lane not in ("master", "slave") else (),
+        lane=scope.lane,
+    )
+    _claim(store, request, next(limit for limit in limits if limit.name == "hive room"), dry_run=dry_run)
     if not dry_run:
         _account_identity(environ, scope, live)
     return True

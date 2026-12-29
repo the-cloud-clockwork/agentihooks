@@ -55,6 +55,7 @@ class Lineage:
     ended_at: int = 0
     note: str = ""
     workstation: bool = False
+    hive: str = ""
 
 
 def _read(raw: str) -> Lineage:
@@ -137,17 +138,22 @@ def mark_workstation(store: Any, slug: str, name: str) -> Lineage:
 
 
 def placement_task(lineage: Lineage) -> dict[str, Any]:
-    return {"id": lineage.id, **({"workstation": True} if getattr(lineage, "workstation", False) else {})}
+    return {
+        "id": lineage.id,
+        **({"workstation": True} if lineage.workstation else {}),
+        **({"hive": lineage.hive} if lineage.hive else {}),
+    }
 
 
 def on_hive(store: Any, lineages: list[Lineage], hive: str) -> list[Lineage]:
-    if not any(getattr(lineage, "workstation", False) for lineage in lineages):
-        return lineages
     from scripts.hive import placement, registry
     from scripts.swarm.commands import hive_id
 
+    matching = [lineage for lineage in lineages if not lineage.hive or lineage.hive == hive]
+    if not any(lineage.workstation for lineage in matching):
+        return matching
     workstations = {each["id"] for each in placement.workstation_hives(registry.hives(store.redis), hive_id())}
-    return [lineage for lineage in lineages if not getattr(lineage, "workstation", False) or hive in workstations]
+    return [lineage for lineage in matching if not lineage.workstation or hive in workstations]
 
 
 def runs(store: Any, slug: str, name: str) -> bool:
