@@ -158,6 +158,23 @@ take a `session_id`. Set `MCP_SESSION_ID_BANNER_ENABLED=false` to suppress it.
   `agentihooks mcp export` leaves it out, so add the `x-local-server-secret`
   header by hand for a client it does not write.
 
+### Measured memory and latency
+
+Measured on 29 December 2026 with FastMCP 4.2.12, 1,000 tool listings at each level and `GET /healthz` asked at least
+1,000 times beside them:
+
+| Connected sessions | Daemon memory | p95 of a tool listing | `/healthz` |
+|---|---|---|---|
+| 10 | 110.6 MiB | 150.3 ms | every request answered |
+| 30 | 113.6 MiB | 255.7 ms | every request answered |
+
+One server process per session took 1,218 MiB, 29 processes of about 42 MiB. With `MCP_STATELESS_HTTP=false` the
+daemon held 109.2 and 115.0 MiB. The latency is that of all sessions asking at once.
+
+`python -m scripts.mcp_memory_probe` measures it again on a daemon of its own and exits 1 on a broken limit;
+`agentihooks mcp probe` loads the running one. The method and the runs are in
+`evidence/disclosure/topology-2026-12-29.md`.
+
 ## Driving the daemon by hand
 
 ```bash
