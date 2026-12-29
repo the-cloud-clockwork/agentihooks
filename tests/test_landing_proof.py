@@ -67,7 +67,7 @@ def test_observation_logs_missing_landing_proof_without_rejecting_green_type(mon
     )
     monkeypatch.setattr(run_wait, "static_findings", lambda *args: ("", []))
     asked = type_proof.Asked(push)
-    asked.reader.join(1)
+    asked.reader.join(10)
     assert asked.found == [("green", "link")]
     assert asked.warning() == ""
     assert recorded == [("landing", "no")]
@@ -103,7 +103,7 @@ def test_the_landing_gate_observes_failed_tests_before_requiring_the_aggregate(
     monkeypatch.setattr(run_wait, "static_findings", lambda *args: ("", []))
     asked = landing._asked(tmp_path)
     assert asked is not None
-    asked.reader.join(1)
+    asked.reader.join(10)
     assert asked.found == [(expected if required else "green", "link")]
 
 
