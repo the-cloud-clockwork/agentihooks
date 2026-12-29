@@ -52,7 +52,7 @@ def _lineages(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.feature("expert-kind-and-launch-pin")
 @pytest.mark.parametrize(
     ("lineage", "effort", "code"),
-    [("expert-2", "max", 0), ("expert-1", "max", 1), ("expert-2", "xhigh", 1), ("expert-9", "xhigh", 1)],
+    [("expert-2", "max", 1), ("expert-1", "max", 1), ("expert-2", "xhigh", 1), ("expert-9", "xhigh", 1)],
 )
 def test_a_working_expert_passes_only_at_its_lineages_effort(lineage: str, effort: str, code: int) -> None:
     agent = replace(_agent("expert@a1b2c3-0001", effort=effort), task=lineage)

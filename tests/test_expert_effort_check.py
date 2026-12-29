@@ -12,14 +12,15 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.feature("expert-kind-and-launch-pin")
-@pytest.mark.parametrize("effort", ["high", "max"])
 @pytest.mark.parametrize("live", [0, 1])
 @pytest.mark.parametrize(
     "fault", ["", "start", "pin", "spawn", "launch", "report", "profile", "resume", "every lane at max"]
 )
 def test_the_effort_check_needs_every_step_to_keep_the_requested_effort_and_each_live_expert_on_its_lineage(
-    monkeypatch: pytest.MonkeyPatch, fault: str, live: int, effort: str
+    monkeypatch: pytest.MonkeyPatch, fault: str, live: int
 ) -> None:
+    effort = "high"
+
     def changed(call: Any) -> Any:
         def result(*args: Any, **kwargs: Any) -> Any:
             found = call(*args, **kwargs)
@@ -58,3 +59,19 @@ def test_the_effort_check_needs_every_step_to_keep_the_requested_effort_and_each
     passes = not fault and not live
     assert expert_effort.kept() is passes
     assert fresh_proof._observe("expert-effort-kept") is passes
+
+
+@pytest.mark.feature("expert-kind-and-launch-pin")
+@pytest.mark.parametrize(("live", "passes"), [(0, True), (1, False)])
+def test_a_requested_max_is_coerced_to_xhigh_through_every_step(
+    monkeypatch: pytest.MonkeyPatch, live: int, passes: bool
+) -> None:
+    monkeypatch.setattr(expert_launch_pin, "main", lambda: live)
+    assert expert_effort.kept() is passes
+
+
+@pytest.mark.feature("expert-kind-and-launch-pin")
+def test_a_step_that_lets_an_experts_max_through_breaks_the_coercion_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(effort_range, "launch_args", lambda agent, args, environ: args)
+    monkeypatch.setattr(expert_launch_pin, "main", lambda: 0)
+    assert expert_effort.kept() is False

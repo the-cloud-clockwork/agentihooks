@@ -72,15 +72,24 @@ def test_the_operator_and_the_master_start_a_lineage_from_a_mission_file(
 
 
 @pytest.mark.feature("expert-kind-and-launch-pin")
-@pytest.mark.parametrize("effort", ["high", "xhigh", "max"])
+@pytest.mark.parametrize("effort", ["high", "xhigh"])
 def test_start_takes_the_effort_the_operator_names_and_refuses_another(
     store: RedisStore, mission_file: Path, capsys: pytest.CaptureFixture[str], effort: str
 ) -> None:
     assert run("sw", "expert", "start", str(mission_file), "--effort", effort) == 0
     assert json.loads(capsys.readouterr().out)["effort"] == effort
     assert run("sw", "expert", "start", str(mission_file), "--effort", "medium") == 1
-    assert capsys.readouterr().err == "swarm: an expert runs at effort high or xhigh or max, not medium\n"
+    assert capsys.readouterr().err == "swarm: an expert runs at effort high or xhigh, not medium\n"
     assert [row.id for row in expert_lineage.running(store, "sw")] == ["expert-1"]
+
+
+@pytest.mark.feature("expert-kind-and-launch-pin")
+def test_start_at_max_is_refused_and_takes_no_lineage(
+    store: RedisStore, mission_file: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run("sw", "expert", "start", str(mission_file), "--effort", "max") == 1
+    assert capsys.readouterr().err == "swarm: an expert runs at effort high or xhigh, not max\n"
+    assert expert_lineage.running(store, "sw") == []
 
 
 @pytest.mark.parametrize("actor,swarm", [(ENGINEER, "sw")])
