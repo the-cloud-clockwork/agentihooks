@@ -1,9 +1,9 @@
 """A worker whose wait cannot end soon is logged, or hung on a waiting task and asked for its handoff."""
 
+import itertools
 import json
 from collections import Counter
 from collections.abc import Callable
-from itertools import count
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -436,7 +436,7 @@ def test_fifty_waits_with_a_decided_verdict_read_no_history(
     long: bool,
     host_step: float,
 ) -> None:
-    host_clock = count(0.0, host_step)
+    host_clock = itertools.count(0.0, host_step)
     monkeypatch.setattr(records.time, "clock_gettime", lambda _: next(host_clock))
     made: dict[int, tuple[int, dict[str, int]]] = {}
     for count in (2, 50):
