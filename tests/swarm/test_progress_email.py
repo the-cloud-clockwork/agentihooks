@@ -674,3 +674,50 @@ def test_an_inflight_mail_cannot_be_taken_over_or_sent_again() -> None:
     )
     assert not progress_email.due(record, 5000.0)
     assert not progress_email.lock(record, "other", 5000.0)
+
+
+@pytest.mark.feature("progress-email-review-gate")
+def test_send_reads_reviewed_files_and_records_a_slow_provider_once(
+    move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.swarm import operator_email
+
+    now = progress_email.time.time()
+    folder(move("workstation"), stamp(5))
+    assert email("lock")[0] == 0
+    mail = {"subject": "status", "html": "<p>three left</p>", "text": "three left"}
+    message = tmp_path / "mail.json"
+    message.write_text(json.dumps(mail))
+    report = tmp_path / "report.json"
+    report.write_text(
+        json.dumps({"repo": "repo", "doc": {"left": 3}, "details": [{"sha": "a1"}], "doc_at": now, "left_at": now})
+    )
+    with monkeypatch.context() as reader:
+        reader.setenv("AGENTIHOOKS_AGENT_NAME", "reader")
+        assert (
+            email(
+                "review-save",
+                "--mail",
+                str(message),
+                "--report",
+                str(report),
+                given={"facts": [{"fact": "three left", "verdict": "right", "looked_at": "live"}]},
+            )[0]
+            == 0
+        )
+    calls: list[dict[str, Any]] = []
+
+    def gateway(url: str, bearer: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        calls.append(arguments)
+        monkeypatch.setattr(progress_email, "time", SimpleNamespace(time=lambda: now + 1900))
+        return {"status": "sent", "message_id": "m1"}
+
+    monkeypatch.setenv(operator_email.GATEWAY_KEY, "fixture")
+    monkeypatch.setenv(operator_email.GATEWAY_URL, "https://example.invalid")
+    monkeypatch.setattr(operator_email, "gateway_send", gateway)
+    assert email("send", "--mail", str(message), "--report", str(report))[0] == 0
+    assert len(calls) == 1
+    assert calls[0]["subject"] == mail["subject"] and calls[0]["body"] == mail["html"]
+    assert email("send", "--mail", str(message), "--report", str(report))[0] != 0
+    assert len(calls) == 1
+    assert json.loads(email("read")[1])["history"]["reported_commits"] == ["a1"]

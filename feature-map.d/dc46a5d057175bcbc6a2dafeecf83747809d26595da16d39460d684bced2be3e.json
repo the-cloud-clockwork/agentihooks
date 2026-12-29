@@ -9,6 +9,7 @@
     "tests/swarm/test_progress_email.py::test_sent_refuses_an_unreviewed_or_unproven_mail",
     "tests/swarm/test_progress_email.py::test_a_successful_slow_send_is_recorded_once_after_approval",
     "tests/swarm/test_progress_email.py::test_a_legacy_review_is_refused_without_a_key_error",
-    "tests/swarm/test_progress_email.py::test_an_inflight_mail_cannot_be_taken_over_or_sent_again"
+    "tests/swarm/test_progress_email.py::test_an_inflight_mail_cannot_be_taken_over_or_sent_again",
+    "tests/swarm/test_progress_email.py::test_send_reads_reviewed_files_and_records_a_slow_provider_once"
   ]
 }
