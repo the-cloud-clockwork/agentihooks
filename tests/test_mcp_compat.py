@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from functools import partial
 from importlib.metadata import version
 from pathlib import Path
-from typing import Any, Unpack
+from typing import Unpack
 from unittest.mock import AsyncMock, MagicMock
 
 import anyio
@@ -12,7 +12,6 @@ from fastmcp import Client
 from fastmcp.client.transports import ClientTransport
 from fastmcp.client.transports.base import SessionKwargs, TransportOptions
 from mcp import ClientSession, types
-from mcp.server.lowlevel import Server
 from mcp.server.runner import serve_loop
 from mcp.shared.memory import create_client_server_memory_streams
 
@@ -52,16 +51,6 @@ class MemoryTransport(ClientTransport):
                     group.cancel_scope.cancel()
         if failure is not None:
             raise failure
-
-
-@pytest.fixture(autouse=True)
-def missing_call_handler(monkeypatch: pytest.MonkeyPatch) -> None:
-    def planted_server(*args: Any, **kwargs: Any) -> Server[Any]:
-        kwargs.pop("on_call_tool", None)
-        return Server(*args, **kwargs)
-
-    monkeypatch.setattr("mcp.server.lowlevel.Server", planted_server)
-    monkeypatch.setattr(router, "Server", planted_server)
 
 
 @pytest.fixture(autouse=True)
