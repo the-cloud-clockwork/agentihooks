@@ -207,6 +207,27 @@ def test_a_concurrent_earlier_writer_cannot_leave_the_lasting_position_behind(
             assert saved is not None and saved.value == b"7"
 
 
+@pytest.mark.feature("handled-reader-positions")
+def test_a_failed_lasting_write_keeps_the_reader_for_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.events import memory
+    from scripts.events.bus import StateConflict
+    from scripts.feature_checks.reader_positions import Server
+
+    with closing(memory.open_bus(BusConfig())) as bus:
+        old, lasting = bus.state("hub-versions"), bus.state("hub-leases")
+        server: Any = Server()
+        server.gone = False
+
+        def refused(key: str, value: bytes) -> int:
+            raise StateConflict("held")
+
+        monkeypatch.setattr(lasting, "create", refused)
+        readers: Any = nats_readers.Readers(asyncio.run, server, old, lambda swarms: {}, (DURABLE,), lasting)
+        with pytest.raises(StateConflict):
+            readers._remove(stream_name("ending", "EVENTS"), DURABLE, consumer_name(DURABLE))
+        assert not server.gone
+
+
 @pytest.mark.parametrize("terminal", ["stopped", "drained"])
 @pytest.mark.feature("hub-readers-running-swarms")
 def test_a_hub_start_opens_running_readers_only_and_reopen_restores_them(signer: Any, terminal: str) -> None:
