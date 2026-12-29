@@ -159,6 +159,33 @@ async def test_a_proxy_sends_no_header_of_the_caller() -> None:
     assert client._transport_options.forward_incoming_headers is False
 
 
+@pytest.mark.feature("connector-project-rules")
+async def test_the_project_rules_resource_lists_the_rule_files_of_the_callers_repository(
+    home: Homes, tmp_path: Path
+) -> None:
+    repo = tmp_path / "repo"
+    (repo / ".claude" / "rules").mkdir(parents=True)
+    for name in ("b.md", "a.md", "README.md"):
+        (repo / ".claude" / "rules" / name).write_text(name)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    uri, sent = "project://project_rules/rules", {_session.header("PWD"): str(repo)}
+    server = _server()
+    async with caller(server, home({"project-rules": {}}), sent=sent) as client:
+        assert uri in (await _seen(client))["resources"]
+        (content,) = await client.read_resource(uri)
+        assert json.loads(getattr(content, "text", "")) == {
+            "root": str(repo),
+            "rules": [".claude/rules/a.md", ".claude/rules/b.md"],
+        }
+    async with caller(server, home({"project-rules": {}})) as client:
+        with pytest.raises(Exception, match="which folder the caller works in"):
+            await client.read_resource(uri)
+    async with caller(server, home({"fake": {}}), sent=sent) as client:
+        assert uri not in (await _seen(client))["resources"]
+        with pytest.raises(Exception, match="(?i)not found|unknown"):
+            await client.read_resource(uri)
+
+
 STARTED = """
 import json, sys
 from hooks.connectors import discovery
