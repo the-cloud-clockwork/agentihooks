@@ -2828,17 +2828,16 @@ def _ensure_mcp_daemon(transport: str) -> None:
     mcp_daemon = _mcp_daemon_module()
     launch = (transport, str(_resolve_server_python()), str(AGENTIHOOKS_ROOT))
     state = mcp_daemon.ensure_running(*launch, restart=not mcp_daemon.serves_current(*launch))
-    if not state.running and state.starting:
-        _cprint(f"  [--] Daemon still starting ({state.backend}): {state.detail}; waiting for it")
-        state = mcp_daemon.await_start(state)
+    state = mcp_daemon.await_start(state) if not state.running and state.starting else state
     if state.running:
         pid = f", pid {state.pid}" if state.pid else ""
         _cprint(f"  [OK] Daemon running ({state.backend}, {transport}{pid}) — {state.detail}")
     elif state.backend == "none":
         _cprint(f"  [--] MCP daemon: {state.detail}")
     else:
-        _cprint(f"  [ERROR] Daemon did not start ({state.backend}): {state.detail}")
-        _cprint("          Retry with: agentihooks mcp start")
+        _cprint(
+            f"  [ERROR] Daemon did not start ({state.backend}): {state.detail}\n  Retry with: agentihooks mcp start"
+        )
         raise SystemExit(1)
 
 

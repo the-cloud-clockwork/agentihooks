@@ -652,6 +652,7 @@ def await_start(state: DaemonState) -> DaemonState:
     """Wait for a server that is still starting, until its start limit, without the lock every session start takes."""
     from scripts import local_secret
 
+    print(f"  [--] Daemon still starting ({state.backend}): {state.detail}; waiting for it", flush=True)
     deadline = time.monotonic() + START_LIMIT_SECONDS - PORT_WAIT_SECONDS
     while time.monotonic() < deadline:
         if held := local_secret.refusal(configured_port()):
