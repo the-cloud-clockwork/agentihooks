@@ -158,7 +158,7 @@ def test_a_wait_for_a_time_three_hours_away_hangs_the_task_and_asks_for_the_hand
     )
     [text] = held.asked()
     assert "swarm sw park <doc>" in text and f"it waits until {AWAY}" in text
-    assert "do that work first" in text
+    assert "do that work first" in text and "You keep your place until the document arrives" in text
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
@@ -295,6 +295,17 @@ def test_a_wait_declared_after_the_ask_holds_the_waiting_task(rig: Callable[...,
     assert held.run(NOW + 45 * MINUTE) == [] and len(held.asked()) == 1
     held.rows["t2"]["state"] = "done"
     assert held.run(NOW + 46 * MINUTE) == [f"closed the waiting task {waiting}: task t2, now done"]
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_an_asked_agent_that_worked_on_to_a_wait_on_checks_is_held_only_by_that_wait(rig: Callable[..., Rig]) -> None:
+    held = rig("enforce")
+    held.wait(720, {"kind": "task", "target": "t2"})
+    held.run()
+    [waiting] = held.waiting()
+    held.wait(30, CHECKS, NOW + 10 * MINUTE)
+    assert held.run(NOW + 10 * MINUTE) == []
+    assert held.run(NOW + 40 * MINUTE) == [f"closed the waiting task {waiting}: its time passed"]
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")

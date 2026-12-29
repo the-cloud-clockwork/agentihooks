@@ -32,12 +32,11 @@ CLOSABLE = ("open", "claimed", "blocked")
 NOT_DUPLICATE = "each long wait holds its own parked task"
 TEXT = (
     "Your wait on task {task} is long: {reason}. The swarm hung the task on the waiting task {waiting}, which it closes "
-    "when the wait ends, and a successor then starts from your document. If the task has other work you can do meanwhile, "
-    "do that work first. Once only the wait is left, commit and push your branch, write a Handoff v2 with the handoff "
-    "skill, run agentihooks swarm {slug} park <doc> and stop. When park refuses because the task "
-    "records no branch, run agentihooks swarm {slug} handoff <doc> --reason exit instead. You keep your place until "
-    "the document arrives. When the wait already ended, go on with the task and close this message with agentihooks "
-    "msg close and its id, done."
+    "when the wait ends, and a successor then starts from your document. If the task has other work you can do now, do "
+    "that work first. Once only the wait is left, commit and push your branch, write a Handoff v2 with the handoff "
+    "skill, run agentihooks swarm {slug} park <doc> and stop. When park refuses because the task records no branch, run "
+    "agentihooks swarm {slug} handoff <doc> --reason exit instead. You keep your place until the document arrives. When "
+    "the wait already ended, go on with the task and close this message with agentihooks msg close and its id, done."
 )
 
 
@@ -124,6 +123,8 @@ def run(work: Pass) -> list[str]:
         try:
             start, reason = _long(work, stored[agent.name], wait)
             if not reason:
+                if raw := opened.get(agent.task):
+                    _follow(work, agent.task, json.loads(raw), wait)
                 continue
             kept[agent.name] = start
             if mode == "enforce":
