@@ -9,7 +9,6 @@ import time
 from collections.abc import Iterable
 from typing import Any
 
-from scripts.inbox.record_client import StoreClient
 from scripts.inbox.seats import is_seat
 from scripts.inbox.store import InboxStore, now_ms, redelivery_ms  # pyright: ignore[reportUnknownVariableType]
 from scripts.storage.errors import StoreError
@@ -92,5 +91,9 @@ class Look:
 
 def look_for(store: InboxStore, me: str) -> Look | None:
     """None for a login that may not ask what moved: its reader looks at everything each time."""
+    try:
+        from scripts.inbox.record_client import StoreClient
+    except ModuleNotFoundError:
+        return None
     client = store.redis
     return Look(store, me) if isinstance(client, StoreClient) and client.tells_moves else None

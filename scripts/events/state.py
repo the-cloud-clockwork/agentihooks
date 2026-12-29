@@ -122,8 +122,10 @@ def _merged(groups: list[tuple[type[BaseException], ...]]) -> tuple[type[BaseExc
 
 def _unavailable(chosen: str) -> tuple[type[BaseException], ...]:
     if chosen == "bus":
-        from nats.errors import Error
-
+        try:
+            from nats.errors import Error
+        except ModuleNotFoundError:
+            return (ModuleNotFoundError, OSError, RuntimeError, StateConflict)
         return (Error, OSError, RuntimeError, StateConflict)
     from scripts.storage.errors import StoreError
 
@@ -136,9 +138,11 @@ def unavailable(environ: Mapping[str, str] = os.environ) -> tuple[type[BaseExcep
 
 def _unanswered(chosen: str) -> tuple[type[BaseException], ...]:
     if chosen == "bus":
-        from nats.errors import ConnectionClosedError, NoServersError
-        from nats.errors import TimeoutError as BusTimeout
-
+        try:
+            from nats.errors import ConnectionClosedError, NoServersError
+            from nats.errors import TimeoutError as BusTimeout
+        except ModuleNotFoundError:
+            return (ModuleNotFoundError, OSError)
         return (ConnectionClosedError, NoServersError, BusTimeout, OSError)
     from scripts.storage.errors import StoreGone, StoreSilent
 
@@ -152,8 +156,10 @@ def unanswered(environ: Mapping[str, str] = os.environ) -> tuple[type[BaseExcept
 
 def _refused(chosen: str) -> tuple[type[BaseException], ...]:
     if chosen == "bus":
-        from nats.errors import AuthorizationError
-
+        try:
+            from nats.errors import AuthorizationError
+        except ModuleNotFoundError:
+            return ()
         return (AuthorizationError,)
     from scripts.storage.errors import LoginMalformed, LoginRefused, NotPermitted
 
