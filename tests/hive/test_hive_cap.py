@@ -39,6 +39,8 @@ class Hives:
         rig.admitter.clock = lambda: self.wall
         self.reading: dict[str, Any] = {"cpus": 32, "load5": 0}
         _capped(rig, monkeypatch, caps)
+        for hive in caps:
+            registry.beat(rig.redis, hive, {"repos": ["/repo"]})
         monkeypatch.setattr(spoke.Spoke, "_measure", lambda _: self.reading)
         monkeypatch.setattr(serena_router_daemon, "ensure", lambda: True)
         self.bus = open_bus(BusConfig(scoped=True), clock=lambda: self.now)
@@ -320,11 +322,13 @@ def test_the_hub_keeps_the_mark_of_the_expert_room_fresh_past_the_old_hold_limit
     _held_once(found, capsys)
     while found.wall + registry.KEPT_SLOTS_MS // 2 < ends:
         found.wall += registry.KEPT_SLOTS_MS // 2
+        registry.beat(found.rig.redis, "hive-a", {"heartbeat_at": found.wall})
         found.rig.admitter.count_waiting()
 
     assert found.run("hive-a") == ["held"]
     assert _refusals(capsys) == 0
     found.wall = ends
+    registry.beat(found.rig.redis, "hive-a", {"heartbeat_at": found.wall})
     found.rig.admitter.count_waiting()
     assert found.run("hive-a") == ["held"]
 

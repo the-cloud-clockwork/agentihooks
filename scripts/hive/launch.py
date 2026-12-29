@@ -446,6 +446,19 @@ def release(store: RedisStore, slug: str, agent: AgentRecord) -> None:
     local_slots.release(store, agent.hive, slug, agent.name)
 
 
+def class_accounts(
+    hives: list[dict[str, Any]], held: seat_classes.Settings, rows: list[capacity.Account]
+) -> tuple[list[dict[str, Any]], list[capacity.Account]]:
+    hives = [hive for hive in _master_logins(hives) if placement.starts_class_logins(hive)]
+    closed = frozenset(placement.account_key(row.name) for row in rows if row.harness == CLAUDE and _master_closed(row))
+    floor = 100.0 - master_leaves()
+    logins = [
+        capacity.Account(CLAUDE, name, "room", index, None, None, kind=placement.MASTER_LOGIN)
+        for index, name in enumerate(placement.class_logins(hives, seat_classes.slot(held.login), closed, floor))
+    ]
+    return hives, logins
+
+
 class HiveLaunch:
     backend = HIVE
     capabilities = frozenset((Capability.SPAWN,))
@@ -620,14 +633,7 @@ class HiveLaunch:
         starts such a class, or make it wait; None for a master, a slave, a class on the pool and another harness."""
         if harness != CLAUDE or not seat_classes.starts_on_slot(held):
             return None
-        hives = [hive for hive in _master_logins(placing.hives) if placement.starts_class_logins(hive)]
-        rows = [row for row in placing.rows if row.harness == CLAUDE and _master_closed(row)]
-        closed = frozenset(placement.account_key(row.name) for row in rows)
-        floor = 100.0 - master_leaves()
-        logins = [
-            capacity.Account(CLAUDE, name, "room", index, None, None, kind=placement.MASTER_LOGIN)
-            for index, name in enumerate(placement.class_logins(hives, seat_classes.slot(held.login), closed, floor))
-        ]
+        hives, logins = class_accounts(placing.hives, held, placing.rows)
         if not logins:
             return placement.Wait(seat_classes.NO_HIVE, placing.role)
         return self._first_selection(replace(placing, hives=hives), CLAUDE, logins, placement.MASTER_LOGIN)

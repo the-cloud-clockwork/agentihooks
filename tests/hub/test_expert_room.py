@@ -29,6 +29,7 @@ def _measured(rig: SimpleNamespace, cap: str, room: int) -> None:
         "measured_at": lease.now_ms(rig.store),
     }
     registry.update(rig.store.redis, "hive-a", [f"max-agents={cap}"])
+    registry.beat(rig.store.redis, "hive-a", {"repos": ["/repo"], "heartbeat_at": rig.admitter.clock()})
     rig.store.redis.set(headroom.key("hive-a"), json.dumps(reading))
 
 
@@ -82,8 +83,10 @@ def test_the_room_kept_for_a_waiting_lineage_stays_kept_after_the_old_limit(
     assert rig.admitter.admit(SLUG, ask()) == {"held": held}
 
     rig.admitter.clock = lambda: 7_000 + expert_lineage.HOLD_MS - 1
+    registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": rig.admitter.clock()})
     assert rig.admitter.admit(SLUG, ask()) == {"held": held}
 
     rig.admitter.clock = lambda: 7_000 + expert_lineage.HOLD_MS
+    registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": rig.admitter.clock()})
     assert rig.admitter.admit(SLUG, ask()) == {"held": held}
     assert rig.store.claimant(SLUG, "t1") is None

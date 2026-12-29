@@ -212,26 +212,26 @@ class HiveCount:
         return lane_places.read(self.store, slug, lane, self.agents(slug), registry.wall_ms(), "", rows)
 
     def left(self, measured: dict[str, Any] | None) -> SlotsLeft | None:
-        """The slots the hive has left, None with no max agents. The root hive leaves the slots the hub keeps for the
-        tasks only it takes to those, and any hive leaves its last ones, or its last measured room, to the experts the
-        hub holds them for."""
         record = self._recorded()
         held = bool(registry.slots_kept(record, registry.wall_ms(), registry.EXPERT_ROOM) and self._experts())
         detail = "the last measured room of the hive is kept for a waiting expert"
+        cap = record.get("max_agents")
+        if held:
+            left = SlotsLeft(0, 0, detail)
+        elif cap is None:
+            left = None
+        elif cap < 1:
+            left = SlotsLeft(0, 0, f"max agents is {cap} on the hive")
+        else:
+            live = self._live(measured)
+            kept = registry.slots_kept(record, registry.wall_ms()) if self.hive == ROOT else 0
+            root_only, other = (self._beside_experts(cap - live - each) for each in (0, kept))
+            held = root_only == 0 and cap > live
+            left = SlotsLeft(root_only, other, detail if held else f"{live} of {cap} agents on the hive")
         if held and not self._held_for_expert:
             print(f"hive {self.hive}: {detail}", file=sys.stderr)
         self._held_for_expert = held
-        if held:
-            return SlotsLeft(0, 0, detail)
-        cap = record.get("max_agents")
-        if cap is None:
-            return None
-        if cap < 1:
-            return SlotsLeft(0, 0, f"max agents is {cap} on the hive")
-        live = self._live(measured)
-        kept = registry.slots_kept(record, registry.wall_ms()) if self.hive == ROOT else 0
-        root_only, other = (max(0, cap - live - each) for each in (0, kept))
-        return SlotsLeft(root_only, other, f"{live} of {cap} agents on the hive")
+        return left
 
     def _recorded(self) -> dict[str, Any]:
         if self._record is None:
@@ -246,6 +246,14 @@ class HiveCount:
         live = sum(_works(agent) and agent.hive in hosts for agent in agents)
         live += agent_lists.unlisted(self.store.redis, self.hive, listed, self._recorded()["max_agents"])
         return max(live, reports.sessions_among(agents, self.hive, measured)) if self.hive == ROOT else live
+
+    def _beside_experts(self, free: int) -> int:
+        marked = (self._recorded().get(registry.EXPERT_ROOM) or {}).get("count", 0)
+        if not marked or free < 1 or free > len(self._experts()):
+            return max(0, free)
+        now = registry.wall_ms()
+        held = sum(expert_lineage.hold_runs(self.store, slug, name, self.hive, now) for slug, name in self._experts())
+        return 0 if free <= held else free
 
     def _experts(self) -> list[tuple[str, str]]:
         """The running expert lineages of every swarm without a live expert, none on a hive that takes no expert."""
