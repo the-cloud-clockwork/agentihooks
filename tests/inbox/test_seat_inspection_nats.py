@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from nats.js.client import JetStreamContext
 
 from scripts.events.config import BACKEND_ENV, SCOPED_ENV, URL_ENV, BusConfig, QueuePolicy
 from scripts.events.nats import NatsBus, open_bus
@@ -129,6 +130,16 @@ def test_status_reads_leave_real_consumers_and_records_unchanged(
     monkeypatch.setattr(cli, "connected", forbidden)
     monkeypatch.setattr(cli, "identity", forbidden)
     monkeypatch.setattr(SeatInbox, "consumer", forbidden)
+    for name in (
+        "publish",
+        "add_consumer",
+        "delete_consumer",
+        "add_stream",
+        "update_stream",
+        "delete_stream",
+        "delete_msg",
+    ):
+        monkeypatch.setattr(JetStreamContext, name, forbidden)
     assert cli.main(["inbox", "--of", SEAT, "--status"]) == 0
     output = capsys.readouterr()
     assert json.loads(output.out) == expected
