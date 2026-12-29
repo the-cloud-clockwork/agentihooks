@@ -99,7 +99,7 @@ at every tick is gone. There is no auto-react path left to debounce.
 
 ## 7. Pytest test isolation
 
-**Bug.** `tests/test_install.py`, `test_status_checker.py`, `test_sync_daemon.py`,
+**Bug.** `tests/test_install.py`, `test_status_checker.py`,
 `test_install_validation.py` call `_load_state()` / `_save_state()` /
 `_bundle_link()` without monkeypatching `AGENTIHOOKS_HOME`. They write directly to
 the operator's real state. Running `pytest tests/` against a live install poisons

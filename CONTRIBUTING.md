@@ -128,8 +128,9 @@ Use clear, descriptive commit messages:
 ```
 Add Slack integration MCP tools
 
-New hooks/mcp/slack.py with 3 tools: slack_send_message,
-slack_list_channels, slack_upload_file. Registered in _registry.py.
+New hooks/mcp/tools/slack.py with 3 async tools: slack_send_message,
+slack_list_channels, slack_upload_file. Registered in
+CATEGORY_MODULES.
 ```
 
 ## Code of Conduct
