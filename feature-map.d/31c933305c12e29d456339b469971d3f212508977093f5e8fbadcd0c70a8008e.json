@@ -8,6 +8,7 @@
     "tests/profiles/test_doctrine_check.py::test_a_clean_home_passes_and_reports_every_budget",
     "tests/profiles/test_doctrine_check.py::test_a_home_over_its_budgets_is_reported_and_fails",
     "tests/profiles/test_doctrine_check.py::test_role_size_counts_characters_not_bytes",
+    "tests/profiles/test_doctrine_check.py::test_the_role_starts_at_a_profile_comment_or_the_role_rules_line",
     "tests/profiles/test_doctrine_check.py::test_a_guard_a_doc_names_must_exist",
     "tests/profiles/test_doctrine_check.py::test_a_file_a_skill_links_must_exist_inside_it",
     "tests/profiles/test_doctrine_check.py::test_an_ambiguous_citation_in_a_doc_is_a_fault",
