@@ -900,7 +900,7 @@ class TestMcpTransportModes:
         ):
             monkeypatch.delenv(var, raising=False)
 
-    @pytest.mark.parametrize("transport", [None, "stdio", "streamable-http"])
+    @pytest.mark.parametrize("transport", [None, "http", "streamable-http"])
     def test_streamable_http_registers_as_type_http(
         self, monkeypatch: pytest.MonkeyPatch, transport: str | None
     ) -> None:
@@ -919,7 +919,7 @@ class TestMcpTransportModes:
 
         entry = install._build_mcp_config()["mcpServers"]["agentihooks"]
 
-        assert (entry["type"], entry["url"]) == ("sse", "http://localhost:8642/sse")
+        assert (entry["type"], entry["url"]) == ("http", "http://localhost:8642/mcp")
 
     @pytest.mark.feature("mcp-http-registration")
     @pytest.mark.parametrize("target", ["claude", "codex", "copilot"])
@@ -942,7 +942,7 @@ class TestMcpTransportModes:
 
         entry = install._build_mcp_config()["mcpServers"]["agentihooks"]
 
-        assert entry["url"] == "http://10.0.0.5:9100/sse"
+        assert entry["url"] == "http://10.0.0.5:9100/mcp"
 
     def test_scheme_defaults_to_http_for_the_loopback_bind(self, monkeypatch):
         """Plaintext is correct for a loopback bind — the bind is the boundary and
@@ -963,7 +963,7 @@ class TestMcpTransportModes:
         Only the spelling decides whether the client sees the server at all, and
         the failure mode is silent, so this default is pinned deliberately.
         """
-        for transport, path in (("sse", "/sse"), ("streamable-http", "/mcp")):
+        for transport, path in (("sse", "/mcp"), ("streamable-http", "/mcp")):
             monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", transport)
             monkeypatch.delenv("MCP_HOST", raising=False)
 
@@ -1024,7 +1024,7 @@ class TestMcpTransportModes:
         (home / ".agentihooks" / ".env").write_text('MCP_TRANSPORT="sse"\n')
         monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
 
-        assert install._resolve_installer_mcp_transport() == "sse"
+        assert install._resolve_installer_mcp_transport() == "http"
 
     def test_process_env_beats_env_file(self, monkeypatch, tmp_path):
         home = tmp_path / "home"
@@ -1033,7 +1033,7 @@ class TestMcpTransportModes:
         monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
         monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "streamable-http")
 
-        assert install._resolve_installer_mcp_transport() == "streamable-http"
+        assert install._resolve_installer_mcp_transport() == "http"
 
     @pytest.mark.parametrize("stored", ["", "MCP_TRANSPORT=stdio\n"])
     def test_defaults_to_streamable_http_with_no_signal_or_a_stored_stdio(
@@ -1044,7 +1044,10 @@ class TestMcpTransportModes:
         (home / ".agentihooks" / ".env").write_text(stored)
         monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
 
-        assert install._resolve_installer_mcp_transport() == "streamable-http"
+        assert install._resolve_installer_mcp_transport() == ("stdio" if stored else "http")
+        if stored:
+            with pytest.raises(SystemExit):
+                install._build_mcp_config()
 
 
 class TestEnvScanParity:
@@ -1117,7 +1120,7 @@ class TestEnvScanParity:
         monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
         monkeypatch.delenv("AGENTIHOOKS_MCP_TRANSPORT", raising=False)
 
-        assert install._resolve_installer_mcp_transport() == "sse"
+        assert install._resolve_installer_mcp_transport() == "http"
 
     def test_inline_comment_does_not_produce_a_bogus_transport(self, tmp_path, monkeypatch):
         home = tmp_path / "home"
@@ -1126,7 +1129,7 @@ class TestEnvScanParity:
         monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
         monkeypatch.delenv("AGENTIHOOKS_MCP_TRANSPORT", raising=False)
 
-        assert install._resolve_installer_mcp_transport() == "sse"
+        assert install._resolve_installer_mcp_transport() == "http"
 
     def test_bad_transport_is_rejected_before_anything_is_written(self, monkeypatch):
         """Validation runs at step 0, not step 6 — a half-installed tree is worse
@@ -1506,14 +1509,13 @@ class TestInitDaemonLifecycle:
 
         assert self.daemon.calls == [("ensure_running", "streamable-http", True)]
 
-    def test_failure_to_start_warns_and_names_the_recovery_command(self, capsys):
+    def test_failure_to_start_warns_and_names_the_recovery_command(self, capsys: pytest.CaptureFixture[str]) -> None:
         self.daemon.ensure_running = lambda t, p, c, restart=True: SimpleNamespace(
             running=False, backend="pidfile", pid=None, transport=t, detail="port busy"
         )
-
-        install._ensure_mcp_daemon("sse")
+        with pytest.raises(SystemExit):
+            install._ensure_mcp_daemon("http")
         out = capsys.readouterr().out
-
         assert "port busy" in out
         assert "agentihooks mcp start" in out
 
