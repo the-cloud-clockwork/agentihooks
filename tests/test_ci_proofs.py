@@ -44,6 +44,7 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
         "branch-own-rules",
         "lab-plants-plan",
         "outage-patterns",
+        "landing-tests",
         "tests-one",
         "tests-plan",
         "tests-leg",
@@ -499,7 +500,7 @@ def test_a_focused_proof_sizes_pytest_workers_from_the_cpu_quota() -> None:
     lines = [line.strip() for line in step["run"].splitlines() if "workers" in line]
     assert len(lines) == 2
     assert lines[0] == "workers=$(python -m scripts.ci_cpu_quota)"
-    assert lines[1].startswith("python -c ")
+    assert lines[1].startswith('"${limit[@]}" python -c ')
     assert lines[1].endswith(
         '"${paths[@]}" -v -n "$workers" --dist loadgroup -p tests.flake_ledger "${plugins[@]}" --tb=short 2>&1 | tee "$log" || status=$?'
     )

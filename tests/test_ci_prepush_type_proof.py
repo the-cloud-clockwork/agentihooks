@@ -162,7 +162,7 @@ def test_a_landing_whose_branch_was_green_before_its_rebase_is_told_apart(
     assert _warned(push, capfd, landing=True) == [
         f"::warning::earlier type proof of tree {_tree(push)[:12]}, {RUNS}/2; run it and land on green: {COMMAND}"
     ]
-    row = _logged()[0]
+    row = next(row for row in _logged() if row["gate"] == "type-proof")
     head = _git(push, "rev-parse", "HEAD")
     assert (row["gate"], row["kind"], row["tool"]) == ("type-proof", "observe", "landing")
     assert row["reason"] == f"earlier head={head} tree={_tree(push)} branch=eng/one {RUNS}/2"
