@@ -54,6 +54,10 @@ class Unreachable(Exception):
     pass
 
 
+class Denied(Exception):
+    pass
+
+
 def from_openbao(environ: Mapping[str, str], accounts: Accounts) -> dict[str, str] | None:
     url, bao, path = environ.get("OPENBAO_URL"), environ.get("OPENBAO_TOKEN"), accounts.path(environ)
     if not url or not bao or not path:
@@ -63,7 +67,11 @@ def from_openbao(environ: Mapping[str, str], accounts: Accounts) -> dict[str, st
     try:
         with urlopen(request, timeout=TIMEOUT_S) as response:
             tokens = _exported(json.load(response)["data"]["data"], accounts)
-    except (HTTPError, HTTPException, ValueError, KeyError, TypeError, AttributeError):
+    except HTTPError as error:
+        if error.code == 403:
+            raise Denied from error
+        return None
+    except (HTTPException, ValueError, KeyError, TypeError, AttributeError):
         return None
     except OSError as error:
         raise Unreachable from error
@@ -103,6 +111,8 @@ def load(environ: Mapping[str, str], accounts: Accounts, reachable: bool = True)
         tokens = from_openbao(environ, accounts) if reachable else None
     except Unreachable:
         tokens, reachable = None, False
+    except Denied:
+        tokens, problem = None, "OpenBao denied"
     except openbao_kv.OpenBaoError as error:
         tokens, problem = None, str(error)
     if tokens is not None:
