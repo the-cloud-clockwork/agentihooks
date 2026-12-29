@@ -1110,8 +1110,8 @@ class HiveLaunch:
             return ""
         if local:
             local_slots.release(self.store, selected.hive, self.slug, request.name)
-        result = seat_priority.decide(identity, seat_priority.Room(resource, limit, held, waits=waits))
-        refused = result.reason or admission.refusal(admission.room(reading, pending=held, first=selected.first))
+        result = seat_priority.check(self.store.redis, identity, seat_priority.Room(resource, limit, held, waits=waits))
+        refused = admission.refusal(admission.room(reading, pending=held, first=selected.first)) or result.reason
         return f"no hive for {request.lane} {placement.HAS_ROOM}: {selected.hive} {refused}"
 
     def admit(self, request: SpawnRequest, selected: Selection) -> AgentRecord:
