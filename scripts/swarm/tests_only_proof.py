@@ -226,7 +226,9 @@ def _record(
     return None
 
 
-def _affected(repo: str, changed: set[str], run: dict[str, Any], deadline: Deadline) -> dict[str, set[str]] | None:
+def _affected(
+    repo: str, changed: set[str], run: dict[str, Any], read: Callable[[str], Any], deadline: Deadline
+) -> dict[str, set[str]] | None:
     tests = {path: {path} for path in changed if PurePosixPath(path).name.startswith("test_") and path.endswith(".py")}
     support = changed - tests.keys()
     if not support:
