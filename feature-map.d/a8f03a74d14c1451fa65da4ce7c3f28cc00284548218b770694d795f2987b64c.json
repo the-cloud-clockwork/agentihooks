@@ -9,6 +9,8 @@
     "tests/events/test_nats_hub_readers.py::test_start_copies_legacy_positions_even_when_the_ended_reader_is_gone",
     "tests/events/test_nats_hub_readers.py::test_reopen_keeps_the_floor_when_the_legacy_position_row_is_gone",
     "tests/events/test_nats_hub_readers.py::test_resume_uses_the_higher_position_in_either_store",
-    "tests/events/test_nats_hub_readers.py::test_missing_reader_markers_stay_in_the_legacy_store"
+    "tests/events/test_nats_hub_readers.py::test_missing_reader_markers_stay_in_the_legacy_store",
+    "tests/events/test_nats_hub_readers.py::test_reader_positions_fresh_check_passes",
+    "tests/events/test_nats_hub_readers.py::test_reader_positions_fresh_check_rejects_lost_copy_or_resume"
   ]
 }
