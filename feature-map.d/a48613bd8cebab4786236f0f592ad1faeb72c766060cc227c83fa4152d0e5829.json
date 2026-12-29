@@ -4,7 +4,7 @@
   "operator_words": "Max 20 can run on this workbench now",
   "ordered_at": "2026-12-23",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-workstation-limit-one-count",
-  "behaviour": "Every open Claude and Codex session and triggered agent on the workstation counts toward its physical hive cap. The priority order of 29 December applies that cap to final hive reservations for every class. Worker share bounds still exclude masters and slaves; a slave may start above the worker share only while the physical hive has room. Placement may retain the assigned hive while final admission waits for room.",
+  "behaviour": "Every open Claude and Codex session and triggered agent on the workstation counts toward its physical hive cap. The front door exception recorded on 29 December permits the single slave paired with a master to start on a full workstation; it still waits behind a master or expert and counts against the cap for the next worker. Other classes remain capped. Worker share bounds exclude masters and slaves.",
   "seam": "scripts.hive.reports.sessions_on in loaded_hives and Admission._full, local_slots.workstation_bound for worker shares, and HiveLaunch.reserve_room for the physical cap",
   "tests": [
     "tests/hive/test_workstation_limit.py::test_placement_counts_every_session_on_the_workstation_against_a_worker_start",
@@ -12,7 +12,7 @@
     "tests/hive/test_workstation_limit.py::test_the_local_path_counts_every_session_on_the_workstation_against_a_worker_start",
     "tests/hive/test_workstation_limit.py::test_a_full_workstation_refuses_no_slave_start_in_the_local_path",
     "tests/hive/test_workstation_limit.py::test_a_placed_worker_start_reserves_no_slot_on_a_full_workstation",
-    "tests/hive/test_workstation_limit.py::test_the_workstation_physical_cap_refuses_a_slave_start",
+    "tests/hive/test_workstation_limit.py::test_a_workstation_past_its_limit_still_refuses_no_slave_start",
     "tests/hive/test_workstation_limit.py::test_the_swarm_worker_limit_refuses_no_slave_start_on_the_workstation",
     "tests/hub/test_admission.py::test_the_hub_counts_every_session_on_the_workstation_against_its_limit"
   ],

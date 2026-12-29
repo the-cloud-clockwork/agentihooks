@@ -57,7 +57,8 @@ def decide(request: Request, room: Room) -> Decision:
     if request.hive and room.resource.startswith("hive:") and room.resource != f"hive:{request.hive}":
         return Decision(False, f"lineage belongs to hive {request.hive}")
     taken = max(0, room.taken - room.own)
-    if taken >= room.limit:
+    workstation_slave = of_agent(request.lane, request.profile) == "slave" and room.resource == "hive:root"
+    if taken >= room.limit and not workstation_slave:
         return Decision(False, f"{taken} of {room.limit} places on {room.resource}")
     ahead = [
         wait for wait in room.waits if wait.request.identity != request.identity and wait.request.rank < request.rank
