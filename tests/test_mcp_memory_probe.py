@@ -1,13 +1,11 @@
-"""The memory and liveness probe of the shared MCP daemon: what it counts, what is a fault, and the real server."""
+"""The memory and liveness probe of the shared MCP daemon: what it counts and what is a fault."""
 
 from __future__ import annotations
 
-import os
 import socket
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler
-from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -107,27 +105,3 @@ def test_the_command_prints_each_reading_and_exits_with_the_faults(
     said = capsys.readouterr().out
     assert "| stateless | 30 | 200.0 MiB | 1,218 MiB | 12.0 ms | 1000 |" in said
     assert ("FAULT" in said) == bool(code)
-
-
-@pytest.fixture(scope="module")
-def real() -> list[mcp_memory_probe.Reading]:
-    readings = mcp_memory_probe.measure()
-    if folder := os.environ.get("PROOF_REPORT_DIR"):
-        Path(folder).mkdir(parents=True, exist_ok=True)
-        Path(folder, "mcp-memory-topology.md").write_text(mcp_memory_probe.report(readings) + "\n")
-    return readings
-
-
-@pytest.mark.feature("mcp-daemon-memory-topology")
-def test_the_real_daemon_stays_below_the_budget_with_10_and_with_30_sessions(
-    real: list[mcp_memory_probe.Reading],
-) -> None:
-    assert [(one.mode, one.sessions, one.requests) for one in real] == [
-        (mode, sessions, 1_000) for mode in ("stateless", "stateful") for sessions in (10, 30)
-    ]
-    assert all(one.memory_mb and one.memory_mb < mcp_memory_probe.BUDGET_MB and one.p95_ms > 0 for one in real)
-
-
-@pytest.mark.feature("mcp-daemon-memory-topology")
-def test_the_real_daemon_answers_every_health_request_of_the_soak(real: list[mcp_memory_probe.Reading]) -> None:
-    assert all(one.healthy == one.asked >= 1_000 for one in real), real

@@ -189,7 +189,8 @@ The default health address is `http://localhost:8642/healthz`. The probe starts 
 allocated loopback port and asks `http://127.0.0.1:<allocated-port>/healthz`.
 
 `python -m scripts.mcp_memory_probe` measures it again on a daemon of its own and exits 1 on a broken limit;
-`agentihooks mcp probe` loads the running one. The method and the runs are in
+`agentihooks mcp probe` loads the running one. In CI the measurement takes over a minute, so the suite leaves it out and
+the tests proof runs `tests/mcp_memory_topology_probe.py` by name. The method and the runs are in
 `evidence/disclosure/topology-2026-12-29.md`.
 
 ## Driving the daemon by hand
