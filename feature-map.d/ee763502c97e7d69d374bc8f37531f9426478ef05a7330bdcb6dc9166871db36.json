@@ -8,6 +8,7 @@
     "tests/test_mcp_lifespan.py::test_legacy_clients_receive_each_changed_list_on_their_next_request_once",
     "tests/test_mcp_lifespan.py::test_reload_marks_lists_dirty_even_without_a_rendered_file_change",
     "tests/test_mcp_lifespan.py::test_source_watcher_invalidates_providers_for_every_layer_input",
+    "tests/test_mcp_lifespan.py::test_source_watcher_does_not_busy_poll_membership_when_idle",
     "tests/test_mcp_lifespan.py::test_source_watcher_is_shared_by_clients_and_stops_with_the_daemon",
     "tests/test_mcp_lifespan.py::test_sidecar_edit_exposes_a_new_uri_and_notifies_on_the_next_request",
     "tests/test_mcp_lifespan.py::test_a_home_whose_source_layer_is_gone_keeps_its_rendered_catalogue",

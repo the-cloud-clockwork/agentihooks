@@ -153,6 +153,33 @@ async def test_source_watcher_invalidates_providers_for_every_layer_input(
 
 
 @pytest.mark.feature("mcp-layer-lifespan")
+async def test_source_watcher_does_not_busy_poll_membership_when_idle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.mcp_serving import lifespan as _lifespan
+
+    layer = tmp_path / "layer"
+    layer.mkdir()
+    (layer / "doctrine.yaml").write_text("version: 1\nsections: {}\n")
+    monkeypatch.setattr(_lifespan, "source_layers", lambda _home=None: (layer,))
+    instance = server()
+    calls = 0
+    original = _lifespan._memberships
+
+    def counting() -> dict[Path, tuple[Path, ...]]:
+        nonlocal calls
+        calls += 1
+        return original()
+
+    monkeypatch.setattr(_lifespan, "_memberships", counting)
+    async with _lifespan.source_lifespan(instance):
+        await asyncio.wait_for(_lifespan.changes(instance).watching.wait(), 10)
+        calls = 0
+        await asyncio.sleep(1.1)
+    assert calls <= 2, f"idle membership recompute ran {calls} times in 1.1s"
+
+
+@pytest.mark.feature("mcp-layer-lifespan")
 async def test_source_watcher_is_shared_by_clients_and_stops_with_the_daemon(tmp_path: Path) -> None:
     from scripts.mcp_serving import lifespan as _lifespan
 
