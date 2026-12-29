@@ -2,9 +2,10 @@
   "id": "mcp-guarded-tool-marks",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t4-1",
-  "behaviour": "The tools that change conditions or clear enforcements are marked destructive and carry requiresUserInteraction for a Claude Code session that is no named agent, no swarm session and no worker run; AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION set to true or false decides the mark for everyone. Clearing enforcements asks inside the call only when neither an id nor a tag is given.",
+  "behaviour": "The tools that change conditions or clear enforcements are marked destructive. Setting and clearing conditions never ask for confirmation, regardless of caller or asking override. Their master write guard runs before mutation. Enforcement clearing alone carries requiresUserInteraction for a Claude Code session that is no named agent, no swarm session and no worker run; AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION decides that mark when set. Clearing enforcements asks inside the call only when neither an id nor a tag is given.",
   "seam": "the tool listing of hooks.mcp.build_server",
   "tests": [
-    "tests/test_mcp_visibility.py::test_the_guarded_tools_are_destructive_and_ask_a_person_but_never_an_agent"
+    "tests/test_mcp_visibility.py::test_guarded_tools_are_destructive_and_conditions_never_ask",
+    "tests/test_mcp_confirm.py::test_condition_set_and_clear_ask_nothing"
   ]
 }
