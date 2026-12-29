@@ -177,9 +177,10 @@ async def test_source_watcher_is_shared_by_clients_and_stops_with_the_daemon(tmp
 
 
 @pytest.mark.parametrize("mode", ["legacy", "2026-07-28"])
+@pytest.mark.parametrize("location", ["state", "environment"])
 @pytest.mark.feature("mcp-layer-lifespan")
 async def test_sidecar_edit_exposes_a_new_uri_and_notifies_on_the_next_request(
-    mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    mode: str, location: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from hooks.context import profile_chain
     from scripts.mcp_serving import lifespan as _lifespan
@@ -197,7 +198,10 @@ async def test_sidecar_edit_exposes_a_new_uri_and_notifies_on_the_next_request(
     (other_layer / "profile.yml").write_text("name: other\n")
     other = write_home(tmp_path / "other", {"rule/other": "OTHER"})
     (other / profile_chain.RENDER_STAMP).write_text(json.dumps({"chain": ["other"], "profiles": "source"}))
-    monkeypatch.setattr(profile_chain, "read_state", lambda: {"bundle": {"path": str(bundle)}})
+    state = {"bundle": {"path": str(bundle)}} if location == "state" else {}
+    monkeypatch.setattr(profile_chain, "read_state", lambda: state)
+    if location == "environment":
+        monkeypatch.setenv("AGENTIHOOKS_BUNDLE_PATH", str(bundle))
     from scripts.profiles import doctrine as store
 
     rendered = (home / store.DIR / store.INDEX).read_bytes()
