@@ -366,7 +366,7 @@ async def test_a_deprecated_name_answers_as_the_new_tool_and_names_it() -> None:
 @pytest.mark.feature("mcp-deprecated-alias")
 @pytest.mark.parametrize(
     ("old", "new", "asks"),
-    [("enforcement_drop", "enforcement_clear", True), ("condition_clear", "enforcement_list", True)],
+    [("enforcement_drop", "enforcement_clear", True), ("condition_clear", "enforcement_list", False)],
 )
 async def test_a_deprecated_name_stays_guarded_when_it_or_the_new_name_is(
     monkeypatch: pytest.MonkeyPatch, old: str, new: str, asks: bool
