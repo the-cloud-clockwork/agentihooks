@@ -44,6 +44,8 @@ def _github(monkeypatch: pytest.MonkeyPatch, proofs: Proofs | None) -> None:
             }
             for tree, ended in (proofs or {}).items()
         ]
+        for run in runs:
+            run["checkSuite"]["landingChecks"] = run["checkSuite"]["checkRuns"]
         return {"resource": None if proofs is None else {"runs": {"nodes": runs}}}
 
     monkeypatch.setattr(landing.publish_queue, "github", lambda remote: ("team", "repo"))
@@ -82,7 +84,7 @@ def test_a_landing_that_calls_a_function_dev_removed_is_refused_with_the_command
     ref = f"engineer-test-{git(bench.root, 'rev-parse', '--short=12', 'HEAD')}"
     assert "helper.py touches caller.py" in refused
     assert f"git push origin HEAD:refs/heads/{ref}\n" in refused
-    assert f"gh workflow run proofs.yml --ref {ref} -f proof=type-gate" in refused
+    assert f"gh workflow run proofs.yml --ref {ref} -f proof={landing.type_proof.landing_kind()}" in refused
     assert _refusal(bench) == refused
 
 

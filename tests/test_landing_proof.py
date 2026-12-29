@@ -1,0 +1,67 @@
+from datetime import timedelta
+from typing import Any
+
+import pytest
+
+from scripts.ci_prepush import type_proof
+from scripts.swarm import run_wait
+
+
+@pytest.mark.feature("landing-proof")
+@pytest.mark.parametrize("conclusion, expected", [("SUCCESS", "green"), ("FAILURE", "red"), (None, "unfinished")])
+def test_a_type_child_cannot_hide_the_landing_aggregate(conclusion: str | None, expected: str) -> None:
+    push = type_proof.Push(("owner", "repo"), "head", "tree", "branch", True)
+    suite = {
+        "branch": {"name": "branch"},
+        "commit": {"tree": {"oid": "tree"}},
+        "checkRuns": {"nodes": [{"status": "COMPLETED", "conclusion": "SUCCESS"}]},
+        "landingChecks": {"nodes": [{"status": "COMPLETED" if conclusion else "QUEUED", "conclusion": conclusion}]},
+    }
+    runs = [{"url": "link", "checkSuite": suite}]
+    assert type_proof.newest(runs, push, "landing") == (expected, "link")
+    assert type_proof.newest(runs, push) == (expected, "link")
+
+
+@pytest.mark.feature("landing-proof")
+def test_a_separate_type_proof_never_satisfies_the_landing_requirement() -> None:
+    push = type_proof.Push(("owner", "repo"), "head", "tree", "branch", True)
+    suite = {
+        "branch": {"name": "branch"},
+        "commit": {"tree": {"oid": "tree"}},
+        "checkRuns": {"nodes": [{"status": "COMPLETED", "conclusion": "SUCCESS"}]},
+        "landingChecks": {"nodes": [{"status": "COMPLETED", "conclusion": "SKIPPED"}]},
+    }
+    runs = [{"url": "link", "checkSuite": suite}]
+    assert type_proof.newest(runs, push, "landing") == ("no", "")
+    assert type_proof.newest(runs, push) == ("green", "link")
+    suite["commit"]["tree"]["oid"] = "earlier"
+    suite["landingChecks"]["nodes"][0]["conclusion"] = "SUCCESS"
+    assert type_proof.newest(runs, push, "landing") == ("earlier", "link")
+
+
+@pytest.mark.feature("landing-proof")
+def test_the_first_day_observes_before_the_fixed_deadline() -> None:
+    deadline = type_proof.LANDING_REQUIRED_AT
+    assert type_proof.landing_kind(deadline - timedelta(microseconds=1)) == "type-gate"
+    assert type_proof.landing_kind(deadline) == "landing"
+    assert type_proof.landing_kind(deadline + timedelta(days=1)) == "landing"
+
+
+@pytest.mark.feature("landing-proof")
+@pytest.mark.parametrize(
+    "state, conclusion", [("in_progress", None), ("completed", "failure"), ("completed", "success")]
+)
+def test_the_waiter_waits_for_the_landing_instead_of_its_type_child(
+    monkeypatch: pytest.MonkeyPatch, state: str, conclusion: str | None
+) -> None:
+    run = {"status": state, "conclusion": conclusion}
+    jobs = [
+        {"name": "branch-type-gate", "status": "completed", "conclusion": "success"},
+        {"name": "landing", "status": state, "conclusion": conclusion},
+    ]
+    answer: dict[str, Any] = {"jobs": jobs}
+    monkeypatch.setattr(run_wait, "read", lambda *args: answer)
+    monkeypatch.setattr(run_wait, "_api", lambda *args: answer)
+    result, held = run_wait._proof_result("owner/repo", "123", "probe", run)
+    assert result == run
+    assert held == []

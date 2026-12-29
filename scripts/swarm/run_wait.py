@@ -203,6 +203,8 @@ def _proof_result(
     except Unreachable:
         return run, []
     jobs: list[dict[str, Any]] = listed.get("jobs", [])
+    if any(job.get("name") == "landing" and job.get("conclusion") != "skipped" for job in jobs):
+        return run, [job for job in jobs if job.get("name") in STATIC_JOBS and _holds(job)]
     finished = [job for job in jobs if job.get("name") == TYPE_GATE and job.get("status") == "completed"]
     gate = next((job for job in finished if job.get("conclusion") != "skipped"), None)
     if gate is None:
