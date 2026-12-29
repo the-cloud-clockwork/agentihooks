@@ -67,3 +67,46 @@ def test_committed_landing_selection_is_explicit_existing_python_files() -> None
     assert "tests/profiles/test_doctrine_read.py" in paths
     assert "tests/test_ci_execution_authority.py" in paths
     assert "tests/test_ci_execution_compatibility.py" in paths
+
+
+@pytest.mark.feature("landing-proof")
+@pytest.mark.parametrize(
+    "selection, good",
+    [
+        ("tests/test_one.py\n", True),
+        ("", False),
+        ("tests/missing.py\n", False),
+        ("tests/test_one.py\ntests/test_one.py\n", False),
+        ("tests/../test_one.py\n", False),
+        ("tests/\n", False),
+        ("tests/test_one.py::test_case\n", False),
+    ],
+)
+def test_the_manifest_validation_runs_before_installation(tmp_path: Path, selection: str, good: bool) -> None:
+    action = yaml.safe_load((ROOT / ".github/jobs/proofs/focused-tests/action.yml").read_text())
+    step = next(step for step in action["runs"]["steps"] if step.get("name") == "Read the landing regression selection")
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_one.py").touch()
+    (tests / "landing-set.txt").write_text(selection)
+    target = tmp_path / "environment"
+    result = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        cwd=tmp_path,
+        env={**os.environ, "GITHUB_ENV": str(target), "TEST_PATHS": "tests/", "EXISTING_ONLY": "true"},
+        capture_output=True,
+    )
+    assert (result.returncode == 0) == good
+    if good:
+        assert target.read_text() == "TEST_PATHS=tests/test_one.py\nEXISTING_ONLY=false\n"
+
+
+@pytest.mark.feature("landing-proof")
+def test_the_five_minute_limit_uses_supported_composite_step_fields() -> None:
+    action = yaml.safe_load((ROOT / ".github/jobs/proofs/focused-tests/action.yml").read_text())
+    steps = action["runs"]["steps"]
+    assert all("timeout-minutes" not in step for step in steps)
+    selected = next(step for step in steps if step.get("name") == "Run selected tests")
+    assert "limit=(timeout --kill-after=10s 5m)" in selected["run"]
+    assert '"${limit[@]}" python' in selected["run"]
+    assert selected["env"]["LANDING_PROOF"] == "${{ github.event.inputs.proof == 'landing' }}"
