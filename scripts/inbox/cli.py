@@ -277,6 +277,11 @@ def build_parser() -> argparse.ArgumentParser:
     send.set_defaults(func=cmd_send)
     inbox = sub.add_parser("inbox")
     inbox.add_argument("--of", default="", metavar="ADDRESS")
+    inbox.add_argument(
+        "--status",
+        action="store_true",
+        help="read only seat consumer and timer metadata as JSON; requires --of SEAT@SWARM",
+    )
     inbox.add_argument("--unread", action="store_true", help="only the items nobody confirmed, read or closed")
     inbox.add_argument("--page", type=positive_int)
     inbox.add_argument("--size", type=positive_int, default=ROW_BATCH)
@@ -305,9 +310,14 @@ def connected(cmd: str) -> InboxStore | None:
         raise
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.cmd == "inbox" and args.status:
+            from scripts.inbox.inspection import read
+
+            print(json.dumps(read(args.of), sort_keys=True))
+            return 0
         me = identity()
         args.func(connected(args.cmd), me, args)
     except InboxError as exc:
