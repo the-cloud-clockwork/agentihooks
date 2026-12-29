@@ -37,9 +37,9 @@ def write_home(home: Path) -> None:
 
 
 def _names_rule(command: str) -> bool:
-    from hooks.context import enforcement
+    from hooks.context import doctrine_triggers
 
-    blocks = enforcement.pretool_blocks({"tool_input": {"command": command}}, "shell-script-trigger", "Bash")
+    blocks = doctrine_triggers.blocks({"tool_input": {"command": command}}, "shell-script-trigger", "Bash")
     return any(RULE in text for _, text in blocks)
 
 
