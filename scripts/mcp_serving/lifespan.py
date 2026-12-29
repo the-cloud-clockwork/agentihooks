@@ -25,9 +25,9 @@ from hooks.doctrine.layers import Layer
 from hooks.doctrine.schema import Doctrine, Section
 from hooks.mcp._library import LIBRARY, Document, Home, etag, file_stamp, named_homes
 from hooks.mcp._session import caller_value
-from scripts import install
 from scripts.profiles import doctrine as store
 from scripts.scheduler.process_timer import async_wait as scheduled_wait
+from scripts.targets._common import install_module
 
 logger = logging.getLogger(__name__)
 STATES: WeakKeyDictionary[FastMCP[Any], Changes] = WeakKeyDictionary()
@@ -109,7 +109,8 @@ def _layers(home: Path | None = None) -> tuple[Layer, ...]:
     chain = profile_chain.rendered_chain(home) if home is not None else []
     names = ",".join(chain) if chain else source.active_profile(state) or "default"
     dirs = profile_chain.rendered_dirs(bundle, names, source.linked_profiles(state), user, shared)
-    roots = list(profile_chain.package_layer(dirs, ("package", install.PACKAGE_FEATURES_DIR)))
+    package = cast(Path, install_module().PACKAGE_FEATURES_DIR)
+    roots = list(profile_chain.package_layer(dirs, ("package", package)))
     labels = {"root": "bundle", "shared": "shared bundle", "user": "user bundle"}
     roots += [(labels[name], path) for name, path in profile_chain.bundle_roots(state, layer=True)]
     roots += dirs
@@ -187,7 +188,7 @@ def source_home(home: Home) -> Home:
         "CLAUDE.md",
         ".claude/CLAUDE.md",
     )
-    watched = tuple(layer.root / name for layer in layers for name in paths)
+    watched = (*home.watched, *(layer.root / name for layer in layers for name in paths))
     assets = {f"{key}/{name}": file for key, section in sections.items() for name, file in section.assets.items()}
     return replace(
         home,
@@ -254,6 +255,7 @@ async def _watch_sources(mcp: FastMCP[Any]) -> None:
             ):
                 state.watching.set()
                 if batch:
+                    members = _memberships()
                     affected = frozenset(
                         home
                         for home, layers in members.items()
@@ -262,8 +264,10 @@ async def _watch_sources(mcp: FastMCP[Any]) -> None:
                     await asyncio.to_thread(LIBRARY.refresh)
                     invalidate(mcp)
                     await tell_changed(mcp, affected)
-                if _memberships() != members or _watch_paths(members) != roots:
+                current = _memberships()
+                if _watch_paths(current) != roots:
                     break
+                members = current
         except Exception:
             logger.exception("the reload of the source layers failed")
             await scheduled_wait(1)

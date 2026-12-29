@@ -59,7 +59,7 @@ async def refresh(mcp: FastMCP[Any]) -> bool:
 
 
 async def tell_changed(mcp: FastMCP[Any], changed: frozenset[Path]) -> None:
-    from hooks.mcp._lifespan import changes
+    from scripts.mcp_serving.lifespan import changes
 
     changes(mcp).mark(changed)
     news = CHANGED.set(changed)
@@ -86,7 +86,7 @@ async def _watch(mcp: FastMCP[Any]) -> None:
 
 @asynccontextmanager
 async def content_lifespan(mcp: FastMCP[Any]) -> AsyncGenerator[dict[str, Any]]:
-    from hooks.mcp._lifespan import source_lifespan
+    from scripts.mcp_serving.lifespan import source_lifespan
 
     async with source_lifespan(mcp):
         watcher = asyncio.create_task(_watch(mcp))
