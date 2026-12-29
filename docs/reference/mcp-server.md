@@ -82,9 +82,9 @@ New releases call `httpUrl` deprecated and still read it. Older ones take `url` 
 extensions:
   agentihooks:
     enabled: true
-    type: streamable_http
     name: agentihooks
     description: agentihooks MCP server
+    type: streamable_http
     uri: http://localhost:8642/mcp
     headers:
       x-agentihooks-target: other

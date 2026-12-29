@@ -1,6 +1,7 @@
 """agentihooks mcp config: the registration of the shared MCP server in the form another MCP client reads."""
 
 import argparse
+import importlib
 import json
 import sys
 from collections.abc import Callable
@@ -8,8 +9,6 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import yaml
-
-from scripts.targets._common import _install_module
 
 BRIDGE = "mcp-remote@0.20.0"
 LOOPBACK = ("localhost", "127.0.0.1", "::1")
@@ -27,8 +26,9 @@ def _bridged(entry: dict[str, Any]) -> dict[str, Any]:
     """
     if "url" not in entry:
         return entry
-    address = urlsplit(entry["url"])
-    args = ["-y", BRIDGE, entry["url"], "--transport", "http-only"]
+    url = str(entry["url"])
+    address = urlsplit(url)
+    args = ["-y", BRIDGE, url, "--transport", "http-only"]
     if address.scheme == "http" and address.hostname not in LOOPBACK:
         args.append("--allow-http")
     env: dict[str, str] = {}
@@ -51,13 +51,13 @@ def _gemini_cli(name: str, entry: dict[str, Any]) -> str:
 
 
 def _goose(name: str, entry: dict[str, Any]) -> str:
+    reached: dict[str, Any]
     if "url" in entry:
-        kind, reached = "streamable_http", {"uri": entry["url"], "headers": entry["headers"], "envs": {}}
+        reached = {"type": "streamable_http", "uri": entry["url"], "headers": entry["headers"], "envs": {}}
     else:
-        kind, reached = "stdio", {"cmd": entry["command"], "args": entry["args"], "envs": entry["env"]}
-    extension = {
+        reached = {"type": "stdio", "cmd": entry["command"], "args": entry["args"], "envs": entry["env"]}
+    extension: dict[str, Any] = {
         "enabled": True,
-        "type": kind,
         "name": name,
         "description": f"{name} MCP server",
         **reached,
@@ -95,7 +95,9 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="agentihooks mcp config", description=__doc__)
     parser.add_argument("--format", choices=list(RENDERERS), default="mcp-json", help="the client that reads the entry")
     client = parser.parse_args(argv[1:]).format
-    [(name, entry)] = _install_module()._build_mcp_config("other")["mcpServers"].items()
+    install: Any = importlib.import_module("scripts.install")
+    servers: dict[str, dict[str, Any]] = install._build_mcp_config("other")["mcpServers"]
+    [(name, entry)] = servers.items()
     print(render(client, name, entry))
     if client == "cursor":
         print(f"Or open this install link: {cursor_link(name, entry)}", file=sys.stderr)
