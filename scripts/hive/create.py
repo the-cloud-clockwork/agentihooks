@@ -9,6 +9,7 @@ import tempfile
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -97,37 +98,56 @@ class Tools:
 def create(tools: Tools, options: Options) -> str:
     if options.max_agents < 1:
         raise auth.HiveError(f"hive create takes --max-agents of 1 or more, not {options.max_agents}")
-    _placing(tools)
-    _signer_path(tools.environ)
+    refused: list[str] = []
+    _passed(options, refused, lambda: _placing(tools))
+    _passed(options, refused, lambda: _signer_path(tools.environ))
     tools.state = _start(tools, options)
     try:
-        return _steps(tools, options)
+        return _steps(tools, options, refused)
     finally:
         _release(tools)
 
 
-def _steps(tools: Tools, options: Options) -> str:
+def _passed(options: Options, refused: list[str], check: Callable[[], object]) -> object:
+    """What a check or step answers; a dry run goes on past a refusal and keeps it for the end."""
+    try:
+        return check()
+    except auth.HiveError as exc:
+        if not options.dry_run:
+            raise
+        refused.append(str(exc))
+        return f"a real run would refuse: {exc}"
+
+
+def _steps(tools: Tools, options: Options, refused: list[str]) -> str:
     name = tools.state["name"]
     if not options.dry_run:
         _save(tools)
         _revoke_unfinished(tools)
     for title, step in STEPS:
-        tools.out(f"hive create {name}: {title}: {step(tools, options)}")
+        tools.out(f"hive create {name}: {title}: {_passed(options, refused, partial(step, tools, options))}")
         if not options.dry_run:
             _save(tools)
     if options.dry_run:
-        return f"dry run of hive create {name}: nothing written"
+        done = f"dry run of hive create {name}: nothing written"
+        if refused:
+            raise auth.HiveError(f"{done}, and a real run would refuse: {'; '.join(dict.fromkeys(refused))}")
+        return done
     tools.state["finished"] = True
     _save(tools)
     return f"hive {name} is live in herdr as {_target(tools.state)}"
 
 
 def _placing(tools: Tools) -> None:
-    from scripts.swarm import readable_swarms
+    from scripts.swarm import controller, lease, readable_swarms
     from scripts.swarm.store import RedisStore
 
-    configs = readable_swarms.configs(RedisStore(tools.redis)).values()
-    if not any(config.hive_placement and config.state == "running" for config in configs):
+    store = RedisStore(tools.redis)
+    if not any(
+        config.state == "running"
+        and (controller.deployment_for(config, tools.environ) != controller.LOCAL or lease.led_elsewhere(store, slug))
+        for slug, config in readable_swarms.configs(store).items()
+    ):
         raise auth.HiveError(
             "no running swarm places engineers on hives, so the new hive would wait for one forever: "
             "run agentihooks swarm <slug> set hive-placement=on on a running swarm"

@@ -58,10 +58,13 @@ the limit where that is lower. The chart gives it the template's memory per agen
 | herdr | trusts the host key in `~/.ssh/known_hosts`, then saves `ssh://worker@<LAN address>:<port>` in herdr under the hive's name; the pod keeps the member the invite wrote, so the step mints no second member and delivers no credential | the saved create holds the added member |
 | engineer | waits for a non master agent working on the hive | the create finished |
 
-It needs antoncore `k8s/templates/agentihooks-hive.yaml` on `dev` and at least one running swarm with
-`hive-placement=on`, because the engineer comes from that swarm's placement; without one it refuses before naming a
-hive. Each wait
-is bounded by `--timeout` (1800 seconds). A refusal prints `hive create refused: <reason>` and exits 1; a
+It needs antoncore `k8s/templates/agentihooks-hive.yaml` on `dev` and at least one running swarm that places work on
+hives, because the engineer comes from that swarm's placement; without one it refuses before naming a hive. A swarm
+whose controller is hosted, or runs on another host, always places on hives. A swarm this machine controls in local mode
+does so with `hive-placement=on`. Each wait is bounded by `--timeout` (1800 seconds).
+
+A dry run prints every step and file even where a check would refuse the real run. The step then reads
+`a real run would refuse: <reason>`, and the last line names every refusal and exits 1. A refusal prints `hive create refused: <reason>` and exits 1; a
 rerun resumes the saved create from its first unfinished step, keeping its name, record, port, pull request and
 member. `--node`, `--max-agents`, `--repo`, `--base` and `--like` override the node, the most agents, the GitOps
 repository, its branch and the record copied.
