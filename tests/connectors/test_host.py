@@ -9,7 +9,7 @@ from unittest.mock import Mock
 import pytest
 
 from hooks import state_file
-from hooks.connectors import host, lifecycle
+from hooks.connectors import channels, host, lifecycle
 from hooks.connectors.attempt import Outcome
 from hooks.connectors.contract import Block, Event
 from hooks.context import broadcast
@@ -187,6 +187,53 @@ def test_channel_brain_reconciles_and_is_delivered_via_inbox(
     host.ask(caller, "refresh", ["loud"])
     assert len(store.mailbox("reader")) == 3
     assert not Path(broadcast.BROADCAST_FILE).exists()
+
+
+@pytest.mark.feature("emit-through-inbox")
+def test_channel_reconciliation_is_separate_for_connectors_and_reaches_new_subscribers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = InboxStore(StoreDouble())
+    readers = ["first"]
+    monkeypatch.setattr(cli, "connected", lambda _operation: store)
+    monkeypatch.setattr(channel_send, "receivers", lambda _channel, _sender: (readers, ()))
+    blocks = [(Block("feed", channel="brain"), "feed")]
+    channels.reconcile("one", "/home", blocks)
+    channels.reconcile("two", "/home", blocks)
+    readers.append("second")
+    channels.reconcile("one", "/home", blocks)
+    assert [item.text for item in store.mailbox("first")] == ["feed", "feed"]
+    assert [item.text for item in store.mailbox("second")] == ["feed"]
+
+
+@pytest.mark.feature("connector-session-state")
+def test_cadence_can_refresh_only_after_compaction(home: Homes, install: Install) -> None:
+    from hooks.connectors.contract import Cadence
+
+    fake = Fake(every=0)
+    setattr(fake, "cadence", lambda: Cadence(every=None, on_compact=True, max_chars=12000))
+    install(fake=fake)
+    caller = host.Caller(home({"fake": {}}), "one", "/w", "codex")
+    host.begin(caller)
+    assert all(host.due(caller) == [] for _ in range(40))
+    host.compact(caller)
+    assert host.due(caller) == ["fake"]
+    assert host.due(caller) == []
+
+
+@pytest.mark.feature("connector-blocks")
+def test_connector_character_limit_is_used_until_a_profile_overrides_it(home: Homes, install: Install) -> None:
+    from hooks.connectors.contract import Cadence
+
+    fake = Fake(says={"start": [Block("x" * 15000)]})
+    setattr(fake, "cadence", lambda: Cadence(every=None, on_compact=True, max_chars=12000))
+    install(fake=fake)
+    root = home({"fake": {}})
+    caller = host.Caller(root, "one", "/w", "codex")
+    said = host.ask(caller, "start", ["fake"])
+    assert sum(len(text) for _, text in said.texts) == 12000
+    home({"fake": {"max_chars": 60}})
+    assert sum(len(text) for _, text in host.ask(caller, "start", ["fake"]).texts) == 60
 
 
 @pytest.mark.feature("connector-blocks")

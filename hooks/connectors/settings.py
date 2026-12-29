@@ -6,6 +6,8 @@ Every hook asks this first, so this module loads nothing of the host.
 from __future__ import annotations
 
 import json
+import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -19,18 +21,33 @@ class Setting:
 
     every: int | None
     max_bytes: int
+    max_chars: int | None = None
+
+
+def selected(declared: dict[str, dict[str, int]], environ: Mapping[str, str]) -> dict[str, dict[str, int]]:
+    from hooks import config
+
+    value = environ.get("AGENTIHOOKS_CONNECTORS", config.AGENTIHOOKS_CONNECTORS).strip()
+    if value.lower() in ("off", "false", "0", "no"):
+        return {}
+    if value.lower() in ("on", "true", "1", "yes"):
+        value = "project-rules"
+    named = {name.strip(): {} for name in value.split(",") if name.strip()}
+    return {**named, **declared}
 
 
 def settings(home: Path | None) -> dict[str, Setting]:
-    """The connectors the home names, none without a home or a readable record."""
     from hooks.context.doctrine_triggers import INDEX
 
-    if home is None:
-        return {}
-    try:
-        record: object = json.loads((home / INDEX).read_text())
-    except (OSError, ValueError):
-        return {}
+    record: object = None
+    if home is not None:
+        try:
+            record = json.loads((home / INDEX).read_text())
+        except (OSError, ValueError):
+            record = None
     found: object = cast(dict[str, object], record).get("connectors") if isinstance(record, dict) else None
     rows = cast(dict[str, dict[str, int]], found) if isinstance(found, dict) else {}
-    return {name: Setting(row.get("every"), row.get("max_bytes", MAX_BYTES)) for name, row in rows.items()}
+    return {
+        name: Setting(row.get("every"), row.get("max_bytes", MAX_BYTES), row.get("max_chars"))
+        for name, row in selected(rows, os.environ).items()
+    }
