@@ -128,7 +128,10 @@ def is_action(path: str) -> bool:
 
 
 def _landed(job: dict[str, Any], step: dict[str, Any]) -> bool:
-    """Whether the folder a step takes its action from holds the commit of the run, not one an input or a base names."""
+    """Whether the folder a step takes its action from holds the commit of the run, not one an input or a base names. Not
+    in a job whose name is one expression, since a run could show any job under it."""
+    if not EXPRESSION.sub("", str(job.get("name") or CI)).strip():
+        return False
     folder = PurePosixPath(str(step.get("uses", "")).removeprefix("./").partition(CI)[0] or ".")
     taken: list[dict[str, Any]] = [
         other.get("with") or {}
@@ -558,7 +561,7 @@ def place(
     first file that keeps its check. The answer is read from GitHub once and kept in the swarm store; a read that
     failed raises and keeps nothing."""
     asked, changes = sorted(scripts), sorted(edits)
-    named = sha256("\\n".join([*asked, *map(json.dumps, changes)]).encode()).hexdigest()
+    named = sha256("\n".join([*asked, *map(json.dumps, changes)]).encode()).hexdigest()
     key, client = f"{store.PREFIX}:ci-only-sources:{JUDGE}:{repo}:{sha}:{named}", store.shared_client()
     if client is not None:
         with contextlib.suppress(*store.store_errors()):

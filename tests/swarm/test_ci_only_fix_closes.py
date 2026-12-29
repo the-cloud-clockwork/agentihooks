@@ -221,8 +221,9 @@ def test_a_changed_job_action_counts_through_the_caller_that_names_it(github: Gi
             "./.github/actions/cache", "{uses: actions/checkout@v4, with: {ref: '${{ inputs.head || github.sha }}'}}, "
         ),
         using("./head/.github/actions/cache", "{uses: actions/checkout@v4, with: {path: head, ref: other}}, "),
+        workflow("name: '${{ inputs.job }}', steps: [{name: Use it, uses: ./.github/actions/cache}]"),
     ],
-    ids=["used-by-nobody", "another-commit", "another-folder"],
+    ids=["used-by-nobody", "another-commit", "another-folder", "a-job-of-any-name"],
 )
 @pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_an_action_no_run_of_dev_can_show_asks_for_a_session_check(github: GitHub, text: str) -> None:

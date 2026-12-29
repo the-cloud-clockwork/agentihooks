@@ -159,8 +159,8 @@ def _changed(
 
 
 def remembered(kind: str, asked: tuple[object, ...], ask: Callable[[], Any]) -> Any:
-    """The JSON answer of ``ask`` about a landed commit or a finished run, which never changes: kept in the swarm store under what was
-    asked and the judging code. An ask that raises, or answers None or an empty text, keeps nothing."""
+    """The JSON answer of ``ask`` about a landed commit or a finished run, which never changes: kept in the swarm store
+    under what was asked and the judging code. An ask that raises, or answers None or an empty text, keeps nothing."""
     named = sha256(json.dumps(asked).encode()).hexdigest()
     key, client = f"{store.PREFIX}:landing-kept:{JUDGE}:{kind}:{named}", store.shared_client()
     if client is not None:
