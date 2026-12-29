@@ -18,7 +18,7 @@ from scripts.aicode_tokens import atomic_write
 FABLE_RETRY_S = 900
 CLEAR_S = 7 * 86_400
 LOGIN_STORE = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
-_TITLE = "ATTENTION TO QOUTA USAGE"
+BANNER_TITLE = "ATTENTION TO QOUTA USAGE"
 
 
 def _snapshot_path(session_id: str) -> Path:
@@ -244,7 +244,7 @@ def quota_banner(session_id: str, *, limits: Mapping[str, Any] | None = None) ->
             return None
         limits = reading[2]
     week = _window_line("7D", limits.get("seven_day"))
-    return f"{_TITLE}\n{week}" if week else None
+    return f"{BANNER_TITLE}\n{week}" if week else None
 
 
 def band(pct: float) -> int:

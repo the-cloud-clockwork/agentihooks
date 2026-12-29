@@ -242,7 +242,13 @@ def test_status_and_workspaces_before_the_first_hive_publication(store):
 def test_status_keeps_published_config_labels_with_current_control_state(store):
     commands.publish(store, "sw", {"config": {"name": "swarm name", "state": "running", "snapshot_minutes": 25}}, {})
     view = commands.view(store, "sw")
-    assert view["config"] == {"name": "swarm name", "state": "paused", "snapshot_minutes": 25, "autonomy": "delegate"}
+    assert view["config"] == {
+        "name": "swarm name",
+        "state": "paused",
+        "snapshot_minutes": 25,
+        "autonomy": "delegate",
+        "master_model": "fable",
+    }
 
 
 @pytest.mark.parametrize("mode", ["manual", "assist", "delegate", "full"])
@@ -253,4 +259,5 @@ def test_status_shows_current_autonomy_before_the_next_publication(store, mode):
         "autonomy": mode,
         "name": "swarm name",
         "state": "paused",
+        "master_model": "fable",
     }

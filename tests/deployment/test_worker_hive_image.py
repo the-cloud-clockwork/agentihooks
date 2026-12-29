@@ -296,7 +296,8 @@ def test_kind_proof_rebuilds_the_base_only_when_it_is_not_current():
     assert "docker/swarm-node/Dockerfile" in stale.split("\nfi\n")[0]
 
 
-def test_base_lock_satisfies_every_requirement_of_the_workstation_install():
+@pytest.mark.feature("mcp-doctrine-brief")
+def test_base_lock_satisfies_every_requirement_of_the_workstation_install() -> None:
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     wanted = [Requirement(spec) for spec in project["dependencies"] + project["optional-dependencies"]["all"]]
     lock = (ROOT / "docker/swarm-node/requirements.lock").read_text()

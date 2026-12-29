@@ -26,6 +26,34 @@ class LineKept:
         return "[agenti] " + " ".join(parts)
 
 
+class WeekRenamedWithTypes:
+    def format_selection(self, account: str, week: str) -> str:
+        # ruleid: feature-evaluation-reads-launch-line-and-restart-notice
+        parts: list[str] = [f"account={account}", f"week_left={week}"]
+        return "[agenti] " + " ".join(parts)
+
+
+class LineKeptWithTypes:
+    def format_selection(self, account: str, week: str) -> str:
+        # ok: feature-evaluation-reads-launch-line-and-restart-notice
+        parts: list[str] = [f"account={account}", f"7d_left={week}"]
+        return "[agenti] " + " ".join(parts)
+
+
+class NoticeRewordedWithType:
+    # ruleid: feature-evaluation-reads-launch-line-and-restart-notice
+    RESTARTING: str = "The server is busy with an update. Try again shortly."
+
+
+class NoticeKeptInOtherPieces:
+    # ok: feature-evaluation-reads-launch-line-and-restart-notice
+    RESTARTING = (
+        "This call did not run: the code of the agentihooks server "
+        "changed on disk, so the server "
+        "restarts now. Call again in a moment."
+    )
+
+
 class NoticeReworded:
     # ruleid: feature-evaluation-reads-launch-line-and-restart-notice
     RESTARTING = "The server is busy with an update. Try again shortly."

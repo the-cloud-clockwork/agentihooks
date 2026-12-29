@@ -13,12 +13,13 @@ from unittest.mock import patch
 SLOT, MACHINE = 1, "probe-machine"
 KEY = "probe-key"
 HOUR_MS, DAY_MS = 3600 * 1000, 24 * 3600 * 1000
-EVENTS = ["login", "restored", "refresh", "refused"]
+EVENTS = ["login", "restored", "refresh", "restored", "refused"]
 
 
 def shown() -> bool:
-    """Whether a sign in, the copy this machine takes of it, a refresh and a refused launch check are each one line of
-    the list, read from the shared record alone, and no line or stored row holds a key or an address."""
+    """Whether a sign in, the copy the slot takes of it, a refresh in the keeper's own folder, the copy the slot takes
+    of that and a refused launch check are each one line of the list, read from the shared record alone, and no line
+    or stored row holds a key or an address."""
     from scripts import claude_login, master_login_history, master_logins, openbao_kv
     from scripts import master_claude_login as login
     from scripts import master_login_renewal as renewal
@@ -67,8 +68,9 @@ def shown() -> bool:
     ):
         held(login.home(SLOT), 0, 5)
         renewal.renew(SLOT, {}, signs_in)
-        held(login.home(SLOT), 2, 28)
-        login.publish(store, login.home(SLOT), 1, SLOT)
+        held(login.keeper_folder(SLOT), 2, 28)
+        login.publish(store, login.keeper_folder(SLOT), 1, SLOT)
+        login.sync({}, SLOT)
         login.checked(login.home(SLOT), {}, login.login_account(SLOT))
         login.share_history(store)
         kept = login.root(SLOT) / master_login_history.FILENAME
@@ -76,6 +78,6 @@ def shown() -> bool:
         kept.unlink()
         claude_login.listing({}, SLOT)
     lines = printed.getvalue().splitlines()[1:]
-    found = [event for line in lines for event in EVENTS if f" {event} on {MACHINE}" in line]
+    found = [event for line in lines for event in set(EVENTS) if f" {event} on {MACHINE}" in line]
     told = "\n".join([rows, *lines])
     return found == EVENTS and len(lines) == len(EVENTS) and KEY not in told and "@" not in told

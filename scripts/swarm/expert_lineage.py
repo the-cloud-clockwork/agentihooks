@@ -7,7 +7,7 @@ ends; this module is the only writer of the lineage records and of the saved mis
 
 import json
 from collections.abc import Callable, Iterable
-from dataclasses import asdict, dataclass, replace
+from dataclasses import MISSING, dataclass, fields, replace
 from typing import Any
 
 from scripts.inbox.seats import seat_address  # pyright: ignore[reportUnknownVariableType]
@@ -57,6 +57,20 @@ class Lineage:
     workstation: bool = False
 
 
+def _read(raw: str) -> Lineage:
+    row = json.loads(raw)
+    return Lineage(**{field.name: row[field.name] for field in fields(Lineage) if field.name in row})
+
+
+def _dump(lineage: Lineage, previous: str | None = None) -> str:
+    row: dict[str, Any] = json.loads(previous) if previous is not None else {}
+    for field in fields(lineage):
+        value = getattr(lineage, field.name)
+        if previous is not None or field.default is MISSING or value != field.default:
+            row[field.name] = value
+    return json.dumps(row)
+
+
 def _start(
     store: Any, slug: str, text: str, source: str, effort: str, starter: tuple[str, int], workstation: bool
 ) -> Lineage:
@@ -82,7 +96,7 @@ def _start(
     )
     with store.redis.pipeline() as pipe:
         pipe.hset(store.key(slug, MISSIONS), expert_mission.digest(text), text)
-        pipe.hset(store.key(slug, LINEAGES), name, json.dumps(asdict(lineage)))
+        pipe.hset(store.key(slug, LINEAGES), name, _dump(lineage))
         pipe.sadd(store.key(slug, ACTIVE), name)
         pipe.execute()
     return lineage
@@ -101,7 +115,7 @@ def get(store: Any, slug: str, name: str) -> Lineage:
     raw = store.redis.hget(store.key(slug, LINEAGES), name)
     if not raw:
         raise SwarmError(f"swarm {slug} has no expert lineage {name}")
-    return Lineage(**json.loads(raw))
+    return _read(raw)
 
 
 def mark_workstation(store: Any, slug: str, name: str) -> Lineage:
@@ -111,12 +125,12 @@ def mark_workstation(store: Any, slug: str, name: str) -> Lineage:
         raw = pipe.hget(key, name)
         if not raw:
             raise SwarmError(f"swarm {slug} has no expert lineage {name}")
-        found = Lineage(**json.loads(raw))
+        found = _read(raw)
         if found.state != RUNNING:
             raise SwarmError(f"expert lineage {name} is {found.state}, not {RUNNING}")
         changed = replace(found, workstation=True)
         pipe.multi()
-        pipe.hset(key, name, json.dumps(asdict(changed)))
+        pipe.hset(key, name, _dump(changed, raw))
         return changed
 
     return store.redis.transaction(write, key, value_from_callable=True)
@@ -202,7 +216,7 @@ def _indexed(store: Any, slug: str, index: str) -> list[Lineage]:
     """The lineages an index set names, read by its ids; an id whose record is gone is left out."""
     names: list[str] = list(store.redis.smembers(store.key(slug, index)))
     raws: list[str | None] = store.redis.hmget(store.key(slug, LINEAGES), names) if names else []
-    return [Lineage(**json.loads(raw)) for raw in raws if raw]
+    return [_read(raw) for raw in raws if raw]
 
 
 def mission(store: Any, slug: str, lineage: Lineage) -> str:
@@ -264,7 +278,7 @@ def launch_failed(store: Any, slug: str, name: str, agent: str, reason: str, at:
     def write(pipe: Any) -> None:
         raw = pipe.hget(key, name)
         pipe.multi()
-        if raw and Lineage(**json.loads(raw)).state == RUNNING:
+        if raw and _read(raw).state == RUNNING:
             pipe.hset(store.key(slug, FAILURES), name, json.dumps({"at": at, "agent": agent, "reason": reason}))
             pipe.hdel(store.key(slug, WAITS), name)
 
@@ -317,7 +331,7 @@ def every(store: Any, slug: str) -> list[Lineage]:
     count = int(store.redis.get(store.key(slug, SEQUENCE)) or "0")
     names = [naming.seat_label(expert_launch.LANE, number + 1) for number in range(count)]
     raws: list[str | None] = store.redis.hmget(store.key(slug, LINEAGES), names) if names else []
-    return [Lineage(**json.loads(raw)) for raw in raws if raw]
+    return [_read(raw) for raw in raws if raw]
 
 
 def _end(store: Any, slug: str, name: str, change: Callable[[Lineage], Lineage], proof: str) -> Lineage:
@@ -327,12 +341,12 @@ def _end(store: Any, slug: str, name: str, change: Callable[[Lineage], Lineage],
         raw = pipe.hget(key, name)
         if not raw:
             raise SwarmError(f"swarm {slug} has no expert lineage {name}")
-        found = Lineage(**json.loads(raw))
+        found = _read(raw)
         if found.state != RUNNING:
             raise SwarmError(f"expert lineage {name} is {found.state}, not {RUNNING}")
         ended = change(found)
         pipe.multi()
-        pipe.hset(key, name, json.dumps(asdict(ended)))
+        pipe.hset(key, name, _dump(ended, raw))
         pipe.srem(store.key(slug, ACTIVE), name)
         if proof:
             pipe.hset(store.key(slug, PROOFS), name, proof)

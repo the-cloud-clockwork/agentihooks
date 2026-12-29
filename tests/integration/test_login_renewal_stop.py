@@ -215,8 +215,8 @@ def test_a_stop_of_the_hive_service_in_the_middle_of_a_renewal_keeps_the_login(
     assert services.asked.wait(LIMIT_S)
     _stop_as_its_unit_says(running)
     assert services.sent == ["made-up-renewal-0"]
-    assert _held(tmp_path)["refreshToken"] == services.valid == "made-up-renewal-1"
-    assert services.stored()["refreshToken"] == services.valid
+    assert services.stored()["refreshToken"] == services.valid == "made-up-renewal-1"
+    assert _held(tmp_path) == {key: value for key, value in services.stored().items() if key != login.RENEWAL}
 
 
 @pytest.mark.feature("login-renewal-outlives-stop")

@@ -17,7 +17,7 @@ Settings rules that hold across the module:
 import os
 import re
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 from hooks.context import brain_routes
@@ -732,6 +732,14 @@ def hook_collector(environ) -> tuple[str, str]:
     endpoint = environ.get("AGENTIHOOKS_OTLP_ENDPOINT", "") or environ.get("OTEL_EXPORTER_OTLP_ENDPOINT", "")
     protocol = environ.get("AGENTIHOOKS_OTLP_PROTOCOL", "") or environ.get("OTEL_EXPORTER_OTLP_PROTOCOL", "")
     return endpoint, protocol
+
+
+def sampling_settings(environ: Mapping[str, str]) -> tuple[str, str, str]:
+    return (
+        environ.get("AGENTIHOOKS_SAMPLING_BASE_URL", "").strip(),
+        environ.get("AGENTIHOOKS_SAMPLING_MODEL", "").strip(),
+        environ.get("AGENTIHOOKS_SAMPLING_API_KEY_ENV", "").strip(),
+    )
 
 
 OTEL_LANGFUSE_ENDPOINT, OTEL_LANGFUSE_HOST_HEADER = langfuse_route(os.environ)
