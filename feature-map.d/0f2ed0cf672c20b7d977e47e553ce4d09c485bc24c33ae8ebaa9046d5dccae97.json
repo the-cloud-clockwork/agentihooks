@@ -1,0 +1,12 @@
+{
+  "id": "global-disclosure-install",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t7-3",
+  "behaviour": "Global disclosure installs keep Claude path rules in files, preserve operator text and hold Codex instructions below 32768 bytes without raising the configured limit.",
+  "seam": "Global installer and target instruction writers",
+  "tests": [
+    "tests/test_install_disclosure.py::test_global_install_routes_path_rules_and_keeps_operator_text",
+    "tests/test_install_disclosure.py::test_switching_to_disclosure_removes_only_managed_always_rules",
+    "tests/test_targets.py::test_codex_disclosure_keeps_the_limit_and_counts_preserved_utf8_text"
+  ]
+}

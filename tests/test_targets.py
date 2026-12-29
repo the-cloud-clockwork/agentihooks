@@ -7,6 +7,7 @@ rejection. The claude-byte-identical regression bar is exercised operationally
 """
 
 import json
+from pathlib import Path
 
 import install
 import pytest
@@ -414,6 +415,35 @@ class TestTargetConstantParity:
         from scripts.targets import SUPPORTED_TARGETS
 
         assert hooks_default in SUPPORTED_TARGETS
+
+
+@pytest.mark.feature("global-disclosure-install")
+@pytest.mark.parametrize("disclosed", [False, True])
+def test_codex_disclosure_keeps_the_limit_and_counts_preserved_utf8_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, disclosed: bool
+) -> None:
+    import tomllib
+
+    from scripts.targets.codex_target import CodexAdapter
+
+    home = tmp_path / "codex"
+    home.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    adapter = CodexAdapter()
+    header, footer = adapter.markers
+    persona = home / "AGENTS.md"
+    persona.write_text(f"{header}\nOLD\n{footer}\n" + "é" * 16_384)
+    config = home / "config.toml"
+    config.write_text('model = "fixture"\n')
+    before = persona.read_bytes(), config.read_bytes()
+    if disclosed:
+        with pytest.raises(ValueError, match="32768"):
+            adapter.write_instructions(f"{header}\nNEW\n{footer}\n", ["engineer"], disclosed=True)
+        assert (persona.read_bytes(), config.read_bytes()) == before
+    else:
+        adapter.write_instructions(f"{header}\nNEW\n{footer}\n", ["engineer"])
+        assert persona.read_text().endswith("é" * 16_384)
+        assert tomllib.loads(config.read_text())["project_doc_max_bytes"] >= 65_536
 
 
 class TestNativeLayerDiscovery:
