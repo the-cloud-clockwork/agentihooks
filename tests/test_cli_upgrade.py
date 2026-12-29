@@ -48,7 +48,12 @@ class Machine:
 
     def init(self, **extra: str) -> str:
         done = self.run(self.command, "init", "--target", "codex", "--profile", "default", "--herdr", "no", **extra)
-        assert done.returncode == 0, done.stdout + done.stderr
+        output = done.stdout + done.stderr
+        if done.returncode:
+            child_log = Path(self.env["HOME"]) / ".agentihooks" / "logs" / "mcp-daemon.log"
+            if child_log.is_file():
+                output += f"\nMCP daemon child output:\n{child_log.read_text(encoding='utf-8', errors='replace')}"
+        assert done.returncode == 0, output
         return done.stdout
 
     def version(self, package: str) -> str:
