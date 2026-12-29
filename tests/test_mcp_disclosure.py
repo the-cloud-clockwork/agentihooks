@@ -457,7 +457,9 @@ async def test_a_changed_home_is_served_anew_with_a_notice_and_reported_once(
         before = await reply(client, "doctrine_read", id="rule/one")
         assert await refresh(server) is False
         write_home(home, {"rule/one": "new text", "rule/two": "added"}, instructions="Greeting three.")
-        listed = [str(found.uri) for found in await client.list_resources() if str(found.uri).startswith("doctrine://")]
+        listed = [
+            str(found.uri) for found in await client.list_resources() if not str(found.uri).startswith("template://")
+        ]
         assert await refresh(server) is True
         assert await refresh(server) is False
         after = await reply(client, "doctrine_read", id="rule/one")
