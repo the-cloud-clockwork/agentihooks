@@ -165,7 +165,7 @@ mark "command: agentihooks hive create"
 workstation 'agentihooks hive create' 2>&1 | tee "$out/cycle-create.txt"
 mark "ended: agentihooks hive create"
 name="$(sed -n 's/.* hive create \(hive-[a-z0-9]*\): engineer: .*/\1/p' "$out/cycle-create.txt")"
-engineer="$(sed -n 's/.*: engineer: \(engineer@[0-9-]*\) in .*/\1/p' "$out/cycle-create.txt")"
+engineer="$(sed -n 's/.*: engineer: \(engineer@[^ ]*\) in .*/\1/p' "$out/cycle-create.txt")"
 [[ -n "$name" && -n "$engineer" ]]
 workstation 'agentihooks hive list' | tee "$out/cycle-list.txt"
 grep -q "name=$name.*live" "$out/cycle-list.txt"

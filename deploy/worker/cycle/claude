@@ -70,8 +70,8 @@ def _session(argv: list[str]) -> int:
     _run(shlex.split(found.group(1)))
     _run(["agentihooks", "api", "--slug", slug, "--as", name, "join"])
     _note(f"engineer {name} works")
-    while "hand off" not in _run(["agentihooks", "swarm", slug, "wait", "--inbox", "--minutes", "5"]).lower():
-        time.sleep(1)
+    while "is removing hive" not in _run(["agentihooks", "swarm", slug, "wait", "5", "--inbox"]):
+        time.sleep(2)
     document = Path.home() / "cycle-handoff.md"
     document.write_text(HANDOFF.format(slug=slug, task=task))
     _run(["agentihooks", "swarm", slug, "handoff", str(document), "--reason", "operator"])
