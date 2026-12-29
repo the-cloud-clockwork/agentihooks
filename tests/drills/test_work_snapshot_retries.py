@@ -99,7 +99,7 @@ def test_snapshot_timeout_retries_end_with_the_original_error_and_no_file(tmp_pa
     output = tmp_path / "snapshot.json"
     with (
         patch.object(work_ledger, "capture_live", side_effect=capture),
-        pytest.raises(work_sources.Unreadable, match="server stayed late") as raised,
+        pytest.raises(work_sources.Unreadable, match="nats: timeout") as raised,
     ):
         work_ledger.main(["snapshot", "--out", str(output), "--swarm", "drill"])
     assert calls == 3

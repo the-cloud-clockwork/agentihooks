@@ -22,6 +22,8 @@ The command reads existing per swarm JetStream streams and state, the swarm stor
 
 On standard error each step says when it starts, and its seconds and processor seconds when it ends, so a run that is cut names the step it was in. Few processor seconds beside many seconds mean that the step waited for answers.
 
+A NATS read timeout retries that named read at most three times and prints each retry immediately. The asynchronous capture has a five minute budget shared by the reads and retries; the job's deadline and guards still apply, including while synchronous store or ledger calls run. Other errors and cancellation fail the capture without a file. State listing, transfer and decoding have separate timing lines: a whole bucket's wait alone does not identify which part was slow.
+
 The versioned JSON records stream message counts and first and last sequences, state revisions, execution starts, unacked inbox identities and claimed tasks. It excludes inbox text, launch prompts and credentials. Dead letter counts include logical letters; payload chunks remain visible in the stream counters but do not count as additional letters.
 
 Comparison prints lists named `present`, `settled`, `reclaimed`, `lost`, `duplicates` and `dead_grew`. It returns status 1 when work is lost, multiple execution identities started for the same agent generation, or a new dead letter appeared. Status 0 means these checks found no failure.
