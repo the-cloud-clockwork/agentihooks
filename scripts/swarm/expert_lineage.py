@@ -63,7 +63,7 @@ def _read(raw: str) -> Lineage:
 
 
 def _dump(lineage: Lineage, previous: str | None = None) -> str:
-    row = json.loads(previous) if previous is not None else {}
+    row: dict[str, Any] = json.loads(previous) if previous is not None else {}
     for field in fields(lineage):
         value = getattr(lineage, field.name)
         if previous is not None or field.default is MISSING or value != field.default:
