@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, ParamSpec, cast
 from uuid import uuid4
 
-from scripts import session_bands, terminate_agent
+from scripts import seat_priority, session_bands, terminate_agent
 from scripts.hive import account_slots, admission, ceiling, headroom, registry
 from scripts.hive import scope as hive_scope
 from scripts.quick import registry as quick_registry
@@ -257,8 +257,13 @@ def finish(success: bool) -> None:
     receipt, resource = CURRENT.get(), RESOURCE.get()
     CURRENT.set(None)
     RESOURCE.set(None)
-    if receipt is not None and not success:
-        local_slots.release_successor(*receipt)
+    if receipt is not None:
+        store, request = receipt
+        if success:
+            for named in (f"slots:{request.machine}", f"hive:{request.machine}"):
+                seat_priority.forget(store.redis, named, request.identity.identity)
+        else:
+            local_slots.release_successor(store, request)
     if resource is not None and not success:
         admission.restore(resource[0].redis, resource[1])
 
@@ -286,7 +291,13 @@ def _claim(store: RedisStore, request: local_slots.Successor, resource: Limit, *
         held = admission.reserve_successor(
             store.redis,
             request.machine,
-            f"{request.slug}/{request.name}/{uuid4().hex}",
+            seat_priority.Request(
+                f"{request.slug}/{request.name}/{uuid4().hex}",
+                request.identity.lane,
+                request.identity.profile,
+                request.identity.hive,
+                request.identity.identity,
+            ),
             resource.maximum + resource.replacement,
             resource.reservation,
         )
@@ -326,7 +337,13 @@ def check(environ: dict[str, str], name: str, agent: str, *, dry_run: bool = Fal
         limits, maximum = _host_limits(store, scope, records)
         require_room([*limits, *_lane_limits(store, scope, records)])
         request = local_slots.Successor(
-            scope.machine, scope.slug, name, maximum, scope.predecessor, _budgets(store, scope, records)
+            scope.machine,
+            scope.slug,
+            name,
+            maximum,
+            scope.predecessor,
+            _budgets(store, scope, records),
+            priority=seat_priority.Request(f"{scope.slug}/{name}", scope.lane, environ.get("AGENTIHOOKS_PROFILE", "")),
         )
         _claim(store, request, next(limit for limit in limits if limit.name == "hive room"), dry_run=dry_run)
     if not dry_run:

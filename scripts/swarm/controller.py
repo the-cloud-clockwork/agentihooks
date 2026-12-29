@@ -183,9 +183,10 @@ class FencedRuntime:
 
         if self.runtime.router.placed_backend(lane, task) != WORKSTATION_BACKEND or selected.hive != hive_id():
             return ""
-        return self._local_refusal(lane, task, claim)
+        profile = getattr(getattr(selected, "profile", None), "profile", "")
+        return self._local_refusal(lane, task, claim, profile=profile)
 
-    def _local_refusal(self, lane: str, task: dict[str, Any], name: str) -> str:
+    def _local_refusal(self, lane: str, task: dict[str, Any], name: str, *, profile: str = "") -> str:
         if lane == "master":
             return ""
         from scripts.hive import admission, placement_waits, registry
@@ -198,7 +199,12 @@ class FencedRuntime:
             return needs_refusal(task, [local] if local else [])
         found, held, maximum = self._workstation_room(machine, task, lane)
         cache = self._local_slots_cache
-        taken = local_slots.claim(self.store, machine, self.slug, task["id"], name, maximum, cache) if name else held
+        from scripts import seat_priority
+
+        identity = seat_priority.Request(f"{self.slug}/{name}", lane, profile, owner=f"{self.slug}/{task['id']}")
+        taken = (
+            local_slots.claim(self.store, machine, self.slug, task["id"], identity, maximum, cache) if name else held
+        )
         if taken >= maximum:
             self._local_full(machine, taken, maximum)
             refused = f"{LOCAL_FULL}{taken} of its {maximum} agents: {found.reason}: {found.detail}"
@@ -253,7 +259,10 @@ class FencedRuntime:
             self._local_full(machine, held, local_max)
             return chosen.reason + refused
         room = local_max - reserved
-        if claim and (taken := local_slots.claim(self.store, machine, self.slug, task["id"], claim, room)) >= room:
+        from scripts import seat_priority
+
+        identity = seat_priority.Request(f"{self.slug}/{claim}", lane, waited.role, owner=f"{self.slug}/{task['id']}")
+        if claim and (taken := local_slots.claim(self.store, machine, self.slug, task["id"], identity, room)) >= room:
             self._local_full(machine, taken, local_max)
             return local_full(waited, taken, local_max, reserved).reason + refused
         if claim:
