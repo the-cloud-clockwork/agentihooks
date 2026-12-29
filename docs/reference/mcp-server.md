@@ -6,8 +6,8 @@ nav_order: 106
 
 # MCP server registration
 
-One agentihooks MCP server runs on a machine and answers over HTTP. `agentihooks init` registers it in Claude Code,
-Codex and Copilot. For any other client, `agentihooks mcp config` prints the entry in the form that client reads. It
+One agentihooks MCP server runs on a machine and answers over HTTP. `agentihooks init` registers it in Claude Code
+and Codex. For any other client, `agentihooks mcp config` prints the entry in the form that client reads. It
 writes no file and changes no client.
 
 ```bash
