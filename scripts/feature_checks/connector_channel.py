@@ -40,7 +40,7 @@ class ChannelConnector:
 def reconciled() -> bool:
     from scripts.swarm import fresh_proof
 
-    inbox = InboxStore(fresh_proof._lab_client(fresh_proof._LabRecords()), world="", keep_seat=True)
+    inbox = InboxStore(fresh_proof.memory_client(), world="", keep_seat=True)
     recipient = naming.build("engineer", "abcdef", 1)
     with TemporaryDirectory() as folder:
         home = Path(folder)
