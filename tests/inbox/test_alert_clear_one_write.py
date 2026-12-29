@@ -15,16 +15,16 @@ Write = tuple[str, tuple[str, ...]]
 class Recording:
     """A ledger that keeps every write it is asked for: ``all`` with the items of the one write, ``one`` with the item
     of a single close. The one write leaves ``left`` open, a single close of an item in ``refused`` is refused, and
-    ``outage`` ends the one write."""
+    the one write ends with ``fails``."""
 
-    def __init__(self, left: tuple[str, ...] = (), refused: tuple[str, ...] = (), outage: SwarmError | None = None):
+    def __init__(self, left: tuple[str, ...] = (), refused: tuple[str, ...] = (), fails: SwarmError | None = None):
         self.writes: list[Write] = []
-        self.left, self.refused, self.outage = left, refused, outage
+        self.left, self.refused, self.fails = left, refused, fails
 
     def close_items_alerts(self, slug: str, items: list[str], outcome: str) -> set[str]:
         self.writes.append(("all", tuple(items)))
-        if self.outage is not None:
-            raise self.outage
+        if self.fails is not None:
+            raise self.fails
         return set(self.left) & set(items)
 
     def close_item_alerts(self, slug: str, item: str, outcome: str) -> None:
@@ -75,10 +75,18 @@ def test_what_the_one_write_left_open_is_closed_one_by_one(inbox: InboxStore) ->
 
 @pytest.mark.feature("inbox-alert-clear-one-write")
 def test_a_ledger_that_cannot_be_reached_is_asked_once_and_every_alert_stays(inbox: InboxStore) -> None:
-    key, ledger = alerted(inbox, STALE), Recording(outage=LedgerUnreachable("ledger sw: the database gave no answer"))
+    key, ledger = alerted(inbox, STALE), Recording(fails=LedgerUnreachable("ledger sw: the database gave no answer"))
     assert wake.clear_alerts(inbox, "sw", ledger) == []
     assert ledger.writes == [("all", tuple(STALE))]
     assert inbox.redis.smembers(key) == set(STALE)
+
+
+@pytest.mark.feature("inbox-alert-clear-one-write")
+def test_a_one_write_that_fails_with_the_ledger_in_reach_is_followed_by_every_single_close(inbox: InboxStore) -> None:
+    key, ledger = alerted(inbox, STALE), Recording(refused=("b-gone",), fails=SwarmError("ledger sw: no such answer"))
+    assert wake.clear_alerts(inbox, "sw", ledger) == cleared(["a-gone", "c-gone"])
+    assert ledger.writes == [("all", tuple(STALE)), *[("one", (one,)) for one in STALE]]
+    assert inbox.redis.smembers(key) == {"b-gone"}
 
 
 @pytest.mark.feature("inbox-alert-clear-one-write")

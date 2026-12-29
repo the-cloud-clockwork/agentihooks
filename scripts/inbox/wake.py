@@ -20,6 +20,7 @@ from scripts.inbox.seen import SEEN_ON_LEDGER, SeenMarks
 from scripts.inbox.store import CLOSED, OPEN, InboxStore, Item, redelivery_ms
 from scripts.swarm import capabilities, idle, outage
 from scripts.swarm.delivery import READY, post
+from scripts.swarm.ledger_client import LedgerUnreachable
 from scripts.swarm.store import MASTER, SLAVE, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_alerts, ledger_comments, ledger_kinds
 
@@ -633,13 +634,16 @@ def clear_alerts(
 
 
 def _closed(ledger: Any, slug: str, stale: list[str], guard: Callable[[], bool]) -> list[str]:
-    """The stale ids whose alerts the ledger closed: all in one write, then one by one those that write left open."""
+    """The stale ids whose alerts the ledger closed: all in one write, then one by one those that write left open or,
+    when it failed with the ledger in reach, every one."""
     if not stale or not guard():
         return []
     try:
         still = set(ledger.close_items_alerts(slug, stale, ALERT_OUTCOME))
-    except SwarmError:
+    except LedgerUnreachable:
         return []
+    except SwarmError:
+        still = set(stale)
     for item_id in [one for one in stale if one in still]:
         if not guard():
             break

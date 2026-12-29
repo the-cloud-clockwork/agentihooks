@@ -3,16 +3,15 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      Agents start in time, a line of the operator's doc he ordered finished on 2026-12-24: the inbox wake
-      closes the stale alerts of one pass in one ledger write, through close_items_alerts after the loop over
-      the alerted ids, and never with a close_item_alerts call inside that loop. On 2026-12-29 the hub closed a
-      backlog of stale alerts one ledger write for each, 230 an hour, held the ledger writer lock up to 31
-      times in five minutes, and 19 of 32 agents started late behind it.
+      Agents start in time, a line of the operator's doc ordered finished on 2026-12-24: the inbox wake closes
+      the stale alerts of one pass in one ledger write through close_items_alerts. A single close_item_alerts
+      call stands only in _closed, for what that one write left open; anywhere else it holds the ledger writer
+      lock once for each alert while claims wait behind it.
     patterns:
-      - pattern-inside: |
-          for $ID in _alert_ids(...):
-              ...
       - pattern: $LEDGER.close_item_alerts(...)
+      - pattern-not-inside: |
+          def _closed(...):
+              ...
     paths:
       include:
         - /scripts/inbox/wake.py
