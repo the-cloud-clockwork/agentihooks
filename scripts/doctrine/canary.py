@@ -300,7 +300,8 @@ def _claude_calls(events: Sequence[Mapping[str, Any]]) -> list[tuple[str, str]]:
     asked: dict[str, str] = {}
     answered: dict[str, str] = {}
     for event in events:
-        content = (event.get("message") or {}).get("content") if event.get("type") in ("assistant", "user") else None
+        message = cast("dict[str, Any]", event.get("message") or {})
+        content: object = message.get("content") if event.get("type") in ("assistant", "user") else None
         for part in cast("list[dict[str, Any]]", content if isinstance(content, list) else []):
             if part.get("type") == "tool_use":
                 asked[part["id"]] = f"{part['name']} {json.dumps(part.get('input'))}"
@@ -393,6 +394,15 @@ def _sandbox(root: Path, cell: Cell) -> Sandbox:
     return box
 
 
+def _named(rows: Rows, root: Path) -> Rows:
+    """The rows with the folder of the sandbox named and not spelled out, so an excerpt shows no path of the machine."""
+
+    def named(text: str) -> str:
+        return text.replace(str(root), "<sandbox>")
+
+    return {kind: [(named(subject), named(detail)) for subject, detail in found] for kind, found in rows.items()}
+
+
 def run(cell: Cell, case: Case, root: Path) -> Result:
     """Play one case in a new sandbox at *root* and keep its result beside the transcript."""
     began = time.monotonic()
@@ -410,8 +420,7 @@ def run(cell: Cell, case: Case, root: Path) -> Result:
             state, lines = "no session", [f"exit {code}: {' '.join(error.split())}"]
         else:
             wrong = faults(case, rows)
-            state, lines = ("failed", wrong) if wrong else ("passed", excerpts(case, rows))
-        lines = [line.replace(str(box.root), "<sandbox>") for line in lines]
+            state, lines = ("failed", wrong) if wrong else ("passed", excerpts(case, _named(rows, box.root)))
     except measure.MeasureError as exc:
         state, lines = "not rendered", [str(exc)]
     except (CanaryError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
