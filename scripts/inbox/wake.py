@@ -626,14 +626,14 @@ def clear_alerts(
         except SwarmError:
             continue
         stale.append(item_id)
-    for item_id in _alerts_closed(ledger, slug, stale, guard):
+    for item_id in _closed(ledger, slug, stale, guard):
         inbox.redis.srem(key, item_id)
         inbox.redis.delete(inbox.key("unread-alert-text", slug, item_id))
         actions.append(f"cleared the ledger alert for message {item_id}")
     return actions
 
 
-def _alerts_closed(ledger: Any, slug: str, stale: list[str], guard: Callable[[], bool]) -> list[str]:
+def _closed(ledger: Any, slug: str, stale: list[str], guard: Callable[[], bool]) -> list[str]:
     """The stale ids whose alerts the ledger closed: all in one write, then one by one those that write left open or,
     when it failed with the ledger in reach, every one."""
     if not stale or not guard():
