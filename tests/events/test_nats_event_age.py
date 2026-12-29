@@ -12,7 +12,7 @@ from scripts.events.resource_names import legacy_stream_name
 from scripts.events.subjects import STOPS, stream_name, subject
 from tests.events import nats_server
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("handled-streams-open-any-age")]
+pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
@@ -29,6 +29,7 @@ def _event() -> Envelope:
     return create(type="started", swarm="rig", entity="task", key="work", version=1, author="probe", data={})
 
 
+@pytest.mark.feature("handled-streams-open-any-age")
 @pytest.mark.parametrize("legacy", [False, True])
 def test_an_existing_events_stream_keeps_its_age_messages_dedupe_and_reader_position(url: str, legacy: bool) -> None:
     bus = _bus(url)
@@ -70,6 +71,7 @@ def test_an_existing_events_stream_keeps_its_age_messages_dedupe_and_reader_posi
         bus.close()
 
 
+@pytest.mark.feature("handled-streams-open-any-age")
 @pytest.mark.parametrize("drift", ["subjects", "duplicate_window", "max_msgs"])
 def test_age_does_not_hide_another_events_stream_setting(url: str, drift: str) -> None:
     bus = _bus(url)
@@ -90,6 +92,7 @@ def test_age_does_not_hide_another_events_stream_setting(url: str, drift: str) -
         bus.close()
 
 
+@pytest.mark.feature("handled-streams-open-any-age")
 @pytest.mark.parametrize("resource", ["DEAD", STOPS])
 def test_dead_and_stop_streams_still_refuse_a_different_age(url: str, resource: str) -> None:
     bus = _bus(url)
