@@ -20,7 +20,17 @@ from hooks.connectors import brain
 from hooks.context import profile_chain
 from hooks.mcp import _session
 from hooks.mcp._library import UNREADABLE, Home, caller_home
-from hooks.mcp._tags import AUDIENCES, CONNECTOR, DEPRECATED, KEEP_SHORT, REPLACED_BY, ROLE, SWARM, replaced_by, session_tags
+from hooks.mcp._tags import (
+    AUDIENCES,
+    CONNECTOR,
+    DEPRECATED,
+    KEEP_SHORT,
+    REPLACED_BY,
+    ROLE,
+    SWARM,
+    replaced_by,
+    session_tags,
+)
 from scripts.swarm import brain_binding
 
 if TYPE_CHECKING:
