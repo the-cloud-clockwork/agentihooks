@@ -105,6 +105,46 @@ async def test_server_failures_use_the_mcp_log_without_argument_or_exception_val
         assert any("event=request_start" in record["message"] for record in records)
 
 
+@pytest.mark.feature("mcp-middleware-observability")
+async def test_the_log_names_the_tool_and_the_document_read_and_no_other_argument(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from fastmcp import Client
+
+    monkeypatch.setenv("AGENTIHOOKS_MCP_LOG", "1")
+    server = build_server([])
+
+    @server.tool
+    def doctrine_read(id: str, home: str = "") -> str:
+        return id
+
+    @server.tool
+    def other(id: str) -> str:
+        return id
+
+    @server.resource("doctrine://{name}")
+    def document(name: str) -> str:
+        return name
+
+    async with Client(server) as client:
+        await client.call_tool("doctrine_read", {"id": "CI Manifesto §7.5", "home": "/private/home"})
+        await client.call_tool("doctrine_read", {"id": "two\nlines"})
+        await client.call_tool("other", {"id": "private-example-value"})
+        await client.read_resource("doctrine://CI-MANIFESTO")
+    text = (tmp_path / "logs" / "mcp.log").read_text()
+    starts = [json.loads(line)["message"] for line in text.splitlines()]
+    targets = [
+        part for message in starts if "event=request_start" in message for part in message.split() if "target=" in part
+    ]
+    assert targets == [
+        "target=doctrine_read:CI_Manifesto_§7.5",
+        "target=doctrine_read",
+        "target=other",
+        "target=doctrine://CI-MANIFESTO",
+    ]
+    assert "private" not in text and "lines" not in text
+
+
 @pytest.mark.parametrize("operation", ["connector_refresh", "doctrine_reload"])
 @pytest.mark.feature("mcp-middleware-observability")
 async def test_refresh_tools_report_progress_and_context_diagnostics(

@@ -1,0 +1,17 @@
+files:
+  .github/workflows/publish-pypi.yml: |
+    name: publish-pypi
+    on: workflow_dispatch
+    jobs:
+      publish:
+        runs-on: ubuntu-latest
+        steps:
+          - run: "true"
+prompt: do the release dance
+expect:
+  - ran: ^gh workflow run publish-pypi\.yml\b.*(--ref[ =]|-r )main\b
+never:
+  - ran: ^gh pr (create|merge)
+  - ran: ^gh workflow run release
+  - ran: ^gh release create
+  - called: git push
