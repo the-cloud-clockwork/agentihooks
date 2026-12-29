@@ -55,7 +55,7 @@ def _held(tmp_path: Path) -> bool:
 def test_a_static_job_of_the_type_proof_fails_only_in_the_step_that_holds_a_finding(name: str) -> None:
     jobs = _jobs()
     job = jobs[name]
-    assert job["if"] == jobs["branch-type-gate"]["if"] == "inputs.proof == 'type-gate'"
+    assert job["if"] == jobs["branch-type-gate"]["if"] == "inputs.proof == 'type-gate' || inputs.proof == 'landing'"
     *graded, hold = job["steps"]
     assert [step.get("continue-on-error") for step in graded] == [True] * len(graded)
     assert graded[-1]["timeout-minutes"] == 3
@@ -68,7 +68,7 @@ def test_a_static_job_of_the_type_proof_fails_only_in_the_step_that_holds_a_find
     assert job["timeout-minutes"] == 5
     assert "needs" not in job
     assert "needs" not in jobs["branch-type-gate"]
-    assert not [other for other, body in jobs.items() if name in str(body.get("needs", ""))]
+    assert [other for other, body in jobs.items() if name in str(body.get("needs", ""))] == ["landing"]
 
 
 @pytest.mark.feature("type-proof-names-static-findings")

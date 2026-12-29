@@ -5,6 +5,11 @@
   "behaviour": "A single landing proof runs the existing type and static checks beside a curated regression selection, and accepts only their complete successful aggregate.",
   "seam": "Proofs dispatch and focused tests carrier",
   "tests": [
+    "tests/test_ci_proofs_static_findings.py::test_a_static_job_of_the_type_proof_fails_only_in_the_step_that_holds_a_finding",
+    "tests/contracts/ci_tiers/test_type_gate_tiers.py::test_the_type_gate_proof_grades_a_branch_as_the_pull_request_job_does",
+    "tests/contracts/ci_tiers/test_workflow.py::test_the_mutation_run_never_holds_the_place_of_a_gate_and_starts_only_when_chosen",
+    "tests/test_ci_anton_runners.py::test_trusted_reruns_of_queue_runs_keep_the_classified_anton_pool",
+    "tests/ci/test_coverage_loss.py::test_coverage_options_do_not_reach_a_nested_proof_runner",
     "tests/test_ci_landing_proof.py::test_landing_runs_both_halves_in_parallel_with_existing_runners",
     "tests/test_ci_landing_proof.py::test_landing_verdict_refuses_every_incomplete_half",
     "tests/test_ci_landing_proof.py::test_manifest_is_read_before_path_validation_and_cannot_use_dispatch_overrides",

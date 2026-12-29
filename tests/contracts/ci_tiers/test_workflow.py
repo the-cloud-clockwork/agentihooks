@@ -297,7 +297,8 @@ def test_the_mutation_run_never_holds_the_place_of_a_gate_and_starts_only_when_c
     )
     assert proofs["run-name"] == (
         "${{ inputs.proof == 'mutation-gate' && "
-        "format('Mutation of {0} since {1}', inputs.head || github.sha, inputs.base) || '' }}"
+        "format('Mutation of {0} since {1}', inputs.head || github.sha, inputs.base) || "
+        "inputs.proof == 'landing' && format('Landing proof of {0}', github.sha) || '' }}"
     )
 
 
