@@ -53,7 +53,7 @@ def owned(monkeypatch: pytest.MonkeyPatch, terminal: str = "terminal") -> tuple[
     def cli(argv: list[str], environ: dict[str, str]) -> dict[str, Any]:
         return {"panes": state["panes"]} if argv[:2] == ["pane", "list"] else {"process_info": state["process_info"]}
 
-    monkeypatch.setattr(pane_probe.herdr_host, "_cli", cli)
+    monkeypatch.setattr(pane_probe, "call", cli)
     return store, state, record
 
 
@@ -130,6 +130,31 @@ def test_current_pod_targets_require_all_live_members_and_use_distinct_node_port
         "hive-jr63-1": "ssh://worker@10.0.0.2:2231",
     }
     assert pane_hosts.pod_targets(hive, pods[:1], services, "worker", now) == {}
+
+
+def test_refresh_replaces_the_stale_hive_entry_with_exactly_its_two_pods(monkeypatch: pytest.MonkeyPatch) -> None:
+    old = {"id": "stale", "label": "hive-jr63", "target": "ssh://worker@old:2222", "session": "default"}
+    catalog = [old]
+    backend = pane_hosts.Hosts({})
+    backend.catalog = {"stale": old}
+    backend.retire_after_refresh = {"stale"}
+
+    def command(argv: list[str], environ: dict[str, str], incoming: str | None = None) -> str:
+        if argv[:3] == ["herdr", "machine", "list"]:
+            return json.dumps(catalog)
+        if argv[:3] == ["herdr", "machine", "add"]:
+            label = argv[argv.index("--label") + 1]
+            catalog.append({"id": label, "label": label, "target": argv[-1]})
+        if argv[:3] == ["herdr", "machine", "remove"]:
+            catalog[:] = [entry for entry in catalog if entry["id"] != argv[3]]
+        return ""
+
+    monkeypatch.setattr(pane_hosts, "run", command)
+    backend.refresh({"hive-jr63-0": "ssh://worker@new:2230", "hive-jr63-1": "ssh://worker@new:2231"})
+    assert {entry["label"]: entry["target"] for entry in catalog} == {
+        "hive-jr63-0": "ssh://worker@new:2230",
+        "hive-jr63-1": "ssh://worker@new:2231",
+    }
 
 
 def test_grouped_health_observations_are_read_by_swarm_and_expire() -> None:

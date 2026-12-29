@@ -13,7 +13,7 @@ def findings(redis: StoreClient, slug: str, now_ms: int) -> list[Finding]:
         saved = json.loads(raw)
         if now_ms / 1000 - saved["at"] > 300:
             return []
-        found = []
+        found: list[Finding] = []
         for item in saved["findings"]:
             rows: list[dict[str, Any]] = [row for row in item.get("rows", []) if row.get("slug") in ("", slug)]
             if not rows:

@@ -4,8 +4,9 @@ import os
 import socket
 import subprocess
 import sys
-from typing import Any
+from typing import Any, cast
 
+from hooks.proc import Process
 from hooks.proc import processes as process_table
 from hooks.secrets import redact
 from scripts import herdr_host, herdr_panes
@@ -13,11 +14,22 @@ from scripts.codex_session import attach, supervisor
 from scripts.codex_session.binding import BindingStore
 from scripts.swarm import live_binding, naming
 from scripts.swarm.store import RedisStore, connect
-from scripts.swarm_v2.supervision_processes import descendants
 
 
-def attached_alive(info: dict[str, Any], table: dict[int, Any]) -> bool | None:
-    foreground = info.get("foreground_processes") or []
+def call(argv: list[str], environ: dict[str, str]) -> dict[str, Any]:
+    done = subprocess.run(
+        [herdr_host.binary() or "herdr", *argv], capture_output=True, text=True, timeout=8, env=environ
+    )
+    if done.returncode:
+        raise RuntimeError("herdr process inspection did not answer")
+    reply = json.loads(done.stdout)
+    if "error" in reply:
+        raise RuntimeError("herdr process inspection was refused")
+    return cast(dict[str, Any], reply.get("result", {}))
+
+
+def attached_alive(info: dict[str, Any], table: dict[int, Process]) -> bool | None:
+    foreground = cast(list[dict[str, Any]], info.get("foreground_processes") or [])
     if any(str(process.get("name", "")).rsplit("/", 1)[-1] in {"claude", "codex", "copilot"} for process in foreground):
         return True
     if not foreground or not all(
@@ -25,22 +37,31 @@ def attached_alive(info: dict[str, Any], table: dict[int, Any]) -> bool | None:
         for process in foreground
     ):
         return None
-    shell = table.get(info.get("shell_pid"))
+    shell_pid = info.get("shell_pid")
+    shell = table.get(shell_pid) if isinstance(shell_pid, int) else None
     if shell is None:
         return None
     return any(
-        process.state != "Z" and process.comm in {"claude", "codex", "copilot"}
-        for process in descendants(shell.pid, table).values()
+        process.state != "Z" and process.sid == shell.sid and process.comm in {"claude", "codex", "copilot"}
+        for process in table.values()
     )
+
+
+def inspected(pane_id: str, environ: dict[str, str]) -> dict[str, Any] | None:
+    value = call(["pane", "process-info", "--pane", pane_id], environ).get("process_info")
+    if not isinstance(value, dict):
+        return None
+    info = cast(dict[str, Any], value)
+    return info if isinstance(info.get("foreground_processes"), list) else None
 
 
 def observe(environ: dict[str, str], store: RedisStore | None = None) -> list[dict[str, Any]]:
     store = store or connect()
-    panes = {row["pane_id"]: row for row in herdr_host._cli(["pane", "list"], environ).get("panes", [])}
+    panes = {row["pane_id"]: row for row in call(["pane", "list"], environ).get("panes", [])}
     bindings = BindingStore(store)
     launched = herdr_panes.load(environ)
     table = process_table()
-    rows = []
+    rows: list[dict[str, Any]] = []
     for slug in store.slugs():
         for agent in store.agents(slug):
             if not agent.execution_id:
@@ -71,10 +92,10 @@ def observe(environ: dict[str, str], store: RedisStore | None = None) -> list[di
                 current = panes.get(pane_id)
                 if not terminal or current is None or current.get("terminal_id") != terminal:
                     continue
-                info = herdr_host._cli(["pane", "process-info", "--pane", pane_id], environ).get("process_info")
-                if not isinstance(info, dict) or not isinstance(info.get("foreground_processes"), list):
+                info = inspected(pane_id, environ)
+                if info is None:
                     continue
-                processes = info["foreground_processes"]
+                processes = cast(list[dict[str, Any]], info["foreground_processes"])
                 viewer = any(
                     str(process.get("name", "")).rsplit("/", 1)[-1] in {"codex", "claude", "copilot", "codex-resume"}
                     for process in processes
@@ -147,7 +168,7 @@ def act(expected: dict[str, Any], action: str, environ: dict[str, str]) -> None:
         if attach.local_terminal(connect(), current["slug"], current["execution"], environ) is None:
             raise RuntimeError("the execution has no supported detached viewer")
     elif action == "close" and current["agent_alive"] is False:
-        herdr_host._cli(["pane", "close", current["pane"]], environ)
+        call(["pane", "close", current["pane"]], environ)
     else:
         raise RuntimeError("the observed processes changed before action")
 

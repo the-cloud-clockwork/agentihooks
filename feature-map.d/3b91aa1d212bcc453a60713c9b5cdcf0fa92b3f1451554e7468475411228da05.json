@@ -13,6 +13,7 @@
     "tests/codex_session/test_dead_pane_watch.py::test_closed_unowned_and_unknown_panes_are_never_touched",
     "tests/codex_session/test_dead_pane_watch.py::test_ended_agent_reason_is_kept_before_pane_close",
     "tests/codex_session/test_dead_pane_watch.py::test_retry_budget_and_single_notice_survive_new_watch_instances",
+    "tests/codex_session/test_dead_pane_watch.py::test_catalog_replacement_cannot_reset_an_agents_hourly_budget",
     "tests/codex_session/test_dead_pane_watch.py::test_unreachable_machine_is_recorded_without_mutation_and_other_machine_recovers",
     "tests/codex_session/test_dead_pane_watch.py::test_stale_live_hive_refreshes_each_authoritative_pod_after_five_minutes",
     "tests/codex_session/test_dead_pane_watch.py::test_missing_hive_address_notifies_once_and_changes_nothing",

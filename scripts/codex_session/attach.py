@@ -6,7 +6,7 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from scripts.codex_session.binding import CONNECTED, EXITED, FAILED, BindingStore, TransportRecord
 
@@ -211,7 +211,7 @@ def reopen(
     open_viewer: Open,
     codex_bin: str,
     close_earlier: Callable[[str], None] = lambda pane: None,
-) -> dict:
+) -> dict[str, Any]:
     from scripts.swarm import live_binding
 
     record = live_binding.transport(store, agent)
@@ -224,7 +224,7 @@ def reopen(
     return {"agent": agent.name, "thread": record.thread_id, "pane": placed.pane_id}
 
 
-def local_terminal(store: "RedisStore", slug: str, execution_id: str, environ: dict[str, str]) -> dict | None:
+def local_terminal(store: "RedisStore", slug: str, execution_id: str, environ: dict[str, str]) -> dict[str, Any] | None:
     from scripts import herdr_host
     from scripts.swarm import naming
 

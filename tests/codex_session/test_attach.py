@@ -139,7 +139,8 @@ def test_each_attach_waits_for_the_thread_with_the_given_sleep():
     assert clock.slept == [0.5]
 
 
-def test_main_attaches_the_named_agent_with_the_given_binary():
+def test_main_attaches_the_named_agent_with_the_given_binary(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(attach, "session_ready", lambda record: True)
     ran = []
     assert (
         attach.main(
@@ -175,6 +176,7 @@ def test_the_parser_needs_the_slug_and_the_agent(argv, capsys):
 
 
 def test_main_reads_the_named_agent_and_runs_the_viewer_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(attach, "session_ready", lambda record: True)
     asked, ran = [], []
     monkeypatch.setattr(attach, "recorded", lambda slug, name: asked.append((slug, name)) or reads(RECORD))
     monkeypatch.setattr(attach.subprocess, "Popen", lambda command: ran.append(command) or Viewer([0]))
@@ -285,6 +287,7 @@ def test_a_viewer_that_ignores_terminate_is_killed() -> None:
 
 @pytest.mark.feature("codex-viewer-ends-with-its-server")
 def test_main_ends_the_default_viewer_once_its_server_exits(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(attach, "session_ready", lambda record: True)
     viewer = Viewer([None, None, None, None])
     monkeypatch.setattr(attach, "recorded", lambda slug, name: reads(RECORD, RECORD, replace(RECORD, state=EXITED)))
     monkeypatch.setattr(attach.subprocess, "Popen", lambda command: viewer)
@@ -484,7 +487,9 @@ def test_reopen_refuses_an_execution_with_no_connected_thread(monkeypatch, recor
 @pytest.mark.parametrize(
     ("slug", "workspace"), [("proof-323133-cxc8-1", "proof-323133-cxc8-1"), ("sw", "agentihooks-323133")]
 )
-def test_the_local_terminal_opens_the_viewer_in_the_swarm_workspace(monkeypatch, slug, workspace):
+def test_the_local_terminal_opens_the_viewer_in_the_swarm_workspace(
+    monkeypatch: pytest.MonkeyPatch, slug: str, workspace: str
+) -> None:
     from pathlib import Path
     from types import SimpleNamespace
 
@@ -516,7 +521,7 @@ def test_the_local_terminal_opens_the_viewer_in_the_swarm_workspace(monkeypatch,
         (
             Path(config.repo),
             "sw-master-1",
-            attach.viewer_argv("codex", RECORD),
+            [sys.executable, "-m", "scripts.codex_session", "attach", "--slug", slug, "--agent", "sw-master-1"],
             workspace,
             environ,
         )

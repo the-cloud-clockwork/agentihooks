@@ -89,7 +89,7 @@ class Herdr:
         self.messages: list[tuple[str, str]] = []
         self.failed: set[str] = set()
         self.addresses: dict[str, str] | None = None
-        self.audit: Path | None = None
+        self.audit: Path
 
     def machines(self) -> list[str]:
         return list(self.rows)
@@ -100,7 +100,6 @@ class Herdr:
         return self.rows[machine]
 
     def act(self, machine: str, row: dict[str, Any], action: str) -> None:
-        assert self.audit is not None
         saved = self.audit.read_text()
         assert row["agent"] in saved and "pending" in saved
         self.actions.append((machine, row["pane"], action))
@@ -188,6 +187,17 @@ def test_retry_budget_and_single_notice_survive_new_watch_instances(tmp_path: Pa
     assert len(herdr.messages) == 1
     watch(tmp_path, herdr).run_pass(4601)
     assert len(herdr.actions) == 4
+
+
+@pytest.mark.feature("dead-pane-watch")
+def test_catalog_replacement_cannot_reset_an_agents_hourly_budget(tmp_path: Path) -> None:
+    herdr = Herdr()
+    for now in (1000, 1120, 1240):
+        watch(tmp_path, herdr).run_pass(now)
+    herdr.rows["replacement-machine"] = herdr.rows.pop("local")
+    watch(tmp_path, herdr).run_pass(1360)
+    assert len(herdr.actions) == 3
+    assert len(herdr.messages) == 1
 
 
 @pytest.mark.feature("dead-pane-watch")

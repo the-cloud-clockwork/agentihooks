@@ -91,9 +91,10 @@ class Hosts:
     def __init__(self, environ: dict[str, str]) -> None:
         self.environ = environ
         self.catalog: dict[str, dict[str, Any]] = {}
+        self.retire_after_refresh: set[str] = set()
 
     def machines(self) -> list[str]:
-        rows = json.loads(run(["herdr", "machine", "list", "--json"], self.environ))
+        rows: list[dict[str, Any]] = json.loads(run(["herdr", "machine", "list", "--json"], self.environ))
         self.catalog = {row["id"]: row for row in rows if row.get("enabled", True)}
         return ["local", *self.catalog]
 
@@ -145,13 +146,16 @@ class Hosts:
         ).get("items", [])
         pods = [obj for obj in objects if obj.get("kind") == "Pod"]
         services = [obj for obj in objects if obj.get("kind") == "Service"]
-        user = urlsplit(entry["target"]).username or "worker"
+        user = urlsplit(str(entry["target"])).username or "worker"
         targets = pod_targets(hive, pods, services, user, now)
         for target in targets.values():
             run([*ssh(target), "herdr status server"], self.environ)
+        self.retire_after_refresh = {machine_id} if targets and label not in targets else set()
         return targets or None
 
     def refresh(self, targets: dict[str, str]) -> None:
+        for target in targets.values():
+            run([*ssh(target), "herdr status server"], self.environ)
         for label, target in targets.items():
             old = next((entry for entry in self.catalog.values() if entry.get("label") == label), None)
             if old is not None and old.get("target") == target:
@@ -177,6 +181,12 @@ class Hosts:
                         self.environ,
                     )
                 raise
+        for source in self.retire_after_refresh:
+            listed = json.loads(run(["herdr", "machine", "list", "--json"], self.environ))
+            current = next((entry for entry in listed if entry["id"] == source), None)
+            if current is not None and current.get("target") == self.catalog[source].get("target"):
+                run(["herdr", "machine", "remove", source], self.environ)
+        self.retire_after_refresh.clear()
 
 
 def root(environ: dict[str, str]) -> Path:
