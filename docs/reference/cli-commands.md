@@ -1835,7 +1835,7 @@ its rendered home in the header `x-agentihooks-claude-config-dir`, `x-agentihook
 ### `tags`
 
 `tags` prints the tags the calling session holds, one a line: `role:<name>`, `connector:<name>` for each connector of its
-home, and `swarm` inside a swarm. The shared server shows a component that carries such a tag only to the sessions that
+home, `swarm` inside a swarm, and `master`, `ci` or `doctor` where its lane, role or swarm is one. The shared server shows a component that carries such a tag only to the sessions that
 hold it; see [Limits and visibility](../mcp-tools/index.md#limits-and-visibility).
 
 ### `status` and its exit codes

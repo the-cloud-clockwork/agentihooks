@@ -1,8 +1,8 @@
 """One rule for what a caller may see, over list, read, call and prompt alike, and the marks of the guarded tools.
 
-A component tagged for a role, a connector or a swarm is shown to the callers that hold the tag: one of the roles it
-names, every connector it names. What a caller holds comes from its request: it chooses what is shown and authorizes no
-write.
+A component tagged for an audience, a connector or a swarm is shown to the callers that hold the tag: one of the
+audiences it names, every connector it names. What a caller holds comes from its request: it chooses what is shown and
+authorizes no write.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from hooks.connectors import brain
 from hooks.context import profile_chain
 from hooks.mcp import _session
 from hooks.mcp._library import UNREADABLE, Home, caller_home
-from hooks.mcp._tags import CONNECTOR, DEPRECATED, REPLACED_BY, ROLE, SWARM, replaced_by, session_tags
+from hooks.mcp._tags import AUDIENCES, CONNECTOR, DEPRECATED, REPLACED_BY, ROLE, SWARM, replaced_by, session_tags
 from scripts.swarm import brain_binding
 
 if TYPE_CHECKING:
@@ -30,7 +30,8 @@ if TYPE_CHECKING:
     from fastmcp.tools import Tool
     from fastmcp.utilities.versions import VersionSpec
 
-GUARDED = frozenset({"condition_set", "condition_clear", "enforcement_clear"})
+ASKING = frozenset({"condition_set", "condition_clear"})
+GUARDED = ASKING | {"enforcement_clear"}
 AGENT_VARIABLES = ("AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_SWARM", _session.WORKER_RUN)
 ASK = {"anthropic/requiresUserInteraction": True}
 HIDDEN = Visibility(False, match_all=True)
@@ -45,9 +46,9 @@ async def _home() -> Home | None:
 
 
 def _holds(component: FastMCPComponent, held: frozenset[str]) -> bool:
-    roles = {tag for tag in component.tags if tag.startswith(ROLE)}
+    audience = {tag for tag in component.tags if tag in AUDIENCES or tag.startswith(ROLE)}
     needed = {tag for tag in component.tags if tag == SWARM or tag.startswith(CONNECTOR)}
-    return (not roles or not roles.isdisjoint(held)) and needed <= held
+    return (not audience or not audience.isdisjoint(held)) and needed <= held
 
 
 async def allowed(component: FastMCPComponent) -> bool:
@@ -123,11 +124,11 @@ class CallerVisibility(Transform):
         return (await HIDDEN.list_prompts([found]))[0]
 
 
-class ConnectorTag(Transform):
-    """Tags whatever a connector offers with the connector."""
+class Tagged(Transform):
+    """Tags whatever a provider offers."""
 
-    def __init__(self, name: str) -> None:
-        self._tag = CONNECTOR + name
+    def __init__(self, tag: str) -> None:
+        self._tag = tag
 
     def _tagged(self, component: Shown) -> Shown:
         return component.model_copy(update={"tags": {*component.tags, self._tag}})
@@ -192,10 +193,11 @@ class OldName(Transform):
 
 
 class GuardedTools(Transform):
-    """Marks the tools that change the operator's rules as destructive and, for a person, as asking before each call.
+    """Marks the tools that change the operator's rules as destructive and, for a person, two as asking on each call.
 
-    An agent must never stop at a question on screen, so unless the setting decides it for everyone the question stands
-    only for a Claude Code session that says so of itself and is no named agent, no swarm session and no worker run.
+    The mark cannot tell a clear of one enforcement from a clear of all, so that tool asks inside the call. An agent
+    must never stop at a question on screen, so unless the setting decides it for everyone the mark stands only for a
+    Claude Code session that says so of itself and is no named agent, no swarm session and no worker run.
     """
 
     def __init__(self, ask: bool | None) -> None:
@@ -208,9 +210,11 @@ class GuardedTools(Transform):
         return person and not any(map(_session.caller_value, AGENT_VARIABLES))
 
     def _marked(self, tool: Tool) -> Tool:
-        if GUARDED.isdisjoint({tool.name, (tool.meta or {}).get(REPLACED_BY)}):
+        names = {tool.name, (tool.meta or {}).get(REPLACED_BY)}
+        if GUARDED.isdisjoint(names):
             return tool
-        meta = {**(tool.meta or {}), **(ASK if self._asks() else {})}
+        asks = not ASKING.isdisjoint(names) and self._asks()
+        meta = {**(tool.meta or {}), **(ASK if asks else {})}
         return tool.model_copy(update={"annotations": ToolAnnotations(destructive_hint=True), "meta": meta or None})
 
     async def list_tools(self, tools: Sequence[Tool]) -> Sequence[Tool]:

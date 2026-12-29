@@ -9,6 +9,7 @@ import hashlib
 import json
 import resource
 import shutil
+import signal
 import tempfile
 import threading
 from collections.abc import Mapping, Sequence
@@ -16,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
 
+from scripts.ci_lab import requirements
 from scripts.ci_lab.worktrees import empty
 from scripts.ci_mutation.runner import measure_process
 
@@ -116,8 +118,29 @@ def tree_bytes(root: int, proc: Path = Path("/proc")) -> int:
     return sum(held for pid, (held, _) in read.items() if pid not in borrowed)
 
 
+class Overgrown(RuntimeError):
+    """The processes of a run hold more memory together than requirements.RUN_LIMIT."""
+
+
 def _watch(root: int) -> None:
-    _PEAK.tree = max(_PEAK.tree, tree_bytes(root))
+    """Keep the most bytes the run's processes held together; raise Overgrown, which ends the run, past the limit."""
+    held = tree_bytes(root)
+    _PEAK.tree = max(_PEAK.tree, held)
+    if held > requirements.RUN_LIMIT:
+        raise Overgrown(
+            f"the lab ended this run: its processes held {held // 2**20} MiB together, "
+            f"over the {requirements.RUN_LIMIT // 2**20} MiB one run may hold"
+        )
+
+
+def _measured(command: list[str], cwd: Path, timeout: float, log: Path) -> tuple[int | None, int]:
+    """Run command and return its code and peak; a run ended for its memory answers as killed and its log says why."""
+    try:
+        return measure_process(command, cwd, timeout, log, _watch)
+    except Overgrown as error:
+        with log.open("a") as stream:
+            stream.write(f"\n{error}\n")
+        return -signal.SIGKILL, 0
 
 
 class CannotRun(RuntimeError):
@@ -234,7 +257,8 @@ class Sandbox:
         self.readonly = tuple(readonly)
 
     def run(self, argv: Sequence[str], timeout: float, net: bool = False) -> Outcome:
-        """Run argv in its own session and kill its process group when it exits; the code is None when timeout ended it.
+        """Run argv in its own session and kill its process group when it exits; the code is None when timeout ended it
+        and that of a killed process when its memory did.
 
         The run directory, the log's parent, keeps the private folders for the caller to remove. TMPDIR sits outside
         it, in the worker's own temporary folder, so a unix socket under pytest's temp folders fits the 107 byte limit
@@ -251,7 +275,7 @@ class Sandbox:
                     Path(env[name]).mkdir(mode=0o700)
                 log = directory / "log.txt"
                 command = argv_for(argv, env, bwrap, self.readonly, net)
-                code, peak = measure_process(command, self.cwd, timeout, log, _watch)
+                code, peak = _measured(command, self.cwd, timeout, log)
             finally:
                 with contextlib.suppress(OSError):
                     empty(temporary)

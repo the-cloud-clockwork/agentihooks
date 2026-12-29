@@ -9,7 +9,6 @@ from typing import Any
 
 from hooks.common import log
 from hooks.mcp._session import caller_environ
-from hooks.mcp._tags import WHOLE_TEXT
 from hooks.mcp._tools import tool
 
 
@@ -55,7 +54,7 @@ def register(mcp: Any) -> None:
             ),
         )
 
-    @tool(mcp, reads=True, meta=WHOLE_TEXT)
+    @tool(mcp, reads=True)
     def recall_get(ref: str, scope: str = "") -> str:
         """Return one recall item in full: its whole text, parent chain and comments.
 
@@ -65,7 +64,7 @@ def register(mcp: Any) -> None:
         """
         return _respond("recall_get", lambda tools: tools.get(ref, scope, caller_environ()))
 
-    @tool(mcp, reads=True, meta=WHOLE_TEXT)
+    @tool(mcp, reads=True)
     def recall_timeline(scope: str = "", kinds: str = "", period: str = "", limit: int = 200) -> str:
         """List recall items in time order, oldest first.
 

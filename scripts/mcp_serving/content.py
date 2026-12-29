@@ -26,6 +26,8 @@ from fastmcp.utilities.versions import VersionSpec
 from pydantic import AnyUrl, Field
 
 from hooks.mcp._library import Document, Home, caller_home, etag
+from hooks.mcp._tags import DOCTRINE, ROLE
+from hooks.mcp._tags import TEMPLATE as TEMPLATE_FILE
 from hooks.mcp.doctrine import NETWORK
 from scripts.mcp_serving import doctrine as disclosure
 from scripts.mcp_serving.limits import RESPONSE_LIMIT
@@ -144,7 +146,12 @@ class AssetResource(Resource):
         return _piece(await asyncio.to_thread(self.file.read_text), self.mime_type)
 
 
-def _document_resource(document: Document) -> DocumentResource:
+def _marks(roles: Sequence[str], role: str) -> set[str]:
+    """The tags of a document in the home that holds it: a role tag must not hide what a home without it was given."""
+    return {DOCTRINE, *(ROLE + name for name in roles if role in roles)}
+
+
+def _document_resource(document: Document, role: str) -> DocumentResource:
     meta: dict[str, Any] = {
         META + "etag": document.etag,
         META + "size": document.size,
@@ -161,6 +168,7 @@ def _document_resource(document: Document) -> DocumentResource:
         description=document.description,
         mime_type=MARKDOWN,
         meta=meta,
+        tags=_marks(document.roles, role),
         document=document.id,
     )
 
@@ -171,6 +179,7 @@ def _asset_resource(key: str, file: Path) -> AssetResource:
         name=key,
         description="A template to fill in",
         mime_type=mimetypes.guess_type(file.name)[0] or "text/plain",
+        tags={TEMPLATE_FILE},
         file=file,
     )
 
@@ -243,10 +252,7 @@ class DoctrineProvider(Provider):
         home = await caller_home()
         if home is None:
             return await super()._list_resources()
-        marks = disclosure.tags(home)
-        documents = [_document_resource(document) for document in home.documents.values()]
-        for document in documents:
-            document.tags = marks
+        documents = [_document_resource(document, home.role) for document in home.documents.values()]
         indexed = [
             DoctrineResource(
                 uri=AnyUrl(row.uri),
@@ -255,7 +261,7 @@ class DoctrineProvider(Provider):
                 description=row.digest,
                 document=row.id,
                 mime_type=MARKDOWN,
-                tags=marks,
+                tags=_marks(row.roles, home.role),
             )
             for row in await asyncio.to_thread(disclosure.entries, home)
         ]
@@ -264,7 +270,7 @@ class DoctrineProvider(Provider):
             name="doctrine_index",
             document="index",
             mime_type="application/json",
-            tags=marks,
+            tags={DOCTRINE},
             version="1",
         )
         return [index, *documents, *indexed, *(_asset_resource(key, file) for key, file in home.assets.items())]
@@ -279,7 +285,7 @@ class DoctrineProvider(Provider):
                 disclosure.TEMPLATE,
                 name="doctrine_section",
                 mime_type=MARKDOWN,
-                tags=disclosure.tags(home),
+                tags={DOCTRINE},
             )
         ]
 
@@ -321,7 +327,7 @@ class DoctrineProvider(Provider):
                 doctrine_prompt,
                 name=name,
                 description="Read an indexed doctrine document.",
-                tags=disclosure.tags(home),
+                tags={DOCTRINE},
             )
         return await super()._get_prompt(name, version)
 

@@ -1,0 +1,10 @@
+{
+  "id": "mcp-served-content-tags",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t3-5",
+  "behaviour": "A served document carries doctrine, and the roles it was written for where the home's own role is one of them; a template file carries template and a skill file skill. A home without a role is served all its documents.",
+  "seam": "the resource listing of hooks.mcp.build_server for a caller's home",
+  "tests": [
+    "tests/test_mcp_visibility.py::test_what_a_home_serves_says_what_it_is_and_for_which_roles_it_was_written"
+  ]
+}

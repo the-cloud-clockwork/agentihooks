@@ -8,6 +8,7 @@ from hooks.connectors import brain, contract, discovery, host
 from hooks.connectors.host import Caller
 from hooks.connectors.settings import settings
 from hooks.mcp import _session
+from hooks.mcp._tags import KEEP_SHORT
 from hooks.mcp._tools import tool
 
 
@@ -93,5 +94,5 @@ def register(mcp: Any) -> None:
         return answer
 
     mount(mcp)
-    tool(mcp, reads=True)(connector_status)
+    tool(mcp, reads=True, meta=KEEP_SHORT)(connector_status)
     mcp.tool(name="connector_refresh", description=connector_refresh.__doc__, output_schema=None)(refresh)

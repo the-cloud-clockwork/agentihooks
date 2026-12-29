@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from importlib.metadata import version
 from pathlib import Path
@@ -26,6 +26,7 @@ class Entry:
     disclosure: str
     digest: str
     uri: str
+    roles: tuple[str, ...] = ()
 
     def row(self) -> dict[str, str]:
         return {key: getattr(self, key) for key in ("id", "title", "disclosure", "digest", "uri")}
@@ -42,10 +43,6 @@ def identifier(value: str) -> str:
 
 def short_name(group: str) -> str:
     return group.casefold().removesuffix("-manifesto")
-
-
-def tags(home: Home) -> set[str]:
-    return {"doctrine", *([f"role:{home.role}"] if home.role else [])}
 
 
 def entries(home: Home) -> tuple[Entry, ...]:
@@ -73,6 +70,7 @@ def catalogue(root: Path, _revision: str) -> tuple[Entry, ...]:
             document.place,
             document.digest or title,
             "doctrine://" + quote(address, safe="/"),
+            document.roles,
         )
         for part in parts:
             section_id = f"{prefix}.{part.number}"
@@ -84,28 +82,20 @@ def catalogue(root: Path, _revision: str) -> tuple[Entry, ...]:
                 document.place,
                 document.digest or part.title,
                 "doctrine://" + quote(f"{prefix}/{part.number}", safe="/"),
+                document.roles,
             )
-        if numbered:
-            found.setdefault(
-                prefix,
-                Entry(
-                    prefix,
-                    document.group,
-                    "",
-                    document.group,
-                    document.place,
-                    document.group,
-                    "doctrine://manifesto/" + quote(prefix, safe=""),
-                ),
-            )
+        if numbered and (whole := _group(home, document.group)):
+            uri = "doctrine://manifesto/" + quote(prefix, safe="")
+            found.setdefault(prefix, replace(whole, id=prefix, uri=uri))
     return tuple(found.values())
 
 
 def _group(home: Home, name: str) -> Entry | None:
-    first = next((document for document in home.documents.values() if document.group == name), None)
-    if first is None:
+    parts = [document for document in home.documents.values() if document.group == name]
+    if not parts:
         return None
-    return Entry(name, name, "", name, first.place, name, "doctrine://docs/" + quote(name, safe="/"))
+    roles = tuple(sorted({role for part in parts for role in part.roles}))
+    return Entry(name, name, "", name, parts[0].place, name, "doctrine://docs/" + quote(name, safe="/"), roles)
 
 
 def resolve(home: Home, id: str) -> Entry:

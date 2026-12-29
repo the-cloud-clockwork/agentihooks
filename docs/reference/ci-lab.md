@@ -115,7 +115,7 @@ about 41 units read over three hours of that day, so its 3 GiB leave a margin of
 figure as for lint. Whole worker pods, whose limit was 4096 MiB then, held at most 2958 MiB resident in the 90 minutes
 to 19:26 UTC, with two Semgrep units allowed on one.
 
-A worker's budget is its cgroup limit minus the larger of its current usage and `OVERHEAD`, read from
+A worker fixes its budget at startup: its cgroup limit minus the larger of its current usage and `OVERHEAD`, read from
 `memory.max` and `memory.current` (cgroup v2) or `memory/memory.limit_in_bytes` and `memory/memory.usage_in_bytes`
 (cgroup v1). Each lease request offers `free_memory_bytes`, the budget less the charges of the units it runs, and
 `memory_bytes`, the whole budget; the claim script grants a unit only while the charges of every lease the worker holds
@@ -137,7 +137,39 @@ MiB](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51948706321
 process that lives less than one reading, grows after its last one or leaves both the tree and the session is missed, and program files a
 neighbour also maps count in part, so a charge needs a margin. The scheduler publishes the highest of a kind and job
 since it started as `ci_lab_job_memory_high_bytes` and the units read as `ci_lab_job_memory_readings_total`: the two
-figures a new charge is set from. A job's `lease_history` keeps every
+figures a new charge is set from. A run whose processes hold more than `requirements.RUN_LIMIT` together, 6 GiB, is
+ended at the next reading: its log says so, its code is that of a killed process, -9, and its unit ends red while the
+worker and the units beside it go on. The largest honest unit of the seven days to 29 December 2026 held 2.9 GiB. That
+day [one mutant that never ended](https://github.com/the-cloud-clockwork/agentihooks/runs/160924913425) grew by 2 GB a
+minute, took two workers with it at their 16 GiB, one after the other, and nine units beside it had to run again. The
+reading of an ended run stays in the published highest figure.
+
+Read the worker process's own `VmRSS` and `VmHWM` in `/proc/<worker pid>/status` separately from a unit's report and
+the pod's cgroup memory. On 27 December 2026 one worker process held 1603796 KiB resident with a high water mark of
+1657320 KiB after about an hour, including 1584888 KiB of private dirty anonymous memory across seven threads.
+Another reading 13.6 minutes later found 1602676 KiB resident and the same high water mark while units ran. Its
+allocating operation remains unknown; large anonymous mappings alone do not identify it. The readings and the
+existing small-unit red and green proofs are recorded in [the investigation](https://github.com/the-cloud-clockwork/agentihooks/issues/17086).
+Twenty stored small static reports read live ranged from 12554240 to 298002432 bytes, but their worker identities
+were unavailable: they establish individual unit figures, not twenty units from that same worker.
+
+The worker emits JSON lines beginning `ci-lab worker memory ` at the start and end of units and allocating stages:
+`bundle`, `trampolines`, `trampoline-copy`, `static-report`, `mutation-report` and `upload`, inside the wider
+`executor`, `delivery` and `cleanup` intervals. Each event reads only the worker's own resident and high-water
+bytes, never its children. The process identity is `worker`, `pid` and `trace_started_ns`; the last identifies
+this trace instance, rather than the operating system's process start time. A report's separate `worker_process`
+object carries the same identity and process readings. It does not contribute to `peak_memory_bytes` or
+`tree_peak_memory_bytes`. Twenty reports with the same process identity can therefore establish the same-worker
+proof without reading lease values.
+
+Events carry a sequence, span and the other active intervals so concurrent work remains visible. A high-water
+increase with overlapping units identifies candidate intervals, not a unique allocating unit. At most 64 active
+intervals are printed; `active_omitted` names any truncation, which also prevents exclusive attribution. Missing
+process readings stay unknown. Neither unavailable diagnostics nor a closed diagnostic stream changes the unit's
+outcome. The trace contains no lease tokens, URLs, payloads, environment or exception text. A trace must name the
+cause before an allocator repair is justified; adding the trace alone does not close the investigation.
+
+A job's `lease_history` keeps every
 attempt: a reaped lease records `reaped_ms`, a finished attempt returned to pending by a retry records its `outcome`,
 each with `leased_ms`, `heartbeat_ms`, `expires_ms` and `worker`. A lost job's history is printed as
 `ci-lab lost <job>: lease_history=<json>`.
@@ -4545,6 +4577,7 @@ completes when every part is final and fails when any part fails.
 | Rows read `suspicious` | A mutant's child crashed or was killed | Read the unit's log |
 | One changed function shows as several `mutant` units of the `mutation` job | Its mutants price over the 1800 second limit: more than 321 of them | Nothing to fix; each part's report names its own mutants, and [Mutant units over the sandbox timeout](#mutant-units-over-the-sandbox-timeout) prints the parts |
 | A failed mutant unit's report holds no rows and its log stops mid run | A sandbox run passed the 1800 second limit and was killed, or the runner exited non zero | The report's `seconds` spans both runs: under 1800, no run hit the limit and the runner failed. At 1800 or more, a run may have hit it, and the unit's log is the output of its last run, the one that stopped. The price reads no test time, so slow covering tests let a unit of 321 or fewer mutants reach the limit: speed up those tests, or split the function in the code so it creates fewer mutants |
+| A unit's log ends with `the lab ended this run: its processes held <n> MiB together` | The run passed `requirements.RUN_LIMIT`, most often a mutant whose loop never ends and keeps what it makes | Give the loop a bound the mutant cannot remove, or cut the loop out of the changed function |
 | A folder with a random name stays under `CI_LAB_MIRROR_STORE` | The scheduler stopped during an expansion, before its cleanup ran | Remove the folder; the `git worktree prune` that ends the next promotion or backfill expansion of that repository drops its registration |
 
 ### Grades of a commit

@@ -37,6 +37,7 @@ def home(tmp_path: Path) -> Path:
             "rule/one": "# One rule\nRULE\n",
         },
         role="engineer",
+        roles={"CI-MANIFESTO#3.1": ["engineer"], "rule/one": ["engineer"]},
     )
 
 
@@ -57,9 +58,10 @@ async def test_index_lists_canonical_resources_and_role_tags(home: Path) -> None
         resources = {str(item.uri): item for item in await client.list_resources()}
         templates = await client.list_resource_templates()
     assert {row["id"] for row in index["documents"]} >= {"ci.3.1", "ci.3.1.1", "ci.3.2", "rule/one"}
-    for uri in ("doctrine://index", "doctrine://manifesto/ci", "doctrine://rule/one", "doctrine://ci/3.1"):
-        assert uri in resources
-        assert {"doctrine", "role:engineer"} <= set((resources[uri].meta or {})["fastmcp"]["tags"])
+    tags = {uri: set((resource.meta or {})["fastmcp"]["tags"]) for uri, resource in resources.items()}
+    assert tags["doctrine://index"] == tags["doctrine://ci/3.2"] == {"doctrine"}
+    for uri in ("doctrine://manifesto/ci", "doctrine://rule/one", "doctrine://ci/3.1", "doctrine://ci/3.1.1"):
+        assert tags[uri] == {"doctrine", "role:engineer"}
     assert "doctrine://{doc}/{section}{?format,depth}" in {item.uri_template for item in templates}
 
 
