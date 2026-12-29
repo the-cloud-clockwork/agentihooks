@@ -33,6 +33,7 @@ def _info(name: str, age: float | None = None) -> Mock:
     return Mock(config=StreamConfig(name=name, subjects=["kept.>"], max_age=age, max_bytes=12345))
 
 
+@pytest.mark.feature("handled-events-expire")
 def test_settings_walk_covers_ended_and_old_names_and_changes_only_age() -> None:
     active = _info(stream_name("active", "EVENTS"))
     ended = _info(legacy_stream_name("ended", "EVENTS"), 7.0)
@@ -51,6 +52,7 @@ def test_settings_walk_covers_ended_and_old_names_and_changes_only_age() -> None
     assert {call[0] for call in js.mock_calls} == {"streams_info_iterator", "update_stream"}
 
 
+@pytest.mark.feature("handled-events-expire")
 def test_one_failed_age_update_does_not_skip_the_next_stream_and_none_lifts_age() -> None:
     first = _info(stream_name("first", "EVENTS"), 14.0)
     second = _info(legacy_stream_name("ended", "EVENTS"), 14.0)
@@ -65,6 +67,7 @@ def test_one_failed_age_update_does_not_skip_the_next_stream_and_none_lifts_age(
     ]
 
 
+@pytest.mark.feature("handled-events-expire")
 def test_inventory_failure_and_empty_page_are_reported_without_raising() -> None:
     js = Mock(streams_info_iterator=AsyncMock(side_effect=RuntimeError("inventory unavailable")))
     failed = asyncio.run(nats_scope.reconcile_event_age(cast(JetStreamContext, js), 14.0))
@@ -82,6 +85,7 @@ def _bus(url: str) -> nats.NatsBus:
     return nats.open_bus(BusConfig(backend="nats", url=url, scoped=True, dedupe_window_ms=120_000))
 
 
+@pytest.mark.feature("handled-events-expire")
 def test_short_age_expires_running_and_ended_streams_and_preserves_a_reader(tmp_path: Path) -> None:
     with nats_server.running(tmp_path / "jetstream") as url:
         bus = _bus(url)
