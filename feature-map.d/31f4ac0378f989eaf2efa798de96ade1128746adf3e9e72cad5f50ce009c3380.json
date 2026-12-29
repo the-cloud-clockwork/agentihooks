@@ -1,0 +1,13 @@
+{
+  "id": "swarm-long-wait-mode-command",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-long-wait-gate-settable",
+  "behaviour": "Only the operator or a live master changes the long wait gate through the swarm set command; the next tick follows deny, log only or skip, retains every other stored gate mode and never frees a checks wait, with enforcement the default and session dispatch unchanged.",
+  "seam": "swarm set long-wait-gate and the next long waits tick step",
+  "tests": [
+    "tests/gates/test_long_wait_mode.py::test_the_command_sets_the_mode_followed_by_the_next_pass",
+    "tests/gates/test_long_wait_mode.py::test_a_checks_wait_keeps_its_place_after_the_command",
+    "tests/gates/test_long_wait_mode.py::test_an_engineer_cannot_change_the_mode",
+    "tests/gates/test_long_wait_mode.py::test_the_catalog_defaults_to_enforcement_without_registering_a_session_gate"
+  ]
+}
