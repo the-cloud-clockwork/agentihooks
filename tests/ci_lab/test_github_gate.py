@@ -91,6 +91,20 @@ def test_all_matrix_legs_and_reusable_children_contribute_to_the_parent_result()
     results = github_gate.Reader(lambda _repo: api)("org/repo", HEAD, ("unit", "ledger-load"))
     assert results["unit"] == "failure"
     assert results["ledger-load"] == "success"
+    protected = run()
+    protected["referenced_workflows"] = [
+        {
+            "path": "the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main",
+            "ref": "refs/heads/main",
+        }
+    ]
+    api = API([protected], [job("install-smoke / admission"), job("install-smoke / execute_job", "skipped")])
+    reader = github_gate.Reader(lambda _repo: api)
+    assert github_gate.conclusion(reader("org/repo", HEAD, ("install-smoke",))) == "failure"
+    api.jobs = [job("install-smoke / admission"), job("install-smoke / execute_job")]
+    assert github_gate.conclusion(reader("org/repo", HEAD, ("install-smoke",))) == "success"
+    api.jobs = [job("unit (3.12, 1)"), job("unit (3.12, 2)", "skipped")]
+    assert github_gate.conclusion(reader("org/repo", HEAD, ("unit",))) == "failure"
 
 
 @pytest.mark.feature("lab-required-github-results")
@@ -98,6 +112,9 @@ def test_an_unfinished_run_holds_missing_or_running_jobs_pending() -> None:
     api = API([run(status="in_progress")], [job("unit (3.12, 1)", None, "in_progress")])
     results = github_gate.Reader(lambda _repo: api)("org/repo", HEAD, ("unit", "install-smoke"))
     assert github_gate.conclusion(results) is None
+    api.runs = [run(status="completed")]
+    results = github_gate.Reader(lambda _repo: api)("org/repo", HEAD, ("unit", "install-smoke"))
+    assert github_gate.conclusion(results) == "failure"
 
 
 @pytest.mark.feature("lab-required-github-results")

@@ -1,3 +1,4 @@
+import re
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -111,7 +112,7 @@ def _result(jobs: Sequence[Mapping[str, Any]], completed: bool) -> str:
     if not jobs:
         return "missing" if completed else "pending"
     if any(job.get("status") != "completed" for job in jobs):
-        return "pending"
+        return "missing" if completed else "pending"
     values = [job.get("conclusion") for job in jobs]
     for bad in ("failure", "cancelled", "timed_out", "action_required", "neutral", None):
         if bad in values:
@@ -121,6 +122,39 @@ def _result(jobs: Sequence[Mapping[str, Any]], completed: bool) -> str:
     if any(job.get("conclusion") == "skipped" and " / " not in job["name"] for job in jobs):
         return "skipped"
     return "success" if all(value in ("success", "skipped") for value in values) else "failure"
+
+
+def _logical(jobs: Sequence[Mapping[str, Any]], run: Mapping[str, Any]) -> Sequence[Mapping[str, Any]]:
+    executor = "the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main"
+    if not any(
+        row.get("path") == executor and row.get("ref") == "refs/heads/main"
+        for row in run.get("referenced_workflows", ())
+    ):
+        return jobs
+    calls: dict[str, dict[str, Mapping[str, Any]]] = {}
+    invalid: set[str] = set()
+    kept: list[Mapping[str, Any]] = []
+    for job in jobs:
+        parent, separator, part = job["name"].rpartition(" / ")
+        if not separator or re.fullmatch(r"admission|execute(?:_[a-z]+)*", part) is None:
+            kept.append(job)
+            continue
+        parts = calls.setdefault(parent, {})
+        if part in parts:
+            invalid.add(parent)
+        parts[part] = job
+    for parent, parts in calls.items():
+        admission = parts.get("admission")
+        executed = [job for part, job in parts.items() if part != "admission" and job.get("conclusion") != "skipped"]
+        if parent in invalid or admission is None or len(executed) > 1:
+            kept.append({"name": parent, "status": "completed", "conclusion": "failure"})
+        elif admission.get("conclusion") != "success":
+            kept.append({**admission, "name": parent})
+        elif executed:
+            kept.append({**executed[0], "name": parent})
+        else:
+            kept.append({"name": parent, "status": "queued", "conclusion": None})
+    return kept
 
 
 class Reader:
@@ -152,9 +186,10 @@ class Reader:
             if len(listed) < 100:
                 break
             page += 1
+        logical = _logical(jobs, run)
         results = {
             name: _result(
-                [job for job in jobs if job["name"] == name or job["name"].startswith((name + " (", name + " / "))],
+                [job for job in logical if job["name"] == name or job["name"].startswith((name + " (", name + " / "))],
                 run["status"] == "completed",
             )
             for name in names
