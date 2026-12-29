@@ -6,7 +6,7 @@ from typing import Any
 
 from hooks.common import log
 from hooks.mcp._session import caller_folder, caller_path
-from hooks.mcp._tags import OPERATOR, WHOLE_TEXT
+from hooks.mcp._tags import OPERATOR
 from hooks.mcp._tools import tool
 
 
@@ -109,7 +109,7 @@ def register(mcp: Any) -> None:
             log("MCP condition_list failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @tool(mcp, reads=True, tags={OPERATOR}, meta=WHOLE_TEXT)
+    @tool(mcp, reads=True, tags={OPERATOR})
     def condition_show(file: str, cwd: str = "") -> str:
         """Return the script of an active condition by file name (see condition_list).
 

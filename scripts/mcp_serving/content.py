@@ -23,6 +23,8 @@ from fastmcp.skills.provider import SkillFileResource, SkillManifestProvider
 from pydantic import AnyUrl, Field
 
 from hooks.mcp._library import Document, Home, caller_home, etag
+from hooks.mcp._tags import DOCTRINE, ROLE
+from hooks.mcp._tags import TEMPLATE as TEMPLATE_FILE
 from hooks.mcp.doctrine import NETWORK
 from scripts.mcp_serving.limits import RESPONSE_LIMIT
 from scripts.profiles import doctrine
@@ -140,7 +142,9 @@ class AssetResource(Resource):
         return _piece(await asyncio.to_thread(self.file.read_text), self.mime_type)
 
 
-def _document_resource(document: Document) -> DocumentResource:
+def _document_resource(document: Document, role: str) -> DocumentResource:
+    """A document for the home that holds it: a role tag must not hide what a home without that role was given."""
+    roles = document.roles if role in document.roles else ()
     meta: dict[str, Any] = {
         META + "etag": document.etag,
         META + "size": document.size,
@@ -157,6 +161,7 @@ def _document_resource(document: Document) -> DocumentResource:
         description=document.description,
         mime_type=MARKDOWN,
         meta=meta,
+        tags={DOCTRINE, *(ROLE + name for name in roles)},
         document=document.id,
     )
 
@@ -167,6 +172,7 @@ def _asset_resource(key: str, file: Path) -> AssetResource:
         name=key,
         description="A template to fill in",
         mime_type=mimetypes.guess_type(file.name)[0] or "text/plain",
+        tags={TEMPLATE_FILE},
         file=file,
     )
 
@@ -205,7 +211,7 @@ class DoctrineProvider(Provider):
         home = await caller_home()
         if home is None:
             return await super()._list_resources()
-        documents = [_document_resource(document) for document in home.documents.values()]
+        documents = [_document_resource(document, home.role) for document in home.documents.values()]
         return [*documents, *(_asset_resource(key, file) for key, file in home.assets.items())]
 
     async def _list_prompts(self) -> Sequence[Prompt]:

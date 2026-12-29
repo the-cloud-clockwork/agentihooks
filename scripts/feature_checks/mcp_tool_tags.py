@@ -1,5 +1,5 @@
 """Live check that the installed MCP server shows the swarm culture only inside a swarm, tags its tools by category and
-asks a person, never a swarm session, before a guarded tool. It is played in a new process, by the Python of the
+asks a person, never a swarm session, before conditions change. It is played in a new process, by the Python of the
 installed agentihooks command."""
 
 import asyncio
@@ -48,14 +48,14 @@ async def _offered(session: dict[str, str]) -> Offer:
 
 
 def probe() -> bool:
-    from scripts.mcp_serving.visibility import GUARDED
+    from scripts.mcp_serving.visibility import ASKING
 
     person, agent = asyncio.run(_offered(PERSON)), asyncio.run(_offered(IN_SWARM))
     rules = frozenset(name for name in person.tools if name.startswith(OPERATOR_TOOLS))
     return (
         (person.culture, agent.culture) == (frozenset(), {"swarm_culture", "swarm_seat"})
         and person.operator == agent.operator == rules != frozenset()
-        and (person.asking, agent.asking) == (GUARDED, frozenset())
+        and (person.asking, agent.asking) == (ASKING, frozenset())
     )
 
 

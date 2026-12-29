@@ -7,12 +7,12 @@ from typing import Any
 
 from hooks.mcp._library import LIBRARY, caller_root
 from hooks.mcp._session import env_fallback_allowed
-from hooks.mcp._tags import WHOLE_TEXT
+from hooks.mcp._tags import DOCTRINE, KEEP_SHORT
 from hooks.mcp._tools import tool
 
 NETWORK = "the request names no profile home that keeps doctrine: pass home"
 ALWAYS_LOAD = {"anthropic/alwaysLoad": True}
-READ_HINT = {**ALWAYS_LOAD, "anthropic/maxResultSizeChars": 8_000}
+READ_HINT = {**ALWAYS_LOAD, **KEEP_SHORT}
 
 
 def _home(home: str) -> Path | None:
@@ -66,6 +66,7 @@ def register(mcp: Any) -> None:
         await ctx.report_progress(1, 1, "Doctrine reload finished")
         return json.dumps({"success": True, "changed": changed})
 
-    tool(mcp, reads=True, meta=WHOLE_TEXT)(doctrine_index)
-    tool(mcp, reads=True, meta=READ_HINT)(doctrine_read)
-    mcp.tool(output_schema=None, description="Reload changed doctrine and notify connected sessions.")(doctrine_reload)
+    tool(mcp, reads=True, tags={DOCTRINE})(doctrine_index)
+    tool(mcp, reads=True, tags={DOCTRINE}, meta=READ_HINT)(doctrine_read)
+    reload = "Reload changed doctrine and notify connected sessions."
+    mcp.tool(output_schema=None, tags={DOCTRINE}, description=reload)(doctrine_reload)

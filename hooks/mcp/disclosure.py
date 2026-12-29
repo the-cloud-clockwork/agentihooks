@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from hooks.mcp._tags import WHOLE_TEXT
+from hooks.mcp._tags import DOCTRINE, KEEP_SHORT, SAMPLING, SKILL
 from hooks.mcp.doctrine import ALWAYS_LOAD, answer
 
 PIECE = 40_000
@@ -166,15 +166,19 @@ def register(mcp: Any) -> None:
     from mcp.types import ToolAnnotations
 
     from scripts.mcp_serving import content, sampler
+    from scripts.mcp_serving.visibility import Tagged
 
     reads = ToolAnnotations(read_only_hint=True)
+    skills = content.HomeSkills()
+    skills.add_transform(Tagged(SKILL))
     mcp.add_provider(content.DoctrineProvider())
-    mcp.add_provider(content.HomeSkills())
-    mcp.resource(content.TEMPLATE, name="doctrine_document", mime_type=content.MARKDOWN)(content.read_document)
+    mcp.add_provider(skills)
+    document = mcp.resource(content.TEMPLATE, name="doctrine_document", mime_type=content.MARKDOWN, tags={DOCTRINE})
+    document(content.read_document)
     mcp.completion(content.complete)
-    mcp.tool(output_schema=None, annotations=reads, meta=ALWAYS_LOAD)(doctrine_lookup)
-    mcp.tool(output_schema=None, annotations=reads)(resource_list)
-    for tool in (resource_read, prompt_get):
-        mcp.tool(output_schema=None, annotations=reads, meta=WHOLE_TEXT)(tool)
+    mcp.tool(output_schema=None, annotations=reads, tags={DOCTRINE}, meta=ALWAYS_LOAD)(doctrine_lookup)
+    mcp.tool(output_schema=None, annotations=reads, meta=KEEP_SHORT)(resource_read)
+    for tool in (resource_list, prompt_get):
+        mcp.tool(output_schema=None, annotations=reads)(tool)
     if not isinstance(sampler.configured(os.environ), sampler.NoSampler):
-        mcp.tool(output_schema=None, annotations=reads)(doctrine_brief)
+        mcp.tool(output_schema=None, annotations=reads, tags={DOCTRINE, SAMPLING})(doctrine_brief)

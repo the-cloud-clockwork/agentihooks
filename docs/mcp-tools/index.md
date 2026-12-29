@@ -106,24 +106,29 @@ until `MCP_STATELESS_HTTP` is `false`.
 - Each caller may send 20 requests a second, with a burst of 200.
 - A failed request leaves its method, component, kind of failure and duration in the hooks log, never an argument or
   a message.
-- A component tagged `role:<name>`, `connector:<name>` or `swarm` is listed, read and called only by callers that hold
-  the tag. The role and the connectors come from the caller's home; where the home names no role, the
+- A component tagged `role:<name>`, `master`, `ci`, `doctor`, `connector:<name>` or `swarm` is listed, read and called
+  only by callers that hold the tag; of several roles, `master`, `ci` and `doctor`, one is enough. The role and the connectors come from the caller's home; where the home names no role, the
   `x-agentihooks-profile` header does, such as `master+brain`. A caller holds `swarm` when its `x-agentihooks-swarm`
-  header names one, so the culture resources and prompt are not offered outside a swarm. This chooses what is shown; it
-  authorizes nothing. [`agentihooks mcp tags`](../reference/cli-commands.md#tags) prints what a session holds.
-- `operator` marks the enforcement and condition tools and `deprecated` an old tool name; both are shown to everyone.
+  header names one, so the culture resources and prompt are not offered outside a swarm. It holds `master` in the master
+  role or in a `master` or `slave` lane of the `x-agentihooks-swarm-lane` header, `ci` in the `cicd` role or the `ci`
+  lane, and `doctor` in the swarm of a Doctor. This chooses what is shown; it authorizes nothing. [`agentihooks mcp tags`](../reference/cli-commands.md#tags) prints what a session holds.
+- The other tags say what a component is and are shown to everyone: `operator` on the enforcement and condition tools,
+  `doctrine` on the doctrine tools and documents, `template` on template files, `skill` on skill files, `sampling` on
+  the brief, `deprecated` on an old tool name, and `quota`, which no component carries yet.
+- A document written for named roles carries `role:<name>` for each where the role of its home is one of them. A home
+  with another role or none is served it without these tags, so no home loses a document it holds.
   What a [context connector](../reference/connectors.md) offers follows the same rule and is served under the
   connector's name.
 - `condition_set`, `condition_clear` and `enforcement_clear` are marked destructive. In a person's own Claude Code session
-  they also carry the mark that makes it ask the user on every call, even with permissions skipped, and refuse the call
-  where no user can answer. A named agent, a swarm session, a worker run or a caller that sends no identity gets no such
+  the first two also carry the mark that makes it ask the user on every call, even with permissions skipped, and refuse
+  the call where no user can answer. A named agent, a swarm session, a worker run or a caller that sends no identity gets no such
   mark.
   `AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION` set to `true` or `false` decides it for every caller.
 - `enforcement_clear` with neither an id nor a tag asks the user first. Any answer but a yes clears nothing. A client
   that cannot ask is refused with `needs the operator; refused`, and so is a client on a protocol older than
   2026-07-28 while the server keeps no session. Every swarm pane is such a client.
-- The tools that answer with whole texts, such as `resource_read` and `recall_get`, tell the client that an answer may
-  hold 80,000 characters.
+- `doctrine_read`, `resource_read` and `connector_status` tell the client to keep an answer over 8,000 characters out of
+  the context: Claude Code writes it to a file and shows where.
 
 ### Versions and old names
 

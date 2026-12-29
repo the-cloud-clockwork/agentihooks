@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from hooks.mcp import _session
+from hooks.mcp._tags import QUOTA
 from tests.mcp_homes import caller, reply, skill, write_home
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
@@ -271,7 +272,7 @@ async def test_what_a_home_serves_says_what_it_is_and_for_which_roles_it_was_wri
         ({"role:engineer", "master"}, {PROFILE: "engineer"}, True),
         ({"role:engineer", "master"}, {LANE: "master"}, True),
         ({"role:engineer", "master"}, {LANE: "ci"}, False),
-        ({"quota", "sampling"}, {}, True),
+        ({QUOTA, "sampling"}, {}, True),
     ],
 )
 async def test_a_component_for_a_master_the_ci_or_a_doctor_is_shown_by_lane_role_and_swarm(

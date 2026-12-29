@@ -1,7 +1,7 @@
 """The tags of the served components: what each category declares, and which of them a session holds.
 
-A component tagged `swarm`, `role:<name>` or `connector:<name>` is shown to the sessions that hold the tag. `operator`
-marks what changes or shows the rules the operator sets and `deprecated` an old name; both are shown to everyone.
+`role:<name>`, `master`, `ci` and `doctor` name an audience, and a session of any one of them is shown the component;
+`swarm` and `connector:<name>` are each needed. The other tags only say what a component is and are shown to everyone.
 """
 
 from __future__ import annotations
@@ -12,13 +12,24 @@ from typing import Any
 
 from hooks.mcp._session import caller_value
 
-OPERATOR = "operator"
-SWARM = "swarm"
-DEPRECATED = "deprecated"
 ROLE = "role:"
+SWARM = "swarm"
+MASTER = "master"
+CI = "ci"
+DOCTOR = "doctor"
+QUOTA = "quota"
+OPERATOR = "operator"
+DOCTRINE = "doctrine"
+SKILL = "skill"
+TEMPLATE = "template"
 CONNECTOR = "connector:"
+SAMPLING = "sampling"
+DEPRECATED = "deprecated"
+AUDIENCES = frozenset({MASTER, CI, DOCTOR})
+HELD_BY_LANE = {"master": MASTER, "slave": MASTER, "ci": CI}
+HELD_BY_ROLE = {"master": MASTER, "cicd": CI}
 REPLACED_BY = "agentihooks/replaced-by"
-WHOLE_TEXT = {"anthropic/maxResultSizeChars": 80_000}
+KEEP_SHORT = {"anthropic/maxResultSizeChars": 8_000}
 
 
 def _header_role() -> str:
@@ -27,6 +38,16 @@ def _header_role() -> str:
 
     named = re.split(r"[+,]", caller_value("AGENTIHOOKS_PROFILE"))
     return role_in(name for name in named if re.fullmatch(r"[\w:-]+", name))
+
+
+def _swarm_tags() -> list[str]:
+    """What the swarm a session names gives it."""
+    swarm = caller_value("AGENTIHOOKS_SWARM")
+    if not swarm:
+        return []
+    from scripts.doctor.priming import SUFFIX
+
+    return [SWARM, DOCTOR] if swarm.endswith(SUFFIX) else [SWARM]
 
 
 async def session_tags() -> frozenset[str]:
@@ -39,11 +60,13 @@ async def session_tags() -> frozenset[str]:
         home = None
     role = (home.role if home else "") or _header_role()
     connectors = home.connectors if home else frozenset[str]()
+    audiences = (HELD_BY_LANE.get(caller_value("AGENTIHOOKS_SWARM_LANE")), HELD_BY_ROLE.get(role))
     return frozenset(
         [
             *([ROLE + role] if role else []),
+            *(audience for audience in audiences if audience),
             *(CONNECTOR + name for name in connectors),
-            *([SWARM] if caller_value("AGENTIHOOKS_SWARM") else []),
+            *_swarm_tags(),
         ]
     )
 
