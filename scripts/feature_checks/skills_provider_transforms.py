@@ -11,6 +11,10 @@ TEXT = "Read the synthetic skill for this caller.\n"
 
 
 async def inspect(root: Path) -> bool:
+    from contextlib import AbstractAsyncContextManager
+    from typing import Any, cast
+
+    from fastmcp import Client
     from fastmcp.utilities.tests import asgi_client
 
     from hooks.mcp import build_server
@@ -21,7 +25,7 @@ async def inspect(root: Path) -> bool:
     folder = root / doctrine.DIR
     skill = folder / "skills" / "probe"
     skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text(TEXT)
+    (skill / "SKILL.md").write_text("---\nname: probe\ndescription: Synthetic skill\n---\n\n" + TEXT)
     (folder / "body.md").write_text(TEXT)
     (folder / doctrine.INDEX).write_text(
         json.dumps(
@@ -43,11 +47,16 @@ async def inspect(root: Path) -> bool:
     set_env_fallback_allowed(False)
     server = build_server(["doctrine", "disclosure"])
 
-    @server.prompt
     async def skill_probe() -> str:
         return TEXT
 
-    async with asgi_client(server, headers={"x-agentihooks-claude-config-dir": str(root)}, cache=False) as client:
+    server.prompt(skill_probe)
+
+    connection = cast(
+        AbstractAsyncContextManager[Client[Any]],
+        asgi_client(server, headers={"x-agentihooks-claude-config-dir": str(root)}, cache=False),
+    )
+    async with connection as client:
         if "skill://probe/SKILL.md" not in {str(row.uri) for row in await client.list_resources()}:
             return False
         tools = {row.name for row in await client.list_tools()}

@@ -26,6 +26,10 @@ def home(root: Path, chain: str) -> Path:
 
 
 async def inspect(root: Path) -> bool:
+    from contextlib import AbstractAsyncContextManager
+    from typing import Any, cast
+
+    from fastmcp import Client
     from fastmcp.utilities.tests import asgi_client
 
     from hooks.mcp import build_server
@@ -43,7 +47,11 @@ async def inspect(root: Path) -> bool:
     set_env_fallback_allowed(False)
     server = build_server(["doctrine", "disclosure"])
     for folder, chain, other in ((homes[0], "first", "second"), (homes[1], "second", "first")):
-        async with asgi_client(server, headers={"x-agentihooks-claude-config-dir": str(folder)}, cache=False) as client:
+        connection = cast(
+            AbstractAsyncContextManager[Client[Any]],
+            asgi_client(server, headers={"x-agentihooks-claude-config-dir": str(folder)}, cache=False),
+        )
+        async with connection as client:
             listed = await client.list_resource_templates()
             if TEMPLATE not in {row.uri_template for row in listed}:
                 return False
@@ -84,6 +92,8 @@ def run(module: str) -> bool:
             )
         except subprocess.TimeoutExpired:
             return False
+    if done.returncode:
+        print(done.stdout.decode(errors="replace"), done.stderr.decode(errors="replace"), file=sys.stderr)
     return done.returncode == 0
 
 

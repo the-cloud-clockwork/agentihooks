@@ -65,3 +65,28 @@ def test_checks_refuse_their_removed_capability(name: str, tmp_path: Path) -> No
     )
     assert done.returncode == 1, done.stderr
     assert "Traceback" not in done.stderr, done.stderr
+
+
+@pytest.mark.feature("disclosure-session-checks")
+def test_daemon_cleanup_survives_an_ineffective_stop(tmp_path: Path) -> None:
+    import json
+
+    source = (
+        "from scripts import mcp_daemon; mcp_daemon.stop = lambda: True; "
+        "import sys; from pathlib import Path; "
+        "from scripts.feature_checks.http_daemon_lifecycle import probe; "
+        "sys.exit(0 if probe(Path(sys.argv[1])) else 1)"
+    )
+    done = subprocess.run(
+        [str(tool_deps.command_python() or sys.executable), "-c", source, str(tmp_path / "profile")],
+        cwd=Path(__file__).resolve().parents[2],
+        env={"HOME": str(tmp_path), "AGENTIHOOKS_HOME": str(tmp_path), "PATH": os.defpath},
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert done.returncode == 1, done.stderr
+    assert "Traceback" not in done.stderr, done.stderr
+    record = json.loads((tmp_path / "mcp-daemon.pid").read_text())
+    with pytest.raises(ProcessLookupError):
+        os.kill(record["pid"], 0)

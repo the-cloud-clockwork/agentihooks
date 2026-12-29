@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import os
+import signal
 import socket
 import sys
 import time
+from contextlib import suppress
 from pathlib import Path
 from uuid import uuid4
 
@@ -29,8 +31,12 @@ async def connect(url: str, root: Path) -> bool:
 
 
 def probe(root: Path) -> bool:
-    from scripts import mcp_daemon
-    from scripts.install import _build_mcp_config
+    from collections.abc import Callable
+    from typing import Any, cast
+
+    from scripts import install, mcp_daemon
+
+    build_config = cast(Callable[[], dict[str, Any]], getattr(install, "_build_mcp_config"))
     from scripts.targets._common import MCP_SERVER_NAME
 
     home(root, "package:engineer")
@@ -47,15 +53,18 @@ def probe(root: Path) -> bool:
         }
     )
     pid: int | None = None
+    handle: int | None = None
     try:
         first = mcp_daemon.ensure_running("http", sys.executable, str(ROOT), restart=False)
         pid = first.pid
+        if pid is not None:
+            handle = os.pidfd_open(pid)
         if not first.running or pid is None:
             return False
         registrations = []
         for _ in range(2):
             os.environ["CLAUDE_CODE_SESSION_ID"] = uuid4().hex
-            registrations.append(_build_mcp_config()["mcpServers"][MCP_SERVER_NAME])
+            registrations.append(build_config()["mcpServers"][MCP_SERVER_NAME])
             reused = mcp_daemon.ensure_running("http", sys.executable, str(ROOT), restart=False)
             if not reused.running or reused.pid != pid:
                 return False
@@ -76,12 +85,22 @@ def probe(root: Path) -> bool:
             time.sleep(0.02)
         return False
     finally:
-        if pid is not None and mcp_daemon.read_pidfile().get("pid") == pid:
-            mcp_daemon.stop()
+        if handle is not None:
             try:
-                os.waitpid(pid, 0)
-            except ChildProcessError:
-                pass
+                if pid is not None:
+                    with suppress(ProcessLookupError):
+                        signal.pidfd_send_signal(handle, signal.SIGKILL)
+                    deadline = time.monotonic() + 1
+                    while time.monotonic() < deadline:
+                        try:
+                            ended, _ = os.waitpid(pid, os.WNOHANG)
+                        except ChildProcessError:
+                            break
+                        if ended == pid:
+                            break
+                        time.sleep(0.02)
+            finally:
+                os.close(handle)
 
 
 def read() -> bool:
