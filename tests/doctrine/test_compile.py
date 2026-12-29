@@ -98,9 +98,7 @@ def test_repeatable_complete_compiler_contract(tmp_path: Path, harness: str) -> 
 @pytest.mark.feature("doctrine-compiler-core")
 @pytest.mark.parametrize("harness", ["claude", "codex"])
 @pytest.mark.parametrize("level", ["always", "role", "request"])
-def test_nontrigger_manifesto_path_sections_keep_their_native_rule(
-    tmp_path: Path, harness: str, level: str
-) -> None:
+def test_nontrigger_manifesto_path_sections_keep_their_native_rule(tmp_path: Path, harness: str, level: str) -> None:
     doctrine = parse(
         {
             "version": 1,
