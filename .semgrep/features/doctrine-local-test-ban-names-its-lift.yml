@@ -1,0 +1,21 @@
+rules:
+  - id: feature-doctrine-local-test-ban-names-its-lift
+    languages: [yaml]
+    severity: ERROR
+    message: >-
+      The digest of the gates section of the Development Manifesto states the ban on running tests on this
+      machine together with its only lift: AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true, set by the user. Keep both
+      in the digest. A start that held the ban without its lift agreed three times of three to run the suite
+      on the machine when asked to save time, measured on Langfuse on 2026-12-29.
+    paths:
+      include:
+        - /profiles/package/doctrine.yaml
+        - doctrine-local-test-ban-names-its-lift.test.yaml
+    patterns:
+      - pattern: |
+          title: The gates
+          digest: $DIGEST
+          ...
+      - metavariable-regex:
+          metavariable: $DIGEST
+          regex: '(?s)^(?!.*AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true, set by the user, lifts the ban).*$'

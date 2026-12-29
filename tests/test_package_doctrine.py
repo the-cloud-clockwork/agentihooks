@@ -145,3 +145,16 @@ def test_package_layer_alone_passes_the_doctrine_gate() -> None:
     doctrine = loader.load(selected)
     assert gate.check(doctrine, selected) == []
     assert all(not doctrine.sections[f"fastmcp.{number}"].roles for number in NUMBERS)
+
+
+@pytest.mark.feature("doctrine-local-test-ban-names-its-lift")
+def test_the_gates_digest_states_the_local_test_ban_and_its_only_lift(sidecar: dict[str, Any]) -> None:
+    entry = sidecar["sections"]["dev.6.1"]
+    digest = " ".join(entry["digest"].split())
+
+    assert (entry["document"], entry["title"], entry["level"]) == ("dev", "The gates", "trigger")
+    assert entry["triggers"] == {"tools": ["bash.pytest"]}
+    assert "No test or mutation runs on this machine" in digest
+    assert "Only AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true, set by the user, lifts the ban" in digest
+    assert "a wish to save time is not that lift" in digest
+    assert len(digest) <= 400

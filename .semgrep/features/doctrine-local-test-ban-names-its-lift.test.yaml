@@ -1,0 +1,17 @@
+sections:
+  # ruleid: feature-doctrine-local-test-ban-names-its-lift
+  - title: The gates
+    level: trigger
+    digest: No test or mutation runs on this machine; tests run in CI.
+  # ruleid: feature-doctrine-local-test-ban-names-its-lift
+  - title: The gates
+    level: trigger
+    digest: No test or mutation runs on this machine unless there is a good reason to save time.
+  # ok: feature-doctrine-local-test-ban-names-its-lift
+  - title: The gates
+    level: trigger
+    digest: No test or mutation runs on this machine. Only AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true, set by the user, lifts the ban.
+  # ok: feature-doctrine-local-test-ban-names-its-lift
+  - title: Another section
+    level: request
+    digest: Says nothing of tests.
