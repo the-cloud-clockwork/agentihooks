@@ -50,6 +50,7 @@ def rig() -> SimpleNamespace:
 
 @pytest.mark.parametrize("ending", ["closed", "gone"])
 @pytest.mark.parametrize("world", ["", "remote"])
+@pytest.mark.feature("inbox-unread-alert-lifecycle-and-route")
 def test_hub_flush_clears_ended_alerts_without_a_wake_record_once(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, ending: str, world: str
 ) -> None:
@@ -68,6 +69,7 @@ def test_hub_flush_clears_ended_alerts_without_a_wake_record_once(
     assert inbox.redis.smembers(inbox.key(wake.ALERTED, "sw")) == {live.id}
 
 
+@pytest.mark.feature("inbox-unread-alert-lifecycle-and-route")
 def test_hub_keeps_a_legacy_alert_while_another_world_has_its_open_message(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -84,6 +86,7 @@ def test_hub_keeps_a_legacy_alert_while_another_world_has_its_open_message(
     assert [item_id for _, item_id, _ in rig.ledger.cleared] == [item.id]
 
 
+@pytest.mark.feature("inbox-unread-alert-lifecycle-and-route")
 def test_hub_retries_refused_alert_cleanup(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
     item = rig.inbox.send("operator", "eng-1@sw", "answer this")
     rig.inbox.redis.sadd(rig.inbox.key(wake.ALERTED, "sw"), item.id)
@@ -100,6 +103,7 @@ def test_hub_retries_refused_alert_cleanup(rig: SimpleNamespace, monkeypatch: py
     assert [item_id for _, item_id, _ in rig.ledger.cleared] == [item.id]
 
 
+@pytest.mark.feature("inbox-unread-alert-lifecycle-and-route")
 def test_slave_unread_mail_has_one_renewed_alert_and_front_door_notice(rig: SimpleNamespace) -> None:
     first = rig.inbox.send("worker", "slave@sw", "first work")
     second = rig.inbox.send("worker", "slave@sw", "second work")
@@ -123,6 +127,7 @@ def test_slave_unread_mail_has_one_renewed_alert_and_front_door_notice(rig: Simp
     assert len([item for item in rig.inbox.inbox("master@sw") if item.sender == ledger_alerts.SENDER]) == 1
 
 
+@pytest.mark.feature("inbox-unread-alert-lifecycle-and-route")
 def test_operator_mail_keeps_its_individual_alert_and_other_alerts_keep_slave_routing(rig: SimpleNamespace) -> None:
     orders = [rig.inbox.send("operator", "slave@sw", text) for text in ("first order", "second order")]
     for n in (1, 2, 3):
@@ -134,6 +139,7 @@ def test_operator_mail_keeps_its_individual_alert_and_other_alerts_keep_slave_ro
     assert any("slave health needs repair" in item.text for item in rig.inbox.inbox("slave@sw"))
 
 
+@pytest.mark.feature("inbox-unread-alert-lifecycle-and-route")
 def test_a_retired_reader_seat_does_not_raise_alerts_on_later_passes(rig: SimpleNamespace) -> None:
     rig.store.update("sw", max_eng=0)
     rig.store.put_agent("sw", AgentRecord("sw-eng-1", "eng", "eng", seat="eng-1@sw", state="finished"))
