@@ -1,0 +1,14 @@
+{
+  "id": "store-errors-without-nats",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "On a computer without nats-py a launch, a balance read and a session hook name the errors of a store that is away and go on as for a store that does not answer, also where the bus setting lists a bucket.",
+  "seam": "scripts.events.state.unavailable, unanswered and refused, hooks.context.account_sessions.hive_held and sessions_by_account, hooks.context.operator_words.record, the import of scripts.inbox.channel and scripts.hive.both_stores.failures, each in a process where nats cannot be imported",
+  "tests": [
+    "tests/test_store_errors_no_nats.py::test_the_store_errors_are_named_without_nats_installed",
+    "tests/test_store_errors_no_nats.py::test_the_launch_counts_sessions_without_nats_installed",
+    "tests/test_store_errors_no_nats.py::test_a_hook_keeps_operator_words_without_nats_installed",
+    "tests/test_store_errors_no_nats.py::test_the_inbox_channel_loads_without_nats_installed",
+    "tests/test_store_errors_no_nats.py::test_the_following_store_errors_are_named_without_nats_installed"
+  ]
+}
