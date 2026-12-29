@@ -42,17 +42,6 @@ sections:
       '
     assets:
     - templates/ledger-content.json
-  rule/delivery-tiers:
-    digest: 'Finished work reaches the integration branch at once with its changelog fragment; only the release
-      waits for the full suite. A repository that takes pull requests gets the nine review sections in the body.
-
-      '
-    enforcements:
-    - branch_guard
-    - prod_lockdown
-    assets:
-    - templates/changelog.md
-    - templates/pull-request.md
   fastmcp.0:
     document: fastmcp
     title: Scope and protocol eras
@@ -87,7 +76,7 @@ sections:
     level: request
   fastmcp.5:
     document: fastmcp
-    title: Tag visibility and versions
+    title: Visibility by tag and the version policy
     level: request
   fastmcp.7:
     document: fastmcp
@@ -95,7 +84,7 @@ sections:
     level: request
   fastmcp.8:
     document: fastmcp
-    title: Elicitation guard and hook
+    title: Elicitation guard pattern and the Elicitation hook
     level: request
   fastmcp.9:
     document: fastmcp
@@ -103,11 +92,11 @@ sections:
     level: request
   fastmcp.10:
     document: fastmcp
-    title: 'Middleware: logs, progress, pages, cache, error masking'
+    title: Middleware, logging, progress, pagination, caching and error masking
     level: request
   fastmcp.11:
     document: fastmcp
-    title: Lazy discovery and topology decisions
+    title: Lazy discovery front and the topology decision rule
     level: request
   fastmcp.12:
     document: fastmcp
@@ -119,11 +108,11 @@ sections:
     level: request
   fastmcp.14:
     document: fastmcp
-    title: References
+    title: External references
     level: request
   fastmcp.15:
     document: fastmcp
-    title: Enforcement
+    title: Enforcement mapping
     level: request
 documents:
   ci:
@@ -138,7 +127,7 @@ documents:
 rules:
   rule/agent-class:
     path: rules/agent-class.md
-    title: Class
+    title: Agent class
     level: trigger
     digest: |
       Create, change, import or review: each profile requires its own otel.agent_class in profile.yml; hub packages in command.yml. Use lowercase dashed words; kind: overlay declares none.
@@ -163,9 +152,19 @@ rules:
     triggers:
       tools:
       - mcp__serena
-  rule.delivery-tiers:
+  rule/delivery-tiers:
     path: rules/delivery-tiers.md
     level: request
+    digest: 'Finished work reaches the integration branch at once with its changelog fragment; only the release
+      waits for the full suite. A repository that takes pull requests gets the nine review sections in the body.
+
+      '
+    enforcements:
+    - branch_guard
+    - prod_lockdown
+    assets:
+    - templates/changelog.md
+    - templates/pull-request.md
   rule.toolbelt.respect-injected-context:
     path: rules/agentihooks-toolbelt.md
     heading: Respect injected context

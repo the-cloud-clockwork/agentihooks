@@ -85,7 +85,14 @@ class TestPackageContent:
             assert entry["triggers"] == {"tools": [tool]}
             assert (PACKAGE / entry["path"]).is_file()
             assert 0 < len(entry["digest"]) <= 400
-        assert rules["rule.delivery-tiers"]["level"] == "request"
+        delivery = rules["rule/delivery-tiers"]
+        assert delivery["level"] == "request"
+        assert delivery["path"] == "rules/delivery-tiers.md"
+        assert delivery["assets"] == ["templates/changelog.md", "templates/pull-request.md"]
+        assert delivery["enforcements"] == ["branch_guard", "prod_lockdown"]
+        assert 0 < len(delivery["digest"]) <= 400
+        assert "rule/delivery-tiers" not in sidecar["sections"]
+        assert "rule.delivery-tiers" not in rules
         assert sidecar["front_door"] == ["worktree", "handoff"]
         assert all((PACKAGE / "skills" / name / "SKILL.md").is_file() for name in sidecar["front_door"])
 

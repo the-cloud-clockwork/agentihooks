@@ -2,7 +2,7 @@
 description: OTEL
 paths: ["**/profile.yml", "**/command.yml"]
 ---
-# Profile authoring
+# Agent class
 
 Every profile declares its own mandatory `otel.agent_class` in `profile.yml`,
 even when extending another. Agentihub packages declare it in `command.yml`:
