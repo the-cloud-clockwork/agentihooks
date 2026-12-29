@@ -1,5 +1,6 @@
 """Live check that a started expert runs at the effort its lineage asked for, asked of the installed launch steps and of
-every working expert, and that the same steps hold a max for any other lane at xhigh or under."""
+every working expert, that the same steps now coerce a requested max for an expert to xhigh the same as every other
+lane, and that no other lane ever reaches max."""
 
 import contextlib
 import io
@@ -47,11 +48,13 @@ def _resumed(effort: str = MAX) -> str:
 
 
 def kept() -> bool:
-    """Whether every launch step and resume keeps high and max for experts, max stays out of other lanes, and each
-    working expert runs at its lineage's effort."""
-    steps = all(_launched("expert", effort) == {effort} and _resumed(effort) == effort for effort in ("high", MAX))
+    """Whether every launch step and resume keeps an explicitly asked for high as-is, coerces a requested max for an
+    expert to xhigh the same as every other lane, max stays out of other lanes, and each working expert runs at its
+    lineage's effort."""
+    steps = _launched("expert", "high") == {"high"} and _resumed("high") == "high"
+    coerced = _launched("expert", MAX) == {"xhigh"} and _resumed(MAX) == "xhigh"
     held = all(MAX not in _launched(lane) for lane in OTHERS)
-    if not (steps and held):
+    if not (steps and coerced and held):
         return False
     with contextlib.redirect_stdout(io.StringIO()):
         return expert_launch_pin.main() == 0

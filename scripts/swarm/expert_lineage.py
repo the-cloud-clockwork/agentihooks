@@ -59,7 +59,8 @@ class Lineage:
 
 def _read(raw: str) -> Lineage:
     row = json.loads(raw)
-    return Lineage(**{field.name: row[field.name] for field in fields(Lineage) if field.name in row})
+    lineage = Lineage(**{field.name: row[field.name] for field in fields(Lineage) if field.name in row})
+    return replace(lineage, effort=expert_launch.held(lineage.effort))
 
 
 def _dump(lineage: Lineage, previous: str | None = None) -> str:
