@@ -150,13 +150,13 @@ def _source_documents(
 
 
 def _layer_gone(rendered: Mapping[str, Any]) -> bool:
-    """Whether a bundle or profile the home was rendered from cannot be found."""
     source = cast(ChainState, profile_chain)
     state = source.read_state()
     bundle = source.bundle_path(state, os.environ)
     user, shared = source.user_bundle_path(state, os.environ), source.shared_bundle_path(state, os.environ)
     for slot, path in (("bundle", bundle), ("shared_bundle", shared), ("user_bundle", user)):
-        if path is None and (rendered.get(f"{slot}_commit") or (state.get(slot) or {}).get("path")):
+        recorded = cast(dict[str, str], state.get(slot) or {})
+        if path is None and (rendered.get(f"{slot}_commit") or recorded.get("path")):
             return True
     chain = cast(list[str], rendered.get("chain") or [])
     try:
