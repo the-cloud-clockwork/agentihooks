@@ -61,6 +61,8 @@ def test_async_registrations_pass(source: str) -> None:
 def test_reader_names_require_a_hint(name: str) -> None:
     source = f"@mcp.tool()\nasync def {name}(): pass"
     assert any("readOnlyHint" in fault for fault in fastmcp_lint.source_faults("plant.py", source))
+    unrelated = f"async def {name}(): pass\nTOOLS = ({name},)\ntool(mcp, reads=True)(other)"
+    assert any("readOnlyHint" in fault for fault in fastmcp_lint.source_faults("plant.py", unrelated))
     source = f"@mcp.tool(annotations={{'readOnlyHint': True}})\nasync def {name}(): pass"
     assert fastmcp_lint.source_faults("plant.py", source) == []
 
@@ -82,6 +84,8 @@ def test_middle_reader_words_do_not_require_a_hint() -> None:
 def test_docstring_boundary(length: int, dirty: bool) -> None:
     source = f'@mcp.tool()\nasync def action():\n    """{"x" * length}\n\nRest."""'
     assert bool(fastmcp_lint.source_faults("plant.py", source)) is dirty
+    override = source.replace("@mcp.tool()", "@mcp.tool(description='short')")
+    assert bool(fastmcp_lint.source_faults("plant.py", override)) is dirty
 
 
 @pytest.mark.parametrize(
