@@ -714,7 +714,7 @@ def test_a_renamed_hives_old_label_stays_unrestored_once_its_code_name_has_pods(
     hives = {"swarm-hive-003": record, **{label: record for label in PODS}}
     saved = {"swarm-hive-003": hive_lifecycle.SavedMachine(TARGET, (), None)}
 
-    lines = hive_lifecycle.restore(hives, PODS, {}, saved, tmp_path / "known_hosts", run, NOW, hives)
+    lines = hive_lifecycle.restore(hives, PODS, {}, saved, tmp_path / "known_hosts", run, NOW)
 
     assert lines == []
 
