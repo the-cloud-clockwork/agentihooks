@@ -2122,15 +2122,18 @@ def expert_room_hold() -> bool:
     def key(slug: str, *parts: str) -> str:
         return ":".join((slug, *parts))
 
+    def run_step(body: Callable[[Any], Any], _keys: object) -> Any:
+        return body(redis)
+
     redis = SimpleNamespace(
         set=keep,
         get=get,
         hget=Mock(return_value=None),
-        hgetall=lambda _key: {},
+        hgetall=Mock(return_value={}),
         hset=Mock(),
         now_ms=lambda: now[0],
     )
-    redis.run_step = lambda body, _keys: body(redis)
+    redis.run_step = run_step
     agents = SimpleNamespace(agents=Mock(return_value=[]))
     store = SimpleNamespace(redis=redis, key=key, slugs=lambda: ["probe"], execution_registry=agents)
     unread = cast(Any, SimpleNamespace())

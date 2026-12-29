@@ -383,6 +383,10 @@ class Admission:
             for slug, lineage in self._expert_waiting().get(hive, [])
         )
 
+    def _place_request(self, slug: str, request: dict[str, Any], row: dict[str, Any]) -> seat_priority.Request:
+        profile = str((row.get("launch_assignment") or {}).get("profile", ""))
+        return seat_priority.Request(f"{slug}/{request['task']}", request["lane"], profile)
+
     def _expert_rooms_kept(self) -> dict[str, bool]:
         from scripts.hive import registry
 
@@ -439,9 +443,7 @@ class Admission:
         accounts = self._aside(partial(self._accounts, found.slugs))
         heads = self._aside(partial(self._heads, slug, row))
         reserved = kept_slots.result()
-        identity = seat_priority.Request(
-            f"{slug}/{request['task']}", lane, str((row.get("launch_assignment") or {}).get("profile", ""))
-        )
+        identity = self._place_request(slug, request, row)
         with self._turn(request["hive"], offer) as busy, SwarmTurn(self.store, slug) as swarm:
             timer.mark("turn")
 
