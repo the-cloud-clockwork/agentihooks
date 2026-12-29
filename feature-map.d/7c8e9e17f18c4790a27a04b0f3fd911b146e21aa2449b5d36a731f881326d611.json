@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-priority-in-code",
   "behaviour": "Hive place admission uses canonical lane and profile class ordering, preserves a higher class wait until the launch is seated, isolates each hive, credits only the own reservation and refuses every class at the operator cap.",
-  "seam": "scripts.seat_priority.decide and check, scripts.hive.admission.reserve, HiveLaunch.reserve_room",
+  "seam": "scripts.seat_priority.decide and check, scripts.hive.admission.reserve, HiveLaunch selection and reserve_room, Admission._full with eligible expert waits after account eligibility",
   "tests": [
     "tests/test_seat_priority.py::test_a_waiting_higher_class_keeps_the_hive_place",
     "tests/test_seat_priority.py::test_priority_never_opens_a_place_past_the_operator_cap",
