@@ -721,16 +721,7 @@ def _scope(state: State) -> str:
 
 
 def _concluded(state: State) -> str:
-    """Return the required check's conclusion over the grade's gates by its tier's rules: success when they pass,
-    neutral when they would pass had each neutral gate passed, and failure otherwise."""
-    event, needs = EVENTS[state.tier], _needs(state)
-    if fold(event, needs, state.flags):
-        return "success"
-    granted = {
-        gate: {**record, "result": "success"} if record["result"] == NEUTRAL else record
-        for gate, record in needs.items()
-    }
-    return NEUTRAL if fold(event, granted, state.flags) else "failure"
+    return github_gate.concluded(_needs(state), EVENTS[state.tier], state.flags, fold)
 
 
 def _checks(state: State) -> dict[str, tuple[str, str | None]]:
