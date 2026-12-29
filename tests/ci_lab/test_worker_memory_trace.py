@@ -11,7 +11,6 @@ import pytest
 from scripts.ci_lab import executors, sandbox, worker
 from scripts.ci_lab.units import Unit
 
-pytestmark = pytest.mark.feature("lab-worker-process-memory-trace")
 PREFIX = "ci-lab worker memory "
 MIB = 1024**2
 
@@ -49,6 +48,7 @@ def _events(output: str) -> list[dict[str, Any]]:
     return [json.loads(line[len(PREFIX) :]) for line in output.splitlines() if line.startswith(PREFIX)]
 
 
+@pytest.mark.feature("lab-worker-process-memory-trace")
 def test_two_delivered_small_units_name_one_worker_process_without_inheriting_its_peak(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -82,6 +82,7 @@ def test_two_delivered_small_units_name_one_worker_process_without_inheriting_it
     assert all(value not in output for value in ("lease-canary", "payload-canary", "storage.invalid"))
 
 
+@pytest.mark.feature("lab-worker-process-memory-trace")
 def test_a_worker_only_allocation_is_visible_in_its_named_stage(capsys: pytest.CaptureFixture[str]) -> None:
     from scripts.ci_lab import worker_memory
 
@@ -96,6 +97,7 @@ def test_a_worker_only_allocation_is_visible_in_its_named_stage(capsys: pytest.C
     assert events[0]["span"] == events[1]["span"]
 
 
+@pytest.mark.feature("lab-worker-process-memory-trace")
 def test_concurrent_stages_remain_visible_and_an_exception_clears_its_unit(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -129,6 +131,7 @@ def test_concurrent_stages_remain_visible_and_an_exception_clears_its_unit(
 
 
 @pytest.mark.parametrize("status", ["", "VmRSS: bad kB\nVmHWM: 20 kB", "VmRSS: 10 kB", "VmRSS: -1 kB\nVmHWM: 20 kB"])
+@pytest.mark.feature("lab-worker-process-memory-trace")
 def test_missing_or_malformed_process_readings_stay_unknown(status: str, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.ci_lab import worker_memory
 
@@ -136,6 +139,7 @@ def test_missing_or_malformed_process_readings_stay_unknown(status: str, monkeyp
     assert worker_memory.read() is None
 
 
+@pytest.mark.feature("lab-worker-process-memory-trace")
 def test_unknown_readings_and_a_closed_log_do_not_change_the_unit_outcome(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
