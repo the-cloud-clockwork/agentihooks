@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import sys
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -96,6 +97,18 @@ def _slave_seats_closed(store: "RedisStore", slug: str, held: list[str]) -> dict
     }
 
 
+@contextmanager
+def _left_when_moving(item_id: str) -> "Iterator[None]":
+    """A message another writer changed at every try is left as it is, with a line in the log; the next sweep finds it
+    open and tries again."""
+    from scripts.inbox.store import Contended
+
+    try:
+        yield
+    except Contended:
+        print(f"agentihooks inbox: left message {item_id} as it is: it changed at every try", file=sys.stderr)
+
+
 def _settle_world(inbox: "InboxStore", name: str, held: str, seat: str, exit_text: str, mail: OpenMail) -> None:
     """held is the seat name left, '' for none."""
     from scripts.swarm.naming import NameRegistry
@@ -109,18 +122,20 @@ def _settle_world(inbox: "InboxStore", name: str, held: str, seat: str, exit_tex
     if master and held:
         _return_pool_mail(inbox, name, held, exit_text, mail)
     for item in own:
-        if ended := _life_notice_end(item, name, exit_text):
-            inbox.settle(item.id, item.sender, "done", ended)
-        elif successor:
-            inbox.redirect(item.id, BY, successor, f"{name} {exit_text}; passed to {successor}, its successor", name)
-            mail.passed_to(successor)
-        elif seat and _task_continues(inbox, item, seat):
-            inbox.redirect(item.id, BY, seat, f"{name} {exit_text}; moved to {seat} for its next occupant", name)
-        elif master:
-            continue
-        else:
-            reason = f"cancelled: {name} {exit_text} before closing it"
-            _end_told(inbox, item, reason, _told(item, name, exit_text), name)
+        with _left_when_moving(item.id):
+            if ended := _life_notice_end(item, name, exit_text):
+                inbox.settle(item.id, item.sender, "done", ended)
+            elif successor:
+                passed = f"{name} {exit_text}; passed to {successor}, its successor"
+                inbox.redirect(item.id, BY, successor, passed, name)
+                mail.passed_to(successor)
+            elif seat and _task_continues(inbox, item, seat):
+                inbox.redirect(item.id, BY, seat, f"{name} {exit_text}; moved to {seat} for its next occupant", name)
+            elif master:
+                continue
+            else:
+                reason = f"cancelled: {name} {exit_text} before closing it"
+                _end_told(inbox, item, reason, _told(item, name, exit_text), name)
     if held and not master:
         _settle_taken_seat_mail(inbox, name, held, exit_text, bool(seat), mail)
 
@@ -130,10 +145,11 @@ def _return_pool_mail(inbox: "InboxStore", name: str, held: str, exit_text: str,
     from scripts.hive import handoff_order
 
     for item in mail.at(inbox, held):
-        if handoff_order.is_order(item) and _takers(inbox, [item])[item.id] in ("", name):
-            inbox.settle(item.id, item.sender, "done", _life_notice_end(item, name, exit_text))
-        else:
-            inbox.return_to_pool(item.id, held, name)
+        with _left_when_moving(item.id):
+            if handoff_order.is_order(item) and _takers(inbox, [item])[item.id] in ("", name):
+                inbox.settle(item.id, item.sender, "done", _life_notice_end(item, name, exit_text))
+            else:
+                inbox.return_to_pool(item.id, held, name)
 
 
 def _settle_taken_seat_mail(
@@ -143,12 +159,13 @@ def _settle_taken_seat_mail(
     takers = _takers(inbox, (item for item in items if item.state != "pending"))
     occupancies = inbox.seats.history(held) if items and SLAVE_SEAT.fullmatch(held) else []
     for item in items:
-        if item.state != "pending":
-            if takers[item.id] == name:
-                _settle_taken(inbox, item, held, name, exit_text, goes_on)
-        elif _owner(occupancies, item) == name:
-            if ended := _life_notice_end(item, name, exit_text):
-                inbox.settle(item.id, item.sender, "done", ended)
+        with _left_when_moving(item.id):
+            if item.state != "pending":
+                if takers[item.id] == name:
+                    _settle_taken(inbox, item, held, name, exit_text, goes_on)
+            elif _owner(occupancies, item) == name:
+                if ended := _life_notice_end(item, name, exit_text):
+                    inbox.settle(item.id, item.sender, "done", ended)
 
 
 def _settle_taken(inbox: "InboxStore", item: "Item", held: str, name: str, exit_text: str, goes_on: bool) -> None:
@@ -506,17 +523,18 @@ def _move_world_mail(world: "InboxStore", candidates: list) -> None:
         where = f"hive {home.world}" if home.world else "the controller"
         history = histories.get(agent.seat, [])
         for item in world.open_items(agent.seat):
-            master = MASTER_SEAT.fullmatch(agent.seat)
-            if master and refuse_master_mail(world, item, history, BY):
-                continue
-            if master:
-                from scripts.inbox.store import now_ms
+            with _left_when_moving(item.id):
+                master = MASTER_SEAT.fullmatch(agent.seat)
+                if master and refuse_master_mail(world, item, history, BY):
+                    continue
+                if master:
+                    from scripts.inbox.store import now_ms
 
-                stamp = _master_mail_stamp(item, home.world)
-                if not any(entry.get("event") == "mail-moved" and entry.get("detail") == stamp for entry in history):
-                    world.seats.note(item.address, "mail-moved", stamp, now_ms())
-                    history.append({"event": "mail-moved", "detail": stamp})
-            world.move_world(item.id, home, BY, f"moved to {where}, where {agent.name} runs {agent.seat}")
+                    stamp = _master_mail_stamp(item, home.world)
+                    if not any(e.get("event") == "mail-moved" and e.get("detail") == stamp for e in history):
+                        world.seats.note(item.address, "mail-moved", stamp, now_ms())
+                        history.append({"event": "mail-moved", "detail": stamp})
+                world.move_world(item.id, home, BY, f"moved to {where}, where {agent.name} runs {agent.seat}")
 
 
 def _gone_exit(seat: str, state: str | None, outcome: dict) -> tuple[str, str]:
@@ -594,7 +612,8 @@ def _settle_seat_notices(inbox: "InboxStore", mail: "dict[str, list[Item]]", act
             reason = push_stop.left(owner, "left its seat")
         else:
             reason = _life_notice_end(item, owner, outcomes[owner].get("reason", "left its seat"))
-        inbox.settle_at(seat, item.id, item.sender, reason)
+        with _left_when_moving(item.id):
+            inbox.settle_at(seat, item.id, item.sender, reason)
 
 
 def _settle_left_behind(inbox: "InboxStore", taken: "dict[str, list[Item]]", active: set[str]) -> None:
@@ -607,7 +626,8 @@ def _settle_left_behind(inbox: "InboxStore", taken: "dict[str, list[Item]]", act
     for seat, items in taken.items():
         for item in items:
             if outcome := left.get(takers[item.id]):
-                _settle_taken(inbox, item, seat, takers[item.id], outcome["reason"], bool(outcome["seat"]))
+                with _left_when_moving(item.id):
+                    _settle_taken(inbox, item, seat, takers[item.id], outcome["reason"], bool(outcome["seat"]))
 
 
 def _settle_peer_mail(
@@ -635,7 +655,8 @@ def _settle_peer_mail(
             continue
         exit_text = f"left its seat and task {item.task}"
         reason = f"cancelled: {owner or seat} {exit_text} before closing it"
-        _end_told(inbox, item, reason, _told(item, owner, exit_text), seat, owner or None)
+        with _left_when_moving(item.id):
+            _end_told(inbox, item, reason, _told(item, owner, exit_text), seat, owner or None)
 
 
 def _settle_unfillable(inbox: "InboxStore", store: "RedisStore", slug: str, mail: "dict[str, list[Item]]") -> None:
@@ -653,11 +674,12 @@ def _settle_unfillable(inbox: "InboxStore", store: "RedisStore", slug: str, mail
                 "Send it to whoever carries that work on if it still matters."
             )
             owed = "" if item.sender == BY else text
-            if not inbox.withdraw(item.id, BY, reason, seat, owed=owed):
-                continue
-            _withdraw_escalations(inbox, item.id, seat)
-            if owed:
-                _tell(inbox, item, owed)
+            with _left_when_moving(item.id):
+                if not inbox.withdraw(item.id, BY, reason, seat, owed=owed):
+                    continue
+                _withdraw_escalations(inbox, item.id, seat)
+                if owed:
+                    _tell(inbox, item, owed)
 
 
 def _withdraw_escalations(inbox: "InboxStore", item_id: str, seat: str) -> None:
@@ -670,7 +692,9 @@ def _withdraw_escalations(inbox: "InboxStore", item_id: str, seat: str) -> None:
         if raised := raised_id(entry):
             for world in worlds:
                 if world.redis.exists(world.key("item", raised)):
-                    world.withdraw(raised, BY, f"cancelled: message {item_id} is closed, {seat} can get no successor")
+                    reason = f"cancelled: message {item_id} is closed, {seat} can get no successor"
+                    with _left_when_moving(raised):
+                        world.withdraw(raised, BY, reason)
 
 
 def no_successor(seat: str, config: "SwarmConfig | SimpleNamespace") -> str:

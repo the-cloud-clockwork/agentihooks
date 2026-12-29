@@ -1014,7 +1014,7 @@ class InboxStore:
                 return self._try_redirect(item_id, by, address, reason, expected_address, expected_receiver, owed)
             except Changed:
                 continue
-        raise InboxError(f"message {item_id} changed meanwhile; run the command again")
+        raise Contended(f"message {item_id} changed meanwhile; run the command again")
 
     def _try_redirect(
         self,
@@ -1139,7 +1139,7 @@ class InboxStore:
                 return self._try_move_world(item_id, target, by, reason)
             except Changed:
                 continue
-        raise InboxError(f"message {item_id} changed meanwhile; run the command again")
+        raise Contended(f"message {item_id} changed meanwhile; run the command again")
 
     def _try_move_world(self, item_id, target, by, reason):
         key, history = self.key("item", item_id), self.key("history", item_id)
