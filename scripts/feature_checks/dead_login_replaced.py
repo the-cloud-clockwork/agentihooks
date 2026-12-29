@@ -6,6 +6,33 @@ from typing import cast
 from unittest.mock import patch
 
 
+def _renewed(sign_in: Callable[[Mapping[str, str], Path, str], str]) -> bool:
+    from scripts import master_claude_login as login
+    from scripts import master_login_renewal as renewal
+
+    try:
+        renewal.renew(1, {}, sign_in)
+    except login.LoginRefused:
+        return False
+    return True
+
+
+def _living(
+    bao: object, target: Path, record: dict[str, str], sign_in: Callable[[Mapping[str, str], Path, str], str]
+) -> bool:
+    from scripts import master_claude_login as login
+    from scripts import master_login_renewal as renewal
+    from scripts import openbao_kv
+
+    before = dict(record)
+    if login.publish(cast("openbao_kv.OpenBao", bao), target, 0, number=1) or login.way(record, target) != login.TAKE:
+        return False
+    if record != before:
+        return False
+    with patch.object(renewal, "by_hand", sign_in):
+        return _renewed(sign_in)
+
+
 def replaced() -> bool:
     from scripts import master_claude_login as login
     from scripts import master_login_renewal as renewal
@@ -63,23 +90,8 @@ def replaced() -> bool:
                 return False
             reset(kind)
             write(target, old)
-            try:
-                renewal.renew(1, {}, sign_in)
-            except login.LoginRefused:
-                return False
-            if login.stored_grant(record) != new or record.get(login.REFUSED):
+            if not _renewed(sign_in) or login.stored_grant(record) != new or record.get(login.REFUSED):
                 return False
         reset("living")
         write(target, new)
-        before = dict(record)
-        if login.publish(bao, target, 0, number=1) or login.way(record, target) != login.TAKE:
-            return False
-        if record != before:
-            return False
-        write(target, old)
-        with patch.object(renewal, "by_hand", sign_in):
-            try:
-                renewal.renew(1, {}, sign_in)
-            except login.LoginRefused:
-                return False
-        return login.stored_grant(record) == new
+        return _living(bao, target, record, sign_in) and login.stored_grant(record) == new
