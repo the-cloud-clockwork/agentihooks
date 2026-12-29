@@ -86,7 +86,11 @@ def test_the_notice_names_the_changed_added_and_removed_ids_with_their_addresses
     assert any(str(tmp_path / "new") in line for line in lines)
 
 
-@pytest.mark.parametrize("folder", ["home", ("a long folder name " * 10).strip()], ids=["short path", "long path"])
+@pytest.mark.parametrize(
+    "folder",
+    ["home", ("a long folder name " * 10).strip(), "/".join(["a long nested folder"] * 100)],
+    ids=["short path", "long path", "deep path"],
+)
 @pytest.mark.feature("doctrine-reload")
 def test_the_notice_stays_within_2000_characters_and_counts_what_it_leaves_out(tmp_path: Path, folder: str) -> None:
     docs = {f"rule/a-rule-with-a-longer-name-{number:03d}": "OLD\n" for number in range(150)}
