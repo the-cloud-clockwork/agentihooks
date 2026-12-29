@@ -1635,12 +1635,12 @@ def test_the_remove_command_builds_its_plan_from_the_member_and_its_options(stor
 
     def removed(swarm, bao, plan, host):
         seen.append((swarm.redis is store.redis, bao, plan, type(host)))
-        return ["first", "second"]
+        return []
 
     monkeypatch.setattr(remove, "remove", removed)
 
     assert cli.main(["remove", member]) == 0
-    assert capsys.readouterr().out == "first\nsecond\n"
+    assert capsys.readouterr().out == "hive anton-9 is removed\n"
     assert cli.main(["remove", "anton-9", "--dry-run"]) == 0
     given = ["--label", "l", "--path", "p", "--repo", "o/r", "--base", "main2", "--wait", "5"]
     assert cli.main(["remove", member, *given]) == 0

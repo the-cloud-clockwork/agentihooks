@@ -1,0 +1,14 @@
+{
+  "id": "hive-remove-step-times",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/loyal-proof",
+  "behaviour": "agentihooks hive remove prints each step's line with its UTC time the moment the step ends, before the next step starts, so a removal carries the time of every step and a refusal leaves the finished steps on screen; it closes with one line and prints no line twice.",
+  "seam": "remove.remove with a reporting host over stubbed steps, and the hive remove command through cli.main",
+  "tests": [
+    "tests/hive/test_remove_report.py::test_each_step_is_reported_before_the_next_one_starts",
+    "tests/hive/test_remove_report.py::test_the_steps_finished_before_a_refusal_stay_reported",
+    "tests/hive/test_remove_report.py::test_a_host_reports_nothing_unless_told_where",
+    "tests/hive/test_remove_report.py::test_the_command_stamps_every_step_once_and_closes_with_one_line",
+    "tests/hive/test_remove_report.py::test_the_command_reports_through_the_reporter_of_hive_create"
+  ]
+}
