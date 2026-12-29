@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
+from scripts.feature_checks import loaded_modules
 from scripts.feature_checks.lab_heartbeat_answer import GRANT, JOB, URL
 
 TOKEN, STORE = "probe-token", "https://store.invalid"
@@ -36,7 +37,8 @@ class _AtOnce(threading.Event):
 def _delivered(malformed: dict[str, list[bytes]], refused: bool) -> tuple[list[str], str]:
     """The delivery calls of one finished unit in order and what the worker said, over a scheduler that first gives
     each route its malformed answers, or that refuses the unit's token."""
-    from scripts.ci_lab import worker
+    with loaded_modules.lent(loaded_modules.absent()):
+        from scripts.ci_lab import worker, worker_memory
 
     calls: list[str] = []
 
@@ -62,7 +64,7 @@ def _delivered(malformed: dict[str, list[bytes]], refused: bool) -> tuple[list[s
         pod.run_once()
         pod.drain()
         pod.pool.shutdown()
-    return calls, said.getvalue()
+    return calls, "\n".join(line for line in said.getvalue().splitlines() if not line.startswith(worker_memory.PREFIX))
 
 
 def tried_again() -> bool:
