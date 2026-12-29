@@ -386,6 +386,10 @@ def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
         )
         if requests.calls:
             record.update(store_calls=requests.calls, store_s=requests.seconds)
+        if requests.parts:
+            record["store_parts"] = {
+                part: {"calls": calls, "seconds": seconds} for part, (seconds, calls) in requests.parts.items()
+            }
         emit(sys.stderr, json.dumps(record))
         tick_metrics.step_finished(slug, record)
         if outcome not in ("success", "waiting", ABANDONED) and (current := PASS.get()) is not None:

@@ -26,20 +26,38 @@ SLAVE_SEAT = re.compile(r"slave(-\d+)?@.+")
 COUNT_OPENING = "Health findings on swarm "
 
 
+@contextmanager
+def _mail_calls(inbox: "InboxStore", address: str, function: str) -> "Iterator[None]":
+    from scripts.inbox import store_calls
+
+    around = store_calls.CURRENT.get()
+    if around is None:
+        yield
+        return
+    requests = store_calls.Count(around)
+    try:
+        with store_calls.into(requests):
+            yield
+    finally:
+        if requests.calls:
+            around.named(f"exits:{function}:{inbox.world or 'controller'}:{address}", requests.seconds, requests.calls)
+
+
 def settle(inbox: "InboxStore", name: str, seat: str, exit_text: str, worlds: "_WorldPass | None" = None) -> None:
     """seat is where the work goes on, '' when nobody takes it up; a slave holds no ledger task, so its mail goes on at
     its seat for as long as that seat can get a next slave. A master's mail passes to its successor, or waits for one
     while none is spawned yet. worlds is the sweep's pass, which skips a world whose Redis stops answering."""
-    seat = seat or _next_slave_seat(inbox, name)
-    inbox.seats.record_exit(name, seat, exit_text)
-    held = inbox.seats.known_seat(name)
-    if worlds is None:
-        mail = OpenMail()
-        for world in inbox.worlds():
-            _settle_world(world, name, held, seat, exit_text, mail)
-        return
-    for world in list(worlds.up):
-        worlds.run(world, lambda w: _settle_world(w, name, held, seat, exit_text, worlds.mail))
+    with _mail_calls(inbox, name, "settle"):
+        seat = seat or _next_slave_seat(inbox, name)
+        inbox.seats.record_exit(name, seat, exit_text)
+        held = inbox.seats.known_seat(name)
+        if worlds is None:
+            mail = OpenMail()
+            for world in inbox.worlds():
+                _settle_world(world, name, held, seat, exit_text, mail)
+            return
+        for world in list(worlds.up):
+            worlds.run(world, lambda w: _settle_world(w, name, held, seat, exit_text, worlds.mail))
 
 
 class OpenMail:
@@ -110,77 +128,83 @@ def _left_when_moving(item_id: str) -> "Iterator[None]":
 
 def _settle_world(inbox: "InboxStore", name: str, held: str, seat: str, exit_text: str, mail: OpenMail) -> None:
     """held is the seat name left, '' for none."""
-    from scripts.swarm.naming import NameRegistry
+    with _mail_calls(inbox, name, "_settle_world"):
+        from scripts.swarm.naming import NameRegistry
 
-    own = mail.at(inbox, name)
-    if not own and not (held and mail.at(inbox, held)):
-        return
-    names = NameRegistry(inbox.redis)
-    master = names.entry(name).get("type") == "master"
-    successor = names.successor(name) if master else ""
-    if master and held:
-        _return_pool_mail(inbox, name, held, exit_text, mail)
-    for item in own:
-        with _left_when_moving(item.id):
-            if ended := _life_notice_end(item, name, exit_text):
-                inbox.settle(item.id, item.sender, "done", ended)
-            elif successor:
-                passed = f"{name} {exit_text}; passed to {successor}, its successor"
-                inbox.redirect(item.id, BY, successor, passed, name)
-                mail.passed_to(successor)
-            elif seat and _task_continues(inbox, item, seat):
-                inbox.redirect(item.id, BY, seat, f"{name} {exit_text}; moved to {seat} for its next occupant", name)
-            elif master:
-                continue
-            else:
-                reason = f"cancelled: {name} {exit_text} before closing it"
-                _end_told(inbox, item, reason, _told(item, name, exit_text), name)
-    if held and not master:
-        _settle_taken_seat_mail(inbox, name, held, exit_text, bool(seat), mail)
+        own = mail.at(inbox, name)
+        if not own and not (held and mail.at(inbox, held)):
+            return
+        names = NameRegistry(inbox.redis)
+        master = names.entry(name).get("type") == "master"
+        successor = names.successor(name) if master else ""
+        if master and held:
+            _return_pool_mail(inbox, name, held, exit_text, mail)
+        for item in own:
+            with _left_when_moving(item.id):
+                if ended := _life_notice_end(item, name, exit_text):
+                    inbox.settle(item.id, item.sender, "done", ended)
+                elif successor:
+                    passed = f"{name} {exit_text}; passed to {successor}, its successor"
+                    inbox.redirect(item.id, BY, successor, passed, name)
+                    mail.passed_to(successor)
+                elif seat and _task_continues(inbox, item, seat):
+                    inbox.redirect(
+                        item.id, BY, seat, f"{name} {exit_text}; moved to {seat} for its next occupant", name
+                    )
+                elif master:
+                    continue
+                else:
+                    reason = f"cancelled: {name} {exit_text} before closing it"
+                    _end_told(inbox, item, reason, _told(item, name, exit_text), name)
+        if held and not master:
+            _settle_taken_seat_mail(inbox, name, held, exit_text, bool(seat), mail)
 
 
 def _return_pool_mail(inbox: "InboxStore", name: str, held: str, exit_text: str, mail: OpenMail) -> None:
     """Give back the seat mail a gone master held, but end the hive hand off order that was meant for its life."""
-    from scripts.hive import handoff_order
+    with _mail_calls(inbox, held, "_return_pool_mail"):
+        from scripts.hive import handoff_order
 
-    for item in mail.at(inbox, held):
-        with _left_when_moving(item.id):
-            if handoff_order.is_order(item) and _takers(inbox, [item])[item.id] in ("", name):
-                inbox.settle(item.id, item.sender, "done", _life_notice_end(item, name, exit_text))
-            else:
-                inbox.return_to_pool(item.id, held, name)
+        for item in mail.at(inbox, held):
+            with _left_when_moving(item.id):
+                if handoff_order.is_order(item) and _takers(inbox, [item])[item.id] in ("", name):
+                    inbox.settle(item.id, item.sender, "done", _life_notice_end(item, name, exit_text))
+                else:
+                    inbox.return_to_pool(item.id, held, name)
 
 
 def _settle_taken_seat_mail(
     inbox: "InboxStore", name: str, held: str, exit_text: str, goes_on: bool, mail: OpenMail
 ) -> None:
-    items = mail.at(inbox, held)
-    takers = _takers(inbox, (item for item in items if item.state != "pending"))
-    occupancies = inbox.seats.history(held) if items and SLAVE_SEAT.fullmatch(held) else []
-    for item in items:
-        with _left_when_moving(item.id):
-            if item.state != "pending":
-                if takers[item.id] == name:
-                    _settle_taken(inbox, item, held, name, exit_text, goes_on)
-            elif _owner(occupancies, item) == name:
-                if ended := _life_notice_end(item, name, exit_text):
-                    inbox.settle(item.id, item.sender, "done", ended)
+    with _mail_calls(inbox, held, "_settle_taken_seat_mail"):
+        items = mail.at(inbox, held)
+        takers = _takers(inbox, (item for item in items if item.state != "pending"))
+        occupancies = inbox.seats.history(held) if items and SLAVE_SEAT.fullmatch(held) else []
+        for item in items:
+            with _left_when_moving(item.id):
+                if item.state != "pending":
+                    if takers[item.id] == name:
+                        _settle_taken(inbox, item, held, name, exit_text, goes_on)
+                elif _owner(occupancies, item) == name:
+                    if ended := _life_notice_end(item, name, exit_text):
+                        inbox.settle(item.id, item.sender, "done", ended)
 
 
 def _settle_taken(inbox: "InboxStore", item: "Item", held: str, name: str, exit_text: str, goes_on: bool) -> None:
     """Seat mail a gone life took: back to pending for the seat's next occupant when the work goes on, else closed. A
     notice is closed only while name is still its taker, as the takers of a seat's mail were read together before."""
-    if goes_on and not _task_continues(inbox, item, held):
-        exit_text = f"left its seat and task {item.task}"
-        goes_on = False
-    if ended := _life_notice_end(item, name, exit_text):
-        if _takers(inbox, [item])[item.id] == name:
-            inbox.settle(item.id, item.sender, "done", ended)
-    elif goes_on:
-        inbox.redirect(item.id, BY, held, f"{name} {exit_text}; back to {held} for its next occupant", held, name)
-    else:
-        reason = f"cancelled: {name} {exit_text} before closing it"
-        _end_told(inbox, item, reason, _told(item, name, exit_text), held, name)
+    with _mail_calls(inbox, held, "_settle_taken"):
+        if goes_on and not _task_continues(inbox, item, held):
+            exit_text = f"left its seat and task {item.task}"
+            goes_on = False
+        if ended := _life_notice_end(item, name, exit_text):
+            if _takers(inbox, [item])[item.id] == name:
+                inbox.settle(item.id, item.sender, "done", ended)
+        elif goes_on:
+            inbox.redirect(item.id, BY, held, f"{name} {exit_text}; back to {held} for its next occupant", held, name)
+        else:
+            reason = f"cancelled: {name} {exit_text} before closing it"
+            _end_told(inbox, item, reason, _told(item, name, exit_text), held, name)
 
 
 def _end_told(
@@ -517,25 +541,26 @@ def _move_world_mail(world: "InboxStore", candidates: list) -> None:
     masters = [agent.seat for agent, _ in candidates if MASTER_SEAT.fullmatch(agent.seat)]
     histories = world.seats.histories(masters) if masters else {}
     for agent, home in candidates:
-        if agent.seat in quiet:
-            continue
-        where = f"hive {home.world}" if home.world else "the controller"
-        history = histories.get(agent.seat, [])
-        for item in world.open_items(agent.seat):
-            master = MASTER_SEAT.fullmatch(agent.seat)
-            with _left_when_moving(item.id):
-                if master and refuse_master_mail(world, item, history, BY):
-                    continue
-                if master:
-                    from scripts.inbox.store import now_ms
+        with _mail_calls(world, agent.seat, "_move_world_mail"):
+            if agent.seat in quiet:
+                continue
+            where = f"hive {home.world}" if home.world else "the controller"
+            history = histories.get(agent.seat, [])
+            for item in world.open_items(agent.seat):
+                master = MASTER_SEAT.fullmatch(agent.seat)
+                with _left_when_moving(item.id):
+                    if master and refuse_master_mail(world, item, history, BY):
+                        continue
+                    if master:
+                        from scripts.inbox.store import now_ms
 
-                    stamp = _master_mail_stamp(item, home.world)
-                    if not any(
-                        entry.get("event") == "mail-moved" and entry.get("detail") == stamp for entry in history
-                    ):
-                        world.seats.note(item.address, "mail-moved", stamp, now_ms())
-                        history.append({"event": "mail-moved", "detail": stamp})
-                world.move_world(item.id, home, BY, f"moved to {where}, where {agent.name} runs {agent.seat}")
+                        stamp = _master_mail_stamp(item, home.world)
+                        if not any(
+                            entry.get("event") == "mail-moved" and entry.get("detail") == stamp for entry in history
+                        ):
+                            world.seats.note(item.address, "mail-moved", stamp, now_ms())
+                            history.append({"event": "mail-moved", "detail": stamp})
+                    world.move_world(item.id, home, BY, f"moved to {where}, where {agent.name} runs {agent.seat}")
 
 
 def _gone_exit(seat: str, state: str | None, outcome: dict) -> tuple[str, str]:

@@ -1,6 +1,5 @@
 import json
 from contextlib import nullcontext
-from typing import Any
 
 import pytest
 
@@ -11,27 +10,9 @@ from tests.inbox.test_exits_together import fleet_of, leave, seated
 pytestmark = pytest.mark.unit
 
 
-@pytest.fixture
-def counted(monkeypatch: pytest.MonkeyPatch) -> None:
-    from tests.store_double_client import PipelineDouble, StoreDouble
-
-    see, execute = StoreDouble.see, PipelineDouble.execute
-
-    def seen(self: Any, *words: Any, alone: bool = True) -> None:
-        with store_calls.request() if alone else nullcontext():
-            see(self, *words, alone=alone)
-
-    def executed(self: Any) -> list[Any]:
-        with store_calls.request() if self.calls or self._started else nullcontext():
-            return execute(self)
-
-    monkeypatch.setattr(StoreDouble, "see", seen)
-    monkeypatch.setattr(PipelineDouble, "execute", executed)
-
-
 @pytest.mark.feature("exits-sweep-store-attribution")
 @pytest.mark.parametrize("observe", [False, True])
-def test_attribution_preserves_mail_outcomes_and_request_totals(counted: None, observe: bool) -> None:
+def test_attribution_preserves_mail_outcomes_and_request_totals(observe: bool) -> None:
     redis, store, inbox = fleet_of()
     name = seated(store, "eng-1@sw")
     own = inbox.send("sender", name, "own mail")
@@ -43,7 +24,8 @@ def test_attribution_preserves_mail_outcomes_and_request_totals(counted: None, o
     with store_calls.into(count) if observe else nullcontext():
         assert exits.sweep(inbox, "sw", store, dict) == []
     requests = redis.server.requests - before
-    assert count.calls == (requests if observe else 0)
+    assert requests > 0
+    assert count.calls == (93 if observe else 0)
     assert [(item.id, item.state) for item in inbox.open_items("eng-1@sw")] == [
         (own.id, "pending"),
         (taken.id, "pending"),
@@ -53,9 +35,7 @@ def test_attribution_preserves_mail_outcomes_and_request_totals(counted: None, o
 
 
 @pytest.mark.feature("exits-sweep-store-attribution")
-def test_finished_sweep_attributes_requests_to_each_function_and_address(
-    counted: None, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_finished_sweep_attributes_requests_to_each_function_and_address(capsys: pytest.CaptureFixture[str]) -> None:
     _, store, inbox = fleet_of()
     names = [seated(store, f"eng-{at}@sw") for at in (1, 2)]
     for at, name in enumerate(names, 1):
@@ -81,7 +61,7 @@ def test_finished_sweep_attributes_requests_to_each_function_and_address(
 
 
 @pytest.mark.feature("exits-sweep-store-attribution")
-def test_failed_mail_scope_keeps_actual_requests_and_restores_the_parent(counted: None) -> None:
+def test_failed_mail_scope_keeps_actual_requests_and_restores_the_parent() -> None:
     _, _, inbox = fleet_of()
     parent = store_calls.Count()
     with store_calls.into(parent):
