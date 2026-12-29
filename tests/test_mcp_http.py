@@ -260,8 +260,8 @@ def _capture_sends(path: Path) -> None:
     channel_send.receivers = lambda channel, skipped: (("http-proof-recipient",), ())
     original = outbox.post
 
-    def post(live: Any, message: outbox.Post) -> Item | None:
-        item = original(live, message)
+    def post(store: Any, message: outbox.Post) -> Item | None:
+        item = original(store, message)
         assert item is not None
         with path.open("a") as output:
             output.write(json.dumps({"sender": item.sender, "text": item.text}) + "\n")
@@ -272,11 +272,10 @@ def _capture_sends(path: Path) -> None:
 
 @pytest.mark.feature("mcp-http-daemon-lifecycle")
 async def test_two_claude_sessions_send_messages_as_their_own_agents(url: str, tmp_path: Path) -> None:
-    import httpx
+    from urllib.request import urlopen
 
-    async with httpx.AsyncClient() as client:
-        response = await client.get(url.removesuffix("/mcp") + "/healthz")
-        assert response.status_code == 200
+    with urlopen(url.removesuffix("/mcp") + "/healthz", timeout=15) as response:
+        assert response.status == 200
     names = ("first-claude-agent", "second-claude-agent")
     answers = await asyncio.gather(
         *(

@@ -10,9 +10,6 @@ supervise_mcp() {
         python -m hooks.mcp >&2 &
         child="$!"
         wait "$child" || true
-        sleep 1 &
-        child="$!"
-        wait "$child" || true
         child=""
     done
 }
