@@ -46,7 +46,14 @@ def test_each_session_counts_its_own_tool_calls_and_keeps_its_own_state(codex: C
     for session in ("one", "two"):
         lifecycle.start(session, "/w")
     said = [lifecycle.tool_call({}, session) for session in ("one", "one", "two", "one", "one", "two")]
-    assert said == [[], [("connector", "one 1")], [], [], [("connector", "one 2")], [("connector", "two 1")]]
+    assert said == [
+        [],
+        [("connector", "=== CONNECTOR: fake ===\none 1")],
+        [],
+        [],
+        [("connector", "=== CONNECTOR: fake ===\none 2")],
+        [("connector", "=== CONNECTOR: fake ===\ntwo 1")],
+    ]
 
 
 @pytest.mark.feature("connector-session-state")
@@ -97,7 +104,10 @@ def test_direct_blocks_reach_the_session_and_a_severe_one_goes_with_the_alerts(c
     fake = codex(Fake(says={"start": [Block("calm", title="News")], "prompt": [Block("loud", severity="critical")]}))
     lifecycle.start("one", "/w")
     lifecycle.prompt({"prompt": "do it", "cwd": "/w"}, "one")
-    assert _told() == [("connector", "[News]\ncalm"), ("alert", "loud")]
+    assert _told() == [
+        ("connector", "=== CONNECTOR: fake ===\n[News]\ncalm"),
+        ("alert", "=== CONNECTOR: fake ===\nloud"),
+    ]
     assert [(event.prompt, event.cwd, event.target) for event in fake.events] == [
         ("", "/w", "codex"),
         ("do it", "/w", "codex"),
@@ -110,7 +120,7 @@ def test_the_blocks_of_one_event_share_the_size_its_profile_allows(codex: Callab
     codex(Fake(says={"start": blocks}), max_bytes=200)
     lifecycle.start("one", "/w")
     texts = [text for _, text in _told()]
-    assert texts[0] == "é" * 40
+    assert texts[0] == "=== CONNECTOR: fake ===\n" + "é" * 40
     assert texts[1].endswith(host.CUT)
     assert len(texts) == 2
     assert sum(len(text.encode()) for text in texts) <= 200
@@ -126,7 +136,8 @@ def test_a_connector_that_names_a_channel_loses_its_own_text_and_stores_nothing(
 
     said = host.ask(caller, "start", ["loud", "good"])
 
-    assert said.texts == [("connector", "good")]
+    assert said.texts == [("connector", "=== CONNECTOR: good ===\ngood")]
+    assert said.told == {"good": ["good"]}
     assert said.faults == {"loud": "TypeError"}
     assert not Path(broadcast.BROADCAST_FILE).exists()
 
@@ -142,7 +153,7 @@ def test_a_connector_that_fails_or_answers_badly_loses_only_its_own_text(
     install(failing=Fake(does={"start": fail}), wrong=Fake(does={"start": lambda _event: "text"}), good=good)
     home({"failing": {}, "wrong": {}, "missing": {}, "good": {}}, target="codex")
     lifecycle.start("one", "/w")
-    assert _told() == [("connector", "good")]
+    assert _told() == [("connector", "=== CONNECTOR: good ===\ngood")]
     monkeypatch.setattr(host, "begin", Mock(side_effect=PermissionError("read only")))
     lifecycle.start("one", "/w")
     assert _told() == []
