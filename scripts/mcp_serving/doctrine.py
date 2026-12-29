@@ -10,6 +10,7 @@ from urllib.parse import quote, unquote
 from hooks.doctrine import slicer
 from hooks.mcp._library import HOMES_KEPT, LIBRARY, Home, etag
 from scripts.profiles import doctrine as store
+from scripts.profiles.sidecar import DoctrineError
 
 TEMPLATE = "doctrine://{doc}/{section}{?format,depth}"
 INDEX = "doctrine://index"
@@ -100,10 +101,17 @@ def catalogue(root: Path, _revision: str) -> tuple[Entry, ...]:
     return tuple(found.values())
 
 
+def _group(home: Home, name: str) -> Entry | None:
+    first = next((document for document in home.documents.values() if document.group == name), None)
+    if first is None:
+        return None
+    return Entry(name, name, "", name, first.place, name, "doctrine://docs/" + quote(name, safe="/"))
+
+
 def resolve(home: Home, id: str) -> Entry:
     wanted = identifier(id)
     rows = entries(home)
-    found = next((row for row in rows if row.id == wanted or row.source == wanted), None)
+    found = next((row for row in rows if row.id == wanted or row.source == wanted), None) or _group(home, wanted)
     if found is not None:
         return found
     record = store.record(home.root)
@@ -120,7 +128,10 @@ def render(home: Home, id: str, format: str = "md", depth: int = 1) -> tuple[str
     row = resolve(home, id)
     text = store.read(home.root, row.source.partition("#")[0] if row.section else row.source)
     if row.section:
-        text = slicer.slice(text, row.section, depth)
+        try:
+            text = slicer.slice(text, row.section, depth)
+        except KeyError as exc:
+            raise DoctrineError(f"{row.id} is no longer in its document; call doctrine_reload") from exc
     metadata = {
         "doctrine/etag": etag(text),
         "doctrine/disclosure": row.disclosure,

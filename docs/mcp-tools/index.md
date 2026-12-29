@@ -115,7 +115,8 @@ until `MCP_STATELESS_HTTP` is `false`.
   `x-agentihooks-profile` header does, such as `master+brain`. A caller holds `swarm` when its `x-agentihooks-swarm`
   header names one, so the culture resources and prompt are not offered outside a swarm. This chooses what is shown; it
   authorizes nothing. [`agentihooks mcp tags`](../reference/cli-commands.md#tags) prints what a session holds.
-- `operator` marks the enforcement and condition tools and `deprecated` an old tool name; both are shown to everyone.
+- `operator` marks the enforcement and condition tools, `doctrine` the documents and the tools that find and read them,
+  and `deprecated` an old tool name; all three are shown to everyone.
   What a [context connector](../reference/connectors.md) offers follows the same rule and is served under the
   connector's name.
 - `condition_set`, `condition_clear` and `enforcement_clear` are marked destructive. In a person's own Claude Code session

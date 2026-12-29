@@ -216,6 +216,7 @@ async def test_every_component_carries_the_tags_of_its_category() -> None:
     assert {name: tags for name, tags in found.items() if tags} == {
         **dict.fromkeys(operator, {"operator"}),
         **dict.fromkeys(old, {"deprecated"}),
+        **dict.fromkeys(("doctrine_lookup", "doctrine_read"), {"doctrine"}),
     }
 
 
