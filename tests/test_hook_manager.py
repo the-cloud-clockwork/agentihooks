@@ -256,6 +256,31 @@ def quiet_session_start(monkeypatch):
     monkeypatch.setattr(hook_manager.os, "_exit", Mock())
 
 
+@pytest.mark.feature("codex-repo-skills-link")
+@pytest.mark.parametrize(("selected", "reached"), [("project-rules", True), ("off", False)])
+def test_a_codex_start_reaches_the_project_rules_and_the_skills_link_through_the_connector_host_only(
+    selected, reached, quiet_session_start, monkeypatch, tmp_path
+):
+    from hooks import config
+    from hooks.hook_manager import EVENT_HANDLERS
+    from hooks.targets import emitter
+
+    monkeypatch.setattr(config, "PROJECT_BRIDGE_ENABLED", True)
+    monkeypatch.setenv("AGENTIHOOKS_CONNECTORS", selected)
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
+    repo = tmp_path / "repo"
+    (repo / ".claude/skills/demo").mkdir(parents=True)
+    (repo / ".claude/rules").mkdir()
+    (repo / ".claude/rules/one.md").write_text("a rule of this repository")
+    emitter.drain_blocks()
+
+    EVENT_HANDLERS["SessionStart"]({**_START_PAYLOADS["codex"], "cwd": str(repo)})
+
+    told = "\n".join(text for _, text in emitter.drain_blocks())
+    assert told.count("a rule of this repository") == int(reached)
+    assert (repo / ".agents/skills").is_symlink() is reached
+
+
 @pytest.fixture
 def start_condition(tmp_path, quiet_session_start):
     from hooks.context import profile_chain
