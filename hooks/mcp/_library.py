@@ -97,7 +97,7 @@ def _walk(folder: Path) -> Iterator[Path]:
         yield from (base / name for name in (*folders, *files))
 
 
-def _files(folders: Sequence[Path]) -> Stamp:
+def file_stamp(folders: Sequence[Path]) -> Stamp:
     return _stamp(path for folder in folders for path in _walk(folder) if path.is_file())
 
 
@@ -185,7 +185,7 @@ def _load(root: Path, reloaded: str) -> Home:
         Home(
             root=root,
             index=index,
-            files=_files(watched),
+            files=file_stamp(watched),
             watched=watched,
             instructions=str(sidecar.get("instructions", "")),
             documents=documents,
@@ -221,7 +221,7 @@ def _now() -> str:
 
 def _current(held: Home) -> bool:
     try:
-        return held.index == _index(held.root) and held.files == _files(held.watched)
+        return held.index == _index(held.root) and held.files == file_stamp(held.watched)
     except OSError:
         return False
 
