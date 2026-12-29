@@ -151,6 +151,7 @@ class SwarmConfig:
     review_cap_held: bool = False
     lane_weights: list[int] = field(default_factory=lambda: [*lane_settings.DEFAULT_WEIGHTS])
     lane_intents: dict[int, str] = field(default_factory=dict[int, str])
+    classes: dict[str, dict[str, str]] = field(default_factory=dict[str, dict[str, str]])
 
     def __post_init__(self) -> None:
         if self.tick_mode not in TICK_MODES:
@@ -385,6 +386,7 @@ class RedisStore:
             raw.get("review_cap_held") == "True",
             json.loads(raw.get("lane_weights") or "null") or [*lane_settings.DEFAULT_WEIGHTS],
             {int(lane): text for lane, text in json.loads(raw.get("lane_intents") or "{}").items()},
+            json.loads(raw.get("classes") or "{}"),
         )
 
     def update(self, slug: str, **changes: Any) -> SwarmConfig:
