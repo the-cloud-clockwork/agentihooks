@@ -83,18 +83,31 @@ def test_two_delivered_small_units_name_one_worker_process_without_inheriting_it
 
 
 @pytest.mark.feature("lab-worker-process-memory-trace")
-def test_a_worker_only_allocation_is_visible_in_its_named_stage(capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_worker_only_allocation_is_visible_in_its_named_stage(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.ci_lab import worker_memory
 
+    held: list[bytearray] = []
+
+    def build(tree: Path, base: str, head: str) -> list[str]:
+        held.append(bytearray(96 * MIB))
+        held[-1][-1] = 1
+        return []
+
+    monkeypatch.setattr(executors, "_trampolined", build)
+    monkeypatch.setattr(executors, "_rewritten", Mock(return_value={}))
+    trampolines = executors.Trampolines()
     with worker_memory.unit("pod", "allocation", "stats"):
-        with worker_memory.stage("trampolines"):
-            held = bytearray(96 * MIB)
-            held[-1] = 1
-    events = [event for event in _events(capsys.readouterr().err) if event["stage"] == "trampolines"]
+        trampolines.put(tmp_path, "base", "head")
+        trampolines.put(tmp_path, "base", "head")
+    all_events = _events(capsys.readouterr().err)
+    events = [event for event in all_events if event["stage"] == "trampolines"]
     assert [event["event"] for event in events] == ["start", "end"]
     assert events[1]["memory"]["rss_bytes"] >= events[0]["memory"]["rss_bytes"] + 64 * MIB
     assert events[1]["memory"]["high_water_bytes"] >= events[1]["memory"]["rss_bytes"]
     assert events[0]["span"] == events[1]["span"]
+    assert [event["event"] for event in all_events if event["stage"] == "trampoline-copy"] == ["start", "end"]
 
 
 @pytest.mark.feature("lab-worker-process-memory-trace")
