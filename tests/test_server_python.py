@@ -152,7 +152,6 @@ def test_the_inbox_channel_and_the_browser_proxy_run_from_the_command(command: P
 
 
 @pytest.mark.feature("mcp-server-python")
-@pytest.mark.feature("mcp-doctrine-brief")
 def test_every_hook_module_loads_with_no_mcp_package() -> None:
     done = subprocess.run([sys.executable, "-c", IMPORT_HOOKS], cwd=ROOT, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
