@@ -158,10 +158,12 @@ async def test_a_skill_the_spec_refuses_is_left_out_and_the_others_stay(home: Pa
 async def test_a_home_of_seven_hundred_resources_is_listed_in_one_answer(tmp_path: Path) -> None:
     home = write_home(tmp_path / "wide", {f"rule/r{number:03d}": f"text {number}" for number in range(700)})
     async with caller(_server(), home) as client:
-        listed = await client.list_resources()
-    assert len(listed) == 1401
-    assert sum(str(row.uri).startswith("doctrine://docs/") for row in listed) == 700
-    assert sum(str(row.uri).startswith("doctrine://rule/") for row in listed) == 700
+        first = await client.list_resources_mcp()
+        assert len(first.resources) == 50 and first.next_cursor
+        listed = [str(resource.uri) for resource in await client.list_resources()]
+    assert len(listed) == len(set(listed)) == 1401
+    assert sum(uri.startswith("doctrine://docs/") for uri in listed) == 700
+    assert sum(uri.startswith("doctrine://rule/") for uri in listed) == 700
 
 
 @pytest.mark.feature("mcp-disclosure-resources")
@@ -339,6 +341,7 @@ async def test_the_lookup_ranks_the_callers_documents_and_reports_progress(home:
     assert set(tools) == {
         "doctrine_index",
         "doctrine_read",
+        "doctrine_reload",
         "doctrine_lookup",
         "resource_list",
         "resource_read",

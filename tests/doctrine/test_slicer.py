@@ -33,9 +33,14 @@ def test_sections_recognize_both_heading_styles_and_strip_front_matter() -> None
 
 
 @pytest.mark.feature("doctrine-numbered-slicer")
-def test_manifesto_body_accepts_raw_text_and_paths_identically() -> None:
-    text = FIXTURE.read_text()
-    assert config.manifesto_body(text=text) == config.manifesto_body(FIXTURE)
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_manifesto_body_normalizes_paths_and_preserves_explicit_text(tmp_path: Path, newline: str) -> None:
+    text = FIXTURE.read_text().replace("\n", newline)
+    path = tmp_path / "manifesto.md"
+    path.write_bytes(text.encode())
+    expected = config.manifesto_body(FIXTURE)
+    assert config.manifesto_body(path) == expected
+    assert config.manifesto_body(text=text) == expected.replace("\n", newline)
     assert config.manifesto_body(text="## 1 Heading\nBody\n") == "## 1 Heading\nBody\n"
     with pytest.raises(TypeError):
         config.manifesto_body()

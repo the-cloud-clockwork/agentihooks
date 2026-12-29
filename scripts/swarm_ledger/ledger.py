@@ -607,6 +607,7 @@ def cmd_publish_plan(args: argparse.Namespace) -> None:
     title = args.title or ledger_publish.title_of(text, phases)
     stored: dict[str, Any] = {}
     try:
+        ledger_publish.check_revision(doc, text, title, phases, args.name)
         issue_title = ", ".join(phase["title"] for phase in selected)
         url, where = ledger_publish.publish(
             args.path, title, args.repo, plan_artifact(args, stored), issue_title=issue_title
@@ -700,6 +701,9 @@ def publish_task_plan(args: argparse.Namespace) -> None:
     title = args.title or (heading[1].strip() if heading else str(target["title"]))
     stored: dict[str, Any] = {}
     try:
+        doc = {key: resource(args.slug, key, collection=True) for key in ("plans", "artifacts")}
+        doc["phases"] = [{"id": args.task, "plan_url": target.get("plan_url", "")}]
+        ledger_publish.check_revision(doc, text, title, [args.task], args.name)
         url, where = ledger_publish.publish(
             args.path, title, args.repo, plan_artifact(args, stored), issue_title=str(target["title"])
         )

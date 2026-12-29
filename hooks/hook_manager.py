@@ -650,8 +650,8 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     run("swarm_ledger", _swarm_ledger, payload)
     run("trace_flush", _request_trace_flush, payload, "prompt")
     run("quota_refresh", _inject_quota_refresh, session_id)
-    run("quota_usage", _prompt_quota_usage, session_id)
     run("quota_policy", _prompt_quota_policy, payload, session_id, typed)
+    run("quota_usage", _prompt_quota_usage, session_id)
     run("claude_md_cap", _prompt_claude_md_cap, payload, session_id, typed)
     run("enforcements", _prompt_enforcements, payload, session_id)
     run("rules_refresh", _prompt_rules_refresh, session_id)
@@ -662,15 +662,15 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     run("refocus", _inject_refocus, session_id, "prompt")
 
 
-def _prompt_quota_usage(session_id: str) -> None:
+def _prompt_quota_usage(session_id: str, *, force: bool = False) -> None:
     try:
         from hooks.config import QUOTA_USAGE_INJECTION_ENABLED
 
         if QUOTA_USAGE_INJECTION_ENABLED:
             from hooks.common import inject_context as _inject_quota_usage
-            from hooks.context.quota_usage import banner_on_change
+            from hooks.context.quota_usage import quota_banner_if_changed
 
-            _quota_banner = banner_on_change(session_id)
+            _quota_banner = quota_banner_if_changed(session_id, force=force, tool_call=False)
             if _quota_banner:
                 _inject_quota_usage(_quota_banner, also_log=False, skip_compression=True)
     except Exception as e:
@@ -696,6 +696,7 @@ def _prompt_quota_policy(payload: dict[str, Any], session_id: str, typed: bool) 
             _policy_text = prompt_context(session_id, payload.get("cwd", ""))
             if _policy_text:
                 _inject_quota_policy(_policy_text, also_log=False, skip_compression=True, kind="alert")
+                _prompt_quota_usage(session_id, force=True)
     except Exception as e:
         log("quota policy user prompt failed", {"error": str(e)})
 
@@ -1842,13 +1843,13 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
         _pretool_blocks.append(("alert", _recycle_ctx))
     if _quota_policy_ctx:
         _pretool_blocks.append(("alert", _quota_policy_ctx))
-    elif QUOTA_USAGE_INJECTION_ENABLED and _can_inject_pretool and not payload.get("agent_id"):
+    if QUOTA_USAGE_INJECTION_ENABLED and _can_inject_pretool and not payload.get("agent_id"):
         try:
-            from hooks.context.quota_usage import banner_on_change
+            from hooks.context.quota_usage import quota_banner_if_changed
 
-            _quota_banner = banner_on_change(session_id)
+            _quota_banner = quota_banner_if_changed(session_id, force=bool(_quota_policy_ctx))
             if _quota_banner:
-                _pretool_blocks.append(("other", _quota_banner))
+                _pretool_blocks.append(("alert" if _quota_policy_ctx else "other", _quota_banner))
         except Exception as e:
             log("quota usage pretool failed", {"error": str(e)})
 
@@ -2655,6 +2656,13 @@ def on_permission_request(payload: dict[str, Any]) -> None:
         emit_permission_decision("PermissionRequest", "deny", operator_mode.UNATTENDED_REFUSAL.format(tool=tool_name))
 
 
+def on_elicitation(payload: dict[str, Any]) -> None:
+    """Decline a question an MCP server asks in a pane nobody watches; no output leaves it to the user."""
+    log("Elicitation", {"server": payload.get("mcp_server_name")})
+    if not operator_mode.takes_questions(payload.get("session_id")):
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "Elicitation", "action": "decline"}}))
+
+
 def emit_permission_decision(
     event_name: str,
     decision: str | None,
@@ -2755,6 +2763,7 @@ EVENT_HANDLERS = {
     "PreCompact": on_pre_compact,
     "InstructionsLoaded": on_instructions_loaded,
     "PermissionRequest": on_permission_request,
+    "Elicitation": on_elicitation,
     "PostToolUseFailure": on_post_tool_use_failure,
 }
 

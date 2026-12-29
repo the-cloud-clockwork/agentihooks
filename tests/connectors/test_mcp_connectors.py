@@ -112,6 +112,22 @@ async def test_a_connector_serves_under_its_name_only_the_callers_whose_home_nam
                 await client.get_prompt("far_notes_hello")
 
 
+@pytest.mark.feature("mcp-component-tags")
+@pytest.mark.parametrize("kind", [Offers, Forwards])
+async def test_what_a_connector_offers_carries_the_tag_of_the_connector(
+    kind: type[Fake], home: Homes, install: Install
+) -> None:
+    install(far_notes=kind())
+    async with caller(_server(), home({"far-notes": {}})) as client:
+        offered = [
+            *[tool for tool in await client.list_tools() if tool.name == "far_notes_ping"],
+            *await client.list_resources(),
+            *await client.list_resource_templates(),
+            *await client.list_prompts(),
+        ]
+    assert [(found.meta or {})["fastmcp"]["tags"] for found in offered] == [["connector:far-notes"]] * 4
+
+
 @pytest.mark.feature("connector-mounts")
 async def test_a_connector_that_fails_to_offer_or_to_start_leaves_the_server_whole(
     home: Homes, install: Install

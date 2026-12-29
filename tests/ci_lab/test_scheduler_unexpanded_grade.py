@@ -56,6 +56,11 @@ def test_a_grade_ref_head_whose_mirror_fetch_is_refused_answers_one_failed_grade
         "units": {"total": 0, "final": 0},
         "checks": {scheduler.REQUIRED: {"status": "completed", "conclusion": "failure"}},
         "error": REFUSED,
+        "coverage": {
+            kind: {"total": 0, "graded": 0, "passed": 0, "failed": 0, "ungraded": 0, "pending": 0}
+            for kind in ("static", "test")
+        },
+        "unit_reports": [],
     }
     assert run.engine.grades_of(HEAD_A) == [failed]
     assert actions[-1] == f"cannot expand {HEAD_A}: {REFUSED.removeprefix('CalledProcessError: ')}"

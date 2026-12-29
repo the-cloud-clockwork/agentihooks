@@ -1,0 +1,19 @@
+{
+  "id": "expert-workstation-lineage",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-expert-stays-on-workstation",
+  "behaviour": "Expert start and expert set accept a durable workstation mark. Every session of that lineage, including handoff successors, uses workstation placement only. A full workstation names the workstation in its wait and holds no remote worker capacity. Existing unmarked lineages retain their placement, one live session per lineage and the workstation capacity of twenty.",
+  "seam": "expert CLI, persisted lineage, expert seat placement and handoff, hub worker admission and hive worker room",
+  "tests": [
+    "tests/swarm/test_expert_workstation.py::test_start_keeps_the_workstation_mark_with_the_mission",
+    "tests/swarm/test_expert_workstation.py::test_set_marks_a_running_lineage_without_a_second_session",
+    "tests/swarm/test_expert_workstation.py::test_an_engineer_cannot_mark_an_expert_lineage",
+    "tests/swarm/test_expert_workstation.py::test_legacy_lineages_keep_their_unmarked_placement",
+    "tests/swarm/test_expert_workstation.py::test_the_first_session_and_handoff_successor_keep_the_workstation_mark",
+    "tests/swarm/test_expert_workstation.py::test_only_workstation_room_can_start_a_marked_expert",
+    "tests/swarm/test_expert_workstation.py::test_a_workstation_wait_leaves_remote_hub_workers_free",
+    "tests/swarm/test_expert_workstation.py::test_a_new_workstation_mark_releases_an_existing_remote_hive_hold",
+    "tests/swarm/test_expert_workstation.py::test_the_fresh_session_check_sees_a_lost_workstation_mark",
+    "tests/swarm/test_expert_workstation.py::test_a_workstation_filling_during_spawn_is_named_in_the_wait"
+  ]
+}

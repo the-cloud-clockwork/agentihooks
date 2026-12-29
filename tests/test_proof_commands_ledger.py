@@ -319,7 +319,10 @@ def _lines(parser: argparse.ArgumentParser) -> Iterator[list[str]]:
         if isinstance(action.choices, dict):
             nested = action.choices
         elif action.option_strings:
-            said += [action.option_strings[0], _asked(action)] if action.required else []
+            if action.required:
+                said.append(action.option_strings[0])
+                if action.nargs != 0:
+                    said.append(_asked(action))
         elif action.nargs not in ("?", "*"):
             said.append(_asked(action))
     if not nested:

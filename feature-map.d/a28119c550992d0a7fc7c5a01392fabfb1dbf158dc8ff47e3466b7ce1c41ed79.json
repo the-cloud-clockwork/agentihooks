@@ -1,0 +1,17 @@
+{
+  "id": "mcp-clear-all-asks-first",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t3-7",
+  "behaviour": "Clearing all enforcements through the MCP tool, with neither an id nor a tag, asks the user first, on the handshake protocol and on revision 2026-07-28 alike. Any answer but a yes clears nothing. A client that cannot ask its user, and an older client of the shared server, which keeps no session, gets the refusal that names the operator. Clearing by id or by tag asks nothing, and an answer counts only for the question it was given to.",
+  "seam": "hooks.mcp._confirm.confirm and the enforcement_clear MCP tool",
+  "tests": [
+    "tests/test_mcp_confirm.py::test_clearing_all_enforcements_asks_once_and_clears_on_a_yes",
+    "tests/test_mcp_confirm.py::test_any_answer_but_a_yes_clears_nothing",
+    "tests/test_mcp_confirm.py::test_a_client_that_cannot_ask_its_user_is_refused",
+    "tests/test_mcp_confirm.py::test_clearing_by_id_or_tag_asks_nothing",
+    "tests/test_mcp_confirm.py::test_the_shared_server_asks_on_the_newest_protocol_and_refuses_the_older_one",
+    "tests/test_mcp_confirm.py::test_an_answer_counts_only_for_the_question_it_was_given_to",
+    "tests/test_mcp_confirm.py::test_the_question_names_the_repository_it_clears",
+    "tests/test_mcp_confirm.py::test_a_yes_without_a_proper_value_is_no_yes"
+  ]
+}

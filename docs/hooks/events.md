@@ -290,10 +290,10 @@ event.
 
 **Handler actions:**
 
-1. Adds one `instructions` row to the session's injection trace: the file, the reason and its characters
+1. Appends `{session, reason, path, chars, at}` to `~/.agentihooks/logs/instructions.jsonl`, using the configured state home when overridden. `chars` counts Unicode characters and is null when the file cannot be read; `at` is a UTC timestamp. Instruction text is omitted.
+2. Adds one `instructions` row to the session's injection trace: the file, the reason and its characters
 
-The base settings match every reason but `session_start`, because each file starts one hook process;
-`agentihooks profile measure --static` measures the start. `agentihooks profile injections` prints the counts.
+The base settings match every reason, including `session_start`. `agentihooks profile loaded SESSION` reads the instruction log and prints files and characters grouped by reason for that session. `agentihooks profile injections` also includes the instruction counts from its trace.
 
 ---
 
@@ -314,6 +314,26 @@ The base settings match every reason but `session_start`, because each file star
 2. Answers a planner's plan exit, and the question and plan prompts by [operator presence](../reference/operator-presence.md)
 3. Denies any other request of a swarm session, which cannot wait for a prompt
 4. Denies a request of a session outside a swarm that runs with permissions skipped, unless `operator on` was typed in it; a session in a mode that asks keeps its prompt
+
+---
+
+## Elicitation
+
+**When:** An MCP server asks the user a question in the middle of a tool call. Claude Code only.
+
+**Payload fields:**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `mcp_server_name` | string | Server that asks |
+| `message` | string | The question |
+| _(other fields)_ | varies | Mode, url and requested schema |
+
+**Handler actions:**
+
+1. Logs the server that asks
+2. Declines the question in a swarm pane, unless `operator on` was typed in it or it holds the master seat
+3. Leaves the question to the user in every other session
 
 ---
 

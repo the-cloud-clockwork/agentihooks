@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from hooks import config
+from scripts.doctrine import cli
 from scripts.profiles import doctrine, doctrine_check, manifestos, sidecar
 from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
@@ -20,7 +21,7 @@ from tests.test_profile_render import world as world
 
 
 def _check(home: Path, capsys: pytest.CaptureFixture[str]) -> tuple[int, str]:
-    code = doctrine.main(["check", "--home", str(home)])
+    code = cli.main(["check", "--home", str(home)])
     return code, capsys.readouterr().out
 
 
@@ -57,7 +58,7 @@ def test_a_clean_home_passes_and_reports_every_budget(
 
 
 @pytest.mark.feature("profile-doctrine-check")
-def test_a_home_over_its_budgets_is_reported_and_still_passes(
+def test_a_home_over_its_budgets_is_reported_and_fails(
     doctrine_world: dict[str, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
     long = SIDECAR.replace("Fix in a worktree, never on the target.", "d" * 401)
@@ -67,9 +68,10 @@ def test_a_home_over_its_budgets_is_reported_and_still_passes(
 
     code, out = _check(_render(doctrine_world, long), capsys)
 
-    assert code == 0
+    assert code == 1
     over = [line.split()[0] for line in out.splitlines() if line.endswith("over budget")]
     assert over == ["role", "digest", "instructions", "opening"]
+    assert out.splitlines()[-1] == "4 faults"
 
 
 @pytest.mark.feature("profile-doctrine-check")
@@ -230,7 +232,7 @@ def test_an_inline_home_is_checked_too(doctrine_world: dict[str, Path], capsys: 
 
 @pytest.mark.feature("profile-doctrine-check")
 @pytest.mark.parametrize("role", manifestos.roles())
-def test_every_packaged_role_passes_with_no_bundle(
+def test_every_packaged_role_has_no_fault_but_its_size_with_no_bundle(
     world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], role: str
 ) -> None:
     from scripts.profiles import render
@@ -242,12 +244,15 @@ def test_every_packaged_role_passes_with_no_bundle(
 
     code, out = _check(home, capsys)
 
-    assert (code, out.splitlines()[-1]) == (0, "0 faults")
+    size = len((home / "CLAUDE.md").read_text())
+    named = [line for line in out.splitlines() if line.startswith("FAULT")]
+    over = [f"FAULT: the kernel output holds {size} characters, over 12000"] if size > 12_000 else []
+    assert (code, named) == (len(over), over)
 
 
 @pytest.mark.feature("profile-doctrine-check")
 def test_a_folder_that_is_no_profile_home_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert doctrine.main(["check", "--home", str(tmp_path)]) == 1
+    assert cli.main(["check", "--home", str(tmp_path)]) == 1
     assert f"{tmp_path} holds no rendered persona" in capsys.readouterr().err
 
 
@@ -416,11 +421,11 @@ def test_a_home_that_keeps_its_own_skills_is_not_checked_against_the_shared_fold
 
 @pytest.mark.feature("profile-doctrine-lookup")
 def test_lookup_ranks_the_closest_document_first(disclosed: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert doctrine.main(["lookup", "fast", "lane", "--home", str(disclosed)]) == 0
+    assert cli.main(["lookup", "fast", "lane", "--home", str(disclosed)]) == 0
 
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].startswith("ANTON-CORE-CI-MANIFESTO#2.1 — 2.1 Fast Lane")
-    assert doctrine.main(["lookup", "marker", "--limit", "2", "--home", str(disclosed)]) == 0
+    assert cli.main(["lookup", "marker", "--limit", "2", "--home", str(disclosed)]) == 0
     assert len(capsys.readouterr().out.splitlines()) == 2
 
 
@@ -433,7 +438,7 @@ def test_lookup_breaks_ties_by_id_and_says_when_nothing_matches(
     texts = {"b": "same words", "a": "same words", "c": "other"}
 
     assert [found for found, _ in doctrine_check.rank(texts, "same words")] == ["a", "b"]
-    assert doctrine.main(["lookup", "zebra", "--home", str(disclosed)]) == 1
+    assert cli.main(["lookup", "zebra", "--home", str(disclosed)]) == 1
     assert "no document matches zebra" in capsys.readouterr().err
 
 
@@ -464,7 +469,7 @@ def test_lookup_searches_section_digests_first(
         "ANTON-CORE-CI-MANIFESTO#3.2",
         "ANTON-CORE-CI-MANIFESTO#2.1",
     ]
-    assert doctrine.main(["lookup", query, "--limit", "1", "--home", str(digest_home)]) == 0
+    assert cli.main(["lookup", query, "--limit", "1", "--home", str(digest_home)]) == 0
     assert capsys.readouterr().out.startswith("ANTON-CORE-CI-MANIFESTO#3.1 — 3.1 Branch creation")
 
 

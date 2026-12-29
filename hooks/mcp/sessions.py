@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from hooks.common import log
 from hooks.mcp._session import caller_environ
+from hooks.mcp._tags import WHOLE_TEXT, deprecated_alias
 from hooks.mcp._tools import tool
 
 if TYPE_CHECKING:
@@ -94,7 +95,7 @@ def _alias(mcp: Any, name: str, target: str) -> None:
         return respond(name, lambda: json.loads(request))
 
     alias.__doc__ = f"Compatibility alias for {target}; takes the {target} request as a JSON object and expires."
-    tool(mcp, reads=True, name=name)(alias)
+    deprecated_alias(mcp, name, target, alias, reads=True)
 
 
 def register(mcp: Any) -> None:
@@ -135,7 +136,7 @@ def register(mcp: Any) -> None:
         """
         return respond("session_get", lambda: {"session_uid": session_uid})
 
-    @tool(mcp, reads=True)
+    @tool(mcp, reads=True, meta=WHOLE_TEXT)
     def session_records(citation: str, before: int = 0, after: int = 0, limit: int = 50, cursor: str = "") -> str:
         """Expand a search hit's citation to the exact records and archived source text it was built from.
 

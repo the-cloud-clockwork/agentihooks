@@ -154,6 +154,7 @@ def test_the_import_scan_reads_an_unterminated_string_of_escapes_in_linear_time(
     assert time.perf_counter() - started < 0.5
 
 
+@pytest.mark.feature("mcp-middleware-observability")
 def test_no_test_module_loads_the_mcp_sdk_while_collecting() -> None:
     clean: set[str] = set()
     offenders: list[str] = []

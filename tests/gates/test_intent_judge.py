@@ -123,6 +123,27 @@ def test_a_landing_without_a_repair_counts_no_round(rig: Rig) -> None:
 
 
 @pytest.mark.feature("direct-landing-intent-judge")
+@pytest.mark.parametrize("offered", [LANDING, FIRST])
+def test_a_repair_landed_before_the_first_refusal_is_explained(rig: Rig, offered: str) -> None:
+    assert rig.messages[FIRST] == f"Fix it; task {TASK}"
+    rig.trace()
+    passed, refusal = rig.done(offered)
+    assert not passed
+    assert f"Recorded commit links: {offered}." in refusal
+    assert f"The first recorded commit {offered} counts no fix round." in refusal
+    assert "0 of 2 recorded fix rounds" in refusal
+    assert (
+        "repairs already on dev, including those before the first refusal, are not discovered automatically" in refusal
+    )
+    assert "trace-plan to verify" in refusal
+    assert "Fix rounds alone do not clear this finding" in refusal
+    assert "0 of 2" in rig.trace()["next"]
+    assert not rig.done(SECOND)[0]
+    assert "1 of 2" in rig.trace()["next"]
+    assert rig.sent == []
+
+
+@pytest.mark.feature("direct-landing-intent-judge")
 def test_one_repair_counts_one_round_and_the_same_one_counts_once(rig: Rig) -> None:
     rig.trace()
     rig.done(LANDING)
@@ -180,7 +201,11 @@ def test_the_judge_sends_the_task_back_to_two_new_rounds(rig: Rig) -> None:
     assert "the old check still has to run" in settled["reason"]
     for shown in (LANDING, FIRST, SECOND):
         assert "Run fix round 1 of 2" in rig.done(shown)[1]
-    assert "Run fix round 2 of 2" in rig.done(THIRD)[1]
+    refusal = rig.done(THIRD)[1]
+    assert "Run fix round 2 of 2" in refusal
+    assert f"Recorded commit links: {THIRD}." in refusal
+    assert "1 of 2 recorded fix rounds" in refusal
+    assert "counts no fix round" not in refusal
     rig.done(FOURTH)
     assert "Answer:" in rig.trace(at=NOW + 22)["next"]
     rig.says(ME, "Answer: it runs now", NOW + 30)

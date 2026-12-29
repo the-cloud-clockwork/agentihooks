@@ -1,0 +1,15 @@
+{
+  "id": "quick-worker-questions-declined",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quick-worker-questions-declined",
+  "behaviour": "Quick workers record agent question tools and MCP elicitation in observation mode by default. After those records are reviewed, explicit enforcement declines both routes and directs the worker to its quick master inbox. Registered launch and pane membership use one worker check; quick masters, ordinary sessions and unrelated tools retain their question policy.",
+  "seam": "PreToolUse question tools and Elicitation through the shared operator mode quick worker check",
+  "tests": [
+    "tests/quick/test_questions.py::test_quick_worker_observes_questions_before_enforcement",
+    "tests/quick/test_questions.py::test_enforced_quick_worker_declines_questions",
+    "tests/quick/test_questions.py::test_quick_master_and_plain_session_keep_questions",
+    "tests/quick/test_questions.py::test_quick_worker_does_not_observe_unrelated_tools",
+    "tests/feature_checks/test_quick_worker_questions.py::test_quick_worker_question_check_is_registered_and_holds",
+    "tests/feature_checks/test_quick_worker_questions.py::test_quick_worker_question_check_rejects_an_open_worker_or_a_blocked_master"
+  ]
+}

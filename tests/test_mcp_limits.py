@@ -94,7 +94,7 @@ async def test_a_failure_is_logged_without_its_message_or_arguments_and_masked_t
     assert "failed with" not in str(raised.value)
     assert PLANTED not in json.dumps(lines) and "three" not in json.dumps(lines)
     asked = [(row["method"], row["component"]) for _, row in lines]
-    assert ("tools/call", "broken") in asked and ("resources/read", "broken://one/two") in asked
+    assert ("tools/call", "broken") in asked and ("resources/read", "resource") in asked
     assert all(set(row) == {"method", "component", "error", "ms"} for _, row in lines)
 
 
@@ -103,9 +103,9 @@ async def test_a_culture_refusal_still_names_what_is_missing(monkeypatch: pytest
     from hooks.mcp import build_server, culture
 
     monkeypatch.setattr(culture, "_store", object)
-    async with caller(build_server(["culture"]), None) as client:
-        with pytest.raises(Exception, match="swarm_culture needs engine, swarm, seat"):
-            await client.get_prompt("swarm_culture")
+    async with caller(build_server(["culture"]), None, sent={"x-agentihooks-swarm": "demo"}) as client:
+        with pytest.raises(Exception, match="swarm_culture needs engine"):
+            await client.get_prompt("swarm_culture", {"seat": "eng-1"})
         with pytest.raises(Exception, match="x@other is not a seat of swarm demo"):
             await client.read_resource("swarm://demo/seats/x@other")
 

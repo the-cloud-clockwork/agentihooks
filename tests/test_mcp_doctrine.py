@@ -104,6 +104,26 @@ async def test_lookup_returns_ranked_metadata_and_preserves_words(home: Path) ->
 
 
 @pytest.mark.feature("mcp-doctrine-contract")
+async def test_equal_matches_score_the_same(tmp_path: Path) -> None:
+    twins = write_home(tmp_path / "twins", {"rule/a": "zebra crossing\n", "rule/b": "zebra crossing\n"})
+    async with caller(server(), twins) as client:
+        found = (await reply(client, "doctrine_lookup", query="zebra"))["matches"]
+    assert [row["id"] for row in found] == ["rule/a", "rule/b"]
+    assert found[0]["score"] == found[1]["score"] > 0
+
+
+@pytest.mark.feature("mcp-doctrine-contract")
+async def test_only_the_doctrine_tools_are_always_loaded(home: Path) -> None:
+    async with caller(build_server(), home) as client:
+        marks = {item.name: item.meta or {} for item in await client.list_tools()}
+    assert {name for name, meta in marks.items() if meta.get("anthropic/alwaysLoad")} == {
+        "doctrine_lookup",
+        "doctrine_read",
+    }
+    assert marks["doctrine_read"]["anthropic/maxResultSizeChars"] == 8_000
+
+
+@pytest.mark.feature("mcp-doctrine-contract")
 async def test_completion_uses_index_for_tool_and_template(home: Path) -> None:
     async with caller(server(), home) as client:
         ids = await client.complete(PromptReference(name="doctrine_read"), {"name": "id", "value": "ci.3"})

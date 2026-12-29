@@ -159,6 +159,10 @@ def apply(doc: dict, op: dict, ctx: OpContext) -> bool:
             from scripts.swarm_ledger import plan_ranges
 
             plan_ranges.check_phase_ref(doc, after)
+        from scripts.plans import retention
+
+        if refusal := retention.replacement_refusal(doc, phase or {}, after, op["by"]):
+            raise ValueError(refusal)
         view = ledger_plans.moved(doc, after)
         if refusal := ledger_plans.phase_refusal({**doc, **view}, after):
             raise ValueError(refusal)

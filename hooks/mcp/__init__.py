@@ -52,6 +52,12 @@ def _env_int(key: str, default: int) -> int:
         return default
 
 
+def _env_choice(key: str) -> bool | None:
+    """What a yes or no setting says, None when it says neither."""
+    raw = os.getenv(key, "").strip().lower()
+    return True if raw in ("1", "true", "yes", "on") else False if raw in ("0", "false", "no", "off") else None
+
+
 def resolve_transport() -> Literal["sse", "streamable-http"]:
     """The transport MCP_TRANSPORT names, streamable HTTP when it is unset, unknown or still the retired stdio."""
     raw = os.getenv("MCP_TRANSPORT", "").strip().lower()
@@ -73,6 +79,7 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
     """
     from fastmcp import FastMCP
 
+    from hooks.mcp.middleware.observability import middleware
     from scripts.mcp_serving import limits, visibility, watch
 
     requested = _resolve_categories() if categories is None else categories
@@ -80,7 +87,7 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
         name,
         instructions=watch.package_instructions() if "doctrine" in requested else None,
         lifespan=watch.content_lifespan,
-        middleware=[*limits.limits(), watch.CallerInstructions()],
+        middleware=[*limits.limits(), *middleware(), watch.CallerInstructions()],
         list_page_size=limits.PAGE,
         on_duplicate="error",
         mask_error_details=True,
@@ -93,7 +100,7 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
             continue
         importlib.import_module(CATEGORY_MODULES[category]).register(mcp)
     _apply_allowed_tools_filter(mcp)
-    mcp.add_transform(visibility.GuardedTools(ask=os.getenv(ASK_VARIABLE, "").strip().lower() in ("1", "true", "yes")))
+    mcp.add_transform(visibility.GuardedTools(_env_choice(ASK_VARIABLE)))
     mcp.add_transform(visibility.CallerVisibility())
     if unknown:
         print(
@@ -105,8 +112,8 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
 
 
 def tool_names(mcp: FastMCP[Any]) -> list[str]:
-    """The names of the tools the server serves, for a caller outside an event loop."""
-    return [tool.name for tool in asyncio.run(mcp.list_tools())]
+    """The names of the tools the server serves, each once however many versions it has, outside an event loop."""
+    return list(dict.fromkeys(tool.name for tool in asyncio.run(mcp.list_tools())))
 
 
 def network_settings(transport: str) -> dict[str, Any]:

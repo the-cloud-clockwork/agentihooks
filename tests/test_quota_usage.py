@@ -429,3 +429,120 @@ def test_the_statusline_snapshot_reads_the_session_environment(monkeypatch, tmp_
     monkeypatch.setenv("AH_ROUTE_INTERACTIVE_main", "1")
     quota_usage.record_rate_limits("live", _limits(10, 20))
     assert json.loads((tmp_path / "quota_usage" / "live.json").read_text())["account"] == "main"
+
+
+@pytest.fixture
+def banner_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    from hooks.context import quota_usage
+
+    monkeypatch.setattr(quota_usage, "AGENTIHOOKS_HOME", tmp_path)
+    monkeypatch.setattr(quota_usage, "_router_reading", lambda: None)
+    monkeypatch.delenv("QUOTA_USAGE_TOOL_CALLS", raising=False)
+    return "banner-session"
+
+
+def _record_banner_week(session_id: str, remaining: float) -> None:
+    from hooks.context import quota_usage
+
+    quota_usage.record_rate_limits(
+        session_id,
+        {"seven_day": {"used_percentage": 100 - remaining, "resets_at": time.time() + 86400}},
+        {},
+    )
+
+
+@pytest.mark.feature("quota-banner-by-band")
+@pytest.mark.parametrize(
+    ("remaining", "expected"),
+    [(100, 0), (50, 0), (49, 1), (25, 1), (24, 2), (10, 2), (9, 3), (5, 3), (4, 4), (0, 4)],
+)
+def test_quota_band_uses_the_four_ordered_thresholds(remaining: float, expected: int) -> None:
+    from hooks.context import quota_usage
+
+    assert quota_usage.band(remaining) == expected
+
+
+@pytest.mark.feature("quota-banner-by-band")
+def test_same_quota_band_returns_none(banner_session: str) -> None:
+    from hooks.context import quota_usage
+
+    _record_banner_week(banner_session, 75)
+    assert quota_usage.quota_banner_if_changed(banner_session) is not None
+    _record_banner_week(banner_session, 70)
+    assert quota_usage.quota_banner_if_changed(banner_session) is None
+
+
+@pytest.mark.feature("quota-banner-by-band")
+def test_52_to_48_percent_emits_one_banner(banner_session: str) -> None:
+    from hooks.context import quota_usage
+
+    _record_banner_week(banner_session, 52)
+    assert quota_usage.quota_banner_if_changed(banner_session) is not None
+    _record_banner_week(banner_session, 48)
+    banners = [quota_usage.quota_banner_if_changed(banner_session) for _ in range(3)]
+    assert sum(banner is not None for banner in banners) == 1
+    assert "7D REMAINING: 48%" in (banners[0] or "")
+
+
+@pytest.mark.feature("quota-banner-by-band")
+def test_1210_tool_calls_with_four_band_changes_emit_four_banners(banner_session: str) -> None:
+    from hooks.context import quota_usage
+
+    _record_banner_week(banner_session, 75)
+    assert quota_usage.quota_banner_if_changed(banner_session) is not None
+    transitions = {100: 48, 400: 24, 700: 9, 1000: 4}
+    banners: list[str] = []
+    for call in range(1210):
+        if call in transitions:
+            _record_banner_week(banner_session, transitions[call])
+        banner = quota_usage.quota_banner_if_changed(banner_session)
+        if banner is not None:
+            banners.append(banner)
+    assert len(banners) == 4
+    assert [banner.splitlines()[1].split(" | ")[0] for banner in banners] == [
+        "7D REMAINING: 48%",
+        "7D REMAINING: 24%",
+        "7D REMAINING: 9%",
+        "7D REMAINING: 4%",
+    ]
+
+
+@pytest.mark.feature("quota-banner-by-band")
+def test_quota_spacing_defers_a_change_without_periodic_repeats(
+    banner_session: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import quota_usage
+
+    monkeypatch.setenv("QUOTA_USAGE_TOOL_CALLS", "3")
+    _record_banner_week(banner_session, 75)
+    assert quota_usage.quota_banner_if_changed(banner_session) is not None
+    _record_banner_week(banner_session, 48)
+    assert all(quota_usage.quota_banner_if_changed(banner_session, tool_call=False) is None for _ in range(3))
+    assert quota_usage.quota_banner_if_changed(banner_session) is None
+    assert quota_usage.quota_banner_if_changed(banner_session) is None
+    assert quota_usage.quota_banner_if_changed(banner_session) is not None
+    assert all(quota_usage.quota_banner_if_changed(banner_session) is None for _ in range(9))
+
+
+@pytest.mark.feature("quota-banner-by-band")
+def test_a_forced_quota_banner_bypasses_band_and_spacing(banner_session: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context import quota_usage
+
+    monkeypatch.setenv("QUOTA_USAGE_TOOL_CALLS", "100")
+    _record_banner_week(banner_session, 75)
+    assert quota_usage.quota_banner_if_changed(banner_session) is not None
+    assert quota_usage.quota_banner_if_changed(banner_session, force=True) is not None
+    _record_banner_week(banner_session, 48)
+    assert quota_usage.quota_banner_if_changed(banner_session) is None
+    assert quota_usage.quota_banner_if_changed(banner_session, force=True) is not None
+    assert quota_usage.quota_banner_if_changed(banner_session) is None
+
+
+@pytest.mark.feature("quota-banner-by-band")
+def test_quota_band_state_lives_beside_its_snapshot(banner_session: str, tmp_path: Path) -> None:
+    from hooks.context import quota_usage
+
+    _record_banner_week(banner_session, 75)
+    assert quota_usage.quota_banner_if_changed(banner_session) is not None
+    assert (tmp_path / "quota_usage" / f"{banner_session}.band").is_file()
+    assert not (tmp_path / "quota_policy" / f"{banner_session}.band").exists()

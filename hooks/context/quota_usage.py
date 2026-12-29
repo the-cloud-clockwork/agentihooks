@@ -153,7 +153,7 @@ def latest_snapshot(account: str) -> tuple[float, dict] | None:
 
 
 def _band_path(session_id: str) -> Path:
-    return AGENTIHOOKS_HOME / "quota_policy" / _snapshot_path(session_id).with_suffix(".band").name
+    return _snapshot_path(session_id).with_suffix(".band")
 
 
 def forget_bands(session_id: str) -> None:
@@ -237,45 +237,60 @@ def _window_line(label: str, window: object) -> str | None:
     return f"{label} REMAINING: {100.0 - used:.0f}% | {_reset_text(window.get('resets_at'))}"
 
 
-def quota_banner(session_id: str) -> str | None:
-    reading = live_reading(session_id)
-    if reading is None:
-        return None
-    week = _window_line("7D", reading[2].get("seven_day"))
+def quota_banner(session_id: str, *, limits: Mapping[str, Any] | None = None) -> str | None:
+    if limits is None:
+        reading = live_reading(session_id)
+        if reading is None:
+            return None
+        limits = reading[2]
+    week = _window_line("7D", limits.get("seven_day"))
     return f"{_TITLE}\n{week}" if week else None
 
 
-def _bands(limits: Mapping[str, Any]) -> dict[str, int]:
-    """How many of the levels the week's quota left has fallen under; empty when the reading has no week."""
-    from scripts.session_bands import FIVE_HOUR_BANDS
+def band(pct: float) -> int:
+    return sum(pct < boundary for boundary in (50, 25, 10, 5))
 
+
+def _bands(limits: Mapping[str, Any]) -> dict[str, int]:
     used = (limits.get("seven_day") or {}).get("used_percentage")
     if not isinstance(used, (int, float)):
         return {}
-    return {"seven_day": sum(100.0 - used < level for level, _ in FIVE_HOUR_BANDS)}
+    return {"seven_day": band(100.0 - used)}
 
 
-def _new_band(session_id: str, bands: Mapping[str, int]) -> bool:
-    """Record the bands as told; whether any differs from the one told before. A window left unread keeps its record."""
+def _new_band(session_id: str, bands: Mapping[str, int], *, force: bool = False, tool_call: bool = True) -> bool:
+    minimum = max(0, int(os.environ.get("QUOTA_USAGE_TOOL_CALLS", "0")))
     path = _band_path(session_id)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with path.open("a+", encoding="utf-8") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         told = _stored(path)
-        if all(told.get(name) == band for name, band in bands.items()):
+        calls = int(told.get("_calls_since_banner", 0)) + int(tool_call)
+        changed = any(told.get(name) != value for name, value in bands.items())
+        show = force or (changed and (not told or calls >= minimum))
+        if not show and not minimum:
             return False
+        state = {**told, **bands} if show else told
+        state["_calls_since_banner"] = 0 if show else min(calls, minimum)
         handle.truncate(0)
-        handle.write(json.dumps({**told, **bands}))
-    return True
+        handle.write(json.dumps(state))
+    return show
+
+
+def quota_banner_if_changed(session_id: str, *, force: bool = False, tool_call: bool = True) -> str | None:
+    reading = live_reading(session_id) if session_id else None
+    banner = quota_banner(session_id, limits=reading[2]) if reading else None
+    if (
+        reading is None
+        or banner is None
+        or not _new_band(session_id, _bands(reading[2]), force=force, tool_call=tool_call)
+    ):
+        return None
+    return banner
 
 
 def banner_on_change(session_id: str) -> str | None:
-    """The quota banner when the week entered another band since this session was last told, else None."""
-    reading = live_reading(session_id) if session_id else None
-    banner = quota_banner(session_id) if reading else None
-    if reading is None or banner is None or not _new_band(session_id, _bands(reading[2])):
-        return None
-    return banner
+    return quota_banner_if_changed(session_id)
 
 
 def _transcript_limit(path: Path) -> dict[str, Any] | None:

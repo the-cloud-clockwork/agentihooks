@@ -1,5 +1,6 @@
 """Connector MCP tools: how the connectors of the caller's home stand, and one refresh on request."""
 
+import asyncio
 import json
 from typing import Any
 
@@ -79,8 +80,18 @@ def connector_refresh(name: str, session_id: str = "", cwd: str = "") -> str:
 
 
 def register(mcp: Any) -> None:
+    from fastmcp import Context
+
     from scripts.mcp_serving.connectors import mount
+
+    async def refresh(name: str, ctx: Context, session_id: str = "", cwd: str = "") -> str:
+        await ctx.info("Refreshing connector")
+        await ctx.debug("Reading the connector source")
+        await ctx.report_progress(0, 1, "Refreshing connector")
+        answer = await asyncio.to_thread(connector_refresh, name, session_id, cwd)
+        await ctx.report_progress(1, 1, "Connector refresh finished")
+        return answer
 
     mount(mcp)
     tool(mcp, reads=True)(connector_status)
-    tool(mcp)(connector_refresh)
+    mcp.tool(name="connector_refresh", description=connector_refresh.__doc__, output_schema=None)(refresh)

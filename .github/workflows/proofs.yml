@@ -1,4 +1,6 @@
 name: Proofs
+env:
+  FASTMCP_MCP_CAMELCASE_COMPAT: "false"
 run-name: ${{ inputs.proof == 'mutation-gate' && format('Mutation of {0} since {1}', inputs.head || github.sha, inputs.base) || '' }}
 
 on:
@@ -9,7 +11,7 @@ on:
         type: choice
         required: true
         default: tests
-        options: [tests, tests-docker, coverage-loss, mutation, queue-evidence, semgrep, type-gate, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes, lab-plants, planner-sandbox, mutation-gate, lab-memory-replay]
+        options: [tests, tests-docker, coverage-loss, mutation, queue-evidence, semgrep, type-gate, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes, lab-plants, planner-sandbox, mutation-gate, lab-memory-replay, disclosure-baseline]
       archive:
         description: Existing packed manifest artifact id for the manual lab memory replay
         type: string
@@ -20,7 +22,7 @@ on:
         required: true
         default: origin/dev
       tests:
-        description: Test paths or mutation modules; memory replay instead accepts two planted note counts, tests and outside paths
+        description: Test paths or mutation modules; memory replay accepts two note counts or retention followed by backfill and promotion counts
         required: false
         default: ''
       plants:
@@ -65,6 +67,63 @@ permissions:
   actions: read
 
 jobs:
+  disclosure-baseline:
+    if: inputs.proof == 'disclosure-baseline' && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor)
+    runs-on: ${{ contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) && 'anton-oss-light' || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Read the two source repositories
+        id: source-token
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          owner: the-cloud-clockwork
+          repositories: |
+            agentihooks
+            agentihooks-bundle
+          permission-contents: read
+      - uses: actions/checkout@v4
+        with:
+          repository: the-cloud-clockwork/agentihooks
+          ref: ${{ github.sha }}
+          path: current-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: the-cloud-clockwork/agentihooks
+          ref: 85ea3953a1441b832a4f404614ffe92079e760d9
+          path: historical-source
+          persist-credentials: false
+      - name: Read pinned private source archives through the API
+        env:
+          GH_TOKEN: ${{ steps.source-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/the-cloud-clockwork/agentihooks-bundle/tarball/c9c385e03ce9cc08f773d18a9f199ff7304cd9de > "$RUNNER_TEMP/current-bundle.tar.gz"
+          gh api repos/the-cloud-clockwork/agentihooks-bundle/tarball/094912246c7310891d1b3f745024b1d373678d9a > "$RUNNER_TEMP/historical-bundle.tar.gz"
+          mkdir current-bundle historical-bundle
+          tar -xzf "$RUNNER_TEMP/current-bundle.tar.gz" --strip-components=1 -C current-bundle
+          tar -xzf "$RUNNER_TEMP/historical-bundle.tar.gz" --strip-components=1 -C historical-bundle
+      - name: Reconstruct static source sizes with isolated homes
+        env:
+          CURRENT_SOURCE_REF: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          interpreter=/opt/agentihooks-venv/bin/python
+          tool=current-source/evidence/disclosure/tools/measure_snapshot.py
+          "$interpreter" "$tool" --profiles anton engineer master cicd --source historical-source --bundle historical-bundle --label historical-2026-10-19 --code-ref 85ea3953a1441b832a4f404614ffe92079e760d9 --bundle-ref 094912246c7310891d1b3f745024b1d373678d9a --output "$RUNNER_TEMP/disclosure-baseline/historical.json"
+          "$interpreter" "$tool" --profiles anton engineer master cicd --source current-source --bundle current-bundle --label current-dev --code-ref "$CURRENT_SOURCE_REF" --bundle-ref c9c385e03ce9cc08f773d18a9f199ff7304cd9de --output "$RUNNER_TEMP/disclosure-baseline/current.json"
+      - name: Retain aggregate sizes only
+        uses: actions/upload-artifact@v4
+        with:
+          name: disclosure-baseline
+          path: ${{ runner.temp }}/disclosure-baseline/*.json
+          if-no-files-found: error
+          retention-days: 7
+
   lab-memory-replay:
     if: inputs.proof == 'lab-memory-replay'
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
@@ -91,9 +150,20 @@ jobs:
           head=${LAB_HEAD:-$source}
           [[ "$source" =~ ^[a-f0-9]{40}$ && "$head" =~ ^[a-f0-9]{40}$ ]]
           git fetch --no-tags --depth=1 origin "$source" "$head"
-          read -r plant_tests plant_paths extra <<< "${LAB_NOTE_PLANT:-0 0}"
-          [[ "$plant_tests" =~ ^[0-9]+$ && "$plant_paths" =~ ^[0-9]+$ && -z "$extra" ]]
-          "$interpreter" -m scripts.ci_lab.memory_replay "$RUNNER_TEMP/lab-manifest.zip" --store "$GITHUB_WORKSPACE" --commit "$head" --join --plant-tests "$plant_tests" --plant-paths "$plant_paths" --limit-mib 3072 | tee "$RUNNER_TEMP/lab-memory-replay.jsonl"
+          if [[ "$LAB_NOTE_PLANT" == retention* ]]; then
+            read -r mode backfill promotion plant_tests plant_paths plant_notes extra <<< "$LAB_NOTE_PLANT"
+            plant_tests=${plant_tests:-0}
+            plant_paths=${plant_paths:-0}
+            plant_notes=${plant_notes:-0}
+            [[ ( "$mode" == retention || "$mode" == retention-child ) && "$backfill" =~ ^[0-9]+$ && "$promotion" =~ ^[0-9]+$ && "$plant_tests" =~ ^[0-9]+$ && "$plant_paths" =~ ^[0-9]+$ && "$plant_notes" =~ ^[0-9]+$ && -z "$extra" ]]
+            child=()
+            [[ "$mode" != retention-child ]] || child=(--child --store "$GITHUB_WORKSPACE" --commit "$head")
+            "$interpreter" -m scripts.ci_lab.memory_replay "$RUNNER_TEMP/lab-manifest.zip" --retention --backfill "$backfill" --promotion "$promotion" --plant-tests "$plant_tests" --plant-paths "$plant_paths" --plant-notes "$plant_notes" "${child[@]}" --limit-mib 3072 | tee "$RUNNER_TEMP/lab-memory-replay.jsonl"
+          else
+            read -r plant_tests plant_paths extra <<< "${LAB_NOTE_PLANT:-0 0}"
+            [[ "$plant_tests" =~ ^[0-9]+$ && "$plant_paths" =~ ^[0-9]+$ && -z "$extra" ]]
+            "$interpreter" -m scripts.ci_lab.memory_replay "$RUNNER_TEMP/lab-manifest.zip" --store "$GITHUB_WORKSPACE" --commit "$head" --join --plant-tests "$plant_tests" --plant-paths "$plant_paths" --limit-mib 3072 | tee "$RUNNER_TEMP/lab-memory-replay.jsonl"
+          fi
       - name: Retain every completed memory stage
         if: always()
         uses: actions/upload-artifact@v4

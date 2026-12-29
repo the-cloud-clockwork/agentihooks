@@ -28,6 +28,7 @@ CODE_DIRS = (
             "forge",
             "gates",
             "hive",
+            "plans",
             "codex_session",
             "scheduler",
             "storage",

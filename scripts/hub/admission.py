@@ -285,18 +285,22 @@ class Admission:
         self._record_expert_room(self._expert_rooms_kept)
 
     def _expert_rooms_kept(self) -> dict[str, bool]:
-        """Keep the spoke suppression mark on eligible hives throughout each expert wait."""
         from scripts.hive import placement
         from scripts.hive.launch import loaded_hives
         from scripts.swarm import expert_launch, expert_lineage
 
-        waiting = any(
-            expert_lineage.waiting(self.store, slug, self.store.execution_registry.agents(slug))
+        waiting = [
+            lineage
             for slug in cast(list[str], self.store.slugs())
             if expert_lineage.running(self.store, slug)
-        )
+            for lineage in expert_lineage.waiting(self.store, slug, self.store.execution_registry.agents(slug))
+        ]
         return (
-            {hive["id"]: placement.hosts(expert_launch.LANE, hive) for hive in loaded_hives(self.store)}
+            {
+                hive["id"]: placement.hosts(expert_launch.LANE, hive)
+                and bool(expert_lineage.on_hive(self.store, waiting, hive["id"]))
+                for hive in loaded_hives(self.store)
+            }
             if waiting
             else {}
         )
@@ -731,7 +735,12 @@ class Admission:
                 if agent.hive in hosts and agent.lane not in (MASTER, SLAVE) and agent.state not in TERMINAL_STATES
             )
             if experts:
-                waiting += [(slug, lineage.id) for lineage in expert_lineage.waiting(self.store, slug, agents)]
+                waiting += [
+                    (slug, lineage.id)
+                    for lineage in expert_lineage.on_hive(
+                        self.store, expert_lineage.waiting(self.store, slug, agents), hive
+                    )
+                ]
         if hive == readiness.ROOT:
             reading = headroom.read(self.store.redis, hive, swarm_lease.now_ms(self.store))
             live = max(live, reports.sessions_on(self.store, hive, reading))

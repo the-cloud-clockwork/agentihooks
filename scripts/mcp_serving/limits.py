@@ -5,18 +5,19 @@ from __future__ import annotations
 import time
 from typing import Any
 
+import mcp.server.context as sdk
 import mcp.types as mt
 from fastmcp.server.dependencies import get_http_request
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.server.middleware.rate_limiting import RateLimitingMiddleware
 from fastmcp.server.middleware.response_limiting import ResponseLimitingMiddleware
 
-from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 from hooks.mcp._session import caller_value
+from hooks.mcp.middleware.observability import log
 from scripts.profiles import doctrine
 
 RESPONSE_LIMIT = 80_000
-PAGE = 1000
+PAGE = 50
 REQUESTS_PER_SECOND = 20.0
 BURST = 200
 CUT = f"\n\n[cut at {RESPONSE_LIMIT:,} characters: ask for a smaller part]"
@@ -43,7 +44,7 @@ class HttpRateLimit(RateLimitingMiddleware):
 
 def _component(message: object) -> str:
     if isinstance(message, mt.ReadResourceRequestParams):
-        return str(message.uri).partition("?")[0]
+        return "resource"
     if isinstance(message, mt.CallToolRequestParams | mt.GetPromptRequestParams):
         return message.name
     return ""
@@ -67,6 +68,22 @@ class FailureLog(Middleware):
                 },
             )
             raise
+
+
+class HttpListCache:
+    def __init__(self, cache_ttl: int = 30) -> None:
+        self.cache_ttl = cache_ttl
+
+    async def __call__(self, ctx: sdk.ServerRequestContext[Any, Any], call_next: sdk.CallNext) -> sdk.HandlerResult:
+        result = await call_next(ctx)
+        if (
+            ctx.request is not None
+            and ctx.method in {"tools/list", "resources/list", "resources/templates/list", "prompts/list"}
+            and ctx.protocol_version >= "2026-07-28"
+            and isinstance(result, dict)
+        ):
+            return {**result, "ttlMs": self.cache_ttl * 1000, "cacheScope": "private"}
+        return result
 
 
 def limits() -> list[Middleware]:

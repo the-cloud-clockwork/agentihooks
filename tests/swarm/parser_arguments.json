@@ -812,6 +812,20 @@
       "expert",
       "start",
       "mission.md",
+      "--workstation"
+    ],
+    [
+      "sample",
+      "expert",
+      "set",
+      "lineage",
+      "--workstation"
+    ],
+    [
+      "sample",
+      "expert",
+      "start",
+      "mission.md",
       "--effort",
       "max",
       "--handoff",

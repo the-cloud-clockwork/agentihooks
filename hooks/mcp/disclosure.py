@@ -10,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from hooks.mcp._tags import WHOLE_TEXT
 from hooks.mcp.doctrine import ALWAYS_LOAD, answer
 
 PIECE = 40_000
@@ -45,9 +46,10 @@ async def doctrine_lookup(query: str = "", limit: int = 5, home: str = "", words
     """Find the documents of a profile home closest to some words; read one with doctrine_read.
 
     Args:
-        words: what to look for, such as "land on dev" or "secret in a file".
+        query: what to look for, such as "land on dev" or "secret in a file".
         limit: the most documents to name.
         home: the rendered profile home; empty means the calling session's home.
+        words: the older name of query.
     """
     from fastmcp.server.dependencies import get_context
 
@@ -172,7 +174,8 @@ def register(mcp: Any) -> None:
     mcp.resource(content.TEMPLATE, name="doctrine_document", mime_type=content.MARKDOWN)(content.read_document)
     mcp.completion(content.complete)
     mcp.tool(output_schema=None, annotations=reads, meta=ALWAYS_LOAD, tags={"doctrine"})(doctrine_lookup)
-    for tool in (resource_list, resource_read, prompt_get):
-        mcp.tool(output_schema=None, annotations=reads)(tool)
+    mcp.tool(output_schema=None, annotations=reads)(resource_list)
+    for tool in (resource_read, prompt_get):
+        mcp.tool(output_schema=None, annotations=reads, meta=WHOLE_TEXT)(tool)
     if not isinstance(sampler.configured(os.environ), sampler.NoSampler):
         mcp.tool(output_schema=None, annotations=reads)(doctrine_brief)

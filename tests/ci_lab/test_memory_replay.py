@@ -9,6 +9,7 @@ import pytest
 
 from scripts import dep_manifest
 from scripts.ci_lab import expand_tests, memory_replay
+from scripts.ci_lab.objects import LocalObjects
 
 
 @pytest.fixture
@@ -174,3 +175,147 @@ def test_replay_budget_is_red_only_after_it_reports_the_complete_workload(
     reports = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert reports[-1]["members"] == reports[-1]["tests"] == 3
     assert reports[-1]["payload_bytes"] > 0
+
+
+@pytest.mark.feature("lab-scheduler-retention-replay")
+def test_retention_replay_counts_every_queued_unit_beside_two_independent_cached_manifests(
+    archive: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = memory_replay.retention(archive, backfill=26984, promotion=655)
+    reports = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [row["stage"] for row in reports] == ["cache 1", "cache 2", "queue", "queue released", "cache released"]
+    assert result["backfill_units"] == 26984
+    assert result["promotion_units"] == 655
+    assert result["queued_units"] == result["demand_jobs"] == 27639
+    assert result["cached_revisions"] == 2
+    assert result["cached_tests"] == 6
+    assert result["shared_revision_records"] is False
+    assert result["queue_source"] == "synthetic slots at reported cardinalities"
+    assert all(row["rss_bytes"] > 0 for row in reports)
+    assert all(row["traced_bytes"] >= 0 for row in reports)
+
+
+@pytest.mark.feature("lab-scheduler-retention-replay")
+def test_retention_cli_reports_complete_work_before_its_memory_budget_fails(
+    archive: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert (
+        memory_replay.main(
+            [str(archive), "--retention", "--backfill", "26984", "--promotion", "655", "--limit-mib", "1"]
+        )
+        == 1
+    )
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert rows[-1]["queued_units"] == 27639
+    assert rows[-1]["stage"] == "cache released"
+
+
+@pytest.mark.feature("lab-scheduler-retention-replay")
+def test_retention_replay_labels_planted_notes_and_releases_both_concurrent_merge_results(
+    archive: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = memory_replay.retention(archive, backfill=3, promotion=2, plant=(2, 4))
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [row["stage"] for row in rows] == [
+        "cache 1",
+        "cache 2",
+        "queue",
+        "note merge 1",
+        "note merge 2",
+        "notes released",
+        "queue released",
+        "cache released",
+    ]
+    assert result["planted_tests"] == 2
+    assert result["planted_paths"] == 4
+    assert result["merged_records"] == 6
+    assert result["merged_outside_mentions"] >= 16
+
+
+@pytest.mark.feature("lab-scheduler-retention-replay")
+def test_retention_replay_measures_the_real_mutant_child_beside_every_parent_record(
+    archive: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = tmp_path / "source"
+    store.mkdir()
+    subprocess.run(["git", "init", "-b", "fixture", str(store)], check=True, capture_output=True)
+    (store / "source.py").write_text("def one():\n    return 1\n")
+    subprocess.run(["git", "-C", str(store), "add", "."], check=True, capture_output=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(store),
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.test",
+            "commit",
+            "-m",
+            "fixture",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    commit = subprocess.check_output(["git", "-C", str(store), "rev-parse", "HEAD"], text=True).strip()
+    result = memory_replay.retention(archive, backfill=3, promotion=2, plant=(2, 4), child=(store, commit))
+    reports = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert "child overlap" in [row["stage"] for row in reports]
+    assert result["queued_units"] == result["demand_jobs"] == 5
+    assert result["child_max_rss_bytes"] > 0
+    assert result["tree_peak_bytes"] >= result["peak_parent_bytes"] > 0
+    assert result["child_comparison"] == "same source commit; no changed functions"
+
+
+@pytest.mark.feature("lab-scheduler-retention-replay")
+def test_many_note_replay_reads_each_independent_object_in_cached_and_packed_paths(
+    archive: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reads: dict[str, int] = {}
+    original = LocalObjects.read
+
+    def counted(self: LocalObjects, path: str) -> bytes:
+        reads[path] = reads.get(path, 0) + 1
+        return original(self, path)
+
+    monkeypatch.setattr(LocalObjects, "read", counted)
+    result = memory_replay.retention(archive, backfill=3, promotion=2, plant=(2, 4), plant_notes=5)
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert result["note_objects"] == result["raw_note_count"] == 5
+    assert result["raw_note_bytes"] > 0
+    assert result["max_note_tests"] == 2
+    assert result["max_note_outside"] == 4
+    assert result["merged_records"] == 6
+    assert len(result["merged_sha256"]) == 64
+    assert "notes cached" in [row["stage"] for row in rows]
+    assert "notes packed" in [row["stage"] for row in rows]
+    note_reads = {name: count for name, count in reads.items() if "/outside/" in name}
+    assert len(note_reads) == 5
+    assert set(note_reads.values()) == {2}
+
+
+@pytest.mark.feature("lab-scheduler-retention-replay")
+def test_many_note_cli_reports_the_complete_raw_cardinality(archive: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert (
+        memory_replay.main(
+            [
+                str(archive),
+                "--retention",
+                "--plant-notes",
+                "5",
+                "--plant-tests",
+                "2",
+                "--plant-paths",
+                "4",
+                "--backfill",
+                "3",
+                "--promotion",
+                "2",
+            ]
+        )
+        == 0
+    )
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert rows[-1]["raw_note_count"] == 5
+    assert rows[-1]["queued_units"] == 5
+    assert rows[-1]["stage"] == "cache released"

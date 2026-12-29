@@ -1,0 +1,12 @@
+{
+  "id": "lab-grade-link-with-units",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-grade-link-with-units",
+  "behaviour": "A lab head check distinguishes static grading from unit test grading, including green static checks with units ungraded, and links the existing whole head grade response. That response includes coverage and links each available test unit report or lost unit record. Verdicts are unchanged.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler._output and GET /grades/<head>",
+  "tests": [
+    "tests/ci_lab/test_grade_coverage.py::test_static_green_and_units_ungraded_are_distinct_on_the_head_check",
+    "tests/ci_lab/test_grade_coverage.py::test_the_whole_grade_links_the_report_or_record_of_each_test_unit",
+    "tests/ci_lab/test_grade_coverage.py::test_a_pending_test_unit_is_not_reported_as_graded"
+  ]
+}

@@ -367,17 +367,18 @@ Pass `--home` explicitly or use the session's `CLAUDE_CONFIG_DIR`, `CODEX_HOME` 
 
 ```bash
 agentihooks doctrine index [--home <home>]
-agentihooks doctrine read <id> [--home <home>]
+agentihooks doctrine read <id> [--depth <n>] [--home <home>]
 agentihooks doctrine lookup <words> [--limit <n>] [--home <home>]
-agentihooks doctrine check [--home <home>]
+agentihooks doctrine check [--home <home> | --bundle [<path>] | --profile <name>] [--json]
 agentihooks profile measure --static <name> [--agent claude|codex|copilot]
 agentihooks profile injections <transcript>... [--max-repeated <n>]
 agentihooks profile certify <name> [--agent claude|codex|copilot] [--home <home>]
 ```
 
 `lookup` ranks the home's documents for the words and exits 1 when none matches. `check` prints each context
-size beside its budget and exits 1 when a document names something that does not exist. A size over budget does
-not change the exit code.
+size beside its budget and exits 1 when a size is over it or when the doctrine and its sources
+[no longer agree](progressive-disclosure.md#checking-a-home). `read --depth 1` prints a numbered section with its direct
+children; without `--depth` it prints the section alone.
 
 `measure --static` reports the rendered start load of a Claude, Codex or Copilot home in bytes, characters and lines without starting a harness.
 
@@ -1777,6 +1778,7 @@ agentihooks mcp restart
 agentihooks mcp stop
 agentihooks mcp probe                     # load the running daemon and read its memory
 agentihooks mcp export                    # print the server's entry for another MCP client
+agentihooks mcp tags                      # print the tags this session holds
 ```
 
 ### The daemon subcommands
@@ -1829,6 +1831,12 @@ the caller asks for an argument, such as `home` for `doctrine_read`. A client th
 its rendered home in the header `x-agentihooks-claude-config-dir`, `x-agentihooks-codex-home` for a Codex home or
 `x-agentihooks-copilot-home` for a Copilot home.
 [Caller identity](../hooks/mcp-transport.md#caller-identity) lists what the server reads.
+
+### `tags`
+
+`tags` prints the tags the calling session holds, one a line: `role:<name>`, `connector:<name>` for each connector of its
+home, and `swarm` inside a swarm. The shared server shows a component that carries such a tag only to the sessions that
+hold it; see [Limits and visibility](../mcp-tools/index.md#limits-and-visibility).
 
 ### `status` and its exit codes
 

@@ -181,7 +181,8 @@ def notice(session_id: str, target: str | None = None) -> str | None:
 
 def sweep(now: float) -> None:
     """Drop the records of sessions whose last quota message is older than any quota window."""
-    for pattern in ("*.told", "*.seen", "*.band"):
-        for path in _folder().glob(pattern):
-            if now - path.stat().st_mtime > KEEP_S:
-                path.unlink(missing_ok=True)
+    for folder in (_folder(), _folder().parent / "quota_usage"):
+        for pattern in ("*.told", "*.seen", "*.band"):
+            for path in folder.glob(pattern):
+                if now - path.stat().st_mtime > KEEP_S:
+                    path.unlink(missing_ok=True)

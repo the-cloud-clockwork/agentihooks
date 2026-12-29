@@ -43,6 +43,7 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
         "branch-dead-code",
         "branch-own-rules",
         "lab-plants-plan",
+        "outage-patterns",
         "tests-one",
         "tests-plan",
         "tests-leg",

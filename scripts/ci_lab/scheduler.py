@@ -53,6 +53,7 @@ from scripts.ci_lab import (
     flakes,
     gate_times,
     git_auth,
+    grade_coverage,
     grade_expiry,
     head_bases,
     head_index,
@@ -822,7 +823,7 @@ def _slug(repo: str) -> str:
 repository_slug = _slug
 
 
-def summary(state: State) -> dict[str, Any]:
+def summary(state: State, objects: Objects | None = None) -> dict[str, Any]:
     """Return a grade as GET /grades/<sha> shows it: what it grades, its class and lane, how many of its units are
     final, its conclusion once it closed, each check run's last post, and, for a pull request grade that resolved
     the test merge GitHub built for it or gave up waiting for one, the graded commit or the fallback flag; every
@@ -855,6 +856,7 @@ def summary(state: State) -> dict[str, Any]:
         **({"refusal": state.refusal} if state.refusal else {}),
         **({"refused_checks": refused} if refused else {}),
         **({"timing": state.timing} if state.timing else {}),
+        **(grade_coverage.fields(state, objects) if objects is not None else {}),
     }
 
 
@@ -1058,7 +1060,7 @@ class Scheduler:
         prefix = evidence.head_prefix(head)
         marked = {key.removeprefix(prefix) for key in self.objects.keys(prefix)}
         live, waiting = self._heads.runs(head), self.client.hvals(WAITING)
-        found = grade_expiry.answer(head, marked, live, self.grade, summary, waiting)
+        found = grade_expiry.answer(head, marked, live, self.grade, lambda state: summary(state, self.objects), waiting)
         return unexpanded.shown(head, found, waiting)
 
     def index_heads(self) -> None:
@@ -2040,18 +2042,15 @@ class Scheduler:
         return actions
 
     def _output(self, state: State, check: str, status: str) -> Output:
-        """Return a check run's output: its units, none for a skipped authoritative gate, the units a check that
-        concludes neutral lost without a verdict, those missing their stored manifest, the grade run, the grader
-        revision, the head's commit page, the jobs a required check names as not graded and the line it adds for a
-        fallback grade, on a gate's
-        check run the stored log of each failed static or test unit or why it shows none and, once completed, the
-        report of its units."""
+        """Render the check units, coverage and grade link, preserving ungraded reasons and completed reports."""
         refs = list(state.units) if check == REQUIRED else state.gates.get(check, [])
         slots = [state.units[ref] for ref in refs]
         units = tuple(Unit(slot.kind, slot.key, tuple(slot.members)) for slot in slots)
         counted, named = release_gate.not_graded(state.ungraded if check == REQUIRED else {})
         title = f"{CLASSES[state.tier]} grade {status}{counted}"
         summary = f"{len(units)} units of {check} on {state.head} against {state.base}"
+        if check == REQUIRED:
+            summary += grade_coverage.text(state.units.values())
         summary += unbuilt.lines(state.refusal, _checks(state)[check][1] == NEUTRAL, slots, state.loading)
         summary += missing_manifests([slot.key for slot in slots if slot.outcome == MISSING_MANIFEST])
         summary += removed_steps.line(state.left_out, "" if check == REQUIRED else check)
@@ -2063,7 +2062,8 @@ class Scheduler:
             summary += unmerged(state.head, UNMERGED_TRIES)
         logs, unread = ((), "") if check == REQUIRED else failure_logs.read(self.objects, state.run, slots)
         summary += unread
-        page, base = f"{state.repo}/commit/{state.head}", self.settings.reports
+        base = self.settings.reports
+        page = f"{base}/grades/{state.head}" if base else f"{state.repo}/commit/{state.head}"
         report = unit_reports.report(self.objects, state, check, slots, base) if status == "completed" else None
         return Output(title, summary, units, state.run, state.grader, page, logs, report)
 

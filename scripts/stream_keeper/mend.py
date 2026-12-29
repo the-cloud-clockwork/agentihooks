@@ -394,24 +394,31 @@ async def write_wave(
     lifetime ended in the copy since it was listed is not written. A subject another write has reached is added to
     `raced` and left alone from there on. The order inside a subject is kept by its expected sequence, across the
     subjects of the wave by the order they are asked for on the one connection. The records written, each with its
-    subject, new sequence, digest and whether it carries a lifetime."""
+    subject, new sequence, digest and whether it carries a lifetime.
+    """
     written = Written()
+    records = dict[int, Record]()
 
-    async def one(sequence: int, subject: str) -> None:
+    async def read(sequence: int, subject: str) -> None:
         if subject in raced:
             return
         try:
-            record = await at(copy, stream, sequence)
+            records[sequence] = await at(copy, stream, sequence)
         except Refused as error:
             if gone(error):
                 return
             raise
+
+    async def one(sequence: int, subject: str) -> None:
+        if (record := records.get(sequence)) is None:
+            return
         if now := await put_next(live, stream, record, last.get(subject, 0), again):
             last[subject] = now
             written.append((subject, now, record.digest, TTL in record.headers))
         else:
             raced.add(subject)
 
+    await together(read(sequence, subject) for sequence, subject in wave)
     await together(one(sequence, subject) for sequence, subject in wave)
     return written
 

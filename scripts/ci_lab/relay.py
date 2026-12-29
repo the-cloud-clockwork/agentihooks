@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 
 import requests
 
-from scripts.ci_lab import contract, evidence, git_auth, release_gate, worktrees
+from scripts.ci_lab import contract, evidence, git_auth, grade_coverage, release_gate, worktrees
 from scripts.ci_lab.checks import API, HEADERS, Dispatches, Key, Output, PostRefused, Token, name
 from scripts.ci_lab.delivery import CLASSES
 from scripts.ci_lab.outcomes import PASSED
@@ -166,7 +166,10 @@ def output(state: State, check: str, lab: str) -> Output:
     refs = list(state.units) if check == REQUIRED else state.gates.get(check, [])
     units = tuple(Unit(slot.kind, slot.key, tuple(slot.members)) for slot in (state.units[ref] for ref in refs))
     counted, named = release_gate.not_graded(state.ungraded if check == REQUIRED else {})
-    summary = f"{len(units)} units of {check} on {state.head} against {state.base}, relayed from the lab grade{named}"
+    summary = f"{len(units)} units of {check} on {state.head} against {state.base}, relayed from the lab grade"
+    if check == REQUIRED:
+        summary += grade_coverage.text(state.units.values())
+    summary += named
     details = contract.grade_url(lab, state.head)
     return Output(f"{CLASSES[state.tier]} grade relayed{counted}", summary, units, state.run, state.grader, details)
 

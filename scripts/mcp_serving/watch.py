@@ -42,7 +42,10 @@ class HomeBus(InMemorySubscriptionBus):
 
 def tell_by_home(mcp: FastMCP[Any]) -> None:
     """Serve the listening sessions of this server from a bus that knows their homes."""
+    from scripts.mcp_serving.limits import HttpListCache
+
     server = mcp._mcp_server  # pyright: ignore[reportPrivateUsage]
+    server.middleware.append(HttpListCache(cache_ttl=30))
     if server.subscriptions is not None:
         server.subscriptions = bus = HomeBus()
         server.add_request_handler("subscriptions/listen", mt.SubscriptionsListenRequestParams, ListenHandler(bus))

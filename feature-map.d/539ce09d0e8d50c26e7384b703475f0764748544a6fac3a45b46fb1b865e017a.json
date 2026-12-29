@@ -1,0 +1,13 @@
+{
+  "id": "mcp-swarm-visibility",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t3-5",
+  "behaviour": "A component tagged swarm, the swarm culture among them, is listed, read, called and prompted only for a request that names its swarm.",
+  "seam": "an MCP client over HTTP to scripts.mcp_serving.visibility.CallerVisibility",
+  "tests": [
+    "tests/test_mcp_visibility.py::test_a_swarm_component_is_listed_and_answered_only_for_a_request_that_names_its_swarm",
+    "tests/test_mcp_visibility.py::test_the_culture_of_a_swarm_is_offered_inside_a_swarm_only",
+    "tests/feature_checks/test_mcp_tool_tags.py::test_the_registered_check_holds_on_the_code_as_it_is",
+    "tests/feature_checks/test_mcp_tool_tags.py::test_the_check_fails_once_a_tag_or_the_question_is_wrong"
+  ]
+}

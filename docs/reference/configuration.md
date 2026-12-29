@@ -63,7 +63,7 @@ reaches over HTTP. See [MCP Transport](../hooks/mcp-transport.md).
 | `MCP_SSE_PATH` | `/sse` | Event-stream path under `sse`. |
 | `MCP_STREAMABLE_HTTP_PATH` | `/mcp` | Endpoint path under `streamable-http`. |
 | `MCP_STATELESS_HTTP` | `true` | Serve without protocol sessions, so a restart costs a client nothing. `false` opens one per client. |
-| `AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION` | `false` | Mark `condition_set` and `condition_clear` as needing the user. Claude Code then asks on every call, also with permissions skipped, and refuses the call in a run with nobody to answer. |
+| `AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION` | unset | Mark `condition_set`, `condition_clear` and `enforcement_clear` as needing the user. Claude Code then asks on every call, also with permissions skipped, and refuses the call in a run with nobody to answer. Unset marks them in a person's own session only, never for a named agent, a swarm session or a worker run; `true` marks them for every caller and `false` for none. |
 | `AGENTIHOOKS_DOCTRINE_SAMPLER` | -- | What writes the answer of `doctrine_brief`: `gateway`, or `borrow_caller_model` for the calling client's own model. Unset, the tool is not served. |
 | `AGENTIHOOKS_DOCTRINE_SAMPLER_URL` | -- | Base URL of the gateway's chat completions endpoint. |
 | `AGENTIHOOKS_DOCTRINE_SAMPLER_MODEL` | -- | Model name the gateway is asked for. |

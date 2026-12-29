@@ -817,7 +817,7 @@ def test_check_runs_move_queued_on_receipt_in_progress_on_the_first_unit_and_com
         assert shadow is True
         assert (output.run, output.grader, output.details) == (grade.run, BASE, f"{REPO}/commit/{HEAD_A}")
         assert output.units == (first, second)
-        assert output.summary == f"2 units of {gate} on {HEAD_A} against {BASE}"
+        assert output.summary.splitlines()[0] == f"2 units of {gate} on {HEAD_A} against {BASE}"
     assert run.lab.poster.posts[-1][4].title == "promotion grade completed"
 
 
@@ -1157,13 +1157,14 @@ def test_the_grades_of_a_commit_are_its_live_grades_and_the_closed_ones_its_evid
         "units": {"total": 1, "final": 0},
         "checks": {"lint": queued, scheduler.REQUIRED: queued},
     }
-    both = sorted([scheduler.summary(closed), scheduler.summary(live)], key=lambda grade: str(grade["run"]))
+    shown = partial(scheduler.summary, objects=run.lab.objects)
+    both = sorted([shown(closed), shown(live)], key=lambda grade: str(grade["run"]))
     assert run.engine.grades_of(HEAD_A) == both
     assert [grade["head"] for grade in run.engine.grades_of(HEAD_B)] == [HEAD_B]
     assert run.engine.grades_of("f" * 40) == []
     run.lab.client.delete(scheduler.GRADES + closed.run)
     expired = {"run": closed.run, "head": HEAD_A, "expired": True}
-    assert run.engine.grades_of(HEAD_A) == sorted([expired, scheduler.summary(live)], key=lambda grade: grade["run"])
+    assert run.engine.grades_of(HEAD_A) == sorted([expired, shown(live)], key=lambda grade: grade["run"])
 
 
 def _read(url: str, data: bytes | None = None) -> bytes:

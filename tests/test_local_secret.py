@@ -21,7 +21,7 @@ from tests.test_profile_render import world as world
 from tests.test_serena_router import FAKE
 
 if TYPE_CHECKING:
-    import httpx
+    import httpx2 as httpx
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
@@ -50,7 +50,7 @@ async def _answers(client: "httpx.AsyncClient", routes: dict[str, str]) -> list[
 async def test_the_mcp_server_answers_only_a_caller_with_the_secret(
     tmp_path: Path, sent: dict[str, str], status: int
 ) -> None:
-    import httpx
+    import httpx2 as httpx
 
     routes = {"/mcp": "POST", mcp_daemon.STATE_PATH: "GET", mcp_daemon.RELOAD_PATH: "POST"}
     with certify.serving(_env(tmp_path) | {VARIABLE: OURS}, tmp_path / "server.log") as (port, _pid):
@@ -64,7 +64,7 @@ async def test_the_mcp_server_answers_only_a_caller_with_the_secret(
 @pytest.mark.feature("local-servers-ask-for-a-secret")
 @pytest.mark.parametrize(("sent", "status"), CALLERS, ids=NAMES)
 async def test_the_serena_router_answers_only_a_caller_with_the_secret(sent: dict[str, str], status: int) -> None:
-    import httpx
+    import httpx2 as httpx
 
     from hooks.serena_router.app import build_app
     from hooks.serena_router.pool import BackendConfig, Pool

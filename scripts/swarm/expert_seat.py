@@ -229,11 +229,13 @@ def _hold(slug: str, config: Any, store: Any, runtime: Any, lineage: expert_line
     refused = expert_launch.waits(expert_lineage.launch_failures(store, slug).get(lineage.id, {}), now_ms)
     held: str = (
         (refused and WAITS.format(lineage=lineage.id, error=refused))
-        or SEAT.seat_spawn.placed_elsewhere(runtime, LANE, {"id": lineage.id})
+        or SEAT.seat_spawn.placed_elsewhere(runtime, LANE, expert_lineage.placement_task(lineage))
         or SEAT.seat_spawn.no_slot(config, runtime, what)
         or ("" if on_hives else SEAT.seat_spawn.host_hold(slug, store, now_ms, what))
     )
     if held:
+        if getattr(lineage, "workstation", False):
+            held = f"workstation: {held}"
         expert_lineage.launch_waited(store, slug, lineage.id, failure_text(held), now_ms)
     return held
 
@@ -266,7 +268,7 @@ def launch(slug: str, config: Any, store: Any, runtime: Any, name: str, now_ms: 
     def prepare(record: AgentRecord) -> dict[str, Any]:
         transfer: dict[str, Any] | None = SEAT.transfers.attach(store, slug, record, seat=record.seat)
         task: dict[str, Any] = {
-            "id": name,
+            **expert_lineage.placement_task(lineage),
             "title": lineage.title,
             "mission": lineage.mission,
             "generation": number,
@@ -288,8 +290,9 @@ def launch(slug: str, config: Any, store: Any, runtime: Any, name: str, now_ms: 
         store.drop_agent(slug, failed.record.name)
         if SEAT.seat_spawn.room_refused(failed.error):
             SEAT.transfers.detach(store, slug, failed.record)
-            expert_lineage.launch_waited(store, slug, name, failure_text(failed.error), now_ms)
-            return WAITS.format(lineage=name, error=failed.error)
+            why = f"workstation: {failed.error}" if getattr(lineage, "workstation", False) else str(failed.error)
+            expert_lineage.launch_waited(store, slug, name, failure_text(why), now_ms)
+            return WAITS.format(lineage=name, error=why)
         why = failure_text(failed.error)
         expert_lineage.launch_failed(store, slug, name, failed.record.name, why, now_ms)
         SEAT.transfers.failed(store, slug, failed.record, why)

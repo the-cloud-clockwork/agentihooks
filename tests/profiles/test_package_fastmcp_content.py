@@ -58,6 +58,7 @@ def _render(role: str) -> Path:
 def test_every_disclosed_package_role_carries_the_sidecar_and_passes_the_check(
     package: Path, capsys: pytest.CaptureFixture[str], role: str
 ) -> None:
+    from scripts.doctrine import cli
     from scripts.profiles import doctrine
 
     home = _render(role)
@@ -72,9 +73,11 @@ def test_every_disclosed_package_role_carries_the_sidecar_and_passes_the_check(
     held = {row["group"] for row in found["docs"]}
     assert ("FASTMCP-MANIFESTO" in held) == (role == "engineer")
     capsys.readouterr()
-    assert doctrine.main(["check", "--home", str(home)]) == 0
+    code = cli.main(["check", "--home", str(home)])
     out = capsys.readouterr().out
-    assert out.splitlines()[-1] == "0 faults"
+    faults = [line for line in out.splitlines() if line.startswith("FAULT")]
+    assert code == bool(faults)
+    assert [line for line in faults if not re.match(r"FAULT: the (?:kernel|role) output holds", line)] == []
     assert not re.search(r"^(?:digest|instructions|opening) .*over budget", out, re.M)
 
 

@@ -123,9 +123,19 @@ def next_step(slug: str, record: dict[str, Any]) -> str:
     if asked := record.get("asked"):
         return f"The finding is with its judge {asked['judge']}. Once the judge answered, run {retrace}, then close."
     rounds = _rounds(record)
+    links: list[str] = list(record.get("landed") or [])
+    excluded = f"The first recorded commit {links[0]} counts no fix round. " if links and _free(record) else ""
+    accounting = (
+        f"Recorded commit links: {', '.join(links) or 'none'}. {excluded}"
+        f"{rounds} of {ROUNDS} recorded fix rounds, pending verification. "
+        "Only distinct links supplied to refused done --commit calls are recorded; "
+        "repairs already on dev, including those before the first refusal, are not discovered automatically. "
+        f"Run {retrace} to verify that recorded commits are on dev and name the task. "
+        "Fix rounds alone do not clear this finding."
+    )
     if rounds < ROUNDS:
-        return f"Run fix round {rounds + 1} of {ROUNDS}."
-    return f"Both fix rounds are used. {_answer_step(slug)}"
+        return f"Run fix round {rounds + 1} of {ROUNDS}. {accounting}"
+    return f"Both fix rounds are used. {_answer_step(slug)} {accounting}"
 
 
 def _answer_step(slug: str) -> str:

@@ -714,15 +714,31 @@
  },
  "tests/swarm/test_stability_snapshot.py::test_session_caps_and_hive_liveness_match_the_snapshot": {
   "assertions": 6,
-  "calls": 1,
+  "calls": 2,
   "cases": 1,
   "texts": [
+   "3ec0582878afcacc",
    "50cbfe713c28281c",
-   "55f9197931dc5d82",
    "7bc01b3eea0c23ba",
-   "bbc064998bb4c8e5",
+   "88d8398832f4bead",
    "d056895cb4b267ea",
    "d3c76618040adf3e"
+  ],
+  "retired": [
+   {
+    "test": "tests/swarm/test_stability_snapshot.py::test_session_caps_and_hive_liveness_match_the_snapshot",
+    "text": "55f9197931dc5d82",
+    "successor": "88d8398832f4bead",
+    "reason": "The quota banner now uses the ordered week thresholds 50, 25, 10 and 5. Its old five hour table has no runtime consumers, confirmed by type proof 52399605066; front door message 60fd43bdc012 authorizes its removal. The successor checks the ordered week bands.",
+    "task": "ledger:rig-grade-swarm/tasks/pdo-t9-2"
+   },
+   {
+    "test": "tests/swarm/test_stability_snapshot.py::test_session_caps_and_hive_liveness_match_the_snapshot",
+    "text": "bbc064998bb4c8e5",
+    "successor": "3ec0582878afcacc",
+    "reason": "The historical snapshot includes the obsolete five hour table removed on front door message 60fd43bdc012. The successor checks every remaining session snapshot invariant, retaining week floor, hive ceiling and hive liveness; proof 52432980920 passed all 234 quota and snapshot cases.",
+    "task": "ledger:rig-grade-swarm/tasks/pdo-t9-2"
+   }
   ]
  },
  "tests/swarm/test_stability_snapshot.py::test_swarm_caps_are_the_desired_state_and_name_swarm_settings": {
