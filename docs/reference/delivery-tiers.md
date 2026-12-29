@@ -319,9 +319,9 @@ until it passes does not repair it.
 
 ## Checks each event runs
 
-No pull request starts these jobs. `test-count` and `collect` run on the merged tree in the merge group. The job `if` of `lint`, `lint-actions` and `semgrep` in `.github/workflows/test.yml` excludes `merge_group`, so those three skip there. A push to `dev` no longer dispatches the Tests workflow at all; the gate's dispatched run on `dev` grades all five once `admission` succeeds. `Gate — Required` checks each event's set:
+No pull request starts these jobs. The table below compares selected gates; the complete configured queue roster follows it. The job `if` of `lint`, `lint-actions` and `semgrep` in `.github/workflows/test.yml` excludes `merge_group`, so those three skip there. The gate's dispatched run on `dev` grades the admitted set once `admission` succeeds. `Gate — Required` checks each event's set, including any trusted authoritative lab verdict:
 
-- **Merge group:** `test-count` and `collect` must succeed; `lint`, `lint-actions` and `semgrep` must be skipped, like every job outside the queue set.
+- **Merge group configuration:** collection, shard completeness, coverage and the other queue requirements must pass; a delegated gate needs its trusted lab verdict. `lint`, `lint-actions` and `semgrep` skip on Actions. This describes configured routing, not a currently active dev queue.
 - **Dispatched run (the gate, or any other admitted `workflow_dispatch`):** all five must succeed; a skip fails with `Every required gate must succeed.`
 
 | Job | `merge_group` | gate run (`workflow_dispatch`) |
@@ -334,6 +334,33 @@ No pull request starts these jobs. `test-count` and `collect` run on the merged 
 | `unit` and `shard-check` (3.12) | runs | runs |
 | `sonar`, shown as `sonar hand off` on the gate run | skipped | runs, scans nothing |
 | `sonar-after-unit`, shown as `sonar` on the gate run | skipped | runs the real analysis once every unit leg has finished |
+
+### Configured queue roster and original promise
+
+On 29 December 2026, the effective `dev` branch rules returned only `deletion`, `non_fast_forward` and `required_linear_history`, with no merge queue or pull request tier. The retained `merge_group` routing is dormant configuration. The newest run returned by the Actions API for that event was [41086990544, created on 30 October](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/41086990544); it does not prove execution of today's roster. Read the current rules with `gh api repos/the-cloud-clockwork/agentihooks/rules/branches/dev` and the latest event run with `gh api 'repos/the-cloud-clockwork/agentihooks/actions/runs?event=merge_group&per_page=1'`. Do not restore a queue to obtain evidence.
+
+The original model promised only `durations`, `split`, eighteen `unit` shards, `shard-check`, `test-count` and `Gate — Required` on the queue, within fifteen minutes. Its checker required every collected test to run exactly once and skipped the queue time budget step. The table records the difference against [Tests at development revision e44cb6b06c](https://github.com/the-cloud-clockwork/agentihooks/blob/e44cb6b06c346a1c577256d0a89867f7255849b5/.github/workflows/test.yml). The workflow contract `test_each_event_runs_only_its_tier_jobs` checks the configured successful graph; it establishes neither an active queue nor failure recovery execution.
+
+| Configured job or function | Relation to original roster | History and retained protection |
+|---|---|---|
+| `durations` | Original named job, now absent | [8695777b1d](https://github.com/the-cloud-clockwork/agentihooks/commit/8695777b1d) consolidated lookup into `select`; `split` consumes and adopts the durations. Shared behavior does not establish literal job identity. |
+| `split` | Original | Retains duration adoption and shard allocation. |
+| `unit` | Original, changed shard count | The current matrix excludes legs thirteen through twenty for `merge_group`, leaving twelve rather than the promised eighteen. That difference remains unresolved. |
+| `shard-check` | Original | Retains completeness and report checks and skips the queue time budget. Reused tests have a separate current-execution-count difference retained in the original model audit. |
+| `test-count` | Original | Retains collection count grading, with trusted lab grading where authority delegates it. |
+| `gate-required`, displayed as `Queue gate summary` | Original aggregator, renamed display | [77f063534c](https://github.com/the-cloud-clockwork/agentihooks/commit/77f063534c) introduced the aggregator; the current queue summary validates required results, expected skips and recovery combinations. |
+| `queue-order` | Added | [5410fb0400](https://github.com/the-cloud-clockwork/agentihooks/commit/5410fb0400) added predecessor shard allocation admission. |
+| `lab-authority` | Added | [899cb09b23](https://github.com/the-cloud-clockwork/agentihooks/commit/899cb09b23) separated quick protected authority discovery so shards can start before verdicts arrive. |
+| `lab-verdict` | Added | [763b57ac2c](https://github.com/the-cloud-clockwork/agentihooks/commit/763b57ac2c) introduced trusted lab verdict grading; missing, untrusted or unsuccessful required verdicts cannot substitute for successful Actions gates. |
+| `select` | Added | [94a82ec635](https://github.com/the-cloud-clockwork/agentihooks/commit/94a82ec635) introduced selection while retaining full queue scope. Current selection records tested-tree and duration provenance and authenticates reused evidence. |
+| `collect` | Added | [5e6e3bbbff](https://github.com/the-cloud-clockwork/agentihooks/commit/5e6e3bbbff) separated early collection and planning from test-count grading; current reports include canonical collection, reuse, deselection and head counts. |
+| `coverage-ratchet` | Added to queue; originally promotion only | [fcb4353ee4](https://github.com/the-cloud-clockwork/agentihooks/commit/fcb4353ee4) added queue grading. It preserves base executed lines and produces measured coverage reports. |
+| `unit-lost` | Added, conditional | [41e330bc1c](https://github.com/the-cloud-clockwork/agentihooks/commit/41e330bc1c) added lost-shard classification after failed or cancelled queue units, using jobs from the current attempt. |
+| `unit-rerun` | Added, conditional | The same [41e330bc1c](https://github.com/the-cloud-clockwork/agentihooks/commit/41e330bc1c) added recovery legs selected by `unit-lost`; `shard-check` waits for the recovery outcome. |
+| `queue-fail-fast`, displayed as `Gate — Required` | Added | [40fa12a591](https://github.com/the-cloud-clockwork/agentihooks/commit/40fa12a591) added early rejection and cancellation. The current verifier includes trusted lab verdicts and shard completeness. |
+| `test-summary` | Added reporting | [57fa1b25d1](https://github.com/the-cloud-clockwork/agentihooks/commit/57fa1b25d1) moved reporting outside the required gate. |
+
+These additions protect ordering, authority, selection, collection, coverage and recovery; this inventory authorizes no removal. The exact verified later operator words, dated 22 December 2026, are **“everything should go to dev as soon as possible with minimum checks”**. They replace mandatory checks before landing on `dev`; they do not specify a replacement queue roster. The [original model audit](https://github.com/the-cloud-clockwork/agentihooks/issues/17700#issuecomment-8195823290) retains the unresolved roster promise. [The documentation correction](https://github.com/the-cloud-clockwork/agentihooks/issues/17787) delivers this inventory only. Reconciliation remains open until the original promise is fulfilled with applicable evidence or replaced by an exact verified quotation. Any workflow change first requires the recorded design disposition and must retain necessary protection; runners, execution and CI write locations remain unchanged.
 
 The size and complexity limits `lint` holds on the gate run are graded again on the merge group's combined tree by the unit test `test_the_checked_out_tree_holds_the_size_limits` in `tests/test_size_limits.py`. It measures the checked out tree with `scripts.size_limits` against that tree's own `tests/SIZE_ALLOWLIST.json` and fails on a unit over a limit without an allowance, a unit grown past its allowance, or an allowlist that differs from the measurement. Two pull requests can each keep a file under the cap and still merge it over: on 20 November pull request 12249 passed `lint` with `tests/ci_lab/test_scheduler.py` at 2943 lines, the merge group combined it with eight later merges into 3077 lines, and every branch cut from `dev` then failed its prepush size step. The test starts `git` and `ruff`, so its dependency record escapes, and the queue planner reruns it whenever a `tests/`, `hooks/`, `scripts/` or `.github/workflows/` path or a global input changed ([Slice 5 as delivered](ci-result-cache.md#slice-5-as-delivered)).
 
