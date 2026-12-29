@@ -88,6 +88,8 @@ def test_a_systemd_self_restart_gets_the_full_session_start_allowance(
     ("entered", "record_start", "starting"),
     [
         ("19997000000", "2026-01-01T00:00:00+0000", True),
+        ("19997000000", "2026-12-29T10:01:00+0000", True),
+        ("20060000000", "2026-12-29T10:00:00+0000", True),
         ("0", "2026-12-29T10:00:00+0000", True),
         ("", "2026-12-29T10:00:00+0000", True),
         ("unavailable", "2026-12-29T10:00:00+0000", True),

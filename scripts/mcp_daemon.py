@@ -626,7 +626,9 @@ def _start_age(backend: str) -> float | None:
     except ValueError:
         return age
     recorded_age = (datetime.now(UTC) - started).total_seconds()
-    return min(age, recorded_age) if age is not None else recorded_age
+    if age is None or age < 0:
+        return recorded_age
+    return min(age, recorded_age) if recorded_age >= 0 else age
 
 
 def _await_living(backend: str, transport: str, deadline: float) -> DaemonState | None:
