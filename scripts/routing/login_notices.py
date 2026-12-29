@@ -391,8 +391,6 @@ def check() -> None:
 
 
 def line(store: RedisStore, since: float | None, now: float) -> str:
-    """The one line of the progress mail on the logins: how many are good, were signed in again by themselves after
-    ``since`` and are stopped, with the command for each stopped one. It never stays out, so a gap shows."""
     rows = _rows(AtomicStateStore(store.redis, BUCKET), now)
     if not rows:
         return UNREPORTED
@@ -403,4 +401,7 @@ def line(store: RedisStore, since: float | None, now: float) -> str:
         renewed=sum(row["alone"] > (since or 0.0) for row in rows),
         stopped=len(stopped),
     )
-    return said + (ENDED.format(ended=ended) if ended else "") + "".join(map(_signs_in, stopped))
+    slots = ", ".join(
+        f"slot {row['slot']} {'good' if not row['stopped'] and _works(row, now) else 'off'}" for row in rows
+    )
+    return said + (ENDED.format(ended=ended) if ended else "") + f". {slots}."
