@@ -21,7 +21,9 @@ def test_session_start_waits_for_the_daemon_kick() -> None:
 
 @pytest.mark.feature("mcp-http-daemon-lifecycle")
 @pytest.mark.parametrize("startup", ["normal", "slow", "nothing", "dies"])
-def test_the_session_kick_starts_a_stopped_daemon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, startup: str) -> None:
+def test_the_session_kick_starts_a_stopped_daemon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, startup: str
+) -> None:
     import socket
     import sys
 
