@@ -81,8 +81,12 @@ def _table_calls(tree: ast.AST) -> Iterator[tuple[str, ast.Call]]:
                 continue
             registration = node if _tool_call(node) else node.func
             if isinstance(registration, ast.Call):
-                if any(isinstance(arg, ast.Name) and arg.id == loop.target.id for arg in node.args):
-                    yield loop.target.id, registration
+                for argument in node.args:
+                    resolved = _resolve(argument, _assignments(loop))
+                    if isinstance(resolved, ast.IfExp):
+                        resolved = resolved.orelse
+                    if isinstance(resolved, ast.Name) and resolved.id == loop.target.id:
+                        yield loop.target.id, registration
 
 
 def _reads_item(reads: ast.expr | None, variable: str, item: ast.Name, values: dict[str, ast.expr]) -> bool:

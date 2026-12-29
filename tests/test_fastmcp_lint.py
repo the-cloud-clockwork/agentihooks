@@ -82,6 +82,8 @@ def test_reader_annotations_resolve_named_constants() -> None:
             assert fastmcp_lint.source_faults("plant.py", table) == []
             assert fastmcp_lint.source_faults("plant.py", table.replace(readers, "()"))
             assert fastmcp_lint.source_faults("plant.py", table.replace("function in READERS", "other in READERS"))
+            aliased = table.replace("    mcp.tool(function,", "    registered = wrap(function) if function is writer else function\n    mcp.tool(registered,")
+            assert fastmcp_lint.source_faults("plant.py", aliased) == []
 
 
 @pytest.mark.feature("mcp-server-lint")
