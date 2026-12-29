@@ -286,16 +286,20 @@ class Admission:
             print(f"hub: {failed}: {type(exc).__name__}: {exc}", file=sys.stderr)
         self._record_expert_room(self._expert_rooms_kept)
 
-    def _expert_waiting(self) -> dict[str, list[tuple[str, str]]]:
+    def _expert_waiting(self, listed: agent_lists.Listed | None = None) -> dict[str, list[tuple[str, str]]]:
         from scripts.hive import launch, placement, registry
         from scripts.routing.slots import account_key
         from scripts.swarm import capacity, expert_launch, expert_lineage, profile_choice, seat_classes
 
         slugs = cast(list[str], self.store.slugs())
+        expert_slugs = [slug for slug in slugs if expert_lineage.running(self.store, slug)]
+        if listed is None:
+            listed = agent_lists.everywhere(expert_slugs, self.store.execution_registry.agents)
         waiting = [
             (slug, lineage)
-            for slug in slugs
-            for lineage in expert_lineage.waiting(self.store, slug, self.store.execution_registry.agents(slug))
+            for slug in expert_slugs
+            if slug in listed.rows
+            for lineage in expert_lineage.waiting(self.store, slug, listed.rows[slug])
         ]
         if not waiting:
             return {}
@@ -816,7 +820,7 @@ class Admission:
         if cap is not None and live + reserved >= cap:
             return f"{live} of {cap} agents on the hive{kept}"
         free = None if cap is None else cap - live - reserved
-        waiting = self._expert_waiting().get(hive, []) if experts else []
+        waiting = self._expert_waiting(listed).get(hive, []) if experts else []
         return self._expert_hold(hive, waiting, free, f"{live} of {cap} agents on the hive{kept}")
 
     def _expert_hold(self, hive: str, waiting: list[tuple[str, str]], free: int | None, capped: str) -> str:
