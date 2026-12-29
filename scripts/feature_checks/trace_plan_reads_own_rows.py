@@ -57,14 +57,15 @@ def traced() -> bool:
     def judged(state: dict[str, Any]) -> dict[str, Any]:
         return {"verdict": intent.PASS, "reason": state["phase_intent"]}
 
-    out, store = io.StringIO(), MagicMock()
+    out, store, verdicts = io.StringIO(), MagicMock(), MagicMock()
+    verdicts.redis.get.return_value = None
     store.config.return_value = SimpleNamespace(gates={})
     with (
         tempfile.TemporaryDirectory() as folder,
         patch.object(LedgerClient, "state", _lost),
         patch.object(cli, "_worker", return_value=SimpleNamespace(name=AGENT, task=ids[0])),
         patch.object(ledger_workspace, "folder", return_value=Path(folder)),
-        patch.object(plan_verdicts, "_store", return_value=MagicMock(**{"redis.get.return_value": None})),
+        patch.object(plan_verdicts, "_store", return_value=verdicts),
         patch.object(trace_plan, "decide", decide),
         patch.object(intent, "judged", judged),
         contextlib.redirect_stdout(out),
@@ -80,7 +81,7 @@ def traced() -> bool:
         (report["verdict"], report["kept"], report["cut"]) == (trace_plan.PASS, ["a probe"], ["a spare"])
         and report["intent"] == {"verdict": intent.PASS, "reason": "Prove it."}
         and asked[0]["task ids"] == ids
-        and filed == [trace_plan.followup_text(ids[0], "a spare")]
+        and filed == ["Cut from the plan: a spare"]
     )
 
 

@@ -12,7 +12,8 @@ FIELDS = ("id", "state", "phase", "plan_lines", "plan_slice", "plan_url", "slice
 def document(ledger: "LedgerClient", slug: str, task_id: str) -> dict[str, Any]:
     """What the trace, the plan check and the intent judge of one task read from the ledger, without the rest of it."""
     found = ledger.parts(slug, "overview", f"tasks/{task_id}")
-    own: dict[str, Any] = next(iter(found.get("tasks") or []), {})
+    held: list[dict[str, Any]] = found.get("tasks") or []
+    own = held[0] if held else {}
     keys = [f"phases/{own['phase']}"] if own.get("phase") else []
     if own.get("plan_lines") or own.get("split"):
         keys += ["plans", "artifacts"]
