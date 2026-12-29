@@ -25,7 +25,6 @@ from hooks.targets import codex_home, copilot_home, current_target
 from scripts.aicode_tokens import atomic_write
 from scripts.claude_config import claude_home
 
-TYPE = "doctrine"
 SECTION = "section"
 INDEX = Path("doctrine", "index.json")
 WHOLE_LIMIT = 2_000

@@ -505,8 +505,6 @@ def _enforcement_message(msg: dict) -> str:
 
 def format_enforcement_banner(msg: dict) -> str:
     message = _enforcement_message(msg)
-    if msg.get("type") == doctrine_triggers.TYPE:
-        return message
     tag = msg.get("tag") or ""
     enforcement_id = msg.get("id", "")
 
