@@ -331,6 +331,18 @@ def pass_errors(store: Any, slug: str) -> list[dict[str, Any]]:
     return [json.loads(row) for row in rows]
 
 
+def _store_fields(requests: store_calls.Count) -> dict[str, Any]:
+    fields: dict[str, Any] = {"store_calls": requests.calls, "store_s": requests.seconds}
+    parts = {
+        part: {"calls": calls, "seconds": seconds}
+        for part, (seconds, calls) in requests.parts.copy().items()
+        if part.startswith("exits:")
+    }
+    if parts:
+        fields["store_parts"] = parts
+    return fields
+
+
 @contextmanager
 def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
     slug = SWARM.get()
@@ -385,13 +397,7 @@ def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
             reaped_child_cpu_s=(child_end.ru_utime - child.ru_utime) + (child_end.ru_stime - child.ru_stime),
         )
         if requests.calls:
-            record.update(
-                store_calls=requests.calls,
-                store_s=requests.seconds,
-                store_parts={
-                    part: {"calls": calls, "seconds": seconds} for part, (seconds, calls) in requests.parts.items()
-                },
-            )
+            record.update(_store_fields(requests))
         emit(sys.stderr, json.dumps(record))
         tick_metrics.step_finished(slug, record)
         if outcome not in ("success", "waiting", ABANDONED) and (current := PASS.get()) is not None:
