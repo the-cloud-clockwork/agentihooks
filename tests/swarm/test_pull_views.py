@@ -989,3 +989,100 @@ def test_each_views_batch_reads_in_the_callers_context() -> None:
         READER.reset(token)
 
     assert readers == ["tick", "tick"]
+
+
+LANDED_ALONE = [f"https://github.com/o/r/commit/{n:040x}" for n in range(1, 4)]
+
+
+@pytest.mark.feature("tick-view-asks-pull-requests-only")
+def test_an_address_that_names_no_pull_request_is_never_asked_of_github(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from tests.store_double import StoreDouble
+
+    opened = "https://github.com/o/r/pull/1"
+    queries: list[str] = []
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    found = views(
+        [LANDED_ALONE[0], opened, *LANDED_ALONE[1:]], answering({opened: resource("h1")}, queries), StoreDouble()
+    )
+
+    assert len(queries) == 1
+    assert json.dumps(opened) in queries[0]
+    assert not any(json.dumps(url) in queries[0] for url in LANDED_ALONE)
+    assert found[opened] is not None
+    assert [found[url] for url in LANDED_ALONE] == [None, None, None]
+
+
+@pytest.mark.feature("tick-view-asks-pull-requests-only")
+def test_a_view_of_direct_landings_alone_asks_neither_github_nor_the_kept_views(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from tests.store_double import StoreDouble
+
+    cache = StoreDouble()
+    kept = cache.mget
+    asked: list[list[str]] = []
+    queries: list[str] = []
+
+    def counted(keys: list[str]) -> list[Any]:
+        asked.append(list(keys))
+        return kept(keys)
+
+    monkeypatch.setattr(cache, "mget", counted)
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    found = views(LANDED_ALONE, answering({}, queries), cache)
+
+    assert queries == []
+    assert asked == []
+    assert found == dict.fromkeys(LANDED_ALONE)
+
+
+@pytest.mark.feature("tick-view-asks-pull-requests-only")
+def test_the_single_read_answers_no_view_for_a_direct_landing_without_asking_github() -> None:
+    queries: list[str] = []
+
+    assert single_view(LANDED_ALONE[0], answering({}, queries)) is None
+    assert queries == []
+
+
+@pytest.mark.feature("tick-view-asks-pull-requests-only")
+def test_a_tick_view_counts_only_the_pull_requests_among_its_addresses(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import time
+
+    from scripts.inbox.store import InboxStore
+    from scripts.swarm import ledger_events, metrics_outbox, stack, timing
+    from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
+    from tests.swarm.graph_port import RunPort, read_views
+
+    opened = "https://github.com/o/r/pull/1"
+    done = [{"id": f"landed-{n}", "state": "done", "pr_url": url} for n, url in enumerate(LANDED_ALONE)]
+    doc = {
+        "tasks": [{"id": "active", "state": "pr", "pr_url": opened}, *done],
+        "_meta": {
+            "events": [
+                {"kind": "task done", "target": f"tasks/{task['id']}", "at": int(time.time() * 1000)} for task in done
+            ]
+        },
+    }
+    store = RedisStore(StoreDouble())
+    queries: list[str] = []
+    run = answering({opened: resource("h1")}, queries)
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    monkeypatch.setattr(metrics_outbox, "spool_path", lambda: tmp_path / "fresh-pod-history.sqlite")
+    monkeypatch.setattr(stack, "login_source_control", lambda: RunPort(run))
+    monkeypatch.setattr(ledger_events, "views", read_views)
+    with timing.tick("sw"):
+        token = timing.PASS.set({"pass_id": "pass-1"})
+        lookup = ledger_events.tick_view(InboxStore(store.redis), store, "sw", doc)
+        timing.PASS.reset(token)
+
+    assert len(queries) == 1
+    assert [lookup(url) for url in LANDED_ALONE] == [None, None, None]
+    assert len(queries) == 1
+    assert pull_view_lines(capsys.readouterr().err) == [
+        {"event": "swarm_pull_views", "slug": "sw", "pass_id": "pass-1", "pulls": 1, "kept_merged": 0, "read": 1},
+    ]

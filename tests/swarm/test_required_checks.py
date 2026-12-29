@@ -79,7 +79,7 @@ def test_a_single_view_pages_its_contexts_with_the_pull_request_number():
     assert "isRequired(pullRequestNumber:42)" in calls[0][4] and "isRequired(pullRequestNumber:42)" in calls[1][4]
 
 
-def test_a_url_without_a_pull_number_asks_for_number_zero():
+def test_a_url_without_a_pull_number_is_not_asked_of_github():
     calls = []
 
     def run(command, **kwargs):
@@ -87,7 +87,7 @@ def test_a_url_without_a_pull_number_asks_for_number_zero():
         return SimpleNamespace(returncode=0, stdout=json.dumps({"data": {"p0": None}}))
 
     assert views(["https://github.com/o/r/issues"], run) == {"https://github.com/o/r/issues": None}
-    assert "isRequired(pullRequestNumber:0)" in calls[0][-1]
+    assert calls == []
 
 
 def test_an_optional_failure_beside_a_skipped_gate_names_no_failed_check():

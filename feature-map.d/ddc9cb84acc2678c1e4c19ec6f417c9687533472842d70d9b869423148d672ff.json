@@ -1,0 +1,14 @@
+{
+  "id": "tick-view-asks-pull-requests-only",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-page-in-seconds",
+  "behaviour": "The pull request reads ask GitHub, and the merged views the swarm keeps, only about addresses that name a pull request. A task that landed straight on dev carries the address of its commit, which never has a view: the batched read answers no view for it without naming it in a document or in the kept views, the single read answers no view without a request, and the count line of a tick view counts the pull requests alone. A day of direct landings therefore adds no GitHub request to a tick view or to the status command, where it had added more than a hundred addresses in seven documents to each.",
+  "seam": "views and view in scripts.swarm.ledger_events, called by tick_view, fresh_reader and the status command",
+  "tests": [
+    "tests/swarm/test_pull_views.py::test_an_address_that_names_no_pull_request_is_never_asked_of_github",
+    "tests/swarm/test_pull_views.py::test_a_view_of_direct_landings_alone_asks_neither_github_nor_the_kept_views",
+    "tests/swarm/test_pull_views.py::test_the_single_read_answers_no_view_for_a_direct_landing_without_asking_github",
+    "tests/swarm/test_pull_views.py::test_a_tick_view_counts_only_the_pull_requests_among_its_addresses"
+  ],
+  "semgrep_rule": "feature-tick-view-asks-pull-requests-only"
+}
