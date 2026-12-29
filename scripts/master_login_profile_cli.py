@@ -58,11 +58,10 @@ def verify(target: Path, expected: str, selected: profiles.Profile | None) -> st
 
 def renewal_profile(number: int, account: str, environ: Mapping[str, str], attended: bool) -> profiles.Profile | None:
     try:
-        return (
-            profiles.select(number, account, environ, environ.get("AGENTIHOOKS_CHROME_PROFILE"))
-            if attended
-            else profiles.bound(number, account, environ)
-        )
+        if attended and environ.get("AGENTIHOOKS_CHROME_PROFILE"):
+            return profiles.select(number, account, environ, environ["AGENTIHOOKS_CHROME_PROFILE"])
+        found = profiles.for_account(account, {**environ, profiles.SLOT: str(number)})
+        return found[1] if found else None
     except profiles.ProfileRefused as exc:
         raise login.LoginRefused(str(exc)) from exc
 

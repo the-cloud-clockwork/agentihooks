@@ -28,14 +28,17 @@ from scripts.master_login_chain import BUDGET
 from scripts.swarm_v2.resource_sampling import stop_group
 
 WINDOWS = "/mnt/c/Windows/System32"
-NAVIGATE, CLICK = "browser_navigate", "browser_click"
-TOOLS = (NAVIGATE, "browser_snapshot", "browser_find", CLICK, "browser_tabs")
+TABS, CLICK = "browser_tabs", "browser_click"
+TOOLS = (TABS, "browser_snapshot", "browser_find", CLICK)
 AUTHORIZED, AUTHORIZE, CAPTCHA, SIGN_IN = "authorized", "authorize", "captcha", "sign_in"
 OTHER_ACCOUNT = "other_account"
 SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "page": {"type": "string", "enum": [AUTHORIZED, AUTHORIZE, CAPTCHA, SIGN_IN, OTHER_ACCOUNT, "other"]},
+        "page": {
+            "type": "string",
+            "enum": [AUTHORIZED, AUTHORIZE, CAPTCHA, SIGN_IN, OTHER_ACCOUNT, "other", "missing_tab"],
+        },
         "account": {"type": "string"},
     },
     "required": ["page", "account"],
@@ -47,7 +50,9 @@ ROLE = (
     "never resize the window. You sign in only through the button Continue with Google, with the one account named to "
     "you, and only while Google shows it as signed in."
 )
-ASK = """Open this link with browser_navigate in the one tab: {link}
+ASK = """Chrome already opened this URL in the slot\'s mapped profile: {link}
+Call browser_tabs to list tabs, then select the tab with exactly this URL. If it is absent, click nothing and report
+page missing_tab. Never navigate or open a URL yourself.
 
 Take one browser_snapshot, then do what fits the page:
 - It asks for a CAPTCHA or a proof that you are human: click nothing. page is captcha.
@@ -220,7 +225,7 @@ def _seen(stream: str) -> Seen:
 
 
 def _decide(seen: Seen, email: str) -> Outcome:
-    if NAVIGATE not in seen.worked:
+    if TABS not in seen.worked or seen.page == "missing_tab":
         return Outcome.BROWSER_NOT_REACHABLE
     if seen.page in STOPS:
         return STOPS[seen.page]

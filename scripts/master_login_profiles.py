@@ -3,6 +3,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import platform
 import shlex
 import shutil
 import subprocess
@@ -66,7 +67,11 @@ class Profile:
 
 def _locations(environ: Mapping[str, str]) -> list[tuple[Path, str]]:
     home = Path(environ.get("HOME", str(Path.home())))
-    if environ.get("WSL_DISTRO_NAME") or environ.get("WSL_INTEROP"):
+    if (
+        environ.get("WSL_DISTRO_NAME")
+        or environ.get("WSL_INTEROP")
+        or (sys.platform == "linux" and "microsoft" in platform.release().lower())
+    ):
         locations: list[tuple[Path, str]] = []
         for folder in sorted(WINDOWS_USERS.glob("*/AppData/Local/Google/Chrome/User Data")):
             candidates = (*WINDOWS_CHROME, folder.parent / "Application" / "chrome.exe")
