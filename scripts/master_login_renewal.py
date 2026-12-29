@@ -6,7 +6,6 @@ other end removes the folder, and the slot, its holders and the record stay as t
 """
 
 import fcntl
-import json
 import shlex
 import shutil
 import subprocess
@@ -237,11 +236,18 @@ def renew(number: int, environ: Mapping[str, str], sign_in: SignIn) -> str:
     with _alone(), _recorded(number, account, sign_in is by_hand), _private(number) as target:
         record = openbao_kv.read(bao, login.creds(number))[0]
         refused = _signed_in(environ, target, account, sign_in)
-        stored = login.order(cast("dict[str, object]", json.loads(record.get("grant") or "{}")))[0]
-        refused = refused or _refusal(environ, target, account, max(_ends(login.home(number)), stored))
+        stored = login.stored_grant(record)
+        local = login.slot_grant(number)
+        dead = login.stored_dead(record)
+        previous = max(
+            0 if dead else login.order(stored)[0],
+            0 if dead and login.digest(local) == login.digest(stored) else _ends(login.home(number)),
+        )
+        hand = sign_in is by_hand
+        refused = refused or _refusal(environ, target, account, 0 if hand else previous)
         if refused:
             raise login.LoginRefused(refused)
-        if not login.publish(bao, target, 0, number=number):
+        if not login.publish(bao, target, 0, number=number, replaces=stored if hand else None):
             raise login.LoginRefused(NOT_STORED)
         if unsaved := _unsaved(bao, number, target):
             raise login.LoginRefused(unsaved)

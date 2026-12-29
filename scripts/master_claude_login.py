@@ -597,7 +597,9 @@ def way(stored: Mapping[str, str], target: Path) -> str:
     local, full = _grant(target), stored_grant(stored)
     if other_account(stored, target):
         return OTHER
-    if local.get(RENEWAL) and (not full or after(local, full)):
+    if local.get(RENEWAL) and (
+        not full or after(local, full) or (stored_dead(stored) and digest(local) != digest(full))
+    ):
         return PUBLISH
     if full and _wanted(stored) != local and not _keeps(local, full):
         return TAKE
@@ -701,6 +703,11 @@ def marked(stored: Mapping[str, str]) -> bool:
     login, so every machine reads it and a new sign in, which is another login, clears it by itself."""
     found = stored.get(REFUSED)
     return bool(found) and found == digest(stored_grant(stored))
+
+
+def stored_dead(stored: Mapping[str, str]) -> bool:
+    grant = stored_grant(stored)
+    return marked(stored) or not grant.get(RENEWAL) or not grant.get("accessToken")
 
 
 def _resting(stored: Mapping[str, str], now: float) -> bool:
@@ -924,6 +931,7 @@ def publish(
     number: int | None = None,
     replace: bool = False,
     renewed: bool = False,
+    replaces: Mapping[str, object] | None = None,
 ) -> bool:
     """Write the login of folder ``target`` into the record of its slot when it is newer than the stored one,
     compared and written in one check-and-set step, and name this machine its renewer, unless it never renews. A
@@ -947,7 +955,16 @@ def publish(
 
     def change(current: dict[str, str]) -> dict[str, str]:
         other = "" if replace else other_account(current, target)
-        newer = after(grant, stored_grant(current)) if current.get("grant") else not renewed
+        full = stored_grant(current)
+        newer = (
+            (
+                after(grant, full)
+                or (stored_dead(current) and digest(grant) != digest(full))
+                or (replaces is not None and full == replaces)
+            )
+            if current.get("grant")
+            else not renewed
+        )
         known = bool(current.get("grant")) and not other_account(current, target)
         refreshed[:] = [known and order(stored_grant(current))[0] == order(grant)[0]]
         refusals[:] = [] if newer and not other else [other]

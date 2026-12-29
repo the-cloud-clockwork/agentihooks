@@ -145,3 +145,24 @@ def test_a_dead_record_of_another_account_still_requires_explicit_sign_in(slot: 
     assert not login.publish(slot.bao, slot.target, 0, number=1)
     assert login.way(slot.record, slot.target) == login.OTHER
     assert slot.record == original
+
+
+@pytest.mark.feature("new-login-replaces-a-dead-one")
+@pytest.mark.parametrize("seam, answer", [("way", login.TAKE), ("publish", False), ("renew", "unchanged")])
+def test_the_fresh_check_detects_each_broken_replacement_seam(
+    monkeypatch: pytest.MonkeyPatch, seam: str, answer: str | bool
+) -> None:
+    from scripts.feature_checks import dead_login_replaced
+
+    assert dead_login_replaced.replaced()
+    monkeypatch.setattr(renewal if seam == "renew" else login, seam, lambda *args, **kwargs: answer)
+    assert not dead_login_replaced.replaced()
+
+
+@pytest.mark.feature("new-login-replaces-a-dead-one")
+def test_a_refused_grant_cannot_publish_itself_and_clear_its_refusal(slot: Slot) -> None:
+    slot.dead("refused")
+    before = dict(slot.record)
+    assert not login.publish(slot.bao, slot.target, 0, number=1)
+    assert login.way(slot.record, slot.target) != login.PUBLISH
+    assert slot.record == before
