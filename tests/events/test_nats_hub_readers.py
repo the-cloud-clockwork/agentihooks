@@ -368,6 +368,26 @@ def test_a_hub_that_may_delete_removes_the_readers_a_refused_hub_left(signer: An
             assert received(reader) == ["ended-pending"]
 
 
+@pytest.mark.feature("hub-login-removes-own-readers")
+def test_the_live_hub_login_removes_its_own_reader_of_an_ended_swarm_and_no_other(signer: Any) -> None:
+    own = "hub-timers"
+    with closing(started(signer)) as old:
+        publish(old, "ended", "ended-read")
+        for durable in (own, DURABLE):
+            assert received(old.events.consumer(durable, TOPIC, POLICY)) == ["ended-read"]
+        with closing(signed_in(signer, deletes=False)) as hub:
+            select: Callable[..., None] = cast(Any, hub).select_swarms
+            select(lambda swarms: dict.fromkeys(swarms, "stopped") | {"running": "running"}, (own, DURABLE))
+            hub.open_swarms(20)
+            retired()
+            assert information(hub, "ended", own) is None
+            assert information(hub, "ended", DURABLE) is not None
+            raw = cast(Any, hub)
+            with pytest.raises(Exception, match="(?i)permissions violation|timeout"):
+                raw._loop.run(raw._js.delete_stream(stream_name("ended", "EVENTS")))
+            assert raw._loop.run(raw._js.stream_info(stream_name("ended", "EVENTS"))).state.messages == 1
+
+
 @pytest.mark.feature("hub-retire-refused-beside-rounds")
 def test_a_delete_in_flight_holds_no_round_and_a_swarm_reopened_meanwhile_loses_no_event(
     signer: Any, monkeypatch: pytest.MonkeyPatch

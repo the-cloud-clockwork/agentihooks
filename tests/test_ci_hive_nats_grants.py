@@ -517,6 +517,24 @@ def test_the_controller_grant_names_every_store_the_hub_opens_for_its_reactors(m
     assert opened - set(nats_grant.CONTROLLER_BUCKETS) == set()
 
 
+@pytest.mark.feature("hub-login-removes-own-readers")
+def test_the_controller_grant_deletes_exactly_the_lasting_readers_of_the_hub(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import openbao_kv
+    from scripts.events.config import BusConfig
+    from scripts.events.factory import open_bus
+    from scripts.events.subjects import consumer_name
+    from scripts.hub import master_grants, registry
+
+    monkeypatch.setenv(openbao_kv.URL_ENV, "http://openbao.invalid")
+    monkeypatch.setenv(master_grants.TOKEN_ENV, "unused")
+    readers = [consumer_name(registry.durable(one)) for one in registry.configured(open_bus(BusConfig()))]
+    assert "hub-master-grants" in readers
+    granted = [one for one in nats_grant.CONTROLLER_PUBLISH if "DELETE" in one]
+    assert sorted(granted) == sorted(
+        ["$JS.API.STREAM.MSG.DELETE.*", *(f"$JS.API.CONSUMER.DELETE.*.{reader}" for reader in readers)]
+    )
+
+
 def test_the_controller_grant_keeps_legacy_event_routing_and_swarm_discovery():
     from scripts.events.nats_legacy import legacy_target
 

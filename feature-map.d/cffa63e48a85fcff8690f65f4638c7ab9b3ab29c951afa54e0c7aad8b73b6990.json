@@ -1,0 +1,11 @@
+{
+  "id": "hub-login-removes-own-readers",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-login-removes-own-readers",
+  "behaviour": "The login of the hub may delete exactly the lasting readers its own registry names, on a swarm's event stream, so the readers of an ended swarm go away. A reader added to or taken from the registry must change that list with it. The login is refused on every other reader and on the stream itself.",
+  "seam": "scripts.hive.nats_grant.CONTROLLER_PUBLISH against scripts.hub.registry.configured; scripts.events.nats_readers.Readers under a login signed with controller_claims on a real server",
+  "tests": [
+    "tests/test_ci_hive_nats_grants.py::test_the_controller_grant_deletes_exactly_the_lasting_readers_of_the_hub",
+    "tests/events/test_nats_hub_readers.py::test_the_live_hub_login_removes_its_own_reader_of_an_ended_swarm_and_no_other"
+  ]
+}
