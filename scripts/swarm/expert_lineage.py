@@ -336,6 +336,8 @@ def every(store: Any, slug: str) -> list[Lineage]:
 
 
 def _end(store: Any, slug: str, name: str, change: Callable[[Lineage], Lineage], proof: str) -> Lineage:
+    from scripts import seat_priority
+
     key = store.key(slug, LINEAGES)
 
     def write(pipe: Any) -> Lineage:
@@ -354,4 +356,6 @@ def _end(store: Any, slug: str, name: str, change: Callable[[Lineage], Lineage],
             pipe.sadd(store.key(slug, CLOSING), name)
         return ended
 
-    return store.redis.transaction(write, key, value_from_callable=True)
+    ended = store.redis.transaction(write, key, value_from_callable=True)
+    seat_priority.forget_owner(store.redis, f"{slug}/{name}")
+    return ended

@@ -74,6 +74,14 @@ def key(resource: str) -> str:
     return f"swarm:seat-priority:waiting:{resource}"
 
 
+def owner_key(owner: str) -> str:
+    return f"swarm:seat-priority:owner:{owner}"
+
+
+def wait_keys(request: Request, resource: str) -> tuple[str, str]:
+    return key(resource), owner_key(request.identity)
+
+
 def _read(commands: Commands, resource: str) -> tuple[Wait, ...]:
     rows = cast(dict[str, str], commands.hgetall(key(resource)))
     waits: list[Wait] = []
@@ -89,13 +97,14 @@ def _remember(commands: Commands, resource: str, request: Request, reason: str) 
     previous = next((wait for wait in _read(commands, resource) if wait.request.identity == request.identity), None)
     wait = Wait(request, previous.since if previous is not None else commands.now_ms(), reason)
     commands.hset(key(resource), request.identity, json.dumps(asdict(wait)))
+    commands.hset(owner_key(request.identity), resource, request.member)
 
 
 def remember(redis: StoreClient, resource: str, request: Request, reason: str) -> None:
     def body(commands: Commands) -> None:
         _remember(commands, resource, request, reason)
 
-    step(redis, body, (key(resource),))
+    step(redis, body, wait_keys(request, resource))
 
 
 def judge(commands: Commands, request: Request, room: Room) -> Decision:
@@ -115,4 +124,35 @@ def check(redis: StoreClient, request: Request, room: Room, *, dry_run: bool = F
 
 
 def forget(redis: StoreClient, resource: str, member: str) -> None:
-    redis.hdel(key(resource), member)
+    index = owner_key(member)
+
+    def body(commands: Commands) -> None:
+        commands.hdel(key(resource), member)
+        commands.hdel(index, resource)
+        if not commands.hgetall(index):
+            commands.delete(index)
+
+    step(redis, body, (key(resource), index))
+
+
+def forget_owner(redis: StoreClient, owner: str, *, member: str = "") -> None:
+    index = owner_key(owner)
+    while True:
+        resources = cast(dict[str, str], redis.hgetall(index))
+        if not resources:
+            return
+
+        def body(commands: Commands) -> bool:
+            if commands.hgetall(index) != resources:
+                return False
+            for resource, held_by in resources.items():
+                if member and held_by != member:
+                    continue
+                commands.hdel(key(resource), owner)
+                commands.hdel(index, resource)
+            if not commands.hgetall(index):
+                commands.delete(index)
+            return True
+
+        if step(redis, body, (index, *(key(resource) for resource in resources))):
+            return

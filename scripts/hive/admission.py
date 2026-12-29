@@ -330,7 +330,7 @@ def reserve(
         commands.pexpire(name, ttl_ms)
         return [1, held]
 
-    admitted, held = step(redis, body, (name, seat_priority.key(resource)))
+    admitted, held = step(redis, body, (name, *seat_priority.wait_keys(request, resource)))
     return bool(admitted), int(held)
 
 
@@ -357,7 +357,7 @@ def reserve_successor(
         commands.pexpire(name, PENDING_MS)
         return expires, previous, own
 
-    taken = step(redis, body, (name, seat_priority.key(resource)))
+    taken = step(redis, body, (name, *seat_priority.wait_keys(request, resource)))
     return (
         Reservation(machine, request.member, taken[0], predecessor, taken[1], taken[2]) if taken is not None else None
     )

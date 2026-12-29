@@ -260,8 +260,7 @@ def finish(success: bool) -> None:
     if receipt is not None:
         store, request = receipt
         if success:
-            for named in (f"slots:{request.machine}", f"hive:{request.machine}"):
-                seat_priority.forget(store.redis, named, request.identity.identity)
+            seat_priority.forget_owner(store.redis, request.identity.identity)
         else:
             local_slots.release_successor(store, request)
     if resource is not None and not success:
