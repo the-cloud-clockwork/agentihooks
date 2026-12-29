@@ -63,7 +63,7 @@ def test_check_refuses_an_unguarded_install(checkout: Path, broken: str) -> None
         ("return refuse_docker(os.environ)", "return 0"),
         ("proof=tests-docker", "proof=tests"),
         ('"--ref",', '"--wrong-ref",'),
-        ('f"tests={\' \'.join(docker)}"', '"tests=tests/plain.py::test_plain"'),
+        ("f\"tests={' '.join(docker)}\"", '"tests=tests/plain.py::test_plain"'),
         ("if not docker:", "if True:"),
     ],
 )
