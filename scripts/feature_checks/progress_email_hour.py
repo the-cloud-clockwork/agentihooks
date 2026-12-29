@@ -11,7 +11,9 @@ def kept() -> bool:
     late alarm of a fifth that never went out names the check that should have sent it."""
     from scripts.swarm import progress_email, seat_crons
 
-    record = progress_email.Record(state={"enabled": True, "cadence_hours": 4}, history={}, lock=None, set_at=FIRST, review=None)
+    record = progress_email.Record(
+        state={"enabled": True, "cadence_hours": 4}, history={}, lock=None, set_at=FIRST, review=None
+    )
     sent: list[int] = []
     for check in range(FIRST, FIRST + 4 * CADENCE, 1800):
         if progress_email.lock(record, "probe", check + 5):
