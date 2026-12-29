@@ -66,7 +66,7 @@ def test_the_server_serves_the_doctrine_tools_from_their_category() -> None:
 
     assert CATEGORY_MODULES["doctrine"] == "hooks.mcp.doctrine"
     assert set(tools) == {"doctrine_index", "doctrine_read", "doctrine_reload"}
-    assert set(tools["doctrine_read"].parameters["properties"]) == {"id", "home"}
+    assert set(tools["doctrine_read"].parameters["properties"]) == {"id", "home", "format", "depth"}
 
 
 @pytest.mark.feature("profile-disclosure-mcp")
@@ -78,7 +78,9 @@ def test_doctrine_read_takes_an_explicit_home_under_a_network_transport(
     monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(disclosed))
 
-    assert json.loads(tools.doctrine_read("ci#2.1", str(disclosed))) == {
+    result = json.loads(tools.doctrine_read("ci#2.1", str(disclosed)))
+    assert set(result.pop("_meta")) == {"doctrine/etag", "doctrine/disclosure", "doctrine/version"}
+    assert result == {
         "success": True,
         "home": str(disclosed),
         "id": "ci#2.1",

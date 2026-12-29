@@ -60,6 +60,9 @@ doctrine is shown and protects no secret.
 
 | Address | Content |
 |---------|---------|
+| `doctrine://index` | Every document and numbered section of the home as JSON: id, title, disclosure, digest and address |
+| `doctrine://manifesto/{name}`, `doctrine://rule/{name}` | A manifesto or a rule, such as `doctrine://manifesto/ci` |
+| `doctrine://{doc}/{section}{?format,depth}` | One numbered section, such as `doctrine://ci/3.1?depth=0`. `format` is `md`, `json` or `digest`; `depth` is how many levels of subsections come along, 1 when left out |
 | `doctrine://docs/{id*}{?offset,limit,etag}` | One document, a group such as a manifesto, or a citation. `offset` and `limit` count characters. With the `etag` you hold, an unchanged document comes back empty and marked `agentihooks/not-modified` |
 | `doctrine://assets/<document id>/<asset>` | A template the document's [sidecar](../reference/progressive-disclosure.md#describing-sections-in-a-sidecar) names |
 | `skill://<name>/<file>` | Every file of every skill of the home, those the install of a Codex or Copilot home keeps in `~/.agents/skills` included; `skill://<name>/_manifest` lists them with their digests |
@@ -73,7 +76,8 @@ doctrine is shown and protects no secret.
 
 | Tool | Returns |
 |------|---------|
-| `doctrine_lookup(words, limit, home)` | `matches`: the closest documents with id and description, ranked as `agentihooks doctrine lookup` ranks them. Claude Code always loads it and `doctrine_read` |
+| `doctrine_lookup(query, limit, home)` | `matches`: the closest documents with id, title, description, disclosure, digest, address and score, ranked as `agentihooks doctrine lookup` ranks them. `words` still works as the older name of `query`. Claude Code always loads it and `doctrine_read` |
+| `doctrine_read(id, home, format, depth)` | `text`: one document in the format and depth of the addresses above. An unknown id is an error that names `doctrine_lookup` |
 | `resource_list(prefix, page)` | `resources`: addresses and descriptions, fifty to a page |
 | `resource_read(uri, offset)` | `text`: at most 40,000 characters, with `next_offset` when there is more |
 | `prompt_get(name, arguments)` | `text`: one prompt filled in; without a name, `prompts` lists them |

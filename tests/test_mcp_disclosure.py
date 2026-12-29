@@ -160,8 +160,10 @@ async def test_a_home_of_seven_hundred_resources_is_listed_in_one_answer(tmp_pat
     async with caller(_server(), home) as client:
         first = await client.list_resources_mcp()
         assert len(first.resources) == 50 and first.next_cursor
-        listed = await client.list_resources()
-    assert len({str(resource.uri) for resource in listed}) == 700
+        listed = [str(resource.uri) for resource in await client.list_resources()]
+    assert len(listed) == len(set(listed)) == 1401
+    assert sum(uri.startswith("doctrine://docs/") for uri in listed) == 700
+    assert sum(uri.startswith("doctrine://rule/") for uri in listed) == 700
 
 
 @pytest.mark.feature("mcp-disclosure-resources")
@@ -328,7 +330,9 @@ async def test_the_lookup_ranks_the_callers_documents_and_reports_progress(home:
         answer: Any = await client.call_tool("doctrine_lookup", {"words": "second", "limit": 1}, progress_handler=hear)
         nothing = await reply(client, "doctrine_lookup", words="zebra")
 
-    assert json.loads(answer.content[0].text)["matches"] == [{"id": "MANIFESTO#2", "description": "about MANIFESTO#2"}]
+    matches = json.loads(answer.content[0].text)["matches"]
+    assert [(row["id"], row["description"]) for row in matches] == [("MANIFESTO#2", "about MANIFESTO#2")]
+    assert {"title", "disclosure", "digest", "uri", "score"} <= matches[0].keys()
     assert heard == [(0, 1), (1, 1)]
     assert nothing["success"] is True and nothing["matches"] == []
     assert tools["doctrine_lookup"]["anthropic/alwaysLoad"] is True
@@ -453,7 +457,13 @@ async def test_a_changed_home_is_served_anew_with_a_notice_and_reported_once(
         assert await refresh(server) is False
         after = await reply(client, "doctrine_read", id="rule/one")
     assert "notice" not in before
-    assert listed == ["doctrine://docs/rule/one", "doctrine://docs/rule/two"]
+    assert listed == [
+        "doctrine://index",
+        "doctrine://docs/rule/one",
+        "doctrine://docs/rule/two",
+        "doctrine://rule/one",
+        "doctrine://rule/two",
+    ]
     assert after["text"] == "new text"
     assert "changed on disk at" in after["notice"]
     assert sorted(told) == ["prompts", "resources", "tools"]

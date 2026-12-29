@@ -245,14 +245,19 @@ async def test_what_a_home_serves_says_what_it_is_and_for_which_roles_it_was_wri
         templates = [_tags_of(found) for found in await client.list_resource_templates()]
         read = await _works(client.read_resource("doctrine://docs/MANIFESTO%231"))
     assert served == {
+        "doctrine://index": {"doctrine"},
         "doctrine://docs/MANIFESTO%231": {"doctrine", *named},
+        "doctrine://manifesto/manifesto": {"doctrine", *named},
+        "doctrine://manifesto/1": {"doctrine", *named},
         "doctrine://docs/rule/one": {"doctrine"},
+        "doctrine://rule/one": {"doctrine"},
         "doctrine://docs/skill/handoff": {"doctrine"},
+        "doctrine://skill/handoff": {"doctrine"},
         "doctrine://assets/skill/handoff/templates/handoff.md": {"template"},
         "skill://handoff/SKILL.md": {"skill"},
         "skill://handoff/_manifest": {"skill"},
     }
-    assert templates == [{"doctrine"}] and read
+    assert templates == [{"doctrine"}] * 2 and read
 
 
 @pytest.mark.feature("mcp-lane-visibility")

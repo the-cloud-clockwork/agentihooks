@@ -43,7 +43,7 @@ def _text(key: str, section: Section, doctrine: Doctrine) -> str:
     return slicer.slice(document.path.read_text(), section.heading or key.removeprefix(f"{owner}."), 0)
 
 
-def search(doctrine: Doctrine, query: str, roles: Collection[str], limit: int) -> list[tuple[str, str]]:
+def scored(doctrine: Doctrine, query: str, roles: Collection[str], limit: int) -> list[tuple[str, str, float]]:
     if limit <= 0 or not tokenize(query):
         return []
     selected = set(roles)
@@ -57,4 +57,8 @@ def search(doctrine: Doctrine, query: str, roles: Collection[str], limit: int) -
     }
     texts.update({key: entry.text for key, entry in doctrine.kernel.items()})
     titles = {key: section.title or key for key, section in visible.items()}
-    return [(key, titles.get(key, key)) for key, _ in rank(texts, query)[:limit]]
+    return [(key, titles.get(key, key), score) for key, score in rank(texts, query)[:limit]]
+
+
+def search(doctrine: Doctrine, query: str, roles: Collection[str], limit: int) -> list[tuple[str, str]]:
+    return [(key, title) for key, title, _ in scored(doctrine, query, roles, limit)]

@@ -19,7 +19,7 @@ from hooks.doctrine.layers import Layer
 from hooks.doctrine.loader import load
 from hooks.doctrine.schema import Doctrine, Section
 from hooks.doctrine.search import rank as rank_doctrine
-from hooks.doctrine.search import search as search_doctrine
+from hooks.doctrine.search import scored as scored_doctrine
 from scripts.profiles import binding, doctrine, sidecar
 from scripts.profiles.sidecar import DoctrineError
 
@@ -262,8 +262,8 @@ def rank(texts: Mapping[str, str], query: str) -> list[tuple[str, float]]:
     return rank_doctrine(texts, query)
 
 
-def search(home: Path, query: str, limit: int) -> list[tuple[str, str]]:
-    """The id and description of each document closest to the words, best first and at least one place wide."""
+def scored(home: Path, query: str, limit: int) -> list[tuple[str, str, float]]:
+    """The id, description and score of each document closest to the words, best first and at least one place wide."""
     found = doctrine.record(home)
     described = {row["id"]: row["description"] for row in _rows(found)}
     digests = {key: str(row["digest"]) for key, row in _sections(found).items()}
@@ -279,8 +279,12 @@ def search(home: Path, query: str, limit: int) -> list[tuple[str, str]]:
         )
         for key, text in doctrine.texts(home).items()
     }
-    ranked = search_doctrine(Doctrine(sections=sections), query, (), max(limit, 1))
-    return [(key, described[key] or key) for key, _ in ranked]
+    ranked = scored_doctrine(Doctrine(sections=sections), query, (), max(limit, 1))
+    return [(key, described[key] or key, score) for key, _, score in ranked]
+
+
+def search(home: Path, query: str, limit: int) -> list[tuple[str, str]]:
+    return [(key, description) for key, description, _ in scored(home, query, limit)]
 
 
 def lookup(home: Path, query: str, limit: int) -> int:

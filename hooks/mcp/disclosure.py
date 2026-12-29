@@ -34,27 +34,28 @@ def _served(reply: dict[str, Any]) -> str:
 
 def _matches(words: str, limit: int) -> Callable[[Path], dict[str, Any]]:
     def matches(root: Path) -> dict[str, Any]:
-        from scripts.profiles import doctrine_check
+        from hooks.mcp._library import LIBRARY
+        from scripts.mcp_serving.doctrine import lookup
 
-        found = doctrine_check.search(root, words, limit)
-        return {"matches": [{"id": key, "description": description} for key, description in found]}
+        return {"matches": lookup(LIBRARY.home(root), words, limit)}
 
     return matches
 
 
-async def doctrine_lookup(words: str, limit: int = 5, home: str = "") -> str:
+async def doctrine_lookup(query: str = "", limit: int = 5, home: str = "", words: str = "") -> str:
     """Find the documents of a profile home closest to some words; read one with doctrine_read.
 
     Args:
-        words: what to look for, such as "land on dev" or "secret in a file".
+        query: what to look for, such as "land on dev" or "secret in a file".
         limit: the most documents to name.
         home: the rendered profile home; empty means the calling session's home.
+        words: the older name of query.
     """
     from fastmcp.server.dependencies import get_context
 
     context = get_context()
     await context.report_progress(0, 1, "ranking the documents")
-    reply = await asyncio.to_thread(answer, home, _matches(words, limit))
+    reply = await asyncio.to_thread(answer, home, _matches(query or words, limit))
     await context.report_progress(1, 1, "ranked")
     return json.dumps(reply, ensure_ascii=False)
 
