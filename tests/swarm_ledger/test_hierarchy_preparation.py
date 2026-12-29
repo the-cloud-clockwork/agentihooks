@@ -60,4 +60,3 @@ def test_an_intervening_writer_survives_when_its_relation_is_reversed(
     document = prepared_repo.get_document(SLUG)
     assert next(task for task in document["tasks"] if task["id"] == "t1")["title"] == "Another writer"
     assert rows(prepared_repo) == hierarchy.project(document)
-
