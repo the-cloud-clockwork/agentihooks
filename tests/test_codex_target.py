@@ -1435,7 +1435,7 @@ class TestHooksUtilsTransport:
     def test_the_caller_headers_reach_codex_as_variables_it_reads_itself(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from scripts.targets.codex_target import codex_mcp_entry
 
-        entry, reason = codex_mcp_entry("agentihooks", self._entry(monkeypatch, AGENTIHOOKS_MCP_TRANSPORT="http"))
+        entry, reason = codex_mcp_entry("agentihooks", self._entry(monkeypatch, AGENTIHOOKS_MCP_TRANSPORT="stdio"))
         assert reason == ""
         assert entry is not None
         assert entry["url"] == "http://localhost:8642/mcp"
