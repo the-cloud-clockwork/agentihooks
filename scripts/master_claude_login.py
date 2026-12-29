@@ -1032,14 +1032,18 @@ def _tended(target: Path, environ: Mapping[str, str]) -> bool:
     return _grant(target) != before
 
 
-def checked(target: Path, environ: Mapping[str, str], found: str) -> bool:
-    if _usable(target, environ, found):
-        return True
+def healed(target: Path, environ: Mapping[str, str], found: str) -> bool:
+    """Whether the login of slot folder ``target``, which just failed its check, passes it after one keeper pass
+    over its slot or a recovery of the stored login."""
     tended = _tended(target, environ)
     with _locked(target.parent) as folder:
         if not tended and len(holders(folder)) < 2 and not recover(target, environ):
             return False
     return _usable(target, environ, found)
+
+
+def checked(target: Path, environ: Mapping[str, str], found: str) -> bool:
+    return _usable(target, environ, found) or healed(target, environ, found)
 
 
 def stored(bao: openbao_kv.OpenBao | None, number: int | None = None) -> dict[str, str]:
