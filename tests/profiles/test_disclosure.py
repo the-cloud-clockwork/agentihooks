@@ -117,6 +117,28 @@ def test_large_start_index_keeps_every_id_and_full_descriptions_remain_queryable
     assert all(f"{doc_id} — {description} — read: agentihooks doctrine read {doc_id}" in detailed for doc_id, _ in rows)
 
 
+WHEN_TO_READ = (
+    "A line below only names a document; the rule stands in the document. A question on what a rule holds, "
+    "what to do or whether something is allowed, and a request to just do it, is answered only after the "
+    "document that covers it was read: reading it is part of the answer."
+)
+
+
+@pytest.mark.feature("doctrine-index-says-when-to-read")
+def test_the_index_says_when_a_document_is_read_between_the_read_line_and_the_first_document(
+    disclosed: Path, tmp_path: Path
+) -> None:
+    from scripts.profiles import doctrine
+
+    rows = [("rule/one", "One rule")]
+    for text in (doctrine.index_text(rows, tmp_path), doctrine.index_text(rows, tmp_path, commands=True)):
+        assert text.count(WHEN_TO_READ) == 1
+        assert text.index("Read: `agentihooks doctrine read") < text.index(WHEN_TO_READ) < text.index("- rule/one")
+    persona = (disclosed / "CLAUDE.md").read_text()
+    assert WHEN_TO_READ in persona[persona.index("# Doctrine on demand") :]
+    assert WHEN_TO_READ in doctrine.index(disclosed)
+
+
 @pytest.mark.feature("profile-disclosure-start-persona")
 def test_every_on_demand_doc_reads_back_byte_equal_to_its_source(
     disclosed: Path, doctrine_world: dict[str, Path]

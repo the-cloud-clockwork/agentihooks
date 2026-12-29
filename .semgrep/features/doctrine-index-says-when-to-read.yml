@@ -1,0 +1,22 @@
+rules:
+  - id: feature-doctrine-index-says-when-to-read
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The index of documents on demand says when a document is read: a question on what a rule holds, what to
+      do or whether something is allowed, and a request to just do it, is answered only after the document
+      that covers it was read. Keep that wording in READ_FIRST. Without it the lighter start read the right
+      document in 83.3 percent of 180 golden answers against 98.3 before, and in 36 of 69 answers to a
+      question on what to do or what is allowed, measured on Langfuse on 2026-12-29.
+    patterns:
+      - pattern-either:
+          - pattern: READ_FIRST = $TEXT
+          - pattern: "READ_FIRST: $TYPE = $TEXT"
+      - metavariable-regex:
+          metavariable: $TEXT
+          regex: (?s)^(?!.*answered only after the document that covers it was read).*$
+          constant-propagation: true
+    paths:
+      include:
+        - /scripts/profiles/doctrine.py
+        - doctrine-index-says-when-to-read.test.py
