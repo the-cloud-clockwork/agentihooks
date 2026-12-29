@@ -136,7 +136,7 @@ class InboxWake:
             for slug in slugs:
                 if not guard():
                     return
-                for action in wake.clear_alerts(inbox, slug, self.ledger):
+                for action in wake.clear_alerts(inbox, slug, self.ledger, guard=guard, limit=PASS_ITEMS):
                     print(f"hub: inbox wake swarm={slug}: {action}", file=sys.stderr)
 
     def _end_names(self, inbox: InboxStore, now: int, guard: Callable[[], bool]) -> bool:

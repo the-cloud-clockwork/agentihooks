@@ -7,6 +7,8 @@ the item's history, so the count survives restarts.
 
 import re
 import uuid
+from bisect import bisect_right
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -591,9 +593,23 @@ def _renew_alert(inbox: InboxStore, slug: str, ledger: Any, key: str, mail: list
     return True
 
 
-def clear_alerts(inbox: InboxStore, slug: str, ledger: Any) -> list[str]:
+def _alert_ids(inbox: InboxStore, slug: str, limit: int | None) -> list[str]:
+    items = sorted(inbox.redis.smembers(inbox.key(ALERTED, slug)))
+    if limit is None:
+        return items
+    offset = bisect_right(items, inbox.redis.get(inbox.key("alert-cursor", slug)) or "")
+    return (items[offset:] + items[:offset])[:limit]
+
+
+def clear_alerts(
+    inbox: InboxStore, slug: str, ledger: Any, guard: Callable[[], bool] = lambda: True, limit: int | None = None
+) -> list[str]:
     key, actions = inbox.key(ALERTED, slug), []
-    for item_id in sorted(inbox.redis.smembers(key)):
+    for item_id in _alert_ids(inbox, slug, limit):
+        if not guard():
+            break
+        if limit is not None:
+            inbox.redis.set(inbox.key("alert-cursor", slug), item_id)
         try:
             if item_id.startswith(ledger_alerts.UNREAD_ADDRESS):
                 mail = _alert_mail(inbox, item_id.removeprefix(ledger_alerts.UNREAD_ADDRESS))

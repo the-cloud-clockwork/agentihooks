@@ -175,3 +175,35 @@ def test_fresh_check_keeps_engineer_case_and_detects_missing_slave_cleanup(monke
     assert unread_notice_once.once() is True
     monkeypatch.setattr(InboxWake, "flush", lambda self: None)
     assert unread_notice_once.once() is False
+
+
+@pytest.mark.feature("inbox-unread-alert-lifecycle-and-route")
+def test_hub_alert_cleanup_stops_writing_when_its_guard_expires(rig: SimpleNamespace) -> None:
+    items = [rig.inbox.send("operator", "eng-1@sw", "answer this") for _ in range(2)]
+    for item in items:
+        rig.inbox.redis.sadd(rig.inbox.key(wake.ALERTED, "sw"), item.id)
+        rig.inbox.settle(item.id, "sw-eng-1", "done", "answered")
+    rig.hub.flush(guard=lambda: len(rig.ledger.cleared) < 1)
+    assert len(rig.ledger.cleared) == 1
+    assert len(rig.inbox.redis.smembers(rig.inbox.key(wake.ALERTED, "sw"))) == 1
+    rig.hub.flush()
+    assert len(rig.ledger.cleared) == 2
+
+
+@pytest.mark.feature("inbox-unread-alert-lifecycle-and-route")
+def test_hub_alert_cleanup_is_bounded_and_moves_past_open_messages(rig: SimpleNamespace) -> None:
+    items = [rig.inbox.send("operator", "eng-1@sw", "answer this") for _ in range(40)]
+    for item in items:
+        rig.inbox.redis.sadd(rig.inbox.key(wake.ALERTED, "sw"), item.id)
+    last = max(items, key=lambda item: item.id)
+    rig.inbox.settle(last.id, "sw-eng-1", "done", "answered")
+    rig.hub.flush()
+    assert rig.ledger.cleared == []
+    rig.hub.flush()
+    assert [item_id for _, item_id, _ in rig.ledger.cleared] == [last.id]
+    for item in items:
+        rig.inbox.settle(item.id, "sw-eng-1", "done", "answered")
+    rig.hub.flush()
+    assert len(rig.ledger.cleared) == 33
+    rig.hub.flush()
+    assert len(rig.ledger.cleared) == 40
