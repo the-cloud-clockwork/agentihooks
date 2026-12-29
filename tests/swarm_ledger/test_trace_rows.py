@@ -116,7 +116,7 @@ def test_the_trace_gives_its_verdict_cuts_and_follow_ups_while_the_whole_read_fa
 
 
 @pytest.mark.feature("trace-plan-reads-own-rows")
-@pytest.mark.parametrize("task_id", [*TASKS, "missing"])
+@pytest.mark.parametrize("task_id", [*TASKS, "missing", ""])
 def test_the_narrow_rows_give_the_trace_and_the_plan_check_what_the_whole_ledger_gives(
     whole: dict[str, Any], monkeypatch: pytest.MonkeyPatch, task_id: str
 ) -> None:
@@ -128,6 +128,7 @@ def test_the_narrow_rows_give_the_trace_and_the_plan_check_what_the_whole_ledger
     assert traced(narrow, task_id) == traced(whole, task_id)
     own, held = (next((row for row in doc["tasks"] if row["id"] == task_id), None) for doc in (narrow, whole))
     assert own == held
+    assert [row["id"] for row in narrow["tasks"] if "description" in row] == ([task_id] if held else [])
     if own is not None and held is not None:
         assert intent.plan_state(narrow, own, KEPT) == intent.plan_state(whole, held, KEPT)
 

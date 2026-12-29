@@ -1,6 +1,7 @@
 """The swarm's view of a swarm ledger: read tasks, write task fields, comments and chat through the ledger API route
 code over the shared database."""
 
+import os
 import sys
 import urllib.error
 import uuid
@@ -684,8 +685,6 @@ class LedgerClient:
 def _stored(slug: str, read: Callable[[Any, Path], dict[str, Any] | None]) -> dict[str, Any]:
     """What ``read`` finds in the ledger database; no answer or no such ledger raises, so neither is ever taken for an
     empty ledger."""
-    import os
-
     from scripts.swarm_ledger import storage
     from scripts.swarm_ledger.repository.folder import ledger_folder
 
