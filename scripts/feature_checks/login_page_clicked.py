@@ -55,6 +55,7 @@ def clicked() -> bool:
     click after Google are not, and no try left its link in an argument or its page snapshots on disk."""
     from hooks.context import profile_chain
     from scripts import master_login_browser
+    from scripts import master_login_profiles as profiles
     from scripts.headless import claude
 
     with TemporaryDirectory() as folder:
@@ -66,7 +67,8 @@ def clicked() -> bool:
             (pages / name).write_text(text)
         servers = {"mcpServers": {SERVER: {"command": "probe", "args": ["--extension"]}}}
         (profile / ".claude" / ".mcp.json").write_text(json.dumps(servers))
-        (profile / "login-browsers.json").write_text(json.dumps({EMAIL: SERVER}))
+        selected = profiles.Profile(EMAIL, "Default", "Probe", home, "probe")
+        binding = {"1": {"server_profile": str(profile), "server": SERVER}}
         session = home / "claude"
         session.write_text(SESSION.format(python=sys.executable, log=str(log)))
         session.chmod(0o700)
@@ -76,6 +78,9 @@ def clicked() -> bool:
             ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(pages))) as server,
             patch.object(claude, "route", return_value=environ),
             patch.object(profile_chain, "read_state", return_value={"bundle": {"path": folder}}),
+            patch.object(profiles, "for_account", return_value=(1, selected)),
+            patch.object(profiles, "rows", return_value=binding),
+            patch.object(profiles, "open_url"),
         ):
             threading.Thread(target=server.serve_forever, daemon=True).start()
             link = f"http://127.0.0.1:{server.server_port}/{{}}?state=probe"

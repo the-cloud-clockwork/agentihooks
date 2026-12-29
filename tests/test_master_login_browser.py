@@ -183,11 +183,16 @@ Imitate = Callable[..., Page]
 
 @pytest.fixture
 def environ(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    from scripts import master_login_profiles as profiles
+
     folder = tmp_path / "bin"
     folder.mkdir()
     stand_in = folder / "claude"
     stand_in.write_text(STAND_IN.format(python=sys.executable, log=str(tmp_path / "session.json")))
     stand_in.chmod(0o755)
+    chrome = folder / "google-chrome"
+    chrome.write_text("#!/bin/sh\nexit 0\n")
+    chrome.chmod(0o755)
     path = f"{folder}{os.pathsep}{os.environ['PATH']}"
     monkeypatch.setenv("PATH", path)
     monkeypatch.setattr(
@@ -198,12 +203,24 @@ def environ(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     registered.mkdir(parents=True)
     entry = {"command": "npx", "args": ["--extension"], "env": {"EXTENSION_TOKEN": f"${{{TOKEN}}}"}}
     (registered / ".mcp.json").write_text(json.dumps({"mcpServers": {SERVER: entry, "another": entry}}))
-    (root / "profiles" / "one" / "login-browsers.json").write_text(
-        json.dumps({EMAIL: SERVER, "lost@example.com": "nowhere"})
-    )
+    table = registered.parent / "login-browsers.json"
+    table.write_text(json.dumps({EMAIL: SERVER, "lost@example.com": "nowhere"}))
     monkeypatch.setattr(profile_chain, "read_state", lambda: {"bundle": {"path": str(root)}})
     monkeypatch.setattr(browser, "WINDOWS", str(tmp_path / "no-windows"))
-    return {"PATH": path, TOKEN: "value-of-the-token"}
+    data = tmp_path / "chrome"
+    for directory in ("Default", "Profile 1"):
+        (data / directory).mkdir(parents=True)
+    cache = {
+        "Default": {"user_name": EMAIL, "name": "Account"},
+        "Profile 1": {"user_name": "lost@example.com", "name": "Lost"},
+    }
+    (data / "Local State").write_text(json.dumps({"profile": {"info_cache": cache}}))
+    monkeypatch.setattr(profiles, "_locations", lambda given: [(data, str(chrome))])
+    environ = {"PATH": path, TOKEN: "value-of-the-token"}
+    for number, selected in enumerate(profiles.discover(environ), 1):
+        profiles.completed(number, selected, selected.email, environ)
+    table.unlink()
+    return environ
 
 
 @pytest.fixture
