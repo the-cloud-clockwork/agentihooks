@@ -85,17 +85,23 @@ def reconcile(bindings: BindingStore, now_ms: int) -> None:
 
 def contend_claim(bindings: BindingStore, monkeypatch: pytest.MonkeyPatch, record: TransportRecord) -> list[int]:
     endpoints = bindings.store.key(SLUG, ENDPOINTS)
-    pipeline = type(bindings.redis.pipeline())
-    checked = pipeline.hget
+    make_pipeline = bindings.redis.pipeline
     attempts: list[int] = []
 
-    def changed_meanwhile(pipe: Any, name: str, key: str) -> Any:
-        if name == endpoints and key == record.endpoint_ref:
-            attempts.append(len(attempts) + 1)
-            bindings.redis.hset(endpoints, "other-endpoint", f"other-{attempts[-1]}")
-        return checked(pipe, name, key)
+    def pipeline(*args: Any, **kwargs: Any) -> Any:
+        pipe = make_pipeline(*args, **kwargs)
+        checked = pipe.hget
 
-    monkeypatch.setattr(pipeline, "hget", changed_meanwhile)
+        def changed_meanwhile(name: str, key: str) -> Any:
+            if name == endpoints and key == record.endpoint_ref:
+                attempts.append(len(attempts) + 1)
+                bindings.redis.hset(endpoints, "other-endpoint", f"other-{attempts[-1]}")
+            return checked(name, key)
+
+        monkeypatch.setattr(pipe, "hget", changed_meanwhile, raising=False)
+        return pipe
+
+    monkeypatch.setattr(bindings.redis, "pipeline", pipeline)
     return attempts
 
 
@@ -137,6 +143,71 @@ def test_a_busy_ended_row_waits_while_the_sweep_removes_the_others(
     assert bindings.redis.hget(endpoints, ready.endpoint_ref) is None
     assert bindings.redis.hget(publishing, ready.seat) is None
     assert bindings.sweep_ended(SLUG, 7) == 1
+    assert kept(bindings) == set()
+    assert bindings.redis.hget(endpoints, busy.endpoint_ref) is None
+    assert bindings.redis.hget(publishing, busy.seat) is None
+
+
+@pytest.mark.feature("codex-ended-rows-removed")
+def test_a_busy_managed_retirement_waits_while_other_agents_retire(
+    bindings: BindingStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.inbox.receipts import MOVE_ATTEMPTS
+    from scripts.swarm import reaper, runtime
+    from scripts.swarm.store import APP_SERVER_TRANSPORT
+
+    agents = [
+        bindings.store.start_execution(
+            SLUG,
+            AgentRecord(
+                bindings.store.next_name(SLUG, "eng"),
+                "eng",
+                "task",
+                harness="codex",
+                seat=f"eng-{index}@{SLUG}",
+                transport=APP_SERVER_TRANSPORT,
+            ),
+        )
+        for index in (1, 2)
+    ]
+    busy, ready = [
+        row(
+            agent.execution_id,
+            CONNECTED,
+            agent.name,
+            seat=agent.seat,
+            execution_generation=agent.generation,
+            server_pid=123 + index,
+            server_start_identity=456 + index,
+            active_turn_id="turn",
+        )
+        for index, agent in enumerate(agents)
+    ]
+    add(bindings, busy, ready)
+    endpoints, publishing = (bindings.store.key(SLUG, part) for part in (ENDPOINTS, PUBLISHING))
+    bindings.redis.hset(
+        endpoints, mapping={busy.endpoint_ref: busy.execution_id, ready.endpoint_ref: ready.execution_id}
+    )
+    bindings.redis.hset(publishing, mapping={busy.seat: busy.execution_id, ready.seat: ready.execution_id})
+    monkeypatch.setattr(runtime, "connect", lambda: bindings.store)
+    monkeypatch.setattr("scripts.herdr_panes.load", lambda environ: [])
+    runner = runtime.HerdrRuntime(herdr=Mock(return_value={"panes": []}), end=Mock(return_value=reaper.Outcome((123,))))
+    with monkeypatch.context() as patched:
+        attempts = contend_claim(bindings, patched, busy)
+        assert runner.retire(agents[0]) is False
+        assert len(attempts) == MOVE_ATTEMPTS
+        assert "the inbox changed meanwhile" in runner.refusal(agents[0])["refusal"]
+        ended = bindings.get(SLUG, busy.execution_id)
+        assert ended is not None and ended.state == EXITED and ended.active_turn_id == ""
+        assert bindings.redis.hget(endpoints, busy.endpoint_ref) == busy.execution_id
+        assert bindings.redis.hget(publishing, busy.seat) == busy.execution_id
+        assert runner.retire(agents[1]) is True
+        assert bindings.store.drop_agent(SLUG, agents[1].name, 5)
+        assert set(bindings.store.listed(SLUG)) == {agents[0].name}
+        assert kept(bindings) == {busy.execution_id}
+    assert runner.retire(agents[0]) is True
+    assert bindings.store.drop_agent(SLUG, agents[0].name, 6)
+    assert bindings.store.listed(SLUG) == {}
     assert kept(bindings) == set()
     assert bindings.redis.hget(endpoints, busy.endpoint_ref) is None
     assert bindings.redis.hget(publishing, busy.seat) is None
