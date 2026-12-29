@@ -26,6 +26,7 @@ def test_the_session_kick_starts_a_stopped_daemon(
 ) -> None:
     import socket
     import sys
+    import time
 
     from hooks.lifecycle import mcp_kick
     from scripts import mcp_daemon, tool_deps
@@ -55,7 +56,11 @@ def test_the_session_kick_starts_a_stopped_daemon(
     assert not mcp_daemon.healthy()
     try:
         mcp_kick.kick()
-        assert mcp_daemon.healthy()
+        deadline = time.monotonic() + 60
+        while not mcp_daemon.healthy():
+            assert mcp_daemon.pid_alive(mcp_daemon.read_pidfile().get("pid"))
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
         first = mcp_daemon.read_pidfile()["pid"]
         mcp_kick.kick()
         assert mcp_daemon.read_pidfile()["pid"] == first
