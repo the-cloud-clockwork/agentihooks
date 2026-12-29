@@ -142,8 +142,6 @@ def run(work: Pass) -> list[str]:
 def _waiting(
     work: Pass, closed: dict[str, str]
 ) -> tuple[list[tuple[AgentRecord, dict[str, Any]]], dict[str, dict[str, str]], Seen]:
-    """Each worker that holds its claim and waits now, with its wait, by name the stored waits of them all, and the long
-    waits seen before."""
     redis = work.store.redis
     agents = [
         agent
@@ -153,8 +151,19 @@ def _waiting(
     names = [agent.name for agent in agents]
     resolved = agent_reads.resolutions(redis, work.slug, names)
     held, seen = _held(work, names, resolved)
-    waiting = [(agent, wait) for agent in agents if (wait := held.get(agent.name)) and wait["until"] > work.now_ms]
-    stored = idle.stored_waits(redis, work.slug, {agent.name: resolved[agent.name] for agent, _ in waiting})
+    waiting: list[tuple[AgentRecord, dict[str, Any]]] = []
+    needed: idle.Resolved = {}
+    for agent in agents:
+        if not (wait := held.get(agent.name)) or wait["until"] <= work.now_ms:
+            continue
+        try:
+            if _thing(wait)[0] not in KEPT and not why(wait, int(wait["at"]), work.now_ms):
+                needed[agent.name] = resolved[agent.name]
+            waiting.append((agent, wait))
+        except Exception as exc:
+            print(f"long wait of {agent.name} failed: {exc}", file=sys.stderr)
+    stored: dict[str, dict[str, str]] = {agent.name: {} for agent, _ in waiting}
+    stored.update(idle.stored_waits(redis, work.slug, needed))
     return waiting, stored, seen
 
 
@@ -174,8 +183,9 @@ def _held(work: Pass, names: list[str], resolved: idle.Resolved) -> tuple[dict[s
 
 
 def _long(work: Pass, stored: dict[str, str], wait: dict[str, Any]) -> tuple[int, str]:
-    """When the wait of an agent began and why it is long, judged with its ``stored`` waits when it alone is not."""
     start = int(wait["at"])
+    if _thing(wait)[0] in KEPT:
+        return start, ""
     if reason := why(wait, start, work.now_ms):
         return start, reason
     start = since(idle.history(stored), wait)
