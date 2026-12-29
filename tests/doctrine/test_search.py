@@ -111,15 +111,11 @@ def test_only_the_declared_section_body_is_searchable(merged: Doctrine) -> None:
 
 @pytest.mark.feature("doctrine-bm25-search")
 def test_hidden_sources_are_not_read(tmp_path: Path) -> None:
-    doctrine = parse(
-        {
-            "version": 1,
-            "sections": {
-                "hidden": {"path": "missing.md", "roles": ["master"]},
-                "open": {"digest": "needle"},
-            },
-        },
-        tmp_path,
+    doctrine = Doctrine(
+        sections={
+            "hidden": Section("", (), (), {}, roles=("master",), path=tmp_path / "missing.md"),
+            "open": Section("needle", (), (), {}),
+        }
     )
     assert _search(doctrine, "needle", ["engineer"], 10) == [("open", "open")]
 
