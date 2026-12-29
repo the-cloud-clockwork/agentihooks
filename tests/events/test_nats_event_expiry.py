@@ -112,6 +112,7 @@ def test_short_age_expires_running_and_ended_streams_and_preserves_a_reader(url:
     try:
         own = bus.for_swarm("rig")
         assert bus._loop.run(bus._js.stream_info(running)).config.max_age == 14 * 24 * 3600
+        assert bus._loop.run(bus._js.stream_info(nats.EVENT_STREAM)).config.max_age == 14 * 24 * 3600
         bus._loop.run(
             bus._js.add_stream(
                 StreamConfig(name=ended, subjects=[f"{subject('ended', 'events')}.>"], duplicate_window=5.0)

@@ -60,7 +60,7 @@ from .lab_names import LAB_CONSUMER as LAB_CONSUMER
 from .lab_names import LAB_DURABLES, LAB_STREAM, LAB_SUBJECT
 from .lab_names import RELAY_CONSUMER as RELAY_CONSUMER
 from .lab_names import RELAY_SUBJECT as RELAY_SUBJECT
-from .nats_legacy import legacy_filters, legacy_target, provision_events
+from .nats_legacy import EVENTS_MAX_AGE_S, legacy_filters, legacy_target, provision_events
 from .nats_names import existing_consumer, existing_stream, permits, queue_binding, root_stream
 from .nats_readers import Readers
 from .resource_names import legacy_queue_stream, legacy_stream_name
@@ -1146,6 +1146,17 @@ class NatsBus:
             self._skipped_views[swarm] = (error, time.monotonic())
         if swarms and all(swarm in self._skipped_views for swarm in swarms):
             raise self._skipped_views[swarms[0]][0]
+
+    def reconcile_event_age(self, age: float | None = EVENTS_MAX_AGE_S) -> dict[str, str]:
+        from .nats_scope import reconcile_event_age
+
+        try:
+            failed = self._loop.run(reconcile_event_age(self._js, age))
+        except Exception as error:
+            failed = {"inventory": f"{type(error).__name__}: {error}"}
+        for name, reason in failed.items():
+            _log.warning("hub: event age unchanged for %s: %s", name, reason)
+        return failed
 
     def swarm_state(self, swarm: str, bucket: str) -> StateStore:
         """One state store of ``swarm`` for a caller with little time, opened without the swarm's view."""
