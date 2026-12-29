@@ -9,6 +9,8 @@ from typing import Any
 
 import pytest
 
+from hooks.context import prepush_guard
+from scripts import ci_prepush
 from scripts.gates import lift, log, modes
 from scripts.gates.base import Who
 from scripts.swarm import landing, trace_plan
@@ -203,3 +205,94 @@ def test_an_unreadable_dev_diff_is_visible_in_the_log(work: Landing) -> None:
     work.shell_edit("light/lamp.txt")
     work.judge()
     assert any("origin/dev" in row["reason"] for row in work.rows())
+
+
+def typed_push(work: Landing, command: str, *, key: str = "command", cwd: Path | None = None) -> None:
+    ci_prepush.stamp_path(work.root).write_text(git(work.root, "rev-parse", "HEAD") + "\n")
+    prepush_guard.check_prepush(
+        {
+            "tool_name": "Bash",
+            "tool_input": {key: command},
+            "cwd": str(cwd or work.root),
+            "session_id": "typed-push-session",
+        }
+    )
+
+
+@pytest.mark.feature("typed-push-landing-scope")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git push origin HEAD:dev",
+        "git push origin HEAD:refs/heads/dev",
+        "git push origin HEAD:work HEAD:dev",
+    ],
+)
+def test_a_typed_dev_push_observes_the_same_outside_file_as_land(work: Landing, command: str) -> None:
+    work.shell_edit("power/generator.txt")
+    work.judge()
+    expected = work.rows()[0]
+    typed_push(work, command)
+    rows = work.rows()
+    assert len(rows) == 2
+    assert (rows[1]["gate"], rows[1]["kind"], rows[1]["reason"]) == (
+        expected["gate"],
+        expected["kind"],
+        expected["reason"],
+    )
+    assert "power/generator.txt" in rows[1]["reason"]
+    print(json.dumps(rows[1], sort_keys=True))
+
+
+@pytest.mark.feature("typed-push-landing-scope")
+@pytest.mark.parametrize("key", ["command", "cmd"])
+@pytest.mark.parametrize("directory", ["git", "shell"])
+def test_a_typed_dev_push_checks_the_resolved_repository(work: Landing, key: str, directory: str) -> None:
+    work.shell_edit("power/generator.txt")
+    root = shlex.quote(str(work.root))
+    command = f"git -C {root} push origin HEAD:dev" if directory == "git" else f"cd {root} && git push origin HEAD:dev"
+    typed_push(work, command, key=key, cwd=work.root.parent)
+    rows = work.rows()
+    assert len(rows) == 1
+    assert (rows[0]["gate"], rows[0]["kind"]) == ("build-land", "observe")
+    assert "power/generator.txt" in rows[0]["reason"]
+
+
+@pytest.mark.feature("typed-push-landing-scope")
+def test_a_typed_push_with_an_implicit_dev_destination_observes_scope(work: Landing) -> None:
+    git(work.root, "config", "branch.work.remote", "origin")
+    git(work.root, "config", "branch.work.merge", "refs/heads/dev")
+    git(work.root, "config", "remote.origin.url", "https://example.invalid/repo.git")
+    git(work.root, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+    git(work.root, "config", "push.default", "upstream")
+    work.shell_edit("power/generator.txt")
+    typed_push(work, "git push")
+    assert len(work.rows()) == 1
+    assert "power/generator.txt" in work.rows()[0]["reason"]
+
+
+@pytest.mark.feature("typed-push-landing-scope")
+def test_a_typed_dev_push_without_a_trace_is_allowed_and_observed(work: Landing) -> None:
+    (work.folder / trace_plan.PLAN).unlink()
+    (work.folder / trace_plan.VERDICT).unlink()
+    work.shell_edit("power/generator.txt")
+    typed_push(work, "git push origin HEAD:dev")
+    assert len(work.rows()) == 1
+    assert (work.rows()[0]["gate"], work.rows()[0]["kind"]) == ("build-land", "observe")
+
+
+@pytest.mark.feature("typed-push-landing-scope")
+def test_a_typed_dev_push_of_traced_work_has_no_scope_finding(work: Landing) -> None:
+    work.shell_edit("light/lamp.txt")
+    typed_push(work, "git push origin HEAD:dev")
+    assert work.rows() == []
+
+
+@pytest.mark.feature("typed-push-landing-scope")
+@pytest.mark.parametrize(
+    "command", ["git push origin HEAD:work", "git push --dry-run origin HEAD:dev", "git push origin :dev"]
+)
+def test_other_pushes_do_not_check_landing_scope(work: Landing, command: str) -> None:
+    work.shell_edit("power/generator.txt")
+    typed_push(work, command)
+    assert work.rows() == []

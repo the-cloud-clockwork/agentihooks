@@ -1,0 +1,15 @@
+{
+  "id": "typed-push-landing-scope",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-typed-push-landing-scope",
+  "behaviour": "A typed push to dev observes committed changes outside its traced plan with the same build-land scope check as land, allowing the push in the default log only mode and allowing missing traces. The resolved repository and dev destination select the check; traced work, other branches, dry runs and deletions keep their existing behavior.",
+  "seam": "hooks.context.prepush_guard.check_prepush through the existing build-land gate entry and gate log",
+  "tests": [
+    "tests/gates/test_build_landing.py::test_a_typed_dev_push_observes_the_same_outside_file_as_land",
+    "tests/gates/test_build_landing.py::test_a_typed_dev_push_checks_the_resolved_repository",
+    "tests/gates/test_build_landing.py::test_a_typed_push_with_an_implicit_dev_destination_observes_scope",
+    "tests/gates/test_build_landing.py::test_a_typed_dev_push_without_a_trace_is_allowed_and_observed",
+    "tests/gates/test_build_landing.py::test_a_typed_dev_push_of_traced_work_has_no_scope_finding",
+    "tests/gates/test_build_landing.py::test_other_pushes_do_not_check_landing_scope"
+  ]
+}
