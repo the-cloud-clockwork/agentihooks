@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 LANE = "expert"
 HARNESS = "claude"
 MODEL = "fable"
-EFFORTS = ("xhigh", "max")
+EFFORTS = ("high", "xhigh", "max")
 DEFAULT_EFFORT = EFFORTS[0]
 EFFORT_KEY = "expert_effort"
 SOURCE = "expert"
@@ -26,7 +26,7 @@ RETRY_MS = 15 * 60 * 1000
 
 def pin(lane: str, picked: "ModelPick", harness: str, effort: str | None) -> "ModelPick":
     """The pick an expert launches with, whatever was picked, saved or recorded: Fable at the effort asked for when
-    that is xhigh or max and at xhigh otherwise. Another lane's pick comes back unchanged, and an expert launch on
+    that is high, xhigh or max and at xhigh otherwise. Another lane's pick comes back unchanged, and an expert launch on
     another harness is refused."""
     if lane != LANE:
         return picked
