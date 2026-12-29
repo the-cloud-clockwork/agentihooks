@@ -17,8 +17,8 @@ if TYPE_CHECKING:
 
 READY_TIMEOUT_S = 120.0
 POLL_S = 0.5
-ATTEMPTS = 3
-EARLY_EXIT_S = 5.0
+RESUME_RETRY_BUDGET_S = 30.0
+MAX_TRIES = 10_000
 WATCH_S = 5.0
 STOP_S = 5.0
 ENDED = "the execution's app-server {}; there is no thread to attach"
@@ -89,14 +89,17 @@ def attach(
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    """A viewer that exits at once is retried: the thread accepts resume only after its first turn wrote a rollout."""
-    for _ in range(ATTEMPTS):
-        record = wait_attachable(read, timeout, clock, sleep)
-        started = clock()
+    """A viewer that exits nonzero is retried for RESUME_RETRY_BUDGET_S: the thread accepts resume only after its
+    first turn wrote a rollout, which a busy hive can take longer than one try to reach."""
+    record = wait_attachable(read, timeout, clock, sleep)
+    deadline = clock() + RESUME_RETRY_BUDGET_S
+    code = 0
+    for _ in range(MAX_TRIES):
         code = run(viewer_argv(codex_bin, record))
-        if code == 0 or clock() - started >= EARLY_EXIT_S:
+        if code == 0 or clock() >= deadline:
             return code
         sleep(POLL_S)
+        record = wait_attachable(read, timeout, clock, sleep)
     return code
 
 
