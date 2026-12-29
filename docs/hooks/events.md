@@ -332,7 +332,7 @@ The base settings match every reason, including `session_start`. `agentihooks pr
 **Handler actions:**
 
 1. Logs the server that asks
-2. Declines the question in a swarm pane, unless `operator on` was typed in it or it holds the master seat
+2. Declines the question in every swarm pane, including the master seat, unless `operator on` was typed in it
 3. Leaves the question to the user in every other session
 
 ---

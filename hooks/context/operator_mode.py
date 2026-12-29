@@ -264,11 +264,11 @@ def _quick_worker_question(source: str, session_id: str | None, env: Mapping[str
 
 
 def takes_questions(session_id: str | None, environ: Mapping[str, str] | None = None) -> bool:
-    """Whether a question of an MCP server may open here: outside a swarm, after operator on, or in the master seat."""
+    """Whether an MCP question may open outside a swarm or after operator on."""
     env = os.environ if environ is None else environ
     if _quick_worker_question("Elicitation", session_id, env):
         return False
-    return not _attached(env, session_id) or typed_on(session_id) or _master(env, session_id)
+    return not _attached(env, session_id) or typed_on(session_id)
 
 
 def _master(env: Mapping[str, str], session_id: str | None) -> bool:
