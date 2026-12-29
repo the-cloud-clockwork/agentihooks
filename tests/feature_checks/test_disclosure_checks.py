@@ -1,0 +1,55 @@
+from __future__ import annotations
+
+import importlib
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from scripts import tool_deps
+
+pytestmark = [pytest.mark.unit, pytest.mark.feature("disclosure-session-checks")]
+
+CHECKS = {
+    "mcp_template_resources": "from hooks.mcp.providers import templates; templates.register = lambda *args: None",
+    "fastmcp_lint_refuses_fault": "from scripts import fastmcp_lint; fastmcp_lint.main = lambda *args: 0",
+    "http_daemon_lifecycle": (
+        "from scripts import mcp_daemon; from types import SimpleNamespace; "
+        "mcp_daemon.ensure_running = lambda *args, **kwargs: SimpleNamespace(running=False, pid=None)"
+    ),
+    "skills_provider_transforms": (
+        "from fastmcp import FastMCP; original = FastMCP.add_transform; "
+        "FastMCP.add_transform = lambda self, transform: None if type(transform).__name__ "
+        "in {'ResourcesAsTools', 'PromptsAsTools'} else original(self, transform)"
+    ),
+}
+
+
+@pytest.mark.parametrize("name", CHECKS)
+def test_registered_checks_exercise_the_installed_build(name: str) -> None:
+    from scripts.swarm import fresh_proof
+
+    module = importlib.import_module(f"scripts.feature_checks.{name}")
+    assert fresh_proof.CHECKS[name.replace("_", "-")] is module.read
+    assert module.read() is True
+
+
+@pytest.mark.parametrize("name", CHECKS)
+def test_checks_refuse_their_removed_capability(name: str, tmp_path: Path) -> None:
+    source = (
+        f"{CHECKS[name]}; import sys; from pathlib import Path; "
+        f"from scripts.feature_checks.{name} import probe; "
+        "sys.exit(0 if probe(Path(sys.argv[1])) else 1)"
+    )
+    done = subprocess.run(
+        [str(tool_deps.command_python() or sys.executable), "-c", source, str(tmp_path / "profile")],
+        cwd=Path(__file__).resolve().parents[2],
+        env={"HOME": str(tmp_path), "AGENTIHOOKS_HOME": str(tmp_path), "PATH": os.defpath},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert done.returncode == 1, done.stderr
+    assert "Traceback" not in done.stderr, done.stderr
