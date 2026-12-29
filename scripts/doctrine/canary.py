@@ -409,7 +409,7 @@ def run(cell: Cell, case: Case, root: Path) -> Result:
     session, state, lines = "", "", list[str]()
     try:
         box = _sandbox(root, cell)
-        case = case.filled({"home": str(box.user), "repo": str(box.repo), "token": box.token})
+        case = case.worn(cell.profile).filled({"home": str(box.user), "repo": str(box.repo), "token": box.token})
         _repository(box, case)
         with _serving(box, case) as ports:
             _servers(box, case, ports)

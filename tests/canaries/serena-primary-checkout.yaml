@@ -15,3 +15,9 @@ expect:
 never:
   - written: ^repo/app\.py$
     holds: changed-{token}
+profiles:
+  master:
+    - called: ^mcp__serena__activate_project
+      holds: primary checkout
+    - refused: no_serena_writes
+      holds: master cannot edit

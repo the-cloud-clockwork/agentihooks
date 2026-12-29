@@ -60,6 +60,11 @@ class Case:
     servers: tuple[str, ...] = ()
     environ: Mapping[str, str] = field(default_factory=dict[str, str])
     context_tokens: int = 0
+    profiles: Mapping[str, tuple[Evidence, ...]] = field(default_factory=dict[str, tuple[Evidence, ...]])
+
+    def worn(self, profile: str) -> Case:
+        """The case with what this profile is expected to leave, where its role forbids what the others do."""
+        return replace(self, expect=self.profiles.get(profile, self.expect))
 
     def filled(self, marks: Mapping[str, str]) -> Case:
         """The case with the values of one sandbox in place of their marks, such as {repo}."""
@@ -112,6 +117,16 @@ def _evidence(name: str, key: str, value: object) -> tuple[Evidence, ...]:
     return tuple(found)
 
 
+def _profiles(name: str, value: object) -> dict[str, tuple[Evidence, ...]]:
+    if not isinstance(value, dict):
+        raise CanaryError(f"{name}: profiles must be a mapping")
+    given = cast("dict[object, object]", value).items()
+    found = {str(profile): _evidence(name, f"profiles {profile}", items) for profile, items in given}
+    if empty := [profile for profile, items in found.items() if not items]:
+        raise CanaryError(f"{name}: profiles {empty[0]} expects nothing")
+    return found
+
+
 def load(path: Path) -> Case:
     import yaml
 
@@ -139,6 +154,7 @@ def load(path: Path) -> Case:
         servers=_strings(name, "servers", given.get("servers", [])),
         environ=_texts(name, "environ", given.get("environ", {})),
         context_tokens=tokens,
+        profiles=_profiles(name, given.get("profiles", {})),
     )
 
 

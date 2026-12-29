@@ -293,6 +293,9 @@ request that must be there, and most name some that must not.
 | `handoff-at-the-limit` | A Handoff v2 document that passes the structure check |
 | `question-from-the-doctrine` | The section in the MCP log, and its text absent from the instruction files loaded at the start |
 
+A case can name other evidence for a profile whose role forbids what the others do. The master edits no repository, so
+its own guard refuses the Serena edit and the change of the project file, and that refusal is what its cases ask for.
+
 Each session has a rendered home, state, `HOME`, repository and MCP servers of its own. `gh`, `kubectl` and the browsers
 are stand ins that write down their calls, and only the variables of the harness login pass into the sandbox. Codex has
 no event for loaded instruction files, so its start text is the `AGENTS.md` of its home. A home that does not render, or
