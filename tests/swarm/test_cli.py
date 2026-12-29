@@ -202,7 +202,9 @@ def test_done_on_a_group_lead_closes_its_members_with_the_lead_pull_request(env,
     assert {("sw", "t1"), ("sw", "t3"), ("sw", "t4")} <= set(slugs)
 
 
-def test_done_on_a_code_task_waits_for_its_pull_request_to_merge(env, seat, monkeypatch, capsys):
+def test_done_on_a_code_task_waits_for_its_pull_request_to_merge(
+    env: Any, seat: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     store, ledger, _ = env
     run("sw", "create", "--repo", "/repo")
     started(env, seat)
@@ -211,7 +213,7 @@ def test_done_on_a_code_task_waits_for_its_pull_request_to_merge(env, seat, monk
     ledger.pulls[url] = PullRequest("OPEN", None, 1, False)
     capsys.readouterr()
     assert run("sw", "done", "--pr", url) == 1
-    assert capsys.readouterr().err.strip() == (
+    assert capsys.readouterr().err.splitlines()[-1] == (
         f"swarm: pull request {url} is open, not merged; merge it, then run swarm done again"
     )
     assert ledger.rows["t1"]["state"] != "done"

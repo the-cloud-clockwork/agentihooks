@@ -148,6 +148,9 @@ from scripts.swarm import refresh_job as refresh_job
 from scripts.swarm import snapshot_job as snapshot_job
 from scripts.swarm.after_save import block_agent
 from scripts.swarm.cli_parser import build_parser
+from scripts.swarm.close_steps import close_members as _close_members
+from scripts.swarm.close_steps import pull_reader as _pull_reader
+from scripts.swarm.close_steps import workflow_proof as _workflow_proof
 from scripts.swarm.health import activity, focus_check, report
 from scripts.swarm.health import findings as health
 from scripts.swarm.ledger_client import FreezeWords, LedgerClient, LedgerGone, LedgerRefused
@@ -198,7 +201,6 @@ from scripts.swarm_ledger import (
     ledger_workspace,
     plan_shape,
     task_branches,
-    workflow_task,
 )
 from scripts.swarm_ledger import ledger_kinds as ledger_kinds
 from scripts.swarm_v2 import front_door, master_scale, masters, slave_seats, stand_in
@@ -2288,27 +2290,78 @@ def _require_shown(task: dict[str, Any], *links: str) -> None:
         raise SwarmError(refused)
 
 
+@close_steps.command
 def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
-    with close_steps.bounded() as steps:
-        agent = steps.call("identify closing agent", _worker, store, args)
-        close_steps.done(store, args, agent, steps)
-
-
-def _workflow_proof(
-    store: RedisStore, slug: str, agent: AgentRecord, ledger: LedgerClient, row: dict[str, Any]
-) -> dict[str, Any] | None:
-    workspace = row.get("workspace")
-    notes = workflow_task.exhausted_notes(workspace)
-    if notes is None:
-        return workflow_task.proof(workspace)
-    left = block_agent(store, slug, agent, notes, ledger)
-    ended = {"task": agent.task, "state": "blocked", **left}
+    steps = close_steps.current()
+    steps.begin("identify closing agent")
+    agent = _worker(store, args)
+    if agent.lane == dispatch_seat.LANE:
+        steps.begin("dispatcher close")
+        return _dispatcher_done(store, args.slug, agent)
+    steps.begin("local close proof")
+    done_gate.require_local(store, args.slug, agent.task)
+    ledger = LedgerClient()
+    steps.begin("read task")
+    row = ledger.task(args.slug, agent.task) or {}
+    proof = {key: sent for key in ledger_kinds.PROOF_KEYS if (sent := getattr(args, f"proof_{key}", ""))}
+    if ledger_kinds.kind(row) == "workflow":
+        steps.begin("workflow proof")
+        if (found := _workflow_proof(store, args.slug, agent, ledger, row)) is None:
+            return
+        proof.update(found)
+    steps.begin("task proof")
+    proven = done_gate.proven(row, proof)
+    steps.begin("refuted landing proof")
+    done_gate.refuted_landing(store, args, proven)
+    steps.begin("review proof")
+    review.require_done(store, args.slug, ledger_kinds.kind(row), agent.lane, agent.task)
+    missing = ledger_kinds.unmet(proven)
+    if missing:
+        raise SwarmError(done_gate.unproven(ledger_kinds.kind(row), missing))
+    steps.begin("read landing")
+    url, commit = done_gate.landing(row, proven, args.pr, args.commit)
+    proof = done_gate.evidenced(proven, proof, commit)
+    steps.begin("read pull request")
+    pull = ledger_events.view(url) if done_gate.gated(proven) and url else None
+    if pull is not None and pull.state == "OPEN" and pull.queued:
+        at = now_ms()
+        steps.begin("wait for merge queue")
+        idle.declare_wait(
+            store.redis,
+            args.slug,
+            agent.name,
+            at + waits.CHECKED_MINUTES * 60_000,
+            "merge queue",
+            at,
+            on=waits.on("merge", url),
+        )
+        raise SwarmError(f"pull request {url} is in the merge queue; waiting for it to land before swarm done")
+    steps.begin("landing proof")
+    refused = done_gate.refuse(row, proven, url, commit, _pull_reader(url, pull), ledger_events.landed)
+    if refused:
+        raise SwarmError(refused)
+    link = args.pr or (commit if fresh_proof.marked(row) or ledger_kinds.kind(row) == "troubleshoot" else "")
+    fields = {**done_gate.DONE, **({"pr_url": link} if link else {}), **({"proof": proof} if proof else {})}
+    try:
+        steps.begin("shown proof")
+        _require_shown(row, commit, url)
+        steps.begin("save task")
+        closed = close_outcome.close(ledger, args.slug, agent.task, fields, agent.name)
+    except SwarmError as exc:
+        landed = link or commit or url or ""
+        steps.begin("fresh session wait")
+        if not ready.wait_fresh(ledger, args.slug, row, {**fields, "pr_url": landed}, agent.name, exc):
+            raise done_gate.next_step(exc, args.slug, proven)
+        named = bool(row.get(fresh_proof.FIELD))
+        steps.begin("end waiting session")
+        return print(json.dumps(name_wait.end(store, args.slug, agent, landed, named)))
+    steps.begin("close group members")
+    _close_members(ledger, args.slug, agent, row, {**fields, "pr_url": link or row.get("pr_url")})
+    steps.begin("finish saved task")
+    left = after_save.done(store, ledger, args.slug, agent, closed, now_ms())
+    fallback = {"pull_request": pull.fallback} if pull is not None and pull.fallback else {}
+    ended = {"task": agent.task, "state": "done", **fallback, **left}
     print(json.dumps({**ended, "next": "stop now; the swarm closes this session"}))
-    return None
-
-
-def _pull_reader(url, pull):
-    return lambda target: pull if target == url else ledger_events.view(target)
 
 
 def _dispatcher_done(store, slug, agent):
@@ -2317,13 +2370,6 @@ def _dispatcher_done(store, slug, agent):
         raise SwarmError(refused)
     _retire(store, slug, agent, "settled its triggers and exited")
     print(json.dumps({"seat": agent.name, "state": "finished", "next": "stop now; the swarm closes this session"}))
-
-
-def _close_members(ledger, slug, agent, lead, fields):
-    for member in lead.get("group_members") or []:
-        task = ledger.task(slug, member)
-        if task is not None and task["state"] != "done":
-            ledger.update_task(slug, member, fields, by=agent.name)
 
 
 def cmd_block(store: RedisStore, args: argparse.Namespace) -> None:

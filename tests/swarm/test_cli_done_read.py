@@ -116,9 +116,15 @@ def test_done_closes_a_task_on_its_merged_gitlab_merge_request(env, monkeypatch,
 
 
 @pytest.mark.feature("swarm-gitlab-change-close")
-def test_done_refuses_a_task_whose_gitlab_merge_request_is_open(env, monkeypatch, capsys):  # noqa: F811
+def test_done_refuses_a_task_whose_gitlab_merge_request_is_open(
+    env: Any,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     ledger = _gitlab_done(env, monkeypatch, "opened")
     capsys.readouterr()
     assert run("sw", "done", "--pr", LINK) == 1
-    assert capsys.readouterr().err == f"swarm: pull request {LINK} is open, not merged; {done_gate.MERGE}\n"
+    assert (
+        capsys.readouterr().err.splitlines()[-1] == f"swarm: pull request {LINK} is open, not merged; {done_gate.MERGE}"
+    )
     assert ledger.rows["t1"]["state"] != "done"
