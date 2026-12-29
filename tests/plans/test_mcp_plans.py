@@ -131,6 +131,6 @@ def test_the_server_serves_plan_ingest_from_the_plans_category(served: dict[str,
     from hooks.mcp import build_server
 
     tools = mcp_doubles.served(build_server(["plans"]))
-    assert set(tools) == {"plan_ingest"}
+    assert set(tools) == {"plan_ingest", "list_resources", "read_resource", "list_prompts", "get_prompt"}
     reply = json.loads(tools["plan_ingest"](ledger="plan-proof", text=MARKED, dry_run=True))
     assert (reply["success"], reply["phases"], reply["state"]) == (True, ["alpha", "beta"], "dry run")
