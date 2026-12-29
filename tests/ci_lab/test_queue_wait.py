@@ -7,8 +7,6 @@ from scripts.ci_lab import metrics, queue
 from scripts.ci_lab.units import Unit
 from tests.store_double import StoreDouble
 
-pytestmark = pytest.mark.feature("lab-real-queue-wait")
-
 
 def unit() -> Unit:
     return Unit(kind="test", key="a", members=("tests/a.py::test_a",))
@@ -20,6 +18,7 @@ def found(jobs: queue.Queue, job: str) -> queue.Job:
     return record
 
 
+@pytest.mark.feature("lab-real-queue-wait")
 def test_queue_entry_survives_a_duplicate_and_a_more_urgent_rank() -> None:
     jobs = queue.Queue(StoreDouble())
     with patch("scripts.ci_lab.queue.time.time", return_value=1000):
@@ -30,6 +29,7 @@ def test_queue_entry_survives_a_duplicate_and_a_more_urgent_rank() -> None:
     assert found(jobs, job).rank == 1
 
 
+@pytest.mark.feature("lab-real-queue-wait")
 def test_only_the_first_successful_claim_records_the_real_wait() -> None:
     seen: list[tuple[int, str, float]] = []
     jobs = queue.Queue(StoreDouble(), observed_wait=lambda *args: seen.append(args))
@@ -45,6 +45,7 @@ def test_only_the_first_successful_claim_records_the_real_wait() -> None:
     assert seen == [(3, "test", 3.0)]
 
 
+@pytest.mark.feature("lab-real-queue-wait")
 def test_legacy_unknown_entry_is_not_a_zero_or_epoch_wait() -> None:
     client = StoreDouble()
     seen: list[Any] = []
@@ -56,6 +57,7 @@ def test_legacy_unknown_entry_is_not_a_zero_or_epoch_wait() -> None:
     assert seen == []
 
 
+@pytest.mark.feature("lab-real-queue-wait")
 def test_observed_wait_counters_keep_every_claim_between_scrapes() -> None:
     registry = metrics.Registry()
     metrics.observe_wait(registry, 3, "test", 3.0)
@@ -65,10 +67,11 @@ def test_observed_wait_counters_keep_every_claim_between_scrapes() -> None:
     assert 'ci_lab_unit_wait_seconds_total{class="promotion",kind="test"} 1204.0' in text
     assert 'ci_lab_unit_wait_seconds_bucket{class="promotion",kind="test",le="1200"} 1.0' in text
     assert 'ci_lab_unit_wait_seconds_bucket{class="promotion",kind="test",le="+Inf"} 2.0' in text
-    assert '# TYPE ci_lab_unit_wait_seconds_bucket counter\n' in text
-    assert '# TYPE ci_lab_queue_wait_seconds gauge\n' in text
+    assert "# TYPE ci_lab_unit_wait_seconds_bucket counter\n" in text
+    assert "# TYPE ci_lab_queue_wait_seconds gauge\n" in text
 
 
+@pytest.mark.feature("lab-real-queue-wait")
 def test_observed_wait_uses_only_bounded_rank_and_kind_labels() -> None:
     registry = metrics.Registry()
     metrics.observe_wait(registry, 99, "test", 1.0)
