@@ -8,6 +8,7 @@
     "tests/inbox/test_seat_inspection_nats.py::test_existing_consumer_and_raw_timer_reads_preserve_state",
     "tests/inbox/test_seat_inspection_nats.py::test_status_reads_leave_real_consumers_and_records_unchanged",
     "tests/inbox/test_seat_inspection_nats.py::test_successor_changes_only_the_bound_session_in_status",
-    "tests/inbox/test_seat_inspection_nats.py::test_missing_consumer_is_reported_without_provisioning"
+    "tests/inbox/test_seat_inspection_nats.py::test_missing_consumer_is_reported_without_provisioning",
+    "tests/inbox/test_seat_inspection_nats.py::test_bus_host_timers_follow_configured_scope_without_writes"
   ]
 }

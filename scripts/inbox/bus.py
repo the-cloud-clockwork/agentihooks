@@ -31,7 +31,7 @@ def _send_key(item_id: str) -> str:
     return f"send.{_identity(item_id)}"
 
 
-def _durable(swarm: str, address: str) -> str:
+def durable_name(swarm: str, address: str) -> str:
     return f"inbox-{_identity(swarm, address)}"
 
 
@@ -102,7 +102,7 @@ class SeatInbox:
             self.state.delete(key, entry.revision)
 
     def provision(self, address: str) -> None:
-        self.bus.events.consumer(_durable(self.swarm, address), _subject(self.swarm, address))
+        self.bus.events.consumer(durable_name(self.swarm, address), _subject(self.swarm, address))
 
     def consumer(self, address: str, session: str) -> "SeatConsumer":
         if not address or not session:
@@ -132,7 +132,7 @@ class SeatConsumer:
         self._swarm = swarm
         self._address = address
         self._session = session
-        self.durable = _durable(swarm, address)
+        self.durable = durable_name(swarm, address)
         self.subject = _subject(swarm, address)
         self._consumer = bus.events.consumer(self.durable, self.subject)
 
