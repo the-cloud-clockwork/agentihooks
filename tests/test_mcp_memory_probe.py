@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import socket
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler
@@ -90,10 +91,10 @@ def test_the_soak_lasts_as_long_as_the_load(health: tuple[JoinedServer, list[str
 
 
 @pytest.mark.feature("mcp-daemon-memory-topology")
-def test_a_closed_port_answers_no_health_request() -> None:
-    loaded = threading.Event()
-    loaded.set()
-    assert mcp_memory_probe.soak(9, 3, loaded) == (0, 3)
+def test_the_first_health_request_without_a_reply_ends_the_soak() -> None:
+    with socket.socket() as silent:
+        silent.bind(("127.0.0.1", 0))
+        assert mcp_memory_probe.soak(silent.getsockname()[1], 1_000, threading.Event()) == (0, 1)
 
 
 @pytest.mark.feature("mcp-daemon-memory-topology")
