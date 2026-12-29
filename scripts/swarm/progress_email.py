@@ -185,6 +185,14 @@ def review_save(record: Record, given: dict[str, Any], now: float) -> None:
     record["review"] = Review(digest=given["digest"], facts=given["facts"], verdict=given["verdict"], at=now)
 
 
+def _valid_review(given: Any) -> bool:
+    return (
+        isinstance(given, dict)
+        and {"digest", "facts", "verdict"} <= given.keys()
+        and isinstance(given.get("facts"), list)
+    )
+
+
 def sent(record: Record, report: dict[str, Any], now: float, by: tuple[str, str] | None = None) -> None:
     """Record a sent email: its time, the seat and agent that sent it, the tasks left it gave and the commits it named,
     and end the send lock."""
@@ -262,12 +270,46 @@ def may_send(store: RedisStore) -> bool:
     return seat in (acting, slave_seats.slave_seat_address(slug, acting))
 
 
+def _act(
+    action: str, record: Record, given: dict[str, Any], now: float, by: str, store: RedisStore, address: bool
+) -> tuple[int, str]:
+    from scripts.routing import login_notices
+
+    match action:
+        case "due":
+            return 0, "yes" if may_send(store) and due(record, now) else "no"
+        case "lock":
+            return (0, "locked") if may_send(store) and lock(record, by, now) else (1, "refused")
+        case "renew":
+            return (0, "locked") if may_send(store) and renew(record, by, now) else (1, "refused")
+        case "unlock":
+            unlock(record, by)
+            return 0, "unlocked"
+        case "settings":
+            settings(record, given, now)
+            return 0, "saved"
+        case "sent":
+            sent(record, given, now, _sender(store, by))
+            return 0, "recorded"
+        case "logins":
+            return 0, login_notices.line(store, sent_at(record), now)
+        case "review":
+            return 0, json.dumps(record.get("review"))
+        case "review-save":
+            if not _valid_review(given):
+                return 1, "refused"
+            review_save(record, given, now)
+            return 0, "saved"
+        case _:
+            hidden = () if address else ("recipient",)
+            state = {key: value for key, value in record["state"].items() if key not in hidden}
+            return 0, json.dumps({"state": state, "history": record["history"]})
+
+
 def main(argv: list[str]) -> int:
     """Run one action on a repository's record or on its copy of the doc; settings, sent, save-doc and review-save take
     their values as JSON on standard input. The recipient's address is left out of what read prints unless --address
     asks for it."""
-    from scripts.routing import login_notices
-
     parser = argparse.ArgumentParser(prog="agentihooks progress-email")
     actions = (
         "read",
@@ -292,46 +334,13 @@ def main(argv: list[str]) -> int:
         json.load(sys.stdin) if args.action in ("settings", "sent", "save-doc", "review-save") else {}
     )
 
-    def act(record: Record) -> tuple[int, str]:
-        match args.action:
-            case "due":
-                return 0, "yes" if may_send(store) and due(record, now) else "no"
-            case "lock":
-                return (0, "locked") if may_send(store) and lock(record, by, now) else (1, "refused")
-            case "renew":
-                return (0, "locked") if may_send(store) and renew(record, by, now) else (1, "refused")
-            case "unlock":
-                unlock(record, by)
-                return 0, "unlocked"
-            case "settings":
-                settings(record, given, now)
-                return 0, "saved"
-            case "sent":
-                sent(record, given, now, _sender(store, by))
-                return 0, "recorded"
-            case "logins":
-                return 0, login_notices.line(store, sent_at(record), now)
-            case "review":
-                return 0, json.dumps(record.get("review"))
-            case "review-save":
-                if not (
-                    isinstance(given, dict)
-                    and {"digest", "facts", "verdict"} <= given.keys()
-                    and isinstance(given.get("facts"), list)
-                ):
-                    return 1, "refused"
-                review_save(record, given, now)
-                return 0, "saved"
-            case _:
-                hidden = () if args.address else ("recipient",)
-                state = {key: value for key, value in record["state"].items() if key not in hidden}
-                return 0, json.dumps({"state": state, "history": record["history"]})
-
     store: RedisStore = swarm_store.connect()  # pyright: ignore[reportUnknownMemberType]
     if args.action == "doc":
         code, text = 0, json.dumps(newest_copy(store, args.repo))
     elif args.action != "save-doc":
-        code, text = change(store, args.repo, Path.home(), act)
+        code, text = change(
+            store, args.repo, Path.home(), lambda record: _act(args.action, record, given, now, by, store, args.address)
+        )
     elif given and isinstance(given, dict):  # pyright: ignore[reportUnnecessaryIsInstance]
         save_copy(store, args.repo, {"saved_at": now, "by": by, "document": given})
         code, text = 0, "saved"
