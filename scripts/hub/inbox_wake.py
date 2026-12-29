@@ -30,7 +30,7 @@ from scripts.inbox.store import (
 from scripts.swarm import outage
 from scripts.swarm.delivery import HerdrMessenger
 from scripts.swarm.ledger_client import LedgerClient
-from scripts.swarm.store import connect
+from scripts.swarm.store import RedisStore, connect
 
 PASS_ITEMS = 32
 
@@ -91,7 +91,13 @@ class InboxWake:
 
     def flush(self, guard: Callable[[], bool] = lambda: True) -> None:
         self.store = self.store or connect()
+        slugs = RedisStore(self.store.redis).slugs()
         for inbox in InboxStore(self.store.redis).worlds():
+            for slug in slugs:
+                if not guard():
+                    return
+                for action in wake.clear_alerts(inbox, slug, self.ledger):
+                    print(f"hub: inbox wake swarm={slug}: {action}", file=sys.stderr)
             key = inbox.key("wake-outbox")
             now = self.clock()
             members = sorted(inbox.redis.smembers(key), key=lambda item_id: self._key(str(now), item_id))

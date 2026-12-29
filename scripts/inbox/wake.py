@@ -18,7 +18,7 @@ from scripts.inbox.seen import SEEN_ON_LEDGER, SeenMarks
 from scripts.inbox.store import CLOSED, OPEN, InboxStore, Item, redelivery_ms
 from scripts.swarm import capabilities, idle, outage
 from scripts.swarm.delivery import READY, post
-from scripts.swarm.store import MASTER, RedisStore, SwarmError
+from scripts.swarm.store import MASTER, SLAVE, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_alerts, ledger_comments, ledger_kinds
 
 MAX_WAKES = 3
@@ -546,22 +546,69 @@ def _operator_text(item):
     return plain + "." if ledger_comments.problems(quoted, "item") else quoted
 
 
-def _alert(inbox, slug, ledger, item):
+def _alert(inbox: InboxStore, slug: str, ledger: Any, item: Item) -> bool:
+    seat = inbox.seats.known_seat(item.address) or item.address
+    bare = seat.partition("@")[0]
+    if item.sender != "operator" and (bare == SLAVE or bare.startswith(f"{SLAVE}-")):
+        key = f"{ledger_alerts.UNREAD_ADDRESS}{item.address}"
+        inbox.redis.sadd(inbox.key(ALERTED, slug), key)
+        return post(inbox, item, lambda: _renew_alert(inbox, slug, ledger, key, _alert_mail(inbox, item.address)))
     text = f"{_operator_text(item)} (message {item.id})"
     inbox.redis.sadd(inbox.key(ALERTED, slug), item.id)
     return post(inbox, item, lambda: ledger.raise_alert(slug, ledger_alerts.INBOX, text, item=item.id))
 
 
-def clear_alerts(inbox, slug, ledger):
-    """Close the ledger alert of each escalated item that has since closed or gone."""
+def _alert_worlds(inbox: InboxStore) -> list[InboxStore]:
+    from scripts.hive import scope
+
+    return [inbox] if scope.member() else InboxStore(inbox.redis).worlds()
+
+
+def _alert_mail(inbox: InboxStore, address: str) -> list[Item]:
+    waiting = {
+        item.id: item
+        for world in _alert_worlds(inbox)
+        for item in world.pending_items(address)
+        if item.sender != "operator" and not (item.fyi or _about_unread_alert(item) or _unread_notice(item))
+    }
+    return sorted(waiting.values(), key=lambda item: (item.created_at, item.sequence, item.id))
+
+
+def _renew_alert(inbox: InboxStore, slug: str, ledger: Any, key: str, mail: list[Item]) -> bool:
+    if not mail:
+        return True
+    text = _master_text(mail)
+    if ledger_comments.problems(text, "item"):
+        oldest = mail[0]
+        text = (
+            f"{NOBODY}{len(mail)} messages to {oldest.address}. The oldest is message {oldest.id} from {oldest.sender}."
+        )
+    kept = inbox.key("unread-alert-text", slug, key)
+    if inbox.redis.get(kept) != text:
+        if ledger.raise_alert(slug, ledger_alerts.INBOX, text, item=key) is False:
+            return False
+        inbox.redis.set(kept, text)
+    return True
+
+
+def clear_alerts(inbox: InboxStore, slug: str, ledger: Any) -> list[str]:
     key, actions = inbox.key(ALERTED, slug), []
     for item_id in sorted(inbox.redis.smembers(key)):
-        if inbox.redis.exists(inbox.key("item", item_id)) and inbox.get(item_id).state not in CLOSED:
-            continue
         try:
+            if item_id.startswith(ledger_alerts.UNREAD_ADDRESS):
+                mail = _alert_mail(inbox, item_id.removeprefix(ledger_alerts.UNREAD_ADDRESS))
+                if mail:
+                    _renew_alert(inbox, slug, ledger, item_id, mail)
+                    continue
+            elif any(
+                world.redis.exists(world.key("item", item_id)) and world.get(item_id).state not in CLOSED
+                for world in _alert_worlds(inbox)
+            ):
+                continue
             ledger.close_item_alerts(slug, item_id, "The message was closed.")
         except SwarmError:
             continue
         inbox.redis.srem(key, item_id)
+        inbox.redis.delete(inbox.key("unread-alert-text", slug, item_id))
         actions.append(f"cleared the ledger alert for message {item_id}")
     return actions

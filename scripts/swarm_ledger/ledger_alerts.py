@@ -35,6 +35,9 @@ MAX_OUTCOME = 2000
 SENT_TTL_S = 30 * 24 * 3600
 
 
+UNREAD_ADDRESS = "inbox-address:"
+
+
 def check_raise(op):
     by, text, item = op.get("by"), op.get("text"), op.get("item", "")
     if (
@@ -57,8 +60,12 @@ def check_raise(op):
 
 def raise_source(doc: dict[str, Any], ctx: OpContext, source: str, text: str, item: str | None = None) -> bool:
     rows = doc.setdefault("alerts", [])
-    if any(a["source"] == source and a.get("item") == item and a["state"] != DONE for a in rows):
-        return True
+    for alert in rows:
+        if alert["source"] == source and alert.get("item") == item and alert["state"] != DONE:
+            if source == INBOX and item and item.startswith(UNREAD_ADDRESS) and alert["text"] != text:
+                alert["text"] = text
+                ctx.dirty = True
+            return True
     if item:
         new_alert(doc, ctx, source, text, TARGETS[source])["item"] = item
     else:
@@ -269,7 +276,12 @@ def deliver(
         if inbox.redis.exists(mark):
             continue
         address = master if alert["target"] in ("master", OPERATOR) else alert["target"]
-        notice = outbox.Post(SENDER, address, render(slug, alert), item=outbox.stable_id("alert", slug, alert["id"]))
+        ref = ""
+        if alert["source"] == INBOX and (alert.get("item") or "").startswith(UNREAD_ADDRESS):
+            address, ref = f"master@{slug}", f"inbox-escalation:{alert['item']}"
+        notice = outbox.Post(
+            SENDER, address, render(slug, alert), ref=ref, item=outbox.stable_id("alert", slug, alert["id"])
+        )
         item = outbox.post(inbox, notice)
         inbox.redis.set(mark, 1, ex=SENT_TTL_S)
         sent += [item] if item else []

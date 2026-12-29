@@ -166,3 +166,12 @@ def test_a_retired_reader_seat_does_not_raise_alerts_on_later_passes(rig: Simple
         )
         rig.hub.flush()
     assert rig.ledger.doc["alerts"] == []
+
+
+@pytest.mark.feature("inbox-unread-alert-lifecycle-and-route")
+def test_fresh_check_keeps_engineer_case_and_detects_missing_slave_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import unread_notice_once
+
+    assert unread_notice_once.once() is True
+    monkeypatch.setattr(InboxWake, "flush", lambda self: None)
+    assert unread_notice_once.once() is False
