@@ -140,6 +140,7 @@ EOF
 kubectl -n workstation exec -i workstation -- bash -c 'mkdir -p "$HOME/.agentihooks" "$HOME/.ssh"; cat > "$HOME/.agentihooks/cycle.env"; ssh-keygen -q -t ed25519 -N "" -C cycle -f "$HOME/.ssh/id_ed25519"' <<EOF
 AGENTIHOOKS_SWARM_STORE=${store:-records}
 AGENTIHOOKS_STATE_BUS_BUCKETS=$(join_env AGENTIHOOKS_STATE_BUS_BUCKETS)
+AGENTIHOOKS_HOSTED_LEDGER_URL=https://$hub-ledger.$hub.svc:8765
 AGENTIHOOKS_SERENA=false
 AGENTIHOOKS_PROFILE=engineer
 EOF
