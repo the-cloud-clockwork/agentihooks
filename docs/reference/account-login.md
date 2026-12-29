@@ -424,7 +424,8 @@ a login file on the machine, whether a session reads the slot or not:
    folder: the next pass publishes it before anything else and sends no key
    until then. A pass that sent nothing itself leaves a login file it finds
    there while the request of another pass may be under way, 90 seconds from
-   the lease. Every other machine takes the renewed login
+   the lease. Removing a slot takes the login file out of that folder, and a
+   renewal that ends after the removal stores nothing. Every other machine takes the renewed login
    at its next pass, normally before its copy ends. The service may refuse the
    old access as soon as the login is renewed, whatever its end date says, so a
    session on another machine can be refused in the seconds before that pass.
@@ -444,8 +445,8 @@ A fault on one slot, such as a folder that cannot be written, is printed with
 its slot number and leaves the pass to the other slots.
 
 A launch takes no renewal for its session, since no session renews. A launch
-whose login fails its check runs one keeper pass over that slot before it gives
-the slot up: a slot that lay idle past the end of its access is renewed there,
+whose login fails its check, a front door launch on its first slot included,
+runs one keeper pass over that slot before it gives the slot up: a slot that lay idle past the end of its access is renewed there,
 in the keeper's own folder and under the same lease as every pass, and the
 check runs again. Where another pass has that request under way the launch
 sends nothing and takes its outcome, awaited 90 seconds at most. A fault of the
