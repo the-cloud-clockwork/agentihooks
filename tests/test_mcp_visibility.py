@@ -114,6 +114,20 @@ async def test_a_broken_home_shows_no_tagged_component_and_keeps_the_others(tmp_
     assert "tagged_tool" not in names and "resource_read" in names
 
 
+@pytest.mark.feature("mcp-guarded-tool-marks")
+@pytest.mark.parametrize(
+    ("setting", "sent", "asks"),
+    [
+        ("", PERSON, True),
+        ("", {}, False),
+        ("", {**PERSON, SWARM: "demo"}, False),
+        ("", {**PERSON, "x-agentihooks-agent-name": "engineer@323133-1"}, False),
+        ("", {**PERSON, "x-agentihooks-worker-run": "1"}, False),
+        ("true", {**PERSON, SWARM: "demo"}, True),
+        ("false", PERSON, False),
+    ],
+)
+
 async def test_the_guarded_tools_are_destructive_and_ask_a_person_but_never_an_agent(
     monkeypatch: pytest.MonkeyPatch, setting: str, sent: dict[str, str], asks: bool
 ) -> None:
@@ -186,6 +200,8 @@ async def test_the_role_of_the_home_wins_over_the_profile_header(tmp_path: Path)
 def _tags_of(component: Any) -> set[str]:
     return set(((component.meta or {}).get("fastmcp") or {}).get("tags") or ())
 
+
+@pytest.mark.feature("mcp-component-tags")
 
 async def test_every_component_carries_the_tags_of_its_category() -> None:
     from hooks.mcp import build_server
@@ -266,6 +282,8 @@ async def test_a_component_for_a_master_the_ci_or_a_doctor_is_shown_by_lane_role
     seen = await _seen(_tagged(tags), None, sent)
     assert seen == dict.fromkeys(seen, shown)
 
+
+@pytest.mark.feature("mcp-result-size-hint")
 
 async def test_three_tools_and_no_other_ask_the_client_to_keep_a_long_answer_out_of_the_context() -> None:
     from hooks.mcp import build_server
