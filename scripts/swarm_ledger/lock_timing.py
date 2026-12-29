@@ -1,12 +1,16 @@
 import json
 import logging
 import os
+import sys
 import threading
 import time
+from collections import Counter
+from collections.abc import Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from types import FrameType
 from typing import Any
 
 
@@ -30,6 +34,10 @@ class Hold:
     operation: str = "unknown"
     finished: bool = False
     phases: dict[str, dict[str, float]] = field(default_factory=dict)
+    thread_name: str = field(default_factory=lambda: threading.current_thread().name)
+    caller: str = "unknown"
+    operations: dict[str, int] = field(default_factory=dict)
+    exception: str | None = None
 
 
 CURRENT: ContextVar[Hold | None] = ContextVar("ledger_lock_hold", default=None)
@@ -56,10 +64,43 @@ def begin(raw: Any, application: str, family: str, ledger: str | None) -> Hold |
         return None
 
 
-def operation(name: str) -> None:
+def operation(name: str, kinds: Iterable[object] = ()) -> None:
     hold = CURRENT.get()
-    if hold is not None:
-        hold.operation = name
+    if hold is None:
+        return
+    hold.operation = name
+    try:
+        from scripts.swarm_ledger import ledger_core
+
+        known = {
+            "add",
+            "edit",
+            "delete",
+            "clear",
+            *ledger_core.SYNC_KINDS,
+            *ledger_core.EXTENSION_OPS,
+            *ledger_core.AGENT_OPS,
+            *ledger_core.ARTIFACT_OPS,
+        }
+        hold.operations = dict(
+            Counter(kind if isinstance(kind, str) and kind in known else "unknown" for kind in kinds)
+        )
+        frame: FrameType | None = sys._getframe(1)
+        while frame is not None:
+            module = frame.f_globals.get("__name__", "")
+            if module.startswith("scripts.hub."):
+                hold.caller = f"{module}.{frame.f_code.co_qualname}"
+                break
+            if hold.caller == "unknown" and not module.startswith(("scripts.swarm_ledger", "contextlib")):
+                hold.caller = f"{module}.{frame.f_code.co_qualname}"
+            frame = frame.f_back
+    except Exception:
+        pass
+
+
+def failed(hold: Hold | None, error: BaseException) -> None:
+    if hold is not None and hold.exception is None:
+        hold.exception = f"{type(error).__module__}.{type(error).__qualname__}"
 
 
 def phase(hold: Hold | None, name: str, wall: float, cpu: float) -> None:
@@ -101,6 +142,10 @@ def finish(hold: Hold | None, outcome: str) -> None:
                 "family": hold.family,
                 "ledger": hold.ledger,
                 "operation": hold.operation,
+                "thread_name": hold.thread_name,
+                "caller": hold.caller,
+                "operations": hold.operations,
+                "exception": hold.exception,
                 "outcome": outcome,
                 "wall_ms": wall * 1000,
                 "cpu_ms": cpu * 1000,

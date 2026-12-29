@@ -883,13 +883,18 @@ class SQLiteLedgerRepository:
         return row[0], meta, assembled(slug, stored, events).get("tasks") or []
 
     def _prepare(self, slug: str) -> hierarchy.Prepared:
-        cached: Entry | None = self._cache.get(self._key(slug))
-        lent = cached is not None and cached.out
-        entry = self.current(slug)
-        if not lent:
-            entry.prepare()
-        with self.connect() as connection, transaction(connection):
-            return hierarchy.Prepared(stored_generation(connection, slug), hierarchy.stored(connection, slug))
+        remaining = 3
+        while True:
+            remaining -= 1
+            cached: Entry | None = self._cache.get(self._key(slug))
+            lent = cached is not None and cached.out
+            entry = self.current(slug)
+            if not lent:
+                entry.prepare()
+            with self.connect() as connection, transaction(connection):
+                generation = stored_generation(connection, slug)
+                if entry.generation == generation or not remaining:
+                    return hierarchy.Prepared(generation, hierarchy.stored(connection, slug))
 
     def apply_ops(
         self,
@@ -910,7 +915,7 @@ class SQLiteLedgerRepository:
                 with request_metrics.step("apply_locked"):
                     entry = self._entry(connection, slug)
                     state = loan.enter_context(entry.lent())
-                    lock_timing.operation("apply_ops")
+                    lock_timing.operation("apply_ops", (op.get("op") for op in ops or []))
                     with request_metrics.step("mutation_apply"):
                         rejected, ctx = mutation.apply(slug, state, self.domain, changes, ops, gate)
                     written = self._write(connection, slug, entry, state, ctx.events if ctx.changed else [], prepared)

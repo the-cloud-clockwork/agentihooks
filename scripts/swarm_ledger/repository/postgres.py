@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import partial
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, TracebackType
 from typing import Any
 
 from scripts.swarm_ledger import lock_timing, request_metrics
@@ -486,8 +486,12 @@ class Connection:
     def commit(self) -> None:
         self._going()
         pending, self._after_commit = self._after_commit, []
-        with mapped(), request_metrics.step("commit"):
-            self.raw.commit()
+        try:
+            with mapped(), request_metrics.step("commit"):
+                self.raw.commit()
+        except BaseException as error:
+            lock_timing.failed(getattr(self, "_hold", None), error)
+            raise
         hold, self._hold = getattr(self, "_hold", None), None
         lock_timing.finish(hold, "commit")
         for operation in pending:
@@ -520,10 +524,14 @@ class Connection:
     def __enter__(self):
         return self
 
-    def __exit__(self, kind, value, traceback) -> bool:
+    def __exit__(
+        self, kind: type[BaseException] | None, value: BaseException | None, traceback: TracebackType | None
+    ) -> bool:
         if kind is None:
             self.commit()
         else:
+            if value is not None:
+                lock_timing.failed(getattr(self, "_hold", None), value)
             self.rollback()
         return False
 
