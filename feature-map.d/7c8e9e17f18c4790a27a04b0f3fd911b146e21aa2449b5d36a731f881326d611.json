@@ -16,6 +16,6 @@
     "tests/hive/test_place_priority.py::test_atomic_hive_reservation_refuses_a_lower_class_behind_a_waiter",
     "tests/hive/test_place_priority.py::test_final_reservation_rechecks_a_higher_waiter_after_selection",
     "tests/hive/test_place_priority.py::test_a_higher_wait_on_one_hive_does_not_consume_another_hives_place",
-    "tests/hive/test_place_priority.py::test_recording_or_releasing_the_launch_removes_its_priority_wait"
+    "tests/hive/test_place_priority.py::test_releasing_the_launch_removes_its_priority_wait"
   ]
 }

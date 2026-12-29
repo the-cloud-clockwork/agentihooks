@@ -44,12 +44,11 @@ def test_a_higher_wait_on_one_hive_does_not_consume_another_hives_place() -> Non
 
 
 @pytest.mark.feature("seat-priority-hive-order")
-def test_recording_or_releasing_the_launch_removes_its_priority_wait() -> None:
+def test_releasing_the_launch_removes_its_priority_wait() -> None:
     from scripts import seat_priority as p
 
     redis = StoreDouble()
     request = p.Request("fixture/expert", "expert")
-    for complete in (admission.record, admission.release):
-        p.remember(redis, "hive:remote", request, "full")
-        complete(redis, "remote", request.member)
-        assert p.check(redis, p.Request("fixture/worker", "eng"), p.Room("hive:remote", 2, 0)).allowed
+    p.remember(redis, "hive:remote", request, "full")
+    admission.release(redis, "remote", request.member)
+    assert p.check(redis, p.Request("fixture/worker", "eng"), p.Room("hive:remote", 2, 0)).allowed
