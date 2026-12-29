@@ -21,3 +21,11 @@ def test_the_record_sweep_check_fails_once_a_page_waits_for_more_than_the_leader
     assert record_sweep_pages.paged()
     with patch.object(nats_batch, "newest", later):
         assert not record_sweep_pages.paged()
+
+
+@pytest.mark.feature("swarm-record-sweep")
+def test_the_record_sweep_check_fails_when_unused_parts_are_kept() -> None:
+    from scripts.inbox import record_sweep
+
+    with patch.object(record_sweep, "_unused", return_value=False):
+        assert not record_sweep_pages.paged()

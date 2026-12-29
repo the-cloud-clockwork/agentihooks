@@ -2,7 +2,7 @@
   "id": "mcp-caller-visibility",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t4-1",
-  "behaviour": "A component tagged with a role or a connector is listed, read, called and prompted only by callers whose home has it.",
+  "behaviour": "A component tagged with a role or a connector is listed, read, called and prompted only by callers whose home has it. An unreadable home hides connector providers and tagged components while ordinary tools remain listed.",
   "seam": "an MCP client over HTTP to scripts.mcp_serving.visibility.CallerVisibility",
   "tests": [
     "tests/test_mcp_visibility.py::test_a_tag_shows_or_hides_a_component_on_every_operation",

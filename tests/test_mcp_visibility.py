@@ -108,11 +108,18 @@ async def test_a_tag_shows_or_hides_a_component_on_every_operation(
 
 @pytest.mark.feature("mcp-caller-visibility")
 async def test_a_broken_home_shows_no_tagged_component_and_keeps_the_others(tmp_path: Path) -> None:
-    home = write_home(tmp_path / "broken", {"rule/one": "x"}, role="master")
+    from fastmcp.server.providers import FastMCPProvider
+
+    from scripts.mcp_serving.connectors import CallerConnector
+
+    home = write_home(tmp_path / "broken", {"rule/one": "x"}, role="master", connectors=("probe",))
     (home / "doctrine" / "docs" / "000.md").unlink()
-    async with caller(_tagged({"role:master"}), home) as client:
+    server = _tagged({"role:master"})
+    server.add_provider(CallerConnector("probe", FastMCPProvider(_tagged(set()))), namespace="probe")
+    async with caller(server, home) as client:
         names = {found.name for found in await client.list_tools()}
     assert "tagged_tool" not in names and "resource_read" in names
+    assert "probe_tagged_tool" not in names
 
 
 @pytest.mark.feature("mcp-guarded-tool-marks")
