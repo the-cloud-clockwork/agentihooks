@@ -223,6 +223,55 @@ def test_the_profile_value_beats_the_environment(
 
 @pytest.mark.feature("profile-rendered-homes-compiled")
 @pytest.mark.parametrize("on", [False, True])
+def test_a_profile_value_in_quotes_is_the_same_switch(
+    fleet_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, on: bool
+) -> None:
+    _switch(monkeypatch, not on)
+    manifest = fleet_world["role"] / "profile.yml"
+    manifest.write_text(manifest.read_text() + f'disclosure: "{"on" if on else "off"}"\n')
+    assert (_rendered() / "rules").exists() is on
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
+def test_a_list_of_names_does_not_compile_a_home(fleet_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.profiles import render
+
+    _switch(monkeypatch, False)
+    manifest = fleet_world["role"] / "profile.yml"
+    manifest.write_text(manifest.read_text() + "disclosure:\n  skills: [role-skill]\n")
+    out = _rendered()
+    assert not (out / "rules").exists() and not (out / TRIGGERS).exists()
+    assert compiled.KEY not in json.loads((out / render.STAMP).read_text())
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
+@pytest.mark.parametrize("value", ["on", '"on"', "off"])
+def test_a_chain_with_connectors_is_read_with_the_switch_as_its_only_value(tmp_path: Path, value: str) -> None:
+    from scripts.profiles import doctrine
+
+    _write(tmp_path / "profile.yml", f"name: engineer\ndisclosure: {value}\nconnectors:\n  brain: {{}}\n")
+    dirs = [("engineer", tmp_path)]
+    if value == "off":
+        with pytest.raises(doctrine.DoctrineError, match="connectors brain"):
+            doctrine.declared(dirs)
+    else:
+        assert doctrine.declared(dirs) is None
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
+def test_a_compiled_home_serves_the_opening_text_the_compiler_gives() -> None:
+    from scripts.profiles import doctrine
+
+    plan = doctrine.Plan([], [], {}, {}, {}, doctrine.Sidecars("INLINE", {}))
+    built = Compiled("K", "R", {}, {"CLAUDE.md": "COMPILED", "handoff": "TEMPLATE"}, {}, "", FrontDoor())
+
+    kept = compiled.record(plan, built).sidecars
+
+    assert kept is not None and kept.instructions == "COMPILED"
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
+@pytest.mark.parametrize("on", [False, True])
 def test_codex_leaves_the_repository_limit_alone_with_the_switch_on(
     fleet_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, on: bool
 ) -> None:
