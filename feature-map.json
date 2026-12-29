@@ -9342,12 +9342,13 @@
     {
       "id": "ledger-model-controls",
       "origin": "inventory",
-      "behaviour": "The model controls offer only catalog models, apply changed models and effort in one write, and return to the stored config when the apply fails.",
+      "behaviour": "The model controls offer only catalog models, apply changed models and effort in one write, and return to the stored config when the apply fails. The Claude picker says it moves workers only, and the effective master model stands beside it, read only.",
       "seam": "The model controls of the Swarm tab",
       "tests": [
         "tests/swarm_ledger/test_model_controls_page.py::test_select_options_come_only_from_catalog_route",
         "tests/swarm_ledger/test_model_controls_page.py::test_apply_sends_changed_models_and_xhigh_in_one_body",
-        "tests/swarm_ledger/test_model_controls_page.py::test_a_failed_apply_returns_the_panel_to_the_stored_config"
+        "tests/swarm_ledger/test_model_controls_page.py::test_a_failed_apply_returns_the_panel_to_the_stored_config",
+        "tests/swarm_ledger/test_model_controls_page.py::test_the_master_model_stands_beside_the_claude_picker_that_moves_workers_only"
       ]
     },
     {

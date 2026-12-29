@@ -219,7 +219,7 @@ def test_swarm_parts_only_invoke_their_own_live_sources(monkeypatch: pytest.Monk
     monkeypatch.setattr(commands.execution_card, "cards", cards)
     expected = {key: value[2] for key, value in readers.items()}
     expected.update(
-        config={"kept": 1, "state": "running", "autonomy": "delegate"},
+        config={"kept": 1, "state": "running", "autonomy": "delegate", "master_model": "fable"},
         executions=[{"execution": 1}],
         ledger_state_projection_errors=[{"error": 2}],
         promotion={"green": True},
@@ -338,7 +338,7 @@ def test_swarm_parts_preserve_optional_published_values(monkeypatch: pytest.Monk
     assert commands.part(cast(Any, store), "proof", "agents") == {"agents": []}
     assert commands.part(cast(Any, store), "proof", "tasks") == {"tasks": {}}
     assert commands.part(cast(Any, store), "proof", "config") == {
-        "config": {"state": "running", "autonomy": "delegate", "extra": 3}
+        "config": {"state": "running", "autonomy": "delegate", "extra": 3, "master_model": "fable"}
     }
     store.redis.get.return_value = json.dumps({"status": {"quota": {"old": 1}}})
     monkeypatch.setattr(quota_refresh, "latest", lambda *args: None)

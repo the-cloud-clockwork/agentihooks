@@ -187,13 +187,16 @@ LIVE_FIELDS = (
 def live_config(status: dict[str, Any], config: SwarmConfig) -> dict[str, Any]:
     """The swarm config the page shows: the one the last tick published, with the control state and every Swarm tab
     control it carries read from the stored config as it is now, so a cap, effort or state set since that tick reads
-    back at once. Under auto scaling it carries the lane ceilings that tick published, bounded by the caps held now,
-    and the lanes that are held."""
+    back at once, and the model a Claude master launches on. Under auto scaling it carries the lane ceilings that tick
+    published, bounded by the caps held now, and the lanes that are held."""
+    from scripts.swarm import model_pick
+
     stored = config.__dict__
     published = status.get("config", stored)
     live = {key: stored[key] for key in LIVE_FIELDS if key in published and key in stored} | {
         "state": config.state,
         "autonomy": config.autonomy,
+        "master_model": model_pick.master_model(config, "claude"),
     }
     return {**published, **live, **_live_ceilings(status, config)}
 
