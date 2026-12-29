@@ -285,3 +285,45 @@ def test_composition_root_reports_installed_version() -> None:
     from hooks.mcp import build_server
 
     assert build_server(["channels"]).version == version("agentihooks")
+
+
+@pytest.mark.feature("mcp-composition-root")
+def test_allowlist_uses_only_and_keeps_non_tools(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    from fastmcp import Client, FastMCP
+
+    from hooks.mcp import build_server
+
+    enabled: list[dict[str, Any]] = []
+    original = FastMCP.enable
+
+    def enable(self: FastMCP[Any], **options: Any) -> Any:
+        enabled.append(options)
+        return original(self, **options)
+
+    monkeypatch.setattr(FastMCP, "enable", enable)
+    monkeypatch.setenv("ALLOWED_TOOLS", "channel_publish")
+    server = build_server(["channels"])
+
+    @server.resource("test://one")
+    async def one() -> str:
+        return "one"
+
+    @server.resource("test://many/{name}")
+    async def many(name: str) -> str:
+        return name
+
+    @server.prompt
+    async def hello() -> str:
+        return "hello"
+
+    async def listed() -> None:
+        async with Client(server) as client:
+            assert [tool.name for tool in await client.list_tools()] == ["channel_publish"]
+            assert [str(resource.uri) for resource in await client.list_resources()] == ["test://one"]
+            assert len(await client.list_resource_templates()) == 1
+            assert [prompt.name for prompt in await client.list_prompts()] == ["hello"]
+
+    asyncio.run(listed())
+    assert any(options.get("only") is True and options.get("names") == {"channel_publish"} for options in enabled)

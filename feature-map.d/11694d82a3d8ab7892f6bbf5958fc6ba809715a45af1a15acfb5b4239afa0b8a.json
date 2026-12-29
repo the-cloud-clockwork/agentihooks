@@ -7,6 +7,7 @@
   "tests": [
     "tests/test_mcp_registry.py::test_legacy_tools_are_module_level_coroutines",
     "tests/test_mcp_registry.py::test_legacy_names_and_read_only_hints",
-    "tests/test_mcp_registry.py::test_composition_root_reports_installed_version"
+    "tests/test_mcp_registry.py::test_composition_root_reports_installed_version",
+    "tests/test_mcp_registry.py::test_allowlist_uses_only_and_keeps_non_tools"
   ]
 }
