@@ -2,7 +2,7 @@
   "id": "doctrine-core-loader",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t2-1",
-  "behaviour": "Doctrine parsing validates typed records, disclosure levels, eager digests and roles; ordered layers merge by id with a front door union and modification time cache; named citations normalize and bare numbers are ambiguous without a server dependency.",
+  "behaviour": "Doctrine parsing validates typed records, disclosure levels, eager digests and roles; ordered layers merge by id with a front door union and modification time cache; named citations normalize and bare numbers are ambiguous without a server dependency. Winning entries retain their source layer name and rank for deterministic compilation from the merged model. Original schema spellings and sequence entries preserve cite names, versions, kernel source metadata, template kinds and role scoped front door skills.",
   "seam": "hooks.doctrine and scripts.profiles.sidecar.load and scripts.profiles.doctrine.resolve",
   "tests": [
     "tests/doctrine/test_loader.py::test_schema_records_are_dataclasses",
@@ -23,6 +23,15 @@
     "tests/profiles/test_doctrine_sidecar.py::test_profile_resolver_rejects_bare_section_as_ambiguous",
     "tests/doctrine/test_loader.py::test_role_defaults_use_the_merged_documents",
     "tests/doctrine/test_loader.py::test_package_content_shapes_pass_core_and_profile_validation",
-    "tests/profiles/test_doctrine_sidecar.py::test_profile_preserves_canonical_section_trigger_sources"
+    "tests/profiles/test_doctrine_sidecar.py::test_profile_preserves_canonical_section_trigger_sources",
+    "tests/doctrine/test_loader.py::test_winning_entries_retain_source_layer_and_rank",
+    "tests/doctrine/test_loader.py::test_document_cite_names_resolve_registered_ids",
+    "tests/doctrine/test_loader.py::test_builtin_document_cite_names",
+    "tests/doctrine/test_loader.py::test_section_human_version_and_supersedes_are_preserved",
+    "tests/doctrine/test_loader.py::test_original_disclosure_and_enforcement_spellings",
+    "tests/doctrine/test_loader.py::test_kernel_source_heading_and_disclosure_are_preserved",
+    "tests/doctrine/test_loader.py::test_template_kind_is_preserved",
+    "tests/doctrine/test_loader.py::test_original_skills_front_door_retains_role_scopes",
+    "tests/doctrine/test_loader.py::test_original_sequence_entries_load_through_profile_sidecar"
   ]
 }

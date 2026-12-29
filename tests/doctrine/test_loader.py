@@ -32,6 +32,159 @@ def test_schema_records_are_dataclasses() -> None:
 
 
 @pytest.mark.feature("doctrine-core-loader")
+def test_document_cite_names_resolve_registered_ids(tmp_path: Path) -> None:
+    for name in ("dev", "delivery"):
+        (tmp_path / f"{name}.md").write_text("# Manifesto\n")
+    found = schema.parse(
+        {
+            "version": 1,
+            "documents": {
+                "dev": {"file": "dev.md", "cite": "Development Manifesto"},
+                "shipping": {"file": "delivery.md", "cite": "Delivery Requirements"},
+            },
+        },
+        tmp_path,
+    )
+    assert found.documents["dev"].file == tmp_path / "dev.md"
+    assert found.documents["dev"].cite == "Development Manifesto"
+    assert cite.resolve("Development Manifesto §4.4", found) == "dev.4.4"
+    assert cite.resolve("Delivery Requirements §8.2", found) == "shipping.8.2"
+
+
+@pytest.mark.feature("doctrine-core-loader")
+@pytest.mark.parametrize(
+    ("citation", "identifier"),
+    [
+        ("Development Manifesto §4.4", "dev.4.4"),
+        ("Delivery Requirements §8.2", "delivery.8.2"),
+    ],
+)
+def test_builtin_document_cite_names(citation: str, identifier: str) -> None:
+    assert cite.resolve(citation) == identifier
+
+
+@pytest.mark.feature("doctrine-core-loader")
+def test_section_human_version_and_supersedes_are_preserved(tmp_path: Path) -> None:
+    data = yaml.safe_load("version: 1\nsections:\n  ci.3.1:\n    version: 2026-10-15\n    supersedes: [ci.3]\n")
+    found = schema.parse(data, tmp_path).sections["ci.3.1"]
+    assert found.version == "2026-10-15"
+    assert found.supersedes == ("ci.3",)
+
+
+@pytest.mark.feature("doctrine-core-loader")
+def test_original_disclosure_and_enforcement_spellings(tmp_path: Path) -> None:
+    found = schema.parse(
+        {
+            "version": 1,
+            "sections": {
+                "ci.3.1": {
+                    "disclosure": "trigger",
+                    "digest": "Use a worktree",
+                    "enforced_by": ["branch_guard"],
+                }
+            },
+        },
+        tmp_path,
+    ).sections["ci.3.1"]
+    assert found.disclosure == found.level == "trigger"
+    assert found.enforced_by == found.enforcements == ("branch_guard",)
+
+
+@pytest.mark.feature("doctrine-core-loader")
+def test_kernel_source_heading_and_disclosure_are_preserved(tmp_path: Path) -> None:
+    (tmp_path / "persona.md").write_text("## Response Persona\nUse the fleet doctrine.\n")
+    found = schema.parse(
+        {
+            "version": 1,
+            "kernel": {
+                "kernel.persona": {
+                    "file": "persona.md",
+                    "heading": "Response Persona",
+                    "disclosure": "always",
+                }
+            },
+        },
+        tmp_path,
+    ).kernel["kernel.persona"]
+    assert found.file == found.path == tmp_path / "persona.md"
+    assert found.heading == "Response Persona"
+    assert found.disclosure == "always"
+
+
+@pytest.mark.feature("doctrine-core-loader")
+def test_template_kind_is_preserved(tmp_path: Path) -> None:
+    (tmp_path / "handoff.md").write_text("Handoff\n")
+    found = schema.parse(
+        {
+            "version": 1,
+            "templates": {
+                "template.handoff": {
+                    "path": "handoff.md",
+                    "kind": "handoff",
+                }
+            },
+        },
+        tmp_path,
+    ).templates["template.handoff"]
+    assert found.kind == "handoff"
+
+
+@pytest.mark.feature("doctrine-core-loader")
+def test_original_skills_front_door_retains_role_scopes(tmp_path: Path) -> None:
+    found = schema.parse(
+        {
+            "version": 1,
+            "skills": {
+                "front_door": [
+                    {"name": "dev-cycle", "roles": ["engineer", "qa", "planner"]},
+                    {"name": "worktree"},
+                    {"name": "handoff"},
+                ]
+            },
+        },
+        tmp_path,
+    ).front_door
+    assert found.skills == ("dev-cycle", "worktree", "handoff")
+    assert found.skill_roles == {"dev-cycle": ("engineer", "qa", "planner"), "worktree": (), "handoff": ()}
+
+
+@pytest.mark.feature("doctrine-core-loader")
+def test_original_sequence_entries_load_through_profile_sidecar(tmp_path: Path) -> None:
+    from scripts.profiles import sidecar
+
+    for name in ("ci.md", "persona.md", "python.md", "handoff.md"):
+        (tmp_path / name).write_text("## 3.1 Worktree Doctrine\nUse a worktree.\n")
+    _write(
+        tmp_path,
+        {
+            "documents": {"ci": {"file": "ci.md", "cite": "CI Manifesto"}},
+            "sections": [
+                {
+                    "id": "ci.3.1",
+                    "heading": "3.1",
+                    "title": "Worktree Doctrine",
+                    "disclosure": "trigger",
+                    "digest": "Use a worktree",
+                    "triggers": {"tools": ["bash.git"]},
+                }
+            ],
+            "kernel": [
+                {"id": "kernel.persona", "file": "persona.md", "heading": "Response Persona", "disclosure": "always"}
+            ],
+            "rules": [{"id": "rule.python-files", "file": "python.md", "disclosure": "trigger", "paths": ["**/*.py"]}],
+            "templates": [{"id": "template.handoff", "file": "handoff.md", "kind": "handoff"}],
+            "skills": {"front_door": [{"name": "worktree"}]},
+        },
+    )
+    found = loader.load([layers.Layer("package", tmp_path)])
+    assert found.sections["ci.3.1"].heading == "3.1"
+    assert found.rules["rule.python-files"].paths == ("**/*.py",)
+    assert found.rules["rule.python-files"].disclosure == "trigger"
+    assert found.templates["template.handoff"].file == tmp_path / "handoff.md"
+    assert sidecar.load(tmp_path, frozenset()) is not None
+
+
+@pytest.mark.feature("doctrine-core-loader")
 def test_two_layers_same_id_later_wins_and_front_door_unions(tmp_path: Path) -> None:
     layers, loader = _core("layers"), _core("loader")
     for name in ("first", "last"):
@@ -62,6 +215,40 @@ def test_two_layers_same_id_later_wins_and_front_door_unions(tmp_path: Path) -> 
     assert found.front_door.rules == ("first", "last")
     assert found.front_door.templates == ("first", "last")
     assert found.front_door.skills == ("worktree", "first", "last")
+
+
+@pytest.mark.feature("doctrine-core-loader")
+@pytest.mark.parametrize("kind", ["documents", "sections", "kernel", "rules", "templates"])
+def test_winning_entries_retain_source_layer_and_rank(tmp_path: Path, kind: str) -> None:
+    for name in ("first", "last"):
+        entry = {
+            "documents": {"title": name},
+            "sections": {"level": "always", "digest": name},
+            "kernel": {"text": name},
+            "rules": {"text": name},
+            "templates": {"path": "template.md"},
+        }[kind]
+        _write(tmp_path / name, {kind: {"shared": entry, f"only-{name}": entry}})
+        (tmp_path / name / "template.md").write_text(name)
+    selected = [layers.Layer(name, tmp_path / name) for name in ("first", "last")]
+    found = loader.load(selected)
+    entries = getattr(found, kind)
+    assert entries["shared"].layer == "last"
+    assert entries["shared"].layer_rank == 1
+    assert entries["only-first"].layer == "first"
+    assert entries["only-first"].layer_rank == 0
+    assert entries["only-last"].layer == "last"
+    assert found.layer_names == ("first", "last")
+    assert loader.load(selected) is found
+    assert sorted(entries, key=lambda identifier: (entries[identifier].layer_rank, identifier)) == [
+        "only-first",
+        "only-last",
+        "shared",
+    ]
+    reversed_layers = loader.load(list(reversed(selected)))
+    assert getattr(reversed_layers, kind)["shared"].layer == "first"
+    assert getattr(reversed_layers, kind)["shared"].layer_rank == 1
+    assert reversed_layers.layer_names == ("last", "first")
 
 
 @pytest.mark.parametrize(
