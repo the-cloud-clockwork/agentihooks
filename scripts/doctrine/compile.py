@@ -10,7 +10,7 @@ import yaml
 from hooks.context import tool_matcher
 from hooks.context.injection_budget import units
 from hooks.doctrine import budget, index
-from hooks.doctrine.schema import Doctrine, DoctrineError, Document, FrontDoor, KernelEntry, Section, TemplateEntry
+from hooks.doctrine.schema import Doctrine, DoctrineError, Document, FrontDoor, KernelEntry, RuleEntry, Section, TemplateEntry
 from scripts.targets import _common
 
 T = TypeVar("T", bound=Document | Section | KernelEntry | TemplateEntry)
@@ -134,7 +134,7 @@ def compile(
     return Compiled(
         _check("kernel", "\n\n".join(kernel)),
         _check("role", "\n\n".join(role), role_sources),
-        {section.id: _path_rule(section) for section in sections if section.paths},
+        {section.id: _path_rule(section) for section in sections if isinstance(section, RuleEntry) and section.paths},
         instructions,
         triggers,
         discovery,
