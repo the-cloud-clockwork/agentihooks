@@ -534,6 +534,11 @@ def test_the_time_of_one_request_covers_the_start_of_the_probe_and_the_whole_pro
 
 
 @pytest.mark.feature("master-login-one-store")
+def test_the_time_of_one_request_leaves_ten_seconds_after_the_latest_start_of_a_pass_and_the_whole_probe() -> None:
+    assert login.REQUEST_S - login.SEND_WITHIN_S - native_login.PROBE_TIMEOUT_S >= 10
+
+
+@pytest.mark.feature("master-login-one-store")
 def test_a_pass_whose_lease_write_took_too_long_sends_no_key_and_the_request_time_is_read_before_the_write(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1531,3 +1536,57 @@ def test_removing_a_slot_takes_the_login_out_of_the_keepers_folder_and_a_renewal
     assert removed == ["masteratexample_com"]
     assert store.record == {}
     assert not (_own() / login.CREDENTIALS).exists()
+
+
+@pytest.mark.feature("master-login-key-in-keeper-folder")
+@pytest.mark.parametrize("emptied", ["before the pass reads the record", "between its read and its write"])
+def test_a_renewal_that_ends_while_its_slot_is_being_removed_brings_no_login_back_into_the_emptied_record(
+    monkeypatch: pytest.MonkeyPatch, emptied: str
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    _slot(SHORT)
+    answered: list[str] = []
+
+    def answered_while_the_slot_is_removed(environ: Mapping[str, str], account: str) -> bool:
+        folder = Path(environ[login.SELECTORS[1]])
+        (folder / login.CREDENTIALS).write_text(json.dumps({login.GRANT: RENEWED}))
+        answered.append(emptied)
+        if emptied.startswith("before"):
+            store.record.clear()
+        return False
+
+    def emptied_first(bao: object, path: str, change: Callable[[dict[str, str]], Mapping[str, str]]) -> int:
+        if answered:
+            store.record.clear()
+        return store.update(bao, path, change)
+
+    monkeypatch.setattr(native_login, "rejected", answered_while_the_slot_is_removed)
+    monkeypatch.setattr(openbao_kv, "update", emptied_first)
+    monkeypatch.setattr(openbao_kv, "merge", lambda bao, path, entries, stale=(): store.record.clear())
+    login.tend({}, 1, now=DUE)
+    assert answered == [emptied]
+    assert store.record == {}
+    login.remove(1, _bao(store))
+    assert store.record == {}
+    assert not (_own() / login.CREDENTIALS).exists()
+
+
+@pytest.mark.feature("master-login-key-in-keeper-folder")
+def test_a_launch_waits_for_no_outcome_of_a_request_whose_key_the_service_already_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    marked = hashlib.sha256(b"new-access").hexdigest()[:12]
+    refused = f"{int(time.time())}:{os.getpid() + 1}:0a0b0c0d"
+    store = Store(monkeypatch, {**_record(NEW, renewer="workstation"), "asked": refused, "refused": marked})
+    target = _slot(SHORT)
+    sent = _launch(monkeypatch, None)
+    waits: list[float] = []
+
+    def waited(seconds: float) -> None:
+        waits.append(seconds)
+        store.record.pop("asked", None)
+
+    monkeypatch.setattr(login.time, "sleep", waited)
+    assert login.checked(target, {}, "masteratexample_com") is False
+    assert sent == []
+    assert waits == []
