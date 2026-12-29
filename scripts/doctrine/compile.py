@@ -8,11 +8,12 @@ from typing import TypeVar
 import yaml
 
 from hooks.context import tool_matcher
+from hooks.context.injection_budget import units
 from hooks.doctrine import budget, index
-from hooks.doctrine.schema import Doctrine, DoctrineError, FrontDoor, Section
+from hooks.doctrine.schema import Document, Doctrine, DoctrineError, FrontDoor, KernelEntry, Section, TemplateEntry
 from scripts.targets import _common
 
-T = TypeVar("T")
+T = TypeVar("T", bound=Document | Section | KernelEntry | TemplateEntry)
 MCP_POINTER = "Read doctrine on demand with the agentihooks MCP doctrine_read tool using the doctrine:// address."
 
 
@@ -37,16 +38,20 @@ class Compiled:
 
 
 def _ordered(groups: Sequence[Mapping[str, T]]) -> dict[str, T]:
-    held: dict[str, tuple[int, T]] = {}
+    held: dict[str, tuple[int, int, T]] = {}
     for layer, group in enumerate(groups):
         for identifier, item in group.items():
-            held[identifier] = (layer, item)
-    return {identifier: held[identifier][1] for identifier in sorted(held, key=lambda key: (held[key][0], key))}
+            held[identifier] = (layer, item.layer_rank, item)
+    return {
+        identifier: held[identifier][2]
+        for identifier in sorted(held, key=lambda key: (held[key][0], held[key][1], key))
+    }
 
 
-def _check(kind: str, text: str) -> str:
+def _check(kind: str, text: str, sources: Sequence[tuple[str, str]] = ()) -> str:
     if violation := budget.measure(kind, text):
-        raise DoctrineError(f"{kind} budget exceeded: {violation.actual} > {violation.limit}; curate source text")
+        detail = "; sources: " + ", ".join(f"{name}={units(source)}" for name, source in sources) if sources else ""
+        raise DoctrineError(f"{kind} budget exceeded: {violation.actual} > {violation.limit}{detail}; curate source text")
     return text
 
 
@@ -105,7 +110,8 @@ def compile(
     kernel = [_identity(names), *(entry.text for entry in kernel_entries.values())]
     kernel.extend(section.digest for section in sections if section.level == "always" and not section.paths)
     kernel.extend(part for part in (discovery, MCP_POINTER) if part)
-    role = [source.read_bytes().decode() if isinstance(source, Path) else source for _, source in chain_roles]
+    role_sources = [(name, source.read_bytes().decode() if isinstance(source, Path) else source) for name, source in chain_roles]
+    role = [source for _, source in role_sources]
     role.extend(section.digest for section in sections if section.level == "role")
     triggers: dict[str, Trigger] = {}
     for section in sections:
@@ -123,7 +129,7 @@ def compile(
         instructions["CLAUDE.md" if harness == "claude" else "AGENTS.md"] = text
     return Compiled(
         _check("kernel", "\n\n".join(kernel)),
-        _check("role", "\n\n".join(role)),
+        _check("role", "\n\n".join(role), role_sources),
         {section.id: _path_rule(section) for section in sections if section.paths},
         instructions,
         triggers,
