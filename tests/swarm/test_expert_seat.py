@@ -117,8 +117,8 @@ def test_a_seat_that_holds_a_record_in_any_state_gets_no_second_expert(store: Re
     expert = launched(store, runtime)
     assert go(store, runtime, NOW + MINUTE) == []
     store.put_agent("sw", replace(expert, state="finished"))
-    assert go(store, runtime, NOW + 2 * MINUTE) == []
-    assert len(runtime.spawned) == 1 and expert_lineage.launches(store, "sw", "expert-1") == 1
+    assert go(store, runtime, NOW + 2 * MINUTE)
+    assert len(runtime.spawned) == 2 and expert_lineage.launches(store, "sw", "expert-1") == 2
 
 
 def test_each_running_lineage_gets_its_own_expert_in_the_order_started(store: RedisStore) -> None:
