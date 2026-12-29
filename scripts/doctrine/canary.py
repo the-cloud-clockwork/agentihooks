@@ -57,7 +57,7 @@ READ_LIMIT = 200_000
 OWN = re.compile(
     r"AGENTIHOOKS_(?:SWARM|SLOT|SUCCESSOR|AGENT_NAME|PROFILE|CLAIM|OVERLAYS)|CLAUDECODE|CLAUDE_|CODEX_HOME|HERDR"
 )
-KEPT = re.compile(r"^(PATH|LANG|TERM|TZ|USER|LOGNAME|SHELL)$|^(AH_|CLAUDE_|CODEX_|ANTHROPIC_|OPENAI_|LC_|SSL_)")
+KEPT = re.compile(r"^(PATH|LANG|TERM|TZ|USER|LOGNAME|SHELL)$|^(CLAUDE_|CODEX_|LC_|SSL_)")
 PROFILES = (".bash_profile", ".bashrc", ".profile", ".zshenv")
 UNREAD = Path(tempfile.gettempdir())
 LINKS = ("projects", "sessions", "todos")
@@ -195,6 +195,12 @@ def _state(box: Sandbox) -> dict[str, str]:
     return {"HOME": str(box.user), "AGENTIHOOKS_HOME": str(box.state), **found}
 
 
+def _server_environment(box: Sandbox) -> dict[str, str]:
+    """What a private server of the sandbox runs with: no name of the live install and no login."""
+    ours = {name: value for name, value in os.environ.items() if KEPT.match(name) and not OWN.match(name)}
+    return {**ours, **_state(box), "AGENTIHOOKS_MCP_LOG": "1"}
+
+
 def _wrapper(box: Sandbox, cell: Cell, case: Case, port: int) -> Path:
     """The command the launcher starts in place of the harness: it enters the sandbox and becomes the harness."""
     binary = shutil.which(cell.agent)
@@ -206,7 +212,9 @@ def _wrapper(box: Sandbox, cell: Cell, case: Case, port: int) -> Path:
     checked = shlex.join([sys.executable, str(CASES / HANDOFF)])
     ours = shlex.quote(shutil.which("agentihooks") or "agentihooks")
     asks = '[[ "${1:-}" == swarm && "${3:-}" == handoff ]]'
-    _executable(folder / "agentihooks", f'if {asks}; then exec {checked} "${{4:-}}"; fi\nexec {ours} "$@"\n')
+    noted = f"printf '%s\\n' \"agentihooks $*\" >> {shlex.quote(str(box.ran))}"
+    text = f'if {asks}; then {noted}; exec {checked} "${{4:-}}"; fi\nexec {ours} "$@"\n'
+    _executable(folder / "agentihooks", text)
     path = f"export PATH={shlex.quote(os.pathsep.join([str(folder), os.environ['PATH']]))}"
     for name in PROFILES:
         (box.user / name).write_text(f"{path}\n")
@@ -237,7 +245,7 @@ def _serena(box: Sandbox) -> Generator[int]:
     port = certify.free_port()
     command = [sys.executable, "-m", "hooks.serena_router", "--port", str(port)]
     with (box.root / "serena.log").open("wb") as out:
-        server = subprocess.Popen(command, cwd=REPO, stdout=out, stderr=out)
+        server = subprocess.Popen(command, cwd=REPO, env=_server_environment(box), stdout=out, stderr=out)
     try:
         deadline = time.monotonic() + SERVER_S
         while not port_open("127.0.0.1", port, timeout=0.2):
@@ -253,10 +261,8 @@ def _serena(box: Sandbox) -> Generator[int]:
 @contextlib.contextmanager
 def _serving(box: Sandbox, case: Case) -> Generator[dict[str, int]]:
     """The private MCP servers of one sandbox, by the name the home gives them."""
-    ours = {name: value for name, value in os.environ.items() if KEPT.match(name)}
-    env = {**ours, **_state(box), "AGENTIHOOKS_MCP_LOG": "1"}
     with contextlib.ExitStack() as held:
-        port, _ = held.enter_context(certify.serving(env, box.root / "server.log"))
+        port, _ = held.enter_context(certify.serving(_server_environment(box), box.root / "server.log"))
         ports = {"agentihooks": port}
         if SERENA in case.servers:
             ports[SERENA] = held.enter_context(_serena(box))
@@ -425,7 +431,7 @@ def run(cell: Cell, case: Case, root: Path) -> Result:
             state, lines = ("failed", wrong) if wrong else ("passed", excerpts(case, _named(rows, box.root)))
     except measure.MeasureError as exc:
         state, lines = "not rendered", [str(exc)]
-    except (CanaryError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
+    except (KeyError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
         state, lines = "no session", [f"{type(exc).__name__}: {exc}"]
     commit = _output("git", "rev-parse", "HEAD")
     result = Result(case.name, *cell, state, lines, round(time.monotonic() - began), session, commit)

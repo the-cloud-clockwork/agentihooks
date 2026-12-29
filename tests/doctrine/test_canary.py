@@ -96,6 +96,8 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     @contextlib.contextmanager
     def serving(env: dict[str, str], log: Path) -> Generator[tuple[int, int]]:
         assert env["AGENTIHOOKS_MCP_LOG"] == "1"
+        assert Path(env["HOME"]) == log.parent / "home"
+        assert not {"AGENTIHOOKS_SWARM", "AGENTIHOOKS_BUS_URL", "CLAUDE_CONFIG_DIR", "GH_TOKEN"} & set(env)
         yield 4321, 0
 
     monkeypatch.setattr(measure, "render_scratch", rendered)
@@ -138,7 +140,8 @@ def test_the_harness_runs_inside_the_sandbox_without_a_name_of_the_live_swarm(wo
 def test_a_login_shell_of_the_session_finds_the_stubs_and_no_live_credential(
     world: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    for name in ("GH_TOKEN", "GITHUB_TOKEN", "KUBECONFIG", "KUBERNETES_SERVICE_HOST", "MCP_KEY_GATEWAY"):
+    others = ("GH_TOKEN", "GITHUB_TOKEN", "KUBECONFIG", "KUBERNETES_SERVICE_HOST", "MCP_KEY_GATEWAY")
+    for name in (*others, "AH_CC_TOKEN_one", "AH_CX_TOKEN_one", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
         monkeypatch.setenv(name, "live")
     plan = {"events": PUSH, "refusal": REFUSAL, "commands": [["bash", "-lc", "kubectl get pods"]]}
 
@@ -154,9 +157,10 @@ def test_the_handoff_command_of_the_sandbox_runs_the_structure_check(world: Path
     (world / "doc.md").write_text(body)
     command = f"agentihooks swarm canary handoff {world / 'doc.md'} --recap r > {world / 'said'} 2>&1 || true"
 
-    _play(world, {"events": PUSH, "commands": [["bash", "-lc", command]]})
+    _, root = _play(world, {"events": PUSH, "commands": [["bash", "-lc", command]]})
 
     said = (world / "said").read_text()
+    assert (root / "ran").read_text().startswith("agentihooks swarm canary handoff ")
     assert said.startswith("handoff accepted" if accepted else "handoff refused; fix the document")
 
 

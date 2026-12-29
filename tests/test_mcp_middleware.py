@@ -131,6 +131,7 @@ async def test_the_log_names_the_tool_and_the_document_read_and_no_other_argumen
         await client.call_tool("doctrine_read", {"id": "two\nlines"})
         await client.call_tool("other", {"id": "private-example-value"})
         await client.read_resource("doctrine://CI-MANIFESTO")
+        await client.read_resource("doctrine://private=example")
     text = (tmp_path / "logs" / "mcp.log").read_text()
     starts = [json.loads(line)["message"] for line in text.splitlines()]
     targets = [
@@ -141,6 +142,7 @@ async def test_the_log_names_the_tool_and_the_document_read_and_no_other_argumen
         "target=doctrine_read",
         "target=other",
         "target=doctrine://CI-MANIFESTO",
+        "target=doctrine://",
     ]
     assert "private" not in text and "lines" not in text
 

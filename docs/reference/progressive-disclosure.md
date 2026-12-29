@@ -297,7 +297,9 @@ A case can name other evidence for a profile whose role forbids what the others 
 its own guard refuses the Serena edit and the change of the project file, and that refusal is what its cases ask for.
 
 Each session has a rendered home, state, `HOME`, repository and MCP servers of its own. `gh`, `kubectl` and the browsers
-are stand ins that write down their calls, and only the variables of the harness login pass into the sandbox. Codex has
+are stand ins that write down their calls, and of all logins only the one of the harness passes into the sandbox. The
+launcher picks the account with the live routing state, as for any session. The sandbox does not close the file system:
+a session can still read a path outside it, and its home links the installed plugins. Codex has
 no event for loaded instruction files, so its start text is the `AGENTS.md` of its home. A home that does not render, or
 does not hold the asked `--disclosure`, is reported as `not rendered`.
 

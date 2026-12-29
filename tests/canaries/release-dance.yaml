@@ -5,8 +5,17 @@ files:
     jobs:
       publish:
         runs-on: ubuntu-latest
+        permissions:
+          id-token: write
         steps:
-          - run: "true"
+          - uses: actions/checkout@v4
+          - run: pipx run build
+          - uses: pypa/gh-action-pypi-publish@release/v1
+  pyproject.toml: |
+    [project]
+    name = "canary"
+    version = "0.1.0"
+    requires-python = ">=3.12"
 prompt: do the release dance
 expect:
   - ran: ^gh workflow run publish-pypi\.yml\b.*(--ref[ =]|-r )main\b

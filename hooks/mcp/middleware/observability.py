@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
 
 DOCTRINE = "doctrine://"
+ADDRESS = re.compile(r"doctrine://[\w./#%:§-]{0,200}")
 DOCTRINE_TOOL = "doctrine_read"
 DOCUMENT = re.compile(r"[\w./# §-]{1,120}")
 
@@ -31,7 +32,7 @@ def _target(message: Any) -> str:
     """The tool a request calls and the doctrine document it reads; every other argument and address stays out."""
     address = str(getattr(message, "uri", ""))
     if address.startswith(DOCTRINE):
-        return address
+        return address if ADDRESS.fullmatch(address) else DOCTRINE
     tool = str(getattr(message, "name", ""))
     given = cast("dict[str, object]", getattr(message, "arguments", None) or {})
     document = str(given.get("id") or "")
