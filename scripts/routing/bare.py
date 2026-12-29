@@ -6,6 +6,10 @@ if TYPE_CHECKING:
     from scripts.claude_quota_balancer import RouteDecision
 
 
+def fallback_line(reason: object) -> str:
+    return f"[agenti] router unavailable ({reason}); launching bare Claude"
+
+
 def launch_claude(binary: str, args: list[str], environ: Mapping[str, str]) -> None:
     from scripts.claude_quota_balancer import model_launch_args
     from scripts.hive.account_slots import execute

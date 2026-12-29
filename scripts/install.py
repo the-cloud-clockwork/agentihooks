@@ -4481,7 +4481,7 @@ def cmd_claude(extra_args: list[str]) -> None:
         automatic, exc = model_route.refusal(automatic, exc, extra_args, os.environ)
         launch_preference.remember_if(automatic, "claude", "bare", os.environ)
         if automatic:
-            print(f"[agenti] router unavailable ({exc}); launching bare Claude", file=sys.stderr, flush=True)
+            print(bare.fallback_line(exc), file=sys.stderr, flush=True)
             extra_args, swap = model_route.settled(extra_args, "unrouted", os.environ)
             _write_route_report(report, status="bare", error=str(exc), **swap)
             bare.launch_claude(claude_bin, extra_args, os.environ)
