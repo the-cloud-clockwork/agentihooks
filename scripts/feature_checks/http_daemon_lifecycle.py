@@ -48,7 +48,7 @@ def cleanup(pid: int | None) -> None:
     if pid is None:
         return
     with suppress(ProcessLookupError):
-        os.kill(pid, signal.SIGKILL)
+        os.kill(pid, signal.SIGKILL)  # NOSONAR
     ended(pid, 1)
 
 
