@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import json
+from collections import OrderedDict
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -168,3 +170,113 @@ async def test_requested_package_templates_are_served() -> None:
         for key, file in expected.items():
             result = await client.read_resource(f"template://{key}")
             assert _text(result) == (PACKAGE / "templates" / file).read_text()
+
+
+@pytest.fixture
+def callers(layers: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    from hooks.context import profile_chain
+    from hooks.doctrine import layers as doctrine_layers
+    from hooks.mcp import _session
+    from hooks.mcp._library import LIBRARY
+    from tests.mcp_homes import write_home
+
+    monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
+    monkeypatch.setattr(LIBRARY, "_homes", OrderedDict())
+    monkeypatch.setattr(LIBRARY, "_changed", set())
+    monkeypatch.setattr(LIBRARY, "_left", {})
+    monkeypatch.setattr(profile_chain, "read_state", lambda: {"bundle": {"path": str(layers[1])}})
+    monkeypatch.setattr(doctrine_layers, "PACKAGE_FEATURES_DIR", layers[0])
+    for key in ("ALLOWED_TOOLS", "MCP_CATEGORIES", "AGENTIHOOKS_DOCTRINE_SAMPLER"):
+        monkeypatch.delenv(key, raising=False)
+    homes: list[Path] = []
+    for name in ("template-first", "template-second"):
+        home = write_home(tmp_path / name, {"rule/one": "# One rule\n"})
+        _write(home, profile_chain.RENDER_STAMP, json.dumps({"chain": [name]}))
+        profile = layers[1] / "profiles" / name
+        _write(profile, "templates/ci/delivery.yaml", f"name: {name}\n")
+        _write(profile, f"templates/ci/{name}.md", name)
+        _write(profile, "forms/alias.json", json.dumps({"caller": name}))
+        _write(profile, "doctrine.yaml", "version: 1\ntemplates:\n  ledger/alias: forms/alias.json\n")
+        homes.append(home)
+    return homes[0], homes[1]
+
+
+def _production() -> FastMCP[Any]:
+    from hooks.mcp import build_server
+
+    return build_server(["doctrine", "disclosure"])
+
+
+@pytest.mark.feature("mcp-templates-provider")
+async def test_production_provider_resolves_each_callers_layers(callers: tuple[Path, Path]) -> None:
+    from tests.mcp_homes import caller
+
+    server = _production()
+
+    async def inspect(home: Path, other: Path) -> None:
+        async with caller(server, home) as client:
+            index = json.loads(_text(await client.read_resource("template://index")))
+            resources = await client.list_resources()
+            templates = await client.list_resource_templates()
+            own = await client.read_resource("template://ci/delivery")
+            sidecar = await client.read_resource("template://ledger/alias?format=json")
+            completed = await client.complete(
+                ResourceTemplateReference(uri=TEMPLATE),
+                {"name": "name", "value": ""},
+                context_arguments={"kind": "ci"},
+            )
+            doctrine = await client.complete(
+                ResourceTemplateReference(uri="doctrine://docs/{id*}{?offset,limit,etag}"),
+                {"name": "id", "value": "rule/"},
+            )
+            with pytest.raises(Exception):
+                await client.read_resource(f"template://ci/{other.name}")
+        ids = {row["id"] for row in index}
+        assert {"ci/delivery", "ledger/content", "handoff/brief", "ledger/alias", f"ci/{home.name}"} <= ids
+        assert f"ci/{other.name}" not in ids
+        assert _text(own) == f"name: {home.name}\n"
+        assert json.loads(_text(sidecar)) == {"caller": home.name}
+        assert completed.values == ["delivery", home.name]
+        assert "rule/one" in doctrine.values
+        assert "template://index" in {str(row.uri) for row in resources}
+        assert TEMPLATE in {row.uri_template for row in templates}
+        assert all(
+            "template" in (row.meta or {})["fastmcp"]["tags"]
+            for row in resources
+            if str(row.uri).startswith("template://")
+        )
+
+    await asyncio.gather(inspect(callers[0], callers[1]), inspect(callers[1], callers[0]))
+
+
+@pytest.mark.feature("mcp-templates-provider")
+async def test_production_templates_require_a_known_caller(callers: tuple[Path, Path]) -> None:
+    from tests.mcp_homes import caller
+
+    async with caller(_production(), None) as client:
+        assert not any(str(row.uri).startswith("template://") for row in await client.list_resources())
+        assert not any(row.uri_template == TEMPLATE for row in await client.list_resource_templates())
+        completed = await client.complete(ResourceTemplateReference(uri=TEMPLATE), {"name": "name", "value": ""})
+        assert completed.values == []
+        with pytest.raises(Exception):
+            await client.read_resource("template://index")
+
+
+@pytest.mark.feature("mcp-templates-provider")
+async def test_production_templates_observe_current_layer_contents(
+    callers: tuple[Path, Path], layers: tuple[Path, Path]
+) -> None:
+    from tests.mcp_homes import caller
+
+    async with caller(_production(), callers[0]) as client:
+        assert _text(await client.read_resource("template://ci/delivery")) == f"name: {callers[0].name}\n"
+        profile = layers[1] / "profiles" / callers[0].name
+        _write(profile, "templates/ci/delivery.yaml", "name: updated\n")
+        _write(profile, "templates/ci/added.md", "added\n")
+        assert _text(await client.read_resource("template://ci/delivery")) == "name: updated\n"
+        index = json.loads(_text(await client.read_resource("template://index")))
+        completed = await client.complete(
+            ResourceTemplateReference(uri=TEMPLATE), {"name": "name", "value": "add"}, context_arguments={"kind": "ci"}
+        )
+        assert "ci/added" in {row["id"] for row in index}
+        assert completed.values == ["added"]
