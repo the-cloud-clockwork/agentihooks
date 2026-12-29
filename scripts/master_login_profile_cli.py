@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 def choose(
     number: int, environ: Mapping[str, str], console: Console, directory: str | None = None
 ) -> profiles.Profile | None:
-    expected = login.login_account(number)
+    expected = returned(login.home(number))
     if directory is not None:
         return profiles.select(number, expected, environ, directory)
     try:
@@ -29,7 +29,7 @@ def choose(
             return profiles.bound(number, expected or profiles.rows()[str(number)]["email"], environ)
     except profiles.ProfileRefused as exc:
         print(str(exc))
-    found = sorted(profiles.discover(environ), key=lambda row: profiles.account_name(row.email) != expected)
+    found = sorted(profiles.discover(environ), key=lambda row: not profiles.same_email(row.email, expected))
     if not found:
         return profiles.select(number, expected, environ)
     for row in found:
@@ -51,12 +51,13 @@ def returned(target: Path) -> str:
 def verify(target: Path, expected: str, selected: profiles.Profile | None) -> str:
     account = returned(target)
     wanted = expected or (selected.email if selected else "")
-    if wanted and profiles.account_name(account) != profiles.account_name(wanted):
+    if wanted and not profiles.same_email(account, wanted):
         raise profiles.ProfileRefused(f"the returned account does not match {wanted}; nothing was stored")
     return account
 
 
 def renewal_profile(number: int, account: str, environ: Mapping[str, str], attended: bool) -> profiles.Profile | None:
+    account = returned(login.home(number)) or account
     try:
         if attended and environ.get("AGENTIHOOKS_CHROME_PROFILE"):
             return profiles.select(number, account, environ, environ["AGENTIHOOKS_CHROME_PROFILE"])
@@ -108,7 +109,7 @@ def mapping(number: int | None, directory: str | None, environ: Mapping[str, str
                 raise profiles.ProfileRefused("--set-browser needs --slot N and --chrome-profile DIRECTORY")
             if number not in login.numbers():
                 raise profiles.ProfileRefused(login.SLOT_RANGE.format(number=number, cap=login.MAX_SLOTS))
-            account = login.logins().get(number)
+            account = returned(login.home(number))
             if not account:
                 raise profiles.ProfileRefused(login.EMPTY.format(number=number))
             selected = profiles.select(number, account, environ, directory)

@@ -283,7 +283,7 @@ def master(
         os.environ[login.SLOT_ENV] = str(number)
         with login.holding(PROG, os.getpid(), alone=True) as epoch:
             selected = profile_cli.choose(number, environ, deps.console, chrome_profile)
-            expected = login.login_account(number)
+            expected = profile_cli.returned(login.home(number))
             rendered = (deps.render or _rendered)(login.LANE)
             target = login.home(number)
             print(term_colors.blue(STEP_MASTER.format(home=target)))

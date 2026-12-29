@@ -20,8 +20,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, cast
 
-from scripts import aicode_tokens, operator_env
 from scripts import master_login_profiles as profiles
+from scripts import operator_env
 from scripts.headless import claude, tiers
 from scripts.headless.request import SEALED, Request
 from scripts.master_login_chain import BUDGET
@@ -51,8 +51,9 @@ ROLE = (
     "you, and only while Google shows it as signed in."
 )
 ASK = """Chrome already opened this URL in the slot\'s mapped profile: {link}
-Call browser_tabs to list tabs, then select the tab with exactly this URL. If it is absent, click nothing and report
-page missing_tab. Never navigate or open a URL yourself.
+Call browser_tabs to list tabs, then select the tab with this URL or a redirect that carries this request's exact
+OAuth state. A generic login page without that request identity is not a match. If the tab is absent, click nothing
+and report page missing_tab. Never navigate or open a URL yourself.
 
 Take one browser_snapshot, then do what fits the page:
 - It asks for a CAPTCHA or a proof that you are human: click nothing. page is captcha.
@@ -135,17 +136,29 @@ def _seen_from(command: str, folder: str) -> str:
 
 
 def _name(account: str) -> str:
-    try:
-        return aicode_tokens.slug(account)
-    except aicode_tokens.SlugError:
-        return ""
+    return account.strip().casefold()
 
 
 def _registered(profile: Path, email: str, name: str) -> Browser | None:
-    entry = json.loads((profile / ".claude" / ".mcp.json").read_text())["mcpServers"].get(name)
-    if not entry:
+    try:
+        entry = cast("dict[str, Any]", json.loads((profile / ".claude" / ".mcp.json").read_text()))["mcpServers"].get(
+            name
+        )
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return None
-    return Browser(email, name, entry["command"], tuple(entry["args"]), tuple(entry.get("env", {}).items()))
+    if not isinstance(entry, dict):
+        return None
+    row = cast("dict[str, Any]", entry)
+    command, args, variables = row.get("command"), row.get("args", []), row.get("env", {})
+    if not isinstance(command, str) or not command or not isinstance(args, list) or not isinstance(variables, dict):
+        return None
+    if not all(isinstance(value, str) for value in cast("list[object]", args)):
+        return None
+    if not all(isinstance(value, str) for value in cast("dict[str, object]", variables).values()):
+        return None
+    return Browser(
+        email, name, command, tuple(cast("list[str]", args)), tuple(cast("dict[str, str]", variables).items())
+    )
 
 
 def _row(account: str, environ: Mapping[str, str] | None = None) -> tuple[Path, str, str] | None:
@@ -225,7 +238,7 @@ def _seen(stream: str) -> Seen:
 
 
 def _decide(seen: Seen, email: str) -> Outcome:
-    if TABS not in seen.worked or seen.page == "missing_tab":
+    if TABS not in seen.worked or "browser_snapshot" not in seen.worked or seen.page == "missing_tab":
         return Outcome.BROWSER_NOT_REACHABLE
     if seen.page in STOPS:
         return STOPS[seen.page]

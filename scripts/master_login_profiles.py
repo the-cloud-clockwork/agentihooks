@@ -38,6 +38,14 @@ def account_name(account: str) -> str:
     return aicode_tokens.slug(account) if account else ""
 
 
+def same_email(left: str, right: str) -> bool:
+    return left.strip().casefold() == right.strip().casefold()
+
+
+def matches_account(email: str, account: str) -> bool:
+    return same_email(email, account) if "@" in account else account_name(email) == account_name(account)
+
+
 def _read(path: Path) -> dict[str, Any]:
     try:
         value = json.loads(path.read_text())
@@ -135,15 +143,15 @@ def _refused(number: int, account: str) -> ProfileRefused:
 
 def bound(number: int, account: str, environ: Mapping[str, str]) -> Profile:
     row = rows().get(str(number), {})
-    if account_name(row.get("email", "")) == account_name(account):
+    if matches_account(row.get("email", ""), account):
         for profile in discover(environ):
-            if (profile.directory, str(profile.user_data), account_name(profile.email)) == (
-                row.get("directory"),
-                row.get("user_data"),
-                account_name(account),
+            if (
+                profile.directory == row.get("directory")
+                and str(profile.user_data) == row.get("user_data")
+                and same_email(profile.email, row.get("email", ""))
             ):
                 return profile
-    raise _refused(number, row.get("email") or account)
+    raise _refused(number, account if "@" in account else row.get("email") or account)
 
 
 def select(number: int, account: str, environ: Mapping[str, str], directory: str | None = None) -> Profile | None:
@@ -159,7 +167,7 @@ def select(number: int, account: str, environ: Mapping[str, str], directory: str
     matches = [
         profile
         for profile in found
-        if profile.directory == directory and (not account or account_name(profile.email) == account_name(account))
+        if profile.directory == directory and (not account or matches_account(profile.email, account))
     ]
     if len(matches) == 1:
         return matches[0]
@@ -178,7 +186,7 @@ def _server(email: str, environ: Mapping[str, str]) -> dict[str, str]:
         else:
             for path in sorted(root.glob("profiles/*/login-browsers.json")):
                 for account, server in _read(path).items():
-                    if isinstance(server, str) and account_name(account) == account_name(email):
+                    if isinstance(server, str) and same_email(account, email):
                         return {"server_profile": str(path.parent), "server": server}
     if wanted:
         raise ProfileRefused(
@@ -188,10 +196,10 @@ def _server(email: str, environ: Mapping[str, str]) -> dict[str, str]:
 
 
 def completed(number: int, profile: Profile | None, account: str, environ: Mapping[str, str]) -> None:
-    if profile is not None and account_name(profile.email) != account_name(account):
+    if profile is not None and not same_email(profile.email, account):
         raise ProfileRefused(f"slot {number}: the returned account does not match {profile.email}; nothing was stored")
     if profile is None:
-        matches = [item for item in discover(environ) if account_name(item.email) == account_name(account)]
+        matches = [item for item in discover(environ) if same_email(item.email, account)]
         profile = matches[0] if len(matches) == 1 else None
     if profile is None:
         return
@@ -237,7 +245,7 @@ def for_account(account: str, environ: Mapping[str, str]) -> tuple[int, Profile]
         if (
             not number.isdigit()
             or (selected and selected != number)
-            or account_name(row.get("email", "")) != account_name(account)
+            or not matches_account(row.get("email", ""), account)
         ):
             continue
         try:

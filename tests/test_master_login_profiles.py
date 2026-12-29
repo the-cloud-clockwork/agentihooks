@@ -139,11 +139,15 @@ def test_missing_or_changed_profile_is_refused_before_any_open(machine: dict[str
 
 
 @pytest.mark.feature("login-slot-chrome-profile")
-def test_wrong_returned_account_never_writes_a_map(machine: dict[str, str]) -> None:
+@pytest.mark.parametrize(
+    ("expected", "received"), [("one@example.com", "other@example.com"), ("one+tag@example.com", "one-tag@example.com")]
+)
+def test_wrong_returned_account_never_writes_a_map(machine: dict[str, str], expected: str, received: str) -> None:
     profiles = module()
-    chosen = profiles.select(1, "oneatexample_com", machine, "Default")
+    local_state(Path(machine["XDG_CONFIG_HOME"]) / "google-chrome", {"Default": expected})
+    chosen = profiles.select(1, expected, machine, "Default")
     with pytest.raises(profiles.ProfileRefused, match="account"):
-        profiles.completed(1, chosen, "other@example.com", machine)
+        profiles.completed(1, chosen, received, machine)
     assert profiles.rows() == {}
 
 
@@ -235,7 +239,9 @@ def test_mapping_flags_show_and_change_without_a_login(
     from scripts import master_claude_login as login
 
     profiles = module()
-    monkeypatch.setattr(login, "logins", lambda: {1: "oneatexample_com"})
+    saved = login.home(1)
+    saved.mkdir(parents=True)
+    (saved / login.CONFIG).write_text(json.dumps({login.ACCOUNT: {"emailAddress": "one@example.com"}}))
     monkeypatch.setattr(claude_login, "master", Mock(side_effect=AssertionError("must not sign in")))
     assert (
         claude_login.main(["--master", "--slot", "1", "--set-browser", "--chrome-profile", "Default"], environ=machine)
@@ -249,28 +255,39 @@ def test_mapping_flags_show_and_change_without_a_login(
 
 
 @pytest.mark.feature("login-slot-chrome-profile")
-def test_wrong_account_manual_callback_changes_no_slot_or_map(machine: dict[str, str], tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("expected", "received"), [("one@example.com", "other@example.com"), ("one+tag@example.com", "one-tag@example.com")]
+)
+def test_wrong_account_manual_callback_changes_no_slot_or_map(
+    machine: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, expected: str, received: str
+) -> None:
     from types import SimpleNamespace
 
     from scripts import claude_login
     from scripts import master_claude_login as login
     from scripts.openbao_step import Console
 
+    local_state(Path(machine["XDG_CONFIG_HOME"]) / "google-chrome", {"Default": expected})
     rendered = tmp_path / "rendered"
     rendered.mkdir()
     (rendered / login.CONFIG).write_text("{}")
     saved = login.home(1)
     saved.mkdir(parents=True)
-    before = json.dumps({login.ACCOUNT: {"emailAddress": "one@example.com"}})
+    before = json.dumps({login.ACCOUNT: {"emailAddress": expected}})
+    grant = json.dumps({login.GRANT: {"accessToken": "old"}})
     (saved / login.CONFIG).write_text(before)
+    (saved / login.CREDENTIALS).write_text(grant)
+    store = Mock(side_effect=AssertionError("store must not be touched"))
+    monkeypatch.setattr(claude_login.openbao_step, "target", store)
 
     def run(argv: list[str], env: dict[str, str]) -> SimpleNamespace:
-        Path(env["CLAUDE_CONFIG_DIR"], login.CONFIG).write_text(
-            json.dumps({login.ACCOUNT: {"emailAddress": "other@example.com"}})
-        )
+        Path(env["CLAUDE_CONFIG_DIR"], login.CONFIG).write_text(json.dumps({login.ACCOUNT: {"emailAddress": received}}))
+        Path(env["CLAUDE_CONFIG_DIR"], login.CREDENTIALS).write_text(json.dumps({login.GRANT: {"accessToken": "new"}}))
         return SimpleNamespace(returncode=0)
 
     deps = claude_login.Deps(console=Console(tty=lambda: False), run=run, render=lambda _: rendered)
-    assert claude_login.master(False, machine, deps, 1, "Default") == 1
+    assert claude_login.master(True, machine, deps, 1, "Default") == 1
     assert (saved / login.CONFIG).read_text() == before
+    assert (saved / login.CREDENTIALS).read_text() == grant
     assert module().rows() == {}
+    store.assert_not_called()
