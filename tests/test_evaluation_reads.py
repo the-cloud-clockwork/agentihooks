@@ -11,7 +11,6 @@ import re
 import pytest
 
 from scripts import claude_quota_balancer as balancer
-from scripts.mcp_serving.restart import RESTARTING
 
 LAUNCH_LINE = re.compile(r"\[agenti\] account=(\S+)[^\n]*?7d_left=(\S+)")
 SERVER_FAILED = (r"did not run: the code of the \S+ server changed", r"server restarts now")
@@ -57,6 +56,9 @@ def test_the_week_left_of_the_launch_line_is_the_week_and_not_the_five_hours() -
     assert (fields["5h_left"], fields["7d_left"]) == ("70%", "25%")
 
 
+@pytest.mark.xdist_group("mcp-sdk")
 @pytest.mark.feature("evaluation-reads-launch-line-and-restart-notice")
 def test_the_restart_notice_carries_both_marks_an_evaluation_sets_an_answer_aside_on() -> None:
+    from scripts.mcp_serving.restart import RESTARTING
+
     assert all(re.search(mark, RESTARTING, re.IGNORECASE) for mark in SERVER_FAILED)
