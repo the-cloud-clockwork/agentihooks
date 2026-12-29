@@ -328,6 +328,9 @@ def on_session_start(payload: dict[str, Any]) -> None:
     session_id = payload.get("session_id", "")
     log("Session started", {"session_id": session_id})
     if payload.get("source") == "compact":
+        from hooks.context.doctrine_triggers import reset
+
+        reset(session_id)
         _inject_refocus(session_id, "compact")
     _close_master_coding(session_id, payload.get("source"))
     from hooks.context import keep_going, master_question, rules_refresh
@@ -1855,14 +1858,17 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
     if _can_inject_pretool:
         _pretool_blocks.extend(_session_blocks(payload, session_id))
 
-    from hooks.context import enforcement, quota_policy
+    from hooks.context import doctrine_triggers, enforcement, quota_policy
 
     _pretool_blocks.extend(enforcement.pretool_blocks(payload, session_id, tool_name))
+    if _can_inject_pretool:
+        _pretool_blocks.extend(doctrine_triggers.blocks(payload, session_id, tool_name))
 
     from hooks.targets import emitter as _emitter
 
     _pretool_context = _fit_pretool(_pretool_blocks)
     enforcement.claim_told(payload, session_id, tool_name, _pretool_context if _can_inject_pretool else "")
+    doctrine_triggers.claim_told(payload, session_id, tool_name, _pretool_context if _can_inject_pretool else "")
     quota_policy.claim_shown(payload, _quota_policy_ctx, _pretool_context)
 
     _cond_decision = _conditions.decision if _conditions is not None else None
@@ -2012,6 +2018,12 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
                 )
                 if enforcement_context:
                     inject_context(enforcement_context, also_log=False, skip_compression=True)
+            from hooks.context import doctrine_triggers
+
+            for row in doctrine_triggers.due(
+                _trace_session_id, tool_name, payload.get("tool_input") or {}, agent_id=payload.get("agent_id", "")
+            ):
+                inject_context(row["message"], also_log=False, skip_compression=True, kind="doctrine")
             _inject_after_tool(payload)
     except Exception as e:
         log("enforcement posttool fallback failed", {"error": str(e)})
@@ -2599,6 +2611,9 @@ def on_pre_compact(payload: dict[str, Any]) -> None:
         from hooks.context.enforcement import reset_session_delivery
 
         reset_session_delivery(session_id)
+        from hooks.context.doctrine_triggers import reset
+
+        reset(session_id)
     except Exception as e:
         log("enforcement compact reset failed", {"error": str(e)})
     try:
