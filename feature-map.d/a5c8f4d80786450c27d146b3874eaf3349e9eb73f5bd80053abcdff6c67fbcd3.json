@@ -8,6 +8,8 @@
     "tests/quick/test_questions.py::test_quick_worker_observes_questions_before_enforcement",
     "tests/quick/test_questions.py::test_enforced_quick_worker_declines_questions",
     "tests/quick/test_questions.py::test_quick_master_and_plain_session_keep_questions",
-    "tests/quick/test_questions.py::test_quick_worker_does_not_observe_unrelated_tools"
+    "tests/quick/test_questions.py::test_quick_worker_does_not_observe_unrelated_tools",
+    "tests/feature_checks/test_quick_worker_questions.py::test_quick_worker_question_check_is_registered_and_holds",
+    "tests/feature_checks/test_quick_worker_questions.py::test_quick_worker_question_check_rejects_an_open_worker_or_a_blocked_master"
   ]
 }
