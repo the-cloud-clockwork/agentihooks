@@ -1,4 +1,5 @@
 import os
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -56,6 +57,19 @@ def start_time(pid: int, proc: Path = Path("/proc")) -> int | None:
         return int((proc / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()[19])
     except (OSError, IndexError, ValueError):
         return None
+
+
+def age(process: Process) -> float:
+    """Seconds since the process started."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - process.start_time / os.sysconf("SC_CLK_TCK")
+
+
+def folder(pid: int, proc: Path = Path("/proc")) -> str:
+    """The folder of the process, for an agent the one it was started in; empty when it cannot be read."""
+    try:
+        return os.readlink(proc / str(pid) / "cwd")
+    except OSError:
+        return ""
 
 
 def processes(proc: Path = Path("/proc")) -> dict[int, Process]:

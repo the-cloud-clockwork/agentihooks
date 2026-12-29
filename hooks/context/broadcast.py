@@ -45,7 +45,7 @@ def _file_lock(path: Path | str) -> Iterator[None]:
 from hooks.common import log
 from hooks.config import BASE_CHANNELS, BROADCAST_FILE
 from hooks.context import worker_mode
-from hooks.proc import ZOMBIE, find, start_time
+from hooks.proc import ZOMBIE, age, find, folder, start_time
 
 
 def _sessions_path() -> Path:
@@ -89,6 +89,7 @@ SESSION_MAX_AGE_SECONDS = 86400
 SESSION_SUSPECT_SECONDS = 300
 INIT_PID = 1
 HANDED_OFF = "handed_off"
+SETTLE_S = 60
 _RUNNING = ("alive", HANDED_OFF, "suspect")
 LAUNCHER = "launcher"
 
@@ -143,7 +144,7 @@ def register_session(
 
     identity = resolve_project(cwd)
     record_session(session_id, identity)
-    agent_class = of_session(os.environ, cwd) if supersede else ""
+    agent_class = of_session(os.environ, folder(pid) or cwd) if supersede else ""
     with _file_lock(_sessions_path()):
         sessions = _load_sessions()
         now = _now_iso()
@@ -362,6 +363,23 @@ def _left(info: dict[str, Any]) -> bool:
     return found is not None and (found.state == ZOMBIE or info.get("pid_start") not in (None, found.start_time))
 
 
+def _unlisted(sessions: dict[str, dict[str, Any]], here: str) -> dict[str, dict[str, Any]]:
+    """The agent processes no session names. Codex opens its session with the first message, so an agent that waits for
+    one is found by its process, once it had SETTLE_S to open it."""
+    from hooks.context.account_sessions import local_processes
+
+    found: dict[str, dict[str, Any]] = {}
+    for harness, pids in local_processes().items():
+        for process in filter(None, map(find, pids)):
+            named = any(
+                info.get("pid") == process.pid and not foreign_session(info, here) and not _left(info)
+                for info in sessions.values()
+            )
+            if not named and age(process) > SETTLE_S:
+                found[f"{harness}-{process.pid}-{process.start_time}"] = {"pid": process.pid, "harness": harness}
+    return found
+
+
 def running_agents() -> dict[str, dict[str, Any]]:
     """The session of every agent process that runs here, by session id. Sub agents and a session that cleared its
     context share the process of their agent, so each process counts once, by its oldest session. An unreadable list
@@ -373,7 +391,7 @@ def running_agents() -> dict[str, dict[str, Any]]:
         counts = info.get("status") != HANDED_OFF and not info.get("sub_agent") and _runs_here(info, here)
         if counts and not _left(info):
             oldest.setdefault(info["pid"], sid)
-    return {sid: sessions[sid] for sid in oldest.values()}
+    return {sid: sessions[sid] for sid in oldest.values()} | _unlisted(sessions, here)
 
 
 def _heartbeat_locked() -> dict[str, int]:

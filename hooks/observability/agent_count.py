@@ -19,6 +19,7 @@ from hooks.compat import fcntl
 from hooks.context import agent_class, broadcast
 from hooks.observability import otel, presence
 from hooks.observability.signals import safe_name
+from hooks.proc import folder
 
 RUNNING = "agentihooks.agent.running"
 PASS_S = 10
@@ -47,7 +48,7 @@ KEPT = (
 
 def _class(info: Mapping[str, object], name: str, lane: str) -> str:
     """The class of a running agent: the master or slave seat it holds now, else what its session start recorded. A
-    session older than that record is told by its lane, its name or its folder."""
+    session without that record is told by its lane, its name or the folder its process was started in."""
     from scripts.swarm import naming
 
     recorded = str(info.get(agent_class.KEY) or "")
@@ -55,7 +56,11 @@ def _class(info: Mapping[str, object], name: str, lane: str) -> str:
         return recorded
     named = cast("naming.AgentName | None", cast("Any", naming).parse(name))
     seat = lane or (str(named.lane) if named else "")
-    return agent_class.of_agent(seat, "") if seat else agent_class.of_session({}, str(info.get("cwd") or ""))
+    if seat:
+        return agent_class.of_agent(seat, "")
+    pid = info.get("pid")
+    started_in = folder(pid) if isinstance(pid, int) else ""
+    return agent_class.of_session({}, started_in or str(info.get("cwd") or ""))
 
 
 def _labels(session: str, info: Mapping[str, object]) -> dict[str, str]:
@@ -70,7 +75,7 @@ def _labels(session: str, info: Mapping[str, object]) -> dict[str, str]:
         "agent": name,
         "swarm": str(seat.get("swarm") or ""),
         "hive": presence.hive_id(os.environ),
-        "harness": str(seat.get("harness") or ""),
+        "harness": str(seat.get("harness") or info.get("harness") or ""),
     }
 
 

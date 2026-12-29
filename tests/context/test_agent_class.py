@@ -179,7 +179,8 @@ def test_a_session_start_keeps_the_class_in_the_session_list_and_a_sub_agent_has
 ) -> None:
     write(tmp_path / "publisher" / "command.yml", {"otel": {"agent_class": "publisher"}})
     monkeypatch.setattr(account_sessions, "agent_pid", os.getpid)
-    payload = {"cwd": str(tmp_path / "publisher")}
+    monkeypatch.chdir(tmp_path / "publisher")
+    payload = {"cwd": str(tmp_path)}
     hook_manager._register_broadcast_session(payload, "agent")
     hook_manager._register_broadcast_session(payload, "sub-agent", subagent=True)
     assert broadcast.session_status("agent")["agent_class"] == "publisher"

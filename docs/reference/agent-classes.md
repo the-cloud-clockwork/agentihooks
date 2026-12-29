@@ -45,7 +45,7 @@ otel:
 |---|---|
 | A master or slave seat | `master` or `slave`, whatever profile it wears |
 | Any other swarm agent | The class its profile declares, else the name of its lane: `engineer`, `ci`, `planner`, `dispatcher`, `reviewer` or `expert` |
-| An agent started inside an agent package | The class the nearest `command.yml` above its folder declares |
+| An agent started inside an agent package | The class the nearest `command.yml` above the folder it was started in declares, wherever it works later |
 | Any other agent | The class of the first profile of its chain that declares one |
 | None of these | `unclassified` |
 
@@ -83,6 +83,9 @@ agentihooks reports every running agent as one OpenTelemetry gauge point:
 
 An agent is one process: its sub agents and the sessions it had before a cleared context count with it. A session that
 handed its work off, ended or lost its process does not count, nor does a process that took the number of an ended one.
+
+An agent process without a session counts as well, a minute after its start. Codex opens its session with the first
+message, so an agent that still waits for one is found by its process and has the class of its folder.
 
 One sender serves each machine and pod. It reads the [session list](../hooks/broadcast.md#active-session-tracking) every
 10 seconds and checks each process, so an idle agent stays and a killed one leaves.
