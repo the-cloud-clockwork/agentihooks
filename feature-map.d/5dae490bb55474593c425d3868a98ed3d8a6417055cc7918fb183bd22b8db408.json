@@ -1,0 +1,31 @@
+{
+  "id": "seat-class-hub-order",
+  "origin": "operator",
+  "operator_words": "I want to have agent classes, and dependening on whatever setting or desire I want I can have the affinity of a class (master, slave, engineer, expert, etc..) running on a hive, like my local, and also using auth slots, like the masters. This should be easy to swap and confgiure on will, fir this example I want my experts also running in my localworkstation and using slots. Basically the same as the master configuration... make this happen today please. it is iumportant that expert has same access that masters does, and I can reach them from claude.ai.",
+  "ordered_at": "2026-12-29",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-classes-by-setting",
+  "behaviour": "The hub orders a seat of a class tied to hives on no other hive, and a seat of a class on a login slot on a stored claude ai login of such a hive with quota left, from the slot of the class to the next one. It orders one only on a hive whose record says its own release starts a class on a login, so an older hive gets none, and the start carries no field an older hive does not know. Otherwise the seat waits with the reason, takes no pool account and never overflows to a machine outside its class. The hive starts the ordered seat on the slot of its class with Remote Control and keeps it on the stored login it resolved, never on a token. A resume follows the route of the order. A hive outside the class keeps no room for its waiting experts. The order of a master and the login of a slave stay as they were.",
+  "seam": "HiveLaunch.select, scripts.hive.placement.class_logins, of_class and starts_class_logins, scripts.hive.orders.resolved_master_login, Consumer.launch, HerdrRuntime.spawn and resume, scripts.hive.daemon.beat, FencedRuntime._overflow",
+  "tests": [
+    "tests/hive/test_seat_class_placement.py::test_an_expert_is_ordered_on_the_hive_and_the_login_of_its_class",
+    "tests/hive/test_seat_class_placement.py::test_the_login_moves_to_the_next_slot_when_the_week_of_the_first_is_used",
+    "tests/hive/test_seat_class_placement.py::test_an_expert_waits_with_the_reason_and_takes_no_pool_account_and_no_other_hive",
+    "tests/hive/test_seat_class_placement.py::test_a_tied_hive_without_room_keeps_the_expert_waiting",
+    "tests/hive/test_seat_class_placement.py::test_a_class_with_no_setting_is_ordered_on_the_pool_as_before",
+    "tests/hive/test_seat_class_placement.py::test_the_hive_keeps_an_expert_on_the_stored_login_it_resolved",
+    "tests/hive/test_seat_class_placement.py::test_only_a_stored_login_counts_as_resolved_for_a_class_and_a_slave_stays_on_its_own",
+    "tests/hive/test_seat_class_placement.py::test_an_order_carries_no_field_an_older_hive_does_not_know",
+    "tests/hive/test_seat_class_placement.py::test_an_ordered_expert_starts_on_the_slot_of_its_class_with_remote_control",
+    "tests/hive/test_seat_class_placement.py::test_an_expert_resumes_on_the_route_the_hub_ordered",
+    "tests/hive/test_seat_class_placement.py::test_a_hive_marks_that_it_starts_classes_on_its_logins",
+    "tests/hive/test_seat_class_placement.py::test_a_hive_outside_the_class_keeps_no_room_for_its_experts",
+    "tests/hive/test_seat_class_placement.py::test_a_tied_expert_never_overflows_to_a_machine_outside_its_class",
+    "tests/hive/test_seat_class_placement.py::test_the_master_order_is_the_same_with_and_without_a_class_set"
+  ],
+  "semgrep_rule": "feature-seat-class-hub-order",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.swarm.fresh_checks"
+  ]
+}
