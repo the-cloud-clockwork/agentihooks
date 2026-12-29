@@ -1260,18 +1260,22 @@ def outage_alert(ledger):
     return ledger.raised[0][2]
 
 
-def test_a_run_whose_failed_jobs_all_lost_their_runner_raises_the_alert_and_files_no_task(store):
+def test_a_run_whose_failed_jobs_all_lost_their_runner_keeps_each_job_fixer(store: RedisStore) -> None:
     ledger = Ledger()
     found = [(f"unit (3.11, {n})", RAN, DOWNLOAD) for n in range(1, 18)]
     actions = refresh(store, ledger, outage_run(found))
-    assert ledger.added == []
-    assert filed(store) == {}
+    assert len(ledger.added) == 17
+    assert len(filed(store)) == 17
     text = outage_alert(ledger)
     assert "infrastructure outage" in text
     assert "https://github.com/o/r/actions/runs/900" in text
     assert all(f"unit (3.11, {n})" in text for n in range(1, 18))
     assert "Failed to resolve action download info" in text
-    assert actions == ["raised the promotion alert for dev gate run 900"]
+    assert len(actions) == 19
+    assert actions[-2:] == [
+        "raised the promotion alert for dev gate run 900",
+        "told the master about the new promotion causes of dev gate run 900",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -1287,10 +1291,12 @@ def test_a_run_whose_failed_jobs_all_lost_their_runner_raises_the_alert_and_file
         (RAN, ["Twine upload failed 3 times over 90s: HTTP 502. this is not a code verdict."]),
     ],
 )
-def test_each_infrastructure_signature_is_an_outage_that_files_no_task(store, steps, messages):
+def test_each_infrastructure_signature_is_an_outage_that_keeps_each_job_fixer(
+    store: RedisStore, steps: list[dict[str, Any]], messages: list[str]
+) -> None:
     ledger = Ledger()
     refresh(store, ledger, outage_run([("unit (3.12, 1)", steps, messages), ("unit (3.12, 2)", RAN, DOWNLOAD)]))
-    assert ledger.added == []
+    assert len(ledger.added) == 2
     assert "the jobs unit (3.12, 1), unit (3.12, 2) failed on CI infrastructure" in outage_alert(ledger)
 
 
@@ -1322,7 +1328,7 @@ def test_the_outage_alert_names_the_run_the_jobs_and_every_cause(store):
     )
 
 
-def test_a_real_failure_beside_an_outage_files_only_its_own_fixer_and_the_alert_names_both(store):
+def test_a_real_failure_beside_an_outage_keeps_every_job_fixer_and_the_alert_names_both(store: RedisStore) -> None:
     ledger = Ledger()
     found = [
         ("unit (3.11, 1)", RAN, DOWNLOAD),
@@ -1330,29 +1336,36 @@ def test_a_real_failure_beside_an_outage_files_only_its_own_fixer_and_the_alert_
         ("unit (3.12, 3)", [*RAN[:1], {"name": "Run tests", "conclusion": "failure"}], ["1 failed, 900 passed"]),
     ]
     refresh(store, ledger, outage_run(found))
-    assert [fields["title"] for _, fields, _ in ledger.added] == ["Promotion red: unit (3.12, 3)"]
+    assert [fields["title"] for _, fields, _ in ledger.added] == [
+        "Promotion red: unit (3.11, 1)",
+        "Promotion red: unit (3.11, 2)",
+        "Promotion red: unit (3.12, 3)",
+    ]
     text = outage_alert(ledger)
     assert "infrastructure outage: the jobs unit (3.11, 1), unit (3.11, 2)" in text
     assert "unit (3.12, 3): Run tests; 1 failed, 900 passed" in text
 
 
-def test_a_live_outage_alert_stays_quiet_through_a_later_outage_and_a_green_run_clears_it(store):
+def test_new_outage_jobs_keep_their_fixers_and_a_green_run_clears_the_alert(store: RedisStore) -> None:
     ledger = Ledger()
     refresh(store, ledger, outage_run([("unit (3.11, 1)", RAN, DOWNLOAD)]))
     refresh(store, ledger, outage_run([("unit (3.12, 4)", RAN, ["The operation was canceled."])], 902), NOW * 2)
-    assert ledger.added == []
-    assert len(ledger.raised) == 1
+    assert len(ledger.added) == 2
+    assert len(ledger.raised) == 2
     refresh(store, ledger, gh([{**GREEN, "id": 903}]), NOW * 3)
     assert ledger.alerts[0]["state"] == "done"
 
 
-def test_an_outage_stays_quiet_while_a_former_owner_holds_a_live_promotion_alert(store, monkeypatch):
+def test_an_outage_job_gets_its_fixer_while_a_former_owner_holds_an_alert(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     former = Ledger(alerts=[{"id": "al-0", "source": "promotion", "text": "red", "state": "open"}])
     ledger = Ledger()
     ledger.state = lambda slug: former.doc()
     monkeypatch.setattr(promotion_watch.promotion_owner, "history", lambda repo, redis: {SLUG, "former"})
     refresh(store, ledger, outage_run([("unit (3.11, 1)", RAN, DOWNLOAD)]))
-    assert (ledger.added, ledger.raised) == ([], [])
+    assert len(ledger.added) == 1
+    assert len(ledger.raised) == 1
 
 
 UPLOADED = [*RAN, {"name": "Upload durations", "conclusion": "failure"}]
@@ -1406,10 +1419,12 @@ def recorded_outage(extra=()):
     return [*shards, ("unit (3.12, 10)", FAILED_TESTS, []), *CONSUMERS, *extra]
 
 
-def test_jobs_that_failed_for_want_of_lost_unit_shard_output_join_the_outage(store):
+def test_jobs_that_failed_for_want_of_lost_unit_shard_output_join_the_outage(store: RedisStore) -> None:
     ledger = Ledger()
     refresh(store, ledger, outage_run(recorded_outage()))
-    assert [fields["title"] for _, fields, _ in ledger.added] == ["Promotion red: unit (3.12, 10)"]
+    assert [fields["title"] for _, fields, _ in ledger.added] == [
+        f"Promotion red: {job}" for job in sorted(name for name, _, _ in recorded_outage())
+    ]
     text = outage_alert(ledger)
     assert f"the jobs {', '.join(LOST_SHARDS)} failed on CI infrastructure" in text
     assert (
@@ -1418,22 +1433,22 @@ def test_jobs_that_failed_for_want_of_lost_unit_shard_output_join_the_outage(sto
     )
 
 
-def test_a_job_outside_the_shard_output_consumers_beside_an_outage_files_its_own_fixer(store):
+def test_a_job_outside_the_shard_output_consumers_beside_an_outage_files_its_own_fixer(store: RedisStore) -> None:
     ledger = Ledger()
     lint = ("lint", [{"name": "Run ruff", "conclusion": "failure"}], ["F401 unused import"])
     refresh(store, ledger, outage_run(recorded_outage([lint])))
     assert [fields["title"] for _, fields, _ in ledger.added] == [
-        "Promotion red: lint",
-        "Promotion red: unit (3.12, 10)",
+        f"Promotion red: {job}" for job in sorted(name for name, _, _ in recorded_outage([lint]))
     ]
     assert "F401 unused import" in ledger.added[0][1]["description"]
 
 
-def test_a_shard_output_consumer_files_its_own_fixer_when_no_unit_shard_lost_its_runner(store):
+def test_a_shard_output_consumer_files_its_own_fixer_when_no_unit_shard_lost_its_runner(store: RedisStore) -> None:
     ledger = Ledger()
     found = [("docs", RAN, DOWNLOAD), ("unit (3.12, 10)", FAILED_TESTS, []), *CONSUMERS[:1]]
     refresh(store, ledger, outage_run(found))
     assert [fields["title"] for _, fields, _ in ledger.added] == [
+        "Promotion red: docs",
         "Promotion red: sonar",
         "Promotion red: unit (3.12, 10)",
     ]
@@ -1460,11 +1475,13 @@ def test_a_shard_output_consumer_files_its_own_fixer_when_no_unit_shard_lost_its
         ("flake-budget", ["No flake reports under /home/runner/flake-reports"]),
     ],
 )
-def test_each_shard_output_consumer_joins_the_outage_of_a_lost_unit_shard(store, consumer, messages):
+def test_each_shard_output_consumer_joins_the_outage_of_a_lost_unit_shard(
+    store: RedisStore, consumer: str, messages: list[str]
+) -> None:
     ledger = Ledger()
     found = [("unit (3.12, 1)", RAN, DOWNLOAD), (consumer, [{"name": "Grade", "conclusion": "failure"}], messages)]
     refresh(store, ledger, outage_run(found))
-    assert ledger.added == []
+    assert len(ledger.added) == 2
     assert (
         "so no code change is due (Failed to resolve action download info); the jobs "
         f"{consumer} failed for want of their unit shard output. https://github.com/o/r/actions/runs/900"
@@ -1493,51 +1510,62 @@ def test_each_shard_output_consumer_joins_the_outage_of_a_lost_unit_shard(store,
     ],
 )
 def test_a_consumer_failing_on_its_own_error_beside_a_lost_unit_shard_files_its_own_fixer(
-    store, consumer, steps, messages
-):
+    store: RedisStore, consumer: str, steps: list[dict[str, Any]], messages: list[str]
+) -> None:
     ledger = Ledger()
     refresh(store, ledger, outage_run([("unit (3.12, 1)", RAN, DOWNLOAD), (consumer, steps, messages)]))
-    assert [fields["title"] for _, fields, _ in ledger.added] == [f"Promotion red: {consumer}"]
+    assert [fields["title"] for _, fields, _ in ledger.added] == [
+        f"Promotion red: {consumer}",
+        "Promotion red: unit (3.12, 1)",
+    ]
     assert "unit shard output" not in outage_alert(ledger)
 
 
-def test_a_job_that_only_starts_like_a_unit_shard_does_not_starve_its_consumers(store):
+def test_a_job_that_only_starts_like_a_unit_shard_does_not_starve_its_consumers(store: RedisStore) -> None:
     ledger = Ledger()
     found = [("unit-selected (3.12)", RAN, DOWNLOAD), *CONSUMERS[:1]]
     refresh(store, ledger, outage_run(found))
-    assert [fields["title"] for _, fields, _ in ledger.added] == ["Promotion red: sonar"]
+    assert [fields["title"] for _, fields, _ in ledger.added] == [
+        "Promotion red: sonar",
+        "Promotion red: unit-selected (3.12)",
+    ]
 
 
-def test_a_consumer_that_lost_its_own_runner_is_named_once_among_the_lost_jobs(store):
+def test_a_consumer_that_lost_its_own_runner_is_named_once_among_the_lost_jobs(store: RedisStore) -> None:
     ledger = Ledger()
     refresh(store, ledger, outage_run([("sonar", RAN, DOWNLOAD), ("unit (3.12, 1)", RAN, DOWNLOAD)]))
-    assert ledger.added == []
+    assert len(ledger.added) == 2
     text = outage_alert(ledger)
     assert "the jobs sonar, unit (3.12, 1) failed on CI infrastructure" in text
     assert "unit shard output" not in text
 
 
 @pytest.mark.parametrize(("lost", "failed"), [("unit smoke (3.12)", "sonar"), ("unit (3.12, 1)", "sonar report")])
-def test_only_the_job_name_before_its_matrix_marks_a_unit_shard_or_a_consumer(store, lost, failed):
+def test_only_the_job_name_before_its_matrix_marks_a_unit_shard_or_a_consumer(
+    store: RedisStore, lost: str, failed: str
+) -> None:
     ledger = Ledger()
     refresh(
         store, ledger, outage_run([(lost, RAN, DOWNLOAD), (failed, [{"name": "Grade", "conclusion": "failure"}], [])])
     )
-    assert [fields["title"] for _, fields, _ in ledger.added] == [f"Promotion red: {failed}"]
+    assert {fields["title"] for _, fields, _ in ledger.added} == {f"Promotion red: {failed}", f"Promotion red: {lost}"}
 
 
-def test_a_refresh_naming_lost_shards_joins_an_outage_no_unit_shard_reported(store):
+def test_a_refresh_naming_lost_shards_joins_an_outage_no_unit_shard_reported(store: RedisStore) -> None:
     ledger = Ledger()
     refresh(store, ledger, outage_run([("worker-image / worker-image (startup)", RAN, DOWNLOAD), CONSUMERS[-1]]))
-    assert ledger.added == []
+    assert len(ledger.added) == 2
     assert "the jobs refresh-durations failed for want of their unit shard output" in outage_alert(ledger)
 
 
-def test_a_refresh_that_failed_on_its_own_cause_beside_a_lost_unit_shard_files_its_own_fixer(store):
+def test_a_refresh_that_failed_on_its_own_cause_beside_a_lost_unit_shard_files_its_own_fixer(store: RedisStore) -> None:
     ledger = Ledger()
     own = ("refresh-durations", REFRESHED, ["refresh durations: malformed sample file durations.json: Expecting value"])
     refresh(store, ledger, outage_run([("unit (3.12, 1)", RAN, DOWNLOAD), own]))
-    assert [fields["title"] for _, fields, _ in ledger.added] == ["Promotion red: refresh-durations"]
+    assert [fields["title"] for _, fields, _ in ledger.added] == [
+        "Promotion red: refresh-durations",
+        "Promotion red: unit (3.12, 1)",
+    ]
     assert "for want of their unit shard output" not in outage_alert(ledger)
 
 
@@ -1569,7 +1597,7 @@ def failed_steps(*names):
     return [{"name": name, "conclusion": "failure"} for name in names]
 
 
-def test_the_recorded_sonar_upload_504_raises_the_alert_and_files_no_task(store):
+def test_the_recorded_sonar_upload_504_raises_the_alert_and_keeps_each_job_fixer(store: RedisStore) -> None:
     ledger = Ledger()
     sonar = (
         "sonar",
@@ -1577,11 +1605,11 @@ def test_the_recorded_sonar_upload_504_raises_the_alert_and_files_no_task(store)
         ["Process completed with exit code 2.", "Process completed with exit code 3.", SONAR_504],
     )
     refresh(store, ledger, outage_run([sonar], 40728940569))
-    assert ledger.added == []
+    assert len(ledger.added) == 1
     assert "the jobs sonar failed on CI infrastructure" in outage_alert(ledger)
 
 
-def test_the_recorded_http_408_checkout_and_the_jobs_it_starved_file_no_task(store):
+def test_the_recorded_http_408_checkout_and_the_jobs_it_starved_keep_each_job_fixer(store: RedisStore) -> None:
     ledger = Ledger()
     found = [
         (
@@ -1601,14 +1629,14 @@ def test_the_recorded_http_408_checkout_and_the_jobs_it_starved_file_no_task(sto
         ),
     ]
     refresh(store, ledger, outage_run(found, 40713867099))
-    assert ledger.added == []
+    assert len(ledger.added) == 3
     text = outage_alert(ledger)
     assert "the jobs unit (3.12, 2) failed on CI infrastructure" in text
     assert "the jobs shard-check (3.12), sonar failed for want of their unit shard output" in text
 
 
 @pytest.mark.feature("red-unit-leg-hides-no-shard-check")
-def test_a_shard_check_closed_red_for_a_lost_shard_files_no_task(store: Any) -> None:
+def test_a_shard_check_closed_red_for_a_lost_shard_keeps_each_job_fixer(store: Any) -> None:
     ledger = Ledger()
     found = [
         ("shard-check (3.12)", failed_steps("Require every planned shard to pass"), []),
@@ -1619,7 +1647,7 @@ def test_a_shard_check_closed_red_for_a_lost_shard_files_no_task(store: Any) -> 
         ),
     ]
     refresh(store, ledger, outage_run(found, 40713867099))
-    assert ledger.added == []
+    assert len(ledger.added) == 2
     assert "the jobs shard-check (3.12) failed for want of their unit shard output" in outage_alert(ledger)
 
 
@@ -1702,22 +1730,20 @@ def recorded_test_failure(
     return run
 
 
-def test_the_same_failing_test_in_two_recorded_runs_files_one_fixer_across_shard_moves(store):
+def test_the_same_failing_test_keeps_each_job_fixer_across_shard_moves(store: RedisStore) -> None:
     ledger = Ledger()
     refresh(store, ledger, recorded_test_failure(39424239023, [("3.11", 3), ("3.12", 10)]))
     refresh(store, ledger, recorded_test_failure(39425295161, [("3.11", 5), ("3.12", 5)]), NOW * 2)
-    assert len(ledger.added) == 1
-    description = ledger.added[0][1]["description"]
-    assert "tests/test_ci_pull_request_api.py::test_no_script_a_step_runs_calls_the_api" in description
-    assert "sonar" in description
-    assert "unit (3.11, 3)" in description
-    assert "unit (3.12, 10)" in description
-    assert (
-        "failed in unit (3.11, 3), unit (3.12, 10); consequences: sonar: Wait for the coverage merge; Missing coverage for shard 10."
-        in description
-    )
-    assert len(ledger.raised) == 1
-    assert len(master_items(store)) == 1
+    assert len(ledger.added) == 5
+    jobs = ["sonar", "unit (3.11, 3)", "unit (3.12, 10)", "unit (3.11, 5)", "unit (3.12, 5)"]
+    for (_, fields, _), job in zip(ledger.added, jobs, strict=True):
+        assert f"in the job {job} at commit" in fields["description"]
+        if job != "sonar":
+            assert (
+                "tests/test_ci_pull_request_api.py::test_no_script_a_step_runs_calls_the_api" in fields["description"]
+            )
+    assert len(ledger.raised) == 2
+    assert len(master_items(store)) == 2
 
 
 def test_each_distinct_failing_test_keeps_its_own_fixer_across_runs(store):
@@ -1738,7 +1764,7 @@ def test_each_distinct_failing_test_keeps_its_own_fixer_across_runs(store):
     assert "tests/test_api.py::test_rule[2]" in ledger.added[1][1]["description"]
 
 
-def test_two_tests_failing_in_the_same_shards_each_get_one_fixer(store):
+def test_two_shards_with_two_failed_tests_each_keep_their_job_fixer(store: RedisStore) -> None:
     ledger = Ledger()
     refresh(
         store,
@@ -1747,8 +1773,12 @@ def test_two_tests_failing_in_the_same_shards_each_get_one_fixer(store):
             900, [("3.11", 1), ("3.12", 2)], tests=("tests/test_api.py::test_first", "tests/test_api.py::test_second")
         ),
     )
-    assert len(ledger.added) == 2
-    assert all("sonar" in fields["description"] for _, fields, _ in ledger.added)
+    assert len(ledger.added) == 3
+    assert {fields["title"] for _, fields, _ in ledger.added} == {
+        "Promotion red: sonar",
+        "Promotion red: unit (3.11, 1)",
+        "Promotion red: unit (3.12, 2)",
+    }
 
 
 @pytest.mark.feature("promotion-job-fixer-count")
@@ -1804,6 +1834,22 @@ def test_original_model_keeps_one_fixer_for_several_tests_in_one_job(store: Redi
     assert "in the job unit (3.12, 1) at commit" in ledger.added[0][1]["description"]
 
 
+@pytest.mark.feature("promotion-job-fixer-count")
+def test_original_model_reuses_the_same_job_cause_but_distinguishes_test_parameters(store: RedisStore) -> None:
+    ledger = Ledger()
+    for run_id, test in ((900, "first[1]"), (901, "first[1]"), (902, "first[2]")):
+        refresh(
+            store,
+            ledger,
+            recorded_test_failure(run_id, [("3.12", 1)], tests=(f"tests/test_api.py::test_{test}",), missing=False),
+            NOW * (run_id - 899),
+        )
+    assert len(ledger.added) == 2
+    assert "test_first[1]" in ledger.added[0][1]["description"]
+    assert "test_first[2]" in ledger.added[1][1]["description"]
+    assert len(ledger.raised) == 2
+
+
 @pytest.mark.parametrize(
     "messages",
     [
@@ -1820,8 +1866,8 @@ def test_a_sonar_failure_not_explained_by_the_named_failing_test_keeps_its_fixer
 
 
 @pytest.mark.feature("sonar-security-without-coverage")
-@pytest.mark.parametrize(("red_gate", "filed"), [(False, 1), (True, 2)])
-def test_a_scan_without_coverage_files_its_own_fixer_only_for_a_red_quality_gate(
+@pytest.mark.parametrize(("red_gate", "filed"), [(False, 2), (True, 2)])
+def test_a_scan_without_coverage_keeps_its_job_fixer_with_or_without_a_red_quality_gate(
     store: RedisStore, red_gate: bool, filed: int
 ) -> None:
     ledger = Ledger()
@@ -1829,7 +1875,7 @@ def test_a_scan_without_coverage_files_its_own_fixer_only_for_a_red_quality_gate
     steps = failed_steps(*gate, "Require every shard's coverage")
     refresh(store, ledger, recorded_test_failure(900, [("3.12", 2)], steps=steps))
     assert len(ledger.added) == filed
-    assert any(fields["title"] == "Promotion red: sonar" for _, fields, _ in ledger.added) == red_gate
+    assert any(fields["title"] == "Promotion red: sonar" for _, fields, _ in ledger.added) is True
 
 
 @pytest.mark.feature("sonar-security-without-coverage")
@@ -1843,7 +1889,10 @@ def test_an_outage_never_hides_a_red_quality_gate(store: RedisStore, red_gate: b
         ("sonar", steps, ["Missing coverage for shard 2"]),
     ]
     refresh(store, ledger, outage_run(found))
-    assert [fields["title"] for _, fields, _ in ledger.added] == ["Promotion red: sonar"] * red_gate
+    assert [fields["title"] for _, fields, _ in ledger.added] == [
+        "Promotion red: sonar",
+        "Promotion red: unit (3.12, 2)",
+    ]
 
 
 @pytest.mark.feature("sonar-security-without-coverage")
@@ -1978,7 +2027,7 @@ def test_a_job_given_up_on_is_not_read_again_after_the_ledger_refused_its_fixer(
     assert reads == [1, 1, 1]
 
 
-def test_different_tests_together_explain_all_missing_sonar_shards(store):
+def test_different_tests_together_explain_all_missing_sonar_shards(store: RedisStore) -> None:
     ledger = Ledger()
     recorded = recorded_test_failure(
         900, [("3.12", 1), ("3.12", 2)], messages=["Missing coverage for shard 1", "Missing coverage for shard 2"]
@@ -1991,8 +2040,10 @@ def test_different_tests_together_explain_all_missing_sonar_shards(store):
         return recorded(argv, **kwargs)
 
     refresh(store, ledger, run)
-    assert len(ledger.added) == 2
-    assert all("sonar" in fields["description"] for _, fields, _ in ledger.added)
+    assert len(ledger.added) == 3
+    assert "sonar" in ledger.added[0][1]["description"]
+    assert "tests/test_api.py::test_first" in ledger.added[1][1]["description"]
+    assert "tests/test_api.py::test_second" in ledger.added[2][1]["description"]
 
 
 def test_setup_errors_and_test_failures_keep_distinct_causes_across_shard_moves(store):
@@ -2023,7 +2074,7 @@ def test_setup_errors_and_test_failures_keep_distinct_causes_across_shard_moves(
     assert "tests/test_api.py::test_setup" in ledger.added[1][1]["description"]
 
 
-def test_an_independent_failed_step_beside_a_failing_test_keeps_its_own_fixer(store):
+def test_an_independent_failed_step_and_failed_tests_share_their_job_fixer(store: RedisStore) -> None:
     ledger = Ledger()
     recorded = recorded_test_failure(900, [("3.12", 2)], missing=False)
 
@@ -2036,23 +2087,23 @@ def test_an_independent_failed_step_beside_a_failing_test_keeps_its_own_fixer(st
         return result
 
     refresh(store, ledger, run)
-    assert len(ledger.added) == 2
+    assert len(ledger.added) == 1
     assert (
         "tests/test_ci_pull_request_api.py::test_no_script_a_step_runs_calls_the_api"
         in ledger.added[0][1]["description"]
     )
-    assert "Upload durations" in ledger.added[1][1]["description"]
+    assert "Upload durations" in ledger.added[0][1]["description"]
 
 
-def test_a_held_test_cause_ignores_changed_shard_count_and_missing_coverage_consequences(store):
+def test_a_held_test_cause_does_not_cover_a_different_failed_job(store: RedisStore) -> None:
     ledger = Ledger()
     refresh(store, ledger, recorded_test_failure(900, [("3.11", 1), ("3.12", 2)]))
     refresh(store, ledger, recorded_test_failure(901, [("3.12", 5)], missing=False), NOW * 2)
-    assert len(ledger.added) == 1
+    assert len(ledger.added) == 4
 
 
 @pytest.mark.parametrize("sonar", ["sonar", "sonar (3.12)"])
-def test_both_failed_sonar_coverage_steps_fold_with_exit_annotations(store, sonar):
+def test_both_failed_sonar_coverage_steps_keep_one_sonar_job_fixer(store: RedisStore, sonar: str) -> None:
     ledger = Ledger()
     steps = [
         {"name": "Set up job", "conclusion": "success"},
@@ -2061,9 +2112,9 @@ def test_both_failed_sonar_coverage_steps_fold_with_exit_annotations(store, sona
     ]
     messages = ["Process completed with exit code 2.", "Missing coverage for shard 2"]
     refresh(store, ledger, recorded_test_failure(900, [("3.12", 2)], messages=messages, steps=steps, sonar=sonar))
-    assert len(ledger.added) == 1
+    assert len(ledger.added) == 2
     assert (
-        f"; consequences: {sonar}: Wait for the coverage merge; Hold the Delivery L2 conditions; Process completed with exit code 2.; Missing coverage for shard 2."
+        "Its cause: Wait for the coverage merge; Hold the Delivery L2 conditions; Process completed with exit code 2.; Missing coverage for shard 2."
         in ledger.added[0][1]["description"]
     )
 
@@ -2073,12 +2124,13 @@ UNPROVEN = "No lost line is proven beside the red shards 2 and 14 lines are not 
 
 
 @pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
-def test_a_ratchet_that_proved_no_lost_line_folds_into_the_failed_test(store: RedisStore) -> None:
+def test_a_ratchet_that_proved_no_lost_line_keeps_its_job_fixer(store: RedisStore) -> None:
     ledger = Ledger()
     failure = recorded_test_failure(900, [("3.12", 2)], messages=[UNPROVEN], steps=BESIDE_RED, sonar="coverage-ratchet")
     refresh(store, ledger, failure)
-    assert len(ledger.added) == 1
-    assert "; consequences: coverage-ratchet: " in ledger.added[0][1]["description"]
+    assert len(ledger.added) == 2
+    assert "in the job coverage-ratchet at commit" in ledger.added[0][1]["description"]
+    assert UNPROVEN in ledger.added[0][1]["description"]
 
 
 @pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
@@ -2163,7 +2215,7 @@ def test_unit_progress_lines_without_a_summary_still_name_the_failed_test(store)
     assert "unit test tests/test_api.py::test_rule" in ledger.added[0][1]["description"]
 
 
-def test_multiple_matching_coverage_consumers_are_named_as_consequences(store):
+def test_multiple_matching_coverage_consumers_keep_their_job_fixers(store: RedisStore) -> None:
     ledger = Ledger()
     recorded = recorded_test_failure(900, [("3.12", 1)])
 
@@ -2176,11 +2228,13 @@ def test_multiple_matching_coverage_consumers_are_named_as_consequences(store):
         return result
 
     refresh(store, ledger, run)
-    assert len(ledger.added) == 1
-    assert (
-        "; consequences: sonar: Wait for the coverage merge; Missing coverage for shard 1; sonar (3.12): Wait for the coverage merge; Missing coverage for shard 1."
-        in ledger.added[0][1]["description"]
-    )
+    assert len(ledger.added) == 3
+    assert {fields["title"] for _, fields, _ in ledger.added} == {
+        "Promotion red: sonar",
+        "Promotion red: sonar (3.12)",
+        "Promotion red: unit (3.12, 1)",
+    }
+    assert "consequences: sonar:" in outage_alert(ledger)
 
 
 def test_a_controller_without_the_workstation_checkout_still_files_fixer_tasks(
@@ -2581,13 +2635,15 @@ def quoting_run(
     [(FINISHED_LOG, ["cicd", "engineer"]), (TIMED_OUT_LOG, ["engineer"])],
     ids=["finished", "step-timed-out"],
 )
-def test_a_red_shard_whose_annotations_quote_an_outage_files_a_fixer_for_each_failed_test_only(
+def test_a_red_shard_whose_annotations_quote_an_outage_keeps_one_job_fixer(
     store: RedisStore, log: str, failed: list[str], protected: bool
 ) -> None:
     ledger = Ledger()
     refresh(store, ledger, quoting_run(log, protected=protected))
-    assert sorted(filed(store).values()) == [f"unit test {ROLE_TEST}[{role}]" for role in failed]
-    assert len(ledger.added) == len(failed)
+    assert len(ledger.added) == 1
+    description = ledger.added[0][1]["description"]
+    assert "in the job unit (3.12, 9) at commit" in description
+    assert all(f"{ROLE_TEST}[{role}]" in description for role in failed)
     assert "infrastructure outage" not in outage_alert(ledger)
 
 
@@ -2605,5 +2661,5 @@ def test_a_lost_runner_with_no_failed_test_stays_an_outage(
     for n in range(passes):
         assert ledger.raised == []
         refresh(store, ledger, run, NOW + n * WINDOW)
-    assert ledger.added == []
+    assert len(ledger.added) == 1
     assert "the jobs unit (3.12, 9) failed on CI infrastructure" in outage_alert(ledger)

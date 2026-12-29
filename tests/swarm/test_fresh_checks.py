@@ -1243,7 +1243,9 @@ def test_the_live_agent_sample_check_fails_once_the_sample_leaves_the_registry(l
 
 
 @pytest.mark.feature("promotion-red-test-quoting-outage")
-@pytest.mark.parametrize("undone", ["quoted sign decides", "quoted test id counts", "lost runner is a code red"])
+@pytest.mark.parametrize(
+    "undone", ["quoted sign decides", "quoted test id counts", "lost runner is a code red", "per test ownership"]
+)
 def test_the_quoted_outage_check_fails_once_a_quote_decides_or_a_lost_runner_is_no_outage(undone: str) -> None:
     from scripts.swarm import promotion_watch
 
@@ -1256,6 +1258,7 @@ def test_the_quoted_outage_check_fails_once_a_quote_decides_or_a_lost_runner_is_
         "quoted sign decides": ("outages", unread),
         "quoted test id counts": ("FAILED_TEST", re.compile(r"\b(?:FAILED|ERROR) (tests/.+?)(?: - |\s*$)", re.M)),
         "lost runner is a code red": ("runner_lost", lambda job, why: False),
+        "per test ownership": ("fixer_causes", promotion_watch.test_causes),
     }[undone]
     check = fresh_proof.CHECKS["promotion-red-quoting-outage"]
     assert check()

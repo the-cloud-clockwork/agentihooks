@@ -299,6 +299,23 @@ def test_causes(
     return [*grouped, *[cause for cause in remaining if cause not in consequences]]
 
 
+def fixer_causes(
+    causes: list[tuple[str, str]], named: dict[str, dict[str, Any]], read: dict[str, set[str] | None]
+) -> list[tuple[str, str]]:
+    independent = {job for job, _ in outages(causes, named, read)}
+    found = []
+    for job, why in causes:
+        tests = read.get(job, set())
+        if tests:
+            why += "; failing tests: " + ", ".join(sorted(tests))
+        elif tests is None:
+            why += f"; {UNREAD}"
+        if job not in independent:
+            why += f"; {OUTAGE}"
+        found.append((job, why))
+    return found
+
+
 def coverage_consequence(job: str, why: str, jobs: list[str]) -> bool:
     name = job.split(" (")[0]
     shards = {match[1] for unit in jobs if (match := re.fullmatch(r"unit \(3\.12, (\d+)\)", unit))}
@@ -327,7 +344,8 @@ def coverage_consequence(job: str, why: str, jobs: list[str]) -> bool:
 def normal(job: str, why: str) -> str:
     if job.startswith("unit test "):
         return job
-    return job + NUMBER.sub("#", HASH.sub("#", why.removeprefix(job)))
+    detail, marker, tests = why.removeprefix(job).partition("; failing tests: ")
+    return job + NUMBER.sub("#", HASH.sub("#", detail)) + marker + tests
 
 
 def failed_jobs(found: list[dict]) -> list[str]:
@@ -379,6 +397,7 @@ def _red(
     last: dict[str, Any],
     causes: list[tuple[str, str]],
     repo: str,
+    diagnostics: list[tuple[str, str]] | None = None,
 ) -> list[str]:
     redis, run_id, sha, url = store.redis, last["id"], last["head_sha"], last["html_url"]
     held, present = _held_causes(redis, slug, doc), {t["id"] for t in doc.get("tasks", [])}
@@ -388,11 +407,10 @@ def _red(
         held.update(_held_causes(redis, previous, state))
         alerted = alerted or _alerted(state, run_id)
     lane, actions, new = "", [], []
-    outage = [(OUTAGE, why) for job, why in causes if job == OUTAGE]
-    covered = [job != OUTAGE and (normal(job, why) in held or job in held) for job, why in causes]
+    covered = [normal(job, why) in held or job in held for job, why in causes]
     for n, (job, why) in enumerate(causes):
         task_id = f"{TASK_PREFIX}{run_id}-{ids[n] if ids else n}"
-        if job == OUTAGE or covered[n] or task_id in present:
+        if covered[n] or task_id in present:
             continue
         detail = why.removeprefix(job).removeprefix(": ").removesuffix(".")
         description = (
@@ -415,7 +433,9 @@ def _red(
         actions.append(f"filed {task_id} for the failed dev job {job}")
         new.append((task_id, why))
     if new or not (alerted or (covered and all(covered))):
-        named = [why.removesuffix(": ").removesuffix(".") for _, why in outage + new] or [job for job, _ in causes]
+        named = [why.removesuffix(": ").removesuffix(".") for _, why in new] or [job for job, _ in causes]
+        if diagnostics is not None:
+            named = [why.removesuffix(": ").removesuffix(".") for _, why in diagnostics]
         actions += _alert(slug, ledger, doc, last, named)
     if new:
         actions += _tell_master(slug, store, last, [task_id for task_id, _ in new], lane)
@@ -558,7 +578,8 @@ def _refresh(
         failed = [job for job in failed if job not in held]
         causes = [(job, cause(repo, named[job], run)) for job in failed]
         read = read_tests(redis, slug, last["id"], [named[job] for job, _ in causes], repo, run)
-        causes = test_causes(outages(causes, named, read), named, read)
+        diagnostics = test_causes(outages(causes, named, read), named, read)
+        causes = fixer_causes(causes, named, read)
     except dev_red.READ_ERRORS as exc:
         error = getattr(exc, "stderr", None) or str(exc)
         print(f"promotion watch skipped, reading dev gate runs failed: {error}", file=sys.stderr)
@@ -566,7 +587,7 @@ def _refresh(
     if held and not failed:
         actions = [REPAIRED.format(run_id=last["id"])]
     elif last["conclusion"] == "failure" and not (released or dev_red.only_beside(red_names)):
-        actions = _red(slug, store, ledger, doc, last, causes, config.repo)
+        actions = _red(slug, store, ledger, doc, last, causes, config.repo, diagnostics)
     elif not promoted(found):
         actions = [HELD.format(run_id=last["id"])]
     else:

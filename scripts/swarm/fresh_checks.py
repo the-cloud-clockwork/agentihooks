@@ -1588,7 +1588,6 @@ def live_agents_sampled() -> bool:
 
 
 def promotion_red_quoting_outage() -> bool:
-    """Whether a red shard whose annotations quote an outage files its two failed tests, and a lost one the outage."""
     from scripts.swarm import github_reads, promotion_watch
 
     watch = cast(Any, promotion_watch)
@@ -1617,9 +1616,24 @@ def promotion_red_quoting_outage() -> bool:
         logs = {shard: read}
         return [name for name, _ in watch.test_causes(watch.outages(causes, {shard: job}, logs), {shard: job}, logs)]
 
-    return reported(tests) == [f"unit test {role}[cicd]", f"unit test {role}[engineer]"] and reported(None) == [
-        watch.OUTAGE
-    ]
+    named = {shard: job}
+    owners = watch.fixer_causes(causes, named, {shard: tests})
+    lost = watch.fixer_causes(causes, named, {shard: None})
+    second = "unit (3.12, 10)"
+    paired = watch.fixer_causes(
+        [*causes, (second, causes[0][1].replace(shard, second))],
+        {**named, second: {**job, "name": second}},
+        {shard: tests, second: tests},
+    )
+    return (
+        reported(tests) == [f"unit test {role}[cicd]", f"unit test {role}[engineer]"]
+        and reported(None) == [watch.OUTAGE]
+        and [name for name, _ in owners] == [shard]
+        and all(f"{role}[{persona}]" in owners[0][1] for persona in ("cicd", "engineer"))
+        and [name for name, _ in lost] == [shard]
+        and watch.OUTAGE in lost[0][1]
+        and [name for name, _ in paired] == [shard, second]
+    )
 
 
 def promotion_unread_unit_log() -> bool:
