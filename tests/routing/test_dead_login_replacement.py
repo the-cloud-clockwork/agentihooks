@@ -166,3 +166,28 @@ def test_a_refused_grant_cannot_publish_itself_and_clear_its_refusal(slot: Slot)
     assert not login.publish(slot.bao, slot.target, 0, number=1)
     assert login.way(slot.record, slot.target) != login.PUBLISH
     assert slot.record == before
+
+
+@pytest.mark.feature("new-login-replaces-a-dead-one")
+def test_a_keyless_record_cannot_take_the_only_complete_copy_of_its_login(slot: Slot) -> None:
+    slot.dead("keyless")
+    assert login.way(slot.record, slot.target) == login.PUBLISH
+    assert login.publish(slot.bao, slot.target, 0, number=1)
+    assert login.stored_grant(slot.record) == OLD
+
+
+@pytest.mark.feature("new-login-replaces-a-dead-one")
+def test_an_answered_hand_sign_in_can_clear_an_old_refusal_of_the_same_grant(
+    slot: Slot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slot.dead("refused")
+
+    def sign_in(environ: Mapping[str, str], target: Path, account: str) -> str:
+        (target / login.CREDENTIALS).write_text(json.dumps({login.GRANT: OLD}))
+        (target / login.CONFIG).write_text(json.dumps({login.ACCOUNT: ACCOUNT}))
+        return ""
+
+    monkeypatch.setattr(renewal, "by_hand", sign_in)
+    assert "saved in OpenBao" in renewal.renew(1, {}, sign_in)
+    assert login.stored_grant(slot.record) == OLD
+    assert not slot.record.get(login.REFUSED)

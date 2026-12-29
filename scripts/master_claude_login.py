@@ -598,7 +598,9 @@ def way(stored: Mapping[str, str], target: Path) -> str:
     if other_account(stored, target):
         return OTHER
     if local.get(RENEWAL) and (
-        not full or after(local, full) or (stored_dead(stored) and digest(local) != digest(full))
+        not full
+        or after(local, full)
+        or (stored_dead(stored) and (not full.get(RENEWAL) or digest(local) != digest(full)))
     ):
         return PUBLISH
     if full and _wanted(stored) != local and not _keeps(local, full):
@@ -933,8 +935,8 @@ def publish(
     renewed: bool = False,
     replaces: Mapping[str, object] | None = None,
 ) -> bool:
-    """Write the login of folder ``target`` into the record of its slot when it is newer than the stored one,
-    compared and written in one check-and-set step, and name this machine its renewer, unless it never renews. A
+    """Write a newer login, replace a dead stored login, or publish an answered hand sign in over its original grant
+    ``replaces``, in one check-and-set step, and name this machine its renewer, unless it never renews. A
     login of another account goes in only with ``replace``, which the sign in command passes. The outcome of a
     renewal, ``renewed``, goes only into a record that still holds a login: a record emptied meanwhile is a removed
     slot, read in that same step, since a plain read that failed answers like an empty record."""
@@ -959,7 +961,7 @@ def publish(
         newer = (
             (
                 after(grant, full)
-                or (stored_dead(current) and digest(grant) != digest(full))
+                or (stored_dead(current) and (not full.get(RENEWAL) or digest(grant) != digest(full)))
                 or (replaces is not None and full == replaces)
             )
             if current.get("grant")

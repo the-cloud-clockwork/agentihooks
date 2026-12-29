@@ -92,6 +92,10 @@ def replaced() -> bool:
             write(target, old)
             if not _renewed(sign_in) or login.stored_grant(record) != new or record.get(login.REFUSED):
                 return False
+        reset("keyless")
+        write(target, old)
+        if login.way(record, target) != login.PUBLISH or not login.publish(bao, target, 0, number=1):
+            return False
         reset("living")
         write(target, new)
         return _living(bao, target, record, sign_in) and login.stored_grant(record) == new
