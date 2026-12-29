@@ -458,26 +458,11 @@ def main(
     if options.provenance is not None:
         return provenance(options.provenance)
     _validate(options, parser)
-    if options.browser_map or options.set_browser:
-        from scripts.master_login_profile_cli import mapping
+    from scripts.master_login_profile_cli import command
 
-        return mapping(options.slot, options.chrome_profile, environ, options.set_browser)
-    if options.list:
-        return listing(environ, options.slot)
-    if options.remove is not None:
-        return removal(options.remove, options.openbao, environ, Deps(console=console, opener=opener))
-    if options.master and options.sync:
-        return syncing(options.slot, options.read, environ)
-    if options.renew:
-        return renewing(options.slot, environ, console)
-    if options.master:
-        return master(
-            options.openbao,
-            environ,
-            Deps(console=console, opener=opener),
-            options.slot,
-            **({"chrome_profile": options.chrome_profile} if options.chrome_profile else {}),
-        )
+    handled = command(options, environ, Deps(console=console, opener=opener))
+    if handled is not None:
+        return handled
     raw = _raw_slug(options.slug, console, parser)
     if raw is None:
         return 2

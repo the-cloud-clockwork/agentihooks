@@ -8,6 +8,8 @@ from unittest.mock import Mock
 
 import pytest
 
+from scripts import master_login_profile_cli
+
 pytestmark = pytest.mark.feature("login-slot-chrome-profile")
 
 
@@ -188,6 +190,7 @@ def test_mapping_flags_show_and_change_without_a_login(
     shown = capsys.readouterr().out
     assert "Default" in shown and "one@example.com" in shown
     assert profiles.rows()["1"]["directory"] == "Default"
+    assert master_login_profile_cli.label(1) == "Chrome Name Default (Default)"
 
 
 def test_wrong_account_manual_callback_changes_no_slot_or_map(machine: dict[str, str], tmp_path: Path) -> None:

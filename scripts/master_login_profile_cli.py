@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
@@ -13,6 +14,7 @@ from scripts import master_claude_login as login
 from scripts import master_login_profiles as profiles
 
 if TYPE_CHECKING:
+    from scripts import claude_login as cli
     from scripts.openbao_step import Console
 
 
@@ -103,3 +105,25 @@ def mapping(number: int | None, directory: str | None, environ: Mapping[str, str
 def label(number: int) -> str:
     row = profiles.rows().get(str(number), {})
     return f"Chrome {row['name']} ({row['directory']})" if row else "Chrome profile not set"
+
+
+def command(options: argparse.Namespace, environ: Mapping[str, str], deps: cli.Deps) -> int | None:
+    from scripts import claude_login as cli
+
+    if options.browser_map or options.set_browser:
+        return mapping(options.slot, options.chrome_profile, environ, options.set_browser)
+    if options.list:
+        return cli.listing(environ, options.slot)
+    if options.remove is not None:
+        return cli.removal(options.remove, options.openbao, environ, deps)
+    if options.master and options.sync:
+        return cli.syncing(options.slot, options.read, environ)
+    if options.renew:
+        if options.chrome_profile:
+            return cli.renewing(options.slot, environ, deps.console, options.chrome_profile)
+        return cli.renewing(options.slot, environ, deps.console)
+    if options.master:
+        if options.chrome_profile:
+            return cli.master(options.openbao, environ, deps, options.slot, options.chrome_profile)
+        return cli.master(options.openbao, environ, deps, options.slot)
+    return None
