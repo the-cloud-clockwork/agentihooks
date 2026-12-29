@@ -40,7 +40,7 @@ TASKS: dict[str, dict[str, Any]] = {
     "loner": {"phase": "p2"},
     "loose": {"plan_url": PLAN, **SLICED},
     "looser": {"plan_url": PLAN, **SLICED},
-    "halved": {"phase": "p1", "plan_lines": "6-8", "split": ["6-7", "8-8"]},
+    "halved": {"phase": "p1", "plan_lines": "1-8", "split": ["1-5", "6-8"]},
 }
 LOST = f"ledger {SLUG}: the ledger writer took export on {SLUG} and sent no answer"
 
@@ -49,10 +49,8 @@ LOST = f"ledger {SLUG}: the ledger writer took export on {SLUG} and sent no answ
 def whole(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """The whole document of a stored ledger holding ``TASKS`` and the plan their lines count in."""
     stored: Any = storage.default()
-    stored.create(
-        SLUG, {"title": "Doghouse", "overview": "Keep the dog warm.", "phases": [], "tasks": []}, size="swarm"
-    )
-    document: dict[str, Any] = stored.export_document(SLUG)
+    stored.create(SLUG, {"title": "Doghouse", "phases": [{"title": "Build", "description": "Build it."}]}, size="swarm")
+    document: dict[str, Any] = stored.export_document(SLUG) | {"overview": "Keep the dog warm."}
     phase = {"depends_on": [], "done": False, "comments": []}
     document["phases"] = [
         {"id": "p1", "title": "Build", "description": "Build it.", "plan_ref": {"artifact": PLAN, "lines": "1-8"}},
