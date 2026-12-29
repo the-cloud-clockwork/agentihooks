@@ -23,14 +23,31 @@ SERVER, COMMAND = "probe-browser", "probe-browser.exe"
 NEEDED, VALUE = "PROBE_BROWSER_TOKEN", "value-of-the-probe"
 
 
-def _bundle(folder: Path) -> None:
-    """A bundle whose table names the browser server of each made up account."""
+def _bundle(folder: Path) -> Path:
+    from scripts import master_login_profiles as profiles
+
     profile = folder / "profiles" / "probe"
     (profile / ".claude").mkdir(parents=True)
-    rows = {f"probe{number}@example.com": SERVER for number in (NEAR, FAR)}
-    (profile / "login-browsers.json").write_text(json.dumps(rows))
+    chrome = folder.parent / "chrome"
+    rows: dict[str, dict[str, str]] = {}
+    cache = {}
+    for number in (NEAR, FAR):
+        directory, email = f"Profile {number}", f"probe{number}@example.com"
+        (chrome / directory).mkdir(parents=True)
+        cache[directory] = {"user_name": email, "name": directory}
+        rows[str(number)] = {
+            "email": email,
+            "directory": directory,
+            "name": directory,
+            "user_data": str(chrome),
+            "server_profile": str(profile),
+            "server": SERVER,
+        }
+    (chrome / "Local State").write_text(json.dumps({"profile": {"info_cache": cache}}))
+    (folder.parent / profiles.MAP).write_text(json.dumps(rows))
     entry: dict[str, object] = {"command": COMMAND, "args": [], "env": {"EXTENSION_TOKEN": f"${{{NEEDED}}}"}}
     (profile / ".claude" / ".mcp.json").write_text(json.dumps({"mcpServers": {SERVER: entry}}))
+    return chrome
 
 
 def _logins(home: Callable[[int], Path], ends: Mapping[int, int]) -> None:
@@ -50,7 +67,7 @@ def started() -> bool:
     weeks left; and whether it names what is missing, without a value, once the browser is gone."""
     from hooks.context import profile_chain
     from scripts import master_claude_login as login
-    from scripts import master_login_browser, master_login_renewal, openbao_kv
+    from scripts import master_login_browser, master_login_profiles, master_login_renewal, openbao_kv
     from scripts.routing import login_clock, login_schedule
 
     clock, signed = [NOW - 60], list[int]()
@@ -81,7 +98,7 @@ def started() -> bool:
         (windows / COMMAND).write_text("#!/bin/sh\n")
         (windows / COMMAND).chmod(0o755)
         (home / ".profile").write_text(f"export {NEEDED}={VALUE}\n")
-        _bundle(home / "bundle")
+        chrome = _bundle(home / "bundle")
         with (
             patch.dict(os.environ, {"HOME": folder, "PATH": SERVICE_PATH}, clear=True),
             patch.object(login.hooks_config, "AGENTIHOOKS_HOME", home),
@@ -89,6 +106,7 @@ def started() -> bool:
             patch.object(openbao_kv, "from_env", return_value=store),
             patch.object(profile_chain, "read_state", return_value={"bundle": {"path": str(home / "bundle")}}),
             patch.object(master_login_browser, "WINDOWS", str(windows)),
+            patch.object(master_login_profiles, "_locations", return_value=[(chrome, str(windows / COMMAND))]),
             patch.object(master_login_renewal, "by_browser", sign_in),
             patch.object(master_login_renewal, "time", time),
             patch.object(login_clock, "time", time),
