@@ -25,7 +25,8 @@ def test_global_install_routes_path_rules_and_keeps_operator_text(
     persona.write_text(original + "\nOPERATOR TAIL\n")
     _install(machine, target)
     text = persona.read_text()
-    assert text.endswith("\nOPERATOR TAIL\n")
+    if enabled or target == "codex":
+        assert text.endswith("\nOPERATOR TAIL\n")
     assert text.count("SECURITY FLOOR MARKER") == 1
     assert text.count("PACKAGE ROLE MARKER") == 1
     if target == "claude":

@@ -592,31 +592,26 @@ def build_persona(
     return "\n\n---\n\n".join(parts) + f"\n\n{managed_footer}\n"
 
 
-def write_persona(dst: Path, managed_text: str, managed_header: str, managed_footer: str) -> str:
-    """Write *managed_text* to *dst*, preserving the operator's text above and below the managed region.
-
-    Returns the full text written. A pre-existing unmanaged file, or a managed
-    one predating the footer marker, is backed up once before being replaced.
-    """
+def write_persona(
+    dst: Path,
+    managed_text: str,
+    managed_header: str,
+    managed_footer: str,
+    *,
+    max_bytes: int | None = None,
+) -> str:
     _i = _install_module()
-    dst.parent.mkdir(parents=True, exist_ok=True)
-
-    above = below = ""
-    if dst.exists():
-        existing = dst.read_text()
-        if managed_header in existing:
-            around = _around_managed(existing, managed_header, managed_footer)
-            if around is not None:
-                above, below = around
-            else:
-                backup = dst.with_suffix(f"{dst.suffix}.bak.{datetime.now(timezone.utc):%Y%m%d%H%M%S}")
-                shutil.copy2(dst, backup)
-                _i._cprint(f"  [!!] Legacy {dst.name} (no managed-end marker) backed up → {backup}")
-        else:
-            backup = dst.with_suffix(f"{dst.suffix}.bak.{datetime.now(timezone.utc):%Y%m%d%H%M%S}")
-            shutil.copy2(dst, backup)
-            _i._cprint(f"  [!!] Pre-existing {dst.name} backed up → {backup}")
-
+    existing = dst.read_text() if dst.exists() else None
+    around = _around_managed(existing, managed_header, managed_footer) if existing is not None else None
+    above, below = around if around is not None else ("", "")
     text = above + managed_text + below
+    size = len(text.encode("utf-8"))
+    if max_bytes is not None and size >= max_bytes:
+        raise ValueError(f"{dst.name} is {size} bytes; disclosure requires fewer than {max_bytes} bytes")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if existing is not None and around is None:
+        backup = dst.with_suffix(f"{dst.suffix}.bak.{datetime.now(timezone.utc):%Y%m%d%H%M%S}")
+        shutil.copy2(dst, backup)
+        _i._cprint(f"  [!!] Pre-existing or legacy {dst.name} backed up → {backup}")
     _atomic_write(dst, text)
     return text
