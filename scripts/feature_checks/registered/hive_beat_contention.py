@@ -1,8 +1,7 @@
 from unittest.mock import Mock
 
 
-def skipped() -> bool:
-    """Whether a hive step skips and names an inbox contention, needs no reconnect for it and raises any other error."""
+def only_contention_is_skipped() -> bool:
     from scripts.hive.daemon_failures import WriteFailures
     from scripts.inbox.receipts import DispatchError, InboxContention
 
@@ -20,4 +19,4 @@ def skipped() -> bool:
     return False
 
 
-check = skipped
+check = only_contention_is_skipped
