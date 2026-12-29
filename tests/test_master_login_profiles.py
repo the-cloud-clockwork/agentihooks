@@ -55,15 +55,21 @@ def test_discovers_signed_in_profiles_on_each_system(
         folder = users / "invented" / "AppData" / "Local" / "Google" / "Chrome" / "User Data"
     else:
         folder = tmp_path / ".config" / "google-chrome"
-    local_state(folder, {"Default": "one@example.com", "Profile 1": "two@example.com", "Profile 6": "three@example.com"})
+    local_state(
+        folder, {"Default": "one@example.com", "Profile 1": "two@example.com", "Profile 6": "three@example.com"}
+    )
     found = profiles.discover(environ)
     assert [(row.directory, row.email) for row in found] == [
-        ("Default", "one@example.com"), ("Profile 1", "two@example.com"), ("Profile 6", "three@example.com")
+        ("Default", "one@example.com"),
+        ("Profile 1", "two@example.com"),
+        ("Profile 6", "three@example.com"),
     ]
     assert all(row.user_data == folder for row in found)
 
 
-def test_saved_slot_opens_only_its_exact_chrome_profile(machine: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_saved_slot_opens_only_its_exact_chrome_profile(
+    machine: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     profiles = module()
     chosen = profiles.select(2, "two_example_com", machine, "Profile 1")
     profiles.completed(2, chosen, "two@example.com", machine)
@@ -71,7 +77,12 @@ def test_saved_slot_opens_only_its_exact_chrome_profile(machine: dict[str, str],
     monkeypatch.setattr(profiles.subprocess, "run", run)
     profiles.open_url(profiles.bound(2, "two_example_com", machine), "https://example.com/", machine)
     argv = run.call_args.args[0]
-    assert argv == ["/fake/google-chrome", f"--user-data-dir={chosen.user_data}", "--profile-directory=Profile 1", "https://example.com/"]
+    assert argv == [
+        "/fake/google-chrome",
+        f"--user-data-dir={chosen.user_data}",
+        "--profile-directory=Profile 1",
+        "https://example.com/",
+    ]
     assert "wslview" not in str(argv)
     assert "BROWSER" not in json.dumps(profiles.rows())
 
@@ -123,7 +134,10 @@ def test_callback_without_selected_profile_only_binds_an_unambiguous_account(mac
     profiles = module()
     profiles.completed(1, None, "one@example.com", machine)
     assert profiles.bound(1, "one_example_com", machine).directory == "Default"
-    local_state(Path(machine["XDG_CONFIG_HOME"]) / "google-chrome", {"Profile 3": "two@example.com", "Profile 4": "two@example.com"})
+    local_state(
+        Path(machine["XDG_CONFIG_HOME"]) / "google-chrome",
+        {"Profile 3": "two@example.com", "Profile 4": "two@example.com"},
+    )
     profiles.completed(2, None, "two@example.com", machine)
     assert "2" not in profiles.rows()
 
@@ -155,3 +169,49 @@ def test_profile_directory_cannot_escape_the_chrome_home(machine: dict[str, str]
     cache = {"../outside": {"user_name": "escape@example.com", "name": "Escaped"}}
     (folder / "Local State").write_text(json.dumps({"profile": {"info_cache": cache}}))
     assert profiles.discover(machine) == ()
+
+
+def test_mapping_flags_show_and_change_without_a_login(
+    machine: dict[str, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts import claude_login
+    from scripts import master_claude_login as login
+
+    profiles = module()
+    monkeypatch.setattr(login, "logins", lambda: {1: "one_example_com"})
+    monkeypatch.setattr(claude_login, "master", Mock(side_effect=AssertionError("must not sign in")))
+    assert (
+        claude_login.main(["--master", "--slot", "1", "--set-browser", "--chrome-profile", "Default"], environ=machine)
+        == 0
+    )
+    assert claude_login.main(["--master", "--browser-map"], environ=machine) == 0
+    shown = capsys.readouterr().out
+    assert "Default" in shown and "one@example.com" in shown
+    assert profiles.rows()["1"]["directory"] == "Default"
+
+
+def test_wrong_account_manual_callback_changes_no_slot_or_map(machine: dict[str, str], tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from scripts import claude_login
+    from scripts import master_claude_login as login
+    from scripts.openbao_step import Console
+
+    rendered = tmp_path / "rendered"
+    rendered.mkdir()
+    (rendered / login.CONFIG).write_text("{}")
+    saved = login.home(1)
+    saved.mkdir(parents=True)
+    before = json.dumps({login.ACCOUNT: {"emailAddress": "one@example.com"}})
+    (saved / login.CONFIG).write_text(before)
+
+    def run(argv: list[str], env: dict[str, str]) -> SimpleNamespace:
+        Path(env["CLAUDE_CONFIG_DIR"], login.CONFIG).write_text(
+            json.dumps({login.ACCOUNT: {"emailAddress": "other@example.com"}})
+        )
+        return SimpleNamespace(returncode=0)
+
+    deps = claude_login.Deps(console=Console(tty=lambda: False), run=run, render=lambda _: rendered)
+    assert claude_login.master(False, machine, deps, 1, "Default") == 1
+    assert (saved / login.CONFIG).read_text() == before
+    assert module().rows() == {}
