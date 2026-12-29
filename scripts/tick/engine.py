@@ -470,13 +470,7 @@ def _rested(step: Step) -> StepRecord:
 
 
 def resting(ordered: Iterable[Step], cadence: float) -> frozenset[str]:
-    """Return the steps of ``ordered`` whose interval at ``cadence`` has not elapsed since their last ended run.
-
-    Only a step whose interval is above one cron minute can rest. A step rests while the pass start, or the clock
-    outside a recording pass, is within its interval less one cron minute of its last end, so a step runs again on
-    the first pass starting more than that after its last end, up to one cron minute before its full interval has
-    passed since that end. Without a recording store nothing rests.
-    """
+    """Return steps whose full interval since their last ended run has not elapsed."""
     store, slug, current = timing.STORE.get(), timing.SWARM.get(), timing.PASS.get()
     every = {step.name: interval_s(step, cadence) for step in ordered}
     wide = {name: seconds for name, seconds in every.items() if seconds > CRON_S}
@@ -484,7 +478,7 @@ def resting(ordered: Iterable[Step], cadence: float) -> frozenset[str]:
         return frozenset()
     now = time.time() if current is None else current["start_ms"] / 1000
     ends = timing.step_ends(store, slug)
-    return frozenset(name for name, every in wide.items() if name in ends and now - ends[name] <= every - CRON_S)
+    return frozenset(name for name, every in wide.items() if name in ends and now - ends[name] < every)
 
 
 def _offset() -> float | None:

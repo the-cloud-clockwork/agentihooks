@@ -5159,7 +5159,8 @@
         "tests/tick/test_intervals.py::test_resting_uses_the_whole_interval_and_runs_at_equality",
         "tests/tick/test_intervals.py::test_sixty_passes_keep_full_rest_spacing_and_skipped_counts",
         "tests/tick/test_intervals.py::test_the_original_wide_and_slow_steps_declare_their_full_intervals",
-        "tests/tick/test_host.py::test_a_resting_health_probe_keeps_the_stop_writer_running_until_recovery"
+        "tests/tick/test_host.py::test_a_resting_health_probe_keeps_the_stop_writer_running_until_recovery",
+        "tests/tick/steps/test_ledger_stop.py::test_ledger_stop"
       ]
     },
     {

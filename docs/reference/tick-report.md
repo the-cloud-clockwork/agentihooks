@@ -219,8 +219,9 @@ After both cuts, ten passes on 4 November 2026 measured a pass p95 of 104.104 se
 seconds: under the `S3` target, above `S4`. The three stage reports over 60 passes moved to a separate scale proof
 task in the tick plan and were not part of this delivery.
 
-`AGENTIHOOKS_TICK_CADENCE` does not change any figure in the report today: it sets the slow lane cadence, which no
-pass reads yet, the scheduler cron stays every minute, and every pass still runs every step. See
+`AGENTIHOOKS_TICK_CADENCE` sets the minimum interval of slow lane steps. The engine rests those steps until the
+full interval since their last ended run has elapsed. The scheduler still starts passes every minute; the report
+shows the resulting run counts and skipped records. See
 [Cadence](../pillars/swarm.md#cadence) and [Swarm Tick](configuration.md#swarm-tick).
 
 ## Troubleshooting
@@ -235,7 +236,7 @@ pass reads yet, the scheduler cron stays every minute, and every pass still runs
 | A step's Late share climbs | Its wall time is past its budget on those passes. Compare the step row's p95 with its budget in the timing table; a run still going at its budget is abandoned and its result dropped. |
 | Abandoned and Dropped rise together | Runs are left going at their budget and their writes never apply. Raise the step's measured budget or make the step faster; until then its effects land only on passes where it finishes in time. |
 | Held above zero | An earlier run of the same step has not ended. A held record never counts as abandoned; the run that holds it was left running on an earlier pass, either abandoned at its budget, which that step's Abandoned count shows over a window that includes the passes before the held ones, or cut when its lane ended, which the count does not show. |
-| Skipped above zero | For a step declared above 60 seconds, or in the slow lane at a cadence above one minute, most skipped rows are rests inside its interval: a 120 second step skips about every other pass. Otherwise the lane deadline passed before the step started, or a step it needs was dropped; read the rows of the steps it needs and the lane's heaviest rows. |
+| Skipped above zero | For a step declared above 60 seconds, or in the slow lane at a cadence above one minute, most skipped rows are rests inside its interval: a 120 second step that finishes after its pass starts normally rests for the next two minute spaced passes. In sixty such passes it runs about twenty times; the count depends on actual end times and pass spacing. Otherwise the lane deadline passed before the step started, or a step it needs was dropped; read the rows of the steps it needs and the lane's heaviest rows. |
 | One step dominates p95 | Compare it with its budget in the timing table; a step past its budget is recorded late and the pass continues. See [Tick engine steps](tick-engine-steps.md#when-a-step-exceeds-its-budget). |
 | Spawns stop and the master got a pass budget notice | 2 or more of the last 10 passes are above the stage target. Read the report over 10 passes to find the slow steps; the hold clears by itself once fewer than 2 of the last 10 recover. |
 

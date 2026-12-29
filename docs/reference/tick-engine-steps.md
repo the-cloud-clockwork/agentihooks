@@ -120,20 +120,21 @@ Its live budget then follows its walls once sixty runs are recorded.
 At the start of each group, `scripts.tick.engine.resting(ordered, cadence)`
 names the steps of that group that rest this pass. A step can rest only when
 its interval from `interval_s(step, cadence)` is above one cron minute
-(`CRON_S`, 60 seconds). It rests while the pass start is no more than its
-interval less one cron minute after the end of its last ended run. Outside a
+(`CRON_S`, 60 seconds). It rests while the elapsed time from its last ended
+run to the pass start is less than its full interval. Equality is due. Outside a
 recording pass the clock stands in for the pass start.
 
-| Interval | Rests while the last end is at most | Runs |
+| Interval | Rests while elapsed since the last end is | Runs |
 | --- | --- | --- |
 | 60 s (`CRITICAL_S`) | never rests | every pass |
-| 120 s (`WIDE_S`) | 60 s before the pass start | every other pass |
-| 600 s (`SLOW_S`) | 540 s before the pass start | about one pass in ten |
-| Slow lane step declared at 60 s, `AGENTIHOOKS_TICK_CADENCE=3` | 120 s before the pass start | one pass in three |
+| 120 s (`WIDE_S`) | less than 120 s | first pass at least 120 s after the last end |
+| 600 s (`SLOW_S`) | less than 600 s | first pass at least 600 s after the last end |
+| Slow lane step declared at 60 s, `AGENTIHOOKS_TICK_CADENCE=3` | less than 180 s | first pass at least 180 s after the last end |
 
-Subtracting one cron minute means a step whose run ended a few seconds into a
-pass is due again on the pass that starts one interval after the earlier one,
-rather than one pass later.
+A run ending five seconds into a pass has rested only 115 seconds at the start
+of the pass two minutes later. With minute spaced starts it runs again on the
+third later pass. Sixty such passes contain twenty runs and forty rests for a
+120 second step. The actual count follows the end times and pass spacing.
 
 A resting step starts no thread and calls nothing. It ends at once, so steps
 that `need` it start as if it had run. Its `tick:records` row has outcome
@@ -186,9 +187,13 @@ writes a `pass:` domain:
 ValueError: Interval of <step> above 60s writes pass:<key>
 ```
 
-The fix is to declare that step at `CRITICAL_S` in `FLOORS`. `ledger health`,
-which writes `pass:stop`, is declared at `CRITICAL_S` for that reason, and
-`snapshot job` moved to `CRITICAL_S` in the same delivery.
+Declare the writer at `CRITICAL_S` in `FLOORS`. `ledger health` probes and
+records its result every 120 seconds. The separate `ledger stop` step runs every
+pass after it, reads the persisted ledger outage, and writes `pass:stop` when
+that outage remains open and no stored ledger view is available. The watchdog
+needs this writer, so a failed probe keeps stopping intervening passes while
+the probe rests. Recovery is observed on the next health probe. `snapshot job`
+writes no pass state and declares its full 600 second interval.
 
 Read the stored ends of a swarm from the repository root:
 
@@ -982,7 +987,7 @@ The delivered writers of each key:
 | `view` | `tick view` | The slow lane event steps, `health findings`, `metrics record`, `status publish` |
 | `live` | `live agents` | `stall watch`, `overrun pass`, `master loop` |
 | `found` | `health findings` | `findings pass`, `metrics record`, `status publish` |
-| `judged`, `stop` | `intent check`, `ledger health` | No step; `stop` is read by `scripts.swarm.cli.run_tick` |
+| `judged`, `stop` | `intent check`, `ledger stop` | No step; `stop` is read by `scripts.swarm.cli.run_tick` |
 
 Because the readers of `config` need `drained resume`, that step carries
 `DRAINED_RESUME_NEEDS` (`scripts.tick.steps.tasks`) plus `sleeping`: every step
