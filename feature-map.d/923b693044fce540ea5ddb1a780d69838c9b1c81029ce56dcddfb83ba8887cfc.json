@@ -11,6 +11,8 @@
     "tests/test_mcp_middleware.py::test_server_failures_use_the_mcp_log_without_argument_or_exception_values",
     "tests/test_mcp_middleware.py::test_refresh_tools_report_progress_and_context_diagnostics",
     "tests/test_mcp_middleware.py::test_http_list_answers_advertise_private_cache_lifetimes",
-    "tests/test_collection_imports.py::test_no_test_module_loads_the_mcp_sdk_while_collecting"
+    "tests/test_collection_imports.py::test_no_test_module_loads_the_mcp_sdk_while_collecting",
+    "tests/feature_checks/test_mcp_middleware_http.py::test_the_registered_check_proves_http_listing_masking_and_request_logging",
+    "tests/feature_checks/test_mcp_middleware_http.py::test_the_check_refuses_each_missing_observation"
   ]
 }
