@@ -55,3 +55,7 @@ def reports(objects: Objects, state: State) -> list[dict[str, str]]:
         if path:
             result.append({"kind": slot.kind, "key": slot.key, "outcome": slot.outcome, "url": f"/{path}"})
     return result
+
+
+def fields(state: State, objects: Objects) -> dict[str, object]:
+    return {"coverage": coverage(state.units.values()), "unit_reports": reports(objects, state)}

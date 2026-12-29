@@ -856,14 +856,7 @@ def summary(state: State, objects: Objects | None = None) -> dict[str, Any]:
         **({"refusal": state.refusal} if state.refusal else {}),
         **({"refused_checks": refused} if refused else {}),
         **({"timing": state.timing} if state.timing else {}),
-        **(
-            {
-                "coverage": grade_coverage.coverage(state.units.values()),
-                "unit_reports": grade_coverage.reports(objects, state),
-            }
-            if objects is not None
-            else {}
-        ),
+        **(grade_coverage.fields(state, objects) if objects is not None else {}),
     }
 
 
@@ -2049,12 +2042,7 @@ class Scheduler:
         return actions
 
     def _output(self, state: State, check: str, status: str) -> Output:
-        """Return a check run's output: its units, none for a skipped authoritative gate, the units a check that
-        concludes neutral lost without a verdict, those missing their stored manifest, the grade run, the grader
-        revision, the head's whole grade link when configured, the jobs a required check names as not graded and the line it adds for a
-        fallback grade, on a gate's
-        check run the stored log of each failed static or test unit or why it shows none and, once completed, the
-        report of its units."""
+        """Render the check units, coverage and grade link, preserving ungraded reasons and completed reports."""
         refs = list(state.units) if check == REQUIRED else state.gates.get(check, [])
         slots = [state.units[ref] for ref in refs]
         units = tuple(Unit(slot.kind, slot.key, tuple(slot.members)) for slot in slots)
