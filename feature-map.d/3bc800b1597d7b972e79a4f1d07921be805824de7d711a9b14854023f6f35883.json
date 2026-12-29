@@ -5,6 +5,7 @@
   "behaviour": "The context hooks deliver to a Claude or Codex session is measured from its transcript path or session id: characters by banner, enforcement, quota, tool memory, inbox, doctrine and connector, tool-call counts, deliveries and exact repeats per hook event since the start or last compaction, never quoted banners, together with loaded instruction files; text and JSON output preserve repeat-limit exit status.",
   "seam": "context delivery to measured size: the InstructionsLoaded hook, the transcript and agentihooks profile injections",
   "tests": [
+    "tests/connectors/test_host.py::test_connector_banner_reaches_transcript_measurement",
     "tests/test_measure_injection.py::test_fixture_reports_every_group_and_tool_calls",
     "tests/test_measure_injection.py::test_session_id_resolves_configured_transcripts",
     "tests/test_measure_injection.py::test_text_report_includes_groups_and_calls",

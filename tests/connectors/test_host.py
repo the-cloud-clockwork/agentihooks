@@ -237,3 +237,46 @@ def test_a_home_that_names_no_connector_loads_none_and_keeps_no_file(
         assert not lifecycle.active()
         index.write_text(json.dumps(["not a record"]))
     assert (fake.events, state_file.read(host.KEPT, "one", host.KEPT_S)) == ([], {})
+
+
+@pytest.mark.feature("session-injection-measure")
+@pytest.mark.parametrize("target", ["claude", "codex"])
+@pytest.mark.parametrize("name", ["rules", "notes"])
+@pytest.mark.parametrize("severe", [False, True])
+def test_connector_banner_reaches_transcript_measurement(
+    target: str,
+    name: str,
+    severe: bool,
+    home: Homes,
+    install: Install,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from scripts.profiles import render
+
+    message = "--- Project rules ---\nread the current rules"
+    block = Block(message, severity="critical" if severe else "info")
+    install(**{name: Fake(says={"start": [block]})})
+    home({name: {}}, target=target)
+    lifecycle.start("one", "/w")
+    content = capsys.readouterr().out + "\n".join(text for _, text in emitter.drain_blocks())
+    assert f"=== CONNECTOR: {name} ===\n{message}" in content
+    row = (
+        {"type": "attachment", "attachment": {"type": "hook_additional_context", "content": content}}
+        if target == "claude"
+        else {
+            "type": "response_item",
+            "payload": {
+                "type": "message",
+                "role": "developer",
+                "content": [{"type": "input_text", "text": content}],
+            },
+        }
+    )
+    path = tmp_path / "one.jsonl"
+    path.write_text(json.dumps(row))
+    assert render.main(["injections", str(path), "--json"]) == 0
+    session = json.loads(capsys.readouterr().out)["sessions"][0]
+    assert session["groups"]["connector"] == len(content) - len("=== CONTEXT INJECTION ===\n")
+    assert session["groups"]["connector"] > len(message)
+    assert session["total"]["characters"] == len(content)
