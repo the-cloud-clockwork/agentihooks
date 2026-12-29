@@ -30,9 +30,7 @@ if TYPE_CHECKING:
     from fastmcp.tools import Tool
     from fastmcp.utilities.versions import VersionSpec
 
-ASKING = frozenset({"condition_set", "condition_clear"})
-GUARDED = ASKING | {"enforcement_clear"}
-AGENT_VARIABLES = ("AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_SWARM", _session.WORKER_RUN)
+GUARDED = frozenset({"condition_set", "condition_clear", "enforcement_clear"})
 ASK = {"anthropic/requiresUserInteraction": True}
 HIDDEN = Visibility(False, match_all=True)
 Shown = TypeVar("Shown", bound=FastMCPComponent)
@@ -193,29 +191,13 @@ class OldName(Transform):
 
 
 class GuardedTools(Transform):
-    """Marks the tools that change the operator's rules as destructive and, for a person, two as asking on each call.
-
-    The mark cannot tell a clear of one enforcement from a clear of all, so that tool asks inside the call. An agent
-    must never stop at a question on screen, so unless the setting decides it for everyone the mark stands only for a
-    Claude Code session that says so of itself and is no named agent, no swarm session and no worker run.
-    """
-
-    def __init__(self, ask: bool | None) -> None:
-        self._ask = ask
-
-    def _asks(self) -> bool:
-        if self._ask is not None:
-            return self._ask
-        person = _session.caller_value(_session.TARGET) == "claude"
-        return person and not any(map(_session.caller_value, AGENT_VARIABLES))
+    """Mark rule mutations destructive; confirmation belongs only to an unfiltered enforcement clear."""
 
     def _marked(self, tool: Tool) -> Tool:
         names = {tool.name, (tool.meta or {}).get(REPLACED_BY)}
         if GUARDED.isdisjoint(names):
             return tool
-        asks = not ASKING.isdisjoint(names) and self._asks()
-        meta = {**(tool.meta or {}), **(ASK if asks else {})}
-        return tool.model_copy(update={"annotations": ToolAnnotations(destructive_hint=True), "meta": meta or None})
+        return tool.model_copy(update={"annotations": ToolAnnotations(destructive_hint=True)})
 
     async def list_tools(self, tools: Sequence[Tool]) -> Sequence[Tool]:
         return [self._marked(tool) for tool in tools]
