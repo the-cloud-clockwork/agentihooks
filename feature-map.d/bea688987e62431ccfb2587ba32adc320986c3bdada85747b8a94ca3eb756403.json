@@ -1,0 +1,10 @@
+{
+  "id": "swarm-health-no-nats",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-red-pane-watch-import",
+  "behaviour": "The agentihooks swarm commands, and scripts.install which imports them, load in a plain install where nats-py is not present.",
+  "seam": "scripts.swarm.health.pane_watch module import, reached from scripts.install -> scripts.swarm.cli -> scripts.swarm.status -> scripts.swarm.health",
+  "tests": [
+    "tests/test_swarm_health_no_nats.py::test_swarm_commands_load_without_nats_installed"
+  ]
+}
