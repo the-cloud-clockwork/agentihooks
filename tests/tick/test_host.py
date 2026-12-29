@@ -1,5 +1,6 @@
 """The host steps run the tick wrapper's relay, probes, health, commands, phases, refresh, intent and reboot calls in today's order."""
 
+from threading import Event
 from types import SimpleNamespace
 from typing import Any
 
@@ -25,7 +26,7 @@ from scripts.swarm import (
     timing,
 )
 from scripts.swarm.health import focus_unclaimed, order_waiting, ordering_dependencies, prompt_backlog, urgent_hold
-from scripts.tick import engine, registry, sites
+from scripts.tick import engine, pool, registry, sites
 from scripts.tick.deadline import Deadline
 from scripts.tick.step import Context, Domain
 from scripts.tick.steps import PASS, CallStep, actions, budgets, host
@@ -280,6 +281,35 @@ def test_a_resting_health_probe_keeps_the_stop_writer_running_until_recovery(
     stopped = {"stop": ["Ledger health probe failed"]}
     assert boxes == ([{}, {}, {}, {}] if cached else [stopped, stopped, stopped, {}])
     assert probes == [1_700_000_005.0, 1_700_000_185.0]
+
+
+@pytest.mark.feature("swarm-tick-step-isolation")
+def test_a_health_probe_past_its_budget_still_leaves_an_open_outage_stopping_the_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    release = Event()
+    outage.observe("sw", "ledger", ["Ledger health probe failed"], 7)
+    monkeypatch.setattr(host.ledger_view, "stored", lambda slug: None)
+    monkeypatch.setattr(host, "import_module", lambda name: SimpleNamespace(now_ms=lambda: 7))
+    monkeypatch.setattr(CallStep, "budget_s", property(lambda step: 0.1 if step.name == "ledger health" else 5.0))
+    client = _Client(None)
+
+    def hang(slug: str) -> object:
+        release.wait(5)
+        raise RuntimeError("the late probe ended after its pass")
+
+    monkeypatch.setattr(client, "metadata", hang)
+    steps = tuple(step for step in host.STEPS if step.name in {"ledger health", "ledger stop"})
+    box: dict[str, Any] = {}
+    try:
+        with pool.running(workers=2, critical_s=8.0, slow_s=8.0):
+            context = Context(_State(_pass(box, ledger=client)), Deadline.after(10.0))
+            records = {record.name: record for record in engine.run_group("before", context, steps)}
+    finally:
+        release.set()
+    assert records["ledger health"].abandoned
+    assert records["ledger stop"].outcome == engine.OK
+    assert box == {"stop": ["Ledger health probe failed"]}
 
 
 def test_a_healthy_ledger_leaves_the_tick_running(monkeypatch: pytest.MonkeyPatch) -> None:

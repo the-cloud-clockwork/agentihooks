@@ -453,7 +453,7 @@ def _intent_pass(inbox: Any, store: Any, slug: str, doc: dict, ledger: Any, conf
 
 
 def _unstopped(owner: Any, hook: Callable[[], bool]) -> Callable[[], bool]:
-    """Return ``hook`` answering false without running once the ledger health probe stopped the pass of ``owner``."""
+    """Return ``hook`` answering false without running once the ledger stop step stopped the pass of ``owner``."""
     return lambda: "stop" not in owner.box and hook()
 
 
@@ -501,7 +501,7 @@ class _Wrapper:
         sites. The runtime is fenced at the first site, because the health site's steps run in the slow lane and a
         later site's step may spawn before its hook runs. Each check reads and writes the keys
         ``WRAPPER_HOOK_KEYS`` declares for its site; the checks that reach the ledger answer false without running
-        once the ledger health probe stopped the pass, because the sites they open are shut then."""
+        once the ledger stop step stopped the pass, because the sites they open are shut then."""
         found = {
             "wrapper probes": self._fence,
             "wrapper commands": self._watch,

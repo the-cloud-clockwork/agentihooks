@@ -192,7 +192,8 @@ records its result every 120 seconds. The separate `ledger stop` step runs every
 pass after it, reads the persisted ledger outage, and writes `pass:stop` when
 that outage remains open and no stored ledger view is available. The watchdog
 needs this writer, so a failed probe keeps stopping intervening passes while
-the probe rests. Recovery is observed on the next health probe. `snapshot job`
+the probe rests. The writer is a kept step: it also runs on a pass whose probe ran
+past its budget. Recovery is observed on the next health probe. `snapshot job`
 writes no pass state and declares its full 600 second interval.
 
 Read the stored ends of a swarm from the repository root:

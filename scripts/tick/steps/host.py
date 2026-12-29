@@ -172,8 +172,8 @@ def _ledger_stop(cli: Any, get: Get) -> None:
 
 
 def _past_health(call: Callable[[Any, Get], Any], cli: Any, get: Get) -> Any:
-    """Run ``call`` only when this pass's ledger health probe did not stop the pass, as the pass graph shuts every
-    ledger step past the probes."""
+    """Run ``call`` only when the ledger stop step did not stop this pass, as the pass graph shuts every ledger step
+    past the probes."""
     return [] if "stop" in get("box") else call(cli, get)
 
 
@@ -316,6 +316,7 @@ STEPS = (
         writes=pass_domains("stop"),
         lane=Lane("tick"),
         feature="swarm-tick-step-isolation",
+        kept=True,
     ),
     CallStep("host pressure", "wrapper health", held(_host_pressure), lane=SLOW),
     CallStep(
