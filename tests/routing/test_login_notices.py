@@ -469,12 +469,16 @@ def test_the_count_line_stands_when_all_are_good_and_names_each_stopped_login(fl
     assert fleet.line().startswith(
         "Master logins: 3 good, 0 signed in again by themselves since the last mail, 0 stopped"
     )
+    for number in (1, 2, 3):
+        assert f"slot {number} good" in fleet.line()
     fleet.tried(1, "signed in again")
     fleet.tried(2, "signed in again", hand=True)
     fleet.tried(3, SIGNED_OUT)
     login_notices.check()
     said = fleet.line()
-    assert "2 good, 1 signed in again" in said and "1 stopped" in said and f"{COMMAND} 3" in said
+    assert "2 good, 1 signed in again" in said and "1 stopped" in said
+    assert "slot 1 good" in said and "slot 2 good" in said and "slot 3 off" in said
+    assert "agentihooks" not in said and "sign in:" not in said.lower()
     assert "0 signed in again" in fleet.line(since=NOW + 1)
     assert not FORBIDDEN.search(said)
 
