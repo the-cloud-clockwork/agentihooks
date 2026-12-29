@@ -51,6 +51,11 @@ class Api:
     def __call__(self, request: Any, timeout: float) -> Any:
         path, body = request.full_url.partition("/v1/auth/token/")[2], json.loads(request.data)
         assert request.get_header("X-vault-token") == "minter-secret"
+        if path == "lookup-accessor":
+            if body["accessor"] in self.revoked:
+                errors = io.BytesIO(b'{"errors": ["invalid accessor"]}')
+                raise urllib.error.HTTPError(request.full_url, 400, "Bad Request", Message(), errors)
+            return nullcontext(io.BytesIO(json.dumps({"data": {"accessor": body["accessor"]}}).encode()))
         self.calls += 1
         if self.refusing == "no answer":
             raise TimeoutError("timed out")

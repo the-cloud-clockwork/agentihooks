@@ -4,7 +4,7 @@ import threading
 import urllib.error
 from collections.abc import Iterator
 from contextlib import nullcontext
-from datetime import datetime
+from datetime import datetime, timedelta
 from email.message import Message
 from typing import Any
 from unittest.mock import Mock
@@ -87,7 +87,7 @@ def test_a_live_lookup_and_the_post_revoke_lookup_are_logged_once_and_survive_a_
         assert line["event"] == "master_token_lookup"
         assert line["execution"] == master.execution_id
         assert line["generation"] == master.generation
-        assert datetime.fromisoformat(line["at"]).utcoffset().total_seconds() == 0
+        assert datetime.fromisoformat(line["at"]).utcoffset() == timedelta(0)
         assert line["release"]
         assert set(line) == {"event", "execution", "generation", "at", "release", "state", "phase"}
     assert rig.states() == [("ended", "")]

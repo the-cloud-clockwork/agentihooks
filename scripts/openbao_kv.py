@@ -65,6 +65,7 @@ def _call(
     area: str = "data",
     method: str | None = None,
     mount: str = MOUNT,
+    timeout_s: float = TIMEOUT_S,
 ) -> dict:
     data = None if body is None else json.dumps(body).encode()
     opener = bao.opener or urllib.request.urlopen
@@ -72,7 +73,7 @@ def _call(
         headers = {"X-Vault-Token": header_token(bao.token), "Content-Type": "application/json"}
         url = f"{bao.url.rstrip('/')}/v1/{mount}/{area}/{path}"
         request = urllib.request.Request(url, data=data, headers=headers, method=method)
-        with opener(request, timeout=TIMEOUT_S) as response:
+        with opener(request, timeout=timeout_s) as response:
             raw = response.read()
         found = json.loads(raw) if raw else {}
     except urllib.error.HTTPError as exc:
@@ -161,6 +162,17 @@ def create_token(bao: OpenBao, role: str, body: Mapping[str, object]) -> tuple[s
 def revoke_accessor(bao: OpenBao, accessor: str) -> None:
     """Revoke the token behind accessor, with every token it created."""
     _call(bao, "revoke-accessor", {"accessor": accessor}, area="token", mount=AUTH_MOUNT)
+
+
+def lookup_accessor(bao: OpenBao, accessor: str) -> str:
+    try:
+        reply = _call(bao, "lookup-accessor", {"accessor": accessor}, area="token", mount=AUTH_MOUNT, timeout_s=1.0)
+        data = reply.get("data")
+        return "valid" if isinstance(data, dict) and data.get("accessor") == accessor else "unknown"
+    except OpenBaoError as exc:
+        return "invalid" if exc.status == 400 and exc.message == "invalid accessor" else "unknown"
+    except Exception:
+        return "unknown"
 
 
 def renew_self(bao: OpenBao) -> None:
