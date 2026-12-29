@@ -2,7 +2,7 @@
   "id": "doctrine-compiler-core",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t7-1",
-  "behaviour": "Doctrine compiles deterministically into complete bounded startup text and discoverable deferred instructions with disclosure off by default.",
+  "behaviour": "Doctrine compiles deterministically into complete bounded startup text and discoverable deferred instructions with disclosure off by default. Section path triggers stay in the trigger table while native path rules retain their bodies and globs.",
   "seam": "scripts.doctrine.compile.compile, hooks.doctrine.index.build and scripts.profiles.native._resolve_disclosure",
   "tests": [
     "tests/doctrine/test_compile.py::test_existing_schema_and_budget_contract",
