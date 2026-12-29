@@ -11,8 +11,10 @@ from scripts.routing import envs
 COMMAND = ["auth", "status", "--text"]
 STATUS = "Login method: Claude account"
 STATUS_LINE = re.compile(r"Login method: Claude(?: \w+)? account")
+API_TOKEN_LINE = re.compile(r"(Auth token|Anthropic base URL):")
 PROOF = {"command": "claude auth status --text", "status": STATUS}
 EXPIRED = "native Claude login is expired or missing; renew the native Claude login"
+API_TOKEN = "this session authenticates through an API token, not a native Claude login; start it with --auth api"
 UNAVAILABLE = "native Claude login could not be checked"
 PROBE_TIMEOUT_S = 60
 LIMITED = 429
@@ -37,6 +39,8 @@ def check(
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise LoginError(UNAVAILABLE) from exc
     if status.returncode or not any(STATUS_LINE.fullmatch(line.strip()) for line in status.stdout.splitlines()):
+        if any(API_TOKEN_LINE.match(line.strip()) for line in status.stdout.splitlines()):
+            raise LoginError(API_TOKEN)
         from scripts.routing import login_expiry
 
         login_expiry.notify(environ)
