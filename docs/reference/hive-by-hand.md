@@ -84,6 +84,12 @@ The fresh session check `hive-code-names` and `python -m scripts.hive.code_names
 the page or any saved herdr entry carries an old name, or a saved herdr entry carries a code no hive has. Such an entry
 had a counted name no record knew: `herdr machine rename <id> --label <code>` gives it the name its hive has on the page.
 
+## Join a machine under the one hive rule
+
+`hive add` holds the [one hive rule](reproducible-hive.md#one-machine-one-hive) for machines it joins: it names a host
+from the machine map, reusing the name it gave that host before, and refuses a second label on a host herdr already
+saves ([Hives](../pillars/hives.md)).
+
 ## Time a run from namespace to a healthy engineer
 
 `scripts/packaging/hive-reproduce.sh` runs the invite path against a namespace ArgoCD already synced and records the
@@ -131,7 +137,7 @@ failed forced sync or rollout restart (the `kubectl` error).
 
 When the script exits after its invite, on success or failure, it runs `hive remove <member> --label <label> --path
 <record> --wait <HIVE_REMOVE_WAIT_S>` on the member it invited, unless `HIVE_KEEP=yes`. That is the full
-[remove](#remove-a-hive): it drains the hive's agents, then deletes the member, the herdr entry and its `known_hosts`
+[remove](reproducible-hive.md#remove-a-hive): it drains the hive's agents, then deletes the member, the herdr entry and its `known_hosts`
 line, the registry records and the OpenBao record, and opens a pull request into the GitOps repository's `dev` deleting the hive's manifests. Where
 the repository refuses auto merge, the remove also waits for that pull request's checks and merge, each up to 1800
 seconds, so the exit can take longer than `HIVE_REMOVE_WAIT_S`. A failed remove prints

@@ -121,7 +121,7 @@ disk; [Hives](../pillars/hives.md#worker-hives-in-kubernetes) explains `memoryPe
 hive and renders a second release pinned to that node. Read the list of live hives and the overlays' hostname
 affinity first, and create a hive only for a node or cloud machine that has none.
 
-A machine that joins without this command keeps the same rule ([Hives](../pillars/hives.md)). An extra hive on a node leaves only through `hive remove`, which drains its agents
+A machine joined by hand keeps the same rule: [Join a machine under the one hive rule](hive-by-hand.md#join-a-machine-under-the-one-hive-rule). An extra hive on a node leaves only through `hive remove`, which drains its agents
 to other hives before it deletes anything.
 
 ### Merge and required checks
@@ -153,7 +153,7 @@ agentihooks hive remove <name> --dry-run   # every step, nothing written
 agentihooks hive remove <name>
 ```
 
-Each step prints one line with its UTC time as it ends, and the last line is `hive remove <name>: every step ended`. The
+Every line a step reports carries its UTC time and prints as the step ends, and the last line is `hive remove <name>: every step ended`. The
 pod itself leaves once the removal pull request reaches the branch ArgoCD reads.
 
 `<name>` is the hive name, such as `hive-jr63`, or its member id.
