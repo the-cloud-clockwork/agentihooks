@@ -6,8 +6,9 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import cli, close_outcome, ledger_client, ledger_workspace
+from scripts.swarm import cli, close_outcome, ledger_client
 from scripts.swarm.store import AgentRecord
+from scripts.swarm_ledger import ledger_workspace
 from tests.helpers.seat import SLUG, seat_agent
 from tests.swarm.test_cli import env as cli_env
 from tests.swarm.test_cli import run
