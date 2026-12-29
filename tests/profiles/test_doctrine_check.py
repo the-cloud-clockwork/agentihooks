@@ -90,6 +90,28 @@ def test_role_size_counts_characters_not_bytes(disclosed: Path, doctrine_world: 
 
 @pytest.mark.feature("profile-doctrine-check")
 @pytest.mark.parametrize(
+    ("persona", "start"),
+    [
+        ("<!-- profile: package:engineer -->\n", 0),
+        ("kernel\n<!-- profile: package:engineer -->\n# Role rules\n", 7),
+        ("kernel\n# Role rules\n\ntext", 7),
+        ("kernel\n# Role rules", 7),
+        ("see <!-- profile: package:engineer -->", None),
+        ("<!-- profile:package:engineer -->", None),
+        ("see # Role rules", None),
+        ("## Role rules", None),
+        ("# Role rules of the swarm", None),
+        ("# Role rules ", None),
+        ("# role rules", None),
+    ],
+)
+def test_the_role_starts_at_a_profile_comment_or_the_role_rules_line(persona: str, start: int | None) -> None:
+    found = doctrine_check.ROLE.search(persona)
+    assert (found.start() if found else None) == start
+
+
+@pytest.mark.feature("profile-doctrine-check")
+@pytest.mark.parametrize(
     ("text", "fault"),
     [
         ("`gone_guard.py` refuses it.\n", "rule/named names the guard gone_guard, which no layer has"),

@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SECONDS = 60
 PROVIDER = "fastmcp.server.providers.Provider"
 SKILLS = "fastmcp.server.providers.skills.SkillsDirectoryProvider"
-AUTH = "fastmcp.server.auth"
+VERIFIERS = "fastmcp.server.auth"
 FILTER = ("names", "keys", "version", "tags", "components")
 
 CONTRACT: dict[str, tuple[str, tuple[str, ...]]] = {
@@ -78,12 +78,12 @@ CONTRACT: dict[str, tuple[str, tuple[str, ...]]] = {
     "CreateMessageRequest": ("mcp.types.CreateMessageRequest", ("params",)),
     "sync_skills": ("fastmcp.utilities.skills.sync_skills", ("client", "target_dir", "overwrite")),
     "create_proxy": ("fastmcp.server.create_proxy", ("target",)),
-    "TokenVerifier": (f"{AUTH}.TokenVerifier.verify_token", ("token",)),
-    "StaticTokenVerifier": (f"{AUTH}.StaticTokenVerifier", ("tokens", "required_scopes")),
-    "JWTVerifier": (f"{AUTH}.JWTVerifier", ("public_key", "jwks_uri", "issuer", "audience", "required_scopes")),
-    "DebugTokenVerifier": (f"{AUTH}.DebugTokenVerifier", ("validate", "required_scopes")),
+    "TokenVerifier": (f"{VERIFIERS}.TokenVerifier.verify_token", ("token",)),
+    "StaticTokenVerifier": (f"{VERIFIERS}.StaticTokenVerifier", ("tokens", "required_scopes")),
+    "JWTVerifier": (f"{VERIFIERS}.JWTVerifier", ("public_key", "jwks_uri", "issuer", "audience", "required_scopes")),
+    "DebugTokenVerifier": (f"{VERIFIERS}.DebugTokenVerifier", ("validate", "required_scopes")),
     "IntrospectionTokenVerifier": (
-        f"{AUTH}.providers.introspection.IntrospectionTokenVerifier",
+        f"{VERIFIERS}.providers.introspection.IntrospectionTokenVerifier",
         ("introspection_url", "client_id", "client_secret"),
     ),
 }
