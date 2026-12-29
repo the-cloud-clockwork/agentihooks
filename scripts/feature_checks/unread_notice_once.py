@@ -53,6 +53,7 @@ def _engineer_once() -> bool:
 
 
 def _slave_once() -> bool:
+    from scripts.events.bus import Bus
     from scripts.events.config import BusConfig
     from scripts.events.memory import open_bus
     from scripts.hive import scope
@@ -82,7 +83,7 @@ def _slave_once() -> bool:
             for lane, seat in zip(("master", "slave"), seats, strict=True)
         ]
         for agent in agents:
-            store.put_agent(slug, agent)
+            cast(Any, store).put_agent(slug, agent)
             inbox.seats.occupy(agent.seat, agent.name, 1)
         sender = store.names.next(slug, "eng")
         mail = [inbox.send(sender, seats[1], f"finish part {n}") for n in range(2)]
@@ -109,10 +110,10 @@ def _slave_once() -> bool:
         if any(item.sender == ledger_alerts.SENDER for item in inbox.inbox(seats[1])):
             return False
         inbox.settle(mail[0].id, agents[1].name, "done", "answered")
-        hub = InboxWake(open_bus(BusConfig()), store=store, ledger=ledger, herdr=herdr)
+        hub = InboxWake(cast(Bus, open_bus(BusConfig())), store=store, ledger=ledger, herdr=herdr)
         hub.flush()
         renewed = ledger.raise_alert.call_args.args[2]
-        if ledger.raise_alert.call_count != 2 or mail[1].id not in renewed or mail[0].id in renewed:
+        if len(ledger.raise_alert.call_args_list) != 2 or mail[1].id not in renewed or mail[0].id in renewed:
             return False
         inbox.settle(mail[1].id, agents[1].name, "done", "answered")
         hub.flush()

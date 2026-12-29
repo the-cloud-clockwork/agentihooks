@@ -1,8 +1,9 @@
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
+from scripts.events.bus import Bus
 from scripts.events.config import BusConfig
 from scripts.events.memory import open_bus
 from scripts.hub.inbox_wake import InboxWake
@@ -27,7 +28,7 @@ class Ledger(FakeLedger):
         super().raise_alert(slug, source, text, item)
         self.rev += 1
         ctx = SimpleNamespace(rev=self.rev, at=self.rev, dirty=False)
-        ledger_alerts.raise_source(self.doc, ctx, source, text, item)
+        ledger_alerts.raise_source(self.doc, cast(Any, ctx), source, text, item)
         ledger_alerts.deliver(self.inbox, slug, self.doc["alerts"], self.rev, "master@sw")
 
 
@@ -44,7 +45,7 @@ def rig() -> SimpleNamespace:
         store.put_agent("sw", AgentRecord(name, lane, lane, seat=seat, state="working"))
         store.seats.occupy(seat, name, at=1)
     ledger = Ledger(inbox)
-    hub = InboxWake(open_bus(BusConfig()), store=store, ledger=ledger, herdr=FakeHerdr({}))
+    hub = InboxWake(cast(Bus, open_bus(BusConfig())), store=store, ledger=ledger, herdr=FakeHerdr({}))
     return SimpleNamespace(inbox=inbox, store=store, ledger=ledger, hub=hub)
 
 
@@ -55,10 +56,13 @@ def test_hub_flush_clears_ended_alerts_without_a_wake_record_once(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, ending: str, world: str
 ) -> None:
     monkeypatch.setattr("scripts.hive.scope.members", lambda redis: ["remote"])
+    monkeypatch.setattr("scripts.hive.scope.member", lambda: bool(world))
+    monkeypatch.setattr(InboxStore, "home", lambda self, address: world)
     inbox = InboxStore(rig.inbox.redis, world=world)
     item = inbox.send("operator", "eng-1@sw", "answer this")
     live = inbox.send("operator", "eng-1@sw", "still waiting")
     inbox.redis.sadd(inbox.key(wake.ALERTED, "sw"), item.id, live.id)
+    monkeypatch.setattr("scripts.hive.scope.member", lambda: False)
     if ending == "closed":
         inbox.settle(item.id, "sw-eng-1", "done", "answered")
     else:
