@@ -2,8 +2,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from scripts.swarm.model import AgentRecord
-from scripts.swarm.redis_store import RedisStore
+from scripts.swarm.store import AgentRecord, RedisStore
 
 from scripts.gates import catalog, entry
 from scripts.inbox.store import InboxStore
@@ -12,7 +11,7 @@ from tests.swarm import test_cli, test_long_wait
 
 cli_env = test_cli.env
 wait_rig = test_long_wait.rig
-pytestmark = [pytest.mark.unit, pytest.mark.feature("swarm-long-wait-mode-command")]
+pytestmark = pytest.mark.unit
 MODES = [("deny", "enforce"), ("log only", "observe"), ("skip", "off")]
 
 
@@ -38,6 +37,7 @@ def controlled(
 
 @pytest.mark.parametrize("label,mode", MODES)
 @pytest.mark.parametrize("actor", ["operator", "master"])
+@pytest.mark.feature("swarm-long-wait-mode-command")
 def test_the_command_sets_the_mode_followed_by_the_next_pass(
     controlled: test_long_wait.Rig, monkeypatch: pytest.MonkeyPatch, label: str, mode: str, actor: str
 ) -> None:
@@ -63,6 +63,7 @@ def test_the_command_sets_the_mode_followed_by_the_next_pass(
 
 
 @pytest.mark.parametrize("label,mode", MODES)
+@pytest.mark.feature("swarm-long-wait-mode-command")
 def test_a_checks_wait_keeps_its_place_after_the_command(controlled: test_long_wait.Rig, label: str, mode: str) -> None:
     held = controlled
     assert cli.main(["sw", "set", f"long-wait-gate={label}"]) == 0
@@ -75,6 +76,7 @@ def test_a_checks_wait_keeps_its_place_after_the_command(controlled: test_long_w
 
 
 @pytest.mark.parametrize("label,mode", MODES)
+@pytest.mark.feature("swarm-long-wait-mode-command")
 def test_an_engineer_cannot_change_the_mode(
     controlled: test_long_wait.Rig,
     monkeypatch: pytest.MonkeyPatch,
@@ -89,6 +91,7 @@ def test_an_engineer_cannot_change_the_mode(
     assert controlled.store.config("sw").gates == {"watch": "off"}
 
 
+@pytest.mark.feature("swarm-long-wait-mode-command")
 def test_the_catalog_defaults_to_enforcement_without_registering_a_session_gate(
     controlled: test_long_wait.Rig,
 ) -> None:
