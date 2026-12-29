@@ -1,0 +1,11 @@
+{
+  "id": "lab-verdict-store-open-failure",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-verdict-store-closes-refused",
+  "behaviour": "When either verdict bucket lookup fails during store opening, the new message client closes and the original error reaches the caller. Successful store opening retains its client and never provisions streams.",
+  "seam": "scripts.ci_lab.verdict_bus.opened with a message client factory",
+  "tests": [
+    "tests/ci_lab/test_verdict_bus.py::test_a_failed_bucket_lookup_closes_its_client_and_preserves_the_error",
+    "tests/ci_lab/test_verdict_bus.py::test_the_switch_opens_both_buckets_without_creating_them"
+  ]
+}
