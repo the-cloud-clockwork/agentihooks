@@ -27,7 +27,6 @@ from scripts.headless.request import SEALED, Request
 from scripts.master_login_chain import BUDGET
 from scripts.swarm_v2.resource_sampling import stop_group
 
-TABLES = "profiles/*/login-browsers.json"
 WINDOWS = "/mnt/c/Windows/System32"
 NAVIGATE, CLICK = "browser_navigate", "browser_click"
 TOOLS = (NAVIGATE, "browser_snapshot", "browser_find", CLICK, "browser_tabs")

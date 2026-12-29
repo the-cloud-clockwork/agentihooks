@@ -10,8 +10,6 @@ import pytest
 
 from scripts import master_login_profile_cli
 
-pytestmark = pytest.mark.feature("login-slot-chrome-profile")
-
 
 def module() -> Any:
     return importlib.import_module("scripts.master_login_profiles")
@@ -37,6 +35,7 @@ def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
 
 
 @pytest.mark.parametrize("system", ["linux", "darwin", "wsl"])
+@pytest.mark.feature("login-slot-chrome-profile")
 def test_discovers_signed_in_profiles_on_each_system(
     system: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -69,6 +68,7 @@ def test_discovers_signed_in_profiles_on_each_system(
     assert all(row.user_data == folder for row in found)
 
 
+@pytest.mark.feature("login-slot-chrome-profile")
 def test_saved_slot_opens_only_its_exact_chrome_profile(
     machine: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -89,6 +89,7 @@ def test_saved_slot_opens_only_its_exact_chrome_profile(
     assert "BROWSER" not in json.dumps(profiles.rows())
 
 
+@pytest.mark.feature("login-slot-chrome-profile")
 def test_two_profiles_of_one_account_keep_the_explicit_choice(machine: dict[str, str]) -> None:
     profiles = module()
     folder = Path(machine["XDG_CONFIG_HOME"]) / "google-chrome"
@@ -100,6 +101,7 @@ def test_two_profiles_of_one_account_keep_the_explicit_choice(machine: dict[str,
         profiles.select(3, "one_example_com", machine)
 
 
+@pytest.mark.feature("login-slot-chrome-profile")
 def test_missing_or_changed_profile_is_refused_before_any_open(machine: dict[str, str]) -> None:
     profiles = module()
     chosen = profiles.select(1, "one_example_com", machine, "Default")
@@ -111,6 +113,7 @@ def test_missing_or_changed_profile_is_refused_before_any_open(machine: dict[str
         profiles.select(3, "missing_example_com", machine, "Profile 1")
 
 
+@pytest.mark.feature("login-slot-chrome-profile")
 def test_wrong_returned_account_never_writes_a_map(machine: dict[str, str]) -> None:
     profiles = module()
     chosen = profiles.select(1, "one_example_com", machine, "Default")
@@ -119,6 +122,7 @@ def test_wrong_returned_account_never_writes_a_map(machine: dict[str, str]) -> N
     assert profiles.rows() == {}
 
 
+@pytest.mark.feature("login-slot-chrome-profile")
 def test_machine_without_chrome_keeps_manual_link_and_has_no_row(
     machine: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -132,6 +136,7 @@ def test_machine_without_chrome_keeps_manual_link_and_has_no_row(
         profiles.bound(1, "one_example_com", machine)
 
 
+@pytest.mark.feature("login-slot-chrome-profile")
 def test_callback_without_selected_profile_only_binds_an_unambiguous_account(machine: dict[str, str]) -> None:
     profiles = module()
     profiles.completed(1, None, "one@example.com", machine)
@@ -144,6 +149,7 @@ def test_callback_without_selected_profile_only_binds_an_unambiguous_account(mac
     assert "2" not in profiles.rows()
 
 
+@pytest.mark.feature("login-slot-chrome-profile")
 def test_updating_one_binding_preserves_other_slots_and_only_metadata(machine: dict[str, str]) -> None:
     profiles = module()
     for number, account, directory in ((1, "one@example.com", "Default"), (2, "two@example.com", "Profile 1")):
@@ -155,6 +161,7 @@ def test_updating_one_binding_preserves_other_slots_and_only_metadata(machine: d
     assert not {"grant", "accessToken", "refreshToken", "password"}.intersection(profiles.rows()["1"])
 
 
+@pytest.mark.feature("login-slot-chrome-profile")
 def test_automatic_resolution_requires_a_valid_mapping(machine: dict[str, str]) -> None:
     profiles = module()
     assert profiles.for_account("one_example_com", machine) is None
@@ -165,6 +172,7 @@ def test_automatic_resolution_requires_a_valid_mapping(machine: dict[str, str]) 
     assert profiles.for_account("one_example_com", machine) is None
 
 
+@pytest.mark.feature("login-slot-chrome-profile")
 def test_profile_directory_cannot_escape_the_chrome_home(machine: dict[str, str]) -> None:
     profiles = module()
     folder = Path(machine["XDG_CONFIG_HOME"]) / "google-chrome"
@@ -173,6 +181,7 @@ def test_profile_directory_cannot_escape_the_chrome_home(machine: dict[str, str]
     assert profiles.discover(machine) == ()
 
 
+@pytest.mark.feature("login-slot-chrome-profile")
 def test_mapping_flags_show_and_change_without_a_login(
     machine: dict[str, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -193,6 +202,7 @@ def test_mapping_flags_show_and_change_without_a_login(
     assert master_login_profile_cli.label(1) == "Chrome Name Default (Default)"
 
 
+@pytest.mark.feature("login-slot-chrome-profile")
 def test_wrong_account_manual_callback_changes_no_slot_or_map(machine: dict[str, str], tmp_path: Path) -> None:
     from types import SimpleNamespace
 

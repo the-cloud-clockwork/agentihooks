@@ -94,7 +94,7 @@ in the first empty slot; `--slot N` logs slot N in again. Up to
 `$AGENTIHOOKS_HOME/master-login-N/claude`, each with its own OpenBao record,
 `secret/agentihooks/master-claude-login` and
 `secret/agentihooks/master-claude-login-N`. `--list` prints each stored login,
-its account, the live master holding it, its five hour and week usage, the date its
+its account and Chrome profile, the live master holding it, its five hour and week usage, the date its
 sign in ends and the last renewal try with its result; `--remove N` deletes a free login
 and clears its record. A login command refuses while a master or another login
 command holds that slot. Native Claude is the only refresher of the login.
@@ -313,7 +313,7 @@ in time. The prompt hook keeps the time the operator last typed in
 what was said. Only processes of this machine count: a session on another machine that reads the same account does not
 hold the slot.
 
-A slot is tried only on a machine that holds the browser of its account: a row for it in `login-browsers.json`, every
+A slot is tried only on a machine that holds the browser of its account: a valid row in its local Chrome map, every
 variable its server refers to, and the command of that server. The scheduler service has a bare environment, so the
 clock asks the operator's login shell for a variable that is not set, and looks for the command on the `PATH` and then
 in the Windows folder `/mnt/c/Windows/System32`. When the table names the account and one of them is still missing, each
@@ -491,6 +491,42 @@ touches no real one:
 python -m scripts.feature_checks.login_expired_screen
 ```
 
+### The Chrome profile of a slot
+
+The first sign in lists this computer's signed-in Chrome profiles with their
+directory, name and email. Pick a directory there, or pass it without a prompt:
+
+```bash
+agentihooks claude login --master --slot 1 --chrome-profile Default
+```
+
+Profiles come from Chrome's Local State on Linux, macOS, or Windows through
+WSL. An existing slot accepts only a profile signed in to its account. The
+returned login must also match that account before the saved login changes.
+The sign in runs in a private folder while the previous login stays in place.
+
+After a successful sign in, this machine remembers the slot, account, profile
+directory and name in `$AGENTIHOOKS_HOME/login-slot-browsers.json`. This readable
+map contains no credentials and never goes into OpenBao. Later sign ins and
+renewals open Chrome with that exact `--profile-directory`, including when the
+default browser last used another profile. Two profiles of one account remain
+separate choices.
+
+Show the map, or change an existing slot's profile without signing in again:
+
+```bash
+agentihooks claude login --master --browser-map
+agentihooks claude login --master --slot 1 --set-browser --chrome-profile Default
+```
+
+A deleted profile or changed Chrome account makes its row stale. The attended
+command names the account and lists the profiles again; use `--chrome-profile`
+to select its signed-in profile. The clock starts nothing without a valid row.
+On a computer without Chrome the native sign-in link remains printed for copying
+by hand, and the default browser is not opened. A returned account creates a row
+only when it identifies one local profile unambiguously; otherwise the next
+attended sign in asks again. A failed sign in writes no row.
+
 ### The authorization page in the browser of the account
 
 `scripts/master_login_browser.py` clicks the authorization page of a new sign in
@@ -502,15 +538,13 @@ in no argument:
 python -m scripts.master_login_browser operator@example.com < link-file
 ```
 
-The table `login-browsers.json` in a bundle profile names the browser server of
-each account:
-
-```json
-{"operator@example.com": "playwright-ext-operator"}
-```
-
-The server itself is read from the `.mcp.json` of the same profile, and every
-`${NAME}` it refers to must be set where the command runs.
+Automatic authorization uses the same machine map. When a row is first saved,
+an existing bundle `login-browsers.json` entry can supply its browser server
+name and bundle profile. These become metadata of that row; authorization
+does not read the old table. The server definition still comes from that
+profile's `.mcp.json`, and every `${NAME}` it refers to must be set where the
+command runs. A valid Chrome row is required before any authorization link
+opens, even when the browser server is configured.
 
 One short Claude session on a pool token gets that one server and five of its
 tools: navigate, snapshot, find, click and tabs. It has no tool that types, runs
