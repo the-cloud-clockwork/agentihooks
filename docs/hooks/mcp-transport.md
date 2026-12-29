@@ -139,7 +139,8 @@ header as it stands, so its entry names the harness and, written at the end of
 `agentihooks init --target copilot`, the installed home as a fixed path. A tool
 that needs any other part of the identity asks Copilot for the argument. The
 entry of a rendered Copilot home names no home yet. [`agentihooks mcp export`](../reference/cli-commands.md#export)
-prints an entry of that kind for any other client.
+prints an entry of that kind for any other client, and
+[`agentihooks mcp config`](../reference/mcp-server.md) prints it in the form Claude Desktop, Cursor, Gemini CLI or Goose reads.
 
 A call that needs an identity and carries none is refused. An empty header or an
 unexpanded reference counts as none. Failing beats acting as the wrong agent.

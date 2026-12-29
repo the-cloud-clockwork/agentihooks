@@ -1788,6 +1788,7 @@ agentihooks mcp restart
 agentihooks mcp stop
 agentihooks mcp probe                     # load the running daemon and read its memory
 agentihooks mcp export                    # print the server's entry for another MCP client
+agentihooks mcp config --format cursor    # the same entry in one client's own form
 agentihooks mcp tags                      # print the tags this session holds
 ```
 
@@ -1826,14 +1827,9 @@ MCP client on this machine and writes nothing:
 }
 ```
 
-The address follows the server's own settings. Put the entry in the client's configuration file; some clients name the
-keys differently:
-
-| Client | Change |
-|--------|--------|
-| Cursor, Windsurf, a FastMCP client | None |
-| VS Code, `mcp.json` | `servers` in place of `mcpServers` |
-| Gemini CLI | `httpUrl` in place of `url`; its `url` means SSE |
+The address follows the server's own settings. Put the entry in the client's configuration file. Cursor, Windsurf and a
+FastMCP client take it as it stands; VS Code's `mcp.json` wants `servers` in place of `mcpServers`. Claude Desktop, Cursor,
+Gemini CLI and Goose have their own form in [`config`](#config).
 
 The entry holds no token, because the server asks for none: whoever reaches its address can call every tool, so keep
 `MCP_HOST` on loopback, its default. The entry names no session, so a tool that depends on
@@ -1841,6 +1837,12 @@ the caller asks for an argument, such as `home` for `doctrine_read`. A client th
 its rendered home in the header `x-agentihooks-claude-config-dir`, `x-agentihooks-codex-home` for a Codex home or
 `x-agentihooks-copilot-home` for a Copilot home.
 [Caller identity](../hooks/mcp-transport.md#caller-identity) lists what the server reads.
+
+### `config`
+
+`agentihooks mcp config --format mcp-json|claude-desktop|cursor|gemini-cli|goose` prints that entry in the form one client
+reads and writes nothing. `mcp-json`, the default, is what `export` prints.
+[MCP server registration](mcp-server.md) says where each entry goes and what it leaves out.
 
 ### `tags`
 
