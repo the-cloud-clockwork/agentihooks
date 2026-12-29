@@ -48,14 +48,13 @@ async def _offered(session: dict[str, str]) -> Offer:
 
 
 def probe() -> bool:
-    from scripts.mcp_serving.visibility import ASKING
-
     person, agent = asyncio.run(_offered(PERSON)), asyncio.run(_offered(IN_SWARM))
     rules = frozenset(name for name in person.tools if name.startswith(OPERATOR_TOOLS))
     return (
         (person.culture, agent.culture) == (frozenset(), {"swarm_culture", "swarm_seat"})
         and person.operator == agent.operator == rules != frozenset()
-        and (person.asking, agent.asking) == (ASKING, frozenset())
+        and person.asking == {"enforcement_clear"}
+        and not agent.asking
     )
 
 
