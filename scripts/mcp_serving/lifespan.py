@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import time
 from collections import OrderedDict
 from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import asynccontextmanager, suppress
@@ -33,6 +34,7 @@ from scripts.targets._common import install_module
 logger = logging.getLogger(__name__)
 STATES: WeakKeyDictionary[FastMCP[Any], Changes] = WeakKeyDictionary()
 SESSIONS_KEPT = 1024
+_MEMBERSHIP_RECHECK_SECONDS = 2.0
 NOTIFICATIONS = (mt.ResourceListChangedNotification, mt.PromptListChangedNotification, mt.ToolListChangedNotification)
 
 
@@ -278,6 +280,7 @@ async def _watch_sources(mcp: FastMCP[Any]) -> None:
             if not roots:
                 await scheduled_wait(0.2)
                 continue
+            checked = time.monotonic()
             async for batch in awatch(
                 *roots, watch_filter=_inputs, debounce=100, rust_timeout=200, yield_on_timeout=True
             ):
@@ -292,6 +295,9 @@ async def _watch_sources(mcp: FastMCP[Any]) -> None:
                     await asyncio.to_thread(LIBRARY.refresh)
                     invalidate(mcp)
                     await tell_changed(mcp, affected)
+                elif time.monotonic() - checked < _MEMBERSHIP_RECHECK_SECONDS:
+                    continue
+                checked = time.monotonic()
                 current = _memberships()
                 if _watch_paths(current) != roots:
                     break
