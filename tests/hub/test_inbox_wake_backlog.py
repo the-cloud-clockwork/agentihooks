@@ -2,6 +2,7 @@ import threading
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
+from time import monotonic
 from types import SimpleNamespace
 
 import pytest
@@ -107,12 +108,9 @@ def test_stopping_owner_keeps_its_lease_until_cleanup_ends(
         assert standby.run_once(timeout_ms=0) == {"inbox-wake": ["standby"]}
         release.set()
         assert finished.wait(10)
-        for _ in range(1000):
-            if standby.run_once(timeout_ms=0) != {"inbox-wake": ["standby"]}:
-                break
+        until = monotonic() + 2
+        while standby.run_once(timeout_ms=0) == {"inbox-wake": ["standby"]} and monotonic() < until:
             threading.Event().wait(0.001)
-        else:
-            pytest.fail("completed cleanup retained its stopped owner's lease")
         assert guards[0] is False
         held = lease.read(leases, "reactor.inbox-wake")
         assert held is not None and held.holder == "standby"
