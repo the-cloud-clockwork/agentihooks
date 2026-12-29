@@ -19,7 +19,7 @@ from scripts.workflows import loader, store
 from scripts.workflows.runner import StageResult
 from tests.mcp_doubles import sync_tool
 
-pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
+pytestmark = pytest.mark.unit
 
 NOW = 1000.0
 SID = "sid-caller"
@@ -89,7 +89,8 @@ def scheduler(monkeypatch: pytest.MonkeyPatch) -> Any:
 @pytest.fixture
 def tools() -> dict[str, Callable[..., Any]]:
     collector = Collector()
-    workflows.register(collector)
+    for function in workflows.TOOLS:
+        collector.tool(function)
     return {name: lambda *a, fn=fn, **k: json.loads(fn(*a, **k)) for name, fn in collector.tools.items()}
 
 

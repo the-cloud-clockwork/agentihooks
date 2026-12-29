@@ -10,7 +10,7 @@ from scripts.swarm_v2 import masters
 from scripts.swarm_v2.masters_channel import MastersChannel, Post
 from tests.mcp_doubles import sync_tool
 
-pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
+pytestmark = pytest.mark.unit
 
 SLUG = "sw"
 LEAD, SECOND, ENG = f"master@{SLUG}", f"master-2@{SLUG}", f"eng-1@{SLUG}"
@@ -193,7 +193,9 @@ def test_channel_publish_refuses_a_masters_channel(monkeypatch):
 
             return keep(function) if function is not None else keep
 
-    channels.register(Mcp())
+    collector = Mcp()
+    for function in channels.TOOLS:
+        collector.tool(function)
 
     answer = json.loads(tools["channel_publish"]("masters.sw", "secret"))
 

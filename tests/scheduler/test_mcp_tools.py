@@ -9,7 +9,7 @@ from hooks.mcp import scheduler as scheduler_tools
 from scripts.events.redis_state import RedisStateStore
 from scripts.scheduler import commands
 
-pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
+pytestmark = pytest.mark.unit
 
 NOW = 1000.0
 SID = "sid-caller"
@@ -64,7 +64,8 @@ def scheduler(monkeypatch):
 @pytest.fixture
 def tools(scheduler: Any) -> dict[str, Any]:
     collector = Collector()
-    scheduler_tools.register(collector)
+    for function in scheduler_tools.TOOLS:
+        collector.tool(function)
     return {name: lambda *a, fn=fn, **k: json.loads(asyncio.run(fn(*a, **k))) for name, fn in collector.tools.items()}
 
 

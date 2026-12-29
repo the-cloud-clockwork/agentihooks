@@ -20,9 +20,6 @@ TEXT = "The capacity line changed because accounts have quota"
 FINDING = '- "because accounts have quota": explains the change'
 
 
-pytestmark = pytest.mark.xdist_group("mcp-sdk")
-
-
 def _sent_back(name):
     return f"[condition {name}] filter sent the text back:\n{FINDING}"
 
@@ -267,7 +264,8 @@ def test_condition_list_names_the_synthetic_tools_and_reports_a_misspelled_one(p
     (project_filters / "pre-ledger_writ-x.filter.yaml").write_text(FILTER)
     (project_filters / "pre-write+inbox_send-y.filter.yaml").write_text(FILTER)
     capture = _CaptureMCP()
-    mcp_conditions.register(capture)
+    for function in mcp_conditions.TOOLS:
+        capture.tool(function)
     listed = json.loads(capture.tools["condition_list"]())
     assert listed["synthetic_tools"] == ["judge", "ledger_write", "inbox_send"]
     assert listed["invalid"] == [
