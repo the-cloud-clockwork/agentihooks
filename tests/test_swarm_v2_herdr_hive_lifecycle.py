@@ -675,6 +675,49 @@ def test_a_renamed_hive_whose_machine_is_gone_is_restored_once_under_its_code(tm
     assert lines == [f"restored herdr machine {LABEL} from {TARGET}"]
 
 
+@pytest.mark.feature("hive-code-names")
+def test_a_hive_is_replaced_by_the_pods_its_renamed_member_now_holds(tmp_path: Path) -> None:
+    from tests.store_double import StoreDouble
+
+    store = RedisStore(StoreDouble())
+    member = auth.mint(store.redis, "swarm-hive-003")
+    auth.rename(store.redis, member["id"], LABEL, "swarm-hive-003")
+    pods = {f"{LABEL}-0": "ssh://worker@10.10.30.207:2230", f"{LABEL}-1": "ssh://worker@10.10.30.207:2231"}
+
+    assert hive_lifecycle.replaced(store.redis, "swarm-hive-003", pods)
+
+
+@pytest.mark.feature("hive-code-names")
+def test_a_label_no_current_target_carries_the_member_of_is_not_replaced(tmp_path: Path) -> None:
+    from tests.store_double import StoreDouble
+
+    store = RedisStore(StoreDouble())
+    pods = {f"{LABEL}-0": "ssh://worker@10.10.30.207:2230"}
+
+    assert not hive_lifecycle.replaced(store.redis, "swarm-hive-003", pods)
+
+
+@pytest.mark.feature("hive-code-names")
+def test_a_renamed_hive_split_into_pods_is_not_retried_under_its_retired_code(tmp_path: Path) -> None:
+    from tests.store_double import StoreDouble
+
+    store = RedisStore(StoreDouble())
+    member = auth.mint(store.redis, "swarm-hive-003")
+    auth.rename(store.redis, member["id"], LABEL, "swarm-hive-003")
+    pods = {f"{LABEL}-0": "ssh://worker@10.10.30.207:2230", f"{LABEL}-1": "ssh://worker@10.10.30.207:2231"}
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        pytest.fail(f"a hive its pods already hold must not be retried under its retired code: {argv}")
+
+    live: dict[str, dict[str, Any]] = {"swarm-hive-003": {}, **{label: {} for label in pods}}
+    saved = {"swarm-hive-003": hive_lifecycle.SavedMachine(TARGET, (), None)}
+    retired = {label: "superseded" for label in {"swarm-hive-003"} if hive_lifecycle.replaced(store.redis, label, pods)}
+
+    lines = hive_lifecycle.restore(live, pods, retired, saved, tmp_path / "known_hosts", run, NOW)
+
+    assert lines == []
+
+
 @pytest.mark.feature("herdr-hive-lifecycle")
 @pytest.mark.parametrize("change", [drained, relabeled, moved, retired])
 def test_a_live_hive_is_restored_only_from_its_own_unclaimed_saved_machine(

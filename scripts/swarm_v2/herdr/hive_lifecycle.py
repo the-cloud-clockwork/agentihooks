@@ -121,9 +121,14 @@ def retirements(redis: "StoreClient", records: list[dict[str, Any]], labels: set
     return {**removed, **retired}
 
 
-def replaced(label: str, targets: dict[str, str]) -> bool:
-    """Whether a hive's pods have terminals of their own, so its single one stays gone."""
-    return any(machine.pod_hive(held) == label for held in targets)
+def replaced(redis: "StoreClient", label: str, targets: dict[str, str]) -> bool:
+    """Whether the hive a saved label once named is the same one a current target already holds, by the member it
+    belongs to rather than by the label's text, so a hive that kept its member through a rename and a pod split
+    stays gone under its retired name."""
+    if not targets:
+        return False
+    member = machine.label_member(redis, label)
+    return member is not None and any(machine.label_member(redis, held) == member for held in targets)
 
 
 def restore(
@@ -141,8 +146,6 @@ def restore(
         entry = saved[label]
         endpoint = machine.endpoint(entry.target)
         if live[label].get("draining") == "yes" or endpoint in held or waiting(entry, now_ms):
-            continue
-        if replaced(label, targets):
             continue
         held.add(endpoint)
         add = ["herdr", "machine", "add", "--label", label, "--remote-session", machine.REMOTE_SESSION, entry.target]
@@ -171,6 +174,12 @@ def reconcile(
     retired = retirements(redis, records, labels)
     hives = by_label(redis, records, labels)
     live = {label: hive for label, hive in hives.items() if registry.live(hive, now_ms)}
+    superseded = {
+        label: "a renamed hive's pods already hold it"
+        for label in (live.keys() & saved.keys()) - targets.keys() - retired.keys()
+        if replaced(redis, label, targets)
+    }
+    retired = {**retired, **superseded}
     record(saved, targets, set(hives), retired, known_hosts)
     for label in set(outages) - targets.keys():
         del outages[label]
