@@ -74,6 +74,7 @@ def slot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Slot:
 
 
 @pytest.mark.parametrize("kind", ["refused", "keyless"])
+@pytest.mark.feature("new-login-replaces-a-dead-one")
 def test_renew_replaces_a_dead_login_despite_its_later_end(slot: Slot, kind: str) -> None:
     slot.dead(kind)
     assert "saved in OpenBao" in renewal.renew(1, {}, slot.sign_in)
@@ -82,6 +83,7 @@ def test_renew_replaces_a_dead_login_despite_its_later_end(slot: Slot, kind: str
 
 
 @pytest.mark.parametrize("kind", ["refused", "keyless"])
+@pytest.mark.feature("new-login-replaces-a-dead-one")
 def test_publish_compares_the_dead_current_record_inside_check_and_set(slot: Slot, kind: str) -> None:
     slot.write(NEW)
     slot.dead(kind)
@@ -91,12 +93,14 @@ def test_publish_compares_the_dead_current_record_inside_check_and_set(slot: Slo
 
 
 @pytest.mark.parametrize("kind", ["refused", "keyless"])
+@pytest.mark.feature("new-login-replaces-a-dead-one")
 def test_way_never_takes_a_dead_later_login_over_a_new_folder_login(slot: Slot, kind: str) -> None:
     slot.write(NEW)
     slot.dead(kind)
     assert login.way(slot.record, slot.target) == login.PUBLISH
 
 
+@pytest.mark.feature("new-login-replaces-a-dead-one")
 def test_a_living_newer_stored_login_stays(slot: Slot) -> None:
     slot.write(NEW)
     original = dict(slot.record)
@@ -108,6 +112,7 @@ def test_a_living_newer_stored_login_stays(slot: Slot) -> None:
     assert slot.record == original
 
 
+@pytest.mark.feature("new-login-replaces-a-dead-one")
 def test_a_hand_sign_in_replaces_its_original_same_account_login(slot: Slot, monkeypatch: pytest.MonkeyPatch) -> None:
     sign_in = slot.sign_in
     monkeypatch.setattr(renewal, "by_hand", sign_in)
@@ -115,6 +120,7 @@ def test_a_hand_sign_in_replaces_its_original_same_account_login(slot: Slot, mon
     assert login.stored_grant(slot.record) == NEW
 
 
+@pytest.mark.feature("new-login-replaces-a-dead-one")
 def test_a_living_newer_login_published_during_hand_sign_in_stays(slot: Slot, monkeypatch: pytest.MonkeyPatch) -> None:
     slot.dead("refused")
     concurrent = {**OLD, "accessToken": "concurrent-access", "refreshToken": "concurrent-refresh"}
@@ -130,6 +136,7 @@ def test_a_living_newer_login_published_during_hand_sign_in_stays(slot: Slot, mo
 
 
 @pytest.mark.parametrize("kind", ["refused", "keyless"])
+@pytest.mark.feature("new-login-replaces-a-dead-one")
 def test_a_dead_record_of_another_account_still_requires_explicit_sign_in(slot: Slot, kind: str) -> None:
     slot.write(NEW)
     slot.dead(kind)
