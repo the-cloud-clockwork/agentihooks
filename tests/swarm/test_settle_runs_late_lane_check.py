@@ -3,14 +3,15 @@ import pytest
 from scripts.swarm import fresh_proof
 from scripts.tick import engine
 
-pytestmark = pytest.mark.feature("tick-settle-after-finished-prerequisites")
 CHECK = "settle-runs-late-lane"
 
 
+@pytest.mark.feature("tick-settle-after-finished-prerequisites")
 def test_the_registered_check_proves_late_completion_and_dropped_requirement_suppression() -> None:
     assert fresh_proof.CHECKS[CHECK]() is True
 
 
+@pytest.mark.feature("tick-settle-after-finished-prerequisites")
 @pytest.mark.parametrize("fault", ["lane", "dropped", "records"])
 def test_the_check_refuses_regressed_admission_or_missing_execution(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
     if fault == "lane":
