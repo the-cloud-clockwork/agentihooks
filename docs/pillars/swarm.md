@@ -197,6 +197,15 @@ environment variable name for that harness. Pass a reference, never a
 credential value. A missing or incompatible named reference is refused before
 panes are created.
 
+An agent started with `--auth api` gets the `ANTHROPIC_*` endpoint, token or
+API key, custom headers and model names of the process that starts it, so they
+need to stand only in the master's own shell. They pass through a file only
+its owner can read, which the launcher removes before the harness starts; a
+failed launch removes it too. A pane whose shell has its own endpoint and
+credential keeps them. The automatic retry round holds no such values: it
+starts an api seat only when the pane's shell has them. Otherwise
+`quick status` shows `api_start`, the command to run in the master's pane.
+
 One choice applies to every engineer. A comma separated list gives one choice
 per engineer in pane order, including mixed Claude and Codex seats. Omitted
 `--auth` keeps routed behavior, unless the master's own authentication is api
