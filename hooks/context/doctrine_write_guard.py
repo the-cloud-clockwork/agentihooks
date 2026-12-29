@@ -8,9 +8,9 @@ and linked profiles, in their worktrees too.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path, PurePath
-from typing import Any
+from typing import Any, cast
 
 from hooks import config
 from hooks.context import conditions, profile_chain, written
@@ -62,9 +62,9 @@ def _main_checkout(root: Path) -> Path:
 
 def _registered() -> list[Path]:
     """The roots of the registered bundles and of the repositories the linked profiles live in."""
-    state = profile_chain.read_state()
-    named = [path for _, path in profile_chain.bundle_roots(state)]
-    named += profile_chain.linked_profiles(state).values()
+    state = cast(Callable[[], dict[str, Any]], profile_chain.read_state)()
+    linked = cast(Callable[[dict[str, Any]], dict[str, Path]], profile_chain.linked_profiles)
+    named = [*(path for _, path in profile_chain.bundle_roots(state)), *linked(state).values()]
     return [_main_checkout(conditions.repo_root(path) or path) for path in named]
 
 
