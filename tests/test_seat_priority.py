@@ -17,6 +17,7 @@ def policy() -> SimpleNamespace:
     ("higher", "lower"),
     [("master", "expert"), ("master", "slave"), ("expert", "slave"), ("expert", "eng"), ("slave", "eng")],
 )
+@pytest.mark.feature("seat-priority-hive-order")
 def test_a_waiting_higher_class_keeps_the_hive_place(higher: str, lower: str) -> None:
     p = policy()
     waiting = p.Wait(p.Request("first", higher), 10, "no free place")
@@ -27,6 +28,7 @@ def test_a_waiting_higher_class_keeps_the_hive_place(higher: str, lower: str) ->
 
 
 @pytest.mark.parametrize("lane", ["master", "expert", "slave", "eng"])
+@pytest.mark.feature("seat-priority-hive-order")
 def test_priority_never_opens_a_place_past_the_operator_cap(lane: str) -> None:
     p = policy()
     found = p.decide(p.Request("next", lane), p.Room("hive:one", 2, 2))
@@ -34,6 +36,7 @@ def test_priority_never_opens_a_place_past_the_operator_cap(lane: str) -> None:
     assert "2 of 2" in found.reason
 
 
+@pytest.mark.feature("seat-priority-hive-order")
 def test_a_request_receives_credit_for_only_its_own_reservation() -> None:
     p = policy()
     request = p.Request("next", "expert")
@@ -41,6 +44,7 @@ def test_a_request_receives_credit_for_only_its_own_reservation() -> None:
     assert not p.decide(request, p.Room("hive:one", 2, 3, own=1)).allowed
 
 
+@pytest.mark.feature("seat-priority-hive-order")
 def test_an_equal_class_or_a_higher_class_can_take_the_place() -> None:
     p = policy()
     waiting = p.Wait(p.Request("first", "expert"), 10, "full")
@@ -49,6 +53,7 @@ def test_an_equal_class_or_a_higher_class_can_take_the_place() -> None:
     assert p.decide(p.Request("front", "master"), room).allowed
 
 
+@pytest.mark.feature("seat-priority-hive-order")
 def test_the_canonical_classifier_receives_only_lane_and_profile(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts import seat_priority
 
@@ -69,6 +74,7 @@ def test_the_canonical_classifier_receives_only_lane_and_profile(monkeypatch: py
     assert ("eng", "engineer") in calls
 
 
+@pytest.mark.feature("seat-priority-hive-order")
 def test_a_named_hive_refuses_every_other_destination() -> None:
     p = policy()
     request = p.Request("expert", "expert", hive="one")
@@ -76,6 +82,7 @@ def test_a_named_hive_refuses_every_other_destination() -> None:
     assert not p.decide(request, p.Room("hive:two", 1, 0)).allowed
 
 
+@pytest.mark.feature("seat-priority-hive-order")
 def test_resource_waits_are_durable_isolated_and_explicitly_released() -> None:
     p = policy()
     redis = StoreDouble()
@@ -88,6 +95,7 @@ def test_resource_waits_are_durable_isolated_and_explicitly_released() -> None:
     assert p.check(redis, worker, p.Room("hive:one", 2, 0)).allowed
 
 
+@pytest.mark.feature("seat-priority-hive-order")
 def test_successful_selection_does_not_clear_a_wait_before_a_launch_is_seated() -> None:
     p = policy()
     redis = StoreDouble()
