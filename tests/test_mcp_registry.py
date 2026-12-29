@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from contextlib import nullcontext
+from pathlib import Path
 from typing import Any
 from unittest import mock
 
@@ -306,6 +307,48 @@ def test_composition_root_reports_installed_version() -> None:
     from hooks.mcp import build_server
 
     assert build_server(["channels"]).version == version("agentihooks")
+
+
+@pytest.fixture
+def without_package_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
+    from importlib import metadata
+
+    distribution = metadata.distribution
+
+    def missing(name: str) -> metadata.Distribution:
+        if name == "agentihooks":
+            raise metadata.PackageNotFoundError(name)
+        return distribution(name)
+
+    monkeypatch.setattr(metadata, "distribution", missing)
+
+
+@pytest.mark.feature("mcp-composition-root")
+def test_composition_root_reports_unknown_without_package_metadata(
+    without_package_metadata: None,
+) -> None:
+    from hooks.mcp import build_server
+
+    assert build_server(["channels"]).version == "unknown"
+
+
+@pytest.mark.feature("mcp-doctrine-contract")
+def test_doctrine_read_reports_unknown_without_package_metadata(
+    tmp_path: Path,
+    without_package_metadata: None,
+) -> None:
+    import json
+
+    from hooks.mcp.doctrine import doctrine_read
+    from tests.mcp_homes import write_home
+
+    root = write_home(tmp_path / "profile", {"rule/one": "# One rule\nRULE\n"})
+
+    result = json.loads(doctrine_read("rule/one", home=str(root)))
+
+    assert result["success"] is True
+    assert result["text"] == "# One rule\nRULE\n"
+    assert result["_meta"]["doctrine/version"] == "unknown"
 
 
 @pytest.mark.feature("mcp-composition-root")
