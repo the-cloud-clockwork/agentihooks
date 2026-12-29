@@ -773,13 +773,13 @@ def test_a_tick_whose_ledger_health_probe_fails_releases_its_lock(env, monkeypat
     store, ledger, rt = env
     run("sw", "create", "--repo", "/repo")
     run("sw", "start")
-    monkeypatch.setattr(cli.outage, "ledger_health", lambda slug, at, probe: False)
 
     def unreachable(slug: str, timeout: float | None = None) -> None:
         raise urllib.error.URLError("refused")
 
     monkeypatch.setattr(cli.ledger_view, "start", unreachable)
     unprobed = cli.ledger_client.LedgerClient()
+    monkeypatch.setattr(unprobed, "metadata", unreachable)
     assert cli.run_tick(store, "sw", unprobed, rt, FakeHerdr({})) == ["Ledger health probe failed"]
     assert store.redis.get(store.key("sw", "tick-lock")) is None
 
