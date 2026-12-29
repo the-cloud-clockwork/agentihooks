@@ -78,17 +78,45 @@ def seed(container: str, ledger: str, start_day: int, days: int) -> None:
 
 @pytest.fixture(scope="module")
 def clickhouse() -> Iterator[str]:
+    timings = {}
     container = f"snapshot-rows-{uuid4().hex[:12]}"
-    subprocess.run(["docker", "run", "-d", "--name", container, IMAGE], check=True, capture_output=True, timeout=180)
+    started = time.monotonic()
+    deadline = started + 180
+    present = subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True, timeout=180).returncode == 0
+    timings["image_inspect"] = time.monotonic() - started
+    started = time.monotonic()
+    if not present:
+        subprocess.run(
+            ["docker", "pull", IMAGE], check=True, capture_output=True, timeout=max(0.001, deadline - time.monotonic())
+        )
+    timings["image_pull"] = time.monotonic() - started
+    started = time.monotonic()
+    subprocess.run(
+        ["docker", "run", "-d", "--name", container, IMAGE],
+        check=True,
+        capture_output=True,
+        timeout=max(0.001, deadline - time.monotonic()),
+    )
+    timings["container_start"] = time.monotonic() - started
     try:
-        deadline = time.monotonic() + 60
+        started = time.monotonic()
+        deadline = started + 60
         ready = ["docker", "exec", container, "clickhouse-client", "-q", "SELECT 1"]
         while subprocess.run(ready, capture_output=True, timeout=30).returncode:
             assert time.monotonic() < deadline, "ClickHouse never became ready"
             time.sleep(0.5)
+        timings["readiness"] = time.monotonic() - started
+        started = time.monotonic()
         client(container, f"CREATE DATABASE IF NOT EXISTS swarm; {metrics_ledger.SNAPSHOTS.ddl()}")
+        timings["ddl"] = time.monotonic() - started
         for ledger in LEDGERS:
+            started = time.monotonic()
             seed(container, ledger, 0, DAYS)
+            timings[f"seed_{ledger}"] = time.monotonic() - started
+        if folder := os.environ.get("PROOF_REPORT_DIR"):
+            report = Path(folder) / "clickhouse-startup.json"
+            report.parent.mkdir(parents=True, exist_ok=True)
+            report.write_text(json.dumps({"image_present": present, "seconds": timings}))
         yield container
     finally:
         subprocess.run(["docker", "rm", "-f", container], check=True, capture_output=True, timeout=60)
