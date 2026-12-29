@@ -68,7 +68,9 @@ def _session(argv: list[str]) -> int:
         _note("no binding canary in the mounted profile")
         return 1
     _run(shlex.split(found.group(1)))
-    _run(["agentihooks", "api", "--slug", slug, "--as", name, "join"])
+    if '"joined"' not in _run(["agentihooks", "api", "--slug", slug, "--as", name, "join"]):
+        _note("the engineer could not join its swarm")
+        return 1
     _note(f"engineer {name} works")
     while "is removing hive" not in _run(["agentihooks", "swarm", slug, "wait", "5", "--inbox"]):
         time.sleep(2)
