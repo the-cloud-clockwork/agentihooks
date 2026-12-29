@@ -96,7 +96,7 @@ helm install "$hub" deploy/helm/agentihooks-swarm -n "$hub" -f "$cycle/hub-value
   --set "hive.join.natsSigner.trustedOperator=$(part operator)" --set "hub.bus.url=$bus"
 kubectl -n "$hub" rollout status "statefulset/$hub-nats" --timeout=180s
 kubectl -n "$hub" rollout status "statefulset/$hub-ledger" --timeout=240s
-kubectl -n "$hub" exec -i "$hub-ledger-0" -- env AGENTIHOOKS_DEPLOYMENT=local SLUG="$slug" python - <<'PY'
+kubectl -n "$hub" exec -i "$hub-ledger-0" -- env AGENTIHOOKS_DEPLOYMENT=local AGENTIHOOKS_SWARM_STORE_CREATE=1 SLUG="$slug" python - <<'PY'
 import os
 
 from scripts.swarm.store import SwarmConfig, connect
@@ -160,6 +160,7 @@ if kubectl get namespaces -o name | grep '^namespace/hive-'; then
   echo 'a hive exists before the cycle' >&2
   exit 1
 fi
+workstation 'agentihooks hive create --dry-run' > "$out/cycle-dry-run.txt" 2>&1 || { cat "$out/cycle-dry-run.txt" >&2; exit 1; }
 mark "command: agentihooks hive create"
 workstation 'agentihooks hive create' 2>&1 | tee "$out/cycle-create.txt"
 mark "ended: agentihooks hive create"

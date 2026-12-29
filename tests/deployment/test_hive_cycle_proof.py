@@ -46,7 +46,7 @@ def gitops(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> create_github.Run
 @pytest.mark.feature("hive-cycle-proof")
 def test_the_cycle_runs_the_two_commands_unchanged_on_the_hive_it_created() -> None:
     commands = re.findall(r"^workstation (?:'|\")agentihooks (hive (?:create|remove)[^'\"]*)", SCRIPT, re.M)
-    assert commands == ["hive create", "hive remove $name"]
+    assert commands == ["hive create --dry-run", "hive create", "hive remove $name"]
 
 
 @pytest.mark.feature("hive-cycle-proof")
