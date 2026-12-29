@@ -3,8 +3,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from collections import OrderedDict
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import asynccontextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
@@ -40,9 +41,9 @@ awatch = cast(Callable[..., AsyncGenerator[set[tuple[Change, str]], None]], geta
 
 class ChainState(Protocol):
     read_state: Callable[[], dict[str, Any]]
-    bundle_path: Callable[[dict[str, Any]], Path | None]
-    user_bundle_path: Callable[[dict[str, Any]], Path | None]
-    shared_bundle_path: Callable[[dict[str, Any]], Path | None]
+    bundle_path: Callable[[dict[str, Any], Mapping[str, str] | None], Path | None]
+    user_bundle_path: Callable[[dict[str, Any], Mapping[str, str] | None], Path | None]
+    shared_bundle_path: Callable[[dict[str, Any], Mapping[str, str] | None], Path | None]
     active_profile: Callable[[dict[str, Any]], str | None]
     linked_profiles: Callable[[dict[str, Any]], dict[str, Path]]
 
@@ -104,15 +105,18 @@ def source_layers(home: Path | None = None) -> tuple[Path, ...]:
 def _layers(home: Path | None = None) -> tuple[Layer, ...]:
     source = cast(ChainState, profile_chain)
     state = source.read_state()
-    bundle = source.bundle_path(state)
-    user, shared = source.user_bundle_path(state), source.shared_bundle_path(state)
+    bundle = source.bundle_path(state, os.environ)
+    user, shared = source.user_bundle_path(state, os.environ), source.shared_bundle_path(state, os.environ)
     chain = profile_chain.rendered_chain(home) if home is not None else []
     names = ",".join(chain) if chain else source.active_profile(state) or "default"
     dirs = profile_chain.rendered_dirs(bundle, names, source.linked_profiles(state), user, shared)
     package = cast(Path, install_module().PACKAGE_FEATURES_DIR)
     roots = list(profile_chain.package_layer(dirs, ("package", package)))
-    labels = {"root": "bundle", "shared": "shared bundle", "user": "user bundle"}
-    roots += [(labels[name], path) for name, path in profile_chain.bundle_roots(state, layer=True)]
+    roots += [
+        (name, profile_chain.layer_root(path))
+        for name, path in (("bundle", bundle), ("shared bundle", shared), ("user bundle", user))
+        if path is not None
+    ]
     roots += dirs
     held = {path.resolve(): name for name, path in reversed(roots) if path.is_dir()}
     return tuple(Layer(name, path) for path, name in reversed(held.items()))
