@@ -151,7 +151,7 @@ async def test_a_skill_the_spec_refuses_is_left_out_and_the_others_stay(home: Pa
     write_home(home, broken)
     async with caller(_server(), home) as client:
         listed = {str(found.uri) for found in await client.list_resources() if str(found.uri).startswith("skill://")}
-    assert listed == {"skill://good/SKILL.md", "skill://good/_manifest"}
+    assert listed == {"skill://_front_door", "skill://good/SKILL.md", "skill://good/_manifest"}
 
 
 @pytest.mark.feature("mcp-disclosure-resources")
@@ -161,7 +161,8 @@ async def test_a_home_of_seven_hundred_resources_is_listed_in_one_answer(tmp_pat
         first = await client.list_resources_mcp()
         assert len(first.resources) == 50 and first.next_cursor
         listed = [str(resource.uri) for resource in await client.list_resources()]
-    assert len(listed) == len(set(listed)) == 1401
+    assert len(listed) == len(set(listed)) == 1402
+    assert "skill://_front_door" in listed
     assert sum(uri.startswith("doctrine://docs/") for uri in listed) == 700
     assert sum(uri.startswith("doctrine://rule/") for uri in listed) == 700
 
@@ -467,6 +468,7 @@ async def test_a_changed_home_is_served_anew_with_a_notice_and_reported_once(
         "doctrine://docs/rule/two",
         "doctrine://rule/one",
         "doctrine://rule/two",
+        "skill://_front_door",
     ]
     assert after["text"] == "new text"
     assert "changed on disk at" in after["notice"]
