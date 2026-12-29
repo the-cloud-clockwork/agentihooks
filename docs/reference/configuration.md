@@ -522,6 +522,28 @@ A task or a phase carries its lane as `swarm_lane`, `1`, `2` or `3`; without a v
 
 ---
 
+## Agent Class Settings
+
+These are stored with the swarm, not read from the environment. The operator, a master or the slave of the front door
+sets them with `agentihooks swarm <slug> set class.<name>.<setting>=<value>`, and `agentihooks swarm <slug> classes`
+prints one line per class with what is set and what a start of it runs with now. An empty value clears a setting. A
+change counts for the next start of a seat; running agents stay.
+
+The class of an agent is its seat for a master and a slave, else the class its profile declares, else the name of its
+lane. A class with no setting of its own takes the settings of the class of its lane.
+
+| Setting | Default | Description |
+|----------|---------|-------------|
+| `class.<name>.hives` | `any` | `any` or a comma list of hive names. For `master` it is the swarm's `master-hives`. For every other class it is stored and shown, and placement does not read it yet |
+| `class.<name>.login` | `pool`; `master` is `slots` | `pool` starts on a pool account. `slots` starts on a stored claude ai login as a master does, never on a pool token: from the current slot, then the next one with quota left, and waiting while none has any. `slot:<N>` starts from slot N. A slot with no login on this machine is refused. `master` takes only `slots`, and a slave always runs on the login of its master |
+| `class.<name>.remote` | `off`; `master` is `on` | `on` starts the agent with Remote Control under its kind, number and seat, such as `expert 0530 · expert-20 · my-swarm`. It needs a login slot. It cannot be set for a slave |
+
+A start the hub orders for a hive keeps the pool account of its order, so a login slot and Remote Control apply only to
+a start without such an order. A worker on the account of a slot keeps its own week line: only the account of a live
+master closes to workers at 70 percent.
+
+---
+
 ## Swarm Grafana Alerts
 
 See [Grafana bottleneck alerts](grafana-bottleneck-alerts.md). The swarm tick reads alert state through the gateway with these; no listener, token or secret path of its own.

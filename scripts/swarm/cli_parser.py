@@ -12,6 +12,7 @@ def build_parser() -> argparse.ArgumentParser:
         launch_starts,
         master_drill,
         night_watch_drill,
+        seat_classes,
         seat_words_smoke,
         tasks_read,
         tick_report,
@@ -76,6 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("set").add_argument("pairs", nargs="+")
     sub.add_parser("save-template").add_argument("template_name", metavar="name")
     sub.add_parser("status").add_argument("--json", action="store_true")
+    sub.add_parser("classes").set_defaults(handler=seat_classes.command)
     sub.add_parser("tasks").set_defaults(handler=tasks_read.command)
     sub.add_parser("launches").set_defaults(handler=launch_starts.command)
     sub.add_parser("acting").set_defaults(handler=stand_in.command)

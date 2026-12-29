@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from scripts.inbox.seats import seat_address
-from scripts.swarm import spawn_counts, tenure
+from scripts.swarm import seat_classes, spawn_counts, tenure
 from scripts.swarm.naming import TYPES
 from scripts.swarm.store import AgentRecord
 
@@ -41,7 +41,7 @@ def room_refused(error: BaseException) -> bool:
 
     marks = (
         rf"no hive for \S+ {HAS_ROOM}: |(?:no hive {HAS_ROOM})?{re.escape(LOCAL_FULL)}|{re.escape(MASTER_HIVE_WAIT)}"
-        rf"|{re.escape(NO_MASTER_LOGIN)}|{re.escape(SLAVE_LOGIN_WAIT)}"
+        rf"|{re.escape(NO_MASTER_LOGIN)}|{re.escape(SLAVE_LOGIN_WAIT)}|{re.escape(seat_classes.NO_ROOM)}"
     )
     return isinstance(error, SpawnError) and re.match(marks, str(error)) is not None
 
