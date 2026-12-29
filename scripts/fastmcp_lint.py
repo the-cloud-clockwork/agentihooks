@@ -106,8 +106,15 @@ def _table_options(tree: ast.AST, item: ast.Name, values: dict[str, ast.expr]) -
         if isinstance(call.func, ast.Name) and call.func.id == "tool":
             if _reads_item(options.get("reads"), variable, item, values):
                 return {"annotations": ast.Dict(keys=[ast.Constant("readOnlyHint")], values=[ast.Constant(True)])}
-        elif _tool_call(call) and _read_only(options, values):
-            return options
+        elif _tool_call(call):
+            annotation = _resolve(options["annotations"], values) if "annotations" in options else None
+            if isinstance(annotation, ast.Call):
+                fields = _keywords(annotation)
+                mark = fields.get("readOnlyHint", fields.get("read_only_hint"))
+                if _reads_item(mark, variable, item, values):
+                    return {"annotations": ast.Dict(keys=[ast.Constant("readOnlyHint")], values=[ast.Constant(True)])}
+            if _read_only(options, values):
+                return options
     return {}
 
 
