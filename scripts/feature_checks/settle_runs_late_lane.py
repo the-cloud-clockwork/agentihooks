@@ -27,9 +27,13 @@ class Step:
         return self.action(ctx)
 
 
+def _read(_domain: Domain, _key: str) -> None:
+    return None
+
+
 def _played(dropped: bool) -> bool:
     called: list[str] = []
-    view = cast(View, SimpleNamespace(read=lambda domain, key: None))
+    view = cast(View, SimpleNamespace(read=_read))
     with pool.running(workers=1, critical_s=60.0, reserves={}) as current:
 
         def finish(_ctx: Context) -> Result:

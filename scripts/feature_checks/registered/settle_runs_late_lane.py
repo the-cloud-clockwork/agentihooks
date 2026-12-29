@@ -1,3 +1,3 @@
-from scripts.feature_checks.settle_runs_late_lane import check
+from scripts.feature_checks import settle_runs_late_lane
 
-__all__ = ["check"]
+check = settle_runs_late_lane.check
