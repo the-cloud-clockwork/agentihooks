@@ -7,12 +7,11 @@ import yaml
 
 from scripts.ci_lab import github_gate, scheduler
 from scripts.ci_lab.grade_state import Flags, State
-from scripts.ci_lab.queue import Priority
+from scripts.ci_lab.units import Priority
 
 HEAD = "a" * 40
 OTHER = "b" * 40
 ROOT = Path(__file__).resolve().parents[2]
-pytestmark = pytest.mark.feature("lab-required-github-results")
 
 
 class API:
@@ -34,7 +33,7 @@ def run(head: str = HEAD, status: str = "completed", number: int = 12) -> dict[s
         "event": "workflow_dispatch",
         "head_branch": "dev",
         "head_sha": OTHER,
-        "display_title": f"Tests {head}",
+        "display_title": f"Tests of {head} since {OTHER}",
         "status": status,
         "html_url": f"https://github.com/org/repo/actions/runs/{number}",
     }
@@ -44,6 +43,7 @@ def job(name: str, conclusion: str | None = "success", status: str = "completed"
     return {"name": name, "status": status, "conclusion": conclusion}
 
 
+@pytest.mark.feature("lab-required-github-results")
 def test_every_delegated_need_is_read_including_new_jobs() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     delivery = yaml.safe_load((ROOT / "delivery.yaml").read_text())
@@ -57,6 +57,7 @@ def test_every_delegated_need_is_read_including_new_jobs() -> None:
 
 
 @pytest.mark.parametrize("result", ["failure", "cancelled", "skipped", "neutral", None])
+@pytest.mark.feature("lab-required-github-results")
 def test_an_unsuccessful_needed_job_is_red_and_named(result: str | None) -> None:
     api = API([run()], [job("install-smoke", result)])
     results = github_gate.Reader(lambda _repo: api)("org/repo", HEAD, ("install-smoke",))
@@ -65,6 +66,7 @@ def test_an_unsuccessful_needed_job_is_red_and_named(result: str | None) -> None
     assert "install-smoke" in github_gate.text(results)
 
 
+@pytest.mark.feature("lab-required-github-results")
 def test_missing_jobs_are_red_instead_of_borrowing_another_heads_success() -> None:
     api = API([run(OTHER, number=13), run()], [job("install-smoke")])
     results = github_gate.Reader(lambda _repo: api)("org/repo", HEAD, ("install-smoke", "ledger-load"))
@@ -75,6 +77,7 @@ def test_missing_jobs_are_red_instead_of_borrowing_another_heads_success() -> No
     assert not any("runs/13/jobs?" in path for path in api.paths)
 
 
+@pytest.mark.feature("lab-required-github-results")
 def test_a_different_heads_gate_cannot_satisfy_the_verdict() -> None:
     api = API([run(OTHER)], [job("install-smoke")])
     results = github_gate.Reader(lambda _repo: api)("org/repo", HEAD, ("install-smoke",))
@@ -82,6 +85,7 @@ def test_a_different_heads_gate_cannot_satisfy_the_verdict() -> None:
     assert github_gate.conclusion(results) == "failure"
 
 
+@pytest.mark.feature("lab-required-github-results")
 def test_all_matrix_legs_and_reusable_children_contribute_to_the_parent_result() -> None:
     api = API([run()], [job("unit (3.12, 1)"), job("unit (3.12, 2)", "failure"), job("ledger-load / load")])
     results = github_gate.Reader(lambda _repo: api)("org/repo", HEAD, ("unit", "ledger-load"))
@@ -89,12 +93,14 @@ def test_all_matrix_legs_and_reusable_children_contribute_to_the_parent_result()
     assert results["ledger-load"] == "success"
 
 
+@pytest.mark.feature("lab-required-github-results")
 def test_an_unfinished_run_holds_missing_or_running_jobs_pending() -> None:
     api = API([run(status="in_progress")], [job("unit (3.12, 1)", None, "in_progress")])
     results = github_gate.Reader(lambda _repo: api)("org/repo", HEAD, ("unit", "install-smoke"))
     assert github_gate.conclusion(results) is None
 
 
+@pytest.mark.feature("lab-required-github-results")
 def test_a_complete_successful_run_is_green_and_names_its_evidence() -> None:
     api = API([run()], [job("install-smoke"), job("ledger-load / load"), job("ledger-load / compare", "skipped")])
     results = github_gate.Reader(lambda _repo: api)("org/repo", HEAD, ("install-smoke", "ledger-load"))
@@ -105,6 +111,7 @@ def test_a_complete_successful_run_is_green_and_names_its_evidence() -> None:
 @pytest.mark.parametrize(
     "result, expected", [("failure", "failure"), ("skipped", "failure"), ("pending", None), ("success", "success")]
 )
+@pytest.mark.feature("lab-required-github-results")
 def test_the_required_verdict_includes_external_results_without_holding_individual_checks(
     result: str,
     expected: str | None,
