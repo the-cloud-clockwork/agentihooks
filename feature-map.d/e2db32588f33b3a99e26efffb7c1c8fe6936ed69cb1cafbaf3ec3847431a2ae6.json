@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t3-4",
   "behaviour": "The shared HTTP MCP daemon exposes healthz, starts before session connections, refuses stdio, migrates harness registrations, fails init on startup errors, waits in init for a living server until the start limit, never stops a server that is still starting, counts a server that restarted itself from that restart and restarts under container supervision. Two Claude request identities send inbox messages under their own senders.",
-  "seam": "HTTP serving, daemon ensure, SessionStart, install registrations, rendered homes and swarm entrypoint",
+  "seam": "HTTP serving, daemon ensure, SessionStart, install registrations, rendered homes and swarm entrypoint with supervisor process identity preserved and tool server descendants drained",
   "tests": [
     "tests/test_targets.py::test_legacy_agentihooks_sse_becomes_codex_http_with_caller_environment_headers",
     "tests/test_mcp_http_lifecycle.py::test_two_claude_sessions_send_messages_as_their_own_agents",

@@ -110,16 +110,37 @@ def test_probes_and_reports_run_on_a_drifted_image_with_clean_output(tmp_path: P
 
 @pytest.mark.feature("mcp-http-daemon-lifecycle")
 def test_the_container_restarts_a_crashed_mcp_child_and_reaps_it_on_termination(tmp_path: Path) -> None:
+    import sys
     import time
 
     starts = tmp_path / "starts"
+    supervisor_pid = tmp_path / "supervisor-pid"
+    supervisor = tmp_path / "supervisor.py"
+    supervisor.write_text(
+        "import os, signal, sys, time\n"
+        "from pathlib import Path\n"
+        "from scripts.swarm_v2 import supervision_processes as trees\n"
+        "def observe() -> None:\n"
+        "    try:\n"
+        "        while os.waitpid(-1, os.WNOHANG)[0]:\n"
+        "            pass\n"
+        "    except ChildProcessError:\n"
+        "        pass\n"
+        "signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))\n"
+        "Path(os.environ['SUPERVISOR_PID']).write_text(str(os.getpid()))\n"
+        "try:\n"
+        "    while True:\n"
+        "        time.sleep(0.05)\n"
+        "finally:\n"
+        "    trees.cleanup(os.getpid(), 2, observe)\n"
+        "    observe()\n"
+    )
     interpreter = tmp_path / "python"
     interpreter.write_text(
         "#!/usr/bin/env bash\nset -euo pipefail\n"
-        'if [[ "$*" == "-m hooks.mcp" ]]; then\n'
-        '  printf "%s\\n" "$$" >> "$MCP_STARTS"\n'
-        '  if [[ "$(wc -l < "$MCP_STARTS")" == 1 ]]; then exit 9; fi\n'
-        "fi\n"
+        'if [[ "$*" != "-m hooks.mcp" ]]; then exec "$REAL_PYTHON" "$SUPERVISOR_STUB"; fi\n'
+        'printf "%s\\n" "$$" >> "$MCP_STARTS"\n'
+        'if [[ "$(wc -l < "$MCP_STARTS")" == 1 ]]; then exit 9; fi\n'
         "trap 'exit 0' TERM INT\n"
         "while true; do sleep 0.05; done\n"
     )
@@ -135,17 +156,25 @@ def test_the_container_restarts_a_crashed_mcp_child_and_reaps_it_on_termination(
     )
     process = subprocess.Popen(
         ["bash", str(script), "python", "/opt/swarm-node/supervisor.py"],
-        env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "MCP_STARTS": str(starts)},
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "MCP_STARTS": str(starts),
+            "REAL_PYTHON": sys.executable,
+            "SUPERVISOR_STUB": str(supervisor),
+            "SUPERVISOR_PID": str(supervisor_pid),
+        },
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
     try:
         deadline = time.monotonic() + 15
-        while not starts.exists() or len(starts.read_text().splitlines()) < 2:
+        while not supervisor_pid.exists() or not starts.exists() or len(starts.read_text().splitlines()) < 2:
             assert process.poll() is None
             assert time.monotonic() < deadline, "MCP child did not restart"
             time.sleep(0.05)
         pids = [int(value) for value in starts.read_text().splitlines()]
+        assert int(supervisor_pid.read_text()) == process.pid, "supervisor did not replace the entrypoint"
         process.terminate()
         assert process.wait(timeout=15) in (0, 143)
         for pid in pids:
