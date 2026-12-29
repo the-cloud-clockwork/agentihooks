@@ -169,8 +169,11 @@ def _writes_shared() -> bool:
     if state.backend(bucket=BUCKET) != "bus":
         return True
     from scripts.events.config import BusConfig
-    from scripts.events.nats import publishes
 
+    try:
+        from scripts.events.nats import publishes
+    except ModuleNotFoundError:
+        return False
     return publishes(BusConfig.from_environ(_settings() or os.environ).credentials, f"$KV.{BUCKET}.{NAMES_KEY}")
 
 
