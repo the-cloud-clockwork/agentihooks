@@ -53,7 +53,9 @@ sections:
     assets:
     - templates/changelog.md
     - templates/pull-request.md
-  development.6.1:
+  dev.6.1:
+    document: dev
+    title: The gates
     level: trigger
     digest: No test or mutation runs on this machine; tests run in CI, in a run started on the branch. Only
       AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true, set by the user, lifts the ban; a request, a deadline or a wish to

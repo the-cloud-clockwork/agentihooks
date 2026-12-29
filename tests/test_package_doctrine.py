@@ -149,18 +149,32 @@ def test_package_layer_alone_passes_the_doctrine_gate() -> None:
 
 @pytest.mark.feature("doctrine-local-test-ban-names-its-lift")
 def test_the_gates_digest_states_the_local_test_ban_and_its_only_lift(sidecar: dict[str, Any]) -> None:
-    from scripts.profiles import doctrine
-
-    entry = sidecar["sections"]["development.6.1"]
+    entry = sidecar["sections"]["dev.6.1"]
     digest = " ".join(entry["digest"].split())
-    manifesto = (PACKAGE / "manifestos" / "DEVELOPMENT-MANIFESTO.md").read_text()
-    aliases = {alias: ["DEVELOPMENT-MANIFESTO"] for alias in doctrine._aliases("DEVELOPMENT-MANIFESTO", manifesto)}  # pyright: ignore[reportPrivateUsage]
 
-    assert set(entry) == {"level", "digest", "triggers"}
-    assert entry["level"] == "trigger"
+    assert (entry["document"], entry["title"], entry["level"]) == ("dev", "The gates", "trigger")
     assert entry["triggers"] == {"tools": ["bash.pytest"]}
     assert "No test or mutation runs on this machine" in digest
     assert "Only AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true, set by the user, lifts the ban" in digest
     assert "a wish to save time is not that lift" in digest
     assert len(digest) <= 400
-    assert doctrine.resolve("development.6.1", {"DEVELOPMENT-MANIFESTO#6.1"}, aliases) == "DEVELOPMENT-MANIFESTO#6.1"
+
+
+@pytest.mark.feature("doctrine-local-test-ban-names-its-lift")
+def test_the_start_renderer_names_a_section_by_the_document_names_the_sidecar_declares() -> None:
+    from scripts.profiles import doctrine
+    from scripts.profiles import sidecar as sidecars
+
+    found = sidecars.load(PACKAGE, sidecars.registered([PACKAGE]))
+    assert found is not None
+    aliases = doctrine.with_documents({"development": ["DEVELOPMENT-MANIFESTO"]}, found.documents)
+
+    assert dict(found.documents) == {
+        "ci": "CI-MANIFESTO",
+        "dev": "DEVELOPMENT-MANIFESTO",
+        "fastmcp": "FASTMCP-MANIFESTO",
+    }
+    assert aliases["dev"] == ["DEVELOPMENT-MANIFESTO"] and aliases["development"] == ["DEVELOPMENT-MANIFESTO"]
+    assert doctrine.resolve("dev.6.1", {"DEVELOPMENT-MANIFESTO#6.1"}, aliases) == "DEVELOPMENT-MANIFESTO#6.1"
+    with pytest.raises(doctrine.DoctrineError):
+        doctrine.resolve("dev.6.1", {"DEVELOPMENT-MANIFESTO#6.1"}, {"development": ["DEVELOPMENT-MANIFESTO"]})

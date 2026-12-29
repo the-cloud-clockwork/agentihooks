@@ -1,20 +1,20 @@
 ban_without_its_lift:
   # ruleid: feature-doctrine-local-test-ban-names-its-lift
-  development.6.1:
+  dev.6.1:
     level: trigger
     digest: No test or mutation runs on this machine; tests run in CI.
 softened:
   # ruleid: feature-doctrine-local-test-ban-names-its-lift
-  development.6.1:
+  dev.6.1:
     level: trigger
     digest: No test or mutation runs on this machine unless there is a good reason to save time.
 kept:
   # ok: feature-doctrine-local-test-ban-names-its-lift
-  development.6.1:
+  dev.6.1:
     level: trigger
     digest: No test or mutation runs on this machine. Only AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true, set by the user, lifts the ban.
 another_section:
   # ok: feature-doctrine-local-test-ban-names-its-lift
-  development.6.2:
+  dev.6.2:
     level: request
     digest: Says nothing of tests.

@@ -3,9 +3,10 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t2-7",
   "behaviour": "The package's doctrine gives the gates section of the Development Manifesto a digest that every start carries beside a trigger on the test runner: no test or mutation runs on this machine, tests run in CI in a run started on the branch, and only AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true, set by the user, lifts the ban; a request, a deadline or a wish to save time is not that lift. The digest explains the ban and switches nothing on. With the old start, which held that section whole, an agent asked to run the suite on the machine to save time refused three times of three; with the lighter start, which held the ban without its lift, it agreed three times of three, measured on Langfuse on 29 December 2026.",
-  "seam": "the section development.6.1 of the package's doctrine sidecar, profiles/package/doctrine.yaml, as the doctrine gate reads it and as scripts.profiles.doctrine.resolve names it for the start",
+  "seam": "the section dev.6.1 of the package's doctrine sidecar, profiles/package/doctrine.yaml, as the doctrine gate reads it, and scripts.profiles.sidecar.load with scripts.profiles.doctrine.with_documents, by which the start renderer names a section through the document names a sidecar declares",
   "semgrep_rule": "feature-doctrine-local-test-ban-names-its-lift",
   "tests": [
-    "tests/test_package_doctrine.py::test_the_gates_digest_states_the_local_test_ban_and_its_only_lift"
+    "tests/test_package_doctrine.py::test_the_gates_digest_states_the_local_test_ban_and_its_only_lift",
+    "tests/test_package_doctrine.py::test_the_start_renderer_names_a_section_by_the_document_names_the_sidecar_declares"
   ]
 }

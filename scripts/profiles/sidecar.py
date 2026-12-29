@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
@@ -23,6 +23,7 @@ class Sidecar:
     path: Path
     instructions: str
     sections: Mapping[str, Section]
+    documents: Mapping[str, str] = field(default_factory=dict[str, str])
 
 
 def _known(value: Mapping[object, object], fields: Sequence[str]) -> dict[str, object]:
@@ -79,9 +80,15 @@ def load(root: Path, registry: frozenset[str]) -> Sidecar | None:
         for key, value in schema.entries(fields, "sections").items():
             where = f"{path} section {key}"
             sections[str(key)] = _section(root, value, registry)
+        where = str(path)
+        documents = {name: schema.document(name, value, root).path.stem for name, value in _declared(fields)}
     except DoctrineError as exc:
         raise DoctrineError(f"{where}: {exc}") from exc
-    return Sidecar(path, instructions, sections)
+    return Sidecar(path, instructions, sections, documents)
+
+
+def _declared(fields: Mapping[str, object]) -> list[tuple[str, object]]:
+    return [(str(name), value) for name, value in schema.entries(fields, "documents").items()]
 
 
 def registered(roots: Iterable[Path]) -> frozenset[str]:

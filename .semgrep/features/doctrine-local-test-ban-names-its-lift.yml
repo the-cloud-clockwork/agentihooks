@@ -13,7 +13,7 @@ rules:
         - doctrine-local-test-ban-names-its-lift.test.yaml
     patterns:
       - pattern: |
-          development.6.1:
+          dev.6.1:
             digest: $DIGEST
             ...
       - metavariable-regex:

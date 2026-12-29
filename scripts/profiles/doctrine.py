@@ -353,7 +353,16 @@ def resolve(doc_id: str, ids: Collection[str], aliases: Mapping[str, Sequence[st
     )
 
 
-def _withheld(root: Path, doc_id: str, ids: Collection[str]) -> bool:
+def with_documents(aliases: Mapping[str, Sequence[str]], documents: Mapping[str, str]) -> dict[str, list[str]]:
+    """The aliases with every document name a sidecar declares, so ``dev.6.1`` names its manifesto's section."""
+    merged = {alias: list(stems) for alias, stems in aliases.items()}
+    for name, stem in documents.items():
+        if stem not in merged.setdefault(_slug(name), []):
+            merged[_slug(name)].append(stem)
+    return merged
+
+
+def _withheld(root: Path, doc_id: str, ids: Collection[str], documents: Mapping[str, str]) -> bool:
     available: set[str] = set()
     aliases: dict[str, list[str]] = {}
     for path in sorted((root / "manifestos").glob("*.md")):
@@ -362,7 +371,7 @@ def _withheld(root: Path, doc_id: str, ids: Collection[str]) -> bool:
         for alias in _aliases(path.stem, body):
             aliases.setdefault(alias, []).append(path.stem)
     try:
-        resolved = resolve(doc_id, available, aliases)
+        resolved = resolve(doc_id, available, with_documents(aliases, documents))
     except DoctrineError:
         return False
     return resolved not in ids
@@ -373,8 +382,9 @@ def _section_ids(
 ) -> dict[str, sidecar.Section]:
     ids = {doc.id for doc in docs}
     named: dict[str, sidecar.Section] = {}
+    aliases = with_documents(aliases, found.documents)
     for key, section in found.sections.items():
-        if key not in ids and _withheld(found.path.parent, key, ids):
+        if key not in ids and _withheld(found.path.parent, key, ids, found.documents):
             continue
         try:
             doc_id = resolve(key, _known((doc.id, doc.group) for doc in docs), aliases)
