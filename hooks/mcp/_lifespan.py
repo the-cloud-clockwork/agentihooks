@@ -231,6 +231,7 @@ async def _watch_sources(mcp: FastMCP[Any]) -> None:
     state = changes(mcp)
     while True:
         try:
+            await asyncio.to_thread(loader.load, _layers())
             members = _memberships()
             roots = _watch_paths(members)
             if not roots:
