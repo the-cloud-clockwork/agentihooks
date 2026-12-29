@@ -794,7 +794,8 @@ def _settle(bao: openbao_kv.OpenBao, number: int, now: float, sent: Mapping[str,
     waits there for its record. A login newer than the stored one is published from there. The login ``sent``, come
     back with both keys blank, was refused, which is how Claude Code answers a refused key, and is marked in its
     record. The login file goes once the record holds its login or a newer one, so the key lies in that folder only
-    while its renewal is not stored."""
+    while its renewal is not stored; a pass that sent nothing itself leaves it while the request of another pass may
+    be under way."""
     folder = keeper_folder(number)
     if _private(folder) is None:
         return False
@@ -802,11 +803,13 @@ def _settle(bao: openbao_kv.OpenBao, number: int, now: float, sent: Mapping[str,
     if sent is not None and not left.get("accessToken"):
         note(root(number), folder, "refused", master_login_history.KEY, sent)
         renewal(bao, number, now, _marks(sent))
-    waits = bool(left.get(RENEWAL)) and after(left, stored_grant(stored(bao, number)))
+    record = stored(bao, number)
+    waits = bool(left.get(RENEWAL)) and after(left, stored_grant(record))
     if waits:
         keep(bao, folder, _date(cast("dict[str, object]", _read(root(number) / OWNER)), "epoch"), number)
-        waits = after(left, stored_grant(stored(bao, number)))
-    if not waits:
+        record = stored(bao, number)
+        waits = after(left, stored_grant(record))
+    if not waits and (sent is not None or not _resting(record, now)):
         (folder / CREDENTIALS).unlink(missing_ok=True)
     return waits
 
