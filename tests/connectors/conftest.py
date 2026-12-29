@@ -29,10 +29,14 @@ def fresh(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 def install(monkeypatch: pytest.MonkeyPatch) -> Install:
     """Offer connectors as the entry points of an installed package."""
 
+    installed_points = discovery.entry_points(group=discovery.GROUP)
+
     def offer(**connectors: object) -> None:
         points = [EntryPoint(name.replace("_", "-"), f"made.{name}:it", discovery.GROUP) for name in connectors]
         made = {point.name: connectors[point.name.replace("-", "_")] for point in points}
-        monkeypatch.setattr(discovery, "entry_points", lambda group: points if group == discovery.GROUP else [])
+        monkeypatch.setattr(
+            discovery, "entry_points", lambda group: [*points, *installed_points] if group == discovery.GROUP else []
+        )
         real = EntryPoint.load
         monkeypatch.setattr(
             EntryPoint, "load", lambda point: (lambda: made[point.name]) if point.name in made else real(point)

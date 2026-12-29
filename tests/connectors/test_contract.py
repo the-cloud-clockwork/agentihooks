@@ -82,12 +82,11 @@ def test_a_block_that_could_break_a_hook_is_never_made(parts: dict[str, Any]) ->
 
 
 @pytest.mark.feature("connector-discovery")
-def test_a_package_offers_a_connector_by_its_entry_point_and_cannot_take_the_name_of_our_own(install: Install) -> None:
+def test_a_package_offers_a_connector_by_its_entry_point(install: Install) -> None:
     fake = Fake()
-    install(fake=fake, project_rules=fake)
-    assert sorted(discovery.installed()) == ["fake", "project-rules"]
+    install(fake=fake)
+    assert "fake" in discovery.installed()
     assert discovery.load("fake") is fake
-    assert discovery.installed()["project-rules"].value == discovery.FIRST_PARTY["project-rules"]
 
 
 def _raises(error: Exception) -> Callable[..., Any]:

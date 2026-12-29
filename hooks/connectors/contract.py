@@ -48,12 +48,15 @@ class Block:
     text: str
     title: str = ""
     severity: str = "info"
+    channel: str = ""
 
     def __post_init__(self) -> None:
         for part in (self.text, self.title):
             if not isinstance(part, str):  # pyright: ignore[reportUnnecessaryIsInstance]
                 raise ConnectorError("text and title of a block are strings")
             part.encode()
+        if self.channel and (not NAME.fullmatch(self.channel)):
+            raise ConnectorError("channel is lower case words joined by a dash")
         if self.severity not in SEVERITIES:
             raise ConnectorError(f"severity {self.severity!r} is not one of {', '.join(SEVERITIES)}")
 

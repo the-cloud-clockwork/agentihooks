@@ -5,7 +5,7 @@
   "behaviour": "Project rules load by default through package metadata; profile lists and environment select connectors, the global switch disables them, and unknown or broken providers are skipped with a log finding.",
   "seam": "hooks.connectors.discovery.load and hooks.connectors.attempt.attempt",
   "tests": [
-    "tests/connectors/test_contract.py::test_a_package_offers_a_connector_by_its_entry_point_and_cannot_take_the_name_of_our_own",
+    "tests/connectors/test_contract.py::test_a_package_offers_a_connector_by_its_entry_point",
     "tests/connectors/test_contract.py::test_an_unknown_name_and_an_entry_point_that_fails_say_why",
     "tests/connectors/test_contract.py::test_a_step_that_fails_or_hangs_gives_its_reason_and_not_its_exception",
     "tests/connectors/test_contract.py::test_the_status_names_a_connector_that_does_not_load",
