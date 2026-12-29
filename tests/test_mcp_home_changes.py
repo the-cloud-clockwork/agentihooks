@@ -95,7 +95,7 @@ def test_the_home_a_render_makes_to_ask_for_the_brain_is_answered_and_not_watche
     monkeypatch.setattr(brain_server, "_answer", ask)
     shared = {"type": "http", "url": "http://localhost:1/mcp", "headers": {brain_server.HOME: "home"}}
     servers = {MCP_SERVER_NAME: shared, brain_binding.SERVER: {}}
-    assert brain_server.proxied(servers, {}, tmp_path / "state") == ["brain"]
+    assert brain_server.proxied(servers, {}, tmp_path / "state") == ["brain", "project-rules"]
     assert not library.refresh()
     assert library.home(kept.root) is kept
 
