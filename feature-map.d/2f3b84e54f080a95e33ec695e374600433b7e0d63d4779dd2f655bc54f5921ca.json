@@ -1,0 +1,17 @@
+{
+  "id": "seat-priority-slot-order",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-priority-in-code",
+  "behaviour": "Local slot claims and local and hive successor reservations ask the canonical priority decision, retain own and predecessor credits, isolate hosts and preserve dry run and rollback behavior. Caller identity comes from the actual lane and selected profile, and successful native completion clears only its logical waits.",
+  "seam": "local_slots.claim, local_slots.claim_successor, hive.admission.reserve_successor and launch_admission.finish",
+  "tests": [
+    "tests/hive/test_slot_priority.py::test_a_local_claim_cannot_take_a_waiting_higher_class_slot",
+    "tests/hive/test_slot_priority.py::test_a_local_claim_uses_its_actual_profile_and_keeps_its_own_credit",
+    "tests/hive/test_slot_priority.py::test_a_wait_on_another_host_does_not_consume_a_local_slot",
+    "tests/hive/test_slot_priority.py::test_a_worker_successor_cannot_take_a_waiting_expert_slot_or_change_receipts",
+    "tests/hive/test_slot_priority.py::test_a_successor_keeps_its_predecessor_when_a_higher_class_waits",
+    "tests/hive/test_slot_priority.py::test_retrying_a_successor_reservation_never_counts_its_own_place",
+    "tests/hive/test_slot_priority.py::test_a_successor_reservation_preserves_named_hive_affinity",
+    "tests/hive/test_slot_priority.py::test_successful_native_completion_clears_only_its_logical_priority_waits"
+  ]
+}
