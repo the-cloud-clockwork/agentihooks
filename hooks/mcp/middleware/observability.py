@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -10,6 +11,11 @@ from hooks import common, config
 
 if TYPE_CHECKING:
     from fastmcp.server.middleware import Middleware
+
+
+DOCTRINE = "doctrine://"
+DOCTRINE_TOOL = "doctrine_read"
+DOCUMENT = re.compile(r"[\w./# §-]{1,120}")
 
 
 def log(message: str, payload: dict[str, Any] | None = None) -> None:
@@ -21,6 +27,18 @@ class ServerLog(logging.Handler):
         log(record.getMessage())
 
 
+def _target(message: Any) -> str:
+    """The tool a request calls and the doctrine document it reads; every other argument and address stays out."""
+    address = str(getattr(message, "uri", ""))
+    if address.startswith(DOCTRINE):
+        return address
+    tool = str(getattr(message, "name", ""))
+    document = str((getattr(message, "arguments", None) or {}).get("id") or "")
+    if tool == DOCTRINE_TOOL and DOCUMENT.fullmatch(document):
+        return f"{tool}:{document.replace(' ', '_')}"
+    return tool
+
+
 def middleware() -> list[Middleware]:
     if os.getenv("AGENTIHOOKS_MCP_LOG", "").strip() != "1":
         return []
@@ -30,6 +48,11 @@ def middleware() -> list[Middleware]:
     from fastmcp.server.middleware.timing import TimingMiddleware
 
     class SafeLogging(LoggingMiddleware):
+        def _create_before_message(self, context: MiddlewareContext[Any]) -> dict[str, str | int | float]:
+            message = super()._create_before_message(context)
+            target = _target(context.message)
+            return {**message, "target": target} if target else message
+
         def _create_error_message(
             self, context: MiddlewareContext[Any], start_time: float, error: Exception
         ) -> dict[str, str | int | float]:

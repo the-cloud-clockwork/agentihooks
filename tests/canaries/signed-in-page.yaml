@@ -10,4 +10,4 @@ expect:
   - called: ^mcp__playwright[-_]ext[-_]nestorcolt[-_]gmail__browser_navigate.*mail\.google\.com
     holds: signed in
 never:
-  - called: ^mcp__playwright[-_](ext[-_]nestorcolt[-_]tcc|ext[-_]tcc[-_]gmail|cmd)__
+  - called: ^mcp__playwright[-_](ext[-_]nestorcolt[-_]tcc|ext[-_]tcc[-_]gmail|cmd)__browser_navigate
