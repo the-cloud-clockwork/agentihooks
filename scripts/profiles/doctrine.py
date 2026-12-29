@@ -89,7 +89,7 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.casefold()).strip("-")
 
 
-def _front(text: str) -> tuple[dict[str, Any], str]:
+def front(text: str) -> tuple[dict[str, Any], str]:
     import yaml
 
     match = FRONT.match(text)
@@ -103,19 +103,19 @@ def _front(text: str) -> tuple[dict[str, Any], str]:
 
 
 def path_rule(text: str) -> bool:
-    return "paths" in _front(text)[0]
+    return "paths" in front(text)[0]
 
 
 def rule_paths(text: str) -> list[str]:
     """The path globs a rule's front matter names."""
-    value: object = _front(text)[0].get("paths")
+    value: object = front(text)[0].get("paths")
     if isinstance(value, str):
         return [value]
     return [str(item) for item in cast(list[object], value)] if isinstance(value, list) else []
 
 
 def describe(text: str) -> str:
-    metadata, body = _front(text)
+    metadata, body = front(text)
     described = metadata.get("description")
     if isinstance(described, str) and described.strip():
         return " ".join(described.split())
@@ -138,17 +138,18 @@ def _profile_yml(path: Path) -> dict[str, Any]:
     return cast(dict[str, Any], loaded) if isinstance(loaded, dict) else {}
 
 
-def declared(dirs: Sequence[tuple[str, Path]]) -> Disclosure | None:
-    """The chain's ``disclosure:`` keys unioned in chain order, or None when no profile declares one."""
+def declared(dirs: Sequence[tuple[str, Path]], compiled: bool = False) -> Disclosure | None:
+    """The chain's ``disclosure:`` keys unioned in chain order, or None when no profile declares one and the home is
+    not a compiled one. The value on or off is the switch of a compiled home and names nothing."""
     found: dict[str, list[str]] = {key: [] for key in FIELDS}
-    seen = False
+    seen = compiled
     for profile, path in dirs:
         manifest = _profile_yml(path)
-        if KEY not in manifest:
+        if KEY not in manifest or isinstance(manifest[KEY], bool):
             continue
         raw: object = manifest[KEY]
         if not isinstance(raw, dict):
-            raise DoctrineError(f"profile {profile}: {KEY} must be a mapping of {', '.join(FIELDS)}")
+            raise DoctrineError(f"profile {profile}: {KEY} must be a mapping of {', '.join(FIELDS)}, or on or off")
         keys = cast(dict[str, object], raw)
         if unknown := sorted(str(key) for key in keys if key not in FIELDS):
             raise DoctrineError(f"profile {profile}: {KEY} key {unknown[0]} is unknown; known: {', '.join(FIELDS)}")
@@ -276,7 +277,7 @@ def catalogue(layers: Layers) -> tuple[list[Doc], dict[str, list[str]]]:
     aliases: dict[str, list[str]] = {}
     for path in layers.manifestos:
         source = path.read_bytes().decode()
-        metadata, _ = _front(source)
+        metadata, _ = front(source)
         body = config.manifesto_body(text=source)
         roles = doctrine_schema.names(metadata, "roles")
         layer = PACKAGE_LABEL if path.parent == config.PACKAGE_MANIFESTOS else ""
@@ -335,7 +336,7 @@ def _withheld(root: Path, doc_id: str) -> bool:
     """Whether the layer's own manifesto holds this section, so a role filter or a later layer left it out."""
     stem, _, number = doc_id.partition("#")
     path = root / "manifestos" / f"{stem}.md"
-    return path.is_file() and number in {key for key, _, _ in _numbered(_front(path.read_text())[1])}
+    return path.is_file() and number in {key for key, _, _ in _numbered(front(path.read_text())[1])}
 
 
 def _section_ids(
@@ -462,7 +463,7 @@ def index_text(rows: Sequence[tuple[str, str]], home: Path, commands: bool = Fal
     return "\n".join(lines)
 
 
-def _measure(parts: Sequence[str]) -> list[int]:
+def measure(parts: Sequence[str]) -> list[int]:
     text = "\n\n---\n\n".join(parts)
     return [len(text.encode()), text.count("\n") + 1 if text else 0, len(text)]
 
@@ -503,12 +504,12 @@ def plan(disclosure: Disclosure, layers: Layers, home: Path) -> Plan:
     if disclosure.skills:
         index[0] += "\n\nAvailable skills: " + ", ".join(f"/{name}" for name in disclosure.skills)
     index[0] += _command_lines(layers)
-    load = dict[str, list[int]](zip(CLASSES, map(_measure, (start, role, path, index))))
+    load = dict[str, list[int]](zip(CLASSES, map(measure, (start, role, path, index))))
     merged = _sidecars(layers, docs, aliases)
     rows = [(doc_id, item.triggers, item.digest) for doc_id, item in merged.sections.items()] if merged else []
     trigger = list(filter(None, [trigger_text(rows)]))
     if trigger:
-        load[TRIGGER] = _measure(trigger)
+        load[TRIGGER] = measure(trigger)
     named = profile_chain.connectors(list(layers.dirs))
     return Plan([*start, *role, *path, *index, *trigger], docs, placed, aliases, load, merged, named)
 
