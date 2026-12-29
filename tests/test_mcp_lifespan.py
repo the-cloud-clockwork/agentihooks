@@ -154,15 +154,21 @@ async def test_source_watcher_is_shared_by_clients_and_stops_with_the_daemon(tmp
     instance = server()
     state = _lifespan.changes(instance)
     assert state.watcher is None
-    async with caller(instance, home) as first:
-        await first.list_resources()
-        watcher = state.watcher
-        assert watcher is not None and not watcher.done()
-        async with caller(instance, home):
-            assert state.watcher is watcher
-        assert state.watcher is watcher and not watcher.done()
-    assert watcher.done()
-    assert state.watcher is None
+    with patch.object(_lifespan.loader, "load", wraps=_lifespan.loader.load) as loaded:
+        async with _lifespan.source_lifespan(instance):
+            await asyncio.wait_for(state.watching.wait(), 10)
+            assert loaded.called
+            watcher = state.watcher
+            assert watcher is not None and not watcher.done()
+            async with caller(instance, home) as first:
+                await first.list_resources()
+                assert state.watcher is watcher
+                async with caller(instance, home):
+                    assert state.watcher is watcher
+                assert state.watcher is watcher and not watcher.done()
+            assert state.watcher is watcher and not watcher.done()
+        assert watcher.done()
+        assert state.watcher is None
 
 
 @pytest.mark.parametrize("mode", ["legacy", "2026-07-28"])
