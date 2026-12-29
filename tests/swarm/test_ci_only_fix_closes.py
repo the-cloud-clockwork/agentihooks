@@ -9,7 +9,7 @@ from scripts.swarm import fresh_proof, merge_queue, store
 from tests.store_double import StoreDouble
 from tests.swarm.landed_scripts import EARLIER, SHA, GitHub
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("ci-only-fix-closes-on-its-jobs")]
+pytestmark = pytest.mark.unit
 
 COMMIT = f"https://github.com/{fresh_proof.PACKAGE}/commit/{SHA}"
 CHECK = "registered fresh session check"
@@ -66,17 +66,20 @@ def rows(github: GitHub, **conclusions: str) -> None:
 
 
 @pytest.mark.parametrize("ended", ["skipped", "cancelled", "failure"])
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_a_changed_job_that_did_not_pass_holds_the_fix_and_is_named(github: GitHub, ended: str) -> None:
     rows(github, lint="success", patterns=ended)
     assert PATTERNS in refusal()
 
 
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_a_changed_workflow_with_no_run_since_holds_the_fix_and_names_the_job(github: GitHub) -> None:
     github.comparison = "behind"
     assert PATTERNS in refusal()
 
 
 @pytest.mark.parametrize("script", ["scripts/product.py", "hooks/guard.py", "profiles/engineer/CLAUDE.md"])
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_one_script_beside_the_workflow_asks_for_a_session_check(github: GitHub, script: str) -> None:
     github.sources[script] = ""
     github.changed.append(script)
@@ -84,16 +87,19 @@ def test_one_script_beside_the_workflow_asks_for_a_session_check(github: GitHub,
     assert script in refusal()
 
 
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_a_green_run_of_the_changed_job_closes_the_fix_though_another_job_is_red(github: GitHub) -> None:
     rows(github, lint="failure", patterns="success")
     assert refusal() == ""
 
 
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_the_files_beside_the_workflow_need_no_run_of_their_own(github: GitHub) -> None:
     github.changed += [DATA, "changelog.d/fix.md", "docs/page.md", "feature-map.d/entry.json"]
     assert refusal() == ""
 
 
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_a_job_changed_by_an_earlier_commit_of_the_task_is_asked_for(github: GitHub) -> None:
     github.first, github.changed = [WORKFLOW], ["changelog.d/fix.md"]
     assert refusal() == ""
@@ -102,6 +108,7 @@ def test_a_job_changed_by_an_earlier_commit_of_the_task_is_asked_for(github: Git
     assert PATTERNS in refusal()
 
 
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_a_test_that_reads_the_workflow_does_not_stand_in_for_its_job(
     github: GitHub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -117,6 +124,7 @@ def test_a_test_that_reads_the_workflow_does_not_stand_in_for_its_job(
 
 
 @pytest.mark.parametrize(("ended", "closes"), [("success", True), ("failure", False)])
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_every_leg_of_a_changed_job_must_pass(github: GitHub, ended: str, closes: bool) -> None:
     github.jobs = [
         {"name": "patterns (one, 1)", "conclusion": "success"},
@@ -125,6 +133,7 @@ def test_every_leg_of_a_changed_job_must_pass(github: GitHub, ended: str, closes
     assert (refusal() == "") is closes
 
 
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_a_new_workflow_needs_each_of_its_jobs(github: GitHub) -> None:
     github.rows[WORKFLOW] = {"status": "added"}
     github.before.clear()
@@ -133,6 +142,7 @@ def test_a_new_workflow_needs_each_of_its_jobs(github: GitHub) -> None:
     assert refusal() == ""
 
 
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_a_change_outside_the_jobs_needs_a_run_with_no_red_job(github: GitHub) -> None:
     github.sources[WORKFLOW] = workflow(rest="env: {MODE: strict}")
     assert refusal() == ""
@@ -151,6 +161,7 @@ def test_a_change_outside_the_jobs_needs_a_run_with_no_red_job(github: GitHub) -
         ({"execute": "success", "other": "failure"}, False),
     ],
 )
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_a_changed_job_that_calls_a_workflow_counts_by_its_last_jobs(
     github: GitHub, ended: dict[str, str], closes: bool
 ) -> None:
@@ -160,6 +171,7 @@ def test_a_changed_job_that_calls_a_workflow_counts_by_its_last_jobs(
     assert (refusal() == "") is closes
 
 
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_a_job_of_a_called_workflow_counts_in_the_run_of_its_caller(github: GitHub) -> None:
     github.sources = {CALLED: workflow("timeout-minutes: 5, steps: []", on="workflow_call"), WORKFLOW: NOW}
     github.sources[WORKFLOW] = workflow(f"uses: ./{CALLED}")
@@ -180,6 +192,7 @@ def using(text: str, rest: str = "") -> str:
 
 @pytest.mark.parametrize("step", ["success", "skipped"])
 @pytest.mark.parametrize("through", [False, True], ids=["straight", "through-another-action"])
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_a_changed_action_counts_through_a_job_that_uses_it(github: GitHub, step: str, through: bool) -> None:
     github.sources |= {ACTION: action("{uses: ./.github/actions/save}"), INNER: action()}
     github.sources[WORKFLOW] = using("./.github/actions/cache")
@@ -189,6 +202,7 @@ def test_a_changed_action_counts_through_a_job_that_uses_it(github: GitHub, step
     assert refusal() == "" if step == "success" else waits in refusal()
 
 
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_a_changed_job_action_counts_through_the_caller_that_names_it(github: GitHub) -> None:
     command = """uses: o/r/.github/workflows/protected.yml@main, with: {command: '{"job": "a/b", "minutes": 5}'}"""
     github.sources |= {GUARDED: GUARD, JOB: action(), WORKFLOW: workflow(command)}
@@ -210,6 +224,7 @@ def test_a_changed_job_action_counts_through_the_caller_that_names_it(github: Gi
     ],
     ids=["used-by-nobody", "another-commit", "another-folder"],
 )
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_an_action_no_run_of_dev_can_show_asks_for_a_session_check(github: GitHub, text: str) -> None:
     github.sources |= {ACTION: action(), WORKFLOW: text}
     github.changed = [ACTION]
@@ -218,6 +233,7 @@ def test_an_action_no_run_of_dev_can_show_asks_for_a_session_check(github: GitHu
     assert ACTION in refusal()
 
 
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_an_action_used_only_under_a_condition_of_another_proves_nothing(github: GitHub) -> None:
     github.sources |= {ACTION: action("{if: inputs.save, uses: ./.github/actions/save}"), INNER: action()}
     github.sources[WORKFLOW] = using("./.github/actions/cache")
@@ -226,12 +242,14 @@ def test_an_action_used_only_under_a_condition_of_another_proves_nothing(github:
     assert CHECK in refusal()
 
 
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_a_ci_data_file_alone_asks_for_a_session_check(github: GitHub) -> None:
     github.changed = [DATA, "changelog.d/fix.md"]
     assert CHECK in refusal()
     assert DATA in refusal()
 
 
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_a_removed_workflow_is_not_waited_for_and_proves_nothing_alone(github: GitHub) -> None:
     github.rows[CALLED] = {"status": "removed"}
     github.changed.append(CALLED)
@@ -241,16 +259,19 @@ def test_a_removed_workflow_is_not_waited_for_and_proves_nothing_alone(github: G
 
 
 @pytest.mark.parametrize("text", ["on: [", "on: push\n", workflow("timeout-minutes: 5", on="workflow_call")])
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_a_workflow_no_run_can_show_asks_for_a_session_check(github: GitHub, text: str) -> None:
     github.sources[WORKFLOW] = text
     assert CHECK in refusal()
 
 
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_a_job_whose_whole_name_is_worked_out_in_the_run_asks_for_a_session_check(github: GitHub) -> None:
     github.sources[WORKFLOW] = workflow("name: \"${{ inputs.a && 'one' || 'two' }}\", steps: []")
     assert CHECK in refusal()
 
 
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_a_workflow_github_did_not_return_is_asked_again(github: GitHub) -> None:
     github.before.clear()
     assert CHECK in refusal()
@@ -258,6 +279,7 @@ def test_a_workflow_github_did_not_return_is_asked_again(github: GitHub) -> None
     assert refusal() == ""
 
 
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
 def test_the_changed_job_is_found_behind_many_runs_that_skip_it(
     github: GitHub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
