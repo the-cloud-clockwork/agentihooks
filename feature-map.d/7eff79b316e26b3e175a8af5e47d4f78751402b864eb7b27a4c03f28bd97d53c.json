@@ -1,0 +1,10 @@
+{
+  "id": "hub-stop-waits-for-cleanup",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-red-dev-hub-stop-waits-for-clean-up",
+  "behaviour": "A stopping hub waits for running inbox cleanup within its existing shutdown bound and releases its lease after cleanup finishes.",
+  "seam": "HubRunner.stop with a blocked main-loop inbox cleanup and a competing hub",
+  "tests": [
+    "tests/hub/test_inbox_wake_backlog.py::test_main_loop_stop_waits_for_cleanup_before_returning"
+  ]
+}
