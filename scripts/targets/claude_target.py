@@ -36,6 +36,11 @@ def _install_module() -> Any:
     return mod
 
 
+def installer() -> Any:
+    """The installer module this process runs."""
+    return _install_module()
+
+
 HOOK_RECORD_KEY = "claude_hook_commands"
 
 

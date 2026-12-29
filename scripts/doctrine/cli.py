@@ -10,7 +10,6 @@ import sys
 import tempfile
 from pathlib import Path
 from types import ModuleType
-from typing import cast
 
 from scripts.doctrine import canary
 from scripts.profiles import doctrine, doctrine_check, measure
@@ -98,9 +97,8 @@ def reload(args: argparse.Namespace) -> int:
     from hooks.context import rules_refresh
     from scripts.claude_config import claude_home
     from scripts.targets import claude_target
-    from scripts.targets._common import _install_module
 
-    _i = cast("ModuleType", _install_module())
+    _i: ModuleType = claude_target.installer()
     home = claude_home()
     profile = args.profile or rules_refresh.home_profile(home) or _i._detect_active_profile()
     ok = f"{_i._GREEN}[OK]{_i._RESET}"
