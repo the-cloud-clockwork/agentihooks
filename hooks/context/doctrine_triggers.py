@@ -12,6 +12,7 @@ import re
 import shlex
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from functools import partial
 from hashlib import sha256
 from pathlib import Path, PurePath
 from typing import Any, cast
@@ -246,11 +247,15 @@ def reset(session_id: str) -> None:
 
 def inject_after_tool(payload: dict[str, Any]) -> None:
     from hooks.common import inject_context
+    from hooks.targets import emitter
 
+    session_id, tool_name = payload.get("session_id", ""), payload.get("tool_name", "")
     for row in due(
-        payload.get("session_id", ""),
-        payload.get("tool_name", ""),
+        session_id,
+        tool_name,
         payload.get("tool_input") or {},
+        claim=False,
         agent_id=payload.get("agent_id", ""),
     ):
         inject_context(row["message"], also_log=False, skip_compression=True, kind="doctrine")
+        emitter.when_last_sent(partial(claim_told, payload, session_id, tool_name, row["message"]))
