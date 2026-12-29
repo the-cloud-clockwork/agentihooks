@@ -287,10 +287,9 @@ class Admission:
         self._record_expert_room(self._expert_rooms_kept)
 
     def _expert_waiting(self) -> dict[str, list[tuple[str, str]]]:
-        from scripts.hive import placement, registry
-        from scripts.hive.launch import loaded_hives
+        from scripts.hive import launch, placement, registry
         from scripts.routing.slots import account_key
-        from scripts.swarm import capacity, expert_launch, expert_lineage, seat_classes
+        from scripts.swarm import capacity, expert_launch, expert_lineage, profile_choice, seat_classes
 
         slugs = cast(list[str], self.store.slugs())
         waiting = [
@@ -300,29 +299,55 @@ class Admission:
         ]
         if not waiting:
             return {}
-        rows = [
-            row for row in self._accounts(slugs) if row.harness == expert_launch.HARNESS and capacity.free_seats(row)
-        ]
-        hives, now = loaded_hives(self.store), self.clock()
+        rows, hives, now = self._accounts(slugs), launch.loaded_hives(self.store), self.clock()
+        advertised = launch.hosted_profiles(self.store.redis, hives)
+        hosted = frozenset().union(*advertised.values())
         selected: dict[str, list[tuple[str, str]]] = {}
         for slug, lineage in waiting:
             config = self.store.config(slug)
             task = {**expert_lineage.placement_task(lineage), "requires_harness": expert_launch.HARNESS}
-            eligible = [
-                row for row in rows if offer_quota.available(config, expert_launch.LANE, task, [row], dict(os.environ))
-            ]
-            if not eligible or expert_launch.waits(
-                expert_lineage.launch_failures(self.store, slug).get(lineage.id, {}), now
-            ):
+            if expert_launch.waits(expert_lineage.launch_failures(self.store, slug).get(lineage.id, {}), now):
                 continue
+            try:
+                profile = profile_choice.choose(config, expert_launch.LANE, task, dict(os.environ), hosted).profile
+            except profile_choice.ProfileUnresolved:
+                continue
+            task["profile"] = profile
+            if expert_launch.HARNESS not in offer_quota.permitted(config, expert_launch.LANE, task):
+                continue
+            held = seat_classes.settings(config, expert_launch.LANE, profile)
+            candidates = placement.of_class(
+                launch.hosting(launch._by_origin(hives, config.repo), profile, advertised), seat_classes.tied(held)
+            )
+            candidates = [
+                hive
+                for hive in candidates
+                if registry.live(hive, now)
+                and placement.hosts(expert_launch.LANE, hive, (profile,))
+                and placement.repository(hive, config.repo)
+                and expert_lineage.on_hive(self.store, [lineage], hive["id"])
+            ]
+            on_login = seat_classes.starts_on_slot(held)
+            if on_login:
+                candidates, eligible = launch.class_accounts(candidates, held, rows)
+            else:
+                eligible = [
+                    row
+                    for row in rows
+                    if row.harness == expert_launch.HARNESS
+                    and capacity.free_seats(row)
+                    and offer_quota.available(config, expert_launch.LANE, task, [row], dict(os.environ))
+                ]
             accounts = {account_key(row.name) for row in eligible}
-            candidates = []
-            for hive in hives:
-                if not placement.hosts(expert_launch.LANE, hive) or not seat_classes.takes(
-                    config, expert_launch.LANE, hive
-                ):
+            available = []
+            for hive in candidates:
+                if on_login:
+                    if accounts.intersection(
+                        account_key(name) for name in placement.master_accounts(hive, expert_launch.HARNESS)
+                    ):
+                        available.append(hive)
                     continue
-                if not expert_lineage.on_hive(self.store, [lineage], hive["id"]):
+                if not accounts:
                     continue
                 slots = hive.get("slots")
                 matching = [
@@ -333,11 +358,17 @@ class Admission:
                 if slots and not matching:
                     continue
                 if admission_seats.available(matching if slots else None, (expert_launch.HARNESS,), now, self.seats):
-                    candidates.append(hive)
-            if candidates:
+                    available.append(hive)
+            if available:
                 chosen = min(
-                    candidates,
-                    key=lambda hive: (not (hive.get(registry.EXPERT_ROOM) or {}).get("count", 0), hive["id"]),
+                    available,
+                    key=lambda hive: (
+                        not (
+                            expert_lineage.hold_runs(self.store, slug, lineage.id, hive["id"], now)
+                            or (hive.get(registry.EXPERT_ROOM) or {}).get("count", 0)
+                        ),
+                        hive["id"],
+                    ),
                 )
                 selected.setdefault(chosen["id"], []).append((slug, lineage.id))
         return selected

@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from scripts.hive import headroom
+from scripts.hive import headroom, registry
 from scripts.swarm import expert_lineage, expert_seat
 from tests.hub.test_admission import SLUG, _lineage_running, ask
 from tests.hub.test_admission import rig as rig
@@ -48,6 +48,7 @@ def test_waiting_expert_priority_outlives_readings_and_old_hold_periods_until_th
     rig.store.redis.delete(headroom.key("hive-a"))
     for elapsed in (0, expert_lineage.HOLD_MS, expert_lineage.HOLD_MS + expert_lineage.OPEN_MS):
         rig.admitter.clock = lambda elapsed=elapsed: 7_000 + elapsed
+        registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": rig.admitter.clock()})
         answer = rig.admitter.admit(SLUG, ask())
         assert answer is not None and "kept for expert lineages waiting for an expert" in answer.get("held", "")
         assert rig.store.claimant(SLUG, "t1") is None
