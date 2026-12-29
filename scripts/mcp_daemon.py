@@ -708,6 +708,19 @@ def _start_systemd(transport: str, deadline: float | None = None) -> DaemonState
     )
 
 
+def _record_start(record: dict[str, Any]) -> None:
+    _write_pidfile(record | {"started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
+
+
+def renew_start() -> None:
+    """Record that this server starts again in its own process; without the start lock, which a session start holds
+    while it asks this server for its health."""
+    record = read_pidfile()
+    if record.get("pid") == os.getpid():
+        with contextlib.suppress(OSError):
+            _record_start(record)
+
+
 def _start_pidfile(transport: str, python: str, cwd: str, deadline: float | None = None) -> DaemonState:
     """Spawn and record. Caller holds the lock — see ``ensure_running``."""
     from scripts import local_secret
@@ -718,16 +731,7 @@ def _start_pidfile(transport: str, python: str, cwd: str, deadline: float | None
     except OSError as exc:
         return DaemonState(running=False, backend="pidfile", transport=transport, detail=str(exc))
 
-    _write_pidfile(
-        {
-            "pid": pid,
-            "transport": transport,
-            "host": host,
-            "port": port,
-            "started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-            "argv": [python, "-m", "hooks.mcp"],
-        }
-    )
+    _record_start({"pid": pid, "transport": transport, "host": host, "port": port, "argv": [python, "-m", "hooks.mcp"]})
 
     if deadline is None:
         deadline = time.monotonic() + PORT_WAIT_SECONDS
