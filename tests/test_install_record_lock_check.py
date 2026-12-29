@@ -72,10 +72,10 @@ def test_the_check_fails_once_a_repeated_install_adds_a_blank_line(
 ) -> None:
     write = _common.write_persona
 
-    def without_the_fix(dst: Path, text: str, header: str, footer: str) -> str:
+    def without_the_fix(dst: Path, text: str, header: str, footer: str, *, max_bytes: int | None = None) -> str:
         if dst.exists():
             dst.write_text(dst.read_text().replace(footer, f"{footer}\n", 1))
-        return write(dst, text, header, footer)
+        return write(dst, text, header, footer, max_bytes=max_bytes)
 
     monkeypatch.setattr(target, "write_persona", without_the_fix)
     assert install_record_lock.played(Path.home()) is False
@@ -175,9 +175,9 @@ def test_the_check_fails_once_a_repeated_install_drops_the_text_above(
 ) -> None:
     write = _common.write_persona
 
-    def without_the_text_above(dst: Path, text: str, header: str, footer: str) -> str:
+    def without_the_text_above(dst: Path, text: str, header: str, footer: str, *, max_bytes: int | None = None) -> str:
         _drop_the_text_above(dst, header)
-        return write(dst, text, header, footer)
+        return write(dst, text, header, footer, max_bytes=max_bytes)
 
     monkeypatch.setattr(target, "write_persona", without_the_text_above)
     assert install_record_lock.played(Path.home()) is False
