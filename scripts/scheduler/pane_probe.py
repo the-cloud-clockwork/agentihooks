@@ -1,0 +1,154 @@
+import argparse
+import json
+import os
+import socket
+import subprocess
+import sys
+from typing import Any
+
+from hooks.secrets import redact
+from scripts import herdr_host, herdr_panes
+from scripts.codex_session import attach, supervisor
+from scripts.codex_session.binding import BindingStore
+from scripts.swarm import live_binding, naming
+from scripts.swarm.store import RedisStore, connect
+
+
+def observe(environ: dict[str, str], store: RedisStore | None = None) -> list[dict[str, Any]]:
+    store = store or connect()
+    panes = {row["pane_id"]: row for row in herdr_host._cli(["pane", "list"], environ).get("panes", [])}
+    bindings = BindingStore(store)
+    launched = herdr_panes.load(environ)
+    rows = []
+    for slug in store.slugs():
+        for agent in store.agents(slug):
+            if not agent.execution_id:
+                continue
+            owned = {
+                row.pane_id: row.terminal_id
+                for row in launched
+                if row.kind == "init-agent"
+                and row.owner_swarm == slug
+                and naming.plain(row.owner_session) == naming.plain(agent.name)
+            }
+            if live_binding.managed(agent):
+                record = bindings.get(slug, agent.execution_id)
+                if (
+                    record is None
+                    or record.host_id != socket.gethostname()
+                    or not record.server_pid
+                    or not record.server_start_identity
+                ):
+                    continue
+                owned.update(bindings.viewers(slug, agent.execution_id))
+                alive = supervisor.owns(record, supervisor.start_time)
+            else:
+                record, alive = None, None
+            for pane_id, terminal in owned.items():
+                current = panes.get(pane_id)
+                if not terminal or current is None or current.get("terminal_id") != terminal:
+                    continue
+                info = herdr_host._cli(["pane", "process-info", "--pane", pane_id], environ).get("process_info")
+                if not isinstance(info, dict) or not isinstance(info.get("foreground_processes"), list):
+                    continue
+                processes = info["foreground_processes"]
+                viewer = any(
+                    str(process.get("name", "")).rsplit("/", 1)[-1] in {"codex", "claude", "copilot", "codex-resume"}
+                    for process in processes
+                )
+                if record is None:
+                    if not processes:
+                        continue
+                    shells = {"bash", "zsh", "sh", "fish", "dash"}
+                    if not viewer and not all(
+                        str(process.get("name", "")).rsplit("/", 1)[-1] in shells for process in processes
+                    ):
+                        continue
+                    alive = viewer
+                rows.append(
+                    {
+                        "slug": slug,
+                        "agent": agent.name,
+                        "execution": agent.execution_id,
+                        "pane": pane_id,
+                        "terminal": terminal,
+                        "present": True,
+                        "owned": True,
+                        "agent_alive": alive,
+                        "viewer_alive": viewer,
+                    }
+                )
+    return rows
+
+
+def screen(pane: str, environ: dict[str, str]) -> str:
+    done = subprocess.run(
+        [
+            herdr_host.binary() or "herdr",
+            "pane",
+            "read",
+            pane,
+            "--source",
+            "recent-unwrapped",
+            "--lines",
+            "40",
+            "--format",
+            "text",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=8,
+        env=environ,
+    )
+    if done.returncode:
+        raise RuntimeError("owned pane screen could not be captured")
+    return redact(done.stdout, mode="strict")[-8000:]
+
+
+def snapshot(environ: dict[str, str]) -> list[dict[str, Any]]:
+    rows = observe(environ)
+    for row in rows:
+        if row["agent_alive"] is False or row["viewer_alive"] is False:
+            row["last_lines"] = screen(row["pane"], environ)
+    return rows
+
+
+def act(expected: dict[str, Any], action: str, environ: dict[str, str]) -> None:
+    current = next(
+        (
+            row
+            for row in observe(environ)
+            if all(row.get(key) == expected.get(key) for key in ("slug", "execution", "pane", "terminal"))
+        ),
+        None,
+    )
+    if current is None:
+        raise RuntimeError("pane ownership changed before action")
+    if action == "reopen" and current["agent_alive"] is True and current["viewer_alive"] is False:
+        if attach.local_terminal(connect(), current["slug"], current["execution"], environ) is None:
+            raise RuntimeError("the execution has no supported detached viewer")
+    elif action == "close" and current["agent_alive"] is False:
+        herdr_host._cli(["pane", "close", current["pane"]], environ)
+    else:
+        raise RuntimeError("the observed processes changed before action")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("command", choices=("probe", "reopen", "close"))
+    parser.add_argument("--session", default="default")
+    args = parser.parse_args(argv)
+    environ = {**os.environ, "HERDR_SESSION": args.session}
+    try:
+        if args.command == "probe":
+            print(json.dumps(snapshot(environ)))
+        else:
+            act(json.load(sys.stdin), args.command, environ)
+        return 0
+    except Exception as error:
+        print(f"pane probe refused: {type(error).__name__}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

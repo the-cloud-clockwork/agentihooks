@@ -92,6 +92,7 @@ from scripts.swarm.health import (
     verdicts,
 )
 from scripts.swarm.health import compute as health_compute
+from scripts.swarm.health import pane_watch
 from scripts.swarm.health import findings as health
 from scripts.swarm.naming import swarm_name
 from scripts.swarm.runtime import HerdrRuntime
@@ -274,6 +275,7 @@ def gather_findings(
         lambda: placement_waits.findings(store, slug, now_ms()),
         lambda: master_hive_findings.findings(store, slug, config, now_ms()),
         lambda: standing.findings(store.redis, slug, now_ms()),
+        lambda: pane_watch.findings(store.redis, slug, now_ms()),
         lambda: early_ends.findings(store, slug),  # pyright: ignore[reportUnknownArgumentType]
         lambda: hive_writes.findings(store.redis, hives, inside),
         lambda: quiet_hives.findings(store.redis, now_ms(), hives, inside),

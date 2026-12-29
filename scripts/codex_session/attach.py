@@ -81,6 +81,24 @@ def wait_attachable(
         sleep(POLL_S)
 
 
+def session_ready(record: TransportRecord) -> bool:
+    from scripts.codex_session import protocol
+
+    try:
+        connection, _ = protocol.connect(record.endpoint_ref.removeprefix("unix://"), 1.0)
+        try:
+            thread = (
+                connection.request("thread/read", {"threadId": record.thread_id, "includeTurns": False}).get("thread")
+                or {}
+            )
+            path = thread.get("path")
+            return isinstance(path, str) and bool(path) and Path(path).is_file()
+        finally:
+            connection.close()
+    except (OSError, TimeoutError, protocol.ProtocolError):
+        return False
+
+
 def attach(
     read: Read,
     run: Run,
@@ -88,18 +106,24 @@ def attach(
     timeout: float,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
+    ready: Callable[[TransportRecord], bool] | None = None,
 ) -> int:
-    """A viewer that exits nonzero is retried for RESUME_RETRY_BUDGET_S: the thread accepts resume only after its
-    first turn wrote a rollout, which a busy hive can take longer than one try to reach."""
-    record = wait_attachable(read, timeout, clock, sleep)
+    startup_deadline = clock() + timeout
+    while True:
+        record = wait_attachable(read, max(0.0, startup_deadline - clock()), clock, sleep)
+        if ready is None or ready(record):
+            break
+        if clock() >= startup_deadline:
+            raise AttachError("the thread's session file was not persisted before the attach deadline")
+        sleep(min(POLL_S, startup_deadline - clock()))
     deadline = clock() + RESUME_RETRY_BUDGET_S
     code = 0
     for _ in range(MAX_TRIES):
         code = run(viewer_argv(codex_bin, record))
         if code == 0 or clock() >= deadline:
             return code
-        sleep(POLL_S)
-        record = wait_attachable(read, timeout, clock, sleep)
+        sleep(min(POLL_S, deadline - clock()))
+        record = wait_attachable(read, max(0.0, deadline - clock()), clock, sleep)
     return code
 
 
@@ -212,7 +236,8 @@ def local_terminal(store: "RedisStore", slug: str, execution_id: str, environ: d
     bindings = BindingStore(store)
 
     def open_viewer(title: str, argv: list[str]) -> "Placement":
-        placed = herdr_host.open_command(Path(config.repo), title, argv, workspace, environ)
+        command = [sys.executable, "-m", "scripts.codex_session", "attach", "--slug", slug, "--agent", agent.name]
+        placed = herdr_host.open_command(Path(config.repo), title, command, workspace, environ)
         bindings.add_viewer(slug, execution_id, placed.pane_id, placed.terminal_id)
         return placed
 
@@ -244,6 +269,7 @@ def main(argv: list[str], read: Read | None = None, run: Run | None = None) -> i
             run or (lambda command: watched(command, current, subprocess.Popen, time.sleep)),
             args.codex_bin,
             args.timeout,
+            ready=session_ready,
         )
     except AttachError as exc:
         print(f"agentihooks codex-session: {exc}", file=sys.stderr)

@@ -345,7 +345,14 @@ def antoncore_dir(environ: Mapping[str, str], flag: str | None) -> Path:
     return Path(flag or environ.get(ANTONCORE_ENV) or Path.home() / "dev" / "tcc-ecosystem" / "antoncore")
 
 
-JOBS = (("refresh", refresh, REFRESH_SECONDS), ("sync", sync, SYNC_SECONDS))
+def watch(event: dict, _delivery_id: str, _redis: "StoreClient") -> None:
+    from scripts.scheduler import pane_hosts
+
+    environ = {**shell_environ(), "AGENTIHOOKS_HOME": str(_home(event))}
+    _contained("watch", lambda: pane_hosts.once(environ))
+
+
+JOBS = (("refresh", refresh, REFRESH_SECONDS), ("sync", sync, SYNC_SECONDS), ("watch", watch, 120))
 
 
 def _payload(root: Path) -> str:
@@ -452,6 +459,8 @@ def _parser() -> argparse.ArgumentParser:
         "--check", action="store_true", help="exit 0 only when both jobs are scheduled and no old systemd unit remains"
     )
     sub.add_parser("sync", help="Run one sync of every hive's published workers into the operator's herdr")
+    sub.add_parser("watch", help="Inspect owned swarm panes and recover missing viewers")
+    sub.add_parser("pane-history", help="Print the last day of retained pane incident evidence")
     return parser
 
 
@@ -462,13 +471,18 @@ def main(
     environ = os.environ if environ is None else environ
     root = home or Path(environ.get("AGENTIHOOKS_HOME") or Path.home() / ".agentihooks")
     try:
-        if args.command != "install":
+        if args.command not in {"install", "pane-history"}:
             outside_agent(Who.from_env() if who is None else who)
     except SetupRefused as refused:
         print(f"operator terminal {args.command} refused: {refused}", file=sys.stderr)
         return 1
     if args.command == "setup":
         return setup(root, environ, args.antoncore)
+    if args.command in {"watch", "pane-history"}:
+        from scripts.scheduler import pane_hosts
+
+        selected = {**environ, "AGENTIHOOKS_HOME": str(root)}
+        return pane_hosts.once(selected) if args.command == "watch" else pane_hosts.evidence(selected)
     try:
         if args.command == "sync":
             return sync_once(environ, root)
