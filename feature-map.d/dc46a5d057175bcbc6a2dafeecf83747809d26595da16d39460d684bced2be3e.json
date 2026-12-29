@@ -5,6 +5,7 @@
   "seam": "agentihooks progress-email review-save|review <repo>",
   "tests": [
     "tests/swarm/test_progress_email.py::test_a_review_saved_on_one_computer_is_the_one_another_reads",
-    "tests/swarm/test_progress_email.py::test_what_is_no_review_never_replaces_the_stored_one"
+    "tests/swarm/test_progress_email.py::test_what_is_no_review_never_replaces_the_stored_one",
+    "tests/swarm/test_progress_email.py::test_sent_refuses_an_unreviewed_or_unproven_mail"
   ]
 }

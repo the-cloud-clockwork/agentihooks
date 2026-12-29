@@ -556,11 +556,16 @@ def test_what_is_no_review_never_replaces_the_stored_one(
 
 
 @pytest.mark.feature("progress-email-review-gate")
-@pytest.mark.parametrize("defect", ["missing", "digest", "stale", "future", "wrong", "not provable", "evidence", "independence"])
+@pytest.mark.parametrize(
+    "defect", ["missing", "digest", "stale", "future", "wrong", "not provable", "evidence", "independence"]
+)
 def test_sent_refuses_an_unreviewed_or_unproven_mail(defect: str) -> None:
     record = progress_email.Record(state={}, history={}, lock=None, set_at=0, review=None)
     given: dict[str, Any] = {
-        "digest": "d1", "author": "writer", "reviewer": "reader", "verdict": "ok",
+        "digest": "d1",
+        "author": "writer",
+        "reviewer": "reader",
+        "verdict": "ok",
         "facts": [{"fact": "3 tasks left", "verdict": "right", "looked_at": "live doc"}],
     }
     reviewed_at = 1000.0
