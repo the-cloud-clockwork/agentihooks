@@ -72,14 +72,17 @@ rules:
   - id: feature-master-login-key-in-keeper-folder
     languages: [python]
     severity: ERROR
-    message: The renewal key of a master claude ai login lies in its record and, for one renewal, in the keeper's own folder. _wanted gives a slot folder the stored login without that key, and _renew starts Claude Code on child(environ, keeper_folder(number)) alone, the keeper's folder for both folder settings. A request pointed at a slot folder, or a slot given the whole login, lets a session or a later write send an old key, which ended the login of slot 3 twice on 28 December 2026.
+    message: The renewal key of a master claude ai login lies in its record and, from a renewal until the record holds its outcome, in the keeper's own folder. Every keeper request of the login module starts Claude Code on child(environ, keeper_folder(number)) alone, the keeper's folder for both folder settings, never on a folder setting built by hand; _wanted gives a slot folder the stored login without that key; and the whole stored login is written into the keeper's folder only. A request pointed at a slot folder, or a slot given the whole login, lets a session or a later write send an old key, which ended the login of slot 3 twice on 28 December 2026.
     pattern-either:
       - patterns:
-          - pattern-inside: |
-              def _renew(...):
-                  ...
-          - pattern: native_login.rejected($ENV, ...)
+          - pattern: native_login.rejected(child(...), ...)
           - pattern-not: native_login.rejected(child($ENVIRON, keeper_folder($NUMBER)), ...)
+      - pattern: 'native_login.rejected({...}, ...)'
+      - patterns:
+          - pattern-inside: |
+              $SESSION = {...}
+              ...
+          - pattern: native_login.rejected($SESSION, ...)
       - patterns:
           - pattern-inside: |
               def _wanted(...):
@@ -87,6 +90,27 @@ rules:
           - pattern: return $LOGIN
           - pattern-not: |
               return {$KEY: $VALUE for $KEY, $VALUE in $FULL.items() if $KEY != RENEWAL}
+      - patterns:
+          - pattern-either:
+              - pattern: '_write($FOLDER / CREDENTIALS, {..., GRANT: stored_grant(...), ...})'
+              - patterns:
+                  - pattern: '_write($FOLDER / CREDENTIALS, {..., GRANT: $WHOLE, ...})'
+                  - pattern-either:
+                      - pattern-inside: |
+                          $WHOLE = stored_grant(...)
+                          ...
+                      - pattern-inside: |
+                          $WHOLE, $SECOND = stored_grant(...), $OTHER
+                          ...
+                      - pattern-inside: |
+                          $FIRST, $WHOLE = $OTHER, stored_grant(...)
+                          ...
+                      - pattern-inside: |
+                          $WHOLE, $SECOND, $THIRD = stored_grant(...), $OTHER, $LAST
+                          ...
+          - pattern-not-inside: |
+              $FOLDER, $WHOLE = keeper_folder($NUMBER), stored_grant(...)
+              ...
     paths:
       include:
         - scripts/master_claude_login.py
