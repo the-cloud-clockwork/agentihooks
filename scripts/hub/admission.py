@@ -179,10 +179,8 @@ class SwarmTurn:
         self.leave()
 
     def busy(self) -> str:
-        """Why the swarm is not counted now: another admission keeps the lock past the wait. Empty with the lock held;
-        a cap of zero takes no lock."""
-        if not self._store.config(self._slug).max_agents:
-            return ""
+        """Why the swarm is not counted now: another admission keeps the lock past the wait. Empty with the lock held,
+        which a swarm with no cap takes too, since each lane is counted under it."""
         key = self._store.key(self._slug, SWARM_TURN)
         redis: Any = self._store.redis
         lock = redis.lock(key, timeout=SWARM_TURN_S, blocking_timeout=SWARM_WAIT_S)

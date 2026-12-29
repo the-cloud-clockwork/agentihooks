@@ -64,13 +64,18 @@ def test_an_offer_below_the_swarm_cap_is_admitted_with_only_live_workers_of_that
 
 
 @pytest.mark.feature("hub-admission-swarm-max-agents")
-def test_a_swarm_cap_of_zero_skips_the_count_and_the_lock(rig: SimpleNamespace) -> None:
+def test_a_swarm_cap_of_zero_skips_the_count_and_still_takes_the_lock_its_lanes_are_counted_under(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(admission, "SWARM_WAIT_S", 0)
     rig.store.update(SLUG, max_agents=0)
     execution(rig, "eng", "working", "hive-b")
     rig.store.redis.set(KEY, "another admission")
+    assert rig.admitter.admit(SLUG, ask()) == {"held": admission.SWARM_BUSY}
+    rig.store.redis.delete(KEY)
 
     assert rig.admitter.admit(SLUG, ask())["hive"] == "hive-a"
-    assert rig.store.redis.get(KEY) == "another admission"
+    assert rig.store.redis.get(KEY) is None
 
 
 @pytest.mark.feature("hub-admission-swarm-max-agents")
