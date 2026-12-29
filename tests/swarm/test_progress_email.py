@@ -526,3 +526,30 @@ def test_what_is_no_document_never_replaces_the_copy(move: Callable[[str], Path]
     email("save-doc", given={"title": "kept"})
     assert email("save-doc", given=given) == (1, "refused")
     assert json.loads(email("doc")[1])["document"] == {"title": "kept"}
+
+
+@pytest.mark.feature("progress-email-review-gate")
+def test_a_review_saved_on_one_computer_is_the_one_another_reads(
+    move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = at("25T08:28")
+    monkeypatch.setattr(progress_email, "time", SimpleNamespace(time=lambda: now))
+    move("workstation")
+    assert email("review") == (0, "null")
+    facts = [{"fact": "3 tasks left", "verdict": "right", "looked_at": "the priorities doc"}]
+    assert email("review-save", given={"digest": "d1", "facts": facts, "verdict": "ok"}) == (0, "saved")
+    move("hive")
+    assert json.loads(email("review")[1]) == {"digest": "d1", "facts": facts, "verdict": "ok", "at": now}
+
+
+@pytest.mark.feature("progress-email-review-gate")
+@pytest.mark.parametrize(
+    "given", [None, {}, [], "words", {"digest": "d2"}, {"digest": "d2", "facts": "not-a-list", "verdict": "ok"}]
+)
+def test_what_is_no_review_never_replaces_the_stored_one(
+    move: Callable[[str], Path], email: Command, given: Any
+) -> None:
+    move("workstation")
+    email("review-save", given={"digest": "d1", "facts": [], "verdict": "bad"})
+    assert email("review-save", given=given) == (1, "refused")
+    assert json.loads(email("review")[1])["digest"] == "d1"

@@ -43,6 +43,16 @@ class Sender(TypedDict):
     at: str
 
 
+class Review(TypedDict):
+    """The read-only agent's fact check of one rendered mail: its digest, the facts it judged and the verdict review.py
+    computed from them, with the server time it was saved."""
+
+    digest: str
+    facts: list[Any]
+    verdict: str
+    at: float
+
+
 class Record(TypedDict):
     """One repository's progress email; set_at is when its settings were last written, from which an email never sent
     is due."""
@@ -51,6 +61,7 @@ class Record(TypedDict):
     history: dict[str, Any]
     lock: Lock | None
     set_at: float
+    review: Review | None
 
 
 def _document(path: Path) -> dict[str, Any]:
@@ -66,7 +77,7 @@ def _folder(repo: str, home: Path) -> Record | None:
     if not (state := _document(folder / "state.json")):
         return None
     set_at = (folder / "state.json").stat().st_mtime
-    return Record(state=state, history=_document(folder / "history.json"), lock=None, set_at=set_at)
+    return Record(state=state, history=_document(folder / "history.json"), lock=None, set_at=set_at, review=None)
 
 
 def read(store: RedisStore, repo: str, home: Path) -> Record | None:
@@ -83,7 +94,9 @@ def change[T](store: RedisStore, repo: str, home: Path, edit: Callable[[Record],
         entry = states.get(repo)
         found = _folder(repo, home) if entry is None else None
         record: Record = (
-            json.loads(entry.value) if entry else found or Record(state={}, history={}, lock=None, set_at=0)
+            json.loads(entry.value)
+            if entry
+            else found or Record(state={}, history={}, lock=None, set_at=0, review=None)
         )
         before = json.dumps(record)
         result = edit(record)
@@ -167,6 +180,11 @@ def settings(record: Record, given: dict[str, Any], now: float) -> None:
     record["set_at"] = now
 
 
+def review_save(record: Record, given: dict[str, Any], now: float) -> None:
+    """Keep the read-only agent's fact check of the mail last rendered, keyed by its exact digest."""
+    record["review"] = Review(digest=given["digest"], facts=given["facts"], verdict=given["verdict"], at=now)
+
+
 def sent(record: Record, report: dict[str, Any], now: float, by: tuple[str, str] | None = None) -> None:
     """Record a sent email: its time, the seat and agent that sent it, the tasks left it gave and the commits it named,
     and end the send lock."""
@@ -245,18 +263,34 @@ def may_send(store: RedisStore) -> bool:
 
 
 def main(argv: list[str]) -> int:
-    """Run one action on a repository's record or on its copy of the doc; settings, sent and save-doc take their values
-    as JSON on standard input. The recipient's address is left out of what read prints unless --address asks for it."""
+    """Run one action on a repository's record or on its copy of the doc; settings, sent, save-doc and review-save take
+    their values as JSON on standard input. The recipient's address is left out of what read prints unless --address
+    asks for it."""
     from scripts.routing import login_notices
 
     parser = argparse.ArgumentParser(prog="agentihooks progress-email")
-    actions = ("read", "due", "lock", "renew", "unlock", "settings", "sent", "logins", "save-doc", "doc")
+    actions = (
+        "read",
+        "due",
+        "lock",
+        "renew",
+        "unlock",
+        "settings",
+        "sent",
+        "logins",
+        "save-doc",
+        "doc",
+        "review-save",
+        "review",
+    )
     parser.add_argument("action", choices=actions)
     parser.add_argument("repo")
     parser.add_argument("--address", action="store_true", help="let read show the recipient's address")
     args = parser.parse_args(argv)
     now, by = time.time(), os.environ.get("AGENTIHOOKS_AGENT_NAME") or socket.gethostname()
-    given: dict[str, Any] = json.load(sys.stdin) if args.action in ("settings", "sent", "save-doc") else {}
+    given: dict[str, Any] = (
+        json.load(sys.stdin) if args.action in ("settings", "sent", "save-doc", "review-save") else {}
+    )
 
     def act(record: Record) -> tuple[int, str]:
         match args.action:
@@ -277,6 +311,17 @@ def main(argv: list[str]) -> int:
                 return 0, "recorded"
             case "logins":
                 return 0, login_notices.line(store, sent_at(record), now)
+            case "review":
+                return 0, json.dumps(record.get("review"))
+            case "review-save":
+                if not (
+                    isinstance(given, dict)
+                    and {"digest", "facts", "verdict"} <= given.keys()
+                    and isinstance(given.get("facts"), list)
+                ):
+                    return 1, "refused"
+                review_save(record, given, now)
+                return 0, "saved"
             case _:
                 hidden = () if args.address else ("recipient",)
                 state = {key: value for key, value in record["state"].items() if key not in hidden}
