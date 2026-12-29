@@ -240,6 +240,45 @@ def test_a_failed_ledger_health_probe_stops_the_tick_through_the_box(monkeypatch
     assert seen == ["sw", 7, False]
 
 
+@pytest.mark.feature("swarm-tick-step-isolation")
+@pytest.mark.parametrize("cached", [False, True])
+def test_a_resting_health_probe_keeps_the_stop_writer_running_until_recovery(
+    cached: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
+
+    store = RedisStore(StoreDouble())
+    clock = [1_700_000_005.0]
+    probes: list[float] = []
+
+    def probe(slug: str, now: int, read: Any) -> bool:
+        probes.append(clock[0])
+        healthy = len(probes) > 1
+        outage.observe(slug, "ledger", [] if healthy else ["Ledger health probe failed"], now)
+        return healthy
+
+    monkeypatch.setattr(outage, "ledger_health", probe)
+    monkeypatch.setattr(host.ledger_view, "stored", lambda slug: object() if cached else None)
+    monkeypatch.setattr(engine.time, "time", lambda: clock[0])
+    boxes: list[dict[str, Any]] = []
+    with timing.tick("sw", store):
+        for index in range(4):
+            start = 1_700_000_000.0 + index * 60.0
+            clock[0] = start + 5.0
+            token = timing.PASS.set({"pass_id": f"p{index}", "start_ms": start * 1000})
+            box: dict[str, Any] = {}
+            try:
+                _run("before", [], _pass(box, store=store, ledger=_Client(None)), monkeypatch)
+            finally:
+                timing.PASS.reset(token)
+            boxes.append(box)
+            assert timing.step_ends(store, "sw")["ledger stop"] == clock[0]
+    stopped = {"stop": ["Ledger health probe failed"]}
+    assert boxes == ([{}, {}, {}, {}] if cached else [stopped, stopped, stopped, {}])
+    assert probes == [1_700_000_005.0, 1_700_000_185.0]
+
+
 def test_a_healthy_ledger_leaves_the_tick_running(monkeypatch: pytest.MonkeyPatch) -> None:
     box, seen = _health(monkeypatch, True, {})
     assert box == {}
