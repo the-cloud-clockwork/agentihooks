@@ -16,6 +16,7 @@
     "tests/swarm/test_landing_new_proof.py::test_two_landings_that_each_add_a_fresh_session_check_need_no_second_proof",
     "tests/test_loaded_modules.py::test_a_module_first_loaded_among_stand_ins_leaves_its_package_too",
     "tests/test_loaded_modules.py::test_a_module_loaded_before_stays",
+    "tests/test_loaded_modules.py::test_a_new_package_kept_after_lending_stays_whole",
     "tests/test_loaded_modules.py::test_a_class_a_package_kept_from_a_dropped_module_leaves_with_it",
     "tests/test_loaded_modules.py::test_a_class_a_package_kept_from_a_module_loaded_before_stays",
     "tests/test_loaded_modules.py::test_the_registered_check_fails_once_the_cleanup_leaves_a_class_behind",
