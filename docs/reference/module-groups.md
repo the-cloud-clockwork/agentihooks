@@ -372,7 +372,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Agent inbox
 
-- `scripts/inbox`: `__init__`, `addresses`, `bus`, `channel`, `channel_send`, `cli`, `codex`, `cron_text`, `dispatch`, `exits`, `links`, `look`, `note_age`, `outbox`, `receipts`, `receive`, `recipient`, `relay`, `seats`, `seen`, `store`, `wake`, `waker`, `warrant`
+- `scripts/inbox`: `__init__`, `addresses`, `bus`, `channel`, `channel_send`, `cli`, `codex`, `cron_text`, `dispatch`, `exits`, `inspection`, `links`, `look`, `note_age`, `outbox`, `receipts`, `receive`, `recipient`, `relay`, `seats`, `seen`, `store`, `wake`, `waker`, `warrant`
 
 ### Master inbox pool
 
