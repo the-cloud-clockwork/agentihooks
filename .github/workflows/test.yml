@@ -3856,12 +3856,28 @@ jobs:
 
       - name: Download this run's flake reports, attempt 2
         if: steps.download-this-runs-flake-reports.outcome == 'failure'
+        continue-on-error: true
         uses: actions/download-artifact@v8.0.2
         with: *flake-budget-download-this-runs-flake-reports
 
-      - name: Say that lab flakes are not counted
+      - name: Install the lab flakes exporter
+        continue-on-error: true
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+        run: timeout 120s python -m pip install --quiet --constraint .github/test-requirements.lock .
+
+      - name: Export lab flake reports
         shell: bash
-        run: echo "Lab flakes are not counted. This budget adds GitHub Actions flakes only; lab rows already in the history leave it within seven days." | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          CI_LAB_MINIO_ENDPOINT: ${{ secrets.CI_LAB_FLAKES_ENDPOINT }}
+          CI_LAB_MINIO_BUCKET: ${{ secrets.CI_LAB_FLAKES_BUCKET }}
+          CI_LAB_MINIO_ACCESS_KEY: ${{ secrets.CI_LAB_FLAKES_ACCESS_KEY }}
+          CI_LAB_MINIO_SECRET_KEY: ${{ secrets.CI_LAB_FLAKES_SECRET_KEY }}
+          AWS_MAX_ATTEMPTS: "1"
+        run: |
+          if ! timeout 60s agentihooks ci lab flakes --out "$HOME/flake-reports/lab" --hours 168; then
+            echo "::warning::The lab flake export failed or timed out; grading the available Actions reports."
+          fi
 
       - name: Count flaky tests over seven days
         shell: bash
