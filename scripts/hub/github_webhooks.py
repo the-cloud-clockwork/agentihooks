@@ -205,7 +205,7 @@ def handler(ingress: Ingress, audit: DeliveryLog | None = None) -> type[BaseHTTP
                 status = answer(self.headers, body)
             if audit is not None and status not in UNVERIFIED:
                 try:
-                    audit.record(dict(self.headers.items()), body, status)
+                    audit.record({key: self.headers.get(key, "") for key in LOGGED_HEADERS}, body, status)
                 except Exception:
                     print("github-webhook: could not retain delivery answer", file=sys.stderr)
                     status = 503
