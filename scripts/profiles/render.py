@@ -191,13 +191,6 @@ def _overlays(dirs: list[tuple[str, Path]]) -> list[str]:
     return [n for n, path in dirs if n in declared_names or profile_chain.wears(path)]
 
 
-def _switched(dirs: list[tuple[str, Path]]) -> bool:
-    """Whether the chain's homes start with compiled doctrine: a profile's own on or off, else the environment."""
-    return cast(Callable[[list[tuple[str, Path]]], bool], cast("ModuleType", _install_module())._resolve_disclosure)(
-        dirs
-    )
-
-
 def _origins(bundle: Path | None, dirs: list[tuple[str, Path]]) -> list[compiled.Origin]:
     roots = [cast("ModuleType", _install_module()).PACKAGE_FEATURES_DIR, *_roots(bundle, dirs)]
     return compiled.origins([Layer(str(root), root) for root in roots], _features("rules", _is_doc, bundle, dirs))
@@ -245,7 +238,7 @@ def _stamp(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Any]:
     user = _user()
     shared = _shared()
     chain = [n for n, _ in dirs]
-    switched = _switched(dirs)
+    switched = doctrine.switched(dirs)
     disclosure = _disclosed(dirs, switched)
     return {
         "bundle_commit": commit,
@@ -570,7 +563,7 @@ def _persona(
     chain = [name for name, _ in dirs]
     items = _features("rules", _is_doc, bundle, dirs)
     user, shared = _user(), _shared()
-    origins = _origins(bundle, dirs) if _switched(dirs) else []
+    origins = _origins(bundle, dirs) if doctrine.switched(dirs) else []
     start = compiled.build(origins, dirs) if origins else None
     found_rows = sources.rows(bundle, dirs, items, user, shared, compiled.rows(origins))
     sources.write(sources.path(root.name, target, root.parent), found_rows)
