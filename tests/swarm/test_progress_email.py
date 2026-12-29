@@ -610,3 +610,67 @@ def test_sent_refuses_an_unreviewed_or_unproven_mail(defect: str) -> None:
     with pytest.raises(ValueError):
         progress_email.sent(record, {"left": 3, "commits": [], "digest": "d1"}, 1000.0)
     assert record["history"] == {}
+
+
+@pytest.mark.feature("progress-email-review-gate")
+def test_a_successful_slow_send_is_recorded_once_after_approval() -> None:
+    record = progress_email.Record(
+        state={"enabled": True, "cadence_hours": 4},
+        history={},
+        lock={"by": "writer", "at": 1000.0},
+        set_at=0,
+        review=None,
+    )
+    progress_email.review_save(
+        record,
+        {
+            "digest": "d1",
+            "author": "writer",
+            "reviewer": "reader",
+            "verdict": "ok",
+            "facts": [{"fact": "three left", "verdict": "right", "looked_at": "live doc"}],
+            "doc_at": 1000.0,
+            "left_at": 1000.0,
+        },
+        1000.0,
+    )
+    record["history"]["pending"] = {
+        "digest": "d1",
+        "at": 1000.0,
+        "left": 3,
+        "commits": ["a1"],
+        "review": record["review"],
+    }
+    report = {"left": 3, "commits": ["a1"], "digest": "d1", "message_id": "m1"}
+    progress_email.sent(record, report, 2801.0)
+    kept = dict(record["history"])
+    progress_email.sent(record, report, 3000.0)
+    assert record["history"] == kept
+    assert record["review"] is None
+    assert "pending" not in record["history"]
+    assert record["history"]["reported_commits"] == ["a1"]
+    assert not progress_email.due(record, 3000.0)
+
+
+@pytest.mark.feature("progress-email-review-gate")
+def test_a_legacy_review_is_refused_without_a_key_error() -> None:
+    legacy = {
+        "digest": "d1",
+        "verdict": "ok",
+        "at": 1000.0,
+        "facts": [{"fact": "x", "verdict": "right", "looked_at": "live"}],
+    }
+    assert progress_email.review_errors(legacy, "d1", 1000.0)
+
+
+@pytest.mark.feature("progress-email-review-gate")
+def test_an_inflight_mail_cannot_be_taken_over_or_sent_again() -> None:
+    record = progress_email.Record(
+        state={"enabled": True, "cadence_hours": 4},
+        history={"pending": {"digest": "d1", "at": 1000.0}},
+        lock={"by": "writer", "at": 1000.0},
+        set_at=0,
+        review=None,
+    )
+    assert not progress_email.due(record, 5000.0)
+    assert not progress_email.lock(record, "other", 5000.0)
