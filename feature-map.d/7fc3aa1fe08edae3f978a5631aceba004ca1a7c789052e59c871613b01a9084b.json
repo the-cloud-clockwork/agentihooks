@@ -20,6 +20,11 @@
     "tests/test_master_login_one_store.py::test_a_recovery_takes_the_stored_login_without_its_key_and_no_renewal",
     "tests/test_master_login_one_store.py::test_the_wait_for_a_running_renewal_sees_one_in_the_keepers_folder",
     "tests/test_master_login_one_store.py::test_a_slot_that_still_holds_a_key_publishes_its_newer_login_and_loses_the_key_at_the_next_sync",
-    "tests/test_master_login_one_store.py::test_the_live_check_fails_a_slot_that_holds_the_renewal_key_of_a_stored_login"
+    "tests/test_master_login_one_store.py::test_the_live_check_fails_a_slot_that_holds_the_renewal_key_of_a_stored_login",
+    "tests/test_master_login_one_store.py::test_a_launch_on_a_stored_login_nobody_renewed_in_time_lets_one_keeper_pass_renew_it_and_goes_on",
+    "tests/test_master_login_one_store.py::test_a_launch_takes_the_outcome_of_a_renewal_another_pass_has_under_way_and_sends_nothing",
+    "tests/test_master_login_one_store.py::test_a_launch_waits_for_no_renewal_of_a_login_whose_key_was_refused_or_whose_request_was_its_own",
+    "tests/test_master_login_one_store.py::test_a_fault_of_the_keeper_pass_is_named_and_stops_no_launch",
+    "tests/test_master_login_one_store.py::test_a_launch_in_a_cluster_pod_sends_no_key_for_a_stored_login_that_ended"
   ]
 }
