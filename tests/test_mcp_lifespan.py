@@ -127,7 +127,7 @@ async def test_reload_marks_lists_dirty_even_without_a_rendered_file_change(tmp_
 async def test_source_watcher_invalidates_providers_for_every_layer_input(
     member: str, existing: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hooks.mcp import _lifespan
+    from scripts.mcp_serving import lifespan as _lifespan
 
     changed = asyncio.Event()
 
@@ -153,7 +153,7 @@ async def test_source_watcher_invalidates_providers_for_every_layer_input(
 
 @pytest.mark.feature("mcp-layer-lifespan")
 async def test_source_watcher_is_shared_by_clients_and_stops_with_the_daemon(tmp_path: Path) -> None:
-    from hooks.mcp import _lifespan
+    from scripts.mcp_serving import lifespan as _lifespan
 
     home = write_home(tmp_path / "home", {"rule/one": "ONE"})
     instance = server()
@@ -182,7 +182,7 @@ async def test_sidecar_edit_exposes_a_new_uri_and_notifies_on_the_next_request(
     mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from hooks.context import profile_chain
-    from hooks.mcp import _lifespan
+    from scripts.mcp_serving import lifespan as _lifespan
 
     bundle = tmp_path / "bundle"
     layer = bundle / "profiles" / "sample"
