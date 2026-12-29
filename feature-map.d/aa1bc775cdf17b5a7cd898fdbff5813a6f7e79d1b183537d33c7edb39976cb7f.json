@@ -1,0 +1,10 @@
+{
+  "id": "lab-fastmcp-plant-reported",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-red-dev-lint-gate-plant-and-twin-name",
+  "behaviour": "The FastMCP lint plant disables error masking in the real server source, and the source contract gate passes the clean source and rejects the planted source with the masking diagnostic.",
+  "seam": "scripts.fastmcp_lint.main over the real source before and after the catalog plant edit",
+  "tests": [
+    "tests/ci_lab/test_static_plants.py::test_the_fastmcp_plant_turns_the_source_contract_gate_red"
+  ]
+}

@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from scripts import ci_wiring, dead_code, size_limits
+from scripts import ci_wiring, dead_code, fastmcp_lint, size_limits
 from scripts.ci_lab.scheduler import UNIT_JOBS
 from scripts.ci_lab.static_gates import REGISTRY, STATIC_JOBS, WORKFLOW, StaticGate, discover
 from tests.swarm.hold_discovery import tracked
@@ -116,3 +116,20 @@ def test_the_dead_code_plant_adds_a_function_the_dead_code_gate_reports_on_this_
     found = dead_code.hits(tmp_path).get(edit["path"], [])
 
     assert [line for line in found if f"unused function '{planted}'" in line] != []
+
+
+@pytest.mark.feature("lab-fastmcp-plant-reported")
+def test_the_fastmcp_plant_turns_the_source_contract_gate_red(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    spec = plants()["lint.hold-the-fastmcp-source-contract"]
+    [edit] = spec["edits"]
+    target = tmp_path / edit["path"]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    source = (ROOT / edit["path"]).read_text()
+    target.write_text(source)
+    assert fastmcp_lint.main(["--root", str(tmp_path)]) == 0
+    capsys.readouterr()
+
+    target.write_text(source.replace(edit["before"], edit["after"]))
+
+    assert fastmcp_lint.main(["--root", str(tmp_path)]) == 1
+    assert "FastMCP requires mask_error_details=True" in capsys.readouterr().out
