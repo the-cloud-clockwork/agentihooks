@@ -10,7 +10,7 @@ import yaml
 from hooks.context import tool_matcher
 from hooks.context.injection_budget import units
 from hooks.doctrine import budget, index
-from hooks.doctrine.schema import Document, Doctrine, DoctrineError, FrontDoor, KernelEntry, Section, TemplateEntry
+from hooks.doctrine.schema import Doctrine, DoctrineError, Document, FrontDoor, KernelEntry, Section, TemplateEntry
 from scripts.targets import _common
 
 T = TypeVar("T", bound=Document | Section | KernelEntry | TemplateEntry)
@@ -51,7 +51,9 @@ def _ordered(groups: Sequence[Mapping[str, T]]) -> dict[str, T]:
 def _check(kind: str, text: str, sources: Sequence[tuple[str, str]] = ()) -> str:
     if violation := budget.measure(kind, text):
         detail = "; sources: " + ", ".join(f"{name}={units(source)}" for name, source in sources) if sources else ""
-        raise DoctrineError(f"{kind} budget exceeded: {violation.actual} > {violation.limit}{detail}; curate source text")
+        raise DoctrineError(
+            f"{kind} budget exceeded: {violation.actual} > {violation.limit}{detail}; curate source text"
+        )
     return text
 
 
@@ -110,7 +112,9 @@ def compile(
     kernel = [_identity(names), *(entry.text for entry in kernel_entries.values())]
     kernel.extend(section.digest for section in sections if section.level == "always" and not section.paths)
     kernel.extend(part for part in (discovery, MCP_POINTER) if part)
-    role_sources = [(name, source.read_bytes().decode() if isinstance(source, Path) else source) for name, source in chain_roles]
+    role_sources = [
+        (name, source.read_bytes().decode() if isinstance(source, Path) else source) for name, source in chain_roles
+    ]
     role = [source for _, source in role_sources]
     role.extend(section.digest for section in sections if section.level == "role")
     triggers: dict[str, Trigger] = {}
