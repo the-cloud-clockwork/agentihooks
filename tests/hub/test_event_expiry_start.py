@@ -1,6 +1,7 @@
 import asyncio
+from collections.abc import Coroutine
 from pathlib import Path
-from typing import cast
+from typing import Any, NoReturn, cast
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -46,3 +47,21 @@ def test_hub_inventory_failure_does_not_prevent_readiness(tmp_path: Path, caplog
     runner.report_ready(bus, str(ready))
     assert ready.exists()
     assert "no inventory" in caplog.text
+
+
+@pytest.mark.feature("handled-events-expire")
+def test_hub_outer_deadline_does_not_prevent_readiness(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    bus = object.__new__(nats.NatsBus)
+    bus._js = cast(JetStreamContext, Mock())
+    bus._config = BusConfig()
+
+    def expired(work: Coroutine[Any, Any, Any]) -> NoReturn:
+        work.close()
+        raise TimeoutError("inventory deadline")
+
+    bus._loop = Mock(run=expired)
+    bus.open_swarms = Mock(return_value={})
+    ready = tmp_path / "serving"
+    runner.report_ready(bus, str(ready))
+    assert ready.exists()
+    assert "inventory deadline" in caplog.text

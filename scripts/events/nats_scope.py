@@ -1,5 +1,6 @@
 import re
 import threading
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from nats.js import JetStreamContext
@@ -9,6 +10,7 @@ from . import nats_replicas
 from .bus import StateStore, WorkQueue
 from .config import SCOPED_STATE_BUCKETS, QueuePolicy
 from .nats import NatsEventLog, NatsWorkQueue, _seconds
+from .nats_legacy import EVENTS_MAX_AGE_S
 from .nats_names import existing_stream
 from .nats_state import ScopedStateStore
 from .resource_names import legacy_stream_name
@@ -36,6 +38,32 @@ async def discover_swarms(js: JetStreamContext) -> list[str]:
             raise RuntimeError("NATS stream inventory did not advance")
 
 
+async def reconcile_event_age(js: JetStreamContext, age: float | None) -> dict[str, str]:
+    offset = 0
+    failed: dict[str, str] = {}
+    try:
+        while True:
+            page = await js.streams_info_iterator(offset=offset)
+            for info in page:
+                name = info.config.name
+                if not re.fullmatch(r"AGENTIHOOKS[-_](?:[0-9a-f]+[-_])?EVENTS", name):
+                    continue
+                if info.config.max_age == age or not info.config.max_age and not age:
+                    continue
+                try:
+                    await js.update_stream(config=replace(info.config, max_age=age))
+                except Exception as error:
+                    failed[name] = f"{type(error).__name__}: {error}"
+            offset += len(page.streams)
+            if offset >= page.total:
+                return failed
+            if not page.streams:
+                raise RuntimeError("NATS stream inventory did not advance")
+    except Exception as error:
+        failed["inventory"] = f"{type(error).__name__}: {error}"
+        return failed
+
+
 class NatsScopedBus:
     def __init__(self, root: "NatsBus", swarm: str) -> None:
         self._root, self._swarm = root, swarm
@@ -58,6 +86,7 @@ class NatsScopedBus:
                         StreamConfig(
                             subjects=[f"{subject(swarm, family)}.>"],
                             duplicate_window=_seconds(root._config.dedupe_window_ms),
+                            max_age=EVENTS_MAX_AGE_S if resource == "EVENTS" else None,
                         ),
                         keep_age=resource == "EVENTS",
                     )

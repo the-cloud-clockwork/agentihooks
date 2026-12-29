@@ -484,6 +484,8 @@ def _interrupted(*_: object) -> NoReturn:
 def report_ready(bus: Bus, serving: str | None) -> None:
     """Open the bus of every swarm, so the first read waits for none, then create the serving file. A swarm that stays
     closed is named and never keeps the hub from turning ready."""
+    if isinstance(bus, NatsBus):
+        bus.reconcile_event_age()
     if isinstance(bus, OpensSwarms):
         began = monotonic()
         try:
