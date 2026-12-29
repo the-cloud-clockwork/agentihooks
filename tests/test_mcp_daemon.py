@@ -265,10 +265,10 @@ class TestStatusDivergence:
         self._pidfile_backend(monkeypatch)
         monkeypatch.setenv("MCP_TRANSPORT", "sse")
         (Path.home() / ".claude.json").write_text(
-            json.dumps({"mcpServers": {"agentihooks": {"type": "sse", "url": "http://localhost:8642/sse"}}}),
+            json.dumps({"mcpServers": {"agentihooks": {"type": "http", "url": "http://localhost:8642/mcp"}}}),
             encoding="utf-8",
         )
-        mcp_daemon._write_pidfile({"pid": 4242, "transport": "sse", "host": "localhost", "port": 8642})
+        mcp_daemon._write_pidfile({"pid": 4242, "transport": "http", "host": "localhost", "port": 8642})
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
         monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)
 
@@ -289,11 +289,9 @@ class TestStatusDivergence:
         self._pidfile_backend(monkeypatch)
         monkeypatch.setenv("MCP_TRANSPORT", "websocket")
         monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: False)
-        assert mcp_daemon.status().divergences == [
-            "transport 'websocket' is not one the server speaks: sse, streamable-http"
-        ]
+        assert mcp_daemon.status().divergences == ["transport 'websocket' is not one the server speaks: http"]
 
-    def test_a_stored_stdio_reads_as_the_default_and_matches_its_daemon(
+    def test_a_stored_stdio_is_refused_despite_a_running_daemon(
         self, state_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         self._pidfile_backend(monkeypatch)
@@ -306,7 +304,7 @@ class TestStatusDivergence:
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
         monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)
 
-        assert mcp_daemon.status().divergences == []
+        assert mcp_daemon.status().divergences == ["transport 'stdio' is not one the server speaks: http"]
 
     def test_client_entry_type_mismatch_is_reported(self, state_dir, monkeypatch):
         """Claude Code names streamable-http "http"; an "sse" daemon behind an
@@ -314,10 +312,10 @@ class TestStatusDivergence:
         self._pidfile_backend(monkeypatch)
         monkeypatch.setenv("MCP_TRANSPORT", "sse")
         (Path.home() / ".claude.json").write_text(
-            json.dumps({"mcpServers": {"agentihooks": {"type": "http", "url": "http://localhost:8642/mcp"}}}),
+            json.dumps({"mcpServers": {"agentihooks": {"type": "sse", "url": "http://localhost:8642/sse"}}}),
             encoding="utf-8",
         )
-        mcp_daemon._write_pidfile({"pid": 4242, "transport": "sse", "host": "localhost", "port": 8642})
+        mcp_daemon._write_pidfile({"pid": 4242, "transport": "http", "host": "localhost", "port": 8642})
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
         monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)
 
@@ -360,7 +358,7 @@ class TestEnsureRunning:
 
         monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: False)
         assert mcp_daemon.ensure() is running
-        assert started == [("streamable-http", False)]
+        assert started == [("http", False)]
         assert ("port taken" in capsys.readouterr().err) is not running
 
     def test_start_on_a_live_daemon_does_not_spawn_a_second(self, state_dir, monkeypatch):
@@ -466,7 +464,7 @@ class TestEnsureRunning:
 class TestConfigResolution:
     def test_env_file_is_read_when_process_env_is_unset(self, state_dir):
         (state_dir / ".env").write_text("export MCP_TRANSPORT=sse  # inline\n", encoding="utf-8")
-        assert mcp_daemon.configured_transport() == "sse"
+        assert mcp_daemon.configured_transport() == "http"
 
     def test_first_assignment_wins_matching_hooks_config(self, state_dir):
         """hooks/config.py parses with os.environ.setdefault, so a later duplicate
@@ -475,12 +473,12 @@ class TestConfigResolution:
         assert mcp_daemon.configured_port() == 8642
 
     def test_process_env_beats_the_file(self, state_dir, monkeypatch):
-        (state_dir / ".env").write_text("MCP_TRANSPORT=sse\n", encoding="utf-8")
+        (state_dir / ".env").write_text("MCP_TRANSPORT=websocket\n", encoding="utf-8")
         monkeypatch.setenv("MCP_TRANSPORT", "streamable-http")
-        assert mcp_daemon.configured_transport() == "streamable-http"
+        assert mcp_daemon.configured_transport() == "http"
 
     def test_defaults_when_nothing_is_configured(self, state_dir):
-        assert mcp_daemon.configured_transport() == "streamable-http"
+        assert mcp_daemon.configured_transport() == "http"
         assert mcp_daemon.configured_host() == "localhost"
         assert mcp_daemon.configured_port() == 8642
 
@@ -504,7 +502,7 @@ class TestEnvParserParity:
         """
         (state_dir / "custom.env").write_text("MCP_TRANSPORT=sse\n", encoding="utf-8")
 
-        assert mcp_daemon.configured_transport() == "sse"
+        assert mcp_daemon.configured_transport() == "http"
 
     def test_main_env_wins_over_a_companion(self, state_dir):
         """setdefault means first-assignment-wins, and .env is loaded first."""

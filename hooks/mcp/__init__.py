@@ -26,8 +26,7 @@ from hooks.mcp.tools import ALL_CATEGORIES, CATEGORY_MODULES
 if TYPE_CHECKING:
     from fastmcp import FastMCP
 
-DEFAULT_TRANSPORT = "streamable-http"
-RETIRED_TRANSPORT = "stdio"
+DEFAULT_TRANSPORT: Literal["http"] = "http"
 _DEFAULT_HOST = "localhost"
 _DEFAULT_PORT = 8642
 ASK_VARIABLE = "AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION"
@@ -117,8 +116,8 @@ def http_binding() -> dict[str, Any]:
     return {
         "host": os.getenv("MCP_HOST", _DEFAULT_HOST),
         "port": _env_int("MCP_PORT", _DEFAULT_PORT),
-        "path": path,
-        "stateless_http": http and _stateless(),
+        "path": os.getenv("MCP_STREAMABLE_HTTP_PATH", "/mcp"),
+        "stateless_http": _stateless(),
     }
 
 

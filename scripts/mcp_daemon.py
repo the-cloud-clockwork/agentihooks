@@ -68,7 +68,7 @@ RELOAD_PATH = "/agentihooks/reload"
 STATE_WAIT_SECONDS = 10
 PORT_WAIT_SECONDS = 4
 
-NETWORK_TRANSPORTS = ("sse", "streamable-http")
+NETWORK_TRANSPORTS = ("http",)
 
 # The process is identified by its module path, not by the interpreter that runs
 # it — the venv python differs per machine, `-m hooks.mcp` does not.
@@ -347,7 +347,6 @@ def setting(key: str, default: str) -> str:
 
 
 def served_transport(named: str) -> str:
-    """The transport a setting asks for; a stdio stored by an earlier release names a server that is gone."""
     chosen = named.strip().lower()
     if chosen in ("sse", "streamable-http", "streamable_http"):
         print(f"[agentihooks] MCP_TRANSPORT={chosen!r} is an HTTP alias; use MCP_TRANSPORT=http.", file=sys.stderr)
@@ -576,6 +575,7 @@ def ensure_running(transport: str, python: str, cwd: str, *, restart: bool = Tru
     """
     from scripts import local_secret
 
+    transport = served_transport(transport)
     if transport not in NETWORK_TRANSPORTS:
         return DaemonState(
             running=False, backend="none", transport=transport, detail=f"unknown transport {transport!r}"
@@ -692,6 +692,10 @@ def ensure() -> bool:
     session is not. A port held outside this container is not taken as the server's."""
     from scripts import local_secret
 
+    transport = configured_transport()
+    if transport not in NETWORK_TRANSPORTS:
+        print(f"agentihooks MCP_TRANSPORT={transport!r} is refused; use MCP_TRANSPORT=http.", file=sys.stderr)
+        return False
     answers = port_open(configured_host(), configured_port())
     if held := local_secret.refusal(configured_port()):
         print(f"agentihooks MCP server is down: {held}", file=sys.stderr)
@@ -700,7 +704,7 @@ def ensure() -> bool:
         return True
     try:
         python = str(tool_deps.command_python() or sys.executable)
-        state = ensure_running(configured_transport(), python, str(ROOT), restart=False)
+        state = ensure_running(transport, python, str(ROOT), restart=False)
     except (OSError, subprocess.SubprocessError) as error:
         print(f"agentihooks MCP server failed to start: {error}", file=sys.stderr)
         return False
@@ -783,7 +787,7 @@ def status() -> DaemonStatus:
 
     shown = _client_file()
     if entry:
-        expected_type = "sse" if transport == "sse" else "http"
+        expected_type = "http"
         if "command" in entry and not entry.get("url"):
             # A stdio entry has no `type` at all in the older shape, so reporting
             # "type None" would send the reader looking for a typo instead of at

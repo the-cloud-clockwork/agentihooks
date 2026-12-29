@@ -900,7 +900,7 @@ class TestMcpTransportModes:
         ):
             monkeypatch.delenv(var, raising=False)
 
-    @pytest.mark.parametrize("transport", [None, "stdio", "streamable-http"])
+    @pytest.mark.parametrize("transport", [None, "http", "sse", "streamable-http", "streamable_http"])
     def test_streamable_http_registers_as_type_http(
         self, monkeypatch: pytest.MonkeyPatch, transport: str | None
     ) -> None:
@@ -919,7 +919,7 @@ class TestMcpTransportModes:
 
         entry = install._build_mcp_config()["mcpServers"]["agentihooks"]
 
-        assert (entry["type"], entry["url"]) == ("sse", "http://localhost:8642/sse")
+        assert (entry["type"], entry["url"]) == ("http", "http://localhost:8642/mcp")
 
     @pytest.mark.feature("mcp-http-registration")
     @pytest.mark.parametrize("target", ["claude", "codex", "copilot"])
@@ -942,7 +942,7 @@ class TestMcpTransportModes:
 
         entry = install._build_mcp_config()["mcpServers"]["agentihooks"]
 
-        assert entry["url"] == "http://10.0.0.5:9100/sse"
+        assert entry["url"] == "http://10.0.0.5:9100/mcp"
 
     def test_scheme_defaults_to_http_for_the_loopback_bind(self, monkeypatch):
         """Plaintext is correct for a loopback bind — the bind is the boundary and
@@ -963,7 +963,7 @@ class TestMcpTransportModes:
         Only the spelling decides whether the client sees the server at all, and
         the failure mode is silent, so this default is pinned deliberately.
         """
-        for transport, path in (("sse", "/sse"), ("streamable-http", "/mcp")):
+        for transport, path in (("sse", "/mcp"), ("streamable-http", "/mcp")):
             monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", transport)
             monkeypatch.delenv("MCP_HOST", raising=False)
 
@@ -1024,19 +1024,19 @@ class TestMcpTransportModes:
         (home / ".agentihooks" / ".env").write_text('MCP_TRANSPORT="sse"\n')
         monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
 
-        assert install._resolve_installer_mcp_transport() == "sse"
+        assert install._resolve_installer_mcp_transport() == "http"
 
     def test_process_env_beats_env_file(self, monkeypatch, tmp_path):
         home = tmp_path / "home"
         (home / ".agentihooks").mkdir(parents=True)
-        (home / ".agentihooks" / ".env").write_text("MCP_TRANSPORT=sse\n")
+        (home / ".agentihooks" / ".env").write_text("MCP_TRANSPORT=websocket\n")
         monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
         monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "streamable-http")
 
-        assert install._resolve_installer_mcp_transport() == "streamable-http"
+        assert install._resolve_installer_mcp_transport() == "http"
 
     @pytest.mark.parametrize("stored", ["", "MCP_TRANSPORT=stdio\n"])
-    def test_defaults_to_streamable_http_with_no_signal_or_a_stored_stdio(
+    def test_defaults_to_http_or_refuses_a_stored_stdio(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stored: str
     ) -> None:
         home = tmp_path / "home"
@@ -1044,7 +1044,11 @@ class TestMcpTransportModes:
         (home / ".agentihooks" / ".env").write_text(stored)
         monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
 
-        assert install._resolve_installer_mcp_transport() == "streamable-http"
+        if stored:
+            with pytest.raises(SystemExit):
+                install._validate_mcp_transport_or_exit()
+        else:
+            assert install._validate_mcp_transport_or_exit() == "http"
 
 
 class TestEnvScanParity:
@@ -1117,7 +1121,7 @@ class TestEnvScanParity:
         monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
         monkeypatch.delenv("AGENTIHOOKS_MCP_TRANSPORT", raising=False)
 
-        assert install._resolve_installer_mcp_transport() == "sse"
+        assert install._resolve_installer_mcp_transport() == "http"
 
     def test_inline_comment_does_not_produce_a_bogus_transport(self, tmp_path, monkeypatch):
         home = tmp_path / "home"
@@ -1126,7 +1130,7 @@ class TestEnvScanParity:
         monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
         monkeypatch.delenv("AGENTIHOOKS_MCP_TRANSPORT", raising=False)
 
-        assert install._resolve_installer_mcp_transport() == "sse"
+        assert install._resolve_installer_mcp_transport() == "http"
 
     def test_bad_transport_is_rejected_before_anything_is_written(self, monkeypatch):
         """Validation runs at step 0, not step 6 — a half-installed tree is worse

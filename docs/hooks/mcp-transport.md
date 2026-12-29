@@ -8,7 +8,7 @@ nav_order: 5
 # MCP Transport
 {: .no_toc }
 
-One `agentihooks` MCP server runs per machine and every Claude Code, Codex and Copilot session connects to it over HTTP. The examples here use Claude Code; Codex skips SSE servers with a warning. See [Codex MCP registration](../reference/CODEX-COMPAT.md#7-mcp-registration).
+One `agentihooks` MCP server runs per machine and Claude Code and Codex sessions connect to it over HTTP. See [Codex MCP registration](../reference/CODEX-COMPAT.md#7-mcp-registration).
 
 1. TOC
 {:toc}
@@ -31,9 +31,8 @@ together.
 
 **HTTP is the only transport.** The canonical value is `http`; `sse`,
 `streamable-http` and `streamable_http` settings are warned aliases for HTTP. A stored
-`stdio` is refused with a message naming HTTP. Init and rendered homes migrate
-legacy built-in SSE and command registrations to HTTP. An unrelated
-operator-owned command under the same name is preserved.
+`stdio` is refused with a message naming HTTP. Select HTTP before running init
+to rewrite an old built-in command registration.
 
 **Init restarts the server only when something it runs changed.** Every session
 shares the process, so a restart cuts each call in flight. The server answers
@@ -69,18 +68,17 @@ hooks.
 
 ### Which transport
 
-Prefer `streamable-http`. `sse` is the legacy MCP transport and is being phased
-out of the spec; it is supported here because it is the mode most likely to be
-verified working behind a restrictive client.
+Use `http`. Legacy SSE and streamable HTTP settings warn and resolve to HTTP;
+they use `MCP_STREAMABLE_HTTP_PATH`, never the old SSE endpoint.
 
 Note the naming mismatch, which is easy to get wrong: the SDK calls it
 `streamable-http`, but Claude Code's config schema calls it `http`. The
-installer emits the right one.
+installer emits `http`, and the server runs FastMCP with that transport.
 
 | `MCP_TRANSPORT` | `~/.claude.json` entry |
 |---|---|
-| `streamable-http` (default) | `{"type": "http", "url": "http://localhost:8642/mcp", "headers": {…}}` |
-| `sse` | `{"type": "sse", "url": "http://localhost:8642/sse", "headers": {…}}` |
+| `http` (default), `sse`, `streamable-http`, `streamable_http` | `{"type": "http", "url": "http://localhost:8642/mcp", "headers": {…}}` |
+| `stdio` | Refused; select HTTP |
 
 ### Spell the host `localhost`
 
@@ -138,7 +136,7 @@ take a `session_id`. Set `MCP_SESSION_ID_BANNER_ENABLED=false` to suppress it.
   pointing at it.
 - **Shared fate.** A crash takes the tools out for all sessions at once, which
   is why the unit restarts on any exit.
-- **No authentication by default.** Both transports are plain HTTP with no token. The
+- **No authentication by default.** HTTP is plaintext with no token by default. The
   loopback bind *is* the boundary: any local process that can reach the port can
   call every tool. On a single-user workstation that is no worse than
   filesystem access to `~/.agentihooks`. On a shared-account host it is a real
@@ -277,11 +275,11 @@ In a live session, `enforcement_list()` should return success.
 
 | Variable | Default | Description |
 |---|---|---|
-| `MCP_TRANSPORT` | `streamable-http` | `streamable-http` or `sse`. A stored `stdio` reads as the default; an unrecognised value warns and falls back to it. |
+| `MCP_TRANSPORT` | `http` | HTTP, with warned `sse`, `streamable-http` and `streamable_http` aliases. `stdio` and unknown values are refused. |
 | `MCP_HOST` | `localhost` | Bind address, and the host written into the url. Keep the two identical. Widening this off loopback removes the only access boundary. |
 | `MCP_SCHEME` | `http` | Scheme written into the `~/.claude.json` url. The daemon serves plaintext — correct for loopback, where TLS buys nothing. Set `https` only when a TLS reverse proxy fronts it. |
 | `MCP_PORT` | `8642` | Bind port. |
-| `MCP_SSE_PATH` | `/sse` | SSE event-stream path. |
+| `MCP_SSE_PATH` | unused | Legacy SSE paths are replaced by the HTTP endpoint. |
 | `MCP_STREAMABLE_HTTP_PATH` | `/mcp` | streamable-http endpoint path. |
 | `MCP_STATELESS_HTTP` | `true` | Serve without protocol sessions, so a restart costs a client nothing. `false` opens one per client. |
 | `MCP_SESSION_ID_BANNER_ENABLED` | `true` | Tell the agent its own session id at SessionStart. |

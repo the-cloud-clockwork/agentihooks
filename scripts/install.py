@@ -2682,11 +2682,11 @@ def _remove_mcp_from_user_scope(servers: dict) -> None:
         _cprint(f"  [--] Not found (already removed?)  : {', '.join(missing)}")
 
 
-VALID_MCP_TRANSPORTS = ("sse", "streamable-http")
+VALID_MCP_TRANSPORTS = ("http",)
 
 
 def _resolve_installer_mcp_transport() -> str:
-    """Transport of the agentihooks MCP server: streamable HTTP unless the operator names another.
+    """The HTTP transport of the agentihooks MCP server.
 
     Resolved from ``AGENTIHOOKS_MCP_TRANSPORT`` in the installer's environment,
     then from ``~/.agentihooks/.env`` — the same file the daemon reads at
@@ -2780,7 +2780,7 @@ def _build_mcp_config(target: str = "claude") -> dict:
         print(
             f"ERROR: unknown transport {transport!r} (from AGENTIHOOKS_MCP_TRANSPORT "
             "or ~/.agentihooks/.env MCP_TRANSPORT).\n"
-            "Valid values: sse, streamable-http.",
+            "Use MCP_TRANSPORT=http.",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -2792,12 +2792,8 @@ def _build_mcp_config(target: str = "claude") -> dict:
         print("ERROR: MCP_PORT is not an integer.", file=sys.stderr)
         sys.exit(1)
 
-    if transport == "sse":
-        path = os.environ.get("MCP_SSE_PATH", "/sse")
-        client_type = "sse"
-    else:
-        path = os.environ.get("MCP_STREAMABLE_HTTP_PATH", "/mcp")
-        client_type = "http"
+    path = os.environ.get("MCP_STREAMABLE_HTTP_PATH", "/mcp")
+    client_type = "http"
     scheme = os.environ.get("MCP_SCHEME", "http").strip().lower()
     if scheme not in ("http", "https"):
         print(f"ERROR: MCP_SCHEME must be http or https, got {scheme!r}.", file=sys.stderr)
