@@ -174,9 +174,9 @@ def test_master_mode_reports_a_missing_claude_binary(ah: Path, capsys: pytest.Ca
     assert _owner() == {"holders": {}, "epoch": 1}
 
 
-def test_master_mode_falls_back_to_claude_on_the_path(ah, monkeypatch):
+def test_master_mode_falls_back_to_claude_on_the_path(ah: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     runs = []
-    monkeypatch.setattr(claude_login.shutil, "which", lambda name: None)
+    monkeypatch.setattr(claude_login.shutil, "which", lambda name, **kwargs: None)
     assert claude_login.master(False, {}, _deps(ah, runs)) == 0
     assert runs[0][0][0] == "claude"
 
