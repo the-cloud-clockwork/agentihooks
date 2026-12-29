@@ -16,7 +16,7 @@ from scripts.hive import presence
 from scripts.hub import master_grants
 from tests.hub.test_master_grants import HIVE, RIG, T0, Rig
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("master-google-token-lookups")]
+pytestmark = pytest.mark.unit
 
 
 class Journal:
@@ -63,6 +63,7 @@ def live(rig: Rig) -> Any:
     return master
 
 
+@pytest.mark.feature("master-google-token-lookups")
 def test_a_live_lookup_and_the_post_revoke_lookup_are_logged_once_and_survive_a_new_hub(
     rig: Rig, journal: Journal
 ) -> None:
@@ -93,6 +94,7 @@ def test_a_live_lookup_and_the_post_revoke_lookup_are_logged_once_and_survive_a_
     assert rig.api.revoked == ["accessor-1"]
 
 
+@pytest.mark.feature("master-google-token-lookups")
 def test_a_raising_lookup_logs_unknown_without_leaking_its_error_or_holding_a_revoke(
     rig: Rig, journal: Journal, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -112,6 +114,7 @@ def test_a_raising_lookup_logs_unknown_without_leaking_its_error_or_holding_a_re
     assert not any(secret in told for secret in ("accessor-1", "token-in-clear", "raw-answer", "minter-secret"))
 
 
+@pytest.mark.feature("master-google-token-lookups")
 def test_a_blocked_live_lookup_never_delays_revoke_and_late_results_do_not_repeat(
     rig: Rig, journal: Journal, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -146,6 +149,7 @@ def test_a_blocked_live_lookup_never_delays_revoke_and_late_results_do_not_repea
     assert calls == ["accessor-1", "accessor-1"]
 
 
+@pytest.mark.feature("master-google-token-lookups")
 def test_a_failed_revoke_keeps_its_retry_and_only_success_starts_the_final_lookup(rig: Rig, journal: Journal) -> None:
     master = live(rig)
     rig.grants.sweep(rig.store)
@@ -162,6 +166,7 @@ def test_a_failed_revoke_keeps_its_retry_and_only_success_starts_the_final_looku
 
 
 @pytest.mark.parametrize("status", [400, 403, 500])
+@pytest.mark.feature("master-google-token-lookups")
 def test_accessor_lookup_exposes_only_state_and_uses_a_short_independent_timeout(status: int) -> None:
     calls: list[tuple[str, float]] = []
 
@@ -182,6 +187,7 @@ def test_accessor_lookup_exposes_only_state_and_uses_a_short_independent_timeout
 
 
 @pytest.mark.parametrize("answer", [{}, {"data": []}, {"data": {"accessor": "another"}}])
+@pytest.mark.feature("master-google-token-lookups")
 def test_a_malformed_lookup_is_unknown(answer: dict[str, Any]) -> None:
     bao = openbao_kv.OpenBao(
         "http://bao", "synthetic-minter", lambda *a, **k: nullcontext(io.BytesIO(json.dumps(answer).encode()))
