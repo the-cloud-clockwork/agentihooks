@@ -149,12 +149,18 @@ def test_package_layer_alone_passes_the_doctrine_gate() -> None:
 
 @pytest.mark.feature("doctrine-local-test-ban-names-its-lift")
 def test_the_gates_digest_states_the_local_test_ban_and_its_only_lift(sidecar: dict[str, Any]) -> None:
-    entry = sidecar["sections"]["dev.6.1"]
-    digest = " ".join(entry["digest"].split())
+    from scripts.profiles import doctrine
 
-    assert (entry["document"], entry["title"], entry["level"]) == ("dev", "The gates", "trigger")
+    entry = sidecar["sections"]["development.6.1"]
+    digest = " ".join(entry["digest"].split())
+    manifesto = (PACKAGE / "manifestos" / "DEVELOPMENT-MANIFESTO.md").read_text()
+    aliases = {alias: ["DEVELOPMENT-MANIFESTO"] for alias in doctrine._aliases("DEVELOPMENT-MANIFESTO", manifesto)}  # pyright: ignore[reportPrivateUsage]
+
+    assert set(entry) == {"level", "digest", "triggers"}
+    assert entry["level"] == "trigger"
     assert entry["triggers"] == {"tools": ["bash.pytest"]}
     assert "No test or mutation runs on this machine" in digest
     assert "Only AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true, set by the user, lifts the ban" in digest
     assert "a wish to save time is not that lift" in digest
     assert len(digest) <= 400
+    assert doctrine.resolve("development.6.1", {"DEVELOPMENT-MANIFESTO#6.1"}, aliases) == "DEVELOPMENT-MANIFESTO#6.1"

@@ -13,9 +13,9 @@ rules:
         - doctrine-local-test-ban-names-its-lift.test.yaml
     patterns:
       - pattern: |
-          title: The gates
-          digest: $DIGEST
-          ...
+          development.6.1:
+            digest: $DIGEST
+            ...
       - metavariable-regex:
           metavariable: $DIGEST
           regex: '(?s)^(?!.*AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true, set by the user, lifts the ban).*$'
