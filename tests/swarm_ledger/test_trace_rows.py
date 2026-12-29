@@ -12,9 +12,9 @@ from unittest.mock import MagicMock
 import pytest
 
 from scripts.gates import intent
-from scripts.swarm import cli, ledger_workspace, trace_plan
+from scripts.swarm import cli, trace_plan
 from scripts.swarm.ledger_client import LedgerClient, LedgerUnreachable
-from scripts.swarm_ledger import ledger_artifacts, storage
+from scripts.swarm_ledger import ledger_artifacts, ledger_workspace, storage
 from scripts.swarm_ledger.repository.folder import ledger_folder
 from tests.swarm.test_trace_plan import Recorder, answers
 
@@ -94,6 +94,7 @@ def test_the_trace_gives_its_verdict_cuts_and_follow_ups_while_the_whole_read_fa
         return {"verdict": "pass", "reason": state["phase_intent"]}
 
     asked = Recorder(answers(0.9, 0.1) | {"covers_0_0": answers(0.0)["piece_0"], "covers_1_0": answers(0.0)["piece_0"]})
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(LedgerClient, "state", lost)
     monkeypatch.setattr(cli, "_worker", worker)
     monkeypatch.setattr(ledger_workspace, "folder", folder)
@@ -111,7 +112,8 @@ def test_the_trace_gives_its_verdict_cuts_and_follow_ups_while_the_whole_read_fa
     [(state, _, _)] = asked.calls
     assert state["task ids"] == list(TASKS)
     assert [each["id"] for each in state["scope authorizations"]] == ["c1"]
-    texts = [row["text"] for row in LedgerClient().listed(SLUG, "followups", ("text",))]
+    left: Any = storage.read_document(ledger_folder(os.environ), SLUG)
+    texts = [row["text"] for row in left["followups"]]
     assert texts == ["Cut from the plan: a dog bed", "Cut from the plan: a generator"]
 
 
