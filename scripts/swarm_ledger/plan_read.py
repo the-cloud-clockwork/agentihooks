@@ -230,7 +230,7 @@ def _unsliced(doc: dict[str, Any], task: dict[str, Any], cited: str, load: Calla
 
 
 def read(
-    doc: dict,
+    doc: dict[str, Any],
     slug: str,
     task_id: str | None,
     phase_id: str | None,
