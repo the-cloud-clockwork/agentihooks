@@ -4,6 +4,7 @@ import importlib.util
 import re
 import subprocess
 import sys
+from importlib.machinery import SourceFileLoader
 from pathlib import Path
 from types import ModuleType
 
@@ -134,3 +135,33 @@ def test_the_table_refuses_a_cycle_of_two_hives() -> None:
     lines = [(1, "hive create hive-jk92: invite: x"), (2, "hive remove hive-ab23: drain: y")]
     with pytest.raises(ValueError, match="one cycle names one hive"):
         _times().table(marks, lines)
+
+
+@pytest.fixture
+def cycle_engineer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    loader = SourceFileLoader("cycle_engineer", str(CYCLE / "claude"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    assert spec is not None
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    monkeypatch.setattr(module, "LOG", tmp_path / "engineer.log")
+    return module
+
+
+@pytest.mark.feature("hive-cycle-proof")
+def test_the_cycle_engineer_fails_when_its_handoff_command_is_refused(cycle_engineer: ModuleType) -> None:
+    with pytest.raises(subprocess.CalledProcessError) as refused:
+        cycle_engineer._run([sys.executable, "-c", "raise SystemExit(1)"])
+    assert refused.value.returncode == 1
+
+
+@pytest.mark.feature("hive-cycle-proof")
+@pytest.mark.parametrize("document", ["", "a different handoff"])
+def test_the_cycle_successor_refuses_a_missing_or_different_document(
+    cycle_engineer: ModuleType, monkeypatch: pytest.MonkeyPatch, document: str
+) -> None:
+    row = {"successor": "new", "task": "t1", "handoff": document}
+    monkeypatch.setattr(cycle_engineer, "connect", lambda: None)
+    monkeypatch.setattr(cycle_engineer.transfers, "list_transfers", lambda store, slug: [row])
+    with pytest.raises(ValueError, match="did not receive"):
+        cycle_engineer._receive("cycle", "new", "t1")

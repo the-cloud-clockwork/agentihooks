@@ -3,13 +3,13 @@ from dataclasses import replace
 import pytest
 
 from scripts.events import nats, nkey, record_names
-from scripts.events.bus import StateRefused
 from scripts.events.config import BusConfig
 from scripts.events.memory import subject_matches
 from scripts.handoff import transfers
 from scripts.hive import nats_grant
 from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
 from scripts.inbox.record_store import Answering
+from scripts.storage.errors import NotPermitted
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.hive.test_nats_grant import signer as signer
@@ -64,7 +64,7 @@ def test_a_hive_login_writes_every_transfer_index_and_its_successor_reads_the_do
             name = ".".join(record_names.token(piece) for piece in key.split(":"))
             for subject in (f"$KV.{record_names.BUCKET}.k.{name}", f"$KV.{record_names.BUCKET}.p.{name}.abc.f"):
                 assert not any(subject_matches(pattern, subject) for pattern in allowed), subject
-        with pytest.raises(StateRefused, match="permissions violation"):
+        with pytest.raises(NotPermitted, match="permissions violation"):
             predecessor.redis.set(f"{ROOT}:swarm:{SLUG}:other:transfers", "refused")
     finally:
         for bus in (*members, owner):
