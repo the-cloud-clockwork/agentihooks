@@ -2,7 +2,7 @@
   "id": "drill-work-ledger",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/drill-work-ledger",
-  "behaviour": "Read only live work snapshots follow authoritative records without Redis, fail by source name without partial output, compare every earlier work item as present, settled, reclaimed or lost and fail on lost work, duplicate starts or new dead letters without publishing work or changing any state or record. A state bucket of many keys is read through one consumer at a rate the server keeps, by a login that may not confirm what a consumer sends too, claims are read many in one request, and each step says when it starts and how long it took.",
+  "behaviour": "Read only live work snapshots follow authoritative records without Redis, fail by source name without partial output, compare every earlier work item as present, settled, reclaimed or lost and fail on lost work, duplicate starts or new dead letters without publishing work or changing any state or record. A state bucket of many keys is read through one consumer at a rate the server keeps, by a login that may not confirm what a consumer sends too, claims are read many in one request, and each step says when it starts and how long it took. Named NATS reads retry only NATS timeouts at most three times within the five minute asynchronous capture budget, print retries immediately and time state listing, transfer and decoding separately.",
   "seam": "scripts.drills.work_ledger.snapshot, compare and main",
   "tests": [
     "tests/drills/test_work_records.py::test_live_capture_reads_nats_records_without_redis",
