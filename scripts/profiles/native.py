@@ -338,6 +338,39 @@ def standing(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed | 
     return Disclosed(adapter, dirs, compiled)
 
 
+def _resolve_disclosure(dirs: Sequence[tuple[str, Path]] = ()) -> bool:
+    import yaml
+
+    from hooks import config
+    from hooks.doctrine.schema import DoctrineError
+
+    enabled = config.AGENTIHOOKS_DISCLOSURE
+    for name, root in dirs:
+        path = root / "profile.yml"
+        if not path.is_file():
+            continue
+        try:
+            metadata: object = yaml.safe_load(path.read_text())
+        except yaml.YAMLError as exc:
+            raise DoctrineError(f"profile {name}: invalid disclosure metadata: {exc}") from exc
+        if metadata is None:
+            continue
+        if not isinstance(metadata, dict):
+            raise DoctrineError(f"profile {name}: disclosure metadata must be a mapping")
+        if "disclosure" not in metadata:
+            continue
+        value: object = metadata["disclosure"]
+        if isinstance(value, bool):
+            enabled = value
+        elif isinstance(value, str) and value in ("on", "off"):
+            enabled = value == "on"
+        elif isinstance(value, dict):
+            enabled = True
+        else:
+            raise DoctrineError(f"profile {name}: disclosure must be on or off")
+    return enabled
+
+
 def installer(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed | Returned:
     """``standing`` for the init command: it ends the command where the chain cannot be installed."""
     try:
