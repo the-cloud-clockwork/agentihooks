@@ -11,6 +11,7 @@ from scripts import master_claude_login as login
 from scripts.claude_config import ROUTE_FOLDER, claude_home, claude_json, outside_login
 from scripts.profiles import binding
 from scripts.routing import launch_override, native_login, reservation, slot_links
+from scripts.swarm import seat_classes
 
 ROUTE = "claude-ai"
 STORE = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
@@ -118,8 +119,8 @@ def prepare(environ: Mapping[str, str], cwd: Path, slot: int | None = None) -> t
     raise login.LoginRefused(NONE.format(reasons="; ".join(reasons)))
 
 
-def _front(environ: Mapping[str, str], cwd: Path) -> tuple[dict[str, str], str, int]:
-    target, found = login.prepare(environ, cwd)
+def _front(environ: Mapping[str, str], cwd: Path, first: int = 0) -> tuple[dict[str, str], str, int]:
+    target, found = login.prepare(environ, cwd, first=first)
     child = session(environ, target, found)
     try:
         native_login.check(child, found)
@@ -129,7 +130,7 @@ def _front(environ: Mapping[str, str], cwd: Path) -> tuple[dict[str, str], str, 
         login.note(target.parent, target, "refused", master_login_history.CHECK)
         expired = str(exc) == native_login.EXPIRED
         kept = (target, found) if expired and login.healed(target, environ, found) else None
-        moved = kept or (login.move(environ, cwd, target) if expired else None)
+        moved = kept or (login.move(environ, cwd, target, first) if expired else None)
         if moved is None:
             login.release(target, environ)
             raise login.LoginRefused(str(exc)) from exc
@@ -146,11 +147,12 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
     from scripts.routing.model_route import settled
 
     chosen, args = _slot([arg for arg in args if arg != front_door_route.FORCED])
+    held, args = front_door_route.class_login(args)
     try:
         title = next((args[index + 1] for index, flag in enumerate(args[:-1]) if flag == "--name"), "")
-        front = front_door_route.check(environ.get("AGENTIHOOKS_PROFILE", ""), title, [])
+        front = front_door_route.check(environ.get("AGENTIHOOKS_PROFILE", ""), title, [], login=held)
         if front and environ.get("AGENTIHOOKS_AGENT_NAME"):
-            child, found, number = _front(environ, Path.cwd())
+            child, found, number = _front(environ, Path.cwd(), seat_classes.slot(held))
         elif chosen is None:
             child, found, number = prepare(environ, Path.cwd())
         else:

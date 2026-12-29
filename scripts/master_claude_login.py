@@ -211,7 +211,13 @@ def logins() -> dict[int, str]:
 
 
 def free(name: str) -> list[str]:
-    return [found for number, found in logins().items() if found and set(holders(root(number))) <= {name}]
+    """The logins no other master or slave holds; a swarm agent of another lane on a slot keeps no master off it."""
+    from scripts.swarm.naming import MASTER_KINDS, lane_of
+
+    def held(number: int) -> set[str]:
+        return {owner for owner in holders(root(number)) if lane_of(owner) in ("", *MASTER_KINDS)}
+
+    return [found for number, found in logins().items() if found and held(number) <= {name}]
 
 
 def empty() -> int:
@@ -1178,7 +1184,7 @@ def settle(
 
 
 def _take(
-    name: str, bao: openbao_kv.OpenBao | None, skip: frozenset[int] = frozenset()
+    name: str, bao: openbao_kv.OpenBao | None, skip: frozenset[int] = frozenset(), first: int = 0
 ) -> tuple[int, int, dict[str, str]]:
     from scripts import master_logins
     from scripts.routing import reservation
@@ -1195,7 +1201,8 @@ def _take(
         raise LoginRefused(NO_LOGIN)
     named = {number: login_account(number, copy) for number, copy in offered.items()}
     now, held = time.time(), list[str]()
-    for number in in_order(named, now):
+    start = {"slot": first, "account": named[first]} if first in named else None
+    for number in in_order(named, now, start):
         found = named[number]
         week_left = master_logins.left(found, now)
         if reservation.primary_reserved(found, week_left, os.environ):
@@ -1239,7 +1246,11 @@ def _unmark(target: Path, name: str) -> None:
         _write(folder / OWNER, {**rest, **({LINKED: apart} if apart else {})})
 
 
-def prepare(environ: Mapping[str, str], cwd: Path, skip: frozenset[int] = frozenset()) -> tuple[Path, str]:
+def prepare(
+    environ: Mapping[str, str], cwd: Path, skip: frozenset[int] = frozenset(), first: int = 0
+) -> tuple[Path, str]:
+    """Claim a stored login for the agent of ``environ``, trying slot ``first`` before the current one when it is
+    given."""
     source = outside_login(environ)
     rendered = claude_home(source)
     refused = refusal(rendered, cwd)
@@ -1247,7 +1258,7 @@ def prepare(environ: Mapping[str, str], cwd: Path, skip: frozenset[int] = frozen
         raise LoginRefused(refused)
     bao = openbao_kv.from_env(environ)
     name = environ["AGENTIHOOKS_AGENT_NAME"]
-    number, epoch, copy = _take(name, bao, skip)
+    number, epoch, copy = _take(name, bao, skip, first)
     with _locked(root(number)) as folder:
         target = home(number)
         inside, joined = _inside(folder, name), any(owner != name for owner in holders(folder))
@@ -1318,14 +1329,14 @@ def _number(target: Path) -> int:
     return next(number for number in numbers() if home(number) == target)
 
 
-def move(environ: Mapping[str, str], cwd: Path, refused: Path) -> tuple[Path, str] | None:
+def move(environ: Mapping[str, str], cwd: Path, refused: Path, first: int = 0) -> tuple[Path, str] | None:
     """Claim the next stored slot whose login passes its check and release the refused one; None keeps the refused
     slot. Each slot that fails is marked so later launches try it last until its login changes."""
     skip = {_number(refused)}
     mark_failed(_number(refused))
     for _ in numbers():
         try:
-            target, found = prepare(environ, cwd, frozenset(skip))
+            target, found = prepare(environ, cwd, frozenset(skip), first)
         except LoginRefused:
             return None
         if checked(target, environ, found):

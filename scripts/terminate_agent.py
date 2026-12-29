@@ -53,15 +53,17 @@ def _registry() -> dict[str, dict]:
 
 
 def _name(process: Process, proc: Path, table: dict[int, Process]) -> str:
+    from scripts.swarm import seat_classes
     from scripts.swarm.naming import plain
-    from scripts.swarm_v2.masters import is_title
+    from scripts.swarm_v2 import masters
 
     named = _argument(process.argv, "--name")
     parent = table.get(process.ppid)
     if parent and _target(parent) and not named:
         return ""
     identity = agent_environ(process.pid, ("AGENTIHOOKS_AGENT_NAME",), proc)[0]
-    return identity if not named or named == plain(identity) or (identity and is_title(named)) else named
+    titled = masters.is_title(named) or seat_classes.is_title(named)
+    return identity if not named or named == plain(identity) or (identity and titled) else named
 
 
 def _main_thread(target: str, session_id: str, info: dict, records: dict[str, dict]) -> tuple[str, str]:

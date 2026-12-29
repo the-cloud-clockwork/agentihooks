@@ -123,6 +123,7 @@ from scripts.swarm import (
     restore_parts,
     review_rounds,
     run_window,
+    seat_classes,
     seat_crons,
     seat_heads,
     snapshot,
@@ -1324,7 +1325,7 @@ def control_readings(store: RedisStore, args: argparse.Namespace) -> dict[str, A
     config = store.config(args.slug)
     if args.command == "set":
         keys = (pair.partition("=")[0] for pair in args.pairs)
-        return {
+        return seat_classes.readings(config, args.pairs) | {
             key: setting(config, key)
             for key in keys
             if key in (*SETTABLE, *LANE_KEYS, *EFFORT_KEYS, *CONFIG_KEYS, *GATE_KEYS, *run_window.KEYS, *OTHER_KEYS)
@@ -1442,6 +1443,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
     checks, pairs = _split_master_pairs(pairs, ledger_layers.ACTIVE, ledger_layers.active_of)
     hives, pairs = masters.hive_pairs(args.slug, pairs)
     masters.MasterSeats(store.redis).check_hives(args.slug, counts, hives)
+    pairs = seat_classes.taken(store, args, pairs, changes, _master_or_operator)
     for pair in pairs:
         key, _, value = pair.partition("=")
         if key in LANE_KEYS:
@@ -1479,7 +1481,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
             continue
         if key not in SETTABLE or not (value.isascii() and value.isdigit()):
             raise SwarmError(
-                f"set takes {', '.join(SETTABLE)}=<whole number>, {lane_settings.FORM}, masters=N, master-per=N|hive|off, "
+                f"set takes {', '.join(SETTABLE)}=<whole number>, {lane_settings.FORM}, {seat_classes.FORM}, masters=N, master-per=N|hive|off, "
                 f"{masters.HIVE_KEY}<hive id>=<master seat>, autonomy={'|'.join(AUTONOMY)}, "
                 f"effort-min=E, effort-max=E, claude-model=M, codex-model=M, scaling=auto|manual|quota, load-high=N, load-low=N, memory-per-agent=MB, swap-full-share=N, swap-floor=MB, codex-inbox-transport=legacy|app_server "
                 f"or {', '.join(LANE_KEYS)}=<value>, engine=events, tick-mode=sequential|parallel"
@@ -1510,7 +1512,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
                 "effort_max": config.effort_max,
                 "claude_model": config.claude_model,
                 "codex_model": config.codex_model,
-                "lanes": config.lanes,
+                **{key: getattr(config, key) for key in ("lanes", "classes")},
                 "overlays": config.overlays,
                 "scaling": config.scaling,
                 "load_high": config.load_high,

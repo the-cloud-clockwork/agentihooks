@@ -509,6 +509,8 @@ master and the slave of the front door may do both, [nobody else](../pillars/swa
 agentihooks swarm my-swarm set lane-weights=60,20,20                    # shares of lanes 1, 2 and 3
 agentihooks swarm my-swarm set "lane-2-intent=Repair the CI runners"    # what the lane is for
 agentihooks swarm my-swarm set lane-2-intent=                           # clear it
+agentihooks swarm my-swarm set class.expert.login=slot:3 class.expert.remote=on   # experts on a claude ai login
+agentihooks swarm my-swarm classes                                      # what is set and what runs, per class
 agentihooks api --slug my-swarm --as master@my-swarm phase set p-runners swarm_lane=2
 agentihooks api --slug my-swarm --as master@my-swarm task set t42 swarm_lane=2
 agentihooks api --slug my-swarm --as master@my-swarm phase add p-docs "Docs" --swarm-lane 3
