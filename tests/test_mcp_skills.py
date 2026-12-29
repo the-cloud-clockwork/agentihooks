@@ -93,6 +93,68 @@ async def test_sync_skills_materializes_dev_cycle(home: Path, bundle: Path, tmp_
 
 
 @pytest.mark.feature("mcp-skills-contract")
+async def test_front_door_uses_merged_names_and_roles_without_reloading(
+    bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.mcp.providers import skills
+
+    package = tmp_path / "package"
+    package.mkdir()
+    (package / "doctrine.yaml").write_text(
+        "version: 1\nskills:\n  front_door:\n    - name: dev-cycle\n      roles: [engineer]\n    - name: handoff\n"
+    )
+    declaration = bundle / "doctrine.yaml"
+    declaration.write_text(
+        "version: 1\nskills:\n  front_door:\n    - name: dev-cycle\n      roles: [qa, planner]\n    - name: worktree\n"
+    )
+    monkeypatch.setattr(skills, "PACKAGE_FEATURES_DIR", package)
+    server: FastMCP[Any] = FastMCP("skills")
+    server.add_provider(skills.skills_provider([bundle]))
+    declaration.write_text("version: 1\nskills:\n  front_door: [late]\n")
+    async with Client(server) as client:
+        listed = {str(row.uri): row for row in await client.list_resources()}
+        resource = listed["skill://_front_door"]
+        body = await client.read_resource("skill://_front_door")
+    assert resource.mimeType == "application/json"
+    assert "skill" in tags(resource)
+    assert json.loads(cast(mt.TextResourceContents, body[0]).text) == {
+        "skills": [
+            {"name": "dev-cycle", "roles": ["engineer", "qa", "planner"]},
+            {"name": "handoff", "roles": []},
+            {"name": "worktree", "roles": []},
+        ]
+    }
+
+
+@pytest.mark.feature("mcp-skills-contract")
+async def test_front_door_resource_uses_only_the_callers_layers(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.doctrine.layers import Layer
+    from scripts.profiles import doctrine_check
+
+    other = write_home(tmp_path / "other", {"skill/handoff": skill("handoff")})
+    for root, name in ((home, "dev-cycle"), (other, "handoff")):
+        (root / "doctrine.yaml").write_text(
+            f"version: 1\nskills:\n  front_door:\n    - name: {name}\n      roles: [engineer]\n"
+        )
+    monkeypatch.setattr(doctrine_check, "home_layers", lambda root: [Layer(root.name, root)])
+    server = build_server(["disclosure"])
+    for root, name in ((home, "dev-cycle"), (other, "handoff"), (home, "dev-cycle")):
+        async with caller(server, root) as client:
+            listed = {str(row.uri): row for row in await client.list_resources()}
+            assert "skill" in tags(listed["skill://_front_door"])
+            result = await client.read_resource("skill://_front_door")
+            assert json.loads(cast(mt.TextResourceContents, result[0]).text) == {
+                "skills": [{"name": name, "roles": ["engineer"]}]
+            }
+    async with caller(server, None) as client:
+        assert await client.list_resources() == []
+        with pytest.raises(Exception, match="[Uu]nknown|[Nn]ot found"):
+            await client.read_resource("skill://_front_door")
+
+
+@pytest.mark.feature("mcp-skills-contract")
 async def test_layer_provider_uses_bundle_then_package_and_does_not_reload(
     bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
