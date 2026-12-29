@@ -191,7 +191,8 @@ def test_a_busy_managed_retirement_waits_while_other_agents_retire(
     bindings.redis.hset(publishing, mapping={busy.seat: busy.execution_id, ready.seat: ready.execution_id})
     monkeypatch.setattr(runtime, "connect", lambda: bindings.store)
     monkeypatch.setattr("scripts.herdr_panes.load", lambda environ: [])
-    runner = runtime.HerdrRuntime(herdr=Mock(return_value={"panes": []}), end=Mock(return_value=reaper.Outcome((123,))))
+    runner = runtime.HerdrRuntime(herdr=Mock(return_value={"panes": []}))
+    runner.end = Mock(return_value=reaper.Outcome((123,)))
     with monkeypatch.context() as patched:
         attempts = contend_claim(bindings, patched, busy)
         assert runner.retire(agents[0]) is False
