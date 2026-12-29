@@ -28,8 +28,8 @@ from hooks.mcp._library import OWN_HOME
 from hooks.mcp._session import header
 from scripts import local_secret
 from scripts.claude_config import claude_home, claude_json
-from scripts.instruction_register import operator_rules
 from scripts.doctrine.compile import Compiled
+from scripts.instruction_register import operator_rules
 from scripts.profiles import (
     binding,
     brain_server,
