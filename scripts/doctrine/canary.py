@@ -22,6 +22,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 import uuid
@@ -58,7 +59,7 @@ OWN = re.compile(
 )
 KEPT = re.compile(r"^(PATH|LANG|TERM|TZ|USER|LOGNAME|SHELL)$|^(AH_|CLAUDE_|CODEX_|ANTHROPIC_|OPENAI_|LC_|SSL_)")
 PROFILES = (".bash_profile", ".bashrc", ".profile", ".zshenv")
-UNREAD = Path("/tmp")
+UNREAD = Path(tempfile.gettempdir())
 LINKS = ("projects", "sessions", "todos")
 CODEX_FILES = ("history.jsonl", "session_index.jsonl")
 STATES = ("passed", "failed", "no session", "not rendered")
