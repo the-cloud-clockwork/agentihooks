@@ -54,7 +54,9 @@ def test_the_check_passes_on_this_package() -> None:
 
 @pytest.mark.feature("compiled-home-switch")
 def test_each_switch_gives_only_its_own_kind_of_home(homes: dict[bool, Path]) -> None:
-    assert [compiled_home.compiled(homes[on]) for on in (True, False)] == [True, False]
+    start = (homes[True] / "claude" / "CLAUDE.md").read_text()
+    rules = sorted(path.name for path in (homes[True] / "claude" / "rules").iterdir())
+    assert [compiled_home.compiled(homes[on]) for on in (True, False)] == [True, False], (start, rules)
     assert [compiled_home.inline(homes[on]) for on in (True, False)] == [False, True]
 
 
