@@ -5,6 +5,8 @@
   "behaviour": "Direct connector blocks fit their kind budget after brain and share byte and character limits; channel blocks reconcile to subscribed inboxes without hook broadcast injection; prompt blocks reach UserPromptSubmit.",
   "seam": "the hook dispatch of hooks.hook_manager and hooks.connectors.lifecycle",
   "tests": [
+    "tests/connectors/test_channel_check.py::test_channel_check_passes_and_refuses_removed_reconciliation",
+    "tests/connectors/test_channel_check.py::test_channel_check_refuses_an_unchanged_block_sent_again",
     "tests/connectors/test_host.py::test_direct_blocks_reach_the_session_and_a_severe_one_goes_with_the_alerts",
     "tests/connectors/test_host.py::test_the_blocks_of_one_event_share_the_size_its_profile_allows",
     "tests/connectors/test_host.py::test_a_connector_that_fails_or_answers_badly_loses_only_its_own_text",
