@@ -160,9 +160,11 @@ async def test_a_proxy_sends_no_header_of_the_caller() -> None:
 
 
 @pytest.mark.feature("connector-project-rules")
+@pytest.mark.parametrize(("named", "switch"), [({"project-rules": {}}, ""), (None, "project-rules")])
 async def test_the_project_rules_resource_lists_the_rule_files_of_the_callers_repository(
-    home: Homes, tmp_path: Path
+    named: dict[str, dict[str, int]] | None, switch: str, home: Homes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_CONNECTORS", switch)
     repo = tmp_path / "repo"
     (repo / ".claude" / "rules").mkdir(parents=True)
     for name in ("b.md", "a.md", "README.md"):
@@ -170,16 +172,17 @@ async def test_the_project_rules_resource_lists_the_rule_files_of_the_callers_re
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     uri, sent = "project://project_rules/rules", {_session.header("PWD"): str(repo)}
     server = _server()
-    async with caller(server, home({"project-rules": {}}), sent=sent) as client:
+    async with caller(server, home(named), sent=sent) as client:
         assert uri in (await _seen(client))["resources"]
         (content,) = await client.read_resource(uri)
         assert json.loads(getattr(content, "text", "")) == {
             "root": str(repo),
             "rules": [".claude/rules/a.md", ".claude/rules/b.md"],
         }
-    async with caller(server, home({"project-rules": {}})) as client:
+    async with caller(server, home(named)) as client:
         with pytest.raises(Exception, match="which folder the caller works in"):
             await client.read_resource(uri)
+    monkeypatch.setenv("AGENTIHOOKS_CONNECTORS", "")
     async with caller(server, home({"fake": {}}), sent=sent) as client:
         assert uri not in (await _seen(client))["resources"]
         with pytest.raises(Exception, match="(?i)not found|unknown"):
