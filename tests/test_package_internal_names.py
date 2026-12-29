@@ -41,7 +41,7 @@ def internal_names(root: Path) -> dict[str, list[str]]:
     passes; the package manifestos may name manifestos and cite their sections."""
     found = {}
     for path in sorted(p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
-        cited = path.relative_to(root).parts[0] == "manifestos"
+        cited = path.relative_to(root).parts[0] == "manifestos" or path.name == "doctrine.yaml"
         text = path.read_text(errors="replace")
         for number, line in enumerate(text.splitlines(), 1):
             if LEAKS.search(CITATIONS.sub(" ", line) if cited else line):
@@ -122,6 +122,17 @@ def test_a_package_manifesto_may_cite_sections_but_names_nothing_internal(tmp_pa
 
     assert found["manifestos/planted.md"] == ["5: Written for anton."]
     assert found["skills/cited.md"] == ["3: See the CI Manifesto."]
+
+
+def test_package_doctrine_may_name_public_documents_but_refuses_private_names(tmp_path: Path) -> None:
+    sidecar = tmp_path / "doctrine.yaml"
+    sidecar.write_text(
+        "documents:\n  fastmcp:\n    path: manifestos/FASTMCP-MANIFESTO.md\n    title: FastMCP Manifesto\n"
+    )
+    assert internal_names(tmp_path) == {}
+
+    sidecar.write_text(sidecar.read_text() + "note: the anton cluster\n")
+    assert internal_names(tmp_path) == {"doctrine.yaml": ["5: note: the anton cluster"]}
 
 
 @pytest.mark.parametrize(

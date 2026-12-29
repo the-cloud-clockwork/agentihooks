@@ -43,7 +43,13 @@ def homes(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, Path]:
 
 @pytest.mark.feature("compiled-home-switch")
 def test_the_check_passes_on_this_package() -> None:
-    assert fresh_proof.CHECKS["compiled-home-switch"]() is True
+    import subprocess
+
+    try:
+        result = fresh_proof.CHECKS["compiled-home-switch"]()
+    except subprocess.CalledProcessError as exc:
+        pytest.fail(f"{exc}\n{exc.stdout}\n{exc.stderr}")
+    assert result is True
 
 
 @pytest.mark.feature("compiled-home-switch")
