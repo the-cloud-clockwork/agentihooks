@@ -286,26 +286,67 @@ class Admission:
             print(f"hub: {failed}: {type(exc).__name__}: {exc}", file=sys.stderr)
         self._record_expert_room(self._expert_rooms_kept)
 
-    def _expert_rooms_kept(self) -> dict[str, bool]:
-        from scripts.hive import placement
+    def _expert_waiting(self) -> dict[str, list[tuple[str, str]]]:
+        from scripts.hive import placement, registry
         from scripts.hive.launch import loaded_hives
-        from scripts.swarm import expert_launch, expert_lineage
+        from scripts.routing.slots import account_key
+        from scripts.swarm import capacity, expert_launch, expert_lineage, seat_classes
 
+        slugs = cast(list[str], self.store.slugs())
         waiting = [
-            lineage
-            for slug in cast(list[str], self.store.slugs())
-            if expert_lineage.running(self.store, slug)
+            (slug, lineage)
+            for slug in slugs
             for lineage in expert_lineage.waiting(self.store, slug, self.store.execution_registry.agents(slug))
         ]
-        return (
-            {
-                hive["id"]: placement.hosts(expert_launch.LANE, hive)
-                and bool(expert_lineage.on_hive(self.store, waiting, hive["id"]))
-                for hive in loaded_hives(self.store)
-            }
-            if waiting
-            else {}
-        )
+        if not waiting:
+            return {}
+        rows = [
+            row for row in self._accounts(slugs) if row.harness == expert_launch.HARNESS and capacity.free_seats(row)
+        ]
+        hives, now = loaded_hives(self.store), self.clock()
+        selected: dict[str, list[tuple[str, str]]] = {}
+        for slug, lineage in waiting:
+            config = self.store.config(slug)
+            task = {**expert_lineage.placement_task(lineage), "requires_harness": expert_launch.HARNESS}
+            eligible = [
+                row for row in rows if offer_quota.available(config, expert_launch.LANE, task, [row], dict(os.environ))
+            ]
+            if not eligible or expert_launch.waits(
+                expert_lineage.launch_failures(self.store, slug).get(lineage.id, {}), now
+            ):
+                continue
+            accounts = {account_key(row.name) for row in eligible}
+            candidates = []
+            for hive in hives:
+                if not placement.hosts(expert_launch.LANE, hive) or not seat_classes.takes(
+                    config, expert_launch.LANE, hive
+                ):
+                    continue
+                if not expert_lineage.on_hive(self.store, [lineage], hive["id"]):
+                    continue
+                slots = hive.get("slots")
+                matching = [
+                    slot
+                    for slot in slots or ()
+                    if slot["harness"] == expert_launch.HARNESS and account_key(slot["account"]) in accounts
+                ]
+                if slots and not matching:
+                    continue
+                if admission_seats.available(matching if slots else None, (expert_launch.HARNESS,), now, self.seats):
+                    candidates.append(hive)
+            if candidates:
+                chosen = min(
+                    candidates,
+                    key=lambda hive: (not (hive.get(registry.EXPERT_ROOM) or {}).get("count", 0), hive["id"]),
+                )
+                selected.setdefault(chosen["id"], []).append((slug, lineage.id))
+        return selected
+
+    def _expert_rooms_kept(self) -> dict[str, bool]:
+        from scripts.hive import registry
+
+        waiting = self._expert_waiting()
+        return {hive["id"]: bool(waiting.get(hive["id"])) for hive in registry.hives(self.store.redis)}
 
     def _record_expert_room(self, read: Callable[[], dict[str, bool]]) -> None:
         """Records on each hive read names whether its last measured room is kept for a waiting expert, so its spokes
@@ -373,7 +414,7 @@ class Admission:
             if full := full or swarm.busy():
                 refused(slug, request, full)
                 if full.startswith(ROOM_FOR):
-                    self._record_expert_room(lambda: {request["hive"]: True})
+                    self._record_expert_room(self._expert_rooms_kept)
                 return {hive_admission.HELD: full}
             timer.mark("full")
             view.rows[request["task"]] = {**row, **view.lane_line(request["task"])}
@@ -717,7 +758,7 @@ class Admission:
         takes, against its registry max agents, then the room it keeps for expert lineages; empty below the cap or
         when none is set and no room is kept."""
         from scripts.hive import headroom, placement, registry, reports
-        from scripts.swarm import expert_launch, expert_lineage
+        from scripts.swarm import expert_launch
         from scripts.swarm import lease as swarm_lease
 
         record: Any = registry.show(self.store.redis, hive) or {}  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType, reportUnknownArgumentType]
@@ -729,20 +770,12 @@ class Admission:
             return ""
         listed = agent_lists.everywhere(slugs, self.store.execution_registry.agents)
         live = agent_lists.unlisted(cast(Any, self.store).redis, hive, listed, cap or 0)
-        waiting: list[tuple[str, str]] = []
-        for slug, agents in listed.rows.items():
+        for agents in listed.rows.values():
             live += sum(
                 1
                 for agent in agents
                 if agent.hive in hosts and agent.lane not in (MASTER, SLAVE) and agent.state not in TERMINAL_STATES
             )
-            if experts:
-                waiting += [
-                    (slug, lineage.id)
-                    for lineage in expert_lineage.on_hive(
-                        self.store, expert_lineage.waiting(self.store, slug, agents), hive
-                    )
-                ]
         if hive == readiness.ROOT:
             reading = headroom.read(self.store.redis, hive, swarm_lease.now_ms(self.store))
             live = max(live, reports.sessions_on(self.store, hive, reading))
@@ -750,6 +783,7 @@ class Admission:
         if cap is not None and live + reserved >= cap:
             return f"{live} of {cap} agents on the hive{kept}"
         free = None if cap is None else cap - live - reserved
+        waiting = self._expert_waiting().get(hive, []) if experts else []
         return self._expert_hold(hive, waiting, free, f"{live} of {cap} agents on the hive{kept}")
 
     def _expert_hold(self, hive: str, waiting: list[tuple[str, str]], free: int | None, capped: str) -> str:
