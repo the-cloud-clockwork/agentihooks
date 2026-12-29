@@ -54,6 +54,10 @@ ended or another container holds the port. A session start waits at most four se
 running, so the session may open before its tools answer. A server past the limit that misses a health look gets two
 more seconds to answer; only one that stays silent is replaced.
 
+Measured on 29 December 2026 on a CI runner with three processors, first start of a fresh install, three starts at
+each level: 2.4 to 2.6 seconds with nothing beside the tests, 5.1 to 7.1 with four busy processes and 12.2 to 26.8
+with twelve. The limit is about twice the slowest.
+
 **A pull under a running server restarts it at the next tool call.** Before each
 tool call the server looks whether a project module it loaded was written since
 it started. If one was, the call does not run: it answers one line that says the
