@@ -317,7 +317,7 @@ def _ran_jobs(repo: str, run: dict[str, Any], read: Callable[[str], Any]) -> lis
             {
                 "name": job["name"],
                 "conclusion": job["conclusion"],
-                "steps": [step for step in job.get("steps") or [] if step["conclusion"] == "success"],
+                "steps": [step for step in job.get("steps", []) if step["conclusion"] == "success"],
             }
             for job in _pages(f"repos/{repo}/actions/runs/{run['id']}/jobs", "jobs", read)
             if job["conclusion"] != "skipped"

@@ -326,8 +326,8 @@ class Tree:
     def _ends(self, workflow: str, before: str, below: tuple[str, ...] = ()) -> Iterator[str]:
         """The names a run gives the last jobs of a workflow, those no other job of it waits for."""
         jobs = self._workflows[workflow].get("jobs", {})
-        needs = [job.get("needs") or [] for job in jobs.values()]
-        needed = {name for wanted in needs for name in ([wanted] if isinstance(wanted, str) else wanted)}
+        waits: list[Any] = [job.get("needs", []) for job in jobs.values()]
+        needed: set[str] = {name for on in waits for name in ([on] if isinstance(on, str) else on)}
         for key, job in jobs.items():
             if key not in needed:
                 yield from self._shown(key, job, before, (workflow, *below))
@@ -359,7 +359,9 @@ class Tree:
 
     def changed(self, path: str, old: dict[Any, Any], new: dict[Any, Any]) -> Placed | Held:
         """What shows each job a commit changed in a workflow, and the workflow itself when more than jobs changed."""
-        jobs, was, now = self._workflows[path].get("jobs") or {}, old.get("jobs") or {}, new.get("jobs") or {}
+        jobs: dict[str, Any] = self._workflows[path].get("jobs") or {}
+        was: dict[str, Any] = old.get("jobs") or {}
+        now: dict[str, Any] = new.get("jobs") or {}
         if not now:
             return Held(path, UNSHOWN)
         keys = [key for key, job in now.items() if was.get(key) != job and key in jobs]
@@ -372,26 +374,36 @@ class Tree:
             )
         return placed if all(placed.values()) else Held(path, UNSHOWN)
 
-    def used(self, action: str) -> Placed | Held:
-        """The steps and jobs that use an action, straight or through another action that always does."""
+    def _always_used(self, action: str) -> set[str]:
+        """The action and every action whose steps use it, straight or through one another, under no condition."""
         users, waiting = {action}, [action]
         while waiting:
             path = waiting.pop()
             for where, text in self.texts.items():
-                steps = _load(text).get("runs", {}).get("steps", []) if is_action(where) and where not in users else []
-                if any(
-                    self._starts(path, where, step) and str(step.get("if", "")).strip("${} ") in RUNS_ALWAYS
-                    for step in steps
-                ):
+                if where in users or not is_action(where):
+                    continue
+                steps: list[dict[str, Any]] = _load(text).get("runs", {}).get("steps", [])
+                taken = [step for step in steps if self._starts(path, where, step)]
+                if any(str(step.get("if", "")).strip("${} ") in RUNS_ALWAYS for step in taken):
                     users.add(where)
                     waiting.append(where)
-        found = {step for path in users for workflow in self._workflows for step in self._steps(path, workflow, True)}
-        for path in users:
-            asked = f'"{PurePosixPath(path).parent.relative_to(JOBS)}"' if path.startswith(JOBS) else ""
-            for workflow, body in self._workflows.items():
-                for key, job in body.get("jobs", {}).items():
-                    if asked and asked in str((job.get("with") or {}).get("command", "")):
-                        found |= self._job(workflow, key)
+        return users
+
+    def _callers(self, action: str) -> Iterator[Step]:
+        """What shows the jobs that hand the folder of a job action to the workflow they call."""
+        asked = f'"{PurePosixPath(action).parent.relative_to(JOBS)}"'
+        for workflow, body in self._workflows.items():
+            for key, job in body.get("jobs", {}).items():
+                if asked in str(job.get("with", {}).get("command", "")):
+                    yield from self._job(workflow, key)
+
+    def used(self, action: str) -> Placed | Held:
+        """The steps and jobs that use an action, straight or through another action."""
+        found: set[Step] = set()
+        for path in self._always_used(action):
+            found.update(step for workflow in self._workflows for step in self._steps(path, workflow, True))
+            if path.startswith(JOBS):
+                found.update(self._callers(path))
         return {action: frozenset(found)} if found else Held(action, UNSHOWN)
 
     def _steps(self, target: str, workflow: str, own: bool = False) -> Iterator[Step]:
