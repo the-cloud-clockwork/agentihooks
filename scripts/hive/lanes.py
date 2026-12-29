@@ -34,7 +34,7 @@ from scripts.hive import (
 )
 from scripts.hive.spoke import Committed, SlotsLeft, Spoke, SpokeConfig
 from scripts.scheduler.process_timer import wait as scheduled_wait
-from scripts.swarm import agent_lists, expert_launch, expert_lineage, readable_swarms, readiness
+from scripts.swarm import agent_lists, expert_launch, expert_lineage, readable_swarms, readiness, seat_classes
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.probe import ROOT
 from scripts.swarm.store import MASTER, SLAVE
@@ -252,7 +252,9 @@ class HiveCount:
     def _experts(self) -> list[tuple[str, str]]:
         """The running expert lineages of every swarm without a live expert, none on a hive that takes no expert."""
         if self._waiting is None:
-            slugs = self.slugs() if placement.hosts(expert_launch.LANE, self._recorded()) else ()
+            record = {"id": self.hive, **self._recorded()}
+            slugs = self.slugs() if placement.hosts(expert_launch.LANE, record) else ()
+            slugs = [slug for slug in slugs if seat_classes.takes(self.store.config(slug), expert_launch.LANE, record)]
             self._waiting = [
                 (slug, lineage.id)
                 for slug, agents in agent_lists.everywhere(slugs, self.agents).rows.items()
