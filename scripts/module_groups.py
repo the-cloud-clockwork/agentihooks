@@ -19,10 +19,10 @@ ABSENT = "tests/DOCS_ABSENT_NAMES.json"
 REMEDY = f"correct the page, or list a sample name or a name of another repository in {ABSENT}"
 HISTORY = ("CHANGELOG.md", "Swarm-v2.md")
 PAST = "docs/research/"
-NAMED_FILE = re.compile(r"(?<![\w./~<>{}$*+-])(?:\.\.?/)*((?:\.?[\w-][\w.+-]*/)*[\w-][\w.+-]*\.py)(?![\w/*+-])")
+NAMED_FILE = re.compile(r"(?<![\w./~<>{}$*+-])(?:\.\.?/)*+((?:\.?[\w-][\w.+-]*+/)*+[\w-][\w.+-]*\.py)(?![\w/*+-])")
 NAMED_MODULE = re.compile(r"(?<![\w./@-])(?:hooks|scripts|tests)(?:\.[A-Za-z_]\w*)+(?![\w/-])")
 SUFFIXES = (".json", ".log", ".md", ".py", ".sh", ".toml", ".txt", ".yaml", ".yml")
-DELETED = re.compile(r"^## Deleted.*?(?=^## |\Z)", re.MULTILINE | re.DOTALL)
+DELETED = re.compile(r"^## Deleted.*?(?=(?:^## |\Z))", re.MULTILINE | re.DOTALL)
 FOLDERS = ("swarm", "swarm_v2", "swarm_ledger", "hive", "hub", "events", "inbox", "gates", "tick")
 MARKS = {"works", "fails", "unknown"}
 MEMBERS = re.compile(r"- `(?P<folder>scripts/[\w/]+)`: (?P<names>`\w+`(?:, `\w+`)*)")
