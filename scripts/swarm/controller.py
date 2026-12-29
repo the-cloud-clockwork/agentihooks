@@ -30,6 +30,7 @@ from scripts.swarm import (
     redis_grace,
     replica,
     restore_parts,
+    seat_classes,
     tenure,
     tick_stop,
     timing,
@@ -235,6 +236,8 @@ class FencedRuntime:
         machine = hive_id()
         local = registry.show(self.store.redis, machine)
         if (local is not None and not hosts(waited.role, local, (lane,))) or not equipped(task, local):
+            return waited.reason
+        if not seat_classes.takes(self.store.config(self.slug), lane, local or {"id": machine}):
             return waited.reason
         found, held, local_max = self._workstation_room(machine, task, lane)
         refused = f": {found.reason}: {found.detail}"

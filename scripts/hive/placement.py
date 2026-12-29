@@ -34,6 +34,7 @@ NO_MASTER_LOGIN = (
 )
 SLAVE_LOGIN_WAIT = "a slave waits for the claude ai login of its master"
 LOGIN_ONLY = "login_only"
+CLASS_LOGINS = "class_logins"
 NEEDS_WORKSTATION = "the task needs the workstation, so no remote hive takes it"
 NEEDS_CAPABILITY = "the task needs a hive with {needs}, and no hive declares it"
 NEEDS_TOGETHER = "the task needs a hive with {needs}, and no single hive declares all of them"
@@ -256,6 +257,32 @@ def hosts_login(hive: dict[str, Any]) -> bool:
     return hive.get("draining") != YES and bool(master_accounts(hive, "claude") or native)
 
 
+def class_login_mark(version: object) -> str:
+    """What a hive writes beside its release when it starts a class on a login slot; an older release that takes the
+    hive back leaves the mark of the newer one, which then no longer fits."""
+    return f"since {version}"
+
+
+def starts_class_logins(hive: dict[str, Any]) -> bool:
+    return hive.get(CLASS_LOGINS) == class_login_mark(hive.get("version"))
+
+
+def class_logins(hives: list[dict[str, Any]], first: int, closed: frozenset[str], floor: float) -> list[str]:
+    """The stored claude ai logins with more than ``floor`` percent of their week left a class may start on, each once:
+    from slot ``first`` upwards and round, or in the order the hives try them."""
+    rows = [row for hive in hives for row in hive.get("master_logins", ()) if row["harness"] == CLAUDE]
+    if first:
+        rows.sort(key=lambda row: (row.get("slot", 0) < first, row.get("slot", 0)))
+    week = [row["account"] for row in rows if row.get("week_left") is None or row["week_left"] > floor]
+    return list(dict.fromkeys(account for account in week if account_key(account) not in closed))
+
+
+def of_class(hives: list[dict[str, Any]], named: str) -> list[dict[str, Any]]:
+    """The hives a class setting names by id or by name, all of them for any."""
+    wanted = set(named.split(","))
+    return [hive for hive in hives if "any" in wanted or wanted & {hive["id"], hive.get("name")}]
+
+
 def _checks(
     role: str, harness: str, slot: str, route_kind: str, repo: str, kind: str = HIVE
 ) -> list[tuple[Callable[[dict[str, Any]], bool], str]]:
@@ -263,7 +290,7 @@ def _checks(
     return [
         (
             lambda hive: (
-                (role == MASTER and route_kind == MASTER_LOGIN)
+                route_kind == MASTER_LOGIN
                 or any(item["harness"] == harness and account_key(item["account"]) == key for item in hive["slots"])
             ),
             f"no {kind} for {role} advertises the {harness} slot {slot}",

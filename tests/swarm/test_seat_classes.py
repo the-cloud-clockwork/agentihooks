@@ -211,8 +211,7 @@ def test_the_classes_command_prints_what_is_set_and_what_runs(
     assert capsys.readouterr().out.splitlines() == [
         "master  set hives=root  runs hives=root login=slots remote=on",
         "slave  set nothing  runs hives=any login=master remote=off",
-        "expert  set hives=root login=slot:3 remote=on  runs hives=any login=slot:3 remote=on"
-        "  a start the hub orders: login=pool remote=off",
+        "expert  set hives=root login=slot:3 remote=on  runs hives=root login=slot:3 remote=on",
         *(f"{name}  set nothing  runs hives=any login=pool remote=off" for name in ("dispatcher", "engineer", "ci")),
         *(f"{name}  set nothing  runs hives=any login=pool remote=off" for name in ("planner", "unclassified")),
         "qa  set remote=on  runs hives=any login=pool remote=off",

@@ -42,6 +42,7 @@ def room_refused(error: BaseException) -> bool:
     marks = (
         rf"no hive for \S+ {HAS_ROOM}: |(?:no hive {HAS_ROOM})?{re.escape(LOCAL_FULL)}|{re.escape(MASTER_HIVE_WAIT)}"
         rf"|{re.escape(NO_MASTER_LOGIN)}|{re.escape(SLAVE_LOGIN_WAIT)}|{re.escape(seat_classes.NO_ROOM)}"
+        rf"|{re.escape(seat_classes.NO_HIVE)}"
     )
     return isinstance(error, SpawnError) and re.match(marks, str(error)) is not None
 

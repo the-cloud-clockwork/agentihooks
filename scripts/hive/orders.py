@@ -13,7 +13,7 @@ from scripts.hive import dispatch, launch_steps, parts, placement, pod_identity,
 from scripts.scheduler.process_interval import Interval
 from scripts.swarm import expert_lineage, launch_check, lease, model_pick, overlays, prompt, reaper
 from scripts.swarm.execution import relaunched_at
-from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_ledger import ledger_workspace
 from scripts.swarm_v2.runtime.base import Outcome, Recovery, SpawnRequest, Status
 from scripts.swarm_v2.runtime.process import launch_target, reopened_process
@@ -209,13 +209,15 @@ class Orders:
 
 
 def resolved_master_login(order: Start, account: str, placement: str, decision: dict) -> bool:
+    """Whether a start ordered on a claude ai login landed on a stored one its hive resolved itself, as a master and a
+    class on a login slot do. A slave stays on the login its order names."""
     validation = decision.get("validation", {})
     return (
         order.route_kind == "master-login"
-        and order.lane == MASTER
+        and order.lane != SLAVE
         and order.harness == "claude"
         and bool(account)
-        and placement in ("forced", "fallback")
+        and placement in (("forced", "fallback") if order.lane == MASTER else ("forced",))
         and isinstance(validation, dict)
         and validation.get("account") == account
     )

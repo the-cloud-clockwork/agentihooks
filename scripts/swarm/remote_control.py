@@ -47,7 +47,7 @@ def decision(
     seated: seat_classes.Seated | None = None,
 ) -> dict[str, str]:
     """Remote Control of one launch by what the class of its seat gives it, or by its lane's default when not given."""
-    held = seated or seat_classes.seated(SwarmConfig(slug, "", 0, 0), lane, "", "", seat, ordered=False)
+    held = seated or seat_classes.seated(SwarmConfig(slug, "", 0, 0), lane, "", "", seat, ordered="")
     if held.remote != seat_classes.ON or harness != "claude":
         return {}
     reason = off_reason(route_kind, login)

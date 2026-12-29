@@ -65,7 +65,7 @@ def read() -> bool:
             refused = True
         else:
             refused = False
-    started = seat_classes.seated(store.config(SLUG), *SEAT, ordered=False)
+    started = seat_classes.seated(store.config(SLUG), *SEAT, ordered="")
     kept = {lane: (found.login, found.remote) for lane, found in old.items()} == BEFORE
     return (
         kept and refused and reply["classes"] == {"expert": ROW} and (started.login, started.title) == ("slot:3", TITLE)

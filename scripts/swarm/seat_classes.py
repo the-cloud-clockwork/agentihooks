@@ -33,7 +33,8 @@ NO_LOGIN = "{key}: login slot {number} holds no claude ai login on this machine"
 MASTER_LOGIN = "{key} stays slots: a master runs on the claude ai login of the current slot, never on a pool token"
 SLAVE_FOLLOWS = "{key} cannot be set: a slave runs on the login of its master, without Remote Control"
 NO_ROOM = "no stored claude ai login has quota left for this seat"
-ORDERED = "  a start the hub orders: login=pool remote=off"
+NO_HIVE = "no hive its class may run on offers this seat a claude ai login with quota left"
+HUB_LOGIN = "master-login"
 
 
 @dataclass(frozen=True)
@@ -86,14 +87,40 @@ def _resolved(rows: Mapping[str, Mapping[str, str]], name: str, base: str) -> Se
     return Settings(name, **{**DEFAULTS.get(base, COMMON), **rows.get(base, {}), **rows.get(name, {})})
 
 
-def seated(config: Any, lane: str, profile: str, name: str, seat: str, ordered: bool) -> Seated:
-    """What a start gets. A start the hub ordered keeps the pool account of its order, unless it is a master's."""
+def starts_on_slot(held: Settings) -> bool:
+    """Whether a class other than the master's starts on a login slot."""
+    return slotted(held.login) and held.name != MASTER
+
+
+def tied(held: Settings) -> str:
+    """The hives a class is tied to. A master's are the master hives and a slave's the hive of its master, which their
+    own placement reads."""
+    return ANY if held.name in naming.MASTER_KINDS else held.hives
+
+
+def takes(config: Any, lane: str, hive: Mapping[str, Any]) -> bool:
+    """Whether the class of a lane may run on a hive."""
+    named = set(tied(settings(config, lane)).split(","))
+    return ANY in named or bool(named & {hive["id"], hive.get("name")})
+
+
+def _login(found: Settings, ordered: str) -> str:
+    if not ordered or found.name == SLAVE:
+        return found.login
+    if ordered == HUB_LOGIN:
+        return found.login if slotted(found.login) else SLOTS
+    return POOL if slotted(found.login) else found.login
+
+
+def seated(config: Any, lane: str, profile: str, name: str, seat: str, ordered: str) -> Seated:
+    """What a start gets. A start the hub ordered runs on the route of its order, ``ordered``, unless it is a
+    master's: a claude ai login, or the pool account the order names."""
     found = settings(config, lane, profile)
     if found.name == MASTER:
         from scripts.swarm_v2 import masters
 
         return Seated(MASTER, found.login, found.remote, masters.title(config.slug, seat))
-    login = POOL if ordered and slotted(found.login) else found.login
+    login = _login(found, ordered)
     shown = title(name, seat, config.slug) if found.remote == ON and slotted(login) else ""
     return Seated(found.name, login, found.remote, shown)
 
@@ -234,7 +261,6 @@ def report(config: Any) -> str:
 def _line(config: Any, name: str) -> str:
     row, held = _row(config, name), _resolved(_rows(config), name, name)
     given = " ".join(f"{field}={row[field]}" for field in FIELDS if field in row) or "nothing"
-    placed = row.get(HIVES, ANY) if name == MASTER else ANY
     remote = held.remote if slotted(held.login) else OFF
-    note = ORDERED if name != MASTER and slotted(held.login) else ""
-    return f"{name}  set {given}  runs {HIVES}={placed} {LOGIN}={held.login} {REMOTE}={remote}{note}"
+    placed = row.get(HIVES, held.hives)
+    return f"{name}  set {given}  runs {HIVES}={placed} {LOGIN}={held.login} {REMOTE}={remote}"

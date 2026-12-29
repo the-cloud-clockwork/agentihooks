@@ -24,6 +24,7 @@ from scripts.hive import (
     dispatch,
     master_login_recovery,
     master_services,
+    placement,
     pod_identity,
     quota_refresh,
     registry,
@@ -93,6 +94,7 @@ def beat(redis: "StoreClient", local_id: str) -> None:
     fields["master_login_enabled"] = "yes"
     fields.update(wanted_pods())
     fields["version"] = updater.installed_version()
+    fields[placement.CLASS_LOGINS] = placement.class_login_mark(fields["version"])
     ping_started = perf_counter_ns()
     redis.ping()
     fields["link_rtt_ms"] = (perf_counter_ns() - ping_started) / 1_000_000
