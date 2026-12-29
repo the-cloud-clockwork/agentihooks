@@ -1,10 +1,12 @@
 """Every coordination module stands in exactly one group of docs/reference/module-groups.md, and each group has a mark."""
 
+import json
 import re
 from pathlib import Path
 
 import pytest
 
+from scripts import module_groups
 from scripts.feature_checks import module_groups_gone
 from scripts.module_groups import FOLDERS, deletion_faults, faults, modules, rows
 from scripts.swarm.fresh_proof import CHECKS
@@ -156,3 +158,80 @@ def test_the_fresh_check_fails_once_a_deleted_module_is_back_or_a_living_one_is_
     found = {*module_groups_gone.LIVING} ^ {changed}
     monkeypatch.setattr(module_groups_gone, "find_spec", lambda name: name in found)
     assert not module_groups_gone.gone()
+
+
+GUIDE = "docs/guide.md"
+SAMPLES = "tests/DOCS_ABSENT_NAMES.json"
+KEPT = {
+    "hooks/mcp/tools/__init__.py": "CATEGORY_MODULES = {}\n",
+    "hooks/mcp/tools/channels.py": "TOOLS = ()\n",
+    "scripts/install.py": "",
+    ".github/checks/lint.py": "",
+}
+
+
+def name_faults(files: dict[str, str]) -> list[str]:
+    """Return the faults of the names on the planted pages, beside a few modules that exist."""
+    tree = KEPT | files
+    return module_groups.name_faults(module_groups.Tree(frozenset(tree), tree.__getitem__))
+
+
+@pytest.mark.feature("docs-name-existing-modules")
+@pytest.mark.parametrize(
+    ("text", "gone"),
+    [
+        ("Registered in _registry.py.", ["_registry.py"]),
+        (
+            "Add it to `hooks/mcp/tools/_registry.py`, then `_registry.py` runs",
+            ["_registry.py", "hooks/mcp/tools/_registry.py"],
+        ),
+        ("R[_registry.py] -->|import| M", ["_registry.py"]),
+        ("See `.github/checks/gone.py`.", [".github/checks/gone.py"]),
+        ("Run `python -m hooks.mcp.tools.registry`.", ["hooks.mcp.tools.registry"]),
+        ("The step `scripts.gone.run()` ends", ["scripts.gone.run"]),
+        ("`install.py`, `scripts/install.py`, `tools/channels.py` and `.github/checks/lint.py`", []),
+        ("`hooks.mcp.tools`, `hooks.mcp.tools.channels.TOOLS` and `hooks.mcp.tools.CATEGORY_MODULES`", []),
+        ("`hooks/mcp/tools/<category>.py`, `tests/test_*.py`, `/opt/app/gone.py`, `~/gone.py`, `$DIR/gone.py`", []),
+        ("The files hooks.json and scripts.md, the host scripts.example-host", []),
+        ("https://example.com/blob/dev/gone.py and gone.pyc", []),
+    ],
+)
+def test_a_planted_page_is_reported_with_each_name_that_does_not_exist(text: str, gone: list[str]) -> None:
+    for page in (GUIDE, "CONTRIBUTING.md", "docs/reference/deep/page.md"):
+        assert name_faults({page: f"# Page\n\n{text}\n"}) == [
+            f"{page} names {name}, which does not exist" for name in gone
+        ]
+
+
+@pytest.mark.feature("docs-name-existing-modules")
+@pytest.mark.parametrize(
+    "page", ["CHANGELOG.md", "Swarm-v2.md", "changelog.d/branch.md", "docs/research/rate.md", "evidence/run.md"]
+)
+def test_a_history_page_may_name_what_is_gone(page: str) -> None:
+    assert name_faults({page: "`scripts/gone.py` and `scripts.gone`\n"}) == []
+
+
+@pytest.mark.feature("docs-name-existing-modules")
+def test_only_the_deleted_section_of_a_page_may_name_what_is_gone() -> None:
+    page = "# Page\n\n## Deleted groups\n\n### Old\n\n`scripts/old.py`\n\n## Groups\n\n`scripts/gone.py`\n"
+    assert name_faults({GUIDE: page}) == [f"{GUIDE} names scripts/gone.py, which does not exist"]
+
+
+@pytest.mark.feature("docs-name-existing-modules")
+def test_a_listed_sample_passes_on_its_own_page_and_leaves_the_list_once_it_is_not_needed() -> None:
+    listed = {GUIDE: ["scripts/install.py", "scripts/sample.py", "scripts/unused.py"], "docs/lost.md": ["a.py"]}
+    pages = {GUIDE: "`scripts/sample.py`, `scripts/install.py`\n", "docs/other.md": "`scripts/sample.py`\n"}
+    assert name_faults(pages | {SAMPLES: json.dumps(listed)}) == [
+        f"{GUIDE} needs no entry for scripts/install.py in {SAMPLES}",
+        f"{GUIDE} needs no entry for scripts/unused.py in {SAMPLES}",
+        f"docs/lost.md needs no entry for a.py in {SAMPLES}",
+        "docs/other.md names scripts/sample.py, which does not exist",
+    ]
+
+
+@pytest.mark.feature("docs-name-existing-modules")
+def test_every_contributor_page_names_only_files_and_modules_that_exist() -> None:
+    tree = module_groups.checkout(ROOT)
+    pages = {path.relative_to(ROOT).as_posix() for path in [*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md")]}
+    assert {"CONTRIBUTING.md", "index.md", "docs/extending.md"} <= pages & tree.paths
+    assert module_groups.name_faults(tree) == []
