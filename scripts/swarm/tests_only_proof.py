@@ -107,24 +107,9 @@ def _owns(task: dict[str, Any], message: str) -> bool:
     return done_gate.names_task({"id": task["id"]}, message)
 
 
-def _changed(
-    task: dict[str, Any], repo: str, sha: str, read: Callable[[str], Any]
-) -> tuple[set[str], ci_only_sources.Placed] | Held:
-    """The tests, the placed scripts and the changed CI jobs of the task's own commits, or the file that needs a session
-    check. The landed commit is judged before the history is read."""
+def _history(task: dict[str, Any], repo: str, sha: str, read: Callable[[str], Any]) -> str:
+    """The list of the commits up to the landed one, since the task or its issue began."""
     root = f"repos/{repo}"
-    files = _Files()
-
-    def placed() -> ci_only_sources.Placed | Held:
-        if not files.scripts and not files.edits:
-            return {}
-        return ci_only_sources.place(repo, sha, files.scripts, read, files.edits)
-
-    if held := _collect(_pages(f"{root}/commits/{sha}", "files", read), sha, files):
-        return held
-    found, judged = placed(), (set(files.scripts), set(files.edits))
-    if isinstance(found, Held):
-        return found
     history = f"{root}/commits?sha={sha}"
     issue = re.fullmatch(rf"https://github.com/{re.escape(repo)}/issues/(\d+)", task.get("issue_url") or "")
     if issue:
@@ -133,6 +118,27 @@ def _changed(
     elif type(born := task.get("_history_since")) is int and born > 0:
         since = datetime.fromtimestamp(born // 1000, UTC).isoformat()
         history += f"&since={quote(since, safe='')}"
+    return history
+
+
+def _placed(repo: str, sha: str, files: _Files, read: Callable[[str], Any]) -> ci_only_sources.Placed | Held:
+    if not files.scripts and not files.edits:
+        return {}
+    return ci_only_sources.place(repo, sha, files.scripts, read, files.edits)
+
+
+def _changed(
+    task: dict[str, Any], repo: str, sha: str, read: Callable[[str], Any]
+) -> tuple[set[str], ci_only_sources.Placed] | Held:
+    """The tests, the placed scripts and the changed CI jobs of the task's own commits, or the file that needs a session
+    check. The landed commit is judged before the history is read."""
+    root, files = f"repos/{repo}", _Files()
+    if held := _collect(_pages(f"{root}/commits/{sha}", "files", read), sha, files):
+        return held
+    found, judged = _placed(repo, sha, files, read), (set(files.scripts), set(files.edits))
+    if isinstance(found, Held):
+        return found
+    history = _history(task, repo, sha, read)
     for page in range(1, 1001):
         rows = read(f"{history}&per_page=100&page={page}")
         for row in rows:
@@ -140,14 +146,16 @@ def _changed(
                 if held := _collect(_pages(f"{root}/commits/{row['sha']}", "files", read), row["sha"], files):
                     return held
         if len(rows) < 100:
-            if judged != (files.scripts, files.edits):
-                found = placed()
-            if isinstance(found, Held):
-                return found
-            if files.loose and not files.tests and not found:
-                return Held(min(files.loose), UNSHOWN)
-            return files.tests, found
-    raise SwarmError("GitHub did not return the complete task landing history")
+            break
+    else:
+        raise SwarmError("GitHub did not return the complete task landing history")
+    if judged != (files.scripts, files.edits):
+        found = _placed(repo, sha, files, read)
+    if isinstance(found, Held):
+        return found
+    if files.loose and not files.tests and not found:
+        return Held(min(files.loose), UNSHOWN)
+    return files.tests, found
 
 
 def remembered(kind: str, asked: tuple[object, ...], ask: Callable[[], Any]) -> Any:
