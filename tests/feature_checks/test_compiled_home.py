@@ -41,18 +41,18 @@ def homes(tmp_path_factory: pytest.TempPathFactory) -> dict[bool, Path]:
     return {on: compiled_home.rendered(tmp_path_factory.mktemp("homes") / str(on), on) for on in (True, False)}
 
 
-@pytest.mark.feature("compiled-home-by-switch")
+@pytest.mark.feature("compiled-home-switch")
 def test_the_check_passes_on_this_package() -> None:
-    assert fresh_proof.CHECKS["compiled-home-by-switch"]() is True
+    assert fresh_proof.CHECKS["compiled-home-switch"]() is True
 
 
-@pytest.mark.feature("compiled-home-by-switch")
+@pytest.mark.feature("compiled-home-switch")
 def test_each_switch_gives_only_its_own_kind_of_home(homes: dict[bool, Path]) -> None:
     assert [compiled_home.compiled(homes[on]) for on in (True, False)] == [True, False]
     assert [compiled_home.inline(homes[on]) for on in (True, False)] == [False, True]
 
 
-@pytest.mark.feature("compiled-home-by-switch")
+@pytest.mark.feature("compiled-home-switch")
 @pytest.mark.parametrize("damage", [_longer, _pasted, _no_rules, _always_rule, _no_triggers, _raised_limit])
 def test_the_check_fails_once_a_part_of_a_compiled_home_is_wrong(
     homes: dict[bool, Path], tmp_path: Path, damage: Callable[[Path], None]
@@ -61,4 +61,22 @@ def test_the_check_fails_once_a_part_of_a_compiled_home_is_wrong(
     shutil.copytree(homes[True], root, symlinks=True)
     assert compiled_home.compiled(root)
     damage(root)
+    assert compiled_home.compiled(root) is False
+
+
+@pytest.mark.feature("compiled-home-switch")
+@pytest.mark.parametrize(
+    "part",
+    [
+        "Synthetic compiler kernel.",
+        "Synthetic compiler role.",
+        "probe.trigger — Trigger proof — bash.python → doctrine://probe.trigger",
+    ],
+)
+def test_the_check_refuses_a_missing_startup_part(homes: dict[bool, Path], tmp_path: Path, part: str) -> None:
+    root = tmp_path / "root"
+    shutil.copytree(homes[True], root, symlinks=True)
+    assert compiled_home.compiled(root)
+    start = root / "claude" / "CLAUDE.md"
+    start.write_text(start.read_text().replace(part, ""))
     assert compiled_home.compiled(root) is False
