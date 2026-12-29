@@ -1,0 +1,11 @@
+{
+  "id": "doctrine-winning-layer-fresh-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t2-1",
+  "behaviour": "A fresh session proves that two doctrine layers select the later duplicate entry with its winning source layer and rank; the check refuses an earlier value, layer or rank without importing test packages.",
+  "seam": "scripts.feature_checks.doctrine_winning_layer.read and scripts.feature_checks.register.Register",
+  "tests": [
+    "tests/feature_checks/test_doctrine_winning_layer.py::test_registered_loader_check_passes_in_a_fresh_process",
+    "tests/feature_checks/test_doctrine_winning_layer.py::test_loader_check_refuses_broken_winning_metadata"
+  ]
+}
