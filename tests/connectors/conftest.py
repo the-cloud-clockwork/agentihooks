@@ -15,8 +15,9 @@ Install = Callable[..., None]
 
 
 @pytest.fixture(autouse=True)
-def fresh() -> Iterator[None]:
+def fresh(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Connectors are made once per process: each test makes its own."""
+    monkeypatch.setenv("AGENTIHOOKS_CONNECTORS", "")
     discovery.load.cache_clear()
     emitter.drain_blocks()
     yield
