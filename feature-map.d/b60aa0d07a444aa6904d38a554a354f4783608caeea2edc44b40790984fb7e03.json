@@ -2,10 +2,13 @@
   "id": "codex-repo-skills-link",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hook-deletions-after-release",
-  "behaviour": "A Codex session that starts in a repository with a .claude/skills folder finds those skills: the start links .agents/skills to them and keeps the link out of git through the local exclude file. A real folder at that path is left alone, and Claude and Copilot, which read .claude/skills themselves, get no link. The start adds no text to the session on any target.",
-  "seam": "hooks.context.project_bridge.link_repo_skills and ensure_skills_root, called by hooks.hook_manager.on_session_start",
+  "behaviour": "A Codex session that starts in a repository with a .claude/skills folder finds those skills: at the start the project rules connector links .agents/skills to them and keeps the link out of git through the local exclude file. A real folder at that path is left alone, and Claude and Copilot, which read .claude/skills themselves, get no link. The link itself adds no text, and a session whose connector is turned off gets no link.",
+  "seam": "hooks.context.project_bridge.link_repo_skills and ensure_skills_root, called by hooks.connectors.project_rules through the connector host",
   "tests": [
     "tests/test_project_bridge.py::test_only_codex_gets_the_skills_link_and_no_target_gets_text",
-    "tests/test_project_bridge.py::test_a_folder_outside_a_claude_repo_gets_no_link"
+    "tests/test_project_bridge.py::test_a_folder_outside_a_claude_repo_gets_no_link",
+    "tests/connectors/test_project_rules.py::test_a_connector_start_links_the_repository_skills_for_the_harness_of_its_event",
+    "tests/connectors/test_project_rules.py::test_the_project_bridge_switch_turns_off_the_banner_and_the_link",
+    "tests/test_hook_manager.py::test_a_codex_start_reaches_the_project_rules_and_the_skills_link_through_the_connector_host_only"
   ]
 }
