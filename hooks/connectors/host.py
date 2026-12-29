@@ -112,6 +112,8 @@ def _within(
     for block in blocks:
         message = block.message if chars is None else block.message[: max(0, chars - char_overhead)]
         text = _cut(message, max(0, room - overhead))
+        if chars is not None:
+            text = text[: max(0, chars - char_overhead)]
         room -= len(text.encode()) + (overhead if text else 0)
         if chars is not None:
             chars -= len(text) + (char_overhead if text else 0)
@@ -120,14 +122,15 @@ def _within(
     return said
 
 
-def _deliver(name: str, setting: Setting, answer: object, said: Said, caller: Caller) -> None:
+def _deliver(name: str, setting: Setting, answer: object, said: Said, caller: Caller, connector: Connector) -> None:
     from hooks.connectors.channels import reconcile
 
     banner = f"=== CONNECTOR: {name} ===\n"
     try:
-        blocks = _within(
-            contract.blocks(answer), setting.max_bytes, len(banner.encode()), setting.max_chars, len(banner)
-        )
+        own = contract.cadence(connector) if getattr(connector, "cadence", None) is not None else None
+        chars = setting.max_chars if setting.max_chars is not None else own.max_chars if own else None
+        room = setting.max_bytes if setting.explicit_bytes or own is None else 4 * (chars or 0)
+        blocks = _within(contract.blocks(answer), room, len(banner.encode()), chars, len(banner))
     except ConnectorError as exc:
         log("connector answer left out", {"connector": name, "reason": str(exc)})
         said.faults[name] = str(exc)
@@ -155,7 +158,7 @@ def ask(caller: Caller, method: str, names: Sequence[str], prompt: str = "") -> 
         if fault:
             said.faults[name] = fault
         else:
-            _deliver(name, setting, answer, said, caller)
+            _deliver(name, setting, answer, said, caller, connector)
     return said
 
 
@@ -164,28 +167,28 @@ def _cadence(named: Mapping[str, Setting]) -> dict[str, int]:
     found: dict[str, int] = {}
     for name, setting in named.items():
         connector = _loaded(name) if setting.every is None else None
-        found[name] = (connector.every if connector else 0) if setting.every is None else setting.every
+        found[name] = (contract.cadence(connector).every or 0) if connector else setting.every or 0
     return found
 
 
 def begin(caller: Caller) -> None:
     """Start the count of tool calls anew."""
     every = _cadence(settings(caller.home))
-    _keep(caller, lambda kept: kept.update(every=every, calls={}))
+    _keep(caller, lambda kept: kept.update(every=every, calls={}, forced=[]))
 
 
 def due(caller: Caller) -> list[str]:
-    """Count one tool call and name the connectors whose turn it is."""
     named = settings(caller.home)
     every: dict[str, int] = _kept(caller).get("every") or _cadence(named)
     turn: list[str] = []
 
     def count(kept: dict[str, Any]) -> None:
         calls: dict[str, int] = kept.setdefault("calls", {})
+        forced: list[str] = kept.pop("forced", [])
         kept["every"] = every
         for name in named:
             calls[name] = calls.get(name, 0) + 1
-            if 0 < every.get(name, 0) <= calls[name]:
+            if name in forced or 0 < every.get(name, 0) <= calls[name]:
                 calls[name] = 0
                 turn.append(name)
 
@@ -194,14 +197,16 @@ def due(caller: Caller) -> list[str]:
 
 
 def compact(caller: Caller) -> None:
-    """Tell each connector that the session lost its earlier context, and make its next tool call a refresh."""
     named = settings(caller.home)
+    forced: list[str] = []
     for name in named:
         connector = _loaded(name)
         if connector is not None:
             _ask(name, connector, caller, contract.COMPACT)
+            if contract.cadence(connector).on_compact:
+                forced.append(name)
     every = _cadence(named)
-    _keep(caller, lambda kept: kept.update(every=every, calls=dict(every)))
+    _keep(caller, lambda kept: kept.update(every=every, calls={}, forced=forced))
 
 
 def forget(caller: Caller) -> None:
@@ -211,13 +216,19 @@ def forget(caller: Caller) -> None:
 def status(caller: Caller, name: str) -> dict[str, Any]:
     """One connector of the home: how often it refreshes, how much it may say, its facets and what it reports."""
     setting = settings(caller.home)[name]
-    row: dict[str, Any] = {"every": setting.every, "max_bytes": setting.max_bytes, "max_chars": setting.max_chars}
+    row: dict[str, Any] = {"every": setting.every, "max_bytes": setting.max_bytes}
+    if setting.max_chars is not None:
+        row["max_chars"] = setting.max_chars
     try:
         connector = discovery.load(name)
     except ConnectorError as exc:
         return {**row, "loaded": False, "fault": str(exc)}
     facets = [facet for facet in contract.FACETS if getattr(connector, facet, None) is not None]
-    row |= {"every": connector.every if setting.every is None else setting.every, "loaded": True, "facets": facets}
+    row |= {
+        "every": contract.cadence(connector).every if setting.every is None else setting.every,
+        "loaded": True,
+        "facets": facets,
+    }
     answer, fault = _ask(name, connector, caller, contract.STATUS)
     if fault or not isinstance(answer, Mapping):
         return {**row, "fault": fault or "the status is not a mapping"}
