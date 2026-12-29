@@ -45,8 +45,13 @@ def gitops(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> create_github.Run
 
 @pytest.mark.feature("hive-cycle-proof")
 def test_the_cycle_runs_the_two_commands_unchanged_on_the_hive_it_created() -> None:
-    commands = re.findall(r"^workstation (?:'|\")agentihooks (hive (?:create|remove)[^'\"]*)", SCRIPT, re.M)
-    assert commands == ["hive create --dry-run", "hive create", "hive remove $name"]
+    page = (ROOT / "docs/reference/reproducible-hive.md").read_text()
+    made = re.search(r'^make="(.+)"$', SCRIPT, re.M)
+    assert made is not None
+    assert made[1] == "agentihooks hive create --node $node --max-agents $agents"
+    assert "\nagentihooks hive create --node <kubernetes node> --max-agents <N>\n" in page
+    commands = re.findall(r'^workstation "(\$make(?: --dry-run)?|agentihooks hive remove \$name)"', SCRIPT, re.M)
+    assert commands == ["$make --dry-run", "$make", "$make", "agentihooks hive remove $name"]
 
 
 @pytest.mark.feature("hive-cycle-proof")

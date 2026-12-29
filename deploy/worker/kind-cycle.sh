@@ -5,6 +5,9 @@ out="$1"
 registry=localhost:5001
 hub=agentihooks-swarm
 slug=cycle
+node=worker-001
+agents=8
+make="agentihooks hive create --node $node --max-agents $agents"
 cycle=deploy/worker/cycle
 bus="nats://$hub-nats.$hub.svc:4222"
 marks="$out/cycle-marks.txt"
@@ -51,7 +54,7 @@ done
 kubectl create namespace "$hub"
 kubectl create namespace workstation
 until kubectl -n workstation get serviceaccount default >/dev/null 2>&1; do sleep 1; done
-kubectl label node --all cycle.agentihooks.io/node=worker-001
+kubectl label node --all "cycle.agentihooks.io/node=$node"
 kubectl apply -f "$cycle/crd.yaml"
 kubectl wait --for=condition=Established crd/externalsecrets.external-secrets.io --timeout=60s
 kubectl apply -f "$cycle/hub.yaml"
@@ -116,7 +119,7 @@ task = {
 create(slug, {"title": "Hive cycle", "phases": [{"title": "Run one engineer"}], "tasks": [task]}, "swarm")
 lanes = {"eng": {"agent": "claude", "profile": "engineer"}}
 connect().create(
-    SwarmConfig(slug, "/home/worker/dev/scratch", 1, 0, scaling="manual", max_agents=0, lanes=lanes, hive_placement=True)
+    SwarmConfig(slug, "/home/worker/dev/scratch", 1, 0, scaling="manual", max_agents=0, lanes=lanes)
 )
 print(f"scratch swarm {slug} registered with one open engineer task")
 PY
@@ -141,6 +144,7 @@ kubectl -n workstation exec -i workstation -- bash -c 'mkdir -p "$HOME/.agentiho
 AGENTIHOOKS_SWARM_STORE=${store:-records}
 AGENTIHOOKS_STATE_BUS_BUCKETS=$(join_env AGENTIHOOKS_STATE_BUS_BUCKETS)
 AGENTIHOOKS_HOSTED_LEDGER_URL=https://$hub-ledger.$hub.svc:8765
+AGENTIHOOKS_SWARM_DATABASE_URL=postgresql://postgres@postgres.$hub.svc:5432/ledger
 AGENTIHOOKS_SERENA=false
 AGENTIHOOKS_PROFILE=engineer
 EOF
@@ -161,18 +165,40 @@ if kubectl get namespaces -o name | grep '^namespace/hive-'; then
   echo 'a hive exists before the cycle' >&2
   exit 1
 fi
-workstation 'agentihooks hive create --dry-run' > "$out/cycle-dry-run.txt" 2>&1 || { cat "$out/cycle-dry-run.txt" >&2; exit 1; }
-mark "command: agentihooks hive create"
-workstation 'agentihooks hive create' 2>&1 | tee "$out/cycle-create.txt"
-mark "ended: agentihooks hive create"
+workstation "$make --dry-run" > "$out/cycle-dry-run.txt" 2>&1 || { cat "$out/cycle-dry-run.txt" >&2; exit 1; }
+mark "command: $make"
+workstation "$make" 2>&1 | tee "$out/cycle-create.txt"
+mark "ended: $make"
 name="$(sed -n 's/.* hive create \(hive-[a-z0-9]*\): engineer: .*/\1/p' "$out/cycle-create.txt")"
 engineer="$(sed -n 's/.*: engineer: \(engineer@[^ ]*\) in .*/\1/p' "$out/cycle-create.txt")"
 [[ -n "$name" && -n "$engineer" ]]
 workstation 'agentihooks hive list' | tee "$out/cycle-list.txt"
 grep -q "name=$name.*live" "$out/cycle-list.txt"
-grep -q "$engineer" "$out/cycle-list.txt"
+joined=
+for _ in {1..60}; do
+  workstation 'agentihooks hive list' > "$out/cycle-list.txt"
+  ! grep -qE "$engineer[[:space:]]+(complete|partial)" "$out/cycle-list.txt" || { joined=yes; break; }
+  sleep 2
+done
+[[ -n "$joined" ]] || { echo "$engineer did not pass its launch checks on $name" >&2; exit 1; }
 hive_evidence
-mark "seen: $engineer, an engineer of the scratch swarm $slug, runs on $name"
+mark "seen: $engineer, an engineer of the scratch swarm $slug, joined and runs on $name"
+[[ "$(kubectl -n "$name" get pods -l app.kubernetes.io/component=worker-hive -o jsonpath='{.items[*].spec.containers[?(@.name=="worker-hive")].env[?(@.name=="HIVE_MAX_AGENTS")].value}')" == "$agents" ]]
+held() {
+  kubectl get namespaces -o name | grep '^namespace/hive-'
+  for record in "agentihooks-hive-$name" agentihooks-swarm-workstation-hive-settings; do
+    bao kv get -mount=secret -format=json "k8s/$record" | python3 -c 'import json, sys; print(json.load(sys.stdin)["data"]["metadata"]["version"])'
+  done
+  workstation 'herdr machine list --json | python3 -c "import json, sys; print(sorted((one[\"label\"], one[\"target\"]) for one in json.load(sys.stdin)))"
+    cat "$HOME/gitops/state.json" "$HOME/.agentihooks/hive-create.json"
+    agentihooks hive list | sed -nE "s/^([0-9a-z]+)[[:space:]]+name=([^[:space:]]+).*/\1 \2/p"'
+}
+held > "$out/cycle-held-before.txt"
+workstation "$make" 2>&1 | tee "$out/cycle-again.txt"
+held > "$out/cycle-held-after.txt"
+grep -q "hive create $name: already made on $node for $agents agents; checking it" "$out/cycle-again.txt"
+diff "$out/cycle-held-before.txt" "$out/cycle-held-after.txt"
+mark "again: the same command ran a second time and changed nothing"
 mark "command: agentihooks hive remove $name"
 workstation "agentihooks hive remove $name" 2>&1 | tee "$out/cycle-remove.txt"
 mark "ended: agentihooks hive remove $name"

@@ -27,15 +27,17 @@ workers:
     repository: localhost:5001/agentihooks-hive-worker
     tag: cycle
     pullPolicy: IfNotPresent
-  maxAgents: 1
+  maxAgents: ${max_agents}
   pinned: true
   worktreeMinFreeGb: 1
   memoryPerAgentMi:
-    request: 1024
-    limit: 4096
+    request: 128
+    limit: 512
   resources:
     requests:
-      cpu: "1"
+      cpu: "${cpu_request}"
+    limits:
+      cpu: "${cpu_limit}"
   drainSeconds: 60
   nodeSelector:
     cycle.agentihooks.io/node: ${node}
