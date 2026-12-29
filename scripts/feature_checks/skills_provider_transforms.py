@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+from scripts.feature_checks.mcp_template_resources import home, run
+
+TEXT = "Read the synthetic skill for this caller.\n"
+
+
+async def inspect(root: Path) -> bool:
+    from fastmcp.utilities.tests import asgi_client
+
+    from hooks.mcp import build_server
+    from hooks.mcp._session import set_env_fallback_allowed
+    from scripts.profiles import doctrine
+
+    home(root, "package:engineer")
+    folder = root / doctrine.DIR
+    skill = folder / "skills" / "probe"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text(TEXT)
+    (folder / "body.md").write_text(TEXT)
+    (folder / doctrine.INDEX).write_text(
+        json.dumps(
+            {
+                "home": str(root),
+                "aliases": {},
+                "docs": [
+                    {
+                        "id": "skill/probe",
+                        "group": "skill/probe",
+                        "description": "Synthetic skill",
+                        "place": "demand",
+                        "file": f"{doctrine.DIR}/body.md",
+                    }
+                ],
+            }
+        )
+    )
+    set_env_fallback_allowed(False)
+    server = build_server(["doctrine", "disclosure"])
+
+    @server.prompt
+    async def skill_probe() -> str:
+        return TEXT
+
+    async with asgi_client(server, headers={"x-agentihooks-claude-config-dir": str(root)}, cache=False) as client:
+        if "skill://probe/SKILL.md" not in {str(row.uri) for row in await client.list_resources()}:
+            return False
+        tools = {row.name for row in await client.list_tools()}
+        if not {"list_resources", "read_resource", "list_prompts", "get_prompt"} <= tools:
+            return False
+        resources = await client.call_tool("list_resources", {})
+        body = await client.call_tool("read_resource", {"uri": "skill://probe/SKILL.md"})
+        prompts = await client.call_tool("list_prompts", {})
+        prompt = await client.call_tool("get_prompt", {"name": "skill_probe"})
+        return (
+            "skill://probe/SKILL.md" in str(resources.content)
+            and TEXT.strip() in str(body.content)
+            and "skill_probe" in str(prompts.content)
+            and TEXT.strip() in str(prompt.content)
+        )
+
+
+def probe(root: Path) -> bool:
+    return asyncio.run(inspect(root))
+
+
+def read() -> bool:
+    return run(__name__)
+
+
+if __name__ == "__main__":
+    sys.exit(0 if probe(Path(sys.argv[1])) else 1)
