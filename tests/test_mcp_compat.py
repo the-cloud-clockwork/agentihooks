@@ -38,8 +38,12 @@ class MemoryTransport(ClientTransport):
         options = transport_options or TransportOptions()
         failure: BaseException | None = None
         async with create_client_server_memory_streams() as (client_streams, server_streams):
+
+            async def serve() -> None:
+                await self.run(*server_streams)
+
             async with anyio.create_task_group() as group:
-                group.start_soon(self.run, *server_streams)
+                group.start_soon(serve)
                 try:
                     async with options.session_class(
                         read_stream=client_streams[0], write_stream=client_streams[1], **session_kwargs
@@ -81,9 +85,9 @@ async def test_inbox_channel_round_trip(monkeypatch: pytest.MonkeyPatch) -> None
 @pytest.mark.feature("mcp-lowlevel-sdk-round-trips")
 @pytest.mark.asyncio
 async def test_serena_router_round_trip(tmp_path: Path) -> None:
-    content = [types.TextContent(type="text", text="symbols returned")]
+    expected = types.CallToolResult(content=[types.TextContent(type="text", text="symbols returned")])
     backend = MagicMock()
-    backend.call = AsyncMock(return_value=types.CallToolResult(content=content))
+    backend.call = AsyncMock(return_value=expected)
     pool = MagicMock(spec=Pool)
     pool.binding.return_value = Binding(root=tmp_path, kind=WORKTREE)
     pool.get = AsyncMock(return_value=backend)
@@ -102,7 +106,7 @@ async def test_serena_router_round_trip(tmp_path: Path) -> None:
         assert [item.name for item in listed.tools] == [tool.name]
         result = await client.call_tool_mcp(tool.name, {"relative_path": "example.py"})
         assert not result.is_error
-        assert result.content == content
+        assert result.content == expected.content
     pool.get.assert_awaited_once_with(tmp_path)
     backend.call.assert_awaited_once_with(tool.name, {"relative_path": "example.py"})
 
@@ -114,10 +118,10 @@ async def test_browser_proxy_round_trip(tmp_path: Path) -> None:
         name="browser_take_screenshot",
         input_schema={"type": "object", "properties": {"filename": {"type": "string"}}},
     )
-    content = [types.TextContent(type="text", text="screenshot saved")]
+    expected = types.CallToolResult(content=[types.TextContent(type="text", text="screenshot saved")])
     upstream = MagicMock(spec=browser.Upstream)
     upstream.list_tools = AsyncMock(return_value=types.ListToolsResult(tools=[tool]))
-    upstream.call_tool = AsyncMock(return_value=types.CallToolResult(content=content))
+    upstream.call_tool = AsyncMock(return_value=expected)
     server = browser.proxy(upstream, tmp_path)
     transport = MemoryTransport(partial(serve_loop, server, lifespan_state={}))
     async with Client(transport, mode="legacy", timeout=5) as client:
@@ -128,6 +132,6 @@ async def test_browser_proxy_round_trip(tmp_path: Path) -> None:
         assert [item.name for item in listed.tools] == [tool.name]
         result = await client.call_tool_mcp(tool.name, {"filename": "nested/compat.png"})
         assert not result.is_error
-        assert result.content == content
+        assert result.content == expected.content
     upstream.list_tools.assert_awaited_once_with()
     upstream.call_tool.assert_awaited_once_with(tool.name, {"filename": str(tmp_path / "compat.png")})
