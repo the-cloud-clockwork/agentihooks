@@ -206,6 +206,8 @@ def _inline_neighbour(target: str, folder: Path) -> bool:
 @contextmanager
 def _doctrine(home: Path, compiled: Plan, owner: str, start: Compiled | None = None) -> Generator[None]:
     """The compiled doctrine in the home for the time of the block, and for good once the block ends well."""
+    from urllib.parse import quote
+
     from scripts.profiles import doctrine
 
     path = home / doctrine.DIR
@@ -217,7 +219,7 @@ def _doctrine(home: Path, compiled: Plan, owner: str, start: Compiled | None = N
             rules = staged / doctrine.DIR / "rules"
             rules.mkdir()
             for name, text in start.path_rules.items():
-                (rules / f"{name.removeprefix('rule/').replace('/', '-')}.md").write_text(text)
+                (rules / f"{quote(name.removeprefix('rule/'), safe='')}.md").write_text(text)
         _record([_row(path, home, doctrine.DIR, skill_folders.digest(staged / doctrine.DIR), {owner})])
         held = path.exists()
         if held:

@@ -94,7 +94,9 @@ def test_global_install_uses_the_compiler_switch(
 
     monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", environment_on)
     bundle = doctrine_world["bundle"]
-    (bundle / "doctrine.yaml").write_text("version: 1\nkernel:\n  install-floor: {text: COMPILER KERNEL MARKER}\n")
+    (bundle / "doctrine.yaml").write_text(
+        "version: 1\ninstructions: COMPILER OPENING MARKER\nkernel:\n  install-floor: {text: COMPILER KERNEL MARKER}\n"
+    )
     manifest = doctrine_world["profiles"] / "engineer" / "profile.yml"
     if profile_value == "mapping":
         manifest.write_text(manifest.read_text() + "disclosure: {start: [shared/security]}\n")
@@ -112,7 +114,7 @@ def test_global_install_uses_the_compiler_switch(
         persona.write_text(text + "\nOPERATOR TAIL\n")
         _install(machine, target)
         assert persona.read_text().endswith("\nOPERATOR TAIL\n")
-        assert "COMPILER KERNEL MARKER" in doctrine.record(persona.parent)["sidecar"]["instructions"]
+        assert "COMPILER OPENING MARKER" in doctrine.record(persona.parent)["sidecar"]["instructions"]
         if target == "claude":
             rules = {path.name: path.read_text() for path in (persona.parent / "rules").glob("*.md")}
             assert "PYTHON RULE MARKER" in rules["python-files.md"]
