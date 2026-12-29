@@ -96,9 +96,9 @@ class TestMCPRegistry:
         assert isinstance(build_server(), FastMCP)
 
 
-@pytest.mark.feature("mcp-composition-root")
 class TestTransportResolution:
     @pytest.mark.parametrize("value", [None, "", "http", " HTTP "])
+    @pytest.mark.feature("mcp-composition-root")
     def test_http_is_the_only_transport(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], value: str | None
     ) -> None:
@@ -111,6 +111,7 @@ class TestTransportResolution:
         assert resolve_transport() == "streamable-http"
         assert capsys.readouterr().err == ""
 
+    @pytest.mark.feature("mcp-composition-root")
     def test_streamable_http_is_a_warned_alias(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -121,6 +122,7 @@ class TestTransportResolution:
         assert "MCP_TRANSPORT=http" in capsys.readouterr().err
 
     @pytest.mark.parametrize("value", ["stdio", "STDIO", "sse", "SSE", "websocket"])
+    @pytest.mark.feature("mcp-composition-root")
     def test_other_transports_are_refused(self, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
         from hooks.mcp import resolve_transport
 
@@ -200,8 +202,8 @@ class TestToolFilters:
             gc.unfreeze()
 
 
-@pytest.mark.feature("mcp-composition-root")
 class TestServerNetworkSettings:
+    @pytest.mark.feature("mcp-composition-root")
     def test_defaults(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from hooks.mcp import http_binding
 
@@ -214,6 +216,7 @@ class TestServerNetworkSettings:
             "stateless_http": True,
         }
 
+    @pytest.mark.feature("mcp-composition-root")
     def test_env_overrides(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from hooks.mcp import http_binding
 
@@ -223,6 +226,7 @@ class TestServerNetworkSettings:
         monkeypatch.setenv("MCP_STATELESS_HTTP", "false")
         assert http_binding() == {"host": "0.0.0.0", "port": 9001, "path": "/rpc", "stateless_http": False}
 
+    @pytest.mark.feature("mcp-composition-root")
     def test_non_integer_port_warns_and_uses_default(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
