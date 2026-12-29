@@ -563,7 +563,7 @@ def test_the_sweep_tries_a_failed_revoke_again_and_goes_on_to_the_next(
         "(OpenBao HTTP 403: sealed)"
         for master in masters
     ]
-    assert capsys.readouterr().err.splitlines() == lines
+    assert [line for line in capsys.readouterr().err.splitlines() if line.startswith("hub:")] == lines
     assert rig.states() == [("ending", "accessor-1"), ("ending", "accessor-2")]
 
     rig.api.refusing = ""

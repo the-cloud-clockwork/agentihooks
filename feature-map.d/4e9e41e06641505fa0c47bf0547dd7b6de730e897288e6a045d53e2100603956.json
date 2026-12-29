@@ -10,6 +10,10 @@
     "tests/hub/test_master_token_lookups.py::test_a_blocked_live_lookup_never_delays_revoke_and_late_results_do_not_repeat",
     "tests/hub/test_master_token_lookups.py::test_a_failed_revoke_keeps_its_retry_and_only_success_starts_the_final_lookup",
     "tests/hub/test_master_token_lookups.py::test_accessor_lookup_exposes_only_state_and_uses_a_short_independent_timeout",
-    "tests/hub/test_master_token_lookups.py::test_a_malformed_lookup_is_unknown"
+    "tests/hub/test_master_token_lookups.py::test_a_malformed_lookup_is_unknown",
+    "tests/hub/test_master_token_lookups.py::test_a_successor_reports_an_interrupted_live_observation_once_without_another_lookup",
+    "tests/hub/test_master_token_lookups.py::test_post_revoke_evidence_is_logged_after_the_sweep_has_removed_the_row",
+    "tests/hub/test_master_token_lookups.py::test_stuck_lookup_workers_are_bounded_and_excess_observations_do_not_hold_revoke",
+    "tests/hub/test_master_token_lookups.py::test_a_master_that_exits_before_its_first_sweep_has_both_lookup_lines"
   ]
 }
