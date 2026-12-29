@@ -12,6 +12,7 @@ import re
 import pytest
 
 from scripts import claude_quota_balancer as balancer
+from scripts.routing import bare
 
 LAUNCH_LINE = re.compile(r"\[agenti\] account=(\S+)[^\n]*?7d_left=(\S+)")
 BARE_LINE = re.compile(r"router unavailable \((.*?)\)(?:; launching|$)")
@@ -64,22 +65,19 @@ def test_the_week_left_of_the_launch_line_is_the_week_and_not_the_five_hours() -
 
 
 @pytest.mark.feature("evaluation-reads-launch-line-and-restart-notice")
-def test_the_bare_fallback_line_gives_its_reason_where_an_evaluation_reads_it() -> None:
-    from scripts.routing import bare
-
-    printed = "$ agenti\n" + bare.fallback_line(NO_LOGIN) + "\n Opus 5.6 with high effort\n"
+@pytest.mark.parametrize("why", [NO_LOGIN, "no account has room (5 closed)"])
+def test_the_bare_fallback_line_gives_its_reason_where_an_evaluation_reads_it(why: str) -> None:
+    printed = "$ agenti\n" + bare.fallback_line(why) + "\n Opus 5.6 with high effort\n"
 
     line = _last_launcher_line(printed)
     reason = BARE_LINE.search(line)
 
     assert "router unavailable" in line
-    assert reason is not None and reason.group(1) == NO_LOGIN
+    assert reason is not None and reason.group(1) == why
 
 
 @pytest.mark.feature("evaluation-reads-launch-line-and-restart-notice")
 def test_a_start_on_the_bare_login_never_reads_as_the_account_of_the_start_before() -> None:
-    from scripts.routing import bare
-
     printed = _routed(False) + "\nthe session ends\n$ agenti\n" + bare.fallback_line(NO_LOGIN) + "\n"
 
     assert LAUNCH_LINE.search(_last_launcher_line(printed)) is None

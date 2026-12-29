@@ -10,7 +10,7 @@ rules:
       of the agentihooks server changed and that the server restarts now. Keep the three wordings: a golden run
       lost 93 of 180 questions and miscounted 3 answers through such restarts, found on 2026-12-29, without
       the two fields a run names no account and never stops at its quota line, and on the same day three
-      starts on an expired bare login were saved under the account of the start before them.
+      starts on an expired bare login were saved under the account of the start before them, issue 17800.
     patterns:
       - pattern-either:
           - patterns:
