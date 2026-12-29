@@ -127,9 +127,9 @@ def _front(environ: Mapping[str, str], cwd: Path) -> tuple[dict[str, str], str, 
             raise native_login.LoginError(native_login.EXPIRED)
     except native_login.LoginError as exc:
         login.note(target.parent, target, "refused", master_login_history.CHECK)
-        moved = None
-        if str(exc) == native_login.EXPIRED:
-            moved = (target, found) if login.healed(target, environ, found) else login.move(environ, cwd, target)
+        expired = str(exc) == native_login.EXPIRED
+        kept = (target, found) if expired and login.healed(target, environ, found) else None
+        moved = kept or (login.move(environ, cwd, target) if expired else None)
         if moved is None:
             login.release(target, environ)
             raise login.LoginRefused(str(exc)) from exc
