@@ -38,15 +38,26 @@ def selected(declared: Mapping[str, Mapping[str, int] | bool], environ: Mapping[
 
 
 def settings(home: Path | None) -> dict[str, Setting]:
+    from hooks.connectors import metadata
     from hooks.context.doctrine_triggers import INDEX
 
     record: object = None
+    plain: list[str] | None = None
     if home is not None:
         try:
             record = json.loads((home / INDEX).read_text())
         except (OSError, ValueError):
-            record = None
-    found: object = cast(dict[str, object], record).get("connectors") if isinstance(record, dict) else None
+            try:
+                plain = metadata.read(home)
+            except (OSError, ValueError):
+                return {}
+    found: object = (
+        plain
+        if plain is not None
+        else cast(dict[str, object], record).get("connectors")
+        if isinstance(record, dict)
+        else None
+    )
     rows: dict[str, dict[str, int] | bool]
     if isinstance(found, list):
         rows = {name: dict[str, int]() for name in cast(list[object], found) if isinstance(name, str)}
@@ -55,4 +66,5 @@ def settings(home: Path | None) -> dict[str, Setting]:
     return {
         name: Setting(row.get("every"), row.get("max_bytes", MAX_BYTES), row.get("max_chars"), "max_bytes" in row)
         for name, row in selected(rows, os.environ).items()
+        if plain is None or name in plain
     }

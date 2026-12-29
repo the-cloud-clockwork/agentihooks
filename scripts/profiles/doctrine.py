@@ -157,14 +157,13 @@ def declared(dirs: Sequence[tuple[str, Path]], compiled: bool = False) -> Disclo
     """The chain's ``disclosure:`` keys unioned in chain order, or None when no profile declares one and the home is
     not a compiled one. The value on or off is the switch of a compiled home and names nothing."""
     found: dict[str, list[str]] = {key: [] for key in FIELDS}
-    seen = on = compiled
+    seen = compiled
     for profile, path in dirs:
         manifest = _profile_yml(path)
         if KEY not in manifest:
             continue
         raw: object = manifest[KEY]
-        if (value := switch(raw)) is not None:
-            on = value
+        if switch(raw) is not None:
             continue
         if not isinstance(raw, dict):
             raise DoctrineError(f"profile {profile}: {KEY} must be a mapping of {', '.join(FIELDS)}, or on or off")
@@ -175,8 +174,6 @@ def declared(dirs: Sequence[tuple[str, Path]], compiled: bool = False) -> Disclo
         for key in FIELDS:
             found[key] += _names(profile, key, keys.get(key, []))
     if not seen:
-        if not on and (named := profile_chain.connectors(list(dirs))):
-            raise DoctrineError(f"connectors {', '.join(named)} need a chain with the {KEY} key: its record names them")
         return None
     return Disclosure(tuple(dict.fromkeys(found["start"])), tuple(dict.fromkeys(found["skills"])))
 
@@ -648,18 +645,19 @@ def index(home: Path) -> str:
 
 
 def session_home(environ: Mapping[str, str]) -> Path | None:
-    """This session's profile home that keeps doctrine: CLAUDE_CONFIG_DIR, CODEX_HOME or COPILOT_HOME."""
+    from hooks.connectors.metadata import FILE
+
     for name in HOMES:
         value = environ.get(name, "")
-        if value and (Path(value) / DIR / INDEX).is_file():
+        if value and ((Path(value) / DIR / INDEX).is_file() or (Path(value) / FILE).is_file()):
             return Path(value)
     return None
 
 
 def installed_home() -> Path | None:
-    """The first harness home of this user that an install left doctrine in."""
+    from hooks.connectors.metadata import FILE
     from hooks.targets import codex_home, copilot_home
     from scripts.claude_config import claude_home
 
     homes = (claude_home(), codex_home(), copilot_home())
-    return next((home for home in homes if (home / DIR / INDEX).is_file()), None)
+    return next((home for home in homes if (home / DIR / INDEX).is_file() or (home / FILE).is_file()), None)

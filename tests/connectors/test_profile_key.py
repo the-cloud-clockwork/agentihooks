@@ -72,8 +72,7 @@ def test_the_rendered_home_keeps_the_connectors_where_the_host_reads_them(tmp_pa
         doctrine.write(tmp_path / name, doctrine.plan(declared, doctrine.Layers({}, chain, {}, [], {}, []), tmp_path))
     assert settings(tmp_path / "with") == {"brain": Setting(5, MAX_BYTES)}
     assert settings(tmp_path / "without") == {}
-    with pytest.raises(doctrine.DoctrineError, match="connectors brain need a chain with the disclosure key"):
-        doctrine.declared(_chain(tmp_path / "with", {"connectors": {"brain": {}}}))
+    assert doctrine.declared(_chain(tmp_path / "with", {"connectors": {"brain": {}}})) is None
 
 
 @pytest.mark.feature("connector-off-by-default")

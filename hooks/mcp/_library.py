@@ -83,8 +83,10 @@ def _stamp(paths: Iterable[Path]) -> Stamp:
 
 
 def _index(root: Path) -> Stamp:
-    path = root / doctrine.DIR / doctrine.INDEX
-    return _stamp([path] if path.is_file() else [])
+    from hooks.connectors.metadata import FILE
+
+    paths = (root / doctrine.DIR / doctrine.INDEX, root / FILE)
+    return _stamp([path for path in paths if path.is_file()])
 
 
 def _walk(folder: Path) -> Iterator[Path]:
@@ -157,12 +159,16 @@ def _skills(folders: Mapping[str, Path]) -> Iterator[tuple[str, Skill]]:
 
 
 def _load(root: Path, reloaded: str) -> Home:
+    from hooks.connectors import metadata
     from hooks.connectors.settings import settings
     from scripts.mcp_serving.lifespan import source_home
 
     index = _index(root)
-    record = doctrine.record(root)
-    texts = doctrine.texts(root)
+    keeps_doctrine = (root / doctrine.DIR / doctrine.INDEX).is_file()
+    if not keeps_doctrine and metadata.read(root) is None:
+        raise FileNotFoundError("the home has no doctrine or connector metadata")
+    record: dict[str, Any] = doctrine.record(root) if keeps_doctrine else {"docs": []}
+    texts: dict[str, str] = doctrine.texts(root) if keeps_doctrine else {}
     sidecar = cast(dict[str, Any], record.get("sidecar") or {})
     sections = cast(dict[str, dict[str, Any]], sidecar.get("sections") or {})
     documents: dict[str, Document] = {}

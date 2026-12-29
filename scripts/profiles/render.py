@@ -236,6 +236,8 @@ def _commit(root: Path | None) -> str:
 
 
 def _stamp(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Any]:
+    from hooks.connectors.settings import selected
+
     commit = _commit(bundle)
     user = _user()
     shared = _shared()
@@ -250,6 +252,7 @@ def _stamp(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Any]:
         "base": _base_digest(),
         "profiles": _profiles_digest(dirs, disclosure is not None),
         "chain": chain,
+        "connectors": sorted(selected(profile_chain.connectors(dirs), os.environ)),
         "overlays": _overlays(dirs),
         **({compiled.KEY: True} if switched else {}),
         "mcp_urls": json.loads(os.environ.get("AGENTIHOOKS_MCP_URLS", "{}")),
@@ -580,7 +583,12 @@ def _persona(
     lapsed = operator_rules.lapsed(bundle)
     disclosure = _disclosed(dirs, start is not None)
     if disclosure is None:
+        from hooks.connectors import metadata
+        from hooks.connectors.settings import selected
+
         rules = [("rule", n, quarantine.annotate(p.read_text(), sources.source(p))) for n, p in items.items()]
+        if preview_home is None:
+            metadata.write(root / target, list(selected(profile_chain.connectors(dirs), os.environ)))
     else:
         if skills is not None:
             disclosure = replace(disclosure, skills=tuple(skill for skill in disclosure.skills if skill in skills))

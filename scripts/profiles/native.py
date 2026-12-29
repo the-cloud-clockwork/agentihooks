@@ -344,7 +344,25 @@ class Disclosed(_Standing):
 
 
 @dataclass(frozen=True)
-class Returned(_Standing):
+class Plain(_Standing):
+    def install_persona(
+        self,
+        profile_dirs: Dirs,
+        profile_chain: list[str],
+        bundle_dir: Path | None,
+        user_dir: Path | None = None,
+        shared_dir: Path | None = None,
+    ) -> None:
+        from hooks.connectors import metadata
+        from hooks.connectors.settings import selected
+        from hooks.context.profile_chain import connectors
+
+        self.adapter.install_persona(profile_dirs, profile_chain, bundle_dir, user_dir, shared_dir)
+        metadata.write(self.adapter.home(), list(selected(connectors(profile_dirs), os.environ)))
+
+
+@dataclass(frozen=True)
+class Returned(Plain):
     """Installs an inline chain where a compiled one was: each part of the compiled output leaves as it is replaced."""
 
     def install_features(self, subdir: str, layers: list[tuple[str, Path]], filter_fn: Callable[[Path], bool]) -> None:
@@ -361,11 +379,11 @@ class Returned(_Standing):
         user_dir: Path | None = None,
         shared_dir: Path | None = None,
     ) -> None:
-        self.adapter.install_persona(profile_dirs, profile_chain, bundle_dir, user_dir, shared_dir)
+        super().install_persona(profile_dirs, profile_chain, bundle_dir, user_dir, shared_dir)
         withdraw(self.adapter.name)
 
 
-def standing(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed | Returned:
+def standing(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed | Returned | Plain:
     """What installs a chain: the adapter itself for an inline one, else its compiled output. The chain is compiled
     here, before anything is written; a faulty chain or a doctrine folder nobody recorded raises ValueError."""
     from scripts.profiles import render
@@ -373,7 +391,7 @@ def standing(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed | 
     path = _doctrine_path(adapter)
     compiled = render.native_plan(dirs, adapter.home(), on=adapter.name != "copilot" and switched(dirs))
     if compiled is None:
-        return Returned(adapter) if _folders() else adapter
+        return Returned(adapter) if _folders() else Plain(adapter)
     if not _ours(path, _ledger().get(str(path))):
         raise ValueError(f"{path} exists and agentihooks did not write it; move it away and run init again")
     return Disclosed(adapter, dirs, compiled, render.native_start(dirs) if adapter.name != "copilot" else None)
@@ -415,7 +433,7 @@ def _resolve_disclosure(dirs: Sequence[tuple[str, Path]] = ()) -> bool:
 switched = _resolve_disclosure
 
 
-def installer(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed | Returned:
+def installer(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed | Returned | Plain:
     """``standing`` for the init command: it ends the command where the chain cannot be installed."""
     try:
         return standing(adapter, dirs)

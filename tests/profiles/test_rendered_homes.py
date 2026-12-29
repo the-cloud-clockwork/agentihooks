@@ -274,11 +274,7 @@ def test_a_chain_with_connectors_is_read_with_the_switch_as_its_only_value(tmp_p
 
     _write(tmp_path / "profile.yml", f"name: engineer\ndisclosure: {value}\nconnectors:\n  brain: {{}}\n")
     dirs = [("engineer", tmp_path)]
-    if value == "off":
-        with pytest.raises(doctrine.DoctrineError, match="connectors brain"):
-            doctrine.declared(dirs)
-    else:
-        assert doctrine.declared(dirs) is None
+    assert doctrine.declared(dirs) is None
 
 
 @pytest.mark.feature("profile-rendered-homes-compiled")
