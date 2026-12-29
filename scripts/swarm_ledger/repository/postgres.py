@@ -636,6 +636,8 @@ class PostgresLedgerRepository(SQLiteLedgerRepository):
         prepared: hierarchy.Prepared | None = None,
     ) -> Entry:
         self.admit(connection, state)
+        if prepared is None:
+            return super()._write(connection, slug, entry, state, events)
         return super()._write(connection, slug, entry, state, events, prepared)
 
     @contextmanager
