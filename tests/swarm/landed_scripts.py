@@ -2,6 +2,7 @@
 
 import base64
 import io
+import subprocess
 import tarfile
 from pathlib import Path
 from typing import Any
@@ -17,17 +18,15 @@ SEEN = (".github", "deploy", "docker", "hooks", "profiles", "scripts")
 
 
 def checkout(*without: str) -> dict[str, str]:
-    """The files of this checkout that can start a script, less the ones left out."""
+    """The files git tracks in this checkout that can start a script, less the ones left out."""
     found: dict[str, str] = {}
-    paths = [path for path in ROOT.iterdir() if path.is_file()]
-    for folder in SEEN:
-        paths += [path for path in (ROOT / folder).rglob("*") if path.is_file() and "__pycache__" not in path.parts]
-    for path in paths:
-        name = path.relative_to(ROOT).as_posix()
-        if name in without:
+    listed = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True)
+    for name in listed.stdout.split("\0"):
+        folder, inside, _ = name.partition("/")
+        if name in without or (inside and folder not in SEEN) or not (ROOT / name).is_file():
             continue
         try:
-            found[name] = path.read_text(encoding="utf-8")
+            found[name] = (ROOT / name).read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
     return found
