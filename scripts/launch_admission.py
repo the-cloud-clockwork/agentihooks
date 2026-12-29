@@ -326,7 +326,13 @@ def check(environ: dict[str, str], name: str, agent: str, *, dry_run: bool = Fal
         limits, maximum = _host_limits(store, scope, records)
         require_room([*limits, *_lane_limits(store, scope, records)])
         request = local_slots.Successor(
-            scope.machine, scope.slug, name, maximum, scope.predecessor, _budgets(store, scope, records)
+            scope.machine,
+            scope.slug,
+            name,
+            maximum,
+            scope.predecessor,
+            _budgets(store, scope, records),
+            lane=scope.lane,
         )
         _claim(store, request, next(limit for limit in limits if limit.name == "hive room"), dry_run=dry_run)
     if not dry_run:

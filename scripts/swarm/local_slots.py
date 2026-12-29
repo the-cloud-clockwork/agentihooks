@@ -3,6 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, cast
 
+from scripts import seat_priority
 from scripts.swarm import agent_lists, hash_pages, lease
 from scripts.swarm.store import MASTER, PREFIX, SLAVE, AgentRecord, RedisStore
 from scripts.swarm_v2.runtime.base import LOCAL
@@ -29,6 +30,8 @@ class Successor:
     predecessor: str = ""
     budgets: tuple[Budget, ...] = ()
     receipts: dict[tuple[str, str], tuple[str | None, int]] = field(default_factory=dict, compare=False)
+    lane: str = "eng"
+    profile: str = ""
 
 
 @dataclass
@@ -101,26 +104,42 @@ def workstation_bound(
 
 
 def claim(
-    store: RedisStore, machine: str, slug: str, task: str, name: str, local_max: int, cache: PassCache | None = None
+    store: RedisStore,
+    machine: str,
+    slug: str,
+    task: str,
+    name: str,
+    local_max: int,
+    cache: PassCache | None = None,
+    *,
+    request: seat_priority.Request | None = None,
 ) -> int:
     from scripts.storage.errors import Changed
 
+    request = request or seat_priority.recorded(store.redis, f"{slug}/{name}", machine)
     while True:
         with store.redis.pipeline() as pipe:
             try:
-                pipe.watch(key(machine))
+                pipe.watch(key(machine), seat_priority.WAITS)
                 now = lease.now_ms(store)
                 taken, settled = _held(store, hash_pages.fields(pipe, key(machine)), f"{slug}/{task}", now, cache)
-                if len(taken) >= local_max:
+                own = int(f"{slug}/{name}" in taken or name in taken)
+                decision = seat_priority.decide(
+                    store.redis,
+                    request,
+                    seat_priority.Resource(f"hive:{machine}", len(taken), local_max, own),
+                    now_ms=now,
+                )
+                if not decision.allowed:
                     _journal(slug, machine, task, name, local_max, taken)
-                    return len(taken)
+                    return max(local_max, len(taken))
                 pipe.multi()
                 if settled:
                     pipe.hdel(key(machine), *settled)
                 pipe.hset(key(machine), f"{slug}/{name}", now)
                 pipe.execute()
                 _journal(slug, machine, task, name, local_max, taken)
-                return len(taken)
+                return len(taken) - own
             except Changed:
                 continue
 
@@ -164,13 +183,25 @@ def claim_successor(store: RedisStore, request: Successor, *, dry_run: bool = Fa
     while True:
         with getattr(store, "redis").pipeline() as pipe:
             try:
-                pipe.watch(key(request.machine), *(budget.key for budget in request.budgets))
+                pipe.watch(key(request.machine), seat_priority.WAITS, *(budget.key for budget in request.budgets))
                 now = lease.now_ms(store)
                 budgets = [(budget, _budget_room(pipe, budget, request, now)) for budget in request.budgets]
                 taken, settled = _held(store, hash_pages.fields(pipe, key(request.machine)), None, now)
                 names = {name.split("/", 1)[-1] for name in taken}
                 names.discard(request.predecessor)
-                if len(names) >= request.maximum or dry_run:
+                names.discard(request.name)
+                ordered = seat_priority.Request(
+                    request.slug, request.name, request.lane, request.profile, request.machine, request.predecessor
+                )
+                decision = seat_priority.decide(
+                    store.redis,
+                    ordered,
+                    seat_priority.Resource(f"hive:{request.machine}", len(names), request.maximum),
+                    now_ms=now,
+                )
+                if not decision.allowed:
+                    return max(request.maximum, len(names))
+                if dry_run:
                     return len(names)
                 receipts = _successor_receipts(pipe, request, now)
                 pipe.multi()

@@ -73,7 +73,17 @@ def _answer(bus: Bus, subject: str, data: bytes, clock: Callable[[], int], admit
     if admit:
         return getattr(admitter, request["op"])(parts[1], request)
     pod = pod_identity.named(request)
-    return operation(account_slots.Slots(bus, request["hive"], lambda: request["report"], clock, pod), request)
+    return operation(
+        account_slots.Slots(
+            bus,
+            request["hive"],
+            lambda: request["report"],
+            clock,
+            pod,
+            admitter.store.redis if admitter is not None else None,
+        ),
+        request,
+    )
 
 
 def handle(

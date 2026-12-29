@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from hooks.context import account_sessions
 from hooks.context.account_sessions import INTERACTIVE_PREFIX
+from scripts import seat_priority
 from scripts.inbox.record_step import step
 from scripts.routing import master_account
 from scripts.routing.slots import API, account_key
@@ -150,6 +151,7 @@ class _Launch:
     ttl_ms: int
     previous: str
     heartbeats: Mapping[str, int]
+    request: seat_priority.Request | None = None
 
     def row_key(self, execution: str) -> str:
         return f"{self.root}:launch-slot:{execution}"
@@ -208,8 +210,6 @@ class _Launch:
     def reserve(self, commands: "Commands") -> list[int]:
         reports, rows = self.glanced(commands)
         (used, seen), held, replaced = self.reported(reports), self.held(commands), False
-        if held:
-            return [int(held["slot"] == self.slot and held["state"] != "exited"), used]
         for other, raw in rows.items():
             if not raw:
                 commands.srem(self.listed, other)
@@ -223,8 +223,19 @@ class _Launch:
                 replaced = True
             else:
                 used += other not in seen
-        if used >= self.cap:
+        request = self.request or seat_priority.Request("", self.execution, "eng")
+        decision = seat_priority.decide(
+            commands,
+            request,
+            seat_priority.Resource(
+                f"account:{self.slot}", used, self.cap, int(bool(held) and held["state"] != "exited")
+            ),
+            now_ms=commands.now_ms(),
+        )
+        if not decision.allowed:
             return [0, used]
+        if held:
+            return [int(held["slot"] == self.slot and held["state"] != "exited"), used]
         if replaced:
             commands.delete(self.row_key(self.previous))
             commands.srem(self.listed, self.previous)
@@ -243,23 +254,42 @@ class SlotReading:
 class LaunchSlots:
     redis: object
 
-    def _call(self, mode: str, slot: str, execution: str, cap: int, ttl_ms: int, previous: str = "") -> Any:
+    def _call(
+        self,
+        mode: str,
+        slot: str,
+        execution: str,
+        cap: int,
+        ttl_ms: int,
+        previous: str = "",
+        request: seat_priority.Request | None = None,
+    ) -> Any:
         from scripts.hive import registry
         from scripts.swarm.keyspace import ROOT
 
         heartbeats = (
             {hive["id"]: hive["heartbeat_at"] for hive in registry.hives(self.redis)} if mode == "reserve" else {}
         )
-        launch = _Launch(f"{ROOT}:launch-slots", ROOT, slot, execution, cap, ttl_ms, previous, heartbeats)
-        return step(self.redis, getattr(launch, mode), (launch.listed, launch.row_key(execution)))
+        request = request or seat_priority.recorded(self.redis, execution)
+        launch = _Launch(f"{ROOT}:launch-slots", ROOT, slot, execution, cap, ttl_ms, previous, heartbeats, request)
+        return step(self.redis, getattr(launch, mode), (launch.listed, launch.row_key(execution), seat_priority.WAITS))
 
     def reserve(self, slot: str, execution: str, cap: int, ttl_ms: int, previous: str = "") -> bool:
         return self.reserve_reading(slot, execution, cap, ttl_ms, previous).accepted
 
-    def reserve_reading(self, slot: str, execution: str, cap: int, ttl_ms: int, previous: str = "") -> SlotReading:
+    def reserve_reading(
+        self,
+        slot: str,
+        execution: str,
+        cap: int,
+        ttl_ms: int,
+        previous: str = "",
+        *,
+        request: seat_priority.Request | None = None,
+    ) -> SlotReading:
         if type(cap) is not int or cap < 0 or type(ttl_ms) is not int or not 0 < ttl_ms <= 300000:
             raise ValueError("invalid launch slot cap or lifetime")
-        accepted, used = self._call("reserve", slot, execution, cap, ttl_ms, previous)
+        accepted, used = self._call("reserve", slot, execution, cap, ttl_ms, previous, request)
         return SlotReading(bool(accepted), used)
 
     def acknowledge(self, execution: str, slot: str = "") -> bool:

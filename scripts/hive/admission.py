@@ -9,6 +9,7 @@ import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from scripts import seat_priority
 from scripts.inbox.record_step import step
 from scripts.swarm.keyspace import ROOT
 
@@ -303,35 +304,66 @@ def key(machine: str) -> str:
     return f"{ROOT}:admission:{machine}"
 
 
-def reserve(redis: "StoreClient", machine: str, member: str, limit: int, ttl_ms: int = PENDING_MS) -> tuple[bool, int]:
+def reserve(
+    redis: "StoreClient",
+    machine: str,
+    member: str,
+    limit: int,
+    ttl_ms: int = PENDING_MS,
+    *,
+    request: seat_priority.Request | None = None,
+) -> tuple[bool, int]:
     name = key(machine)
+    request = request or seat_priority.recorded(redis, member, machine)
 
     def body(commands: "Commands") -> list[int]:
         now = commands.now_ms()
         commands.zremrangebyscore(name, "-inf", now)
         held = commands.zcard(name)
-        if commands.zscore(name, member) is not None:
-            return [1, held]
-        if held >= limit:
+        own = int(commands.zscore(name, member) is not None)
+        decision = seat_priority.decide(
+            commands,
+            request,
+            seat_priority.Resource(f"hive:{machine}", held, limit, own),
+            now_ms=now,
+        )
+        if not decision.allowed:
             return [0, held]
-        commands.zadd(name, {member: now + ttl_ms})
-        commands.pexpire(name, ttl_ms)
+        if not own:
+            commands.zadd(name, {member: now + ttl_ms})
+            commands.pexpire(name, ttl_ms)
         return [1, held]
 
-    admitted, held = step(redis, body, (name,))
+    admitted, held = step(redis, body, (name, seat_priority.WAITS))
     return bool(admitted), int(held)
 
 
 def reserve_successor(
-    redis: "StoreClient", machine: str, member: str, limit: int, predecessor: str = ""
+    redis: "StoreClient",
+    machine: str,
+    member: str,
+    limit: int,
+    predecessor: str = "",
+    *,
+    request: seat_priority.Request | None = None,
 ) -> Reservation | None:
     name = key(machine)
+    request = request or seat_priority.recorded(redis, member, machine)
 
     def body(commands: "Commands") -> tuple[int, float | None] | None:
         now = commands.now_ms()
         commands.zremrangebyscore(name, "-inf", now)
-        previous = commands.zscore(name, predecessor) if predecessor else None
-        if commands.zcard(name) - int(previous is not None) >= limit:
+        previous = commands.zscore(name, predecessor) if predecessor and predecessor != member else None
+        own = commands.zscore(name, member)
+        decision = seat_priority.decide(
+            commands,
+            request,
+            seat_priority.Resource(
+                f"hive:{machine}", commands.zcard(name), limit, int(previous is not None) + int(own is not None)
+            ),
+            now_ms=now,
+        )
+        if not decision.allowed:
             return None
         if previous is not None:
             commands.zrem(name, predecessor)
@@ -339,7 +371,7 @@ def reserve_successor(
         commands.pexpire(name, PENDING_MS)
         return now + PENDING_MS, previous
 
-    taken = step(redis, body, (name,))
+    taken = step(redis, body, (name, seat_priority.WAITS))
     return Reservation(machine, member, taken[0], predecessor, taken[1]) if taken is not None else None
 
 

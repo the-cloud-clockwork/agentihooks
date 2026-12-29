@@ -5,7 +5,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any, cast
 
-from scripts import local_secret, session_bands
+from scripts import local_secret, seat_priority, session_bands
 from scripts.events import subjects
 from scripts.events.bus import Bus, StateConflict
 from scripts.events.config import SWARMS_ENV
@@ -62,7 +62,7 @@ def _live(value, now):
 def _used(value: dict[str, Any]) -> int:
     holders = value["holders"]
     manual = sum(max(row["sessions"] - len(row["observed"]), 0) for row in value["hives"].values())
-    return sum(not row.get("master") for row in holders.values()) + manual
+    return len(holders) + manual
 
 
 def _replacement(
@@ -105,8 +105,10 @@ class Slots:
         read: Callable[[], dict],
         clock: Callable[[], int] = presence.now_ms,
         member: str = "",
+        priority_redis: Any = None,
     ) -> None:
         self.bus, self.hive, self.read, self.clock, self.member = bus, hive, read, clock, member
+        self.priority_redis = priority_redis
 
     def _place(self) -> dict[str, str]:
         """The hive, and the pod where it names its pods, that a seat of this one is held from."""
@@ -158,10 +160,22 @@ class Slots:
             _change(self.bus.state("account-slots"), key(harness, account), renew)
 
     def take(
-        self, execution: str, harness: str, preferred: str = "", *, master: bool = False, previous: str = ""
+        self,
+        execution: str,
+        harness: str,
+        preferred: str = "",
+        *,
+        master: bool = False,
+        previous: str = "",
+        request: seat_priority.Request | None = None,
     ) -> str | None:
         report = cast(dict[str, Any], self.read())
         self.heartbeat(report, {})
+        request = request or (
+            seat_priority.recorded(self.priority_redis, execution, self.hive, "master" if master else "eng")
+            if self.priority_redis is not None
+            else seat_priority.Request("", execution, "master" if master else "eng", hive=self.hive)
+        )
         for slot in report["slots"]:
             if slot["harness"] != harness or (preferred and slot["account"] != preferred):
                 continue
@@ -172,12 +186,24 @@ class Slots:
                 holders = value["holders"]
                 holder = holders.get(execution)
                 cap = _cap(value, slot)
-                if holder:
-                    return holder["hive"] == self.hive and cap > 0 and (master or _used(value) <= cap)
                 old = holders.get(previous)
-                credit = _replacement(value, report, self.hive, harness, slot["account"], previous, master)
-                if not _slot_allowed(value, cap, master, previous, credit):
+                credit = (
+                    _replacement(value, report, self.hive, harness, slot["account"], previous, master)
+                    if previous != execution
+                    else 0
+                )
+                decision = seat_priority.decide(
+                    self.priority_redis if self.priority_redis is not None else value,
+                    request,
+                    seat_priority.Resource(
+                        f"account:{harness}:{slot['account']}", _used(value), cap, credit + int(bool(holder))
+                    ),
+                    now_ms=now,
+                )
+                if not decision.allowed:
                     return False
+                if holder:
+                    return holder["hive"] == self.hive
                 row: dict[str, Any] = {**self._place(), "expires_ms": now + TTL_MS}
                 if credit:
                     row["previous"] = previous
