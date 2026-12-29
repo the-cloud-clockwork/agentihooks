@@ -1,0 +1,11 @@
+{
+  "id": "inbox-wake-cleanup-reader",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-inbox-wake-backlog",
+  "behaviour": "The sole inbox wake reader handles full event batches while one cleanup pass runs, closed backlog mail never wakes, and a stopping owner retains its lease until cleanup ends.",
+  "seam": "HubRunner serving InboxWake.reactor on the event bus beside blocked maintenance and a competing hub",
+  "tests": [
+    "tests/hub/test_inbox_wake_backlog.py::test_full_wake_reader_keeps_up_beside_slow_cleanup",
+    "tests/hub/test_inbox_wake_backlog.py::test_stopping_owner_keeps_its_lease_until_cleanup_ends"
+  ]
+}
