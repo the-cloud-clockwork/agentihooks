@@ -1,5 +1,5 @@
 ---
-description: Creating, changing, importing or reviewing profiles and agentihub packages requires their OTEL agent class
+description: OTEL
 paths: ["**/profile.yml", "**/command.yml"]
 ---
 # Profile authoring
