@@ -112,7 +112,7 @@ def test_global_install_uses_the_compiler_switch(
         persona.write_text(text + "\nOPERATOR TAIL\n")
         _install(machine, target)
         assert persona.read_text().endswith("\nOPERATOR TAIL\n")
-        assert "COMPILER KERNEL MARKER" in doctrine.read(persona.parent, "instructions/opening")
+        assert "COMPILER KERNEL MARKER" in doctrine.record(persona.parent)["sidecar"]["instructions"]
         if target == "claude":
             rules = {path.name: path.read_text() for path in (persona.parent / "rules").glob("*.md")}
             assert "PYTHON RULE MARKER" in rules["python-files.md"]
@@ -122,3 +122,33 @@ def test_global_install_uses_the_compiler_switch(
             assert len(persona.read_bytes()) < 32_768
             config_doc = tomllib.loads((persona.parent / "config.toml").read_text())
             assert "project_doc_max_bytes" not in config_doc
+
+
+@pytest.mark.feature("global-disclosure-install")
+def test_global_install_preserves_distinct_compiler_path_rule_ids(
+    machine: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from hooks import config
+    from scripts.doctrine.compile import Compiled
+    from scripts.profiles import render
+
+    monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", True)
+    original = render.native_start
+    prefix = "---\npaths:\n- '**/*.py'\n---\n\n"
+
+    def colliding(dirs: list[tuple[str, Path]]) -> Compiled:
+        start = original(dirs)
+        assert start is not None
+        return replace(
+            start,
+            path_rules={"rule/team-python": prefix + "FIRST RULE\n", "rule/team/python": prefix + "SECOND RULE\n"},
+        )
+
+    monkeypatch.setattr(render, "native_start", colliding)
+    _install(machine, "claude")
+    rules = [path.read_text() for path in (_persona("claude").parent / "rules").glob("*.md")]
+    assert len(rules) == 2
+    assert any("FIRST RULE" in text for text in rules)
+    assert any("SECOND RULE" in text for text in rules)

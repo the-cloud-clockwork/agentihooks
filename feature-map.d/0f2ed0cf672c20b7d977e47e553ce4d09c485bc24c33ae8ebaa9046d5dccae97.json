@@ -11,6 +11,7 @@
     "tests/test_install_disclosure.py::test_disclosed_rule_refresh_keeps_only_current_path_rules",
     "tests/test_targets.py::test_codex_disclosure_enforces_the_exact_byte_boundary",
     "tests/test_targets.py::test_codex_disclosure_withdraws_only_the_legacy_managed_limit",
-    "tests/test_install_disclosure.py::test_global_install_uses_the_compiler_switch"
+    "tests/test_install_disclosure.py::test_global_install_uses_the_compiler_switch",
+    "tests/test_install_disclosure.py::test_global_install_preserves_distinct_compiler_path_rule_ids"
   ]
 }
