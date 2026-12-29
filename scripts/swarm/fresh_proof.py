@@ -1150,7 +1150,11 @@ def served(kept_s: float = SERVED_TTL_S) -> frozenset[str] | None:
     service or from one too old to list them, None when it did not answer. An answer younger than kept_s is reused."""
     from scripts.swarm_ledger import hosted_probe
 
-    url: str = cast(Any, hosted_probe).address() or os.environ.get("SWARM_URL", "").strip().rstrip("/")
+    url: str = (
+        os.environ.get("LEDGER_URL", "").strip().rstrip("/")
+        or cast(Any, hosted_probe).address()
+        or os.environ.get("SWARM_URL", "").strip().rstrip("/")
+    )
     if not url:
         return frozenset()
     kept = SERVED.get(url)
