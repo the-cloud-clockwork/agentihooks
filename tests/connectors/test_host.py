@@ -161,7 +161,6 @@ def test_the_blocks_of_one_event_share_the_size_its_profile_allows(codex: Callab
 
 
 @pytest.mark.feature("emit-through-inbox")
-@pytest.mark.feature("connector-blocks")
 def test_channel_brain_reconciles_and_is_delivered_via_inbox(
     home: Homes, install: Install, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
