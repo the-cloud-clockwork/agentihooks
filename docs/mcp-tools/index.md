@@ -125,11 +125,9 @@ until `MCP_STATELESS_HTTP` is `false`.
   with another role or none is served it without these tags, so no home loses a document it holds.
   What a [context connector](../reference/connectors.md) offers follows the same rule and is served under the
   connector's name.
-- `condition_set`, `condition_clear` and `enforcement_clear` are marked destructive. In a person's own Claude Code session
-  the first two also carry the mark that makes it ask the user on every call, even with permissions skipped, and refuse
-  the call where no user can answer. A named agent, a swarm session, a worker run or a caller that sends no identity gets no such
-  mark.
-  `AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION` set to `true` or `false` decides it for every caller.
+- `condition_set`, `condition_clear` and `enforcement_clear` are marked destructive. Setting and clearing conditions
+  require a master and run without confirmation in every session. They carry no client asking mark, and the retired
+  `AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION` setting has no effect.
 - `enforcement_clear` with neither an id nor a tag asks the user first. Any answer but a yes clears nothing. A client
   that cannot ask is refused with `needs the operator; refused`, and so is a client on a protocol older than
   2026-07-28 while the server keeps no session. Every swarm pane is such a client.

@@ -28,7 +28,6 @@ if TYPE_CHECKING:
 DEFAULT_TRANSPORT: Literal["http"] = "http"
 _DEFAULT_HOST = "localhost"
 _DEFAULT_PORT = 8642
-ASK_VARIABLE = "AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION"
 _M_ARENA_MAX = -8
 
 
@@ -49,12 +48,6 @@ def _env_int(key: str, default: int) -> int:
             file=sys.stderr,
         )
         return default
-
-
-def _env_choice(key: str) -> bool | None:
-    """What a yes or no setting says, None when it says neither."""
-    raw = os.getenv(key, "").strip().lower()
-    return True if raw in ("1", "true", "yes", "on") else False if raw in ("0", "false", "no", "off") else None
 
 
 def resolve_transport() -> Literal["http"]:
@@ -111,7 +104,7 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
     mcp.add_transform(ResourcesAsTools(mcp))
     mcp.add_transform(PromptsAsTools(mcp))
     _apply_allowed_tools_filter(mcp)
-    mcp.add_transform(visibility.GuardedTools(_env_choice(ASK_VARIABLE)))
+    mcp.add_transform(visibility.GuardedTools())
     mcp.add_transform(visibility.CallerVisibility())
     if unknown:
         print(
