@@ -26,6 +26,32 @@ The skills an overlay ships in its own `.claude/skills` folder are listed too, w
 profile the chain allows under `allowedOverlays`, or one of `kind: overlay` with `wears`. Do not name such a skill in
 the profile: a render without the overlay would refuse it. An overlay's skills never turn disclosure on by themselves.
 
+## Compiled homes
+
+`disclosure: on` in a `profile.yml` gives the rendered homes of the chain a compiled start text; `disclosure: off`
+keeps them on the layout above. The last profile in the chain that holds one of the two values wins, and it beats
+`AGENTIHOOKS_DISCLOSURE`, which is off by default. So one profile can go first while the others stay as they are.
+
+```yaml
+name: engineer
+disclosure: on
+```
+
+A profile holds either a value or the mapping of `start` and `skills`. Skills named by a mapping elsewhere in the chain
+still stand in the front door of a compiled home; its `start` list has no effect there.
+
+| Part of the home | What it holds |
+|---|---|
+| `CLAUDE.md`, and the Codex `AGENTS.md` that links to it | The kernel, at most 12,000 characters, and the role, at most 4,000. With its markers and the binding canary the file holds at most 16,000 characters; a longer one refuses the render |
+| `rules/<name>.md` | Each rule whose front matter names `paths`. Claude loads it only for a matching file. No other rule is there |
+| `.agentihooks-triggers.json` | One row for each triggered doctrine id: `digest`, `tools`, `paths` and `content` |
+| `doctrine/` | Every document whole, for `agentihooks doctrine read` and the `doctrine_read` tool |
+
+A rule with `paths` also has a row in the index and in the trigger file, which is how a Codex session finds it. The
+source record of the home names each doctrine id as `doctrine://<id>`. Codex keeps its own `project_doc_max_bytes`.
+Turning the value on or off renders the home again at the next launch, as does a changed, missing or extra rule file.
+`agentihooks init` does not read the value yet: the harness's own home installs as before.
+
 ## Missing skills
 
 A skill named in `skills` can disappear when the package, a bundle or a plugin stops shipping it. What happens next

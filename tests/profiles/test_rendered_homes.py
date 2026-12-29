@@ -8,6 +8,10 @@ from typing import Any
 
 import pytest
 
+from hooks.doctrine.layers import Layer
+from hooks.doctrine.schema import FrontDoor
+from scripts.doctrine.compile import Compiled, Trigger
+from scripts.profiles import compiled
 from tests.test_profile_render import _commit, _write
 from tests.test_profile_render import world as world
 
@@ -21,6 +25,33 @@ sections:
 """
 TRIGGERS = ".agentihooks-triggers.json"
 DOCTRINE_ROW = "doctrine://"
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
+def test_the_compiled_files_keep_their_names_and_live_texts(tmp_path: Path) -> None:
+    trigger = Trigger("rule/py", "Annotate.", ("bash.python",), ("**/*.py",), ())
+    text = "---\npaths:\n- '**/*.py'\n---\n\nOLD\n"
+    built = Compiled("K", "R", {"rule/py": text}, {}, {"rule/py": trigger}, "", FrontDoor())
+
+    compiled.write(tmp_path, built, lambda text: text.replace("OLD", "LIVE"))
+
+    assert (tmp_path / "rules" / "rule-py.md").read_text() == text.replace("OLD", "LIVE")
+    row = {"digest": "Annotate.", "tools": ["bash.python"], "paths": ["**/*.py"], "content": []}
+    assert json.loads((tmp_path / TRIGGERS).read_text()) == {"rule/py": {"id": "rule/py", **row}}
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
+def test_a_later_layer_names_the_source_of_an_id_it_repeats(tmp_path: Path) -> None:
+    package, bundle = tmp_path / "package", tmp_path / "bundle"
+    _write(package / "doctrine.yaml", "version: 1\nkernel:\n  floor: {text: OLD}\n  base: {text: BASE}\n")
+    _write(bundle / "doctrine.yaml", "version: 1\nkernel:\n  floor: {text: NEW}\n")
+
+    found = compiled.rows(compiled.origins([Layer("package", package), Layer("bundle", bundle)], {}))
+
+    assert {row.id: (row.file, row.text) for row in found} == {
+        "floor": (bundle / "doctrine.yaml", "NEW"),
+        "base": (package / "doctrine.yaml", "BASE"),
+    }
 
 
 @pytest.fixture

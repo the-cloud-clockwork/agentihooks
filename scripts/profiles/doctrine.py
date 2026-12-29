@@ -138,6 +138,12 @@ def _profile_yml(path: Path) -> dict[str, Any]:
     return cast(dict[str, Any], loaded) if isinstance(loaded, dict) else {}
 
 
+def switched(dirs: Sequence[tuple[str, Path]]) -> bool:
+    """Whether a chain's homes start with compiled doctrine: the last profile's own on or off, else the environment."""
+    values = [_profile_yml(path).get(KEY) for _, path in dirs]
+    return next((value for value in reversed(values) if isinstance(value, bool)), config.AGENTIHOOKS_DISCLOSURE)
+
+
 def declared(dirs: Sequence[tuple[str, Path]], compiled: bool = False) -> Disclosure | None:
     """The chain's ``disclosure:`` keys unioned in chain order, or None when no profile declares one and the home is
     not a compiled one. The value on or off is the switch of a compiled home and names nothing."""
