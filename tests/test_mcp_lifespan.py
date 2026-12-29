@@ -1,5 +1,7 @@
 import asyncio
+import json
 from collections import OrderedDict
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -47,8 +49,9 @@ class Heard:
                 self.ready.set()
 
 
+@pytest.mark.parametrize("mode", ["legacy", "modern"])
 @pytest.mark.feature("mcp-layer-lifespan")
-async def test_legacy_clients_receive_each_changed_list_on_their_next_request_once(tmp_path: Path) -> None:
+async def test_legacy_clients_receive_each_changed_list_on_their_next_request_once(tmp_path: Path, mode: str) -> None:
     from scripts.mcp_serving.watch import refresh
 
     first = write_home(tmp_path / "first", {"rule/one": "ONE"})
@@ -56,9 +59,9 @@ async def test_legacy_clients_receive_each_changed_list_on_their_next_request_on
     instance = server()
     heard, second_heard, unrelated = Heard(), Heard(), Heard()
     async with (
-        caller(instance, first, mode="legacy", message_handler=heard) as client,
-        caller(instance, first, mode="legacy", message_handler=second_heard) as second,
-        caller(instance, other, mode="legacy", message_handler=unrelated) as untouched,
+        caller(instance, first, mode=mode, message_handler=heard) as client,
+        caller(instance, first, mode=mode, message_handler=second_heard) as second,
+        caller(instance, other, mode=mode, message_handler=unrelated) as untouched,
     ):
         await client.list_resources()
         await second.list_resources()
@@ -78,14 +81,15 @@ async def test_legacy_clients_receive_each_changed_list_on_their_next_request_on
 
 
 @pytest.mark.feature("mcp-layer-lifespan")
-async def test_reload_marks_lists_dirty_even_without_a_rendered_file_change(tmp_path: Path) -> None:
+@pytest.mark.parametrize("mode", ["legacy", "modern"])
+async def test_reload_marks_lists_dirty_even_without_a_rendered_file_change(tmp_path: Path, mode: str) -> None:
     from hooks.mcp._current import serve_state
 
     home = write_home(tmp_path / "home", {"rule/one": "ONE"})
     instance = server()
     serve_state(instance, "http")
     heard = Heard()
-    async with caller(instance, home, mode="legacy", message_handler=heard) as client:
+    async with caller(instance, home, mode=mode, message_handler=heard) as client:
         await client.list_resources()
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=instance.http_app()), base_url="http://test"
@@ -134,9 +138,66 @@ async def test_source_watcher_is_shared_by_clients_and_stops_with_the_daemon(tmp
     instance = server()
     state = _lifespan.changes(instance)
     assert state.watcher is None
-    async with caller(instance, home) as first, caller(instance, home):
+    async with caller(instance, home) as first:
         await first.list_resources()
         watcher = state.watcher
         assert watcher is not None and not watcher.done()
+        async with caller(instance, home):
+            assert state.watcher is watcher
+        assert state.watcher is watcher and not watcher.done()
     assert watcher.done()
     assert state.watcher is None
+
+
+@pytest.mark.parametrize("mode", ["legacy", "modern"])
+@pytest.mark.feature("mcp-layer-lifespan")
+async def test_sidecar_edit_exposes_a_new_uri_and_notifies_on_the_next_request(
+    mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import profile_chain
+    from hooks.mcp import _lifespan
+
+    bundle = tmp_path / "bundle"
+    layer = bundle / "profiles" / "sample"
+    layer.mkdir(parents=True)
+    (layer / "profile.yml").write_text("name: sample\n")
+    sidecar = layer / "doctrine.yaml"
+    sidecar.write_text("version: 1\nsections:\n  rule/one:\n    text: ONE\n")
+    home = write_home(tmp_path / "home", {"rule/one": "ONE"})
+    (home / profile_chain.RENDER_STAMP).write_text(json.dumps({"chain": ["sample"], "profiles": "source"}))
+    monkeypatch.setattr(profile_chain, "read_state", lambda: {"bundle": {"path": str(bundle)}})
+    from scripts.profiles import doctrine as store
+
+    rendered = (home / store.DIR / store.INDEX).read_bytes()
+    instance, heard = server(), Heard()
+    invalidated, watching = asyncio.Event(), asyncio.Event()
+    awatch = _lifespan.awatch
+
+    async def watch(*paths: Path, **options: Any) -> AsyncIterator[set[tuple[Any, str]]]:
+        async for batch in awatch(*paths, **options):
+            if sidecar in paths:
+                watching.set()
+            yield batch
+
+    monkeypatch.setattr(_lifespan, "awatch", watch)
+
+    class Dynamic(Provider):
+        def invalidate(self) -> None:
+            invalidated.set()
+
+    instance.add_provider(Dynamic())
+    async with caller(instance, home, mode=mode, message_handler=heard) as client:
+        before = {str(resource.uri) for resource in await client.list_resources()}
+        assert "doctrine://rule/new" not in before
+        await asyncio.wait_for(watching.wait(), 10)
+        sidecar.write_text("version: 1\nsections:\n  rule/one:\n    text: ONE\n  rule/new:\n    text: NEW\n")
+        await asyncio.wait_for(invalidated.wait(), 10)
+        assert not heard.methods
+        after = {str(resource.uri) for resource in await client.list_resources()}
+        assert "doctrine://rule/new" in after
+        await asyncio.wait_for(heard.ready.wait(), 10)
+        result = await client.read_resource("doctrine://rule/new")
+        assert result[0].text == "NEW"
+        await client.list_resources()
+        assert len(heard.methods) == 3
+        assert (home / store.DIR / store.INDEX).read_bytes() == rendered
