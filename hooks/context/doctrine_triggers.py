@@ -7,16 +7,16 @@ one enforcements have.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import shlex
-from collections.abc import Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path, PurePath
 from typing import Any, cast
 from urllib.parse import quote
 
-from hooks.common import log
 from hooks.compat import fcntl
 from hooks.context import injection_trace, tool_matcher
 from hooks.doctrine.index import address
@@ -131,24 +131,30 @@ def table(home: Path) -> list[dict[str, Any]]:
         return []
     if not isinstance(rows, dict):
         return []
-    return [
-        {
-            "id": identifier,
-            "digest": str(row.get("digest") or ""),
-            **{kind: row.get(kind, []) for kind in ("tools", "paths", "content")},
-        }
-        for identifier, row in cast(dict[str, dict[str, Any]], rows).items()
-        if isinstance(row, dict) and any(row.get(kind) for kind in ("tools", "paths", "content"))
-    ]
+    result: list[dict[str, Any]] = []
+    for identifier, value in cast(dict[str, Any], rows).items():
+        if not isinstance(value, dict):
+            continue
+        row = cast(dict[str, Any], value)
+        if any(row.get(kind) for kind in ("tools", "paths", "content")):
+            result.append(
+                {
+                    "id": identifier,
+                    "digest": str(row.get("digest") or ""),
+                    **{kind: row.get(kind, []) for kind in ("tools", "paths", "content")},
+                }
+            )
+    return result
 
 
 def _matches(row: dict[str, Any], tool_name: str, tool_input: dict[str, Any]) -> bool:
     for matcher in row["tools"]:
         try:
-            if tool_matcher.parse(matcher).matches(tool_name, tool_input):
+            matches = cast(Callable[[str, dict[str, Any]], bool], tool_matcher.parse(matcher).matches)
+            if matches(tool_name, tool_input):
                 return True
         except ValueError as error:
-            log("invalid doctrine tool trigger", {"error": str(error)})
+            logging.warning(f"invalid doctrine tool trigger: {error}")
     for field in ("file_path", "notebook_path"):
         path = str(tool_input.get(field) or "")
         if path and any(
@@ -161,12 +167,12 @@ def _matches(row: dict[str, Any], tool_name: str, tool_input: dict[str, Any]) ->
             if any(re.search(pattern, str(tool_input.get(field) or "")) for field in ("content", "new_string")):
                 return True
         except re.error as error:
-            log("invalid doctrine content trigger", {"error": str(error)})
+            logging.warning(f"invalid doctrine content trigger: {error}")
     return False
 
 
 @contextmanager
-def _state(session_id: str) -> Iterator[dict[str, list[str]]]:
+def _state(session_id: str) -> Generator[dict[str, list[str]], None, None]:
     from hooks.config import AGENTIHOOKS_HOME
 
     path = AGENTIHOOKS_HOME / "doctrine_triggers" / f"{quote(session_id, safe='')}.json"
