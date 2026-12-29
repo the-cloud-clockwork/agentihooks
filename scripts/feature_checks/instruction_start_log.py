@@ -1,9 +1,11 @@
 import json
 import re
+from collections.abc import Callable
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any, cast
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -20,11 +22,12 @@ def startup() -> bool:
     if not any(re.fullmatch(group.get("matcher", ".*"), "session_start") for group in groups):
         return False
     session = str(uuid4())
+    handler = cast(Callable[[dict[str, Any]], None], getattr(hook_manager, "EVENT_HANDLERS")["InstructionsLoaded"])
     with TemporaryDirectory() as folder, patch.object(config, "AGENTIHOOKS_HOME", Path(folder) / "state"):
         files = [(Path(folder) / "first.md", "é猫", 2), (Path(folder) / "second.md", "abc", 3)]
         for path, text, _ in files:
             path.write_text(text, encoding="utf-8")
-            hook_manager.EVENT_HANDLERS["InstructionsLoaded"](
+            handler(
                 {
                     "hook_event_name": "InstructionsLoaded",
                     "session_id": session,
