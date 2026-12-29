@@ -210,9 +210,9 @@ def _old_record(pid: int) -> dict[str, object]:
 
 @pytest.mark.feature("mcp-http-daemon-lifecycle")
 @pytest.mark.xdist_group("mcp-sdk")
-@pytest.mark.parametrize(("later", "stops"), [(3, 0), (10_000, 1)], ids=["still starting", "long up and silent"])
+@pytest.mark.parametrize(("later", "kept"), [(3, True), (10_000, False)], ids=["still starting", "long up and silent"])
 def test_a_server_that_restarted_itself_counts_from_that_restart(
-    clock: list[float], monkeypatch: pytest.MonkeyPatch, later: int, stops: int
+    clock: list[float], monkeypatch: pytest.MonkeyPatch, later: int, kept: bool
 ) -> None:
     record = _old_record(os.getpid())
     assert _restart_itself(monkeypatch)
@@ -228,8 +228,8 @@ def test_a_server_that_restarted_itself_counts_from_that_restart(
     monkeypatch.setattr(mcp_daemon, "_stop_unlocked", lambda: stopped.append(True))
     monkeypatch.setattr(mcp_daemon, "_start_pidfile", lambda *_: mcp_daemon.DaemonState(False, "pidfile"))
     clock[0] += later
-    assert _session_start(mcp_daemon.state_dir()).starting is not bool(stops)
-    assert len(stopped) == stops
+    assert _session_start(mcp_daemon.state_dir()).starting is kept
+    assert stopped == ([] if kept else [True])
 
 
 @pytest.mark.feature("mcp-http-daemon-lifecycle")
