@@ -167,7 +167,12 @@ def test_a_container_start_slower_than_the_time_limit_does_not_fail_the_day_of_s
     done = subprocess.run(
         [sys.executable, "-m", "pytest", *options, case],
         cwd=ROOT,
-        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "ANSWERS": str(tmp_path)},
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+            "ANSWERS": str(tmp_path),
+            "PROOF_REPORT_DIR": str(tmp_path / "proof"),
+        },
         capture_output=True,
         text=True,
         timeout=50,
