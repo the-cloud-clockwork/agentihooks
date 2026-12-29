@@ -104,7 +104,7 @@ def test_the_running_server_reports_its_launch_and_a_changed_setting(url: str, s
             return json.load(reply)
 
     root = str(Path(__file__).resolve().parents[1])
-    launch = {"python": sys.executable, "transport": "streamable-http", "root": root}
+    launch = {"python": sys.executable, "transport": "http", "root": root}
     assert ask() == {**launch, "changed": []}
     (state / "extra.env").write_text("MCP_CATEGORIES=channels\n")
     assert ask() == {**launch, "changed": ["settings"]}
