@@ -2379,31 +2379,6 @@ def _install_global_inner(args: argparse.Namespace) -> None:
     print(f"Re-run:  {_DIM}agentihooks init --target {install_target}{_RESET}")
 
 
-def _resolve_disclosure(profile_dirs: Sequence[tuple[str, Path]] = ()) -> bool:
-    import yaml
-
-    from hooks import config
-
-    enabled = config.AGENTIHOOKS_DISCLOSURE
-    for name, directory in profile_dirs:
-        path = directory / "profile.yml"
-        if not path.is_file():
-            continue
-        metadata = yaml.safe_load(path.read_text()) or {}
-        if not isinstance(metadata, dict):
-            raise ValueError(f"profile {name}: profile.yml must be a mapping")
-        value = metadata.get("disclosure")
-        if value is None or isinstance(value, dict):
-            continue
-        if isinstance(value, bool):
-            enabled = value
-        elif isinstance(value, str) and value in ("on", "off"):
-            enabled = value == "on"
-        else:
-            raise ValueError(f"profile {name}: disclosure must be on or off")
-    return enabled
-
-
 def _install_claude_persona(
     profile_dirs: list[tuple[str, Path]],
     profile_chain: list[str],
