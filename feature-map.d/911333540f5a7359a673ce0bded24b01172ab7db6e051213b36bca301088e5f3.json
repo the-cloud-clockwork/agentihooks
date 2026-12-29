@@ -104,6 +104,8 @@
     "tests/drills/test_work_snapshot_retries.py::test_snapshot_budget_cancels_the_read_without_writing_a_file",
     "tests/drills/test_work_snapshot_retry_check.py::test_the_session_check_passes_in_silence_and_fails_once_a_late_read_is_asked_once",
     "tests/drills/test_work_snapshot_retry_check.py::test_the_session_check_fails_once_a_late_read_is_asked_past_the_third_time",
-    "tests/drills/test_work_snapshot_retry_check.py::test_the_session_check_fails_once_any_failure_is_asked_again"
+    "tests/drills/test_work_snapshot_retry_check.py::test_the_session_check_fails_once_any_failure_is_asked_again",
+    "tests/drills/test_work_snapshot_retry_check.py::test_the_session_check_fails_once_a_plain_time_out_is_asked_again",
+    "tests/drills/test_work_snapshot_retry_check.py::test_the_session_check_fails_once_a_failure_comes_back_as_an_answer"
   ]
 }

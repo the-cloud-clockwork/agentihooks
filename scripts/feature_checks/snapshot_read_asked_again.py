@@ -5,12 +5,10 @@ import asyncio
 import contextlib
 import io
 
-ANSWER = "answer"
+ANSWER, RETURNED, RAISED = "answer", "returned", "raised"
 
 
-def _asked(failures: list[Exception]) -> tuple[int, object]:
-    """How often read_step asked an operation that fails with each of failures in turn and then answers, and what came
-    back: the answer or the failure it raised."""
+def _asked(failures: list[Exception]) -> tuple[int, str, object]:
     from scripts.drills import work_sources
 
     left = list(failures)
@@ -23,18 +21,22 @@ def _asked(failures: list[Exception]) -> tuple[int, object]:
             raise left.pop(0)
         return ANSWER
 
-    found: object
+    found: tuple[str, object]
     with contextlib.redirect_stderr(io.StringIO()):
         try:
-            found = asyncio.run(work_sources.read_step("probe", operation))
+            found = (RETURNED, asyncio.run(work_sources.read_step("probe", operation)))
         except Exception as failure:
-            found = failure
-    return asked, found
+            found = (RAISED, failure)
+    return (asked, *found)
 
 
 def told() -> bool:
     from nats.errors import TimeoutError as BusTimeout
 
     late: list[Exception] = [BusTimeout() for _ in range(4)]
-    other = ValueError("bad record")
-    return _asked(late[:2]) == (3, ANSWER) and _asked(late) == (3, late[2]) and _asked([other]) == (1, other)
+    others: list[Exception] = [TimeoutError(), ValueError("bad record")]
+    return (
+        _asked(late[:2]) == (3, RETURNED, ANSWER)
+        and _asked(late) == (3, RAISED, late[2])
+        and all(_asked([other]) == (1, RAISED, other) for other in others)
+    )

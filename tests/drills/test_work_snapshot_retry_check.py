@@ -59,3 +59,37 @@ def test_the_session_check_fails_once_any_failure_is_asked_again(monkeypatch: py
 
     monkeypatch.setattr(work_sources, "read_step", forgiving)
     assert fresh_proof._observe(CHECK) is False
+
+
+@pytest.mark.feature("drill-work-ledger")
+def test_the_session_check_fails_once_a_plain_time_out_is_asked_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert CHECK in fresh_proof.CHECKS
+
+    async def broad[T](step: str, operation: Callable[..., Awaitable[T]], *args: Any) -> T:
+        for _ in range(2):
+            try:
+                return await operation(*args)
+            except TimeoutError:
+                continue
+        return await operation(*args)
+
+    monkeypatch.setattr(work_sources, "read_step", broad)
+    assert fresh_proof._observe(CHECK) is False
+
+
+@pytest.mark.feature("drill-work-ledger")
+def test_the_session_check_fails_once_a_failure_comes_back_as_an_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert CHECK in fresh_proof.CHECKS
+
+    async def returning(step: str, operation: Callable[..., Awaitable[Any]], *args: Any) -> Any:
+        for attempt in range(3):
+            try:
+                return await operation(*args)
+            except BusTimeout as late:
+                if attempt == 2:
+                    return late
+            except Exception as failure:
+                return failure
+
+    monkeypatch.setattr(work_sources, "read_step", returning)
+    assert fresh_proof._observe(CHECK) is False
