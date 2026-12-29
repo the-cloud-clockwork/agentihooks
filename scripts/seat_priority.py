@@ -18,6 +18,11 @@ class Request:
     lane: str = ""
     profile: str = ""
     hive: str = ""
+    owner: str = ""
+
+    @property
+    def identity(self) -> str:
+        return self.owner or self.member
 
     @property
     def rank(self) -> int:
@@ -52,7 +57,9 @@ def decide(request: Request, room: Room) -> Decision:
     taken = max(0, room.taken - room.own)
     if taken >= room.limit:
         return Decision(False, f"{taken} of {room.limit} places on {room.resource}")
-    ahead = [wait for wait in room.waits if wait.request.member != request.member and wait.request.rank < request.rank]
+    ahead = [
+        wait for wait in room.waits if wait.request.identity != request.identity and wait.request.rank < request.rank
+    ]
     if ahead:
         first = min(ahead, key=lambda wait: (wait.request.rank, wait.since, wait.request.member))
         kind = of_agent(first.request.lane, first.request.profile)
@@ -74,9 +81,11 @@ def _read(commands: Commands, resource: str) -> tuple[Wait, ...]:
 
 
 def _remember(commands: Commands, resource: str, request: Request, reason: str) -> None:
-    previous = next((wait for wait in _read(commands, resource) if wait.request.member == request.member), None)
+    if request.hive and resource.startswith("hive:") and resource != f"hive:{request.hive}":
+        return
+    previous = next((wait for wait in _read(commands, resource) if wait.request.identity == request.identity), None)
     wait = Wait(request, previous.since if previous is not None else commands.now_ms(), reason)
-    commands.hset(key(resource), request.member, json.dumps(asdict(wait)))
+    commands.hset(key(resource), request.identity, json.dumps(asdict(wait)))
 
 
 def remember(redis: StoreClient, resource: str, request: Request, reason: str) -> None:
