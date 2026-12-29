@@ -135,6 +135,8 @@ def select(number: int, account: str, environ: Mapping[str, str], directory: str
         return bound(number, account or rows()[str(number)]["email"], environ)
     found = discover(environ)
     if not found and directory is None:
+        if _locations(environ):
+            raise _refused(number, account or "new account")
         return None
     matches = [
         profile

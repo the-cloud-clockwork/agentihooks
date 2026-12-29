@@ -14,7 +14,9 @@ from tests.renewing_machine import renewing_machine  # noqa: F401
 @pytest.fixture
 def ah(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", tmp_path / "ah")
-    monkeypatch.setattr(claude_login.shutil, "which", lambda name, **kwargs: f"/opt/{name}")
+    monkeypatch.setattr(
+        claude_login.shutil, "which", lambda name, **kwargs: f"/opt/{name}" if name == "claude" else None
+    )
     rendered = tmp_path / "profiles" / "master" / "claude"
     rendered.mkdir(parents=True)
     (rendered / "settings.json").write_text("{}")
