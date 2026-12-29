@@ -22,6 +22,11 @@
     "tests/test_doctrine_write_guard.py::test_a_codex_patch_that_adds_a_file_is_judged",
     "tests/test_doctrine_write_guard.py::test_a_codex_move_is_judged_where_the_file_lands",
     "tests/test_doctrine_write_guard.py::test_a_codex_patch_that_deletes_an_oversized_file_passes",
-    "tests/test_doctrine_write_guard.py::test_the_refusal_names_a_heading_that_exists"
+    "tests/test_doctrine_write_guard.py::test_the_refusal_names_a_heading_that_exists",
+    "tests/test_doctrine_write_guard.py::test_the_hunks_of_a_patch_land_where_codex_puts_them",
+    "tests/test_doctrine_write_guard.py::test_the_operations_of_a_patch_are_played_in_order",
+    "tests/test_doctrine_write_guard.py::test_a_call_that_writes_no_file_leaves_nothing",
+    "tests/feature_checks/test_budget_write_guard.py::test_the_registered_check_passes_in_a_fresh_process",
+    "tests/feature_checks/test_budget_write_guard.py::test_the_check_fails_once_the_limit_is_lifted"
   ]
 }

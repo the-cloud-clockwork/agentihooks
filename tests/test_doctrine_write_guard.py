@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from hooks.context import profile_chain
+from hooks.context import codex_patch, profile_chain, written
 from hooks.hook_manager import BlockAction, on_pre_tool_use
 from hooks.targets.normalizer import normalize_payload
 
@@ -228,3 +228,45 @@ def test_a_codex_patch_that_deletes_an_oversized_file_passes(bundle: Path, monke
 @pytest.mark.feature("budget-write-guard")
 def test_the_refusal_names_a_heading_that_exists() -> None:
     assert "\n## Budgets\n" in (ROOT / "docs" / "reference" / "doctrine.md").read_text()
+
+
+@pytest.mark.parametrize(
+    ("lines", "left"),
+    [
+        (["@@ second", "-a", "+b"], "first\na\nsecond\nb\n"),
+        (["@@ third", "-a", "+b"], None),
+        (["@@", "-c", "+b"], None),
+        (["@@", "+z"], "first\na\nsecond\na\nz\n"),
+    ],
+)
+@pytest.mark.feature("budget-write-guard")
+def test_the_hunks_of_a_patch_land_where_codex_puts_them(lines: list[str], left: str | None) -> None:
+    assert codex_patch.applied("first\na\nsecond\na\n", lines) == left
+
+
+def _left(cwd: Path, *lines: str) -> dict[str, str]:
+    body = "\n".join(("*** Begin Patch", *lines, "*** End Patch"))
+    found = written.results({"tool_name": "Edit", "tool_input": {"new_string": body}, "cwd": str(cwd)})
+    return {one.path.name: one.after for one in found}
+
+
+@pytest.mark.feature("budget-write-guard")
+def test_the_operations_of_a_patch_are_played_in_order(tmp_path: Path) -> None:
+    _put(tmp_path / "one.md", "old\n")
+    again = (
+        "*** Delete File: one.md",
+        "*** Add File: one.md",
+        "+new",
+        "*** Update File: one.md",
+        "@@",
+        "-new",
+        "+last",
+    )
+    assert _left(tmp_path, *again) == {"one.md": "last\n"}
+    assert _left(tmp_path, "*** Update File: one.md", "@@", "-absent", "+new") == {}
+
+
+@pytest.mark.feature("budget-write-guard")
+def test_a_call_that_writes_no_file_leaves_nothing() -> None:
+    assert written.results({"tool_name": "Read", "tool_input": {"file_path": "one.md"}}) == []
+    assert written.results({"tool_name": "Edit", "tool_input": {}}) == []

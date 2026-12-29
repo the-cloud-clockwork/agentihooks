@@ -1279,19 +1279,23 @@ def _operator_question(payload: dict) -> str:
         return _QUESTION_CHECK_FAILED if payload.get("tool_name") == "AskUserQuestion" else ""
 
 
-def _sidecar_size_guard(payload: dict[str, Any], tool_name: str) -> None:
+def _doctrine_size_guard(payload: dict[str, Any], tool_name: str) -> None:
     tool_input: dict[str, Any] = payload.get("tool_input") or {}
-    named = str(tool_input.get("file_path") or tool_input.get("relative_path") or "")
-    if not named.endswith("doctrine.yaml") and tool_name != "mcp__serena__replace_in_files":
-        return
     try:
-        from hooks.context.sidecar_size import check
+        if tool_name in ("Write", "Edit", "MultiEdit"):
+            from hooks.context import doctrine_write_guard
 
-        check(payload)
+            doctrine_write_guard.check(payload)
+        elif tool_name == "mcp__serena__replace_in_files" or str(tool_input.get("relative_path") or "").endswith(
+            "doctrine.yaml"
+        ):
+            from hooks.context import sidecar_size
+
+            sidecar_size.check(payload)
     except BlockAction:
         raise
     except (ImportError, OSError, ValueError, TypeError, AttributeError) as e:
-        log("sidecar size check failed", {"error": str(e)})
+        log("doctrine size check failed", {"error": str(e)})
 
 
 def _screen_prompt(payload: dict[str, Any]) -> str:
@@ -1795,7 +1799,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
             raise
         except Exception as e:
             log("claude_md_sanity check failed", {"error": str(e)})
-    _sidecar_size_guard(payload, tool_name)
+    _doctrine_size_guard(payload, tool_name)
 
     from hooks.config import RETRY_BREAKER_ENABLED
 
