@@ -49,7 +49,11 @@ def test_start_saves_the_mission_and_records_a_running_lineage(store: RedisStore
     assert expert_lineage.mission(store, "sw", lineage) == GOOD
     assert stored(store, "expert-missions") == {DIGEST: GOOD}
     assert {name: json.loads(raw) for name, raw in stored(store, "expert-lineages").items()} == {
-        "expert-1": asdict(lineage)
+        "expert-1": {
+            key: value
+            for key, value in asdict(lineage).items()
+            if key not in {"ended_by", "ended_at", "note", "workstation"}
+        }
     }
     assert indexed(store) == {"expert-1"}
     assert store.redis.hgetall(store.key("other", "expert-lineages")) == {}
