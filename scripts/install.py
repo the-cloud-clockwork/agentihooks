@@ -2828,12 +2828,9 @@ def _mcp_daemon_module() -> ModuleType:
 
 
 def _ensure_mcp_daemon(transport: str) -> None:
-    """Bring the daemon onto the config this install just wrote. A restart cuts the calls of every session, so a server
-    that reports the launch, code, packages and settings of the disk keeps running; any other is restarted."""
     mcp_daemon = _mcp_daemon_module()
     launch = (transport, str(_resolve_server_python()), str(AGENTIHOOKS_ROOT))
-    current = mcp_daemon.serves_current(*launch)
-    state = mcp_daemon.ensure_running(*launch, restart=not current)
+    state = mcp_daemon.ensure_running(*launch, restart=not mcp_daemon.serves_current(*launch))
     if state.running:
         pid = f", pid {state.pid}" if state.pid else ""
         _cprint(f"  [OK] Daemon running ({state.backend}, {transport}{pid}) — {state.detail}")
