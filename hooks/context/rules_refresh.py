@@ -76,11 +76,14 @@ def disclosed(home: Path) -> bool:
 
 
 def reload_notice(home: Path, changes: Sequence[str] = ()) -> str:
+    address = shlex.quote(str(home))
+    if units(address) > NOTICE_LIMIT // 2:
+        address = "the current profile home shown by agentihooks doctrine index"
     return "\n".join(
         [
             "=== PROFILE RELOADED ===",
             f"Refreshed at: {_iso_now()}",
-            f"The rules and skills of this profile changed on disk. The newest are in this home: {shlex.quote(str(home))}",
+            f"The rules and skills of this profile changed on disk. The newest are in this home: {address}",
             *changes,
             "Read CLAUDE.md of that home again before the next change: it supersedes the instructions loaded at the start.",
             "Read one document again when a step needs it: agentihooks doctrine read <id> --home <that home>",
