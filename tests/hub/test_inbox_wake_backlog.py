@@ -118,3 +118,40 @@ def test_stopping_owner_keeps_its_lease_until_cleanup_ends(
         release.set()
         hosted.stop()
         standby.stop()
+
+
+@pytest.mark.feature("inbox-wake-cleanup-reader")
+def test_main_loop_stop_at_cleanup_completion_releases_the_singleton(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    completed, checking, release = (threading.Event() for _ in range(3))
+    cleanup_thread: list[threading.Thread] = []
+
+    class HeldStop(threading.Event):
+        def is_set(self) -> bool:
+            stopped = super().is_set()
+            if cleanup_thread and threading.current_thread() is cleanup_thread[0] and completed.is_set():
+                checking.set()
+                assert release.wait(10)
+            return stopped
+
+    def cleanup(guard: Callable[[], bool]) -> None:
+        cleanup_thread.append(threading.current_thread())
+        completed.set()
+
+    monkeypatch.setattr(rig.reactor, "flush", cleanup)
+    reactor = rig.reactor.reactor()
+    hosted = HubRunner(rig.bus, Registry([reactor]), "owner", clock=lambda: rig.clock.now)
+    hosted.stopped = HeldStop()
+    standby = HubRunner(rig.bus, Registry([reactor]), "standby", clock=lambda: rig.clock.now)
+    try:
+        hosted.run_once(timeout_ms=0)
+        assert checking.wait(10)
+        hosted.stop()
+        assert standby.run_once(timeout_ms=0) != {"inbox-wake": ["standby"]}
+        held = lease.read(rig.bus.state(lease.BUCKET), "reactor.inbox-wake")
+        assert held is not None and held.holder == "standby"
+    finally:
+        release.set()
+        hosted.stop()
+        standby.stop()

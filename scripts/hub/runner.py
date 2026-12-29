@@ -259,8 +259,7 @@ class HubRunner:
     def _give_back(self, name: str) -> None:
         if name not in self._leases:
             return
-        poll = self._polls.get(name)
-        if poll is not threading.current_thread() and self._polling(name):
+        if self._polling(name):
             return
         try:
             with self._turns[name]:
@@ -300,20 +299,26 @@ class HubRunner:
         return True
 
     def _polling(self, name: str) -> bool:
-        poll = self._polls.get(name)
-        return poll is not None and poll.is_alive()
+        with self._lock:
+            return name in self._polls
 
     def _start_poll(self, reactor: Reactor, guard: Callable[[], bool]) -> None:
-        if self._polling(reactor.name):
-            return
         poll = threading.Thread(
             target=self._serve_poll,
             args=(reactor, guard),
             name=f"hub-poll-{reactor.name}",
             daemon=True,
         )
-        self._polls[reactor.name] = poll
-        poll.start()
+        with self._lock:
+            if reactor.name in self._polls:
+                return
+            self._polls[reactor.name] = poll
+        try:
+            poll.start()
+        except Exception:
+            with self._lock:
+                self._polls.pop(reactor.name, None)
+            raise
 
     def _serve_poll(self, reactor: Reactor, guard: Callable[[], bool]) -> None:
         try:
@@ -323,6 +328,8 @@ class HubRunner:
             print(f"hub: reactor {reactor.name} timer callback failed", file=sys.stderr)
             traceback.print_exc()
         finally:
+            with self._lock:
+                self._polls.pop(reactor.name, None)
             if self.stopped.is_set() and reactor.name not in self._loops:
                 self._give_back(reactor.name)
 
