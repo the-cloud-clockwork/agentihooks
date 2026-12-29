@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -232,7 +233,9 @@ def test_backfill_does_not_report_a_guarded_noop_as_updated(legacy, monkeypatch,
     }
 
 
-def test_backfill_maps_repository_packages_and_reads_shared_sections(plan_ledger, monkeypatch, capsys, tmp_path):
+def test_backfill_maps_repository_packages_and_reads_shared_sections(
+    plan_ledger: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
     from scripts.swarm_ledger import plan_packages
 
     path = tmp_path / "plan.md"
@@ -255,6 +258,8 @@ def test_backfill_maps_repository_packages_and_reads_shared_sections(plan_ledger
     assert (
         output
         == "## 1. Architecture\nShared one\n## 2. Baseline\nShared two\n## 3. Boundaries\nShared three\n\n" + text
+        + "\nSections of this plan the task names, each printed with agentihooks plan read --section NUMBER:\n"
+        "- 1. Architecture\n- 3. Boundaries\n"
     )
 
 
