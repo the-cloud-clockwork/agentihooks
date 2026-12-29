@@ -8,6 +8,7 @@ from scripts.swarm import fresh_proof
 
 NAME = "focused-tests-refuse-docker-before-install"
 ACTION = ".github/jobs/proofs/focused-tests/action.yml"
+pytestmark = pytest.mark.feature("focused-docker-session-check")
 
 
 @pytest.fixture
