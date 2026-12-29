@@ -1,0 +1,14 @@
+rules:
+  - id: login-slot-chrome-profile
+    languages: [python]
+    severity: ERROR
+    message: Slot login links must use the machine's mapped Chrome profile.
+    paths:
+      include:
+        - scripts/claude_login.py
+        - scripts/master_login*.py
+    pattern-either:
+      - pattern: webbrowser.open(...)
+      - pattern: webbrowser.open_new(...)
+      - pattern: webbrowser.open_new_tab(...)
+      - pattern: subprocess.run(["wslview", ...], ...)

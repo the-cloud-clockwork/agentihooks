@@ -1,0 +1,26 @@
+{
+  "id": "login-slot-chrome-profile",
+  "origin": "operator",
+  "operator_words": "we need to associate logings atteps for slot with chrome profiles",
+  "ordered_at": "2026-12-29",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-slot-chrome-profile",
+  "behaviour": "Each machine keeps one slot, account and Chrome profile map; sign in selects a local profile, remembers it only after the right account returns successfully, and every later manual or automatic sign in uses that exact profile while missing or stale automatic bindings open nothing.",
+  "seam": "Chrome Local State discovery, machine map, exact browser argv, manual callback verification, mapping flags and shared automatic browser resolution",
+  "tests": [
+    "tests/test_master_login_profiles.py::test_discovers_signed_in_profiles_on_each_system",
+    "tests/test_master_login_profiles.py::test_saved_slot_opens_only_its_exact_chrome_profile",
+    "tests/test_master_login_profiles.py::test_two_profiles_of_one_account_keep_the_explicit_choice",
+    "tests/test_master_login_profiles.py::test_missing_or_changed_profile_is_refused_before_any_open",
+    "tests/test_master_login_profiles.py::test_wrong_returned_account_never_writes_a_map",
+    "tests/test_master_login_profiles.py::test_wrong_account_manual_callback_changes_no_slot_or_map",
+    "tests/test_master_login_profiles.py::test_machine_without_chrome_keeps_manual_link_and_has_no_row",
+    "tests/test_master_login_profiles.py::test_automatic_resolution_requires_a_valid_mapping",
+    "tests/test_master_login_profiles.py::test_mapping_flags_show_and_change_without_a_login",
+    "tests/feature_checks/test_login_slot_chrome_profile.py::test_fresh_check_uses_only_synthetic_profiles",
+    "tests/feature_checks/test_login_slot_chrome_profile.py::test_fresh_check_detects_a_missing_binding"
+  ],
+  "smoke": ["tests/feature_checks/test_login_slot_chrome_profile.py::test_fresh_check_uses_only_synthetic_profiles"],
+  "regression": ["tests/test_master_login_profiles.py::test_wrong_account_manual_callback_changes_no_slot_or_map"],
+  "semgrep_rule": "login-slot-chrome-profile",
+  "live_check": ["python", "-m", "scripts.feature_checks.login_slot_chrome_profile"]
+}
