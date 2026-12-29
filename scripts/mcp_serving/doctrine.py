@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, replace
 from functools import lru_cache
-from importlib.metadata import version
 from pathlib import Path
 from urllib.parse import quote, unquote
 
@@ -11,6 +10,7 @@ from hooks.doctrine import slicer
 from hooks.mcp._library import HOMES_KEPT, LIBRARY, Home, etag
 from scripts.profiles import doctrine as store
 from scripts.profiles.sidecar import DoctrineError
+from scripts.updater import installed_version
 
 TEMPLATE = "doctrine://{doc}/{section}{?format,depth}"
 INDEX = "doctrine://index"
@@ -131,7 +131,7 @@ def render(home: Home, id: str, format: str = "md", depth: int = 1) -> tuple[str
     metadata = {
         "doctrine/etag": etag(text),
         "doctrine/disclosure": row.disclosure,
-        "doctrine/version": version("agentihooks"),
+        "doctrine/version": installed_version(),
     }
     if format == "json":
         return (
