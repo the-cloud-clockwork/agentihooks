@@ -73,6 +73,19 @@ my-tools/                                   <- the bundle directory
         └── ...                              # Same structure
 ```
 
+Every ordinary profile declares its own mandatory `otel.agent_class` in
+`profile.yml`; retain it when editing, importing or reviewing profiles:
+
+```yaml
+otel:
+  agent_class: engineer
+```
+
+Values are lowercase words joined by dashes. Agentihub packages use the same
+declaration in `command.yml`; `kind: overlay` declares none. Extending a profile
+does not supply its class. Validate with `agentihooks profile classes CHECKOUT`;
+see [Agent classes](reference/agent-classes.md).
+
 ## Bundle manifest
 
 A bundle root, shared bundle or user bundle may commit a `bundle.yml` that names the directory its content ships from:

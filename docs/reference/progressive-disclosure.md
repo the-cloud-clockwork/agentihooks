@@ -8,6 +8,17 @@ parent: Reference
 Use `disclosure` in `profile.yml` to choose which instructions and skills a rendered profile loads at startup.
 If no profile in the chain declares the key, the renderer keeps the existing persona and skill list unchanged.
 
+Manifest edits must preserve each profile's own mandatory `otel.agent_class`:
+
+```yaml
+otel:
+  agent_class: engineer
+```
+
+Use lowercase words joined by dashes. Agentihub packages declare it in
+`command.yml`; `kind: overlay` declares none. Apply this in creation, imports and
+reviews too; a parent profile's declaration does not replace the child's.
+
 ```yaml
 disclosure:
   start:

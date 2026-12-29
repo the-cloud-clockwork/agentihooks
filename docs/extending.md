@@ -157,6 +157,23 @@ Exit code `2` is only meaningful for `PreToolUse` and `UserPromptSubmit`.
 
 The 3-layer merge system lets you add custom skills, agents, commands, and rules without modifying the agentihooks repo.
 
+### Creating, changing or importing a profile
+
+Every profile must declare its own `otel.agent_class` in `profile.yml`, including
+profiles that extend another. Agentihub packages declare it in `command.yml`:
+
+```yaml
+otel:
+  agent_class: engineer
+```
+
+Use lowercase words joined by dashes, such as `tax-runner`. A manifest with
+`kind: overlay` declares no class. Preserve the declaration when importing a hub
+package or reviewing a profile change; the hub importer carries it into the
+profile it writes. Run `agentihooks profile classes CHECKOUT` before shipping.
+Only this check rejects a missing class: an agent still starts as `unclassified`.
+See [Agent classes](reference/agent-classes.md) for runtime selection.
+
 ### Bundle-global assets (layer 2)
 
 Place assets in the bundle's `.claude/` directory. These are available to all profiles:
