@@ -11,7 +11,7 @@ import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from hooks import config as hooks_config
 from hooks.context import profile_chain
@@ -40,7 +40,7 @@ def _read(path: Path) -> dict[str, Any]:
         value = json.loads(path.read_text())
     except (OSError, ValueError):
         return {}
-    return value if isinstance(value, dict) else {}
+    return cast("dict[str, Any]", value) if isinstance(value, dict) else {}
 
 
 def _windows(path: Path) -> str:
@@ -66,7 +66,7 @@ class Profile:
 def _locations(environ: Mapping[str, str]) -> list[tuple[Path, str]]:
     home = Path(environ.get("HOME", str(Path.home())))
     if environ.get("WSL_DISTRO_NAME") or environ.get("WSL_INTEROP"):
-        locations = []
+        locations: list[tuple[Path, str]] = []
         for folder in sorted(WINDOWS_USERS.glob("*/AppData/Local/Google/Chrome/User Data")):
             candidates = (*WINDOWS_CHROME, folder.parent / "Application" / "chrome.exe")
             executable = next((str(path) for path in candidates if path.is_file()), "")
@@ -88,14 +88,23 @@ def _locations(environ: Mapping[str, str]) -> list[tuple[Path, str]]:
 
 
 def discover(environ: Mapping[str, str]) -> tuple[Profile, ...]:
-    found = []
+    found: list[Profile] = []
     for folder, executable in _locations(environ):
-        cache = _read(folder / "Local State").get("profile", {}).get("info_cache", {})
+        metadata = _read(folder / "Local State").get("profile", {})
+        if not isinstance(metadata, dict):
+            continue
+        cache = cast("dict[str, Any]", metadata).get("info_cache", {})
         if not isinstance(cache, dict):
             continue
-        for directory, row in sorted(cache.items()):
-            if not isinstance(row, dict) or Path(directory).name != directory or directory in (".", ".."):
+        for directory, value in sorted(cast("dict[str, Any]", cache).items()):
+            if (
+                not isinstance(value, dict)
+                or Path(directory).name != directory
+                or "\\" in directory
+                or directory in (".", "..")
+            ):
                 continue
+            row = cast("dict[str, Any]", value)
             email = row.get("user_name", "")
             if isinstance(email, str) and "@" in email and (folder / directory).is_dir():
                 found.append(Profile(email, directory, str(row.get("name") or directory), folder, executable))
@@ -107,7 +116,7 @@ def rows() -> dict[str, dict[str, str]]:
     return {
         key: value
         for key, value in data.items()
-        if isinstance(value, dict) and all(isinstance(item, str) for item in value.values())
+        if isinstance(value, dict) and all(isinstance(item, str) for item in cast("dict[str, object]", value).values())
     }
 
 
@@ -131,6 +140,8 @@ def bound(number: int, account: str, environ: Mapping[str, str]) -> Profile:
 
 
 def select(number: int, account: str, environ: Mapping[str, str], directory: str | None = None) -> Profile | None:
+    if directory is None and not _locations(environ):
+        return None
     if directory is None and str(number) in rows():
         return bound(number, account or rows()[str(number)]["email"], environ)
     found = discover(environ)
@@ -149,7 +160,7 @@ def select(number: int, account: str, environ: Mapping[str, str], directory: str
 
 
 def _server(email: str) -> dict[str, str]:
-    state = profile_chain.read_state()
+    state = cast("dict[str, Any]", cast("Any", profile_chain).read_state())
     for _, root in profile_chain.bundle_roots(state):
         for path in sorted(root.glob("profiles/*/login-browsers.json")):
             for account, server in _read(path).items():
@@ -199,7 +210,7 @@ def completed(number: int, profile: Profile | None, account: str, environ: Mappi
 
 def for_account(account: str, environ: Mapping[str, str]) -> tuple[int, Profile] | None:
     selected = environ.get(SLOT)
-    matches = []
+    matches: list[tuple[int, Profile]] = []
     for number, row in rows().items():
         if (
             not number.isdigit()
