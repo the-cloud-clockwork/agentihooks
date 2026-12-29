@@ -18,10 +18,13 @@ from __future__ import annotations
 import json
 import re
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from hooks.context.rules_refresh import DoctrineIndex
 
 _JSONDict = dict[str, Any]
 
@@ -370,27 +373,41 @@ def refresh_rule_files(rules_dir: Path, *, path_only: bool = False) -> None:
 
 
 def refresh_every_home(caller: str) -> None:
+    from hooks.context.rules_refresh import kept_indexes
     from scripts import mcp_daemon
     from scripts.profiles import render
     from scripts.targets import SUPPORTED_TARGETS
 
+    root = render.rendered_root()
+    known = {key: kept_indexes(_newest(root, key)) for key in render.rendered_profiles("claude") if key != caller}
     for target in SUPPORTED_TARGETS:
         keys = render.rerender(target, skip=[caller] if target == "claude" else [])
         if target == "claude":
-            _mark_homes(render.rendered_root(), keys)
+            _mark_homes(root, keys, known)
     if mcp_daemon.reload():
         _install_module()._cprint("  [OK] The MCP server read the changed profile homes again")
 
 
-def _mark_homes(root: Path, keys: list[str]) -> None:
-    from hooks.context.rules_refresh import home_rules, profile_home, write_refresh_marker
+def _newest(root: Path, key: str) -> Path:
     from scripts.profiles import homes
+
+    return root / homes.HOMES / key / homes.CURRENT / "claude"
+
+
+def _mark_homes(root: Path, keys: list[str], known: Mapping[str, list[DoctrineIndex]]) -> None:
+    from hooks.context.rules_refresh import home_rules, profile_home, write_change_marker, write_refresh_marker
 
     _i = _install_module()
     for key in keys:
-        home = root / homes.HOMES / key / homes.CURRENT / "claude"
-        pending = write_refresh_marker(key, home_rules(home), home=profile_home(home))["pending_count"]
-        print(f"{_i._GREEN}[OK]{_i._RESET} Refresh marker written for profile '{key}' ({pending} sessions).")
+        home = _newest(root, key)
+        named = profile_home(home)
+        marker = write_change_marker(key, known.get(key, []), home, named) or write_refresh_marker(
+            key, home_rules(home), home=named
+        )
+        print(
+            f"{_i._GREEN}[OK]{_i._RESET} Refresh marker written for profile '{key}' "
+            f"({marker['pending_count']} sessions)."
+        )
 
 
 class ClaudeAdapter:

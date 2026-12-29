@@ -388,5 +388,5 @@ clearing condition, and publish again when the lane reopens.
 ## Other injected context
 
 - Rule refresh: after changing installed Claude rules, run
-  `agentihooks refresh-rules`. Running sessions receive one refresh; new sessions
+  `agentihooks doctrine reload`. Running sessions hear once what changed; new sessions
   load current rules at startup.

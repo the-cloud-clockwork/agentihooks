@@ -4716,70 +4716,12 @@ def _detect_active_profile() -> str:
 
 
 def _cmd_refresh_rules(args: argparse.Namespace) -> None:
-    """Handle the refresh-rules CLI command — push rules to running sessions."""
-    sys.path.insert(0, str(AGENTIHOOKS_ROOT))
-    from hooks.context.rules_refresh import _delete_marker, _load_marker, home_profile, write_refresh_marker
-    from scripts.targets.claude_target import refresh_every_home, refresh_rules
+    """The old name of `agentihooks doctrine reload`."""
+    from scripts.doctrine.cli import reload
 
-    profile = args.profile or home_profile(claude_home()) or _detect_active_profile()
-    rules_dir = claude_home() / "rules"
-    claude_md = claude_home() / "CLAUDE.md"
-    claude_local_md = claude_home() / "CLAUDE.local.md"
-
-    if args.clear:
-        existing = _load_marker(profile)
-        if existing:
-            _delete_marker(profile)
-            print(
-                f"{_GREEN}[OK]{_RESET} Cleared pending marker for profile '{profile}' "
-                f"(was targeting {len(existing.get('pending', []))} sessions)."
-            )
-        else:
-            print(f"No pending marker for profile '{profile}'.")
-        return
-
-    if not rules_dir.exists() and not claude_md.exists() and not claude_local_md.exists():
-        print(f"[ERROR] No rules found at {rules_dir} / {claude_md} / {claude_local_md}. Is agentihooks installed?")
-        sys.exit(1)
-
-    try:
-        payload = refresh_rules(rules_dir, claude_md, claude_local_md, args.dry_run)
-    except ValueError as exc:
-        print(f"[ERROR] {exc}")
-        sys.exit(1)
-
-    if args.dry_run:
-        import hashlib as _hash
-
-        content_hash = _hash.sha256(payload.encode("utf-8")).hexdigest()[:16]
-        from hooks.context.rules_refresh import _collect_pending_sessions
-
-        pending = _collect_pending_sessions()
-        print("=== DRY RUN — no marker written ===")
-        print(f"Profile:        {profile}")
-        print(f"Content hash:   {content_hash}")
-        print(f"Payload size:   {len(payload):,} chars")
-        print(f"Alive sessions: {len(pending)}")
-        for sid in pending:
-            print(f"  - {sid}")
-        print("=====================================")
-        return
-
-    result = write_refresh_marker(profile, payload)
-    marker_path = result["marker_path"]
-    pending_count = result["pending_count"]
-    content_hash = result["content_hash"]
-
-    print(f"{_GREEN}[OK]{_RESET} Refresh marker written for profile '{profile}'.")
-    print(f"  Marker:         {marker_path}")
-    print(f"  Content hash:   {content_hash}")
-    print(f"  Alive sessions: {pending_count}")
-    if pending_count == 0:
-        print("  No running sessions to notify — marker will GC in 24h.")
-    else:
-        print("  Each session will consume the refresh on its next UserPromptSubmit.")
-
-    refresh_every_home(profile)
+    print("refresh-rules is the old name; the command is now: agentihooks doctrine reload")
+    if code := reload(args):
+        sys.exit(code)
 
 
 def _cmd_broadcast(args: argparse.Namespace) -> None:
@@ -5346,7 +5288,7 @@ examples:
     # --- Rules refresh subcommand ---
     rr_p = sub.add_parser(
         "refresh-rules",
-        help="Push profile rule updates into all running Claude sessions (one-shot)",
+        help="Old name of: agentihooks doctrine reload",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""\
 examples:

@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import quote, unquote
 
 from hooks.doctrine import slicer
+from hooks.doctrine.index import served, short_name
 from hooks.mcp._library import HOMES_KEPT, LIBRARY, Home, etag
 from scripts.profiles import doctrine as store
 from scripts.profiles.sidecar import DoctrineError
@@ -41,10 +42,6 @@ def identifier(value: str) -> str:
     return decoded
 
 
-def short_name(group: str) -> str:
-    return group.casefold().removesuffix("-manifesto")
-
-
 def entries(home: Home) -> tuple[Entry, ...]:
     return catalogue(home.root, repr((home.index, home.files)))
 
@@ -61,8 +58,7 @@ def catalogue(root: Path, _revision: str) -> tuple[Entry, ...]:
         text = texts[document.id]
         title = next((line.lstrip("# ") for line in text.splitlines() if line.startswith("#")), document.description)
         _, numbered, number = document.id.partition("#")
-        key = f"{prefix}.{number}" if numbered else document.id
-        address = f"{prefix}/{number}" if numbered else document.id
+        key, address = served(document.group, document.id)
         parts = slicer.sections(text) if numbered else []
         found[key] = Entry(
             key,
@@ -71,7 +67,7 @@ def catalogue(root: Path, _revision: str) -> tuple[Entry, ...]:
             title,
             document.place,
             document.digest or title,
-            "doctrine://" + quote(address, safe="/"),
+            address,
             document.roles,
         )
         for part in parts:

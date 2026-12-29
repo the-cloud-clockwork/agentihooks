@@ -126,7 +126,7 @@ output and leaves everything agentihooks did not write.
 ## Homes still on the inline layout
 
 Disclosure is a choice of the profile, not the default. These homes still get whole instructions with the manifestos
-appended, copied rule files, linked skills with their repair, and the whole text again after `refresh-rules`:
+appended, copied rule files, linked skills with their repair, and the whole text again after `doctrine reload`:
 
 | Home | What ends it |
 |---|---|
@@ -140,9 +140,10 @@ brain has its own [old path](connectors.md#homes-still-on-the-adapter).
 
 ## Refreshing running sessions
 
-`agentihooks refresh-rules` renders the homes again. A session of a disclosed home whose text changed since its start,
-or since the last notice, gets a short notice at its next prompt that names the newest home and the read command; on
-the same text it hears nothing. A session of an inline home gets the whole text. The command also asks the MCP server
+`agentihooks doctrine reload` renders the homes again. A session of a disclosed home whose text changed since its
+start, or since the last notice, gets one notice of at most 2,000 characters at its next prompt: the ids of the
+documents changed, added and removed with their `doctrine://` addresses, the newest home and the read command. On the
+same text it hears nothing. A session of an inline home gets the whole text. The command also asks the MCP server
 to read changed homes at once, with `POST /agentihooks/reload` on the server's address.
 
 ## Reading instructions

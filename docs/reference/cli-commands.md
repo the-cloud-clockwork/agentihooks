@@ -371,6 +371,7 @@ agentihooks doctrine read <id> [--depth <n>] [--home <home>]
 agentihooks doctrine lookup <words> [--limit <n>] [--home <home>]
 agentihooks doctrine check [--home <home> | --bundle [<path>] | --profile <name>] [--json]
 agentihooks doctrine canary --profile <name> --out <dir> [--agent claude|codex] [--disclosure on|off] [--case <name>] [--report <file>]
+agentihooks doctrine reload [--profile <name>] [--dry-run] [--clear]
 agentihooks profile measure --static <name> [--agent claude|codex|copilot]
 agentihooks profile injections <transcript>... [--max-repeated <n>]
 agentihooks profile certify <name> [--agent claude|codex|copilot] [--home <home>]
@@ -1717,29 +1718,31 @@ Field types are not checked. These shapes raise out of the reader, which stops `
 
 ---
 
-## `agentihooks refresh-rules`
+## `agentihooks doctrine reload`
 
-Re-render every installed profile home from the bundle checkout and push the new rules into every running Claude Code session without a restart. Each target session consumes the refresh once on its next `UserPromptSubmit`.
+Re-render every installed profile home from the bundle checkout and tell every running Claude Code session once, on its next `UserPromptSubmit`, which documents changed. No session needs a restart.
 
 ```bash
-agentihooks refresh-rules [--profile <name>] [--dry-run] [--clear]
+agentihooks doctrine reload [--profile <name>] [--dry-run] [--clear]
 ```
 
-`agentihooks init` re-renders only the profile homes of its own install target. It refuses to run in a rendered profile home or with `AGENTIHOOKS_SWARM` or `AGENTIHOOKS_PROFILE` set. `refresh-rules` runs there and re-renders the homes of every harness, so a manifesto or rule merged into the bundle reaches every rendered profile and its running sessions with no operator step.
+`agentihooks init` re-renders only the profile homes of its own install target. It refuses to run in a rendered profile home or with `AGENTIHOOKS_SWARM` or `AGENTIHOOKS_PROFILE` set. `doctrine reload` runs there and re-renders the homes of every harness, so a manifesto or rule merged into the bundle reaches every rendered profile and its running sessions with no operator step.
 
 ### How it works
 
 1. Reads the installed rules: `~/.claude/CLAUDE.md` and every `~/.claude/rules/*.md`. In a rendered profile home (`CLAUDE_CONFIG_DIR`) it re-renders the profile first; that home has no `rules/` folder, its `CLAUDE.md` carries persona and rules together. A home with [disclosure on](progressive-disclosure.md#compiled-homes) keeps its path rules in `rules/` instead. In `~/.claude` it first copies the bundle rule files recorded at install into `~/.claude/rules`.
 2. Takes a snapshot of currently-alive session IDs from the broadcast registry.
-3. Writes `~/.agentihooks/force_refresh/rules-<profile>.json` containing the payload + pending session list.
-4. Re-renders every other installed profile home for each harness, `claude`, `codex` and `copilot`, from the bundle as the checkout holds it now, and prints `[OK] Re-rendered the <key> profile home` for each. It skips only the Claude home of the refreshed profile, the one `--profile` names or the one detected. Run without `--profile` from a rendered home, that is the home step 1 already rendered. Codex and Copilot homes get no marker; their sessions load the new rules at their next start.
-5. Writes a refresh marker for every re-rendered Claude home, `rules-<key>.json` with that home's new rules, and prints `[OK] Refresh marker written for profile '<key>' (<n> sessions).`
-6. On each targeted session's next `UserPromptSubmit`, the hook checks that the session runs from the profile home the marker names, injects the rules of that profile's current home and removes the session from pending. A session of another profile is removed from pending with nothing injected.
-7. When pending drains → marker deleted. Otherwise marker auto-GCs after 24h.
+3. Deletes `~/.agentihooks/mcp-catalog`, a folder no current version writes.
+4. Writes `~/.agentihooks/force_refresh/rules-<profile>.json` containing the payload + pending session list. For a home that keeps [its doctrine on demand](progressive-disclosure.md) the payload is a notice of at most 2,000 characters: the ids changed, added and removed, each with its `doctrine://` address, and a count of those that do not fit. It compares the new home with every older home of the profile still kept for a running session, so a session that missed a reload hears that change too. For any other home the payload is its whole rules.
+5. Re-renders every other installed profile home for each harness, `claude`, `codex` and `copilot`, from the bundle as the checkout holds it now, and prints `[OK] Re-rendered the <key> profile home` for each. It skips only the Claude home of the refreshed profile, the one `--profile` names or the one detected. Run without `--profile` from a rendered home, that is the home step 1 already rendered. Codex and Copilot homes get no marker; their sessions load the new rules at their next start.
+6. Writes a refresh marker for every re-rendered Claude home, `rules-<key>.json` with that home's own payload, and prints `[OK] Refresh marker written for profile '<key>' (<n> sessions).`
+7. Asks the running MCP server to read the changed homes at once. No server is no failure.
+8. On each targeted session's next `UserPromptSubmit`, the hook checks that the session runs from the profile home the marker names, injects the notice, or the whole rules of a home without doctrine on demand, and removes the session from pending. A session of another profile is removed from pending with nothing injected.
+9. When pending drains → marker deleted. Otherwise marker auto-GCs after 24h.
 
 Sessions started AFTER the push never see the marker — they get fresh rules at `SessionStart`, so re-injection would be redundant.
 
-A rendered Claude home lives at `~/.agentihooks/profiles/.homes/<key>/<render>/claude`, and `~/.agentihooks/profiles/.homes/<key>/current` points at the newest render. Each re-render moves `current`; a session started earlier keeps running from its older render folder. When it consumes the marker, the hook reads the rules from `current`, so it receives the merged doctrine.
+A rendered Claude home lives at `~/.agentihooks/profiles/.homes/<key>/<render>/claude`, and `~/.agentihooks/profiles/.homes/<key>/current` points at the newest render. Each re-render moves `current`; a session started earlier keeps running from its older render folder. When it consumes the marker, the notice names `current`, and a home without doctrine on demand has its rules read from there, so the session receives the merged doctrine.
 
 The render reads the bundle checkout linked with `agentihooks init --bundle <path>` as it stands, so pull the merged commit into that checkout first. In a Doctor swarm, `agentihooks doctor <slug> intervene refresh-rules`, where `<slug>` is the watched ledger or its Doctor ledger, runs this command and logs `The Doctor refreshed the installed rules for every running session.` on both ledgers.
 
@@ -1755,21 +1758,25 @@ The render reads the bundle checkout linked with `agentihooks init --bundle <pat
 
 ```bash
 # Preview which sessions would be hit
-agentihooks refresh-rules --dry-run
+agentihooks doctrine reload --dry-run
 
-# Push the current rules to all alive sessions
-agentihooks refresh-rules
+# Tell all alive sessions what changed
+agentihooks doctrine reload
 
 # Cancel a pending marker without waiting for TTL
-agentihooks refresh-rules --clear
+agentihooks doctrine reload --clear
 
-# After a bundle merge: pull it into the linked bundle checkout, then refresh
+# After a bundle merge: pull it into the linked bundle checkout, then reload
 git -C ~/dev/agentihooks-bundle pull --ff-only origin dev
-agentihooks refresh-rules
+agentihooks doctrine reload
 
 # The same refresh as a Doctor intervention on the watched swarm
 agentihooks doctor my-swarm intervene refresh-rules
 ```
+
+### The old name
+
+`agentihooks refresh-rules` prints the new command and runs it with the same flags and exit codes.
 
 ### Troubleshooting
 
