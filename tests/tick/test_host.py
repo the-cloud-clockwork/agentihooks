@@ -295,7 +295,7 @@ def test_a_health_probe_past_its_budget_still_leaves_an_open_outage_stopping_the
     client = _Client(None)
 
     def hang(slug: str) -> object:
-        release.wait(5)
+        release.wait(30)
         raise RuntimeError("the late probe ended after its pass")
 
     monkeypatch.setattr(client, "metadata", hang)
