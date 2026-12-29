@@ -112,14 +112,61 @@ def test_a_list_that_cannot_be_read_says_nothing_about_the_agents(text: str) -> 
 
 
 @pytest.mark.feature("agent-class-count")
-def test_a_session_start_records_the_class_and_the_start_time_of_its_process(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, pid: int
+def test_a_session_start_records_the_class_of_the_folder_its_process_was_started_in(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     package = tmp_path / "agents" / "publisher" / "package"
     package.mkdir(parents=True)
     (package / "command.yml").write_text(json.dumps({"otel": {"agent_class": "publisher"}}))
     monkeypatch.setattr(profile_chain, "read_state", dict)
-    monkeypatch.setattr(account_sessions, "agent_pid", lambda: pid)
-    hook_manager._register_broadcast_session({"cwd": str(package)}, "sess-1")
-    found = broadcast.running_agents()["sess-1"]
-    assert (found["agent_class"], found["pid_start"]) == ("publisher", start_time(pid))
+    agent = subprocess.Popen(["sleep", "300"], cwd=package)
+    try:
+        monkeypatch.setattr(account_sessions, "agent_pid", lambda: agent.pid)
+        hook_manager._register_broadcast_session({"cwd": str(tmp_path)}, "sess-1")
+        found = broadcast.running_agents()["sess-1"]
+        assert (found["agent_class"], found["pid_start"]) == ("publisher", start_time(agent.pid))
+    finally:
+        agent.kill()
+        agent.wait()
+
+
+@pytest.fixture
+def unlisted(monkeypatch: pytest.MonkeyPatch, pid: int) -> str:
+    """The id of a codex process that had its time to open a session."""
+    monkeypatch.setattr(account_sessions, "local_processes", lambda: {"claude": {}, "codex": {pid: "work"}})
+    monkeypatch.setattr(broadcast, "SETTLE_S", 0)
+    return f"codex-{pid}-{start_time(pid)}"
+
+
+@pytest.mark.feature("agent-class-count")
+def test_an_agent_that_opened_no_session_yet_is_found_by_its_process(pid: int, unlisted: str) -> None:
+    broadcast._save_sessions({})
+    assert broadcast.running_agents() == {unlisted: {"pid": pid, "harness": "codex"}}
+
+
+@pytest.mark.feature("agent-class-count")
+@pytest.mark.usefixtures("unlisted")
+def test_a_process_gets_a_minute_to_open_its_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(broadcast, "SETTLE_S", 60)
+    assert listed({}) == []
+
+
+@pytest.mark.feature("agent-class-count")
+@pytest.mark.usefixtures("unlisted")
+@pytest.mark.parametrize(
+    ("fields", "found"),
+    [({}, ["session"]), ({"status": "handed_off"}, []), ({"status": "closed"}, []), ({"sub_agent": True}, [])],
+)
+def test_a_process_with_a_session_is_never_counted_by_itself(
+    pid: int, fields: dict[str, Any], found: list[str]
+) -> None:
+    assert listed({"session": record(pid, **fields)}) == found
+
+
+@pytest.mark.feature("agent-class-count")
+def test_a_session_of_another_process_with_that_number_does_not_hide_an_agent(pid: int, unlisted: str) -> None:
+    strangers = {
+        "ended": record(pid, status="dead", pid_start=1),
+        "pod": record(pid, process_namespace="other-boot/pid:[1]"),
+    }
+    assert listed(strangers) == [unlisted]

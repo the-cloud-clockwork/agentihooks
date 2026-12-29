@@ -129,6 +129,28 @@ def test_a_session_older_than_the_class_field_gets_its_class_from_its_lane_or_fo
     }
 
 
+@pytest.mark.feature("agent-class-count")
+def test_an_agent_has_the_class_of_the_folder_its_process_was_started_in(
+    running, sent, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_PROFILE", raising=False)
+    (tmp_path / "command.yml").write_text("otel: {agent_class: video-director}")
+    agent = subprocess.Popen(["sleep", "300"], cwd=tmp_path)
+    running["codex-1-2"] = {"pid": agent.pid, "harness": "codex"}
+    running["moved-on"] = {"pid": agent.pid, "cwd": "/"}
+    try:
+        agent_count.Sender().send()
+    finally:
+        agent.kill()
+        agent.wait()
+    told = {
+        attrs["session.id"]: (attrs["agent_class"], attrs["harness"])
+        for name, _, attrs, _ in sent
+        if name == agent_count.RUNNING
+    }
+    assert told == {"codex-1-2": ("video-director", "codex"), "moved-on": ("video-director", "")}
+
+
 class Clock(SimpleNamespace):
     """Stands in for the time module: a sleep moves the clock and runs the next step of the test."""
 
