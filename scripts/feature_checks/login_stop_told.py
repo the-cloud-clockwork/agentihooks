@@ -97,7 +97,14 @@ def told() -> bool:
     first, wrong, last, _ = (call.args[2] for call in inbox.send.call_args_list)
     subject, text = mail.call_args.args[:2]
     command = login_notices.COMMAND.format(slot=SPARE)
-    lines = "1 stopped" in stopped and command in stopped and "2 good" in good and "0 stopped" in good
+    lines = (
+        "1 stopped" in stopped
+        and f"slot {SPARE} off" in stopped
+        and command not in stopped
+        and "2 good" in good
+        and f"slot {USED} good" in good
+        and "0 stopped" in good
+    )
     seats = {call.args[1] for call in inbox.send.call_args_list} == {front}
     items = command in first and command in wrong and last.startswith("Critical")
     told_why = "last signed in on" in text and "had not run out" in text and command in text and "@" not in text

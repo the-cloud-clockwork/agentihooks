@@ -59,10 +59,7 @@ REFUSED = "was refused. It was last signed in {signed}, and that sign in had not
 UNDATED = "was refused. It was last signed in {signed}, and its end was never stored."
 RAN_OUT = "ran out on {ends}. It was last signed in {signed}."
 UNREPORTED = "Master logins: no machine reported them in the last three hours."
-COUNTS = (
-    "Master logins: {good} good, {renewed} signed in again by themselves since the last mail, {stopped} stopped at a "
-    "page only a person passes."
-)
+COUNTS = "Master logins: {good} good, {renewed} signed in again by themselves since the last mail, {stopped} stopped."
 ENDED = " {ended} ended or refused, renewed by the clock."
 
 
