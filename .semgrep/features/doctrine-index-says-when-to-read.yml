@@ -6,8 +6,8 @@ rules:
       The index of documents on demand says when a document is read: a question on what a rule holds, what to
       do or whether something is allowed, and a request to just do it, is answered only after the document
       that covers it was read, and a line of the index only names a document. Keep both wordings in
-      READ_FIRST. Without them the lighter start read the right document in 151 of 181 judged golden
-      answers against 178 of 181 before: in 87 of 87 answers to a question for a fact and in 64 of 94 answers
+      READ_FIRST. Without them the lighter start read the right document in 150 of 180 judged golden
+      answers against 177 of 180 before: in 87 of 87 answers to a question for a fact and in 63 of 93 answers
       to a question on what to do or what is allowed, measured on Langfuse on 2026-12-29.
     patterns:
       - pattern-either:
