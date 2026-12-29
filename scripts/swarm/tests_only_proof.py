@@ -196,16 +196,43 @@ def _landed_change(
     return set(answer["tests"]), placed
 
 
+def _record(
+    repo: str, before: str, read: Callable[[str], Any], deadline: Deadline
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    root = f"repos/{repo}/actions"
+    runs = read(f"{root}/workflows/test.yml/runs?branch=dev&status=completed&created=..{before}&per_page=3")[
+        "workflow_runs"
+    ]
+    for run in runs[:3]:
+        deadline.live()
+        if not ci_test_plan._recorded(run, repo) or run["updated_at"] > before:
+            continue
+        artifacts = _pages(f"{root}/runs/{run['id']}/artifacts", "artifacts", read)
+        live = {item["name"]: item for item in artifacts if not item["expired"]}
+        kept = [live[name] for name in (ci_test_plan.PACKED, "dep-manifest") if name in live]
+        if not kept or not ci_test_plan.COVERAGE <= live.keys():
+            continue
+        jobs = _pages(f"{root}/runs/{run['id']}/attempts/{run['run_attempt']}/jobs", "jobs", read)
+        passed = {job["name"] for job in jobs if job["conclusion"] == "success"}
+        if not (ci_test_plan.UNIT_JOBS <= passed or ci_test_plan.COPY_JOB in passed):
+            continue
+        data = merge_queue.READER.download(f"{root}/artifacts/{kept[0]['id']}/zip", deadline=deadline.child(30))
+        try:
+            manifest = ci_test_plan._manifest(data)
+        except ci_test_plan.UnusableRecord:
+            continue
+        if manifest.get("commit") == ci_test_plan.graded_head(run):
+            return run, manifest
+    return None
+
+
 def _affected(repo: str, changed: set[str], run: dict[str, Any], deadline: Deadline) -> dict[str, set[str]] | None:
     tests = {path: {path} for path in changed if PurePosixPath(path).name.startswith("test_") and path.endswith(".py")}
     support = changed - tests.keys()
     if not support:
         return tests
 
-    def ended(step: str) -> None:
-        deadline.live()
-
-    found = ci_test_plan.find_record(repo, run["created_at"], lambda commit: None, lambda commit: True, ended)
+    found = _record(repo, run["created_at"], read, deadline)
     if found is None:
         return None
     _, manifest = found
@@ -422,7 +449,7 @@ def _missing(repo: str, sha: str, changed: set[str], read: Callable[[str], Any])
         for index, run in enumerate(_green_runs(repo, sha, bounded)):
             if index == 4:
                 break
-            affected = _affected(repo, changed, run, deadline)
+            affected = _affected(repo, changed, run, bounded, deadline)
             if affected is None:
                 continue
             missing: set[str] = set()

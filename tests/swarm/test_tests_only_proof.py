@@ -65,7 +65,8 @@ def proof(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     from scripts.swarm import tests_only_proof
 
-    monkeypatch.setattr(tests_only_proof.ci_test_plan, "find_record", lambda *args: state["manifest"])
+    state["lookup"] = tests_only_proof._record
+    monkeypatch.setattr(tests_only_proof, "_record", lambda *args: state["manifest"])
     monkeypatch.setattr(github_reads, "rest", fetch)
     state["job_log"] = github_reads.job_log
     monkeypatch.setattr(github_reads, "job_log", lambda endpoint, fetch: fetch())
@@ -519,3 +520,63 @@ def test_missing_test_proof_bounds_the_historical_run_search(
     answer = close()
     assert len(proof["downloads"]) <= 4
     assert missing in answer
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("stalled", [False, True])
+def test_support_manifest_requests_share_the_close_deadline(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, stalled: bool
+) -> None:
+    from scripts.swarm import tests_only_proof
+
+    support = "tests/fixtures/data.json"
+    manifest = {
+        "commit": SHA,
+        "units": [],
+        "tests": {"tests/swarm/test_example.py::test_one": {"units": [], "files": [support]}},
+    }
+    proof["files"] = [{"filename": support}]
+    read = fresh_proof._read
+    download = merge_queue.GitHubSourceControl.download
+    limits: list[float] = []
+
+    def recorded(path: str) -> Any:
+        if "/workflows/test.yml/runs?" in path:
+            return {
+                "workflow_runs": [
+                    {
+                        **proof["run"],
+                        "id": 70,
+                        "path": ".github/workflows/test.yml",
+                        "repository": {"full_name": "o/r"},
+                        "updated_at": "2026-12-27T05:00:00Z",
+                    }
+                ]
+            }
+        if "/runs/70/artifacts?" in path:
+            return {
+                "artifacts": [
+                    {"id": 19, "name": name, "expired": False}
+                    for name in [tests_only_proof.ci_test_plan.PACKED, *tests_only_proof.ci_test_plan.COVERAGE]
+                ]
+            }
+        if "/runs/70/attempts/" in path:
+            return {"jobs": [{"name": tests_only_proof.ci_test_plan.COPY_JOB, "conclusion": "success"}]}
+        return read(path)
+
+    def fetching(self: Any, path: str, *, deadline: Any) -> bytes:
+        if path.endswith("/artifacts/19/zip"):
+            limits.append(deadline.live())
+            if stalled:
+                raise subprocess.TimeoutExpired("manifest request", deadline.live())
+            return b"manifest"
+        return download(self, path, deadline=deadline)
+
+    monkeypatch.setattr(tests_only_proof, "_record", proof["lookup"])
+    monkeypatch.setattr(tests_only_proof.ci_test_plan, "_manifest", lambda data: manifest)
+    monkeypatch.setattr(fresh_proof, "_read", recorded)
+    monkeypatch.setattr(merge_queue.GitHubSourceControl, "download", fetching)
+    answer = close()
+    assert len(limits) == 1
+    assert 0 < limits[0] <= 30
+    assert support in answer if stalled else answer == ""
