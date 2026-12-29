@@ -111,6 +111,26 @@ def _ceilings(live: dict[str, int], demand: dict[str, int], total: int, held: He
     return ceilings
 
 
+def trimmed(caps: Mapping[str, int], live: Mapping[str, int], demand: Mapping[str, int], total: int) -> dict[str, int]:
+    """The lane caps cut to a total, zero for none. Live agents keep their place first and count even above their own
+    lane cap, then plan holds one seat while plan work is ready, and the room left goes to urgent work, ready work and
+    spare seats up to the caps."""
+    if not total:
+        return dict(caps)
+    kept: dict[str, int] = {}
+    left = total
+    for lane in ("plan", "ci", "eng", REVIEW):
+        kept[lane] = min(caps[lane], live.get(lane, 0), left)
+        left -= kept[lane]
+    room = min(left, max(0, total - sum(live.get(lane, 0) for lane in caps)))
+    if room and demand.get("plan") and caps["plan"] and not kept["plan"]:
+        kept["plan"] = 1
+        room -= 1
+    for ready in (urgent_counts(demand), demand, caps):
+        room = _fill(kept, {lane: min(cap, live.get(lane, 0) + ready.get(lane, 0)) for lane, cap in caps.items()}, room)
+    return kept
+
+
 def calculate(
     live: dict[str, int],
     free_seats: dict[str, int],

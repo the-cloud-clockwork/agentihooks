@@ -6823,7 +6823,7 @@
     {
       "id": "swarm-autoscale",
       "origin": "inventory",
-      "behaviour": "Autoscale raises the lane ceilings only after three ticks, never past fifty, and applies a lower host room ceiling at once.",
+      "behaviour": "Autoscale raises the lane ceilings only after three ticks, never past a swarm cap of fifty, and applies a lower host room ceiling at once.",
       "seam": "scripts.swarm.autoscale",
       "tests": [
         "tests/swarm/test_autoscale.py::test_more_accounts_raise_the_ceiling_only_on_the_third_tick",

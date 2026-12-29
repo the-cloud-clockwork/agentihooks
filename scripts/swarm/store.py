@@ -15,7 +15,6 @@ from scripts.inbox.record_step import step
 from scripts.inbox.seats import SCAN_PAGE, SeatMemory, SeatRegistry, SwarmCulture
 from scripts.inbox.store import REOPENED_EXITS, InboxStore
 from scripts.swarm import default_models, effort_range, hook_process, lane_settings, restore_parts, timing
-from scripts.swarm.autoscale import MAX_AGENTS
 from scripts.swarm.execution import ExecutionRegistry, _finished_life, occupants_of, records_of, with_launch
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.naming import NameRegistry
@@ -145,7 +144,7 @@ class SwarmConfig:
     focus_push_minutes: int = DEFAULT_FOCUS_PUSH_MINUTES
     merge_groups: int = DEFAULT_MERGE_GROUPS
     master_hives: list[str] = field(default_factory=list)
-    max_agents: int = MAX_AGENTS
+    max_agents: int = 0
     slave_effort: str = effort_range.SLAVE[1]
     slave_harness: str = ""
     plan_cap_held: bool = False
@@ -379,7 +378,7 @@ class RedisStore:
             int(raw.get("focus_push_minutes", DEFAULT_FOCUS_PUSH_MINUTES)),
             int(raw.get("merge_groups", DEFAULT_MERGE_GROUPS)),
             json.loads(raw.get("master_hives") or "[]"),
-            int(raw.get("max_agents") or MAX_AGENTS),
+            int(raw.get("max_agents") or 0),
             raw.get("slave_effort") or effort_range.SLAVE[1],
             raw.get("slave_harness", ""),
             raw.get("plan_cap_held") == "True",

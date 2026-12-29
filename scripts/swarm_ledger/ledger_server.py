@@ -432,6 +432,7 @@ CAPS = {
     "max_eng": ("max-eng-agents", 0, MAX_CAP),
     "max_ci": ("max-ci-agents", 0, MAX_CAP),
     "max_plan": ("max-plan-agents", 0, MAX_CAP),
+    "max_agents": ("max-agents", 0, MAX_CAP),
     "masters_step": ("masters-step", 0, MAX_CAP),
     "compact_limit": ("compact-limit", MIN_COMPACT, MAX_COMPACT),
     "focus_weight": ("focus-weight", 0, 100),

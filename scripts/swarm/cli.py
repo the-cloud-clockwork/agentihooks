@@ -1501,6 +1501,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
                 "max_ci": config.max_ci,
                 "max_plan": config.max_plan,
                 "max_review": config.max_review,
+                "max_agents": config.max_agents,
                 "masters_step": config.masters_step,
                 "compact_limit": config.compact_limit,
                 "focus_weight": config.focus_weight,
@@ -1777,7 +1778,7 @@ def cmd_autoscale(store: RedisStore, args: argparse.Namespace) -> None:
     known = args.slug in store.slugs()
     slots = {"local_slots": local_slots.maximum(store, args.slug, config.local_max_agents)} if known else {}
     host: dict[str, Any] = (decision or {})["host"]
-    held = config if applied else plan_cap_floor.manual(config, inputs.demand or {})
+    held = config if applied else capacity.autoscaled(config, inputs)[0]
     hives, refused = shown_hives(store) if not args.fixture else ([], {})
     admitted: list[str] = []
     if hives or refused:

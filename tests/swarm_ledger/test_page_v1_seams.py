@@ -113,6 +113,7 @@ def test_the_streamed_ledger_view_carries_the_marks_and_the_server_limits():
             "max_eng": cap,
             "max_ci": cap,
             "max_plan": cap,
+            "max_agents": cap,
             "masters_step": cap,
             "compact_limit": compact,
             "focus_weight": [0, 100],
