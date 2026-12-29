@@ -305,7 +305,12 @@ def key(machine: str) -> str:
 
 
 def reserve(
-    redis: "StoreClient", machine: str, member: str | seat_priority.Request, limit: int, ttl_ms: int = PENDING_MS
+    redis: "StoreClient",
+    machine: str,
+    member: str | seat_priority.Request,
+    limit: int,
+    ttl_ms: int = PENDING_MS,
+    waits: tuple[seat_priority.Wait, ...] = (),
 ) -> tuple[bool, int]:
     name = key(machine)
     request = member if isinstance(member, seat_priority.Request) else seat_priority.Request(member)
@@ -316,7 +321,7 @@ def reserve(
         commands.zremrangebyscore(name, "-inf", now)
         held = commands.zcard(name)
         own = int(commands.zscore(name, request.member) is not None)
-        if not seat_priority.judge(commands, request, seat_priority.Room(resource, limit, held, own)).allowed:
+        if not seat_priority.judge(commands, request, seat_priority.Room(resource, limit, held, own, waits)).allowed:
             return [0, held]
         if own:
             return [1, held]

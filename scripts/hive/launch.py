@@ -550,13 +550,19 @@ class HiveLaunch:
         self, lane: str, profile: str, task: dict[str, Any], hives: list[dict[str, Any]]
     ) -> tuple[list[dict[str, Any]], placement.Wait | None]:
         from scripts import seat_priority
+        from scripts.hub.admission import Admission
 
+        admitter = Admission(self.store)
         member = f"{self.slug}/{task['id']}"
         request = seat_priority.Request(member, lane, profile, task.get("hive", ""), member)
         available: list[dict[str, Any]] = []
         refused: list[str] = []
         for hive in hives:
-            result = seat_priority.check(self.store.redis, request, seat_priority.Room(f"hive:{hive['id']}", 1, 0))
+            result = seat_priority.check(
+                self.store.redis,
+                request,
+                seat_priority.Room(f"hive:{hive['id']}", 1, 0, waits=admitter._priority_waits(hive["id"])),
+            )
             if result.allowed:
                 available.append(hive)
             else:
@@ -1052,18 +1058,22 @@ class HiveLaunch:
     def _hive_limit(
         self, request: SpawnRequest, selected: Selection, reading: dict[str, Any] | None, limit: int
     ) -> int:
+        from scripts.swarm.execution import TERMINAL_STATES
+
         cap = (registry.show(self.store.redis, selected.hive) or {}).get("max_agents")
         if cap is None:
             return limit
         taken = reports.sessions_on(self.store, selected.hive, reading)
-        own = int(
-            any(
-                agent.name == request.name
-                and agent.hive in (selected.hive, "")
-                and agent.state not in ("finished", "ended")
-                for agent in self.store.agents(self.slug)
-            )
-        )
+        now = lease.now_ms(self.store)
+        own = 0
+        for slug in self.store.slugs():
+            for agent in self.store.agents(slug):
+                if agent.hive not in (selected.hive, "") or agent.state in TERMINAL_STATES:
+                    continue
+                score = self.store.redis.zscore(admission.key(selected.hive), f"{slug}/{agent.name}")
+                pending = score is not None and float(score) > now
+                taken -= int(pending)
+                own += int(slug == self.slug and agent.name == request.name and not pending)
         return min(limit, max(0, cap - taken + own))
 
     def reserve_room(self, request: SpawnRequest, selected: Selection) -> str:
@@ -1074,8 +1084,11 @@ class HiveLaunch:
         identity = seat_priority.Request(
             member, request.lane, profile, request.task.get("hive", ""), f"{self.slug}/{request.task['id']}"
         )
+        from scripts.hub.admission import Admission
+
         resource = f"hive:{selected.hive}"
-        waiting = seat_priority.check(self.store.redis, identity, seat_priority.Room(resource, 1, 0))
+        waits = Admission(self.store)._priority_waits(selected.hive)
+        waiting = seat_priority.check(self.store.redis, identity, seat_priority.Room(resource, 1, 0, waits=waits))
         if not waiting.allowed:
             return waiting.reason
         from scripts.swarm import local_slots
@@ -1092,12 +1105,13 @@ class HiveLaunch:
             if taken >= bound:
                 refused = f"no hive has room{placement.LOCAL_FULL}{taken} of its {bound} agents"
                 return refused  # nosemgrep: python.flask.security.audit.directly-returned-format-string.directly-returned-format-string
-        reserved, held = admission.reserve(self.store.redis, selected.hive, identity, limit)
+        reserved, held = admission.reserve(self.store.redis, selected.hive, identity, limit, waits=waits)
         if reserved:
             return ""
         if local:
             local_slots.release(self.store, selected.hive, self.slug, request.name)
-        refused = admission.refusal(admission.room(reading, pending=held, first=selected.first))
+        result = seat_priority.decide(identity, seat_priority.Room(resource, limit, held, waits=waits))
+        refused = result.reason or admission.refusal(admission.room(reading, pending=held, first=selected.first))
         return f"no hive for {request.lane} {placement.HAS_ROOM}: {selected.hive} {refused}"
 
     def admit(self, request: SpawnRequest, selected: Selection) -> AgentRecord:
