@@ -1,6 +1,6 @@
 {
   "gate": "lint/hold-the-fastmcp-source-contract",
-  "reason": "FastMCP requires mask_error_details=True: the server shows a caller the details of its errors",
+  "reason": "FastMCP requires mask_error_details: the server shows a caller the details of its errors",
   "edits": [
     {
       "path": "hooks/mcp/__init__.py",
