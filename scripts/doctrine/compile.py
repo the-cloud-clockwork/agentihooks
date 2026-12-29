@@ -10,7 +10,16 @@ import yaml
 from hooks.context import tool_matcher
 from hooks.context.injection_budget import units
 from hooks.doctrine import budget, index
-from hooks.doctrine.schema import Doctrine, DoctrineError, Document, FrontDoor, KernelEntry, RuleEntry, Section, TemplateEntry
+from hooks.doctrine.schema import (
+    Doctrine,
+    DoctrineError,
+    Document,
+    FrontDoor,
+    KernelEntry,
+    RuleEntry,
+    Section,
+    TemplateEntry,
+)
 from scripts.targets import _common
 
 T = TypeVar("T", bound=Document | Section | KernelEntry | TemplateEntry)
