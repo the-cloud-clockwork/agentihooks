@@ -121,9 +121,11 @@ def retirements(redis: "StoreClient", records: list[dict[str, Any]], labels: set
     return {**removed, **retired}
 
 
-def replaced(label: str, targets: dict[str, str]) -> bool:
+def replaced(label: str, targets: dict[str, str], live: dict[str, dict[str, Any]]) -> bool:
     """Whether a hive's pods have terminals of their own, so its single one stays gone."""
-    return any(machine.pod_hive(held) == label for held in targets)
+    return any(
+        machine.pod_hive(held) == label or (held in live and label in machine.carried([live[held]])) for held in targets
+    )
 
 
 def restore(
@@ -142,7 +144,7 @@ def restore(
         endpoint = machine.endpoint(entry.target)
         if live[label].get("draining") == "yes" or endpoint in held or waiting(entry, now_ms):
             continue
-        if replaced(label, targets):
+        if replaced(label, targets, live):
             continue
         held.add(endpoint)
         add = ["herdr", "machine", "add", "--label", label, "--remote-session", machine.REMOTE_SESSION, entry.target]
