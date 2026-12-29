@@ -39,7 +39,7 @@ def test_a_later_profile_changes_a_setting_or_turns_a_connector_off(tmp_path: Pa
 
 @pytest.mark.feature("connector-profile-key")
 @pytest.mark.parametrize(
-    "declared", [["brain"], {"brain": "on"}, {"brain": True}, {"brain": {"often": 1}}, {"brain": {"every": -1}}]
+    "declared", [[42], {"brain": "on"}, {"brain": True}, {"brain": {"often": 1}}, {"brain": {"every": -1}}]
 )
 def test_a_wrong_setting_is_refused_with_the_name_of_its_profile(tmp_path: Path, declared: object) -> None:
     with pytest.raises(ValueError, match="profile p0"):
