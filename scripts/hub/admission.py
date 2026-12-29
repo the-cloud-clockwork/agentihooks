@@ -327,38 +327,40 @@ class Admission:
                 and placement.repository(hive, config.repo)
                 and expert_lineage.on_hive(self.store, [lineage], hive["id"])
             ]
-            on_login = seat_classes.starts_on_slot(held)
-            if on_login:
+            if seat_classes.starts_on_slot(held):
                 candidates, eligible = launch.class_accounts(candidates, held, rows)
+                accounts = {account_key(row.name) for row in eligible}
+                available = [
+                    hive
+                    for hive in candidates
+                    if accounts.intersection(
+                        account_key(name) for name in placement.master_accounts(hive, expert_launch.HARNESS)
+                    )
+                ]
             else:
-                eligible = [
-                    row
+                accounts = {
+                    account_key(row.name)
                     for row in rows
                     if row.harness == expert_launch.HARNESS
                     and capacity.free_seats(row)
                     and offer_quota.available(config, expert_launch.LANE, task, [row], dict(os.environ))
-                ]
-            accounts = {account_key(row.name) for row in eligible}
-            available = []
-            for hive in candidates:
-                if on_login:
-                    if accounts.intersection(
-                        account_key(name) for name in placement.master_accounts(hive, expert_launch.HARNESS)
+                }
+                available = []
+                for hive in candidates:
+                    slots = hive.get("slots")
+                    matching = [
+                        slot
+                        for slot in slots or ()
+                        if slot["harness"] == expert_launch.HARNESS and account_key(slot["account"]) in accounts
+                    ]
+                    if (
+                        accounts
+                        and (not slots or matching)
+                        and admission_seats.available(
+                            matching if slots else None, (expert_launch.HARNESS,), now, self.seats
+                        )
                     ):
                         available.append(hive)
-                    continue
-                if not accounts:
-                    continue
-                slots = hive.get("slots")
-                matching = [
-                    slot
-                    for slot in slots or ()
-                    if slot["harness"] == expert_launch.HARNESS and account_key(slot["account"]) in accounts
-                ]
-                if slots and not matching:
-                    continue
-                if admission_seats.available(matching if slots else None, (expert_launch.HARNESS,), now, self.seats):
-                    available.append(hive)
             if available:
                 chosen = min(
                     available,

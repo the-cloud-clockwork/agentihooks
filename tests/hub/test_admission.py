@@ -1865,7 +1865,7 @@ def _hive_holding(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, cap: st
     from scripts.swarm.store import AgentRecord
 
     monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
-    registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": 6_000})
+    registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": 6_000, "repos": ["/repo"]})
     if cap:
         registry.update(rig.store.redis, "hive-a", [f"max-agents={cap}"])
     rig.store.create(SwarmConfig("other", "/repo", 2, 2))
@@ -2061,9 +2061,6 @@ def _lineage_running(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, slug
     from tests.swarm.test_expert_mission import GOOD
 
     _hive_holding(rig, monkeypatch, "2", 1)
-    from scripts.hive import registry
-
-    registry.beat(rig.store.redis, "hive-a", {"repos": ["/repo"]})
     lineage = expert_lineage.start(rig.store, slug, GOOD, "/missions/batch.md", "xhigh", "master@a1b2c3-0001", 1_000)
     if expert:
         name = rig.store.next_name(slug, "expert")
