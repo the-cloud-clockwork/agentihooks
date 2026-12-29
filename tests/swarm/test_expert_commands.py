@@ -71,16 +71,16 @@ def test_the_operator_and_the_master_start_a_lineage_from_a_mission_file(
     assert store.handoff("sw", "expert-1") == "" and store.redis.hgetall(store.key("sw", "transfers")) == {}
 
 
+@pytest.mark.feature("expert-kind-and-launch-pin")
+@pytest.mark.parametrize("effort", ["high", "xhigh", "max"])
 def test_start_takes_the_effort_the_operator_names_and_refuses_another(
-    store: RedisStore, mission_file: Path, capsys: pytest.CaptureFixture[str]
+    store: RedisStore, mission_file: Path, capsys: pytest.CaptureFixture[str], effort: str
 ) -> None:
-    assert run("sw", "expert", "start", str(mission_file), "--effort", "xhigh") == 0
-    assert json.loads(capsys.readouterr().out)["effort"] == "xhigh"
-    assert run("sw", "expert", "start", str(mission_file), "--effort", "max") == 0
-    assert json.loads(capsys.readouterr().out)["effort"] == "max"
-    assert run("sw", "expert", "start", str(mission_file), "--effort", "high") == 1
-    assert capsys.readouterr().err == "swarm: an expert runs at effort xhigh or max, not high\n"
-    assert [row.id for row in expert_lineage.running(store, "sw")] == ["expert-1", "expert-2"]
+    assert run("sw", "expert", "start", str(mission_file), "--effort", effort) == 0
+    assert json.loads(capsys.readouterr().out)["effort"] == effort
+    assert run("sw", "expert", "start", str(mission_file), "--effort", "medium") == 1
+    assert capsys.readouterr().err == "swarm: an expert runs at effort high or xhigh or max, not medium\n"
+    assert [row.id for row in expert_lineage.running(store, "sw")] == ["expert-1"]
 
 
 @pytest.mark.parametrize("actor,swarm", [(ENGINEER, "sw")])
@@ -157,7 +157,7 @@ def test_status_lists_each_running_lineage_and_shows_an_ended_one_by_name(
     assert run("sw", "expert", "status") == 0
     assert capsys.readouterr().out == "no running expert lineage\n"
     started(store, at=1)
-    started(store, by="operator", at=2)
+    started(store, by="operator", at=2, effort="high")
     started(store, at=3)
     seated(store, EXPERT, "expert-1", state="finished")
     seated(store, SECOND_EXPERT, "expert-1")
@@ -166,10 +166,10 @@ def test_status_lists_each_running_lineage_and_shows_an_ended_one_by_name(
     assert run("sw", "expert", "status") == 0
     assert capsys.readouterr().out.splitlines() == [
         f"expert-1 running at xhigh, {SECOND_EXPERT}: {TITLE} (started by {MASTER})",
-        f"expert-2 running at xhigh, no expert yet: {TITLE} (started by operator)",
+        f"expert-2 running at high, no expert yet: {TITLE} (started by operator)",
     ]
     assert run("sw", "expert", "status", "expert-2") == 0
-    assert capsys.readouterr().out == f"expert-2 running at xhigh, no expert yet: {TITLE} (started by operator)\n"
+    assert capsys.readouterr().out == f"expert-2 running at high, no expert yet: {TITLE} (started by operator)\n"
     assert run("sw", "expert", "status", "expert-3") == 0
     assert capsys.readouterr().out == (
         f"expert-3 stopped at xhigh: {TITLE} (started by {MASTER}, ended by {ENGINEER}: superseded)\n"

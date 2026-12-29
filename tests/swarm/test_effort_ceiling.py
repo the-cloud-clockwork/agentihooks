@@ -61,7 +61,7 @@ def test_every_launch_step_holds_max_at_xhigh_or_under_outside_the_expert_lane(
 
 
 @pytest.mark.feature("expert-kind-and-launch-pin")
-@pytest.mark.parametrize("effort", ["xhigh", "max"])
+@pytest.mark.parametrize("effort", ["high", "xhigh", "max"])
 def test_every_launch_step_keeps_the_effort_an_expert_launch_names(
     effort: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

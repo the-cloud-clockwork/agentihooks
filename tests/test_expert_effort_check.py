@@ -12,25 +12,44 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.feature("expert-kind-and-launch-pin")
+@pytest.mark.parametrize("effort", ["high", "max"])
 @pytest.mark.parametrize("live", [0, 1])
 @pytest.mark.parametrize(
     "fault", ["", "start", "pin", "spawn", "launch", "report", "profile", "resume", "every lane at max"]
 )
-def test_the_effort_check_needs_every_step_to_keep_max_and_each_live_expert_on_its_lineage(
-    monkeypatch: pytest.MonkeyPatch, fault: str, live: int
+def test_the_effort_check_needs_every_step_to_keep_the_requested_effort_and_each_live_expert_on_its_lineage(
+    monkeypatch: pytest.MonkeyPatch, fault: str, live: int, effort: str
 ) -> None:
-    def lowered(*_: Any) -> list[str]:
-        return ["--model", "fable", "--effort", "xhigh"]
+    def changed(call: Any) -> Any:
+        def result(*args: Any, **kwargs: Any) -> Any:
+            found = call(*args, **kwargs)
+            return [*found[:-1], "xhigh"] if found[-1] == effort else found
 
-    pin = expert_launch.pin
+        return result
+
+    pin, resumed = expert_launch.pin, expert_lineage.resumed
     faults: dict[str, tuple[Any, str, Any]] = {
-        "start": (expert_launch, "EFFORTS", ("xhigh",)),
-        "pin": (expert_launch, "pin", lambda lane, picked, harness, _: pin(lane, picked, harness, "xhigh")),
-        "spawn": (runtime, "_model_args", lowered),
-        "launch": (effort_range, "launch_args", lowered),
-        "report": (init_agent, "model_effort", lambda *_: ("fable", "xhigh")),
-        "profile": (select_profile, "_effort", lambda *_: "xhigh"),
-        "resume": (expert_lineage, "resumed", lambda store, slug, agent: agent),
+        "start": (expert_launch, "EFFORTS", tuple(value for value in expert_launch.EFFORTS if value != effort)),
+        "pin": (
+            expert_launch,
+            "pin",
+            lambda lane, picked, harness, asked: pin(lane, picked, harness, "xhigh" if asked == effort else asked),
+        ),
+        "spawn": (runtime, "_model_args", changed(runtime._model_args)),
+        "launch": (effort_range, "launch_args", changed(effort_range.launch_args)),
+        "report": (init_agent, "model_effort", changed(init_agent.model_effort)),
+        "profile": (
+            select_profile,
+            "_effort",
+            lambda harness, asked, lane: "xhigh" if asked == effort else asked,
+        ),
+        "resume": (
+            expert_lineage,
+            "resumed",
+            lambda store, slug, agent: (
+                agent if resumed(store, slug, agent).effort == effort else resumed(store, slug, agent)
+            ),
+        ),
         "every lane at max": (effort_range, "launch_args", lambda agent, args, environ: args),
     }
     if fault:

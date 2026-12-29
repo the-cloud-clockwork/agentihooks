@@ -105,19 +105,20 @@ def test_a_malformed_mission_is_refused_with_every_fault_and_takes_no_lineage(st
     assert started(store).id == "expert-1"
 
 
-@pytest.mark.parametrize("effort", ["high", "medium", "", "XHIGH", "maximum", "MAX"])
+@pytest.mark.parametrize("effort", ["low", "medium", "", "XHIGH", "maximum", "MAX"])
 def test_an_effort_other_than_xhigh_or_max_is_refused_and_takes_no_lineage(store: RedisStore, effort: str) -> None:
     with pytest.raises(SwarmError) as refused:
         started(store, effort=effort)
-    assert str(refused.value) == f"an expert runs at effort xhigh or max, not {effort}"
+    assert str(refused.value) == f"an expert runs at effort high or xhigh or max, not {effort}"
     assert stored(store, "expert-missions") == stored(store, "expert-lineages") == {}
     assert indexed(store) == set()
     assert started(store, effort="xhigh").id == "expert-1"
 
 
 @pytest.mark.feature("expert-kind-and-launch-pin")
-def test_a_lineage_started_at_max_is_saved_at_max(store: RedisStore) -> None:
-    assert expert_lineage.get(store, "sw", started(store, effort="max").id).effort == "max"
+@pytest.mark.parametrize("effort", ["high", "xhigh", "max"])
+def test_a_lineage_started_at_its_requested_effort_is_saved_at_that_effort(store: RedisStore, effort: str) -> None:
+    assert expert_lineage.get(store, "sw", started(store, effort=effort).id).effort == effort
 
 
 class Resumed(BaseException):
@@ -160,7 +161,9 @@ def _on_a_hive(store: RedisStore, agent: AgentRecord, runtime: Any, monkeypatch:
 
 @pytest.mark.feature("expert-kind-and-launch-pin")
 @pytest.mark.parametrize("path", [_reopen, _restore, _recover, _on_a_hive])
-@pytest.mark.parametrize(("saved", "reported"), [("max", "xhigh"), ("max", ""), ("xhigh", "max")])
+@pytest.mark.parametrize(
+    ("saved", "reported"), [("high", "xhigh"), ("high", "max"), ("max", "xhigh"), ("max", ""), ("xhigh", "max")]
+)
 def test_every_resume_of_an_expert_takes_its_lineages_effort_over_the_reported_one(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch, path: Any, saved: str, reported: str
 ) -> None:

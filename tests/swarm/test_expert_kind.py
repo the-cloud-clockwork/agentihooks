@@ -130,7 +130,8 @@ def test_a_fresh_expert_launch_runs_claude_code_on_fable_at_xhigh(
         ("max", ("low", "medium"), "max"),
         ("xhigh", ("max", "max"), "xhigh"),
         ("", ("max", "max"), "xhigh"),
-        ("high", ("low", "high"), "xhigh"),
+        ("high", ("low", "high"), "high"),
+        ("high", ("xhigh", "xhigh"), "high"),
     ],
 )
 def test_the_lineage_effort_decides_the_launch_effort_whatever_the_swarm_range(
@@ -139,7 +140,7 @@ def test_the_lineage_effort_decides_the_launch_effort_whatever_the_swarm_range(
     task = {**TASK, "expert_effort": wanted}
     seen = _launch(tmp_path, monkeypatch, task, effort_min=swarm_range[0], effort_max=swarm_range[1])
     assert _passed(seen["argv"]) == ["--model", "fable", "--effort", launched]
-    assert seen["env"]["AGENTIHOOKS_SWARM_EFFORT_RANGE"] == "xhigh:xhigh"
+    assert seen["env"]["AGENTIHOOKS_SWARM_EFFORT_RANGE"] == f"{launched}:{launched}"
 
 
 def test_a_lane_setting_or_an_environment_default_never_moves_an_expert_launch(
@@ -157,7 +158,13 @@ def test_a_lane_setting_or_an_environment_default_never_moves_an_expert_launch(
 @pytest.mark.feature("expert-kind-and-launch-pin")
 @pytest.mark.parametrize(
     "saved_model,saved_effort,wanted,launched",
-    [("opus", "medium", "max", "max"), ("sonnet", "max", "", "xhigh"), ("fable", "low", "xhigh", "xhigh")],
+    [
+        ("opus", "medium", "max", "max"),
+        ("sonnet", "max", "high", "high"),
+        ("fable", "xhigh", "high", "high"),
+        ("sonnet", "max", "", "xhigh"),
+        ("fable", "low", "xhigh", "xhigh"),
+    ],
 )
 def test_a_successor_launches_fable_at_the_lineage_effort_whatever_its_predecessor_ran(
     tmp_path: Path,
@@ -170,9 +177,11 @@ def test_a_successor_launches_fable_at_the_lineage_effort_whatever_its_predecess
     saved = {"profile": "expert", "harness": "claude", "model": saved_model, "effort": saved_effort}
     envelope = {"reason": "recycle", "launch": saved}
     task = {**TASK, "expert_effort": wanted, "handoff": "# Expert handoff", "handoff_envelope": envelope}
-    argv = _launch(tmp_path, monkeypatch, task)["argv"]
+    seen = _launch(tmp_path, monkeypatch, task)
+    argv = seen["argv"]
     assert _flag(argv, "--agent") == "claude"
     assert _passed(argv) == ["--model", "fable", "--effort", launched]
+    assert seen["env"]["AGENTIHOOKS_SWARM_EFFORT_RANGE"] == f"{launched}:{launched}"
 
 
 def test_a_quota_transfer_with_no_saved_launch_still_launches_the_pin(

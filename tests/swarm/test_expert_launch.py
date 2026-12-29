@@ -11,7 +11,7 @@ pytestmark = pytest.mark.unit
 
 def test_the_pin_is_claude_code_on_fable_at_xhigh_or_max() -> None:
     assert (expert_launch.LANE, expert_launch.HARNESS, expert_launch.MODEL) == ("expert", "claude", "fable")
-    assert expert_launch.EFFORTS == ("xhigh", "max")
+    assert expert_launch.EFFORTS == ("high", "xhigh", "max")
     assert expert_launch.DEFAULT_EFFORT == "xhigh"
     assert expert_launch.EFFORT_KEY == "expert_effort"
 
@@ -25,7 +25,7 @@ def test_another_lanes_pick_is_left_as_it_is(lane: str) -> None:
 @pytest.mark.feature("expert-kind-and-launch-pin")
 @pytest.mark.parametrize(
     "effort,held",
-    [("max", "max"), ("xhigh", "xhigh"), ("", "xhigh"), (None, "xhigh"), ("high", "xhigh"), ("MAX", "xhigh")],
+    [("max", "max"), ("xhigh", "xhigh"), ("", "xhigh"), (None, "xhigh"), ("high", "high"), ("MAX", "xhigh")],
 )
 def test_an_expert_pick_is_pinned_to_fable_at_max_when_asked_and_at_xhigh_otherwise(
     effort: str | None, held: str
@@ -56,7 +56,7 @@ def test_an_expert_pick_on_another_harness_is_refused(harness: str) -> None:
         ("claude", "opus", "xhigh", False),
         ("claude", "", "xhigh", False),
         ("codex", "fable", "xhigh", False),
-        ("claude", "fable", "high", False),
+        ("claude", "fable", "high", True),
         ("claude", "fable", "", False),
         ("codex", "opus", "max", False),
     ],
