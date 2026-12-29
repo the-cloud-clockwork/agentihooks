@@ -36,14 +36,15 @@ def text(source: str, number: str) -> str:
     found = [section for section in known if section.number.casefold() == wanted]
     if not found:
         raise ValueError(f"no section {number} in this plan; {_listing(known)}")
-    if any(_whole(source, section) for section in found):
+    if _whole(source, found):
         raise ValueError(f"section {number} is the whole plan; {_listing(known)}")
     return "\n".join(_body(source, section) for section in found)
 
 
 def mentions(text: str) -> set[str]:
     series = [number for match in SERIES.finditer(text) for number in re.findall(rf"\b{NUMBER}", match[0])]
-    return {*LETTERED.findall(text), *series}
+    marked = re.findall(rf"§\s*({NUMBER})", text)
+    return {*LETTERED.findall(text), *series, *marked}
 
 
 def names(source: str, text: str, lines: str = "") -> str:
@@ -70,10 +71,12 @@ def _slices(source: str, section: Section) -> int | None:
     return next((n for n, _, row in rows if section.first < n <= section.last and ranges.ANCHOR.fullmatch(row)), None)
 
 
-def _whole(source: str, section: Section) -> bool:
-    first = next(n for n, depth, _ in ranges.sections(source) if depth)
-    whole = section.first == first and section.last == len(source.splitlines())
-    return whole and _slices(source, section) is None
+def _whole(source: str, selected: list[Section]) -> bool:
+    headings = {n for n, depth, _ in ranges.sections(source) if depth}
+    covered = {
+        line for section in selected for line in range(section.first, _slices(source, section) or section.last + 1)
+    }
+    return all(n in covered or n in headings or not row.strip() for n, row in enumerate(source.splitlines(), start=1))
 
 
 def _body(source: str, section: Section) -> str:

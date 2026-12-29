@@ -1,6 +1,6 @@
 """agentihooks plan read: the task's plan chunk with ten lines of margin on each side.
 
-agentihooks plan read [--task ID] [--phase ID] [--slug SLUG]
+agentihooks plan read [--task ID] [--phase ID | --section NUMBER] [--slug SLUG]
 
 The task defaults to AGENTIHOOKS_SWARM_TASK and the ledger to AGENTIHOOKS_SWARM.
 --phase prints the phase's whole plan range with the same margin.

@@ -210,3 +210,26 @@ def test_a_plan_without_numbers_says_so(monkeypatch: pytest.MonkeyPatch) -> None
 
     with pytest.raises(ValueError, match="^no section C.1 in this plan; it has no numbered sections$"):
         sections.text("# Plan\n## Work\n", "C.1")
+
+
+@pytest.mark.feature("plan-read-section")
+@pytest.mark.parametrize(
+    "source",
+    [
+        "# Plan\n## 1. Work\nEverything.\n",
+        "# Plan\n## 1. First\nFirst half.\n## 1. Second\nSecond half.\n",
+    ],
+)
+def test_a_title_or_repeated_number_cannot_hide_a_whole_plan(source: str) -> None:
+    from scripts.plans import sections
+
+    with pytest.raises(ValueError, match="^section 1 is the whole plan;"):
+        sections.text(source, "1")
+
+
+@pytest.mark.feature("plan-read-section")
+def test_section_symbol_citations_name_the_own_plan_section() -> None:
+    from scripts.plans import sections
+
+    assert sections.names(PLAN, "See §4.1.") == f"{NAMED}- 4.1 Size\n"
+    assert sections.names(PLAN, "See sections 4 and 4.1.") == f"{NAMED}- 4. Limits\n- 4.1 Size\n"
