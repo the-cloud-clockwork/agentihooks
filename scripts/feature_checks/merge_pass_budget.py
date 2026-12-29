@@ -1,4 +1,5 @@
 from collections.abc import Callable, Mapping
+from math import isclose
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import patch
@@ -48,10 +49,10 @@ def _resumes() -> bool:
         return []
 
     with patch.object(ready, "_close_fresh", close):
-        for seconds in (0.0, 1.0, 1.0, 1.0, 1.0):
+        for round_index, seconds in enumerate((0.0, 1.0, 1.0, 1.0, 1.0)):
             run = ready.Pass(store, slug, object(), _unread, _unread, 0)
             ready.merge_pass(run, rows, Deadline(now[0] + seconds, lambda: now[0]))
-            if seconds == 0.0 and visited:
+            if round_index == 0 and visited:
                 return False
     return visited == list(rows) and not store.values
 
@@ -83,9 +84,10 @@ def holds() -> bool:
     top = budgets.FLOORS["merge pass"].top_s
     walls = [700.0] * budgets.WINDOW
     return (
-        top == 60.0
-        and budgets.live_budget(walls, top) == top
-        and budgets.live_budget(walls) == 1050.0
+        top is not None
+        and isclose(top, 60.0)
+        and isclose(budgets.live_budget(walls, top), top)
+        and isclose(budgets.live_budget(walls), 1050.0)
         and all(value.top_s is None for name, value in budgets.FLOORS.items() if name != "merge pass")
         and _resumes()
         and _receives_deadline()
