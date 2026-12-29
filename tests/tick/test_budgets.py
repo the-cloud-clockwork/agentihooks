@@ -260,3 +260,21 @@ def test_a_window_caught_between_its_push_and_trim_still_reads_sixty_walls() -> 
     store = _store()
     store.redis.lpush(store.key("sw", "tick:walls:reap"), *["1.0"] * 61)
     assert len(budgets._walls(store, "sw")["reap"]) == budgets.WINDOW
+
+
+@pytest.mark.feature("merge-pass-stops-at-budget")
+def test_seven_hundred_second_merge_walls_reach_the_top_without_raising_it() -> None:
+    store = _store()
+    _push(store, "merge pass", [700.0] * budgets.WINDOW)
+    assert _resolved(store, "merge pass") == 60.0
+
+
+@pytest.mark.feature("merge-pass-stops-at-budget")
+def test_the_optional_top_leaves_every_other_step_budget_unchanged() -> None:
+    store = _store()
+    _push(store, "reap", [700.0] * budgets.WINDOW)
+    assert _resolved(store, "reap") == 1050.0
+    assert budgets.live_budget([700.0] * budgets.WINDOW, top_s=60.0) == 60.0
+    assert budgets.live_budget([700.0] * budgets.WINDOW) == 1050.0
+    assert budgets.FLOORS["merge pass"].top_s == 60.0
+    assert all(value.top_s is None for name, value in budgets.FLOORS.items() if name != "merge pass")
