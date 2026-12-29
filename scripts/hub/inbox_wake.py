@@ -59,7 +59,14 @@ class InboxWake:
         self.state = self.records.state
 
     def reactor(self) -> Reactor:
-        return Reactor("inbox-wake", "swarm.*.inbox-wake.requested", self.handle, singleton=True, poll=self.flush)
+        return Reactor(
+            "inbox-wake",
+            "swarm.*.inbox-wake.requested",
+            self.handle,
+            singleton=True,
+            poll=self.flush,
+            background_poll=True,
+        )
 
     def expiry_reactor(self) -> Reactor:
         return Reactor("inbox-wake-expiry", "swarm.*.deadline.expired", self.handle, singleton=True)

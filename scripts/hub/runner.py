@@ -100,6 +100,7 @@ class HubRunner:
         self._main = [reactor for reactor in self._reactors if reactor.name not in apart]
         self._detached = [reactor for reactor in self._reactors if reactor.name in apart]
         self._loops: dict[str, threading.Thread] = {}
+        self._polls: dict[str, threading.Thread] = {}
         self._cost = ThreadCost()
         self._detached_served: dict[str, list[str]] = {}
         self._served_lock = threading.Lock()
@@ -168,6 +169,9 @@ class HubRunner:
         finally:
             if not self.stopped.is_set():
                 print(f"hub: the loop of reactor {name} ended", file=sys.stderr)
+            poll = self._polls.get(name)
+            if poll is not None and poll.ident is not None:
+                poll.join()
             self._give_back(name)
 
     def _drain(self) -> dict[str, list[str]]:
@@ -255,6 +259,9 @@ class HubRunner:
     def _give_back(self, name: str) -> None:
         if name not in self._leases:
             return
+        poll = self._polls.get(name)
+        if poll is not threading.current_thread() and self._polling(name):
+            return
         try:
             with self._turns[name]:
                 with self._lock:
@@ -273,7 +280,7 @@ class HubRunner:
     def _gives(self, name: str) -> bool:
         """Give the lease to the hub with the other loops when a split is ready to end. Only the loop of that reactor
         asks, before its round, so no handler is at work; the turn keeps a renewal from taking it back."""
-        if not self._split.due(name):
+        if self._polling(name) or not self._split.due(name):
             return False
         try:
             with self._turns[name]:
@@ -292,6 +299,33 @@ class HubRunner:
         self._split.gave(name, home)
         return True
 
+    def _polling(self, name: str) -> bool:
+        poll = self._polls.get(name)
+        return poll is not None and poll.is_alive()
+
+    def _start_poll(self, reactor: Reactor, guard: Callable[[], bool]) -> None:
+        if self._polling(reactor.name):
+            return
+        poll = threading.Thread(
+            target=self._serve_poll,
+            args=(reactor, guard),
+            name=f"hub-poll-{reactor.name}",
+            daemon=True,
+        )
+        self._polls[reactor.name] = poll
+        poll.start()
+
+    def _serve_poll(self, reactor: Reactor, guard: Callable[[], bool]) -> None:
+        try:
+            if reactor.poll is not None and guard():
+                reactor.poll(guard)
+        except BaseException:
+            print(f"hub: reactor {reactor.name} timer callback failed", file=sys.stderr)
+            traceback.print_exc()
+        finally:
+            if self.stopped.is_set() and reactor.name not in self._loops:
+                self._give_back(reactor.name)
+
     def _pass(self, reactor: Reactor, batch: int, timeout_ms: int) -> list[str]:
         singleton = reactor.name in self._leases
         guard = functools.partial(self._hold, reactor.name) if singleton else lambda: True
@@ -308,7 +342,10 @@ class HubRunner:
             outcomes.append(self._deliver(reactor, delivery))
         if reactor.poll is not None and not self._waits(reactor.name):
             try:
-                reactor.poll(guard)
+                if reactor.background_poll:
+                    self._start_poll(reactor, guard)
+                else:
+                    reactor.poll(guard)
             except Exception:
                 print(f"hub: reactor {reactor.name} timer callback failed", file=sys.stderr)
                 traceback.print_exc()
