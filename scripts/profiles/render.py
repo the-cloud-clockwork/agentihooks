@@ -396,7 +396,7 @@ def _mcp_servers(target: str, bundle: Path | None, dirs: list[tuple[str, Path]])
 
 def _proxied_brain(bundle: Path | None, dirs: list[tuple[str, Path]]) -> list[str]:
     """The brain tools the shared server serves a home of this chain in place of the direct brain server."""
-    if brain_server.NAME not in profile_chain.connectors(dirs):
+    if not isinstance(profile_chain.connectors(dirs).get(brain_server.NAME), dict):
         return []
     return brain_server.proxied(_mcp_servers("claude", bundle, dirs), os.environ, rendered_root().parent)
 
