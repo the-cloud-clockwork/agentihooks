@@ -234,6 +234,7 @@ def remove(number: int, bao: openbao_kv.OpenBao | None) -> str:
         if bao is not None:
             openbao_kv.merge(bao, creds(number), {}, RECORD_KEYS)
         shutil.rmtree(folder / "claude")
+        (keeper_folder(number) / CREDENTIALS).unlink(missing_ok=True)
         for aside in folder.glob(FORMER.format(at="*")):
             aside.unlink()
         master_login_provenance.clear(folder, int(_read(folder / OWNER).get("epoch", 0)))
@@ -517,7 +518,8 @@ def slot_grant(number: int) -> dict[str, object]:
 
 def _wanted(stored: Mapping[str, str]) -> dict[str, object]:
     """The login a slot folder holds of a stored record: never its renewal key, on any machine. The key lies in the
-    record and, while one renewal runs, in the keeper's own folder, so no session and no write to a slot sends it."""
+    record and, from a renewal until the record holds its outcome, in the keeper's own folder, so no session and no
+    write to a slot sends it."""
     return {key: value for key, value in stored_grant(stored).items() if key != RENEWAL}
 
 
@@ -785,7 +787,8 @@ def await_renewal() -> None:
 
 
 def keeper_folder(number: int) -> Path:
-    """The keeper's own folder beside slot ``number``: the one folder that holds its renewal key, for one renewal."""
+    """The keeper's own folder beside slot ``number``: the one folder that holds its renewal key, from a renewal
+    until the record holds its outcome."""
     return root(number) / RENEWING
 
 
@@ -795,9 +798,12 @@ def _settle(bao: openbao_kv.OpenBao, number: int, now: float, sent: Mapping[str,
     back with both keys blank, was refused, which is how Claude Code answers a refused key, and is marked in its
     record. The login file goes once the record holds its login or a newer one, so the key lies in that folder only
     while its renewal is not stored; a pass that sent nothing itself leaves it while the request of another pass may
-    be under way."""
+    be under way. Where the slot holds no login file any more it was removed: nothing is stored and the file goes."""
     folder = keeper_folder(number)
     if _private(folder) is None:
+        return False
+    if _private(home(number)) is None:
+        (folder / CREDENTIALS).unlink(missing_ok=True)
         return False
     left = _grant(folder)
     if sent is not None and not left.get("accessToken"):
