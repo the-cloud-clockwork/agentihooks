@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import os
+import time
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -151,10 +153,13 @@ async def write(js: Any, name: str, acked: dict[int, str], stop: asyncio.Event) 
 async def leaves(four: Cluster) -> None:
     from nats.js.api import Placement
 
+    timings = {}
+    started = time.monotonic()
     writer = await client(four)
     js = writer.jetstream(timeout=5)
     there = Placement(tags=[GONE])
     await until_led(writer)
+    timings["initial_leader"] = time.monotonic() - started
     await again(lambda: js.add_stream(name="only-there", subjects=["only.>"], placement=there))
     said = await until_said(four, f"the group does not show {GONE} as stopped", f"{GONE} leads the group")
     assert f"{GONE} answers" in said
@@ -174,10 +179,12 @@ async def leaves(four: Cluster) -> None:
         four.start(GONE)
         await again(lambda: js.delete_stream("only-there"))
         four.stop(GONE)
+        started = time.monotonic()
         for name in STAY:
             four.stop(name)
         for name in STAY:
             four.start(name)
+        timings["restart_processes"] = time.monotonic() - started
         await writer.close()
         stop.set()
         await asyncio.gather(*writers)
@@ -185,7 +192,13 @@ async def leaves(four: Cluster) -> None:
         writer = await client(four)
         js = writer.jetstream(timeout=5)
         writers = [asyncio.create_task(write(js, name, acked[name], stop)) for name in STREAMS]
+        started = time.monotonic()
         await until_led(writer)
+        timings["restart_leader"] = time.monotonic() - started
+        if folder := os.environ.get("PROOF_REPORT_DIR"):
+            report = Path(folder) / "nats-startup.json"
+            report.parent.mkdir(parents=True, exist_ok=True)
+            report.write_text(json.dumps({"seconds": timings}))
 
         alone = f"nothing was changed:\n  the group knows {GONE} by its number {server_removal.member_id(GONE)} alone"
         await until_said(four, alone)
