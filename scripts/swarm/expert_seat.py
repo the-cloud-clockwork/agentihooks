@@ -113,7 +113,7 @@ def _serve(slug: str, config: Any, store: Any, runtime: Any, now_ms: int) -> lis
     for agent in experts:
         if agent.state != "finished" and agent.task not in kept and agent.seat not in launching:
             actions += _guarded(agent.task, _end, slug, store, agent)
-    seated = {agent.task for agent in experts}
+    seated = {agent.task for agent in experts if agent.state not in ("finished", "ended")}
     for lineage in lineages:
         if lineage.id in seated or lineage.seat in launching:
             continue
