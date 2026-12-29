@@ -1604,9 +1604,9 @@ class TestAgentienvUnderZsh:
         assert self.FAKE_FIRST not in r.stdout + r.stderr and self.FAKE_REST not in r.stdout + r.stderr
 
 
-@pytest.mark.feature("mcp-http-daemon-lifecycle")
 class TestHttpLifecycleRegistration:
     @pytest.mark.parametrize("alias", ["http", "sse", "streamable-http"])
+    @pytest.mark.feature("mcp-http-daemon-lifecycle")
     def test_claude_registration_uses_http_and_a_dynamic_headers_helper(
         self, monkeypatch: pytest.MonkeyPatch, alias: str
     ) -> None:
@@ -1617,6 +1617,7 @@ class TestHttpLifecycleRegistration:
         assert "headersHelper" in entry
         assert "hooks.mcp" in entry["headersHelper"]
 
+    @pytest.mark.feature("mcp-http-daemon-lifecycle")
     def test_init_fails_loudly_when_its_daemon_cannot_start(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -1632,6 +1633,7 @@ class TestHttpLifecycleRegistration:
         assert failure.value.code != 0
         assert "healthz timed out" in capsys.readouterr().out
 
+    @pytest.mark.feature("mcp-http-daemon-lifecycle")
     def test_legacy_command_registration_is_replaced_with_http_helper(
         self, install_env: dict[str, object], monkeypatch: pytest.MonkeyPatch
     ) -> None:

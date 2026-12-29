@@ -690,13 +690,14 @@ def test_os_environ_is_not_leaked_by_config_reads(state_dir):
     assert os.environ == before
 
 
-@pytest.mark.feature("mcp-http-daemon-lifecycle")
 class TestHttpDaemonLifecycle:
     @pytest.mark.parametrize("alias", ["", "http", "sse", "streamable-http", "streamable_http", " HTTP "])
+    @pytest.mark.feature("mcp-http-daemon-lifecycle")
     def test_transport_aliases_name_only_http(self, alias: str) -> None:
         assert mcp_daemon.NETWORK_TRANSPORTS == ("http",)
         assert mcp_daemon.served_transport(alias) == "http"
 
+    @pytest.mark.feature("mcp-http-daemon-lifecycle")
     def test_stdio_is_refused_even_when_a_port_answers(
         self, state_dir: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -706,6 +707,7 @@ class TestHttpDaemonLifecycle:
         assert "stdio" in capsys.readouterr().err
 
     @pytest.mark.parametrize("answer", [None, b"ok"])
+    @pytest.mark.feature("mcp-http-daemon-lifecycle")
     def test_ensure_uses_healthz_instead_of_an_open_tcp_port(
         self, state_dir: Path, monkeypatch: pytest.MonkeyPatch, answer: bytes | None
     ) -> None:
@@ -727,6 +729,7 @@ class TestHttpDaemonLifecycle:
         assert probes == [("GET", "/healthz")]
         assert starts == ([("http", False)] if answer is None else [])
 
+    @pytest.mark.feature("mcp-http-daemon-lifecycle")
     def test_an_unhealthy_live_process_is_repaired_under_the_start_lock(
         self, state_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -743,6 +746,7 @@ class TestHttpDaemonLifecycle:
         assert mcp_daemon.ensure_running("http", sys.executable, str(state_dir), restart=False).running
         assert events == ["stop", "start"]
 
+    @pytest.mark.feature("mcp-http-daemon-lifecycle")
     def test_pidfile_readiness_timeout_is_a_failure(self, state_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a: 123)
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda *a: True)
