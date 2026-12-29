@@ -88,9 +88,13 @@ def agent(session_id: str, environ: Mapping[str, str], now_s: float) -> None:
 
 
 def mark(payload: Mapping[str, object]) -> None:
-    """Marks the session a hook payload names seen now, under this process's environment; never raises."""
+    """Marks the session a hook payload names seen now, under this process's environment, and brings back the sender of
+    the running agents where none is left; never raises."""
+    from hooks.observability import agent_count
+
     try:
         agent(str(payload.get("session_id") or ""), os.environ, time.time())
+        agent_count.ensure()
     except (OSError, ValueError):
         return
 

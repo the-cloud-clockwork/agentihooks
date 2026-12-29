@@ -45,6 +45,7 @@ def _file_lock(path: Path | str) -> Iterator[None]:
 from hooks.common import log
 from hooks.config import BASE_CHANNELS, BROADCAST_FILE
 from hooks.context import worker_mode
+from hooks.proc import ZOMBIE, find, start_time
 
 
 def _sessions_path() -> Path:
@@ -80,7 +81,8 @@ MASTERS_CHANNEL_PREFIX = "masters."
 SESSION_MAX_AGE_SECONDS = 86400
 SESSION_SUSPECT_SECONDS = 300
 INIT_PID = 1
-_RUNNING = ("alive", "handed_off", "suspect")
+HANDED_OFF = "handed_off"
+_RUNNING = ("alive", HANDED_OFF, "suspect")
 LAUNCHER = "launcher"
 
 
@@ -160,6 +162,7 @@ def register_session(
             "last_seen": now,
             "status": "alive",
             "pid": pid,
+            "pid_start": start_time(pid),
             "cwd": cwd,
             "model": model,
             "account": account,
@@ -343,6 +346,26 @@ def _runs_here(info: dict[str, Any], namespace: str) -> bool:
         and not foreign_session(info, namespace)
         and _pid_alive(info["pid"])
     )
+
+
+def _left(info: dict[str, Any]) -> bool:
+    """Whether the recorded process ended although its number still answers: it waits to be reaped, or another process
+    took the number."""
+    found = find(info["pid"])
+    return found is not None and (found.state == ZOMBIE or info.get("pid_start") not in (None, found.start_time))
+
+
+def running_agents() -> dict[str, dict[str, Any]]:
+    """The session of every agent process that runs here, by session id. Sub agents and a session that cleared its
+    context share the process of their agent, so each process counts once, by its oldest session."""
+    here = _local_namespace()
+    sessions = _load_sessions()
+    oldest: dict[int, str] = {}
+    for sid, info in sorted(sessions.items(), key=lambda row: str(row[1].get("started_at") or "")):
+        counts = info.get("status") != HANDED_OFF and not info.get("sub_agent") and _runs_here(info, here)
+        if counts and not _left(info):
+            oldest.setdefault(info["pid"], sid)
+    return {sid: sessions[sid] for sid in oldest.values()}
 
 
 def _heartbeat_locked() -> dict[str, int]:

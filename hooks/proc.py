@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 READ_BYTES = 65536
+ZOMBIE = "Z"
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,11 @@ def _process(pid: int, proc: Path) -> Process | None:
         )
     except (OSError, IndexError, ValueError):
         return None
+
+
+def find(pid: int, proc: Path = Path("/proc")) -> Process | None:
+    """The process with this number, None when it is gone or this system has no process folder."""
+    return _process(pid, proc)
 
 
 def start_time(pid: int, proc: Path = Path("/proc")) -> int | None:

@@ -14,6 +14,7 @@ from time import perf_counter_ns
 from typing import TYPE_CHECKING, Any
 
 from hooks.context import account_sessions, broadcast, profile_chain, quota_usage
+from hooks.observability import agent_count
 from scripts import claude_quota_balancer as balancer
 from scripts import codex_router, dependency_environment, github_app_cli, master_claude_login, session_bands, updater
 from scripts.ci_lab.remote import checkout
@@ -489,6 +490,11 @@ def start_holding() -> None:
     threading.Thread(target=hold_repositories, name="hold-repositories", daemon=True).start()
 
 
+def start_counting() -> None:
+    """Tell which agents run here from a thread of its own, which goes on while the store is out."""
+    threading.Thread(target=agent_count.run, name="agents-running", daemon=True).start()
+
+
 def run(connect: Callable[[], tuple["StoreClient", "StoreClient"]]) -> None:
     from scripts.hive.daemon_failures import RecoveryWait, WriteFailures, lost, reopen
 
@@ -499,6 +505,7 @@ def run(connect: Callable[[], tuple["StoreClient", "StoreClient"]]) -> None:
     reconnect = _reconnect_seconds()
     carry_lab(os.environ)
     start_holding()
+    start_counting()
     quota_refresh.refresh(os.environ)
     worker, attempted_at = None, time.time()
     recovery, renewing = (None, -master_login_recovery.RETRY_SECONDS), False

@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from hooks import config
 from hooks.observability import otel, presence, token_monitor
 from scripts.hive import daemon
 
+START_COUNTING = daemon.start_counting
 ENV = {
     "AGENTIHOOKS_AGENT_NAME": "engineer@1-2",
     "AGENTIHOOKS_SWARM": "rig",
@@ -229,3 +231,18 @@ def test_a_daemon_pass_skips_token_values_it_cannot_read_and_sends_the_rest(monk
         (seen_folder() / f"{name}.json").write_text(json.dumps(record))
     daemon_pass(monkeypatch, 1_010_000)
     assert calls == [("agentihooks.tokens.fill_pct", 5.0, {"session.id": "sess-e"})]
+
+
+@pytest.mark.feature("agent-class-count")
+def test_the_hive_daemon_counts_its_agents_from_a_thread_that_needs_no_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    counting = threading.Event()
+    monkeypatch.setattr(daemon, "start_counting", START_COUNTING)
+    monkeypatch.setattr(daemon.agent_count, "run", counting.set)
+    monkeypatch.setattr(daemon.quota_refresh, "refresh", lambda environ: None)
+
+    def unreachable() -> Any:
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        daemon.run(unreachable)
+    assert counting.wait(10)

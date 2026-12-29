@@ -20,6 +20,7 @@ import atexit
 import hashlib
 import os
 import time
+from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
@@ -32,6 +33,8 @@ _initialized = False
 _gauges: dict[str, Any] = {}
 _counters: dict[str, Any] = {}
 _histograms: dict[str, Any] = {}
+GAUGE = "gauge"
+BARE_GAUGE = "bare gauge"
 SECONDS_BUCKETS = (0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 45, 60, 90, 120, 180, 240, 300, 384, 600, 900)
 _providers: list = []
 FLUSH_TIMEOUT_SEC = 1.0
@@ -127,14 +130,8 @@ def _dispatch_op(op: tuple) -> None:
         _log_emitter.emit(
             LogRecord(timestamp=time.time_ns(), body=name, severity_number=SeverityNumber.INFO, attributes=attrs)
         )
-    elif kind == "gauge":
-        _, name, value, attrs = op
-        if _meter is None:
-            _count(attrs, "gauges", "unsupported")
-            return
-        if name not in _gauges:
-            _gauges[name] = _meter.create_gauge(name)
-        _gauges[name].set(value, {**_correlation(attrs), **attrs})
+    elif kind in (GAUGE, BARE_GAUGE):
+        _set_gauge(op)
     elif kind == "counter":
         _add_counter(cast(tuple[str, str, float, dict[str, str]], op))
     elif kind == "histogram":
@@ -149,6 +146,18 @@ def _dispatch_op(op: tuple) -> None:
             op[2][0] = succeeded
         finally:
             op[1].set()
+
+
+def _set_gauge(op: Any) -> None:
+    """Sets a queued gauge value, creating the gauge on first use; a bare one goes without the correlation envelope."""
+    kind, name, value, attrs = op
+    meter: Any = _meter
+    if meter is None:
+        _count(attrs, "gauges", "unsupported")
+        return
+    if name not in _gauges:
+        _gauges[name] = meter.create_gauge(name)
+    _gauges[name].set(value, {**_correlation(attrs), **attrs} if kind == GAUGE else attrs)
 
 
 def _add_counter(op: tuple[str, str, float, dict[str, str]]) -> None:
@@ -222,8 +231,12 @@ def _init_sdk() -> None:
         protocol, endpoints = _collector_endpoints()
         if protocol == "grpc":
             from opentelemetry.exporter.otlp.proto.grpc._log_exporter import OTLPLogExporter
-            from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
+            from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter as GrpcMetricExporter
             from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+
+            from hooks.observability.otel_gauge import ONCE
+
+            OTLPMetricExporter = partial(GrpcMetricExporter, preferred_temporality=ONCE)
         else:
             from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
             from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
@@ -318,9 +331,9 @@ def emit_event(name: str, attributes: dict[str, str] | None = None) -> None:
     _enqueue("events", ("event", name, dict(attributes or {})))
 
 
-def record_gauge(name: str, value: float, attributes: dict[str, str] | None = None) -> None:
-    """Enqueue a gauge metric for the worker thread. Always non-blocking."""
-    _enqueue("gauges", ("gauge", name, float(value), dict(attributes or {})))
+def record_gauge(name: str, value: float, attributes: dict[str, str] | None = None, *, correlated: bool = True) -> None:
+    """Enqueue a gauge metric for the worker thread. Always non-blocking. Uncorrelated, it carries only its attributes."""
+    _enqueue("gauges", (GAUGE if correlated else BARE_GAUGE, name, float(value), dict(attributes or {})))
 
 
 def add_counter(name: str, value: float, attributes: dict[str, str] | None = None) -> None:

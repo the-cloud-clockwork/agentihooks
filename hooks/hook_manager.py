@@ -307,6 +307,7 @@ def _register_broadcast_session(payload: dict[str, Any], session_id: str, *, sub
     try:
         from hooks.context.account_sessions import agent_pid, session_account
         from hooks.context.broadcast import register_session
+        from hooks.observability import agent_count
 
         pid = agent_pid()
         register_session(
@@ -318,6 +319,7 @@ def _register_broadcast_session(payload: dict[str, Any], session_id: str, *, sub
             supersede=not subagent,
             name="" if subagent else os.environ.get("AGENTIHOOKS_AGENT_NAME", ""),
         )
+        agent_count.ensure()
     except Exception as error:
         log("broadcast session start failed", {"error": str(error)})
 
