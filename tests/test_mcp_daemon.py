@@ -294,8 +294,12 @@ class TestStatusDivergence:
     ) -> None:
         self._pidfile_backend(monkeypatch)
         monkeypatch.setenv("MCP_TRANSPORT", "stdio")
-        assert mcp_daemon.status().divergences == ["transport 'stdio' is not one the server speaks: http"]
-
+        (Path.home() / ".claude.json").write_text(
+            json.dumps({"mcpServers": {"agentihooks": {"type": "http", "url": "http://localhost:8642/mcp"}}})
+        )
+        mcp_daemon._write_pidfile({"pid": 4242, "transport": "http", "host": "localhost", "port": 8642})
+        monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
+        monkeypatch.setattr(mcp_daemon, "healthy", lambda: True)
         assert mcp_daemon.status().divergences == ["transport 'stdio' is not one the server speaks: http"]
 
     def test_client_entry_type_mismatch_is_reported(self, state_dir, monkeypatch):
