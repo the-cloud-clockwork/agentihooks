@@ -127,7 +127,6 @@ async def test_a_broken_home_shows_no_tagged_component_and_keeps_the_others(tmp_
         ("false", PERSON, False),
     ],
 )
-
 async def test_the_guarded_tools_are_destructive_and_ask_a_person_but_never_an_agent(
     monkeypatch: pytest.MonkeyPatch, setting: str, sent: dict[str, str], asks: bool
 ) -> None:
@@ -202,7 +201,6 @@ def _tags_of(component: Any) -> set[str]:
 
 
 @pytest.mark.feature("mcp-component-tags")
-
 async def test_every_component_carries_the_tags_of_its_category() -> None:
     from hooks.mcp import build_server
     from hooks.mcp._registry import ALL_CATEGORIES
@@ -284,7 +282,6 @@ async def test_a_component_for_a_master_the_ci_or_a_doctor_is_shown_by_lane_role
 
 
 @pytest.mark.feature("mcp-result-size-hint")
-
 async def test_three_tools_and_no_other_ask_the_client_to_keep_a_long_answer_out_of_the_context() -> None:
     from hooks.mcp import build_server
 
