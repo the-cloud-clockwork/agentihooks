@@ -1,0 +1,157 @@
+from __future__ import annotations
+
+import importlib
+import json
+from pathlib import Path
+from typing import Any
+from unittest.mock import Mock
+
+import pytest
+
+pytestmark = pytest.mark.feature("login-slot-chrome-profile")
+
+
+def module() -> Any:
+    return importlib.import_module("scripts.master_login_profiles")
+
+
+def local_state(folder: Path, rows: dict[str, str]) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    cache = {directory: {"user_name": email, "name": f"Name {directory}"} for directory, email in rows.items()}
+    (folder / "Local State").write_text(json.dumps({"profile": {"info_cache": cache}}))
+    for directory in rows:
+        (folder / directory).mkdir(exist_ok=True)
+
+
+@pytest.fixture
+def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    profiles = module()
+    monkeypatch.setattr(profiles.sys, "platform", "linux")
+    monkeypatch.setattr(profiles.hooks_config, "AGENTIHOOKS_HOME", tmp_path / "agentihooks")
+    monkeypatch.setattr(profiles.shutil, "which", lambda command, **kwargs: "/fake/google-chrome")
+    environ = {"HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "config"), "PATH": "/fake"}
+    local_state(tmp_path / "config" / "google-chrome", {"Default": "one@example.com", "Profile 1": "two@example.com"})
+    return environ
+
+
+@pytest.mark.parametrize("system", ["linux", "darwin", "wsl"])
+def test_discovers_signed_in_profiles_on_each_system(
+    system: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    profiles = module()
+    monkeypatch.setattr(profiles.sys, "platform", "darwin" if system == "darwin" else "linux")
+    environ = {"HOME": str(tmp_path), "PATH": "/fake"}
+    executable = tmp_path / "chrome"
+    executable.touch()
+    monkeypatch.setattr(profiles.shutil, "which", lambda command, **kwargs: str(executable))
+    if system == "darwin":
+        folder = tmp_path / "Library" / "Application Support" / "Google" / "Chrome"
+        monkeypatch.setattr(profiles, "MAC_CHROME", executable)
+    elif system == "wsl":
+        users = tmp_path / "Users"
+        monkeypatch.setattr(profiles, "WINDOWS_USERS", users)
+        monkeypatch.setattr(profiles, "WINDOWS_CHROME", (executable,))
+        environ["WSL_DISTRO_NAME"] = "Synthetic"
+        folder = users / "invented" / "AppData" / "Local" / "Google" / "Chrome" / "User Data"
+    else:
+        folder = tmp_path / ".config" / "google-chrome"
+    local_state(folder, {"Default": "one@example.com", "Profile 1": "two@example.com", "Profile 6": "three@example.com"})
+    found = profiles.discover(environ)
+    assert [(row.directory, row.email) for row in found] == [
+        ("Default", "one@example.com"), ("Profile 1", "two@example.com"), ("Profile 6", "three@example.com")
+    ]
+    assert all(row.user_data == folder for row in found)
+
+
+def test_saved_slot_opens_only_its_exact_chrome_profile(machine: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    profiles = module()
+    chosen = profiles.select(2, "two_example_com", machine, "Profile 1")
+    profiles.completed(2, chosen, "two@example.com", machine)
+    run = Mock()
+    monkeypatch.setattr(profiles.subprocess, "run", run)
+    profiles.open_url(profiles.bound(2, "two_example_com", machine), "https://example.com/", machine)
+    argv = run.call_args.args[0]
+    assert argv == ["/fake/google-chrome", f"--user-data-dir={chosen.user_data}", "--profile-directory=Profile 1", "https://example.com/"]
+    assert "wslview" not in str(argv)
+    assert "BROWSER" not in json.dumps(profiles.rows())
+
+
+def test_two_profiles_of_one_account_keep_the_explicit_choice(machine: dict[str, str]) -> None:
+    profiles = module()
+    folder = Path(machine["XDG_CONFIG_HOME"]) / "google-chrome"
+    local_state(folder, {"Default": "one@example.com", "Profile 2": "one@example.com"})
+    chosen = profiles.select(1, "one_example_com", machine, "Profile 2")
+    profiles.completed(1, chosen, "one@example.com", machine)
+    assert profiles.bound(1, "one_example_com", machine).directory == "Profile 2"
+    with pytest.raises(profiles.ProfileRefused, match="--chrome-profile"):
+        profiles.select(3, "one_example_com", machine)
+
+
+def test_missing_or_changed_profile_is_refused_before_any_open(machine: dict[str, str]) -> None:
+    profiles = module()
+    chosen = profiles.select(1, "one_example_com", machine, "Default")
+    profiles.completed(1, chosen, "one@example.com", machine)
+    local_state(chosen.user_data, {"Default": "other@example.com"})
+    with pytest.raises(profiles.ProfileRefused, match="one@example.com.*--chrome-profile"):
+        profiles.bound(1, "one_example_com", machine)
+    with pytest.raises(profiles.ProfileRefused, match="missing_example_com.*Chrome"):
+        profiles.select(3, "missing_example_com", machine, "Profile 1")
+
+
+def test_wrong_returned_account_never_writes_a_map(machine: dict[str, str]) -> None:
+    profiles = module()
+    chosen = profiles.select(1, "one_example_com", machine, "Default")
+    with pytest.raises(profiles.ProfileRefused, match="account"):
+        profiles.completed(1, chosen, "other@example.com", machine)
+    assert profiles.rows() == {}
+
+
+def test_machine_without_chrome_keeps_manual_link_and_has_no_row(
+    machine: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    profiles = module()
+    monkeypatch.setattr(profiles.shutil, "which", lambda *args, **kwargs: None)
+    assert profiles.discover(machine) == ()
+    assert profiles.select(1, "one_example_com", machine) is None
+    profiles.completed(1, None, "one@example.com", machine)
+    assert profiles.rows() == {}
+    with pytest.raises(profiles.ProfileRefused, match="Chrome"):
+        profiles.bound(1, "one_example_com", machine)
+
+
+def test_callback_without_selected_profile_only_binds_an_unambiguous_account(machine: dict[str, str]) -> None:
+    profiles = module()
+    profiles.completed(1, None, "one@example.com", machine)
+    assert profiles.bound(1, "one_example_com", machine).directory == "Default"
+    local_state(Path(machine["XDG_CONFIG_HOME"]) / "google-chrome", {"Profile 3": "two@example.com", "Profile 4": "two@example.com"})
+    profiles.completed(2, None, "two@example.com", machine)
+    assert "2" not in profiles.rows()
+
+
+def test_updating_one_binding_preserves_other_slots_and_only_metadata(machine: dict[str, str]) -> None:
+    profiles = module()
+    for number, account, directory in ((1, "one@example.com", "Default"), (2, "two@example.com", "Profile 1")):
+        selected = profiles.select(number, account, machine, directory)
+        profiles.completed(number, selected, account, machine)
+    assert set(profiles.rows()) == {"1", "2"}
+    assert profiles.rows()["2"]["directory"] == "Profile 1"
+    assert profiles.rows()["1"]["email"] == "one@example.com"
+    assert not {"grant", "accessToken", "refreshToken", "password"}.intersection(profiles.rows()["1"])
+
+
+def test_automatic_resolution_requires_a_valid_mapping(machine: dict[str, str]) -> None:
+    profiles = module()
+    assert profiles.for_account("one_example_com", machine) is None
+    selected = profiles.select(1, "one_example_com", machine, "Default")
+    profiles.completed(1, selected, "one@example.com", machine)
+    assert profiles.for_account("one_example_com", machine)[0] == 1
+    local_state(selected.user_data, {"Default": "other@example.com"})
+    assert profiles.for_account("one_example_com", machine) is None
+
+
+def test_profile_directory_cannot_escape_the_chrome_home(machine: dict[str, str]) -> None:
+    profiles = module()
+    folder = Path(machine["XDG_CONFIG_HOME"]) / "google-chrome"
+    cache = {"../outside": {"user_name": "escape@example.com", "name": "Escaped"}}
+    (folder / "Local State").write_text(json.dumps({"profile": {"info_cache": cache}}))
+    assert profiles.discover(machine) == ()
