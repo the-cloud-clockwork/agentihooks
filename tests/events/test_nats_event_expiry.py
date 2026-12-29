@@ -129,13 +129,13 @@ def test_short_age_expires_running_and_ended_streams_and_preserves_a_reader(url:
         assert own.events.publish(subject("rig", "events", "started"), kept)
         assert bus._loop.run(nats_scope.reconcile_event_age(bus._js, 6.0)) == {}
         until = time.monotonic() + 5.0
-        while True:
-            live = bus._loop.run(bus._js.stream_info(running))
-            old = bus._loop.run(bus._js.stream_info(ended))
-            if live.state.first_seq == 3 and old.state.messages == 0:
-                break
+        live = bus._loop.run(bus._js.stream_info(running))
+        old = bus._loop.run(bus._js.stream_info(ended))
+        while live.state.first_seq != 3 or old.state.messages != 0:
             assert time.monotonic() < until
             time.sleep(0.02)
+            live = bus._loop.run(bus._js.stream_info(running))
+            old = bus._loop.run(bus._js.stream_info(ended))
         [delivered] = reader.fetch(10, 1000)
         assert delivered.event == kept
         delivered.ack()
