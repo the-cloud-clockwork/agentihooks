@@ -26,6 +26,7 @@ CLIENTS = {
     "scripts/feature_checks/tick_report_asked_passes.py": "records held in memory for a live check",
     "scripts/hive/daemon.py": "a hive's two clients, opened the way its source opens",
     "scripts/inbox/hook_records.py": "a hook's client",
+    "scripts/inbox/inspection.py": "a read only seat diagnostic over a separate nonprovisioning connection",
     "scripts/swarm/fresh_proof.py": "records held in memory for a proof",
     "scripts/swarm/store.py": "the client of every other process",
 }
@@ -33,6 +34,7 @@ RECORDS = {
     "scripts/ci_lab/lab_records.py": "the lab's bucket",
     "scripts/feature_checks/forked_process_bus.py": "a stand in connection for a live check, which asks no server",
     "scripts/inbox/hook_records.py": "what a hook's client stands on",
+    "scripts/inbox/inspection.py": "seat and scheduler metadata read without provisioning records or opening their gate",
     "scripts/inbox/record_client.py": "what every other client stands on",
     "scripts/inbox/record_store.py": "the bucket of logins beside the records themselves",
     "scripts/inbox/record_sweep.py": "the sweep of ended keys in the lab's bucket",
