@@ -24,15 +24,15 @@ def test_snapshot_retries_a_late_server_answer_and_keeps_every_record(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     with cluster(tmp_path / "servers", size=3) as servers:
-        bus = open_bus(BusConfig(backend="nats", url=servers.urls[0], scoped=True))
+        bus = open_bus(BusConfig(backend="nats", url=servers[0], scoped=True))
         try:
             state = bus.for_swarm("drill").state("inbox")
             for number in range(40):
                 state.create(f"mail-{number}", json.dumps({"id": f"mail-{number}", "state": "queued"}).encode())
 
             async def capture() -> None:
-                nc = await nats.connect(servers.urls[0])
-                process = servers.processes[0]
+                nc = await nats.connect(servers[0])
+                process = servers._processes[servers[0]]
                 resumed: asyncio.TimerHandle | None = None
                 try:
                     js = nc.jetstream()
