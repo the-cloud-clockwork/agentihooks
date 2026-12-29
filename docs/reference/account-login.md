@@ -371,9 +371,13 @@ only when the record then holds exactly its own value. For 90 seconds after it
 nobody takes the renewal or sends the key again, not the renewer either, so two
 machines that want one slot in the same second, and two passes of one machine,
 send its key once. The time is read at that write, and a pass that then waits
-more than 20 seconds for the slot sends nothing, so the 90 seconds cover the
-whole request, a probe of 60 seconds at most, with ten to spare. A value that is no time, or lies more than 90 seconds ahead,
-holds nothing back. A launch that takes the renewal sets the field too, though it
+more than 10 seconds for the slot sends nothing, so the 90 seconds cover the
+whole request, a probe of 45 seconds and one renewal of 30 begun at its limit.
+Once the request ended without a new login the pass closes it: the time alone
+stays in the field. An open request holds back every other machine for as long as
+it is open, because the answer may lie in the folder of the machine that asked;
+that machine settles it at its next pass. A value that is no time, or lies more
+than 90 seconds ahead, holds nothing back. A launch that takes the renewal sets the field too, though it
 sends nothing: the session it starts may. `refused` is the digest of a login
 whose renewal key the service refused: no machine sends that key or takes its
 renewal again, every machine holds that login without its renewal key, and a
@@ -402,6 +406,10 @@ renews, thirty seconds later at most. Claude Code marks a renewal by the folder 
 folder that holds the login it renews: the keeper's `renewal` folder beside the
 slot, or the slot's `claude` folder on a machine with no store. A lost answer, a
 renewal that outlasts these waits, a crash or a forced kill can still lose a login.
+The time limit of a probe does not end Claude Code while that lock folder stands
+either, unless it stands five minutes longer, when no request runs any more.
+Claude Code itself gives one request 30 seconds; the answer to a slower one is
+lost inside it, and no setting of ours changes that.
 
 Claude Code blanks both keys of the login file when the service refused the key.
 The keeper that sent the key reads that in its own folder and marks the login as
@@ -441,8 +449,12 @@ a login file on the machine, whether a session reads the slot or not:
 4. Refused means the service refused the key, which Claude Code answers by
    blanking both keys of the login file in that folder. The pass then marks the login in its record, unless
    the record holds another login by then, and takes the stored login again. A
-   request that got no answer, through a lost connection, a timeout or a busy
-   service, marks nothing and is sent again after the 90 seconds.
+   request that ended without a login, through an error status, a lost
+   connection, a timeout or a busy service, marks nothing. The key goes out again
+   after the 90 seconds, as often as it takes: giving the login up would lose it
+   for certain, and one more request saves it whenever the key was not spent. A
+   spent key has nothing left to lose, since the service ends the old access as it
+   renews.
 5. A hive that is no member tells the front door seat of every running swarm of
    a marked login: one inbox item a swarm, under an id fixed by swarm, slot and
    login, so two machines and many passes leave one item. It names the slot, the

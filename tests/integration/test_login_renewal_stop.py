@@ -226,6 +226,7 @@ def test_a_renewal_that_is_killed_loses_the_login_and_its_key_is_sent_once_more_
     running = service()
     assert services.asked.wait(LIMIT_S)
     _kill(running)
+    os.utime(tmp_path / "ah" / "master-login" / login.RENEWING / login.REFRESH_LOCK, (0, 0))
     name = f"/v1/secret/data/{login.CREDS}"
     record, version = services.records[name]
     services.records[name] = ({**record, login.ASKED: ""}, version + 1)

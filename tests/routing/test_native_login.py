@@ -1,5 +1,8 @@
 import json
+import os
 import subprocess
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -170,3 +173,39 @@ def test_interactive_account_preserves_status_marker_and_refusal(tmp_path, monke
             interactive.account("claude", source, run)
         assert isinstance(raised.value.__cause__, native_login.LoginError)
     assert run.call_args.kwargs["env"]["AH_ROUTE_INTERACTIVE_master"] == "1"
+
+
+CLAUDE = """#!{python}
+import os, pathlib, time
+
+lock = pathlib.Path(os.environ["CLAUDE_SECURESTORAGE_CONFIG_DIR"]) / ".oauth_refresh.lock"
+time.sleep(1.5)
+{then}
+print('{{"type": "result", "is_error": false}}')
+"""
+
+
+@pytest.mark.feature("master-login-one-request-at-a-time")
+@pytest.mark.parametrize(
+    ("renews", "then", "hung_s", "live"),
+    [
+        (True, "", 300, True),
+        (False, "", 300, False),
+        (True, "lock.rmdir(); time.sleep(600)", 300, False),
+        (True, "time.sleep(600)", 2, False),
+    ],
+    ids=["renews to its end", "renews nothing", "goes on after its renewal", "hangs"],
+)
+def test_claude_code_is_ended_at_its_time_limit_only_while_it_renews_no_login(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, renews: bool, then: str, hung_s: float, live: bool
+) -> None:
+    claude = tmp_path / "claude"
+    claude.write_text(CLAUDE.format(python=sys.executable, then=then))
+    claude.chmod(0o700)
+    if renews:
+        (tmp_path / ".oauth_refresh.lock").mkdir()
+    monkeypatch.setattr(native_login.shutil, "which", {"claude": str(claude)}.get)
+    monkeypatch.setattr(native_login, "PROBE_TIMEOUT_S", 0.75)
+    monkeypatch.setattr(native_login, "HUNG_S", hung_s)
+    environ = {"PATH": os.environ["PATH"], "CLAUDE_SECURESTORAGE_CONFIG_DIR": str(tmp_path)}
+    assert native_login.answered(environ, "master") is live

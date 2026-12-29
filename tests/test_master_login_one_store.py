@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import sys
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -16,6 +17,7 @@ from scripts.feature_checks import master_login_one_store as one_store
 from scripts.hive import master_login_recovery, scope
 from scripts.inbox import store as inbox_store
 from scripts.routing import claude_ai, login_clock, login_schedule, native_login
+from scripts.routing.native_login import rejected as REJECTED
 from tests.renewing_machine import renewing_machine  # noqa: F401
 
 ACCOUNT = {"emailAddress": "master@example.com"}
@@ -69,7 +71,7 @@ class Store:
         entries = dict(change(dict(self.record)))
         held = self.record.get("renewer")
         self.claims += "grant" not in entries and entries.get("renewer", held) != held
-        self.leases += "grant" not in entries and "asked" in entries
+        self.leases += "grant" not in entries and ":" in entries.get("asked", "")
         self.record |= entries
         self.writes += "grant" in entries
         return len(self.record)
@@ -265,6 +267,9 @@ def test_only_one_machine_takes_a_renewal_that_no_machine_holds(monkeypatch: pyt
     monkeypatch.setattr(login, "machine", lambda: "automation")
     assert login.renewal(_bao(store), 1, DUE)["renewer"] == "workstation"
     assert store.claims == 1
+    assert login.renewal(_bao(store), 1, ENDED)["renewer"] == "workstation"
+    assert store.claims == 1
+    store.record["asked"] = str(int(DUE))
     assert login.renewal(_bao(store), 1, ENDED)["renewer"] == "automation"
     assert store.claims == 2
 
@@ -530,7 +535,12 @@ def test_a_pass_takes_no_renewal_of_a_login_the_record_no_longer_holds(monkeypat
 
 @pytest.mark.feature("master-login-one-store")
 def test_the_time_of_one_request_covers_the_start_of_the_probe_and_the_whole_probe() -> None:
-    assert login.SEND_WITHIN_S + native_login.PROBE_TIMEOUT_S <= login.REQUEST_S
+    assert login.SEND_WITHIN_S + native_login.PROBE_TIMEOUT_S + native_login.REFRESH_S <= login.REQUEST_S
+
+
+@pytest.mark.feature("master-login-one-request-at-a-time")
+def test_a_stop_of_the_hive_service_waits_longer_than_a_renewal_begun_at_the_limit_of_the_probe() -> None:
+    assert native_login.PROBE_TIMEOUT_S + native_login.REFRESH_S < master_login_recovery.STOP_SECONDS
 
 
 @pytest.mark.feature("master-login-one-store")
@@ -603,6 +613,126 @@ def test_a_renewal_request_with_no_answer_marks_nothing_and_is_sent_again_after_
     assert login.tend({}, 1, now=DUE + login.REQUEST_S) == "current"
     assert len(asked) == 2
     assert store.claims == 0
+
+
+CLAUDE = """#!{python}
+import json, os, pathlib
+
+folder = pathlib.Path(os.environ["CLAUDE_SECURESTORAGE_CONFIG_DIR"])
+path, plan, lock = folder / ".credentials.json", pathlib.Path("{plan}"), folder / ".oauth_refresh.lock"
+doc, (answer, *rest) = json.loads(path.read_text()), plan.read_text().split()
+plan.write_text(" ".join(rest))
+with open("{sent}", "a") as sent:
+    print(doc["claudeAiOauth"]["refreshToken"], file=sent)
+lock.mkdir()
+if answer == "login":
+    path.write_text(json.dumps({{"claudeAiOauth": json.loads('{renewed}')}}))
+elif answer == "refused":
+    path.write_text(json.dumps({{"claudeAiOauth": {{**doc["claudeAiOauth"], "accessToken": "", "refreshToken": ""}}}}))
+lock.rmdir()
+"""
+
+
+@pytest.mark.feature("master-login-one-request-at-a-time")
+@pytest.mark.parametrize(
+    "answers",
+    [["500", "login"], ["dropped", "login"], ["500", "dropped", "500", "login"], ["dropped", "refused"]],
+    ids=" then ".join,
+)
+def test_a_request_that_ended_without_a_login_is_sent_again_until_the_service_renews_or_refuses_the_login(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answers: list[str]
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    _slot(SHORT)
+    claude, plan, sent = tmp_path / "claude", tmp_path / "plan", tmp_path / "sent"
+    plan.write_text(" ".join(answers))
+    claude.write_text(CLAUDE.format(python=sys.executable, plan=plan, sent=sent, renewed=json.dumps(RENEWED)))
+    claude.chmod(0o700)
+    monkeypatch.setattr(native_login.shutil, "which", {"claude": str(claude)}.get)
+    monkeypatch.setattr(native_login, "rejected", REJECTED)
+    for number in range(len(answers)):
+        at = DUE + number * login.REQUEST_S
+        assert not login.marked(store.record) and store.grant() == NEW
+        login.tend({}, 1, now=at)
+        login.tend({}, 1, now=at + login.REQUEST_S - 1)
+        assert sent.read_text().split() == ["new-renewal"] * (number + 1)
+    assert login.marked(store.record) is (answers[-1] == "refused")
+    assert store.grant() == (NEW if answers[-1] == "refused" else RENEWED)
+    login.tend({}, 1, now=DUE + len(answers) * login.REQUEST_S)
+    assert len(sent.read_text().split()) == len(answers)
+
+
+def _left_behind(login_left: dict[str, object], lock_age_s: float | None) -> None:
+    _own().mkdir(parents=True)
+    (_own() / login.CONFIG).write_text(json.dumps({login.ACCOUNT: ACCOUNT}))
+    (_own() / login.CREDENTIALS).write_text(json.dumps({login.GRANT: login_left}))
+    if lock_age_s is not None:
+        lock = _own() / login.REFRESH_LOCK
+        lock.mkdir()
+        at = time.time() - lock_age_s
+        os.utime(lock, (at, at))
+
+
+@pytest.mark.feature("master-login-one-request-at-a-time")
+@pytest.mark.parametrize(
+    ("left", "sent", "marked"), [(NEW, 1, False), (EMPTIED, 0, True)], ids=["ended without a login", "refused"]
+)
+def test_a_pass_that_never_ended_is_settled_by_the_next_one_of_its_machine_before_the_key_goes_out_again(
+    monkeypatch: pytest.MonkeyPatch, left: dict[str, object], sent: int, marked: bool
+) -> None:
+    lease = {"asked": f"{int(DUE)}:1:0a0b0c0d"}
+    store = Store(monkeypatch, {**_record(NEW, renewer="workstation"), **lease})
+    _slot(SHORT)
+    _left_behind(left, lock_age_s=0)
+    seen = _keeper(monkeypatch, RENEWED)
+    assert login.tend({}, 1, now=DUE + login.REQUEST_S) == "not published"
+    assert (_held(_own()), seen) == (left, [])
+    os.utime(_own() / login.REFRESH_LOCK, (0, 0))
+    login.tend({}, 1, now=DUE + login.REQUEST_S)
+    assert (len(seen), login.marked(store.record)) == (sent, marked)
+    assert not (_own() / login.CREDENTIALS).exists()
+
+
+@pytest.mark.feature("master-login-one-request-at-a-time")
+def test_an_open_request_of_another_machine_holds_the_key_back_until_that_machine_closed_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    lease = {"asked": f"{int(DUE)}:1:0a0b0c0d"}
+    store = Store(monkeypatch, {**_record(NEW, renewer="workstation"), **lease})
+    _slot(SHORT)
+    _left_behind(SOONER, lock_age_s=None)
+    seen = _keeper(monkeypatch, None)
+    _on(monkeypatch, tmp_path, "automation")
+    _slot(SHORT)
+    assert login.tend({}, 1, now=ENDED + login.REQUEST_S) == "current"
+    assert seen == []
+    _on(monkeypatch, tmp_path, "workstation")
+    monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", tmp_path / "ah")
+    assert login.tend({}, 1, now=ENDED + login.REQUEST_S) == "take"
+    assert store.grant() == SOONER
+    assert seen == []
+
+
+@pytest.mark.feature("master-login-one-request-at-a-time")
+def test_a_refused_key_waits_in_the_keepers_folder_and_is_not_sent_until_the_record_holds_its_mark(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    _slot(SHORT)
+    seen = _keeper(monkeypatch, None)
+
+    def down(bao: object, path: str, change: Callable[[dict[str, str]], Mapping[str, str]]) -> int:
+        if "refused" in change(dict(store.record)):
+            raise openbao_kv.OpenBaoError(0, "down")
+        return store.update(bao, path, change)
+
+    monkeypatch.setattr(openbao_kv, "update", down)
+    login.tend({}, 1, now=DUE)
+    assert login.tend({}, 1, now=DUE + login.REQUEST_S) == "not published"
+    monkeypatch.setattr(openbao_kv, "update", store.update)
+    login.tend({}, 1, now=DUE + login.REQUEST_S)
+    assert login.marked(store.record) is True
+    assert len(seen) == 1
 
 
 @pytest.mark.feature("master-login-one-store")

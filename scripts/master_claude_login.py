@@ -22,7 +22,7 @@ from hooks.proc import start_time
 from scripts import aicode_tokens, master_login_history, master_login_provenance, openbao_kv
 from scripts.claude_config import claude_home, claude_json, outside_login
 from scripts.profiles import binding, homes
-from scripts.routing import launch_override, master_account
+from scripts.routing import launch_override, master_account, native_login
 from scripts.routing.settings import SettingsStore, open_store
 
 ROUTE = "master-login"
@@ -106,10 +106,10 @@ MOVED = "account-moved.json"
 SEATS = ("master", "slave")
 RENEW_AHEAD_S = 285
 TAKEOVER_AHEAD_S = 120
-REQUEST_S = 90
-SEND_WITHIN_S = 20
+SEND_WITHIN_S = 10
+REQUEST_S = SEND_WITHIN_S + native_login.PROBE_TIMEOUT_S + native_login.REFRESH_S + 5
 RENEWING = "renewal"
-REFRESH_LOCK = ".oauth_refresh.lock"
+REFRESH_LOCK = native_login.REFRESH_LOCK
 RENEWAL_WAIT_S = 30.0
 POD_ENVS = ("KUBERNETES_SERVICE_HOST", "AGENTIHOOKS_HIVE_CLUSTER_POD")
 Change = Callable[[dict[str, str]], dict[str, str]]
@@ -747,14 +747,39 @@ def _takes(now: float, request: str, seen: Mapping[str, object] | None = None) -
     """Take the renewal for this machine as ``request``, where the record leaves it: this machine is its renewer, it
     names none, or the renewer it names is silent; and only while it still holds the login ``seen``, where one is
     given. A machine that never renews, a login whose key was refused and a record whose renewal was taken within
-    the time of one request change nothing."""
+    the time of one request change nothing. An open request of another machine holds the renewal for as long as it
+    is open, since the answer to it may lie on that machine alone; an open one of this machine does not, since its
+    pass settles first what the last one left."""
 
     def change(current: dict[str, str]) -> dict[str, str]:
         grant = stored_grant(current)
         left = current.get("renewer") in (None, "", machine()) or _silent(grant, now)
         held = bool(grant) and (seen is None or grant == seen)
-        asks = renews() and held and left and not _resting(current, now) and not marked(current)
+        free = not _resting(current, now) and (not _open(current) or _asked_here(current))
+        asks = renews() and held and left and free and not marked(current)
         return {"renewer": machine(), ASKED: request} if asks else {}
+
+    return change
+
+
+def _open(stored: Mapping[str, str]) -> bool:
+    """Whether the outcome of the renewal request the record names is not known yet: a closed one keeps its time
+    alone."""
+    return ":" in (stored.get(ASKED) or "")
+
+
+def _asked_here(stored: Mapping[str, str]) -> bool:
+    """Whether the record names an open renewal request of this machine."""
+    return _open(stored) and stored.get("renewer") == machine()
+
+
+def _closes(login: Mapping[str, object]) -> Change:
+    """Close the request this machine sent for ``login``, which ended without a new login, so no answer to it lies
+    anywhere. Its time stays, so the key rests for the time of one request before any machine sends it again."""
+
+    def change(current: dict[str, str]) -> dict[str, str]:
+        own = _asked_here(current) and stored_grant(current) == login
+        return {ASKED: current[ASKED].partition(":")[0]} if own else {}
 
     return change
 
@@ -837,36 +862,49 @@ def _succeeds(record: Mapping[str, str], left: Mapping[str, object], sent: Mappi
     holds the login ``sent``, or names a request of this machine whose outcome it did not take. A login of unknown
     origin does when it is newer by its dates."""
     full = stored_grant(record)
-    asked = bool(record.get(ASKED)) and record.get("renewer") == machine()
-    own = full == sent if sent is not None else asked
+    own = full == sent if sent is not None else _asked_here(record)
     return bool(full and left.get(RENEWAL)) and digest(left) != digest(full) and (own or after(left, full))
 
 
+def _under_way(folder: Path) -> bool:
+    """Whether Claude Code may be renewing in ``folder`` right now: its lock stands there and was touched within the
+    time of one request. Claude Code touches it every few seconds, and a killed one leaves it behind."""
+    try:
+        return time.time() - (folder / REFRESH_LOCK).stat().st_mtime < REQUEST_S
+    except FileNotFoundError:
+        return False
+
+
+def _ended(bao: openbao_kv.OpenBao, number: int, now: float, asked: Mapping[str, object], refused: bool) -> bool:
+    """Write into the record of slot ``number`` that the request for the login ``asked`` ended without a new login,
+    by the mark of a refused key or by closing the request, and say whether a mark that had to go in stands there."""
+    record = renewal(bao, number, now, _marks(asked) if refused else _closes(asked))
+    if refused and (_unread(number) or (stored_grant(record) == asked and not marked(record))):
+        return False
+    if refused:
+        note(root(number), keeper_folder(number), "refused", master_login_history.KEY, asked)
+    return True
+
+
 def _settle(bao: openbao_kv.OpenBao, number: int, now: float, sent: Mapping[str, object] | None = None) -> bool:
-    """Settle what a renewal left in the keeper's folder of slot ``number`` and say whether a renewed login still
-    waits there for its record. A login that succeeds the stored one is published from there. The login ``sent``, come
-    back with both keys blank, was refused, which is how Claude Code answers a refused key, and is marked in its
-    record. The login file goes once the record holds its login, so the key lies in that folder only while its
-    renewal is not stored; a pass that sent nothing itself leaves it while the request of another pass may be under
-    way. A login with a key that has no place in the record is kept beside the slot and named. Where the slot holds
-    no login file any more and its record no login, it was removed: nothing is stored and the file goes. While the
-    record cannot be read the file waits."""
+    """Settle what a renewal left in the keeper's folder of slot ``number`` and say whether something still waits
+    there for its record. A login that succeeds the stored one is published from there. The login ``sent``, or the one
+    a pass of this machine that never ended took, come back with both keys blank was refused, which is how Claude Code
+    answers a refused key, and is marked in its record; come back as it was, its request ended without a login and is
+    closed in the record, so the key may go out again. The login file goes once the record holds its login or that
+    mark, and waits while the record cannot be read; a pass that sent nothing itself leaves it while the request of
+    another pass may be under way, and sends nothing meanwhile. A login with a key that has no place in the record is
+    kept beside the slot and named. Where the slot holds no login file any more and its record no login, it was
+    removed: nothing is stored and the file goes."""
     folder = keeper_folder(number)
     if _private(folder) is None:
         return False
-    if not stored(bao, number):
-        if _unread(number):
-            return True
-        if _private(home(number)) is None:
-            (folder / CREDENTIALS).unlink(missing_ok=True)
-            return False
-    left = _grant(folder)
-    if sent is not None and not left.get("accessToken"):
-        note(root(number), folder, "refused", master_login_history.KEY, sent)
-        renewal(bao, number, now, _marks(sent))
-    record = stored(bao, number)
+    left, record = _grant(folder), stored(bao, number)
     if not record and _unread(number):
         return True
+    if not record and _private(home(number)) is None:
+        (folder / CREDENTIALS).unlink(missing_ok=True)
+        return False
     if _succeeds(record, left, sent):
         epoch = _date(cast("dict[str, object]", _read(root(number) / OWNER)), "epoch")
         keep(bao, folder, epoch, number, renewed=True, replaces=stored_grant(record))
@@ -875,7 +913,13 @@ def _settle(bao: openbao_kv.OpenBao, number: int, now: float, sent: Mapping[str,
             return True
     if sent is None and _resting(record, now):
         return False
-    if left.get(RENEWAL) and digest(left) != digest(stored_grant(record)):
+    if sent is None and _under_way(folder):
+        return True
+    asked = stored_grant(record) if sent is None and _asked_here(record) else sent
+    if asked is not None and digest(left) in ("", digest(asked)):
+        if not _ended(bao, number, now, asked, refused=not left.get("accessToken")):
+            return True
+    elif left.get(RENEWAL) and digest(left) != digest(stored_grant(record)):
         _keep_unplaced(root(number), folder)
     (folder / CREDENTIALS).unlink(missing_ok=True)
     return False
@@ -886,12 +930,10 @@ def _renew(
 ) -> None:
     """Let Claude Code renew the login of slot ``number`` in the keeper's own folder, which no session reads: the
     whole login of record ``asked`` is written there and one small request makes Claude Code send the renewal key
-    under its own lock. The new login is then published from that folder, or the refused one marked. A request that
-    leaves the login as it was got no answer and marks nothing."""
-    from scripts.routing import native_login
-
+    under its own lock. The new login is then published from that folder, or the refused one marked."""
     folder, sent = keeper_folder(number), stored_grant(asked)
     folder.mkdir(mode=PRIVATE_DIR, exist_ok=True)
+    shutil.rmtree(folder / REFRESH_LOCK, ignore_errors=True)
     _write(folder / CONFIG, {ACCOUNT: _read(home(number) / CONFIG).get(ACCOUNT)})
     _write(folder / CREDENTIALS, {GRANT: sent})
     native_login.rejected(child(environ, keeper_folder(number)), login_account(number))
@@ -1090,10 +1132,10 @@ def _usable(target: Path, environ: Mapping[str, str], found: str) -> bool:
 
 
 def _awaited(stored: Mapping[str, str], now: float) -> bool:
-    """Whether a pass other than this process may have a renewal request of this record's login under way. A login
-    whose key the service refused has none, though its mark leaves the time of that request in the record."""
+    """Whether a pass other than this process may have a renewal request of this record's login under way. A closed
+    request has ended, and a login whose key the service refused has none, though the record keeps their time."""
     asked_here = (stored.get(ASKED) or "").split(":")[1:2] == [str(os.getpid())]
-    return _resting(stored, now) and not marked(stored) and not asked_here
+    return _resting(stored, now) and _open(stored) and not marked(stored) and not asked_here
 
 
 def _tended(target: Path, environ: Mapping[str, str]) -> bool:
