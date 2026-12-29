@@ -157,7 +157,7 @@ def _skills(folders: Mapping[str, Path]) -> Iterator[tuple[str, Skill]]:
 
 
 def _load(root: Path, reloaded: str) -> Home:
-    from hooks.mcp._lifespan import source_home
+    from scripts.mcp_serving.lifespan import source_home
 
     index = _index(root)
     record = doctrine.record(root)

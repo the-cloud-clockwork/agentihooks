@@ -97,8 +97,7 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
     async def healthz(request: Request) -> PlainTextResponse:
         return PlainTextResponse("ok")
 
-    from hooks.mcp import _lifespan
-
+    from scripts.mcp_serving import lifespan as _lifespan
 
     watch.tell_by_home(mcp)
     _lifespan.register(mcp)
