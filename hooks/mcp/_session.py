@@ -75,6 +75,8 @@ def caller_environ() -> Mapping[str, str]:
     dropped = {*CALLER_VARIABLES, *SESSION_VARIABLES, TARGET, LEDGER_TOKEN, "AGENTIHOOKS_SWARM_LAUNCHER"}
     sent = get_http_headers()
     carried = {name: sent.get(header(name), "") for name in (*CALLER_VARIABLES, TARGET)}
+    if agent := sent.get("x-agentihooks-agent"):
+        carried["AGENTIHOOKS_AGENT_NAME"] = agent
     return {
         **{name: value for name, value in os.environ.items() if name not in dropped},
         **{name: value for name, value in carried.items() if value and not value.startswith("${")},

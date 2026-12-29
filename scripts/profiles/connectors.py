@@ -105,6 +105,13 @@ def claude(servers: dict[str, dict[str, Any]], dst: str) -> tuple[dict[str, Any]
     """(servers for .claude.json, permission deny rules, mount manifest)."""
     mounted, deny, manifest = cast(dict[str, Any], {}), cast(list[str], []), cast(dict[str, Any], {})
     for name, spec in servers.items():
+        if name == "agentihooks" and (spec.get("type") == "sse" or "hooks.mcp" in spec.get("args", [])):
+            installer = cast(Any, _install_module())
+            spec = {
+                key: value
+                for key, value in spec.items()
+                if key not in {"type", "url", "command", "args", "env", "headers", "headersHelper"}
+            } | cast(dict[str, Any], installer._build_mcp_config("claude")["mcpServers"][name])
         if drop_if_credentialed(name, spec, dst):
             manifest[name] = _unmounted(CREDENTIALED)
             continue

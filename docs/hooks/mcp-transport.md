@@ -19,29 +19,34 @@ One `agentihooks` MCP server runs per machine and Claude Code and Codex sessions
 
 | | |
 |---|---|
-| Who starts the server | `agentihooks init`, a hive or a worker container; the harness only **connects** |
+| Who starts the server | `agentihooks init`, the synchronous SessionStart kick, or the container supervisor |
 | Processes | one, shared by every session |
 | Which Python | the one of the installed `agentihooks` command, never the environment the hooks run from |
 | Caller identity | read from each request, never from the server's own environment |
-| If nothing is running | no tools; run `agentihooks mcp start` |
+| If nothing is running | SessionStart ensures the daemon before completing its startup kicks |
 
 `agentihooks init` reads the same `~/.agentihooks/.env` the server does, so one
 edit drives the `~/.claude.json` entry, the systemd unit, and the running process
 together.
 
 **HTTP is the only transport.** The canonical value is `http`; `sse`,
-`streamable-http` and `streamable_http` settings are warned aliases for HTTP. A stored
-`stdio` is refused with a message naming HTTP. Select HTTP before running init
-to rewrite an old built-in command registration.
+`streamable-http` and `streamable_http` settings are aliases for HTTP. A stored
+`stdio` is refused with a message naming HTTP. Init and rendered homes migrate
+legacy built-in SSE and command registrations to HTTP. An unrelated
+operator-owned command under the same name is preserved.
 
 **Init restarts the server only when something it runs changed.** Every session
 shares the process, so a restart cuts each call in flight. The server answers
 `GET /agentihooks/state` with its Python, transport and folder, and with the
 project modules it loaded, the package versions and the settings files that
 changed since it started. Init keeps a server whose answer matches the disk and
-restarts any other, one that does not answer included. A daemon that exits on
-startup is reported as `[WARN] Daemon did not start`, with the reason and
-`agentihooks mcp start` to retry. `agentihooks mcp restart` always restarts.
+restarts any other, one that does not answer included. A daemon that cannot answer `GET /healthz` is reported as
+`[ERROR] Daemon did not start`, with the reason and `agentihooks mcp start`
+to retry; init exits unsuccessfully for a managed startup failure. External
+supervision (`AGENTIHOOKS_MCP_SUPERVISOR=none`) is reported without failing init,
+including on hosts without a systemd user bus. Automatic supervision uses the
+pidfile fallback when the user bus is unavailable. An open TCP port or live process is not
+readiness. Both systemd and pidfile startup wait for HTTP health. `agentihooks mcp restart` always restarts.
 
 **A pull under a running server restarts it at the next tool call.** Before each
 tool call the server looks whether a project module it loaded was written since
@@ -68,8 +73,8 @@ hooks.
 
 ### Which transport
 
-Use `http`. Legacy SSE and streamable HTTP settings warn and resolve to HTTP;
-they use `MCP_STREAMABLE_HTTP_PATH`, never the old SSE endpoint.
+Use `http`. Legacy SSE and streamable HTTP settings normalize to HTTP; they
+use `MCP_STREAMABLE_HTTP_PATH`, never the old SSE endpoint.
 
 Note the naming mismatch, which is easy to get wrong: the SDK calls it
 `streamable-http`, but Claude Code's config schema calls it `http`. The
@@ -77,7 +82,7 @@ installer emits `http`, and the server runs FastMCP with that transport.
 
 | `MCP_TRANSPORT` | `~/.claude.json` entry |
 |---|---|
-| `http` (default), `sse`, `streamable-http`, `streamable_http` | `{"type": "http", "url": "http://localhost:8642/mcp", "headers": {…}}` |
+| `http` (default), `sse`, `streamable-http`, `streamable_http` | `{"type": "http", "url": "http://localhost:8642/mcp", "headersHelper": "… -m hooks.mcp --headers"}` |
 | `stdio` | Refused; select HTTP |
 
 ### Spell the host `localhost`
@@ -109,7 +114,15 @@ reads the caller from each request:
 | Request headers `x-agentihooks-*` | agent name, swarm, lane, task, profile, profile home, working folder, worker run and harness |
 | The process that opened the connection | the session id when no argument names it, the right to write a condition, the worker run flag, the session grant and the ledger token |
 
-`agentihooks init` writes the headers as references, such as
+Claude registrations include a dynamic `headersHelper` that runs
+`python -m hooks.mcp --headers` in the session environment. It prints present
+caller headers and carries the local server secret without storing its value in
+configuration. `X-Agentihooks-Agent` and the older `x-agentihooks-agent-name`
+spelling both name the caller. Two Claude clients on one daemon send inbox
+messages under their own senders; the send tool proves isolation after removal
+of the old acknowledgement tool.
+
+`agentihooks init` also retains headers as references, such as
 `${AGENTIHOOKS_SWARM:-}`. Claude Code expands them from the session's own
 variables, and Codex sends them through `env_http_headers`. Copilot sends a
 header as it stands, so its entry names the harness and, written at the end of
@@ -199,12 +212,14 @@ anywhere `systemctl --user` answers *Failed to connect to bus: No medium found*.
 It runs the daemon as a detached child and records the pid in
 `~/.agentihooks/mcp-daemon.pid`, with output in
 `~/.agentihooks/logs/mcp-daemon.log`. There is no supervisor behind it, so
-**after a reboot you run `agentihooks mcp start` once.** That is the honest limit
-of the fallback.
+SessionStart recovers a stopped daemon automatically, including after a reboot.
+The swarm container entrypoint instead supervises the foreground MCP child,
+restarts it after exit, and terminates and reaps it when its worker ends or the
+container receives termination.
 
 Set `AGENTIHOOKS_MCP_SUPERVISOR=systemd|pidfile` to force one, which is mainly
 useful for exercising both paths on a machine that has systemd. `none` leaves the
-server to whoever runs the container. An unrecognised value warns on stderr and
+server to the external container supervisor and still checks HTTP health. An unrecognised value warns on stderr and
 falls back to detection.
 
 The log is appended to across restarts and rolled to `mcp-daemon.log.1` once it
@@ -275,7 +290,7 @@ In a live session, `enforcement_list()` should return success.
 
 | Variable | Default | Description |
 |---|---|---|
-| `MCP_TRANSPORT` | `http` | HTTP, with warned `sse`, `streamable-http` and `streamable_http` aliases. `stdio` and unknown values are refused. |
+| `MCP_TRANSPORT` | `http` | HTTP, with `sse`, `streamable-http` and `streamable_http` aliases. `stdio` and unknown values are refused. |
 | `MCP_HOST` | `localhost` | Bind address, and the host written into the url. Keep the two identical. Widening this off loopback removes the only access boundary. |
 | `MCP_SCHEME` | `http` | Scheme written into the `~/.claude.json` url. The daemon serves plaintext — correct for loopback, where TLS buys nothing. Set `https` only when a TLS reverse proxy fronts it. |
 | `MCP_PORT` | `8642` | Bind port. |
