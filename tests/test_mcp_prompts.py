@@ -5,12 +5,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastmcp.exceptions import PromptError
-from fastmcp.prompts import PromptResult
-from mcp.types import TextResourceContents
 
 from hooks.context import profile_chain
-from hooks.mcp import _session, build_server
+from hooks.mcp import _session
 from hooks.mcp._library import LIBRARY, Home
 from tests.mcp_homes import caller, reply, skill, write_home
 
@@ -94,6 +91,8 @@ def prompt_text(result: Any) -> str:
 async def test_workflows_include_their_required_sources(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, needles: tuple[str, ...]
 ) -> None:
+    from hooks.mcp import build_server
+
     home = workflow_home(tmp_path / "home")
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -130,7 +129,11 @@ async def test_workflows_include_their_required_sources(
 async def test_workflow_resource_links_resolve(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, expected: set[str]
 ) -> None:
+    from hooks.mcp import build_server
+
     home = workflow_home(tmp_path / "home")
+    from mcp.types import TextResourceContents
+
     (home / profile_chain.RENDER_STAMP).write_text(json.dumps({"chain": [profile_chain.PACKAGE_PREFIX + "engineer"]}))
     monkeypatch.setattr(profile_chain, "read_state", lambda: {})
     repo = tmp_path / "repo"
@@ -149,6 +152,8 @@ async def test_workflow_resource_links_resolve(
 @pytest.mark.parametrize("name", ["release_dance", "audit_ci", "handoff", "init_swarm", "take_master"])
 @pytest.mark.feature("mcp-operator-workflows")
 async def test_workflow_arguments_are_validated(tmp_path: Path, name: str) -> None:
+    from hooks.mcp import build_server
+
     async with caller(build_server(["doctrine", "disclosure"]), workflow_home(tmp_path / "home")) as client:
         with pytest.raises(Exception, match="(?i)(argument|extra|unexpected|validation)"):
             await client.get_prompt(name, {"unknown": "value"})
@@ -158,6 +163,8 @@ async def test_workflow_arguments_are_validated(tmp_path: Path, name: str) -> No
 
 @pytest.mark.feature("mcp-operator-workflows")
 async def test_workflows_keep_callers_separate(tmp_path: Path) -> None:
+    from hooks.mcp import build_server
+
     server = build_server(["doctrine", "disclosure"])
     first = workflow_home(tmp_path / "first", "first")
     second = workflow_home(tmp_path / "second", "second")
@@ -171,6 +178,8 @@ async def test_workflows_keep_callers_separate(tmp_path: Path) -> None:
 async def test_release_requires_repository_release_instructions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from hooks.mcp import build_server
+
     monkeypatch.setattr(_session, "caller_folder", lambda: str(tmp_path))
     async with caller(build_server(["doctrine", "disclosure"]), workflow_home(tmp_path / "home")) as client:
         assert "release_dance" in {prompt.name for prompt in await client.list_prompts()}
@@ -180,6 +189,9 @@ async def test_release_requires_repository_release_instructions(
 
 @pytest.mark.feature("mcp-operator-workflows")
 async def test_workflow_builders_return_prompt_results(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastmcp.exceptions import PromptError
+    from fastmcp.prompts import PromptResult
+
     from hooks.mcp import prompts
     from hooks.mcp.prompts.audit_ci import audit_ci
     from hooks.mcp.prompts.handoff import handoff

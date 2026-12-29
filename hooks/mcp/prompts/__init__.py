@@ -3,17 +3,17 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
-
-from fastmcp.exceptions import PromptError
-from fastmcp.prompts import Message, Prompt, PromptArgument, PromptResult
 
 from hooks.mcp import _session
 from hooks.mcp._library import Home, caller_home
 from hooks.mcp.doctrine import NETWORK
 from scripts.mcp_serving import doctrine
 from scripts.profiles.sidecar import DoctrineError
+
+if TYPE_CHECKING:
+    from fastmcp.prompts import Prompt, PromptResult
 
 
 @dataclass(frozen=True)
@@ -42,6 +42,8 @@ WORKFLOWS = {
 
 
 async def home() -> Home:
+    from fastmcp.exceptions import PromptError
+
     found = await caller_home()
     if found is None:
         raise PromptError(NETWORK)
@@ -68,6 +70,8 @@ def heading(line: str) -> tuple[int, str]:
 
 
 def release_section() -> str:
+    from fastmcp.exceptions import PromptError
+
     file = Path(_session.caller_folder()) / "CLAUDE.md"
     try:
         text = file.read_text()
@@ -97,6 +101,9 @@ def handoff_links(caller: Home) -> list[str]:
 
 
 async def compose(name: str, caller: Home, request: str) -> PromptResult:
+    from fastmcp.exceptions import PromptError
+    from fastmcp.prompts import Message, PromptResult
+
     workflow = WORKFLOWS[name]
     parts = [workflow.lead, *([f"Asked for: {request}"] if request else [])]
     for source in sources(workflow):
@@ -117,31 +124,33 @@ async def compose(name: str, caller: Home, request: str) -> PromptResult:
     return PromptResult(messages=[Message("\n\n".join(parts), role="user")])
 
 
-class WorkflowPrompt(Prompt):
-    async def render(self, arguments: dict[str, Any] | None = None) -> PromptResult:
-        values = arguments or {}
-        if set(values) - {"request"}:
-            raise PromptError("Unexpected workflow arguments; only request is accepted")
-        request = values.get("request", "")
-        if not isinstance(request, str) or len(request) > 4000:
-            raise PromptError("Workflow request must be a string of at most 4000 characters")
-        from .audit_ci import audit_ci
-        from .handoff import handoff
-        from .init_swarm import init_swarm
-        from .release_dance import release_dance
-        from .take_master import take_master
-
-        builders = {
-            "release_dance": release_dance,
-            "audit_ci": audit_ci,
-            "handoff": handoff,
-            "init_swarm": init_swarm,
-            "take_master": take_master,
-        }
-        return await builders[self.name](request)
-
-
 def prompts(caller: Home) -> list[Prompt]:
+    from fastmcp.exceptions import PromptError
+    from fastmcp.prompts import Prompt, PromptArgument
+
+    class WorkflowPrompt(Prompt):
+        async def render(self, arguments: dict[str, Any] | None = None) -> PromptResult:
+            values = arguments or {}
+            if set(values) - {"request"}:
+                raise PromptError("Unexpected workflow arguments; only request is accepted")
+            request = values.get("request", "")
+            if not isinstance(request, str) or len(request) > 4000:
+                raise PromptError("Workflow request must be a string of at most 4000 characters")
+            from .audit_ci import audit_ci
+            from .handoff import handoff
+            from .init_swarm import init_swarm
+            from .release_dance import release_dance
+            from .take_master import take_master
+
+            builders = {
+                "release_dance": release_dance,
+                "audit_ci": audit_ci,
+                "handoff": handoff,
+                "init_swarm": init_swarm,
+                "take_master": take_master,
+            }
+            return await builders[self.name](request)
+
     return [
         WorkflowPrompt(
             name=name,
