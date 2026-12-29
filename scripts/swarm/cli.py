@@ -71,6 +71,7 @@ from scripts.swarm import (
     claim_lost,
     clearance,
     close_outcome,
+    close_steps,
     control_notifications,
     default_models,
     delivery,
@@ -2288,29 +2289,37 @@ def _require_shown(task: dict[str, Any], *links: str) -> None:
 
 
 def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
-    agent = _worker(store, args)
+    with close_steps.bounded() as steps:
+        agent = steps.call("identify closing agent", _worker, store, args)
+        _done(store, args, agent, steps)
+
+
+def _done(store: RedisStore, args: argparse.Namespace, agent: AgentRecord, steps: close_steps.CloseSteps) -> None:
     if agent.lane == dispatch_seat.LANE:
-        return _dispatcher_done(store, args.slug, agent)
-    done_gate.require_local(store, args.slug, agent.task)
+        return steps.call("dispatcher close", _dispatcher_done, store, args.slug, agent)
+    steps.call("local close proof", done_gate.require_local, store, args.slug, agent.task)
     ledger = LedgerClient()
-    row = ledger.task(args.slug, agent.task) or {}
+    row = steps.call("read task", ledger.task, args.slug, agent.task) or {}
     proof = {key: sent for key in ledger_kinds.PROOF_KEYS if (sent := getattr(args, f"proof_{key}", ""))}
     if ledger_kinds.kind(row) == "workflow":
-        if (found := _workflow_proof(store, args.slug, agent, ledger, row)) is None:
+        found = steps.call("workflow proof", _workflow_proof, store, args.slug, agent, ledger, row)
+        if found is None:
             return
         proof.update(found)
-    proven = done_gate.proven(row, proof)
-    done_gate.refuted_landing(store, args, proven)
-    review.require_done(store, args.slug, ledger_kinds.kind(row), agent.lane, agent.task)
+    proven = steps.call("task proof", done_gate.proven, row, proof)
+    steps.call("refuted landing proof", done_gate.refuted_landing, store, args, proven)
+    steps.call("review proof", review.require_done, store, args.slug, ledger_kinds.kind(row), agent.lane, agent.task)
     missing = ledger_kinds.unmet(proven)
     if missing:
         raise SwarmError(done_gate.unproven(ledger_kinds.kind(row), missing))
-    url, commit = done_gate.landing(row, proven, args.pr, args.commit)
-    proof = done_gate.evidenced(proven, proof, commit)
-    pull = ledger_events.view(url) if done_gate.gated(proven) and url else None
+    url, commit = steps.call("read landing", done_gate.landing, row, proven, args.pr, args.commit)
+    proof = steps.call("record landing evidence", done_gate.evidenced, proven, proof, commit)
+    pull = steps.call("read pull request", ledger_events.view, url) if done_gate.gated(proven) and url else None
     if pull is not None and pull.state == "OPEN" and pull.queued:
         at = now_ms()
-        idle.declare_wait(
+        steps.call(
+            "wait for merge queue",
+            idle.declare_wait,
             store.redis,
             args.slug,
             agent.name,
@@ -2320,22 +2329,43 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
             on=waits.on("merge", url),
         )
         raise SwarmError(f"pull request {url} is in the merge queue; waiting for it to land before swarm done")
-    refused = done_gate.refuse(row, proven, url, commit, _pull_reader(url, pull), ledger_events.landed)
+    reader = steps.call("pull request proof", _pull_reader, url, pull)
+    refused = steps.call("landing proof", done_gate.refuse, row, proven, url, commit, reader, ledger_events.landed)
     if refused:
         raise SwarmError(refused)
     link = args.pr or (commit if fresh_proof.marked(row) or ledger_kinds.kind(row) == "troubleshoot" else "")
     fields = {**done_gate.DONE, **({"pr_url": link} if link else {}), **({"proof": proof} if proof else {})}
     try:
-        _require_shown(row, commit, url)
-        closed = close_outcome.close(ledger, args.slug, agent.task, fields, agent.name)
+        steps.call("shown proof", _require_shown, row, commit, url)
+        closed = steps.call("save task", close_outcome.close, ledger, args.slug, agent.task, fields, agent.name)
     except SwarmError as exc:
         landed = link or commit or url or ""
-        if not ready.wait_fresh(ledger, args.slug, row, {**fields, "pr_url": landed}, agent.name, exc):
+        waiting = steps.call(
+            "fresh session wait",
+            ready.wait_fresh,
+            ledger,
+            args.slug,
+            row,
+            {**fields, "pr_url": landed},
+            agent.name,
+            exc,
+        )
+        if not waiting:
             raise done_gate.next_step(exc, args.slug, proven)
         named = bool(row.get(fresh_proof.FIELD))
-        return print(json.dumps(name_wait.end(store, args.slug, agent, landed, named)))
-    _close_members(ledger, args.slug, agent, row, {**fields, "pr_url": link or row.get("pr_url")})
-    left = after_save.done(store, ledger, args.slug, agent, closed, now_ms())
+        return print(
+            json.dumps(steps.call("end waiting session", name_wait.end, store, args.slug, agent, landed, named))
+        )
+    steps.call(
+        "close group members",
+        _close_members,
+        ledger,
+        args.slug,
+        agent,
+        row,
+        {**fields, "pr_url": link or row.get("pr_url")},
+    )
+    left = steps.call("finish saved task", after_save.done, store, ledger, args.slug, agent, closed, now_ms())
     fallback = {"pull_request": pull.fallback} if pull is not None and pull.fallback else {}
     ended = {"task": agent.task, "state": "done", **fallback, **left}
     print(json.dumps({**ended, "next": "stop now; the swarm closes this session"}))
