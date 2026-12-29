@@ -163,6 +163,23 @@ def test_a_worktree_of_the_bundle_is_held(bundle: Path, tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("budget-write-guard")
+def test_a_link_is_held_from_either_end(bundle: Path, tmp_path: Path) -> None:
+    rules = bundle / ".claude" / "rules"
+    outside = _put(tmp_path / "outside.md", "x")
+    inside = _put(rules / "one.md", "x")
+    (rules / "linked.md").symlink_to(outside)
+    (tmp_path / "home.md").symlink_to(inside)
+    assert "section would be" in _write(rules / "linked.md", "x" * 8_001)
+    assert "section would be" in _write(tmp_path / "home.md", "x" * 8_001)
+
+
+@pytest.mark.feature("budget-write-guard")
+def test_the_longest_section_of_a_repeated_number_is_judged(bundle: Path) -> None:
+    text = "## 3. One\n" + "x" * 8_000 + "\n## 3. Two\nshort\n"
+    assert "section 3" in _write(bundle / "manifestos" / "PROBE.md", text)
+
+
+@pytest.mark.feature("budget-write-guard")
 def test_a_file_already_over_may_shrink_but_not_grow(bundle: Path) -> None:
     path = _put(bundle / "templates" / "long.md", "x" * 9_000)
     assert _write(path, "x" * 8_999) == ""
