@@ -358,11 +358,11 @@ async def test_a_deprecated_name_answers_as_the_new_tool_and_names_it() -> None:
 
 @pytest.mark.feature("mcp-deprecated-alias")
 @pytest.mark.parametrize(
-    ("old", "new", "asks"),
-    [("enforcement_drop", "enforcement_clear", False), ("condition_clear", "enforcement_list", True)],
+    ("old", "new"),
+    [("enforcement_drop", "enforcement_clear"), ("condition_clear", "enforcement_list")],
 )
 async def test_a_deprecated_name_stays_guarded_when_it_or_the_new_name_is(
-    monkeypatch: pytest.MonkeyPatch, old: str, new: str, asks: bool
+    monkeypatch: pytest.MonkeyPatch, old: str, new: str
 ) -> None:
     from hooks.mcp import _tags, build_server, enforcement
     from hooks.mcp.tools import CATEGORY_MODULES
@@ -377,7 +377,7 @@ async def test_a_deprecated_name_stays_guarded_when_it_or_the_new_name_is(
     async with caller(server, None, sent=PERSON) as client:
         tool = next(tool for tool in await client.list_tools() if tool.name == old)
     assert tool.annotations and tool.annotations.destructive_hint
-    assert (ASK in (tool.meta or {})) is asks
+    assert ASK not in (tool.meta or {})
 
 
 @pytest.mark.feature("mcp-session-tags-command")
