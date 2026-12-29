@@ -1,0 +1,196 @@
+from __future__ import annotations
+
+import argparse
+import ast
+import re
+from collections.abc import Iterator
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCES = ("hooks/mcp", "hooks/memory/server.py", "hooks/serena_router", "scripts/inbox/channel.py")
+PRIVATE = frozenset(
+    {"_tool_manager", "_mcp_server", "_lowlevel_server", "_local_provider", "_resource_manager", "_prompt_manager"}
+)
+READERS = re.compile(r"(?:list_|read_).*|.*_(?:list|show|status|lookup|read)")
+Function = ast.FunctionDef | ast.AsyncFunctionDef
+
+
+def _assignments(tree: ast.AST) -> dict[str, ast.expr]:
+    values = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            values.update({target.id: node.value for target in node.targets if isinstance(target, ast.Name)})
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
+            values[node.target.id] = node.value
+    return values
+
+
+def _resolve(node: ast.expr, values: dict[str, ast.expr]) -> ast.expr:
+    seen = set()
+    while isinstance(node, ast.Name) and node.id in values and node.id not in seen:
+        seen.add(node.id)
+        node = values[node.id]
+    return node
+
+
+def _keywords(call: ast.Call) -> dict[str, ast.expr]:
+    return {item.arg: item.value for item in call.keywords if item.arg is not None}
+
+
+def _tool_call(node: ast.AST) -> bool:
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "tool"
+
+
+def _registered(tree: ast.AST) -> Iterator[tuple[Function, dict[str, ast.expr]]]:
+    functions = {
+        node.name: node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    values = _assignments(tree)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for decorator in node.decorator_list:
+                if isinstance(decorator, ast.Call) and _tool_call(decorator):
+                    yield node, _keywords(decorator)
+                elif isinstance(decorator, ast.Attribute) and decorator.attr == "tool":
+                    yield node, {}
+        elif isinstance(node, ast.Call):
+            registration = node if _tool_call(node) else node.func
+            if isinstance(registration, ast.Call) and _tool_call(registration):
+                for argument in node.args:
+                    if isinstance(argument, ast.Name) and argument.id in functions:
+                        yield functions[argument.id], _keywords(registration)
+    table = values.get("TOOLS")
+    if isinstance(table, (ast.Tuple, ast.List, ast.Set)):
+        for item in table.elts:
+            if isinstance(item, ast.Name) and item.id in functions:
+                yield functions[item.id], _table_options(tree, item, values)
+
+
+def _table_options(tree: ast.AST, item: ast.Name, values: dict[str, ast.expr]) -> dict[str, ast.expr]:
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name) or node.func.id != "tool":
+            continue
+        reads = _keywords(node).get("reads")
+        if isinstance(reads, ast.Constant) and reads.value is True:
+            return {"annotations": ast.Dict(keys=[ast.Constant("readOnlyHint")], values=[ast.Constant(True)])}
+        if isinstance(reads, ast.Compare) and len(reads.ops) == 1 and isinstance(reads.ops[0], ast.In):
+            choices = _resolve(reads.comparators[0], values)
+            if isinstance(choices, (ast.Tuple, ast.List, ast.Set)):
+                if any(isinstance(choice, ast.Name) and choice.id == item.id for choice in choices.elts):
+                    return {"annotations": ast.Dict(keys=[ast.Constant("readOnlyHint")], values=[ast.Constant(True)])}
+    return {}
+
+
+def _read_only(options: dict[str, ast.expr], values: dict[str, ast.expr]) -> bool:
+    hint = options.get("annotations")
+    if hint is None:
+        return False
+    hint = _resolve(hint, values)
+    if isinstance(hint, ast.Call):
+        mark = _keywords(hint).get("readOnlyHint")
+        return isinstance(mark, ast.Constant) and mark.value is True
+    if isinstance(hint, ast.Dict):
+        return any(
+            isinstance(key, ast.Constant)
+            and key.value == "readOnlyHint"
+            and isinstance(value, ast.Constant)
+            and value.value is True
+            for key, value in zip(hint.keys, hint.values, strict=True)
+        )
+    return False
+
+
+def _tool_faults(function: Function, options: dict[str, ast.expr], values: dict[str, ast.expr]) -> Iterator[str]:
+    if not isinstance(function, ast.AsyncFunctionDef):
+        yield f"{function.name} must be async def"
+    description = options.get("description")
+    text = description.value if isinstance(description, ast.Constant) and isinstance(description.value, str) else None
+    paragraph = (text if text is not None else ast.get_docstring(function) or "").split("\n\n", 1)[0]
+    if len(paragraph) > 1024:
+        yield f"{function.name} docstring first paragraph exceeds 1024 characters"
+    named = options.get("name")
+    name = named.value if isinstance(named, ast.Constant) and isinstance(named.value, str) else function.name
+    if READERS.fullmatch(name) and not _read_only(options, values):
+        yield f"{name} requires readOnlyHint=True"
+
+
+def _source_rules(tree: ast.AST) -> Iterator[str]:
+    constructors = {"FastMCP"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "fastmcp":
+            constructors.update(alias.asname or alias.name for alias in node.names if alias.name == "FastMCP")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr in PRIVATE:
+            yield f"private attribute {node.attr}"
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("mcp.server.fastmcp"):
+            yield "imports mcp.server.fastmcp"
+        if isinstance(node, ast.Import) and any(alias.name.startswith("mcp.server.fastmcp") for alias in node.names):
+            yield "imports mcp.server.fastmcp"
+        if isinstance(node, ast.Call):
+            name = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
+            if name in constructors:
+                options = _keywords(node)
+                for key, expected in (("on_duplicate", "error"), ("mask_error_details", True)):
+                    value = options.get(key)
+                    if (
+                        not isinstance(value, ast.Constant)
+                        or type(value.value) is not type(expected)
+                        or value.value != expected
+                    ):
+                        yield f"FastMCP requires {key}={expected!r}"
+
+
+def source_faults(name: str, text: str) -> list[str]:
+    try:
+        tree = ast.parse(text)
+    except SyntaxError as error:
+        return [f"{name}:{error.lineno}: invalid Python: {error.msg}"]
+    found = list(_source_rules(tree))
+    values = _assignments(tree)
+    for function, options in _registered(tree):
+        found.extend(_tool_faults(function, options, values))
+    return [f"{name}: {fault}" for fault in dict.fromkeys(found)]
+
+
+def instruction_faults(name: str, text: str) -> list[str]:
+    found = []
+    if len(text) > 2000:
+        found.append(f"{name}: instructions exceed 2000 characters")
+    opening = text.split("\n\n", 1)[0].rstrip()
+    if len(opening) > 512 or not opening.endswith((".", "!", "?")):
+        found.append(f"{name}: opening must end at a sentence boundary within 512 characters")
+    return found
+
+
+def faults(root: Path) -> list[str]:
+    found = []
+    for source in SOURCES:
+        target = root / source
+        paths = [target] if target.is_file() else sorted(target.rglob("*.py"))
+        for path in paths:
+            found.extend(source_faults(path.relative_to(root).as_posix(), path.read_text(encoding="utf-8")))
+        folder = target if target.is_dir() else target.parent
+        for path in sorted(folder.rglob("_instructions.md")) if folder.is_dir() else []:
+            found.extend(instruction_faults(path.relative_to(root).as_posix(), path.read_text(encoding="utf-8")))
+    sidecar = root / "profiles/package/doctrine.yaml"
+    if sidecar.is_file():
+        import yaml
+
+        instructions = yaml.safe_load(sidecar.read_text(encoding="utf-8")).get("instructions", "")
+        found.extend(instruction_faults("package doctrine instructions", instructions))
+    return found
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--root", type=Path, default=ROOT)
+    args = parser.parse_args(argv)
+    found = faults(args.root)
+    for fault in found:
+        print(fault)
+    print(f"FastMCP AST lint: {len(found)} findings")
+    return int(bool(found))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

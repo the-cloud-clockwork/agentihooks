@@ -31,6 +31,8 @@ def test_every_source_root_is_scanned(tmp_path: Path, root: str) -> None:
     "source",
     [
         "@mcp.tool()\ndef action(): pass",
+        "@mcp.tool\ndef action(): pass",
+        "def action(): pass\nmcp.tool(action)",
         "def action(): pass\nmcp.tool()(action)",
         "def action(): pass\nTOOLS = (action,)",
         "def action(): pass\nTOOLS: tuple = (action,)",

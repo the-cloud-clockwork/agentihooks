@@ -2599,6 +2599,14 @@ jobs:
             exit 1
           fi
 
+      - name: Hold the FastMCP source contract
+        if: ${{ !cancelled() }}
+        run: |
+          if [[ -f "$RUNNER_TEMP/grader/scripts/fastmcp_lint.py" ]]; then
+            cd "$RUNNER_TEMP/grader"
+          fi
+          python -m scripts.fastmcp_lint --root "$GITHUB_WORKSPACE"
+
       # dev's copy grades against the base's allowlist, so a pull request cannot allowlist its own swallowed exception.
       - name: Hold swallowed exceptions in hooks and gates
         if: ${{ !cancelled() }}
