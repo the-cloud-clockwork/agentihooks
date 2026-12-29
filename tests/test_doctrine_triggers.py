@@ -174,3 +174,107 @@ def test_a_section_past_the_limit_tells_only_its_digest(tmp_path: Path, monkeypa
     told = _call()
     assert f"agentihooks doctrine read '{SECTION}' --home {root}" in told
     assert body not in told
+
+
+def _compiled(home: Path, identifier: str = SECTION, **triggers: list[str]) -> None:
+    row = {"id": identifier, "digest": "Fix in a worktree.", "tools": [], "paths": [], "content": [], **triggers}
+    (home / ".agentihooks-triggers.json").write_text(json.dumps({identifier: row}))
+
+
+@pytest.mark.feature("doctrine-trigger-digest")
+def test_first_git_push_is_one_bounded_doctrine_notice(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context import doctrine_triggers
+
+    _compiled(home, tools=["bash.git"])
+    monkeypatch.setattr(doctrine_triggers, "_whole", lambda *_: "x" * 1900)
+    rows = doctrine_triggers.due("push", "Bash", {"command": "git push"})
+    assert len(rows) == 1
+    assert len(rows[0]["message"]) <= 2000
+    assert rows[0]["uri"] in rows[0]["message"]
+    assert rows[0]["etag"] in rows[0]["message"]
+    assert "\n→ " + rows[0]["uri"] in rows[0]["message"]
+
+
+@pytest.mark.feature("doctrine-trigger-digest")
+def test_second_git_push_is_silent_and_reset_repeats(home: Path) -> None:
+    from hooks.context import doctrine_triggers
+
+    _compiled(home, tools=["bash.git"])
+    assert doctrine_triggers.due("push", "Bash", {"command": "git push"})
+    assert doctrine_triggers.due("push", "Bash", {"command": "git push"}) == []
+    doctrine_triggers.reset("push")
+    assert doctrine_triggers.due("push", "Bash", {"command": "git push"})
+    assert doctrine_triggers.due("push", "Bash", {"command": "git push"}) == []
+
+
+@pytest.mark.parametrize("field", ["file_path", "notebook_path"])
+@pytest.mark.feature("doctrine-trigger-digest")
+def test_paths_match_the_compiled_table(home: Path, field: str) -> None:
+    from hooks.context import doctrine_triggers
+
+    _compiled(home, paths=["**/*.py"])
+    assert doctrine_triggers.table(home)[0]["id"] == SECTION
+    assert doctrine_triggers.due("path", "Write", {field: "/workspace/docs/readme.md"}) == []
+    assert [row["id"] for row in doctrine_triggers.due("path", "Write", {field: "/workspace/app/main.py"})] == [SECTION]
+
+
+@pytest.mark.parametrize("field", ["content", "new_string"])
+@pytest.mark.feature("doctrine-trigger-digest")
+def test_fastmcp_written_text_loads_fastmcp_zero(home: Path, field: str) -> None:
+    from hooks.context import doctrine_triggers
+
+    _compiled(home, "fastmcp.0", content=[r"from\s+fastmcp\s+import\s+FastMCP"])
+    assert doctrine_triggers.due("text", "Write", {field: "from pathlib import Path"}) == []
+    rows = doctrine_triggers.due("text", "Write", {field: "from fastmcp import FastMCP"})
+    assert [row["id"] for row in rows] == ["fastmcp.0"]
+
+
+@pytest.mark.feature("doctrine-trigger-digest")
+def test_doctrine_trace_carries_address_and_content_etag(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hashlib import sha256
+
+    from hooks.context import doctrine_triggers, injection_trace
+
+    text = "The complete doctrine text.\n"
+    _compiled(home, tools=["bash.git"])
+    from scripts.profiles import doctrine
+
+    monkeypatch.setattr(doctrine, "read", lambda *_: text)
+    recorded: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(injection_trace, "record", lambda *args: recorded.append(args))
+    rows = doctrine_triggers.due("trace", "Bash", {"command": "git push"})
+    assert recorded == [
+        (
+            "trace",
+            "doctrine",
+            SECTION,
+            "Fix in a worktree.",
+            {"uri": rows[0]["uri"], "etag": sha256(text.encode()).hexdigest()},
+        )
+    ]
+
+
+@pytest.mark.feature("doctrine-trigger-digest")
+def test_doctrine_has_its_own_priority_and_atomic_budget() -> None:
+    from hooks.context.injection_budget import KINDS, fit
+
+    assert KINDS[KINDS.index("condition") + 1] == "doctrine"
+    text = "doctrine " * 100
+    context = fit([("doctrine", text)], 700)
+    assert text not in context and "left out doctrine" in context
+
+
+@pytest.mark.feature("doctrine-trigger-digest")
+def test_compact_session_start_resets_doctrine(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks import hook_manager
+    from hooks.context import doctrine_triggers
+
+    _compiled(home, tools=["bash.git"])
+    assert doctrine_triggers.due("compact-start", "Bash", {"command": "git push"})
+    monkeypatch.setattr(hook_manager, "_inject_refocus", lambda *_: None)
+    monkeypatch.setattr(
+        hook_manager, "_close_master_coding", lambda *_: (_ for _ in ()).throw(RuntimeError("stop after reset"))
+    )
+    with pytest.raises(RuntimeError, match="stop after reset"):
+        hook_manager.on_session_start({"session_id": "compact-start", "source": "compact"})
+    assert doctrine_triggers.due("compact-start", "Bash", {"command": "git push"})
