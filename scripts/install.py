@@ -2835,7 +2835,7 @@ def _ensure_mcp_daemon(transport: str) -> None:
     elif state.backend == "none":
         _cprint(f"  [--] MCP daemon: {state.detail}")
     else:
-        _cprint(f"  [ERROR] Daemon did not start ({state.backend}): {state.detail}\n  Retry: agentihooks mcp start")
+        _cprint(f"  [ERROR] Daemon did not start ({state.backend}): {state.detail}\n Retry with: agentihooks mcp start")
         raise SystemExit(1)
 
 
