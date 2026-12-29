@@ -81,6 +81,13 @@ def _guarded(root: Path, relative: PurePath) -> bool:
     return _main_checkout(root) in _registered()
 
 
+def _held_to(path: Path) -> str | None:
+    """The kind a file is held to by its place, or nothing outside every guarded folder."""
+    place = _located(path)
+    kind = _kind(place[1]) if place else None
+    return kind if place and kind and _guarded(*place) else None
+
+
 def _texts(kind: str, text: str) -> dict[tuple[str, str], str]:
     """The limited texts of a file, by their budget and by the name the refusal gives them."""
     from hooks.doctrine import slicer
@@ -120,9 +127,8 @@ def check(payload: Mapping[str, Any]) -> None:
 
             sidecar_size.judge(found)
             continue
-        place = _located(found.path.resolve())
-        kind = _kind(place[1]) if place else None
-        if place and kind and _guarded(*place):
+        kind = _held_to(found.path.absolute()) or _held_to(found.path.resolve())
+        if kind:
             refused += _over(kind, found)
     if refused:
         raise BlockAction("\n".join([*refused, "Say it shorter, or move the rest into a document read on demand."]))
