@@ -1,0 +1,12 @@
+{
+  "id": "merge-pass-refused-write",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-merge-pass-refused-write",
+  "behaviour": "Fresh-check discovery asks the configured trusted ledger address before the hosted public address. A refused task write is named with its reason in the merge pass record, preserves earlier actions, and permits later rows to proceed. Lost ledger connections still terminate the pass.",
+  "seam": "scripts.swarm.fresh_proof.served and scripts.swarm.ready.merge_pass",
+  "tests": [
+    "tests/swarm/test_served_fresh_checks.py::test_fresh_checks_ask_the_trusted_ledger_address_first",
+    "tests/swarm/test_served_fresh_checks.py::test_fresh_checks_keep_the_public_fallback_without_a_trusted_address",
+    "tests/swarm/test_merge_pass_parts.py::test_a_refused_row_keeps_prior_actions_and_continues_with_the_next"
+  ]
+}

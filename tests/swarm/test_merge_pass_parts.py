@@ -166,3 +166,29 @@ def test_the_registered_check_fails_once_either_line_is_gone(monkeypatch: pytest
         assert not pass_time_told.told()
     monkeypatch.setattr(ready, "PARTS_EVENT", "other")
     assert not pass_time_told.told()
+
+
+@pytest.mark.feature("merge-pass-refused-write")
+def test_a_refused_row_keeps_prior_actions_and_continues_with_the_next(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm.ledger_client import LedgerRefused
+
+    visited: list[str] = []
+
+    def close(run: ready.Pass, rows: Any, row: dict[str, Any], closed: set[str]) -> list[str]:
+        visited.append(row["id"])
+        if row["id"] == "refused":
+            raise LedgerRefused("proof has not arrived")
+        return [f"closed {row['id']}"]
+
+    monkeypatch.setattr(ready, "_close_fresh", close)
+    rows = {name: {"id": name, "awaiting": fresh_proof.FRESH} for name in ("first", "refused", "last")}
+    run = ready.Pass(object(), "sw", object(), lambda url: None, lambda url: None, 0)
+    actions = ready.merge_pass(run, rows)
+    assert visited == ["first", "refused", "last"]
+    assert actions[0] == "closed first"
+    assert actions[-1] == "closed last"
+    assert any("refused" in action and "proof has not arrived" in action for action in actions)
+    (line,) = told(capsys)
+    assert line["refusals"] == [{"task": "refused", "reason": "proof has not arrived"}]
