@@ -90,16 +90,20 @@ def test_a_thread_that_never_connects_times_out():
     assert clock.now == 1.5
 
 
-def test_a_viewer_that_ran_and_closed_returns_without_another_attach():
+def test_a_viewer_refused_slower_than_the_old_early_exit_is_still_retried():
+    """A busy hive can take longer than the old 5-second early-exit window to answer thread/resume with "no
+    rollout found"; giving up after one such slow failure left a pane dead while its app-server kept running.
+    The retry budget is bounded in time, not shaped by how long one try happened to take."""
     clock, ran = Clock(100.0), []
 
     def run(command):
         ran.append(command)
-        clock.now += 5.0
+        clock.now += 8.0  # slower than the old EARLY_EXIT_S (5.0), which used to end the retry at once
         return 1
 
-    assert attach.attach(reads(RECORD), run, "codex", 10, clock, clock.sleep) == 1
-    assert ran == [attach.viewer_argv("codex", RECORD)]
+    code = attach.attach(reads(RECORD), run, "codex", 10, clock, clock.sleep)
+    assert code == 1
+    assert len(ran) > 1
 
 
 def test_a_closed_viewer_with_a_clean_exit_returns_at_once():
@@ -108,11 +112,19 @@ def test_a_closed_viewer_with_a_clean_exit_returns_at_once():
     assert len(ran) == 1 and clock.slept == []
 
 
-def test_a_viewer_refused_before_the_first_rollout_is_retried_a_bounded_number_of_times():
+def test_a_viewer_refused_before_the_first_rollout_is_retried_until_the_time_budget_runs_out():
     clock, ran = Clock(100.0), []
-    assert attach.attach(reads(RECORD), lambda command: ran.append(command) or 2, "codex", 10, clock, clock.sleep) == 2
-    assert len(ran) == 3
-    assert clock.slept == [0.5] * 3
+
+    def run(command):
+        ran.append(command)
+        clock.now += 3.0
+        return 2
+
+    code = attach.attach(reads(RECORD), run, "codex", 10, clock, clock.sleep)
+    assert code == 2
+    assert len(ran) >= 2
+    assert clock.now - 100.0 >= attach.RESUME_RETRY_BUDGET_S
+    assert clock.now - 100.0 < attach.RESUME_RETRY_BUDGET_S + 3.0 + attach.POLL_S
 
 
 def test_a_viewer_that_attaches_on_its_second_try_keeps_running():
