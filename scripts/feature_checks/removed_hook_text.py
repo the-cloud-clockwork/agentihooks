@@ -28,12 +28,11 @@ REMOVED = (
     "Delivery requirements:",
     "LEDGER DECISION",
     "CI MANIFESTO",
-    "RULES IMPORTANT!!",
     "[Project memory:",
-    RULE,
     SIGNAL,
     FEED,
 )
+BANNERS = {"claude": 0, "codex": 2}
 SESSION = """
 import json
 import os
@@ -109,7 +108,9 @@ def told(home: Path, target: str) -> str:
 
 
 def silent() -> bool:
-    """Whether each session gets the start text that stays and none of the removed text."""
+    """Whether each session gets the start text that stays and none of the removed text, and the project banner reaches
+    a Codex session and its helper once each and Claude, which reads the rules itself, never."""
     with TemporaryDirectory() as folder, ThreadPoolExecutor(len(TARGETS)) as pool:
-        texts = list(pool.map(told, [Path(folder) / target for target in TARGETS], TARGETS))
-    return all(KEPT in text and not any(gone in text for gone in REMOVED) for text in texts)
+        texts = dict(zip(TARGETS, pool.map(told, [Path(folder) / target for target in TARGETS], TARGETS), strict=True))
+    bannered = all(texts[target].count(RULE) == starts for target, starts in BANNERS.items())
+    return bannered and all(KEPT in text and not any(gone in text for gone in REMOVED) for text in texts.values())
