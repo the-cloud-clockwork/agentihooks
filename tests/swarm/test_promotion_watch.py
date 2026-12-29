@@ -1751,6 +1751,7 @@ def test_two_tests_failing_in_the_same_shards_each_get_one_fixer(store):
     assert all("sonar" in fields["description"] for _, fields, _ in ledger.added)
 
 
+@pytest.mark.feature("promotion-job-fixer-count")
 def test_original_model_keeps_one_fixer_per_job_when_tests_share_causes(store: RedisStore) -> None:
     ledger = Ledger()
     refresh(
@@ -1772,6 +1773,7 @@ def test_original_model_keeps_one_fixer_per_job_when_tests_share_causes(store: R
     assert len(ledger.raised) == 1
 
 
+@pytest.mark.feature("promotion-job-fixer-count")
 def test_original_model_keeps_infrastructure_jobs_as_fixer_owners(store: RedisStore) -> None:
     ledger = Ledger()
     refresh(
@@ -1785,6 +1787,7 @@ def test_original_model_keeps_infrastructure_jobs_as_fixer_owners(store: RedisSt
     assert len(ledger.raised) == 1
 
 
+@pytest.mark.feature("promotion-job-fixer-count")
 def test_original_model_keeps_one_fixer_for_several_tests_in_one_job(store: RedisStore) -> None:
     ledger = Ledger()
     refresh(
