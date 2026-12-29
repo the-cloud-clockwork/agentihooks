@@ -135,9 +135,14 @@ class Readers:
         saved = self._floor(key)
         if saved is not None:
             floor = saved if floor is None else max(saved, floor)
-        if floor is not None:
-            for store in self._checkpoints:
-                floor = self._save(key, floor, store=store)
+        if floor is None:
+            return
+        for _ in range(10):
+            values = [self._save(key, floor, store=store) for store in self._checkpoints]
+            floor = max(values)
+            if min(values) == floor:
+                return
+        raise StateConflict(f"reader checkpoint {key!r} did not converge")
 
     def _save(self, key: str, floor: int, earliest: bool = False, store: StateStore | None = None) -> int:
         store = self._positions if store is None else store
