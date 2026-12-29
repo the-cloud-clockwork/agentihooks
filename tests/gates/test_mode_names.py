@@ -62,6 +62,6 @@ def test_status_uses_new_names_in_modes_and_decisions(
             "gate modes  first-read=deny  identity=deny  watch=log only  subagents=deny  reruns=deny  intent=log only  "
             "recon=log only  build=log only  build-land=log only  claim-stop=deny  expert-stop=deny  push-stop=deny  "
             "quiet=log only  "
-            "one-push=deny  trace-plan=log only  nightwatch=deny  order-expert=log only"
+            "one-push=deny  trace-plan=log only  nightwatch=deny  order-expert=log only  long-wait=deny"
         )
         assert lines[-1] == "gate  log only  watch  agent  work  budget spent"

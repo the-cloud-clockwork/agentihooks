@@ -15,7 +15,7 @@ from typing import Any
 
 from scripts.gates import Who, modes, quiet
 from scripts.gates import log as gate_log
-from scripts.swarm import agent_reads, done_gate, hash_pages, idle, waits
+from scripts.swarm import agent_reads, done_gate, hash_pages, hold_expiry, idle, waits
 from scripts.swarm.store import AgentRecord
 
 MINUTE_MS = 60_000
@@ -115,7 +115,7 @@ def run(work: Pass) -> list[str]:
     closed = _close(work, opened)
     actions = [*closed.values()]
     mode = str(modes.configured(GATE, work.gates))  # pyright: ignore[reportUnknownMemberType]
-    if mode == "off":
+    if mode == "off" or not hold_expiry.live(work.store.redis, "long-wait"):
         return actions
     waiting, stored, seen = _waiting(work, closed)
     kept, lines = dict[str, int](), list[gate_log.Row]()

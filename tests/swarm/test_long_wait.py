@@ -192,6 +192,22 @@ def test_the_off_mode_logs_nothing(rig: Callable[..., Rig]) -> None:
     assert held.run() == []
 
 
+@pytest.mark.feature("swarm-hold-registered-or-shrinking")
+def test_a_retired_long_wait_hold_keeps_the_workers_place(rig: Callable[..., Rig]) -> None:
+    from scripts.swarm import hold_expiry
+
+    held = rig("enforce")
+    held.wait(240, TIME)
+    hold_expiry._save(
+        held.store.redis,
+        "long-wait",
+        {"metric": "median_hours_open", "status": hold_expiry.RETIRED},
+    )
+    assert held.run() == []
+    assert held.waiting() == []
+    assert held.asked() == []
+
+
 @pytest.mark.feature("swarm-long-wait-frees-place")
 @pytest.mark.parametrize(
     ("minutes", "on", "age", "long"),
