@@ -281,6 +281,25 @@ the same declaration in creation, imports and reviews, then validate with
 
 ## Type proof notice
 
+Use one focused landing proof to run the type and static checks beside the landing regression selection:
+
+```bash
+gh workflow run proofs.yml --ref BRANCH -f proof=landing
+```
+
+The jobs start in parallel. The final `landing` check requires successful type, dead-code, own-rule and admitted
+regression jobs. A green type child cannot stand in for a failed or unfinished landing proof. The separate
+`type-gate` and `tests` choices keep their existing behavior.
+
+The landing gate observes missing landing proofs until 30 December 2026 at 21:00 UTC, recording them without adding a
+hold. Its existing type protection remains during observation. After that deadline the same gate asks for the aggregate
+landing proof in place of its type proof. Tree matching, static findings and the handling of an unreachable GitHub stay
+the same.
+
+`tests/landing-set.txt` contains one regression test file per line. Whoever repairs a test that turned a dev round red
+after a landing adds its file. Keep the selection below five minutes in the focused proof; remove the slowest file first
+if the selection exceeds that budget. This proof runs no full suite or coverage and adds no review round before landing.
+
 No type check runs on this machine unless [local tests are on](local-test-guard.md), so a push that changes a Python
 file is graded by the type proof of its branch in GitHub:
 
