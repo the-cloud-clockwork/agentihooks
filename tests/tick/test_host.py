@@ -256,6 +256,8 @@ def test_a_resting_health_probe_keeps_the_stop_writer_running_until_recovery(
     monkeypatch.setattr(client, "metadata", lambda slug: probes.append(clock[0]) or client.found)
     monkeypatch.setattr(host.ledger_view, "stored", lambda slug: object() if cached else None)
     monkeypatch.setattr(engine.time, "time", lambda: clock[0])
+    monkeypatch.setattr(host, "import_module", lambda name: SimpleNamespace(now_ms=lambda: 7))
+    steps = tuple(step for step in host.STEPS if step.name in {"ledger health", "ledger stop"})
     boxes: list[dict[str, Any]] = []
     with timing.tick("sw", store):
         for index in range(4):
@@ -266,7 +268,8 @@ def test_a_resting_health_probe_keeps_the_stop_writer_running_until_recovery(
             try:
                 if index == 3:
                     client.found = {}
-                _run("before", [], _pass(box, store=store, ledger=client), monkeypatch)
+                state = _State(_pass(box, store=store, ledger=client))
+                engine.run_group("before", Context(state, Deadline.after(60.0)), steps)
             finally:
                 timing.PASS.reset(token)
             boxes.append(box)
