@@ -348,11 +348,19 @@ def resolve(doc_id: str, ids: Collection[str], aliases: Mapping[str, Sequence[st
     )
 
 
-def _withheld(root: Path, doc_id: str) -> bool:
-    """Whether the layer's own manifesto holds this section, so a role filter or a later layer left it out."""
-    stem, _, number = doc_id.partition("#")
-    path = root / "manifestos" / f"{stem}.md"
-    return path.is_file() and number in {key for key, _, _ in _numbered(front(path.read_text())[1])}
+def _withheld(root: Path, doc_id: str, ids: Collection[str]) -> bool:
+    available: set[str] = set()
+    aliases: dict[str, list[str]] = {}
+    for path in sorted((root / "manifestos").glob("*.md")):
+        body = front(path.read_text())[1]
+        available.update(doc.id for doc in _documents(path.stem, "#", _numbered(body)))
+        for alias in _aliases(path.stem, body):
+            aliases.setdefault(alias, []).append(path.stem)
+    try:
+        resolved = resolve(doc_id, available, aliases)
+    except DoctrineError:
+        return False
+    return resolved not in ids
 
 
 def _section_ids(
@@ -361,7 +369,7 @@ def _section_ids(
     ids = {doc.id for doc in docs}
     named: dict[str, sidecar.Section] = {}
     for key, section in found.sections.items():
-        if key not in ids and _withheld(found.path.parent, key):
+        if key not in ids and _withheld(found.path.parent, key, ids):
             continue
         try:
             doc_id = resolve(key, _known((doc.id, doc.group) for doc in docs), aliases)
