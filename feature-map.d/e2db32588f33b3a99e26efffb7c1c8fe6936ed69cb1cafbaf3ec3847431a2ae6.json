@@ -29,7 +29,9 @@
     "tests/test_mcp_slow_start.py::test_a_living_server_that_answers_one_look_late_keeps_its_process",
     "tests/test_mcp_slow_start.py::test_init_fails_loudly_when_its_server_ends_during_the_wait",
     "tests/test_mcp_slow_start.py::test_init_fails_loudly_when_the_start_limit_passes",
-    "tests/test_mcp_slow_start.py::test_a_unit_is_stopped_only_when_it_is_silent_past_its_start"
+    "tests/test_mcp_slow_start.py::test_a_unit_is_stopped_only_when_it_is_silent_past_its_start",
+    "tests/test_slow_server_start_check.py::test_the_registered_check_passes_on_the_installed_start",
+    "tests/test_slow_server_start_check.py::test_the_check_fails_on_each_part_of_the_start_before_the_repair"
   ]
 }
 
