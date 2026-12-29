@@ -447,6 +447,7 @@ def _env_bool(key: str, default: str = "false") -> bool:
 
 
 AGENTIHOOKS_DISCLOSURE = os.getenv("AGENTIHOOKS_DISCLOSURE", "off").strip().lower() in ("on", "true", "1", "yes")
+AGENTIHOOKS_CONNECTORS = os.getenv("AGENTIHOOKS_CONNECTORS", "project-rules")
 
 LOG_ENABLED = _env_bool("CLAUDE_HOOK_LOG_ENABLED", "true")
 

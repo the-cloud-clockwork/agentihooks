@@ -18,7 +18,8 @@
     "tests/test_mcp_registry.py::TestToolFilters::test_the_channels_keep_the_send_and_no_tool_of_the_message_store",
     "tests/test_status_checker.py::test_the_status_counts_the_sessions_whatever_the_old_switch_says",
     "tests/test_no_deleted_injections.py::test_no_setting_of_the_removed_delivery_is_left",
-    "tests/connectors/test_host.py::test_channel_brain_reconciles_and_is_delivered_via_inbox"
+    "tests/connectors/test_host.py::test_channel_brain_reconciles_and_is_delivered_via_inbox",
+    "tests/connectors/test_host.py::test_channel_reconciliation_is_separate_for_connectors_and_reaches_new_subscribers"
   ],
   "rules": [
     "broadcast-text-delivery-imported",
