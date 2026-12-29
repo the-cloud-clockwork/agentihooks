@@ -2102,7 +2102,7 @@ An agent that only waits holds a place another task could use. The tick step `lo
 | On checks or a lab check | Never |
 | Any other wait, and bare waits declared again and again | Once it passed one hour, counted over waits on the same thing with at most 10 minutes between them |
 
-The `long-wait` gate sets what follows. It enforces by default, and the swarm:
+The operator or a live master sets the `long-wait` gate with `agentihooks swarm <id> set "long-wait-gate=log only"`. Use `long-wait-gate=skip` to turn it off or `long-wait-gate=deny` to enforce it again; the next tick pass follows the stored mode. It enforces by default, and the swarm:
 
 1. adds a waiting task in the slave lane, which no worker claims, and hangs the agent's task on it;
 2. asks the agent once, by inbox, to finish any other work the task has, then to push its branch and run `park` with its handoff, or `handoff --reason exit` when the task records no branch. The agent keeps its place until that document arrives;

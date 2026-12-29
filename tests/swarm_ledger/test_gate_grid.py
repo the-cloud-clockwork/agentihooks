@@ -26,6 +26,7 @@ ORDER = [
     "trace-plan",
     "nightwatch",
     "order-expert",
+    "long-wait",
 ]
 
 
