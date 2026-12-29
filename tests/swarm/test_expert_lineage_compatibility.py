@@ -7,7 +7,7 @@ from scripts.swarm import expert_lineage
 from scripts.swarm.store import RedisStore
 from tests.swarm.expert_fixture import EXPERT, MASTER, started, store, stored
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("expert-mission-and-lineage")]
+pytestmark = pytest.mark.unit
 _fixtures = (store,)
 FUTURE = {"placement": ["workstation", {"enabled": True}], "optional": None}
 
@@ -20,6 +20,7 @@ def newer_row(store: RedisStore) -> expert_lineage.Lineage:
 
 
 @pytest.mark.parametrize("reader", ["get", "running", "every"])
+@pytest.mark.feature("expert-mission-and-lineage")
 def test_newer_rows_are_read_by_known_fields(store: RedisStore, reader: str) -> None:
     lineage = newer_row(store)
     if reader == "get":
@@ -32,6 +33,7 @@ def test_newer_rows_are_read_by_known_fields(store: RedisStore, reader: str) -> 
 
 
 @pytest.mark.parametrize("operation", ["mark_workstation", "stop", "complete"])
+@pytest.mark.feature("expert-mission-and-lineage")
 def test_newer_fields_survive_lineage_updates(store: RedisStore, operation: str) -> None:
     lineage = newer_row(store)
     if operation == "mark_workstation":
@@ -51,6 +53,7 @@ def test_newer_fields_survive_lineage_updates(store: RedisStore, operation: str)
         assert expert_lineage.running(store, "sw") == []
 
 
+@pytest.mark.feature("expert-mission-and-lineage")
 def test_failed_launch_reads_newer_rows_without_changing_them(store: RedisStore) -> None:
     lineage = newer_row(store)
     before = stored(store, expert_lineage.LINEAGES)
@@ -61,6 +64,7 @@ def test_failed_launch_reads_newer_rows_without_changing_them(store: RedisStore)
     assert stored(store, expert_lineage.LINEAGES) == before
 
 
+@pytest.mark.feature("expert-mission-and-lineage")
 def test_new_lineages_omit_fields_that_still_have_their_default(store: RedisStore) -> None:
     lineage = started(store)
     row = json.loads(stored(store, expert_lineage.LINEAGES)[lineage.id])
@@ -78,6 +82,7 @@ def test_new_lineages_omit_fields_that_still_have_their_default(store: RedisStor
     assert expert_lineage.get(store, "sw", lineage.id) == lineage
 
 
+@pytest.mark.feature("expert-mission-and-lineage")
 def test_missing_required_fields_are_refused_by_name(store: RedisStore) -> None:
     lineage = newer_row(store)
     row = json.loads(stored(store, expert_lineage.LINEAGES)[lineage.id])
