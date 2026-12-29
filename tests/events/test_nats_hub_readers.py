@@ -163,8 +163,10 @@ def test_missing_reader_markers_stay_in_the_legacy_store(signer: Any) -> None:
 
 @pytest.mark.feature("handled-reader-positions")
 def test_reader_positions_fresh_check_passes() -> None:
+    from scripts.feature_checks import reader_positions
     from scripts.feature_checks.registered.reader_positions import check
 
+    assert check is reader_positions.kept
     assert check()
 
 
