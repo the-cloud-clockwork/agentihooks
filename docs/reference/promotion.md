@@ -133,7 +133,9 @@ A rerun after another promotion moved `main` ends superseded before any snapshot
 | GitHub refuses the merge | The job fails before tagging. |
 | The promoted tree differs | The job fails before tagging; `main` has already advanced to the merged commit and the snapshot branch is kept for inspection. A rerun of that revision is refused, because `main` already names it. |
 
-A red promotion produces one fixer task per failing check under the [delivery tiers rule](delivery-tiers.md#rules); the fix is pushed straight to `dev`, and the next green gate run promotes it. That run closes the fixer when [a test pins the failure](../pillars/swarm.md#held-causes-and-the-green-run); an open fixer holds no release. When several swarms watch the repository, one of them owns that intake; see [promotion fixer intake](../pillars/swarm.md#promotion-fixer-intake).
+A red promotion produces one fixer task per failing job under the [delivery tiers rule](delivery-tiers.md#rules); the fix is pushed straight to `dev`, and the next green gate run promotes it. That run closes the fixer when [a test pins the failure](../pillars/swarm.md#held-causes-and-the-green-run); an open fixer holds no release. When several swarms watch the repository, one of them owns that intake; see [promotion fixer intake](../pillars/swarm.md#promotion-fixer-intake).
+
+Shared failed tests and infrastructure incidents remain diagnostic classifications. They neither split one job into several fixers nor remove another job's fixer. A repeated held job cause retains its existing owner. This preserves the original fixer count; the verified later words about fast development landing replace no part of that count. Current development branch rules have no merge queue or pull request tier, and this intake reconciliation adds neither.
 
 ## Controller intake without git
 

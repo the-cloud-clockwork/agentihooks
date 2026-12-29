@@ -3257,15 +3257,15 @@ handover, files the same `promo-<run id>-<n>` task once.
 When the log of a failed unit job cannot be read, the watch leaves the run unhandled and reads it again on the next
 pass. It counts those passes per run and job in `<prefix>:swarm:<id>:promotion:unread-logs`. After three passes it stops
 reading that log, files the fixer by job name with the words `its log could not be read in 3 passes`, and raises the
-promotion alert naming the run and the job. A job whose annotations carry an outage sign joins the
-[infrastructure outage](#runner-outage-runs) then instead of getting a fixer. Until the third pass the other failed jobs
+promotion alert naming the run and the job. A job whose annotations carry an outage sign also keeps its own fixer;
+the alert classifies its [infrastructure outage](#runner-outage-runs) as diagnostic evidence. Until the third pass the other failed jobs
 of the run wait too. The counts are deleted when the run is marked handled. The number of passes is fixed in
 `scripts.swarm.promotion_watch` (`UNREAD_PASSES`). No setting changes it.
 
 A gate run grades its own commit even after `dev` has moved on, so a newer commit alone excuses no failed job: a `sonar`
 job that failed on its own files its fixer like any other. Failed jobs that lost their runner, or failed on another CI
-infrastructure fault, share one [infrastructure outage](#runner-outage-runs) that the alert names and that files no
-task.
+infrastructure fault, retain their own job fixers and share an [infrastructure outage](#runner-outage-runs)
+classification in the alert.
 
 ### Held causes and the green run
 
@@ -3363,17 +3363,14 @@ The watched swarm's task blocked before the merge kept holding until the first g
 
 ### Runner outage runs
 
-A job that failed on CI infrastructure (a lost runner, a fetch timeout, a server outage) has no code cause, so a
-fixer for it only takes a ci seat the master has to cancel by hand. The watch folds all such jobs of a run into one
-infrastructure outage, names it in the promotion alert, files no task for it and keeps a fixer for every job that
-failed on its own.
+Each failed promotion job retains its own fixer. Infrastructure outages, shared failed tests and missing shard
+outputs classify the evidence; they do not merge different jobs into one task or remove their tasks. Several failed
+tests in one job belong to that job's single fixer. The same test failing in different jobs leaves each job its own
+fixer. A live task holding the same job and normalized cause still suppresses a repeated observation of that job.
 
-On 19 October cluster node `k8s-worker-1` went `NotReady` during dev push run 39226179257. Its unit jobs failed with
-the annotation `Failed to resolve action download info` and `Resource temporarily unavailable
-(launch.actions.githubusercontent.com:443)`. Twenty jobs failed besides `Gate — Required`, and intake filed seventeen
-urgent fixer tasks, `promo-39226179257-<n>` in the Doctor ledger, for one outage. On 28 October dev push run
-40713867099 filed three tasks for a unit shard checkout that failed with `RPC failed; HTTP 408`, and run 40728940569
-filed one for a Sonar report upload that got HTTP 504. The Doctor master cancelled all four.
+This preserves the original one-fixer-per-failed-job promise. The verified later words about fast development
+landing and minimum checks do not replace fixer cardinality. Intake still runs in the local tick, using the same
+ledger writer. A fixer is no authorization to change runners, capacity, execution locations or CI write locations.
 
 #### How a job is judged lost
 
@@ -3408,48 +3405,23 @@ changes them.
 
 #### What the watch files
 
-When at least one failed job failed on infrastructure, those jobs become one cause, `infrastructure outage`. A
-failed job whose own
-error is the output a lost unit shard never produced joins that cause, as set out in
-[Jobs that failed for want of shard output](#jobs-that-failed-for-want-of-shard-output). Every other failed job keeps
-its own cause. The watch then files as for any red run:
+- One fixer per failed job whose job and cause are not already held. Failed test names appear in that job's cause;
+  parameter identities remain distinct when the cause is normalized.
+- One promotion alert for the run when new fixers are filed. Its diagnostic summary groups infrastructure jobs
+  and missing output consumers under the outage, and shared failed tests under their test identity.
+- One inbox item for the master naming the new tasks.
 
-- No task for the infrastructure outage.
-- One fixer task per cause that failed on its own. Failing unit tests are grouped into one fixer per test.
-- One promotion alert for the run, replacing a live one, that names the outage first and then every new fixer cause.
-  The outage names every infrastructure job and every sign found. With no annotation sign it reads `Set up job failed
-  or Run tests never ran`. When consumer jobs joined, it adds `the jobs <names> failed for want of their unit shard
-  output`. A run with only an outage raises the alert only when none is live, and the next green run clears it.
-- One inbox item for the master naming the new tasks, when there are any.
-
-For a run whose two unit jobs both failed on download resolution and cancellation, the alert reads:
-
-```text
-Dev promotion is red: gate run 900 at commit <sha> failed in infrastructure outage: the jobs unit (3.11, 1),
-unit (3.11, 2) failed on CI infrastructure, so no code change is due (Failed to resolve action download info; The
-operation was canceled). https://github.com/<owner>/<repo>/actions/runs/900
-```
+The diagnostic summary can therefore name fewer causes than there are tasks. It is not a task count. An
+infrastructure-only run files job fixers as well as raising the alert. Repeated held jobs remain quiet; a different
+failed job gets its own fixer even when it shares the same infrastructure incident.
 
 #### Jobs that failed for want of shard output
 
-Each unit shard job, `unit (<python>, <shard>)`, uploads coverage, durations and flake reports that later jobs of the
-run read. When a shard loses its runner, those readers fail on the missing input, not on code. On the recorded dev push
-run 39226179257, intake filed an outage task plus five fixers: `refresh-durations`, `shard-check (3.11)`,
-`shard-check (3.12)`, `sonar`, and the real test failure in `unit (3.12, 10)`. With the folding, the same run files only
-the `unit (3.12, 10)` fixer, and its alert names the outage with the four consumers.
-
-In a run with at least one lost job, a failed job joins the outage cause in either case:
-
-- Its name before ` (` is one of the shard consumers `sonar`, `shard-check`, `coverage-ratchet`, `coverage-baseline`,
-  `flake-budget`; at least one lost job's name before ` (` is exactly `unit`; and its cause, its failed step names and
-  failure annotations, contains a missing shard sign from the table below.
-- Its name is `refresh-durations` and its cause contains `kept no samples from durations-`. This case needs no lost
-  unit shard, because the refresh line itself names the shard artifacts that never arrived.
-
-A consumer that lost its own runner is a lost job and is named once, among the lost jobs. Any other failed job,
-including a consumer whose error carries no sign, files its own fixer.
-The Sonar job still scans when shard coverage is missing, so a `sonar` whose `SonarQube Quality Gate` step failed files
-its own fixer beside the lost shard.
+A consumer of output from a lost unit shard keeps its own task. Its missing input is also recorded as an outage
+consequence in the alert. The classifier recognizes the exact unit job name before its matrix, the known consumers
+and the signs below. A failed Sonar quality gate remains an independent diagnostic cause even when coverage is
+missing. A lost split job similarly explains consumers missing its split or collected artifacts without removing
+those consumers' fixers.
 
 | Missing shard sign | Printed by | Example failure annotation |
 |---|---|---|
@@ -3468,119 +3440,36 @@ The consumer names and signs are fixed in `scripts.swarm.promotion_watch` (`SHAR
 `MISSING_SHARD_SIGNS`, `REFRESH_JOB`, `LOST_SAMPLES_SIGN`). No setting changes them. A consumer error that changes its
 wording stops folding until the sign in the watch changes with it.
 
-For the recorded run, the alert names the outage as:
-
-```text
-infrastructure outage: the jobs unit (3.11, 1), unit (3.11, 4), unit (3.11, 5), unit (3.12, 4), unit (3.12, 9)
-failed on CI infrastructure, so no code change is due (Failed to resolve action download info); the jobs
-refresh-durations, shard-check (3.11), shard-check (3.12), sonar failed for want of their unit shard output
-```
-
-Limits:
-
-- A consumer whose own regression prints a missing shard sign beside a lost unit shard is folded. It files its fixer
-  on the next red run without an infrastructure outage.
-- `coverage-baseline` first compares the downloaded shard folders with the split. A missing folder fails there with
-  `downloaded shard coverage [...] is not the <n> shards the run split`, which carries no sign, so that failure files
-  its own fixer.
-- `stage-budget` reads no shard output and always files its own fixer.
-
 #### Independent consumer failures beside a lost shard
 
-Judge each failed consumer from its own cause. A lost unit shard in the run is only one prerequisite for folding;
-the consumer must also have a recognized name and print one of the missing shard signs above. For example, assume
-`unit (3.12, 1)` lost its runner with `Failed to resolve action download info`. The following are alternative
-consumer failures in that same run:
-
-| Failed consumer | Its own failure | Tasks filed for this pair of jobs |
-|---|---|---|
-| `sonar (3.12)` | `Missing coverage for shard 1` | None; the alert names Sonar among the jobs missing shard output |
-| `sonar` | `Quality gate failed: 1 new bug on new code` | `Promotion red: sonar` |
-| `shard-check (3.11)` | `No shard durations at shard-durations/1/durations.json, so those shards cannot be graded.` | None; the alert names the shard check among the jobs missing shard output |
-| `shard-check (3.12)` | `Shards split on different stored durations, so their test sets overlap or leave gaps: a: x, b: y` | `Promotion red: shard check (3.12)` |
-| `stage-budget` | Failed `Grade` step with no failure annotation | `Promotion red: stage budget` |
-
-These task counts assume no earlier task holds the consumer's cause. An unrelated Sonar or shard check failure is
-absent from the alert's consumer list; its separate fixer carries its own failed step and annotation evidence. If
-Sonar reports missing coverage but no job named exactly `unit` before ` (` lost its runner, Sonar keeps its own
-fixer too.
-
-To inspect the mixed failure case, use [Checking a run](#checking-a-run) to read both the lost unit job and each
-consumer's annotations, then compare the task titles with the table. A failed step with no useful annotation does
-not establish missing shard output. Fix a quality gate or shard split error through its own fixer.
-
-This behavior is automatic in promotion intake. There is no environment variable or swarm setting to enable
-folding, broaden it to every consumer, or add signatures. The configurable `AGENTIHOOKS_SWARM_KEY_PREFIX` in the
-inspection commands selects the Redis key namespace only; it does not change the decision. For example, with the
-default namespace, `P=${AGENTIHOOKS_SWARM_KEY_PREFIX:-agentihooks}` reads the same held causes the watch uses.
-Changes to consumer names or failure wording require a matching code change and CI proof. See the existing
-[limits](#jobs-that-failed-for-want-of-shard-output) for errors that themselves print a missing shard sign.
+Each pair of a lost unit job and a failed consumer has two job owners unless an existing task already holds one of
+the causes. Missing input and independent quality, split or budget failures differ in their diagnostic evidence,
+not in their right to a fixer. A missing shard sign printed by a real regression cannot hide its job owner.
 
 #### Later outages and the green run
 
-An outage holds no cause in `promotion:jobs`, because it files no task. While a promotion alert is live, a later red
-run with only an outage stays quiet; a later red run with a new code cause files its fixer and replaces the alert,
-naming both. The next green dev gate run whose promote job succeeded clears the alert. An outage task filed before
-this change stays open until that green run closes it like any other promotion task.
+Infrastructure job fixers hold their normalized causes in the same promotion jobs record as other job fixers.
+A later run with the same held job and cause files nothing new. A new job or cause files its own fixer and replaces
+the alert. Green promotion cleanup and regression pin requirements remain as described in
+[Held causes and the green run](#held-causes-and-the-green-run).
 
 #### Checking a run
 
-Read the failed jobs, their step states and their failure annotations the same way the watch does:
+Read the failed jobs and their step states, then each failed job's annotations:
 
 ```bash
-RUN="<run id>"
-gh api "repos/{owner}/{repo}/actions/runs/$RUN/jobs?per_page=100" \
-  --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out")
-        | [.name, ([.steps[] | "\(.name)=\(.conclusion)"] | join(", ")), .check_run_url] | @tsv'
-gh api "<check run url>/annotations" --jq '.[] | select(.annotation_level == "failure") | .message'
+gh api 'repos/{owner}/{repo}/actions/runs/<run id>/jobs?per_page=100' --paginate \
+  --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | [.name, .check_run_url] | @tsv'
+gh api '<check run url>/annotations' --jq '.[] | select(.annotation_level == "failure") | .message'
 ```
 
-Run the commands from the swarm's `repo` checkout so `gh` resolves the repository. Then check what the swarm holds:
+Compare each job with its fixer description or an existing task holding that job's cause. The aggregate
+`Gate — Required` is omitted when another job failed, and beside-release mutation jobs retain their existing
+exclusion. Classification is not a reason to omit an otherwise eligible job. The existing per-job, repeated-cause,
+linked-owner, partial-write, failed-test and infrastructure regressions protect this boundary.
 
-```bash
-P=${AGENTIHOOKS_SWARM_KEY_PREFIX:-agentihooks}
-agentihooks swarm-key "$P:swarm:<id>:promotion:jobs"   # an outage holds no entry
-agentihooks ledger --slug "<id>" show | jq -r --arg run "promo-$RUN-" \
-  '.tasks[] | select(.id | startswith($run)) | [.id, .state, .title] | @tsv'
-```
-
-| Symptom | Cause | Action |
-|---|---|---|
-| An outage run filed one fixer per job | No failed job carried a sign above, for example a new runner or server error text | Read the job annotations. A new infrastructure error needs a code change to `OUTAGE_SIGNS` with a test |
-| A real failure was folded into the outage | Its annotations contain a sign and no failed test was read: the job is not a unit shard, its log names no failed test, or its log stayed unreadable for three passes | Read the cause in the alert and file the fixer by hand |
-| A red run with an outage filed no task | Infrastructure outages file no task | Expected. The alert names the outage and a green dev gate run clears it |
-| A skipped `Run tests` step still got a fixer | Another step of the job failed first | Expected. The failed step is the cause |
-| `sonar`, `shard-check` or another consumer got a fixer beside a lost unit shard | Its annotations carry no missing shard sign, or the lost job's name is not exactly `unit` before ` (` | Read its annotations. A real error stays a fixer; a reworded missing input message needs a matching change to `MISSING_SHARD_SIGNS` with a test |
-| `refresh-durations` got a fixer in an outage run | Its line has no `kept no samples from durations-`, so it failed on its own cause | Read its annotation and fix that cause |
-| A consumer's real regression sits inside the outage | It printed a missing shard sign in the same run as a lost unit shard | Expected. Read the alert's consumer list; the next red run without an outage files its fixer |
-
-Delivered in [pull request 4829](https://github.com/the-cloud-clockwork/agentihooks/pull/4829), with
-[issue 4827](https://github.com/the-cloud-clockwork/agentihooks/issues/4827) as the spec. Its tests cover each sign,
-the skipped test step after a real failure, a real failure beside an outage, the exact description, and an open
-outage task holding a later outage until a green run closes it. In the test of seventeen unit jobs all lost to
-download resolution, the code before the change filed seventeen tasks and the change files one. Red: Tests run
-[39276851003](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39276851003) on the tests only commit
-failed all seven new tests. Green: Tests run
-[39287821375](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39287821375) passed on the final head.
-No live dev outage run has been counted since the change.
-
-[Issue 8451](https://github.com/the-cloud-clockwork/agentihooks/issues/8451) stopped filing the outage task at all,
-and added fetch timeouts, server errors and the retry scripts' `this is not a code verdict` to the signs. The
-replays of dev push runs 40713867099 (HTTP 408 checkout) and 40728940569 (Sonar upload HTTP 504) filed four tasks
-before the change and none after.
-
-The shard output folding came in four pull requests:
-
-| Pull request | Change | Red | Green |
-|---|---|---|---|
-| [4955](https://github.com/the-cloud-clockwork/agentihooks/pull/4955), [issue 4953](https://github.com/the-cloud-clockwork/agentihooks/issues/4953) | Shard output consumers of a lost unit shard join the outage task. On the fixture of run 39226179257 the fixers fell from five to one, the real `unit (3.12, 10)` failure | Tests run [39336131070](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39336131070) | Tests run [39337492386](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39337492386) |
-| [5185](https://github.com/the-cloud-clockwork/agentihooks/pull/5185), [issue 5183](https://github.com/the-cloud-clockwork/agentihooks/issues/5183) | `refresh-durations` joins only when its line names shards that kept no samples | Proofs run [39392500128](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39392500128) | Proofs run [39392652550](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39392652550) |
-| [5417](https://github.com/the-cloud-clockwork/agentihooks/pull/5417), [issue 5416](https://github.com/the-cloud-clockwork/agentihooks/issues/5416) | A consumer joins only when its own error is the missing shard output | Tests run [39529046356](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39529046356) | Tests run [39530006213](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39530006213) |
-| [5646](https://github.com/the-cloud-clockwork/agentihooks/pull/5646), [issue 5645](https://github.com/the-cloud-clockwork/agentihooks/issues/5645) | `flake-budget` prints its missing reports error as an annotation and joins; `stage-budget` leaves the consumers | Tests run [39685347970](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39685347970) | Tests run [39688498915](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39688498915) |
-
-The tests in `tests/swarm/test_promotion_watch.py` cover the recorded run, a job outside the consumers, a consumer with
-no lost unit shard, each consumer and its sign, a consumer failing on its own error, a job named like a unit shard, a
-consumer that lost its own runner, and the three `refresh-durations` cases.
+Earlier outage suppression and per-test task splitting are historical implementations, not replacement authority
+for the original count. The diagnostic classifiers remain useful; task creation now keeps job identity through them.
 
 ### Checking the owner
 

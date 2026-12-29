@@ -389,16 +389,21 @@ def _held_causes(redis: StoreClient, slug: str, doc: dict[str, Any]) -> set[str]
     return {why for task_id, why in filed.items() if task_id in live} | covering
 
 
+class FailureCauses(NamedTuple):
+    jobs: list[tuple[str, str]]
+    diagnostics: list[tuple[str, str]] | None = None
+
+
 def _red(
     slug: str,
     store: RedisStore,
     ledger: LedgerClient,
     doc: dict[str, Any],
     last: dict[str, Any],
-    causes: list[tuple[str, str]],
+    failures: FailureCauses,
     repo: str,
-    diagnostics: list[tuple[str, str]] | None = None,
 ) -> list[str]:
+    causes, diagnostics = failures
     redis, run_id, sha, url = store.redis, last["id"], last["head_sha"], last["html_url"]
     held, present = _held_causes(redis, slug, doc), {t["id"] for t in doc.get("tasks", [])}
     alerted, ids = _alerted(doc, run_id), last.get(UNTAKEN_IDS)
@@ -587,7 +592,7 @@ def _refresh(
     if held and not failed:
         actions = [REPAIRED.format(run_id=last["id"])]
     elif last["conclusion"] == "failure" and not (released or dev_red.only_beside(red_names)):
-        actions = _red(slug, store, ledger, doc, last, causes, config.repo, diagnostics)
+        actions = _red(slug, store, ledger, doc, last, FailureCauses(causes, diagnostics), config.repo)
     elif not promoted(found):
         actions = [HELD.format(run_id=last["id"])]
     else:
@@ -655,7 +660,9 @@ def _untaken(
                     for job, waited in idle
                 ]
                 ids = [int(job["id"]) for job, _ in idle]
-                if actions := _red(slug, store, ledger, doc, {**last, UNTAKEN_IDS: ids}, causes, config.repo):
+                if actions := _red(
+                    slug, store, ledger, doc, {**last, UNTAKEN_IDS: ids}, FailureCauses(causes), config.repo
+                ):
                     return actions
     return []
 
