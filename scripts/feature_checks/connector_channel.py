@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -18,11 +19,13 @@ NAME = "channel-check"
 TEXT = "connector channel proof"
 
 
+@dataclass
 class ChannelConnector:
+    text: str = TEXT
     every = 20
 
     def start(self, event: Event) -> list[Block]:
-        return [Block(TEXT, channel="brain")]
+        return [Block(self.text, channel="brain")]
 
     prompt = start
     refresh = start
