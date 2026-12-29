@@ -162,12 +162,20 @@ def ask(caller: Caller, method: str, names: Sequence[str], prompt: str = "") -> 
     return said
 
 
+def _configured(name: str, connector: Connector) -> contract.Cadence | None:
+    try:
+        return contract.cadence(connector)
+    except ConnectorError as exc:
+        log("connector cadence left out", {"connector": name, "reason": str(exc)})
+        return None
+
+
 def _cadence(named: Mapping[str, Setting]) -> dict[str, int]:
-    """How many tool calls each connector waits; a connector that does not load never has its turn."""
     found: dict[str, int] = {}
     for name, setting in named.items():
-        connector = _loaded(name) if setting.every is None else None
-        found[name] = (contract.cadence(connector).every or 0) if connector else setting.every or 0
+        connector = _loaded(name)
+        own = _configured(name, connector) if connector else None
+        found[name] = ((own.every or 0) if setting.every is None else setting.every) if own else 0
     return found
 
 
@@ -203,7 +211,8 @@ def compact(caller: Caller) -> None:
         connector = _loaded(name)
         if connector is not None:
             _ask(name, connector, caller, contract.COMPACT)
-            if contract.cadence(connector).on_compact:
+            own = _configured(name, connector)
+            if own is not None and own.on_compact:
                 forced.append(name)
     every = _cadence(named)
     _keep(caller, lambda kept: kept.update(every=every, calls={}, forced=forced))
@@ -223,9 +232,12 @@ def status(caller: Caller, name: str) -> dict[str, Any]:
         connector = discovery.load(name)
     except ConnectorError as exc:
         return {**row, "loaded": False, "fault": str(exc)}
+    own = _configured(name, connector)
+    if own is None:
+        return {**row, "loaded": True, "fault": "cadence failed"}
     facets = [facet for facet in contract.FACETS if getattr(connector, facet, None) is not None]
     row |= {
-        "every": contract.cadence(connector).every if setting.every is None else setting.every,
+        "every": own.every if setting.every is None else setting.every,
         "loaded": True,
         "facets": facets,
     }

@@ -25,7 +25,7 @@ class Setting:
     explicit_bytes: bool = field(default=True, compare=False)
 
 
-def selected(declared: dict[str, dict[str, int]], environ: Mapping[str, str]) -> dict[str, dict[str, int]]:
+def selected(declared: Mapping[str, Mapping[str, int] | bool], environ: Mapping[str, str]) -> dict[str, dict[str, int]]:
     from hooks import config
 
     value = environ.get("AGENTIHOOKS_CONNECTORS", config.AGENTIHOOKS_CONNECTORS).strip()
@@ -34,7 +34,7 @@ def selected(declared: dict[str, dict[str, int]], environ: Mapping[str, str]) ->
     if value.lower() in ("on", "true", "1", "yes"):
         value = "project-rules"
     named = {name.strip(): {} for name in value.split(",") if name.strip()}
-    return {**named, **declared}
+    return {name: dict(row) for name, row in {**named, **declared}.items() if isinstance(row, Mapping)}
 
 
 def settings(home: Path | None) -> dict[str, Setting]:
@@ -47,7 +47,7 @@ def settings(home: Path | None) -> dict[str, Setting]:
         except (OSError, ValueError):
             record = None
     found: object = cast(dict[str, object], record).get("connectors") if isinstance(record, dict) else None
-    rows = cast(dict[str, dict[str, int]], found) if isinstance(found, dict) else {}
+    rows = cast(dict[str, dict[str, int] | bool], found) if isinstance(found, dict) else {}
     return {
         name: Setting(row.get("every"), row.get("max_bytes", MAX_BYTES), row.get("max_chars"), "max_bytes" in row)
         for name, row in selected(rows, os.environ).items()

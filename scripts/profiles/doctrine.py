@@ -61,7 +61,7 @@ class Plan:
     aliases: dict[str, list[str]]
     load: dict[str, list[int]]
     sidecars: Sidecars | None = None
-    connectors: Mapping[str, Mapping[str, int]] = field(default_factory=dict[str, Mapping[str, int]])
+    connectors: Mapping[str, Mapping[str, int] | bool] = field(default_factory=dict[str, Mapping[str, int] | bool])
 
 
 @dataclass(frozen=True)

@@ -7,7 +7,7 @@ import pytest
 from hooks import config
 from hooks.connectors import discovery
 from hooks.connectors.settings import settings
-from tests.connectors.conftest import Install
+from tests.connectors.conftest import Homes, Install
 from tests.connectors.fakes import Fake
 
 pytestmark = pytest.mark.unit
@@ -25,6 +25,17 @@ def test_project_rules_is_enabled_by_default(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.delenv("AGENTIHOOKS_CONNECTORS", raising=False)
     assert "project-rules" in settings(None)
     assert hasattr(config, "AGENTIHOOKS_CONNECTORS")
+
+
+@pytest.mark.feature("connector-discovery")
+def test_default_selection_reaches_the_shared_server_home(home: Homes, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.mcp import _library
+
+    monkeypatch.setenv("AGENTIHOOKS_CONNECTORS", "project-rules")
+    root = home()
+    assert _library._load(root, "now").connectors == frozenset({"project-rules"})
+    monkeypatch.setenv("AGENTIHOOKS_CONNECTORS", "off")
+    assert _library._load(root, "now").connectors == frozenset()
 
 
 @pytest.mark.feature("connector-discovery")
