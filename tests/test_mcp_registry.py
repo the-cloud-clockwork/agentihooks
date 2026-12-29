@@ -96,6 +96,7 @@ class TestMCPRegistry:
         assert isinstance(build_server(), FastMCP)
 
 
+@pytest.mark.feature("mcp-composition-root")
 class TestTransportResolution:
     @pytest.mark.parametrize("value", [None, "", "http", " HTTP "])
     def test_http_is_the_only_transport(
@@ -199,6 +200,7 @@ class TestToolFilters:
             gc.unfreeze()
 
 
+@pytest.mark.feature("mcp-composition-root")
 class TestServerNetworkSettings:
     def test_defaults(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from hooks.mcp import http_binding
