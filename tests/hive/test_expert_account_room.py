@@ -34,6 +34,7 @@ def test_an_expert_without_an_account_keeps_no_room_on_any_hive(
     )
     _accounts(monkeypatch, claude)
     lineage = _expert_waits(found)
+    found.runtime.spawn.return_value.value.harness = "codex"
     found.rig.admitter.count_waiting()
     found.offer([task("plain", requires_harness="codex"), task("check", lane="ci", requires_harness="codex")])
 
