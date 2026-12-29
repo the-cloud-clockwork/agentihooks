@@ -1,12 +1,15 @@
 import json
 from contextvars import Context
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from scripts.inbox import store_calls
+from scripts.inbox.records import Records
 from scripts.swarm import timing
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("swarm-tick-store-calls")]
+pytestmark = pytest.mark.unit
 
 
 def _read_wait(clock: list[float], seconds: float, value: str = "") -> str:
@@ -20,6 +23,26 @@ def _read_history(clock: list[float], seconds: float) -> None:
         clock[0] += seconds
 
 
+def _wait_from_records(records: Records) -> None:
+    records.get("private key")
+
+
+@pytest.mark.feature("swarm-tick-store-calls")
+def test_request_names_the_domain_caller_above_the_record_transport(clock: list[float]) -> None:
+    def run(call: Any) -> tuple[list[None], bool]:
+        call.close()
+        clock[0] += 0.1
+        return [None], True
+
+    records = Records(SimpleNamespace(_config=SimpleNamespace(credentials=None)), "proof", run)
+    count = store_calls.Count(trace=True)
+    with store_calls.into(count):
+        _wait_from_records(records)
+    assert count.calls == 1
+    assert count.slowest[0] == f"{__name__}._wait_from_records"
+    assert count.slowest[1] == pytest.approx(0.1)
+
+
 @pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     held = [0.0]
@@ -27,6 +50,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     return held
 
 
+@pytest.mark.feature("swarm-tick-store-calls")
 def test_slowest_request_is_individual_and_functions_count_every_request(clock: list[float]) -> None:
     count = store_calls.Count(trace=True)
     with store_calls.into(count):
@@ -41,6 +65,7 @@ def test_slowest_request_is_individual_and_functions_count_every_request(clock: 
     assert count.slowest[1] == pytest.approx(0.4)
 
 
+@pytest.mark.feature("swarm-tick-store-calls")
 def test_nested_and_joined_counts_keep_their_requests_and_longest_call(clock: list[float]) -> None:
     outer = store_calls.Count(trace=True)
     inner = store_calls.Count(outer)
@@ -57,6 +82,7 @@ def test_nested_and_joined_counts_keep_their_requests_and_longest_call(clock: li
     assert outer.slowest == joined.slowest
 
 
+@pytest.mark.feature("swarm-tick-store-calls")
 def test_failed_request_is_named_and_an_unrelated_context_is_not_counted(clock: list[float]) -> None:
     count = store_calls.Count(trace=True)
     with store_calls.into(count):
@@ -71,6 +97,7 @@ def test_failed_request_is_named_and_an_unrelated_context_is_not_counted(clock: 
 
 
 @pytest.mark.parametrize("step", ["long waits", "seat crons"])
+@pytest.mark.feature("swarm-tick-store-calls")
 def test_selected_step_logs_function_counts_and_slowest_milliseconds_without_values(
     capsys: pytest.CaptureFixture[str], clock: list[float], step: str
 ) -> None:
@@ -88,6 +115,7 @@ def test_selected_step_logs_function_counts_and_slowest_milliseconds_without_val
     assert "store_parts" not in row
 
 
+@pytest.mark.feature("swarm-tick-store-calls")
 def test_unselected_steps_do_not_capture_functions_or_gain_fields(
     capsys: pytest.CaptureFixture[str], clock: list[float], monkeypatch: pytest.MonkeyPatch
 ) -> None:

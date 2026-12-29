@@ -14,6 +14,7 @@
     "tests/inbox/test_store_calls.py::test_the_count_open_before_a_block_is_open_again_after_it_failed",
     "tests/inbox/test_store_calls.py::test_a_request_with_no_open_count_runs_and_counts_nowhere",
     "tests/inbox/test_store_calls.py::test_a_thread_given_the_context_adds_to_the_count_open_in_it",
+    "tests/inbox/test_step_store_calls.py::test_request_names_the_domain_caller_above_the_record_transport",
     "tests/inbox/test_step_store_calls.py::test_slowest_request_is_individual_and_functions_count_every_request",
     "tests/inbox/test_step_store_calls.py::test_nested_and_joined_counts_keep_their_requests_and_longest_call",
     "tests/inbox/test_step_store_calls.py::test_failed_request_is_named_and_an_unrelated_context_is_not_counted",
