@@ -73,11 +73,11 @@ def test_saved_slot_opens_only_its_exact_chrome_profile(
     machine: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     profiles = module()
-    chosen = profiles.select(2, "two_example_com", machine, "Profile 1")
+    chosen = profiles.select(2, "twoatexample_com", machine, "Profile 1")
     profiles.completed(2, chosen, "two@example.com", machine)
     run = Mock()
     monkeypatch.setattr(profiles.subprocess, "run", run)
-    profiles.open_url(profiles.bound(2, "two_example_com", machine), "https://example.com/", machine)
+    profiles.open_url(profiles.bound(2, "twoatexample_com", machine), "https://example.com/", machine)
     argv = run.call_args.args[0]
     assert argv == [
         "/fake/google-chrome",
@@ -94,29 +94,29 @@ def test_two_profiles_of_one_account_keep_the_explicit_choice(machine: dict[str,
     profiles = module()
     folder = Path(machine["XDG_CONFIG_HOME"]) / "google-chrome"
     local_state(folder, {"Default": "one@example.com", "Profile 2": "one@example.com"})
-    chosen = profiles.select(1, "one_example_com", machine, "Profile 2")
+    chosen = profiles.select(1, "oneatexample_com", machine, "Profile 2")
     profiles.completed(1, chosen, "one@example.com", machine)
-    assert profiles.bound(1, "one_example_com", machine).directory == "Profile 2"
+    assert profiles.bound(1, "oneatexample_com", machine).directory == "Profile 2"
     with pytest.raises(profiles.ProfileRefused, match="--chrome-profile"):
-        profiles.select(3, "one_example_com", machine)
+        profiles.select(3, "oneatexample_com", machine)
 
 
 @pytest.mark.feature("login-slot-chrome-profile")
 def test_missing_or_changed_profile_is_refused_before_any_open(machine: dict[str, str]) -> None:
     profiles = module()
-    chosen = profiles.select(1, "one_example_com", machine, "Default")
+    chosen = profiles.select(1, "oneatexample_com", machine, "Default")
     profiles.completed(1, chosen, "one@example.com", machine)
     local_state(chosen.user_data, {"Default": "other@example.com"})
     with pytest.raises(profiles.ProfileRefused, match="one@example.com.*--chrome-profile"):
-        profiles.bound(1, "one_example_com", machine)
-    with pytest.raises(profiles.ProfileRefused, match="missing_example_com.*Chrome"):
-        profiles.select(3, "missing_example_com", machine, "Profile 1")
+        profiles.bound(1, "oneatexample_com", machine)
+    with pytest.raises(profiles.ProfileRefused, match="missingatexample_com.*Chrome"):
+        profiles.select(3, "missingatexample_com", machine, "Profile 1")
 
 
 @pytest.mark.feature("login-slot-chrome-profile")
 def test_wrong_returned_account_never_writes_a_map(machine: dict[str, str]) -> None:
     profiles = module()
-    chosen = profiles.select(1, "one_example_com", machine, "Default")
+    chosen = profiles.select(1, "oneatexample_com", machine, "Default")
     with pytest.raises(profiles.ProfileRefused, match="account"):
         profiles.completed(1, chosen, "other@example.com", machine)
     assert profiles.rows() == {}
@@ -129,26 +129,26 @@ def test_machine_without_chrome_keeps_manual_link_and_has_no_row(
     profiles = module()
     monkeypatch.setattr(profiles.shutil, "which", lambda *args, **kwargs: None)
     assert profiles.discover(machine) == ()
-    assert profiles.select(1, "one_example_com", machine) is None
+    assert profiles.select(1, "oneatexample_com", machine) is None
     profiles.completed(1, None, "one@example.com", machine)
     assert profiles.rows() == {}
     with pytest.raises(profiles.ProfileRefused, match="Chrome"):
-        profiles.bound(1, "one_example_com", machine)
+        profiles.bound(1, "oneatexample_com", machine)
 
 
 @pytest.mark.feature("login-slot-chrome-profile")
 def test_installed_chrome_without_a_signed_in_profile_is_refused(machine: dict[str, str]) -> None:
     profiles = module()
     local_state(Path(machine["XDG_CONFIG_HOME"]) / "google-chrome", {"Default": ""})
-    with pytest.raises(profiles.ProfileRefused, match="one_example_com.*Chrome"):
-        profiles.select(1, "one_example_com", machine)
+    with pytest.raises(profiles.ProfileRefused, match="oneatexample_com.*Chrome"):
+        profiles.select(1, "oneatexample_com", machine)
 
 
 @pytest.mark.feature("login-slot-chrome-profile")
 def test_callback_without_selected_profile_only_binds_an_unambiguous_account(machine: dict[str, str]) -> None:
     profiles = module()
     profiles.completed(1, None, "one@example.com", machine)
-    assert profiles.bound(1, "one_example_com", machine).directory == "Default"
+    assert profiles.bound(1, "oneatexample_com", machine).directory == "Default"
     local_state(
         Path(machine["XDG_CONFIG_HOME"]) / "google-chrome",
         {"Profile 3": "two@example.com", "Profile 4": "two@example.com"},
@@ -172,12 +172,12 @@ def test_updating_one_binding_preserves_other_slots_and_only_metadata(machine: d
 @pytest.mark.feature("login-slot-chrome-profile")
 def test_automatic_resolution_requires_a_valid_mapping(machine: dict[str, str]) -> None:
     profiles = module()
-    assert profiles.for_account("one_example_com", machine) is None
-    selected = profiles.select(1, "one_example_com", machine, "Default")
+    assert profiles.for_account("oneatexample_com", machine) is None
+    selected = profiles.select(1, "oneatexample_com", machine, "Default")
     profiles.completed(1, selected, "one@example.com", machine)
-    assert profiles.for_account("one_example_com", machine)[0] == 1
+    assert profiles.for_account("oneatexample_com", machine)[0] == 1
     local_state(selected.user_data, {"Default": "other@example.com"})
-    assert profiles.for_account("one_example_com", machine) is None
+    assert profiles.for_account("oneatexample_com", machine) is None
 
 
 @pytest.mark.feature("login-slot-chrome-profile")
@@ -197,7 +197,7 @@ def test_mapping_flags_show_and_change_without_a_login(
     from scripts import master_claude_login as login
 
     profiles = module()
-    monkeypatch.setattr(login, "logins", lambda: {1: "one_example_com"})
+    monkeypatch.setattr(login, "logins", lambda: {1: "oneatexample_com"})
     monkeypatch.setattr(claude_login, "master", Mock(side_effect=AssertionError("must not sign in")))
     assert (
         claude_login.main(["--master", "--slot", "1", "--set-browser", "--chrome-profile", "Default"], environ=machine)
