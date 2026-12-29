@@ -1,0 +1,11 @@
+{
+  "id": "keeper-history-tail-fresh-session-proof",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-flake-stream-mend-tail",
+  "behaviour": "A fresh session proves that history repair appends the owed tail of a standing copy in source order while retaining its older subject records, even when an earlier copy read yields to a later one. The check restores its read and write boundaries and refuses reversed live writes.",
+  "seam": "scripts.feature_checks.registered.keeper_history_tail.check through mend.owed, mend.waves and mend.write_wave and the lazy fresh proof registry",
+  "tests": [
+    "tests/feature_checks/test_keeper_history_tail.py::test_the_registered_check_mends_a_kept_tail_and_restores_its_boundaries",
+    "tests/feature_checks/test_keeper_history_tail.py::test_the_check_refuses_tail_records_written_in_reverse_order"
+  ]
+}
