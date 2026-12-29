@@ -1,4 +1,3 @@
-import asyncio
 import json
 import os
 import socket
@@ -6,48 +5,10 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any
 from urllib.error import URLError
 from urllib.request import urlopen
 
 import pytest
-
-
-def _capture_sends(path: Path) -> None:
-    from scripts.inbox import channel_send, cli, outbox
-    from scripts.inbox.store import InboxStore, Item
-    from tests.store_double import StoreDouble
-
-    store = InboxStore(StoreDouble())
-    cli.connected = lambda operation: store
-    channel_send.receivers = lambda channel, skipped: (("http-proof-recipient",), ())
-    original = outbox.post
-
-    def post(store: Any, message: outbox.Post) -> Item | None:
-        item = original(store, message)
-        assert item is not None
-        with path.open("a") as output:
-            output.write(json.dumps({"sender": item.sender, "text": item.text}) + "\n")
-        return item
-
-    outbox.post = post
-
-
-async def _send(url: str) -> None:
-    from fastmcp import Client
-    from fastmcp.client.transports import StreamableHttpTransport
-
-    from scripts import mcp_client
-
-    async def send(name: str) -> None:
-        headers = {"X-Agentihooks-Agent": name, "x-agentihooks-target": "claude"}
-        async with Client(StreamableHttpTransport(url, headers=headers)) as client:
-            result = await client.call_tool_mcp(
-                "channel_publish", {"channel": "http-proof", "message": name, "ttl_seconds": 0}
-            )
-            assert json.loads(mcp_client.texts(result)[0])["success"]
-
-    await asyncio.gather(*(send(name) for name in ("first-claude-agent", "second-claude-agent")))
 
 
 def _wait_for_health(server: subprocess.Popen[bytes], url: str, log: Path) -> None:
@@ -79,8 +40,8 @@ def test_two_claude_sessions_send_messages_as_their_own_agents(tmp_path: Path) -
     }
     startup = (
         "import sys; from pathlib import Path; "
-        "from tests.test_mcp_http_lifecycle import _capture_sends; "
-        "_capture_sends(Path(sys.argv[1])); from hooks.mcp import serve; serve()"
+        "from tests.mcp_http_lifecycle_support import capture_sends; "
+        "capture_sends(Path(sys.argv[1])); from hooks.mcp import serve; serve()"
     )
     capture = tmp_path / "sends.jsonl"
     log = tmp_path / "server.log"
@@ -95,7 +56,7 @@ def test_two_claude_sessions_send_messages_as_their_own_agents(tmp_path: Path) -
             [
                 sys.executable,
                 "-c",
-                "import asyncio, sys; from tests.test_mcp_http_lifecycle import _send; asyncio.run(_send(sys.argv[1]))",
+                "import asyncio, sys; from tests.mcp_http_lifecycle_support import send; asyncio.run(send(sys.argv[1]))",
                 url + "/mcp",
             ],
             cwd=root,
