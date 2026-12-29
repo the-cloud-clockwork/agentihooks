@@ -59,7 +59,7 @@ def test_full_hives_hold_the_dispatcher_whatever_the_stored_room_says(
     runtime = fenced(setup, monkeypatch, "compose", room)
     fill_anton(setup)
     [line] = go(setup, runtime)
-    assert line.startswith("no headless hive for dispatch has room")
+    assert line.startswith("no hive for dispatch has room")
 
 
 @pytest.mark.parametrize("room,starts", [(0, False), (10, True)])
@@ -73,7 +73,7 @@ def test_a_dispatcher_no_hive_has_room_for_follows_the_live_room_of_this_machine
     lines = go(setup, runtime)
     assert (lines == [STARTED]) is starts
     if not starts:
-        assert lines[0].startswith("host memory room 0")
+        assert "and the local machine runs 0 of its 0 agents" in lines[0]
 
 
 @pytest.mark.parametrize(
@@ -122,5 +122,11 @@ def test_the_check_refuses_a_launch_that_lost_another_wait(wait: str) -> None:
 
 @pytest.mark.feature("dispatcher-launch-live-hive-room")
 def test_the_check_refuses_a_launch_that_lost_the_host_hold() -> None:
-    with patch.object(seat_spawn, "host_hold", return_value=""):
+    native = dispatch_seat.run
+
+    def ignores_host(slug: str, config: Any, store: Any, runtime: Any, found: dict[str, Any], now: int) -> list[str]:
+        runtime.hive_launch = object()
+        return native(slug, config, store, runtime, found, now)
+
+    with patch.object(dispatch_seat, "run", ignores_host):
         assert not fresh_proof.CHECKS[CHECK]()
