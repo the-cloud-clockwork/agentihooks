@@ -100,6 +100,60 @@ def test_daemon_cleanup_kills_a_daemon_that_misses_the_port_wait(tmp_path: Path)
 
 
 @pytest.mark.feature("disclosure-session-checks")
+def test_daemon_cleanup_kills_concurrent_daemons_under_load(tmp_path: Path) -> None:
+    import json
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    source = (
+        "from scripts import mcp_daemon; mcp_daemon.PORT_WAIT_SECONDS = 0.01; "
+        "import sys; from pathlib import Path; "
+        "from scripts.feature_checks.http_daemon_lifecycle import probe; "
+        "sys.exit(0 if probe(Path(sys.argv[1])) else 1)"
+    )
+    root = Path(__file__).resolve().parents[2]
+    python = str(tool_deps.command_python() or sys.executable)
+
+    def run_one(index: int) -> tuple[subprocess.CompletedProcess[str], Path]:
+        home = tmp_path / f"home-{index}"
+        home.mkdir()
+        done = subprocess.run(
+            [python, "-c", source, str(home / "profile")],
+            cwd=root,
+            env={"HOME": str(home), "AGENTIHOOKS_HOME": str(home), "PATH": os.defpath},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        return done, home
+
+    with ThreadPoolExecutor(max_workers=24) as pool:
+        results = list(pool.map(run_one, range(24)))
+
+    pids: list[int] = []
+    for done, home in results:
+        assert done.returncode == 1, done.stderr
+        assert "Traceback" not in done.stderr, done.stderr
+        record = json.loads((home / "mcp-daemon.pid").read_text())
+        pids.append(int(record["pid"]))
+
+    for _ in range(50):
+        if all(_dead(pid) for pid in pids):
+            break
+        time.sleep(0.1)
+    survivors = [pid for pid in pids if not _dead(pid)]
+    assert not survivors, f"daemons still alive after their probes exited: {survivors}"
+
+
+def _dead(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
+@pytest.mark.feature("disclosure-session-checks")
 def test_daemon_cleanup_survives_an_ineffective_stop(tmp_path: Path) -> None:
     import json
 
