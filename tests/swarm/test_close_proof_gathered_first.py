@@ -23,7 +23,7 @@ from tests.swarm_ledger.test_warm_writer import TASK, Twins, commented, paced, t
 _fixture = proof, twins, writer, paced
 WRITE_S = 1.0
 SLOW_S = 2.0
-UNPROVEN = "needs a green dev run that executed its changed tests"
+UNPROVEN = "needs a green dev run that executed tests/swarm/test_example.py"
 
 
 @dataclass

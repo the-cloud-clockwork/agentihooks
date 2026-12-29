@@ -141,7 +141,9 @@ def test_a_refused_close_reads_github_before_the_lock_and_keeps_its_words(
     proof["run"]["conclusion"] = "failure"
     reply = closing.close()
     assert len(reply["rejected"]) == 1
-    assert any("needs a green dev run that executed its changed tests" in text for text in reply["_meta"]["warnings"])
+    assert any(
+        "needs a green dev run that executed tests/swarm/test_example.py" in text for text in reply["_meta"]["warnings"]
+    )
     assert closing.reads
     assert not any(closing.reads)
 
