@@ -5,7 +5,7 @@ import re
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from hooks.context import agent_class
 from scripts.swarm import naming
@@ -100,7 +100,7 @@ def seated(config: Any, lane: str, profile: str, name: str, seat: str, ordered: 
 
 def title(name: str, seat: str, slug: str) -> str:
     """The Remote Control title of an agent that is no master: its kind and number, its seat, then its swarm."""
-    parsed = naming.parse(name)
+    parsed: naming.AgentName | None = cast(Any, naming).parse(name)
     if parsed is None:
         return name
     return f"{parsed.kind} {parsed.number:04d} · {seat.partition('@')[0] or parsed.kind} · {slug}"

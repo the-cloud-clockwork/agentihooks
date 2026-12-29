@@ -1,5 +1,6 @@
 """Each agent class has its hives, its login and its Remote Control as settings; a master and a slave stay as they were."""
 
+import argparse
 import json
 from collections.abc import Callable
 from dataclasses import replace
@@ -177,7 +178,7 @@ def test_an_engineer_sets_no_class(
     store, _ = swarm
     acting(monkeypatch, ENGINEER, "demo")
     with pytest.raises(cli.SwarmError, match="only the operator, a master or the slave of the front door"):
-        cli.cmd_set(store, SimpleNamespace(slug="demo", name="", pairs=["class.expert.remote=on"]))
+        cli.cmd_set(store, argparse.Namespace(slug="demo", name="", pairs=["class.expert.remote=on"]))
     assert store.config("demo").classes == {}
 
 
@@ -394,6 +395,7 @@ def test_a_worker_on_the_slot_account_of_an_expert_runs_to_its_own_line_and_not_
     ):
         record = AgentRecord(name, lane, lane, seat=seat, harness="claude", account=account, route_kind="interactive")
         store.put_agent("demo", record)
+        store.seats.occupy(seat, name, 1)
     monkeypatch.setattr("scripts.swarm.store.connect", lambda *_: store)
     monkeypatch.setattr(master_logins, "left", lambda *_: 80.0)
     gate = reservation.slot_gate("claude", {})
