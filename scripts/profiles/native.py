@@ -324,9 +324,9 @@ class Disclosed(_Standing):
                     ),
                 )
             else:
-                from scripts.targets.claude_target import _refresh_rule_files
+                from scripts.targets.claude_target import refresh_rule_files
 
-                _refresh_rule_files(self.adapter.home() / "rules", path_only=True)
+                refresh_rule_files(self.adapter.home() / "rules", path_only=True)
         withdraw(target, {_doctrine_path(self.adapter), *(folder / name for name in wanted)})
 
 
