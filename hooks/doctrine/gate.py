@@ -65,7 +65,7 @@ def _entries(doctrine: Doctrine) -> dict[str, Section]:
     return {**doctrine.sections, **doctrine.rules}
 
 
-def _catalogue(layers: Sequence[Layer]) -> Catalogue:
+def catalogue(layers: Sequence[Layer]) -> Catalogue:
     """Every document the layers hold, by the id a rendered home gives it."""
     from scripts.profiles import doctrine
 
@@ -107,7 +107,7 @@ def _numbered(key: str, section: Section, doctrine: Doctrine) -> Source | None:
     return Source(key, f"{number} {part.title}", part.text)
 
 
-def _source(key: str, section: Section, doctrine: Doctrine, held: Catalogue) -> Source:
+def source(key: str, section: Section, doctrine: Doctrine, held: Catalogue) -> Source:
     from scripts.profiles import doctrine as profiles
 
     if section.path is not None:
@@ -132,7 +132,7 @@ def _headings(doctrine: Doctrine, held: Catalogue) -> tuple[dict[str, Source], l
     findings: list[Finding] = []
     for key, section in _entries(doctrine).items():
         try:
-            sources[key] = found = _source(key, section, doctrine, held)
+            sources[key] = found = source(key, section, doctrine, held)
         except DoctrineError as exc:
             findings.append(Finding("heading", key, str(exc)))
             continue
@@ -324,7 +324,7 @@ def _compile(doctrine: Doctrine, held: Catalogue) -> Compiled:
 
 def check(doctrine: Doctrine, layers: Sequence[Layer], compiled: Compiled | None = None) -> list[Finding]:
     """Every place where *doctrine* and its *layers* disagree; *compiled* is what a rendered home made of them."""
-    held = _catalogue(layers)
+    held = catalogue(layers)
     sources, findings = _headings(doctrine, held)
     held = replace(held, sources=sources)
     built = _compile(doctrine, held) if compiled is None else compiled

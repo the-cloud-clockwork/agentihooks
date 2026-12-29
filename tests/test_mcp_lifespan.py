@@ -9,6 +9,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 from fastmcp.server.providers import Provider
+from mcp.types import TextResourceContents
 
 from hooks.mcp import _session, build_server
 from hooks.mcp._library import LIBRARY
@@ -191,17 +192,28 @@ async def test_sidecar_edit_exposes_a_new_uri_and_notifies_on_the_next_request(
     sidecar.write_text("version: 1\nsections:\n  rule/one:\n    text: ONE\n")
     home = write_home(tmp_path / "home", {"rule/one": "ONE"})
     (home / profile_chain.RENDER_STAMP).write_text(json.dumps({"chain": ["sample"], "profiles": "source"}))
+    other_layer = bundle / "profiles" / "other"
+    other_layer.mkdir()
+    (other_layer / "profile.yml").write_text("name: other\n")
+    other = write_home(tmp_path / "other", {"rule/other": "OTHER"})
+    (other / profile_chain.RENDER_STAMP).write_text(json.dumps({"chain": ["other"], "profiles": "source"}))
     monkeypatch.setattr(profile_chain, "read_state", lambda: {"bundle": {"path": str(bundle)}})
     from scripts.profiles import doctrine as store
 
     rendered = (home / store.DIR / store.INDEX).read_bytes()
-    instance, heard = server(), Heard()
+    instance, heard, unrelated = server(), Heard(), Heard()
     invalidated, watching = asyncio.Event(), asyncio.Event()
     awatch = _lifespan.awatch
+    from scripts.mcp_serving import watch as content_watch
+
+    async def idle(_mcp: Any) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(content_watch, "_watch", idle)
 
     async def watch(*paths: Path, **options: Any) -> AsyncIterator[set[tuple[Any, str]]]:
         async for batch in awatch(*paths, **options):
-            if sidecar in paths:
+            if any(sidecar.is_relative_to(path) for path in paths):
                 watching.set()
             yield batch
 
@@ -215,6 +227,7 @@ async def test_sidecar_edit_exposes_a_new_uri_and_notifies_on_the_next_request(
     async with caller(
         instance, home, sent={_session.header("AGENTIHOOKS_AGENT_NAME"): "caller"}, mode=mode, message_handler=heard
     ) as client:
+        await untouched.list_resources()
         before = {str(resource.uri) for resource in await client.list_resources()}
         assert "doctrine://rule/new" not in before
         await asyncio.wait_for(watching.wait(), 10)
@@ -225,7 +238,10 @@ async def test_sidecar_edit_exposes_a_new_uri_and_notifies_on_the_next_request(
         assert "doctrine://rule/new" in after
         await asyncio.wait_for(heard.ready.wait(), 10)
         result = await client.read_resource("doctrine://rule/new")
+        assert isinstance(result[0], TextResourceContents)
         assert result[0].text == "NEW"
         await client.list_resources()
         assert len(heard.methods) == 3
+        await untouched.list_resources()
+        assert not unrelated.methods
         assert (home / store.DIR / store.INDEX).read_bytes() == rendered
