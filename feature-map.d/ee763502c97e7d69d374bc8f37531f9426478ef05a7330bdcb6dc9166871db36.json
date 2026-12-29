@@ -9,6 +9,8 @@
     "tests/test_mcp_lifespan.py::test_reload_marks_lists_dirty_even_without_a_rendered_file_change",
     "tests/test_mcp_lifespan.py::test_source_watcher_invalidates_providers_for_every_layer_input",
     "tests/test_mcp_lifespan.py::test_source_watcher_is_shared_by_clients_and_stops_with_the_daemon",
-    "tests/test_mcp_lifespan.py::test_sidecar_edit_exposes_a_new_uri_and_notifies_on_the_next_request"
+    "tests/test_mcp_lifespan.py::test_sidecar_edit_exposes_a_new_uri_and_notifies_on_the_next_request",
+    "tests/feature_checks/test_mcp_list_change.py::test_the_list_change_check_is_registered_and_holds",
+    "tests/feature_checks/test_mcp_list_change.py::test_the_list_change_check_refuses_missing_notifications"
   ]
 }
