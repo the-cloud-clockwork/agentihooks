@@ -5,10 +5,10 @@ import json
 import os
 import shutil
 import tempfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from scripts import master_claude_login as login
 from scripts import master_login_profiles as profiles
@@ -45,7 +45,7 @@ def returned(target: Path) -> str:
         value = json.loads((target / login.CONFIG).read_text()).get(login.ACCOUNT, {})
     except (OSError, ValueError):
         return ""
-    return str(value.get("emailAddress") or "") if isinstance(value, dict) else ""
+    return str(cast("dict[str, Any]", value).get("emailAddress") or "") if isinstance(value, dict) else ""
 
 
 def verify(target: Path, expected: str, selected: profiles.Profile | None) -> str:
@@ -59,12 +59,15 @@ def verify(target: Path, expected: str, selected: profiles.Profile | None) -> st
 @contextmanager
 def attempt(
     target: Path, environ: Mapping[str, str], selected: profiles.Profile | None, rendered: Path
-) -> Iterator[tuple[Path, dict[str, str]]]:
+) -> Generator[tuple[Path, dict[str, str]]]:
     with tempfile.TemporaryDirectory(prefix="sign-in-", dir=target.parent) as folder:
         private = Path(folder)
         staged = private / "claude"
         staged.mkdir(mode=0o700)
-        value = json.loads((rendered / login.CONFIG).read_text()) if (rendered / login.CONFIG).is_file() else {}
+        value = cast(
+            "dict[str, Any]",
+            json.loads((rendered / login.CONFIG).read_text()) if (rendered / login.CONFIG).is_file() else {},
+        )
         value.pop(login.ACCOUNT, None)
         (staged / login.CONFIG).write_text(json.dumps(value))
         child = login.child(environ, staged)
