@@ -111,6 +111,7 @@ def claim(
                 pipe.watch(key(machine))
                 now = lease.now_ms(store)
                 taken, settled = _held(store, hash_pages.fields(pipe, key(machine)), f"{slug}/{task}", now, cache)
+                taken = [held for held in taken if held not in (name, f"{slug}/{name}")]
                 if len(taken) >= local_max:
                     _journal(slug, machine, task, name, local_max, taken)
                     return len(taken)
@@ -264,10 +265,11 @@ def is_master(name: str) -> bool:
     return name.startswith(("master@", "master-", "slave@", "slave-")) or is_title(name)
 
 
-def _workers(records: dict, own: str | None, cache: PassCache | None = None) -> set[str]:
+def _workers(records: Records, own: str | None, cache: PassCache | None = None) -> set[str]:
     excluded = {agent.name for task, agent in records.values() if task == own}
     stored = {agent.name for task, agent in records.values() if _local_worker(agent)}
-    return (stored | (live() if cache is None else cache.once(live))) - excluded
+    terminal = {agent.name for _, agent in records.values() if agent.state in ("finished", "ended")}
+    return (stored | (live() if cache is None else cache.once(live))) - excluded - terminal
 
 
 def _pending(record, own: str | None, age: int) -> bool:
