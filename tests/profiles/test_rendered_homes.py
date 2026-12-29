@@ -245,6 +245,29 @@ def test_a_list_of_names_does_not_compile_a_home(fleet_world: dict[str, Any], mo
 
 
 @pytest.mark.feature("profile-rendered-homes-compiled")
+@pytest.mark.parametrize(("role", "base", "warned"), [("list", "", True), ("list", "off", False), ("", "", False)])
+def test_a_list_of_names_that_leaves_the_switch_off_says_so(
+    fleet_world: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    role: str,
+    base: str,
+    warned: bool,
+) -> None:
+    _switch(monkeypatch, False)
+    for path, value in ((fleet_world["role"], role), (fleet_world["bundle"] / "profiles" / "rb-base", base)):
+        if value:
+            manifest = path / "profile.yml"
+            text = "\n  skills: [role-skill]" if value == "list" else f" {value}"
+            manifest.write_text(manifest.read_text() + f"disclosure:{text}\n")
+    capsys.readouterr()
+    assert not (_rendered() / "rules").exists()
+    said = [line for line in capsys.readouterr().err.splitlines() if "disclosure: on" in line]
+    assert len(said) == warned
+    assert all(line.startswith("WARNING: profile rb-role: ") for line in said)
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
 @pytest.mark.parametrize("value", ["on", '"on"', "off"])
 def test_a_chain_with_connectors_is_read_with_the_switch_as_its_only_value(tmp_path: Path, value: str) -> None:
     from scripts.profiles import doctrine
