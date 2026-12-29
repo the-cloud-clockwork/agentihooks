@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t4-3",
   "behaviour": "Template resources discover every layer and sidecar, honor bundle precedence, expose formats and MIME types, complete names and confine file access.",
-  "seam": "FastMCP Client resource listing, reads and completion through TemplatesProvider",
+  "seam": "Shared server caller isolation and Client resources, reads and completion through TemplatesProvider, behind a lazy hook wrapper",
   "tests": [
     "tests/test_mcp_templates.py::test_index_lists_both_layers",
     "tests/test_mcp_templates.py::test_bundle_template_with_same_id_wins",
