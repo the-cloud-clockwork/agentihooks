@@ -94,7 +94,7 @@ def test_init_restarts_the_server_only_when_it_is_not_current(
     monkeypatch.setattr(mcp_daemon, "serves_current", lambda *_a: current)
     monkeypatch.setattr(mcp_daemon, "ensure_running", ensure_running)
     install._ensure_mcp_daemon("streamable-http")  # pyright: ignore[reportPrivateUsage]
-    assert asked == [True] * restarts
+    assert asked == [bool(restarts)]
 
 
 @pytest.mark.feature("mcp-server-restarts-on-change")
