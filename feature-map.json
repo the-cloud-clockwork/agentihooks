@@ -2,6 +2,20 @@
   "fragments": true,
   "features": [
     {
+      "id": "lab-real-queue-wait",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-real-wait-measured",
+      "behaviour": "A lab unit keeps its initial enqueue time across duplicates and reranks. Its first successful claim records actual elapsed wait by class and kind in cumulative count, seconds and bucket counters. Failed claims, retries and legacy unknown entry times produce no invented observation. Forecast wait stays separate.",
+      "seam": "scripts.ci_lab.queue.Queue.enqueue and claim over the store double, metrics.observe_wait and Registry.render",
+      "tests": [
+        "tests/ci_lab/test_queue_wait.py::test_queue_entry_survives_a_duplicate_and_a_more_urgent_rank",
+        "tests/ci_lab/test_queue_wait.py::test_only_the_first_successful_claim_records_the_real_wait",
+        "tests/ci_lab/test_queue_wait.py::test_legacy_unknown_entry_is_not_a_zero_or_epoch_wait",
+        "tests/ci_lab/test_queue_wait.py::test_observed_wait_counters_keep_every_claim_between_scrapes",
+        "tests/ci_lab/test_queue_wait.py::test_observed_wait_uses_only_bounded_rank_and_kind_labels"
+      ]
+    },
+    {
       "id": "doctrine-size-ratchet",
       "origin": "inventory",
       "behaviour": "Every package manifesto and rule measures at or below the size stored in tests/DOCTRINE_SIZE_BASELINE.json; the baseline only shrinks, written by scripts/doctrine_size.py --write after a reduction, and a file the baseline names must exist.",
