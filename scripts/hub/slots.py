@@ -44,6 +44,7 @@ OPERATIONS: dict[str, Callable[[account_slots.Slots, dict[str, Any]], Any]] = {
 
 
 def _answer(bus: Bus, subject: str, data: bytes, clock: Callable[[], int], admitter: "Admission | None") -> Any:
+    from scripts.events.memory import MemoryBus
     from scripts.hive.fresh_receipts import OPERATION as FRESH_RECEIPT
     from scripts.hive.starts import OPERATION as CLAIM_START
     from scripts.hub import admission, fresh_receipts, starts
@@ -80,7 +81,9 @@ def _answer(bus: Bus, subject: str, data: bytes, clock: Callable[[], int], admit
             lambda: request["report"],
             clock,
             pod,
-            admitter.store.redis if admitter is not None else None,
+            admitter.store.redis
+            if admitter is not None and request.get("op") == "take" and not isinstance(bus, MemoryBus)
+            else None,
         ),
         request,
     )

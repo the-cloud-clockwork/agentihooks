@@ -1,0 +1,43 @@
+from types import SimpleNamespace
+
+import pytest
+
+from scripts import seat_priority
+from scripts.swarm.store import AgentRecord
+from tests.hub.test_admission import SLUG, ask, rig
+
+__all__ = ["rig"]
+
+
+@pytest.mark.feature("seat-priority-one-order")
+def test_hub_grant_holds_a_worker_behind_a_waiting_master(rig: SimpleNamespace) -> None:
+    seat_priority.decide(
+        rig.store.redis,
+        seat_priority.Request(SLUG, "waiting-master", "master", hive="one"),
+        seat_priority.Resource("hive:one", 1, 0),
+        now_ms=7_000,
+    )
+    answer = rig.admitter.admit(SLUG, ask(hive="one"))
+    assert answer is not None and "waiting master" in answer.get("held", "")
+    assert rig.store.claimant(SLUG, "t1") is None
+
+
+@pytest.mark.feature("seat-priority-one-order")
+def test_hub_counts_master_and_slave_against_the_hive_cap(rig: SimpleNamespace) -> None:
+    from scripts.hive import registry
+
+    registry.add(rig.store.redis, "one", max_agents=1)
+    rig.store.put_agent(SLUG, AgentRecord("master-running", "master", "master", hive="one", state="working"))
+    answer = rig.admitter.admit(SLUG, ask(hive="one"))
+    assert answer is not None and "held" in answer
+    assert rig.store.claimant(SLUG, "t1") is None
+
+
+@pytest.mark.feature("seat-priority-one-order")
+def test_hub_releases_a_finished_record_without_waiting_for_reaping(rig: SimpleNamespace) -> None:
+    from scripts.hive import registry
+
+    registry.add(rig.store.redis, "one", max_agents=1)
+    rig.store.put_agent(SLUG, AgentRecord("expert-finished", "expert", "expert", hive="one", state="finished"))
+    answer = rig.admitter.admit(SLUG, ask(hive="one"))
+    assert answer is not None and "held" not in answer

@@ -4,7 +4,7 @@ held in memory. It runs in a process of its own, so no service that loads the re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock, patch
 
 SECONDS, NOW, SWARM = 60, 1_000_000, "probe"
@@ -38,8 +38,13 @@ def _taken(**listed: list[str]) -> str:
     herdr = Mock(_quota_tasks={})
     herdr._profile_decision.return_value = ProfileDecision("master", "lane", "master")
     herdr._quota_accounts = [Account("claude", "account", "room", 0, 80, 80, 2)]
-    store = Mock()
-    store.redis.get.return_value = None
+    from scripts.swarm.store import RedisStore
+    from scripts.feature_checks.successor_remote_slot import Records
+    from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
+
+    records = Records()
+    records.put(GATE, ON_RECORDS.encode())
+    store = RedisStore(StoreClient(lambda: cast(Any, records)))
     launcher: Any = launch.HiveLaunch(store, SWARM, Mock(), herdr)
     request = SpawnRequest(
         SwarmConfig(SWARM, SWARM, 1, 1), "master", "master@probe-0001", {"id": "master", "seat": "master@probe"}

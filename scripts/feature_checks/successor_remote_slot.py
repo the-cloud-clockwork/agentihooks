@@ -18,7 +18,7 @@ HIVE = "slot-proof-hive"
 SUCCESSOR, ORDINARY = (naming.build("engineer", "a1b2c3", number) for number in (1, 2))
 
 
-class _Records:
+class Records:
     def __init__(self) -> None:
         self.bus = SimpleNamespace(_nc=SimpleNamespace(stats={"reconnects": 0}, is_connected=True))
         self.logins = self
@@ -58,7 +58,7 @@ class _Records:
 
 
 def _play(resource: str, first: str) -> bool:
-    records = _Records()
+    records = Records()
     records.put(GATE, ON_RECORDS.encode())
     store = RedisStore(StoreClient(lambda: cast(Any, records)))
     store.create(SwarmConfig(SLUG, "agentihooks", 10, 10, local_max_agents=10))
@@ -71,7 +71,7 @@ def _play(resource: str, first: str) -> bool:
     store.redis.set(headroom.key(HIVE), json.dumps(reading))
     launcher = HiveLaunch(store, SLUG, cast(Any, None), Mock())
     request = cast(Any, SimpleNamespace(name=ORDINARY, lane="eng", task={"id": "ordinary"}))
-    selected = cast(Any, SimpleNamespace(hive=HIVE, master_placement=None, first=False))
+    selected = cast(Any, SimpleNamespace(hive=HIVE, master_placement=None, first=False, profile=SimpleNamespace(profile="engineer")))
     environ = {guard.SWARM: SLUG, guard.LANE: "eng", guard.SESSION: "not-live"}
     with (
         patch.dict(os.environ, {admission.AGENT_CPU_ENV: "0.5"}),
