@@ -9,6 +9,10 @@ on:
       two_pods:
         type: boolean
         default: false
+      cycle:
+        description: Create one hive, see it run an engineer and remove it, instead of the pod proof
+        type: boolean
+        default: false
 
 permissions:
   contents: read
