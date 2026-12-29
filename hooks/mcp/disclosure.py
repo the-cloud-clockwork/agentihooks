@@ -10,8 +10,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from mcp.types import InputRequiredResult
-
 from hooks.mcp._tags import DOCTRINE, KEEP_SHORT, SAMPLING, SKILL
 from hooks.mcp.doctrine import ALWAYS_LOAD, answer
 
@@ -132,7 +130,7 @@ async def prompt_get(name: str = "", arguments: dict[str, str] | None = None) ->
     return _served({"text": "\n\n".join(texts)})
 
 
-async def doctrine_brief(query: str = "", words: str = "") -> str | InputRequiredResult:
+async def doctrine_brief(query: str = "", words: str = "") -> Any:
     """Say in at most 400 characters what the three documents closest to some words hold, with their ids.
 
     Args:

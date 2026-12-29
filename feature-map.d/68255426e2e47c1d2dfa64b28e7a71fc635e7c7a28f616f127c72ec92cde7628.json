@@ -12,6 +12,8 @@
     "tests/test_mcp_sampler.py::test_without_a_sampler_the_refusal_names_the_setting",
     "tests/test_mcp_sampler.py::test_modern_sampling_returns_a_request_and_consumes_only_its_answer",
     "tests/test_mcp_sampler.py::test_complete_sampler_query_and_sampling_tag",
-    "tests/test_mcp_sampler.py::test_sampling_settings_use_the_named_environment_key"
+    "tests/test_mcp_sampler.py::test_sampling_settings_use_the_named_environment_key",
+    "tests/test_server_python.py::test_every_hook_module_loads_with_no_mcp_package",
+    "tests/deployment/test_worker_hive_image.py::test_base_lock_satisfies_every_requirement_of_the_workstation_install"
   ]
 }
