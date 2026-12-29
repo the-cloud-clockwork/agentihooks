@@ -3,9 +3,10 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t4-4",
   "behaviour": "Operator workflow prompts include caller doctrine and digests, skill and template links, repository release instructions, and validated arguments with caller isolation.",
-  "seam": "FastMCP get_prompt and get_prompt tool through caller-specific DoctrineProvider",
+  "seam": "FastMCP get_prompt and get_prompt tool through caller-specific DoctrineProvider, with linked skills and templates resolved by read_resource",
   "tests": [
     "tests/test_mcp_prompts.py::test_workflows_include_their_required_sources",
+    "tests/test_mcp_prompts.py::test_workflow_resource_links_resolve",
     "tests/test_mcp_prompts.py::test_workflow_arguments_are_validated",
     "tests/test_mcp_prompts.py::test_workflows_keep_callers_separate",
     "tests/test_mcp_prompts.py::test_release_requires_repository_release_instructions",

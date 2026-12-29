@@ -1,4 +1,5 @@
 import asyncio
+import json
 from collections import OrderedDict
 from pathlib import Path
 from typing import Any
@@ -6,7 +7,9 @@ from typing import Any
 import pytest
 from fastmcp.exceptions import PromptError
 from fastmcp.prompts import PromptResult
+from mcp.types import TextResourceContents
 
+from hooks.context import profile_chain
 from hooks.mcp import _session, build_server
 from hooks.mcp._library import LIBRARY, Home
 from tests.mcp_homes import caller, reply, skill, write_home
@@ -111,6 +114,36 @@ async def test_workflows_include_their_required_sources(
     if name == "release_dance":
         assert "check its version" in text
         assert "private unrelated text" not in text and "unrelated trailing text" not in text
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("release_dance", {"skill://dev-cycle/SKILL.md"}),
+        ("audit_ci", {"skill://audit-ci/SKILL.md"}),
+        ("handoff", {"skill://handoff/SKILL.md", "template://handoff/handoff-v2"}),
+        ("init_swarm", {"skill://init-swarm/SKILL.md", "template://ledger/ledger-content"}),
+        ("take_master", {"skill://take-master/SKILL.md", "template://ledger/ledger-content"}),
+    ],
+)
+@pytest.mark.feature("mcp-operator-workflows")
+async def test_workflow_resource_links_resolve(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, expected: set[str]
+) -> None:
+    home = workflow_home(tmp_path / "home")
+    (home / profile_chain.RENDER_STAMP).write_text(json.dumps({"chain": [profile_chain.PACKAGE_PREFIX + "engineer"]}))
+    monkeypatch.setattr(profile_chain, "read_state", lambda: {})
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "CLAUDE.md").write_text("## Release dance\npublish this repository\n")
+    monkeypatch.setattr(_session, "caller_folder", lambda: str(repo))
+    async with caller(build_server(["doctrine", "disclosure"]), home) as client:
+        result = await client.get_prompt(name)
+        links = {line for line in prompt_text(result).splitlines() if line.startswith(("skill://", "template://"))}
+        assert links == expected
+        for uri in links:
+            resource = await client.read_resource(uri)
+            assert resource and all(isinstance(part, TextResourceContents) and part.text for part in resource)
 
 
 @pytest.mark.parametrize("name", ["release_dance", "audit_ci", "handoff", "init_swarm", "take_master"])
