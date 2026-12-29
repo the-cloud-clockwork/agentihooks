@@ -124,13 +124,17 @@ async def test_front_door_uses_merged_names_and_roles_without_reloading(
         body = await client.read_resource("skill://_front_door")
     assert resource.mime_type == "application/json"
     assert "skill" in tags(resource)
-    assert json.loads(cast("mt.TextResourceContents", body[0]).text) == json.loads(expected.text) == {
-        "skills": [
-            {"name": "dev-cycle", "roles": ["engineer", "qa", "planner"]},
-            {"name": "handoff", "roles": []},
-            {"name": "worktree", "roles": []},
-        ]
-    }
+    assert (
+        json.loads(cast("mt.TextResourceContents", body[0]).text)
+        == json.loads(expected.text)
+        == {
+            "skills": [
+                {"name": "dev-cycle", "roles": ["engineer", "qa", "planner"]},
+                {"name": "handoff", "roles": []},
+                {"name": "worktree", "roles": []},
+            ]
+        }
+    )
 
 
 @pytest.mark.feature("mcp-skills-contract")
