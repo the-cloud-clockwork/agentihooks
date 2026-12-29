@@ -74,6 +74,7 @@ def test_the_daemon_does_not_outlive_the_probe_without_pidfd_support(tmp_path: P
 
     source = (
         "import os, signal; del os.pidfd_open; del signal.pidfd_send_signal; "
+        "from scripts import mcp_daemon; mcp_daemon.PORT_WAIT_SECONDS = 0.01; "
         "import sys; from pathlib import Path; "
         "from scripts.feature_checks.http_daemon_lifecycle import probe; "
         "sys.exit(0 if probe(Path(sys.argv[1])) else 1)"
@@ -86,15 +87,15 @@ def test_the_daemon_does_not_outlive_the_probe_without_pidfd_support(tmp_path: P
         text=True,
         timeout=30,
     )
-    record = json.loads((tmp_path / "mcp-daemon.pid").read_text())
+    pid = json.loads((tmp_path / "mcp-daemon.pid").read_text())["pid"]
     for _ in range(50):
         try:
-            os.kill(record["pid"], 0)
+            os.kill(pid, 0)
         except ProcessLookupError:
             break
         time.sleep(0.1)
     with pytest.raises(ProcessLookupError):
-        os.kill(record["pid"], 0)
+        os.kill(pid, 0)
 
 
 @pytest.mark.feature("disclosure-session-checks")
