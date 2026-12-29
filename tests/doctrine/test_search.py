@@ -6,7 +6,7 @@ import yaml
 
 from hooks.doctrine.layers import Layer
 from hooks.doctrine.loader import load
-from hooks.doctrine.schema import Doctrine, KernelEntry, parse
+from hooks.doctrine.schema import Doctrine, KernelEntry, Section, parse
 
 
 def _search(doctrine: Doctrine, query: str, roles: Collection[str], limit: int) -> list[tuple[str, str]]:
