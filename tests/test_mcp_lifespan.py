@@ -49,7 +49,7 @@ class Heard:
                 self.ready.set()
 
 
-@pytest.mark.parametrize("mode", ["legacy", "modern"])
+@pytest.mark.parametrize("mode", ["legacy", "2026-07-28"])
 @pytest.mark.feature("mcp-layer-lifespan")
 async def test_legacy_clients_receive_each_changed_list_on_their_next_request_once(tmp_path: Path, mode: str) -> None:
     from scripts.mcp_serving.watch import refresh
@@ -59,9 +59,23 @@ async def test_legacy_clients_receive_each_changed_list_on_their_next_request_on
     instance = server()
     heard, second_heard, unrelated = Heard(), Heard(), Heard()
     async with (
-        caller(instance, first, mode=mode, message_handler=heard) as client,
-        caller(instance, first, mode=mode, message_handler=second_heard) as second,
-        caller(instance, other, mode=mode, message_handler=unrelated) as untouched,
+        caller(
+            instance, first, sent={_session.header("AGENTIHOOKS_AGENT_NAME"): "first"}, mode=mode, message_handler=heard
+        ) as client,
+        caller(
+            instance,
+            first,
+            sent={_session.header("AGENTIHOOKS_AGENT_NAME"): "second"},
+            mode=mode,
+            message_handler=second_heard,
+        ) as second,
+        caller(
+            instance,
+            other,
+            sent={_session.header("AGENTIHOOKS_AGENT_NAME"): "other"},
+            mode=mode,
+            message_handler=unrelated,
+        ) as untouched,
     ):
         await client.list_resources()
         await second.list_resources()
@@ -81,7 +95,7 @@ async def test_legacy_clients_receive_each_changed_list_on_their_next_request_on
 
 
 @pytest.mark.feature("mcp-layer-lifespan")
-@pytest.mark.parametrize("mode", ["legacy", "modern"])
+@pytest.mark.parametrize("mode", ["legacy", "2026-07-28"])
 async def test_reload_marks_lists_dirty_even_without_a_rendered_file_change(tmp_path: Path, mode: str) -> None:
     from hooks.mcp._current import serve_state
 
@@ -89,7 +103,9 @@ async def test_reload_marks_lists_dirty_even_without_a_rendered_file_change(tmp_
     instance = server()
     serve_state(instance, "http")
     heard = Heard()
-    async with caller(instance, home, mode=mode, message_handler=heard) as client:
+    async with caller(
+        instance, home, sent={_session.header("AGENTIHOOKS_AGENT_NAME"): "caller"}, mode=mode, message_handler=heard
+    ) as client:
         await client.list_resources()
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=instance.http_app()), base_url="http://test"
@@ -149,7 +165,7 @@ async def test_source_watcher_is_shared_by_clients_and_stops_with_the_daemon(tmp
     assert state.watcher is None
 
 
-@pytest.mark.parametrize("mode", ["legacy", "modern"])
+@pytest.mark.parametrize("mode", ["legacy", "2026-07-28"])
 @pytest.mark.feature("mcp-layer-lifespan")
 async def test_sidecar_edit_exposes_a_new_uri_and_notifies_on_the_next_request(
     mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -186,7 +202,9 @@ async def test_sidecar_edit_exposes_a_new_uri_and_notifies_on_the_next_request(
             invalidated.set()
 
     instance.add_provider(Dynamic())
-    async with caller(instance, home, mode=mode, message_handler=heard) as client:
+    async with caller(
+        instance, home, sent={_session.header("AGENTIHOOKS_AGENT_NAME"): "caller"}, mode=mode, message_handler=heard
+    ) as client:
         before = {str(resource.uri) for resource in await client.list_resources()}
         assert "doctrine://rule/new" not in before
         await asyncio.wait_for(watching.wait(), 10)
