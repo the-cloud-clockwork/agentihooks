@@ -413,6 +413,9 @@ def lent(store: Any, environ: Mapping[str, str], now: float) -> Generator[dict[s
         if taken & {"", one.account}:
             whys.append(HELD.format(login=one.account))
             continue
+        if login.drained(one.account, now):
+            whys.append(f"{one.account} has no week left for a master")
+            continue
         if one.last:
             whys.append(LAST.format(login=one.account))
             continue
