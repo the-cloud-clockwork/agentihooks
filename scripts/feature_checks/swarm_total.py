@@ -1,7 +1,7 @@
 """Live check that the installed capacity decision keeps the lane limits of a manual swarm inside its max agents."""
 
 from dataclasses import replace
-from typing import Any
+from typing import Any, cast
 
 LANE_CAPS = {"eng": 31, "ci": 30, "plan": 2, "review": 0}
 
@@ -18,7 +18,7 @@ def holds() -> bool:
 
     def decided(total: int, agents: list[AgentRecord]) -> dict[str, Any]:
         inputs = capacity.ScaleInputs(accounts, agents, demand, lambda: None, {}, now_ms=1)
-        held, _ = capacity.autoscaled(replace(swarm, max_agents=total), inputs)
+        held, _ = cast(Any, capacity).autoscaled(replace(swarm, max_agents=total), inputs)
         return capacity.numeric_decision(capacity.numeric_inputs(held, accounts, agents, demand, None, None, {}))
 
     limits = decided(4, [])["configured"]
