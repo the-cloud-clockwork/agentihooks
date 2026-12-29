@@ -179,6 +179,34 @@ def test_reader_positions_fresh_check_rejects_lost_copy_or_resume(monkeypatch: p
     assert not check()
 
 
+@pytest.mark.feature("handled-reader-positions")
+def test_a_concurrent_earlier_writer_cannot_leave_the_lasting_position_behind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.events import memory
+    from scripts.events.config import BusConfig
+
+    with closing(memory.open_bus(BusConfig())) as bus:
+        old, lasting = bus.state("hub-versions"), bus.state("hub-leases")
+        key = position_key("ending")
+        old.create(key, b"5")
+        create = lasting.create
+
+        def raced(name: str, value: bytes) -> int:
+            revision = create(name, value)
+            entry = old.get(name)
+            assert entry is not None
+            old.update(name, b"7", entry.revision)
+            return revision
+
+        monkeypatch.setattr(lasting, "create", raced)
+        readers: Any = nats_readers.Readers(asyncio.run, cast(Any, None), old, lambda swarms: {}, (DURABLE,), lasting)
+        readers._save_position(key)
+        for store in (old, lasting):
+            saved = store.get(key)
+            assert saved is not None and saved.value == b"7"
+
+
 @pytest.mark.parametrize("terminal", ["stopped", "drained"])
 @pytest.mark.feature("hub-readers-running-swarms")
 def test_a_hub_start_opens_running_readers_only_and_reopen_restores_them(signer: Any, terminal: str) -> None:
