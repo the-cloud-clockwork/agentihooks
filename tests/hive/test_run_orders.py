@@ -78,21 +78,30 @@ def test_a_send_after_the_run_order_finished_returns_the_first_receipt(
 def test_a_send_beaten_by_another_sender_returns_the_winning_receipt(
     setup: "tuple[Any, ModuleType, RunOrder]", monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from scripts.events.bus import StateConflict
     from tests.store_double import StoreDouble
 
     redis, run_orders, order = setup
     store, rival = run_orders.RunOrders(redis), run_orders.RunOrders(StoreDouble(redis.server))
-    encode = run_orders.RunOrder.encode
+    records = redis.server.records()
+    commit = records.commit
+    rivals = [replace(order, owner="rival@fixture")]
     won: list[str | None] = []
+    lost: list[StateConflict] = []
 
-    def beaten(sent: "RunOrder") -> str:
-        if sent == order and not won:
-            won.append(rival.send("host", replace(order, owner="rival@fixture")))
-        return encode(sent)
+    def beaten(step: Any) -> None:
+        if rivals:
+            won.append(rival.send("host", rivals.pop()))
+        try:
+            commit(step)
+        except StateConflict as conflict:
+            lost.append(conflict)
+            raise
 
-    monkeypatch.setattr(run_orders.RunOrder, "encode", beaten)
+    monkeypatch.setattr(records, "commit", beaten)
     receipt = store.send("host", order)
     [(item, fields)] = redis.xrange(store.stream("host"))
+    assert len(lost) == 1
     assert won == [item]
     assert receipt == item
     assert run_orders.RunOrder.decode(fields["order"]).owner == "rival@fixture"
