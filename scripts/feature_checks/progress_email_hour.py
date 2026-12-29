@@ -17,7 +17,20 @@ def kept() -> bool:
     sent: list[int] = []
     for check in range(FIRST, FIRST + 4 * CADENCE, 1800):
         if progress_email.lock(record, "probe", check + 5):
-            progress_email.sent(record, {"left": 1, "commits": []}, check + 100)
+            progress_email.review_save(
+                record,
+                {
+                    "digest": "probe",
+                    "author": "probe",
+                    "reviewer": "reader",
+                    "verdict": "ok",
+                    "facts": [{"fact": "one left", "verdict": "right", "looked_at": "isolated probe"}],
+                    "doc_at": check,
+                    "left_at": check,
+                },
+                check + 10,
+            )
+            progress_email.sent(record, {"left": 1, "commits": [], "digest": "probe"}, check + 100)
             sent.append(check)
     missed = FIRST + 4 * CADENCE
     on_time = seat_crons.missed_check(record, missed + seat_crons.OVERDUE_S) == missed

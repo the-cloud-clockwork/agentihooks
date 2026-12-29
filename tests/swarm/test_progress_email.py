@@ -68,6 +68,26 @@ def email(redis: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFix
     def run(*argv: str, given: Any = None) -> tuple[int, str]:
         command = cli_delegates.delegated_cli(["progress-email"])
         assert command is not None
+        if argv[0] == "sent":
+            now = progress_email.time.time()
+            author = progress_email.os.environ.get("AGENTIHOOKS_AGENT_NAME") or progress_email.socket.gethostname()
+            with monkeypatch.context() as reader:
+                reader.setenv("AGENTIHOOKS_AGENT_NAME", "mail-reviewer")
+                assert (
+                    run(
+                        "review-save",
+                        given={
+                            "digest": "d1",
+                            "author": author,
+                            "verdict": "ok",
+                            "facts": [{"fact": "test report", "verdict": "right", "looked_at": "fixture"}],
+                            "doc_at": now,
+                            "left_at": now,
+                        },
+                    )[0]
+                    == 0
+                )
+            given = {**(given or {}), "digest": "d1"}
         monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(given)))
         capsys.readouterr()
         code = command([*argv, "repo"])
@@ -534,12 +554,14 @@ def test_a_review_saved_on_one_computer_is_the_one_another_reads(
 ) -> None:
     now = at("25T08:28")
     monkeypatch.setattr(progress_email, "time", SimpleNamespace(time=lambda: now))
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "reader")
     move("workstation")
     assert email("review") == (0, "null")
     facts = [{"fact": "3 tasks left", "verdict": "right", "looked_at": "the priorities doc"}]
-    assert email("review-save", given={"digest": "d1", "facts": facts, "verdict": "ok"}) == (0, "saved")
+    given = {"digest": "d1", "facts": facts, "verdict": "ok", "author": "writer", "doc_at": now, "left_at": now}
+    assert email("review-save", given=given) == (0, "saved")
     move("hive")
-    assert json.loads(email("review")[1]) == {"digest": "d1", "facts": facts, "verdict": "ok", "at": now}
+    assert json.loads(email("review")[1]) == {**given, "reviewer": "reader", "at": now}
 
 
 @pytest.mark.feature("progress-email-review-gate")
@@ -565,6 +587,8 @@ def test_sent_refuses_an_unreviewed_or_unproven_mail(defect: str) -> None:
         "digest": "d1",
         "author": "writer",
         "reviewer": "reader",
+        "doc_at": 1000.0,
+        "left_at": 1000.0,
         "verdict": "ok",
         "facts": [{"fact": "3 tasks left", "verdict": "right", "looked_at": "live doc"}],
     }

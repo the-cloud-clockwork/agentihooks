@@ -44,13 +44,14 @@ class Sender(TypedDict):
 
 
 class Review(TypedDict):
-    """The read-only agent's fact check of one rendered mail: its digest, the facts it judged and the verdict review.py
-    computed from them, with the server time it was saved."""
-
     digest: str
     facts: list[Any]
     verdict: str
     at: float
+    author: str
+    reviewer: str
+    doc_at: float | None
+    left_at: float | None
 
 
 class Record(TypedDict):
@@ -180,9 +181,18 @@ def settings(record: Record, given: dict[str, Any], now: float) -> None:
     record["set_at"] = now
 
 
-def review_save(record: Record, given: dict[str, Any], now: float) -> None:
-    """Keep the read-only agent's fact check of the mail last rendered, keyed by its exact digest."""
-    record["review"] = Review(digest=given["digest"], facts=given["facts"], verdict=given["verdict"], at=now)
+def review_save(record: Record, given: dict[str, Any], now: float, reviewer: str = "") -> None:
+    owner = record["lock"]["by"] if record["lock"] else given.get("author", "")
+    record["review"] = Review(
+        digest=given["digest"],
+        facts=given["facts"],
+        verdict=given["verdict"],
+        at=now,
+        author=owner,
+        reviewer=reviewer or given.get("reviewer", ""),
+        doc_at=given.get("doc_at"),
+        left_at=given.get("left_at"),
+    )
 
 
 def _valid_review(given: Any) -> bool:
@@ -192,10 +202,38 @@ def _valid_review(given: Any) -> bool:
     return all(key in review for key in ("digest", "facts", "verdict")) and isinstance(review["facts"], list)
 
 
+def review_errors(review: Review | None, digest: str, now: float) -> list[str]:
+    if review is None:
+        return ["no independent fact review"]
+    errors: list[str] = []
+    if not digest or review["digest"] != digest:
+        errors.append("the review is of different text")
+    if not 0 <= now - review["at"] <= 900:
+        errors.append("the review is missing a fresh time")
+    if not review["author"] or not review["reviewer"] or review["author"] == review["reviewer"]:
+        errors.append("the writer cannot review the mail")
+    if review["verdict"] != "ok" or not review["facts"]:
+        errors.append("not every fact is proven right")
+    for value in review["facts"]:
+        if not isinstance(value, dict):
+            errors.append("a fact is malformed")
+            continue
+        fact = cast(dict[str, Any], value)
+        if fact.get("verdict") != "right" or not fact.get("fact") or not fact.get("looked_at"):
+            errors.append("a fact is wrong or lacks live evidence")
+    for stamp, limit in ((review["doc_at"], 1800), (review["left_at"], 21600)):
+        if not isinstance(stamp, (int, float)) or not 0 <= now - stamp <= limit:
+            errors.append("the document or remaining work is stale or unproven")
+    return errors
+
+
 def sent(record: Record, report: dict[str, Any], now: float, by: tuple[str, str] | None = None) -> None:
     """Record a sent email: its time, the seat and agent that sent it, the tasks left it gave and the commits it named,
     and end the send lock."""
+    if errors := review_errors(record["review"], report.get("digest", ""), now):
+        raise ValueError("; ".join(errors))
     history = record["history"]
+    history["review"] = record["review"]
     commits: set[str] = {*(history.get("reported_commits") or []), *report["commits"]}
     history["last_sent"] = datetime.fromtimestamp(now, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     history["sender"] = None if by is None else Sender(seat=by[0], agent=by[1], at=history["last_sent"])
@@ -288,7 +326,10 @@ def _act(
             settings(record, given, now)
             return 0, "saved"
         case "sent":
-            sent(record, given, now, _sender(store, by))
+            try:
+                sent(record, given, now, _sender(store, by))
+            except ValueError:
+                return 1, "refused"
             return 0, "recorded"
         case "logins":
             return 0, login_notices.line(store, sent_at(record), now)
@@ -297,7 +338,7 @@ def _act(
         case "review-save":
             if not _valid_review(given):
                 return 1, "refused"
-            review_save(record, given, now)
+            review_save(record, given, now, by)
             return 0, "saved"
         case _:
             hidden = () if address else ("recipient",)
