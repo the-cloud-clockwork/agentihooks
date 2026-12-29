@@ -76,6 +76,7 @@ def snapshot(bus: NatsBus) -> dict[str, Any]:
     }
 
 
+@pytest.mark.feature("seat-consumer-read")
 def test_existing_consumer_and_raw_timer_reads_preserve_state(
     server: tuple[NatsBus, StoreClient, dict[str, str]],
 ) -> None:
@@ -93,6 +94,7 @@ def test_existing_consumer_and_raw_timer_reads_preserve_state(
     assert snapshot(bus) == before
 
 
+@pytest.mark.feature("seat-consumer-read")
 def test_status_reads_leave_real_consumers_and_records_unchanged(
     server: tuple[NatsBus, StoreClient, dict[str, str]],
     monkeypatch: pytest.MonkeyPatch,
@@ -136,6 +138,7 @@ def test_status_reads_leave_real_consumers_and_records_unchanged(
     assert snapshot(bus) == before
 
 
+@pytest.mark.feature("seat-consumer-read")
 def test_successor_changes_only_the_bound_session_in_status(
     server: tuple[NatsBus, StoreClient, dict[str, str]],
 ) -> None:
@@ -154,6 +157,7 @@ def test_successor_changes_only_the_bound_session_in_status(
     assert snapshot(bus) == before
 
 
+@pytest.mark.feature("seat-consumer-read")
 def test_missing_consumer_is_reported_without_provisioning(
     server: tuple[NatsBus, StoreClient, dict[str, str]],
 ) -> None:
