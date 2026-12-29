@@ -10,6 +10,7 @@
     "tests/hive/test_priority_wait_cleanup.py::test_releasing_one_resource_preserves_the_intents_other_waits",
     "tests/hive/test_priority_wait_cleanup.py::test_native_completion_clears_all_resources_only_after_success",
     "tests/hive/test_priority_wait_cleanup.py::test_verified_hive_seating_clears_the_intents_account_wait_too",
+    "tests/hive/test_priority_wait_cleanup.py::test_successful_seating_still_clears_waits_written_before_the_owner_index",
     "tests/hive/test_priority_wait_cleanup.py::test_stopping_an_expert_lineage_releases_all_its_waiting_resources",
     "tests/hive/test_priority_wait_cleanup.py::test_a_refused_lineage_end_preserves_the_waiting_intent",
     "tests/hive/test_priority_wait_cleanup.py::test_cleanup_retries_when_the_same_intent_starts_waiting_for_another_resource"

@@ -1212,7 +1212,9 @@ class HiveLaunch:
             return Outcome("spawn", Status.REFUSED, HIVE, detail=LATE)
         from scripts import seat_priority
 
-        seat_priority.forget_owner(self.store.redis, f"{self.slug}/{order.task}")
+        seat_priority.forget_owner(
+            self.store.redis, f"{self.slug}/{order.task}", known=(f"hive:{order.hive}", f"slots:{order.hive}")
+        )
         ledger_workspace.launched_on(self.store, self.slug, order.task, order.hive)
         placed = Placed(
             agent.pane_id,
