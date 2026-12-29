@@ -1,0 +1,219 @@
+"""A home rendered with disclosure on starts with the compiled kernel and role and keeps path rules as rule files."""
+
+import json
+import shutil
+import tomllib
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.test_profile_render import _commit, _write
+from tests.test_profile_render import world as world
+
+PATH_RULE = '---\ndescription: Rules for Python files\npaths:\n  - "**/*.py"\n---\n\nPYTHON RULE MARKER\n'
+FLEET_DOCTRINE = """version: 1
+kernel:
+  floor: {text: KERNEL MARKER}
+sections:
+  fleet.2: {title: Fleet law, level: role, roles: [rb-role], digest: LAW DIGEST MARKER}
+  fleet.3: {title: Cluster, level: trigger, digest: CLUSTER DIGEST MARKER, triggers: {tools: [bash.kubectl]}}
+"""
+TRIGGERS = ".agentihooks-triggers.json"
+DOCTRINE_ROW = "doctrine://"
+
+
+@pytest.fixture
+def fleet_world(world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    for name in ("CI_MANIFESTO_PATH", "MANIFESTOS_DIR", "CI_MANIFESTO_SKIP"):
+        monkeypatch.delenv(name, raising=False)
+    package = tmp_path / "package-features"
+    _write(package / "rules" / "pkg-rule.md", "---\ndescription: A package rule\n---\n\nPACKAGE RULE MARKER\n")
+    _write(package / "skills" / "pkg-skill" / "SKILL.md", "---\nname: pkg-skill\ndescription: A package skill\n---\n")
+    monkeypatch.setattr(world["install"], "PACKAGE_FEATURES_DIR", package)
+    bundle = world["bundle"]
+    _write(bundle / ".claude" / "rules" / "python-files.md", PATH_RULE)
+    law = "LAW BODY MARKER\n" + "law text\n" * 2_500
+    _write(
+        bundle / "manifestos" / "FLEET-MANIFESTO.md",
+        f"# Fleet Manifesto\n\n## 2. Law\n\n{law}\n## 3. Cluster\n\nBODY\n",
+    )
+    _write(bundle / "doctrine.yaml", FLEET_DOCTRINE)
+    _commit(bundle, "fleet doctrine")
+    return world
+
+
+def _switch(monkeypatch: pytest.MonkeyPatch, on: bool) -> None:
+    from hooks import config
+
+    monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", on, raising=False)
+
+
+def _rendered(target: str = "claude", name: str = "rb-role") -> Path:
+    from scripts.profiles import render
+
+    out = render.render(target, name)
+    assert out is not None
+    return out
+
+
+def _source_names(target: str = "claude") -> set[str]:
+    from scripts.profiles import render, sources
+
+    root = render.profile_dir("rb-role")
+    assert root is not None
+    return {row["source"] for row in json.loads(sources.path(root.name, target, root.parent).read_text())}
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
+@pytest.mark.parametrize("on", [False, True])
+def test_the_start_text_is_compiled_only_with_the_switch_on(
+    fleet_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, on: bool
+) -> None:
+    from scripts.profiles import doctrine, render
+
+    _switch(monkeypatch, on)
+    out = _rendered()
+    persona = (out / "CLAUDE.md").read_text()
+
+    assert (len(persona) <= 16_000) is on
+    assert ("<!-- manifesto:" not in persona) is on
+    assert ("LAW BODY MARKER" not in persona) is on
+    assert ("PYTHON RULE MARKER" not in persona) is on
+    assert ("KERNEL MARKER" in persona and "LAW DIGEST MARKER" in persona) is on
+    assert (out / "rules").exists() is on
+    assert (out / TRIGGERS).is_file() is on
+    assert persona.startswith(render.HEADER) and persona.endswith(f"\n\n{render.FOOTER}\n")
+    assert "You are **rb-role**" in persona
+    assert "BASE PERSONA MARKER" in persona and "ROLE PERSONA MARKER" in persona
+    assert "<!-- profile: rb-base -->" in persona and "<!-- profile: rb-role -->" in persona
+    assert render.binding.inspect(out, "rb-role", "claude")["canary"]
+    if on:
+        rules = {path.name: path.read_text() for path in (out / "rules").iterdir()}
+        assert set(rules) == {"python-files.md"}
+        assert doctrine.rule_paths(rules["python-files.md"]) == ["**/*.py"]
+        assert "PYTHON RULE MARKER" in rules["python-files.md"]
+        rows = json.loads((out / TRIGGERS).read_text())
+        assert rows["fleet.3"]["tools"] == ["bash.kubectl"]
+        assert rows["fleet.3"]["digest"] == "CLUSTER DIGEST MARKER"
+        assert rows["python-files"]["paths"] == ["**/*.py"]
+        assert "PACKAGE RULE MARKER" in doctrine.read(out, "rule/pkg-rule")
+        assert "PYTHON RULE MARKER" in doctrine.read(out, "rule/python-files")
+        assert "LAW BODY MARKER" in doctrine.read(out, "fleet#2")
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
+@pytest.mark.parametrize("on", [False, True])
+def test_the_source_rows_name_each_doctrine_id_with_the_switch_on(
+    fleet_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, on: bool
+) -> None:
+    _switch(monkeypatch, on)
+    _rendered()
+    named = {name for name in _source_names() if name.startswith(DOCTRINE_ROW)}
+    expected = {f"{DOCTRINE_ROW}{name}" for name in ("floor", "fleet.2", "fleet.3", "python-files")}
+    assert named == (expected if on else set())
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
+@pytest.mark.parametrize("target", ["claude", "codex"])
+@pytest.mark.parametrize("damage", ["changed rule", "extra rule", "no rules", "no triggers"])
+def test_a_compiled_home_stays_fresh_until_its_files_change(
+    fleet_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, target: str, damage: str
+) -> None:
+    from scripts.profiles import render
+
+    _switch(monkeypatch, True)
+    claude = _rendered(target).parent / "claude"
+    assert render.render(target, "rb-role") is None
+    if damage == "changed rule":
+        (claude / "rules" / "python-files.md").write_text("CHANGED\n")
+    elif damage == "extra rule":
+        (claude / "rules" / "extra.md").write_text("EXTRA\n")
+    elif damage == "no rules":
+        shutil.rmtree(claude / "rules")
+    else:
+        (claude / TRIGGERS).unlink()
+    repaired = _rendered(target).parent / "claude"
+    assert [path.name for path in (repaired / "rules").iterdir()] == ["python-files.md"]
+    assert (repaired / TRIGGERS).is_file()
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
+def test_a_turned_switch_renders_the_home_again(fleet_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.profiles import render
+
+    _switch(monkeypatch, False)
+    before = (_rendered() / render.STAMP).read_text()
+    _switch(monkeypatch, True)
+    assert (_rendered() / "rules").is_dir()
+    _switch(monkeypatch, False)
+    back = _rendered()
+    assert not (back / "rules").exists() and not (back / TRIGGERS).exists()
+    assert (back / render.STAMP).read_text() == before
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
+@pytest.mark.parametrize("on", [False, True])
+def test_the_profile_value_beats_the_environment(
+    fleet_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, on: bool
+) -> None:
+    _switch(monkeypatch, not on)
+    manifest = fleet_world["role"] / "profile.yml"
+    manifest.write_text(manifest.read_text() + f"disclosure: {'on' if on else 'off'}\n")
+    out = _rendered()
+    assert (out / "rules").exists() is on and (out / TRIGGERS).exists() is on
+    assert ("KERNEL MARKER" in (out / "CLAUDE.md").read_text()) is on
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
+@pytest.mark.parametrize("on", [False, True])
+def test_codex_leaves_the_repository_limit_alone_with_the_switch_on(
+    fleet_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, on: bool
+) -> None:
+    doctrine = fleet_world["bundle"] / "doctrine.yaml"
+    doctrine.write_text(doctrine.read_text().replace("KERNEL MARKER", "KERNEL MARKER " + "界" * 9_000))
+    _write(fleet_world["role"] / "CLAUDE.md", "ROLE PERSONA MARKER " + "界" * 3_000)
+    _switch(monkeypatch, on)
+    out = _rendered("codex")
+    assert not on or (out / "AGENTS.md").stat().st_size > 32_768
+    assert ("project_doc_max_bytes" not in tomllib.loads((out / "config.toml").read_text())) is on
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
+def test_a_front_door_named_by_a_profile_holds_with_the_switch_on(
+    fleet_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.profiles import render
+
+    manifest = fleet_world["bundle"] / "profiles" / "rb-base" / "profile.yml"
+    manifest.write_text(manifest.read_text() + "disclosure:\n  skills: [role-skill]\n")
+    _switch(monkeypatch, True)
+    out = _rendered()
+    assert [path.parent.name for path in (out / "skills").glob("*/SKILL.md")] == ["role-skill"]
+    assert render.binding.inspect(out, "rb-role", "claude")["skills"] == ["role-skill"]
+    assert "<!-- doctrine: " not in (out / "CLAUDE.md").read_text()
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
+def test_a_start_text_above_its_limit_is_refused(fleet_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.profiles import render
+
+    _switch(monkeypatch, True)
+    assert render.START_CEILING == 16_000
+    monkeypatch.setattr(render, "START_CEILING", 500)
+    with pytest.raises(ValueError, match=r"rb-role.*500"):
+        render.render_claude("rb-role")
+    assert render.profile_dir("rb-role") is None
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
+def test_a_preview_writes_no_rule_or_trigger_file(
+    fleet_world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.profiles import render
+
+    _switch(monkeypatch, True)
+    out = _rendered()
+    scratch = tmp_path / "preview"
+    assert render.persona("rb-role", scratch) == (out / "CLAUDE.md").read_text()
+    assert [path.name for path in scratch.rglob("*") if path.is_file()] == ["claude.sources.json"]
