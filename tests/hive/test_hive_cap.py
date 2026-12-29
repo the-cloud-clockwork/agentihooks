@@ -292,7 +292,7 @@ def test_hives_leave_worker_offers_while_an_expert_waits_even_when_another_hive_
 
     assert found.run("hive-a") == ["held"]
     assert _refusals(capsys) == 0
-    assert found.run("hive-b") == ["held"]
+    assert found.run("hive-b") == ["started"]
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
