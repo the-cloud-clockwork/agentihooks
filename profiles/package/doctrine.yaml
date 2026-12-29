@@ -167,23 +167,23 @@ rules:
     level: always
     digest: Use the agentihooks-toolbelt skill for command selection, the inbox for session work and a concrete
       outcome to close each item. Only a master changes conditions.
-  rule.toolbelt.proven-cause-before-a-fix:
+  rule.toolbelt.cause:
     path: rules/agentihooks-toolbelt.md
     heading: Proven cause before a fix
     level: request
-  rule.toolbelt.durable-knowledge:
+  rule.toolbelt.knowledge:
     path: rules/agentihooks-toolbelt.md
     heading: Durable knowledge
     level: request
-  rule.toolbelt.quota-and-launch:
+  rule.toolbelt.quota:
     path: rules/agentihooks-toolbelt.md
     heading: Quota and launch
     level: request
-  rule.toolbelt.session-and-configuration:
+  rule.toolbelt.session:
     path: rules/agentihooks-toolbelt.md
     heading: Session and configuration
     level: request
-  rule.toolbelt.swarm-small-ledger-or-nothing:
+  rule.toolbelt.swarm:
     path: rules/agentihooks-toolbelt.md
     heading: Swarm, small ledger or nothing
     level: request
