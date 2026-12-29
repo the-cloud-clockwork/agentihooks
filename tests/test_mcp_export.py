@@ -67,10 +67,12 @@ def test_the_entry_follows_the_server_settings_and_names_no_caller(
 
 
 @pytest.mark.feature("mcp-registration-export")
-def test_registered_export_check_proves_http_only() -> None:
+def test_registered_export_check_proves_http_only(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks import registration_export
 
     assert registration_export.http_only()
+    monkeypatch.setattr(registration_export, "http_only", lambda: False)
+    assert registration_export.served() is False
 
 
 @pytest.mark.feature("mcp-registration-export")
