@@ -117,6 +117,47 @@ def _placed(store: RedisStore, ask: Ask, name: str) -> bool:
     return ask.hive in auth.masters(store.redis) if placed is None else placed == ask.hive
 
 
+def _lookup_claim(row: Row | None, field: str, stamp: dict[str, str], generation: int | None) -> Row | None:
+    if row is None or field in row or (field == "live_lookup" and row["state"] != GRANTED):
+        return row
+    return {**row, "generation": generation, field: stamp}
+
+
+def _lookup(bao: openbao_kv.OpenBao, accessor: str, report: Callable[[str], None]) -> None:
+    began = monotonic()
+    completed = threading.Event()
+    lock = threading.Lock()
+
+    def finish(state: str) -> None:
+        with lock:
+            if completed.is_set():
+                return
+            completed.set()
+        timer.cancel()
+        try:
+            report(state)
+        except Exception:
+            pass
+
+    def lookup() -> None:
+        state = "unknown"
+        try:
+            answer = openbao_kv.lookup_accessor(bao, accessor)
+            if monotonic() - began < LOOKUP_TIMEOUT_S and answer in ("valid", "invalid"):
+                state = answer
+        except Exception:
+            pass
+        finish(state)
+
+    timer = threading.Timer(LOOKUP_TIMEOUT_S, finish, args=("unknown",))
+    timer.daemon = True
+    try:
+        timer.start()
+        threading.Thread(target=lookup, daemon=True).start()
+    except Exception:
+        finish("unknown")
+
+
 class MasterGrants:
     def __init__(
         self,
@@ -289,89 +330,60 @@ class MasterGrants:
 
     def _observe(self, name: str, row: Row, phase: str) -> None:
         bao = self._bao
-        if bao is None or not row["accessor"] or (phase == "live" and row["state"] != GRANTED):
-            return
-        field = f"{phase}_lookup"
-        if field in row:
+        if bao is None or not row["accessor"]:
             return
         try:
-            generation = row.get("generation")
-            if generation is None:
-                agent = self._store().execution_registry.find(row["swarm"], row["execution"])
-                generation = agent.generation if agent else None
+            generation = self._generation(row)
             stamp = {
                 "state": "unknown",
                 "at": datetime.fromtimestamp(self._clock() / 1000, UTC).isoformat(),
                 "release": installed_version(),
             }
-
-            def claim(found: Row | None) -> Row | None:
-                if found is None or field in found or (phase == "live" and found["state"] != GRANTED):
-                    return found
-                return {**found, "generation": generation, field: stamp}
-
-            before, after = self._change(name, claim)
-            if after is None or field in (before or {}) or field not in after:
+            field = f"{phase}_lookup"
+            before, after = self._change(name, lambda found: _lookup_claim(found, field, stamp, generation))
+            if before == after:
                 return
+            _lookup(bao, row["accessor"], lambda state: self._observed(name, row, phase, stamp, generation, state))
         except Exception:
             return
-        began = monotonic()
-        completed = threading.Event()
-        lock = threading.Lock()
 
-        def finish(state: str) -> None:
-            with lock:
-                if completed.is_set():
-                    return
-                completed.set()
-            timer.cancel()
-            try:
+    def _generation(self, row: Row) -> int | None:
+        generation = row.get("generation")
+        if generation is None:
+            agent = self._store().execution_registry.find(row["swarm"], row["execution"])
+            return agent.generation if agent else None
+        return generation
 
-                def record(found: Row | None) -> Row | None:
-                    nonlocal state
-                    if phase == "live" and (found is None or found["state"] != GRANTED):
-                        state = "unknown"
-                    if found is None or found.get("generation") != generation:
-                        return found
-                    return {**found, field: {**stamp, "state": state}}
+    def _observed(
+        self, name: str, row: Row, phase: str, stamp: dict[str, str], generation: int | None, state: str
+    ) -> None:
+        field = f"{phase}_lookup"
 
-                self._change(name, record)
-            except Exception:
+        def record(found: Row | None) -> Row | None:
+            nonlocal state
+            if phase == "live" and (found is None or found["state"] != GRANTED):
                 state = "unknown"
-            try:
-                print(
-                    json.dumps(
-                        {
-                            "event": "master_token_lookup",
-                            "execution": row["execution"],
-                            "generation": generation,
-                            **stamp,
-                            "state": state,
-                            "phase": phase,
-                        }
-                    ),
-                    file=sys.stderr,
-                )
-            except Exception:
-                pass
+            if found is None or found.get("generation") != generation:
+                return found
+            return {**found, field: {**stamp, "state": state}}
 
-        def lookup() -> None:
-            state = "unknown"
-            try:
-                answer = openbao_kv.lookup_accessor(bao, row["accessor"])
-                if monotonic() - began < LOOKUP_TIMEOUT_S and answer in ("valid", "invalid"):
-                    state = answer
-            except Exception:
-                pass
-            finish(state)
-
-        timer = threading.Timer(LOOKUP_TIMEOUT_S, finish, args=("unknown",))
-        timer.daemon = True
         try:
-            timer.start()
-            threading.Thread(target=lookup, daemon=True).start()
+            self._change(name, record)
         except Exception:
-            finish("unknown")
+            state = "unknown"
+        print(
+            json.dumps(
+                {
+                    "event": "master_token_lookup",
+                    "execution": row["execution"],
+                    "generation": generation,
+                    **stamp,
+                    "state": state,
+                    "phase": phase,
+                }
+            ),
+            file=sys.stderr,
+        )
 
     def _rows(self) -> dict[str, Row]:
         entry = self._bus.state(BUCKET).get(INDEX)

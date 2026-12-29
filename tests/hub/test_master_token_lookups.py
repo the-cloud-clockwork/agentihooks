@@ -115,34 +115,66 @@ def test_a_raising_lookup_logs_unknown_without_leaking_its_error_or_holding_a_re
 
 
 @pytest.mark.feature("master-google-token-lookups")
+@pytest.mark.parametrize("blocked_phase", ["live", "revoked"])
 def test_a_blocked_live_lookup_never_delays_revoke_and_late_results_do_not_repeat(
-    rig: Rig, journal: Journal, monkeypatch: pytest.MonkeyPatch
+    rig: Rig, journal: Journal, monkeypatch: pytest.MonkeyPatch, blocked_phase: str
 ) -> None:
     master = live(rig)
     entered, release, finished = threading.Event(), threading.Event(), threading.Event()
+    swept, exited = threading.Event(), threading.Event()
     calls: list[str] = []
+    failures: list[Exception] = []
 
     def lookup(bao: openbao_kv.OpenBao, accessor: str) -> str:
         calls.append(accessor)
-        if len(calls) == 1:
+        state = "invalid" if accessor in rig.api.revoked else "valid"
+        if len(calls) == (1 if blocked_phase == "live" else 2):
             entered.set()
-            assert release.wait(2)
+            assert release.wait(5)
             finished.set()
-            return "valid"
-        return "invalid"
+        return state
+
+    def sweep() -> None:
+        try:
+            rig.grants.sweep(rig.store)
+        except Exception as exc:
+            failures.append(exc)
+        finally:
+            swept.set()
+
+    def exit_master() -> None:
+        try:
+            rig.grants.exited(rig.exited(master))
+        except Exception as exc:
+            failures.append(exc)
+        finally:
+            exited.set()
 
     monkeypatch.setattr(openbao_kv, "lookup_accessor", lookup, raising=False)
     monkeypatch.setattr(master_grants, "LOOKUP_TIMEOUT_S", 0.05, raising=False)
+    sweeping = threading.Thread(target=sweep, daemon=True)
+    exiting = threading.Thread(target=exit_master, daemon=True)
     try:
-        rig.grants.sweep(rig.store)
+        sweeping.start()
+        assert swept.wait(1)
+        if blocked_phase == "live":
+            assert entered.wait(1)
+        else:
+            journal.observations(1)
+        exiting.start()
+        assert exited.wait(1)
         assert entered.wait(1)
-        rig.grants.exited(rig.exited(master))
         assert not release.is_set()
+        assert not failures
         assert rig.api.revoked == ["accessor-1"]
         lines = journal.observations(2)
-        assert {line["phase"]: line["state"] for line in lines} == {"live": "unknown", "revoked": "invalid"}
+        expected = {"live": "valid", "revoked": "invalid", blocked_phase: "unknown"}
+        assert {line["phase"]: line["state"] for line in lines} == expected
     finally:
         release.set()
+        sweeping.join(1)
+        if exiting.ident is not None:
+            exiting.join(1)
     assert finished.wait(1)
     rig.grants.sweep(rig.store)
     assert len(journal.lines) == 2
