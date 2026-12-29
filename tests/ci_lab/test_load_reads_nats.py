@@ -8,7 +8,7 @@ import random
 import resource
 import time
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import asdict, replace
 from multiprocessing.connection import Connection
 from pathlib import Path
@@ -26,11 +26,18 @@ from tests.ci_lab.test_queue_reads_nats import _cut as cut
 from tests.ci_lab.test_queue_reads_nats import _received as received
 from tests.ci_lab.test_queue_reads_nats import client as client
 from tests.ci_lab.test_queue_reads_nats import url as url
+from tests.events.nats_server import running
 from tests.inbox.records_backend import opened
 
 WAITING = 600
 NOW = 1000
 QUIET = 20
+
+
+@pytest.fixture
+def line_url(tmp_path: Path) -> Iterator[str]:
+    with running(tmp_path / "line-records", on_disk=True) as address:
+        yield address
 
 
 def _lab(client: Any) -> scheduler.Scheduler:
@@ -155,8 +162,9 @@ def test_a_cold_load_reads_slots_without_the_waiting_records_payloads(
 @pytest.mark.feature("lab-load-reads-changes")
 @pytest.mark.parametrize("waiting", [600, 29000])
 def test_the_live_sized_waiting_line_replay_preserves_demand_and_bounds_memory(
-    url: str, request: pytest.FixtureRequest, tmp_path: Path, waiting: int
+    line_url: str, request: pytest.FixtureRequest, tmp_path: Path, waiting: int
 ) -> None:
+    url = line_url
     bucket = f"live-sized-load-{abs(hash(request.node.name))}"
     promotion = round(waiting * 619 / 29000)
     units = [unit(f"u{number:05}") for number in range(waiting)]
