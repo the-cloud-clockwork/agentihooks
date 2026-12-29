@@ -163,7 +163,6 @@ def test_one_reader_asks_once_per_kind_whether_it_is_disabled_and_the_next_one_a
 
 
 @pytest.mark.feature("lab-verdict-bus")
-@pytest.mark.feature("lab-verdict-store-open-failure")
 def test_the_switch_opens_both_buckets_without_creating_them(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     opened: list[tuple[str, bool]] = []
     configs: list[BusConfig] = []
@@ -192,7 +191,7 @@ def test_the_switch_opens_both_buckets_without_creating_them(tmp_path: Path, mon
         opened.clear()
 
 
-@pytest.mark.feature("lab-verdict-store-open-failure")
+@pytest.mark.feature("lab-verdict-bus")
 @pytest.mark.parametrize("failed_bucket", [AGED, KEPT])
 def test_a_failed_bucket_lookup_closes_its_client_and_preserves_the_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failed_bucket: str

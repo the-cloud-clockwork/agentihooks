@@ -11,6 +11,7 @@
     "tests/ci_lab/test_verdict_bus.py::test_the_records_lookup_asks_the_store_only_when_it_is_called",
     "tests/ci_lab/test_verdict_bus.py::test_one_reader_asks_once_per_kind_whether_it_is_disabled_and_the_next_one_asks_again",
     "tests/ci_lab/test_verdict_bus.py::test_the_switch_opens_both_buckets_without_creating_them",
+    "tests/ci_lab/test_verdict_bus.py::test_a_failed_bucket_lookup_closes_its_client_and_preserves_the_error",
     "tests/ci_lab/test_verdict_bus.py::test_a_verdict_is_written_once_in_the_bucket_of_its_kind_and_never_in_redis",
     "tests/ci_lab/test_verdict_bus.py::test_a_new_report_replaces_a_stale_entry_and_a_missing_entry_is_indexed_again",
     "tests/ci_lab/test_verdict_bus.py::test_a_write_that_loses_a_race_reads_the_entry_again",
