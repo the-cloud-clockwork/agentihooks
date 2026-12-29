@@ -48,6 +48,12 @@ including on hosts without a systemd user bus. Automatic supervision uses the
 pidfile fallback when the user bus is unavailable. An open TCP port or live process is not
 readiness. Both systemd and pidfile startup wait for HTTP health. `agentihooks mcp restart` always restarts.
 
+**A living server that has not answered yet is still starting.** That holds until the start limit,
+`START_LIMIT_SECONDS`, 60 seconds after its start. Init waits that long and fails earlier only when the process
+ended or another container holds the port. A session start waits at most four seconds and leaves such a server
+running, so the session may open before its tools answer. A server past the limit that misses a health look gets two
+more seconds to answer; only one that stays silent is replaced.
+
 **A pull under a running server restarts it at the next tool call.** Before each
 tool call the server looks whether a project module it loaded was written since
 it started. If one was, the call does not run: it answers one line that says the

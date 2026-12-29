@@ -1512,7 +1512,7 @@ class TestInitDaemonLifecycle:
 
     def test_failure_to_start_warns_and_names_the_recovery_command(self, capsys: pytest.CaptureFixture[str]) -> None:
         self.daemon.ensure_running = lambda t, p, c, restart=True: SimpleNamespace(
-            running=False, backend="pidfile", pid=None, transport=t, detail="port busy"
+            running=False, backend="pidfile", pid=None, transport=t, detail="port busy", starting=False
         )
         with pytest.raises(SystemExit):
             install._ensure_mcp_daemon("http")
@@ -1640,7 +1640,7 @@ class TestHttpLifecycleRegistration:
         daemon = SimpleNamespace(
             serves_current=lambda *a: False,
             ensure_running=lambda *a, **k: SimpleNamespace(
-                running=False, backend="pidfile", detail="healthz timed out"
+                running=False, backend="pidfile", detail="healthz timed out", starting=False
             ),
         )
         monkeypatch.setattr(install, "_mcp_daemon_module", lambda: daemon)
