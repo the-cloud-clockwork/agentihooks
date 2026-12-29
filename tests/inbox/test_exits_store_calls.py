@@ -24,7 +24,7 @@ def test_attribution_preserves_mail_outcomes_and_request_totals(observe: bool) -
     with store_calls.into(count) if observe else nullcontext():
         assert exits.sweep(inbox, "sw", store, dict) == []
     requests = redis.server.requests - before
-    assert requests > 0
+    assert requests == 91
     assert count.calls == (93 if observe else 0)
     assert [(item.id, item.state) for item in inbox.open_items("eng-1@sw")] == [
         (own.id, "pending"),
@@ -73,3 +73,43 @@ def test_failed_mail_scope_keeps_actual_requests_and_restores_the_parent() -> No
     seconds, calls = parent.parts["exits:probe:controller:eng-1@sw"]
     assert calls == parent.calls > 0
     assert seconds == parent.seconds
+
+
+@pytest.mark.feature("exits-sweep-store-attribution")
+def test_pool_return_is_attributed_and_operator_mail_stays_with_its_master() -> None:
+    from tests.inbox.test_pool import FRONT, _masters
+
+    _, store, inbox = fleet_of()
+    _masters(store, 2)
+    store.redis.hset(inbox.names.key("name", "sw-master-1"), mapping={"type": "master"})
+    work = inbox.send("swarm", FRONT, "pool work")
+    operator = inbox.send("operator", FRONT, "operator work")
+    for item in (work, operator):
+        inbox.deliver(item.id, "sw-master-1")
+        inbox.confirm(item.id, "sw-master-1")
+    count = store_calls.Count()
+    with store_calls.into(count):
+        exits.settle(inbox, "sw-master-1", FRONT, "handed off its seat")
+    assert count.parts[f"exits:_return_pool_mail:controller:{FRONT}"][1] > 0
+    assert inbox.get(work.id).state == "pending"
+    assert (inbox.get(operator.id).address, inbox.get(operator.id).state) == (FRONT, "confirmed")
+
+
+@pytest.mark.feature("exits-sweep-store-attribution")
+def test_world_moves_are_attributed_to_the_source_world_and_seat() -> None:
+    from scripts.inbox.store import InboxStore
+
+    _, store, inbox = fleet_of("m1", "m2")
+    old = seated(store, "eng-1@sw", "m1")
+    source = InboxStore(store.redis, world="m1")
+    item = source.send("sender", "eng-1@sw", "waiting work")
+    previous = leave(store, old)
+    name = seated(store, "eng-1@sw", "m2", previous)
+    count = store_calls.Count()
+    with store_calls.into(count):
+        assert exits.sweep(inbox, "sw", store, dict) == []
+    assert count.parts["exits:_move_world_mail:m1:eng-1@sw"][1] > 0
+    assert count.parts[f"exits:_settle_world:m1:{old}"][1] > 0
+    target = InboxStore(store.redis, world="m2")
+    assert [(found.id, found.state) for found in target.open_mail(name)] == [(item.id, "pending")]
+    assert source.open_items("eng-1@sw") == []

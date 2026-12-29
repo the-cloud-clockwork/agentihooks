@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator
+    from collections.abc import Callable, Generator, Iterable, Iterator
     from types import SimpleNamespace
 
     from scripts.inbox.seats import ExitsPage
@@ -27,7 +27,7 @@ COUNT_OPENING = "Health findings on swarm "
 
 
 @contextmanager
-def _mail_calls(inbox: "InboxStore", address: str, function: str) -> "Iterator[None]":
+def _mail_calls(inbox: "InboxStore", address: str, function: str) -> "Generator[None, None, None]":
     from scripts.inbox import store_calls
 
     around = store_calls.CURRENT.get()

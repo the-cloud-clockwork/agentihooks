@@ -332,7 +332,7 @@ def pass_errors(store: Any, slug: str) -> list[dict[str, Any]]:
 
 
 @contextmanager
-def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
+def step(name: str, report: bool = True) -> Generator[dict[str, Any] | None, None, None]:
     slug = SWARM.get()
     if slug is None:
         yield
