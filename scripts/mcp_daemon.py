@@ -617,14 +617,16 @@ def ensure_running(transport: str, python: str, cwd: str, *, restart: bool = Tru
 
 def _start_age(backend: str) -> float | None:
     """Seconds since the supervised server was started; None when its supervisor does not tell."""
+    age = None
     if backend == "systemd":
         entered = _unit_property("ActiveEnterTimestampMonotonic")
-        return time.monotonic() - int(entered) / 1_000_000 if entered.isdigit() and int(entered) else None
+        age = time.monotonic() - int(entered) / 1_000_000 if entered.isdigit() and int(entered) else None
     try:
         started = datetime.strptime(str(read_pidfile().get("started_at")), "%Y-%m-%dT%H:%M:%S%z")
     except ValueError:
-        return None
-    return (datetime.now(UTC) - started).total_seconds()
+        return age
+    recorded_age = (datetime.now(UTC) - started).total_seconds()
+    return min(age, recorded_age) if age is not None else recorded_age
 
 
 def _await_living(backend: str, transport: str, deadline: float) -> DaemonState | None:
