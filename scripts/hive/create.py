@@ -432,6 +432,8 @@ def _required(tools: Tools, options: Options, url: str) -> None:
 
 
 def _settings(tools: Tools, options: Options) -> str:
+    if tools.state.get("finished"):
+        return f"kept OpenBao {openbao_kv.MOUNT}/{SETTINGS_PATH}"
     return setup.publish(tools.environ, SETTINGS_PATH, options.dry_run)
 
 
@@ -460,6 +462,8 @@ def _swarm_repos(tools: Tools) -> list[str]:
 
 
 def _registered(tools: Tools, options: Options) -> str:
+    if tools.state.get("finished"):
+        return f"kept {tools.state['name']} in the hive registry"
     repos = sorted(set(options.repos or tools.state.get("repos", ()))) or _swarm_repos(tools)
     name, listed = tools.state["name"], ", ".join(repos) or "no repos"
     if options.dry_run:

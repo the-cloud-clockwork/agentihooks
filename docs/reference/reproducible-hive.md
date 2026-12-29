@@ -43,7 +43,7 @@ agentihooks hive create --node <kubernetes node> --max-agents <N>
 
 `--node` is the node the hive runs on, `worker-001` when left out. `--max-agents` is the most agents it runs at once, 28
 when left out. The rendered values give the pod a CPU limit of half a CPU for each agent and a CPU request of 8, or of
-the limit where that is lower; its memory is the template's memory per agent times the number.
+the limit where that is lower. The chart gives it the template's memory per agent times the number.
 
 | Step | What it does | Skipped on a rerun when |
 |---|---|---|
@@ -52,11 +52,11 @@ the limit where that is lower; its memory is the template's memory per agent tim
 | ssh keys | a new ed25519 host key and every `~/.ssh/*.pub` as `ssh_host_key`, `ssh_host_public_key` and `ssh_authorized_keys` in the same record | the record holds a host key |
 | manifests | renders antoncore `k8s/templates/agentihooks-hive.yaml` and opens one pull request into antoncore `dev`; the rendered manifests make the hive's NFS home folder, so the NFS server never restarts | the saved create holds the pull request |
 | merge | lands the pull request by the base branch's merge path, grading only the checks the base requires (see [Merge and required checks](#merge-and-required-checks)), then waits for the merge | the pull request merged |
-| settings | writes the workstation's agent settings into the hive settings record | never; it rewrites the same keys |
+| settings | writes the workstation's agent settings into the hive settings record | the create finished; until then it rewrites the same keys |
 | live | waits for the member's heartbeat | never; a live hive passes at once |
-| registry | records the hive name and its repos in the member's hive registry record, so every list of hives shows it by name; the repos are `--repos` (comma separated `host/owner/name`, kept across a resumed create), else the repos of every swarm the hive joins. Every heartbeat keeps these repos listed beside the checkouts the hive reports | never; it rewrites the same fields |
+| registry | records the hive name and its repos in the member's hive registry record, so every list of hives shows it by name; the repos are `--repos` (comma separated `host/owner/name`, kept across a resumed create), else the repos of every swarm the hive joins. Every heartbeat keeps these repos listed beside the checkouts the hive reports | the create finished; until then it rewrites the same fields |
 | herdr | trusts the host key in `~/.ssh/known_hosts`, then saves `ssh://worker@<LAN address>:<port>` in herdr under the hive's name; the pod keeps the member the invite wrote, so the step mints no second member and delivers no credential | the saved create holds the added member |
-| engineer | waits for a non master agent working on the hive | never |
+| engineer | waits for a non master agent working on the hive | the create finished |
 
 It needs antoncore `k8s/templates/agentihooks-hive.yaml` on `dev` and at least one running swarm with
 `hive-placement=on`, because the engineer comes from that swarm's placement; without one it refuses before naming a

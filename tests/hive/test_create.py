@@ -308,9 +308,13 @@ def test_a_rerun_of_a_finished_create_changes_nothing(world: SimpleNamespace) ->
     done = create.create(world.tools, create.Options(timeout_s=60))
     calls, state = len(world.run.calls), _state(world)
     record, members = dict(world.bao.records[RECORD]), sorted(auth.members(world.tools.redis))
+    registered = registry.show(world.tools.redis, members[0])
     Store.working = False
 
-    assert create.create(world.tools, create.Options(timeout_s=0)) == done
+    assert create.create(world.tools, create.Options(timeout_s=0, repos=("github.com/o/other",))) == done
+
+    assert world.published == [False]
+    assert registry.show(world.tools.redis, members[0]) == registered
 
     assert {argv[0] for argv in world.run.calls[calls:]} == {"gh"}
     assert [argv[1:3] for argv in world.run.calls[calls:]] == [["pr", "view"]]
