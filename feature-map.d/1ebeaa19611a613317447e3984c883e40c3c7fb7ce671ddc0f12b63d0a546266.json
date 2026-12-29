@@ -11,6 +11,9 @@
     "tests/test_seat_priority.py::test_finished_request_releases_its_priority_hold_immediately",
     "tests/test_seat_priority.py::test_named_hive_affinity_has_no_other_offer",
     "tests/test_seat_priority.py::test_two_minute_empty_seat_has_one_item_with_the_current_refusal",
-    "tests/test_seat_priority.py::test_profile_derives_the_same_order_without_a_priority_setting"
+    "tests/test_seat_priority.py::test_profile_derives_the_same_order_without_a_priority_setting",
+    "tests/hive/test_seat_priority_paths.py::test_each_grant_holds_lower_successors_behind_a_waiting_expert",
+    "tests/hive/test_seat_priority_paths.py::test_each_grant_preserves_hard_caps_and_repeated_self_identity",
+    "tests/hive/test_seat_priority_paths.py::test_each_grant_refuses_a_lineage_on_the_wrong_hive"
   ]
 }
