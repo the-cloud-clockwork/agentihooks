@@ -30,6 +30,31 @@ async def connect(url: str, root: Path) -> bool:
     return True
 
 
+def ended(pid: int, seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            reaped, _ = os.waitpid(pid, os.WNOHANG)
+        except ChildProcessError:
+            return True
+        if reaped == pid:
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def cleanup(pid: int | None, handle: int | None) -> None:
+    if handle is None:
+        return
+    try:
+        if pid is not None:
+            with suppress(ProcessLookupError):
+                signal.pidfd_send_signal(handle, signal.SIGKILL)
+            ended(pid, 1)
+    finally:
+        os.close(handle)
+
+
 def probe(root: Path) -> bool:
     from collections.abc import Callable
     from typing import Any, cast
@@ -73,34 +98,12 @@ def probe(root: Path) -> bool:
             return False
         if not mcp_daemon.stop():
             return False
-        deadline = time.monotonic() + 2
-        while time.monotonic() < deadline:
-            try:
-                ended, _ = os.waitpid(pid, os.WNOHANG)
-            except ChildProcessError:
-                return not Path(f"/proc/{pid}").exists()
-            if ended == pid:
-                pid = None
-                return True
-            time.sleep(0.02)
-        return False
+        stopped = ended(pid, 2)
+        if stopped:
+            pid = None
+        return stopped
     finally:
-        if handle is not None:
-            try:
-                if pid is not None:
-                    with suppress(ProcessLookupError):
-                        signal.pidfd_send_signal(handle, signal.SIGKILL)
-                    deadline = time.monotonic() + 1
-                    while time.monotonic() < deadline:
-                        try:
-                            ended, _ = os.waitpid(pid, os.WNOHANG)
-                        except ChildProcessError:
-                            break
-                        if ended == pid:
-                            break
-                        time.sleep(0.02)
-            finally:
-                os.close(handle)
+        cleanup(pid, handle)
 
 
 def read() -> bool:
