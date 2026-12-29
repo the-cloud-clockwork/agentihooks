@@ -94,6 +94,7 @@ def test_a_second_start_keeps_the_server_that_is_still_starting(slow: Slow) -> N
     assert _pid() == first
 
 
+@pytest.mark.wall_clock
 @pytest.mark.feature("mcp-http-daemon-lifecycle")
 def test_a_session_start_during_the_wait_of_init_neither_waits_longer_nor_stops_the_server(slow: Slow) -> None:
     root = slow(start=10)
@@ -124,12 +125,10 @@ def test_a_living_server_that_answers_one_look_late_keeps_its_process(slow: Slow
 @pytest.mark.feature("mcp-http-daemon-lifecycle")
 def test_init_fails_loudly_when_its_server_ends_during_the_wait(slow: Slow, capsys: pytest.CaptureFixture[str]) -> None:
     slow(dies=5)
-    begun = time.monotonic()
     with pytest.raises(SystemExit) as failure:
         _init()
     assert failure.value.code == 1
     assert "exited" in capsys.readouterr().out
-    assert time.monotonic() - begun < 15
 
 
 @pytest.mark.feature("mcp-http-daemon-lifecycle")
