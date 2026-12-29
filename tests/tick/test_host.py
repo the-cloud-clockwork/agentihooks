@@ -116,6 +116,7 @@ def test_the_host_steps_sit_at_their_sites_in_legacy_order() -> None:
         ("outage probes", "wrapper probes"),
         ("hive ledger", "wrapper probes"),
         ("ledger health", "before"),
+        ("ledger stop", "before"),
         ("host pressure", "wrapper health"),
         ("ledger watchdog", "before"),
         ("ledger probe", "before"),
@@ -141,7 +142,8 @@ def test_the_host_steps_sit_at_their_sites_in_legacy_order() -> None:
     needs = {step.name: step.needs for step in host.STEPS if step.group == "before"}
     assert needs == {
         "ledger health": frozenset(),
-        "ledger watchdog": frozenset({"ledger health"}),
+        "ledger stop": frozenset({"ledger health"}),
+        "ledger watchdog": frozenset({"ledger stop"}),
         "ledger probe": frozenset({"ledger watchdog"}),
     }
 
@@ -226,6 +228,7 @@ def _health(monkeypatch: pytest.MonkeyPatch, healthy: bool, metadata: object) ->
 
     def ledger_health(slug: str, now: int, probe: Any) -> bool:
         seen.extend([slug, now, probe()])
+        outage.observe(slug, "ledger", [] if healthy else ["Ledger health probe failed"], now)
         return healthy
 
     monkeypatch.setattr(outage, "ledger_health", ledger_health)

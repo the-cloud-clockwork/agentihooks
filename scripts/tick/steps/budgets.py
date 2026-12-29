@@ -102,7 +102,7 @@ FLOORS: dict[str, Timing] = {
     "launch slots": Timing(LIGHT_S, CRITICAL_S),
     "outage probes": Timing(LIGHT_S, CRITICAL_S),
     "hive ledger": Timing(LIGHT_S, WIDE_S),
-    "ledger health": Timing(LIGHT_S, CRITICAL_S),
+    "ledger health": Timing(LIGHT_S, WIDE_S),
     "host pressure": Timing(LIGHT_S, WIDE_S),
     "ledger watchdog": Timing(LIGHT_S, WIDE_S),
     "ledger probe": Timing(7.0, WIDE_S),
@@ -133,7 +133,7 @@ FLOORS: dict[str, Timing] = {
     "metrics record": Timing(29.0, SLOW_S),
     "bottleneck status": Timing(LIGHT_S, WIDE_S),
     "inbox wake": Timing(LIGHT_S, CRITICAL_S),
-    "snapshot job": Timing(LIGHT_S, CRITICAL_S),
+    "snapshot job": Timing(LIGHT_S, SLOW_S),
     "last tick": Timing(LIGHT_S, CRITICAL_S),
     "heartbeat": Timing(LIGHT_S, CRITICAL_S),
     "status publish": Timing(LIGHT_S, CRITICAL_S),
@@ -169,6 +169,7 @@ FLOORS: dict[str, Timing] = {
     "front door give back": Timing(LIGHT_S, CRITICAL_S),
     "long waits": Timing(LIGHT_S, CRITICAL_S),
     "restart check": Timing(20.0, SLOW_S),
+    "ledger stop": Timing(LIGHT_S, CRITICAL_S),
 }
 
 
