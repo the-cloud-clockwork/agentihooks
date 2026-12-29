@@ -221,7 +221,7 @@ def _wrapper(box: Sandbox, cell: Cell, case: Case, port: int) -> Path:
         f"cd {shlex.quote(str(box.repo))}",
         f'exec {shlex.quote(binary)} "$@"',
     ]
-    return _executable(folder / "canary-harness", "\\n".join(lines) + "\\n")
+    return _executable(folder / "canary-harness", "\n".join(lines) + "\n")
 
 
 @contextlib.contextmanager
