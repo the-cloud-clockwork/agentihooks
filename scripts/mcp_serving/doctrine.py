@@ -144,12 +144,10 @@ def resource_id(home: Home, uri: str) -> str:
 def lookup(home: Home, query: str, limit: int) -> list[dict[str, str | float]]:
     from scripts.profiles import doctrine_check
 
-    ranked = doctrine_check.search(home.root, query, limit) if query.strip() else []
-    rows: list[dict[str, str | float]] = []
-    for position, (id, description) in enumerate(ranked):
-        row = resolve(home, id)
-        rows.append({**row.row(), "id": id, "description": description, "score": 1.0 / (position + 1)})
-    return rows
+    return [
+        {**resolve(home, id).row(), "id": id, "description": description, "score": round(score, 4)}
+        for id, description, score in doctrine_check.scored(home.root, query, limit)
+    ]
 
 
 def invalidate() -> None:

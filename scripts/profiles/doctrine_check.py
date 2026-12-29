@@ -274,8 +274,8 @@ def rank(texts: Mapping[str, str], query: str) -> list[tuple[str, float]]:
     return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
 
 
-def search(home: Path, query: str, limit: int) -> list[tuple[str, str]]:
-    """The id and description of each document closest to the words, best first and at least one place wide."""
+def scored(home: Path, query: str, limit: int) -> list[tuple[str, str, float]]:
+    """The id, description and score of each document closest to the words, best first and at least one place wide."""
     found = doctrine.record(home)
     described = {row["id"]: row["description"] for row in _rows(found)}
     digests = {key: str(row["digest"]) for key, row in _sections(found).items()}
@@ -283,7 +283,11 @@ def search(home: Path, query: str, limit: int) -> list[tuple[str, str]]:
         key: f"{key} {described[key]} " * TITLE_WEIGHT + f"{digests.get(key, '')} {text}"
         for key, text in doctrine.texts(home).items()
     }
-    return [(key, described[key] or key) for key, _ in rank(weighted, query)[: max(limit, 1)]]
+    return [(key, described[key] or key, score) for key, score in rank(weighted, query)[: max(limit, 1)]]
+
+
+def search(home: Path, query: str, limit: int) -> list[tuple[str, str]]:
+    return [(key, description) for key, description, _ in scored(home, query, limit)]
 
 
 def lookup(home: Path, query: str, limit: int) -> int:
