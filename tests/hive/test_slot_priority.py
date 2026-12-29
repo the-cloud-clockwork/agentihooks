@@ -8,6 +8,7 @@ from scripts.hive import admission
 from scripts.swarm import local_slots
 from tests.hive.test_controller_launch import setup as setup
 
+
 @pytest.mark.parametrize("higher", ["master", "expert"])
 @pytest.mark.feature("seat-priority-slot-order")
 def test_a_local_claim_cannot_take_a_waiting_higher_class_slot(
