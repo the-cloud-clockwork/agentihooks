@@ -6,7 +6,7 @@ from typing import Any, Protocol
 
 from scripts.ci_gate_dispatch import graded_head
 from scripts.ci_lab.delivery import authoritative_gates
-from scripts.ci_lab.grade_state import Plan, State
+from scripts.ci_lab.grade_state import Flags, Plan, State
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.manifests import Actions, FetchRefused
 from scripts.ci_lab.units import Priority
@@ -32,6 +32,21 @@ def conclusion(results: Mapping[str, str]) -> str | None:
     if not values or "pending" in values:
         return None
     return "success" if all(value == "success" for value in values) else "failure"
+
+
+def concluded(
+    needs: Mapping[str, Mapping[str, Any]],
+    event: str,
+    flags: Flags,
+    fold: Callable[[str, Mapping[str, Mapping[str, Any]], Flags], bool],
+) -> str:
+    if fold(event, needs, flags):
+        return "success"
+    granted = {
+        gate: {**record, "result": "success"} if record["result"] == "neutral" else record
+        for gate, record in needs.items()
+    }
+    return "neutral" if fold(event, granted, flags) else "failure"
 
 
 def text(results: Mapping[str, str]) -> str:
