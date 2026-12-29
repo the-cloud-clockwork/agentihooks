@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 from scripts.gates import base
 from scripts.plans import ingest, retention
-from scripts.swarm_ledger import ledger, ledger_agent_ops, ledger_core, ledger_publish, plan_ranges
+from scripts.swarm_ledger import ledger, ledger_agent_ops, ledger_core, ledger_publish, plan_ranges, plan_read
 
 agent_ops: Any = ledger_agent_ops
 
@@ -68,19 +68,29 @@ def closure(doc: dict[str, Any], operator: bool) -> bool:
 
 
 def keeps_slices() -> bool:
-    text = "# Plan\n## Build\n<!-- slice: first -->\n### First\nKeep this.\n<!-- slice: second -->\n### Second\nKeep that too.\n"
-    first = "# Revision\n## Build\n<!-- slice: first -->\n### First\nKeep this.\n"
+    context = "## C.1 Context\nKeep this context.\n"
+    text = f"# Plan\n{context}## Build\n<!-- slice: first -->\n### First\nSee C.1.\n<!-- slice: second -->\n### Second\nKeep that too.\n"
+    first = f"# Revision\n{context}## Build\n<!-- slice: first -->\n### First\nSee C.1.\n"
     folded = first + "<!-- fold: second -> first -->\n#### Second\nKeep that too.\n"
-    phase: dict[str, Any] = {"id": "build", "title": "Build", "plan": "plans/original", "done": False, "comments": []}
+    phase: dict[str, Any] = {
+        "id": "build",
+        "title": "Build",
+        "plan": "plans/original",
+        "plan_ref": {"artifact": "https://ledger/artifacts/proof/original", "lines": "4-10"},
+        "done": False,
+        "comments": [],
+    }
     doc: dict[str, Any] = {
         "plans": [{"id": "original", "title": "Plan", "artifact": "https://ledger/artifacts/proof/original"}],
         "phases": [phase],
-        "tasks": [{"phase": "build", "plan_slice": "first"}],
+        "tasks": [{"id": "first", "phase": "build", "plan_slice": "first", "plan_lines": "5-7"}],
     }
     with patch.object(plan_ranges, "stored_text", return_value=text):
         dropped = retention.revision_refusal(doc, first, "Revision", ["build"], "operator")
         folded_ok = retention.revision_refusal(doc, folded, "Revision", ["build"], "operator") == ""
         enforced = publication(doc, first) and ingestion(doc, first) and closure(doc, False) and closure(doc, True)
+        named = "- C.1 Context" in plan_read.read(doc, "proof", "first", None)
+        section = plan_read.read(doc, "proof", "first", None, section_number="C.1") == context
         doc["tasks"].append({"phase": "build", "plan_slice": "second"})
         covered = retention.phase_refusal(doc, phase, "operator") == ""
-    return "second" in dropped and folded_ok and enforced and covered
+    return "second" in dropped and folded_ok and enforced and covered and named and section
