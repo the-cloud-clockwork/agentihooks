@@ -9,7 +9,7 @@ from hooks.context import operator_mode
 from hooks.targets.normalizer import normalize_payload
 from scripts.quick import member, paths, registry
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.feature("quick-worker-questions-declined")]
 
 SID = "quick-question-session"
 QUICK = "quick-question-proof"
