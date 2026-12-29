@@ -53,6 +53,7 @@ from scripts.ci_lab import (
     flakes,
     gate_times,
     git_auth,
+    github_gate,
     grade_coverage,
     grade_expiry,
     head_bases,
@@ -474,6 +475,7 @@ class Ports:
     ahead: Callable[[str, int, str], None] = unasked
     open_pulls: reconciliation.Reader | None = None
     packages: Callable[[str, str, str, Sequence[str]], loads.Caches] | None = None
+    gate_results: Callable[[str, str, tuple[str, ...]], dict[str, str] | None] | None = None
 
 
 @dataclass(frozen=True)
@@ -741,6 +743,13 @@ def _checks(state: State) -> dict[str, tuple[str, str | None]]:
     status, conclusion = _target(state, list(state.units))
     if status == "completed" and not state.superseded:
         conclusion = _concluded(state)
+    external = state.outputs.get(github_gate.OUTPUT)
+    if status == "completed" and external and not state.superseded:
+        result = github_gate.conclusion(external)
+        if result is None:
+            status, conclusion = "in_progress", None
+        elif result != "success":
+            conclusion = "failure"
     targets[REQUIRED] = (status, conclusion)
     return targets
 
@@ -1658,7 +1667,11 @@ class Scheduler:
             tree=plan.tree,
             grader=plan.grader,
             flags=plan.flags,
-            outputs={job: dict(values) for job, values in plan.outputs.items()},
+            outputs={
+                job: dict(values)
+                for job, values in plan.outputs.items()
+                if job != github_gate.OUTPUT or self.ports.gate_results is not None
+            },
             skipped=sorted(plan.skipped),
             ref=ref,
             manifest=plan.manifest,
@@ -1708,6 +1721,9 @@ class Scheduler:
                 continue
             state = self.grade(candidate)
             if state is not None and not state.superseded and state.required == list(required):
+                if self.ports.gate_results is not None and (request.gate or request.promotion):
+                    if github_gate.OUTPUT not in state.outputs or request.asked_ms > state.asked_ms:
+                        continue
                 return candidate
         return None
 
@@ -1875,7 +1891,11 @@ class Scheduler:
             self._keep(state)
             return self._regrade(state, loads.request(state, again=False), now_ms)
         actions = [*unbuilt.end(self, state), *self._post(state, now_ms)]
-        if all(slot.outcome for slot in state.units.values()) and not _moved(state):
+        if (
+            all(slot.outcome for slot in state.units.values())
+            and not _moved(state)
+            and _checks(state)[REQUIRED][0] == "completed"
+        ):
             told = gate_times.told(self.queue, self.store, state, now_ms)
             self._drop(run)
             state.conclusion = refused_posts.conclusion(state, REQUIRED)
@@ -1981,6 +2001,12 @@ class Scheduler:
 
     @pass_times.step("post")
     def _post(self, state: State, now_ms: int) -> list[str]:
+        external = state.outputs.get(github_gate.OUTPUT)
+        if external and github_gate.conclusion(external) is None and self.ports.gate_results is not None:
+            names = tuple(name for name in external if not name.startswith("_"))
+            results = self.ports.gate_results(_slug(state.repo), state.promotion or state.head, names)
+            if results is not None:
+                state.outputs[github_gate.OUTPUT] = results
         moved = _moved(state)
         if not moved:
             return []
@@ -2051,6 +2077,7 @@ class Scheduler:
         summary = f"{len(units)} units of {check} on {state.head} against {state.base}"
         if check == REQUIRED:
             summary += grade_coverage.text(state.units.values())
+            summary += github_gate.text(state.outputs.get(github_gate.OUTPUT, {}))
         summary += unbuilt.lines(state.refusal, _checks(state)[check][1] == NEUTRAL, slots, state.loading)
         summary += missing_manifests([slot.key for slot in slots if slot.outcome == MISSING_MANIFEST])
         summary += removed_steps.line(state.left_out, "" if check == REQUIRED else check)
@@ -2504,6 +2531,11 @@ class MirrorExpander:
         ungraded = release_gate.ungraded(workflows, plan.gates)
         plan = replace(plan, left_out=left_out, elsewhere=elsewhere, posts_gate=posts, ungraded=ungraded)
         plan = replace(plan, manifest=commit, unlisted=unlisted, times=times)
+        if request.gate or request.promotion:
+            block = lab_block(self._git(mirror, "show", f"{grader}:{DELIVERY}"))
+            delegated = github_gate.expected(workflows, authoritative_gates(block, Priority.PULL_REQUEST))
+            if delegated:
+                plan = replace(plan, outputs={**plan.outputs, github_gate.OUTPUT: dict.fromkeys(delegated, "pending")})
         return replace(plan, merge_base=merge_base, graded_commit=request.graded_commit)
 
     def _graded_base(self, mirror: Mirror, graded_commit: str) -> tuple[str, dict[str, str]]:
@@ -2802,6 +2834,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
         ahead=resolve_merges.ask,
         open_pulls=open_pulls.OpenPulls(),
         packages=loads.Packages(expander.mirror),
+        gate_results=github_gate.Background(),
     )
     repository = environ[REPOSITORY]
     listing = environ.get(contract.SERVED_REPOSITORIES, "")
