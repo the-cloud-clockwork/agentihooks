@@ -11,7 +11,6 @@
     "tests/connectors/test_host.py::test_a_connector_that_hangs_delays_its_session_once_and_is_asked_again_later",
     "tests/connectors/test_host.py::test_the_hooks_hand_every_event_of_a_session_to_its_connectors",
     "tests/connectors/test_host.py::test_a_home_that_names_no_connector_loads_none_and_keeps_no_file",
-    "tests/connectors/test_host.py::test_max_chars_clamps_all_direct_blocks_and_kinds_follow_brain",
-    "tests/connectors/test_host.py::test_channel_brain_reconciles_and_is_delivered_via_inbox"
+    "tests/connectors/test_host.py::test_max_chars_clamps_all_direct_blocks_and_kinds_follow_brain"
   ]
 }
