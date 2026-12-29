@@ -18,14 +18,6 @@ if [[ "${1:-}" == python && "${2:-}" == /opt/swarm-node/supervisor.py ]]; then
     agentihooks herdr apply >&2
     agentihooks herdr check >&2
     supervise_mcp &
-    mcp="$!"
-    "$@" &
-    worker="$!"
-    trap 'kill "$worker" "$mcp" 2>/dev/null || true; wait "$worker" 2>/dev/null || true; wait "$mcp" 2>/dev/null || true; exit 143' TERM INT
-    status=0
-    wait "$worker" || status="$?"
-    kill "$mcp" 2>/dev/null || true
-    wait "$mcp" 2>/dev/null || true
-    exit "$status"
+    exec "$@"
 fi
 exec /usr/bin/tini -- "$@"

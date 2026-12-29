@@ -32,6 +32,7 @@ def test_entrypoint_executes_supervisor_directly_and_keeps_tini_for_other_comman
         (root / "docker/swarm-node/entrypoint.sh")
         .read_text()
         .replace("/opt/swarm-node/ssh/start.sh", "true")
+        .replace("supervise_mcp &", "true &")
         .replace("/usr/bin/tini", str(tini))
     )
     result = subprocess.run(
@@ -72,6 +73,7 @@ def _entrypoint(tmp_path: Path, check: int, arguments: list[str], trace: Path) -
         (root / "docker/swarm-node/entrypoint.sh")
         .read_text()
         .replace("/opt/swarm-node/ssh/start.sh", "true")
+        .replace("supervise_mcp &", "true &")
         .replace("/usr/bin/tini", str(tmp_path / "tini"))
     )
     return subprocess.run(
