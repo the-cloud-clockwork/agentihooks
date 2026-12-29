@@ -545,18 +545,29 @@ def test_what_is_no_document_never_replaces_the_copy(move: Callable[[str], Path]
 
 @pytest.mark.feature("progress-email-review-gate")
 def test_a_review_saved_on_one_computer_is_the_one_another_reads(
-    move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch
+    move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch, redis: Any
 ) -> None:
     now = at("25T08:28")
     monkeypatch.setattr(reading_time, "time", lambda: now)
     move("workstation")
+
+    def held(record: progress_email.Record) -> None:
+        record["lock"] = {"by": "writer", "at": now}
+
+    progress_email.change(RedisStore(redis), "repo", Path.home(), held)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "reader")
     assert email("review") == (0, "null")
     facts = [{"fact": "3 tasks left", "verdict": "right", "looked_at": "the priorities doc"}]
-    given = {"digest": "d1", "facts": facts, "verdict": "ok", "author": "writer", "doc_at": now, "left_at": now}
+    given = {"digest": "d1", "facts": facts, "verdict": "ok", "author": "forged", "doc_at": now, "left_at": now}
     assert email("review-save", given=given) == (0, "saved")
     move("hive")
-    assert json.loads(email("review")[1]) == {**given, "reviewer": "reader", "at": now}
+    assert json.loads(email("review")[1]) == {
+        **given,
+        "author": "writer",
+        "reviewer": "reader",
+        "at": now,
+        "report_digest": "",
+    }
 
 
 @pytest.mark.feature("progress-email-review-gate")
@@ -677,16 +688,39 @@ def test_send_reads_reviewed_files_and_records_a_slow_provider_once(
 ) -> None:
     from scripts.swarm import operator_email
 
-    now = reading_time.time()
+    now = float(int(reading_time.time()))
+    monkeypatch.setattr(reading_time, "time", lambda: now)
     folder(move("workstation"), stamp(5))
     assert email("lock")[0] == 0
-    assert email("save-doc", given={"title": "fixture doc"})[0] == 0
+    heading = datetime.fromtimestamp(now, UTC).strftime("What is left updated %Y-%m-%dT%H:%M:%SZ")
+    document = {
+        "body": {
+            "content": [
+                {
+                    "paragraph": {
+                        "paragraphStyle": {"namedStyleType": "HEADING_1"},
+                        "elements": [{"textRun": {"content": heading}}],
+                    }
+                }
+            ]
+        }
+    }
+    assert email("save-doc", given=document)[0] == 0
+    doc_at = json.loads(email("doc")[1])["saved_at"]
     mail = {"subject": "status", "html": "<p>three left</p>", "text": "three left"}
     message = tmp_path / "mail.json"
     message.write_text(json.dumps(mail))
     report = tmp_path / "report.json"
     report.write_text(
-        json.dumps({"repo": "repo", "doc": {"left": 3}, "details": [{"sha": "a1"}], "doc_at": now, "left_at": now})
+        json.dumps(
+            {
+                "repo": "repo",
+                "doc": {"left": 3},
+                "details": [{"sha": "a1"}],
+                "doc_at": doc_at,
+                "left_at": now,
+            }
+        )
     )
     with monkeypatch.context() as reader:
         reader.setenv("AGENTIHOOKS_AGENT_NAME", "reader")
@@ -697,7 +731,9 @@ def test_send_reads_reviewed_files_and_records_a_slow_provider_once(
                 str(message),
                 "--report",
                 str(report),
-                given={"facts": [{"fact": "three left", "verdict": "right", "looked_at": "live"}]},
+                given={
+                    "facts": [{"fact": "three left", "verdict": "right", "looked_at": "live"}],
+                },
             )[0]
             == 0
         )

@@ -8,6 +8,7 @@ while the store has no record of that repository; from then on nothing reads the
 import argparse
 import json
 import os
+import re
 import socket
 import sys
 from collections.abc import Callable
@@ -207,27 +208,28 @@ def _valid_review(given: Any) -> bool:
     return all(key in review for key in ("digest", "facts", "verdict")) and isinstance(review["facts"], list)
 
 
-def review_errors(review: Review | None, digest: str, now: float) -> list[str]:
+def review_errors(review: Any, digest: str, now: float) -> list[str]:
     if not review or not _valid_review(review):
         return ["no independent fact review"]
+    checked = cast(dict[str, Any], review)
     errors: list[str] = []
-    if not digest or review.get("digest") != digest:
+    if not digest or checked.get("digest") != digest:
         errors.append("the review is of different text")
-    if not isinstance(review.get("at"), (int, float)) or not 0 <= now - review["at"] <= 900:
+    stamp = checked.get("at")
+    if not isinstance(stamp, (int, float)) or not 0 <= now - stamp <= 900:
         errors.append("the review is missing a fresh time")
-    if not review.get("author") or not review.get("reviewer") or review.get("author") == review.get("reviewer"):
+    if not checked.get("author") or not checked.get("reviewer") or checked.get("author") == checked.get("reviewer"):
         errors.append("the writer cannot review the mail")
-    if review.get("verdict") != "ok" or not review.get("facts"):
+    if checked.get("verdict") != "ok" or not checked.get("facts"):
         errors.append("not every fact is proven right")
-    for value in review.get("facts", []):
-        if not isinstance(value, dict):
-            errors.append("a fact is malformed")
-            continue
-        fact = cast(dict[str, Any], value)
-        if fact.get("verdict") != "right" or not fact.get("fact") or not fact.get("looked_at"):
+    for value in checked.get("facts", []):
+        fact = cast(dict[str, Any], value) if isinstance(value, dict) else {}
+        if fact.get("verdict") != "right" or not all(
+            isinstance(fact.get(key), str) and fact[key].strip() for key in ("fact", "looked_at")
+        ):
             errors.append("a fact is wrong or lacks live evidence")
     for key, limit in (("doc_at", 1800), ("left_at", 21600)):
-        stamp = review.get(key)
+        stamp = checked.get(key)
         if not isinstance(stamp, (int, float)) or not 0 <= now - stamp <= limit:
             errors.append("the document or remaining work is stale or unproven")
     return errors
@@ -364,7 +366,7 @@ def server_now(store: RedisStore) -> float:
 
 def mail_digest(mail: dict[str, Any]) -> str:
     fields = {key: mail[key] for key in ("subject", "html", "text")}
-    return sha256(json.dumps(fields, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+    return sha256(json.dumps(fields, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
 def approve(record: Record, report: dict[str, Any], now: float, by: str) -> None:
@@ -384,23 +386,40 @@ def approve(record: Record, report: dict[str, Any], now: float, by: str) -> None
     record["review"] = None
 
 
+def left_time(document: dict[str, Any]) -> float | None:
+    tabs = document.get("tabs") or []
+    body = tabs[0]["documentTab"]["body"] if tabs else document.get("body", {})
+    for element in body.get("content", []):
+        paragraph = element.get("paragraph", {})
+        text = "".join(run.get("textRun", {}).get("content", "") for run in paragraph.get("elements", []))
+        style = paragraph.get("paragraphStyle", {}).get("namedStyleType", "")
+        if style.startswith("HEADING_") and text.casefold().startswith("what is left"):
+            match = re.search(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", text)
+            return datetime.fromisoformat(match[0]).timestamp() if match else None
+    return None
+
+
 def file_values(
     store: RedisStore, repo: str, mail_path: str, report_path: str
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    mail, report = json.loads(Path(mail_path).read_text()), json.loads(Path(report_path).read_text())
-    if not isinstance(mail, dict) or not all(
-        isinstance(mail.get(key), str) and mail[key] for key in ("subject", "html", "text")
-    ):
+    raw = json.loads(Path(mail_path).read_text())
+    if not isinstance(raw, dict):
+        raise ValueError("the rendered mail is incomplete")
+    mail = cast(dict[str, Any], raw)
+    report: dict[str, Any] = json.loads(Path(report_path).read_text())
+    if not all(isinstance(mail.get(key), str) and mail[key] for key in ("subject", "html", "text")):
         raise ValueError("the rendered mail is incomplete")
     if report.get("repo") != repo:
         raise ValueError("the report names another repository")
     copy = newest_copy(store, repo)
     if not copy or report.get("doc_at") != copy.get("saved_at"):
         raise ValueError("the report does not name the saved document")
-    values = {
+    if left_time(copy["document"]) != report.get("left_at") or report.get("left_at") is None:
+        raise ValueError("the report does not name the remaining work timestamp")
+    values: dict[str, Any] = {
         "digest": mail_digest(mail),
         "left": report["doc"]["left"],
-        "commits": [item["sha"] for item in report["details"]],
+        "commits": [sha for item in report["details"] for sha in item.get("shas") or [item["sha"]]],
         "doc_at": copy["saved_at"],
         "left_at": report.get("left_at"),
         "report_digest": sha256(json.dumps(report, sort_keys=True).encode()).hexdigest(),
@@ -412,7 +431,9 @@ def send_file(store: RedisStore, repo: str, mail: dict[str, Any], report: dict[s
     from scripts.swarm import operator_email
 
     bearer, url = os.environ.get(operator_email.GATEWAY_KEY), os.environ.get(operator_email.GATEWAY_URL)
-    recipient = read(store, repo, Path.home())["state"].get("recipient")
+    record = read(store, repo, Path.home())
+    recipient = record["state"].get("recipient") if record else None
+    transport = cast(Callable[[str, str, dict[str, Any]], dict[str, Any]], operator_email.gateway_send)
     if not bearer or not url or not recipient or not may_send(store):
         return 1, "refused"
     try:
@@ -420,7 +441,7 @@ def send_file(store: RedisStore, repo: str, mail: dict[str, Any], report: dict[s
     except ValueError:
         return 1, "refused"
     try:
-        reply = operator_email.gateway_send(
+        reply = transport(
             url,
             bearer,
             {"to": recipient, "subject": mail["subject"], "body": mail["html"], "html": True, "use_template": True},
@@ -461,7 +482,9 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--report")
     args = parser.parse_args(argv)
     by = os.environ.get("AGENTIHOOKS_AGENT_NAME") or socket.gethostname()
-    given = json.load(sys.stdin) if args.action in ("settings", "sent", "save-doc", "review-save") else {}
+    given: dict[str, Any] = (
+        json.load(sys.stdin) if args.action in ("settings", "sent", "save-doc", "review-save") else {}
+    )
     store: RedisStore = swarm_store.connect()
     now = server_now(store)
     if args.action in ("review-save", "send") and (args.mail or args.report):
@@ -486,7 +509,7 @@ def main(argv: list[str]) -> int:
         code, text = change(
             store, args.repo, Path.home(), lambda record: _act(args.action, record, given, now, by, store, args.address)
         )
-    elif given and isinstance(given, dict):
+    elif given and isinstance(cast(object, given), dict):
         save_copy(store, args.repo, {"saved_at": now, "by": by, "document": given})
         code, text = 0, "saved"
     else:

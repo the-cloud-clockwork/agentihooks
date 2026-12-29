@@ -43,11 +43,15 @@ def _command(argv: list[str], *, input: str | None = None, **_: Any) -> subproce
 
         progress_email.change(progress_email.swarm_store.connect(), argv[3], Path.home(), reviewed)
         input = json.dumps({**json.loads(input or "{}"), "digest": "probe"})
+
+    def clock(_store: Any) -> float:
+        return time.time()
+
     shown = StringIO()
     with (
         redirect_stdout(shown),
         patch.object(sys, "stdin", StringIO(input or "")),
-        patch.object(progress_email, "server_now", lambda _store: time.time()),
+        patch.object(progress_email, "server_now", clock),
     ):
         code = progress_email.main(argv[2:])
     return subprocess.CompletedProcess(argv, code, shown.getvalue(), "")
