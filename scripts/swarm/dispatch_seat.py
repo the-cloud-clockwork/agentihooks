@@ -225,7 +225,7 @@ def _settle(
     if refused := (
         seat_spawn.placed_elsewhere(runtime, LANE, {"id": SEAT})
         or seat_spawn.no_slot(config, runtime, SEAT)
-        or seat_spawn.host_hold(slug, store, now, SEAT)
+        or ("" if getattr(runtime, "hive_launch", None) is not None else seat_spawn.host_hold(slug, store, now, SEAT))
     ):
         return [refused]
     if not (live := _launch_triggers(store, slug, found)):
