@@ -1,6 +1,6 @@
 """What a caller's profile home serves over MCP, read once per version of the home and kept for the homes last asked for.
 
-Only digests and paths are kept, never the contents of a skill file or a template.
+Rendered homes keep digests and paths. Source-backed homes also keep the compiled doctrine snapshot.
 """
 
 from __future__ import annotations
@@ -68,6 +68,8 @@ class Home:
     connectors: frozenset[str]
     reloaded: str
     throwaway: bool
+    source_texts: Mapping[str, str] | None = None
+    source_aliases: Mapping[str, Sequence[str]] | None = None
 
 
 def etag(content: str | bytes) -> str:
@@ -87,6 +89,9 @@ def _index(root: Path) -> Stamp:
 
 def _walk(folder: Path) -> Iterator[Path]:
     """Everything below a folder, less the node packages installed in it."""
+    if folder.is_file():
+        yield folder
+        return
     for base, folders, files in folder.walk():
         folders[:] = [name for name in folders if name != PACKAGES]
         yield from (base / name for name in (*folders, *files))
@@ -152,6 +157,8 @@ def _skills(folders: Mapping[str, Path]) -> Iterator[tuple[str, Skill]]:
 
 
 def _load(root: Path, reloaded: str) -> Home:
+    from hooks.mcp._lifespan import source_home
+
     index = _index(root)
     record = doctrine.record(root)
     texts = doctrine.texts(root)
@@ -174,20 +181,38 @@ def _load(root: Path, reloaded: str) -> Home:
     names = [key.removeprefix(SKILL) for key in documents if key.startswith(SKILL)]
     folders = {name: doctrine.skill_folder(root, name).resolve() for name in names}
     watched = (root / doctrine.DIR / "docs", root / doctrine.DIR / "assets", *folders.values())
-    return Home(
-        root=root,
-        index=index,
-        files=_files(watched),
-        watched=watched,
-        instructions=str(sidecar.get("instructions", "")),
-        documents=documents,
-        assets=_assets(root, sections),
-        skills=dict(_skills(folders)),
-        role=_role(root),
-        connectors=frozenset(cast(list[str], record.get("connectors") or [])),
-        reloaded=reloaded,
-        throwaway=THROWAWAY in record,
+    return source_home(
+        Home(
+            root=root,
+            index=index,
+            files=_files(watched),
+            watched=watched,
+            instructions=str(sidecar.get("instructions", "")),
+            documents=documents,
+            assets=_assets(root, sections),
+            skills=dict(_skills(folders)),
+            role=_role(root),
+            connectors=frozenset(cast(list[str], record.get("connectors") or [])),
+            reloaded=reloaded,
+            throwaway=THROWAWAY in record,
+        )
     )
+
+
+def texts(root: Path) -> Mapping[str, str]:
+    home = LIBRARY.home(root)
+    return home.source_texts if home.source_texts is not None else doctrine.texts(root)
+
+
+def read(root: Path, id: str) -> str:
+    home = LIBRARY.home(root)
+    if home.source_texts is None:
+        return doctrine.read(root, id)
+    names = {name for doc in home.documents.values() for name in (doc.id, doc.group)}
+    key = doctrine.resolve(id, names, home.source_aliases or {})
+    if key in home.source_texts:
+        return home.source_texts[key]
+    return "\n\n".join(home.source_texts[doc.id] for doc in home.documents.values() if doc.group == key)
 
 
 def _now() -> str:
