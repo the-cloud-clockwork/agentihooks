@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -226,15 +227,24 @@ def for_account(account: str, environ: Mapping[str, str]) -> tuple[int, Profile]
 
 
 def open_url(profile: Profile, url: str, environ: Mapping[str, str]) -> None:
-    subprocess.run(
-        [*profile.command(), url], env=dict(environ), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    process = subprocess.Popen(
+        [*profile.command(), url],
+        env=dict(environ),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
     )
+    threading.Thread(target=process.wait, daemon=True).start()
 
 
 def opener(profile: Profile | None, folder: Path) -> str:
     if profile is None:
         return "true"
     path = folder / "open-chrome"
-    path.write_text("#!/usr/bin/env bash\nset -euo pipefail\nexec " + shlex.join(profile.command()) + ' "$@"\n')
+    path.write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\n"
+        + shlex.join(profile.command())
+        + ' "$@" </dev/null >/dev/null 2>&1 &\n'
+    )
     path.chmod(0o700)
     return str(path)

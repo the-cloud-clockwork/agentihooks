@@ -76,9 +76,10 @@ def test_saved_slot_opens_only_its_exact_chrome_profile(
     chosen = profiles.select(2, "twoatexample_com", machine, "Profile 1")
     profiles.completed(2, chosen, "two@example.com", machine)
     run = Mock()
-    monkeypatch.setattr(profiles.subprocess, "run", run)
+    monkeypatch.setattr(profiles.subprocess, "Popen", run)
     profiles.open_url(profiles.bound(2, "twoatexample_com", machine), "https://example.com/", machine)
     argv = run.call_args.args[0]
+    assert run.call_args.kwargs["start_new_session"] is True
     assert argv == [
         "/fake/google-chrome",
         f"--user-data-dir={chosen.user_data}",
