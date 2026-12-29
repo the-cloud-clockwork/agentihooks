@@ -1058,16 +1058,18 @@ class HiveLaunch:
     def _hive_limit(
         self, request: SpawnRequest, selected: Selection, reading: dict[str, Any] | None, limit: int
     ) -> int:
+        from scripts.swarm import agent_lists
         from scripts.swarm.execution import TERMINAL_STATES
 
         cap = (registry.show(self.store.redis, selected.hive) or {}).get("max_agents")
         if cap is None:
             return limit
-        taken = reports.sessions_on(self.store, selected.hive, reading)
+        listed = agent_lists.everywhere(self.store.slugs(), self.store.agents)
+        taken = reports.sessions_among(listed.agents, selected.hive, reading)
         now = lease.now_ms(self.store)
         own = 0
-        for slug in self.store.slugs():
-            for agent in self.store.agents(slug):
+        for slug, agents in listed.rows.items():
+            for agent in agents:
                 if agent.hive not in (selected.hive, "") or agent.state in TERMINAL_STATES:
                     continue
                 score = self.store.redis.zscore(admission.key(selected.hive), f"{slug}/{agent.name}")
