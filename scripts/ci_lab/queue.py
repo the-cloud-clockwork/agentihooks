@@ -186,6 +186,7 @@ class Queue:
         self._taken: dict[str, float] = {}
         self._claiming: set[str] = set()
         self._read: tuple[int, Kept] = 0, {}
+        self._slot_read: tuple[Kept, dict[str, tuple[float, int]]] = self._read[1], {}
         self._reading = Lock()
         self._checked = ""
         self.turns = Turns()
@@ -365,9 +366,26 @@ class Queue:
                     yield job, partial(_same, kept.get(job))
 
     def pending_slots(self) -> dict[str, int]:
-        """The slots of each pending job whose record still exists, in the order of their scores. They come from the
-        kept jobs, and only a job with a new score is read."""
-        return {name: job.requirement.slots for name, job in self._keep(*self._order()).items()}
+        order, read = self._order()
+        with self._reading:
+            if self._slot_read[0] is not read:
+                self._slot_read = read, {}
+            slots = self._slot_read[1]
+            for gone in set(slots).difference(job for job, _ in order):
+                slots.pop(gone, None)
+            for page in batched(order, BATCH):
+                for job, score in page:
+                    if (held := read.get(job)) is not None and held[0] == score:
+                        slots[job] = score, held[1].requirement.slots
+                unread = [(job, score) for job, score in page if (kept := slots.get(job)) is None or kept[0] != score]
+                if unread:
+                    pipe = self.client.pipeline(transaction=False)
+                    for job, _ in unread:
+                        pipe.hget(_job(job), "slots")
+                    for (job, score), value in zip(unread, pipe.execute()):
+                        if value is not None:
+                            slots[job] = score, int(value)
+            return {job: kept[1] for job, score in order if (kept := slots.get(job)) is not None and kept[0] == score}
 
     @step("records")
     def _keep(self, order: Sequence[tuple[str, float]], read: Kept) -> dict[str, Job]:

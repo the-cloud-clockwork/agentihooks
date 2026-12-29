@@ -94,6 +94,8 @@ def _cold_replay(url: str, bucket: str, sender: Connection) -> None:
                 load = engine.load(NOW)
                 cpu = time.process_time() - began
                 builds.append({"cpu": cpu, "reads": dict(counts), "load": asdict(load)})
+        job = next(engine.queue.waiting())[1]()
+        assert job is not None and len(job.unit.members) == 1000
         sender.send({"pid": os.getpid(), "builds": builds})
     sender.close()
 
