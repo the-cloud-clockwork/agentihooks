@@ -9,6 +9,7 @@ from fastmcp.resources import Resource, ResourceTemplate, TextResource
 from fastmcp.server.providers.skills import SkillsDirectoryProvider
 from fastmcp.server.transforms import GetResourceNext, GetResourceTemplateNext, Transform
 from fastmcp.utilities.versions import VersionSpec
+from pydantic import AnyUrl
 
 from hooks.doctrine.layers import Layer
 from hooks.doctrine.loader import load
@@ -21,7 +22,7 @@ PACKAGE_FEATURES_DIR = Path(__file__).resolve().parents[3] / "profiles" / "packa
 def _front_door(layers: Sequence[Layer]) -> TextResource:
     front = load(layers).front_door
     return TextResource(
-        uri="skill://_front_door",
+        uri=AnyUrl("skill://_front_door"),
         name="skill_front_door",
         mime_type="application/json",
         tags={"skill"},
