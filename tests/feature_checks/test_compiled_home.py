@@ -70,7 +70,7 @@ def test_the_check_fails_once_a_part_of_a_compiled_home_is_wrong(
     [
         "Synthetic compiler kernel.",
         "Synthetic compiler role.",
-        "probe.trigger — Trigger proof — bash.python → doctrine://probe.trigger",
+        "probe.3 — Trigger proof — bash.python → doctrine://probe.3",
     ],
 )
 def test_the_check_refuses_a_missing_startup_part(homes: dict[bool, Path], tmp_path: Path, part: str) -> None:
