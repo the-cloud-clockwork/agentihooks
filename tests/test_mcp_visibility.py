@@ -258,8 +258,7 @@ async def test_what_a_home_serves_says_what_it_is_and_for_which_roles_it_was_wri
         "skill://handoff/_manifest": {"skill"},
         "skill://_front_door": {"skill"},
         **(
-            {"template://index": {"template"}}
-            | {uri: {"template"} for uri in served if uri.startswith("template://")}
+            {"template://index": {"template"}} | {uri: {"template"} for uri in served if uri.startswith("template://")}
             if role
             else {}
         ),
