@@ -24,7 +24,7 @@ def ah(tmp_path, monkeypatch):
     monkeypatch.setattr(login, "MANAGED", tmp_path / "no-managed-settings.json")
     monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", tmp_path / "ah")
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
-    monkeypatch.setattr(login, "renewal", lambda bao, number, now: login.stored(bao, number))
+    monkeypatch.setattr(login, "tend", lambda environ, number: login.CURRENT)
     monkeypatch.setenv(login.ORDER_ENV, ORDER)
     monkeypatch.chdir(tmp_path)
     return tmp_path / "ah"
