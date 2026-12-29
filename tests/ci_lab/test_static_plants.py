@@ -119,7 +119,9 @@ def test_the_dead_code_plant_adds_a_function_the_dead_code_gate_reports_on_this_
 
 
 @pytest.mark.feature("lab-fastmcp-plant-reported")
-def test_the_fastmcp_plant_turns_the_source_contract_gate_red(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_fastmcp_plant_turns_the_source_contract_gate_red(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     spec = plants()["lint.hold-the-fastmcp-source-contract"]
     [edit] = spec["edits"]
     target = tmp_path / edit["path"]
