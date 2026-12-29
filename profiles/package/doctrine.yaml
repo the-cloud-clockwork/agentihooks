@@ -126,6 +126,12 @@ sections:
     title: Enforcement mapping
     level: request
 documents:
+  ci:
+    path: manifestos/CI-MANIFESTO.md
+    title: CI Manifesto
+  dev:
+    path: manifestos/DEVELOPMENT-MANIFESTO.md
+    title: Development Manifesto
   fastmcp:
     path: manifestos/FASTMCP-MANIFESTO.md
     title: FastMCP Manifesto
