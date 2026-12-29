@@ -340,6 +340,8 @@ def view(
 ) -> "PullRequest | None":
     if pull_head.gitlab_link(url):
         return gitlab_pull.pull(url)
+    if not _pull_address(url):
+        return None
     number = _number(url)
     if run_wait.backing_off():
         return None
@@ -405,6 +407,10 @@ def landed(url: str, run: Callable[..., Any] = subprocess.run) -> str | None:
 def _number(url):
     found = re.search(r"/pull/(\d+)", url)
     return found[1] if found else "0"
+
+
+def _pull_address(url: str) -> bool:
+    return re.search(r"/pull/\d+", url) is not None
 
 
 def _required_app(check, required_checks):
@@ -546,9 +552,10 @@ def views(
 ) -> dict[str, PullRequest | None]:
     port = source or stack.login_source_control()
     urls = list(dict.fromkeys(urls))
-    kept = _kept_merged(cache, urls)
+    pulls = [url for url in urls if _pull_address(url)]
+    kept = _kept_merged(cache, pulls)
     found: dict[str, PullRequest | None] = {url: kept.get(url) for url in urls}
-    pending = [url for url in urls if url not in kept]
+    pending = [url for url in pulls if url not in kept]
     selection = PULL_QUERY.partition("{")[2][:-1].replace(
         'file(path:".github/workflows"){object{...on Tree{entries{name object{...on Blob{text}}}}}}',
         'file(path:".github/workflows"){object{id}}',
@@ -570,7 +577,7 @@ def views(
                 else None
             )
     _keep_merged(cache, {url: found[url] for url in pending})
-    _count_views(len(urls), len(kept))
+    _count_views(len(pulls), len(kept))
     return found
 
 
