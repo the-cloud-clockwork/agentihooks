@@ -1,0 +1,21 @@
+{
+  "id": "seat-priority-hive-order",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-priority-in-code",
+  "behaviour": "Hive place admission uses canonical lane and profile class ordering, preserves a higher class wait until the launch is seated, isolates each hive, credits only the own reservation and refuses every class at the operator cap.",
+  "seam": "scripts.seat_priority.decide and check, scripts.hive.admission.reserve, HiveLaunch.reserve_room",
+  "tests": [
+    "tests/test_seat_priority.py::test_a_waiting_higher_class_keeps_the_hive_place",
+    "tests/test_seat_priority.py::test_priority_never_opens_a_place_past_the_operator_cap",
+    "tests/test_seat_priority.py::test_a_request_receives_credit_for_only_its_own_reservation",
+    "tests/test_seat_priority.py::test_an_equal_class_or_a_higher_class_can_take_the_place",
+    "tests/test_seat_priority.py::test_the_canonical_classifier_receives_only_lane_and_profile",
+    "tests/test_seat_priority.py::test_a_named_hive_refuses_every_other_destination",
+    "tests/test_seat_priority.py::test_resource_waits_are_durable_isolated_and_explicitly_released",
+    "tests/test_seat_priority.py::test_successful_selection_does_not_clear_a_wait_before_a_launch_is_seated",
+    "tests/hive/test_place_priority.py::test_atomic_hive_reservation_refuses_a_lower_class_behind_a_waiter",
+    "tests/hive/test_place_priority.py::test_final_reservation_rechecks_a_higher_waiter_after_selection",
+    "tests/hive/test_place_priority.py::test_a_higher_wait_on_one_hive_does_not_consume_another_hives_place",
+    "tests/hive/test_place_priority.py::test_recording_or_releasing_the_launch_removes_its_priority_wait"
+  ]
+}
