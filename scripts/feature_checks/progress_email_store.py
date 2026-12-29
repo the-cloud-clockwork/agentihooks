@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from contextlib import redirect_stdout
 from datetime import UTC, datetime, timedelta
 from io import StringIO
@@ -20,7 +21,7 @@ def _command(argv: list[str], *, input: str | None = None, **_: Any) -> subproce
     from scripts.swarm import progress_email
 
     if argv[2] == "sent":
-        now = progress_email.time.time()
+        now = time.time()
         author = progress_email.os.environ.get("AGENTIHOOKS_AGENT_NAME") or progress_email.socket.gethostname()
 
         def reviewed(record: progress_email.Record) -> tuple[int, str]:
@@ -37,12 +38,17 @@ def _command(argv: list[str], *, input: str | None = None, **_: Any) -> subproce
                 },
                 now,
             )
+            record["history"]["pending"] = {**json.loads(input or "{}"), "digest": "probe", "review": record["review"]}
             return 0, "saved"
 
         progress_email.change(progress_email.swarm_store.connect(), argv[3], Path.home(), reviewed)
         input = json.dumps({**json.loads(input or "{}"), "digest": "probe"})
     shown = StringIO()
-    with redirect_stdout(shown), patch.object(sys, "stdin", StringIO(input or "")):
+    with (
+        redirect_stdout(shown),
+        patch.object(sys, "stdin", StringIO(input or "")),
+        patch.object(progress_email, "server_now", lambda _store: time.time()),
+    ):
         code = progress_email.main(argv[2:])
     return subprocess.CompletedProcess(argv, code, shown.getvalue(), "")
 

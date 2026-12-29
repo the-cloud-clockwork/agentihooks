@@ -7,6 +7,7 @@ import os
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from time import time
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import Mock
@@ -30,6 +31,7 @@ FRONT, SLAVE = "master@sw", "slave@sw"
 ADDRESS = "someone@example.com"
 EMAIL_CHECK = "13,43 * * * *"
 Command = Callable[..., tuple[int, str]]
+clock = SimpleNamespace(time=time)
 
 
 def stamp(hours_ago: float) -> str:
@@ -64,30 +66,23 @@ def move(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str], Pat
 @pytest.fixture
 def email(redis: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Command:
     monkeypatch.setattr(store, "connect", lambda: RedisStore(redis))
+    monkeypatch.setattr(progress_email, "server_now", lambda _store: clock.time())
 
     def run(*argv: str, given: Any = None) -> tuple[int, str]:
         command = cli_delegates.delegated_cli(["progress-email"])
         assert command is not None
         if argv[0] == "sent":
-            now = progress_email.time.time()
-            author = progress_email.os.environ.get("AGENTIHOOKS_AGENT_NAME") or progress_email.socket.gethostname()
-            with monkeypatch.context() as reader:
-                reader.setenv("AGENTIHOOKS_AGENT_NAME", "mail-reviewer")
-                assert (
-                    run(
-                        "review-save",
-                        given={
-                            "digest": "d1",
-                            "author": author,
-                            "verdict": "ok",
-                            "facts": [{"fact": "test report", "verdict": "right", "looked_at": "fixture"}],
-                            "doc_at": now,
-                            "left_at": now,
-                        },
-                    )[0]
-                    == 0
-                )
+            now = clock.time()
             given = {**(given or {}), "digest": "d1"}
+
+            def approved(record: progress_email.Record) -> None:
+                record["history"]["pending"] = {
+                    **given,
+                    "at": now,
+                    "review": {"digest": "d1", "author": "writer", "reviewer": "reader", "at": now},
+                }
+
+            progress_email.change(RedisStore(redis), "repo", Path.home(), approved)
         monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(given)))
         capsys.readouterr()
         code = command([*argv, "repo"])
@@ -181,7 +176,7 @@ def test_a_lock_left_for_fifteen_minutes_is_taken_over(
     move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = at("25T08:00")
-    monkeypatch.setattr(progress_email, "time", SimpleNamespace(time=lambda: now))
+    monkeypatch.setattr(clock, "time", lambda: now)
     folder(move("workstation"), "2026-12-25T00:00:00Z")
     assert email("lock") == (0, "locked")
     move("hive")
@@ -202,7 +197,7 @@ def test_a_renewed_lock_holds_another_fifteen_minutes(
     move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = at("25T08:00")
-    monkeypatch.setattr(progress_email, "time", SimpleNamespace(time=lambda: now))
+    monkeypatch.setattr(clock, "time", lambda: now)
     folder(move("workstation"), "2026-12-25T00:00:00Z")
     assert email("lock") == (0, "locked")
     now += 14 * 60
@@ -228,7 +223,7 @@ def test_an_email_sent_from_one_computer_is_not_due_on_the_other(move: Callable[
 @pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     held = SimpleNamespace(now=0.0)
-    monkeypatch.setattr(progress_email, "time", SimpleNamespace(time=lambda: held.now))
+    monkeypatch.setattr(clock, "time", lambda: held.now)
     return held
 
 
@@ -522,7 +517,7 @@ def test_a_copy_saved_on_one_computer_is_the_one_another_reads(
     move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = at("25T08:28")
-    monkeypatch.setattr(progress_email, "time", SimpleNamespace(time=lambda: now))
+    monkeypatch.setattr(clock, "time", lambda: now)
     move("workstation")
     assert email("doc") == (0, "null")
     assert email("save-doc", given={"title": "first words"}) == (0, "saved")
@@ -553,7 +548,7 @@ def test_a_review_saved_on_one_computer_is_the_one_another_reads(
     move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = at("25T08:28")
-    monkeypatch.setattr(progress_email, "time", SimpleNamespace(time=lambda: now))
+    monkeypatch.setattr(clock, "time", lambda: now)
     move("workstation")
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "reader")
     assert email("review") == (0, "null")
@@ -682,9 +677,10 @@ def test_send_reads_reviewed_files_and_records_a_slow_provider_once(
 ) -> None:
     from scripts.swarm import operator_email
 
-    now = progress_email.time.time()
+    now = clock.time()
     folder(move("workstation"), stamp(5))
     assert email("lock")[0] == 0
+    assert email("save-doc", given={"title": "fixture doc"})[0] == 0
     mail = {"subject": "status", "html": "<p>three left</p>", "text": "three left"}
     message = tmp_path / "mail.json"
     message.write_text(json.dumps(mail))
@@ -709,7 +705,7 @@ def test_send_reads_reviewed_files_and_records_a_slow_provider_once(
 
     def gateway(url: str, bearer: str, arguments: dict[str, Any]) -> dict[str, Any]:
         calls.append(arguments)
-        monkeypatch.setattr(progress_email, "time", SimpleNamespace(time=lambda: now + 1900))
+        monkeypatch.setattr(clock, "time", lambda: now + 1900)
         return {"status": "sent", "message_id": "m1"}
 
     monkeypatch.setenv(operator_email.GATEWAY_KEY, "fixture")

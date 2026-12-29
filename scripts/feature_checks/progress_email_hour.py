@@ -37,6 +37,7 @@ def kept() -> bool:
                 },
                 check + 10,
             )
+            progress_email.approve(record, {"left": 1, "commits": [], "digest": "probe"}, check + 20, "probe")
             progress_email.sent(record, {"left": 1, "commits": [], "digest": "probe"}, check + 100)
             sent.append(check)
     missed = FIRST + 4 * CADENCE
