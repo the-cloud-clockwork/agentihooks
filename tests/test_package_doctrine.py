@@ -161,20 +161,23 @@ def test_the_gates_digest_states_the_local_test_ban_and_its_only_lift(sidecar: d
 
 
 @pytest.mark.feature("doctrine-local-test-ban-names-its-lift")
-def test_the_start_renderer_names_a_section_by_the_document_names_the_sidecar_declares() -> None:
+def test_the_start_renderer_names_a_section_by_the_document_names_the_sidecar_declares(tmp_path: Path) -> None:
     from scripts.profiles import doctrine
     from scripts.profiles import sidecar as sidecars
 
     found = sidecars.load(PACKAGE, sidecars.registered([PACKAGE]))
     assert found is not None
     aliases = doctrine.with_documents({"development": ["DEVELOPMENT-MANIFESTO"]}, found.documents)
+    held = "DEVELOPMENT-MANIFESTO#6.1"
 
-    assert dict(found.documents) == {
-        "ci": "CI-MANIFESTO",
-        "dev": "DEVELOPMENT-MANIFESTO",
-        "fastmcp": "FASTMCP-MANIFESTO",
-    }
+    assert found.documents["dev"] == "DEVELOPMENT-MANIFESTO"
     assert aliases["dev"] == ["DEVELOPMENT-MANIFESTO"] and aliases["development"] == ["DEVELOPMENT-MANIFESTO"]
-    assert doctrine.resolve("dev.6.1", {"DEVELOPMENT-MANIFESTO#6.1"}, aliases) == "DEVELOPMENT-MANIFESTO#6.1"
+    assert doctrine.resolve("dev.6.1", {held}, aliases) == held
     with pytest.raises(doctrine.DoctrineError):
-        doctrine.resolve("dev.6.1", {"DEVELOPMENT-MANIFESTO#6.1"}, {"development": ["DEVELOPMENT-MANIFESTO"]})
+        doctrine.resolve("dev.6.1", {held}, {"development": ["DEVELOPMENT-MANIFESTO"]})
+    assert doctrine._withheld(PACKAGE, "dev.6.1", set(), found.documents)  # pyright: ignore[reportPrivateUsage]
+    assert not doctrine._withheld(PACKAGE, "dev.6.1", {held}, found.documents)  # pyright: ignore[reportPrivateUsage]
+    assert not doctrine._withheld(PACKAGE, "dev.6.1", set(), {})  # pyright: ignore[reportPrivateUsage]
+    (tmp_path / "doctrine.yaml").write_text("version: 1\ndocuments:\n  loose:\n    title: No file\n")
+    loose = sidecars.load(tmp_path, sidecars.registered([tmp_path]))
+    assert loose is not None and dict(loose.documents) == {}

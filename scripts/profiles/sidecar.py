@@ -81,14 +81,14 @@ def load(root: Path, registry: frozenset[str]) -> Sidecar | None:
             where = f"{path} section {key}"
             sections[str(key)] = _section(root, value, registry)
         where = str(path)
-        documents = {name: schema.document(name, value, root).path.stem for name, value in _declared(fields)}
+        declared = {
+            str(name): schema.document(str(name), value, root).path
+            for name, value in schema.entries(fields, "documents").items()
+        }
+        documents = {name: found.stem for name, found in declared.items() if found is not None}
     except DoctrineError as exc:
         raise DoctrineError(f"{where}: {exc}") from exc
     return Sidecar(path, instructions, sections, documents)
-
-
-def _declared(fields: Mapping[str, object]) -> list[tuple[str, object]]:
-    return [(str(name), value) for name, value in schema.entries(fields, "documents").items()]
 
 
 def registered(roots: Iterable[Path]) -> frozenset[str]:

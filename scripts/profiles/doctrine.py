@@ -357,8 +357,9 @@ def with_documents(aliases: Mapping[str, Sequence[str]], documents: Mapping[str,
     """The aliases with every document name a sidecar declares, so ``dev.6.1`` names its manifesto's section."""
     merged = {alias: list(stems) for alias, stems in aliases.items()}
     for name, stem in documents.items():
-        if stem not in merged.setdefault(_slug(name), []):
-            merged[_slug(name)].append(stem)
+        stems = merged.setdefault(_slug(name), [])
+        if stem not in stems:
+            stems.append(stem)
     return merged
 
 
