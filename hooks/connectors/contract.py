@@ -99,7 +99,8 @@ def cadence(connector: object) -> Cadence:
 
     offered = getattr(connector, "cadence", None)
     if offered is None:
-        return Cadence(every=cast(int, getattr(connector, "every", 0)))
+        every = cast(int, getattr(connector, "every", 0))
+        return Cadence(every=every, on_compact=every > 0)
     outcome = attempt(offered)
     if outcome.fault or not isinstance(outcome.answer, Cadence):
         raise ConnectorError(f"cadence does not return Cadence: {outcome.fault or 'wrong value'}")
