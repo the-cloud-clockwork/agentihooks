@@ -75,6 +75,7 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
     from fastmcp import FastMCP
 
     from hooks.mcp.middleware.observability import middleware
+    from hooks.mcp.providers import templates
     from scripts.mcp_serving import limits, visibility, watch
 
     requested = _resolve_categories() if categories is None else categories
@@ -95,6 +96,7 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
             log("MCP build_server unknown category", {"category": category})
             continue
         importlib.import_module(CATEGORY_MODULES[category]).register(mcp)
+    templates.register(mcp, requested)
     _apply_allowed_tools_filter(mcp)
     mcp.add_transform(visibility.GuardedTools(_env_choice(ASK_VARIABLE)))
     mcp.add_transform(visibility.CallerVisibility())
