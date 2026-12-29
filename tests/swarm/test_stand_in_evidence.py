@@ -52,6 +52,13 @@ def pass_minutes(play: Round, minutes: int) -> None:
                 inbox.deliver(item.id, agent.name)
 
 
+def leave(kept: progress_email.Record, at: float, by: tuple[str, str] | None) -> None:
+    """Record the approved email as sent."""
+    report: dict[str, Any] = {"left": 1, "commits": [], "digest": "d1", "message_id": "m1"}
+    kept["history"]["pending"] = {**report, "review": None}
+    progress_email.sent(kept, report, at, by)
+
+
 def outage(play: Round, evidence: Path, named: bool = True) -> dict[str, Any]:
     """The workstation goes, master two acts for an hour, mails and answers a typed line, and the workstation returns."""
     settings: dict[str, Any] = {"enabled": True, "cadence_hours": 4}
@@ -63,11 +70,8 @@ def outage(play: Round, evidence: Path, named: bool = True) -> dict[str, Any]:
     play.after(301 * SECOND_MS)
     play.run()
     pass_minutes(play, 45)
-    report: dict[str, Any] = {"left": 1, "commits": []}
     by = (SECOND_SLAVE, play.second_slave.name) if named else None
-    progress_email.change(
-        play.store, "repo", Path.home(), lambda kept: progress_email.sent(kept, report, play.now.ms / 1000, by)
-    )
+    progress_email.change(play.store, "repo", Path.home(), lambda kept: leave(kept, play.now.ms / 1000, by))
     idle.prompted(play.store.redis, "sw", play.second.name, play.now.ms)
     idle.answered(play.store.redis, "sw", play.second.name, play.now.ms + SECOND_MS)
     play.after(MINUTE)
@@ -128,13 +132,9 @@ def lone_outage(play: Round, evidence: Path) -> dict[str, Any]:
             for item in inbox.open_items(seat):
                 inbox.deliver(item.id, agent.name)
         if minute == 30:
-            report: dict[str, Any] = {"left": 1, "commits": []}
             at = play.now.ms / 1000
             progress_email.change(
-                play.store,
-                "repo",
-                Path.home(),
-                lambda kept: progress_email.sent(kept, report, at, (HOME_SLAVE, slave.name)),
+                play.store, "repo", Path.home(), lambda kept: leave(kept, at, (HOME_SLAVE, slave.name))
             )
     collect(evidence, "during", "sw")
     for agent in (front, slave):
