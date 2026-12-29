@@ -33,6 +33,17 @@ def _living(
         return _renewed(sign_in)
 
 
+def _reset(record: dict[str, str], old: Mapping[str, object], account: Mapping[str, str], kind: str) -> None:
+    from scripts import master_claude_login as login
+
+    record.clear()
+    record.update({"grant": json.dumps(old), "account": json.dumps(account)})
+    if kind == "refused":
+        record[login.REFUSED] = login.digest(old)
+    elif kind == "keyless":
+        record["grant"] = json.dumps({key: value for key, value in old.items() if key != login.RENEWAL})
+
+
 def replaced() -> bool:
     from scripts import master_claude_login as login
     from scripts import master_login_renewal as renewal
@@ -63,14 +74,6 @@ def replaced() -> bool:
     def update(store: object, key: str, change: Callable[[dict[str, str]], dict[str, str]]) -> None:
         record.update(change(dict(record)))
 
-    def reset(kind: str) -> None:
-        record.clear()
-        record.update({"grant": json.dumps(old), "account": json.dumps(account)})
-        if kind == "refused":
-            record[login.REFUSED] = login.digest(old)
-        elif kind == "keyless":
-            record["grant"] = json.dumps({key: value for key, value in old.items() if key != login.RENEWAL})
-
     with (
         TemporaryDirectory() as folder,
         patch.object(login.hooks_config, "AGENTIHOOKS_HOME", Path(folder)),
@@ -85,20 +88,20 @@ def replaced() -> bool:
         target = login.home(1)
         target.mkdir(parents=True)
         for kind in ("refused", "keyless"):
-            reset(kind)
+            _reset(record, old, account, kind)
             write(target, new)
             if login.way(record, target) != login.PUBLISH or not login.publish(bao, target, 0, number=1):
                 return False
             if login.stored_grant(record) != new:
                 return False
-            reset(kind)
+            _reset(record, old, account, kind)
             write(target, old)
             if not _renewed(sign_in) or login.stored_grant(record) != new or record.get(login.REFUSED):
                 return False
-        reset("keyless")
+        _reset(record, old, account, "keyless")
         write(target, old)
         if login.way(record, target) != login.PUBLISH or not login.publish(bao, target, 0, number=1):
             return False
-        reset("living")
+        _reset(record, old, account, "living")
         write(target, new)
         return _living(bao, target, record, sign_in) and login.stored_grant(record) == new
