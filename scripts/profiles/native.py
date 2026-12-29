@@ -359,7 +359,7 @@ def _resolve_disclosure(dirs: Sequence[tuple[str, Path]] = ()) -> bool:
             raise DoctrineError(f"profile {name}: disclosure metadata must be a mapping")
         if "disclosure" not in metadata:
             continue
-        value: object = metadata["disclosure"]
+        value = cast("dict[str, object]", metadata)["disclosure"]
         if isinstance(value, bool):
             enabled = value
         elif isinstance(value, str) and value in ("on", "off"):
