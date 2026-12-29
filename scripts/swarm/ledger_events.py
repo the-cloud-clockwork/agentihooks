@@ -340,7 +340,7 @@ def view(
 ) -> "PullRequest | None":
     if pull_head.gitlab_link(url):
         return gitlab_pull.pull(url)
-    if not _pull_address(url):
+    if not _pull(url):
         return None
     number = _number(url)
     if run_wait.backing_off():
@@ -404,13 +404,13 @@ def landed(url: str, run: Callable[..., Any] = subprocess.run) -> str | None:
         return None
 
 
-def _number(url):
-    found = re.search(r"/pull/(\d+)", url)
+def _number(url: str) -> str:
+    found = _pull(url)
     return found[1] if found else "0"
 
 
-def _pull_address(url: str) -> bool:
-    return re.search(r"/pull/\d+", url) is not None
+def _pull(url: str) -> re.Match[str] | None:
+    return re.search(r"/pull/(\d+)", url)
 
 
 def _required_app(check, required_checks):
@@ -552,7 +552,7 @@ def views(
 ) -> dict[str, PullRequest | None]:
     port = source or stack.login_source_control()
     urls = list(dict.fromkeys(urls))
-    pulls = [url for url in urls if _pull_address(url)]
+    pulls = [url for url in urls if _pull(url)]
     kept = _kept_merged(cache, pulls)
     found: dict[str, PullRequest | None] = {url: kept.get(url) for url in urls}
     pending = [url for url in pulls if url not in kept]
