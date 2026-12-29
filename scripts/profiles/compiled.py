@@ -17,6 +17,7 @@ from scripts.targets._common import linked_profile_names
 
 KEY = "compiled"
 RULES = "rules"
+OPENING = "CLAUDE.md"
 PREFIX = "rule/"
 TRIGGERS = ".agentihooks-triggers.json"
 JOINER = "\n\n---\n\n"
@@ -114,11 +115,15 @@ def _place(doc: doctrine.Doc, place: str, rules: Mapping[str, str]) -> str:
 
 
 def record(plan: doctrine.Plan, compiled: Compiled) -> doctrine.Plan:
-    """The plan as the home records it: where each doc stands in the compiled start text, and that text's loads."""
+    """The plan as the home records it: where each doc stands in the compiled start text, that text's loads and the
+    opening text the home's doctrine server gives."""
     placed = {doc.id: _place(doc, plan.placed[doc.id], compiled.path_rules) for doc in plan.docs}
     kernel = compiled.kernel.replace(compiled.index, "", 1) if compiled.index else compiled.kernel
     parts = zip(doctrine.CLASSES, ([kernel], [compiled.role], [], [compiled.index]))
-    return replace(plan, placed=placed, load={name: doctrine.measure(part) for name, part in parts})
+    opening = compiled.instructions_files.get(OPENING, "")
+    sidecars = replace(plan.sidecars, instructions=opening) if plan.sidecars else None
+    load = {name: doctrine.measure(part) for name, part in parts}
+    return replace(plan, placed=placed, load=load, sidecars=sidecars)
 
 
 def write(home: Path, compiled: Compiled, live: Callable[[str], str]) -> None:

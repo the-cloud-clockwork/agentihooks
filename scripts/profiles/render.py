@@ -39,6 +39,7 @@ from scripts.profiles import (
     doctrine,
     homes,
     manifestos,
+    native,
     plugins,
     shipped,
     skill_folders,
@@ -238,7 +239,7 @@ def _stamp(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Any]:
     user = _user()
     shared = _shared()
     chain = [n for n, _ in dirs]
-    switched = doctrine.switched(dirs)
+    switched = native.switched(dirs)
     disclosure = _disclosed(dirs, switched)
     return {
         "bundle_commit": commit,
@@ -563,7 +564,7 @@ def _persona(
     chain = [name for name, _ in dirs]
     items = _features("rules", _is_doc, bundle, dirs)
     user, shared = _user(), _shared()
-    origins = _origins(bundle, dirs) if doctrine.switched(dirs) else []
+    origins = _origins(bundle, dirs) if native.switched(dirs) else []
     start = compiled.build(origins, dirs) if origins else None
     found_rows = sources.rows(bundle, dirs, items, user, shared, compiled.rows(origins))
     sources.write(sources.path(root.name, target, root.parent), found_rows)
@@ -583,6 +584,8 @@ def _persona(
             doctrine.write(root / target, live if start is None else compiled.record(live, start))
             if start is not None:
                 compiled.write(root / target, start, lapsed.drop)
+            elif name := doctrine.unswitched(dirs):
+                _warn(f"profile {name}: a list of start and skills does not compile the home; write disclosure: on")
     markers = (HEADER, FOOTER)
     whole = compiled.start_text(start, markers) if start else build_persona(dirs, chain, bundle, rules, markers, later)
     text = lapsed.drop(quarantine.passages(whole))

@@ -37,7 +37,8 @@ name: engineer
 disclosure: on
 ```
 
-A profile holds either a value or the mapping of `start` and `skills`. Skills named by a mapping elsewhere in the chain
+A profile holds either a value or the mapping of `start` and `skills`; a mapping leaves the switch as it is, and
+a home built that way with the switch off prints a warning that names `disclosure: on`. Skills named by a mapping elsewhere in the chain
 still stand in the front door of a compiled home; its `start` list has no effect there.
 
 | Part of the home | What it holds |
