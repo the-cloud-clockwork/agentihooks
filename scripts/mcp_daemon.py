@@ -25,7 +25,8 @@ import subprocess
 import sys
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -67,6 +68,8 @@ STATE_PATH = "/agentihooks/state"
 RELOAD_PATH = "/agentihooks/reload"
 STATE_WAIT_SECONDS = 10
 PORT_WAIT_SECONDS = 4
+LATE_ANSWER_SECONDS = 2
+START_LIMIT_SECONDS = 60
 
 NETWORK_TRANSPORTS = ("http",)
 
@@ -91,6 +94,7 @@ class DaemonState:
     pid: int | None = None
     transport: str = ""
     detail: str = ""
+    starting: bool = False
 
 
 @dataclass
@@ -530,8 +534,8 @@ def _answer(method: str, path: str, *, timeout: float = 10) -> bytes | None:
         server.close()
 
 
-def healthy() -> bool:
-    return _answer("GET", "/healthz", timeout=0.5) is not None
+def healthy(timeout: float = 0.5) -> bool:
+    return _answer("GET", "/healthz", timeout=timeout) is not None
 
 
 def serves_current(transport: str, python: str, cwd: str) -> bool:
@@ -576,6 +580,7 @@ def ensure_running(transport: str, python: str, cwd: str, *, restart: bool = Tru
             transport=transport,
             detail=f"MCP transport {transport!r} is refused; use http",
         )
+    deadline = time.monotonic() + PORT_WAIT_SECONDS
     backend = resolve_backend()
     if held := local_secret.refusal(configured_port()):
         return DaemonState(running=False, backend=backend, transport=transport, detail=held)
@@ -599,15 +604,69 @@ def ensure_running(transport: str, python: str, cwd: str, *, restart: bool = Tru
                 detail="healthz answers",
             )
         elif _already_running():
+            if living := _await_living(backend, transport, deadline):
+                return living
             _stop_unlocked()
         if held := local_secret.refusal(configured_port()):
             return DaemonState(running=False, backend=backend, transport=transport, detail=held)
+        until = None if restart else deadline
         if backend == "systemd":
-            return _start_systemd(transport)
-        return _start_pidfile(transport, python, cwd)
+            return _start_systemd(transport, until)
+        return _start_pidfile(transport, python, cwd, until)
 
 
-def _start_systemd(transport: str) -> DaemonState:
+def _start_age(backend: str) -> float | None:
+    """Seconds since the supervised server was started; None when its supervisor does not tell."""
+    if backend == "systemd":
+        entered = _unit_property("ActiveEnterTimestampMonotonic")
+        return time.monotonic() - int(entered) / 1_000_000 if entered.isdigit() and int(entered) else None
+    try:
+        started = datetime.strptime(str(read_pidfile().get("started_at")), "%Y-%m-%dT%H:%M:%S%z")
+    except ValueError:
+        return None
+    return (datetime.now(UTC) - started).total_seconds()
+
+
+def _await_living(backend: str, transport: str, deadline: float) -> DaemonState | None:
+    """The living server once it answers, or as it is while it still starts; None when it ended or stays silent."""
+    from scripts import local_secret
+
+    age, pid = _start_age(backend), served_pid()
+    starting = age is not None and 0 <= age < START_LIMIT_SECONDS
+    until = deadline if starting else min(deadline, time.monotonic() + LATE_ANSWER_SECONDS)
+    state = DaemonState(running=False, backend=backend, pid=pid, transport=transport)
+    while True:
+        if held := local_secret.refusal(configured_port()):
+            return replace(state, detail=held)
+        if pid and not pid_alive(pid):
+            return None
+        if healthy(max(until - time.monotonic(), 0.1)):
+            return replace(state, running=True, detail="healthz answers")
+        if time.monotonic() >= until:
+            break
+        time.sleep(0.02)
+    return replace(state, starting=True, detail="healthz did not answer yet") if starting else None
+
+
+def await_start(state: DaemonState) -> DaemonState:
+    """Wait for a server that is still starting, until its start limit, without the lock every session start takes."""
+    from scripts import local_secret
+
+    deadline = time.monotonic() + START_LIMIT_SECONDS - PORT_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        if held := local_secret.refusal(configured_port()):
+            return replace(state, starting=False, detail=held)
+        pid = served_pid()
+        if pid is None:
+            log = f"journalctl --user -u {UNIT_NAME}" if state.backend == "systemd" else logfile()
+            return replace(state, starting=False, detail=f"daemon exited while it was starting — see {log}")
+        if healthy():
+            return replace(state, running=True, starting=False, pid=pid, detail="healthz answers")
+        time.sleep(0.2)
+    return replace(state, detail=f"healthz did not answer within {START_LIMIT_SECONDS} seconds")
+
+
+def _start_systemd(transport: str, deadline: float | None = None) -> DaemonState:
     from scripts import local_secret
 
     if not unit_installed():
@@ -635,17 +694,20 @@ def _start_systemd(transport: str) -> DaemonState:
             transport=transport,
             detail=(proc.stderr or proc.stdout or "").strip(),
         )
-    deadline = time.monotonic() + PORT_WAIT_SECONDS
+    if deadline is None:
+        deadline = time.monotonic() + PORT_WAIT_SECONDS
     while time.monotonic() < deadline:
         if held := local_secret.refusal(configured_port()):
             return DaemonState(running=False, backend="systemd", transport=transport, detail=held)
         if healthy():
             return DaemonState(running=True, backend="systemd", transport=transport, detail=f"{UNIT_NAME} healthy")
         time.sleep(0.02)
-    return DaemonState(running=False, backend="systemd", transport=transport, detail="healthz did not answer")
+    return DaemonState(
+        running=False, backend="systemd", transport=transport, detail="healthz did not answer", starting=True
+    )
 
 
-def _start_pidfile(transport: str, python: str, cwd: str) -> DaemonState:
+def _start_pidfile(transport: str, python: str, cwd: str, deadline: float | None = None) -> DaemonState:
     """Spawn and record. Caller holds the lock — see ``ensure_running``."""
     from scripts import local_secret
 
@@ -666,7 +728,8 @@ def _start_pidfile(transport: str, python: str, cwd: str) -> DaemonState:
         }
     )
 
-    deadline = time.monotonic() + PORT_WAIT_SECONDS
+    if deadline is None:
+        deadline = time.monotonic() + PORT_WAIT_SECONDS
     while time.monotonic() < deadline:
         if held := local_secret.refusal(port):
             return DaemonState(running=False, backend="pidfile", pid=pid, transport=transport, detail=held)
@@ -688,6 +751,7 @@ def _start_pidfile(transport: str, python: str, cwd: str) -> DaemonState:
         pid=pid,
         transport=transport,
         detail=f"healthz at {host}:{port} did not answer (pid {pid})",
+        starting=True,
     )
 
 
@@ -714,7 +778,8 @@ def ensure() -> bool:
         print(f"agentihooks MCP server failed to start: {error}", file=sys.stderr)
         return False
     if not state.running:
-        print(f"agentihooks MCP server is down: {state.detail}", file=sys.stderr)
+        found = "still starting" if state.starting else "down"
+        print(f"agentihooks MCP server is {found}: {state.detail}", file=sys.stderr)
     return state.running
 
 
@@ -813,13 +878,17 @@ def served_pid() -> int | None:
     """The process that serves, from its supervisor; None when neither the unit nor the pidfile names a live one."""
     pid = read_pidfile().get("pid")
     if resolve_backend() == "systemd":
-        command = ["systemctl", "--user", "show", "-p", "MainPID", "--value", UNIT_NAME]
-        try:
-            shown = subprocess.run(command, capture_output=True, text=True, timeout=_SYSTEMCTL_TIMEOUT).stdout.strip()
-        except (OSError, subprocess.SubprocessError):
-            return None
+        shown = _unit_property("MainPID")
         pid = int(shown) if shown.isdigit() else None
     return int(pid) if pid and pid_alive(int(pid)) else None
+
+
+def _unit_property(name: str) -> str:
+    command = ["systemctl", "--user", "show", "-p", name, "--value", UNIT_NAME]
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=_SYSTEMCTL_TIMEOUT).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
 
 
 def _unit_transport() -> str:

@@ -152,7 +152,8 @@ def test_a_unit_is_stopped_only_when_it_is_silent_past_its_start(
 
     def systemctl(command: list[str], **_: object) -> SimpleNamespace:
         commands.append(command[2])
-        shown = {"is-active": "active", "show": str(int((time.monotonic() - age) * 1_000_000))}
+        entered = str(int((time.monotonic() - age) * 1_000_000))
+        shown = {"is-active": "active", "show": entered if "ActiveEnterTimestampMonotonic" in command else "0"}
         return SimpleNamespace(returncode=0, stdout=shown.get(command[2], ""), stderr="")
 
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
