@@ -104,6 +104,33 @@ def test_an_outside_shell_edit_is_named_and_observed_even_when_build_is_enforced
 
 
 @pytest.mark.feature("build-gate-shell-edits-at-landing")
+@pytest.mark.parametrize(
+    ("plan", "verdict", "why"),
+    [
+        (None, None, "no traced plan yet"),
+        ("- repair the power | power | keep it running\n", None, "no verdict for its current text"),
+        (None, {"verdict": "fail", "reasons": ["the piece is vague"]}, "failed its trace: the piece is vague"),
+    ],
+    ids=["no-plan", "untraced-plan", "failed-trace"],
+)
+def test_a_shell_edit_landed_before_a_passed_trace_is_observed(
+    work: Landing, plan: str | None, verdict: dict[str, Any] | None, why: str
+) -> None:
+    if plan is not None:
+        (work.folder / trace_plan.PLAN).write_text(plan)
+    elif verdict is None:
+        (work.folder / trace_plan.PLAN).unlink()
+    if verdict is not None:
+        path = work.folder / trace_plan.VERDICT
+        path.write_text(json.dumps(json.loads(path.read_text()) | verdict))
+    work.shell_edit("light/lamp.txt")
+    work.judge()
+    rows = work.rows()
+    assert [(row["gate"], row["kind"]) for row in rows] == [("build-land", "observe")]
+    assert why in rows[0]["reason"]
+
+
+@pytest.mark.feature("build-gate-shell-edits-at-landing")
 def test_a_named_shell_edit_passes_even_if_the_landing_gate_is_later_enforced(
     work: Landing, monkeypatch: pytest.MonkeyPatch
 ) -> None:
