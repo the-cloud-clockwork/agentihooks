@@ -15,7 +15,6 @@ import importlib
 import os
 import sys
 from collections.abc import Sequence
-from importlib.metadata import version
 from typing import TYPE_CHECKING, Any, Literal
 
 from hooks.common import log
@@ -78,11 +77,12 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
     from hooks.mcp.middleware.observability import middleware
     from hooks.mcp.providers import templates
     from scripts.mcp_serving import limits, visibility, watch
+    from scripts.updater import installed_version
 
     requested = _resolve_categories() if categories is None else categories
     mcp: FastMCP[Any] = FastMCP(
         name,
-        version=version("agentihooks"),
+        version=installed_version(),
         instructions=watch.package_instructions() if "doctrine" in requested else None,
         lifespan=watch.content_lifespan,
         middleware=[*limits.limits(), *middleware(), watch.CallerInstructions()],
