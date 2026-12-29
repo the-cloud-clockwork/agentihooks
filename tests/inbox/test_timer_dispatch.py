@@ -1,7 +1,8 @@
 import multiprocessing
-import os
+import signal
 from collections.abc import Callable
 from dataclasses import replace
+from multiprocessing.connection import Connection
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -40,14 +41,16 @@ def _parts(bus: Any, clock: Callable[[], int]) -> tuple[InboxStore, InboxWake, T
     return InboxStore(client), reactor, Timers(bus, clock)
 
 
-def _crash_after_callback(url: str, now: int) -> None:
+def _crash_after_callback(url: str, now: int, ready: Connection) -> None:
     bus = open_bus(_config(url))
     _, reactor, timers = _parts(bus, lambda: now)
 
     def effect_then_exit(event: Envelope) -> None:
         reactor.handle(event)
         print(f"callback completed before acknowledgement: {event.id}", flush=True)
-        os._exit(73)
+        ready.send(event.id)
+        ready.recv()
+        raise AssertionError("the parent did not kill the runner")
 
     hub = HubRunner(
         bus,
@@ -78,13 +81,19 @@ def test_process_death_after_callback_preserves_one_wake_and_the_next_deadline(
             event = SeatInbox(bus, "sw").send("worker", Message(item.id, item.sender, item.text))
         finally:
             bus.close()
-        child = multiprocessing.get_context("spawn").Process(target=_crash_after_callback, args=(url, event.time))
+        context = multiprocessing.get_context("spawn")
+        ready, child_pipe = context.Pipe()
+        child = context.Process(target=_crash_after_callback, args=(url, event.time, child_pipe))
         child.start()
-        child.join(30)
-        if child.is_alive():
-            child.terminate()
+        child_pipe.close()
+        try:
+            assert ready.poll(30), "the runner did not complete its callback"
+            assert ready.recv()
+        finally:
+            child.kill()
             child.join(10)
-        assert child.exitcode == 73
+            ready.close()
+        assert child.exitcode == -signal.SIGKILL
         bus = open_bus(_config(url))
         clock = SimpleNamespace(now=event.time + 2)
         hub = None

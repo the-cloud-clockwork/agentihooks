@@ -32,6 +32,41 @@ This boundary does not resolve aliases, allocate seats, dispatch master pools,
 settle action items or migrate existing open mail; its callers supply canonical
 seat addresses and preserve their existing task settlement rules.
 
+## Item timer dispatch and compatibility
+
+`agentihooks hub run` registers the existing `InboxWake` arrival and expiry
+reactors with `Timers`. An arrival persists the item's first deadline. Each
+expiry checks the saved cause and version, calls `wake_item` for that item, and
+persists and publishes only its next required deadline. Replayed expiry events
+republish the saved continuation without repeating the completed wake. A
+settled, missing or information item cancels its deadline.
+
+The ladder retains three wake attempts on separate windows, then master and
+operator escalation. Seat binding starts the successor's window; stale
+generations cannot advance successor work. Outage time is excluded from the
+window, and recent operator input and busy panes retain their protections.
+Idle timer dispatch scans no global wake ladder, including when unrelated
+items remain pending. The tick retains redelivery and address maintenance;
+the hub retains bounded arrival outbox retries and closed record cleanup.
+
+`agentihooks swarm waker` is the workstation compatibility entry point. Its
+`waker.run` reconciles running swarms on subscription, reconnect and Redis
+notifications; an idle timeout does not call `wake_all`. Workstations retire
+that service when all their swarms are hosted or stopped and restore it for a
+local swarm. This command is separate from the hub's item timer reactors; its
+presence in the source does not establish that a deployment runs it. Inspect
+the configured command and workstation unit before changing compatibility
+behavior.
+
+The regression contracts `inbox-wake-item-dispatch` and
+`inbox-wake-process-restart` exercise idle isolation, a single due item and a
+runner killed after its callback completes but before acknowledgement, using
+real NATS storage for the restart. `seat-consumer-successor-reuse` also runs
+against a NATS server: reconnecting a successor preserves its seat's durable,
+refuses the predecessor's receipt and leaves consumer count proportional to
+seats. These controlled checks complement deployed configuration, restart and
+consumer observations; they do not measure production counts.
+
 ## Claude channel and Codex pump
 
 With `AGENTIHOOKS_BUS=nats` (and `AGENTIHOOKS_BUS_URL`), `InboxStore.send`
