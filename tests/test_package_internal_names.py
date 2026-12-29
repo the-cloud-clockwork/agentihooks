@@ -124,6 +124,7 @@ def test_a_package_manifesto_may_cite_sections_but_names_nothing_internal(tmp_pa
     assert found["skills/cited.md"] == ["3: See the CI Manifesto."]
 
 
+@pytest.mark.feature("package-fastmcp-doctrine")
 def test_package_doctrine_may_name_public_documents_but_refuses_private_names(tmp_path: Path) -> None:
     sidecar = tmp_path / "doctrine.yaml"
     sidecar.write_text(
