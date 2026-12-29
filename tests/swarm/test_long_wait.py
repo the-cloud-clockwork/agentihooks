@@ -463,6 +463,6 @@ def test_a_history_nobody_can_read_costs_only_its_agent(
     held.wait(720, REPLY, NOW + 30 * MINUTE)
     held.store.redis.hset(idle.key("sw", "wait-history", ME), "1", "torn")
     assert held.run(NOW + 61 * MINUTE) == [
-        f"would free the place of engineer@a1b2c3-1000: it has waited 61 minutes on reply r1"
+        "would free the place of engineer@a1b2c3-1000: it has waited 61 minutes on reply r1"
     ]
     assert f"long wait of {ME} failed" in capsys.readouterr().err
