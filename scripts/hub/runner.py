@@ -101,6 +101,7 @@ class HubRunner:
         self._detached = [reactor for reactor in self._reactors if reactor.name in apart]
         self._loops: dict[str, threading.Thread] = {}
         self._polls: dict[str, threading.Thread] = {}
+        self._poll_threads: set[threading.Thread] = set()
         self._cost = ThreadCost()
         self._detached_served: dict[str, list[str]] = {}
         self._served_lock = threading.Lock()
@@ -255,7 +256,7 @@ class HubRunner:
             if loop is not current:
                 loop.join(max(0.0, deadline - monotonic()))
         with self._lock:
-            polls = list(self._polls.values())
+            polls = list(self._poll_threads)
         for poll in polls:
             if poll.ident is not None and poll is not current:
                 poll.join(max(0.0, deadline - monotonic()))
@@ -320,11 +321,14 @@ class HubRunner:
             if reactor.name in self._polls:
                 return
             self._polls[reactor.name] = poll
+            self._poll_threads = {thread for thread in self._poll_threads if thread.ident is None or thread.is_alive()}
+            self._poll_threads.add(poll)
         try:
             poll.start()
         except Exception:
             with self._lock:
                 self._polls.pop(reactor.name, None)
+                self._poll_threads.discard(poll)
             raise
 
     def _serve_poll(self, reactor: Reactor, guard: Callable[[], bool]) -> None:
