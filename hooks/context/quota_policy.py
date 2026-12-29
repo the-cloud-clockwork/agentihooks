@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from scripts.routing.reservation import SlotGate
 
 MIN_ROUTING_LEFT = 5.0
+STOP_WEEK_PCT = 95.0
 PUSH_SIGNALS = ["keep pushing", "push to 100", "push until 100", "burn it to 100"]
 RESET_TOLERANCE_S = 600
 LIVE_MASTERS = "live-masters"
@@ -538,12 +539,18 @@ def forget_told(session_id: str) -> None:
         state_file.drop(ORDER, session_id)
 
 
+def _spoken(decision: Decision | None) -> Decision | None:
+    if decision is not None and decision.action == "stop" and decision.week_used < STOP_WEEK_PCT:
+        return None
+    return decision
+
+
 def pretool(session_id: str, tool_name: str, cwd: str, agent_id: str = "") -> tuple[str | None, str | None]:
     """(block_reason, context) for one tool call."""
     blocked = handed_off_block(session_id)
     if blocked:
         return blocked, None
-    d = evaluate(session_id)
+    d = _spoken(evaluate(session_id))
     if d is None or d.action == "push":
         return None, None
     return None, _directive(d, session_id, cwd, agent_id)
@@ -553,7 +560,7 @@ def prompt_context(session_id: str, cwd: str) -> str | None:
     blocked = handed_off_block(session_id)
     if blocked:
         return blocked
-    d = evaluate(session_id)
+    d = _spoken(evaluate(session_id))
     if d is None:
         return early_warning(session_id)
     if d.action == "push":
