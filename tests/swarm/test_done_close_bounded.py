@@ -69,6 +69,7 @@ def never(*args: Any, **kwargs: Any) -> Any:
     ],
 )
 @pytest.mark.feature("done-close-bounded")
+@pytest.mark.wall_clock
 def test_an_unanswered_check_stops_and_names_its_step(
     closing: Any,
     monkeypatch: pytest.MonkeyPatch,
