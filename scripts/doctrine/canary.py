@@ -81,6 +81,7 @@ class Result:
     lines: list[str]
     seconds: int = 0
     session: str = ""
+    commit: str = ""
 
 
 class Sandbox(NamedTuple):
@@ -426,7 +427,8 @@ def run(cell: Cell, case: Case, root: Path) -> Result:
         state, lines = "not rendered", [str(exc)]
     except (CanaryError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
         state, lines = "no session", [f"{type(exc).__name__}: {exc}"]
-    result = Result(case.name, *cell, state, lines, round(time.monotonic() - began), session)
+    commit = _output("git", "rev-parse", "HEAD")
+    result = Result(case.name, *cell, state, lines, round(time.monotonic() - began), session, commit)
     (root / RESULT).write_text(json.dumps(asdict(result)))
     return result
 
@@ -455,16 +457,18 @@ def report(found: Sequence[Result]) -> str:
         cell: [sum((i.profile, i.agent, i.disclosure, i.state) == (*cell, state) for i in found) for state in STATES]
         for cell in cells
     }
-    passed = sum(count[0] for count in counts.values())
+    states = [item.state for item in found]
+    unrendered = states.count(STATES[-1])
     lines = [
         "# Doctrine canaries",
         "",
-        f"{passed} of {len(found)} live cases passed.",
+        f"{states.count(STATES[0])} of {len(found) - unrendered} live cases passed; "
+        f"{unrendered} more had no home, because their profile did not render.",
         "",
         "| Measured | Value |",
         "|---|---|",
         f"| Written | {datetime.now(UTC):%Y-%m-%d %H:%M} UTC |",
-        f"| Commit | `{_output('git', 'rev-parse', 'HEAD')}` |",
+        f"| Commit | {', '.join(f'`{commit}`' for commit in sorted({item.commit for item in found}))} |",
         *(f"| {agent} | {_output(agent, '--version')} |" for agent in sorted({cell.agent for cell in cells})),
         "",
         f"| Profile | Harness | Disclosure | {' | '.join(state.capitalize() for state in STATES)} |",

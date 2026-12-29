@@ -300,7 +300,7 @@ def test_the_report_holds_every_cell_and_the_newest_result_of_each(
 ) -> None:
     def play(cell: Cell, case: Case, root: Path) -> Result:
         state = "passed" if cell.disclosure == "off" else "not rendered"
-        result = Result(case.name, *cell, state, ["a | b"], 3)
+        result = Result(case.name, *cell, state, ["a | b"], 3, commit="c1")
         root.mkdir(parents=True)
         (root / canary.RESULT).write_text(json.dumps(result.__dict__))
         return result
@@ -317,7 +317,8 @@ def test_the_report_holds_every_cell_and_the_newest_result_of_each(
     assert canary.main(_arguments(*given, "--report", str(path))) == 1
 
     text = path.read_text()
-    assert "1 of 2 live cases passed." in text
+    assert "1 of 1 live cases passed; 1 more had no home" in text
+    assert "| Commit | `c1` |" in text
     assert "| engineer | claude | off | 1 | 0 | 0 | 0 |" in text
     assert "| engineer | claude | on | 0 | 0 | 0 | 1 |" in text
     assert "| release-dance | passed | a &#124; b | 3 |" in text
