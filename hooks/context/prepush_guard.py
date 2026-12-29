@@ -3,6 +3,7 @@ import subprocess
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 from hooks.common import log
 from hooks.context.git_folders import after_cds, git_call, located_readings, names_folder, place
@@ -149,7 +150,7 @@ def _unpassed(pushes: Iterator[tuple[Path, list[str]]], seen: list[tuple[Path, l
     return None
 
 
-def _check_landings(pushes: list[tuple[Path, list[str]]], payload: dict) -> str | None:
+def _check_landings(pushes: list[tuple[Path, list[str]]], payload: dict[str, Any]) -> str | None:
     from scripts.ci_prepush import fresh_checks_proof, lands, passed
     from scripts.gates.base import Call
     from scripts.gates.build_landing import BuildLandingGate
@@ -171,7 +172,8 @@ def _check_landings(pushes: list[tuple[Path, list[str]]], payload: dict) -> str 
 
 
 def _refspecs(root: Path, args: list[str]) -> tuple[str, list[tuple[str, str]]]:
-    words, rest = [], iter(args)
+    words: list[str] = []
+    rest = iter(args)
     for arg in rest:
         if arg in _VALUE_OPTIONS:
             next(rest, None)
@@ -239,7 +241,7 @@ def _crowded(pushes: list[tuple[Path, list[str]]], now: float) -> str | None:
     return None
 
 
-def check_prepush(payload: dict) -> None:
+def check_prepush(payload: dict[str, Any]) -> None:
     import shlex
 
     try:

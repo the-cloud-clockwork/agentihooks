@@ -15,8 +15,8 @@ SLUG = "build-land-check"
 TASK = "scope-probe"
 
 
-def _git(root: Path, *words: str) -> None:
-    subprocess.run(["git", *words], cwd=root, capture_output=True, check=True, text=True)
+def _git(root: Path, *words: str) -> str:
+    return subprocess.run(["git", *words], cwd=root, capture_output=True, check=True, text=True).stdout.strip()
 
 
 def _commit(root: Path, message: str) -> None:
