@@ -75,6 +75,29 @@ def test_a_module_loaded_before_stays(package: str) -> None:
 
 
 @pytest.mark.feature("fresh-checks-own-files")
+def test_a_new_package_kept_after_lending_stays_whole(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = tmp_path / "lent_retained_probe"
+    folder.mkdir()
+    (folder / "__init__.py").write_text("from .part import Made\n")
+    (folder / "part.py").write_text("class Made:\n    pass\n")
+    monkeypatch.syspath_prepend(tmp_path)
+
+    with loaded_modules.lent({}):
+        with loaded_modules.lent({}):
+            kept = import_module(folder.name)
+            made = kept.Made
+
+        assert folder.name not in sys.modules and f"{folder.name}.part" not in sys.modules
+        assert kept.Made is kept.part.Made is made
+        fresh = import_module(folder.name)
+        assert fresh is not kept
+        assert fresh.Made is fresh.part.Made is not made
+
+    assert kept.Made is made
+    assert fresh.Made is fresh.part.Made
+
+
+@pytest.mark.feature("fresh-checks-own-files")
 def test_a_class_a_package_kept_from_a_dropped_module_leaves_with_it(package: str) -> None:
     kept = sys.modules[package]
     with loaded_modules.lent({}):
