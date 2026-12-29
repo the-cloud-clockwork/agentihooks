@@ -5,6 +5,7 @@ import pytest
 from nats.errors import TimeoutError as BusTimeout
 
 from scripts.drills import work_sources
+from scripts.feature_checks import snapshot_read_asked_again
 from scripts.swarm import fresh_proof
 
 pytestmark = pytest.mark.unit
@@ -15,7 +16,7 @@ CHECK = "snapshot-read-asked-again"
 def test_the_session_check_passes_in_silence_and_fails_once_a_late_read_is_asked_once(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert CHECK in fresh_proof.CHECKS
+    assert fresh_proof.CHECKS[CHECK] is snapshot_read_asked_again.told
     assert fresh_proof._observe(CHECK) is True
     assert tuple(capsys.readouterr()) == ("", "")
 
