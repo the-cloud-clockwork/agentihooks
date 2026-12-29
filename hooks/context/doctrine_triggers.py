@@ -16,6 +16,7 @@ from pathlib import Path, PurePath
 from typing import Any, cast
 from urllib.parse import quote
 
+from hooks.common import log
 from hooks.compat import fcntl
 from hooks.context import injection_trace, tool_matcher
 from hooks.doctrine.index import address
@@ -146,8 +147,8 @@ def _matches(row: dict[str, Any], tool_name: str, tool_input: dict[str, Any]) ->
         try:
             if tool_matcher.parse(matcher).matches(tool_name, tool_input):
                 return True
-        except ValueError:
-            continue
+        except ValueError as error:
+            log("invalid doctrine tool trigger", {"error": str(error)})
     for field in ("file_path", "notebook_path"):
         path = str(tool_input.get(field) or "")
         if path and any(
@@ -159,8 +160,8 @@ def _matches(row: dict[str, Any], tool_name: str, tool_input: dict[str, Any]) ->
         try:
             if any(re.search(pattern, str(tool_input.get(field) or "")) for field in ("content", "new_string")):
                 return True
-        except re.error:
-            continue
+        except re.error as error:
+            log("invalid doctrine content trigger", {"error": str(error)})
     return False
 
 
@@ -235,3 +236,15 @@ def reset(session_id: str) -> None:
     if session_id:
         with _state(session_id) as state:
             state.clear()
+
+
+def inject_after_tool(payload: dict[str, Any]) -> None:
+    from hooks.common import inject_context
+
+    for row in due(
+        payload.get("session_id", ""),
+        payload.get("tool_name", ""),
+        payload.get("tool_input") or {},
+        agent_id=payload.get("agent_id", ""),
+    ):
+        inject_context(row["message"], also_log=False, skip_compression=True, kind="doctrine")

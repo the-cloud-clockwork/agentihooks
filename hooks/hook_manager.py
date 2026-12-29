@@ -1002,14 +1002,27 @@ def _quota_refresh_blocks(session_id: str, agent_id: str = "") -> list[tuple[str
 
 def _session_blocks(payload: dict[str, Any], session_id: str) -> list[tuple[str, str]]:
     """What a tool call tells its session: a refreshed quota, the inbox and the refocus lines."""
+    from hooks.context import doctrine_triggers
+
     agent_id = payload.get("agent_id", "")
     return [
+        *doctrine_triggers.blocks(payload, session_id, payload.get("tool_name", "")),
         *_quota_refresh_blocks(session_id, agent_id),
         *(("inbox", b) for b in _seat_inbox_blocks(payload, session_id)),
         *(("refocus", b) for b in _refocus_blocks(session_id, "tool", agent_id)),
         *(("refocus", b) for b in _wait_nudge_blocks(payload)),
         *connectors.tool_call(payload, session_id),
     ]
+
+
+def _claim_pretool(payload: dict[str, Any], context: str, can_inject: bool, quota_context: str | None) -> None:
+    from hooks.context import doctrine_triggers, enforcement, quota_policy
+
+    session_id, tool_name = payload.get("session_id", ""), payload.get("tool_name", "")
+    delivered = context if can_inject else ""
+    enforcement.claim_told(payload, session_id, tool_name, delivered)
+    doctrine_triggers.claim_told(payload, session_id, tool_name, delivered)
+    quota_policy.claim_shown(payload, quota_context, context)
 
 
 def _inject_quota_refresh(session_id: str, agent_id: str = "") -> None:
@@ -1863,18 +1876,14 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
     if _can_inject_pretool:
         _pretool_blocks.extend(_session_blocks(payload, session_id))
 
-    from hooks.context import doctrine_triggers, enforcement, quota_policy
+    from hooks.context import enforcement
 
     _pretool_blocks.extend(enforcement.pretool_blocks(payload, session_id, tool_name))
-    if _can_inject_pretool:
-        _pretool_blocks.extend(doctrine_triggers.blocks(payload, session_id, tool_name))
 
     from hooks.targets import emitter as _emitter
 
     _pretool_context = _fit_pretool(_pretool_blocks)
-    enforcement.claim_told(payload, session_id, tool_name, _pretool_context if _can_inject_pretool else "")
-    doctrine_triggers.claim_told(payload, session_id, tool_name, _pretool_context if _can_inject_pretool else "")
-    quota_policy.claim_shown(payload, _quota_policy_ctx, _pretool_context)
+    _claim_pretool(payload, _pretool_context, _can_inject_pretool, _quota_policy_ctx)
 
     _cond_decision = _conditions.decision if _conditions is not None else None
     _rewritten = bool(_input_patch) or (_conditions is not None and _conditions.rewrite is not None)
@@ -2023,12 +2032,9 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
                 )
                 if enforcement_context:
                     inject_context(enforcement_context, also_log=False, skip_compression=True)
-            from hooks.context import doctrine_triggers
+            from hooks.context.doctrine_triggers import inject_after_tool
 
-            for row in doctrine_triggers.due(
-                _trace_session_id, tool_name, payload.get("tool_input") or {}, agent_id=payload.get("agent_id", "")
-            ):
-                inject_context(row["message"], also_log=False, skip_compression=True, kind="doctrine")
+            inject_after_tool(payload)
             _inject_after_tool(payload)
     except Exception as e:
         log("enforcement posttool fallback failed", {"error": str(e)})
