@@ -11,6 +11,7 @@
     "tests/events/test_nats_hub_readers.py::test_resume_uses_the_higher_position_in_either_store",
     "tests/events/test_nats_hub_readers.py::test_missing_reader_markers_stay_in_the_legacy_store",
     "tests/events/test_nats_hub_readers.py::test_reader_positions_fresh_check_passes",
-    "tests/events/test_nats_hub_readers.py::test_reader_positions_fresh_check_rejects_lost_copy_or_resume"
+    "tests/events/test_nats_hub_readers.py::test_reader_positions_fresh_check_rejects_lost_copy_or_resume",
+    "tests/events/test_nats_hub_readers.py::test_a_concurrent_earlier_writer_cannot_leave_the_lasting_position_behind"
   ]
 }
