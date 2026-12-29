@@ -50,11 +50,12 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _call(tool: str = "Bash", command: str = "kubectl get pods", session: str = "s1", agent: str = "") -> str:
-    """What one tool call puts in the context, claimed as the hook claims it."""
+    from hooks.context import doctrine_triggers
+
     payload: dict[str, Any] = {"tool_input": {"command": command}, "agent_id": agent, "cwd": ""}
-    blocks = enforcement.pretool_blocks(payload, session, tool)
+    blocks = doctrine_triggers.blocks(payload, session, tool)
     context = "\n\n".join(text for _, text in blocks)
-    enforcement.claim_told(payload, session, tool, context)
+    doctrine_triggers.claim_told(payload, session, tool, context)
     return context
 
 
@@ -107,25 +108,31 @@ def test_each_session_and_sub_agent_is_told_on_its_own() -> None:
 @pytest.mark.feature("doctrine-trigger-digest")
 def test_a_digest_the_context_left_out_is_told_on_the_next_call() -> None:
     payload: dict[str, Any] = {"tool_input": {"command": "kubectl get pods"}}
-    assert enforcement.pretool_blocks(payload, "s1", "Bash")
-    enforcement.claim_told(payload, "s1", "Bash", "another block")
+    from hooks.context import doctrine_triggers
+
+    assert doctrine_triggers.blocks(payload, "s1", "Bash")
+    doctrine_triggers.claim_told(payload, "s1", "Bash", "another block")
     assert SECTION in _call()
 
 
 @pytest.mark.feature("doctrine-trigger-digest")
 def test_codex_gets_the_digest_after_the_call(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks import hook_manager
+    from hooks.context import doctrine_triggers
+
     root = _home(tmp_path / "codex", ["bash.kubectl"], "The Codex home says so.")
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
     monkeypatch.setenv("CODEX_HOME", str(root))
-    call = {"tool_name": "Bash", "tool_input": {"command": "kubectl get pods"}}
-
-    payload = {"tool_input": call["tool_input"]}
-    enforcement.pretool_blocks(payload, "s1", "Bash")
-    enforcement.claim_told(payload, "s1", "Bash", "")
-    told = enforcement.get_posttool_enforcements("s1", "", **call)
-
-    assert told is not None and "The Codex home says so." in told and str(root) in told
-    assert enforcement.get_posttool_enforcements("s1", "", **call) is None
+    payload = {"session_id": "s1", "tool_name": "Bash", "tool_input": {"command": "kubectl get pods"}}
+    recorded: list[str] = []
+    monkeypatch.setattr("hooks.common.inject_context", lambda text, **_: recorded.append(text))
+    doctrine_triggers.claim_told(payload, "s1", "Bash", "")
+    hook_manager.on_post_tool_use(payload)
+    told = [text for text in recorded if "=== DOCTRINE ===" in text]
+    assert len(told) == 1 and "The Codex home says so." in told[0] and str(root) in told[0]
+    recorded.clear()
+    hook_manager.on_post_tool_use(payload)
+    assert not any("=== DOCTRINE ===" in text for text in recorded)
 
 
 @pytest.mark.parametrize("target", sorted(HOMES))
@@ -136,7 +143,7 @@ def test_each_harness_reads_its_own_home(tmp_path: Path, monkeypatch: pytest.Mon
     root = _home(tmp_path / target, ["write"], f"From {target}.")
     monkeypatch.setenv("AGENTIHOOKS_TARGET", target)
     monkeypatch.setenv(HOMES[target], str(root))
-    assert [entry["id"] for entry in doctrine_triggers.entries()] == [f"doctrine:{SECTION}"]
+    assert [entry["id"] for entry in doctrine_triggers.entries()] == [SECTION]
     assert f"From {target}." in doctrine_triggers.entries()[0]["message"]
 
 

@@ -10,13 +10,14 @@ from __future__ import annotations
 
 from itertools import accumulate
 
-KINDS = ("inbox", "alert", "enforcement", "condition", "refocus", "other", "connector", "brain")
-_WHOLE = frozenset({"inbox"})
+KINDS = ("inbox", "alert", "enforcement", "condition", "doctrine", "refocus", "other", "connector", "brain")
+_WHOLE = frozenset({"inbox", "doctrine"})
 _LABELS = {
     "inbox": "inbox messages",
     "alert": "alerts",
     "enforcement": "enforcements",
     "condition": "conditions",
+    "doctrine": "doctrine",
     "refocus": "swarm refocus",
     "other": "notices",
     "connector": "connectors",
