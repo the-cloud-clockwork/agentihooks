@@ -1,6 +1,9 @@
+import socket
 import subprocess
+import sys
 import time
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 import yaml
@@ -213,3 +216,73 @@ def test_every_controller_probe_still_runs_and_fails_the_proof() -> None:
     )
     assert "urllib.request.urlopen(request, timeout=8)" in probes
     assert probes.index("urllib.request.urlopen") < probes.index("HTTP probe passed")
+
+
+@pytest.mark.feature("kind-drain-message-server-ready")
+@pytest.mark.parametrize(
+    "failures, response, ready", [(2, b"INFO ", True), (1000, b"INFO ", False), (0, b"OTHER", False)]
+)
+def test_drain_waits_for_a_service_answer_before_store_use(
+    monkeypatch: pytest.MonkeyPatch, failures: int, response: bytes, ready: bool
+) -> None:
+    script = (ROOT / "deploy/helm/agentihooks-swarm/ci/hive-drain-proof.sh").read_text()
+    start = script.index('if ! timeout 65s kubectl exec -i "$ledger_pod" -- python - "$bus"')
+    end = script.index("\nNATS\n", start)
+    assert start < script.index('in_store "from scripts.swarm.store import SwarmConfig')
+    assert "the message server of the drain proof never answered" in script[end:]
+    probe = script[script.index("\n", start) + 1 : end]
+    clock = [0.0]
+    calls: list[tuple[str, int]] = []
+    connection = MagicMock()
+    connection.__enter__.return_value = connection
+    connection.recv.return_value = response
+
+    def connect(address: tuple[str, int], timeout: float) -> MagicMock:
+        assert 0 < timeout <= 1
+        calls.append(address)
+        if len(calls) <= failures:
+            raise OSError("the service has no route yet")
+        return connection
+
+    def sleep(seconds: float) -> None:
+        assert 0 < seconds <= 1
+        clock[0] += seconds
+
+    monkeypatch.setattr(socket, "create_connection", connect)
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(time, "sleep", sleep)
+    monkeypatch.setattr(sys, "argv", ["-", "kind-drain-nats"])
+    if ready:
+        exec(compile(probe, "<drain readiness>", "exec"), {})
+        assert len(calls) == failures + 1
+        assert clock[0] < 60
+    else:
+        with pytest.raises(SystemExit) as stopped:
+            exec(compile(probe, "<drain readiness>", "exec"), {})
+        assert stopped.value.code != 0
+        assert 60 <= clock[0] <= 61
+    assert set(calls) == {("kind-drain-nats", 4222)}
+
+
+@pytest.mark.feature("kind-drain-message-server-ready")
+def test_kind_prints_the_actual_background_drain_failure(tmp_path: Path) -> None:
+    launch = SCRIPT[_at('bash "$chart/ci/hive-drain-proof.sh"') : _at("drain_proof=$!") + len("drain_proof=$!")]
+    start = _at('if ! wait "$drain_proof"; then')
+    wait = SCRIPT[start : SCRIPT.index("\nfi", start) + len("\nfi")]
+    (tmp_path / "ci").mkdir()
+    (tmp_path / "ci/hive-drain-proof.sh").write_text(
+        "echo 'the message server of the drain proof never answered' >&2\nexit 7\n"
+    )
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            f'set -euo pipefail\nchart="{tmp_path}"\nca_dir="{tmp_path}"\nimage=fixture\nrelease=fixture\n{launch}\n{wait}',
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode != 0
+    assert result.stderr.splitlines()[-1] == "the message server of the drain proof never answered"
+    assert "a rolled hive did not wait" not in result.stderr
