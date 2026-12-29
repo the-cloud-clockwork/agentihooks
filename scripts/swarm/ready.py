@@ -339,11 +339,11 @@ class _Parts:
         print(json.dumps(line), file=sys.stderr, flush=True)
 
 
-def merge_pass(run: Pass, rows: Mapping[str, dict[str, Any]]) -> list[str]:
-    """Run one merge pass over ``rows`` and log the count and seconds of each of its parts, whatever ends it."""
+def merge_pass(run: Pass, rows: Mapping[str, dict[str, Any]], deadline: Deadline | None = None) -> list[str]:
+    """Run one merge pass, finishing each begun row and retaining the rest when its deadline expires."""
     parts = _Parts()
     try:
-        return _merge_rows(run, rows, parts)
+        return _merge_rows(run, rows, parts) if deadline is None else _bounded_rows(run, rows, parts, deadline)
     finally:
         parts.tell(run.slug)
 
@@ -357,6 +357,41 @@ def _merge_rows(run: Pass, rows: Mapping[str, dict[str, Any]], parts: _Parts) ->
         except LedgerRefused as exc:
             actions.append(parts.refused(task_id, str(exc)))
     return actions + _dependents(run, rows, closed, parts)
+
+
+def _bounded_rows(run: Pass, rows: Mapping[str, dict[str, Any]], parts: _Parts, deadline: Deadline) -> list[str]:
+    store = cast(RedisStore, run.store)
+    key = store.key(run.slug, "merge_remaining")
+    raw = store.redis.get(key)
+    state: dict[str, Any] = (
+        json.loads(raw)
+        if raw
+        else {"rows": [task_id for task_id, _ in _turns(run, rows)], "closed": [], "dependents": None}
+    )
+    closed: set[str] = set(state["closed"])
+    actions: list[str] = []
+    for stage in ("rows", "dependents"):
+        if stage == "dependents" and state[stage] is None:
+            state[stage] = list(rows) if closed else []
+        pending = cast(list[str], state[stage])
+        for index, task_id in enumerate(pending):
+            if task_id not in rows:
+                continue
+            if deadline.expired:
+                state[stage] = pending[index:]
+                state["closed"] = sorted(closed)
+                store.redis.set(key, json.dumps(state))
+                return actions
+            try:
+                if stage == "rows":
+                    actions += _merge_row(run, rows, task_id, dict(rows[task_id]), closed, parts)
+                else:
+                    actions += _dependents(run, {task_id: rows[task_id]}, closed, parts)
+            except LedgerRefused as exc:
+                actions.append(parts.refused(task_id, str(exc)))
+        state[stage] = []
+    store.redis.delete(key)
+    return actions
 
 
 def _merge_row(
