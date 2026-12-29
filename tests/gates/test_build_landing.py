@@ -1,4 +1,5 @@
 import json
+import os
 import shlex
 import subprocess
 from collections.abc import Callable
@@ -241,7 +242,10 @@ def test_a_typed_dev_push_observes_the_same_outside_file_as_land(work: Landing, 
         expected["reason"],
     )
     assert "power/generator.txt" in rows[1]["reason"]
-    print(json.dumps(rows[1], sort_keys=True))
+    if command == "git push origin HEAD:dev" and (folder := os.environ.get("PROOF_REPORT_DIR")):
+        report = Path(folder) / "typed-push-scope.jsonl"
+        report.parent.mkdir(parents=True, exist_ok=True)
+        report.write_text(json.dumps(rows[1], sort_keys=True) + "\n")
 
 
 @pytest.mark.feature("typed-push-landing-scope")

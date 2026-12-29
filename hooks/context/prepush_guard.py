@@ -149,12 +149,19 @@ def _unpassed(pushes: Iterator[tuple[Path, list[str]]], seen: list[tuple[Path, l
     return None
 
 
-def _log_unasked(pushes: list[tuple[Path, list[str]]]) -> None:
-    """Log each push to dev whose changed fresh session checks nobody asked GitHub about, and hold none."""
+def _check_landings(pushes: list[tuple[Path, list[str]]], payload: dict) -> None:
     from scripts.ci_prepush import fresh_checks_proof, lands, passed
+    from scripts.gates.base import Call
+    from scripts.gates.build_landing import BuildLandingGate
+    from scripts.gates.entry import refused
 
     for root, args in pushes:
-        if passed(root) and not lands(root) and "dev" in _branches(root, args)[1]:
+        if not passed(root) or "dev" not in _branches(root, args)[1]:
+            continue
+        call = Call.from_payload({**payload, "tool_name": "Bash", "cwd": str(root)})
+        if reason := refused(BuildLandingGate(), call, os.environ):
+            raise BlockAction(reason)
+        if not lands(root):
             fresh_checks_proof.keep(root, "", "typed push", "GitHub was not asked")
 
 
@@ -229,7 +236,7 @@ def check_prepush(payload: dict) -> None:
         root = _unpassed(_pushes(payload), pushes)
         refused = None if root else _crowded(pushes, time.time())
         if not root and not refused:
-            _log_unasked(pushes)
+            _check_landings(pushes, payload)
     except BlockAction:
         raise
     except Exception as exc:
