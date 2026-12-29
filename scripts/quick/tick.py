@@ -155,6 +155,12 @@ def _busy(seat: registry.Seat, herdr: Herdr) -> str:
     return "skipped-typed" if herdr.typed(seat.pane_id) else ""
 
 
+def occupant(seat: registry.Seat, herdr: Herdr) -> bool:
+    """Whether a live agent already sits in the seat's pane that this round never started: herdr still tracks an
+    agent there, or the pane's process tree runs more than a bare shell."""
+    return herdr.bare(seat.pane_id) is False or herdr.status(seat.pane_id) != "unknown"
+
+
 def tell(folder: Path, seat: registry.Seat, herdr: Herdr, text: str = "") -> str:
     """Tell an idle seat, with nothing typed in its pane, that room lines wait for it; the outcome."""
     why = _busy(seat, herdr)
@@ -202,13 +208,15 @@ def _missed(folder: Path, seat: registry.Seat) -> bool:
 def _outcome(folder: Path, seat: registry.Seat, herdr: Herdr, relaunch: Relaunch, now: float, force: Relaunch) -> str:
     if seat.state == registry.PENDING:
         shell = herdr.bare(seat.pane_id)
-        if shell:
-            return f"relaunched-{relaunch(folder, seat.seat)}"
-        if _kept_going(folder, seat):
-            return _ready_seat(folder, seat, herdr, now)
         if signed_out := _forced(folder, seat, herdr, force, shell):
             return signed_out
-        return tell(folder, seat, herdr) if _missed(folder, seat) else "pending"
+        if occupant(seat, herdr):
+            if _kept_going(folder, seat):
+                return _ready_seat(folder, seat, herdr, now)
+            return tell(folder, seat, herdr) if _missed(folder, seat) else "occupied"
+        if shell:
+            return f"relaunched-{relaunch(folder, seat.seat)}"
+        return "pending"
     if seat.state == registry.LAUNCHING and herdr.bare(seat.pane_id) and registry.release(folder, seat.seat):
         return f"relaunched-{relaunch(folder, seat.seat)}"
     if seat.state != registry.READY:
