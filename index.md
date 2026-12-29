@@ -308,8 +308,18 @@ AgentiHooks is a platform, not just a tool. Fork the repo and you immediately in
 
 **Add your own profile:**
 
-Create a directory under `profiles/<name>/` with `.claude/CLAUDE.md` and
-`.claude/.mcp.json`. Run `agentihooks init --profile <name>`.
+Create `profiles/<name>/` with `CLAUDE.md`, `.claude/.mcp.json` and a `profile.yml`
+declaring its own mandatory agent class:
+
+```yaml
+otel:
+  agent_class: engineer
+```
+
+Use lowercase words joined by dashes. Agentihub packages use `command.yml`;
+`kind: overlay` declares no class. Preserve this when changing, importing or
+reviewing profiles. Run `agentihooks profile classes .`, then
+`agentihooks init --profile <name>`.
 
 **Stay merge-friendly:**
 

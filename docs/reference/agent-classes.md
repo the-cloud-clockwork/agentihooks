@@ -15,18 +15,18 @@ kind of agent runs, whatever the harness, the machine or the swarm.
 
 ## Declare it
 
-The key is mandatory in every profile. It stands under `otel` in `profile.yml`:
+Creating, changing, importing or reviewing a profile requires its own mandatory
+declaration under `otel` in `profile.yml`:
 
 ```yaml
-name: engineer
 otel:
   agent_class: engineer
 ```
 
-An agent package, a folder with a `command.yml`, declares it the same way in that file:
+An agentihub package declares the same mandatory pair in `command.yml`; preserve
+it on import and require it in package reviews:
 
 ```yaml
-name: tax_runner
 otel:
   agent_class: tax-runner
 ```

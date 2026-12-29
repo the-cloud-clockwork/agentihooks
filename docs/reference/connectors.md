@@ -19,6 +19,16 @@ a profile mounts are set as [bundles](../bundles.md) describe, and the old `agen
 Name it under `connectors` in `profile.yml`. The chain also needs the [`disclosure`](progressive-disclosure.md) key,
 because the rendered home keeps the names in its doctrine record; a chain without it is refused at render.
 
+Keep the profile's own mandatory `otel.agent_class` when editing this manifest:
+
+```yaml
+otel:
+  agent_class: engineer
+```
+
+Use lowercase words joined by dashes. Hub packages declare it in `command.yml`;
+`kind: overlay` declares none. Imports and reviews retain the same requirement.
+
 ```yaml
 disclosure: {}
 connectors:
