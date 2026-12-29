@@ -8,6 +8,7 @@ from hooks.doctrine.layers import Layer
 from hooks.doctrine.loader import load
 from hooks.doctrine.schema import Doctrine, KernelEntry, parse
 
+
 def _search(doctrine: Doctrine, query: str, roles: Collection[str], limit: int) -> list[tuple[str, str]]:
     from hooks.doctrine.search import search
 
