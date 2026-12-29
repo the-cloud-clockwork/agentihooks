@@ -81,6 +81,7 @@ from scripts.swarm.health import (
     night_watch,
     order_waiting,
     ordering_dependencies,
+    pane_watch,
     prompt_backlog,
     quiet_hives,
     restore_wait,
@@ -92,7 +93,6 @@ from scripts.swarm.health import (
     verdicts,
 )
 from scripts.swarm.health import compute as health_compute
-from scripts.swarm.health import pane_watch
 from scripts.swarm.health import findings as health
 from scripts.swarm.naming import swarm_name
 from scripts.swarm.runtime import HerdrRuntime
