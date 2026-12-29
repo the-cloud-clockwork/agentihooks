@@ -105,26 +105,27 @@ def _cut(text: str, room: int) -> str:
     return text.encode()[:left].decode(errors="ignore") + CUT if left > 0 else ""
 
 
-def _within(blocks: Sequence[Block], room: int) -> list[tuple[Block, str]]:
+def _within(blocks: Sequence[Block], room: int, overhead: int = 0) -> list[tuple[Block, str]]:
     """Each block with the text it may say, all of one event's blocks sharing the room in their order."""
     said: list[tuple[Block, str]] = []
     for block in blocks:
-        text = _cut(block.message, room)
-        room -= len(text.encode())
+        text = _cut(block.message, max(0, room - overhead))
+        room -= len(text.encode()) + (overhead if text else 0)
         if text or not block.message:
             said.append((block, text))
     return said
 
 
 def _deliver(name: str, setting: Setting, answer: object, said: Said) -> None:
+    banner = f"=== CONNECTOR: {name} ===\n"
     try:
-        blocks = _within(contract.blocks(answer), setting.max_bytes)
+        blocks = _within(contract.blocks(answer), setting.max_bytes, len(banner.encode()))
     except ConnectorError as exc:
         log("connector answer left out", {"connector": name, "reason": str(exc)})
         said.faults[name] = str(exc)
         return
     texts = [(KIND if block.severity == "info" else "alert", text) for block, text in blocks if text]
-    said.texts += texts
+    said.texts += [(kind, f"{banner}{text}") for kind, text in texts]
     said.told[name] = [text for _, text in texts]
 
 
