@@ -16,7 +16,7 @@ pytestmark = pytest.mark.unit
 
 SEAT = "eng-1@sw"
 ENVIRON = {"AGENTIHOOKS_SWARM": "sw", "AGENTIHOOKS_AGENT_NAME": "engineer@323133-0001"}
-LABELS = ("Culture", "Handoff", "Latest recap", "Canon notes", "Learned notes")
+LABELS = ("Handoff", "Culture", "Latest recap", "Canon notes", "Learned notes")
 CLIP = re.compile(r"(?m)^(Culture|Handoff|Latest recap) clipped: (\d+) bytes dropped; read it whole with (.+)\.$")
 FOOTER = re.compile(r"\n(\d+) notes omitted; read them with agentihooks seat notes\.\n\Z")
 PAGE = re.compile(r"\nPage (\d+) of (\d+)(?:; read the next with agentihooks seat notes --page (\d+))?\.\n\Z")

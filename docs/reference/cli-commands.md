@@ -1245,7 +1245,7 @@ manual or forced relaunch and automatic retry reuse the saved recipe.
 ## `agentihooks seat brief`, `seat notes`, `seat handoff`, `seat recap`, `seat show`
 
 `seat brief` prints the seat this session holds, read only, in this order: the
-swarm culture, its handoff, the latest recap, canon notes and its own newest notes,
+seat's handoff, the swarm culture, the latest recap, canon notes and its own newest notes,
 then a footer. A swarm seat reads the swarm Redis seat store (shared canon and the
 seat's own notes, data figures and corrected notes withheld); a quick seat reads its
 seat folder and the quick swarm's culture file, with the recap taken from the
@@ -1270,8 +1270,8 @@ out, a page at a time within the same budget; each page ends with `Page N of M` 
 the command for the next one. A note larger than a page prints alone on its page;
 only that page passes the budget. `seat handoff` and `seat recap` print those parts
 whole. A session with no seat prints one line saying so and exits 0. If the swarm store is unavailable,
-`seat brief` reports the outage, prints the error to stderr and exits 0. The first read guard accepts that
-notice for the session that ran the brief. Run the brief again when the store recovers to read the notes.
+`seat brief` reports the outage, prints the error to stderr and exits 1. The first read guard stays blocked.
+Run the brief again when the store recovers to read the notes.
 A missing page, a file read error or a store failure in the other seat commands still exits 1.
 
 ```bash

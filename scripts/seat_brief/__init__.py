@@ -13,7 +13,7 @@ from scripts.swarm.store import SwarmError, Unreachable, store_errors
 NO_SEAT = "seat brief: this session holds no swarm or quick swarm seat, so there are no seat notes to read."
 UNREACHABLE = "seat brief: the swarm store is unreachable. Run agentihooks seat brief again when it recovers."
 NONE = "none"
-LABELS = ("Culture", "Handoff", "Latest recap", "Canon notes", "Learned notes")
+LABELS = ("Handoff", "Culture", "Latest recap", "Canon notes", "Learned notes")
 DEFAULT_MAX_BYTES = 16000
 NOTES = "agentihooks seat notes"
 CHECKPOINTS = "agentihooks seat checkpoints"
@@ -87,8 +87,8 @@ def whole_parts(brief: sources.Brief) -> dict[str, str]:
     """Culture, handoff and canon notes whole; the recap whole too unless the present handoff already holds it."""
     held = bool(brief.handoff.strip()) and sources.recap_held(brief.recap, brief.handoff)
     return {
-        "Culture": brief.culture.strip() or NONE,
         "Handoff": brief.handoff.strip() or NONE,
+        "Culture": brief.culture.strip() or NONE,
         "Latest recap": HELD if held else brief.recap.strip() or NONE,
         "Canon notes": "\n".join(brief.learned.canon) or NONE,
     }
@@ -244,7 +244,7 @@ def main(argv: list[str], environ: Mapping[str, str] | None = None) -> int:
             print(words, end="", flush=True)
             save_brief(f"{UNREACHABLE}\n{words}", environ)
         print(f"seat brief: {exc}", file=sys.stderr)
-        return 0 if unavailable else 1
+        return 1
     print(output)
     if argv == ["brief"]:
         save_brief(f"{output}\n", environ)
