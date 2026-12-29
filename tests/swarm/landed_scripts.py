@@ -13,6 +13,7 @@ from scripts.swarm.store import SwarmError
 
 SHA = "a" * 40
 LATER = "b" * 40
+EARLIER = "c" * 40
 ROOT = Path(__file__).resolve().parents[2]
 SEEN = (".github", "deploy", "docker", "hooks", "profiles", "scripts")
 
@@ -43,6 +44,9 @@ class GitHub:
     def __init__(self, sources: dict[str, str], workflow: str, job: str, *steps: str) -> None:
         self.sources, self.workflow = sources, workflow
         self.changed: list[str] = []
+        self.first: list[str] = []
+        self.rows: dict[str, dict[str, str]] = {}
+        self.before: dict[str, str] = {}
         self.jobs: list[dict[str, Any]] = [
             {"id": 8, "name": job, "conclusion": "success", "steps": [_step(name) for name in steps]}
         ]
@@ -71,10 +75,15 @@ class GitHub:
         if "/git/blobs/" in path:
             text = self.sources[path.partition("/git/blobs/")[2]]
             return {"encoding": "base64", "content": base64.b64encode(text.encode()).decode()}
+        if "/contents/" in resource:
+            return self._content(resource.partition("/contents/")[2], path.partition("?ref=")[2])
         if resource.endswith(f"/commits/{SHA}"):
-            return {"files": [{"filename": name} for name in self.changed]}
+            return {"files": [{"filename": name, **self.rows.get(name, {})} for name in self.changed]}
+        if resource.endswith(f"/commits/{EARLIER}"):
+            return {"files": [{"filename": name, **self.rows.get(name, {})} for name in self.first]}
         if resource.endswith("/commits"):
-            return [{"sha": SHA, "commit": {"message": "task t1"}}]
+            own = [SHA, *([EARLIER] if self.first else [])]
+            return [{"sha": sha, "commit": {"message": "task t1"}} for sha in own]
         if "/compare/" in path:
             return {"status": self.comparison}
         if "/actions/workflows/" in path:
@@ -85,6 +94,13 @@ class GitHub:
         if resource.endswith("/artifacts"):
             return {"artifacts": []}
         raise AssertionError(path)
+
+    def _content(self, name: str, ref: str) -> dict[str, str]:
+        """A file at a commit, or at the commit before it when the ref ends in a caret."""
+        held = self.before if ref.endswith("%5E") else self.sources
+        if name not in held:
+            raise SwarmError(f"gh: Not Found {name}")
+        return {"encoding": "base64", "content": base64.b64encode(held[name].encode()).decode()}
 
     def download(self, reader: Any, path: str, *, deadline: Any) -> bytes:
         assert f"/tarball/{SHA}" in path

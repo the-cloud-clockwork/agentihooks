@@ -155,7 +155,7 @@ def test_later_dev_descendant_can_prove_the_landing(proof: dict[str, Any]) -> No
 
 @pytest.mark.parametrize(
     "path",
-    ["scripts/product.py", "profiles/engineer/CLAUDE.md", "hooks/context/guard.py", ".github/workflows/test.yml"],
+    ["scripts/product.py", "profiles/engineer/CLAUDE.md", "hooks/context/guard.py", ".github/scripts/promote.cjs"],
 )
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 def test_one_product_file_keeps_the_registered_check_requirement(proof: dict[str, Any], path: str) -> None:
