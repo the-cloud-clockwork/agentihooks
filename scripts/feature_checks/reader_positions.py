@@ -2,6 +2,7 @@ import asyncio
 from types import SimpleNamespace
 from typing import Any
 
+from scripts.events.bus import StateStore
 from scripts.swarm.naming import build, proof_slug
 
 READER = "hub-position-proof"
@@ -31,9 +32,27 @@ class Server:
         return True
 
 
+def retire(selected: Any, swarms: list[str]) -> bool:
+    if selected.select(swarms):
+        return False
+    if selected._worker is not None:
+        selected._worker.join(5)
+        if selected._worker.is_alive():
+            return False
+    return True
+
+
+def replace(store: StateStore, key: str, value: bytes | None) -> None:
+    entry = store.get(key)
+    assert entry is not None
+    if value is None:
+        store.delete(key, entry.revision)
+    else:
+        store.update(key, value, entry.revision)
+
+
 def kept() -> bool:
     from scripts.events import memory, nats_readers
-    from scripts.events.bus import StateStore
     from scripts.events.config import BusConfig
     from scripts.events.subjects import consumer_name, stream_name
 
@@ -51,46 +70,28 @@ def kept() -> bool:
     def readers() -> Any:
         return nats_readers.Readers(asyncio.run, server, old, lambda swarms: states, (READER,), lasting)
 
-    def retire() -> bool:
-        selected = readers()
-        if selected.select([swarm, missing]):
-            return False
-        if selected._worker is not None:
-            selected._worker.join(5)
-            if selected._worker.is_alive():
-                return False
-        return True
-
     def equal(floor: int) -> bool:
         entries = [store.get(key) for store in (old, lasting)]
         return all(entry is not None and int(entry.value) == floor for entry in entries)
 
-    def replace(store: StateStore, value: bytes | None) -> None:
-        entry = store.get(key)
-        assert entry is not None
-        if value is None:
-            store.delete(key, entry.revision)
-        else:
-            store.update(key, value, entry.revision)
-
     try:
         old.create(key, b"5")
-        if not retire() or not equal(5):
+        if not retire(readers(), [swarm, missing]) or not equal(5):
             return False
-        replace(lasting, b"7")
-        if readers().resume(stream, READER) != 8 or not retire() or not equal(7):
+        replace(lasting, key, b"7")
+        if readers().resume(stream, READER) != 8 or not retire(readers(), [swarm, missing]) or not equal(7):
             return False
-        replace(old, b"8")
-        if readers().resume(stream, READER) != 9 or not retire() or not equal(8):
+        replace(old, key, b"8")
+        if readers().resume(stream, READER) != 9 or not retire(readers(), [swarm, missing]) or not equal(8):
             return False
         legacy = nats_readers.Readers(asyncio.run, server, old, lambda swarms: states, (READER,))
         if legacy.resume(stream, READER) != 9:
             return False
-        replace(old, None)
+        replace(old, key, None)
         if readers().resume(stream, READER) != 9:
             return False
         server.gone = False
-        if not retire() or not server.gone or not equal(FLOOR):
+        if not retire(readers(), [swarm, missing]) or not server.gone or not equal(FLOOR):
             return False
         marker = f"reader-missing.{missing.encode().hex()}"
         return old.get(marker) is not None and lasting.get(marker) is None
