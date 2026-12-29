@@ -121,9 +121,10 @@ async def test_reload_marks_lists_dirty_even_without_a_rendered_file_change(tmp_
 @pytest.mark.parametrize(
     "member", ["doctrine.yaml", "manifestos/ONE.md", "templates/one.md", ".claude/skills/one/SKILL.md"]
 )
+@pytest.mark.parametrize("existing", [True, False])
 @pytest.mark.feature("mcp-layer-lifespan")
 async def test_source_watcher_invalidates_providers_for_every_layer_input(
-    member: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    member: str, existing: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from hooks.mcp import _lifespan
 
@@ -135,13 +136,16 @@ async def test_source_watcher_invalidates_providers_for_every_layer_input(
 
     layer = tmp_path / "layer"
     file = layer / member
-    file.parent.mkdir(parents=True)
-    file.write_text("BEFORE")
+    layer.mkdir()
+    if existing:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("BEFORE")
     monkeypatch.setattr(_lifespan, "source_layers", lambda _home=None: (layer,))
     instance = server()
     instance.add_provider(Dynamic())
     async with _lifespan.source_lifespan(instance):
         await asyncio.wait_for(_lifespan.changes(instance).watching.wait(), 10)
+        file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text("AFTER")
         await asyncio.wait_for(changed.wait(), 10)
 
