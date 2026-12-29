@@ -439,7 +439,9 @@ def test_a_hub_record_that_cannot_be_read_is_a_refusal_naming_it(world):
     world.tools.bao = openbao_kv.OpenBao(world.tools.bao.url, world.tools.bao.token, sealed)
     with pytest.raises(auth.HiveError) as refused:
         create.create(world.tools, create.Options(dry_run=True))
-    assert str(refused.value) == "OpenBao HTTP 503: sealed"
+    assert str(refused.value) == (
+        f"dry run of hive create {NAME}: nothing written, and a real run would refuse: OpenBao HTTP 503: sealed"
+    )
 
 
 def test_gh_keeps_leading_space_and_trims_only_trailing_newlines():
