@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import cast
 
 from hooks.context import guards_registry, profile_chain, tool_matcher
@@ -23,14 +23,6 @@ class Sidecar:
     path: Path
     instructions: str
     sections: Mapping[str, Section]
-
-
-def asset(root: Path, name: str) -> Path:
-    """The file *name* means inside *root*; refuses a path that leaves it."""
-    found = (root / name).resolve()
-    if ".." in PurePosixPath(name).parts or not found.is_relative_to(root.resolve()):
-        raise DoctrineError(f"unsafe asset path {name}")
-    return found
 
 
 def _known(value: Mapping[object, object], fields: Sequence[str]) -> dict[str, object]:
