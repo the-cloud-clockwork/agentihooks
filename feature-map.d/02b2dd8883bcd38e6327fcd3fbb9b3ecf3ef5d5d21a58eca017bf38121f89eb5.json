@@ -7,6 +7,7 @@
   "tests": [
     "tests/connectors/test_profile_key.py::test_a_later_profile_changes_a_setting_or_turns_a_connector_off",
     "tests/connectors/test_profile_key.py::test_a_wrong_setting_is_refused_with_the_name_of_its_profile",
-    "tests/connectors/test_profile_key.py::test_the_rendered_home_keeps_the_connectors_where_the_host_reads_them"
+    "tests/connectors/test_profile_key.py::test_the_rendered_home_keeps_the_connectors_where_the_host_reads_them",
+    "tests/connectors/test_profile_key.py::test_a_profile_can_disable_the_default_connector_after_rendering"
   ]
 }

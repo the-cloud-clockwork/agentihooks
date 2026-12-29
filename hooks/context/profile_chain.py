@@ -182,8 +182,8 @@ def overlays(path: Path) -> list[str]:
     return data.get("allowedOverlays", [])
 
 
-def connectors(profile_dirs: list[tuple[str, Path]] | Path) -> dict[str, dict[str, int]]:
-    found: dict[str, dict[str, int]] = {}
+def connectors(profile_dirs: list[tuple[str, Path]] | Path) -> dict[str, dict[str, int] | bool]:
+    found: dict[str, dict[str, int] | bool] = {}
     dirs = [(profile_dirs.name, profile_dirs)] if isinstance(profile_dirs, Path) else profile_dirs
     for profile, path in dirs:
         declared: object = _manifest(path).get("connectors")
@@ -198,7 +198,7 @@ def connectors(profile_dirs: list[tuple[str, Path]] | Path) -> dict[str, dict[st
             raise ValueError(f"profile {profile} connectors must be a list or mapping of names to settings")
         for name, given in cast("dict[str, object]", declared).items():
             if given is False:
-                found.pop(name, None)
+                found[name] = False
                 continue
             row = cast("dict[str, object]", given) if isinstance(given, dict) else {}
             keys = (*CONNECTOR_KEYS, "max_chars")
@@ -207,7 +207,8 @@ def connectors(profile_dirs: list[tuple[str, Path]] | Path) -> dict[str, dict[st
                 raise ValueError(
                     f"profile {profile} connector {name} takes {' and '.join(keys)} as whole numbers, or false"
                 )
-            found[name] = {**found.get(name, {}), **cast("dict[str, int]", row)}
+            previous = found.get(name)
+            found[name] = {**(previous if isinstance(previous, dict) else {}), **cast("dict[str, int]", row)}
     return found
 
 

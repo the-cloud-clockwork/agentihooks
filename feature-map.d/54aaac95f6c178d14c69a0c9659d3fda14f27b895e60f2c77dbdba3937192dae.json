@@ -13,6 +13,7 @@
     "tests/connectors/test_discovery.py::test_project_rules_is_enabled_by_default",
     "tests/connectors/test_discovery.py::test_discovery_reads_profile_lists_and_environment",
     "tests/connectors/test_discovery.py::test_unknown_and_broken_connectors_are_skipped_and_logged",
-    "tests/connectors/test_discovery.py::test_global_switch_disables_discovery_and_host_settings"
+    "tests/connectors/test_discovery.py::test_global_switch_disables_discovery_and_host_settings",
+    "tests/connectors/test_discovery.py::test_default_selection_reaches_the_shared_server_home"
   ]
 }

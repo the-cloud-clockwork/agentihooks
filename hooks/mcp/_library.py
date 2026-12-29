@@ -152,6 +152,8 @@ def _skills(folders: Mapping[str, Path]) -> Iterator[tuple[str, Skill]]:
 
 
 def _load(root: Path, reloaded: str) -> Home:
+    from hooks.connectors.settings import settings
+
     index = _index(root)
     record = doctrine.record(root)
     texts = doctrine.texts(root)
@@ -184,7 +186,7 @@ def _load(root: Path, reloaded: str) -> Home:
         assets=_assets(root, sections),
         skills=dict(_skills(folders)),
         role=_role(root),
-        connectors=frozenset(cast(list[str], record.get("connectors") or [])),
+        connectors=frozenset(settings(root)),
         reloaded=reloaded,
         throwaway=THROWAWAY in record,
     )
