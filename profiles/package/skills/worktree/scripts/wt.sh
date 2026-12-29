@@ -63,6 +63,11 @@ resolve_name() {
   case "${rc}" in
     0) [[ -n "${NAME}" ]] || NAME="${out}"; BUILT=1 ;;
     1) die "REFUSED — names come from code; run 'wt.sh ${cmd}' without a name" ;;
+    *)
+      [[ -z "${out}" ]] || printf '%s\n' "${out}" >&2
+      echo "wt: agentihooks name $1 failed (exit ${rc})" >&2
+      [[ -n "${NAME}" && "${rc}" -eq 3 ]] || exit 1
+      ;;
   esac
   return 0
 }

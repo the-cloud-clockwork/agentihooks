@@ -528,7 +528,11 @@ def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> d
                     command.extend(["--from", f"origin/{branch}"])
                 elif branch:
                     git(repository, "update-ref", "-d", f"refs/remotes/origin/{branch}")
-                output = execute(command, repository, env={**os.environ, "AGENTIHOOKS_AGENT_NAME": agent.name})
+                env = {**os.environ, "AGENTIHOOKS_AGENT_NAME": agent.name}
+                launcher = Path(sys.argv[0]).absolute()
+                if launcher.name == "agentihooks":
+                    env["PATH"] = f"{launcher.parent}{os.pathsep}{env.get('PATH', os.defpath)}"
+                output = execute(command, repository, env=env)
                 root = Path(output.splitlines()[-1])
             checkout = checkout_fields(root)
             head = open_pull_head(root, scoped, checkout["branch"], checkout["branch_repo"])
