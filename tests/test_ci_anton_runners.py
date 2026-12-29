@@ -33,6 +33,7 @@ def pool(label):
 
 MOVED = {
     ("proofs.yml", "landing"): LIGHT,
+    ("proofs.yml", "landing-tests"): BATCH,
     ("proofs.yml", "disclosure-baseline"): LIGHT,
     ("proofs.yml", "lab-memory-replay"): LIGHT,
     (EXECUTOR_FILE, "admission"): LIGHT,
