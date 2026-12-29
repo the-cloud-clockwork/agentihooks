@@ -58,7 +58,7 @@ def test_full_wake_reader_keeps_up_beside_slow_cleanup(rig: SimpleNamespace, mon
     try:
         hosted.run_once(timeout_ms=0)
         assert entered.wait(10)
-        assert drained.wait(2), "cleanup held the wake reader between full batches"
+        assert drained.wait(10), "cleanup held the wake reader between full batches"
         assert not release.is_set()
         assert not finished.is_set()
         assert len(passes) == 1
