@@ -17,7 +17,7 @@ from tests.swarm.test_capacity import _readings, account
 from tests.swarm.test_tick import FakeLedger
 
 env = test_cli.env
-pytestmark = [pytest.mark.unit, pytest.mark.feature("swarm-max-agents-setting")]
+pytestmark = pytest.mark.unit
 
 SLUG = "sw"
 NOW = 1_800_000_000_000
@@ -70,12 +70,14 @@ def created(env: tuple[RedisStore, Any, Any], monkeypatch: pytest.MonkeyPatch) -
     return store
 
 
+@pytest.mark.feature("swarm-max-agents-setting")
 def test_a_new_swarm_and_one_stored_without_the_field_have_no_swarm_cap(created: RedisStore) -> None:
     assert created.config(SLUG).max_agents == 0
     created.redis.hdel(created.key(SLUG, "config"), "max_agents")
     assert created.config(SLUG).max_agents == 0
 
 
+@pytest.mark.feature("swarm-max-agents-setting")
 def test_set_stores_max_agents_and_prints_it_back(created: RedisStore, capsys: pytest.CaptureFixture[str]) -> None:
     for value in (4, 50, 0):
         capsys.readouterr()
@@ -84,6 +86,7 @@ def test_set_stores_max_agents_and_prints_it_back(created: RedisStore, capsys: p
         assert created.config(SLUG).max_agents == value
 
 
+@pytest.mark.feature("swarm-max-agents-setting")
 @pytest.mark.parametrize("value", ["x", "-1", "٣"])
 def test_set_refuses_max_agents_that_is_no_whole_number(created: RedisStore, value: str) -> None:
     assert test_cli.run(SLUG, "set", "max-agents=3") == 0
@@ -91,6 +94,7 @@ def test_set_refuses_max_agents_that_is_no_whole_number(created: RedisStore, val
     assert created.config(SLUG).max_agents == 3
 
 
+@pytest.mark.feature("swarm-max-agents-setting")
 def test_the_ledger_set_action_takes_max_agents_from_zero_to_fifty() -> None:
     for value in (0, 4, 50):
         body = {"action": "set", "max_agents": value}
@@ -102,6 +106,7 @@ def test_the_ledger_set_action_takes_max_agents_from_zero_to_fifty() -> None:
     assert ledger_server.CAPS["max_agents"][1:] == ledger_server.CAPS["max_eng"][1:]
 
 
+@pytest.mark.feature("swarm-max-agents-setting")
 @pytest.mark.parametrize("scaling", SCALINGS)
 @pytest.mark.parametrize("max_agents", [1, 3, 5])
 def test_the_total_of_every_lane_limit_is_at_most_max_agents(scaling: str, max_agents: int) -> None:
@@ -110,6 +115,7 @@ def test_the_total_of_every_lane_limit_is_at_most_max_agents(scaling: str, max_a
     assert sum(placed.values()) == max_agents
 
 
+@pytest.mark.feature("swarm-max-agents-setting")
 def test_manual_scaling_splits_the_total_by_ready_work() -> None:
     held, decision, placed = scaled(swarm((6, 4, 2, 0), 5), [], BACKLOG)
     assert decision is None
@@ -117,6 +123,7 @@ def test_manual_scaling_splits_the_total_by_ready_work() -> None:
     assert placed == {"eng": 2, "ci": 3, "plan": 0, "review": 0}
 
 
+@pytest.mark.feature("swarm-max-agents-setting")
 @pytest.mark.parametrize("numeric", [False, True], ids=["calculate", "tick worker"])
 def test_the_capacity_decision_itself_reports_limits_inside_max_agents(numeric: bool) -> None:
     config, rows = swarm((6, 4, 2, 2), 5), [account(cap=12, sessions=0)]
@@ -128,6 +135,7 @@ def test_the_capacity_decision_itself_reports_limits_inside_max_agents(numeric: 
     assert sum(decision["configured"].values()) == sum(decision["effective"].values()) == 5
 
 
+@pytest.mark.feature("swarm-max-agents-setting")
 @pytest.mark.parametrize("scaling", SCALINGS)
 @pytest.mark.parametrize("max_agents", [1, 2, 3])
 def test_the_plan_floor_holds_inside_max_agents_while_urgent_work_fills_the_other_lanes(
@@ -138,12 +146,14 @@ def test_the_plan_floor_holds_inside_max_agents_while_urgent_work_fills_the_othe
     assert sum(lanes(held).values()) == max_agents
 
 
+@pytest.mark.feature("swarm-max-agents-setting")
 @pytest.mark.parametrize("max_agents", [0, 13, 50])
 def test_zero_or_a_total_above_the_lane_caps_leaves_the_manual_caps_as_they_are(max_agents: int) -> None:
     held, _, _ = scaled(swarm((6, 4, 2, 1), max_agents), live(eng=2), BACKLOG)
     assert lanes(held) == {"eng": 6, "ci": 4, "plan": 2, "review": 1}
 
 
+@pytest.mark.feature("swarm-max-agents-setting")
 def test_zero_leaves_automatic_scaling_unbounded() -> None:
     free, _, _ = scaled(swarm((6, 4, 0, 0), 0, AUTO_SCALING), [], BACKLOG)
     wide, _, _ = scaled(swarm((6, 4, 0, 0), 1000, AUTO_SCALING), [], BACKLOG)
@@ -151,6 +161,7 @@ def test_zero_leaves_automatic_scaling_unbounded() -> None:
     assert sum(lanes(free).values()) > 3
 
 
+@pytest.mark.feature("swarm-max-agents-setting")
 @pytest.mark.parametrize("scaling", SCALINGS)
 @pytest.mark.parametrize("max_agents", [2, 5])
 def test_a_total_at_or_below_the_live_agents_spawns_nothing(scaling: str, max_agents: int) -> None:
@@ -159,6 +170,7 @@ def test_a_total_at_or_below_the_live_agents_spawns_nothing(scaling: str, max_ag
     assert sum(placed.values()) == 0
 
 
+@pytest.mark.feature("swarm-max-agents-setting")
 @pytest.mark.parametrize(("max_agents", "ci"), [(2, 0), (4, 1)])
 def test_live_agents_above_a_lowered_lane_cap_count_against_the_total(max_agents: int, ci: int) -> None:
     held, _, placed = scaled(swarm((0, 4, 0, 0), max_agents), live(eng=3), BACKLOG)
@@ -166,6 +178,7 @@ def test_live_agents_above_a_lowered_lane_cap_count_against_the_total(max_agents
     assert placed == {"eng": 0, "ci": ci, "plan": 0, "review": 0}
 
 
+@pytest.mark.feature("swarm-max-agents-setting")
 @pytest.mark.parametrize(
     ("caps", "running", "demand", "total", "expected"),
     [
@@ -207,6 +220,7 @@ def test_the_trim_order_and_a_second_trim_changes_nothing(
     assert autoscale.trimmed(once, running, demand, total) == expected
 
 
+@pytest.mark.feature("swarm-max-agents-setting")
 @pytest.mark.parametrize("effective", [{}, {"eng": 2, "ci": 1, "plan": 0, "review": 0}, CAPS])
 def test_every_reader_of_the_manual_caps_gets_them_inside_the_total(effective: dict[str, int]) -> None:
     decision = {"configured": effective, "effective": effective, "reason": "accounts have quota"} if effective else {}
@@ -215,6 +229,7 @@ def test_every_reader_of_the_manual_caps_gets_them_inside_the_total(effective: d
     assert held["plan"] == 1
 
 
+@pytest.mark.feature("swarm-max-agents-setting")
 def test_status_and_the_autoscale_preview_show_the_manual_caps_cut_to_the_total(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -235,6 +250,7 @@ def test_status_and_the_autoscale_preview_show_the_manual_caps_cut_to_the_total(
     assert sum(json.loads(capsys.readouterr().out)["caps"].values()) == 12
 
 
+@pytest.mark.feature("swarm-max-agents-setting")
 @pytest.mark.parametrize(("max_agents", "asked"), [(1, 0), (2, 1), (0, 1)], ids=["above it", "at it", "no cap"])
 def test_a_swarm_above_its_max_agents_asks_nobody_to_hand_off(
     monkeypatch: pytest.MonkeyPatch, max_agents: int, asked: int
