@@ -111,7 +111,8 @@ def test_a_pass_reads_only_open_jobs_in_nontransactional_batches_of_at_most_500(
 
 
 @pytest.mark.feature("lab-scheduler-job-reads")
-def test_batched_job_reads_return_exactly_what_serial_reads_return() -> None:
+def test_batched_job_reads_return_exactly_what_serial_reads_return(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(queue.time, "time", lambda: 1.0)
     client = fake_redis()
     jobs = queue.Queue(client)
     items = tuple(unit(number) for number in range(1, 1004))
@@ -137,6 +138,7 @@ def test_batched_job_reads_return_exactly_what_serial_reads_return() -> None:
     assert serial[0] == queue.Job(
         id=ids[2],
         head=HEAD_A,
+        enqueued_ms=1000,
         unit=items[2],
         requirement=queue.Requirement(memory_bytes=3 * 1024**3),
         state="leased",
@@ -151,6 +153,7 @@ def test_batched_job_reads_return_exactly_what_serial_reads_return() -> None:
     assert serial[4] == queue.Job(
         id=ids[3],
         head=HEAD_A,
+        enqueued_ms=1000,
         unit=items[3],
         requirement=queue.Requirement(memory_bytes=3 * 1024**3),
         state="pending",
