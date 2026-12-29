@@ -179,7 +179,7 @@ def recorded(redis: Any, member: str, hive: str = "", lane: str = "eng", profile
     name = name.split("/", 1)[0] if name else slug
     if "/" not in member:
         slug = ""
-    record = RedisStore(redis).agent(slug, name) if slug else None
+    record = next(iter(RedisStore(redis).agents_named(slug, (name,))), None) if slug else None
     return Request(slug, name, record.lane if record else lane, record.profile if record else profile, hive)
 
 

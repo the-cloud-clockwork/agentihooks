@@ -37,7 +37,15 @@ def grant(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Ca
             return launcher.reserve_reading("claude:a", member, maximum, 1000, request=agent).accepted
         if request.param == "local":
             return local_slots.claim(store, "root", "proof", agent.name, agent.name, maximum, request=agent) < maximum
-        successor = local_slots.Successor("root", "proof", agent.name, maximum, lane=agent.lane, profile=agent.profile)
+        successor = local_slots.Successor(
+            "root",
+            "proof",
+            agent.name,
+            maximum,
+            lane=agent.lane,
+            profile=agent.profile,
+            required_hive=agent.required_hive,
+        )
         return local_slots.claim_successor(store, successor) < maximum
 
     request.addfinalizer(bus.close)

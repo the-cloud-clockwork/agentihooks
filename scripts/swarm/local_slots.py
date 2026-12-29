@@ -32,6 +32,7 @@ class Successor:
     receipts: dict[tuple[str, str], tuple[str | None, int]] = field(default_factory=dict, compare=False)
     lane: str = "eng"
     profile: str = ""
+    required_hive: str = ""
 
 
 @dataclass
@@ -111,12 +112,11 @@ def claim(
     name: str,
     local_max: int,
     cache: PassCache | None = None,
-    *,
-    request: seat_priority.Request | None = None,
+    **ordering: seat_priority.Request,
 ) -> int:
     from scripts.storage.errors import Changed
 
-    request = request or seat_priority.recorded(store.redis, f"{slug}/{name}", machine)
+    request = ordering.get("request") or seat_priority.recorded(store.redis, f"{slug}/{name}", machine)
     while True:
         with store.redis.pipeline() as pipe:
             try:
@@ -191,7 +191,13 @@ def claim_successor(store: RedisStore, request: Successor, *, dry_run: bool = Fa
                 names.discard(request.predecessor)
                 names.discard(request.name)
                 ordered = seat_priority.Request(
-                    request.slug, request.name, request.lane, request.profile, request.machine, request.predecessor
+                    request.slug,
+                    request.name,
+                    request.lane,
+                    request.profile,
+                    request.machine,
+                    request.predecessor,
+                    request.required_hive,
                 )
                 decision = seat_priority.decide(
                     store.redis,
