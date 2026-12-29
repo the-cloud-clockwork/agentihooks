@@ -3,6 +3,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from typing import cast
 
 MOUNT = "secret"
 AUTH_MOUNT = "auth"
@@ -166,11 +167,14 @@ def revoke_accessor(bao: OpenBao, accessor: str) -> None:
 
 def lookup_accessor(bao: OpenBao, accessor: str) -> str:
     try:
-        reply: dict[str, object] = _call(
-            bao, "lookup-accessor", {"accessor": accessor}, area="token", mount=AUTH_MOUNT, timeout_s=1.0
+        reply = cast(
+            dict[str, object],
+            _call(bao, "lookup-accessor", {"accessor": accessor}, area="token", mount=AUTH_MOUNT, timeout_s=1.0),
         )
         found = reply.get("data")
-        data: dict[str, object] = found if isinstance(found, dict) else {}
+        if not isinstance(found, dict):
+            return "unknown"
+        data = cast(dict[str, object], found)
         return "valid" if data.get("accessor") == accessor else "unknown"
     except OpenBaoError as exc:
         return "invalid" if exc.status == 400 and exc.message == "invalid accessor" else "unknown"
