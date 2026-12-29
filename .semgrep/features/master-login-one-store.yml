@@ -92,20 +92,21 @@ rules:
               return {$KEY: $VALUE for $KEY, $VALUE in $FULL.items() if $KEY != RENEWAL}
       - pattern: '_write($FOLDER / CREDENTIALS, <... stored_grant(...) ...>)'
       - patterns:
-          - pattern: '_write($FOLDER / CREDENTIALS, <... $WHOLE ...>)'
+          - pattern-inside: |
+              $WHOLE = stored_grant(...)
+              ...
           - pattern-either:
-              - pattern-inside: |
-                  $WHOLE = stored_grant(...)
-                  ...
-              - pattern-inside: |
-                  $WHOLE, $SECOND = stored_grant(...), $OTHER
-                  ...
-              - pattern-inside: |
-                  $FOLDER, $WHOLE = home(...), stored_grant(...)
-                  ...
-              - pattern-inside: |
-                  $WHOLE, $SECOND, $THIRD = stored_grant(...), $OTHER, $LAST
-                  ...
+              - pattern: '_write(home(...) / CREDENTIALS, <... $WHOLE ...>)'
+              - patterns:
+                  - pattern-inside: |
+                      $FOLDER = home(...)
+                      ...
+                  - pattern: '_write($FOLDER / CREDENTIALS, <... $WHOLE ...>)'
+              - patterns:
+                  - pattern-inside: |
+                      def restore(...):
+                          ...
+                  - pattern: '_write($FOLDER / CREDENTIALS, <... $WHOLE ...>)'
     paths:
       include:
         - scripts/master_claude_login.py
