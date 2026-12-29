@@ -817,7 +817,7 @@ def test_check_runs_move_queued_on_receipt_in_progress_on_the_first_unit_and_com
         assert shadow is True
         assert (output.run, output.grader, output.details) == (grade.run, BASE, f"{REPO}/commit/{HEAD_A}")
         assert output.units == (first, second)
-        assert output.summary == f"2 units of {gate} on {HEAD_A} against {BASE}"
+        assert output.summary.splitlines()[0] == f"2 units of {gate} on {HEAD_A} against {BASE}"
     assert run.lab.poster.posts[-1][4].title == "promotion grade completed"
 
 

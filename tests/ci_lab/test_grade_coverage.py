@@ -31,6 +31,7 @@ def test_static_green_and_units_ungraded_are_distinct_on_the_head_check(lab: Cal
         assert shown.details == f"{base}/grades/{HEAD_A}"
         status, response = _asked("GET", shown.details)
         assert status == 200
+        assert isinstance(response, dict)
         [grade] = response["grades"]
         assert grade["coverage"]["static"]["graded"] == 1
         assert grade["coverage"]["test"]["graded"] == 0
@@ -53,6 +54,7 @@ def test_the_whole_grade_links_the_report_or_record_of_each_test_unit(lab: Calla
         base = metrics.removesuffix("/metrics")
         status, response = _asked("GET", f"{base}/grades/{HEAD_A}")
         assert status == 200
+        assert isinstance(response, dict)
         [grade] = response["grades"]
         [linked] = grade["unit_reports"]
         assert linked["kind"] == "test"
@@ -60,10 +62,11 @@ def test_the_whole_grade_links_the_report_or_record_of_each_test_unit(lab: Calla
         assert linked["outcome"] == outcome
         status, stored = _asked("GET", base + linked["url"])
         assert status == 200
+        assert isinstance(stored, dict)
         if outcome in outcomes.UNSTORED:
             assert stored["outcome"] == outcome
         else:
-            assert stored == report
+            assert stored["report"] == report
         coverage = grade["coverage"]["test"]
         assert coverage["graded"] == int(outcome != outcomes.CANNOT_RUN)
         assert coverage["ungraded"] == int(outcome == outcomes.CANNOT_RUN)
