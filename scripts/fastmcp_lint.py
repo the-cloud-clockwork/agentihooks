@@ -206,13 +206,20 @@ def instruction_faults(name: str, text: str) -> list[str]:
 
 def faults(root: Path) -> list[str]:
     found = list[str]()
-    for source in SOURCES:
-        target = root / source
+    targets = [root / source for source in SOURCES]
+    service_root = root.is_dir() and not any(target.exists() for target in targets)
+    if service_root:
+        targets = [root]
+    for target in targets:
         paths = [target] if target.is_file() else sorted(target.rglob("*.py"))
         for path in paths:
+            if service_root and any(part in {"tests", "image_tests"} for part in path.relative_to(root).parts[:-1]):
+                continue
             found.extend(source_faults(path.relative_to(root).as_posix(), path.read_text(encoding="utf-8")))
         folder = target if target.is_dir() else target.parent
         for path in sorted(folder.rglob("_instructions.md")) if folder.is_dir() else []:
+            if service_root and any(part in {"tests", "image_tests"} for part in path.relative_to(root).parts[:-1]):
+                continue
             found.extend(instruction_faults(path.relative_to(root).as_posix(), path.read_text(encoding="utf-8")))
     sidecar = root / "profiles/package/doctrine.yaml"
     if sidecar.is_file():
