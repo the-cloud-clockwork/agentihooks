@@ -1,0 +1,19 @@
+{
+  "id": "profile-rendered-homes-compiled",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t7-2",
+  "behaviour": "With disclosure on, by the environment or by the profile's own value that beats it, a rendered home starts with the compiled kernel and role in at most 16,000 characters, keeps path rules as rule files and the trigger rows as a file of the home, names every doctrine id in its source rows and leaves the Codex limit for repository instructions alone; with it off the home stays as before.",
+  "seam": "scripts.profiles.render.render_claude, render_codex and persona, scripts.profiles.sources.rows and scripts.hive.config_roles.grade",
+  "tests": [
+    "tests/profiles/test_rendered_homes.py::test_the_start_text_is_compiled_only_with_the_switch_on",
+    "tests/profiles/test_rendered_homes.py::test_the_source_rows_name_each_doctrine_id_with_the_switch_on",
+    "tests/profiles/test_rendered_homes.py::test_a_compiled_home_stays_fresh_until_its_files_change",
+    "tests/profiles/test_rendered_homes.py::test_a_turned_switch_renders_the_home_again",
+    "tests/profiles/test_rendered_homes.py::test_the_profile_value_beats_the_environment",
+    "tests/profiles/test_rendered_homes.py::test_codex_leaves_the_repository_limit_alone_with_the_switch_on",
+    "tests/profiles/test_rendered_homes.py::test_a_front_door_named_by_a_profile_holds_with_the_switch_on",
+    "tests/profiles/test_rendered_homes.py::test_a_start_text_above_its_limit_is_refused",
+    "tests/profiles/test_rendered_homes.py::test_a_preview_writes_no_rule_or_trigger_file",
+    "tests/hive/test_config_gaps.py::test_a_rules_folder_passes_only_in_a_home_compiled_with_the_switch_on"
+  ]
+}
