@@ -100,7 +100,9 @@ async def test_front_door_uses_merged_names_and_roles_without_reloading(
 ) -> None:
     from fastmcp import Client, FastMCP
 
+    from hooks.doctrine.layers import Layer
     from hooks.mcp.providers import skills
+    from scripts.mcp_serving.skills import front_door_resource
 
     package = tmp_path / "package"
     package.mkdir()
@@ -112,6 +114,7 @@ async def test_front_door_uses_merged_names_and_roles_without_reloading(
         "version: 1\nskills:\n  front_door:\n    - name: dev-cycle\n      roles: [qa, planner]\n    - name: worktree\n"
     )
     monkeypatch.setattr(skills, "PACKAGE_FEATURES_DIR", package)
+    expected = front_door_resource([Layer("package", package), Layer("bundle", bundle)])
     server: FastMCP[Any] = FastMCP("skills")
     server.add_provider(skills.skills_provider([bundle]))
     declaration.write_text("version: 1\nskills:\n  front_door: [late]\n")
@@ -121,7 +124,7 @@ async def test_front_door_uses_merged_names_and_roles_without_reloading(
         body = await client.read_resource("skill://_front_door")
     assert resource.mime_type == "application/json"
     assert "skill" in tags(resource)
-    assert json.loads(cast("mt.TextResourceContents", body[0]).text) == {
+    assert json.loads(cast("mt.TextResourceContents", body[0]).text) == json.loads(expected.text) == {
         "skills": [
             {"name": "dev-cycle", "roles": ["engineer", "qa", "planner"]},
             {"name": "handoff", "roles": []},
