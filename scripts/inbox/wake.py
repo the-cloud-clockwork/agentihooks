@@ -1,8 +1,8 @@
 """Wake pass run by the swarm tick: prompt idle herdr panes holding pending inbox items, escalate items nobody reads.
 
 Ladder per pending item: up to three wakes one retry window apart, then an inbox item for the swarm master, one for all
-the unread mail of an address, then an alert on the ledger page, closed when the item closes. Every step is appended to the item's history, so the
-count survives restarts.
+the unread mail of an address, then an alert on the ledger page, closed when the item closes. Every step is appended to
+the item's history, so the count survives restarts.
 """
 
 import re

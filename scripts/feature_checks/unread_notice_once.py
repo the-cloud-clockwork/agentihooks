@@ -36,7 +36,7 @@ def once() -> bool:
         boss = AgentRecord(boss_name, MASTER, MASTER, harness="claude")
         mail = [inbox.send(sender, seat, f"finish part {n}") for n in range(MESSAGES)]
         raised = {"id": "al-1-0", "source": ledger_alerts.INBOX, "text": ladder._operator_text(mail[0])}
-        alert = inbox.send(ledger_alerts.SENDER, seat, ledger_alerts.message(slug, raised))
+        alert = inbox.send(ledger_alerts.SENDER, seat, cast(Any, ledger_alerts).message(slug, raised))
         ledger, herdr = Mock(), Mock()
         for number in range(1, PASSES + 1):
             clock = ladder._Clock(alert.created_at + number * WINDOW_MS, WINDOW_MS, 0)
