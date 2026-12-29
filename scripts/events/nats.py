@@ -1192,6 +1192,24 @@ class NatsBus:
         """What the server last refused this connection, or empty text."""
         return self._refusals.newest()
 
+    def consumer_info(self, durable: str, swarm: str | None = None) -> api.ConsumerInfo | None:
+        streams = (
+            (legacy_stream_name(swarm, "EVENTS"), stream_name(swarm, "EVENTS"))
+            if swarm is not None
+            else ("AGENTIHOOKS_EVENTS", EVENT_STREAM)
+        )
+        for stream in streams:
+            try:
+                self._loop.run(self._js.stream_info(stream))
+            except NotFoundError:
+                continue
+            name = self._loop.run(existing_consumer(self._js, stream, consumer_name(durable), durable))
+            try:
+                return self._loop.run(self._js.consumer_info(stream, name))
+            except NotFoundError:
+                return None
+        return None
+
     def _logs(self, kind: str) -> list[EventLog]:
         from .nats_scope import discover_swarms
 
