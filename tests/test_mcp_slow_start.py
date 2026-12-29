@@ -37,8 +37,6 @@ class Health(http.server.BaseHTTPRequestHandler):
 http.server.ThreadingHTTPServer(("127.0.0.1", int(os.environ["MCP_PORT"])), Health).serve_forever()
 """
 
-pytestmark = pytest.mark.feature("mcp-http-daemon-lifecycle")
-
 Slow = Callable[..., Path]
 
 
@@ -80,12 +78,14 @@ def _pid() -> int:
     return int(mcp_daemon.read_pidfile()["pid"])
 
 
+@pytest.mark.feature("mcp-http-daemon-lifecycle")
 def test_init_ends_well_when_its_living_server_answers_after_four_seconds(slow: Slow) -> None:
     slow(start=5)
     _init()
     assert mcp_daemon.healthy()
 
 
+@pytest.mark.feature("mcp-http-daemon-lifecycle")
 def test_a_second_start_keeps_the_server_that_is_still_starting(slow: Slow) -> None:
     root = slow(start=6)
     assert not _session_start(root).running
@@ -94,6 +94,7 @@ def test_a_second_start_keeps_the_server_that_is_still_starting(slow: Slow) -> N
     assert _pid() == first
 
 
+@pytest.mark.feature("mcp-http-daemon-lifecycle")
 def test_a_session_start_during_the_wait_of_init_neither_waits_longer_nor_stops_the_server(slow: Slow) -> None:
     root = slow(start=10)
     init = threading.Thread(target=_init)
@@ -109,6 +110,7 @@ def test_a_session_start_during_the_wait_of_init_neither_waits_longer_nor_stops_
     assert mcp_daemon.healthy()
 
 
+@pytest.mark.feature("mcp-http-daemon-lifecycle")
 def test_a_living_server_that_answers_one_look_late_keeps_its_process(slow: Slow) -> None:
     root = slow(look=1)
     assert not mcp_daemon.healthy()
@@ -119,6 +121,7 @@ def test_a_living_server_that_answers_one_look_late_keeps_its_process(slow: Slow
     assert _pid() == record["pid"]
 
 
+@pytest.mark.feature("mcp-http-daemon-lifecycle")
 def test_init_fails_loudly_when_its_server_ends_during_the_wait(slow: Slow, capsys: pytest.CaptureFixture[str]) -> None:
     slow(dies=5)
     begun = time.monotonic()
@@ -129,6 +132,7 @@ def test_init_fails_loudly_when_its_server_ends_during_the_wait(slow: Slow, caps
     assert time.monotonic() - begun < 15
 
 
+@pytest.mark.feature("mcp-http-daemon-lifecycle")
 def test_init_fails_loudly_when_the_start_limit_passes(
     slow: Slow, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -140,6 +144,7 @@ def test_init_fails_loudly_when_the_start_limit_passes(
     assert "did not answer" in capsys.readouterr().out
 
 
+@pytest.mark.feature("mcp-http-daemon-lifecycle")
 @pytest.mark.parametrize(("age", "stops"), [(3.0, 0), (10_000.0, 1)], ids=["still starting", "long up and silent"])
 def test_a_unit_is_stopped_only_when_it_is_silent_past_its_start(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, age: float, stops: int
