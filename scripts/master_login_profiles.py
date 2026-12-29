@@ -1,0 +1,227 @@
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from hooks import config as hooks_config
+from hooks.context import profile_chain
+from scripts import aicode_tokens
+
+WINDOWS_USERS = Path("/mnt/c/Users")
+WINDOWS_CHROME = (
+    Path("/mnt/c/Program Files/Google/Chrome/Application/chrome.exe"),
+    Path("/mnt/c/Program Files (x86)/Google/Chrome/Application/chrome.exe"),
+)
+MAC_CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+SLOT = "AGENTIHOOKS_BROWSER_SLOT"
+MAP = "login-slot-browsers.json"
+
+
+class ProfileRefused(ValueError):
+    pass
+
+
+def account_name(account: str) -> str:
+    return aicode_tokens.slug(account) if account else ""
+
+
+def _read(path: Path) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _windows(path: Path) -> str:
+    parts = path.parts
+    if len(parts) > 3 and parts[1] == "mnt" and len(parts[2]) == 1:
+        return parts[2].upper() + ":\\" + "\\".join(parts[3:])
+    return str(path)
+
+
+@dataclass(frozen=True)
+class Profile:
+    email: str
+    directory: str
+    name: str
+    user_data: Path
+    executable: str
+
+    def command(self) -> list[str]:
+        folder = _windows(self.user_data) if self.executable.endswith(".exe") else str(self.user_data)
+        return [self.executable, f"--user-data-dir={folder}", f"--profile-directory={self.directory}"]
+
+
+def _locations(environ: Mapping[str, str]) -> list[tuple[Path, str]]:
+    home = Path(environ.get("HOME", str(Path.home())))
+    if environ.get("WSL_DISTRO_NAME") or environ.get("WSL_INTEROP"):
+        locations = []
+        for folder in sorted(WINDOWS_USERS.glob("*/AppData/Local/Google/Chrome/User Data")):
+            candidates = (*WINDOWS_CHROME, folder.parent / "Application" / "chrome.exe")
+            executable = next((str(path) for path in candidates if path.is_file()), "")
+            if executable:
+                locations.append((folder, executable))
+        return locations
+    if sys.platform == "darwin":
+        return [(home / "Library/Application Support/Google/Chrome", str(MAC_CHROME))] if MAC_CHROME.is_file() else []
+    executable = next(
+        (
+            found
+            for name in ("google-chrome", "google-chrome-stable", "chrome")
+            if (found := shutil.which(name, path=environ.get("PATH", "")))
+        ),
+        "",
+    )
+    folder = Path(environ.get("XDG_CONFIG_HOME", str(home / ".config"))) / "google-chrome"
+    return [(folder, executable)] if executable else []
+
+
+def discover(environ: Mapping[str, str]) -> tuple[Profile, ...]:
+    found = []
+    for folder, executable in _locations(environ):
+        cache = _read(folder / "Local State").get("profile", {}).get("info_cache", {})
+        if not isinstance(cache, dict):
+            continue
+        for directory, row in sorted(cache.items()):
+            if not isinstance(row, dict) or Path(directory).name != directory or directory in (".", ".."):
+                continue
+            email = row.get("user_name", "")
+            if isinstance(email, str) and "@" in email and (folder / directory).is_dir():
+                found.append(Profile(email, directory, str(row.get("name") or directory), folder, executable))
+    return tuple(found)
+
+
+def rows() -> dict[str, dict[str, str]]:
+    data = _read(hooks_config.AGENTIHOOKS_HOME / MAP)
+    return {
+        key: value
+        for key, value in data.items()
+        if isinstance(value, dict) and all(isinstance(item, str) for item in value.values())
+    }
+
+
+def _refused(number: int, account: str) -> ProfileRefused:
+    return ProfileRefused(
+        f"{account}: slot {number} needs a signed-in Chrome profile; sign in to that account in Chrome, then run agentihooks claude login --master --slot {number} --chrome-profile DIRECTORY"
+    )
+
+
+def bound(number: int, account: str, environ: Mapping[str, str]) -> Profile:
+    row = rows().get(str(number), {})
+    if account_name(row.get("email", "")) == account_name(account):
+        for profile in discover(environ):
+            if (profile.directory, str(profile.user_data), account_name(profile.email)) == (
+                row.get("directory"),
+                row.get("user_data"),
+                account_name(account),
+            ):
+                return profile
+    raise _refused(number, row.get("email") or account)
+
+
+def select(number: int, account: str, environ: Mapping[str, str], directory: str | None = None) -> Profile | None:
+    if directory is None and str(number) in rows():
+        return bound(number, account or rows()[str(number)]["email"], environ)
+    found = discover(environ)
+    if not found and directory is None:
+        return None
+    matches = [
+        profile
+        for profile in found
+        if profile.directory == directory and (not account or account_name(profile.email) == account_name(account))
+    ]
+    if len(matches) == 1:
+        return matches[0]
+    raise _refused(number, account or "new account")
+
+
+def _server(email: str) -> dict[str, str]:
+    state = profile_chain.read_state()
+    for _, root in profile_chain.bundle_roots(state):
+        for path in sorted(root.glob("profiles/*/login-browsers.json")):
+            for account, server in _read(path).items():
+                if isinstance(server, str) and account_name(account) == account_name(email):
+                    return {"server_profile": str(path.parent), "server": server}
+    return {}
+
+
+def completed(number: int, profile: Profile | None, account: str, environ: Mapping[str, str]) -> None:
+    if profile is not None and account_name(profile.email) != account_name(account):
+        raise ProfileRefused(f"slot {number}: the returned account does not match {profile.email}; nothing was stored")
+    if profile is None:
+        matches = [item for item in discover(environ) if account_name(item.email) == account_name(account)]
+        profile = matches[0] if len(matches) == 1 else None
+    if profile is None:
+        return
+    current = [item for item in discover(environ) if item == profile]
+    if not current:
+        raise _refused(number, profile.email)
+    folder = hooks_config.AGENTIHOOKS_HOME
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / f"{MAP}.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        stored = rows()
+        previous = stored.get(str(number), {})
+        server = (
+            {key: previous[key] for key in ("server_profile", "server") if key in previous}
+            if previous.get("email") == profile.email
+            else {}
+        )
+        stored[str(number)] = {
+            "email": profile.email,
+            "directory": profile.directory,
+            "name": profile.name,
+            "user_data": str(profile.user_data),
+            **(server or _server(profile.email)),
+        }
+        descriptor, name = tempfile.mkstemp(prefix=f".{MAP}.", dir=folder)
+        try:
+            with os.fdopen(descriptor, "w") as stream:
+                json.dump(stored, stream, indent=2)
+                stream.write("\n")
+            os.replace(name, folder / MAP)
+        finally:
+            Path(name).unlink(missing_ok=True)
+
+
+def for_account(account: str, environ: Mapping[str, str]) -> tuple[int, Profile] | None:
+    selected = environ.get(SLOT)
+    matches = []
+    for number, row in rows().items():
+        if (
+            not number.isdigit()
+            or (selected and selected != number)
+            or account_name(row.get("email", "")) != account_name(account)
+        ):
+            continue
+        try:
+            matches.append((int(number), bound(int(number), account, environ)))
+        except ProfileRefused:
+            continue
+    return matches[0] if len(matches) == 1 else None
+
+
+def open_url(profile: Profile, url: str, environ: Mapping[str, str]) -> None:
+    subprocess.run(
+        [*profile.command(), url], env=dict(environ), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+
+
+def opener(profile: Profile | None, folder: Path) -> str:
+    if profile is None:
+        return "true"
+    path = folder / "open-chrome"
+    path.write_text("#!/usr/bin/env bash\nset -euo pipefail\nexec " + shlex.join(profile.command()) + ' "$@"\n')
+    path.chmod(0o700)
+    return str(path)

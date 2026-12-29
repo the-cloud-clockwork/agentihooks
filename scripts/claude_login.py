@@ -187,6 +187,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--sync", action="store_true")
     parser.add_argument("--read", action="store_true")
     parser.add_argument("--renew", action="store_true")
+    parser.add_argument("--chrome-profile", metavar="DIRECTORY")
+    parser.add_argument("--browser-map", action="store_true")
+    parser.add_argument("--set-browser", action="store_true")
     store = parser.add_mutually_exclusive_group()
     store.add_argument("--openbao", action="store_true", default=None)
     store.add_argument("--no-openbao", dest="openbao", action="store_false")
@@ -194,6 +197,12 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _validate(options: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    if (options.chrome_profile or options.browser_map or options.set_browser) and not options.master:
+        parser.error("browser profile flags need --master")
+    if (options.browser_map or options.set_browser) and (
+        options.renew or options.sync or options.list or options.remove is not None
+    ):
+        parser.error("browser mapping flags are used alone")
     if options.master and options.slug:
         parser.error(MASTER_SLUG)
     if options.slot is not None and not options.master:
@@ -251,32 +260,47 @@ def _rendered(profile: str) -> Path:
     return cast(Path, render.profile_dir(profile)) / "claude"
 
 
-def master(openbao: bool | None, environ: Mapping[str, str], deps: Deps, slot: int | None = None) -> int:
+def master(
+    openbao: bool | None,
+    environ: Mapping[str, str],
+    deps: Deps,
+    slot: int | None = None,
+    chrome_profile: str | None = None,
+) -> int:
     from scripts import master_claude_login as login
+    from scripts import master_login_profile_cli as profile_cli
+    from scripts import master_login_profiles as profiles
 
     if slot is not None and not 1 <= slot <= login.MAX_SLOTS:
         _fail(login.SLOT_RANGE.format(number=slot, cap=login.MAX_SLOTS))
         return 2
     argv = [shutil.which("claude") or "claude", *login.SETTINGS, *login.LOGIN]
     try:
-        os.environ[login.SLOT_ENV] = str(login.empty() if slot is None else slot)
+        number = login.empty() if slot is None else slot
+        os.environ[login.SLOT_ENV] = str(number)
         with login.holding(PROG, os.getpid(), alone=True) as epoch:
-            target = login.build((deps.render or _rendered)(login.LANE))
+            selected = profile_cli.choose(number, environ, deps.console, chrome_profile)
+            expected = login.login_account(number)
+            rendered = (deps.render or _rendered)(login.LANE)
+            target = login.home(number)
             print(term_colors.blue(STEP_MASTER.format(home=target)))
-            try:
-                code = deps.run(argv, env=login.child(environ, target)).returncode
-            except OSError as exc:
-                _fail(CANNOT_RUN.format(binary=argv[0], reason=exc.strerror or exc))
-                return 1
-            if not code:
-                master_login_provenance.completed(target.parent, epoch)
-                login.note(target.parent, target, "login")
-    except login.LoginRefused as exc:
+            with profile_cli.attempt(target, environ, selected, rendered) as (staged, child):
+                try:
+                    code = deps.run(argv, env=child).returncode
+                except OSError as exc:
+                    _fail(CANNOT_RUN.format(binary=argv[0], reason=exc.strerror or exc))
+                    return 1
+                if code:
+                    _fail(MASTER_FAILED.format(code=code))
+                    return code
+                account = profile_cli.verify(staged, expected, selected)
+                target = login.build(rendered)
+                profile_cli.install(staged, target)
+            master_login_provenance.completed(target.parent, epoch)
+            login.note(target.parent, target, "login")
+    except (login.LoginRefused, profiles.ProfileRefused) as exc:
         _fail(str(exc))
         return 1
-    if code:
-        _fail(MASTER_FAILED.format(code=code))
-        return code
     try:
         bao = cast("Callable[..., Any]", openbao_step.target)(openbao, environ, deps.console, deps.opener)
     except StoreRefused as exc:
@@ -292,6 +316,11 @@ def master(openbao: bool | None, environ: Mapping[str, str], deps: Deps, slot: i
             return 1
     else:
         master_login_provenance.publication(target.parent, "disabled", epoch)
+    try:
+        profiles.completed(number, selected, account, environ)
+    except profiles.ProfileRefused as exc:
+        _fail(str(exc))
+        return 1
     if slot is not None:
         login.use(slot)
     return 0
@@ -334,8 +363,11 @@ def listing(environ: Mapping[str, str] | None = None, slot: int | None = None) -
         model = master_logins.fable_usage(account, time.time())
         ends = login_expiry.date(login.refresh_expires(number))
         until = HELD_BACK.format(until=login_expiry.date(int(waits[number] * 1000))) if number in waits else ""
+        from scripts.master_login_profile_cli import label
+
         print(
             LISTED.format(number=number, account=account or "unknown", state=held, five=five, week=week)
+            + f", {label(number)}"
             + f", {model}, ends {ends}, {master_login_renewal.tried(number)}{until}"
         )
         if slot is None:
@@ -426,6 +458,10 @@ def main(
     if options.provenance is not None:
         return provenance(options.provenance)
     _validate(options, parser)
+    if options.browser_map or options.set_browser:
+        from scripts.master_login_profile_cli import mapping
+
+        return mapping(options.slot, options.chrome_profile, environ, options.set_browser)
     if options.list:
         return listing(environ, options.slot)
     if options.remove is not None:
@@ -435,7 +471,13 @@ def main(
     if options.renew:
         return renewing(options.slot, environ, console)
     if options.master:
-        return master(options.openbao, environ, Deps(console=console, opener=opener), options.slot)
+        return master(
+            options.openbao,
+            environ,
+            Deps(console=console, opener=opener),
+            options.slot,
+            **({"chrome_profile": options.chrome_profile} if options.chrome_profile else {}),
+        )
     raw = _raw_slug(options.slug, console, parser)
     if raw is None:
         return 2

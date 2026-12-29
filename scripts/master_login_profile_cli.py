@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import tempfile
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from scripts import master_claude_login as login
+from scripts import master_login_profiles as profiles
+
+if TYPE_CHECKING:
+    from scripts.openbao_step import Console
+
+
+def choose(
+    number: int, environ: Mapping[str, str], console: Console, directory: str | None = None
+) -> profiles.Profile | None:
+    expected = login.login_account(number)
+    if directory is not None:
+        return profiles.select(number, expected, environ, directory)
+    try:
+        if str(number) in profiles.rows():
+            return profiles.bound(number, expected or profiles.rows()[str(number)]["email"], environ)
+    except profiles.ProfileRefused as exc:
+        print(str(exc))
+    found = sorted(profiles.discover(environ), key=lambda row: profiles.account_name(row.email) != expected)
+    if not found:
+        return None
+    for row in found:
+        print(f"{row.directory}: {row.name}, {row.email}")
+    if not console.tty():
+        raise profiles.ProfileRefused("choose a listed Chrome profile with --chrome-profile DIRECTORY")
+    directory = console.ask("Chrome profile directory: ").strip()
+    return profiles.select(number, expected, environ, directory)
+
+
+def returned(target: Path) -> str:
+    try:
+        value = json.loads((target / login.CONFIG).read_text()).get(login.ACCOUNT, {})
+    except (OSError, ValueError):
+        return ""
+    return str(value.get("emailAddress") or "") if isinstance(value, dict) else ""
+
+
+def verify(target: Path, expected: str, selected: profiles.Profile | None) -> str:
+    account = returned(target)
+    wanted = expected or (selected.email if selected else "")
+    if wanted and profiles.account_name(account) != profiles.account_name(wanted):
+        raise profiles.ProfileRefused(f"the returned account does not match {wanted}; nothing was stored")
+    return account
+
+
+@contextmanager
+def attempt(
+    target: Path, environ: Mapping[str, str], selected: profiles.Profile | None, rendered: Path
+) -> Iterator[tuple[Path, dict[str, str]]]:
+    with tempfile.TemporaryDirectory(prefix="sign-in-", dir=target.parent) as folder:
+        private = Path(folder)
+        staged = private / "claude"
+        staged.mkdir(mode=0o700)
+        value = json.loads((rendered / login.CONFIG).read_text()) if (rendered / login.CONFIG).is_file() else {}
+        value.pop(login.ACCOUNT, None)
+        (staged / login.CONFIG).write_text(json.dumps(value))
+        child = login.child(environ, staged)
+        child["BROWSER"] = profiles.opener(selected, private)
+        yield staged, child
+
+
+def install(source: Path, target: Path) -> None:
+    for name in (login.CONFIG, login.CREDENTIALS):
+        if (source / name).is_file():
+            temporary = target / f".{name}.new"
+            shutil.copyfile(source / name, temporary)
+            temporary.chmod(0o600)
+            os.replace(temporary, target / name)
+
+
+def mapping(number: int | None, directory: str | None, environ: Mapping[str, str], change: bool) -> int:
+    try:
+        if change:
+            if number is None or directory is None:
+                raise profiles.ProfileRefused("--set-browser needs --slot N and --chrome-profile DIRECTORY")
+            if number not in login.numbers():
+                raise profiles.ProfileRefused(login.SLOT_RANGE.format(number=number, cap=login.MAX_SLOTS))
+            account = login.logins().get(number)
+            if not account:
+                raise profiles.ProfileRefused(login.EMPTY.format(number=number))
+            selected = profiles.select(number, account, environ, directory)
+            profiles.completed(number, selected, account, environ)
+        for slot, row in sorted(profiles.rows().items(), key=lambda item: int(item[0])):
+            if number is None or slot == str(number):
+                print(f"slot {slot}: {row['email']}, Chrome {row['name']} ({row['directory']})")
+    except profiles.ProfileRefused as exc:
+        print(str(exc))
+        return 1
+    return 0
+
+
+def label(number: int) -> str:
+    row = profiles.rows().get(str(number), {})
+    return f"Chrome {row['name']} ({row['directory']})" if row else "Chrome profile not set"
