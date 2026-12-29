@@ -10,7 +10,7 @@ import pytest
 
 from scripts import herdr_host
 from scripts.handoff import resolve
-from scripts.quick import guard, handoff, launch, layout, paths, registry, room, tick
+from scripts.quick import guard, handoff, launch, layout, paths, recovery, registry, room, tick
 from tests.quick.test_room_tick_launch import SIGNED_OUT_SCREEN, FakeHerdr, _swarm
 
 pytestmark = pytest.mark.unit
@@ -464,6 +464,56 @@ def test_run_round_forces_a_signed_out_engineer_with_its_own_environ_and_herdr(
     rows = tick.run_round(environ)
     assert {"folder": str(tmp_path), "seat": "eng-1", "outcome": "signed-out-started"} in rows
     assert calls == [(tmp_path, "eng-1", environ, herdr.bare)]
+
+
+def test_outcome_returns_blocked_without_calling_relaunch_or_force_for_a_seat_that_already_failed_twice(
+    tmp_path: Path,
+) -> None:
+    swarm = _swarm(tmp_path, eng_state=registry.PENDING)
+    seat = swarm.seat("eng-1")
+    assert seat is not None
+    recovery.bump_streak(tmp_path, "eng-1", "same reason")
+    recovery.bump_streak(tmp_path, "eng-1", "same reason")
+
+    def relaunch(folder: Path, seat_name: str) -> str:
+        raise AssertionError("relaunch must not be called for a blocked seat")
+
+    def force(folder: Path, seat_name: str) -> str:
+        raise AssertionError("force must not be called for a blocked seat")
+
+    outcome = tick._outcome(tmp_path, seat, FakeHerdr(bare=True), relaunch, 10_000.0, force)
+    assert outcome == "blocked"
+
+
+def test_run_round_stops_retrying_a_seat_after_the_same_reason_fails_twice(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    swarm = _swarm(tmp_path, eng_state=registry.PENDING)
+    environ = {"AGENTIHOOKS_HOME": str(tmp_path / "home")}
+    paths.register(environ, swarm.quick_id, tmp_path)
+    herdr = FakeHerdr(bare=True)
+    calls: list[str] = []
+
+    def fake_relaunch(folder: Path, seat: str, base: dict[str, str], *, bare: object, wait_s: float) -> str:
+        calls.append(seat)
+        return "failed-2"
+
+    monkeypatch.setattr(launch, "relaunch", fake_relaunch)
+    monkeypatch.setattr(tick, "LiveHerdr", lambda env: herdr)
+    monkeypatch.setattr(recovery, "reason", lambda *args, **kwargs: "same reason")
+    monkeypatch.setattr(recovery, "announce", lambda *args, **kwargs: None)
+
+    first = tick.run_round(environ)
+    assert {"folder": str(tmp_path), "seat": "eng-1", "outcome": "relaunched-failed-2"} in first
+    assert calls == ["eng-1"]
+
+    second = tick.run_round(environ)
+    assert {"folder": str(tmp_path), "seat": "eng-1", "outcome": "relaunched-failed-2"} in second
+    assert calls == ["eng-1", "eng-1"]
+
+    third = tick.run_round(environ)
+    assert {"folder": str(tmp_path), "seat": "eng-1", "outcome": "blocked"} in third
+    assert calls == ["eng-1", "eng-1"]
 
 
 def test_the_footer_is_every_line_below_the_last_input_rule_and_nothing_without_one() -> None:

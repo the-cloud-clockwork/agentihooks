@@ -22,6 +22,7 @@ UNBOUND = (
     "agentihooks quick: {seat} started but its agent never recorded its session in the seat, so the seat stays "
     "pending; from the pane it runs in, run agentihooks quick relaunch {seat} --folder {folder} --adopt"
 )
+PANE_OF = "agentihooks quick: {seat} adopts only from inside its own pane, {pane}; run there: {command}"
 NO_START = (
     "handoff refused: the successor cannot start now: {reason}\n"
     "This session stays open; run the command again once that is fixed."
@@ -229,6 +230,7 @@ def _folder(args: argparse.Namespace, environ: Mapping[str, str]) -> Path:
 
 def _relaunch(args: argparse.Namespace, environ: dict[str, str]) -> int:
     seat, folder = args.seat, _folder(args, environ)
+    recovery.forget_streak(folder, seat)
     name = "" if args.name is None else crew_names.renamed(folder, seat, args.name, environ)
     forced = args.force or bool(name)
     if forced:
@@ -258,6 +260,12 @@ def _adopt(seat: str, folder: str, environ: dict[str, str]) -> int:
     pane, session = guard.require(environ), environ.get("CLAUDE_CODE_SESSION_ID", "")
     outcome = launch.adopt(Path(folder), seat, pane, session, bare=tick.LiveHerdr(environ).bare)
     print(outcome)
+    if outcome.startswith("pane-of-"):
+        swarm = registry.load(Path(folder))
+        target = swarm.seat(seat) if swarm else None
+        if target is not None:
+            command = shlex.join(["agentihooks", "quick", "relaunch", seat, "--folder", folder, "--adopt"])
+            print(PANE_OF.format(seat=seat, pane=target.pane_id, command=command), file=sys.stderr)
     return 0 if outcome == "adopted" else 1
 
 

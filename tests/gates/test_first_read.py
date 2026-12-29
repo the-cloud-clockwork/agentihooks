@@ -122,6 +122,30 @@ def test_brief_words_do_not_exempt_other_commands(command: str) -> None:
 
 
 @pytest.mark.feature("first-read-gate")
+def test_quick_adopt_command_is_exempt() -> None:
+    command = "agentihooks quick relaunch eng-1 --folder /work/quick-1 --adopt"
+    assert first_read.is_quick_adopt(command)
+    call = Call(tool="Bash", tool_input={"command": command}, session="s")
+    assert first_read.FirstRead().decide(call, ME, None).allowed
+
+
+@pytest.mark.feature("first-read-gate")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "agentihooks quick relaunch eng-1 --adopt",
+        "agentihooks quick relaunch eng-1 --folder /work/quick-1 --adopt --extra",
+        "agentihooks quick relaunch eng-1 --folder /work/quick-1",
+        "agentihooks quick status eng-1 --folder /work/quick-1 --adopt",
+    ],
+)
+def test_quick_adopt_variants_missing_a_part_are_not_exempt(command: str) -> None:
+    assert not first_read.is_quick_adopt(command)
+    call = Call(tool="Bash", tool_input={"command": command}, session="s")
+    assert not first_read.FirstRead().decide(call, ME, None).allowed
+
+
+@pytest.mark.feature("first-read-gate")
 def test_canary_is_exempt() -> None:
     command = (
         "python -c 'import sys; from scripts.profiles.binding import main; sys.exit(main(sys.argv[2]))' --canary abc123"

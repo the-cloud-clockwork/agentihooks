@@ -98,6 +98,18 @@ def is_brief(command: str) -> bool:
     return len(words) == 3 and Path(words[0]).name == "agentihooks" and words[1:] == ["seat", "brief"]
 
 
+def is_quick_adopt(command: str) -> bool:
+    """Whether ``command`` is the quick swarm adopt a seat runs, from inside its own pane, before its brief."""
+    words = _words(command)
+    return (
+        len(words) == 7
+        and Path(words[0]).name == "agentihooks"
+        and words[1:3] == ["quick", "relaunch"]
+        and words[4] == "--folder"
+        and words[6] == "--adopt"
+    )
+
+
 def _canary_statement(statement: ast.stmt) -> bool:
     if ast.dump(statement) == CANARY_EXIT:
         return True
@@ -637,7 +649,9 @@ class FirstRead(Gate):
             return Decision()
         if call.tool == "ToolSearch" or CONDITION.fullmatch(call.tool):
             return Decision()
-        if call.tool == "Bash" and (is_brief(call.command) or _canary(call.command) or _shell_page(call)):
+        if call.tool == "Bash" and (
+            is_brief(call.command) or is_quick_adopt(call.command) or _canary(call.command) or _shell_page(call)
+        ):
             return Decision()
         if call.tool == "Read" and (_opening(call, who) or _saved_read(call)):
             return Decision()
