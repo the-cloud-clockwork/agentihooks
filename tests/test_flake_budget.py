@@ -325,9 +325,9 @@ def test_the_job_exports_lab_flakes_and_grades_whichever_reports_arrive(
     if unavailable and not actions:
         assert not out.exists()
         assert "No flake reports" in capsys.readouterr().out
-        return
-    [retried] = json.loads(out.read_text())["retried"]
-    assert retried["runs"] == sorted((["20"] if actions else []) + ([] if unavailable else [UNIT]))
-    if not unavailable:
-        assert retried["sources"] == ({"20": "actions", UNIT: "lab"} if actions else {UNIT: "lab"})
-        assert f"{UNIT} (lab)" in capsys.readouterr().out
+    else:
+        [retried] = json.loads(out.read_text())["retried"]
+        assert retried["runs"] == sorted((["20"] if actions else []) + ([] if unavailable else [UNIT]))
+        if not unavailable:
+            assert retried["sources"] == ({"20": "actions", UNIT: "lab"} if actions else {UNIT: "lab"})
+            assert f"{UNIT} (lab)" in capsys.readouterr().out
