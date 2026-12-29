@@ -15,6 +15,10 @@
     "tests/quick/test_hooks_mutants.py::test_refocus_state_records_this_sessions_delivery_and_compaction_resends",
     "tests/context/test_operator_mode.py::test_prompt_reminders_go_uncompressed_and_unlogged",
     "tests/context/test_swarm_refocus.py::test_each_compaction_after_a_pre_compact_one_still_gets_the_block_once",
-    "tests/quick/test_quick_hooks.py::test_each_compaction_tells_the_quick_block_once"
+    "tests/quick/test_quick_hooks.py::test_each_compaction_tells_the_quick_block_once",
+    "tests/context/test_swarm_refocus.py::test_a_call_whose_block_is_not_due_never_reads_the_ledger",
+    "tests/context/test_swarm_refocus.py::test_a_compaction_reads_the_ledger_again",
+    "tests/context/test_swarm_refocus.py::test_an_unreadable_ledger_leaves_the_block_due",
+    "tests/context/test_swarm_refocus.py::test_two_calls_that_read_at_once_deliver_the_block_once"
   ]
 }
