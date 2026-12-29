@@ -607,8 +607,7 @@ def get_user_prompt_enforcements(session_id: str, cwd: str | Path | None = None)
 
 
 def _tool_entries(cwd: str | Path | None) -> list[dict[str, Any]]:
-    """What a tool call can be told: the enforcements, and the digests of the home's doctrine."""
-    return [*load_all_enforcements(cwd), *doctrine_triggers.entries()]
+    return load_all_enforcements(cwd)
 
 
 def get_pretool_enforcements(
