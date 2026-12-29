@@ -16238,11 +16238,14 @@
         "tests/test_expert_launch_pin_check.py::test_a_working_expert_off_the_pin_fails_by_name",
         "tests/test_expert_launch_pin_check.py::test_a_working_expert_passes_only_at_its_lineages_effort",
         "tests/swarm/test_expert_commands.py::test_start_takes_the_effort_the_operator_names_and_refuses_another",
+        "tests/swarm/test_expert_commands.py::test_start_at_max_is_refused_and_takes_no_lineage",
         "tests/swarm/test_expert_lineage.py::test_a_lineage_started_at_its_requested_effort_is_saved_at_that_effort",
         "tests/swarm/test_expert_lineage.py::test_every_resume_of_an_expert_takes_its_lineages_effort_over_the_reported_one",
         "tests/swarm/test_expert_lineage.py::test_a_legacy_lineage_saved_at_max_resumes_and_reads_at_xhigh",
         "tests/swarm/test_effort_ceiling.py::test_every_launch_step_keeps_the_effort_an_expert_launch_names",
-        "tests/test_expert_effort_check.py::test_the_effort_check_needs_every_step_to_keep_the_requested_effort_and_each_live_expert_on_its_lineage"
+        "tests/test_expert_effort_check.py::test_the_effort_check_needs_every_step_to_keep_the_requested_effort_and_each_live_expert_on_its_lineage",
+        "tests/test_expert_effort_check.py::test_a_requested_max_is_coerced_to_xhigh_through_every_step",
+        "tests/test_expert_effort_check.py::test_a_step_that_lets_an_experts_max_through_breaks_the_coercion_check"
       ],
       "live_check": [
         "python",
