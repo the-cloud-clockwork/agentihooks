@@ -1,6 +1,7 @@
 import json
 import shlex
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,15 +29,15 @@ class Landing:
     root: Path
     folder: Path
 
-    def plan(self, *areas: str) -> None:
+    def plan(self, *areas: str, verdict: str = "pass") -> None:
         text = f"- repair the light | {', '.join(areas or ('light',))} | keep it lit\n"
         (self.folder / trace_plan.PLAN).write_text(text)
         pieces = trace_plan.parse(text, TASK)
         record = {
-            "verdict": "pass",
+            "verdict": verdict,
             "plan_hash": trace_plan.plan_hash(pieces, trace_plan.intent({}, TASK)),
             "pieces": [{"areas": list(piece.areas), "kept": True} for piece in pieces],
-            "reasons": [],
+            "reasons": ["as judged"],
         }
         (self.folder / trace_plan.VERDICT).write_text(json.dumps(record))
 
@@ -105,24 +106,21 @@ def test_an_outside_shell_edit_is_named_and_observed_even_when_build_is_enforced
 
 @pytest.mark.feature("build-gate-shell-edits-at-landing")
 @pytest.mark.parametrize(
-    ("plan", "verdict", "why"),
+    ("before", "why"),
     [
-        (None, None, "no traced plan yet"),
-        ("- repair the power | power | keep it running\n", None, "no verdict for its current text"),
-        (None, {"verdict": "fail", "reasons": ["the piece is vague"]}, "failed its trace: the piece is vague"),
+        (lambda work: (work.folder / trace_plan.PLAN).unlink(), "no traced plan yet"),
+        (
+            lambda work: (work.folder / trace_plan.PLAN).write_text("- repair the power | power | keep it running\n"),
+            "no verdict for its current text",
+        ),
+        (lambda work: work.plan(verdict="fail"), "the plan failed its trace: as judged"),
     ],
     ids=["no-plan", "untraced-plan", "failed-trace"],
 )
 def test_a_shell_edit_landed_before_a_passed_trace_is_observed(
-    work: Landing, plan: str | None, verdict: dict[str, Any] | None, why: str
+    work: Landing, before: Callable[[Landing], object], why: str
 ) -> None:
-    if plan is not None:
-        (work.folder / trace_plan.PLAN).write_text(plan)
-    elif verdict is None:
-        (work.folder / trace_plan.PLAN).unlink()
-    if verdict is not None:
-        path = work.folder / trace_plan.VERDICT
-        path.write_text(json.dumps(json.loads(path.read_text()) | verdict))
+    before(work)
     work.shell_edit("light/lamp.txt")
     work.judge()
     rows = work.rows()
