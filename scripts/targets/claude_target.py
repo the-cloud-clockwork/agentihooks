@@ -340,13 +340,13 @@ def refresh_rules(rules_dir: Path, claude_md: Path, local_md: Path, dry_run: boo
             profile, overlays = split_key(name)
             claude_md = render_claude(profile, force=True, overlays=overlays, strict=False) / "CLAUDE.md"
         elif not native.refresh(ClaudeAdapter()):
-            _refresh_rule_files(rules_dir)
+            refresh_rule_files(rules_dir)
     if disclosed(claude_md.parent):
         return reload_notice(claude_md.parent)
     return collect_profile_rules(rules_dir, claude_md, local_md)
 
 
-def _refresh_rule_files(rules_dir: Path, *, path_only: bool = False) -> None:
+def refresh_rule_files(rules_dir: Path, *, path_only: bool = False) -> None:
     from scripts.profiles.doctrine import path_rule
 
     _i = _install_module()
