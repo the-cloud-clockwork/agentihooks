@@ -33,7 +33,9 @@ def test_admission_discovers_only_fresh_safe_matching_execution_candidates(
 ) -> None:
     store = RedisStore(StoreDouble())
     store.create(SwarmConfig("proof", "agentihooks", 4, 4))
-    worker = AgentRecord("engineer@a1b2c3-0001", "eng", "task", hive="one", seat="eng-1@proof", state="working")
+    worker = AgentRecord(
+        store.next_name("proof", "eng"), "eng", "task", hive="one", seat="eng-1@proof", state="working"
+    )
     worker = store.start_execution("proof", worker)
     now = 100_000
     store.redis.set(

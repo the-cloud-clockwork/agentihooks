@@ -1873,7 +1873,6 @@ def _hive_holding(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, cap: st
     ignored = [
         ("other", "eng", "eng-2", "finished", "hive-a"),
         ("other", "ci", "ci-1", "ended", "hive-a"),
-        (SLUG, "master", "master", "working", "hive-a"),
         ("other", "ci", "ci-2", "working", "hive-b"),
     ]
     for slug, lane, seat, state, hive in [*held, *ignored]:

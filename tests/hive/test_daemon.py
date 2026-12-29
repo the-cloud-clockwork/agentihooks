@@ -2255,6 +2255,7 @@ def test_beat_publishes_what_this_hive_sees_of_its_own_executions(redis, monkeyp
                 "slug": "swarm",
                 "name": here.name,
                 "generation": here.generation,
+                "priority": {"state": "working", "since": here.started_at, "pushed": None},
                 "reported": True,
                 "binding": {"process": False, "observer": "machine-host"},
                 "pane": {

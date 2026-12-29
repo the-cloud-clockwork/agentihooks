@@ -183,7 +183,7 @@ def _quick_predecessor(environ: Mapping[str, str], name: str) -> str:
     return ""
 
 
-def _account_identity(environ: dict[str, str], scope: Scope, live: Sequence[Session]) -> None:
+def _account_identity(environ: dict[str, str], scope: Scope, live: Sequence[Session], store: RedisStore) -> None:
     old = predecessor(environ, live)
     previous_hive, execution = (
         agent_environ(old.process.pid, (account_slots.ADMITTED_HIVE, account_slots.ADMITTED_EXECUTION))
@@ -195,7 +195,9 @@ def _account_identity(environ: dict[str, str], scope: Scope, live: Sequence[Sess
     environ[account_slots.HIVE_ENV] = scope.machine
     environ[account_slots.PREVIOUS_ENV] = execution or (f"pid:{scope.machine}:{old.process.pid}" if old else "")
     resource = RESOURCE.get()
-    environ[account_slots.EXECUTION_ENV] = resource[1].member.rsplit("/", 1)[1] if resource is not None else uuid4().hex
+    token = resource[1].member.rsplit("/", 1)[1] if resource is not None else uuid4().hex
+    environ[account_slots.EXECUTION_ENV] = token
+    seat_priority.bind(store.redis, token, _priority_identity(store, scope))
     environ[MARK] = "1"
     environ[MASTER] = "1" if scope.lane in ("master", "slave") else "0"
 
@@ -216,6 +218,38 @@ def _scope(environ: Mapping[str, str], name: str, live: Sequence[Session]) -> Sc
         old.name if old else _quick_predecessor(environ, name),
         execution if previous_hive == machine else "",
     )
+
+
+def _priority_identity(store: RedisStore, scope: Scope) -> seat_priority.Request:
+    previous = seat_priority.recorded(
+        store.redis, f"{scope.slug}/{scope.predecessor or scope.name}", scope.machine, scope.lane
+    )
+    return seat_priority.Request(
+        scope.slug,
+        scope.name,
+        scope.lane,
+        previous.profile,
+        scope.machine,
+        scope.predecessor,
+        seat=previous.seat,
+    )
+
+
+def _priority_limits(store: RedisStore, scope: Scope, limits: Sequence[Limit], key: str = "") -> None:
+    ordered = _priority_identity(store, scope)
+    now = lease.now_ms(store)
+    for limit in limits:
+        resource = key or f"hive:{scope.machine}"
+        reason = f"{limit.name} cap: {limit.used - limit.replacement} of {limit.maximum} agents"
+        decision = seat_priority.decide(
+            store.redis,
+            ordered,
+            seat_priority.Resource(resource, limit.used, limit.maximum, limit.replacement, reason),
+            now_ms=now,
+        )
+        if not decision.allowed:
+            seat_priority.tell(store.redis, ordered, decision)
+            raise RuntimeError(decision.reason)
 
 
 def _budgets(store: RedisStore, scope: Scope, records: list[tuple[str, AgentRecord]]) -> tuple[local_slots.Budget, ...]:
@@ -260,6 +294,9 @@ def finish(success: bool) -> None:
     receipt, resource = CURRENT.get(), RESOURCE.get()
     CURRENT.set(None)
     RESOURCE.set(None)
+    if receipt is not None:
+        store, request = receipt
+        seat_priority.clear(store.redis, seat_priority.Request(request.slug, request.name, request.lane))
     if receipt is not None and not success:
         local_slots.release_successor(*receipt)
     if resource is not None and not success:
@@ -336,6 +373,8 @@ def check(environ: dict[str, str], name: str, agent: str, *, dry_run: bool = Fal
     records = _records(store, live)
     limits, maximum = _host_limits(store, scope, records)
     lane_limits = _lane_limits(store, scope, records) if scope.lane not in ("master", "slave") else []
+    _priority_limits(store, scope, limits)
+    _priority_limits(store, scope, lane_limits, f"lane:{scope.slug}:{scope.lane}")
     require_room([*limits, *lane_limits])
     request = local_slots.Successor(
         scope.machine,
@@ -348,7 +387,7 @@ def check(environ: dict[str, str], name: str, agent: str, *, dry_run: bool = Fal
     )
     _claim(store, request, next(limit for limit in limits if limit.name == "hive room"), dry_run=dry_run)
     if not dry_run:
-        _account_identity(environ, scope, live)
+        _account_identity(environ, scope, live, store)
     return True
 
 

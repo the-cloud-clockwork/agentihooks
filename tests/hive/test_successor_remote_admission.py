@@ -34,7 +34,9 @@ def last_slot(
     monkeypatch.setattr(local_slots, "live", set)
     monkeypatch.setattr(headroom, "measure", lambda *args, **kwargs: reading)
     setup.environ = {guard.SWARM: setup.config.slug, guard.LANE: "eng", guard.SESSION: "not-live"}
-    setup.selected = SimpleNamespace(hive="remote", master_placement=None, first=False)
+    setup.selected = SimpleNamespace(
+        hive="remote", master_placement=None, first=False, profile=SimpleNamespace(profile="engineer")
+    )
     yield setup
     guard.finish(False)
 

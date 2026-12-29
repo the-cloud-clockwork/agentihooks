@@ -80,11 +80,12 @@ def test_hive_limits_combine_live_and_placed_workers_with_measured_headroom(
     limits, maximum = guard._host_limits(store, scope, records)
     assert limits == [
         guard.Limit("local slots", held, 10, 1),
-        guard.Limit("hive max agents", 4, 4, 1),
+        guard.Limit("hive max agents", 6, 4, 1),
         guard.Limit("hive room", 0, 2, 1),
     ]
     assert maximum == 4
-    guard.require_room(limits)
+    with pytest.raises(RuntimeError, match="hive max agents cap"):
+        guard.require_room(limits)
     store.config.assert_called_once_with("mine")
     cast(Mock, local_slots.occupancy).assert_called_once_with(store, "host")
     cast(Mock, local_slots.occupants).assert_called_once_with(store, "host")
@@ -237,7 +238,7 @@ def test_a_successor_retries_a_conflicting_transaction_and_watches_all_budgets(
     watched = [watch for watch in watches if watch.called]
     assert len(watched) == 2
     for watch in watched:
-        watch.assert_called_once_with(local_slots.key("host"), "my-budget")
+        watch.assert_called_once_with(local_slots.key("host"), local_slots.seat_priority.WAITS, "my-budget")
     clock.assert_called_once_with(setup.store)
     assert setup.store.redis.hgetall(local_slots.key("host")) == {"mine/next": "12345"}
     assert setup.store.redis.hgetall("my-budget") == {"next": "12345"}

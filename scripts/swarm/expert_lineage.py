@@ -11,7 +11,7 @@ from dataclasses import MISSING, dataclass, fields, replace
 from typing import Any
 
 from scripts.inbox.seats import seat_address  # pyright: ignore[reportUnknownVariableType]
-from scripts.swarm import expert_launch, expert_mission, naming
+from scripts.swarm import expert_launch, expert_mission, naming, readiness
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.store import SwarmError
 
@@ -94,6 +94,7 @@ def _start(
         started_by=by,
         started_at=at,
         workstation=workstation,
+        hive=readiness.ROOT if workstation else "",
     )
     with store.redis.pipeline() as pipe:
         pipe.hset(store.key(slug, MISSIONS), expert_mission.digest(text), text)
@@ -129,7 +130,29 @@ def mark_workstation(store: Any, slug: str, name: str) -> Lineage:
         found = _read(raw)
         if found.state != RUNNING:
             raise SwarmError(f"expert lineage {name} is {found.state}, not {RUNNING}")
-        changed = replace(found, workstation=True)
+        changed = replace(found, workstation=True, hive=readiness.ROOT)
+        pipe.multi()
+        pipe.hset(key, name, _dump(changed, raw))
+        return changed
+
+    return store.redis.transaction(write, key, value_from_callable=True)
+
+
+def mark_hive(store: Any, slug: str, name: str, hive: str) -> Lineage:
+    from scripts.hive import registry
+
+    if hive != readiness.ROOT and registry.show(store.redis, hive) is None:
+        raise SwarmError(f"unknown hive {hive}")
+    key = store.key(slug, LINEAGES)
+
+    def write(pipe: Any) -> Lineage:
+        raw = pipe.hget(key, name)
+        if not raw:
+            raise SwarmError(f"swarm {slug} has no expert lineage {name}")
+        found = _read(raw)
+        if found.state != RUNNING:
+            raise SwarmError(f"expert lineage {name} is {found.state}, not {RUNNING}")
+        changed = replace(found, hive=hive, workstation=hive == readiness.ROOT)
         pipe.multi()
         pipe.hset(key, name, _dump(changed, raw))
         return changed
@@ -141,7 +164,7 @@ def placement_task(lineage: Lineage) -> dict[str, Any]:
     return {
         "id": lineage.id,
         **({"workstation": True} if lineage.workstation else {}),
-        **({"hive": lineage.hive} if lineage.hive else {}),
+        **({"hive": lineage.hive} if getattr(lineage, "hive", "") else {}),
     }
 
 
@@ -149,11 +172,11 @@ def on_hive(store: Any, lineages: list[Lineage], hive: str) -> list[Lineage]:
     from scripts.hive import placement, registry
     from scripts.swarm.commands import hive_id
 
-    matching = [lineage for lineage in lineages if not lineage.hive or lineage.hive == hive]
-    if not any(lineage.workstation for lineage in matching):
+    matching = [lineage for lineage in lineages if not getattr(lineage, "hive", "") or lineage.hive == hive]
+    if not any(getattr(lineage, "workstation", False) for lineage in matching):
         return matching
     workstations = {each["id"] for each in placement.workstation_hives(registry.hives(store.redis), hive_id())}
-    return [lineage for lineage in matching if not lineage.workstation or hive in workstations]
+    return [lineage for lineage in matching if not getattr(lineage, "workstation", False) or hive in workstations]
 
 
 def runs(store: Any, slug: str, name: str) -> bool:
@@ -341,6 +364,8 @@ def every(store: Any, slug: str) -> list[Lineage]:
 
 
 def _end(store: Any, slug: str, name: str, change: Callable[[Lineage], Lineage], proof: str) -> Lineage:
+    from scripts import seat_priority
+
     key = store.key(slug, LINEAGES)
 
     def write(pipe: Any) -> Lineage:
@@ -359,4 +384,6 @@ def _end(store: Any, slug: str, name: str, change: Callable[[Lineage], Lineage],
             pipe.sadd(store.key(slug, CLOSING), name)
         return ended
 
-    return store.redis.transaction(write, key, value_from_callable=True)
+    ended = store.redis.transaction(write, key, value_from_callable=True)
+    seat_priority.clear(store.redis, seat_priority.Request(slug, name, "expert"))
+    return ended

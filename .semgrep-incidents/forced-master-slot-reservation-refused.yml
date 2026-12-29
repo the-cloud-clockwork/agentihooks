@@ -1,5 +1,5 @@
 rules:
-  - id: forced-master-slot-reservation-refused
+  - id: native-master-login-ownership
     languages: [python]
     severity: ERROR
     message: >-

@@ -7,7 +7,7 @@ class Launch(Protocol):
 
 class PoolsNativeLogin(Launch):
     def start(self, request: Any, account: Any, execution: str) -> str:
-        # ruleid: forced-master-slot-reservation-refused
+        # ruleid: native-master-login-ownership
         reading = self.slots.reserve_reading(account.name, execution, account.cap, 1000)
         if not reading.accepted:
             return "account reservation is full"
@@ -17,7 +17,7 @@ class PoolsNativeLogin(Launch):
 class KeepsNativeLogin(Launch):
     def start(self, request: Any, account: Any, execution: str) -> str:
         if selected.route_kind != placement.MASTER_LOGIN:
-            # ok: forced-master-slot-reservation-refused
+            # ok: native-master-login-ownership
             reading = self.slots.reserve_reading(account.name, execution, account.cap, 1000)
             if not reading.accepted:
                 return "account reservation is full"
@@ -26,7 +26,7 @@ class KeepsNativeLogin(Launch):
 
 class OtherStep:
     def reserve_room(self, request: Any, account: Any, execution: str) -> str:
-        # ok: forced-master-slot-reservation-refused
+        # ok: native-master-login-ownership
         reading = self.slots.reserve_reading(account.name, execution, account.cap, 1000)
         if not reading.accepted:
             return "account reservation is full"

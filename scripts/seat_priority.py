@@ -25,6 +25,7 @@ class Request:
     hive: str = ""
     predecessor: str = ""
     required_hive: str = ""
+    seat: str = ""
 
 
 @dataclass(frozen=True)
@@ -63,7 +64,7 @@ def rank(lane: str, profile: str = "") -> int:
 
 
 def _identity(request: Request, resource: str) -> str:
-    return json.dumps([request.slug, request.name, resource], separators=(",", ":"))
+    return json.dumps([request.slug, request.seat or request.name, resource], separators=(",", ":"))
 
 
 def _decide(
@@ -89,10 +90,9 @@ def _decide(
     elif resource.maximum <= 0 or resource.used - min(resource.own, resource.used) >= resource.maximum:
         reason = resource.detail or f"{resource.key}: {resource.used} of {resource.maximum} places held"
     if not reason:
-        if current:
-            current["seen"] = now_ms
         return Decision(True)
-    ours = [row for row in waits.values() if row["slug"] == request.slug and row["name"] == request.name]
+    logical = request.seat or request.name
+    ours = [row for row in waits.values() if row["slug"] == request.slug and row["name"] == logical]
     since = min((row["since"] for row in ours), default=now_ms)
     overdue = order <= 1 and now_ms - since >= EMPTY_MS and not any(row.get("notified") for row in ours)
     eligible = [
@@ -111,7 +111,8 @@ def _decide(
     )
     waits[identity] = {
         "slug": request.slug,
-        "name": request.name,
+        "name": logical,
+        "agent": request.name,
         "lane": request.lane,
         "rank": order,
         "resource": resource.key,
@@ -175,7 +176,7 @@ def clear(redis: Any, request: Request, resource_key: str = "") -> None:
     def matching(row: dict[str, Any]) -> bool:
         return (
             row["slug"] == request.slug
-            and row["name"] == request.name
+            and (row["name"] == (request.seat or request.name) or row.get("agent") == request.name)
             and (not resource_key or row["resource"] == resource_key)
         )
 
@@ -196,6 +197,9 @@ def clear(redis: Any, request: Request, resource_key: str = "") -> None:
 def recorded(redis: Any, member: str, hive: str = "", lane: str = "eng", profile: str = "") -> Request:
     from scripts.swarm.store import RedisStore
 
+    raw = redis.get(f"{ROOT}:seat-priority:identity:{member}")
+    if raw:
+        return Request(**json.loads(raw))
     store = RedisStore(redis)
     slug, _, name = member.partition("/")
     name = name.split("/", 1)[0] if name else slug
@@ -216,7 +220,18 @@ def recorded(redis: Any, member: str, hive: str = "", lane: str = "eng", profile
             if found is not None:
                 slug, name, record = swarm, found.name, found
                 break
-    return Request(slug, name, record.lane if record else lane, record.profile if record else profile, hive)
+    return Request(
+        slug,
+        name,
+        record.lane if record else lane,
+        record.profile if record else profile,
+        hive,
+        seat=record.task if record else "",
+    )
+
+
+def bind(redis: Any, token: str, request: Request) -> None:
+    redis.set(f"{ROOT}:seat-priority:identity:{token}", json.dumps(asdict(request)), ex=600)
 
 
 def tell(redis: Any, request: Request, decision: Decision) -> None:
@@ -225,7 +240,9 @@ def tell(redis: Any, request: Request, decision: Decision) -> None:
     inbox = InboxStore(redis)
 
     def send(address: str, text: str, task: str = "") -> None:
-        token = hashlib.sha256(f"{request.slug}/{request.name}/{decision.since}/{address}".encode()).hexdigest()[:12]
+        token = hashlib.sha256(
+            f"{request.slug}/{request.seat or request.name}/{decision.since}/{address}".encode()
+        ).hexdigest()[:12]
         try:
             inbox.send("swarm", address, text, task=task, item_id=token)
         except DuplicateItem:
@@ -302,7 +319,7 @@ def discovered(redis: Any, request: Request, resource: Resource, now_ms: int) ->
     from scripts.swarm import readiness
     from scripts.swarm.store import RedisStore
 
-    if isinstance(redis, dict) or rank(request.lane, request.profile) > 1:
+    if isinstance(redis, (dict, Commands)) or rank(request.lane, request.profile) > 1:
         return []
     store = RedisStore(redis)
     found: list[Candidate] = []
@@ -313,13 +330,13 @@ def discovered(redis: Any, request: Request, resource: Resource, now_ms: int) ->
             if resource.key not in keys or agent.state in ("finished", "ended"):
                 continue
             raw = redis.get(reports.key(hive))
-            report = json.loads(raw) if raw else {}
+            report: dict[str, Any] = json.loads(raw) if raw else {}
             if not 0 <= now_ms - report.get("observed_at", 0) <= 60_000:
                 continue
-            execution = report.get("executions", {}).get(agent.execution_id, {})
+            execution: dict[str, Any] = report.get("executions", {}).get(agent.execution_id, {})
             if execution.get("generation") != agent.generation:
                 continue
-            data = execution.get("priority", {})
+            data: dict[str, Any] = execution.get("priority", {})
             if data.get("state") not in ("idle", "waiting") or data.get("pushed") is not True:
                 continue
             found.append(
@@ -349,7 +366,7 @@ def flush(redis: Any) -> None:
 
         def settled(commands: Commands, member: str = name, pending: dict[str, Any] = delivery) -> None:
             current_raw = commands.hget(WAITS, member)
-            current = json.loads(current_raw) if current_raw else {}
+            current: dict[str, Any] = json.loads(current_raw) if current_raw else {}
             if current.get("delivery") == pending:
                 current.pop("delivery", None)
                 commands.hset(WAITS, member, json.dumps(current))

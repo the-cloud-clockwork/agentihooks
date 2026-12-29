@@ -435,6 +435,7 @@ def release(store: RedisStore, slug: str, agent: AgentRecord) -> None:
     LaunchSlots(store.redis).release(agent.execution_id)
     admission.release(store.redis, agent.hive, f"{slug}/{agent.name}")
     local_slots.release(store, agent.hive, slug, agent.name)
+    seat_priority.clear(store.redis, seat_priority.Request(slug, agent.name, agent.lane))
 
 
 class HiveLaunch:
@@ -985,9 +986,10 @@ class HiveLaunch:
                     admitted.profile,
                     selected.hive,
                     required_hive=request.task.get("hive", ""),
+                    seat=request.task["id"],
                 ),
             )
-            if not reading.accepted:
+            if reading.accepted is False:
                 refused = (
                     f"{ACCOUNT_FULL}: account={account.harness}:{account.name} "
                     f"sessions={reading.sessions} cap={account.cap} "
@@ -1028,6 +1030,7 @@ class HiveLaunch:
             selected.profile.profile,
             selected.hive,
             required_hive=request.task.get("hive", ""),
+            seat=request.task["id"],
         )
         hive = registry.show(self.store.redis, selected.hive) or {}
         listed = [
@@ -1080,6 +1083,7 @@ class HiveLaunch:
             selected.profile.profile,
             selected.hive,
             required_hive=request.task.get("hive", ""),
+            seat=request.task["id"],
         )
         now = lease.now_ms(self.store)
         decision = seat_priority.decide(
