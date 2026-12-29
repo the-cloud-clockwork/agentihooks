@@ -24,6 +24,7 @@
     "tests/hub/test_place_priority.py::test_a_waiting_master_prevents_the_hub_from_granting_a_worker_place",
     "tests/hub/test_place_priority.py::test_an_eligible_waiting_expert_cannot_hold_a_master_place",
     "tests/hub/test_place_priority.py::test_a_real_hub_grant_asks_the_same_canonical_decision",
-    "tests/hub/test_place_priority.py::test_an_account_ineligible_request_cannot_enter_place_admission"
+    "tests/hub/test_place_priority.py::test_an_account_ineligible_request_cannot_enter_place_admission",
+    "tests/hub/test_admission.py::test_the_hub_physical_cap_counts_every_class"
   ]
 }

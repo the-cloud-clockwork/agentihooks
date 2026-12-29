@@ -1873,7 +1873,7 @@ def _hive_holding(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, cap: st
     ignored = [
         ("other", "eng", "eng-2", "finished", "hive-a"),
         ("other", "ci", "ci-1", "ended", "hive-a"),
-        (SLUG, "master", "master", "working", "hive-a"),
+        (SLUG, "master", "master", "working", "hive-b"),
         ("other", "ci", "ci-2", "working", "hive-b"),
     ]
     for slug, lane, seat, state, hive in [*held, *ignored]:
@@ -2028,27 +2028,22 @@ def test_the_hub_admits_a_launch_for_a_hive_below_its_max_agents(
     assert capsys.readouterr().err == ""
 
 
-@pytest.mark.feature("hive-worker-count-excludes-slave-seat")
-def test_the_hub_admits_an_eng_launch_for_a_hive_at_two_holding_one_ci_agent_and_one_slave(
-    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.feature("seat-priority-hive-order")
+@pytest.mark.parametrize("lane", ["master", "expert", "slave", "eng"])
+def test_the_hub_physical_cap_counts_every_class(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, lane: str
 ) -> None:
     from dataclasses import replace
 
     from scripts.swarm.store import AgentRecord
 
-    _hive_holding(rig, monkeypatch, "2", 0)
-    for lane, seat in (("ci", "ci-1"), ("slave", "slave")):
-        record = AgentRecord(
-            rig.store.next_name(SLUG, lane), lane, "", seat=f"{seat}@{SLUG}", started_at=1, hive="hive-a"
-        )
-        rig.store.put_agent(SLUG, replace(rig.store.start_execution(SLUG, record), state="working"))
-
-    admitted = rig.admitter.admit(SLUG, ask())
-
-    assert admitted is not None
-    assert admitted["hive"] == "hive-a"
-    assert rig.store.claimant(SLUG, "t1") == admitted["name"]
-    assert capsys.readouterr().err == ""
+    _hive_holding(rig, monkeypatch, "1", 0)
+    record = AgentRecord(
+        rig.store.next_name(SLUG, lane), lane, "", seat=f"{lane}-1@{SLUG}", started_at=1, hive="hive-a"
+    )
+    rig.store.put_agent(SLUG, replace(rig.store.start_execution(SLUG, record), state="working"))
+    assert rig.admitter.admit(SLUG, ask()) == {"held": "1 of 1 agents on the hive"}
+    assert rig.store.claimant(SLUG, "t1") is None
 
 
 def _lineage_running(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, slug: str, expert: str) -> str:
