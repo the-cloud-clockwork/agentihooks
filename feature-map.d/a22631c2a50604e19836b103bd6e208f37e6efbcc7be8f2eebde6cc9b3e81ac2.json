@@ -2,8 +2,8 @@
   "id": "ledger-lock-fresh-session-proof",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-lock-long-holders",
-  "behaviour": "A fresh session checks the installed ledger write operation and transaction reporting against temporary data. The check refuses missing operation, hold duration, acquisition, release or output, including logging before commit, and needs no live service or test package.",
-  "seam": "scripts.feature_checks.ledger_lock_hold and registered ledger-lock-hold-reported through installed SQLiteLedgerRepository.apply_ops, postgres.Connection and lock_timing output",
+  "behaviour": "A fresh session checks installed ledger and claim write operations and transaction reporting against temporary data. The check refuses missing operation, caller, backend process, claim phase timings, hold duration, acquisition, release or output, including logging before commit, and needs no live service or test package.",
+  "seam": "scripts.feature_checks.ledger_lock_hold and registered ledger-lock-hold-reported through installed SQLiteLedgerRepository.apply_ops and apply_task_update, postgres.Connection and lock_timing output",
   "tests": [
     "tests/swarm/test_ledger_lock_hold_check.py::test_the_registered_check_runs_the_installed_writer_in_a_bare_child",
     "tests/swarm/test_ledger_lock_hold_check.py::test_the_probe_uses_the_installed_operation_tag",
