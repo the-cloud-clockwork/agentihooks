@@ -206,7 +206,11 @@ def recorded(redis: Any, member: str, hive: str = "", lane: str = "eng", profile
         record = None
         for swarm in store.slugs():
             found = next(
-                (agent for agent in store.execution_registry.agents(swarm) if member in (agent.name, agent.execution_id)),
+                (
+                    agent
+                    for agent in store.execution_registry.agents(swarm)
+                    if member in (agent.name, agent.execution_id)
+                ),
                 None,
             )
             if found is not None:
