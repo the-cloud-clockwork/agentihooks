@@ -58,14 +58,6 @@ def test_the_most_agents_set_the_cpu_limit_and_a_request_no_higher(agents: int, 
     }
 
 
-@pytest.mark.feature("hive-create-max-agents")
-def test_a_template_with_no_place_for_the_most_agents_refuses_another_number_than_its_own() -> None:
-    with pytest.raises(
-        auth.HiveError, match="^the hive template has no place for --max-agents 5; it fixes the number$"
-    ):
-        create_render.render(TEMPLATE, replace(HIVE, max_agents=5))
-
-
 def _service(ip, *ports):
     annotations = {create_render.LAN_IP_ANNOTATION: ip} if ip else {}
     return {"metadata": {"annotations": annotations}, "spec": {"ports": [{"port": port} for port in ports]}}

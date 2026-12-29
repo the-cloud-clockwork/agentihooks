@@ -37,13 +37,17 @@ second release never starts a second swarm. One release is one hive, because one
 On the workstation (the UI hive), with `OPENBAO_URL` and `OPENBAO_TOKEN` set and `gh` and `kubectl` logged in:
 
 ```bash
-agentihooks hive create --dry-run   # every step and every rendered file, nothing written
-agentihooks hive create
+agentihooks hive create --node <kubernetes node> --max-agents <N> --dry-run   # every step and every rendered file, nothing written
+agentihooks hive create --node <kubernetes node> --max-agents <N>
 ```
+
+`--node` is the node the hive runs on, `worker-001` when left out. `--max-agents` is the most agents it runs at once, 28
+when left out. The rendered values give the pod a CPU limit of half a CPU for each agent and a CPU request of 8, or of
+the limit where that is lower; its memory is the template's memory per agent times the number.
 
 | Step | What it does | Skipped on a rerun when |
 |---|---|---|
-| name | `--name`, else a random code nothing holds, such as `hive-jr63` (see [Hive names](#hive-names)); it is the release, namespace, NFS home folder and herdr label, and is reserved for this run before any write. The LAN address is the one the `agentihooks-swarm` shared MetalLB services carry; the SSH port is the port of the existing `<name>-ssh-lan` service, else the first port from 2222 free on it | an unfinished create is saved in `hive-create.json` under the agentihooks home |
+| name | a random code nothing holds, such as `hive-jr63` (see [Hive names](#hive-names)); it is the release, namespace, NFS home folder and herdr label, and is reserved for this run before any write. The LAN address is the one the `agentihooks-swarm` shared MetalLB services carry; the SSH port is the port of the existing `<name>-ssh-lan` service, else the first port from 2222 free on it | an unfinished create is saved in `hive-create.json` under the agentihooks home |
 | invite | mints the hive's member and writes its credential into `k8s/agentihooks-hive-<name>`, like `k8s/agentihooks-swarm-workstation-hive` | the record holds a credential |
 | ssh keys | a new ed25519 host key and every `~/.ssh/*.pub` as `ssh_host_key`, `ssh_host_public_key` and `ssh_authorized_keys` in the same record | the record holds a host key |
 | manifests | renders antoncore `k8s/templates/agentihooks-hive.yaml` and opens one pull request into antoncore `dev`; the rendered manifests make the hive's NFS home folder, so the NFS server never restarts | the saved create holds the pull request |
@@ -59,8 +63,8 @@ It needs antoncore `k8s/templates/agentihooks-hive.yaml` on `dev` and at least o
 hive. Each wait
 is bounded by `--timeout` (1800 seconds). A refusal prints `hive create refused: <reason>` and exits 1; a
 rerun resumes the saved create from its first unfinished step, keeping its name, record, port, pull request and
-member. `--name`, `--node`, `--repo`, `--base` and `--like` override the hive name, the node, the GitOps repository,
-its branch and the record copied.
+member. `--node`, `--max-agents`, `--repo`, `--base` and `--like` override the node, the most agents, the GitOps
+repository, its branch and the record copied.
 
 ### Hive names
 
@@ -69,7 +73,8 @@ one of each, and never the look alikes `0`, `o`, `1`, `l` and `i`. `scripts/hive
 code. A hive gets it once, when it is made or first named, and keeps it for life. No two hives share one, removed hives
 included. The name says nothing about the hive: which hive is headed is its `ui` setting.
 
-`hive create` makes the code itself. `hive create --name` and every other way to name a hive refuse any other name:
+`hive create` makes the code itself and takes no name. Every way to give an existing hive its name refuses any other
+name:
 
 ```text
 'swarm-hive-009' is not a hive name: a hive is named hive- and four random characters, lower case letters and digits with at least one of each and never 0, o, 1, l or i, such as hive-jr63
@@ -83,16 +88,15 @@ A code is held by:
 - an open antoncore pull request whose branch is that name;
 - another hive create run's reservation, the Redis key `agentihooks-hive:create:name:<name>` set for one hour.
 
-`--name` is refused while anything above holds it, before any write:
+`hive create` never takes a code anything above holds. A run whose reservation another run took is refused until
+`hive-create.json` is removed. A failed or finished run releases its own reservation.
 
-```text
-hive create refused: hive create refuses hive-jr63: it is already held by a hive; pass --name with an unused hive name, or leave it out to get a random one
-```
+### Run it again
 
-A finished create's next run names a new hive; it never rewrites a live one. While an unfinished create is saved, a
-different `--name` is refused with `an unfinished hive create of <name> is saved; rerun hive create without --name to
-finish it`, and a run whose reservation another run took is refused until `hive-create.json` is removed. A failed or
-finished run releases its own reservation.
+A rerun of the command changes nothing that is done. After an unfinished create it goes on from the first unfinished
+step, on the node and with the most agents of the first run. After a finished create on the same node it checks the hive
+it made, starting with `hive create <name>: already made on <node> for <N> agents; checking it`, and makes no second
+hive. On another node, or once that hive is removed, it names a new hive.
 
 ### One machine, one hive
 
@@ -117,9 +121,9 @@ workers:
 The overlay pins the pod to its node with a `kubernetes.io/hostname` node affinity, because its home is that node's
 disk; [Hives](../pillars/hives.md#worker-hives-in-kubernetes) explains `memoryPerAgentMi`.
 
-`hive create` checks names only, never the node: `--node` set to a node that already runs a hive names the next
-hive and renders a second release pinned to that node. Read the list of live hives and the overlays' hostname
-affinity first, and create a hive only for a node or cloud machine that has none.
+`hive create` knows the node of the last hive it made, not of the others: `--node` set to a node that runs another hive
+names a new hive and renders a second release pinned to that node. Read the list of live hives and the overlays'
+hostname affinity first, and create a hive only for a node or cloud machine that has none.
 
 A machine joined by hand keeps the same rule: [Join a machine under the one hive rule](hive-by-hand.md#join-a-machine-under-the-one-hive-rule). An extra hive on a node leaves only through `hive remove`, which drains its agents
 to other hives before it deletes anything.
@@ -176,7 +180,7 @@ herdr label and manifest name, the OpenBao record, the GitOps repository and its
 
 | Symptom | Reading | Action |
 |---|---|---|
-| `hive create refuses <name>: it is already held by ...` | the name given with `--name` belongs to a hive, file, pull request or another run | leave `--name` out to take the next free name |
+| `the hive template has no place for --max-agents <N>` | the template on the `--base` branch fixes its own number of agents | use a base branch whose template reads `${max_agents}` |
 | `has failed checks: <names>` | a check the base branch requires failed on the manifests pull request | fix that check on the pull request, then rerun hive create; it resumes at merge |
 | `timed out after <n>s waiting for pull request <url> checks to pass` | a required check has not passed within `--timeout` | rerun hive create; it resumes the same pull request |
 | `live` times out | the pod is not Ready or cannot reach the NATS address named in its credential | describe the pod and read its log: [Check by hand](hive-by-hand.md#check-by-hand) |

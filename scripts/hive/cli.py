@@ -238,7 +238,7 @@ def _create(args: argparse.Namespace) -> str:
         "like": args.like,
         "node": args.node,
         "timeout_s": args.timeout,
-        "name": args.name,
+        "max_agents": args.max_agents,
         "repos": create.parse_repos(args.repos) if args.repos else None,
     }
     options = create.Options(**{key: value for key, value in given.items() if value is not None}, dry_run=args.dry_run)
@@ -586,9 +586,7 @@ def _parser() -> argparse.ArgumentParser:
     created.add_argument("--base", help="branch the hive pull request merges into; defaults to dev")
     created.add_argument("--like", help="OpenBao record to copy; defaults to the workstation hive's")
     created.add_argument("--node", help="node the hive pod runs on; defaults to worker-001")
-    created.add_argument(
-        "--name", help="hive name to create; hive- and four random characters; one is made when omitted"
-    )
+    created.add_argument("--max-agents", type=int, help="most agents the hive runs at once; defaults to 28")
     created.add_argument(
         "--repos", help="comma separated repos the hive works; host/owner/name; defaults to the repos of every swarm"
     )

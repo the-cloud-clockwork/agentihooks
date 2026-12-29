@@ -912,6 +912,20 @@ def test_a_hive_of_no_agents_is_refused_before_anything_is_read(world: SimpleNam
     assert world.run.calls == []
 
 
+@pytest.mark.feature("hive-create-max-agents")
+def test_a_template_with_no_place_for_the_most_agents_is_refused_before_anything_is_written(
+    world: SimpleNamespace,
+) -> None:
+    with pytest.raises(
+        auth.HiveError, match="^the hive template has no place for --max-agents 5; it fixes the number$"
+    ):
+        create.create(world.tools, create.Options(max_agents=5, timeout_s=0))
+
+    assert world.bao.written == []
+    assert auth.members(world.tools.redis) == {}
+    assert not (world.home / "agentihooks" / create.STATE_FILE).exists()
+
+
 class RacingRun(Run):
     def __init__(self, barrier):
         super().__init__()
