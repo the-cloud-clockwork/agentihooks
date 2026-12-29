@@ -1554,9 +1554,10 @@ class HerdrRuntime:
         self.refusals[agent.name] = {"process": 0, "refusal": "no owned pane for unrecorded process"}
         return False
 
-    def _retire_managed(self, agent):
+    def _retire_managed(self, agent: AgentRecord) -> bool:
         from scripts.codex_session.binding import EXITED, BindingStore
         from scripts.codex_session.supervisor import execution_directory, remove_home
+        from scripts.inbox.receipts import InboxContention
 
         store = connect()
         record = live_binding.transport(store, agent)
@@ -1593,7 +1594,11 @@ class HerdrRuntime:
             except OSError as exc:
                 self.refusals[agent.name] = {"process": record.server_pid, "refusal": f"runtime home: {exc}"}
                 return False
-        bindings.end(slug, replace(record, state=EXITED, active_turn_id=""))
+        try:
+            bindings.end(slug, replace(record, state=EXITED, active_turn_id=""))
+        except InboxContention as exc:
+            self.refusals[agent.name] = {"process": record.server_pid, "refusal": str(exc)}
+            return False
         bindings.forget_viewers(slug, list(recorded))
         self.refusals.pop(agent.name, None)
         return True

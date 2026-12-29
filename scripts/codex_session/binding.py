@@ -175,14 +175,22 @@ class BindingStore:
 
     def sweep_ended(self, slug: str, now_ms: int) -> int:
         """Delete up to SWEPT_AT_ONCE rows of ended launches that no listed agent carries, and return how many."""
+        from scripts.inbox.receipts import InboxContention
+
         rows = self.redis.hvals(self.store.key(slug, RECORDS))
         ended = [record for raw in rows if (record := _readable(raw)) and _finished_with(record, now_ms)]
         if not ended:
             return 0
         listed = self.store.listed(slug)
         chosen = [record for record in ended if record.agent_name not in listed][:SWEPT_AT_ONCE]
-        self._forget(slug, chosen)
-        return len(chosen)
+        removed = 0
+        for record in chosen:
+            try:
+                self._forget(slug, [record])
+            except InboxContention:
+                continue
+            removed += 1
+        return removed
 
     def _forget(self, slug: str, records: list[TransportRecord]) -> None:
         if not records:
