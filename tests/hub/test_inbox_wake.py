@@ -800,3 +800,63 @@ def test_non_inbox_deadlines_and_wrong_arrival_entities_are_ignored(rig):
     rig.reactor.handle(replace(expired, data={**expired.data, "kind": "idle"}))
     assert len(rig.bus.events.entries) == before
     assert steps(rig, item) == []
+
+
+@pytest.mark.feature("inbox-wake-item-dispatch")
+@pytest.mark.parametrize("pending", [False, True])
+def test_idle_hub_never_sweeps_the_wake_ladder(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, pending: bool
+) -> None:
+    from unittest.mock import Mock
+
+    from scripts.hub.registry import Registry
+    from scripts.hub.runner import HubRunner
+    from scripts.inbox import waker
+
+    if pending:
+        send(rig)
+        advance(rig, 1000)
+    scans = []
+    for module, name in [(waker, "wake_all"), (wake, "wake_now"), (wake, "wake_pass")]:
+        scan = Mock(side_effect=AssertionError("steady state swept the wake ladder"))
+        monkeypatch.setattr(module, name, scan)
+        scans.append(scan)
+    targeted = Mock(wraps=wake.wake_item)
+    monkeypatch.setattr(wake, "wake_item", targeted)
+    hub = HubRunner(
+        rig.bus,
+        Registry([rig.reactor.reactor(), rig.reactor.expiry_reactor(), rig.timers.reactor()]),
+        "idle-proof",
+        clock=lambda: rig.clock.now,
+    )
+    for _ in range(6):
+        hub.run_once(timeout_ms=0)
+    assert not any(scan.called for scan in scans)
+    targeted.assert_not_called()
+
+
+@pytest.mark.feature("inbox-wake-item-dispatch")
+def test_a_due_callback_advances_only_its_item_and_rearms_one_deadline(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    from scripts.events.envelope import Envelope
+
+    first, _ = send(rig)
+    advance(rig, 1000)
+    rig.clock.now += 100
+    later, _ = send(rig)
+    advance(rig, rig.clock.now)
+    before = steps(rig, later)
+    targeted = Mock(wraps=wake.wake_item)
+    monkeypatch.setattr(wake, "wake_item", targeted)
+    advance(rig, 1000 + W)
+    assert [call.args[5].id for call in targeted.call_args_list] == [first.id]
+    assert steps(rig, first) == ["woken", "woken"]
+    assert steps(rig, later) == before
+    request = rig.reactor.state.get(rig.reactor._key("sw", first.id))
+    next_request = Envelope.decode(request.value)
+    assert next_request.type == "deadline.scheduled"
+    assert next_request.data["key"] == first.id
+    assert next_request.data["deadline_ms"] == 1000 + 2 * W

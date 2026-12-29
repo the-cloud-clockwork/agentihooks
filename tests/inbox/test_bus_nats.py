@@ -7,6 +7,7 @@ from tests.events.nats_server import running
 pytestmark = pytest.mark.xdist_group("nats-inbox")
 
 
+@pytest.mark.feature("seat-consumer-successor-reuse")
 def test_a_seat_reopens_the_same_server_consumer_and_only_confirmation_acks(tmp_path):
     from scripts.inbox.bus import Message, SeatInbox
 
