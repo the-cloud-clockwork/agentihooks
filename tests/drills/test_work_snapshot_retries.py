@@ -23,7 +23,7 @@ from tests.store_double import StoreDouble
 def test_snapshot_retries_a_late_server_answer_and_keeps_every_record(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    with cluster(tmp_path / "servers", size=1) as servers:
+    with cluster(tmp_path / "servers", size=3) as servers:
         bus = open_bus(BusConfig(backend="nats", url=servers.urls[0], scoped=True))
         try:
             state = bus.for_swarm("drill").state("inbox")
