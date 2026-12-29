@@ -27,6 +27,58 @@ def test_every_source_root_is_scanned(tmp_path: Path, root: str) -> None:
     assert any("_local_provider" in fault for fault in fastmcp_lint.faults(tmp_path))
 
 
+@pytest.mark.parametrize("directory", ["services/mcp", "nested/adapter"])
+@pytest.mark.feature("mcp-server-lint")
+def test_a_service_directory_reports_a_private_manager_through_the_cli(
+    tmp_path: Path, directory: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / directory
+    source = root / "app/server.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("mcp._tool_manager\n", encoding="utf-8")
+    assert fastmcp_lint.main(["--root", str(root)]) == 1
+    output = capsys.readouterr().out
+    assert "app/server.py" in output
+    assert "_tool_manager" in output
+
+
+@pytest.mark.feature("mcp-server-lint")
+def test_a_service_directory_checks_its_instructions(tmp_path: Path) -> None:
+    root = tmp_path / "services/mcp"
+    source = root / "app/_instructions.md"
+    source.parent.mkdir(parents=True)
+    source.write_text("x" * 2001, encoding="utf-8")
+    assert any("app/_instructions.md" in fault for fault in fastmcp_lint.faults(root))
+
+
+@pytest.mark.parametrize("directory", ["tests", "image_tests"])
+@pytest.mark.feature("mcp-server-lint")
+def test_a_service_directory_ignores_test_trees(tmp_path: Path, directory: str) -> None:
+    root = tmp_path / "services/mcp"
+    source = root / "app/server.py"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        'from fastmcp import FastMCP\nmcp = FastMCP("probe", on_duplicate="error", mask_error_details=True)\n',
+        encoding="utf-8",
+    )
+    fixture = root / directory / "nested/plant.py"
+    fixture.parent.mkdir(parents=True)
+    fixture.write_text("mcp._tool_manager\n", encoding="utf-8")
+    (fixture.parent / "_instructions.md").write_text("x" * 2001, encoding="utf-8")
+    assert fastmcp_lint.faults(root) == []
+
+
+@pytest.mark.feature("mcp-server-lint")
+def test_a_repository_root_keeps_its_source_allowlist(tmp_path: Path) -> None:
+    source = tmp_path / "hooks/mcp/server.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("value = 1\n", encoding="utf-8")
+    outside = tmp_path / "services/mcp/app/server.py"
+    outside.parent.mkdir(parents=True)
+    outside.write_text("mcp._tool_manager\n", encoding="utf-8")
+    assert fastmcp_lint.faults(tmp_path) == []
+
+
 @pytest.mark.parametrize(
     "source",
     [

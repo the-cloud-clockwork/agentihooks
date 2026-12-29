@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t9-1",
   "behaviour": "The lint of the shared MCP server names a blocking registration, a reach into a private manager, an import of the old server, instructions or a docstring opening over their limit, a reading tool without the read only hint, and a server that takes duplicate names or shows error details; the shipped server has none.",
-  "seam": "python -m scripts.mcp_lint over the built server; python -m scripts.fastmcp_lint AST gate over MCP, memory, Serena router and inbox sources in prepush and CI lint",
+  "seam": "python -m scripts.mcp_lint over the built server; python -m scripts.fastmcp_lint AST gate over MCP, memory, Serena router and inbox sources in prepush and CI lint, or over an explicit service directory with test trees excluded",
   "tests": [
     "tests/test_mcp_lint.py::test_an_import_of_the_old_server_is_a_fault",
     "tests/test_mcp_lint.py::test_a_reach_into_a_private_manager_is_a_fault",
@@ -32,6 +32,10 @@
     "tests/test_fastmcp_lint.py::test_instruction_boundaries_pass",
     "tests/test_fastmcp_lint.py::test_current_tree_is_clean",
     "tests/test_fastmcp_lint.py::test_prepush_runs_ast_gate",
-    "tests/test_fastmcp_lint.py::test_ci_lint_runs_ast_gate_beside_size_limits"
+    "tests/test_fastmcp_lint.py::test_ci_lint_runs_ast_gate_beside_size_limits",
+    "tests/test_fastmcp_lint.py::test_a_service_directory_reports_a_private_manager_through_the_cli",
+    "tests/test_fastmcp_lint.py::test_a_service_directory_checks_its_instructions",
+    "tests/test_fastmcp_lint.py::test_a_service_directory_ignores_test_trees",
+    "tests/test_fastmcp_lint.py::test_a_repository_root_keeps_its_source_allowlist"
   ]
 }
