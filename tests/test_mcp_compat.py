@@ -22,7 +22,7 @@ from hooks.serena_router.pool import Pool
 from scripts.inbox import channel
 from scripts.profiles import browser
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("mcp-lowlevel-sdk-round-trips")]
+pytestmark = pytest.mark.unit
 
 
 class MemoryTransport(ClientTransport):
@@ -69,6 +69,7 @@ def installed_sdk_two() -> None:
     assert version("mcp").split(".")[0] == "2"
 
 
+@pytest.mark.feature("mcp-lowlevel-sdk-round-trips")
 @pytest.mark.asyncio
 async def test_inbox_channel_round_trip(monkeypatch: pytest.MonkeyPatch) -> None:
     answer = MagicMock(return_value="reply accepted")
@@ -88,6 +89,7 @@ async def test_inbox_channel_round_trip(monkeypatch: pytest.MonkeyPatch) -> None
     answer.assert_called_once_with(store, "compat-session", "compat-item", "hello", "")
 
 
+@pytest.mark.feature("mcp-lowlevel-sdk-round-trips")
 @pytest.mark.asyncio
 async def test_serena_router_round_trip(tmp_path: Path) -> None:
     content = [types.TextContent(type="text", text="symbols returned")]
@@ -116,6 +118,7 @@ async def test_serena_router_round_trip(tmp_path: Path) -> None:
     backend.call.assert_awaited_once_with(tool.name, {"relative_path": "example.py"})
 
 
+@pytest.mark.feature("mcp-lowlevel-sdk-round-trips")
 @pytest.mark.asyncio
 async def test_browser_proxy_round_trip(tmp_path: Path) -> None:
     tool = types.Tool(
