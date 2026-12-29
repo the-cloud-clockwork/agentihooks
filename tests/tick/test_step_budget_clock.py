@@ -4,6 +4,7 @@ import json
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from threading import Event
 from typing import Any
 
 import pytest
@@ -212,3 +213,64 @@ def test_a_step_is_skipped_and_never_runs_when_its_lane_already_expired_with_no_
         record = engine._after(frozenset(), waiting, Context(View(), Deadline.after(60.0)), found, start)
     assert record == engine.StepRecord("launch checks", 0.0, 5.0, abandoned=True, skipped=True)
     assert ran == []
+
+
+@pytest.mark.feature("nested-step-records-one-write")
+@pytest.mark.wall_clock
+@pytest.mark.parametrize("slow_in_body", [False, True], ids=["finished-record", "body-store-call"])
+def test_nested_reporting_call_charges_work_store_calls_but_not_finished_records(
+    slow_in_body: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body_done, blocked, release = Event(), Event(), Event()
+    persisted: list[dict[str, Any]] = []
+
+    class SlowRedis(Redis):
+        def xadd(self, key: str, fields: dict[str, str], **kwargs: Any) -> None:
+            if key.endswith(":tick:steps"):
+                if not slow_in_body:
+                    assert body_done.is_set()
+                    blocked.set()
+                    assert release.wait(10.0)
+                persisted.append(json.loads(fields["record"]))
+
+        def hgetall(self, key: str) -> dict[str, str]:
+            if key == "body":
+                blocked.set()
+                assert release.wait(10.0)
+            return {}
+
+    store = Store()
+    store.redis = SlowRedis()
+
+    def body() -> list[str]:
+        if slow_in_body:
+            store.redis.hgetall("body")
+        body_done.set()
+        return ["hook order restored"]
+
+    def call(tick: Any, get: Any) -> list[str]:
+        return timing.call(body)
+
+    found = WriteStep("codex hook order", "planted", call)
+    with timing.tick("sw", store):
+        try:
+            record = engine.run_step(found, Context(View(), Deadline.after(60.0)))
+            assert blocked.wait(1.0)
+            assert record.budget_s == 2.0
+            assert record.abandoned is slow_in_body
+            if not slow_in_body:
+                assert record.outcome == engine.OK
+                assert record.wall_s < 2.0
+                assert record.result is not None
+                assert record.result.writes[0].value == ["hook order restored"]
+        finally:
+            release.set()
+            joined("codex hook order")
+
+    assert body_done.is_set()
+    assert [row["step"] for row in persisted] == [timing.named(body), "codex hook order"]
+    assert persisted[0]["outcome"] == "success"
+    assert persisted[1]["outcome"] == ("abandoned" if slow_in_body else "success")
+    assert persisted[1]["late"] is slow_in_body
+    finished = [row for row in rows(capsys.readouterr().err) if row.get("phase") == "finished"]
+    assert persisted == finished
