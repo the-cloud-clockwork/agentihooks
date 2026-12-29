@@ -13,7 +13,7 @@ from typing import Any
 import anyio.to_thread
 
 from hooks.common import log
-from hooks.mcp._confirm import _asking
+from hooks.mcp._confirm import asking
 from hooks.mcp._session import caller_folder, caller_path
 from hooks.mcp._tags import OPERATOR
 
@@ -213,7 +213,7 @@ def register(mcp: Any) -> None:
     from mcp.types import ToolAnnotations
 
     for function in TOOLS:
-        registered = _asking(function, _clearing_all) if function is enforcement_clear else function
+        registered = asking(function, _clearing_all) if function is enforcement_clear else function
         mcp.tool(
             registered,
             output_schema=None,

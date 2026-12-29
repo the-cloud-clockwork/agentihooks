@@ -78,7 +78,7 @@ def _refusal(reason: str) -> str:
     return json.dumps({"success": False, "error": reason})
 
 
-def _asking(function: Callable[P, str | Awaitable[str]], question: Callable[P, str]) -> Callable[P, Awaitable[Any]]:
+def asking(function: Callable[P, str | Awaitable[str]], question: Callable[P, str]) -> Callable[P, Awaitable[Any]]:
     @functools.wraps(function)
     async def run(*args: P.args, **kwargs: P.kwargs) -> Any:
         from fastmcp.exceptions import ToolError
