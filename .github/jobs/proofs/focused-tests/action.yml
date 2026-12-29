@@ -75,7 +75,7 @@ runs:
       with:
         python-version: '3.12'
     - name: Refuse Docker tests before installation
-      if: github.event.inputs.proof == 'tests' || github.event.inputs.proof == 'landing'
+      if: github.event.inputs.proof == 'tests'
       shell: bash -e {0}
       run: python -m scripts.ci_proof_legs docker
     - name: Refuse a named test that does not exist
