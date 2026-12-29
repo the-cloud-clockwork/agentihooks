@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 
 DOCTRINE = "doctrine://"
-ADDRESS = re.compile(r"doctrine://[\w./#%:§-]{0,200}")
+ADDRESS = re.compile(r"doctrine://(?:[\w./#:§-]|%20|%23|%C2%A7){0,200}")
 DOCTRINE_TOOL = "doctrine_read"
 DOCUMENT = re.compile(r"[\w./# §-]{1,120}")
 
