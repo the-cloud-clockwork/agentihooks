@@ -120,7 +120,8 @@ async def test_reload_marks_lists_dirty_even_without_a_rendered_file_change(tmp_
 
 
 @pytest.mark.parametrize(
-    "member", ["doctrine.yaml", "manifestos/ONE.md", "templates/one.md", ".claude/skills/one/SKILL.md"]
+    "member",
+    ["doctrine.yaml", "manifestos/ONE.md", "templates/one.md", ".claude/skills/one/SKILL.md", "skills/one/SKILL.md"],
 )
 @pytest.mark.parametrize("existing", [True, False])
 @pytest.mark.feature("mcp-layer-lifespan")
