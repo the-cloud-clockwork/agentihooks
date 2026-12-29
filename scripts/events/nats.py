@@ -1154,7 +1154,9 @@ class NatsBus:
         return ScopedStateStore(self, swarm, bucket) if self._config.scoped else self.state(bucket)
 
     def select_swarms(self, source: Callable[[list[str]], Mapping[str, str | None]], durables: tuple[str, ...]) -> None:
-        self._readers = Readers(self._loop.run, self._js, self.state("hub-versions"), source, durables)
+        self._readers = Readers(
+            self._loop.run, self._js, self.state("hub-versions"), source, durables, self.state("hub-leases")
+        )
 
     def _selected(self, swarms: list[str]) -> list[str]:
         if self._readers is None:

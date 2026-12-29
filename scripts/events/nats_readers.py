@@ -30,8 +30,10 @@ class Readers:
         positions: StateStore,
         source: Callable[[list[str]], Mapping[str, str | None]],
         durables: tuple[str, ...],
+        lasting: StateStore | None = None,
     ) -> None:
         self._run, self._js, self._positions = run, js, positions
+        self._checkpoints = (positions,) if lasting is None else (lasting, positions)
         self._source, self._durables = source, frozenset(durables)
         self._active: set[str] = set()
         self._retired: set[str] = set()
@@ -118,15 +120,27 @@ class Readers:
     def resume(self, stream: str, durable: str) -> int | None:
         if durable not in self._durables:
             return None
-        saved = self._positions.get(self._key(stream, durable))
-        return None if saved is None else int(saved.value) + 1
+        floor = self._floor(self._key(stream, durable))
+        return None if floor is None else floor + 1
 
     @staticmethod
     def _key(stream: str, durable: str) -> str:
         return f"reader-position.{stream}.{consumer_name(durable)}"
 
-    def _save(self, key: str, floor: int, earliest: bool = False) -> int:
-        store: StateStore = self._positions
+    def _floor(self, key: str) -> int | None:
+        values = [int(entry.value) for store in self._checkpoints if (entry := store.get(key)) is not None]
+        return max(values, default=None)
+
+    def _save_position(self, key: str, floor: int | None = None) -> None:
+        saved = self._floor(key)
+        if saved is not None:
+            floor = saved if floor is None else max(saved, floor)
+        if floor is not None:
+            for store in self._checkpoints:
+                floor = self._save(key, floor, store=store)
+
+    def _save(self, key: str, floor: int, earliest: bool = False, store: StateStore | None = None) -> int:
+        store = self._positions if store is None else store
         for _ in range(10):
             entry = store.get(key)
             value = floor if entry is None else (min if earliest else max)(floor, int(entry.value))
@@ -168,8 +182,13 @@ class Readers:
         return clear
 
     def _remove(self, stream: str, durable: str, name: str) -> None:
-        info: ConsumerInfo = self._run(self._js.consumer_info(stream, name))
+        key = self._key(stream, durable)
+        try:
+            info: ConsumerInfo = self._run(self._js.consumer_info(stream, name))
+        except NotFoundError:
+            self._save_position(key)
+            raise
         if info.ack_floor is None:
             raise RuntimeError(f"reader {name!r} has no acknowledged floor; cleanup is withheld")
-        self._save(self._key(stream, durable), info.ack_floor.stream_seq)
+        self._save_position(key, info.ack_floor.stream_seq)
         self._run(self._js.delete_consumer(stream, name))

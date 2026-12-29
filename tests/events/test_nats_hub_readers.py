@@ -161,6 +161,22 @@ def test_missing_reader_markers_stay_in_the_legacy_store(signer: Any) -> None:
         assert hub.state("hub-leases").get(key) is None
 
 
+@pytest.mark.feature("handled-reader-positions")
+def test_reader_positions_fresh_check_passes() -> None:
+    from scripts.feature_checks.registered.reader_positions import check
+
+    assert check()
+
+
+@pytest.mark.parametrize("method", ["_save_position", "resume"])
+@pytest.mark.feature("handled-reader-positions")
+def test_reader_positions_fresh_check_rejects_lost_copy_or_resume(monkeypatch: pytest.MonkeyPatch, method: str) -> None:
+    from scripts.feature_checks.registered.reader_positions import check
+
+    monkeypatch.setattr(nats_readers.Readers, method, lambda *args: None)
+    assert not check()
+
+
 @pytest.mark.parametrize("terminal", ["stopped", "drained"])
 @pytest.mark.feature("hub-readers-running-swarms")
 def test_a_hub_start_opens_running_readers_only_and_reopen_restores_them(signer: Any, terminal: str) -> None:
