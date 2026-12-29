@@ -491,7 +491,7 @@ def test_run_round_stops_retrying_a_seat_after_the_same_reason_fails_twice(
     swarm = _swarm(tmp_path, eng_state=registry.PENDING)
     environ = {"AGENTIHOOKS_HOME": str(tmp_path / "home")}
     paths.register(environ, swarm.quick_id, tmp_path)
-    herdr = FakeHerdr(bare=True)
+    herdr = FakeHerdr(bare=True, status="unknown")
     calls: list[str] = []
 
     def fake_relaunch(folder: Path, seat: str, base: dict[str, str], *, bare: object, wait_s: float) -> str:
