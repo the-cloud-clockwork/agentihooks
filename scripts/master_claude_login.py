@@ -998,11 +998,37 @@ def _usable(target: Path, environ: Mapping[str, str], found: str) -> bool:
     return usable
 
 
+def _awaited(stored: Mapping[str, str], now: float) -> bool:
+    """Whether a pass other than this process may have a renewal request of this record's login under way."""
+    return _resting(stored, now) and (stored.get(ASKED) or "").split(":")[1:2] != [str(os.getpid())]
+
+
+def _tended(target: Path, environ: Mapping[str, str]) -> bool:
+    """Whether slot folder ``target`` holds another login after one keeper pass over its slot, for a launch whose
+    login failed its check: the pass renews a stored login nobody renewed in time, in the keeper's own folder, and
+    where another pass has that request under way the slot takes its outcome, awaited ``REQUEST_S`` at most. A fault
+    of the pass is named and stops no launch."""
+    number = next((found for found in numbers() if home(found) == target), None)
+    bao = openbao_kv.from_env(environ)
+    if number is None or bao is None:
+        return False
+    before, ends = _grant(target), time.monotonic() + REQUEST_S
+    try:
+        tend(environ, number)
+        while _grant(target) == before and _awaited(stored(bao, number), time.time()) and time.monotonic() < ends:
+            time.sleep(1.0)
+            sync(environ, number)
+    except (OSError, ValueError, openbao_kv.OpenBaoError) as exc:
+        print(TEND_FAILED.format(number=number, error=exc), file=sys.stderr)
+    return _grant(target) != before
+
+
 def checked(target: Path, environ: Mapping[str, str], found: str) -> bool:
     if _usable(target, environ, found):
         return True
+    tended = _tended(target, environ)
     with _locked(target.parent) as folder:
-        if len(holders(folder)) < 2 and not recover(target, environ):
+        if not tended and len(holders(folder)) < 2 and not recover(target, environ):
             return False
     return _usable(target, environ, found)
 
