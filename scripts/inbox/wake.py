@@ -52,6 +52,7 @@ HELD = "held it until it can be closed"
 SHUT = "closed it"
 ESCALATION = "inbox-escalation:"
 NOBODY = "Nobody has read "
+ALERT_OUTCOME = "The message was closed."
 UNREAD_ALERT = re.compile(rf"On ledger \S+: alert \S+ \({ledger_alerts.INBOX}\): ")
 NOTICE = "unread-notice"
 NOTICE_LIFE_S = 7 * 24 * 3600
@@ -604,7 +605,7 @@ def _alert_ids(inbox: InboxStore, slug: str, limit: int | None) -> list[str]:
 def clear_alerts(
     inbox: InboxStore, slug: str, ledger: Any, guard: Callable[[], bool] = lambda: True, limit: int | None = None
 ) -> list[str]:
-    key, actions = inbox.key(ALERTED, slug), []
+    key, stale, actions = inbox.key(ALERTED, slug), [], []
     for item_id in _alert_ids(inbox, slug, limit):
         if not guard():
             break
@@ -621,10 +622,30 @@ def clear_alerts(
                 for world in _alert_worlds(inbox)
             ):
                 continue
-            ledger.close_item_alerts(slug, item_id, "The message was closed.")
         except SwarmError:
             continue
+        stale.append(item_id)
+    for item_id in _closed(ledger, slug, stale, guard):
         inbox.redis.srem(key, item_id)
         inbox.redis.delete(inbox.key("unread-alert-text", slug, item_id))
         actions.append(f"cleared the ledger alert for message {item_id}")
     return actions
+
+
+def _closed(ledger: Any, slug: str, stale: list[str], guard: Callable[[], bool]) -> list[str]:
+    """The stale ids whose alerts the ledger closed: all in one write, then one by one those that write left open."""
+    if not stale or not guard():
+        return []
+    try:
+        still = set(ledger.close_items_alerts(slug, stale, ALERT_OUTCOME))
+    except SwarmError:
+        return []
+    for item_id in [one for one in stale if one in still]:
+        if not guard():
+            break
+        try:
+            ledger.close_item_alerts(slug, item_id, ALERT_OUTCOME)
+        except SwarmError:
+            continue
+        still.discard(item_id)
+    return [item_id for item_id in stale if item_id not in still]

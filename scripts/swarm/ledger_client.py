@@ -561,6 +561,20 @@ class LedgerClient:
     def close_item_alerts(self, slug, item, outcome):
         self._call(slug, [_op("alert_close", "swarm", item=item, outcome=outcome)])
 
+    def close_items_alerts(self, slug: str, items: list[str], outcome: str) -> set[str]:
+        """Close the alerts of each item of ``items`` as the swarm, ``OPS_LIMIT`` closes per ledger write, going on
+        after a refused write; return the items whose close the ledger refused."""
+        ops: list[dict[str, Any]] = [_op("alert_close", "swarm", item=item, outcome=outcome) for item in items]
+        refused: set[str] = set()
+        for start in range(0, len(ops), OPS_LIMIT):
+            batch = ops[start : start + OPS_LIMIT]
+            try:
+                self._call(slug, batch)
+            except LedgerRefused as exc:
+                named = [op["item"] for op in batch if op["id"] in exc.rejected]
+                refused.update(named or [op["item"] for op in batch])
+        return refused
+
     def followup(self, slug, text, needs_operator=False, by="swarm"):
         flag = {"needs_operator": True} if needs_operator else {}
         return self._write(slug, _op("add_item", by, list="followups", text=text, **flag), "item")

@@ -88,6 +88,7 @@ def _slave_once() -> bool:
         sender = store.names.next(slug, "eng")
         mail = [inbox.send(sender, seats[1], f"finish part {n}") for n in range(2)]
         ledger, herdr = Mock(), Mock()
+        ledger.close_items_alerts.return_value = set()
         for number in range(1, PASSES + 1):
             clock = ladder._Clock(mail[-1].created_at + number * WINDOW_MS, WINDOW_MS, 0)
             for item in inbox.pending():
@@ -118,7 +119,7 @@ def _slave_once() -> bool:
         inbox.settle(mail[1].id, agents[1].name, "done", "answered")
         hub.flush()
         hub.flush()
-        return ledger.close_item_alerts.call_count == 1
+        return ledger.close_items_alerts.call_count == 1
 
 
 def once() -> bool:
