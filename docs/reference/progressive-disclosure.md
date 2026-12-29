@@ -44,11 +44,13 @@ still stand in the front door of a compiled home; its `start` list has no effect
 |---|---|
 | `CLAUDE.md`, and the Codex `AGENTS.md` that links to it | The kernel, at most 12,000 characters, and the role, at most 4,000. With its markers and the binding canary the file holds at most 16,000 characters; a longer one refuses the render |
 | `rules/<name>.md` | Each rule whose front matter names `paths`. Claude loads it only for a matching file. No other rule is there |
-| `.agentihooks-triggers.json` | One row for each triggered doctrine id: `digest`, `tools`, `paths` and `content` |
+| `.agentihooks-triggers.json`, linked into the Codex home | One row for each triggered doctrine id: `digest`, `tools`, `paths` and `content` |
 | `doctrine/` | Every document whole, for `agentihooks doctrine read` and the `doctrine_read` tool |
 
-A rule with `paths` also has a row in the index and in the trigger file, which is how a Codex session finds it. The
-source record of the home names each doctrine id as `doctrine://<id>`. Codex keeps its own `project_doc_max_bytes`.
+Codex has no rule files that load by path. A rule with `paths` also has a row in the index, whose address
+`agentihooks doctrine read` takes, and a row in the trigger file. A rule file and the `doctrine.yaml` entry of the same
+name are one rule: the entry gives the digest and tools, the file the text and the paths. The source record of the home
+names each doctrine id as `doctrine://<id>`. Codex keeps its own `project_doc_max_bytes`.
 Turning the value on or off renders the home again at the next launch, as does a changed, missing or extra rule file.
 `agentihooks init` does not read the value yet: the harness's own home installs as before.
 
