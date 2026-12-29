@@ -912,6 +912,7 @@ def render_codex(
         and connectors.path(root.name, "codex", root.parent).is_file()
         and _read_json(out / STAMP) == current
         and _target_doctrine_fresh(out, stamp)
+        and (out / compiled.TRIGGERS).is_file() is (compiled.KEY in stamp)
         and _commands_fresh(out / "skills", root / "claude" / "commands")
         and all((out / item).is_symlink() for item in (homes.CODEX_ROLLOUTS if isolate else ()))
         and (not master or ((out / "AGENTS.md").is_file() and not (out / "AGENTS.md").is_symlink()))
@@ -928,6 +929,8 @@ def render_codex(
     out.mkdir()
     _codex_persona(out, claude, master, push)
     _target_skills(out, claude, below, above, stamp)
+    if compiled.KEY in stamp:
+        _link(out / compiled.TRIGGERS, claude / compiled.TRIGGERS)
     _codex_agents(claude / "agents", out / "agents")
     _link_codex_state(
         out, operator, current["login"], homes.rollouts(rendered_root(), home_key(name, overlays)) if isolate else None
