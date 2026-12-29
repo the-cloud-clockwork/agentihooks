@@ -1,1 +1,0 @@
-Hub admission timing lines include the serving process and native thread so synchronous local database holds can be correlated with the claim. Transactions handled by a separate warm writer still require request correlation.
