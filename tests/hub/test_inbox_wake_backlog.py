@@ -158,16 +158,28 @@ def test_main_loop_stop_at_cleanup_completion_releases_the_singleton(
 
 
 @pytest.mark.feature("hub-stop-waits-for-cleanup")
+@pytest.mark.parametrize("at_completion", [False, True])
 def test_main_loop_stop_waits_for_cleanup_before_returning(
-    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, at_completion: bool
 ) -> None:
-    entered, release, returned = (threading.Event() for _ in range(3))
+    entered, release, returned, completed = (threading.Event() for _ in range(4))
     cleanup_threads: list[threading.Thread] = []
+
+    class HeldStop(threading.Event):
+        def is_set(self) -> bool:
+            stopped = super().is_set()
+            if cleanup_threads and threading.current_thread() is cleanup_threads[0] and completed.is_set():
+                entered.set()
+                assert release.wait(10)
+            return stopped
 
     def cleanup(guard: Callable[[], bool]) -> None:
         cleanup_threads.append(threading.current_thread())
-        entered.set()
-        assert release.wait(10)
+        if at_completion:
+            completed.set()
+        else:
+            entered.set()
+            assert release.wait(10)
 
     monkeypatch.setattr(rig.reactor, "flush", cleanup)
     reactor = rig.reactor.reactor()
@@ -180,6 +192,8 @@ def test_main_loop_stop_waits_for_cleanup_before_returning(
         finally:
             returned.set()
 
+    if at_completion:
+        hosted.stopped = HeldStop()
     shutdown = threading.Thread(target=stop)
     try:
         hosted.run_once(timeout_ms=0)
