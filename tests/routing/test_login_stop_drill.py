@@ -51,7 +51,7 @@ def test_a_slot_a_master_or_a_slave_runs_on_is_refused_and_nothing_is_restarted(
     run: Callable[[str, int], None], name: str
 ) -> None:
     run(name, 1)
-    (login.home(1) / login.REFRESH_LOCK).mkdir()
+    (login.keeper_folder(1) / login.REFRESH_LOCK).mkdir(parents=True)
     restart = Mock()
     assert login_stop_drill.drill(1, 5.0, restart) == f"slot 1 is refused: {name} runs on it"
     restart.assert_not_called()
@@ -73,7 +73,7 @@ def test_a_master_that_takes_the_slot_during_the_wait_stops_the_test(
     run: Callable[[str, int], None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def renews(seconds: float) -> None:
-        (login.home(1) / login.REFRESH_LOCK).mkdir()
+        (login.keeper_folder(1) / login.REFRESH_LOCK).mkdir(parents=True)
         run("master@a1b2c3-0002", 1)
 
     monkeypatch.setattr(login_stop_drill.time, "sleep", renews)
@@ -86,7 +86,7 @@ def test_a_master_that_takes_the_slot_during_the_wait_stops_the_test(
 def test_a_slot_only_other_sessions_read_is_restarted_in_its_renewal(run: Callable[[str, int], None]) -> None:
     run("a session of the operator", 1)
     run("master@a1b2c3-0001", 2)
-    (login.home(1) / login.REFRESH_LOCK).mkdir()
+    (login.keeper_folder(1) / login.REFRESH_LOCK).mkdir(parents=True)
     renewed = {**GRANT, "accessToken": "made-up-later", "expiresAt": 1_798_430_000_000}
     assert login_stop_drill.drill(1, 5.0, lambda: _store(1, renewed)) == ""
 
@@ -102,7 +102,7 @@ def test_a_slot_that_does_not_renew_in_time_restarts_nothing() -> None:
 @pytest.mark.feature("login-stop-drill-refuses-held-slot")
 def test_a_login_lost_in_the_restart_is_said(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(login_stop_drill, "SETTLE_S", 0.0)
-    (login.home(1) / login.REFRESH_LOCK).mkdir()
+    (login.keeper_folder(1) / login.REFRESH_LOCK).mkdir(parents=True)
     emptied = {**GRANT, "accessToken": "", "refreshToken": ""}
     why = login_stop_drill.drill(1, 5.0, lambda: _store(1, emptied))
     assert why == "slot 1 was not renewed after the restart: no login"

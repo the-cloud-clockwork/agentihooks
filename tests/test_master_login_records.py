@@ -111,7 +111,7 @@ def test_a_master_takes_a_login_only_its_stored_copy_holds(monkeypatch, rendered
     }
     target, found = login.prepare(environ, tmp_path)
     assert (target, found) == (login.home(2), "twoatexample_com")
-    assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: GRANT}
+    assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: {"expiresAt": 7}}
     assert store.all()["master-account-claude-2"] == "twoatexample_com"
     assert bao.merges == []
 

@@ -18,6 +18,7 @@ from tests.renewing_machine import renewing_machine  # noqa: F401
 OPERATOR_ACCOUNT = {"emailAddress": "operator@example.com"}
 MASTER_ACCOUNT = {"emailAddress": "master@example.com"}
 GRANT = {"accessToken": "access", "refreshToken": "refresh", "expiresAt": 2000}
+KEYLESS = {"accessToken": "access", "expiresAt": 2000}
 SHIPPED_MANAGED = login.MANAGED
 STORE = login.SELECTORS[1]
 
@@ -463,7 +464,7 @@ def test_restore_writes_the_stored_grant_into_a_home_without_one(tmp_path):
     (target / login.CONFIG).write_text('{"mcpServers": {}}')
     copy = {"grant": json.dumps(GRANT), "account": json.dumps(MASTER_ACCOUNT)}
     assert login.restore(copy, target) is True
-    assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: GRANT}
+    assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: KEYLESS}
     assert (target / login.CREDENTIALS).stat().st_mode & 0o777 == 0o600
     assert json.loads((target / login.CONFIG).read_text()) == {"mcpServers": {}, login.ACCOUNT: MASTER_ACCOUNT}
 
@@ -483,7 +484,9 @@ def test_restore_replaces_a_stale_local_grant_with_a_newer_stored_copy(tmp_path)
     fresh = {**GRANT, "accessToken": "fresh", "expiresAt": 3000}
     copy = {"grant": json.dumps(fresh), "account": json.dumps(MASTER_ACCOUNT), "generation": "3000"}
     assert login.restore(copy, target) is True
-    assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: fresh}
+    assert json.loads((target / login.CREDENTIALS).read_text()) == {
+        login.GRANT: {"accessToken": "fresh", "expiresAt": 3000}
+    }
     older = {"grant": json.dumps({**GRANT, "accessToken": "older"}), "account": "{}", "generation": "1000"}
     assert login.restore(older, target) is False
     assert login.restore(older, target, force=True) is False
@@ -491,12 +494,12 @@ def test_restore_replaces_a_stale_local_grant_with_a_newer_stored_copy(tmp_path)
 
 
 def test_restore_skips_an_identical_copy_and_one_no_newer_than_the_local_grant(tmp_path):
-    target = _home(tmp_path)
+    target = _home(tmp_path, KEYLESS)
     same = {"grant": json.dumps(GRANT), "account": json.dumps(MASTER_ACCOUNT), "generation": "9999"}
     assert login.restore(same, target, force=True) is False
     equal = {"grant": json.dumps({**GRANT, "accessToken": "other"}), "account": "{}", "generation": "2000"}
     assert login.restore(equal, target) is False
-    assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: GRANT}
+    assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: KEYLESS}
 
 
 def test_recover_restores_the_slot_that_owns_the_target(ah, monkeypatch):
@@ -509,7 +512,9 @@ def test_recover_restores_the_slot_that_owns_the_target(ah, monkeypatch):
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: "bao")
     monkeypatch.setattr(login, "stored", lambda bao, number=None: copy if (bao, number) == ("bao", 2) else {})
     assert login.recover(target, {}) is True
-    assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: fresh}
+    assert json.loads((target / login.CREDENTIALS).read_text()) == {
+        login.GRANT: {"accessToken": "fresh", "expiresAt": 3000}
+    }
 
 
 def _slot_home(grant=GRANT):
@@ -1086,7 +1091,7 @@ def test_launch_preparation_recovers_the_stored_login_before_any_browser_step(ah
     def check(environ, account):
         grant = json.loads((login.home() / login.CREDENTIALS).read_text())[login.GRANT]
         calls.append(grant["accessToken"])
-        if grant != fresh:
+        if grant != {"accessToken": "fresh", "expiresAt": 3000}:
             raise native_login.LoginError(native_login.EXPIRED)
         return dict(native_login.PROOF)
 

@@ -32,8 +32,8 @@ def _files(folder: Path) -> dict[str, bytes]:
 
 def renewed() -> bool:
     """Whether a slot somebody holds refuses the login of another account, and one its record does not hold after the
-    write, with nothing changed, then takes the later login of its own account, stored in its record, with its holder
-    kept and no private folder left."""
+    write, with nothing changed, then takes the later login of its own account without its renewal key, which its
+    record holds, with its holder kept and no private folder left."""
     from scripts import master_claude_login as login
     from scripts import master_login_browser, master_login_renewal, openbao_kv
 
@@ -86,4 +86,5 @@ def renewed() -> bool:
             held = json.loads((login.home(1) / login.CREDENTIALS).read_text())[login.GRANT]
             gone = not (login.root(1) / master_login_renewal.FOLDER).exists()
     stored = {name: json.loads(record["grant"]) for name, record in records.items()}
-    return lost and refused and taken and kept and gone and held == NEW and stored == {login.creds(1): NEW}
+    keyless = {key: value for key, value in NEW.items() if key != login.RENEWAL}
+    return lost and refused and taken and kept and gone and held == keyless and stored == {login.creds(1): NEW}

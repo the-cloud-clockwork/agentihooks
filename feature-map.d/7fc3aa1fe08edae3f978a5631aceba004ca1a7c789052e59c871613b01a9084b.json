@@ -1,0 +1,25 @@
+{
+  "id": "master-login-key-in-keeper-folder",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-full-day-proof",
+  "behaviour": "The renewal key of a master claude ai login lies in its OpenBao record and, for one renewal, in the keeper's own folder beside the slot. The login a slot folder holds of a stored record never carries the key, on the renewer as on every other machine, so no session, no hook and no launch can send it, and no write to a slot's login file brings an old key back to be sent. The keeper that took the renewal writes the whole login of the record into its own folder, lets Claude Code renew it there with both folder settings on that folder, publishes the new login from there and then brings the slot to the record; what the slot's own login file holds decides nothing. A renewed login the record did not take is published by the next pass before anything is sent, and the login file leaves the keeper's folder once the record holds it. A key refused there is marked in the record and never sent again. A recovery takes the stored login without its key and takes no renewal, the wait for a running renewal sees one in the keeper's folder, a slot that still holds a key publishes its newer login and loses the key at the next sync, and the live check fails a slot that holds the key of a stored login. On 28 December 2026 an old login was written back into a slot twice, with its key, inside the last five minutes of its access, and that key was sent: the service refused it and ended the login under every master and slave of the slot.",
+  "seam": "scripts.master_claude_login._wanted through restore, keeper_folder, tend, _renew and _settle, recover, await_renewal and sync; scripts.feature_checks.master_login_one_store.fault",
+  "semgrep_rule": "feature-master-login-key-in-keeper-folder",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.master_login_one_store"
+  ],
+  "tests": [
+    "tests/test_master_login_one_store.py::test_a_slot_folder_never_holds_the_renewal_key_on_the_renewer_or_under_a_record_that_names_none",
+    "tests/test_master_login_one_store.py::test_the_keeper_renews_the_whole_stored_login_in_a_folder_of_its_own_and_the_slot_never_holds_the_key",
+    "tests/test_master_login_one_store.py::test_the_keeper_renews_though_the_login_file_of_the_slot_holds_something_else",
+    "tests/test_master_login_one_store.py::test_a_renewal_the_record_did_not_take_is_published_by_the_next_pass_before_anything_is_sent",
+    "tests/test_master_login_one_store.py::test_a_renewed_login_stays_in_the_keepers_folder_and_no_key_is_sent_until_the_record_holds_it",
+    "tests/test_master_login_one_store.py::test_a_key_refused_in_the_keepers_folder_is_marked_in_the_record_and_never_sent_again",
+    "tests/test_master_login_one_store.py::test_a_recovery_takes_the_stored_login_without_its_key_and_no_renewal",
+    "tests/test_master_login_one_store.py::test_the_wait_for_a_running_renewal_sees_one_in_the_keepers_folder",
+    "tests/test_master_login_one_store.py::test_a_slot_that_still_holds_a_key_publishes_its_newer_login_and_loses_the_key_at_the_next_sync",
+    "tests/test_master_login_one_store.py::test_the_live_check_fails_a_slot_that_holds_the_renewal_key_of_a_stored_login"
+  ]
+}

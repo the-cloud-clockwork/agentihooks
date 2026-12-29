@@ -516,13 +516,9 @@ def slot_grant(number: int) -> dict[str, object]:
 
 
 def _wanted(stored: Mapping[str, str]) -> dict[str, object]:
-    """The login this machine holds of a stored record: whole on the machine the record names as its renewer and
-    while it names none, without the renewal key on every other machine, on any machine that never renews and, once
-    the service refused that key, on every machine, so no session sends it again."""
-    full = stored_grant(stored)
-    if renews() and not marked(stored) and (stored.get("renewer") or machine()) == machine():
-        return full
-    return {key: value for key, value in full.items() if key != RENEWAL}
+    """The login a slot folder holds of a stored record: never its renewal key, on any machine. The key lies in the
+    record and, while one renewal runs, in the keeper's own folder, so no session and no write to a slot sends it."""
+    return {key: value for key, value in stored_grant(stored).items() if key != RENEWAL}
 
 
 def _email(doc: object) -> str:
@@ -757,14 +753,6 @@ def renewal(bao: openbao_kv.OpenBao, number: int, now: float, change: Change | N
     return stored(bao, number)
 
 
-def for_launch(bao: openbao_kv.OpenBao | None, number: int, copy: Mapping[str, str]) -> Mapping[str, str]:
-    """The record a launch restores into a slot nobody here holds: with the renewal taken for this machine when no
-    machine holds it, so the session starts on a login its Claude Code can renew."""
-    grant, now = stored_grant(copy), time.time()
-    held = copy.get("renewer") and not _silent(grant, now)
-    return copy if bao is None or not grant or held else renewal(bao, number, now)
-
-
 def readers(proc: Path = homes.PROC) -> dict[int, int]:
     """Each slot whose login a live process on this machine reads, with how many Claude sessions are among them."""
     wanted = {f"{SELECTORS[1]}={home(number)}".encode(): number for number in numbers()}
@@ -786,29 +774,58 @@ def in_use(number: int, proc: Path = homes.PROC) -> bool:
 
 
 def await_renewal() -> None:
-    """Wait, ``RENEWAL_WAIT_S`` at most, until Claude Code renews no login here: a renewal cut short loses its login."""
+    """Wait, ``RENEWAL_WAIT_S`` at most, until Claude Code renews no login here, in a slot's folder or in the keeper's
+    own: a renewal cut short loses its login."""
     ends = time.monotonic() + RENEWAL_WAIT_S
+    folders = [folder for number in numbers() for folder in (home(number), keeper_folder(number))]
     # Important operator order. Do not change. Nothing of ours may stop a login renewal while it runs: a key sent twice
     # makes Claude revoke the whole login.
-    while any((home(number) / REFRESH_LOCK).exists() for number in numbers()) and time.monotonic() < ends:
+    while any((folder / REFRESH_LOCK).exists() for folder in folders) and time.monotonic() < ends:
         time.sleep(0.1)
 
 
-def _renew(environ: Mapping[str, str], bao: openbao_kv.OpenBao, number: int, now: float) -> None:
-    """Let Claude Code renew the login of slot ``number``: one small request from a folder of its own makes it send
-    the renewal key under its own lock. Refused means the service refused the key, which Claude Code answers by
-    emptying the login file; that login is marked in its record. A request that leaves the file as it was got no
-    answer and marks nothing."""
+def keeper_folder(number: int) -> Path:
+    """The keeper's own folder beside slot ``number``: the one folder that holds its renewal key, for one renewal."""
+    return root(number) / RENEWING
+
+
+def _settle(bao: openbao_kv.OpenBao, number: int, now: float, sent: Mapping[str, object] | None = None) -> bool:
+    """Settle what a renewal left in the keeper's folder of slot ``number`` and say whether a renewed login still
+    waits there for its record. A login newer than the stored one is published from there. The login ``sent``, come
+    back with both keys blank, was refused, which is how Claude Code answers a refused key, and is marked in its
+    record. The login file goes once the record holds its login or a newer one, so the key lies in that folder only
+    while its renewal is not stored."""
+    folder = keeper_folder(number)
+    if _private(folder) is None:
+        return False
+    left = _grant(folder)
+    if sent is not None and not left.get("accessToken"):
+        note(root(number), folder, "refused", master_login_history.KEY, sent)
+        renewal(bao, number, now, _marks(sent))
+    waits = bool(left.get(RENEWAL)) and after(left, stored_grant(stored(bao, number)))
+    if waits:
+        keep(bao, folder, _date(cast("dict[str, object]", _read(root(number) / OWNER)), "epoch"), number)
+        waits = after(left, stored_grant(stored(bao, number)))
+    if not waits:
+        (folder / CREDENTIALS).unlink(missing_ok=True)
+    return waits
+
+
+def _renew(
+    environ: Mapping[str, str], bao: openbao_kv.OpenBao, number: int, now: float, asked: Mapping[str, str]
+) -> None:
+    """Let Claude Code renew the login of slot ``number`` in the keeper's own folder, which no session reads: the
+    whole login of record ``asked`` is written there and one small request makes Claude Code send the renewal key
+    under its own lock. The new login is then published from that folder, or the refused one marked. A request that
+    leaves the login as it was got no answer and marks nothing."""
     from scripts.routing import native_login
 
-    target, folder = home(number), root(number) / RENEWING
-    before = _grant(target)
+    folder, sent = keeper_folder(number), stored_grant(asked)
     folder.mkdir(mode=PRIVATE_DIR, exist_ok=True)
-    _write(folder / CONFIG, {ACCOUNT: _read(target / CONFIG).get(ACCOUNT)})
-    native_login.rejected({**child(environ, folder), SELECTORS[1]: str(target)}, login_account(number))
-    if not _grant(target).get("accessToken"):
-        note(root(number), target, "refused", master_login_history.KEY, before)
-        renewal(bao, number, now, _marks(before))
+    _write(folder / CONFIG, {ACCOUNT: _read(home(number) / CONFIG).get(ACCOUNT)})
+    _write(folder / CREDENTIALS, {GRANT: sent})
+    native_login.rejected(child(environ, keeper_folder(number)), login_account(number))
+    _settle(bao, number, now, sent)
 
 
 def _mirror(number: int, stored: Mapping[str, str]) -> None:
@@ -842,17 +859,21 @@ def _expire(bao: openbao_kv.OpenBao, number: int, found: str, now: float) -> Non
 
 
 def tend(environ: Mapping[str, str], number: int, now: float | None = None) -> str:
-    """One pass of the machine's keeper over slot ``number``, in use or not: sync it and keep the mark of its record
-    beside the slot; where the stored login is about to end, take its renewal for one request of this pass, at the
-    time of that write and only while the record holds the login the pass read; let Claude Code renew that login,
-    whole as the record holds it, unless the wait for the slot left too little of the request's time; then publish
-    the new login, or leave the refused one marked in the record."""
+    """One pass of the machine's keeper over slot ``number``, in use or not: settle what a renewal left in the
+    keeper's own folder and send nothing while a renewed login waits there for its record; sync the slot and keep
+    the mark of its record beside it; where the stored login is about to end, take its renewal for one request of
+    this pass, at the time of that write and only while the record holds the login the pass read; let Claude Code
+    renew that login in the keeper's folder, whole as the record holds it, unless the write left too little of the
+    request's time; then publish the new login, or leave the refused one marked in the record, and bring the slot
+    to it. What the slot's own login file holds decides nothing of the renewal."""
 
     def clock() -> float:
         return time.time() if now is None else now
 
-    found = sync(environ, number)
     bao, target = openbao_kv.from_env(environ), home(number)
+    if bao is not None and _settle(bao, number, clock()):
+        return UNPUBLISHED
+    found = sync(environ, number)
     if bao is None or _private(target) is None or found in (UNPUBLISHED, OTHER, UNREAD):
         return found
     record = stored(bao, number)
@@ -860,19 +881,15 @@ def tend(environ: Mapping[str, str], number: int, now: float | None = None) -> s
     _expire(bao, number, found, clock())
     full = stored_grant(record)
     ahead = RENEW_AHEAD_S if record.get("renewer") == machine() else TAKEOVER_AHEAD_S
-    idle = not renews() or not full or marked(record) or _grant(target) != _wanted(record)
+    idle = not renews() or not full or marked(record)
     if idle or order(full)[1] > (clock() + ahead) * 1000:
         return found
     at = clock()
     request = _request(at)
     asked = renewal(bao, number, at, _takes(at, request, full))
-    if asked.get(ASKED) != request:
+    if asked.get(ASKED) != request or clock() - at > SEND_WITHIN_S:
         return found
-    with _locked(root(number)):
-        restore(asked, target)
-    if _grant(target) != stored_grant(asked) or clock() - at > SEND_WITHIN_S:
-        return found
-    _renew(environ, bao, number, at)
+    _renew(environ, bao, number, at, asked)
     return sync(environ, number)
 
 
@@ -964,8 +981,7 @@ def recover(target: Path, environ: Mapping[str, str]) -> bool:
     number = next((number for number in numbers() if home(number) == target), None)
     if number is None:
         return False
-    bao = openbao_kv.from_env(environ)
-    return restore(for_launch(bao, number, stored(bao, number)), target, force=True)
+    return restore(stored(openbao_kv.from_env(environ), number), target, force=True)
 
 
 def _usable(target: Path, environ: Mapping[str, str], found: str) -> bool:
@@ -1170,7 +1186,7 @@ def prepare(environ: Mapping[str, str], cwd: Path, skip: frozenset[int] = frozen
             _aside(folder, target)
         elif not inside:
             target = _rebuild(folder, claude_json(source))
-            restore(for_launch(bao, number, copy), target)
+            restore(copy, target)
     found = account(target, environ, number=number)
     keep(bao, target, epoch, number)
     return target, found

@@ -39,6 +39,7 @@ NEW: dict[str, object] = {
     "refreshTokenExpiresAt": 86_400_000,
     "expiresAt": 9000,
 }
+KEYLESS: dict[str, object] = {key: value for key, value in NEW.items() if key != "refreshToken"}
 SECRETS = (STATE, "new-access", "new-renewal", "old-access", "old-renewal")
 RUN_OUT = {"type": "result", "is_error": True, "api_error_status": 429}
 REFUSED = {"type": "result", "is_error": True, "api_error_status": 401}
@@ -218,7 +219,7 @@ def test_a_held_slot_signs_in_again_and_its_holder_stays(
     assert json.loads(stored["grant"]) == NEW
     assert stored["renewer"] == "workstation"
     assert list(records.kept) == [login.creds(SLOT)]
-    assert _grant(slot) == NEW
+    assert _grant(slot) == KEYLESS
     assert json.loads((slot / "claude" / login.CONFIG).read_text())["theme"] == "dark"
     assert (slot / login.OWNER).read_bytes() == owner
     assert login.holders(slot) == {"master@rig-1": os.getppid()}
@@ -245,7 +246,7 @@ def test_native_claude_works_only_in_the_private_folder_and_gets_no_pool_token(s
 def test_a_usage_limit_is_an_answer_on_a_good_login(slot: Path, native: Native) -> None:
     native.set(answer=RUN_OUT)
     assert _renew() == 0
-    assert _grant(slot) == NEW
+    assert _grant(slot) == KEYLESS
 
 
 @pytest.mark.feature("master-login-renew-beside-sessions")
@@ -525,7 +526,7 @@ def test_a_person_at_a_terminal_signs_in_there_and_no_browser_session_starts(
     assert _grant(slot) == OLD
     native.set(code=0)
     assert _renew(tty=True) == 0
-    assert _grant(slot) == NEW
+    assert _grant(slot) == KEYLESS
     assert native.clicks == []
     assert not [name for call in native.calls() for name in call["env"] if name.startswith(login.TOKEN_PREFIX)]
 
@@ -560,7 +561,7 @@ def test_a_slot_that_could_not_take_the_stored_login_says_so(
 def test_the_slot_in_use_is_renewed_when_none_is_named(slot: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(login.SLOT_ENV, str(SLOT))
     assert claude_login.main(["--master", "--renew"], _environ(), console=_console()) == 0
-    assert _grant(slot) == NEW
+    assert _grant(slot) == KEYLESS
 
 
 @pytest.mark.parametrize("number", [0, login.MAX_SLOTS + 1])

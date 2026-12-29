@@ -15,6 +15,7 @@ from tests.renewing_machine import renewing_machine  # noqa: F401
 PREFERRED = {"emailAddress": "nestor.colt@gmail.com"}
 SECOND = {"emailAddress": "thecloudclockwork@gmail.com"}
 GRANT = {"accessToken": "access", "refreshToken": "refresh", "expiresAt": 2000}
+KEYLESS = {"accessToken": "access", "expiresAt": 2000}
 ORDER = "nestor.colt@gmail.com,thecloudclockwork@gmail.com"
 
 
@@ -285,7 +286,7 @@ def test_a_stored_copy_restores_into_a_free_slot_home(rendered, monkeypatch, che
     monkeypatch.setattr(login, "stored", lambda bao, number=None: copy if (bao, number) == ("bao", 3) else {})
     monkeypatch.setattr(master_logins, "left", lambda account, now: 50.0)
     claude_ai.launch_claude("/opt/claude", [], _environ(rendered, OPENBAO_URL="u"), "")
-    assert json.loads((login.home(3) / login.CREDENTIALS).read_text()) == {login.GRANT: GRANT}
+    assert json.loads((login.home(3) / login.CREDENTIALS).read_text()) == {login.GRANT: KEYLESS}
     assert executed[0][2][claude_ai.STORE] == str(login.home(3))
     assert checked == [("nestor_coltatgmail_com", str(login.home(3)), executed[0][2]["CLAUDE_CONFIG_DIR"])]
     assert login.home(3).stat().st_mode & 0o777 == login.PRIVATE_DIR
@@ -298,7 +299,7 @@ def test_a_stored_copy_restores_into_an_empty_slot_folder(rendered, monkeypatch,
     monkeypatch.setattr(login, "stored", lambda bao, number=None: copy if number == 1 else {})
     monkeypatch.setattr(master_logins, "left", lambda account, now: 50.0)
     claude_ai.launch_claude("/opt/claude", [], _environ(rendered), "")
-    assert json.loads((login.home(1) / login.CREDENTIALS).read_text()) == {login.GRANT: GRANT}
+    assert json.loads((login.home(1) / login.CREDENTIALS).read_text()) == {login.GRANT: KEYLESS}
 
 
 def test_a_stored_copy_never_restores_into_a_slot_a_master_holds(rendered, monkeypatch, checked, executed):
