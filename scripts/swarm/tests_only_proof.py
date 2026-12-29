@@ -205,7 +205,7 @@ def _record(
     ]
     for run in runs[:3]:
         deadline.live()
-        if not ci_test_plan._recorded(run, repo) or run["updated_at"] > before:
+        if not ci_test_plan.recorded_run(run, repo) or run["updated_at"] > before:
             continue
         artifacts = _pages(f"{root}/runs/{run['id']}/artifacts", "artifacts", read)
         live = {item["name"]: item for item in artifacts if not item["expired"]}
@@ -218,7 +218,7 @@ def _record(
             continue
         data = merge_queue.READER.download(f"{root}/artifacts/{kept[0]['id']}/zip", deadline=deadline.child(30))
         try:
-            manifest = ci_test_plan._manifest(data)
+            manifest = ci_test_plan.read_manifest(data)
         except ci_test_plan.UnusableRecord:
             continue
         if manifest.get("commit") == ci_test_plan.graded_head(run):

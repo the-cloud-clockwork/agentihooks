@@ -55,8 +55,7 @@ def reads() -> bool:
 def refusal(changed: str, runtime: str = SUMMED, log: str = RAN, ran: str = "", beside: str = "") -> str:
     """Why the close of a fix that landed the changed file, and one beside it, is refused, empty when it closes; ran is
     how the changed job ended in the one run of its workflow."""
-    from scripts import ci_test_plan
-    from scripts.swarm import fresh_proof, github_reads, merge_queue, store
+    from scripts.swarm import fresh_proof, github_reads, merge_queue, store, tests_only_proof
     from scripts.swarm_ledger import ledger_tasks
 
     def read(path: str) -> Any:
@@ -81,7 +80,7 @@ def refusal(changed: str, runtime: str = SUMMED, log: str = RAN, ran: str = "", 
         patch.object(store, "shared_client", return_value=None),
         patch.object(fresh_proof, "_unloaded", return_value=False),
         patch.object(fresh_proof, "_read", read),
-        patch.object(ci_test_plan, "find_record", return_value=("record", CONSUMERS)),
+        patch.object(tests_only_proof, "_record", return_value=("record", CONSUMERS)),
         patch.object(github_reads, "job_log", kept),
         patch.object(merge_queue.GitHubSourceControl, "download", download),
     ):

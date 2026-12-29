@@ -146,6 +146,10 @@ def _manifest(data: bytes) -> dict[str, Any]:
     return manifest
 
 
+def read_manifest(data: bytes) -> dict[str, Any]:
+    return _manifest(data)
+
+
 def _recorded(run: dict[str, Any], repository: str) -> bool:
     return (
         run["event"] in ("push", "workflow_dispatch")
@@ -155,6 +159,10 @@ def _recorded(run: dict[str, Any], repository: str) -> bool:
         and run["path"] == ".github/workflows/test.yml"
         and run["repository"]["full_name"].lower() == repository.lower()
     )
+
+
+def recorded_run(run: dict[str, Any], repository: str) -> bool:
+    return _recorded(run, repository)
 
 
 def _artifacts(endpoint: str) -> tuple[list[dict[str, Any]], int]:
