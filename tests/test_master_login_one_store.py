@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts import claude_login, openbao_kv
+from scripts import claude_login, master_login_history, openbao_kv
 from scripts import master_claude_login as login
 from scripts.feature_checks import login_renewed
 from scripts.feature_checks import master_login_one_store as one_store
@@ -1386,6 +1386,113 @@ def test_the_live_check_fails_a_slot_that_holds_the_renewal_key_of_a_stored_logi
     assert one_store.fault(_record(NEW, renewer="workstation"), NEW, 0.0) == one_store.KEY_HELD
     assert one_store.fault(_record(NEW, renewer="workstation"), SHORT, 0.0) == ""
     assert one_store.fault({}, NEW, 0.0) == ""
+
+
+SOONER: dict[str, object] = {**RENEWED, "refreshTokenExpiresAt": 899_000}
+LATER: dict[str, object] = {**ANEW, "accessToken": "later-access", "expiresAt": 30_000_000}
+SOONER_KEYLESS: dict[str, object] = {key: value for key, value in SOONER.items() if key != "refreshToken"}
+
+
+def _unplaced(number: int = 1) -> list[dict[str, object]]:
+    return [json.loads(path.read_text())["grant"] for path in sorted(login.root(number).glob("unplaced-login-*.json"))]
+
+
+@pytest.mark.feature("master-login-renewed-login-replaces-its-own")
+def test_a_renewed_login_whose_sign_in_ends_sooner_replaces_the_login_it_came_from_and_its_key_is_sent_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    target = _slot(SHORT)
+    seen = _keeper(monkeypatch, SOONER)
+    assert login.tend({}, 1, now=DUE) == "take"
+    assert store.grant() == SOONER
+    assert _held(target) == SOONER_KEYLESS
+    assert not (_own() / login.CREDENTIALS).exists()
+    assert login.tend({}, 1, now=DUE + login.REQUEST_S) == "current"
+    assert [found for _, _, found in seen] == [NEW]
+    assert [row["event"] for row in master_login_history.rows(login.root(1), 1)] == ["refresh", "restored"]
+    assert _unplaced() == []
+
+
+@pytest.mark.feature("master-login-renewed-login-replaces-its-own")
+def test_a_renewed_login_whose_sign_in_ends_sooner_waits_in_the_keepers_folder_for_a_store_that_is_down(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    _slot(SHORT)
+    seen = _keeper(monkeypatch, SOONER)
+
+    def down(bao: object, path: str, change: Callable[[dict[str, str]], Mapping[str, str]]) -> int:
+        if "grant" in change(dict(store.record)):
+            raise openbao_kv.OpenBaoError(0, "down")
+        return store.update(bao, path, change)
+
+    monkeypatch.setattr(openbao_kv, "update", down)
+    login.tend({}, 1, now=DUE)
+    assert login.tend({}, 1, now=ENDED + login.REQUEST_S) == "not published"
+    assert _held(_own()) == SOONER
+    monkeypatch.setattr(openbao_kv, "update", store.update)
+    assert login.tend({}, 1, now=ENDED + login.REQUEST_S) == "take"
+    assert store.grant() == SOONER
+    assert len(seen) == 1
+    assert not (_own() / login.CREDENTIALS).exists()
+
+
+@pytest.mark.feature("master-login-renewed-login-replaces-its-own")
+def test_a_slot_of_another_machine_takes_a_renewed_login_whose_sign_in_ends_sooner(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    Store(monkeypatch, _record(SOONER, renewer="workstation"))
+    _on(monkeypatch, tmp_path, "automation")
+    target = _slot(SHORT)
+    assert login.sync({}, 1) == "take"
+    assert _held(target) == SOONER_KEYLESS
+
+
+@pytest.mark.feature("master-login-renewed-login-replaces-its-own")
+@pytest.mark.parametrize(
+    ("lease", "kept"),
+    [
+        ({"renewer": "workstation"}, LATER),
+        ({"renewer": "automation", "asked": f"{int(DUE) - 200}:1:0a0b0c0d"}, ANEW),
+    ],
+    ids=["nothing was asked", "another machine asked"],
+)
+def test_a_login_the_keeper_cannot_place_is_kept_beside_the_slot_and_named_and_the_stored_one_goes_on(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    lease: dict[str, str],
+    kept: dict[str, object],
+) -> None:
+    store = Store(monkeypatch, {**_record(ANEW), **lease})
+    _slot(SHORT)
+    _own().mkdir(parents=True)
+    (_own() / login.CONFIG).write_text(json.dumps({login.ACCOUNT: ACCOUNT}))
+    (_own() / login.CREDENTIALS).write_text(json.dumps({login.GRANT: RENEWED}))
+    _keeper(monkeypatch, LATER)
+    login.tend({}, 1, now=DUE)
+    assert store.grant() == kept
+    assert _unplaced() == [RENEWED]
+    assert not (_own() / login.CREDENTIALS).exists()
+    said = capsys.readouterr().err
+    assert "master login slot 1" in said and "unplaced-login-" in said
+    assert "renewed-" not in said
+    login.remove(1, None)
+    assert _unplaced() == []
+
+
+@pytest.mark.feature("master-login-renewed-login-replaces-its-own")
+def test_the_keeper_tells_the_front_door_once_of_a_login_it_could_not_place(monkeypatch: pytest.MonkeyPatch) -> None:
+    store, item, _ = _refused_slot(monkeypatch, ["rig"])
+    store.record["refused"] = ""
+    _slot(SHORT)
+    (login.root(1) / "unplaced-login-7.json").write_text(json.dumps({"grant": RENEWED, "account": ACCOUNT}))
+    master_login_recovery.refresh({})
+    master_login_recovery.refresh({})
+    assert [call.args[:2] for call in item.call_args_list] == [("swarm", "master@rig")]
+    text = item.call_args.args[2]
+    assert "slot 1 (masteratexample_com)" in text and "unplaced-login-7.json" in text
+    assert "renewed-" not in text
 
 
 def _launch(monkeypatch: pytest.MonkeyPatch, renewed: dict[str, object] | None) -> list[dict[str, object]]:
