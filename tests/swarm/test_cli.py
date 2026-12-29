@@ -27,6 +27,7 @@ from scripts.tick.adapters.fakes import FakeSourceControl
 from scripts.tick.ports.source_control import ChangeRef, ChangeState
 from tests.helpers import store_seed
 from tests.helpers.seat import seat
+from tests.swarm.close_output import refusal_lines
 from tests.swarm.memory_fixture import tmp_path
 from tests.swarm.profile_fixture import validated
 from tests.swarm.test_delivery import FakeHerdr
@@ -213,7 +214,7 @@ def test_done_on_a_code_task_waits_for_its_pull_request_to_merge(
     ledger.pulls[url] = PullRequest("OPEN", None, 1, False)
     capsys.readouterr()
     assert run("sw", "done", "--pr", url) == 1
-    assert capsys.readouterr().err.splitlines()[-1] == (
+    assert refusal_lines(capsys.readouterr().err).strip() == (
         f"swarm: pull request {url} is open, not merged; merge it, then run swarm done again"
     )
     assert ledger.rows["t1"]["state"] != "done"

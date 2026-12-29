@@ -15,6 +15,7 @@ from scripts.swarm.store import SwarmError
 from scripts.swarm_ledger import ledger_refuted
 from tests.gates.test_intent import WHO, bash, verdicts
 from tests.helpers.seat import SLUG, seat_agent
+from tests.swarm.close_output import refusal_lines
 from tests.swarm.test_cli import env, run
 
 _fixture = env
@@ -60,7 +61,7 @@ def seated(env: Any, monkeypatch: pytest.MonkeyPatch) -> Any:  # noqa: F811
 def refusal(capsys: pytest.CaptureFixture[str], *flags: str) -> str:
     capsys.readouterr()
     assert run("sw", "done", *flags) == 1
-    return capsys.readouterr().err
+    return refusal_lines(capsys.readouterr().err)
 
 
 @pytest.mark.feature("refuted-close-command")

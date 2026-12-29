@@ -11,6 +11,7 @@ from scripts.swarm_ledger import ledger_tasks
 from scripts.swarm_ledger.ledger_core import Context
 from tests.gates.test_claim_stop import ME, MERGED, SLUG, rig  # noqa: F401
 from tests.helpers.seat import seat_agent
+from tests.swarm.close_output import refusal_lines
 from tests.swarm.test_cli import env, run  # noqa: F401
 
 OLD = "https://github.com/o/r/pull/7"
@@ -65,7 +66,7 @@ def test_swarm_done_on_a_reopened_task_refuses_until_its_new_pull_request_merges
     assert run("sw", "done") == 1
     assert run("sw", "done", "--pr", OLD) == 1
     assert run("sw", "done", "--pr", NEW) == 1
-    assert capsys.readouterr().err.splitlines() == [
+    assert refusal_lines(capsys.readouterr().err).splitlines() == [
         "swarm: a code task is done only with its merged pull request or its commit on dev: give --pr <url>, or "
         "--commit <GitHub commit link> for a direct landing",
         f"swarm: pull request {OLD} belongs to this task before it reopened; give the new pull request with --pr <url>",

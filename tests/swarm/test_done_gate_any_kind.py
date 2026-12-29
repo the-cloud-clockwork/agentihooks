@@ -1,9 +1,12 @@
+from typing import Any
+
 import pytest
 
 from scripts.swarm import cli, done_gate, prompt
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.store import ASSIST, DELEGATE, MANUAL
 from tests.helpers.seat import SLUG, seat_agent
+from tests.swarm.close_output import refusal_lines
 from tests.swarm.test_cli import env, run  # noqa: F401
 
 URL = "https://github.com/o/r/pull/9"
@@ -77,11 +80,15 @@ def _tune(env, monkeypatch, state):  # noqa: F811
     return ledger
 
 
-def test_swarm_done_refuses_a_tune_task_while_its_recorded_pull_request_is_open(env, monkeypatch, capsys):  # noqa: F811
+def test_swarm_done_refuses_a_tune_task_while_its_recorded_pull_request_is_open(
+    env: Any,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     ledger = _tune(env, monkeypatch, "OPEN")
     capsys.readouterr()
     assert run("sw", "done", *PROOF) == 1
-    assert capsys.readouterr().err == f"swarm: {REFUSED}\n"
+    assert refusal_lines(capsys.readouterr().err) == f"swarm: {REFUSED}\n"
     assert ledger.rows["t1"]["state"] != "done"
 
 

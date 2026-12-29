@@ -8,6 +8,7 @@ from scripts.swarm.ledger_events import view as read_view
 from tests.forge.fakes import Sent
 from tests.forge.test_gitlab import LINK, answer
 from tests.helpers.seat import SLUG, seat_agent
+from tests.swarm.close_output import refusal_lines
 from tests.swarm.graph_port import view as read_pull_request
 from tests.swarm.test_cli import env, run  # noqa: F401
 from tests.swarm.test_pull_views import merged_with_empty_check_entries
@@ -125,6 +126,7 @@ def test_done_refuses_a_task_whose_gitlab_merge_request_is_open(
     capsys.readouterr()
     assert run("sw", "done", "--pr", LINK) == 1
     assert (
-        capsys.readouterr().err.splitlines()[-1] == f"swarm: pull request {LINK} is open, not merged; {done_gate.MERGE}"
+        refusal_lines(capsys.readouterr().err).strip()
+        == f"swarm: pull request {LINK} is open, not merged; {done_gate.MERGE}"
     )
     assert ledger.rows["t1"]["state"] != "done"

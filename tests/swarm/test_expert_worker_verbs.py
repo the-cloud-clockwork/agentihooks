@@ -8,6 +8,7 @@ import pytest
 
 from scripts.swarm import cli, expert_lineage, landing
 from scripts.swarm.store import AgentRecord, RedisStore
+from tests.swarm.close_output import refusal_lines
 from tests.swarm.test_expert_mission import GOOD
 from tests.swarm.test_worker_verb_neighbours import PULL, ran, store
 
@@ -46,7 +47,7 @@ def test_an_expert_runs_no_worker_verb(
     expert: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], argv: tuple[str, ...]
 ) -> None:
     assert ran(monkeypatch, EXPERT, *argv) == 1
-    assert capsys.readouterr().err == REFUSED
+    assert refusal_lines(capsys.readouterr().err) == REFUSED
     assert [agent.state for agent in expert.agents("sw") if agent.name == EXPERT] == ["working"]
 
 
