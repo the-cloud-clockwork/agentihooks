@@ -8,7 +8,7 @@ from pathlib import Path
 import yaml
 
 from hooks.doctrine.layers import Layer
-from hooks.doctrine.schema import Doctrine, DoctrineError, FrontDoor, parse
+from hooks.doctrine.schema import Doctrine, DoctrineError, merge_front, parse
 
 
 @dataclass(frozen=True)
@@ -37,10 +37,6 @@ def _signature(files: tuple[Path, ...]) -> tuple[tuple[int, int, int] | None, ..
     return tuple(stamps)
 
 
-def _union(first: tuple[str, ...], last: tuple[str, ...]) -> tuple[str, ...]:
-    return tuple(dict.fromkeys((*first, *last)))
-
-
 def _inherit_roles(doctrine: Doctrine) -> Doctrine:
     documents = sorted(doctrine.documents, key=len, reverse=True)
     sections = dict(doctrine.sections)
@@ -52,6 +48,17 @@ def _inherit_roles(doctrine: Doctrine) -> Doctrine:
     return replace(doctrine, sections=sections)
 
 
+def _source(doctrine: Doctrine, layer: Layer, rank: int) -> Doctrine:
+    return replace(
+        doctrine,
+        documents={key: replace(item, layer=layer.name, layer_rank=rank) for key, item in doctrine.documents.items()},
+        sections={key: replace(item, layer=layer.name, layer_rank=rank) for key, item in doctrine.sections.items()},
+        kernel={key: replace(item, layer=layer.name, layer_rank=rank) for key, item in doctrine.kernel.items()},
+        rules={key: replace(item, layer=layer.name, layer_rank=rank) for key, item in doctrine.rules.items()},
+        templates={key: replace(item, layer=layer.name, layer_rank=rank) for key, item in doctrine.templates.items()},
+    )
+
+
 def load(layers: Sequence[Layer]) -> Doctrine:
     key = tuple(layers)
     if (cached := _CACHE.get(key)) is not None and _signature(cached.files) == cached.stamp:
@@ -59,24 +66,23 @@ def load(layers: Sequence[Layer]) -> Doctrine:
         return cached.doctrine
     merged = Doctrine()
     files = {layer.root / "doctrine.yaml" for layer in layers}
-    for layer in layers:
+    for rank, layer in enumerate(layers):
         path = layer.root / "doctrine.yaml"
         if not path.is_file():
             continue
         try:
-            found = parse(yaml.safe_load(path.read_text()), layer.root)
+            found = _source(parse(yaml.safe_load(path.read_text()), layer.root), layer, rank)
         except (yaml.YAMLError, ValueError) as exc:
             raise DoctrineError(f"{path}: {exc}") from exc
         files.update(doc.path for doc in found.documents.values() if doc.path is not None)
         files.update(template.path for template in found.templates.values())
-        files.update(item.path for item in (*found.sections.values(), *found.rules.values()) if item.path is not None)
-        files.update(path for section in found.sections.values() for path in section.assets.values())
-        front = FrontDoor(
-            _union(merged.front_door.kernel, found.front_door.kernel),
-            _union(merged.front_door.rules, found.front_door.rules),
-            _union(merged.front_door.templates, found.front_door.templates),
-            _union(merged.front_door.skills, found.front_door.skills),
+        files.update(
+            item.path
+            for item in (*found.sections.values(), *found.rules.values(), *found.kernel.values())
+            if item.path is not None
         )
+        files.update(path for section in found.sections.values() for path in section.assets.values())
+        front = merge_front(merged.front_door, found.front_door)
         merged = Doctrine(
             dict(merged.documents) | dict(found.documents),
             dict(merged.sections) | dict(found.sections),
@@ -86,7 +92,7 @@ def load(layers: Sequence[Layer]) -> Doctrine:
             front,
             found.instructions or merged.instructions,
         )
-    merged = _inherit_roles(merged)
+    merged = _inherit_roles(replace(merged, layer_names=tuple(layer.name for layer in layers)))
     ordered = tuple(sorted(files))
     _CACHE[key] = Cached(ordered, _signature(ordered), merged)
     _CACHE.move_to_end(key)

@@ -127,7 +127,7 @@ def test_a_section_the_role_does_not_receive_is_skipped(doctrine_world: dict[str
             "key trigger is unknown; known: version, instructions, documents, sections, kernel, rules, templates, front_door",
         ),
         ("version: 1\ninstructions: [a]\n", "instructions must be text"),
-        ("version: 1\nsections: []\n", "sections must be a mapping"),
+        ("version: 1\nsections: malformed\n", "sections must be a mapping"),
         (
             _section("owner: me"),
             "key owner is unknown; known: digest, triggers, enforcements, assets, level, roles, document, title, text, path, heading",
@@ -254,3 +254,13 @@ def test_profile_preserves_canonical_section_trigger_sources(doctrine_world: dic
     assert row["triggers"] == ["bash.git"]
     assert row["paths"] == ["**/*.py"]
     assert row["content"] == ["^import fastmcp"]
+
+
+@pytest.mark.feature("doctrine-core-loader")
+def test_profile_preserves_section_human_version(doctrine_world: dict[str, Path]) -> None:
+    from scripts.profiles import doctrine
+
+    home = _render(doctrine_world, _section("version: 2026-10-15\n    supersedes: [ci.2]"))
+    row = doctrine.record(home)["sidecar"]["sections"][SECTION]
+    assert row["version"] == "2026-10-15"
+    assert row["supersedes"] == ["ci.2"]

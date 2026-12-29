@@ -534,6 +534,8 @@ def _write_sidecars(home: Path, merged: Sidecars) -> dict[str, object]:
             "roles": list(section.roles or ()),
             "paths": list(section.paths),
             "content": list(section.content),
+            "version": section.version,
+            "supersedes": list(section.supersedes),
         }
     return {"instructions": merged.instructions, "sections": sections}
 

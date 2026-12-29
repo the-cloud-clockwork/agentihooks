@@ -83,11 +83,8 @@ def load(root: Path, registry: frozenset[str]) -> Sidecar | None:
         fields = _document(path)
         schema.parse(fields, root)
         instructions = _text(fields, "instructions")
-        raw = fields.get("sections", {})
-        if not isinstance(raw, dict):
-            raise DoctrineError("sections must be a mapping")
         sections: dict[str, Section] = {}
-        for key, value in cast(dict[object, object], raw).items():
+        for key, value in schema.entries(fields, "sections").items():
             where = f"{path} section {key}"
             sections[str(key)] = _section(root, value, registry)
     except DoctrineError as exc:

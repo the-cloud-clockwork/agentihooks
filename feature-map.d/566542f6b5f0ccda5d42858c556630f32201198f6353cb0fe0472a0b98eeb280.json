@@ -32,6 +32,7 @@
     "tests/doctrine/test_loader.py::test_kernel_source_heading_and_disclosure_are_preserved",
     "tests/doctrine/test_loader.py::test_template_kind_is_preserved",
     "tests/doctrine/test_loader.py::test_original_skills_front_door_retains_role_scopes",
-    "tests/doctrine/test_loader.py::test_original_sequence_entries_load_through_profile_sidecar"
+    "tests/doctrine/test_loader.py::test_original_sequence_entries_load_through_profile_sidecar",
+    "tests/profiles/test_doctrine_sidecar.py::test_profile_preserves_section_human_version"
   ]
 }
