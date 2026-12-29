@@ -2310,7 +2310,8 @@ def test_cli_renders_and_refuses(world, capsys):
     assert capsys.readouterr().err == "ERROR: Profile 'rb-missing' not found\n"
 
 
-def test_cli_usage(world, capsys):
+@pytest.mark.feature("instruction-load-logger")
+def test_cli_usage(world: object, capsys: pytest.CaptureFixture[str]) -> None:
     from scripts.profiles import render
 
     with pytest.raises(SystemExit):
@@ -2321,7 +2322,7 @@ def test_cli_usage(world, capsys):
     with pytest.raises(SystemExit):
         render.main([])
     assert " ".join(capsys.readouterr().err.split()).startswith(
-        "usage: agentihooks profile [-h] {render,measure,injections,certify,validate,binding,persona}"
+        "usage: agentihooks profile [-h] {render,measure,injections,loaded,certify,validate,binding,persona}"
     )
     with pytest.raises(SystemExit):
         render.main(["--help"])

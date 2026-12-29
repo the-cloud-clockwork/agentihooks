@@ -11,6 +11,7 @@
     "tests/test_hook_instructions_loaded.py::test_unreadable_instruction_still_has_a_load_record",
     "tests/test_hook_instructions_loaded.py::test_base_settings_deliver_startup_loads",
     "tests/test_hook_instructions_loaded.py::test_profile_loaded_summarizes_only_the_requested_session",
-    "tests/test_hook_instructions_loaded.py::test_profile_loaded_without_records_reports_an_empty_summary"
+    "tests/test_hook_instructions_loaded.py::test_profile_loaded_without_records_reports_an_empty_summary",
+    "tests/test_profile_render.py::test_cli_usage"
   ]
 }
