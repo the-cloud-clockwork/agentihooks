@@ -26,5 +26,10 @@
     "tests/swarm/test_seat_priority_check.py::test_priority_check_refutes_a_missing_class_order"
   ],
   "operator_words": "masters have the highest priority, then experts; not a rule, this should be a deterministic process depending on the agent type or profile, enforced by code",
-  "ordered_at": "2026-12-29"
+  "ordered_at": "2026-12-29",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.seat_priority"
+  ]
 }

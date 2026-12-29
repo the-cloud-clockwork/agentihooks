@@ -58,3 +58,7 @@ def _play(resource: str) -> bool:
 
 def holds() -> bool:
     return all(Context().run(_play, resource) for resource in ("hive:proof-hive", "account:claude:proof"))
+
+
+if __name__ == "__main__":
+    raise SystemExit(0 if holds() else 1)
