@@ -8,7 +8,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from scripts import herdr_host
 from scripts.quick import launch, paths, recipe, registry
@@ -129,10 +129,10 @@ def bump_streak(folder: Path, seat: str, why: str) -> int:
     """How many times in a row the seat's own round has just failed its start with this same reason."""
     target = _streak_path(folder, seat)
     try:
-        saved = json.loads(target.read_text())
+        saved: dict[str, Any] = json.loads(target.read_text())
     except (OSError, ValueError):
         saved = {}
-    count = saved.get("count", 0) + 1 if saved.get("reason") == why else 1
+    count: int = saved.get("count", 0) + 1 if saved.get("reason") == why else 1
     target.write_text(json.dumps({"reason": why, "count": count}))
     return count
 

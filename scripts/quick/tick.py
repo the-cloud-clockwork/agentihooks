@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from scripts import herdr_host
 from scripts.quick import completion, grace, paths, recipe, recovery, registry, room, seeds
@@ -242,7 +242,7 @@ def _track(folder: Path, seat_name: str, outcome: str, base: Mapping[str, str], 
     found = recovery.Member(folder, swarm, seat)
     why = recovery.reason(found, outcome, base, herdr.bare)
     if recovery.bump_streak(folder, seat_name, why) >= recovery.STOP_AFTER:
-        recovery.announce(found, recovery.stopped(folder, seat, why), herdr)
+        recovery.announce(found, recovery.stopped(folder, seat, why), cast(recovery.Panes, herdr))
 
 
 def round_for(folder: Path, herdr: Herdr, relaunch: Relaunch, now: float, force: Relaunch) -> list[Row]:
