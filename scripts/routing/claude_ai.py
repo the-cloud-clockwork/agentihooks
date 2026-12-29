@@ -120,7 +120,8 @@ def prepare(environ: Mapping[str, str], cwd: Path, slot: int | None = None) -> t
 
 
 def _front(environ: Mapping[str, str], cwd: Path, first: int = 0) -> tuple[dict[str, str], str, int]:
-    target, found = login.prepare(environ, cwd, first=first)
+    start = {"first": first} if first else {}
+    target, found = login.prepare(environ, cwd, first=first) if first else login.prepare(environ, cwd)
     child = session(environ, target, found)
     try:
         native_login.check(child, found)
@@ -130,7 +131,7 @@ def _front(environ: Mapping[str, str], cwd: Path, first: int = 0) -> tuple[dict[
         login.note(target.parent, target, "refused", master_login_history.CHECK)
         expired = str(exc) == native_login.EXPIRED
         kept = (target, found) if expired and login.healed(target, environ, found) else None
-        moved = kept or (login.move(environ, cwd, target, first) if expired else None)
+        moved = kept or (login.move(environ, cwd, target, **start) if expired else None)
         if moved is None:
             login.release(target, environ)
             raise login.LoginRefused(str(exc)) from exc
@@ -148,11 +149,13 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
 
     chosen, args = _slot([arg for arg in args if arg != front_door_route.FORCED])
     held, args = front_door_route.class_login(args)
+    carried = [front_door_route.CLASS_LOGIN, held] if held else []
+    first = [number] if (number := seat_classes.slot(held)) else []
     try:
         title = next((args[index + 1] for index, flag in enumerate(args[:-1]) if flag == "--name"), "")
-        front = front_door_route.check(environ.get("AGENTIHOOKS_PROFILE", ""), title, [], login=held)
+        front = front_door_route.check(environ.get("AGENTIHOOKS_PROFILE", ""), title, carried)
         if front and environ.get("AGENTIHOOKS_AGENT_NAME"):
-            child, found, number = _front(environ, Path.cwd(), seat_classes.slot(held))
+            child, found, number = _front(environ, Path.cwd(), *first)
         elif chosen is None:
             child, found, number = prepare(environ, Path.cwd())
         else:
