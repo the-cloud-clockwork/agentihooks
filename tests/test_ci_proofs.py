@@ -1026,7 +1026,7 @@ def test_the_focused_steps_of_a_tests_proof_refuse_a_machine_the_admission_did_n
 ) -> None:
     steps = _workflow()["jobs"]["tests-docker"]["steps"]
     [step] = [step for step in steps if step.get("id") == "admitted"]
-    assert step["if"] == "github.event.inputs.proof == 'tests'"
+    assert step["if"] == "github.event.inputs.proof == 'tests' || github.event.inputs.proof == 'landing'"
     assert not [found for found in steps[: steps.index(step)] if "uses" in found]
     output = tmp_path / "output"
     output.touch()

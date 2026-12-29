@@ -40,9 +40,8 @@ def newest(runs: list[dict[str, Any]], push: Push, proof: str = "type-gate") -> 
     unfinished = earlier = ("", "")
     for run in runs:
         suite, link = run["checkSuite"], run["url"]
-        aggregate = suite.get("landingChecks", {}).get("nodes", [])
-        landing = [job for job in aggregate if job["conclusion"] != "SKIPPED"]
-        jobs = landing if landing else [] if proof == "landing" else suite["checkRuns"]["nodes"]
+        checks = "landingChecks" if proof == "landing" else "checkRuns"
+        jobs = suite.get(checks, {}).get("nodes", [])
         for job in jobs:
             green = job["conclusion"] == "SUCCESS"
             if suite["commit"]["tree"]["oid"] != push.tree:
