@@ -42,7 +42,7 @@ def test_inventory_refuses_a_page_that_cannot_advance():
     assert str(caught.value) == "NATS stream inventory did not advance"
 
 
-def test_scope_provisions_dedupe_and_buckets_then_reuses_owned_resources(monkeypatch):
+def test_scope_provisions_dedupe_and_buckets_then_reuses_owned_resources(monkeypatch: pytest.MonkeyPatch) -> None:
     store = Mock(side_effect=lambda *args: SimpleNamespace(args=args))
     queues = Mock(side_effect=lambda loop, js, name, policy, config, swarm: SimpleNamespace(policy=policy, name=name))
     monkeypatch.setattr(nats_scope, "ScopedStateStore", store)
@@ -59,7 +59,11 @@ def test_scope_provisions_dedupe_and_buckets_then_reuses_owned_resources(monkeyp
     assert view.dead._log._swarm == "rig"
     assert root._js.add_stream.await_args_list == [
         call(
-            StreamConfig(subjects=[f"swarm.rig.{resource.lower()}.>"], duplicate_window=12.345),
+            StreamConfig(
+                subjects=[f"swarm.rig.{resource.lower()}.>"],
+                duplicate_window=12.345,
+                max_age=nats_scope.EVENTS_MAX_AGE_S if resource == "EVENTS" else None,
+            ),
             name=stream_name("rig", resource),
             num_replicas=1,
         )

@@ -8,6 +8,7 @@ import pytest
 from nats.js import JetStreamContext
 
 from scripts.events import nats
+from scripts.events.bus import Bus
 from scripts.events.config import BusConfig
 from scripts.events.subjects import stream_name
 from scripts.hub import runner
@@ -29,7 +30,7 @@ def test_hub_names_a_failed_stream_and_becomes_ready(tmp_path: Path, caplog: pyt
     bus._loop = Mock(run=asyncio.run)
     bus.open_swarms = Mock(return_value={})
     ready = tmp_path / "serving"
-    runner.report_ready(bus, str(ready))
+    runner.report_ready(cast(Bus, bus), str(ready))
     assert ready.exists()
     assert ended.config.name in caplog.text
     assert "refused" in caplog.text
@@ -44,7 +45,7 @@ def test_hub_inventory_failure_does_not_prevent_readiness(tmp_path: Path, caplog
     bus._loop = Mock(run=asyncio.run)
     bus.open_swarms = Mock(return_value={})
     ready = tmp_path / "serving"
-    runner.report_ready(bus, str(ready))
+    runner.report_ready(cast(Bus, bus), str(ready))
     assert ready.exists()
     assert "no inventory" in caplog.text
 
@@ -62,6 +63,6 @@ def test_hub_outer_deadline_does_not_prevent_readiness(tmp_path: Path, caplog: p
     bus._loop = Mock(run=expired)
     bus.open_swarms = Mock(return_value={})
     ready = tmp_path / "serving"
-    runner.report_ready(bus, str(ready))
+    runner.report_ready(cast(Bus, bus), str(ready))
     assert ready.exists()
     assert "inventory deadline" in caplog.text
