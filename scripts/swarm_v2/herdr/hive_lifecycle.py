@@ -121,9 +121,12 @@ def retirements(redis: "StoreClient", records: list[dict[str, Any]], labels: set
     return {**removed, **retired}
 
 
-def replaced(label: str, targets: dict[str, str]) -> bool:
+def replaced(label: str, targets: dict[str, str], hives: dict[str, dict[str, Any]]) -> bool:
     """Whether a hive's pods have terminals of their own, so its single one stays gone."""
-    return any(machine.pod_hive(held) == label for held in targets)
+    return any(
+        machine.pod_hive(held) == label or (held in hives and label in machine.carried([hives[held]]))
+        for held in targets
+    )
 
 
 def restore(
@@ -134,7 +137,9 @@ def restore(
     known_hosts: Path,
     run: Callable[..., subprocess.CompletedProcess[str]],
     now_ms: int,
+    hives: dict[str, dict[str, Any]] | None = None,
 ) -> list[str]:
+    hives = hives or {}
     held = {machine.endpoint(target) for target in targets.values()}
     lines: list[str] = []
     for label in sorted((live.keys() & saved.keys()) - targets.keys() - retired.keys()):
@@ -142,7 +147,7 @@ def restore(
         endpoint = machine.endpoint(entry.target)
         if live[label].get("draining") == "yes" or endpoint in held or waiting(entry, now_ms):
             continue
-        if replaced(label, targets):
+        if replaced(label, targets, hives):
             continue
         held.add(endpoint)
         add = ["herdr", "machine", "add", "--label", label, "--remote-session", machine.REMOTE_SESSION, entry.target]
@@ -189,4 +194,4 @@ def reconcile(
             if why and label not in live:
                 lines.extend(machine.switch(entry, False, run, why))
                 outages.pop(label, None)
-    return [*lines, *restore(live, targets, retired, saved, known_hosts, run, now_ms)]
+    return [*lines, *restore(live, targets, retired, saved, known_hosts, run, now_ms, hives)]

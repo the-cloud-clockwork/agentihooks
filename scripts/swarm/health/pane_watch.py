@@ -1,8 +1,12 @@
-import json
-from typing import Any
+from __future__ import annotations
 
-from scripts.inbox.record_client import StoreClient
+import json
+from typing import TYPE_CHECKING, Any
+
 from scripts.swarm.health.findings import Finding
+
+if TYPE_CHECKING:
+    from scripts.inbox.record_client import StoreClient
 
 
 def findings(redis: StoreClient, slug: str, now_ms: int) -> list[Finding]:
