@@ -387,12 +387,13 @@ def approve(record: Record, report: dict[str, Any], now: float, by: str) -> None
 
 
 def left_time(document: dict[str, Any]) -> float | None:
-    tabs = document.get("tabs") or []
-    body = tabs[0]["documentTab"]["body"] if tabs else document.get("body", {})
-    for element in body.get("content", []):
-        paragraph = element.get("paragraph", {})
-        text = "".join(run.get("textRun", {}).get("content", "") for run in paragraph.get("elements", []))
-        style = paragraph.get("paragraphStyle", {}).get("namedStyleType", "")
+    tabs = cast(list[dict[str, Any]], document.get("tabs") or [])
+    body = cast(dict[str, Any], tabs[0]["documentTab"]["body"] if tabs else document.get("body", {}))
+    for element in cast(list[dict[str, Any]], body.get("content", [])):
+        paragraph = cast(dict[str, Any], element.get("paragraph", {}))
+        runs = cast(list[dict[str, Any]], paragraph.get("elements", []))
+        text = "".join(cast(dict[str, Any], run.get("textRun", {})).get("content", "") for run in runs)
+        style = cast(dict[str, Any], paragraph.get("paragraphStyle", {})).get("namedStyleType", "")
         if style.startswith("HEADING_") and text.casefold().startswith("what is left"):
             match = re.search(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", text)
             return datetime.fromisoformat(match[0]).timestamp() if match else None

@@ -747,9 +747,47 @@ def test_send_reads_reviewed_files_and_records_a_slow_provider_once(
     monkeypatch.setenv(operator_email.GATEWAY_KEY, "fixture")
     monkeypatch.setenv(operator_email.GATEWAY_URL, "https://example.invalid")
     monkeypatch.setattr(operator_email, "gateway_send", gateway)
+    message.write_text(json.dumps({**mail, "subject": "changed after review"}))
+    assert email("send", "--mail", str(message), "--report", str(report))[0] != 0
+    assert not calls
+    message.write_text(json.dumps(mail))
     assert email("send", "--mail", str(message), "--report", str(report))[0] == 0
     assert len(calls) == 1
     assert calls[0]["subject"] == mail["subject"] and calls[0]["body"] == mail["html"]
     assert email("send", "--mail", str(message), "--report", str(report))[0] != 0
     assert len(calls) == 1
     assert json.loads(email("read")[1])["history"]["reported_commits"] == ["a1"]
+
+
+@pytest.mark.feature("progress-email-review-gate")
+def test_review_time_comes_from_the_store_clock(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    record = progress_email.Record(
+        state={},
+        history={},
+        lock={"by": "writer", "at": 1000.0},
+        set_at=0,
+        review=None,
+    )
+    client = Mock(time=Mock(return_value=(1000, 0)))
+    monkeypatch.setattr(store, "connect", lambda: RedisStore(client))
+    monkeypatch.setattr(progress_email, "change", lambda store, repo, home, edit: edit(record))
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "reader")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(
+        "sys.stdin",
+        io.StringIO(
+            json.dumps(
+                {
+                    "digest": "exact",
+                    "facts": [{"fact": "one left", "verdict": "right", "looked_at": "live"}],
+                    "verdict": "ok",
+                    "author": "forged",
+                    "doc_at": 1000.0,
+                    "left_at": 1000.0,
+                }
+            )
+        ),
+    )
+    assert progress_email.main(["review-save", "repo"]) == 0
+    assert record["review"] is not None
+    assert record["review"]["at"] == 1000.0 and record["review"]["author"] == "writer"
