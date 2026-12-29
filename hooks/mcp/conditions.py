@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any
 
 import anyio.to_thread
-from mcp.types import ToolAnnotations
 
 from hooks.common import log
 from hooks.mcp._session import caller_folder, caller_path
@@ -187,6 +186,8 @@ READERS = (
 
 
 def register(mcp: Any) -> None:
+    from mcp.types import ToolAnnotations
+
     for function in TOOLS:
         mcp.tool(
             function,

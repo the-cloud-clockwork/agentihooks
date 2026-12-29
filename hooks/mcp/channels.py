@@ -11,7 +11,6 @@ import re
 from typing import Any
 
 import anyio.to_thread
-from mcp.types import ToolAnnotations
 
 from hooks.common import log
 from hooks.mcp._tags import DEPRECATED, replaced_by
@@ -133,6 +132,8 @@ READERS = (brain_status,)
 
 
 def register(mcp: Any) -> None:
+    from mcp.types import ToolAnnotations
+
     for function in TOOLS:
         replacement = {"brain_refresh": "connector_refresh", "brain_status": "connector_status"}.get(function.__name__)
         mcp.tool(

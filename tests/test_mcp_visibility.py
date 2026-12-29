@@ -356,14 +356,15 @@ async def test_a_deprecated_name_answers_as_the_new_tool_and_names_it() -> None:
 async def test_a_deprecated_name_stays_guarded_when_it_or_the_new_name_is(
     monkeypatch: pytest.MonkeyPatch, old: str, new: str, asks: bool
 ) -> None:
-    from hooks.mcp import _registry, _tags, build_server, enforcement
+    from hooks.mcp import _tags, build_server, enforcement
+    from hooks.mcp.tools import CATEGORY_MODULES
 
     def register(mcp: Any) -> None:
         enforcement.register(mcp)
         _tags.deprecated_alias(mcp, old, new)
 
     monkeypatch.setitem(sys.modules, "tests.renamed", SimpleNamespace(register=register))
-    monkeypatch.setitem(_registry.CATEGORY_MODULES, "renamed", "tests.renamed")
+    monkeypatch.setitem(CATEGORY_MODULES, "renamed", "tests.renamed")
     server = build_server(["renamed"])
     async with caller(server, None, sent=PERSON) as client:
         tool = next(tool for tool in await client.list_tools() if tool.name == old)

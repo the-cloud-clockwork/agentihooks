@@ -12,7 +12,7 @@ import pytest
 from hooks.context import conditions, profile_chain
 from tests.mcp_doubles import sync_tool
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
 SID = "sid-condition-tools"
 

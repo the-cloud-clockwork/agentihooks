@@ -9,7 +9,7 @@ from hooks.mcp import scheduler as scheduler_tools
 from scripts.events.redis_state import RedisStateStore
 from scripts.scheduler import commands
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
 NOW = 1000.0
 SID = "sid-caller"

@@ -20,6 +20,9 @@ TEXT = "The capacity line changed because accounts have quota"
 FINDING = '- "because accounts have quota": explains the change'
 
 
+pytestmark = pytest.mark.xdist_group("mcp-sdk")
+
+
 def _sent_back(name):
     return f"[condition {name}] filter sent the text back:\n{FINDING}"
 

@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any
 
 import anyio.to_thread
-from mcp.types import ToolAnnotations
 
 from hooks.common import log
 from hooks.mcp._confirm import _asking
@@ -211,6 +210,8 @@ READERS = (enforcement_list,)
 
 
 def register(mcp: Any) -> None:
+    from mcp.types import ToolAnnotations
+
     for function in TOOLS:
         registered = _asking(function, _clearing_all) if function is enforcement_clear else function
         mcp.tool(

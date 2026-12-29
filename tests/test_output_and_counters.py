@@ -14,7 +14,7 @@ from hooks.context import enforcement
 from hooks.targets import emitter
 from tests.mcp_doubles import sync_tool
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
 
 def _post_bash(command: str, stdout: str) -> dict:

@@ -13,7 +13,7 @@ import pytest
 from hooks.context import enforcement, injection_trace
 from tests.mcp_doubles import sync_tool
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
 SECTION = "CI-MANIFESTO#2.1"
 DIGEST = "Fix in a worktree."
