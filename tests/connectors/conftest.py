@@ -35,7 +35,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> Install:
         points = [EntryPoint(name.replace("_", "-"), f"made.{name}:it", discovery.GROUP) for name in connectors]
         made = {point.name: connectors[point.name.replace("-", "_")] for point in points}
         monkeypatch.setattr(
-            discovery, "entry_points", lambda group: [*points, *installed_points] if group == discovery.GROUP else []
+            discovery, "entry_points", lambda group: [*installed_points, *points] if group == discovery.GROUP else []
         )
         real = EntryPoint.load
         monkeypatch.setattr(

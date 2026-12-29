@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
@@ -22,6 +22,7 @@ class Setting:
     every: int | None
     max_bytes: int
     max_chars: int | None = None
+    explicit_bytes: bool = field(default=True, compare=False)
 
 
 def selected(declared: dict[str, dict[str, int]], environ: Mapping[str, str]) -> dict[str, dict[str, int]]:
@@ -48,6 +49,6 @@ def settings(home: Path | None) -> dict[str, Setting]:
     found: object = cast(dict[str, object], record).get("connectors") if isinstance(record, dict) else None
     rows = cast(dict[str, dict[str, int]], found) if isinstance(found, dict) else {}
     return {
-        name: Setting(row.get("every"), row.get("max_bytes", MAX_BYTES), row.get("max_chars"))
+        name: Setting(row.get("every"), row.get("max_bytes", MAX_BYTES), row.get("max_chars"), "max_bytes" in row)
         for name, row in selected(rows, os.environ).items()
     }
