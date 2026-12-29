@@ -4717,7 +4717,7 @@ def _detect_active_profile() -> str:
 
 def _cmd_refresh_rules(args: argparse.Namespace) -> None:
     """The old name of `agentihooks doctrine reload`."""
-    from scripts.doctrine.cli import reload
+    from scripts.doctrine.reload import reload
 
     print("refresh-rules is the old name; the command is now: agentihooks doctrine reload")
     if code := reload(args):
