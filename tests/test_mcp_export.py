@@ -55,7 +55,7 @@ async def test_a_client_given_only_the_printed_text_is_served_by_the_real_server
             "http",
             "https://tools.example:9100/x",
         ),
-        ({"MCP_TRANSPORT": "sse"}, "sse", "http://localhost:8642/sse"),
+        ({"MCP_TRANSPORT": "sse"}, "http", "http://localhost:8642/mcp"),
     ],
 )
 def test_the_entry_follows_the_server_settings_and_names_no_caller(

@@ -95,9 +95,7 @@ class TestMCPRegistry:
 
 
 class TestTransportResolution:
-    """MCP_TRANSPORT selects the transport; anything unrecognised degrades to streamable HTTP."""
-
-    @pytest.mark.parametrize("value", [None, "", "stdio", "STDIO"])
+    @pytest.mark.parametrize("value", [None, ""])
     def test_an_unset_or_retired_transport_serves_streamable_http_in_silence(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], value: str | None
     ) -> None:
@@ -107,23 +105,23 @@ class TestTransportResolution:
             monkeypatch.delenv("MCP_TRANSPORT", raising=False)
         else:
             monkeypatch.setenv("MCP_TRANSPORT", value)
-        assert resolve_transport() == "streamable-http"
+        assert resolve_transport() == "http"
         assert capsys.readouterr().err == ""
 
-    @pytest.mark.parametrize("value", ["sse", "streamable-http", "SSE", " sse "])
-    def test_accepts_valid_transports(self, monkeypatch, value):
+    @pytest.mark.parametrize("value", ["http", "sse", "streamable-http", "streamable_http", "SSE", " sse "])
+    def test_accepts_valid_transports(self, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
         from hooks.mcp import resolve_transport
 
         monkeypatch.setenv("MCP_TRANSPORT", value)
-        assert resolve_transport() == value.strip().lower()
+        assert resolve_transport() == "http"
 
-    def test_unknown_value_warns_and_falls_back(self, monkeypatch, capsys):
-        """A typo must not take the whole toolbelt offline."""
+    @pytest.mark.parametrize("value", ["stdio", "STDIO", "websocket"])
+    def test_unknown_value_warns_and_falls_back(self, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
         from hooks.mcp import resolve_transport
 
-        monkeypatch.setenv("MCP_TRANSPORT", "websocket")
-        assert resolve_transport() == "streamable-http"
-        assert "websocket" in capsys.readouterr().err
+        monkeypatch.setenv("MCP_TRANSPORT", value)
+        with pytest.raises(SystemExit, match="refused; use http"):
+            resolve_transport()
 
 
 class TestToolFilters:
@@ -200,7 +198,7 @@ class TestServerNetworkSettings:
     """Where the server listens, per transport."""
 
     @pytest.mark.parametrize(
-        ("transport", "path", "stateless"), [("streamable-http", "/mcp", True), ("sse", "/sse", False)]
+        ("transport", "path", "stateless"), [("streamable-http", "/mcp", True), ("sse", "/mcp", True)]
     )
     def test_defaults(self, monkeypatch: pytest.MonkeyPatch, transport: str, path: str, stateless: bool) -> None:
         """The host is the name the installer's url uses, not merely loopback: a bind on 127.0.0.1 under a url naming
@@ -217,7 +215,7 @@ class TestServerNetworkSettings:
             "stateless_http": stateless,
         }
 
-    @pytest.mark.parametrize(("transport", "path"), [("streamable-http", "/rpc"), ("sse", "/events")])
+    @pytest.mark.parametrize(("transport", "path"), [("streamable-http", "/rpc"), ("sse", "/rpc")])
     def test_env_overrides(self, monkeypatch: pytest.MonkeyPatch, transport: str, path: str) -> None:
         from hooks.mcp import network_settings
 
