@@ -1,5 +1,6 @@
+import asyncio
 import json
-from inspect import unwrap
+from inspect import iscoroutinefunction
 from typing import Any
 
 import pytest
@@ -27,15 +28,16 @@ TOOLS = {
 
 
 class Collector:
-    def __init__(self):
-        self.tools = {}
+    def __init__(self) -> None:
+        self.tools: dict[str, Any] = {}
 
-    def tool(self, **_options: object):
-        def keep(fn):
-            self.tools[fn.__name__] = unwrap(fn)
+    def tool(self, function: Any = None, **_options: object) -> Any:
+        def keep(fn: Any) -> Any:
+            assert iscoroutinefunction(fn)
+            self.tools[fn.__name__] = fn
             return fn
 
-        return keep
+        return keep(function) if function is not None else keep
 
 
 @pytest.fixture
@@ -59,10 +61,10 @@ def scheduler(monkeypatch):
 
 
 @pytest.fixture
-def tools(scheduler):
+def tools(scheduler: Any) -> dict[str, Any]:
     collector = Collector()
     scheduler_tools.register(collector)
-    return {name: lambda *a, fn=fn, **k: json.loads(fn(*a, **k)) for name, fn in collector.tools.items()}
+    return {name: lambda *a, fn=fn, **k: json.loads(asyncio.run(fn(*a, **k))) for name, fn in collector.tools.items()}
 
 
 @pytest.fixture
