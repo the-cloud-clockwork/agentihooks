@@ -72,7 +72,7 @@ def test_existing_schema_and_budget_contract(tmp_path: Path) -> None:
 @pytest.mark.parametrize("harness", ["claude", "codex"])
 def test_repeatable_complete_compiler_contract(tmp_path: Path, harness: str) -> None:
     doctrine = _doctrine(tmp_path)
-    roles = [("default", "# Parent\nEntire parent source.\n"), ("engineer", "# Engineer\nEntire role source.\n")]
+    roles = [("engineer", "# Parent\nEntire parent source.\n"), ("engineer", "# Engineer\nEntire role source.\n")]
     first = _compile()(doctrine, roles, harness)
     assert asdict(first) == asdict(_compile()(doctrine, roles, harness))
     assert "You are **engineer**" in first.kernel
