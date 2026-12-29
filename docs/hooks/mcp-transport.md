@@ -165,9 +165,9 @@ them. Exit codes make it scriptable: **0** running and matching, **1** stopped,
 
 ```
 agentihooks daemon
-  configured transport : sse
+  configured transport : http
   configured endpoint  : localhost:9111
-  ~/.claude.json       : sse http://localhost:8642/sse
+  ~/.claude.json       : http http://localhost:8642/mcp
   supervisor           : pidfile
   process              : running (pid 3542456)
   port                 : closed
@@ -223,7 +223,7 @@ decision — changing it must rewrite the url too — so it belongs to `init`, n
 to a runtime edit.
 
 **There is deliberately no `EnvironmentFile=`.** systemd's parser is not a
-shell: it does not strip an `export ` prefix, so `export MCP_TRANSPORT=sse`
+shell: it does not strip an `export ` prefix, so `export MCP_TRANSPORT=http`
 would set a key literally named `export MCP_TRANSPORT` and leave the real one
 unset. The daemon does not need it anyway — `hooks/config.py` parses
 `~/.agentihooks/.env` itself at import, handling `export`, quotes and inline

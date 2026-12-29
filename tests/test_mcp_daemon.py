@@ -173,7 +173,7 @@ class TestLiveness:
 
 class TestPidfile:
     def test_round_trip(self, state_dir):
-        mcp_daemon._write_pidfile({"pid": 123, "transport": "sse", "host": "localhost", "port": 8642})
+        mcp_daemon._write_pidfile({"pid": 123, "transport": "http", "host": "localhost", "port": 8642})
         assert mcp_daemon.read_pidfile()["pid"] == 123
 
     def test_absent_pidfile_reads_as_empty(self, state_dir):
@@ -235,9 +235,9 @@ class TestStatusDivergence:
 
     def test_port_mismatch_is_reported_and_exits_2(self, state_dir, monkeypatch):
         self._pidfile_backend(monkeypatch)
-        monkeypatch.setenv("MCP_TRANSPORT", "sse")
+        monkeypatch.setenv("MCP_TRANSPORT", "http")
         monkeypatch.setenv("MCP_PORT", "9000")
-        mcp_daemon._write_pidfile({"pid": 4242, "transport": "sse", "host": "localhost", "port": 8642})
+        mcp_daemon._write_pidfile({"pid": 4242, "transport": "http", "host": "localhost", "port": 8642})
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
         monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)
 
@@ -251,14 +251,14 @@ class TestStatusDivergence:
     def test_transport_mismatch_is_reported(self, state_dir, monkeypatch):
         """The exact fault hit live: .env said sse, the daemon served streamable-http."""
         self._pidfile_backend(monkeypatch)
-        monkeypatch.setenv("MCP_TRANSPORT", "sse")
-        mcp_daemon._write_pidfile({"pid": 4242, "transport": "streamable-http", "host": "localhost", "port": 8642})
+        monkeypatch.setenv("MCP_TRANSPORT", "http")
+        mcp_daemon._write_pidfile({"pid": 4242, "transport": "sse", "host": "localhost", "port": 8642})
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
         monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)
 
         st = mcp_daemon.status()
 
-        assert any("streamable-http" in d for d in st.divergences), st.divergences
+        assert any("sse" in d for d in st.divergences), st.divergences
         assert st.exit_code() == 2
 
     def test_matching_daemon_exits_0(self, state_dir, monkeypatch):
@@ -365,7 +365,7 @@ class TestEnsureRunning:
 
     def test_start_on_a_live_daemon_does_not_spawn_a_second(self, state_dir, monkeypatch):
         monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
-        mcp_daemon._write_pidfile({"pid": 4242, "transport": "sse", "host": "localhost", "port": 8642})
+        mcp_daemon._write_pidfile({"pid": 4242, "transport": "http", "host": "localhost", "port": 8642})
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
 
         def _explode(*_a, **_k):
@@ -373,7 +373,7 @@ class TestEnsureRunning:
 
         monkeypatch.setattr(mcp_daemon, "_spawn_detached", _explode)
 
-        state = mcp_daemon.ensure_running("sse", "/venv/bin/python", "/repo", restart=False)
+        state = mcp_daemon.ensure_running("http", "/venv/bin/python", "/repo", restart=False)
 
         assert state.running is True
         assert state.detail == "already running"
@@ -385,7 +385,7 @@ class TestEnsureRunning:
         monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a, **k: order.append("spawn") or 777)
         monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)
 
-        mcp_daemon.ensure_running("sse", "/venv/bin/python", "/repo", restart=True)
+        mcp_daemon.ensure_running("http", "/venv/bin/python", "/repo", restart=True)
 
         assert order == ["stop", "spawn"]
 
@@ -414,7 +414,7 @@ class TestEnsureRunning:
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
         monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)
 
-        mcp_daemon.ensure_running("sse", "/venv/bin/python", "/repo", restart=False)
+        mcp_daemon.ensure_running("http", "/venv/bin/python", "/repo", restart=False)
 
         assert events == ["lock", "check", "spawn", "unlock"], events
 
@@ -430,7 +430,7 @@ class TestEnsureRunning:
         monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: False)
 
-        state = mcp_daemon.ensure_running("sse", "/venv/bin/python", "/repo")
+        state = mcp_daemon.ensure_running("http", "/venv/bin/python", "/repo")
 
         assert state.running is False
         assert "exited immediately" in state.detail
@@ -438,15 +438,15 @@ class TestEnsureRunning:
     def test_child_transport_is_explicit_not_inherited(self, state_dir, monkeypatch):
         """A stray `export MCP_TRANSPORT=` in the invoking shell must not reach the
         daemon — the same reason the unit bakes Environment= over EnvironmentFile=."""
-        monkeypatch.setenv("MCP_TRANSPORT", "streamable-http")
-        env = mcp_daemon._child_env("sse")
-        assert env["MCP_TRANSPORT"] == "sse"
+        monkeypatch.setenv("MCP_TRANSPORT", "websocket")
+        env = mcp_daemon._child_env("http")
+        assert env["MCP_TRANSPORT"] == "http"
 
     @pytest.mark.feature("mcp-http-caller-identity")
     def test_the_child_gets_no_token_or_session_grant_of_the_shell(self, monkeypatch: pytest.MonkeyPatch) -> None:
         for name in mcp_daemon.SHELL_ONLY:
             monkeypatch.setenv(name, "of-the-shell")
-        assert not set(mcp_daemon.SHELL_ONLY) & set(mcp_daemon._child_env("sse"))
+        assert not set(mcp_daemon.SHELL_ONLY) & set(mcp_daemon._child_env("http"))
 
     def test_daemon_that_exits_immediately_is_reported_as_failed(self, state_dir, monkeypatch):
         """A live pid is not evidence of a working daemon; the open port is."""
@@ -456,7 +456,7 @@ class TestEnsureRunning:
         monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: False)
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: False)
 
-        state = mcp_daemon.ensure_running("sse", "/venv/bin/python", "/repo")
+        state = mcp_daemon.ensure_running("http", "/venv/bin/python", "/repo")
 
         assert state.running is False
         assert "exited immediately" in state.detail
@@ -553,13 +553,13 @@ class TestStatusFormatting:
 
     def _diverged_status(self, state_dir, monkeypatch):
         monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
-        monkeypatch.setenv("MCP_TRANSPORT", "sse")
+        monkeypatch.setenv("MCP_TRANSPORT", "http")
         monkeypatch.setenv("MCP_PORT", "9111")
         (Path.home() / ".claude.json").write_text(
-            json.dumps({"mcpServers": {"agentihooks": {"type": "sse", "url": "http://localhost:8642/sse"}}}),
+            json.dumps({"mcpServers": {"agentihooks": {"type": "http", "url": "http://localhost:8642/mcp"}}}),
             encoding="utf-8",
         )
-        mcp_daemon._write_pidfile({"pid": 4242, "transport": "sse", "host": "localhost", "port": 8642})
+        mcp_daemon._write_pidfile({"pid": 4242, "transport": "http", "host": "localhost", "port": 8642})
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
         monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: False)
         return mcp_daemon.status()

@@ -13,7 +13,7 @@ Only maintainers and contributors added to this repository can open pull request
 
 ## What to Contribute
 
-- **New MCP tool categories** -- add a module to `hooks/mcp/`, register in `_registry.py`
+- **New MCP tool categories** -- add a module to `hooks/mcp/tools/`, register it in `CATEGORY_MODULES`
 - **New integrations** -- add a client to `hooks/integrations/`
 - **New hook handlers** -- extend `hooks/hook_manager.py`
 - **Bug fixes** -- always welcome
@@ -21,14 +21,14 @@ Only maintainers and contributors added to this repository can open pull request
 
 ## Adding a New MCP Tool Category
 
-1. Create `hooks/mcp/yourcat.py` with a `register(mcp)` function
-2. Add the entry to `hooks/mcp/_registry.py`
+1. Create `hooks/mcp/tools/yourcat.py` with module-level async tools, a `TOOLS` tuple and a `register(mcp)` function
+2. Add the entry to `hooks/mcp/tools/__init__.py`
 3. Test with: `MCP_PORT=8700 MCP_CATEGORIES=yourcat python -m hooks.mcp`, which serves `http://localhost:8700/mcp`
 
 ## Code Style
 
-- Use type hints on all public function signatures
-- Use lazy imports inside `register()` closures to keep MCP startup fast
+- Use type hints on all new or changed function signatures
+- Use lazy imports inside tool bodies to keep MCP startup fast; offload blocking work through `anyio.to_thread.run_sync`
 - Follow the existing JSON response pattern: `{"success": True/False, ...}`
 - Log errors with `from hooks.common import log`
 

@@ -544,7 +544,12 @@ def serves_current(transport: str, python: str, cwd: str) -> bool:
         state = json.loads(_answer("GET", STATE_PATH) or b"")
     except ValueError:
         return False
-    return state == {"python": python, "transport": transport, "root": str(Path(cwd).resolve()), "changed": []}
+    return state == {
+        "python": python,
+        "transport": served_transport(transport),
+        "root": str(Path(cwd).resolve()),
+        "changed": [],
+    }
 
 
 def reload() -> bool:

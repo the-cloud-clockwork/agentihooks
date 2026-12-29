@@ -29,7 +29,7 @@ def test_the_check_follows_a_package_init_to_a_heavy_module(monkeypatch: pytest.
 
 def test_the_mcp_tables_load_without_the_sdk() -> None:
     assert not loads_heavy(_ROOT, "hooks.mcp._session", set())
-    assert not loads_heavy(_ROOT, "hooks.mcp._registry", set())
+    assert not loads_heavy(_ROOT, "hooks.mcp.tools", set())
 
 
 def test_names_that_are_no_module_cost_one_listing_of_each_folder(

@@ -1,5 +1,5 @@
 import json
-from inspect import unwrap
+from typing import Any
 
 import pytest
 
@@ -8,6 +8,7 @@ from scripts.inbox.store import InboxStore
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2 import masters
 from scripts.swarm_v2.masters_channel import MastersChannel, Post
+from tests.mcp_doubles import sync_tool
 
 pytestmark = pytest.mark.unit
 
@@ -185,12 +186,12 @@ def test_channel_publish_refuses_a_masters_channel(monkeypatch):
     tools = {}
 
     class Mcp:
-        def tool(self, **_options: object):
+        def tool(self, function: Any = None, **_options: object) -> Any:
             def keep(fn):
-                tools[fn.__name__] = unwrap(fn)
+                tools[fn.__name__] = sync_tool(fn)
                 return fn
 
-            return keep
+            return keep(function) if function is not None else keep
 
     channels.register(Mcp())
 

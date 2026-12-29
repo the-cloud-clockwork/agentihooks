@@ -94,7 +94,7 @@ def items(result):
 
 def test_the_registry_serves_the_four_recall_tools():
     from hooks.mcp import build_server
-    from hooks.mcp._registry import CATEGORY_MODULES
+    from hooks.mcp.tools import CATEGORY_MODULES
 
     assert CATEGORY_MODULES["recall"] == "hooks.mcp.recall"
     names = set(mcp_doubles.served(build_server(["recall"])))

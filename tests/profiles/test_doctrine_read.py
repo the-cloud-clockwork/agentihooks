@@ -60,7 +60,7 @@ def test_the_cli_refuses_without_a_home_and_an_unknown_id(
 @pytest.mark.feature("profile-disclosure-mcp")
 def test_the_server_serves_the_doctrine_tools_from_their_category() -> None:
     from hooks.mcp import build_server
-    from hooks.mcp._registry import CATEGORY_MODULES
+    from hooks.mcp.tools import CATEGORY_MODULES
 
     tools = {tool.name: tool for tool in asyncio.run(build_server(["doctrine"]).list_tools())}
 

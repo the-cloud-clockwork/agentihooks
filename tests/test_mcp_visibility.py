@@ -204,7 +204,7 @@ def _tags_of(component: Any) -> set[str]:
 @pytest.mark.feature("mcp-component-tags")
 async def test_every_component_carries_the_tags_of_its_category() -> None:
     from hooks.mcp import build_server
-    from hooks.mcp._registry import ALL_CATEGORIES
+    from hooks.mcp.tools import ALL_CATEGORIES
 
     found: dict[str, set[str]] = {}
     for category in ALL_CATEGORIES:

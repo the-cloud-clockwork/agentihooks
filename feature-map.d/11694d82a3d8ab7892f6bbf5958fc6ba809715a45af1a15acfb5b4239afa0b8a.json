@@ -2,12 +2,14 @@
   "id": "mcp-composition-root",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t3-1",
-  "behaviour": "The HTTP composition root exposes the retained legacy tool names and read-only hints with the installed package version, and its category tools are module-level coroutines.",
+  "behaviour": "The composition root serves HTTP only, warns on its alias and refuses other server transports; installer and daemon settings migrate to HTTP, and nineteen retained legacy tools preserve names, input schemas, read-only hints and JSON answers through module-level coroutines.",
   "seam": "Client(build_server()), resolve_transport(), http_binding() and category registration",
   "tests": [
     "tests/test_mcp_registry.py::test_legacy_tools_are_module_level_coroutines",
     "tests/test_mcp_registry.py::test_legacy_names_and_read_only_hints",
     "tests/test_mcp_registry.py::test_composition_root_reports_installed_version",
-    "tests/test_mcp_registry.py::test_allowlist_uses_only_and_keeps_non_tools"
+    "tests/test_mcp_registry.py::test_allowlist_uses_only_and_keeps_non_tools",
+    "tests/test_mcp_registry.py::test_retained_legacy_tools_keep_json_errors",
+    "tests/test_mcp_registry.py::test_installer_and_daemon_migrate_legacy_settings"
   ]
 }

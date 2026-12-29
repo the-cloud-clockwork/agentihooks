@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
 import functools
 from collections.abc import Awaitable, Callable, Mapping, Set
 from typing import Any, ParamSpec
+
+import anyio.to_thread
 
 P = ParamSpec("P")
 READS = {"readOnlyHint": True}
@@ -16,7 +17,7 @@ def off_loop(function: Callable[P, str]) -> Callable[P, Awaitable[str]]:
 
     @functools.wraps(function)
     async def run(*args: P.args, **kwargs: P.kwargs) -> str:
-        return await asyncio.to_thread(function, *args, **kwargs)
+        return await anyio.to_thread.run_sync(functools.partial(function, *args, **kwargs))
 
     return run
 

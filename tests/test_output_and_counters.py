@@ -1,9 +1,10 @@
+from typing import Any
+
 """Bash output filter on Claude, copilot PreToolUse single envelope, the lock of
 the enforcement delivery state, and repo-scoped MCP enforcement tools."""
 
 import json
 import threading
-from inspect import unwrap
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ import pytest
 import hooks.hook_manager as hm
 from hooks.context import enforcement
 from hooks.targets import emitter
+from tests.mcp_doubles import sync_tool
 
 pytestmark = pytest.mark.unit
 
@@ -119,12 +121,12 @@ class _CaptureMCP:
     def __init__(self):
         self.tools = {}
 
-    def tool(self, **_options: object):
+    def tool(self, function: Any = None, **_options: object) -> Any:
         def register(func):
-            self.tools[func.__name__] = unwrap(func)
+            self.tools[func.__name__] = sync_tool(func)
             return func
 
-        return register
+        return register(function) if function is not None else register
 
 
 @pytest.fixture

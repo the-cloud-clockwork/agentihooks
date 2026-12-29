@@ -327,3 +327,79 @@ def test_allowlist_uses_only_and_keeps_non_tools(monkeypatch: pytest.MonkeyPatch
 
     asyncio.run(listed())
     assert any(options.get("only") is True and options.get("names") == {"channel_publish"} for options in enabled)
+
+
+@pytest.mark.feature("mcp-composition-root")
+def test_retained_legacy_tools_keep_json_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+    import json
+    from unittest.mock import Mock
+
+    from fastmcp import Client
+    from mcp.types import TextContent
+
+    from hooks.mcp import build_server
+
+    failure = Mock(side_effect=RuntimeError("legacy failure"))
+    for name in (
+        "scripts.inbox.channel_send.publish",
+        "hooks.connectors.brain.refresh",
+        "hooks.connectors.brain.status",
+        "hooks.context.conditions.require_master",
+        "hooks.context.conditions.inventory",
+        "hooks.context.enforcement.add_enforcement",
+        "hooks.context.enforcement.list_enforcements",
+        "hooks.context.enforcement.clear_enforcement",
+        "scripts.scheduler.commands.connect",
+    ):
+        monkeypatch.setattr(name, failure)
+    monkeypatch.setattr("hooks.mcp.connectors.caller", lambda: None)
+    calls = {
+        "channel_publish": {"channel": "probe", "message": "probe"},
+        "brain_refresh": {},
+        "brain_status": {},
+        "condition_set": {"step": "pre", "matcher": "any", "name": "probe", "script": "true"},
+        "condition_list": {},
+        "condition_show": {"file": "probe.sh"},
+        "condition_clear": {"file": "probe.sh"},
+        "enforcement_set": {"message": "probe"},
+        "enforcement_list": {},
+        "enforcement_clear": {"tag": "probe"},
+        "timer_add": {"message": "probe", "delay": "1s"},
+        "timer_list": {},
+        "timer_cancel": {"timer_id": "probe"},
+        "stopwatch_start": {"message": "probe", "limit": "1s"},
+        "stopwatch_stop": {"stopwatch_id": "probe"},
+        "stopwatch_show": {"stopwatch_id": "probe"},
+        "cron_add": {"message": "probe", "expression": "0 * * * *"},
+        "cron_list": {},
+        "cron_remove": {"cron_id": "probe"},
+    }
+
+    async def answered() -> None:
+        async with Client(build_server(["channels", "conditions", "enforcement", "scheduler"])) as client:
+            advertised = {tool.name: tool for tool in await client.list_tools()}
+            for name, arguments in calls.items():
+                assert advertised[name].output_schema is None, name
+                reply = await client.call_tool_mcp(name, arguments)
+                assert not reply.is_error, name
+                assert len(reply.content) == 1, name
+                assert isinstance(reply.content[0], TextContent), name
+                assert json.loads(reply.content[0].text) == {"success": False, "error": "legacy failure"}, name
+
+    asyncio.run(answered())
+
+
+@pytest.mark.feature("mcp-composition-root")
+@pytest.mark.parametrize("stored", ["stdio", "sse", "streamable-http"])
+def test_installer_and_daemon_migrate_legacy_settings(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stored: str
+) -> None:
+    from scripts import install, mcp_daemon
+
+    monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", stored)
+    monkeypatch.setenv("MCP_TRANSPORT", stored)
+    assert install._validate_mcp_transport_or_exit() == "http"
+    assert mcp_daemon.configured_transport() == "http"
+    assert install._build_mcp_config()["mcpServers"]["agentihooks"]["type"] == "http"
+    assert "MCP_TRANSPORT=http" in capsys.readouterr().err

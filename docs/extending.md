@@ -21,47 +21,42 @@ AgentiHooks supports Claude Code and Codex. Shared hook handlers use target capa
 
 ### 1. Create the module
 
-Create `hooks/mcp/<category>.py`. Use the `register()` pattern with `@server.tool()` decorators:
+Create `hooks/mcp/tools/<category>.py` with module-level async tools and a `TOOLS` tuple:
 
 ```python
-# hooks/mcp/mytools.py
+import json
+from typing import Any
 
-from fastmcp import FastMCP
+from mcp.types import ToolAnnotations
 
-def register(server: FastMCP) -> None:
-    """Register mytools category tools."""
 
-    @server.tool()
-    def my_new_tool(param1: str, param2: int = 0) -> str:
-        """
-        One-line description of what this tool does.
-        Returns JSON with result fields.
-        """
-        import json
-        return json.dumps({"success": True, "result": "..."})
+async def my_new_tool(param1: str, param2: int = 0) -> str:
+    """Return the supplied values as JSON."""
+    return json.dumps({"success": True, "result": [param1, param2]})
+
+
+TOOLS = (my_new_tool,)
+
+
+def register(server: Any) -> None:
+    for function in TOOLS:
+        server.tool(function, output_schema=None, tags=None,
+                    annotations=ToolAnnotations(read_only_hint=True), meta=None)
 ```
 
-Key conventions:
-- The module must define a `register(server: FastMCP)` function
-- Each tool is a nested function decorated with `@server.tool()`
-- Tools return JSON strings (use `json.dumps`)
-- Parameter types are inferred by MCP from type annotations
-- The docstring becomes the tool description in Claude's tool list
+Tools return JSON strings. Parameter annotations define their input schemas and docstrings describe them to clients. Blocking work runs through `anyio.to_thread.run_sync`; keep it off the event loop. Registration preserves each tool's tags and metadata and marks readers with a read-only hint.
 
-### 2. Register in `_registry.py`
+### 2. Register the category
 
-Add the category:
+Add the category to `CATEGORY_MODULES` in `hooks/mcp/tools/__init__.py`:
 
 ```python
-# hooks/mcp/_registry.py
-
-CATEGORY_REGISTRY = {
-    # ... existing categories ...
-    "mytools": "hooks.mcp.mytools",
+CATEGORY_MODULES = {
+    "mytools": "hooks.mcp.tools.mytools",
 }
 ```
 
-The key is used in `MCP_CATEGORIES`. The value is the Python module path.
+The key is used in `MCP_CATEGORIES`. The value is the Python module path. Keep the existing entries when adding yours.
 
 ### 3. Add an integration (optional)
 

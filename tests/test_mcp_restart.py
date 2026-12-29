@@ -20,7 +20,7 @@ __all__ = ["loaded_file", "state", "url"]
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
-CURRENT: dict[str, Any] = {"python": "/tool/python", "transport": "streamable-http", "root": "/", "changed": []}
+CURRENT: dict[str, Any] = {"python": "/tool/python", "transport": "http", "root": "/", "changed": []}
 
 
 @pytest.fixture

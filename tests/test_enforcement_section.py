@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from hooks.context import enforcement, injection_trace
+from tests.mcp_doubles import sync_tool
 
 pytestmark = pytest.mark.unit
 
@@ -203,8 +204,12 @@ def tool(monkeypatch: pytest.MonkeyPatch, home: Path) -> Any:
     kept: dict[str, Any] = {}
 
     class Server:
-        def tool(self, **_options: object) -> Any:
-            return lambda function: kept.setdefault(function.__name__, function.__wrapped__)
+        def tool(self, function: Any = None, **_options: object) -> Any:
+            def keep(fn: Any) -> Any:
+                kept[fn.__name__] = sync_tool(fn)
+                return fn
+
+            return keep(function) if function is not None else keep
 
     category.register(Server())
     return kept["enforcement_set"]

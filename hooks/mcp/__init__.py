@@ -15,12 +15,13 @@ import importlib
 import os
 import sys
 from collections.abc import Sequence
+from importlib.metadata import version
 from typing import TYPE_CHECKING, Any, Literal
 
 from hooks.common import log
 from hooks.mcp import _current
-from hooks.mcp._registry import ALL_CATEGORIES, CATEGORY_MODULES
 from hooks.mcp._session import CALLER_VARIABLES, LEDGER_TOKEN, SESSION_VARIABLES, set_env_fallback_allowed
+from hooks.mcp.tools import ALL_CATEGORIES, CATEGORY_MODULES
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
@@ -85,6 +86,7 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
     requested = _resolve_categories() if categories is None else categories
     mcp: FastMCP[Any] = FastMCP(
         name,
+        version=version("agentihooks"),
         instructions=watch.package_instructions() if "doctrine" in requested else None,
         lifespan=watch.content_lifespan,
         middleware=[*limits.limits(), *middleware(), watch.CallerInstructions()],
@@ -116,10 +118,7 @@ def tool_names(mcp: FastMCP[Any]) -> list[str]:
     return list(dict.fromkeys(tool.name for tool in asyncio.run(mcp.list_tools())))
 
 
-def network_settings(transport: str) -> dict[str, Any]:
-    """Where the server listens; the host stays the name the installer writes into each url."""
-    http = transport == DEFAULT_TRANSPORT
-    path = os.getenv("MCP_STREAMABLE_HTTP_PATH", "/mcp") if http else os.getenv("MCP_SSE_PATH", "/sse")
+def http_binding() -> dict[str, Any]:
     return {
         "host": os.getenv("MCP_HOST", _DEFAULT_HOST),
         "port": _env_int("MCP_PORT", _DEFAULT_PORT),
@@ -171,7 +170,7 @@ def serve() -> None:
     finally:
         gc.enable()
     guards = local_secret.guards(local_secret.configured())
-    network = network_settings(transport)
+    network = http_binding()
     guarded = {"middleware": guards, "sockets": local_secret.sockets(network["host"], network["port"])}
     mcp.run(transport=transport, show_banner=False, **network, **(guarded if guards else {}))
 
@@ -185,8 +184,7 @@ def _resolve_categories() -> list[str]:
 
 
 def _apply_allowed_tools_filter(mcp: FastMCP[Any]) -> None:
-    """Hide every tool outside ALLOWED_TOOLS; its resources and prompts stay."""
     allowed = {name.strip().lower() for name in os.getenv("ALLOWED_TOOLS", "").split(",") if name.strip()}
     if allowed:
-        mcp.disable(components={"tool"})
-        mcp.enable(names=allowed, components={"tool"})
+        mcp.enable(names=allowed, only=True)
+        mcp.enable(components={"resource", "template", "prompt"})

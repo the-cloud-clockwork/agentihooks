@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import inspect
 import json
 from collections.abc import Awaitable, Callable, Set
 from typing import TYPE_CHECKING, Any, ParamSpec
@@ -89,7 +90,7 @@ def asking_tool(
     return register
 
 
-def _asking(function: Callable[P, str], question: Callable[P, str]) -> Callable[P, Awaitable[Any]]:
+def _asking(function: Callable[P, str | Awaitable[str]], question: Callable[P, str]) -> Callable[P, Awaitable[Any]]:
     @functools.wraps(function)
     async def run(*args: P.args, **kwargs: P.kwargs) -> Any:
         from fastmcp.exceptions import ToolError
@@ -108,6 +109,8 @@ def _asking(function: Callable[P, str], question: Callable[P, str]) -> Callable[
                 return _refusal(str(refused))
             if not agreed:
                 return _refusal(NOT_AGREED)
+        if inspect.iscoroutinefunction(function):
+            return await function(*args, **kwargs)
         return await asyncio.to_thread(function, *args, **kwargs)
 
     return run

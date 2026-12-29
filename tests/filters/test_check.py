@@ -1,6 +1,6 @@
 import json
-from inspect import unwrap
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -9,6 +9,7 @@ from hooks.filters import check
 from scripts.inbox import cli
 from scripts.inbox.store import InboxStore
 from scripts.swarm_ledger import ledger_agent_ops, ledger_core
+from tests.mcp_doubles import sync_tool
 
 FILTER = """mode: finders
 finders:
@@ -249,12 +250,12 @@ class _CaptureMCP:
     def __init__(self):
         self.tools = {}
 
-    def tool(self, **_options: object):
+    def tool(self, function: Any = None, **_options: object) -> Any:
         def register(fn):
-            self.tools[fn.__name__] = unwrap(fn)
+            self.tools[fn.__name__] = sync_tool(fn)
             return fn
 
-        return register
+        return register(function) if function is not None else register
 
 
 def test_condition_list_names_the_synthetic_tools_and_reports_a_misspelled_one(project_filters):

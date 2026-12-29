@@ -19,7 +19,7 @@ WorkingDirectory=__CWD__
 # EnvironmentFile= here.
 #
 # systemd's parser is not a shell: it does not strip an `export ` prefix, so
-# `export MCP_TRANSPORT=sse` in ~/.agentihooks/.env sets a key literally named
+# `export MCP_TRANSPORT=http` in ~/.agentihooks/.env sets a key literally named
 # "export MCP_TRANSPORT" and leaves MCP_TRANSPORT unset. The daemon would
 # then serve streamable HTTP while ~/.claude.json named an SSE url.
 #

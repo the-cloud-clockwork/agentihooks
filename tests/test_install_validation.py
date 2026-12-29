@@ -914,7 +914,7 @@ class TestMcpTransportModes:
         assert (entry["type"], entry["url"]) == ("http", "http://localhost:8642/mcp")
         assert not {"command", "args", "env"} & set(entry)
 
-    def test_sse_mode_emits_url_entry(self, monkeypatch):
+    def test_sse_setting_migrates_to_http_entry(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "sse")
 
         entry = install._build_mcp_config()["mcpServers"]["agentihooks"]

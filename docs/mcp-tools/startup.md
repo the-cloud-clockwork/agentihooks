@@ -35,7 +35,7 @@ identity of the shell that started it, because that shell is not its caller.
 
 | Variable | Default | Effect |
 |---|---|---|
-| `MCP_TRANSPORT` | `streamable-http` | `streamable-http` or `sse`. A stored `stdio` reads as the default. |
+| `MCP_TRANSPORT` | `http` | HTTP only. `streamable-http` is a warned alias; foreground starts refuse `stdio`, `sse` and unknown values. |
 | `MCP_CATEGORIES` | `all` | Comma separated categories. An unknown one is skipped with a warning. |
 | `ALLOWED_TOOLS` | unset | Comma separated tool names within the selected categories. Unset or blank serves all of them; matching ignores case. |
 
