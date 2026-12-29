@@ -66,9 +66,12 @@ Only the agentihooks line is kept here. A first list at 07:25:30 showed the same
 
 Not read: the sources of three more private editables. The folders they point to do not exist on the workstation, so they imported nothing before the install either.
 
+## Open finding
+
+The install broke a declared cap: `oci-cli` 3.95.0 in the shared Python wants `certifi<2026`, and FastMCP 4 needs `certifi>=2026.10.19`. `uv pip check` names the conflict, and no version of `certifi` serves both. `oci --version` there still answers; no other `oci` command was tried. The `oci` on the command path has an environment of its own and is not touched.
+
 ## Side effects
 
-- `oci-cli` 3.95.0 declares `certifi<2026`, and FastMCP 4 needs `certifi>=2026.10.19`, so `uv pip check` names a new conflict. `oci --version` in the shared Python still answers; no other `oci` command was tried. The `oci` on the command path has an environment of its own.
 - The conflict of `cfn-lint` with `pyyaml` was there before.
 - Moved: aiofile 3.14.0, anthropic 0.125.0, caio 1.0.1, certifi 2026.11.20, joserfc 1.8.0, openapi-pydantic 0.6.0, the OpenTelemetry packages 1.46.2 and 0.67b2, py-key-value-aio 0.5.0, uncalled-for 0.8.0. New: fastmcp-slim 4.2.12, mcp-types 2.4.1 and two OpenTelemetry exporter packages.
 - The MCP servers still run from the environment of the installed `agentihooks` command.
