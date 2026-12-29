@@ -125,6 +125,34 @@ def test_a_complete_successful_run_is_green_and_names_its_evidence() -> None:
     assert "actions/runs/12" in github_gate.text(results)
 
 
+@pytest.mark.feature("lab-required-github-results")
+@pytest.mark.parametrize("result", ["success", "failure", "cancelled", "skipped"])
+@pytest.mark.parametrize("protected", [False, True])
+def test_the_full_gate_sonar_display_name_keeps_its_result(result: str, protected: bool) -> None:
+    gate = run()
+    jobs = [job("sonar hand off", result)]
+    if protected:
+        gate["referenced_workflows"] = [
+            {
+                "path": "the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main",
+                "ref": "refs/heads/main",
+            }
+        ]
+        jobs = [job("sonar hand off / admission"), job("sonar hand off / execute_job_sonar", result)]
+    api = API([gate], jobs)
+    results = github_gate.Reader(lambda _repo: api)("org/repo", HEAD, ("sonar",))
+    assert github_gate.conclusion(results) == ("success" if result == "success" else "failure")
+    if result != "skipped" or not protected:
+        assert results["sonar"] == result
+
+
+@pytest.mark.feature("lab-required-github-results")
+def test_an_unrelated_sonar_display_name_cannot_satisfy_the_gate() -> None:
+    api = API([run()], [job("sonar hand offset")])
+    results = github_gate.Reader(lambda _repo: api)("org/repo", HEAD, ("sonar",))
+    assert results["sonar"] == "missing"
+
+
 @pytest.mark.parametrize(
     "result, expected", [("failure", "failure"), ("skipped", "failure"), ("pending", None), ("success", "success")]
 )
