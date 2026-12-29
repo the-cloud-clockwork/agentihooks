@@ -116,7 +116,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/read_only_shell.py` | Support of `no_shell_writes` | Takes the mark of `no_shell_writes` | works |
 | `hooks/context/refusal_trace.py` | Records each refusal a guard makes, by guard | Seen on 26 December, 03:29 UTC: `agentihooks trace refusals` listed 19 guards of a swarm hive with their counts and last times | works |
 | `hooks/context/retry_breaker.py` | Refuses the same failing call after its limit | Played on 26 December: refused a command after 10 equal failures, and let it through after 9 | works |
-| `hooks/context/rules_refresh.py` | Injects only: the changed profile, once, after `agentihooks refresh-rules`; a session of a rendered home that keeps its doctrine on demand hears nothing when the text is the one it started on | Seen in a running session on 24 December. Kept by the front door master's ruling of 24 December: it speaks once after a run of the refresh command | works |
+| `hooks/context/rules_refresh.py` | Injects only: the changed profile, once, after `agentihooks doctrine reload`; a session of a rendered home that keeps its doctrine on demand hears nothing when the text is the one it started on | Seen in a running session on 24 December. Kept by the front door master's ruling of 24 December: it speaks once after a run of the refresh command | works |
 | `hooks/context/scheduled_prompts.py` | Support of `operator_mode` | Takes the mark of `operator_mode` | works |
 | `hooks/context/serena_binding.py` | Support of `serena_edit_guard` | Takes the mark of `serena_edit_guard` | works |
 | `hooks/context/serena_edit_guard.py` | Refuses built-in and shell edits of Python in a worktree | 100 live refusals, last on 24 December | works |

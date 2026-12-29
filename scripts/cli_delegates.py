@@ -57,7 +57,7 @@ def add_read_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> Non
     add_parser(
         "doctrine",
         help="Read a rendered profile's doctrine: index | read ID [--depth N] | lookup WORDS | check [--home HOME | "
-        "--bundle [PATH] | --profile NAME] [--json]",
+        "--bundle [PATH] | --profile NAME] [--json] | reload [--profile NAME] [--dry-run | --clear]",
     )
     add_parser("swarm-key", help="Print one key of the swarm by its known name: KEY [FIELD] [--count | --life]")
     add_parser("pane", help="Show or run again the last command of a herdr pane: last | restore [--route SLUG]")

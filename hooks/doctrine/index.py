@@ -13,6 +13,19 @@ def address(identifier: str) -> str:
     return f"doctrine://{quote(identifier, safe='/#:.')}"
 
 
+def short_name(group: str) -> str:
+    return group.casefold().removesuffix("-manifesto")
+
+
+def served(group: str, document: str) -> tuple[str, str]:
+    """The id and the address the MCP server gives a document a home stores under *document*."""
+    _, numbered, number = document.partition("#")
+    if not numbered:
+        return document, f"doctrine://{quote(document, safe='/')}"
+    prefix = short_name(group)
+    return f"{prefix}.{number}", f"doctrine://{quote(f'{prefix}/{number}', safe='/')}"
+
+
 def _when(section: Section) -> str:
     if section.level == "role":
         return f"role {', '.join(section.roles)}" if section.roles else "role"
