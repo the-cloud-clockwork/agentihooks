@@ -154,6 +154,16 @@ def slot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (home / login.CONFIG).write_text(json.dumps({"theme": "dark", login.ACCOUNT: {"emailAddress": EMAIL}}))
     with login._locked(login.root(SLOT)) as folder:  # pyright: ignore[reportPrivateUsage]
         login._claim(folder, "master@rig-1", os.getppid(), lambda pid: True, 0)  # pyright: ignore[reportPrivateUsage]
+    from scripts import master_login_profiles as profiles
+
+    data = tmp_path / "chrome"
+    (data / "Default").mkdir(parents=True)
+    (data / "Local State").write_text(
+        json.dumps({"profile": {"info_cache": {"Default": {"user_name": EMAIL, "name": "Synthetic"}}}})
+    )
+    monkeypatch.setattr(profiles, "_locations", lambda environ: [(data, "/bin/true")])
+    selected = profiles.discover({})[0]
+    profiles.completed(SLOT, selected, EMAIL, {})
     return login.root(SLOT)
 
 
