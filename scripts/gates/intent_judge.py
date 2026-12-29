@@ -123,7 +123,7 @@ def next_step(slug: str, record: dict[str, Any]) -> str:
     if asked := record.get("asked"):
         return f"The finding is with its judge {asked['judge']}. Once the judge answered, run {retrace}, then close."
     rounds = _rounds(record)
-    links = record.get("landed") or []
+    links: list[str] = list(record.get("landed") or [])
     excluded = f"The first recorded commit {links[0]} counts no fix round. " if links and _free(record) else ""
     accounting = (
         f"Recorded commit links: {', '.join(links) or 'none'}. {excluded}"
