@@ -1,0 +1,16 @@
+{
+  "id": "seat-priority-one-order",
+  "origin": "regression",
+  "behaviour": "All resources and handoff successors use the same class order, preserve hard caps, exclude self reservations, release finished requests, keep hive affinity and report overdue priority seats once.",
+  "seam": "Shared admission decision for hive places, account sessions and launch slots",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-priority-in-code",
+  "tests": [
+    "tests/test_seat_priority.py::test_waiting_priority_holds_every_resource_including_worker_successors",
+    "tests/test_seat_priority.py::test_full_resource_asks_lowest_class_longest_idle_with_verified_pushed_work",
+    "tests/test_seat_priority.py::test_launch_credits_itself_but_never_exceeds_a_hard_cap",
+    "tests/test_seat_priority.py::test_finished_request_releases_its_priority_hold_immediately",
+    "tests/test_seat_priority.py::test_named_hive_affinity_has_no_other_offer",
+    "tests/test_seat_priority.py::test_two_minute_empty_seat_has_one_item_with_the_current_refusal",
+    "tests/test_seat_priority.py::test_profile_derives_the_same_order_without_a_priority_setting"
+  ]
+}
