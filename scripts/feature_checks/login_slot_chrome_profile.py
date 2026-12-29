@@ -21,7 +21,7 @@ def checked() -> bool:
             patch.object(profiles.hooks_config, "AGENTIHOOKS_HOME", root / "state"),
             patch.object(profiles.profile_chain, "read_state", return_value={}),
             patch.object(profiles, "_locations", return_value=[(data, "/synthetic/chrome")]),
-            patch.object(profiles.subprocess, "run") as opened,
+            patch.object(profiles.subprocess, "Popen") as opened,
         ):
             try:
                 for number, (directory, account) in enumerate(pairs.items(), 1):
