@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
+from types import SimpleNamespace
 
 PAGE = "docs/reference/module-groups.md"
 ABSENT = "tests/DOCS_ABSENT_NAMES.json"
@@ -156,24 +157,23 @@ def contributor_page(path: str) -> bool:
     return placed and path.endswith(".md") and path not in HISTORY and not path.startswith(PAST)
 
 
-class DeletedSections:
-    def sub(self, replacement: str, text: str) -> str:
-        kept: list[str] = []
-        deleted = False
-        lines = text.split("\n")
-        for index, line in enumerate(lines):
-            if line.startswith("## "):
-                deleted = line.startswith("## Deleted")
-                if deleted:
-                    kept.append(replacement)
-            if not deleted:
-                kept.append(line)
-                if index < len(lines) - 1:
-                    kept.append("\n")
-        return "".join(kept)
+def without_deleted(replacement: str, text: str) -> str:
+    kept: list[str] = []
+    deleted = False
+    lines = text.split("\n")
+    for index, line in enumerate(lines):
+        if line.startswith("## "):
+            deleted = line.startswith("## Deleted")
+            if deleted:
+                kept.append(replacement)
+        if not deleted:
+            kept.append(line)
+            if index < len(lines) - 1:
+                kept.append("\n")
+    return "".join(kept)
 
 
-DELETED = DeletedSections()
+DELETED = SimpleNamespace(sub=without_deleted)
 
 
 def named_files(text: str) -> set[str]:
