@@ -65,3 +65,21 @@ class NoticeKept:
         "This call did not run: the code of the agentihooks server changed on disk, so the server restarts now. "
         "Call again in a moment."
     )
+
+
+class BareLineReworded:
+    def fallback_line(self, reason: object) -> str:
+        # ruleid: feature-evaluation-reads-launch-line-and-restart-notice
+        return f"[agenti] no account for this launch, starting the plain login: {reason}"
+
+
+class BareLineWithoutItsReason:
+    def fallback_line(self, reason: object) -> str:
+        # ruleid: feature-evaluation-reads-launch-line-and-restart-notice
+        return "[agenti] router unavailable; launching bare Claude"
+
+
+class BareLineKept:
+    def fallback_line(self, reason: object) -> str:
+        # ok: feature-evaluation-reads-launch-line-and-restart-notice
+        return f"[agenti] router unavailable ({reason}); launching bare Claude"

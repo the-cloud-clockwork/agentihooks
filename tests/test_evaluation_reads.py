@@ -1,7 +1,8 @@
-"""The two texts the evaluation system reads from agentihooks, read with the expressions of its harness.
+"""The three texts the evaluation system reads from agentihooks, read with the expressions of its harness.
 
-The harness lives in the evaluations folder beside the repositories. LAUNCH_LINE is the expression of its agent
-module's launch line reader; SERVER_FAILED are the two marks of its scorer for a tool failure that is the
+The harness lives in the evaluations folder beside the repositories. Its launch reader takes the last line that
+starts with [agenti]: LAUNCH_LINE reads a routed line's account and week, BARE_LINE the reason of a line that
+says the router gave no account. SERVER_FAILED are the two marks of its scorer for a tool failure that is the
 server's and not the agent's, searched with case ignored.
 """
 
@@ -13,7 +14,13 @@ import pytest
 from scripts import claude_quota_balancer as balancer
 
 LAUNCH_LINE = re.compile(r"\[agenti\] account=(\S+)[^\n]*?7d_left=(\S+)")
+BARE_LINE = re.compile(r"router unavailable \((.*?)\)(?:; launching|$)")
 SERVER_FAILED = (r"did not run: the code of the \S+ server changed", r"server restarts now")
+NO_LOGIN = "native Claude login is expired or missing; renew the native Claude login"
+
+
+def _last_launcher_line(printed: str) -> str:
+    return [line.strip() for line in printed.splitlines() if line.strip().startswith("[agenti] ")][-1]
 
 
 def _probe(five_hour: float, week: float) -> str:
@@ -54,6 +61,29 @@ def test_the_week_left_of_the_launch_line_is_the_week_and_not_the_five_hours() -
     fields = dict(field.split("=", 1) for field in _routed(False).split()[1:])
 
     assert (fields["5h_left"], fields["7d_left"]) == ("70%", "25%")
+
+
+@pytest.mark.feature("evaluation-reads-launch-line-and-restart-notice")
+def test_the_bare_fallback_line_gives_its_reason_where_an_evaluation_reads_it() -> None:
+    from scripts.routing import bare
+
+    printed = "$ agenti\n" + bare.fallback_line(NO_LOGIN) + "\n Opus 5.6 with high effort\n"
+
+    line = _last_launcher_line(printed)
+    reason = BARE_LINE.search(line)
+
+    assert "router unavailable" in line
+    assert reason is not None and reason.group(1) == NO_LOGIN
+
+
+@pytest.mark.feature("evaluation-reads-launch-line-and-restart-notice")
+def test_a_start_on_the_bare_login_never_reads_as_the_account_of_the_start_before() -> None:
+    from scripts.routing import bare
+
+    printed = _routed(False) + "\nthe session ends\n$ agenti\n" + bare.fallback_line(NO_LOGIN) + "\n"
+
+    assert LAUNCH_LINE.search(_last_launcher_line(printed)) is None
+    assert LAUNCH_LINE.findall(_last_launcher_line(_routed(False) + "\n")) == [("LOW", "25%")]
 
 
 @pytest.mark.xdist_group("mcp-sdk")
