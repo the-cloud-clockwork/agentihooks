@@ -1,6 +1,6 @@
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 from scripts.swarm import fresh_proof, naming, ready
@@ -26,6 +26,14 @@ class Memory:
         self.values.pop(key, None)
 
 
+def _unread(url: str) -> None:
+    return None
+
+
+def _invoke(function: Callable[..., list[str]], *args: Any) -> list[str]:
+    return function(*args)
+
+
 def _resumes() -> bool:
     now = [0.0]
     visited: list[str] = []
@@ -41,7 +49,7 @@ def _resumes() -> bool:
 
     with patch.object(ready, "_close_fresh", close):
         for seconds in (0.0, 1.0, 1.0, 1.0, 1.0):
-            run = ready.Pass(store, slug, object(), lambda url: None, lambda url: None, 0)
+            run = ready.Pass(store, slug, object(), _unread, _unread, 0)
             ready.merge_pass(run, rows, Deadline(now[0] + seconds, lambda: now[0]))
             if seconds == 0.0 and visited:
                 return False
@@ -56,18 +64,18 @@ def _receives_deadline() -> bool:
         received.append(deadline)
         return []
 
-    state = {
+    state: dict[str, Any] = {
         "store": object(),
         "slug": naming.build("engineer", "abc123", 1),
         "ledger": object(),
-        "view": lambda url: None,
+        "view": _unread,
         "rows": {},
         "config": SimpleNamespace(merge_groups=0),
         "deadline": deadline,
     }
-    cli = SimpleNamespace(now_ms=lambda: 0, skip_refused=lambda function, *args: function(*args))
-    with patch.object(ready, "merge_pass", merge), patch.object(report, "_reread", return_value=lambda url: None):
-        report._merge_pass(cli, state.__getitem__)
+    cli = SimpleNamespace(now_ms=lambda: 0, skip_refused=_invoke)
+    with patch.object(ready, "merge_pass", merge), patch.object(report, "_reread", return_value=_unread):
+        cast(Any, report)._merge_pass(cli, state.__getitem__)
     return received == [deadline]
 
 
