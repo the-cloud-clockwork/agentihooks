@@ -449,6 +449,7 @@ def test_fastmcp_build_passes_the_package_skill_standard() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.feature("package-fastmcp-doctrine")
+@pytest.mark.xdist_group("mcp-sdk")
 async def test_fastmcp_reference_contracts(tmp_path: Path) -> None:
     import runpy
 
