@@ -1,6 +1,7 @@
 import json
 import shlex
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,15 @@ TIMEOUT = 8
 
 
 def run(argv: list[str], environ: dict[str, str], incoming: str | None = None) -> str:
-    done = subprocess.run(argv, input=incoming, capture_output=True, text=True, timeout=30, env=environ)
+    done = subprocess.run(
+        argv,
+        input=incoming,
+        stdin=subprocess.DEVNULL if incoming is None else None,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=environ,
+    )
     if done.returncode:
         raise RuntimeError(f"{Path(argv[0]).name} did not complete successfully ({done.returncode})")
     return done.stdout
@@ -102,7 +111,7 @@ class Hosts:
 
     def observe(self, machine_id: str) -> list[dict[str, Any]]:
         if machine_id == "local":
-            return pane_probe.snapshot(self.environ)
+            return json.loads(run([sys.executable, "-m", "scripts.scheduler.pane_probe", "probe"], self.environ))
         return json.loads(self._remote(machine_id, "probe"))
 
     def act(self, machine_id: str, row: dict[str, Any], action: str) -> None:

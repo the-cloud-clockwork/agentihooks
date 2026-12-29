@@ -1,0 +1,153 @@
+import json
+import os
+import socket
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+from unittest.mock import Mock
+
+import pytest
+
+from scripts.codex_session import attach, supervisor
+from scripts.codex_session.binding import CONNECTED, TransportRecord
+from scripts.scheduler import pane_hosts, pane_probe
+from scripts.swarm import naming
+from scripts.swarm.health import pane_watch
+from scripts.swarm.store import APP_SERVER_TRANSPORT, AgentRecord
+
+
+def owned(monkeypatch: pytest.MonkeyPatch, terminal: str = "terminal") -> tuple[Mock, dict[str, Any], TransportRecord]:
+    agent = AgentRecord(
+        naming.build("engineer", "a1b2c3", 1),
+        "eng",
+        "task",
+        pane_id="pane",
+        execution_id="execution",
+        transport=APP_SERVER_TRANSPORT,
+    )
+    record = TransportRecord(
+        "execution",
+        1,
+        "seat",
+        agent.name,
+        "task",
+        "unix:///socket",
+        host_id=socket.gethostname(),
+        server_pid=os.getpid(),
+        server_start_identity=supervisor.start_time(os.getpid()) or 0,
+        state=CONNECTED,
+    )
+    store = Mock()
+    store.slugs.return_value = ["swarm"]
+    store.agents.return_value = [agent]
+    bindings = Mock()
+    bindings.get.return_value = record
+    bindings.viewers.return_value = {"pane": "terminal"}
+    monkeypatch.setattr(pane_probe, "BindingStore", lambda store: bindings)
+    monkeypatch.setattr(pane_probe.herdr_panes, "load", lambda environ: [])
+    state: dict[str, Any] = {
+        "panes": [{"pane_id": "pane", "terminal_id": terminal}],
+        "process_info": {"shell_pid": 1, "foreground_processes": [{"name": "bash", "pid": 1}]},
+    }
+
+    def cli(argv: list[str], environ: dict[str, str]) -> dict[str, Any]:
+        return {"panes": state["panes"]} if argv[:2] == ["pane", "list"] else {"process_info": state["process_info"]}
+
+    monkeypatch.setattr(pane_probe.herdr_host, "_cli", cli)
+    return store, state, record
+
+
+def test_process_probe_matches_terminal_and_actual_server_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    store, state, record = owned(monkeypatch)
+    rows = pane_probe.observe({}, store)
+    assert len(rows) == 1 and rows[0]["agent_alive"] is True and rows[0]["viewer_alive"] is False
+    state["process_info"]["foreground_processes"] = [{"name": "codex", "pid": 1}]
+    assert pane_probe.observe({}, store)[0]["viewer_alive"] is True
+    state["panes"][0]["terminal_id"] = "operator-terminal"
+    assert pane_probe.observe({}, store) == []
+
+
+def test_foreign_server_process_and_missing_pane_are_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    store, state, record = owned(monkeypatch)
+    binding = Mock()
+    binding.get.return_value = replace(record, host_id="another-machine")
+    monkeypatch.setattr(pane_probe, "BindingStore", lambda store: binding)
+    assert pane_probe.observe({}, store) == []
+    binding.get.return_value = record
+    binding.viewers.return_value = {"pane": "terminal"}
+    state["panes"] = []
+    assert pane_probe.observe({}, store) == []
+
+
+def test_action_rechecks_identity_without_touching_a_reused_pane(monkeypatch: pytest.MonkeyPatch) -> None:
+    store, state, record = owned(monkeypatch)
+    expected = pane_probe.observe({}, store)[0]
+    state["panes"][0]["terminal_id"] = "operator-terminal"
+    monkeypatch.setattr(pane_probe, "connect", lambda: store)
+    with pytest.raises(RuntimeError, match="ownership changed"):
+        pane_probe.act(expected, "reopen", {})
+
+
+def test_session_readiness_uses_persisted_thread_path_and_closes_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.codex_session import protocol
+
+    record = TransportRecord("execution", 1, "seat", "agent", "task", "unix:///socket", thread_id="thread")
+    connection = Mock()
+    session = tmp_path / "rollout.jsonl"
+    connection.request.return_value = {"thread": {"path": str(session)}}
+    monkeypatch.setattr(protocol, "connect", lambda path, timeout: (connection, {}))
+    assert attach.session_ready(record) is False
+    session.write_text("{}\n")
+    assert attach.session_ready(record) is True
+    assert connection.close.call_count == 2
+
+
+def test_current_pod_targets_require_all_live_members_and_use_distinct_node_ports() -> None:
+    now = 1000000
+    hive = {"name": "hive-jr63", "members": {"worker-0": {"heartbeat_at": now}, "worker-1": {"heartbeat_at": now}}}
+    pods = [
+        {
+            "metadata": {"name": f"worker-{ordinal}", "namespace": "workers"},
+            "spec": {"containers": [{"ports": [{"name": "ssh", "containerPort": 2222}]}]},
+            "status": {"phase": "Running", "podIP": f"10.1.1.{ordinal + 2}", "hostIP": "10.0.0.2"},
+        }
+        for ordinal in range(2)
+    ]
+    services = [
+        {
+            "metadata": {"namespace": "workers"},
+            "spec": {
+                "selector": {"statefulset.kubernetes.io/pod-name": f"worker-{ordinal}"},
+                "ports": [{"name": "ssh", "nodePort": 2230 + ordinal}],
+            },
+        }
+        for ordinal in range(2)
+    ]
+    assert pane_hosts.pod_targets(hive, pods, services, "worker", now) == {
+        "hive-jr63-0": "ssh://worker@10.0.0.2:2230",
+        "hive-jr63-1": "ssh://worker@10.0.0.2:2231",
+    }
+    assert pane_hosts.pod_targets(hive, pods[:1], services, "worker", now) == {}
+
+
+def test_grouped_health_observations_are_read_by_swarm_and_expire() -> None:
+    redis = Mock()
+    redis.get.return_value = json.dumps(
+        {
+            "at": 1000,
+            "findings": [
+                {
+                    "kind": "dead-pane-viewer",
+                    "summary": "one viewer",
+                    "evidence": ["machine/agent"],
+                    "threshold": "one incident",
+                    "rows": [{"slug": "swarm", "agent": "agent"}],
+                }
+            ],
+        }
+    )
+    assert pane_watch.findings(redis, "swarm", 1001000)[0].measure == 1
+    assert pane_watch.findings(redis, "other", 1001000) == []
+    assert pane_watch.findings(redis, "swarm", 1301000) == []

@@ -6,12 +6,14 @@ import subprocess
 import sys
 from typing import Any
 
+from hooks.proc import processes as process_table
 from hooks.secrets import redact
 from scripts import herdr_host, herdr_panes
 from scripts.codex_session import attach, supervisor
 from scripts.codex_session.binding import BindingStore
 from scripts.swarm import live_binding, naming
 from scripts.swarm.store import RedisStore, connect
+from scripts.swarm_v2.supervision_processes import descendants
 
 
 def observe(environ: dict[str, str], store: RedisStore | None = None) -> list[dict[str, Any]]:
@@ -19,6 +21,7 @@ def observe(environ: dict[str, str], store: RedisStore | None = None) -> list[di
     panes = {row["pane_id"]: row for row in herdr_host._cli(["pane", "list"], environ).get("panes", [])}
     bindings = BindingStore(store)
     launched = herdr_panes.load(environ)
+    table = process_table()
     rows = []
     for slug in store.slugs():
         for agent in store.agents(slug):
@@ -45,6 +48,8 @@ def observe(environ: dict[str, str], store: RedisStore | None = None) -> list[di
             else:
                 record, alive = None, None
             for pane_id, terminal in owned.items():
+                if pane_id != agent.pane_id:
+                    continue
                 current = panes.get(pane_id)
                 if not terminal or current is None or current.get("terminal_id") != terminal:
                     continue
@@ -64,7 +69,15 @@ def observe(environ: dict[str, str], store: RedisStore | None = None) -> list[di
                         str(process.get("name", "")).rsplit("/", 1)[-1] in shells for process in processes
                     ):
                         continue
-                    alive = viewer
+                    shell = table.get(info.get("shell_pid"))
+                    if shell is None:
+                        continue
+                    background = any(
+                        process.state != "Z" and process.comm in {"claude", "codex", "copilot"}
+                        for process in descendants(shell.pid, table).values()
+                    )
+                    alive = viewer or background
+                    viewer = alive
                 rows.append(
                     {
                         "slug": slug,
