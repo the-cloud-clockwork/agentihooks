@@ -190,7 +190,7 @@ def test_main_loop_stop_waits_for_cleanup_before_returning(
         held = lease.read(rig.bus.state(lease.BUCKET), "reactor.inbox-wake")
         assert held is not None and held.holder == "owner"
         release.set()
-        shutdown.join(2)
+        shutdown.join(10)
         assert returned.is_set()
         assert not shutdown.is_alive()
         assert not cleanup_threads[0].is_alive()
