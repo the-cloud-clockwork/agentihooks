@@ -24,9 +24,7 @@ rules:
           - pattern-inside: |
               def resolved_master_login(...):
                 ...
-          - pattern-either:
-              - pattern: $LEFT and $ORDER.lane == MASTER
-              - pattern: $ORDER.lane == MASTER and $RIGHT
+          - pattern: ... and $ORDER.lane == MASTER and ...
     paths:
       include:
         - /scripts/hive/launch.py
