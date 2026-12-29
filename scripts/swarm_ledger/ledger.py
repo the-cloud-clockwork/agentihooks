@@ -270,9 +270,10 @@ def client(slug: str, timeout: float = REQUEST_TIMEOUT) -> Any:
 
 
 def request(slug: str, ops: list[dict[str, Any]] | None = None, timeout: float | None = None) -> dict[str, Any]:
-    """One ledger read or write; unless a timeout is given, a write waits out the writer lock budget."""
+    """One ledger read or write; unless a timeout is given, a write waits out the writer lock budget and a read,
+    which is the whole export, the export limit."""
     if timeout is None:
-        timeout = REQUEST_TIMEOUT if ops is None else WRITE_TIMEOUT
+        timeout = EXPORT_TIMEOUT if ops is None else WRITE_TIMEOUT
     found = client(slug, timeout)
     return found.snapshot(slug) if ops is None else found.mutate(slug, ops)
 
