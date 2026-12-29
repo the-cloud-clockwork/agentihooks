@@ -8,7 +8,6 @@ from scripts.swarm import fresh_proof
 
 NAME = "focused-tests-refuse-docker-before-install"
 ACTION = ".github/jobs/proofs/focused-tests/action.yml"
-pytestmark = pytest.mark.feature("focused-docker-session-check")
 
 
 @pytest.fixture
@@ -33,12 +32,14 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+@pytest.mark.feature("focused-docker-session-check")
 def test_registered_check_proves_the_carried_refusal(checkout: Path) -> None:
     assert NAME in fresh_proof.CHECKS
     assert fresh_proof.CHECKS[NAME]()
 
 
 @pytest.mark.parametrize("broken", ["missing", "late", "condition", "command"])
+@pytest.mark.feature("focused-docker-session-check")
 def test_check_refuses_an_unguarded_install(checkout: Path, broken: str) -> None:
     path = checkout / ACTION
     action = yaml.safe_load(path.read_text())
@@ -68,6 +69,7 @@ def test_check_refuses_an_unguarded_install(checkout: Path, broken: str) -> None
         ("if not docker:", "if True:"),
     ],
 )
+@pytest.mark.feature("focused-docker-session-check")
 def test_check_executes_the_helper_and_checks_its_guidance(checkout: Path, old: str, new: str) -> None:
     helper = checkout / "scripts/ci_proof_legs.py"
     code = helper.read_text()
