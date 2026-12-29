@@ -129,3 +129,41 @@ def test_other_steps_keep_their_record_shape_without_exit_attribution(
     row = next(row for row in rows if row.get("phase") == "finished")
     assert row["store_calls"] == 1
     assert "store_parts" not in row
+
+
+@pytest.mark.feature("exits-sweep-store-attribution")
+@pytest.mark.parametrize("beside", [False, True])
+def test_sweep_phases_account_for_its_requests_separately_from_concurrent_work(
+    capsys: pytest.CaptureFixture[str], beside: bool
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from contextvars import copy_context
+
+    _, store, inbox = fleet_of("m1", "m2")
+    for at, world in enumerate(("m1", "m2"), 1):
+        name = seated(store, f"eng-{at}@sw", world)
+        home = inbox.home_store(name)
+        home.send("sender", name, "own work")
+        held = home.send("sender", f"eng-{at}@sw", "seat work")
+        home.deliver(held.id, name)
+        leave(store, name)
+
+    def background_request() -> None:
+        with store_calls.request():
+            pass
+
+    with timing.tick("sw"), timing.step("scripts.inbox.exits.sweep"):
+        if beside:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pool.submit(copy_context().run, background_request).result()
+        assert exits.sweep(inbox, "sw", store, dict) == []
+    rows = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
+    row = next(row for row in rows if row.get("phase") == "finished")
+    phases = {key: value for key, value in row["store_parts"].items() if key.startswith("exits:sweep.phase.")}
+    assert sum(value["calls"] for value in phases.values()) == row["store_in_row"]
+    assert row["store_calls"] == row["store_in_row"] + int(beside)
+    assert 0 < row["store_in_row_s"] <= row["store_s"]
+    for phase in ("discover", "listing", "live_agents", "quiet", "settle", "seat_sweep"):
+        assert any(key.startswith(f"exits:sweep.phase.{phase}:") for key in phases)
+    for world in ("m1", "m2"):
+        assert row["store_parts"][f"exits:sweep.seats.open_mail:{world}:sw"]["calls"] > 0
