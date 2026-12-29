@@ -91,9 +91,8 @@ class InboxWake:
 
     def flush(self, guard: Callable[[], bool] = lambda: True) -> None:
         self.store = self.store or connect()
+        self._clear_alerts(guard)
         for inbox in InboxStore(self.store.redis).worlds():
-            if not self._clear_alerts(inbox, guard):
-                return
             key = inbox.key("wake-outbox")
             now = self.clock()
             members = sorted(inbox.redis.smembers(key), key=lambda item_id: self._key(str(now), item_id))
@@ -131,13 +130,14 @@ class InboxWake:
                 return
         self._end_old(guard)
 
-    def _clear_alerts(self, inbox: InboxStore, guard: Callable[[], bool]) -> bool:
-        for slug in RedisStore(self.store.redis).slugs():
-            if not guard():
-                return False
-            for action in wake.clear_alerts(inbox, slug, self.ledger):
-                print(f"hub: inbox wake swarm={slug}: {action}", file=sys.stderr)
-        return True
+    def _clear_alerts(self, guard: Callable[[], bool]) -> None:
+        slugs = RedisStore(self.store.redis).slugs()
+        for inbox in InboxStore(self.store.redis).worlds():
+            for slug in slugs:
+                if not guard():
+                    return
+                for action in wake.clear_alerts(inbox, slug, self.ledger):
+                    print(f"hub: inbox wake swarm={slug}: {action}", file=sys.stderr)
 
     def _end_names(self, inbox: InboxStore, now: int, guard: Callable[[], bool]) -> bool:
         """Remove the send names of the items noted as closed; False once guard refuses. A name stays while its item is
