@@ -59,6 +59,7 @@ class NatsScopedBus:
                             subjects=[f"{subject(swarm, family)}.>"],
                             duplicate_window=_seconds(root._config.dedupe_window_ms),
                         ),
+                        keep_age=resource == "EVENTS",
                     )
                 )
             root._loop.run(

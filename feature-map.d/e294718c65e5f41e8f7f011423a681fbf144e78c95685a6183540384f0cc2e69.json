@@ -7,6 +7,7 @@
   "tests": [
     "tests/events/test_nats_event_age.py::test_an_existing_events_stream_keeps_its_age_messages_dedupe_and_reader_position",
     "tests/events/test_nats_event_age.py::test_age_does_not_hide_another_events_stream_setting",
-    "tests/events/test_nats_event_age.py::test_dead_and_stop_streams_still_refuse_a_different_age"
+    "tests/events/test_nats_event_age.py::test_dead_and_stop_streams_still_refuse_a_different_age",
+    "tests/events/test_nats_event_age.py::test_the_fresh_check_is_registered_and_rejects_lost_age_preservation"
   ]
 }
