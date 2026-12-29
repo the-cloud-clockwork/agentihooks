@@ -94,6 +94,29 @@ printf 'kind-hive-drain-member' | kubectl create secret generic kind-hive-drain-
 kubectl create configmap kind-hive-drain-agent --from-file="$chart/ci/hive-drain-agent.sh"
 kubectl run "$bus" --image=mirror.gcr.io/library/nats:2.15.4-alpine --port=4222 --expose -- -js
 kubectl wait --for=condition=Ready "pod/$bus" --timeout 2m
+if ! timeout 65s kubectl exec -i "$ledger_pod" -- python - "$bus" <<'NATS'
+import socket
+import sys
+import time
+
+deadline = time.monotonic() + 60
+while time.monotonic() < deadline:
+    try:
+        with socket.create_connection((sys.argv[1], 4222), timeout=min(1, deadline - time.monotonic())) as connection:
+            if connection.recv(5, socket.MSG_WAITALL) == b"INFO ":
+                break
+    except OSError:
+        pass
+    remaining = deadline - time.monotonic()
+    if remaining > 0:
+        time.sleep(min(0.25, remaining))
+else:
+    sys.exit(1)
+NATS
+then
+  printf 'the message server of the drain proof never answered through its service within 60 seconds\n' >&2
+  exit 1
+fi
 in_store "from scripts.swarm.store import SwarmConfig, connect; connect().create(SwarmConfig('$slug', '/data', 0, 0, state='stopped'))"
 rollout_objects rbac | kubectl apply -f -
 apply_hive first

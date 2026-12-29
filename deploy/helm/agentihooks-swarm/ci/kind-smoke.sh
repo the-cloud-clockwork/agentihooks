@@ -468,7 +468,7 @@ prep=$!
 
 kubectl rollout status deployment swarm-ledger-postgres --timeout 2m
 kubectl exec "$ledger_pod" -- env AGENTIHOOKS_DEPLOYMENT=local python -c "import os; from scripts.swarm.store import SwarmConfig, connect; from scripts.swarm_ledger.new_ledger import create; from scripts.swarm_ledger.repository import postgres; postgres.PostgresLedgerRepository(postgres.url(os.environ)).migrate(); create('$slug', {'title': 'Kind proof', 'phases': [{'title': 'Prove the Helm chart'}]}, 'swarm'); connect().create(SwarmConfig('$slug', '/data', 0, 0, state='paused', load_high=10.0, memory_per_agent_mb=1)); print('ledger and swarm $slug registered, no lease bound')"
-bash "$chart/ci/hive-drain-proof.sh" "$image" "$release" &
+bash "$chart/ci/hive-drain-proof.sh" "$image" "$release" 2>&1 | tee "$ca_dir/drain-proof.log" &
 drain_proof=$!
 kubectl rollout restart deployment "$release-controller"
 kubectl rollout status deployment "$release-controller" --timeout 2m
@@ -633,7 +633,7 @@ if ! wait "$prep"; then
   exit 1
 fi
 if ! wait "$drain_proof"; then
-  printf 'a rolled hive did not wait for its agent to hand off under the roll lease\n' >&2
+  tail -n 50 "$ca_dir/drain-proof.log" >&2
   exit 1
 fi
 helm upgrade "$release" "$chart" -f "$chart/ci/kind-values.yaml" "${database[@]}" "${workers[@]}" "${policy_map[@]}" "${api[@]}" \
