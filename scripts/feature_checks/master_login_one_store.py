@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from scripts import master_claude_login as login
 from scripts import openbao_kv
 
-SECOND_RENEWER = "holds the renewal key though the record names another renewer"
+KEY_HELD = "holds the renewal key, which lies in the record and in the keeper's own folder alone"
 EMPTIED = "holds a login file without an access key while the record holds a login"
 ENDED = "holds a login whose access ended while the record holds a newer one"
 LOST = "holds a login whose access ended under a live session"
@@ -22,8 +22,8 @@ def fault(record: Mapping[str, str], local: Mapping[str, object], now: float, us
     it; empty when it holds."""
     kept = login.stored_grant(record)
     ended = bool(local.get("accessToken")) and login.order(local)[1] <= now * 1000
-    if kept and local.get(login.RENEWAL) and (record.get("renewer") or login.machine()) != login.machine():
-        return SECOND_RENEWER
+    if kept and local.get(login.RENEWAL):
+        return KEY_HELD
     if kept and not local.get("accessToken"):
         return EMPTIED
     if kept and ended and login.after(kept, local):

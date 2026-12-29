@@ -40,14 +40,14 @@ def refusal(number: int) -> str:
         return HELD.format(number=number, names=", ".join(sorted(held)))
     if number == login.current(login.logins(), login.kept()):
         return CURRENT.format(number=number)
-    return "" if login.slot_grant(number).get(login.RENEWAL) else EMPTY.format(number=number)
+    return "" if login.slot_grant(number).get("accessToken") else EMPTY.format(number=number)
 
 
 def drill(number: int, wait_s: float, restart: Callable[[], object]) -> str:
     """Restart the service in the next renewal of slot ``number``; empty when the login came out of it renewed."""
     if why := refusal(number):
         return why
-    lock, before = login.home(number) / login.REFRESH_LOCK, login.order(login.slot_grant(number))[1]
+    lock, before = login.keeper_folder(number) / login.REFRESH_LOCK, login.order(login.slot_grant(number))[1]
     ends = time.monotonic() + wait_s
     while not lock.exists():
         if time.monotonic() >= ends:
@@ -66,7 +66,7 @@ def drill(number: int, wait_s: float, restart: Callable[[], object]) -> str:
 
 def _renewed(number: int, before: int) -> bool:
     grant = login.slot_grant(number)
-    return bool(grant.get(login.RENEWAL)) and login.order(grant)[1] > before
+    return bool(grant.get("accessToken")) and login.order(grant)[1] > before
 
 
 def main(argv: list[str] | None = None) -> int:
