@@ -50,8 +50,9 @@ def test_parser_declares_every_subcommand_with_its_exact_help_and_options() -> N
     assert override.help == "N=JSON argument list engineer N runs instead of the common command"
     authentication = up._option_string_actions["--auth"]
     assert (authentication.default, authentication.help) == (
-        "routed",
-        "routed, default or named:reference; one choice or one per engineer",
+        "",
+        "routed, default, api or named:reference; one choice or one per engineer; default is routed, or api "
+        "by itself for a master that runs on an inherited API token with no account registered",
     )
     directory = up._option_string_actions["--dir"]
     assert (directory.default, directory.help) == ("", "Directory the engineers work in; default the current one")

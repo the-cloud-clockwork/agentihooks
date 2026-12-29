@@ -1169,7 +1169,7 @@ agentihooks quota --json
 Start and run a [quick swarm](../pillars/swarm.md#quick-swarm) in the current herdr tab.
 
 ```bash
-agentihooks quick up [--agents 4] [--harness claude|codex|program|list] [--auth routed|default|named:reference|list] [--command JSON] [--engineer-command N=JSON] [--names a,b,c] [--master-name NAME] [--dir PATH]
+agentihooks quick up [--agents 4] [--harness claude|codex|program|list] [--auth routed|default|api|named:reference|list] [--command JSON] [--engineer-command N=JSON] [--names a,b,c] [--master-name NAME] [--dir PATH]
 agentihooks quick status                  # one JSON line per seat, with its current session and the commands that bring it back
 agentihooks quick send <seat> "<text>"    # post to another seat through the room
 agentihooks quick room                    # the room lines sent to this seat since it last read
@@ -1186,10 +1186,14 @@ agentihooks quick stop [--now]            # remove the room, each seat's place i
 ```
 
 Authentication applies to native engineers; the calling session remains master
-with its current login. Omitted `--auth` keeps automatic routed selection.
-`--auth default` uses each harness's ordinary local login, and
-`--auth named:reference` selects an existing account suffix or token environment
-variable name. Default and named modes bypass automatic quota tiers and account
+with its current login. Omitted `--auth` keeps automatic routed selection,
+unless the master itself runs unrouted on an inherited API token with no
+account registered to route to, in which case it picks `api` by itself.
+`--auth default` uses each harness's ordinary local login, `--auth api` starts
+the plain harness on the caller's inherited `ANTHROPIC_*` environment with no
+account routing and no native login probe, and `--auth named:reference`
+selects an existing account suffix or token environment variable name.
+Default, api and named modes bypass automatic quota tiers and account
 switching. A missing or incompatible reference is refused before panes are
 created. Pass names, never credential values.
 

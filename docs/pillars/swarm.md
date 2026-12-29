@@ -188,14 +188,19 @@ identity and lifecycle capabilities. See [the CLI examples](../reference/cli-com
 ### Native quick authentication
 
 `quick up --auth default` starts native engineers on each CLI's ordinary local
-login outside automatic quota tiers. `--auth named:reference` chooses an existing
-account suffix or token environment variable name for that harness. Pass a
-reference, never a credential value. A missing or incompatible named reference
-is refused before panes are created.
+login outside automatic quota tiers. `--auth api` starts the plain harness on
+the caller's inherited `ANTHROPIC_*` environment, with no account routing and
+no native login probe; a master that itself runs unrouted on an inherited API
+token, with no account registered to route to, picks it with no `--auth` typed
+at all. `--auth named:reference` chooses an existing account suffix or token
+environment variable name for that harness. Pass a reference, never a
+credential value. A missing or incompatible named reference is refused before
+panes are created.
 
 One choice applies to every engineer. A comma separated list gives one choice
 per engineer in pane order, including mixed Claude and Codex seats. Omitted
-`--auth` keeps routed behavior. The master keeps its current authentication;
+`--auth` keeps routed behavior, unless the master's own authentication is api
+with no account registered. The master keeps its current authentication;
 engineer selection changes no global login.
 
 The registry and `quick status` retain the safe `auth` mode and `account`
