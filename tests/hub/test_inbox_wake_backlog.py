@@ -16,9 +16,8 @@ from tests.hub.test_inbox_wake import rig as rig
 pytestmark = [pytest.mark.unit, pytest.mark.feature("inbox-wake-cleanup-reader")]
 
 
-def test_full_wake_reader_keeps_up_beside_slow_cleanup(
-    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.mark.feature("inbox-wake-cleanup-reader")
+def test_full_wake_reader_keeps_up_beside_slow_cleanup(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("scripts.hub.runner.QUIET_S", 0.001)
     monkeypatch.setattr("scripts.swarm.naming.NameRegistry.slug_of", lambda self, address: "sw")
     entered, release, finished, drained = (threading.Event() for _ in range(4))
@@ -80,6 +79,7 @@ def test_full_wake_reader_keeps_up_beside_slow_cleanup(
         standby.stop()
 
 
+@pytest.mark.feature("inbox-wake-cleanup-reader")
 def test_stopping_owner_keeps_its_lease_until_cleanup_ends(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -102,18 +102,20 @@ def test_stopping_owner_keeps_its_lease_until_cleanup_ends(
         hosted.run_once(timeout_ms=0)
         assert entered.wait(10)
         hosted.stop()
-        assert lease.read(leases, "reactor.inbox-wake").holder == "owner"
+        held = lease.read(leases, "reactor.inbox-wake")
+        assert held is not None and held.holder == "owner"
         assert standby.run_once(timeout_ms=0) == {"inbox-wake": ["standby"]}
         release.set()
         assert finished.wait(10)
         for _ in range(1000):
             if standby.run_once(timeout_ms=0) != {"inbox-wake": ["standby"]}:
                 break
-            finished.wait(0.001)
+            threading.Event().wait(0.001)
         else:
             pytest.fail("completed cleanup retained its stopped owner's lease")
         assert guards[0] is False
-        assert lease.read(leases, "reactor.inbox-wake").holder == "standby"
+        held = lease.read(leases, "reactor.inbox-wake")
+        assert held is not None and held.holder == "standby"
     finally:
         release.set()
         hosted.stop()
