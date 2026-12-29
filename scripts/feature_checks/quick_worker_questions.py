@@ -54,7 +54,7 @@ def probe(folder: Path) -> bool:
             ),
         ),
     )
-    answers = []
+    answers = list[tuple[bool, bool]]()
     for seat in ("eng-1", "master", ""):
         env = {
             "HOME": str(folder),
