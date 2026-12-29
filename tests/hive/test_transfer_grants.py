@@ -8,7 +8,7 @@ from scripts.events.config import BusConfig
 from scripts.events.memory import subject_matches
 from scripts.handoff import transfers
 from scripts.hive import nats_grant
-from scripts.inbox.record_client import StoreClient
+from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
 from scripts.inbox.record_store import Answering
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -38,6 +38,7 @@ def test_a_hive_login_writes_every_transfer_index_and_its_successor_reads_the_do
     try:
         records = Answering(owner, record_names.BUCKET, record_names.LOGIN_BUCKET)
         records.provision()
+        records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
         admin = RedisStore(StoreClient(lambda: records))
         admin.create(SwarmConfig(SLUG, "/repo", 1, 0))
         old = AgentRecord("engineer@old", "eng", "t1", seat="eng-1@cycle", state="finished")
