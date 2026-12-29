@@ -422,6 +422,32 @@ def test_status_rows_carry_every_seat_field(
     assert all(expected <= set(row) for row in rows)
 
 
+@pytest.mark.feature("quick-swarm")
+@pytest.mark.parametrize(
+    ("bare", "tracked", "taken"), [(False, "idle", True), (True, "idle", True), (True, "unknown", False)]
+)
+def test_status_names_the_adopt_command_of_a_pending_seat_whose_pane_holds_an_agent(
+    quick_env: dict[str, str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    bare: bool,
+    tracked: str,
+    taken: bool,
+) -> None:
+    environ = {**quick_env, "HOME": str(tmp_path / "my home")}
+    assert cli.main(["up", "--agents", "3", "--dir", str(tmp_path)], environ) == 0
+    folder = tmp_path / "my home" / "scratchpad" / "repo" / "quick-d039e169"
+    assert registry.set_state(folder, "eng-1", registry.PENDING) is not None
+    monkeypatch.setattr(IdleHerdr, "bare", lambda self, pane_id: bare)
+    monkeypatch.setattr(IdleHerdr, "status", lambda self, pane_id: tracked)
+    capsys.readouterr()
+    assert cli.main(["status"], environ) == 0
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    adopt = f"agentihooks quick relaunch eng-1 --folder '{folder}' --adopt"
+    assert {row["seat"]: row["occupied"] for row in rows if "occupied" in row} == ({"eng-1": adopt} if taken else {})
+
+
 @pytest.mark.feature("quick-local-command")
 @pytest.mark.parametrize(
     "options",
