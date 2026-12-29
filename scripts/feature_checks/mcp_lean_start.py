@@ -83,5 +83,5 @@ def lean() -> bool:
     """Whether the first list holds every tool of every category while no proxy client is loaded."""
     with TemporaryDirectory() as folder:
         said = first_list(Path(folder))
-    every = sorted(name for names in said["offered"].values() for name in names)
+    every = sorted({name for names in said["offered"].values() for name in names})
     return bool(every) and sorted(said["listed"]) == every and said["client"] == []

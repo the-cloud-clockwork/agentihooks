@@ -342,7 +342,7 @@ class HomeSkills(SkillManifestProvider):
     """Every skill of the calling session's home, each file checked against the digest it was listed with."""
 
     def __init__(self) -> None:
-        from hooks.mcp.providers.skills import SkillTags
+        from scripts.mcp_serving.skills import SkillTags
 
         super().__init__()
         self.add_transform(SkillTags())

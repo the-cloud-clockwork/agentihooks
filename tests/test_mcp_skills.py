@@ -4,19 +4,19 @@ import hashlib
 import json
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
-import mcp.types as mt
 import pytest
-from fastmcp import Client, FastMCP
-from fastmcp.utilities.skills import sync_skills
+
+if TYPE_CHECKING:
+    import mcp.types as mt
 
 from hooks.mcp import _session, build_server
 from hooks.mcp._library import LIBRARY
 from scripts.profiles import doctrine
 from tests.mcp_homes import caller, skill, write_home
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.xdist_group("mcp-sdk")]
 
 
 @pytest.fixture(autouse=True)
@@ -60,7 +60,7 @@ async def test_dev_cycle_resource_equals_the_bundle_file(home: Path, bundle: Pat
         resource = await client.read_resource("skill://dev-cycle/SKILL.md")
         listed = {str(row.uri): row for row in await client.list_resources()}
     assert (
-        cast(mt.TextResourceContents, resource[0]).text.encode()
+        cast("mt.TextResourceContents", resource[0]).text.encode()
         == (bundle / ".claude/skills/dev-cycle/SKILL.md").read_bytes()
     )
     assert "skill" in tags(listed["skill://dev-cycle/SKILL.md"])
@@ -70,7 +70,7 @@ async def test_dev_cycle_resource_equals_the_bundle_file(home: Path, bundle: Pat
 async def test_manifest_hashes_equal_sha256(home: Path, bundle: Path) -> None:
     async with caller(build_server(["doctrine", "disclosure"]), home) as client:
         manifest = json.loads(
-            cast(mt.TextResourceContents, (await client.read_resource("skill://dev-cycle/_manifest"))[0]).text
+            cast("mt.TextResourceContents", (await client.read_resource("skill://dev-cycle/_manifest"))[0]).text
         )
         listed = {str(row.uri): row for row in await client.list_resources()}
     folder = bundle / ".claude/skills/dev-cycle"
@@ -82,6 +82,8 @@ async def test_manifest_hashes_equal_sha256(home: Path, bundle: Path) -> None:
 
 @pytest.mark.feature("mcp-skills-contract")
 async def test_sync_skills_materializes_dev_cycle(home: Path, bundle: Path, tmp_path: Path) -> None:
+    from fastmcp.utilities.skills import sync_skills
+
     target = tmp_path / "downloaded"
     async with caller(build_server(["doctrine", "disclosure"]), home) as client:
         downloaded = await sync_skills(client, target)
@@ -96,6 +98,8 @@ async def test_sync_skills_materializes_dev_cycle(home: Path, bundle: Path, tmp_
 async def test_front_door_uses_merged_names_and_roles_without_reloading(
     bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from fastmcp import Client, FastMCP
+
     from hooks.mcp.providers import skills
 
     package = tmp_path / "package"
@@ -117,7 +121,7 @@ async def test_front_door_uses_merged_names_and_roles_without_reloading(
         body = await client.read_resource("skill://_front_door")
     assert resource.mime_type == "application/json"
     assert "skill" in tags(resource)
-    assert json.loads(cast(mt.TextResourceContents, body[0]).text) == {
+    assert json.loads(cast("mt.TextResourceContents", body[0]).text) == {
         "skills": [
             {"name": "dev-cycle", "roles": ["engineer", "qa", "planner"]},
             {"name": "handoff", "roles": []},
@@ -145,7 +149,7 @@ async def test_front_door_resource_uses_only_the_callers_layers(
             listed = {str(row.uri): row for row in await client.list_resources()}
             assert "skill" in tags(listed["skill://_front_door"])
             result = await client.read_resource("skill://_front_door")
-            assert json.loads(cast(mt.TextResourceContents, result[0]).text) == {
+            assert json.loads(cast("mt.TextResourceContents", result[0]).text) == {
                 "skills": [{"name": name, "roles": ["engineer"]}]
             }
     async with caller(server, None) as client:
@@ -158,6 +162,8 @@ async def test_front_door_resource_uses_only_the_callers_layers(
 async def test_layer_provider_uses_bundle_then_package_and_does_not_reload(
     bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from fastmcp import Client, FastMCP
+
     from hooks.mcp.providers import skills
 
     package = tmp_path / "package"
@@ -177,7 +183,7 @@ async def test_layer_provider_uses_bundle_then_package_and_does_not_reload(
     async with Client(server) as client:
         body = await client.read_resource("skill://dev-cycle/SKILL.md")
         listed = {str(row.uri): row for row in await client.list_resources()}
-    assert cast(mt.TextResourceContents, body[0]).text == (bundle / ".claude/skills/dev-cycle/SKILL.md").read_text()
+    assert cast("mt.TextResourceContents", body[0]).text == (bundle / ".claude/skills/dev-cycle/SKILL.md").read_text()
     assert "skill://package-only/SKILL.md" in listed
     assert "skill://late/SKILL.md" not in listed
     assert all("skill" in tags(row) for row in listed.values())

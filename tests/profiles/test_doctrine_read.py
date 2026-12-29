@@ -65,7 +65,15 @@ def test_the_server_serves_the_doctrine_tools_from_their_category() -> None:
     tools = {tool.name: tool for tool in asyncio.run(build_server(["doctrine"]).list_tools())}
 
     assert CATEGORY_MODULES["doctrine"] == "hooks.mcp.doctrine"
-    assert set(tools) == {"doctrine_index", "doctrine_read", "doctrine_reload"}
+    assert set(tools) == {
+        "doctrine_index",
+        "doctrine_read",
+        "doctrine_reload",
+        "list_resources",
+        "read_resource",
+        "list_prompts",
+        "get_prompt",
+    }
     assert set(tools["doctrine_read"].parameters["properties"]) == {"id", "home", "format", "depth"}
 
 
