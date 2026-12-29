@@ -11,7 +11,7 @@ on:
         type: choice
         required: true
         default: tests
-        options: [tests, tests-docker, coverage-loss, mutation, queue-evidence, semgrep, type-gate, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes, lab-plants, planner-sandbox, mutation-gate, lab-memory-replay, disclosure-baseline]
+        options: [tests, tests-docker, coverage-loss, mutation, queue-evidence, semgrep, type-gate, landing, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes, lab-plants, planner-sandbox, mutation-gate, lab-memory-replay, disclosure-baseline]
       archive:
         description: Existing packed manifest artifact id for the manual lab memory replay
         type: string
