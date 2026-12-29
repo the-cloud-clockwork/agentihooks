@@ -173,10 +173,40 @@ def test_compare_and_swap_retries_without_losing_another_delivery(monkeypatch: p
 
 
 @pytest.mark.feature("github-webhook-delivery-audit")
-def test_a_store_outage_returns_a_retryable_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_store_outage_leaves_the_answer_as_it_was(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     bus = cast(Bus, memory.open_bus(BusConfig()))
-    monkeypatch.setattr(bus, "state", unavailable)
-    assert ("status", 503) in deliver(bus, "retry-me")
+    with monkeypatch.context() as patched:
+        patched.setattr(bus, "state", unavailable)
+        assert ("status", 200) in deliver(bus, "not-kept")
+    assert "could not retain delivery answer" in capsys.readouterr().err
+    assert DeliveryLog(bus, clock=lambda: 100.0).find("not-kept") is None
+    bus.close()
+
+
+@pytest.mark.feature("github-webhook-delivery-audit")
+def test_a_flood_of_check_runs_pushes_no_other_answer_out_and_each_write_stays_small(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bus = cast(Bus, memory.open_bus(BusConfig()))
+    store = bus.state("hub-github")
+    written: list[int] = []
+    for name in ("create", "update"):
+        write = getattr(store, name)
+
+        def measured(key: str, value: bytes, *revision: int, write: Callable[..., int] = write) -> int:
+            written.append(len(value))
+            return write(key, value, *revision)
+
+        monkeypatch.setattr(store, name, measured)
+    audit = DeliveryLog(bus, clock=lambda: 100.0)
+    audit.record(headers("push"), BODY, 200)
+    for number in range(1100):
+        audit.record({**headers(f"run-{number}"), "X-GitHub-Event": "check_run"}, BODY, 200)
+    assert audit.find("push") is not None
+    assert audit.find("run-1099") is not None
+    assert max(written) < 4096
     bus.close()
 
 
