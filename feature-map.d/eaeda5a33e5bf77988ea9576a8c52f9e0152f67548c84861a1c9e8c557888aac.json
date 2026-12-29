@@ -15,6 +15,9 @@
     "tests/swarm_ledger/test_ledger_lock_timing.py::test_a_slow_holder_emits_exactly_one_json_line",
     "tests/swarm_ledger/test_ledger_lock_timing.py::test_scheduler_counter_reads_this_threads_runqueue_and_tolerates_its_absence",
     "tests/swarm_ledger/test_ledger_lock_timing.py::test_connection_cleanup_confirms_release_after_failed_commit",
-    "tests/swarm_ledger/test_ledger_lock_timing.py::test_unavailable_holder_sample_never_changes_a_write"
+    "tests/swarm_ledger/test_ledger_lock_timing.py::test_unavailable_holder_sample_never_changes_a_write",
+    "tests/swarm_ledger/test_ledger_lock_details.py::test_a_hold_names_its_caller_and_operation_kinds_without_recording_payloads",
+    "tests/swarm_ledger/test_ledger_lock_details.py::test_a_rollback_names_the_exception_and_its_origin_without_its_message",
+    "tests/swarm_ledger/test_ledger_lock_details.py::test_a_failed_commit_keeps_its_exception_until_rollback_releases_the_lock"
   ]
 }
