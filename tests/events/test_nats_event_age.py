@@ -12,7 +12,7 @@ from scripts.events.resource_names import legacy_stream_name
 from scripts.events.subjects import STOPS, stream_name, subject
 from tests.events import nats_server
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.feature("handled-streams-open-any-age")]
 
 
 @pytest.fixture
