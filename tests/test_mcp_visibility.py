@@ -118,19 +118,20 @@ async def test_a_broken_home_shows_no_tagged_component_and_keeps_the_others(tmp_
 
 @pytest.mark.feature("mcp-guarded-tool-marks")
 @pytest.mark.parametrize(
-    ("setting", "sent", "asks"),
+    ("setting", "sent"),
     [
-        ("", PERSON, True),
-        ("", {}, False),
-        ("", {**PERSON, SWARM: "demo"}, False),
-        ("", {**PERSON, "x-agentihooks-agent-name": "engineer@323133-1"}, False),
-        ("", {**PERSON, "x-agentihooks-worker-run": "1"}, False),
-        ("true", {**PERSON, SWARM: "demo"}, True),
-        ("false", PERSON, False),
+        ("", PERSON),
+        ("", {}),
+        ("", {**PERSON, SWARM: "demo"}),
+        ("", {**PERSON, "x-agentihooks-agent-name": "engineer@323133-1"}),
+        ("", {**PERSON, "x-agentihooks-worker-run": "1"}),
+        ("true", PERSON),
+        ("true", {**PERSON, SWARM: "demo"}),
+        ("false", PERSON),
     ],
 )
-async def test_the_guarded_tools_are_destructive_and_ask_a_person_but_never_an_agent(
-    monkeypatch: pytest.MonkeyPatch, setting: str, sent: dict[str, str], asks: bool
+async def test_guarded_tools_are_destructive_and_conditions_never_ask(
+    monkeypatch: pytest.MonkeyPatch, setting: str, sent: dict[str, str]
 ) -> None:
     from hooks.mcp import build_server
 
@@ -144,8 +145,8 @@ async def test_the_guarded_tools_are_destructive_and_ask_a_person_but_never_an_a
             for tool in await client.list_tools()
         }
     assert {name: mark for name, mark in marks.items() if mark != (False, False)} == {
-        "condition_set": (True, asks),
-        "condition_clear": (True, asks),
+        "condition_set": (True, False),
+        "condition_clear": (True, False),
         "enforcement_clear": (True, False),
     }
 
