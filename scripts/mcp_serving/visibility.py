@@ -40,8 +40,8 @@ if TYPE_CHECKING:
     from fastmcp.tools import Tool
     from fastmcp.utilities.versions import VersionSpec
 
-ASKING = frozenset({"condition_set", "condition_clear", "enforcement_clear"})
-GUARDED = ASKING | {"enforcement_clear"}
+ASKING = frozenset({"enforcement_clear"})
+GUARDED = ASKING | {"condition_set", "condition_clear"}
 AGENT_VARIABLES = ("AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_SWARM", _session.WORKER_RUN)
 ASK = {"anthropic/requiresUserInteraction": True}
 HIDDEN = Visibility(False, match_all=True)
