@@ -53,7 +53,7 @@ def _section(root: Path, raw: object, registry: frozenset[str]) -> Section:
             tool_matcher.parse(trigger)
         except ValueError as exc:
             raise DoctrineError(f"broken trigger: {exc}") from exc
-    if unknown := [name for name in found.enforcements if name not in registry]:
+    if unknown := [name for name in found.enforced_by if name not in registry]:
         raise DoctrineError(f"unknown enforcement {unknown[0]}")
     return found
 

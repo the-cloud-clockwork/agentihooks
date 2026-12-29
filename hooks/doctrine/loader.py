@@ -1,14 +1,26 @@
 from __future__ import annotations
 
 from collections import OrderedDict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import TypeVar
 
 import yaml
 
 from hooks.doctrine.layers import Layer
-from hooks.doctrine.schema import Doctrine, DoctrineError, merge_front, parse
+from hooks.doctrine.schema import (
+    Doctrine,
+    DoctrineError,
+    Document,
+    KernelEntry,
+    Section,
+    TemplateEntry,
+    merge_front,
+    parse,
+)
+
+_Entry = TypeVar("_Entry", bound=Document | Section | KernelEntry | TemplateEntry)
 
 
 @dataclass(frozen=True)
@@ -59,12 +71,16 @@ def _source(doctrine: Doctrine, layer: Layer, rank: int) -> Doctrine:
     )
 
 
+def _ordered(entries: Mapping[str, _Entry]) -> dict[str, _Entry]:
+    return dict(sorted(entries.items(), key=lambda row: (row[1].layer_rank, row[0])))
+
+
 def load(layers: Sequence[Layer]) -> Doctrine:
     key = tuple(layers)
     if (cached := _CACHE.get(key)) is not None and _signature(cached.files) == cached.stamp:
         _CACHE.move_to_end(key)
         return cached.doctrine
-    merged = Doctrine()
+    merged = Doctrine(layer_names=tuple(layer.name for layer in layers))
     files = {layer.root / "doctrine.yaml" for layer in layers}
     for rank, layer in enumerate(layers):
         path = layer.root / "doctrine.yaml"
@@ -91,8 +107,17 @@ def load(layers: Sequence[Layer]) -> Doctrine:
             dict(merged.templates) | dict(found.templates),
             front,
             found.instructions or merged.instructions,
+            merged.layer_names,
         )
-    merged = _inherit_roles(replace(merged, layer_names=tuple(layer.name for layer in layers)))
+    merged = _inherit_roles(merged)
+    merged = replace(
+        merged,
+        documents=_ordered(merged.documents),
+        sections=_ordered(merged.sections),
+        kernel=_ordered(merged.kernel),
+        rules=_ordered(merged.rules),
+        templates=_ordered(merged.templates),
+    )
     ordered = tuple(sorted(files))
     _CACHE[key] = Cached(ordered, _signature(ordered), merged)
     _CACHE.move_to_end(key)

@@ -240,6 +240,7 @@ def test_winning_entries_retain_source_layer_and_rank(tmp_path: Path, kind: str)
     assert entries["only-last"].layer == "last"
     assert found.layer_names == ("first", "last")
     assert loader.load(selected) is found
+    assert list(entries) == ["only-first", "only-last", "shared"]
     assert sorted(entries, key=lambda identifier: (entries[identifier].layer_rank, identifier)) == [
         "only-first",
         "only-last",
