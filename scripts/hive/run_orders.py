@@ -5,7 +5,7 @@ from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
 
 from scripts.hive import registry
-from scripts.hive.orders import RECEIPT_SECONDS, SENT, Ack
+from scripts.hive.orders import FAILED, RECEIPT_SECONDS, SENT, Ack
 from scripts.inbox.record_step import step
 
 if TYPE_CHECKING:
@@ -69,6 +69,15 @@ class RunOrders:
     def ack(self, order: RunOrder) -> Ack | None:
         """The ack the hive recorded for the order, if any."""
         raw = self.redis.hget(self.receipt(order), "ack")
+        return Ack(**json.loads(raw)) if raw else None
+
+    def refuse(self, hive: str, item: str, failure: str) -> None:
+        self.redis.set(
+            f"{self.stream(hive)}:refusal:{item}", Ack(FAILED, {}, failure).encode(), nx=True, ex=RECEIPT_SECONDS
+        )
+
+    def refusal(self, hive: str, item: str) -> Ack | None:
+        raw = self.redis.get(f"{self.stream(hive)}:refusal:{item}")
         return Ack(**json.loads(raw)) if raw else None
 
     def finish(self, hive: str, item: str, order: RunOrder, ack: Ack) -> None:
