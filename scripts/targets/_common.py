@@ -18,7 +18,8 @@ import sys
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from types import ModuleType
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from scripts.doctrine.compile import Compiled
@@ -303,6 +304,10 @@ def _install_module():
             return main_mod
         from scripts import install as mod  # production cold path
     return mod
+
+
+def install_module() -> ModuleType:
+    return cast(ModuleType, _install_module())
 
 
 def agents_skills_home() -> Path:
