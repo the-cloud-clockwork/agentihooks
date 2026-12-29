@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from typing import Any, cast
 
 from scripts.swarm import stage_detector, stages, timing
+from scripts.swarm_ledger import ledger_kinds
 from scripts.tick.cpu_worker import Worker
 from scripts.tick.deadline import Deadline
 
@@ -46,6 +47,8 @@ def _task(row: dict[str, Any]) -> dict[str, Any]:
     found = _fields(row, RULE_FIELDS)
     if row.get("kind") == "review" and "description" in row:
         found["description"] = row["description"]
+    if ledger_kinds.refuted(row):
+        found["proof"] = _fields(row["proof"], [ledger_kinds.REFUTED])
     return found
 
 
