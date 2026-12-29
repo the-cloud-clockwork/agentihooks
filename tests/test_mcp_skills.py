@@ -115,7 +115,7 @@ async def test_front_door_uses_merged_names_and_roles_without_reloading(
         listed = {str(row.uri): row for row in await client.list_resources()}
         resource = listed["skill://_front_door"]
         body = await client.read_resource("skill://_front_door")
-    assert resource.mimeType == "application/json"
+    assert resource.mime_type == "application/json"
     assert "skill" in tags(resource)
     assert json.loads(cast(mt.TextResourceContents, body[0]).text) == {
         "skills": [
