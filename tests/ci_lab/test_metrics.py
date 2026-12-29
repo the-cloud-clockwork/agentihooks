@@ -23,6 +23,9 @@ CONTRACT_NAMES = (
     "ci_lab_slots_busy",
     "ci_lab_slots_wanted",
     "ci_lab_queue_wait_seconds",
+    "ci_lab_unit_wait_seconds_total",
+    "ci_lab_unit_waits_total",
+    "ci_lab_unit_wait_seconds_bucket",
     "ci_lab_unit_duration_seconds",
     "ci_lab_unit_peak_memory_bytes",
     "ci_lab_job_memory_high_bytes",
@@ -43,6 +46,9 @@ CONTRACT_NAMES = (
     "ci_lab_load_age_seconds",
 )
 COUNTERS = {
+    "ci_lab_unit_wait_seconds_total",
+    "ci_lab_unit_waits_total",
+    "ci_lab_unit_wait_seconds_bucket",
     "ci_lab_job_memory_readings_total",
     "ci_lab_cache_hits_total",
     "ci_lab_cache_misses_total",

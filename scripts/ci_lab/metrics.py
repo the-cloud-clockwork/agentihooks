@@ -68,6 +68,9 @@ HELP = {
     contract.SLOTS_TOTAL: "Slots offered by ready workers.",
     contract.SLOTS_BUSY: "Slots running a unit.",
     contract.SLOTS_WANTED: "Slots the queue asks the autoscaler for.",
+    contract.UNIT_WAIT_SECONDS_TOTAL: "Observed seconds from enqueue to first successful lease.",
+    contract.UNIT_WAITS_TOTAL: "Units whose initial queue wait was observed at first successful lease.",
+    contract.UNIT_WAIT_SECONDS_BUCKET: "Cumulative counts of observed initial queue waits within each seconds bound.",
     contract.QUEUE_WAIT_SECONDS: "Predicted queue wait per class.",
     contract.UNIT_DURATION_SECONDS: "Last unit duration per kind.",
     contract.UNIT_PEAK_MEMORY_BYTES: "Last unit peak resident memory per kind.",
@@ -93,6 +96,9 @@ COUNTERS = frozenset(
         contract.CACHE_HITS_TOTAL,
         contract.CACHE_MISSES_TOTAL,
         contract.CORE_SECONDS_TOTAL,
+        contract.UNIT_WAIT_SECONDS_TOTAL,
+        contract.UNIT_WAITS_TOTAL,
+        contract.UNIT_WAIT_SECONDS_BUCKET,
         contract.HEADS_GRADED_TOTAL,
         contract.JOB_MEMORY_READINGS_TOTAL,
         contract.UNITS_REDELIVERED_TOTAL,
@@ -235,6 +241,15 @@ def observe_load(registry: Registry, load: Load) -> None:
     for kind, takes in TAKES.items():
         registry.set(contract.UNITS_OVERDUE, load.overdue.get(kind, 0), takes.labels(kind))
         registry.set(contract.OLDEST_UNIT_AGE_SECONDS, load.oldest.get(kind, 0.0), takes.labels(kind))
+
+
+def observe_wait(registry: Registry, rank: int, kind: str, seconds: float) -> None:
+    labels = {"class": CLASSES[rank] if 0 <= rank < len(CLASSES) else "unranked", "kind": kind}
+    registry.inc(contract.UNIT_WAIT_SECONDS_TOTAL, seconds, labels)
+    registry.inc(contract.UNIT_WAITS_TOTAL, 1.0, labels)
+    for bound in (1, 5, 15, 30, 60, 120, 300, 600, 900, 1200, 1800, 3600):
+        registry.inc(contract.UNIT_WAIT_SECONDS_BUCKET, float(seconds <= bound), {**labels, "le": str(bound)})
+    registry.inc(contract.UNIT_WAIT_SECONDS_BUCKET, 1.0, {**labels, "le": "+Inf"})
 
 
 @step("observe unit")
