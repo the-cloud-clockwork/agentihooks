@@ -96,6 +96,33 @@ def test_repeatable_complete_compiler_contract(tmp_path: Path, harness: str) -> 
 
 
 @pytest.mark.feature("doctrine-compiler-core")
+@pytest.mark.parametrize("harness", ["claude", "codex"])
+@pytest.mark.parametrize("level", ["always", "role", "request"])
+def test_nontrigger_manifesto_path_sections_keep_their_native_rule(
+    tmp_path: Path, harness: str, level: str
+) -> None:
+    doctrine = parse(
+        {
+            "version": 1,
+            "sections": {
+                "scoped": {
+                    "title": "Scoped instructions",
+                    "level": level,
+                    "digest": "Apply the scoped instructions.",
+                    "text": "Scoped manifesto body.",
+                    "paths": ["src/**"],
+                }
+            },
+        },
+        tmp_path,
+    )
+    compiled = _compile()(doctrine, [("engineer", "Role")], harness)
+    assert "scoped" not in compiled.triggers
+    assert "src/**" in compiled.path_rules["scoped"]
+    assert "Scoped manifesto body." in compiled.path_rules["scoped"]
+
+
+@pytest.mark.feature("doctrine-compiler-core")
 def test_index_covers_all_deferred_ids_with_when_and_uri(tmp_path: Path) -> None:
     result = _compile()(_doctrine(tmp_path), [("engineer", "Role")], "claude")
     doctrine = _doctrine(tmp_path)

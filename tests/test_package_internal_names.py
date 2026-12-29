@@ -136,6 +136,17 @@ def test_package_doctrine_may_name_public_documents_but_refuses_private_names(tm
     assert internal_names(tmp_path) == {"doctrine.yaml": ["5: note: the anton cluster"]}
 
 
+@pytest.mark.feature("package-fastmcp-doctrine")
+@pytest.mark.parametrize("relative", ["skills/nested/doctrine.yaml", "rules/doctrine.yaml"])
+def test_nested_doctrine_files_cannot_use_the_package_root_citation_exception(
+    tmp_path: Path, relative: str
+) -> None:
+    sidecar = tmp_path / relative
+    sidecar.parent.mkdir(parents=True)
+    sidecar.write_text("read: FastMCP Manifesto §1\n")
+    assert relative in internal_names(tmp_path)
+
+
 @pytest.mark.parametrize(
     "clean",
     [
