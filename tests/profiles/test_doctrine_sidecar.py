@@ -98,16 +98,36 @@ def test_a_later_layer_replaces_a_section_and_two_renders_agree(doctrine_world: 
 
 
 @pytest.mark.feature("profile-doctrine-sidecar")
-def test_a_section_the_role_does_not_receive_is_skipped(doctrine_world: dict[str, Path]) -> None:
+@pytest.mark.parametrize("section_id", ["FRONT-DOOR#1", "front-door#1", "front-door.1"])
+def test_a_section_the_role_does_not_receive_is_skipped(doctrine_world: dict[str, Path], section_id: str) -> None:
     from scripts.profiles import doctrine
 
     text = "---\nroles: [master]\n---\n\n# Front Door Manifesto\n\n## 1. Only The Master\n\nMASTER MARKER\n"
     _write(doctrine_world["bundle"] / "manifestos" / "FRONT-DOOR.md", text)
-    sidecar = SIDECAR + "  FRONT-DOOR#1:\n    triggers: [bash.gh]\n"
+    sidecar = SIDECAR.replace(
+        "sections:\n", "documents:\n  front-door:\n    path: manifestos/FRONT-DOOR.md\nsections:\n"
+    )
+    sidecar += f"  {section_id}:\n    document: front-door\n    triggers: [bash.gh]\n"
 
     home = _render(doctrine_world, sidecar)
 
     assert list(doctrine.record(home)["sidecar"]["sections"]) == [SECTION]
+
+
+@pytest.mark.feature("profile-doctrine-sidecar")
+@pytest.mark.parametrize("section_id", ["FRONT-DOOR#9", "front-door#9", "front-door.9"])
+def test_a_withheld_manifesto_still_refuses_an_unknown_section(
+    doctrine_world: dict[str, Path], section_id: str
+) -> None:
+    text = "---\nroles: [master]\n---\n\n# Front Door Manifesto\n\n## 1. Only The Master\n\nMASTER MARKER\n"
+    _write(doctrine_world["bundle"] / "manifestos" / "FRONT-DOOR.md", text)
+    sidecar = SIDECAR.replace(
+        "sections:\n", "documents:\n  front-door:\n    path: manifestos/FRONT-DOOR.md\nsections:\n"
+    )
+    sidecar += f"  {section_id}:\n    document: front-door\n"
+
+    with pytest.raises(ValueError, match=f"unknown doctrine id {section_id}"):
+        _render(doctrine_world, sidecar)
 
 
 @pytest.mark.feature("profile-doctrine-sidecar")
