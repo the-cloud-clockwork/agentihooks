@@ -340,6 +340,14 @@ def _store_fields(requests: store_calls.Count) -> dict[str, Any]:
     }
     if parts:
         fields.update(store_parts=parts, store_in_row=requests.in_row, store_in_row_s=requests.in_row_s)
+    if requests.functions:
+        fields.update(
+            store_functions={
+                function: {"calls": calls, "seconds": seconds}
+                for function, (seconds, calls) in requests.functions.copy().items()
+            },
+            store_slowest={"function": requests.slowest[0], "milliseconds": requests.slowest[1] * 1000},
+        )
     return fields
 
 
@@ -366,7 +374,7 @@ def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
         record["agent"] = agent
     emit(sys.stderr, json.dumps(record))
     outcome = "success"
-    requests = store_calls.Count(store_calls.CURRENT.get())
+    requests = store_calls.Count(store_calls.CURRENT.get(), trace=name in {"long waits", "seat crons"})
     around, nested = NESTED.get(), Nested(slug)
     try:
         with store_calls.into(requests), _nesting(nested):
