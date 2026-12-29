@@ -83,7 +83,7 @@ def release_section() -> str:
 
 
 def handoff_links(caller: Home) -> list[str]:
-    links = []
+    links: list[str] = []
     document = caller.documents.get("CI-MANIFESTO#12")
     if document is not None:
         uri = "doctrine://docs/" + quote(document.id, safe="/")
