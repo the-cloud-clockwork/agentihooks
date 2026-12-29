@@ -1,55 +1,84 @@
----
-roles: [engineer]
----
+# FastMCP Manifesto
 
-# FastMCP Manifesto — MCP Servers and Clients
+## 0. Scope and protocol eras
 
-What every MCP server and client here must hold; the `fastmcp-build` skill builds one. A test imports each name below from FastMCP 4 on MCP SDK 2.
+All roles. Verify FastMCP and SDK pins and negotiated capabilities. Legacy sessions have back channels; sessionless requests do not. Keep section 6 unassigned.
 
-## 1. One Server, Served Over HTTP
+## 1. Composition root
 
-- One process per machine serves every session. Never one server per session, never a copy of a tool in a second server.
-- `fastmcp.FastMCP` is the server class. The protocol package `mcp` supplies types only (`mcp.types`); its low level server is for a router that forwards calls it does not own.
-- One composition root builds the server from categories and returns it; a second function runs it. Tests and tools call the first and never open a port.
-- `FastMCP.run` takes transport, host, port, path and `stateless_http`. The constructor refuses them.
-- Bind loopback. Another host only with `auth` set and `allowed_hosts` named: the Host and Origin check is automatic for loopback only.
-- `stateless_http=True` unless a tool needs a session: a restart then costs no client its connection.
-- The existing supervisor starts, restarts and health checks the process. No second daemon.
+One server; `on_duplicate="error"`; version from the package via `importlib.metadata.version`. Instructions ≤2,000 characters; first 512 self-contained. Run transports at the entry point; authenticate remote HTTP.
 
 ## 2. Components
 
-- Tool = an action or a query with arguments. Resource = content with an address. Prompt = a message the user picks. Long text is never a tool description.
-- A tool name, its arguments and its result shape are a contract: a rename or a removed field ships with every caller in one landing.
-- Every argument is typed and described. Every tool sets `mcp.types.ToolAnnotations`: `read_only_hint` for a read, `destructive_hint` for a write that loses data. A hint guards nothing.
-- Expected failure → raise `fastmcp.exceptions.ToolError` naming the next step. `mask_error_details=True`, so any other exception reaches the caller as a bare failure and the log as itself.
-- Bound every answer: `list_page_size` for listings, `fastmcp.server.middleware.response_limiting.ResponseLimitingMiddleware` for results. A cut answer says it was cut.
-- A resource template's values are screened by `fastmcp.resources.ResourceSecurity` before the function runs. A tool argument is not: resolve it and refuse one that leaves its folder.
+Use async tools, typed described arguments, `Depends`, accurate annotations and `_meta`. Resources declare MIME types; templates use `{path*}` and `{?q}`. Reject traversal, absolute paths and symlink escape. Prompts return typed messages; completions and templates share resource/tool identity and visibility. Bound results and test refusals.
 
-## 3. Caller Identity and State
+## 3. Providers and transforms
 
-- The server's environment names the shell that started it. Never read the caller from it; the process drops those variables at start.
-- The caller arrives with the request: an argument, or a header read through `fastmcp.server.dependencies.get_http_headers`. No identity → refuse, naming the missing one. Never answer as somebody else.
-- A header is a claim any local process can make. It may choose what a read shows. It never authorizes a write: check a token through `auth`, or the process at the other end of the connection.
-- `get_http_headers` leaves out credentials. Never log, return or forward one.
-- The newest protocol revision has no session. State between calls lives in a store keyed by the verified caller, never in a module variable or a connection.
-- A server cannot ask the user a question on that revision: `Context.elicit` raises there. Take the answer as an argument. A client with no user declines every question.
+Custom `Provider` lists and lookups agree. Use `SkillsDirectoryProvider`, `Namespace` and `Visibility`. `ResourcesAsTools` and `PromptsAsTools` expose the same authorized records. Search transforms narrow discovery, never authorization.
 
-## 4. Disclosure
+## 4. Identity
 
-- Always visible text: server instructions at most 2,000 characters whose first paragraph, at most 512, stands alone; one sentence per tool first.
-- Everything else is read on demand by id, through a resource and a tool on the same record: some harnesses browse no resources.
-- Hide by role or caller with one rule that covers list, read, call and prompt. A hidden tool that still answers a call is a hole.
-- `FastMCP.disable` and `FastMCP.enable` choose what a whole server shows; `FastMCP.mount` with a namespace joins another server, no name clashes.
-- Content that changes on disk reports it, `FastMCP.notify_resources_changed`, or says it may be stale.
+Stdio uses its owner's launch environment; HTTP uses verified request headers. Never trust inherited environment as identity on a shared daemon. Refuse missing identity and cross-caller access; redact secrets.
 
-## 5. Proof
+## 5. Visibility by tag and the version policy
 
-- `fastmcp.Client` over the server object tests names, schemas, results and refusals, with no port.
-- `fastmcp.utilities.tests.asgi_client` tests what only a request carries: headers, Host check, two callers at once, two answers.
-- One test starts and calls the real process: the only proof of the entry point.
-- A frozen inventory of tool names, arguments and required fields turns red on a change nobody meant.
-- Pin both packages below their next major version. Before a text or a change names a call, find it in the installed release, never in memory or another version's page.
+Tags govern lists and direct access alike. Test hidden-name refusal and supported versions. Deprecate before removal; upgrade pinned SDK, FastMCP and callers together.
 
-## 6. Connectors
+## 7. Notifications and reload
 
-- One connector per package, on hooks/connectors/contract.py. The profile owns which are on, their cadence and size; the package the rest.
+Emit list_changed only inside a capable request. Use `watchfiles` in dev and daemon; swap snapshots atomically, retain valid state on failure and notify pending changes on the next request.
+
+## 8. Elicitation guard pattern and the Elicitation hook
+
+Require negotiated capability, legacy request and attendance before the `Elicitation` hook. Validate accepted answers before effects; preserve decline and cancel. Unattended clients decline; absent support refuses or takes explicit arguments.
+
+## 9. Sampling
+
+Server-side sampling is off by default; configure the key by environment variable name, never its value. Bound cost, timeout and output; refuse a missing key. Borrow the caller's model only with consent and legacy sampling capability through `CreateMessageRequest`.
+
+## 10. Middleware, logging, progress, pagination, caching and error masking
+
+Middleware preserves identity and cancellation. Redact logs; progress needs an active request/token. Bound pagination with stable cursors. Cache by caller, visibility, arguments and version with TTL/reload invalidation. Mask unexpected errors; test isolation and refusal.
+
+## 11. Lazy discovery front and the topology decision rule
+
+Search, fetch the contract, then call one record. Extend the owned root; namespace in-process modules. Proxy only across ownership or lifecycle boundaries; shared authenticated daemon for many sessions, stdio for a dedicated child.
+
+## 12. Testing
+
+Use in-memory `Client`, `mode="legacy"` for legacy capabilities, and default negotiation. Catalog tests cover schemas, annotations, results, hidden access, traversal, reload and refusal. Run **fastmcp inspect** and gate **fastmcp_lint**; prove planted violations in CI.
+
+## 13. Connectors
+
+Use the connector scaffold; request-scoped identity and unattended decline. Detailed policy is filled by t6.5.
+
+## 14. External references
+
+Fetch on demand against the pins; never paste manuals.
+
+| Subject | URL |
+|---|---|
+| Server | https://gofastmcp.com/servers/server |
+| Components | https://gofastmcp.com/servers/tools |
+| Providers | https://gofastmcp.com/servers/providers/overview |
+| Sampling | https://gofastmcp.com/servers/sampling |
+| SDK migration | https://py.sdk.modelcontextprotocol.io/migration/ |
+| Claude Code MCP | https://code.claude.com/docs/en/mcp |
+| Codex MCP | https://developers.openai.com/codex/mcp/ |
+
+## 15. Enforcement mapping
+
+Lint diagnostics name their section; each rule needs a red fixture.
+
+| Lint rule | Sections |
+|---|---|
+| `fastmcp-composition` | 1 |
+| `fastmcp-instructions-budget` | 1, 11 |
+| `fastmcp-components` | 2 |
+| `fastmcp-provider-visibility` | 3, 5 |
+| `fastmcp-request-identity` | 4 |
+| `fastmcp-request-notifications` | 7 |
+| `fastmcp-elicitation-guard` | 8 |
+| `fastmcp-sampling-opt-in` | 9 |
+| `fastmcp-runtime-boundaries` | 10 |
+| `fastmcp-client-contract` | 12 |

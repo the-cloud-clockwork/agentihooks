@@ -1,62 +1,56 @@
 ---
 name: fastmcp-build
-description: Builds, extends, migrates and tests MCP servers and clients on FastMCP 4 and MCP SDK 2, from checking a call against the installed release to a server template, caller identity over HTTP and in memory tests. Use when adding or changing an MCP tool, resource, prompt or server, when connecting to one with a Python client, when moving code off the SDK's old FastMCP module or FastMCP 3, or when the user says "MCP server", "FastMCP" or "add an MCP tool".
+description: Builds, extends, migrates and tests MCP servers and clients with the pinned FastMCP and MCP SDK releases. Use for an MCP tool, resource, prompt, provider, connector or server, a Python MCP client, or migration from the SDK server module. Reads the relevant numbered doctrine, scaffolds a single composition root and proves catalog, identity and refusal contracts through clients.
 ---
 
 # FastMCP Build
 
-FastMCP changed most of its surface between major versions, so what you
-remember of it is a lead, never a fact. The installed release is the authority.
+1. **Read the contract and installed release.** Read `doctrine://fastmcp/1` with
+   the resource reader or its doctrine reader tool equivalent. Read other numbered
+   sections only for the component being changed. Print the installed FastMCP
+   and MCP versions and every signature you will use with the server interpreter.
+   Older releases require [references/migration.md](references/migration.md).
+   Done when the root contract and every planned call are verified.
 
-## Steps
+2. **Choose and scaffold the root.** Extend the root already running. A new
+   server starts from [references/composition_root.py](references/composition_root.py)
+   or the fuller [templates/server.py](templates/server.py). A custom catalog
+   starts from [references/provider.py](references/provider.py); an external
+   connection starts from [references/connector.py](references/connector.py).
+   Component choices and middleware are in
+   [references/components.md](references/components.md). Done when one function
+   builds the server with duplicate rejection and its installed package version.
 
-1. **Read the installed release.** Print both versions, then the signature of
-   each call you plan to use:
+3. **Add the failing contract test.** Through an in-memory Client, assert the
+   catalog, public schema, annotations, one result and one refusal. Use
+   `mode="legacy"` only for legacy capability tests, with separate default
+   negotiation coverage. [references/testing.md](references/testing.md) covers
+   clients and ASGI-only behavior. Run tests in the project's authorized CI.
+   Done when the new contract fails because the behavior is absent.
 
-   ```bash
-   python -c "from importlib.metadata import version as v; print(v('fastmcp'), v('mcp'))"
-   python -c "import inspect, fastmcp; print(inspect.signature(fastmcp.FastMCP.tool))"
-   ```
+4. **Build the component and caller boundary.** Type and describe arguments,
+   annotate tools, declare resource MIME types and secure path inputs. Set
+   metadata apart from public result schemas. Components with caller-owned data
+   also use [references/identity.md](references/identity.md) and a concurrent
+   two-caller refusal test. Shared daemons obtain identity from requests;
+   dedicated stdio children may inherit their single owner's launch identity.
+   Done when the contract test passes and hidden direct access is refused.
 
-   Use the interpreter the server runs on. FastMCP 3 or SDK 1 installed →
-   read [references/migration.md](references/migration.md) first. Done when
-   every call you plan to write was printed by that interpreter.
+5. **Inspect and enforce.** Run `fastmcp inspect --help`, then `fastmcp inspect`
+   against the actual composition root using the installed CLI's export options.
+   Compare the catalog with the contract fixture. Add **fastmcp_lint** to the
+   project's gates using `doctrine://fastmcp/15`; prove a planted violation turns
+   each applicable check red. If the project has no lint implementation, build
+   that gate before claiming enforcement. Done when inspection agrees and the
+   lint gate runs automatically in CI.
 
-2. **Choose the place.** The repository already runs a server → add a module
-   to its composition root and match its neighbours. None → copy
-   [templates/server.py](templates/server.py). A server you do not own →
-   mount or proxy it, [references/components.md](references/components.md).
-   Done when you can name the one function that builds the server.
+6. **Prove the process.** Start it through its existing supervisor and make one
+   real-process call over the chosen transport. Exercise legacy-only elicitation
+   and sampling only with negotiated capability, consent and an attended client;
+   an unattended connector declines. Server-side sampling stays off unless
+   explicitly configured by environment variable name. Done when the process
+   call succeeds and every changed contract and refusal proof is green.
 
-3. **Write the failing test.** Call the new component through a client and
-   assert its result and one refusal:
-   [references/testing.md](references/testing.md). Done when the test fails
-   because the component does not exist.
-
-4. **Write the component.** Tool for an action or query, resource for content
-   with an address, prompt for a message the user picks. Type and describe
-   each argument, annotate each tool, raise `ToolError` with the next step for
-   an expected failure. Signatures and result types:
-   [references/components.md](references/components.md). Done when the test of
-   step 3 passes.
-
-5. **Settle who is calling.** The component reads or changes something that
-   belongs to one caller → read
-   [references/identity.md](references/identity.md) and add the test with two
-   callers. Otherwise say in the change that every caller gets the same answer.
-   Done when no code path reads the caller from the server's own environment.
-
-6. **Prove the process.** Start the server the way its supervisor does and
-   call the component once over HTTP. Done when that call returned the
-   expected result from the running process.
-
-## Checks before it lands
-
-```
-- [ ] every imported name and keyword was printed by the installed release
-- [ ] result is bounded, and a cut result says so
-- [ ] a tool argument used as a path is resolved and kept inside its folder
-- [ ] one test per refusal, and one with two callers where identity matters
-- [ ] renamed or removed tool: every caller changed in the same landing
-- [ ] both packages pinned below their next major version
-```
+Keep instructions within 2,000 characters with a self-contained first 512.
+Bound responses and mark truncation. Pin both packages below their next majors;
+ship renamed or removed components with all callers in one change.
