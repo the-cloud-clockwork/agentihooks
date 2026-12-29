@@ -158,10 +158,11 @@ machine published in between is not replaced either. A login saved without its
 sign in end date is ordered by the end of its access alone. Taking the stored
 login keeps every other entry of the login file.
 
-The record names its `renewer`, the machine that published the login. That
-machine holds the login whole. Every other machine holds it without the renewal
-key, so its Claude Code cannot renew, cannot be refused and cannot empty the
-login file; a record that names no renewer is restored whole.
+The record names its `renewer`, the machine whose keeper renews the login. No
+slot folder holds the renewal key, on the renewer as on every other machine, so
+the Claude Code of a session cannot renew, cannot be refused and cannot empty the
+login file. The key lies in the record and, for the seconds of one renewal, in
+the keeper's own folder beside the slot.
 
 With `OPENBAO_URL` and `OPENBAO_TOKEN` set, a slot and its record are brought to
 one login at each master launch, at each Stop of a session on the slot, and by:
@@ -174,6 +175,8 @@ agentihooks claude login --master --sync --slot 1
 The sync publishes a newer local login that carries its renewal key, or takes
 the stored one this machine should hold, also while masters and slaves hold the
 slot: the file is replaced in one step and a running session reads it again.
+A slot that still holds a key, from a sign in made inside it or from an older
+version, publishes its login when it is newer and loses the key at the next sync.
 `--read` changes nothing. Each prints one line with the way, `publish`, `take`
 or `current`, and for the slot here and for the record a short digest of the
 access key and the time that access ends, never a key:
@@ -231,7 +234,7 @@ python -m scripts.feature_checks.master_login_one_store
 
 The live check reads every slot that holds a login file on the machine against
 its record and prints one line a slot, digests and times only. It exits 1 when a
-slot holds the renewal key though the record names another renewer, holds a
+slot holds the renewal key of a stored login, holds a
 login file without an access key while the record holds a login, holds a
 login whose access ended while the record holds a newer one, or holds a login
 whose access ended while a session on the machine reads it. A slot whose access
@@ -346,18 +349,19 @@ the login, so with no OpenBao there is no `refresh` row. `--remove N` keeps the 
 ### One renewer at a time
 
 Claude Code renews a login by itself when its access ends within five minutes,
-and it empties the login file when the renewal is refused. Two machines that
-send the same renewal key in the same second lose the login of one. So the
-`renewer` of the record is the lock every machine shares: only that machine
-holds the renewal key, and one check-and-set write in OpenBao decides who it
+and it empties the login file when the renewal is refused. Two senders of the
+same renewal key lose the login, whether they are two machines or two writers of
+one login file. So the key lies in one place, the record, and the `renewer` of
+the record is the lock every machine shares: only the keeper of that machine
+takes the key out, into a folder of its own that no session reads, and one
+check-and-set write in OpenBao decides who it
 is. The `renewer` field is a lease: a machine takes the renewal only where no
 machine holds it, when the record names no renewer or the named renewer is
 silent. A renewer is silent when the access of the stored login ends within two
 minutes, or has ended, and the record still holds that login, though the renewer
 should have renewed it from five minutes before the end. So a workstation that
 is off hands the renewal to the other machine, one holder at a time; when the
-first machine is back it takes the login without the renewal key and renews
-nothing.
+first machine is back it renews nothing.
 
 The record carries two more fields beside the renewer. `asked` says when the
 renewal was last taken and by which pass: its time, then the process and a
@@ -395,13 +399,13 @@ ten minutes at most, the stop eighty seconds, and the unit's `KillMode=mixed` ke
 systemd from signalling the renewal itself. `terminate-agent` and the end of a
 retired or recycled seat send their first signal once no slot of this machine
 renews, thirty seconds later at most. Claude Code marks a renewal by the folder `.oauth_refresh.lock` in the
-slot's `claude` folder. A lost answer, a renewal that outlasts these waits, a
-crash or a forced kill can still lose a login.
+folder that holds the login it renews: the keeper's `renewal` folder beside the
+slot, or the slot's `claude` folder on a machine with no store. A lost answer, a
+renewal that outlasts these waits, a crash or a forced kill can still lose a login.
 
-Claude Code empties the login file when the service refused the key. The machine
-that renews that login then marks it as refused in its record and restores it
-without the key, so no session sends the spent key again. A stored login that was
-renewed since comes back whole.
+Claude Code blanks both keys of the login file when the service refused the key.
+The keeper that sent the key reads that in its own folder and marks the login as
+refused in its record, so no machine sends the spent key again.
 
 The hive service keeps the logins, one pass a minute over every slot that holds
 a login file on the machine, whether a session reads the slot or not:
@@ -409,17 +413,22 @@ a login file on the machine, whether a session reads the slot or not:
 1. It syncs the slot with its record, as the command does.
 2. Where the stored login is about to end, within five minutes for its renewer
    and within two for every other machine, it takes the renewal for one request
-   and restores the whole login the record holds. It never sends a login the
-   record does not hold.
-3. It lets Claude Code renew that login: one small request from a folder of its
-   own, `renewal` beside the slot's `claude` folder, under Claude Code's own
-   lock. It then publishes the renewed login, and every other machine takes it
+   and writes the whole login the record holds into its own folder, `renewal`
+   beside the slot's `claude` folder. It never sends a login the record does not
+   hold, and what the slot's own login file holds decides nothing.
+3. It lets Claude Code renew that login there: one small request with that
+   folder as config and login folder, under Claude Code's own lock. It then
+   publishes the renewed login from that folder, takes the login file out of it
+   once the record holds the login, and brings the slot to the record. A renewed
+   login the record did not take, because OpenBao did not answer, stays in that
+   folder: the next pass publishes it before anything else and sends no key
+   until then. Every other machine takes the renewed login
    at its next pass, normally before its copy ends. The service may refuse the
    old access as soon as the login is renewed, whatever its end date says, so a
    session on another machine can be refused in the seconds before that pass.
    It then shows the line of the next section and goes on by itself.
 4. Refused means the service refused the key, which Claude Code answers by
-   emptying the login file. The pass then marks the login in its record, unless
+   blanking both keys of the login file in that folder. The pass then marks the login in its record, unless
    the record holds another login by then, and takes the stored login again. A
    request that got no answer, through a lost connection, a timeout or a busy
    service, marks nothing and is sent again after the 90 seconds.
@@ -432,11 +441,11 @@ a login file on the machine, whether a session reads the slot or not:
 A fault on one slot, such as a folder that cannot be written, is printed with
 its slot number and leaves the pass to the other slots.
 
-A launch on a slot nobody on the machine holds takes the renewal first when no
-machine holds it, so a slot that lay idle past the end of its access starts on a
-login its Claude Code can renew. A session on a login without renewal key keeps
-sending its access key up to the real end and never empties the file; it reads a
-replaced file by itself, with no restart.
+A launch takes no renewal, since no session renews. A slot that lay idle past
+the end of its access is renewed by the next pass of a keeper, so on a machine
+with a store and no hive service nothing renews it. A session keeps sending its
+access key up to the real end and never empties the file; it reads a replaced
+file by itself, with no restart.
 
 ### A session that shows Login expired or OAuth token revoked
 
