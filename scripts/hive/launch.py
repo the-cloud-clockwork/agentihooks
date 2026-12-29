@@ -989,7 +989,7 @@ class HiveLaunch:
                     seat=request.task["id"],
                 ),
             )
-            if reading.accepted is False:
+            if reading.accepted is not True:
                 refused = (
                     f"{ACCOUNT_FULL}: account={account.harness}:{account.name} "
                     f"sessions={reading.sessions} cap={account.cap} "

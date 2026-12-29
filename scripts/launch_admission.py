@@ -371,7 +371,18 @@ def check(environ: dict[str, str], name: str, agent: str, *, dry_run: bool = Fal
             environ[SESSION] = old.session_id
     scope = _scope(environ, name, live)
     records = _records(store, live)
-    limits, maximum = _host_limits(store, scope, records)
+    try:
+        limits, maximum = _host_limits(store, scope, records)
+    except RuntimeError as exc:
+        ordered = _priority_identity(store, scope)
+        decision = seat_priority.decide(
+            store.redis,
+            ordered,
+            seat_priority.Resource(f"hive:{scope.machine}", 1, 0, detail=str(exc)),
+            now_ms=lease.now_ms(store),
+        )
+        seat_priority.tell(store.redis, ordered, decision)
+        raise
     lane_limits = _lane_limits(store, scope, records) if scope.lane not in ("master", "slave") else []
     _priority_limits(store, scope, limits)
     _priority_limits(store, scope, lane_limits, f"lane:{scope.slug}:{scope.lane}")
