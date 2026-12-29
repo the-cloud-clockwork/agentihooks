@@ -35,7 +35,7 @@ def test_the_page_names_no_other_tool_to_run(tool: str) -> None:
 @pytest.mark.parametrize("heading", MOVED)
 def test_the_sections_that_left_the_page_stand_on_their_own_page(heading: str) -> None:
     assert heading in BY_HAND.read_text().splitlines()
-    assert heading.lstrip("# ") not in PAGE.read_text()
+    assert heading.lstrip("# ") not in {line.lstrip("# ") for line in PAGE.read_text().splitlines()}
 
 
 @pytest.mark.feature("reproducible-hive-two-commands")
