@@ -16,6 +16,24 @@ from scripts.swarm.store import RedisStore, connect
 from scripts.swarm_v2.supervision_processes import descendants
 
 
+def attached_alive(info: dict[str, Any], table: dict[int, Any]) -> bool | None:
+    foreground = info.get("foreground_processes") or []
+    if any(str(process.get("name", "")).rsplit("/", 1)[-1] in {"claude", "codex", "copilot"} for process in foreground):
+        return True
+    if not foreground or not all(
+        str(process.get("name", "")).rsplit("/", 1)[-1] in {"bash", "zsh", "sh", "fish", "dash"}
+        for process in foreground
+    ):
+        return None
+    shell = table.get(info.get("shell_pid"))
+    if shell is None:
+        return None
+    return any(
+        process.state != "Z" and process.comm in {"claude", "codex", "copilot"}
+        for process in descendants(shell.pid, table).values()
+    )
+
+
 def observe(environ: dict[str, str], store: RedisStore | None = None) -> list[dict[str, Any]]:
     store = store or connect()
     panes = {row["pane_id"]: row for row in herdr_host._cli(["pane", "list"], environ).get("panes", [])}
@@ -62,21 +80,9 @@ def observe(environ: dict[str, str], store: RedisStore | None = None) -> list[di
                     for process in processes
                 )
                 if record is None:
-                    if not processes:
+                    alive = attached_alive(info, table)
+                    if alive is None:
                         continue
-                    shells = {"bash", "zsh", "sh", "fish", "dash"}
-                    if not viewer and not all(
-                        str(process.get("name", "")).rsplit("/", 1)[-1] in shells for process in processes
-                    ):
-                        continue
-                    shell = table.get(info.get("shell_pid"))
-                    if shell is None:
-                        continue
-                    background = any(
-                        process.state != "Z" and process.comm in {"claude", "codex", "copilot"}
-                        for process in descendants(shell.pid, table).values()
-                    )
-                    alive = viewer or background
                     viewer = alive
                 rows.append(
                     {
