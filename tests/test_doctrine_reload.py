@@ -20,7 +20,7 @@ from tests.profiles.test_reload_notice import server as server
 from tests.test_profile_render import _commit, _write
 from tests.test_profile_render import world as world
 
-pytestmark = [pytest.mark.feature("doctrine-reload"), pytest.mark.xdist_group("mcp-sdk")]
+pytestmark = pytest.mark.xdist_group("mcp-sdk")
 
 BANNER = "=== PROFILE RELOADED ==="
 ADDRESS = "doctrine://anton-core-ci/2.1"
@@ -66,6 +66,7 @@ def _marker(profile: str = "engineer") -> dict[str, Any]:
     return json.loads((config.AGENTIHOOKS_HOME / "force_refresh" / f"rules-{profile}.json").read_text())
 
 
+@pytest.mark.feature("doctrine-reload")
 def test_the_notice_names_the_changed_added_and_removed_ids_with_their_addresses(tmp_path: Path) -> None:
     before = _index(tmp_path / "old", {"CI-MANIFESTO#3.1": "## 3.1 A\n", "rule/same": "S\n", "rule/gone": "G\n"})
     after = _index(tmp_path / "new", {"CI-MANIFESTO#3.1": "## 3.1 B\n", "rule/same": "S\n", "skill/new": "N\n"})
@@ -86,6 +87,7 @@ def test_the_notice_names_the_changed_added_and_removed_ids_with_their_addresses
 
 
 @pytest.mark.parametrize("folder", ["home", ("a long folder name " * 10).strip()], ids=["short path", "long path"])
+@pytest.mark.feature("doctrine-reload")
 def test_the_notice_stays_within_2000_characters_and_counts_what_it_leaves_out(tmp_path: Path, folder: str) -> None:
     docs = {f"rule/a-rule-with-a-longer-name-{number:03d}": "OLD\n" for number in range(150)}
     before = _index(tmp_path / "old", {**docs, "rule/gone": "G\n"})
@@ -102,6 +104,7 @@ def test_the_notice_stays_within_2000_characters_and_counts_what_it_leaves_out(t
     assert "agentihooks doctrine read <id> --home <that home>" in notice
 
 
+@pytest.mark.feature("doctrine-reload")
 def test_every_address_of_the_index_is_one_the_server_serves(disclosed: Path) -> None:
     from hooks.mcp._library import LIBRARY
     from scripts.mcp_serving.doctrine import entries
@@ -112,6 +115,7 @@ def test_every_address_of_the_index_is_one_the_server_serves(disclosed: Path) ->
     assert {id: address for id, (address, _) in index["docs"].items()}.items() <= served.items()
 
 
+@pytest.mark.feature("doctrine-reload")
 def test_a_reload_marks_the_change_and_each_pending_session_receives_it_once(
     doctrine_world: dict[str, Path], sessions: dict[str, Path], heard: Callable[[str], str], server: list[str]
 ) -> None:
@@ -131,6 +135,7 @@ def test_a_reload_marks_the_change_and_each_pending_session_receives_it_once(
     assert server == [mcp_daemon.RELOAD_PATH]
 
 
+@pytest.mark.feature("doctrine-reload")
 def test_a_session_that_missed_a_reload_hears_both_changes_at_the_next(
     doctrine_world: dict[str, Path], heard: Callable[[str], str]
 ) -> None:
@@ -145,6 +150,7 @@ def test_a_session_that_missed_a_reload_hears_both_changes_at_the_next(
     assert "doctrine://anton-core-ci/5" in heard("s1")
 
 
+@pytest.mark.feature("doctrine-reload")
 def test_a_text_rendered_after_the_marker_is_told_at_the_next_reload(
     doctrine_world: dict[str, Path], heard: Callable[[str], str]
 ) -> None:
@@ -158,6 +164,7 @@ def test_a_text_rendered_after_the_marker_is_told_at_the_next_reload(
     assert ADDRESS in heard("s1")
 
 
+@pytest.mark.feature("doctrine-reload")
 def test_every_other_home_of_the_machine_is_marked_with_its_own_change(
     doctrine_world: dict[str, Path], sessions: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -174,6 +181,7 @@ def test_every_other_home_of_the_machine_is_marked_with_its_own_change(
         assert ADDRESS in _marker(profile)["payload"]
 
 
+@pytest.mark.feature("doctrine-reload")
 def test_a_reload_removes_the_old_catalog_folder_and_a_dry_run_keeps_it(sessions: dict[str, Path]) -> None:
     from hooks import config
 
@@ -189,12 +197,14 @@ def test_a_reload_removes_the_old_catalog_folder_and_a_dry_run_keeps_it(sessions
     assert cli.main(["reload"]) == 0
 
 
+@pytest.mark.feature("doctrine-reload")
 def test_clear_takes_the_pending_marker_back(sessions: dict[str, Path], heard: Callable[[str], str]) -> None:
     cli.main(["reload"])
     assert cli.main(["reload", "--clear"]) == 0
     assert heard("s1") == ""
 
 
+@pytest.mark.feature("doctrine-reload")
 def test_refresh_rules_names_the_new_command_and_does_its_work(
     machine: Any,
     doctrine_world: dict[str, Path],
@@ -212,6 +222,7 @@ def test_refresh_rules_names_the_new_command_and_does_its_work(
     assert server == [mcp_daemon.RELOAD_PATH]
 
 
+@pytest.mark.feature("doctrine-reload")
 def test_whole_rules_go_only_to_a_home_with_the_switch_off(
     machine: Any,
     doctrine_world: dict[str, Path],
@@ -247,6 +258,7 @@ def test_whole_rules_go_only_to_a_home_with_the_switch_off(
         assert (BANNER in out) is (switch == "on")
 
 
+@pytest.mark.feature("doctrine-reload")
 def test_a_home_whose_index_cannot_be_read_gets_the_notice_without_ids(
     sessions: dict[str, Path], disclosed: Path, heard: Callable[[str], str]
 ) -> None:
