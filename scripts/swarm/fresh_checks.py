@@ -2106,7 +2106,7 @@ def expert_room_hold() -> bool:
     """Whether worker admission stays behind waiting experts through room changes and old hold periods."""
     from scripts.hive import registry
     from scripts.hub.admission import Admission
-    from scripts.swarm import expert_lineage
+    from scripts.swarm import agent_lists, expert_lineage
 
     held: dict[str, tuple[int, int]] = {}
     now = [1]
@@ -2129,7 +2129,7 @@ def expert_room_hold() -> bool:
     admission = cast(Any, Admission(cast(Any, store), unread, unread, lambda: now[0]))
 
     def refusal(room: int, lineages: list[Any]) -> str:
-        def waiting(_listed: object = None) -> dict[str, list[tuple[str, str]]]:
+        def waiting(_listed: agent_lists.Listed | None = None) -> dict[str, list[tuple[str, str]]]:
             return {"probe": [("probe", row.id) for row in expert_lineage.waiting(store, "probe", [])]}
 
         with (
