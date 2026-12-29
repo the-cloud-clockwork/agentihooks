@@ -93,6 +93,62 @@ def test_transport_reconnect_and_programming_errors_keep_their_existing_boundary
     assert stop.is_set()
 
 
+@pytest.mark.feature("hive-daemon-survives-contention")
+def test_a_beat_that_meets_inbox_contention_is_skipped_and_the_next_one_writes(
+    monkeypatch: pytest.MonkeyPatch,
+    member_loop: tuple[threading.Event, list[float]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from scripts.inbox.receipts import InboxContention
+    from tests.store_double import StoreDouble
+
+    redis = StoreDouble()
+    registry.register(redis, "member", "worker", [])
+    beats = 0
+
+    def record() -> dict[str, Any]:
+        stored = registry.show(redis, "member")
+        assert stored is not None
+        return stored
+
+    def beat(client: object, hive: str) -> None:
+        nonlocal beats
+        beats += 1
+        if beats == 1:
+            raise InboxContention("the inbox changed meanwhile; run it again")
+        if beats == 2:
+            assert record()["daemon_write_failures"] == [
+                {"step": "beat", "error": "InboxContention: the inbox changed meanwhile; run it again", "count": 1}
+            ]
+            registry.beat(redis, hive, {"heartbeat_at": 2000})
+            return
+        assert record()["heartbeat_at"] == 2000
+        assert record()["daemon_write_failures"] == []
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(daemon, "beat", beat)
+    monkeypatch.setattr(daemon, "scheduled_wait", lambda delay, timeout: None)
+    connect = Mock(return_value=(redis, redis))
+    with pytest.raises(KeyboardInterrupt):
+        daemon.run(connect)
+    connect.assert_called_once_with()
+    assert (
+        "hive beat failed (InboxContention: the inbox changed meanwhile; run it again); skipping this step"
+        in capsys.readouterr().err
+    )
+
+
+@pytest.mark.feature("hive-daemon-survives-contention")
+def test_another_delivery_error_still_leaves_the_loop(
+    monkeypatch: pytest.MonkeyPatch, member_loop: tuple[threading.Event, list[float]]
+) -> None:
+    from scripts.inbox.receipts import DispatchError
+
+    monkeypatch.setattr(daemon, "beat", Mock(side_effect=DispatchError("wrong payload")))
+    with pytest.raises(DispatchError, match="wrong payload"):
+        daemon.run(Mock(return_value=(object(), object())))
+
+
 @pytest.mark.feature("hive-daemon-survives-refused-write")
 @pytest.mark.parametrize("step", ["timer", "beat", "typed time"])
 def test_repeated_refused_writes_raise_one_health_finding_until_recovery(
