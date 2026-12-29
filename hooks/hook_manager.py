@@ -417,16 +417,6 @@ def on_session_start(payload: dict[str, Any]) -> None:
         except Exception:
             pass
 
-    try:
-        from hooks.config import PROJECT_BRIDGE_ENABLED
-
-        if PROJECT_BRIDGE_ENABLED:
-            from hooks.context.project_bridge import link_repo_skills
-
-            link_repo_skills(payload.get("cwd", ""))
-    except Exception as e:
-        log("project_bridge failed", {"error": str(e)})
-
     from hooks.context.enforcement import inject_at_start
 
     inject_at_start(payload)

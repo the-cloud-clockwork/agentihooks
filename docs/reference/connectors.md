@@ -9,7 +9,8 @@ A context connector is the part of a package that gives a session its context: t
 few tool calls, and tools on the shared MCP server. AgentiHooks runs connectors the same way under Claude Code, Codex
 and Copilot, so a package writes one and knows nothing of the harness.
 
-No profile that ships with AgentiHooks turns a connector on. This page is about context connectors only: the MCP servers
+`project-rules` is on by default through the setting `AGENTIHOOKS_CONNECTORS`; no profile that ships with AgentiHooks
+names a connector. This page is about context connectors only: the MCP servers
 a profile mounts are set as [bundles](../bundles.md) describe, and the old `agentihooks connector` command is
 [gone](../connectors.md).
 
@@ -179,9 +180,19 @@ login, and its profile names no connector. The adapter can go when all of these 
 
 ## The examples
 
-`project-rules` ships with AgentiHooks, turned off. Where the harness does not read `.claude/rules` itself, it gives a
-session the rules of its repository; in Claude Code it says nothing. Its tool `project_rules_read` reads one rule file by
-name.
+`project-rules` ships with AgentiHooks and is on unless `AGENTIHOOKS_CONNECTORS` or a profile leaves it out. Where the
+harness does not load the `.claude` tree itself, it gives a session the project banner: the rule files of the repository
+and Claude's memory of the project, once at the start and once after a compaction, never on a count of tool calls. In
+Claude Code it says nothing. For Codex a start also links the repository's skills where Codex looks for them.
+
+| Setting | Meaning |
+|---------|---------|
+| `PROJECT_BRIDGE_ENABLED` | `true` by default; `false` turns off the banner and the skills link |
+| `PROJECT_BRIDGE_MAX_BYTES` | Characters the connector may say at once; `0`, the default, means 12,000 |
+
+In every harness the shared MCP server lists the rule files of the caller's repository as the resource `project://rules`,
+served under the connector's name as `project://project_rules/rules`, and the tool `project_rules_read` reads one by
+name. `connector_status` names the repository's root, the number of rules and the memory file.
 
 [agentibrain-kernel](https://github.com/The-Cloud-Clockwork/agentibrain-kernel/tree/dev) is the second reference, on its
 `dev` branch. `agentibrain/connector` is a connector in a package of its own, with context, a refresh, an alert check
