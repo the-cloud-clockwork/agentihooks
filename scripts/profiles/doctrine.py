@@ -485,6 +485,11 @@ def _summary(text: str) -> str:
     return line if len(line) <= SUMMARY else (line[:SUMMARY].rsplit(" ", 1)[0].rstrip(" ,;:") + "…")
 
 
+def _label(doc_id: str, description: str) -> str:
+    whole = " ".join(description.split())
+    return _summary(whole) if doc_id.startswith("skill/") else whole
+
+
 def index_text(rows: Sequence[tuple[str, str]], home: Path, commands: bool = False) -> str:
     """The on demand index: how to read a doc, then one line per doc id with its description."""
     lines = [
@@ -497,7 +502,7 @@ def index_text(rows: Sequence[tuple[str, str]], home: Path, commands: bool = Fal
         "",
     ]
     for doc_id, description in rows:
-        label = description if commands else _summary(description)
+        label = description if commands else _label(doc_id, description)
         line = f"- {doc_id} — {label or doc_id}"
         if commands:
             line += f" — read: agentihooks doctrine read {shlex.quote(doc_id)} --home {shlex.quote(str(home))}"
