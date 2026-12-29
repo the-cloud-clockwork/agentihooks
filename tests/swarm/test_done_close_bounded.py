@@ -5,7 +5,7 @@ from collections.abc import Generator
 from typing import Any
 
 import pytest
-from scripts.swarm.models import AgentRecord
+from scripts.swarm.store import AgentRecord
 
 from scripts.swarm import cli, close_outcome, ledger_client, ledger_workspace
 from tests.helpers.seat import SLUG, seat_agent
@@ -196,7 +196,7 @@ def test_dispatcher_close_has_a_named_deadline(
 
 @pytest.mark.feature("done-close-bounded")
 def test_steps_share_a_total_deadline_and_restore_the_previous_timer(monkeypatch: pytest.MonkeyPatch) -> None:
-    from scripts.swarm.models import SwarmError
+    from scripts.swarm.store import SwarmError
 
     from scripts.swarm import close_steps
 
