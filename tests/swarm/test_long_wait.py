@@ -3,6 +3,7 @@
 import json
 from collections import Counter
 from collections.abc import Callable
+from itertools import count
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -11,7 +12,7 @@ import pytest
 
 from scripts.gates import log as gate_log
 from scripts.hive import auth, scope
-from scripts.inbox import store_calls
+from scripts.inbox import records, store_calls
 from scripts.inbox.store import InboxStore
 from scripts.storage.errors import StoreError
 from scripts.swarm import idle, long_wait, waits
@@ -425,9 +426,18 @@ def test_a_pass_that_logs_many_long_waits_makes_the_requests_of_one_that_logs_on
         (720, REPLY, 61, True),
     ],
 )
+@pytest.mark.parametrize("host_step", [0.0, 2.0])
 def test_fifty_waits_with_a_decided_verdict_read_no_history(
-    rig: Callable[..., Rig], minutes: int, on: dict[str, Any] | None, age: int, long: bool
+    rig: Callable[..., Rig],
+    monkeypatch: pytest.MonkeyPatch,
+    minutes: int,
+    on: dict[str, Any] | None,
+    age: int,
+    long: bool,
+    host_step: float,
 ) -> None:
+    host_clock = count(0.0, host_step)
+    monkeypatch.setattr(records.time, "clock_gettime", lambda _: next(host_clock))
     made: dict[int, tuple[int, dict[str, int]]] = {}
     for count in (2, 50):
         held = rig("observe")
