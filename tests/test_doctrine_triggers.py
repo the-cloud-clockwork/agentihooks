@@ -141,6 +141,43 @@ def test_codex_gets_the_digest_after_the_call(tmp_path: Path, monkeypatch: pytes
     assert not any("=== DOCTRINE ===" in text for text in recorded)
 
 
+@pytest.mark.feature("doctrine-trigger-digest")
+@pytest.mark.parametrize("limit", ["budget", "host"])
+def test_codex_retries_a_notice_the_final_emitter_dropped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], limit: str
+) -> None:
+    from hooks.context import doctrine_triggers, injection_budget, injection_trace
+    from hooks.targets import emitter
+
+    root = _home(tmp_path / "codex", ["bash.kubectl"], "The Codex home says so.")
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
+    monkeypatch.setenv("CODEX_HOME", str(root))
+    monkeypatch.setattr(emitter, "_told", [])
+    if limit == "budget":
+        monkeypatch.setattr(injection_budget, "budget_chars", lambda: 1)
+    else:
+        monkeypatch.setattr(emitter, "capability_cap", lambda _: 1)
+    traces: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(injection_trace, "record", lambda *args: traces.append(args))
+    payload = {"session_id": "s1", "tool_name": "Bash", "tool_input": {"command": "kubectl get pods"}}
+    doctrine_triggers.inject_after_tool(payload)
+    emitter.flush("PostToolUse")
+    assert "The Codex home says so." not in capsys.readouterr().out
+    assert not traces
+    assert doctrine_triggers.due("s1", "Bash", payload["tool_input"], claim=False)
+
+    monkeypatch.setattr(injection_budget, "budget_chars", lambda: None)
+    monkeypatch.setattr(emitter, "capability_cap", lambda _: None)
+    doctrine_triggers.inject_after_tool(payload)
+    emitter.flush("PostToolUse")
+    assert "The Codex home says so." in capsys.readouterr().out
+    assert len(traces) == 1 and traces[0][:3] == ("s1", "doctrine", SECTION)
+    doctrine_triggers.inject_after_tool(payload)
+    emitter.flush("PostToolUse")
+    assert "The Codex home says so." not in capsys.readouterr().out
+    assert len(traces) == 1
+
+
 @pytest.mark.parametrize("target", sorted(HOMES))
 @pytest.mark.feature("doctrine-trigger-digest")
 def test_each_harness_reads_its_own_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str) -> None:
