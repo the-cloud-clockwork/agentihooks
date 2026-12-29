@@ -278,6 +278,46 @@ def test_a_swarm_name_without_an_agent_record_or_a_seat_holds_no_seat(
 
 
 @pytest.mark.feature("seat-brief")
+@pytest.mark.parametrize("quick", [False, True])
+def test_a_brief_keeps_the_original_section_order(
+    store: RedisStore, tmp_path: Path, capsys: pytest.CaptureFixture[str], quick: bool
+) -> None:
+    environ = _quick(tmp_path) if quick else SEATED
+
+    assert seat_brief.main(["brief"], environ) == 0
+
+    out = capsys.readouterr().out
+    labels = ["Handoff", "Culture", "Latest recap", "Canon notes", "Learned notes"]
+    positions = [out.index(f"\n{label}:\n") for label in labels]
+    assert positions == sorted(positions)
+
+
+@pytest.mark.feature("seat-brief")
+@pytest.mark.parametrize("failure", ["connect", "read"])
+def test_a_brief_store_failure_prints_the_error_and_exits_one(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failure: str
+) -> None:
+    from scripts.storage.errors import StoreGone
+
+    def connect() -> RedisStore:
+        raise Unreachable("store down")
+
+    def read(_slug: str) -> str:
+        raise StoreGone("store down")
+
+    if failure == "connect":
+        monkeypatch.setattr(sources, "connect", connect)
+    else:
+        monkeypatch.setattr(store.culture, "get", read)
+
+    assert seat_brief.main(["brief"], SEATED) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == f"{seat_brief.UNREACHABLE}\n"
+    assert captured.err == "seat brief: store down\n"
+
+
+@pytest.mark.feature("seat-brief")
 def test_a_store_failure_prints_the_error_and_exits_one(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
