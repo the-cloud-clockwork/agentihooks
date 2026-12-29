@@ -111,14 +111,15 @@ rules:
           - pattern-inside: |
               def _settle(...):
                   ...
-          - pattern: keep(...)
-          - pattern-not: keep(..., renewed=True)
+          - pattern-either:
+              - pattern: keep($BAO, $FOLDER, $EPOCH)
+              - pattern: keep($BAO, $FOLDER, $EPOCH, $NUMBER)
+              - pattern: keep(..., renewed=False, ...)
       - patterns:
           - pattern-inside: |
               def _awaited(...):
                   ...
-          - pattern: return $OUTCOME
-          - pattern-not: return <... not marked(...) ...>
+          - pattern: return _resting($STORED, $NOW) and $LEFT != $RIGHT
     paths:
       include:
         - scripts/master_claude_login.py
