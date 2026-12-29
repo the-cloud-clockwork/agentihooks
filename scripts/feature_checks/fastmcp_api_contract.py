@@ -118,7 +118,6 @@ def lacks(dotted: str, arguments: Sequence[str]) -> list[str]:
 
 
 def probe() -> bool:
-    """Whether the installed packages lack nothing of the contract."""
     return not any(lacks(dotted, arguments) for dotted, arguments in CONTRACT.values())
 
 
