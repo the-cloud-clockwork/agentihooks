@@ -96,6 +96,10 @@ wait "$build_pid"
 wait "$cluster_pid"
 cluster_ready=true
 grep "did not start, deleting it" "$out/cluster.log" || true
+if [[ ${HIVE_CYCLE:-false} == true ]]; then
+  bash deploy/worker/kind-cycle.sh "$out"
+  exit
+fi
 in_pod() {
   kubectl run "$1" --image="$image" --restart=Never --attach --rm --quiet --pod-running-timeout=120s --overrides="$(python3 -c '
 import json, sys
