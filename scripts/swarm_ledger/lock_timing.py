@@ -1,7 +1,7 @@
+import inspect
 import json
 import logging
 import os
-import sys
 import threading
 import time
 from collections import Counter
@@ -85,7 +85,7 @@ def operation(name: str, kinds: Iterable[object] = ()) -> None:
         hold.operations = dict(
             Counter(kind if isinstance(kind, str) and kind in known else "unknown" for kind in kinds)
         )
-        frame: FrameType | None = sys._getframe(1)
+        frame: FrameType | None = inspect.currentframe()
         while frame is not None:
             module = frame.f_globals.get("__name__", "")
             if module.startswith("scripts.hub."):

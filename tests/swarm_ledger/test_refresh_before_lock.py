@@ -28,7 +28,16 @@ def test_preparation_catches_a_second_writer_before_locking_and_keeps_the_final_
     monkeypatch.setattr(repo, "current", overtaken)
     lock = type(repo.domain.LOCK.ledger("ledger"))
     acquire = lock.acquire
-    last = ["at lock"] if at_lock else []
+    last: list[str] = []
+    prepare = repo._prepare
+
+    def prepared(slug: str) -> Any:
+        ready = prepare(slug)
+        if at_lock:
+            last.append("at lock")
+        return ready
+
+    monkeypatch.setattr(repo, "_prepare", prepared)
 
     def acquired(ledger: Any) -> bool:
         if last:

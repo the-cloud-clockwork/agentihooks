@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import threading
 from typing import Any
 
@@ -29,7 +30,7 @@ def test_a_hold_names_its_caller_and_operation_kinds_without_recording_payloads(
 
 
 @pytest.mark.feature("ledger-lock-holder-timing")
-def test_a_rollback_names_the_exception_and_its_origin_without_its_message(
+def test_a_rollback_names_the_exception_type_without_its_message(
     measured: tuple[Clock, list[dict[str, Any]]],
 ) -> None:
     clock, records = measured
@@ -52,7 +53,7 @@ def test_a_failed_commit_keeps_its_exception_until_rollback_releases_the_lock(
     found.lock_ledger("test-ledger")
     clock.advance(1.1)
     raw.fail_commit = True
-    with pytest.raises(Exception):
+    with pytest.raises(sqlite3.DatabaseError):
         found.commit()
     assert not records
     found.rollback()
