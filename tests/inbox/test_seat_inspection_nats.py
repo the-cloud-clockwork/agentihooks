@@ -182,6 +182,7 @@ def test_missing_consumer_is_reported_without_provisioning(
     assert snapshot(bus) == before
 
 
+@pytest.mark.feature("seat-consumer-read")
 @pytest.mark.parametrize("host_scope", ["root", "swarm", "hive"])
 @pytest.mark.parametrize("present", ["document", "bucket", "absent"])
 def test_bus_host_timers_follow_configured_scope_without_writes(
