@@ -13944,8 +13944,7 @@
     },
     {
       "id": "quick-api-handover",
-      "origin": "regression",
-      "ledger_item": "https://github.com/the-cloud-clockwork/agentihooks/issues/17735",
+      "origin": "inventory",
       "behaviour": "A Claude agent started with authentication api gets the ANTHROPIC endpoint, credential, custom headers and model names its caller runs on through a private file its launcher removes before the harness starts. A pane with its own endpoint and credential keeps them, a failed launch leaves no file, every other mode gets nothing, and status names the way back of an api seat that is down.",
       "seam": "scripts.api_handover, called by scripts.init_agent._write_launcher and main, and scripts.quick.recovery.api_start",
       "tests": [
