@@ -51,6 +51,7 @@ def _held(tmp_path: Path) -> bool:
 
 
 @pytest.mark.feature("type-proof-names-static-findings")
+@pytest.mark.feature("landing-proof")
 @pytest.mark.parametrize("name", JOBS)
 def test_a_static_job_of_the_type_proof_fails_only_in_the_step_that_holds_a_finding(name: str) -> None:
     jobs = _jobs()

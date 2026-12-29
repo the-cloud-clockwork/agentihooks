@@ -31,6 +31,7 @@ def test_the_type_gate_grading_step_sets_direct_importers_on_itself_not_the_job(
 
 
 @pytest.mark.feature("proofs-type-gate-on-a-branch")
+@pytest.mark.feature("landing-proof")
 def test_the_type_gate_proof_grades_a_branch_as_the_pull_request_job_does() -> None:
     proofs = yaml.safe_load((ROOT / ".github/workflows/proofs.yml").read_text())
     job = proofs["jobs"]["branch-type-gate"]

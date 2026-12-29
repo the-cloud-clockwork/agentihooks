@@ -156,6 +156,7 @@ def test_the_proof_uses_the_canonical_gate_base_and_grader() -> None:
 
 
 @pytest.mark.feature("coverage-proof-isolates-nested-pytest")
+@pytest.mark.feature("landing-proof")
 def test_coverage_options_do_not_reach_a_nested_proof_runner(tmp_path: Path) -> None:
     action = yaml.safe_load((ROOT / ".github/jobs/proofs/focused-tests/action.yml").read_text())
     step = next(step for step in action["runs"]["steps"] if step.get("name") == "Run selected tests")

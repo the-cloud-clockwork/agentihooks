@@ -360,7 +360,8 @@ def test_no_job_resolves_a_hosted_runner_for_a_trusted_actor():
 
 @pytest.mark.parametrize("triggering", ["nestorcolt", "agenticore-app[bot]", "tcc-main-ci[bot]"])
 @pytest.mark.parametrize("name", ["push", "merge_group"])
-def test_trusted_reruns_of_queue_runs_keep_the_classified_anton_pool(name, triggering):
+@pytest.mark.feature("landing-proof")
+def test_trusted_reruns_of_queue_runs_keep_the_classified_anton_pool(name: str, triggering: str) -> None:
     github = event(name, actor="github-merge-queue[bot]", triggering=triggering, ref="refs/heads/dev")
     hosted = sorted(
         f"{workflow}:{job}"
