@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib
 import os
 import subprocess
 import sys
@@ -9,6 +8,12 @@ from pathlib import Path
 import pytest
 
 from scripts import tool_deps
+from scripts.feature_checks import (
+    fastmcp_lint_refuses_fault,
+    http_daemon_lifecycle,
+    mcp_template_resources,
+    skills_provider_transforms,
+)
 
 pytestmark = [pytest.mark.unit, pytest.mark.feature("disclosure-session-checks")]
 
@@ -32,7 +37,12 @@ CHECKS = {
 def test_registered_checks_exercise_the_installed_build(name: str) -> None:
     from scripts.swarm import fresh_proof
 
-    module = importlib.import_module(f"scripts.feature_checks.{name}")
+    module = {
+        "mcp_template_resources": mcp_template_resources,
+        "fastmcp_lint_refuses_fault": fastmcp_lint_refuses_fault,
+        "http_daemon_lifecycle": http_daemon_lifecycle,
+        "skills_provider_transforms": skills_provider_transforms,
+    }[name]
     assert fresh_proof.CHECKS[name.replace("_", "-")] is module.read
     assert module.read() is True
 

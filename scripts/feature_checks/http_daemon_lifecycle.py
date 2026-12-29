@@ -13,16 +13,17 @@ from scripts.feature_checks.mcp_template_resources import ROOT, home, run
 
 async def connect(url: str, root: Path) -> bool:
     from fastmcp import Client
+    from fastmcp.client.transports import StreamableHttpTransport
 
     for _ in range(2):
-        async with Client(
+        transport = StreamableHttpTransport(
             url,
             headers={
                 "x-agentihooks-claude-config-dir": str(root),
                 "x-agentihooks-agent-session-id": uuid4().hex,
             },
-            timeout=3,
-        ) as client:
+        )
+        async with Client(transport, timeout=3) as client:
             await client.ping()
     return True
 
