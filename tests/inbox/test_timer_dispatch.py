@@ -99,8 +99,9 @@ def test_process_death_after_callback_preserves_one_wake_and_the_next_deadline(
         hub = None
         try:
             inbox, reactor, timers = _parts(bus, lambda: clock.now)
-            assert [row["event"] for row in inbox.history(item.id)].count("woken") == 1
+            assert [row.get("event") for row in inbox.history(item.id)].count("woken") == 1
             request = reactor.state.get(reactor._key("sw", item.id))
+            assert request is not None
             next_request = Envelope.decode(request.value)
             assert next_request.type == "deadline.scheduled"
             assert next_request.version == 2
@@ -114,11 +115,11 @@ def test_process_death_after_callback_preserves_one_wake_and_the_next_deadline(
             )
             for _ in range(8):
                 hub.run_once(timeout_ms=100)
-            assert [row["event"] for row in inbox.history(item.id)].count("woken") == 1
+            assert [row.get("event") for row in inbox.history(item.id)].count("woken") == 1
             clock.now = next_request.data["deadline_ms"]
             for _ in range(8):
                 hub.run_once(timeout_ms=100)
-            assert [row["event"] for row in inbox.history(item.id)].count("woken") == 2
+            assert [row.get("event") for row in inbox.history(item.id)].count("woken") == 2
             print("runner restarted: replay kept one wake; next deadline advanced the same item once")
         finally:
             if hub is not None:
