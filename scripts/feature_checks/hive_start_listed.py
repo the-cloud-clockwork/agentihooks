@@ -38,9 +38,9 @@ def _taken(**listed: list[str]) -> str:
     herdr = Mock(_quota_tasks={})
     herdr._profile_decision.return_value = ProfileDecision("master", "lane", "master")
     herdr._quota_accounts = [Account("claude", "account", "room", 0, 80, 80, 2)]
-    from scripts.swarm.store import RedisStore
     from scripts.feature_checks.successor_remote_slot import Records
     from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
+    from scripts.swarm.store import RedisStore
 
     records = Records()
     records.put(GATE, ON_RECORDS.encode())

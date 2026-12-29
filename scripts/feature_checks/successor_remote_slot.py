@@ -71,7 +71,9 @@ def _play(resource: str, first: str) -> bool:
     store.redis.set(headroom.key(HIVE), json.dumps(reading))
     launcher = HiveLaunch(store, SLUG, cast(Any, None), Mock())
     request = cast(Any, SimpleNamespace(name=ORDINARY, lane="eng", task={"id": "ordinary"}))
-    selected = cast(Any, SimpleNamespace(hive=HIVE, master_placement=None, first=False, profile=SimpleNamespace(profile="engineer")))
+    selected = cast(
+        Any, SimpleNamespace(hive=HIVE, master_placement=None, first=False, profile=SimpleNamespace(profile="engineer"))
+    )
     environ = {guard.SWARM: SLUG, guard.LANE: "eng", guard.SESSION: "not-live"}
     with (
         patch.dict(os.environ, {admission.AGENT_CPU_ENV: "0.5"}),

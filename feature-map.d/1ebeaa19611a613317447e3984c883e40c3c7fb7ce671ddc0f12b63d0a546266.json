@@ -15,6 +15,9 @@
     "tests/test_seat_priority.py::test_profile_derives_the_same_order_without_a_priority_setting",
     "tests/hive/test_seat_priority_paths.py::test_each_grant_holds_lower_successors_behind_a_waiting_expert",
     "tests/hive/test_seat_priority_paths.py::test_each_grant_preserves_hard_caps_and_repeated_self_identity",
-    "tests/hive/test_seat_priority_paths.py::test_each_grant_refuses_a_lineage_on_the_wrong_hive"
+    "tests/hive/test_seat_priority_paths.py::test_each_grant_refuses_a_lineage_on_the_wrong_hive",
+    "tests/hub/test_seat_priority.py::test_hub_grant_holds_a_worker_behind_a_waiting_master",
+    "tests/hub/test_seat_priority.py::test_hub_counts_master_and_slave_against_the_hive_cap",
+    "tests/hub/test_seat_priority.py::test_hub_releases_a_finished_record_without_waiting_for_reaping"
   ]
 }
