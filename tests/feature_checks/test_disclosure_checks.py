@@ -27,6 +27,7 @@ CHECKS = {
 }
 
 
+@pytest.mark.feature("disclosure-session-checks")
 @pytest.mark.parametrize("name", CHECKS)
 def test_registered_checks_exercise_the_installed_build(name: str) -> None:
     from scripts.swarm import fresh_proof
@@ -36,6 +37,7 @@ def test_registered_checks_exercise_the_installed_build(name: str) -> None:
     assert module.read() is True
 
 
+@pytest.mark.feature("disclosure-session-checks")
 @pytest.mark.parametrize("name", CHECKS)
 def test_checks_refuse_their_removed_capability(name: str, tmp_path: Path) -> None:
     source = (
