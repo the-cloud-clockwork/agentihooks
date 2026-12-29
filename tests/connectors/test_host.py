@@ -13,15 +13,49 @@ from hooks.connectors import host, lifecycle
 from hooks.connectors.attempt import Outcome
 from hooks.connectors.contract import Block, Event
 from hooks.context import broadcast
+from hooks.context.injection_budget import KINDS, fit
 from hooks.targets import emitter
+from scripts.inbox import channel_send, cli
+from scripts.inbox.store import InboxStore
 from tests.connectors.conftest import Homes, Install
 from tests.connectors.fakes import Fake
+from tests.store_double import StoreDouble
 
 pytestmark = pytest.mark.unit
 
 
 def _told() -> list[tuple[str, str]]:
     return [(kind, text.removeprefix("=== CONTEXT INJECTION ===\n")) for kind, text in emitter.drain_blocks()]
+
+
+@pytest.mark.feature("connector-session-state")
+def test_every_twenty_refreshes_at_twenty_and_forty_then_forty_one_after_compact(home: Homes, install: Install) -> None:
+    fake = Fake(every=20)
+    install(fake=fake)
+    caller = host.Caller(home({"fake": {}}), "one", "/w", "codex")
+    host.begin(caller)
+    refreshed = []
+    for number in range(1, 41):
+        names = host.due(caller)
+        if names:
+            host.ask(caller, "refresh", names)
+            refreshed.append(number)
+    assert refreshed == [20, 40]
+    host.compact(caller)
+    assert host.due(caller) == ["fake"]
+    host.ask(caller, "refresh", ["fake"])
+    assert fake.asked() == ["refresh", "refresh", "compact", "refresh"]
+
+
+@pytest.mark.feature("connector-blocks")
+def test_max_chars_clamps_all_direct_blocks_and_kinds_follow_brain(home: Homes, install: Install) -> None:
+    install(fake=Fake(says={"start": [Block("é" * 100), Block("second")]}))
+    caller = host.Caller(home({"fake": {"max_chars": 40, "max_bytes": 1000}}), "one", "/w", "codex")
+    said = host.ask(caller, "start", ["fake"])
+    assert said.texts
+    assert sum(len(text) for _, text in said.texts) <= 40
+    assert KINDS.index("connector") == KINDS.index("brain") + 1
+    assert fit(said.texts, 1000) == "\n".join(text for _, text in said.texts)
 
 
 @pytest.fixture
@@ -127,18 +161,32 @@ def test_the_blocks_of_one_event_share_the_size_its_profile_allows(codex: Callab
 
 
 @pytest.mark.feature("emit-through-inbox")
-def test_a_connector_that_names_a_channel_loses_its_own_text_and_stores_nothing(home: Homes, install: Install) -> None:
-    def to_a_channel(_event: Event) -> Any:
-        return [Block("to all", channel="news")]  # pyright: ignore[reportCallIssue]
-
-    install(loud=Fake(does={"start": to_a_channel}), good=Fake(says={"start": [Block("good")]}))
+@pytest.mark.feature("connector-blocks")
+def test_channel_brain_reconciles_and_is_delivered_via_inbox(
+    home: Homes, install: Install, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    store = InboxStore(StoreDouble())
+    monkeypatch.setattr(cli, "connected", lambda _operation: store)
+    monkeypatch.setattr(
+        channel_send, "receivers", lambda channel, _sender: (["reader"] if channel == "brain" else [], ())
+    )
+    fake = Fake(says={"start": [Block("feed", channel="brain")], "refresh": [Block("changed", channel="brain")]})
+    install(loud=fake, good=Fake(says={"start": [Block("direct")]}))
     caller = host.Caller(home({"loud": {}, "good": {}}, target="codex"), "one", "/w", "codex")
-
-    said = host.ask(caller, "start", ["loud", "good"])
-
-    assert said.texts == [("connector", "=== CONNECTOR: good ===\ngood")]
-    assert said.told == {"good": ["good"]}
-    assert said.faults == {"loud": "TypeError"}
+    first = host.ask(caller, "start", ["loud", "good"])
+    host.ask(caller, "start", ["loud"])
+    assert first.texts == [("connector", "=== CONNECTOR: good ===\ndirect")]
+    assert first.faults == {}
+    assert [item.text for item in store.mailbox("reader")] == ["feed"]
+    host.ask(caller, "refresh", ["loud"])
+    assert [item.text for item in store.mailbox("reader")] == ["feed", "changed"]
+    fake.says["refresh"] = []
+    host.ask(caller, "refresh", ["loud"])
+    items = store.mailbox("reader")
+    assert len(items) == 3
+    assert "withdrawn" in items[-1].text
+    host.ask(caller, "refresh", ["loud"])
+    assert len(store.mailbox("reader")) == 3
     assert not Path(broadcast.BROADCAST_FILE).exists()
 
 
