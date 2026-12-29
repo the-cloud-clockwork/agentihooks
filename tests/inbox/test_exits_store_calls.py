@@ -113,3 +113,19 @@ def test_world_moves_are_attributed_to_the_source_world_and_seat() -> None:
     target = InboxStore(store.redis, world="m2")
     assert [(found.id, found.state) for found in target.open_mail(name)] == [(item.id, "pending")]
     assert source.open_items("eng-1@sw") == []
+
+
+@pytest.mark.feature("exits-sweep-store-attribution")
+@pytest.mark.parametrize("part", ["", "commit"])
+def test_other_steps_keep_their_record_shape_without_exit_attribution(
+    capsys: pytest.CaptureFixture[str], part: str
+) -> None:
+    with timing.tick("sw"), timing.step("other"):
+        with store_calls.request():
+            if part:
+                with store_calls.part(part):
+                    pass
+    rows = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
+    row = next(row for row in rows if row.get("phase") == "finished")
+    assert row["store_calls"] == 1
+    assert "store_parts" not in row

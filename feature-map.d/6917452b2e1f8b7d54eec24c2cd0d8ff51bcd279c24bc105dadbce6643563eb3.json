@@ -9,7 +9,8 @@
     "tests/inbox/test_exits_store_calls.py::test_finished_sweep_attributes_requests_to_each_function_and_address",
     "tests/inbox/test_exits_store_calls.py::test_failed_mail_scope_keeps_actual_requests_and_restores_the_parent",
     "tests/inbox/test_exits_store_calls.py::test_pool_return_is_attributed_and_operator_mail_stays_with_its_master",
-    "tests/inbox/test_exits_store_calls.py::test_world_moves_are_attributed_to_the_source_world_and_seat"
+    "tests/inbox/test_exits_store_calls.py::test_world_moves_are_attributed_to_the_source_world_and_seat",
+    "tests/inbox/test_exits_store_calls.py::test_other_steps_keep_their_record_shape_without_exit_attribution"
   ],
   "rules": []
 }
