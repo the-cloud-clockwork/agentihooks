@@ -8,14 +8,12 @@ from unittest.mock import patch
 
 import httpx
 import pytest
-from fastmcp.server.providers import Provider
-from mcp.types import TextResourceContents
 
 from hooks.mcp import _session, build_server
 from hooks.mcp._library import LIBRARY
 from tests.mcp_homes import caller, write_home
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("mcp-layer-lifespan")]
+pytestmark = [pytest.mark.unit, pytest.mark.feature("mcp-layer-lifespan"), pytest.mark.xdist_group("mcp-sdk")]
 
 
 @pytest.fixture(autouse=True)
@@ -128,6 +126,8 @@ async def test_reload_marks_lists_dirty_even_without_a_rendered_file_change(tmp_
 async def test_source_watcher_invalidates_providers_for_every_layer_input(
     member: str, existing: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from fastmcp.server.providers import Provider
+
     from scripts.mcp_serving import lifespan as _lifespan
 
     changed = asyncio.Event()
@@ -183,6 +183,9 @@ async def test_source_watcher_is_shared_by_clients_and_stops_with_the_daemon(tmp
 async def test_sidecar_edit_exposes_a_new_uri_and_notifies_on_the_next_request(
     mode: str, location: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from fastmcp.server.providers import Provider
+    from mcp.types import TextResourceContents
+
     from hooks.context import profile_chain
     from scripts.mcp_serving import lifespan as _lifespan
 
