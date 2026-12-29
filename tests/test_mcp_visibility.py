@@ -257,8 +257,14 @@ async def test_what_a_home_serves_says_what_it_is_and_for_which_roles_it_was_wri
         "skill://handoff/SKILL.md": {"skill"},
         "skill://handoff/_manifest": {"skill"},
         "skill://_front_door": {"skill"},
+        **(
+            {"template://index": {"template"}}
+            | {uri: {"template"} for uri in served if uri.startswith("template://")}
+            if role
+            else {}
+        ),
     }
-    assert templates == [{"doctrine"}] * 2 and read
+    assert templates == [{"doctrine"}] * 2 + ([{"template"}] if role else []) and read
 
 
 @pytest.mark.feature("mcp-lane-visibility")
