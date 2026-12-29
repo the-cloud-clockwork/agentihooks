@@ -42,6 +42,17 @@ sections:
       '
     assets:
     - templates/ledger-content.json
+  rule/delivery-tiers:
+    digest: 'Finished work reaches the integration branch at once with its changelog fragment; only the release
+      waits for the full suite. A repository that takes pull requests gets the nine review sections in the body.
+
+      '
+    enforcements:
+    - branch_guard
+    - prod_lockdown
+    assets:
+    - templates/changelog.md
+    - templates/pull-request.md
   fastmcp.0:
     document: fastmcp
     title: Scope and protocol eras
@@ -152,19 +163,6 @@ rules:
     triggers:
       tools:
       - mcp__serena
-  rule/delivery-tiers:
-    path: rules/delivery-tiers.md
-    level: request
-    digest: 'Finished work reaches the integration branch at once with its changelog fragment; only the release
-      waits for the full suite. A repository that takes pull requests gets the nine review sections in the body.
-
-      '
-    enforcements:
-    - branch_guard
-    - prod_lockdown
-    assets:
-    - templates/changelog.md
-    - templates/pull-request.md
   rule.toolbelt.respect-injected-context:
     path: rules/agentihooks-toolbelt.md
     heading: Respect injected context
