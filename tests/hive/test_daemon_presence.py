@@ -235,9 +235,24 @@ def test_a_daemon_pass_skips_token_values_it_cannot_read_and_sends_the_rest(monk
 
 @pytest.mark.feature("agent-class-count")
 def test_the_hive_daemon_counts_its_agents_from_a_thread_that_needs_no_store(monkeypatch: pytest.MonkeyPatch) -> None:
-    counting = threading.Event()
+    started: list[daemon.Interval] = []
+    passes: list[str] = []
+    twice = threading.Event()
+
+    class Kept(daemon.Interval):
+        def start(self) -> None:
+            started.append(self)
+            super().start()
+
+    def turn() -> None:
+        passes.append(threading.current_thread().name)
+        if len(passes) == 2:
+            twice.set()
+
+    monkeypatch.setattr(daemon, "Interval", Kept)
     monkeypatch.setattr(daemon, "start_counting", START_COUNTING)
-    monkeypatch.setattr(daemon.agent_count, "run", counting.set)
+    monkeypatch.setattr(daemon.agent_count, "Turn", lambda: turn)
+    monkeypatch.setattr(daemon.agent_count, "PASS_S", 0.01)
     monkeypatch.setattr(daemon.quota_refresh, "refresh", lambda environ: None)
 
     def unreachable() -> Any:
@@ -245,4 +260,7 @@ def test_the_hive_daemon_counts_its_agents_from_a_thread_that_needs_no_store(mon
 
     with pytest.raises(KeyboardInterrupt):
         daemon.run(unreachable)
-    assert counting.wait(10)
+    assert twice.wait(10)
+    [interval] = started
+    interval.close()
+    assert threading.current_thread().name not in passes

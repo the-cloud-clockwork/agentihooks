@@ -90,9 +90,10 @@ One sender serves each machine and pod. It reads the [session list](../hooks/bro
 | Where | Sender |
 |---|---|
 | A machine or pod that runs `agentihooks hive run` | A thread of the hive daemon, which goes on while the swarm store is out |
-| Any other machine | A detached helper process that every hook event brings back when it is missing. It ends a minute after the last agent and when a hive daemon starts |
+| Any other machine | A detached helper process. A hook event starts it when it is missing, at most once a minute, and it ends a minute after the last agent and when a hive daemon starts |
 
-Both need the collector the hooks use, `AGENTIHOOKS_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT`. Without one nothing
+A session list that cannot be read ends no agent: the pass is logged in the hook log and the next one tries again. Both
+senders need the collector the hooks use, `AGENTIHOOKS_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT`. Without one nothing
 is sent. The helper gets no credential of the agent whose hook started it. On native Windows sessions are not listed, so
 nothing is sent there.
 
@@ -123,4 +124,4 @@ A class appears with its first agent and is gone with its last one. No list of c
 |---|---|
 | `unclassified` | The profile or package declares no class. `agentihooks profile classes` names it |
 | A machine's agents are missing | No collector is set there, the collector cannot be reached, or the machine runs a release without this metric |
-| An agent stays up to five minutes after it is gone | Its whole machine stopped, so nobody could tell its end |
+| An agent stays up to five minutes after it is gone | Its whole machine stopped, or the sender restarted in the moment the agent ended, so nobody told its end |

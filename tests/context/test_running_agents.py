@@ -98,6 +98,17 @@ def test_sub_agents_count_with_their_agent_and_one_process_is_one_agent(pid: int
 @pytest.mark.feature("agent-class-count")
 def test_an_empty_or_missing_list_holds_no_running_agent() -> None:
     assert broadcast.running_agents() == {}
+    assert listed({}) == []
+
+
+@pytest.mark.feature("agent-class-count")
+@pytest.mark.parametrize("text", ["", "{", "[]"])
+def test_a_list_that_cannot_be_read_says_nothing_about_the_agents(text: str) -> None:
+    broadcast._save_sessions({})
+    broadcast._sessions_path().write_text(text)
+    with pytest.raises(ValueError):
+        broadcast.running_agents()
+    assert broadcast.get_active_sessions() == {}
 
 
 @pytest.mark.feature("agent-class-count")

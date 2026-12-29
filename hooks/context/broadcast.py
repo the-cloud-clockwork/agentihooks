@@ -66,14 +66,21 @@ def _save_sessions(sessions: dict) -> None:
     os.replace(str(tmp), str(path))
 
 
-def _load_sessions() -> dict[str, dict[str, Any]]:
-    path = _sessions_path()
-    if not path.exists() or path.stat().st_size == 0:
-        return {}
+def _stored_sessions() -> dict[str, dict[str, Any]]:
+    """The session list as written, empty when there is none. A list that is there and cannot be read raises."""
     try:
-        data = json.loads(path.read_text())
-        return data if isinstance(data, dict) else {}
-    except (json.JSONDecodeError, OSError):
+        data = json.loads(_sessions_path().read_text())
+    except FileNotFoundError:
+        return {}
+    if not isinstance(data, dict):
+        raise ValueError("the session list is not a mapping")
+    return data
+
+
+def _load_sessions() -> dict[str, dict[str, Any]]:
+    try:
+        return _stored_sessions()
+    except (ValueError, OSError):
         return {}
 
 
@@ -357,9 +364,10 @@ def _left(info: dict[str, Any]) -> bool:
 
 def running_agents() -> dict[str, dict[str, Any]]:
     """The session of every agent process that runs here, by session id. Sub agents and a session that cleared its
-    context share the process of their agent, so each process counts once, by its oldest session."""
+    context share the process of their agent, so each process counts once, by its oldest session. An unreadable list
+    raises, because it says nothing about the agents."""
     here = _local_namespace()
-    sessions = _load_sessions()
+    sessions = _stored_sessions()
     oldest: dict[int, str] = {}
     for sid, info in sorted(sessions.items(), key=lambda row: str(row[1].get("started_at") or "")):
         counts = info.get("status") != HANDED_OFF and not info.get("sub_agent") and _runs_here(info, here)

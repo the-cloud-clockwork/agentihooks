@@ -6,3 +6,4 @@
 ### Fixed
 
 - A gauge is exported only when it was recorded since the last export. The SDK repeated the last value of every gauge for as long as a hive daemon lived, so ended sessions stayed in `agentihooks.presence.agent` and the token gauges for hours, and after 2000 sessions a daemon reported no new one.
+- The sender of the running agents never reports an agent as ended because the session list could not be read, starts again after it failed to open its lock, hands that lock to the helper it starts so there is only ever one, starts a helper at most once a minute, and never raises into a hook.

@@ -142,8 +142,6 @@ class Clock(SimpleNamespace):
 
     def sleep(self, seconds: float) -> None:
         self.now += seconds
-        if not self.steps:
-            raise TimeoutError("the loop went on")
         self.steps.pop(0)()
 
 
@@ -168,7 +166,7 @@ def test_a_helper_ends_a_minute_after_the_last_agent(monkeypatch: pytest.MonkeyP
     left = [1, 1, 0, 0, 0, 0, 0, 0, 0]
     clock = Clock(*[nothing] * 8)
     at = passes(monkeypatch, clock, lambda: left.pop(0))
-    agent_count.run(helper=True)
+    agent_count.main()
     assert at == [1_000.0 + 10 * step for step in range(8)]
 
 
@@ -177,40 +175,77 @@ def test_a_helper_leaves_the_machine_to_a_hive_daemon_that_beats(monkeypatch: py
     beat = presence.seen_dir() / presence.BEAT
     clock = Clock(nothing, lambda: presence.write_record(beat, {"beat_s": 1_020.0}))
     at = passes(monkeypatch, clock, lambda: 1)
-    agent_count.run(helper=True)
+    agent_count.main()
     assert at == [1_000.0, 1_010.0]
 
 
 @pytest.mark.feature("agent-class-count")
-def test_one_sender_serves_a_session_list(monkeypatch: pytest.MonkeyPatch) -> None:
-    lock = agent_count.lock_path()
-    lock.parent.mkdir(parents=True, exist_ok=True)
-    with lock.open("w") as other:
-        fcntl.flock(other, fcntl.LOCK_EX)
-        clock = Clock(nothing, lambda: fcntl.flock(other, fcntl.LOCK_UN), nothing)
-        at = passes(monkeypatch, clock, lambda: 1)
-        agent_count.run(helper=True)
-        assert at == []
-        with pytest.raises(TimeoutError):
-            agent_count.run()
-    assert at == [1_020.0, 1_030.0]
+def test_one_sender_serves_a_session_list_and_the_next_takes_over_when_it_ends(sent, running) -> None:
+    running["s1"] = {}
+    helper = agent_count._claim()
+    assert helper is not None
+    first, second = agent_count.Turn(), agent_count.Turn()
+    first()
+    assert values(sent) == []
+    helper.close()
+    first()
+    second()
+    assert values(sent) == [("s1", 1)]
+    assert first.lock is not None
+    first.lock.close()
+    second()
+    assert values(sent) == [("s1", 1)]
 
 
 @pytest.mark.feature("agent-class-count")
-def test_a_pass_that_fails_is_logged_and_the_next_one_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_hive_daemon_that_cannot_open_the_lock_tries_again(
+    sent, running, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     logged: list[str] = []
-    monkeypatch.setattr(agent_count, "log", lambda message, fields: logged.append(fields["error"]))
-    answers = [False, True]
+    running["s1"] = {}
+    (tmp_path / "file").write_text("")
+    monkeypatch.setattr(agent_count, "log", lambda message, fields: logged.append(message))
+    monkeypatch.setattr(agent_count, "lock_path", lambda: tmp_path / "file" / "lock")
+    turn = agent_count.Turn()
+    turn()
+    assert (values(sent), logged) == ([], ["running agents not sent"])
+    monkeypatch.setattr(agent_count, "lock_path", lambda: tmp_path / "lock")
+    turn()
+    assert values(sent) == [("s1", 1)]
+
+
+@pytest.mark.feature("agent-class-count")
+def test_a_list_that_cannot_be_read_ends_no_agent_and_the_next_pass_goes_on(
+    sent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    logged: list[str] = []
+    monkeypatch.setattr(agent_count, "log", lambda message, fields: logged.append(message))
+    broadcast.register_session("s1", os.getpid(), "/", "")
+    listed = broadcast._sessions_path()
+    written = listed.read_text()
+    turn = agent_count.Turn()
+    for text in (written, "{", written):
+        listed.write_text(text)
+        turn()
+    assert values(sent) == [("s1", 1), ("s1", 1)]
+    assert logged == ["running agents not sent"]
+
+
+@pytest.mark.feature("agent-class-count")
+def test_a_helper_goes_on_after_a_pass_that_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+    logged: list[str] = []
+    answers: list[int | None] = [1, None, 1, *[0] * 6]
 
     def count() -> int:
-        if answers.pop(0):
-            return 1
-        raise ValueError("unreadable list")
+        answer = answers.pop(0)
+        if answer is None:
+            raise ValueError("unreadable list")
+        return answer
 
-    at = passes(monkeypatch, Clock(nothing), count)
-    with pytest.raises(TimeoutError):
-        agent_count.run()
-    assert at == [1_000.0, 1_010.0]
+    at = passes(monkeypatch, Clock(*[nothing] * 9), count)
+    monkeypatch.setattr(agent_count, "log", lambda message, fields: logged.append(fields["error"]))
+    agent_count.main()
+    assert at == [1_000.0 + 10 * step for step in range(9)]
     assert logged == ["unreadable list"]
 
 
@@ -231,12 +266,50 @@ def test_a_machine_without_a_hive_daemon_gets_a_detached_sender_without_the_secr
     monkeypatch.setenv("AGENTIHOOKS_LAB_REMOTE_TOKEN", "secret")
     agent_count.ensure()
     [(argv, options)] = started
-    assert argv == [sys.executable, "-P", "-m", "hooks.observability.agent_count"]
+    assert argv == (sys.executable, "-P", "-m", "hooks.observability.agent_count")
     assert options["start_new_session"] is True
     assert options["cwd"] == str(agent_count.lock_path().parent)
     assert options["env"]["AGENTIHOOKS_OTLP_ENDPOINT"] == "http://collector:4318"
     assert options["env"]["PYTHONPATH"] == str(REPOSITORY)
     assert "secret" not in options["env"].values()
+
+
+@pytest.mark.feature("agent-class-count")
+def test_a_helper_holds_the_list_from_its_first_moment_until_it_ends(running, monkeypatch: pytest.MonkeyPatch) -> None:
+    helpers: list[subprocess.Popen[Any]] = []
+    start = subprocess.Popen
+
+    def started_for_real(argv: Any, **options: Any) -> None:
+        helpers.append(start(argv, **options))
+
+    running["s1"] = {}
+    monkeypatch.setenv("AGENTIHOOKS_OTLP_ENDPOINT", "http://collector:4318")
+    monkeypatch.setattr(agent_count, "RETRY_S", 0)
+    monkeypatch.setattr(agent_count, "COMMAND", ("sleep", "300"))
+    monkeypatch.setattr(agent_count.subprocess, "Popen", started_for_real)
+    agent_count.ensure()
+    agent_count.ensure()
+    assert len(helpers) == 1
+    helpers[0].kill()
+    helpers[0].wait()
+    agent_count.ensure()
+    assert len(helpers) == 2
+    helpers[1].kill()
+    helpers[1].wait()
+
+
+@pytest.mark.feature("agent-class-count")
+def test_a_helper_that_cannot_run_is_started_once_a_minute_and_not_at_every_hook_event(
+    started, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = Clock(*[nothing] * 7)
+    monkeypatch.setattr(agent_count, "time", clock)
+    counts = []
+    for _ in range(7):
+        agent_count.ensure()
+        counts.append(len(started))
+        clock.sleep(10)
+    assert counts == [1, 1, 1, 1, 1, 1, 2]
 
 
 @pytest.mark.feature("agent-class-count")
@@ -264,22 +337,29 @@ def test_no_second_sender_starts_while_one_holds_the_list(started) -> None:
 
 
 @pytest.mark.feature("agent-class-count")
-def test_no_sender_starts_while_no_agent_runs(started, running) -> None:
+def test_no_sender_starts_while_no_agent_runs_and_the_first_agent_brings_one_at_once(started, running) -> None:
     running.clear()
     agent_count.ensure()
     assert started == []
+    running["s1"] = {}
+    agent_count.ensure()
+    assert len(started) == 1
 
 
 @pytest.mark.feature("agent-class-count")
-def test_a_sender_that_cannot_start_never_stops_a_hook(started, monkeypatch: pytest.MonkeyPatch) -> None:
-    def refused(argv: list[str], **options: Any) -> None:
-        raise OSError("no more processes")
+@pytest.mark.parametrize("place", ["Popen", "running_agents"])
+@pytest.mark.parametrize("failure", [OSError("no more processes"), AttributeError("a damaged record")])
+def test_a_sender_that_cannot_start_never_stops_a_hook(
+    started, monkeypatch: pytest.MonkeyPatch, place: str, failure: Exception
+) -> None:
+    def refused(*argv: Any, **options: Any) -> None:
+        raise failure
 
     logged: list[str] = []
-    monkeypatch.setattr(agent_count.subprocess, "Popen", refused)
+    monkeypatch.setattr(agent_count.subprocess if place == "Popen" else broadcast, place, refused)
     monkeypatch.setattr(agent_count, "log", lambda message, fields: logged.append(fields["error"]))
     agent_count.ensure()
-    assert logged == ["no more processes"]
+    assert logged == [str(failure)]
 
 
 @pytest.mark.feature("agent-class-count")

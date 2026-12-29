@@ -70,7 +70,9 @@ def _installed() -> str:
 
 def _profiles(names: str) -> Iterator[Path]:
     """The manifest of each profile the comma separated chain names, without the profiles those extend; none when the
-    chain cannot be resolved or read."""
+    chain is empty or cannot be resolved or read."""
+    if not names:
+        return
     import yaml
 
     chain = cast("Any", profile_chain)

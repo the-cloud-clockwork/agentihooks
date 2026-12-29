@@ -100,6 +100,12 @@ def test_a_swarm_agent_has_the_class_of_its_profile_else_the_name_of_its_lane(bu
 
 
 @pytest.mark.feature("agent-class-count")
+def test_the_class_of_a_lane_alone_reads_no_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(profile_chain, "read_state", lambda: pytest.fail("the state was read"))
+    assert [agent_class.of_agent(lane, "") for lane in ("eng", "master", "")] == ["engineer", "master", "unclassified"]
+
+
+@pytest.mark.feature("agent-class-count")
 def test_a_role_with_no_bundle_profile_takes_the_class_of_the_package_role(bundle: Path) -> None:
     assert agent_class.of_agent("ci", "cicd") == "ci"
     assert agent_class.of_agent("eng", "qa") == "qa"

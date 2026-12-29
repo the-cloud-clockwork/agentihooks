@@ -23,8 +23,10 @@ from hooks.observability.signals import safe_name
 RUNNING = "agentihooks.agent.running"
 PASS_S = 10
 IDLE_S = 60
+RETRY_S = 60
 LOCK = "agents-running.lock"
-HELPER = "hooks.observability.agent_count"
+COMMAND = (sys.executable, "-P", "-m", "hooks.observability.agent_count")
+FAILURES = (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError, ImportError)
 ROOT = Path(__file__).resolve().parents[2]
 KEPT = (
     "HOME",
@@ -92,65 +94,86 @@ class Sender:
 
 
 def lock_path() -> Path:
-    """The lock the one sender of this session list holds, beside the list."""
+    """The lock the one sender of this session list holds, beside the list; it keeps when a helper was last started."""
     return Path(config.BROADCAST_FILE).with_name(LOCK)
 
 
-def _taken(lock: IO[str]) -> bool:
+def _claim() -> IO[str] | None:
+    """The lock of this session list, held for as long as the returned file is open; None while another process holds
+    it."""
+    path = lock_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock = path.open("a")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
+        lock.close()
+        return None
+    return lock
+
+
+class Turn:
+    """The sender of a hive daemon. Each call is one pass, which sends once no other process does for this session list
+    and tells nothing when it fails, so no agent is reported as ended by a list that could not be read."""
+
+    def __init__(self) -> None:
+        self.sender = Sender()
+        self.lock: IO[str] | None = None
+
+    def __call__(self) -> None:
+        try:
+            if self.lock is None:
+                self.lock = _claim()
+            if self.lock is not None:
+                self.sender.send()
+        except FAILURES as error:
+            log("running agents not sent", {"error": str(error)})
+
+
+def _started_lately() -> bool:
+    """Whether a helper was started within RETRY_S, so one that cannot run is not started again at every hook event."""
+    try:
+        return time.time() - float(lock_path().read_text()) < RETRY_S
+    except (FileNotFoundError, ValueError):
         return False
-    return True
-
-
-def run(helper: bool = False) -> None:
-    """Send a pass every PASS_S once no other process sends for this session list. A helper does not wait for its turn and
-    ends when a hive daemon beats or no agent ran for longer than IDLE_S."""
-    sender = Sender()
-    lock_path().parent.mkdir(parents=True, exist_ok=True)
-    with lock_path().open("w") as lock:
-        while not _taken(lock):
-            if helper:
-                return
-            time.sleep(PASS_S)
-        busy = time.monotonic()
-        while True:
-            try:
-                busy = time.monotonic() if sender.send() else busy
-            except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as error:
-                log("running agents not sent", {"error": str(error)})
-            time.sleep(PASS_S)
-            if helper and (presence.daemon_live(time.time()) or time.monotonic() - busy > IDLE_S):
-                return
 
 
 def ensure() -> None:
-    """Start a helper when agents run here, a collector is set and nobody sends for this session list."""
+    """Start a helper when agents run here, a collector is set and nobody sends for this session list; never raises. The
+    helper inherits the held lock, so no other hook starts a second one."""
     collector = config.OTEL_HOOKS_ENABLED and bool(cast("Any", config).hook_collector(os.environ)[0])
     if sys.platform == "win32" or not collector or presence.daemon_live(time.time()):
         return
-    path = lock_path()
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a") as lock:
-            if not _taken(lock) or not broadcast.running_agents():
+        if _started_lately() or (lock := _claim()) is None:
+            return
+        with lock:
+            if not broadcast.running_agents():
                 return
-        subprocess.Popen(
-            [sys.executable, "-P", "-m", HELPER],
-            cwd=str(path.parent),
-            env={**{name: value for name, value in os.environ.items() if name in KEPT}, "PYTHONPATH": str(ROOT)},
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-    except OSError as error:
+            lock_path().write_text(str(time.time()))
+            subprocess.Popen(
+                COMMAND,
+                cwd=str(lock_path().parent),
+                env={**{name: value for name, value in os.environ.items() if name in KEPT}, "PYTHONPATH": str(ROOT)},
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+                pass_fds=(lock.fileno(),),
+            )
+    except FAILURES as error:
         log("running agents helper not started", {"error": str(error)})
 
 
 def main() -> None:
-    run(helper=True)
+    """The helper of a machine without a hive daemon: it ends when a daemon beats or no agent ran for IDLE_S."""
+    sender, busy = Sender(), time.monotonic()
+    while time.monotonic() - busy <= IDLE_S and not presence.daemon_live(time.time()):
+        try:
+            busy = time.monotonic() if sender.send() else busy
+        except FAILURES as error:
+            log("running agents not sent", {"error": str(error)})
+        time.sleep(PASS_S)
 
 
 if __name__ == "__main__":

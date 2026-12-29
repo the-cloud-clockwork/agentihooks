@@ -30,6 +30,7 @@ from scripts.hive import (
 )
 from scripts.hive.process_table import TABLE
 from scripts.routing import claude_api, codex_api
+from scripts.scheduler.process_interval import Interval
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.scheduler.service import revision
 from scripts.swarm import seat_words_smoke, typed_time
@@ -492,7 +493,7 @@ def start_holding() -> None:
 
 def start_counting() -> None:
     """Tell which agents run here from a thread of its own, which goes on while the store is out."""
-    threading.Thread(target=agent_count.run, name="agents-running", daemon=True).start()
+    Interval(agent_count.Turn(), every=agent_count.PASS_S, at_once=True).start()
 
 
 def run(connect: Callable[[], tuple["StoreClient", "StoreClient"]]) -> None:
