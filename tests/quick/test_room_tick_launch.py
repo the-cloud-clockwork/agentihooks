@@ -286,6 +286,7 @@ def test_the_launch_lands_in_the_seat_pane_with_the_quick_variables(tmp_path):
     [
         ("routed", "", ["--routed-only"]),
         ("default", "", ["--auth", "default"]),
+        ("api", "", ["--auth", "api"]),
         ("named", "alpha", ["--auth", "named:alpha"]),
     ],
 )

@@ -19,6 +19,25 @@ def test_invalid_native_login_is_refused(payload):
         native_login.check({}, "master", run)
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "Auth token: sk-ant-redacted\nAnthropic base URL: https://gateway.example/v1",
+        "Anthropic base URL: https://gateway.example/v1",
+        "Auth token: sk-ant-redacted",
+    ],
+)
+def test_an_api_token_session_is_named_instead_of_claimed_expired(payload, monkeypatch):
+    from scripts.routing import login_expiry
+
+    notified = Mock()
+    monkeypatch.setattr(login_expiry, "notify", notified)
+    run = Mock(return_value=SimpleNamespace(returncode=0, stdout=payload))
+    with pytest.raises(native_login.LoginError, match=r"^this session authenticates through an API token.*--auth api$"):
+        native_login.check({}, "master", run)
+    notified.assert_not_called()
+
+
 @pytest.mark.parametrize("method", ["Claude account", "Claude Max account", "Claude Pro account"])
 def test_claude_subscription_login_methods_pass(method):
     run = Mock(return_value=SimpleNamespace(returncode=0, stdout=f"Login method: {method}\nEmail: private"))
