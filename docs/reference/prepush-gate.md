@@ -267,6 +267,18 @@ warnings of a green check too. Take the name out of each profile it lists; a liv
 see [Missing skills](progressive-disclosure.md#missing-skills). The check reads the linked checkouts as they stand on
 this host, so it says nothing where nothing is linked, as in CI. A skill only a plugin ships does not count.
 
+When repairing these manifests, retain each profile's own mandatory
+`otel.agent_class` in `profile.yml`; agentihub packages use `command.yml`:
+
+```yaml
+otel:
+  agent_class: engineer
+```
+
+Use lowercase words joined by dashes; `kind: overlay` declares none. Require
+the same declaration in creation, imports and reviews, then validate with
+`agentihooks profile classes CHECKOUT`.
+
 ## Type proof notice
 
 No type check runs on this machine unless [local tests are on](local-test-guard.md), so a push that changes a Python
