@@ -1,0 +1,13 @@
+{
+  "id": "claim-write-phase-timing",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-late-start-write-phases",
+  "behaviour": "A long claim write names its operation and safe caller and attributes row preparation, event loading, mutation and commit time in the single existing hold line with backend process identity and no payload.",
+  "seam": "SQLiteLedgerRepository.apply_task_update and task_write.update through request_metrics.step and the PostgreSQL lock hold recorder",
+  "tests": [
+    "tests/swarm_ledger/test_claim_write_timing.py::test_a_slow_claim_phase_is_named_in_one_safe_hold_line"
+  ],
+  "regression": [
+    "tests/swarm_ledger/test_claim_write_timing.py::test_a_slow_claim_phase_is_named_in_one_safe_hold_line"
+  ]
+}
