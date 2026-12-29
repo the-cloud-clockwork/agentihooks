@@ -1,0 +1,41 @@
+{
+  "id": "seat-classes-by-setting",
+  "origin": "operator",
+  "operator_words": "I want to have agent classes, and dependening on whatever setting or desire I want I can have the affinity of a class (master, slave, engineer, expert, etc..) running on a hive, like my local, and also using auth slots, like the masters. This should be easy to swap and confgiure on will, fir this example I want my experts also running in my localworkstation and using slots. Basically the same as the master configuration... make this happen today please. it is iumportant that expert has same access that masters does, and I can reach them from claude.ai.",
+  "ordered_at": "2026-12-29",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-classes-by-setting",
+  "behaviour": "Each agent class of a swarm has three settings, its hives, its login and its Remote Control, set with class.<name>.<setting> by the operator, a master of the swarm or the slave of its front door and printed by the classes command with what is set and what runs. With nothing set a master runs on the claude ai login slots with Remote Control, a slave on the login of its master and every other class on the pool without it. A class with no row takes the settings of the class of its lane. A class on slots or slot:N starts and resumes on a stored claude ai login through the same claim a master makes, without a pool token or the bare fallback, from its slot to the next one with quota left, and waits while none has any. Remote Control then carries the kind, number and seat of the agent, at a resume and for a successor too. A start the hub ordered keeps the account of its order. Such a seat neither closes its account to workers at 70 percent nor keeps a master off that login. A wrong name or value, an empty slot, a pool login for a master and a login for a slave are refused with the reason. A fresh session check, seat-classes-read, drives the installed set command over a swarm held in memory.",
+  "seam": "scripts.swarm.seat_classes, scripts.swarm.cli.cmd_set and cmd_classes, HerdrRuntime.spawn and resume, scripts.swarm.remote_control.decision and on_notification, scripts.front_door_route.check, scripts.routing.claude_ai.launch_claude, scripts.master_claude_login.prepare and free, scripts.feature_checks.seat_classes_read",
+  "tests": [
+    "tests/swarm/test_seat_classes.py::test_a_swarm_with_no_class_set_runs_every_class_as_today",
+    "tests/swarm/test_seat_classes.py::test_a_swarm_stored_before_the_setting_reads_no_class_and_an_unknown_key_changes_nothing",
+    "tests/swarm/test_seat_classes.py::test_the_operator_and_a_master_set_a_class_and_read_it_back",
+    "tests/swarm/test_seat_classes.py::test_a_wrong_class_setting_is_refused_with_the_reason_and_stores_nothing",
+    "tests/swarm/test_seat_classes.py::test_an_engineer_sets_no_class",
+    "tests/swarm/test_seat_classes.py::test_the_hives_of_the_master_class_are_the_master_hives",
+    "tests/swarm/test_seat_classes.py::test_the_classes_command_prints_what_is_set_and_what_runs",
+    "tests/swarm/test_seat_classes.py::test_a_class_of_a_profile_takes_its_own_row_and_leaves_the_rest_to_its_lane",
+    "tests/swarm/test_seat_classes.py::test_an_expert_on_a_slot_starts_as_a_master_does_with_remote_control_under_its_own_title",
+    "tests/swarm/test_seat_classes.py::test_an_expert_with_no_setting_keeps_the_pool_and_no_remote_control",
+    "tests/swarm/test_seat_classes.py::test_remote_control_without_a_login_slot_says_it_is_off",
+    "tests/swarm/test_seat_classes.py::test_a_start_the_hub_ordered_keeps_the_account_of_its_order",
+    "tests/swarm/test_seat_classes.py::test_a_seat_on_a_slot_waits_while_every_stored_login_is_used_up",
+    "tests/swarm/test_seat_classes.py::test_a_resume_and_a_successor_keep_the_slot_and_the_title_of_the_lineage",
+    "tests/swarm/test_seat_classes.py::test_a_master_start_carries_no_class_flag",
+    "tests/swarm/test_seat_classes.py::test_the_class_login_drops_the_pool_route_and_the_bare_fallback",
+    "tests/swarm/test_seat_classes.py::test_the_launcher_of_a_seat_on_a_slot_carries_no_bare_fallback",
+    "tests/swarm/test_seat_classes.py::test_the_launch_claims_a_login_as_a_master_does_from_the_slot_of_its_class",
+    "tests/swarm/test_seat_classes.py::test_a_start_from_slot_three_moves_to_the_next_slot_when_its_week_is_used_and_leaves_the_masters_slot",
+    "tests/swarm/test_seat_classes.py::test_an_expert_on_a_slot_keeps_no_master_off_that_login",
+    "tests/swarm/test_seat_classes.py::test_a_worker_on_the_slot_account_of_an_expert_runs_to_its_own_line_and_not_to_70_percent",
+    "tests/swarm/test_seat_classes.py::test_a_titled_expert_session_is_found_by_its_agent_name",
+    "tests/swarm/test_seat_classes.py::test_a_remote_control_failure_is_kept_for_a_class_that_has_it",
+    "tests/swarm/test_seat_classes.py::test_the_registered_check_passes_and_fails_once_the_table_breaks"
+  ],
+  "semgrep_rule": "feature-seat-class-table",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.swarm.fresh_checks"
+  ]
+}
