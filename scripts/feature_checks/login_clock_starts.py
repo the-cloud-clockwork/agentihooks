@@ -30,7 +30,7 @@ def _bundle(folder: Path) -> Path:
     (profile / ".claude").mkdir(parents=True)
     chrome = folder.parent / "chrome"
     rows: dict[str, dict[str, str]] = {}
-    cache = {}
+    cache: dict[str, dict[str, str]] = {}
     for number in (NEAR, FAR):
         directory, email = f"Profile {number}", f"probe{number}@example.com"
         (chrome / directory).mkdir(parents=True)
