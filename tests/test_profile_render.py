@@ -2322,7 +2322,7 @@ def test_cli_usage(world: object, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         render.main([])
     assert " ".join(capsys.readouterr().err.split()).startswith(
-        "usage: agentihooks profile [-h] {render,measure,injections,loaded,certify,validate,binding,persona}"
+        "usage: agentihooks profile [-h] {render,measure,classes,injections,loaded,certify,validate,binding,persona}"
     )
     with pytest.raises(SystemExit):
         render.main(["--help"])

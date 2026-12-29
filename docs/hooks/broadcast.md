@@ -121,7 +121,7 @@ A changed list takes effect when the session registers again, at its next start.
 
 ## Active Session Tracking
 
-On `SessionStart` the hook writes the session into `active-sessions.json`, beside the path `BROADCAST_FILE` names: its id, process, folder, model, account, name and channels. On `SessionEnd` it marks the session closed. A session whose process is gone is marked dead at the next read, and a record older than a day is dropped. Inbox addressing and account counts read the same list.
+On `SessionStart` the hook writes the session into `active-sessions.json`, beside the path `BROADCAST_FILE` names: its id, process, folder, model, account, name, [agent class](../reference/agent-classes.md) and channels. On `SessionEnd` it marks the session closed. A session whose process is gone is marked dead at the next read, and a record older than a day is dropped. Inbox addressing and account counts read the same list.
 
 ```bash
 agentihooks status

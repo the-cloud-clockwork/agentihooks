@@ -127,12 +127,14 @@ def register_session(
     """
     if pid == INIT_PID:
         return
+    from hooks.context.agent_class import of_session
     from hooks.context.project_identity import resolve_project
     from hooks.context.project_sessions import record_session
     from hooks.targets import is_codex_memory_thread
 
     identity = resolve_project(cwd)
     record_session(session_id, identity)
+    agent_class = of_session(os.environ, cwd) if supersede else ""
     with _file_lock(_sessions_path()):
         sessions = _load_sessions()
         now = _now_iso()
@@ -166,6 +168,7 @@ def register_session(
             "channels": list(BASE_CHANNELS),
             "sub_agent": not supersede,
             "worker_run": worker_mode.active(),
+            "agent_class": agent_class,
         }
         _save_sessions(sessions)
 

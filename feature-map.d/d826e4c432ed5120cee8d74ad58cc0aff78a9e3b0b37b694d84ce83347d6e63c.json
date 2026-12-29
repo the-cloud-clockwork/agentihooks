@@ -1,0 +1,27 @@
+{
+  "id": "agent-class-count",
+  "origin": "inventory",
+  "behaviour": "Every profile and agent package declares the class of its agent under otel.agent_class and agentihooks profile classes fails on one that does not. A master or slave seat is its seat, another swarm agent has the class of its profile or else the name of its lane, any other agent has the class of the package it runs in or of its profile, and an agent without one is unclassified and still runs. One sender per machine, the hive daemon or else a detached helper the hooks start, reports every running agent process under its class at each pass, idle or not, and an ended one as zero once, and no gauge is exported again without being recorded again.",
+  "seam": "hooks.context.agent_class of_agent and of_session; hooks.context.broadcast running_agents; hooks.observability.agent_count Sender, run and ensure; hooks.observability.otel gauges over HTTP and gRPC; hive.daemon.run; agentihooks profile classes; import_hub",
+  "tests": [
+    "tests/context/test_agent_class.py::test_a_manifest_declares_its_class_under_otel",
+    "tests/context/test_agent_class.py::test_a_missing_or_malformed_class_is_told_and_counts_as_none",
+    "tests/context/test_agent_class.py::test_an_unreadable_manifest_declares_no_class",
+    "tests/context/test_agent_class.py::test_an_overlay_is_no_agent_and_declares_no_class",
+    "tests/context/test_agent_class.py::test_every_profile_agentihooks_ships_declares_its_class",
+    "tests/context/test_agent_class.py::test_a_master_or_slave_seat_is_its_seat_whatever_profile_it_wears",
+    "tests/context/test_agent_class.py::test_a_swarm_agent_has_the_class_of_its_profile_else_the_name_of_its_lane",
+    "tests/context/test_agent_class.py::test_a_role_with_no_bundle_profile_takes_the_class_of_the_package_role",
+    "tests/context/test_agent_class.py::test_the_first_profile_of_a_chain_that_declares_a_class_counts_and_a_parent_never_does",
+    "tests/context/test_agent_class.py::test_a_chain_that_cannot_be_resolved_gives_no_class",
+    "tests/context/test_agent_class.py::test_an_agent_started_in_its_package_has_the_class_of_the_package",
+    "tests/context/test_agent_class.py::test_a_package_without_a_class_leaves_the_session_to_its_profile",
+    "tests/context/test_agent_class.py::test_a_session_with_no_profile_of_its_own_has_the_class_of_the_installed_one",
+    "tests/context/test_agent_class.py::test_a_swarm_agent_with_no_profile_of_its_own_is_its_lane_and_not_the_installed_profile",
+    "tests/context/test_agent_class.py::test_a_session_start_keeps_the_class_in_the_session_list_and_a_sub_agent_has_none",
+    "tests/profiles/test_agent_classes.py::test_the_command_lists_the_class_of_every_profile_and_agent_package",
+    "tests/profiles/test_agent_classes.py::test_the_command_fails_on_every_manifest_without_a_valid_class",
+    "tests/profiles/test_agent_classes.py::test_a_folder_that_holds_no_profile_is_no_pass",
+    "tests/profiles/test_hub_import.py::test_import_carries_the_class_of_the_agent_into_its_profile"
+  ]
+}

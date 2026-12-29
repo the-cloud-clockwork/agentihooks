@@ -1212,9 +1212,12 @@ def main(argv: list[str] | None = None) -> int:
     render_cmd.add_argument(
         "--shared-bundle", type=Path, help="Shared bundle for --out (default: the linked shared bundle)"
     )
-    from scripts.profiles import certify, injections, loaded, measure
+    from scripts.profiles import agent_classes, certify, injections, loaded, measure
 
     measure.add_arguments(commands.add_parser("measure", help="Print a profile's first turn input tokens"))
+    classes = commands.add_parser("classes", help="List the agent class of every profile, failing on none")
+    agent_classes.add_arguments(classes)
+    classes.set_defaults(run=agent_classes.main)
     told = commands.add_parser("injections", help="Measure what hooks added to a session, from its transcript")
     injections.add_arguments(told)
     told.set_defaults(run=injections.main)

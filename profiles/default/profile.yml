@@ -5,6 +5,7 @@ mcp_categories: all
 
 # -- otel fields (read by install.py for settings.json env block) --
 otel:
+  agent_class: default
   enabled: true
   endpoint: ""
   protocol: grpc

@@ -374,6 +374,7 @@ agentihooks doctrine canary --profile <name> --out <dir> [--agent claude|codex] 
 agentihooks profile measure --static <name> [--agent claude|codex|copilot]
 agentihooks profile injections <transcript>... [--max-repeated <n>]
 agentihooks profile certify <name> [--agent claude|codex|copilot] [--home <home>]
+agentihooks profile classes [<checkout>]
 ```
 
 `lookup` ranks the home's documents for the words and exits 1 when none matches. `check` prints each context
@@ -387,6 +388,9 @@ children; without `--depth` it prints the section alone.
 many repeated a text the session already had since its start or last compaction. It counts only the transcript rows that
 hold a hook's own output, so a banner quoted in a prompt or a tool result is not counted. It adds the instruction files
 the session loaded after its start. `--max-repeated` exits 1 when a session repeats more deliveries than that.
+
+`classes` lists the [agent class](agent-classes.md) of every profile and agent package in a checkout and exits 1 when one
+declares none.
 
 `certify` renders the profile into a scratch folder, or takes the rendered home in `--home`, and exits 1 on any fault:
 
