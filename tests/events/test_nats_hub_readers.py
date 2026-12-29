@@ -82,6 +82,85 @@ def publish(bus: nats.NatsBus, swarm: str, identity: str) -> None:
     assert bus.events.publish(subject(swarm, "execution", "started"), event(swarm, identity))
 
 
+def position_key(swarm: str) -> str:
+    return f"reader-position.{stream_name(swarm, 'EVENTS')}.{consumer_name(DURABLE)}"
+
+
+@pytest.mark.feature("handled-reader-positions")
+def test_retired_positions_remain_readable_by_earlier_builds_and_are_saved_in_both_stores(signer: Any) -> None:
+    states = {"ending": "running"}
+    with closing(started(signer)) as hub:
+        publish(hub, "ending", "acknowledged")
+        selected(hub, states)
+        reader = hub.events.consumer(DURABLE, TOPIC, POLICY)
+        assert received(reader) == ["acknowledged"]
+        counted(hub, "ending", 1)
+        states["ending"] = "stopped"
+        assert reader.fetch(10, 2000) == []
+        retired()
+        old = hub.state("hub-versions").get(position_key("ending"))
+        assert old is not None
+        assert int(old.value) + 1 == 2
+        saved = hub.state("hub-leases").get(position_key("ending"))
+        assert saved is not None and saved.value == old.value
+
+
+@pytest.mark.feature("handled-reader-positions")
+def test_start_copies_legacy_positions_even_when_the_ended_reader_is_gone(signer: Any) -> None:
+    states = {"ending": "stopped"}
+    with closing(started(signer)) as old:
+        publish(old, "ending", "acknowledged")
+        old.state("hub-versions").create(position_key("ending"), b"1")
+        with closing(started(signer)) as hub:
+            selected(hub, states)
+            assert hub.open_swarms(20) == {}
+            retired()
+            assert information(hub, "ending") is None
+            for bucket in ("hub-versions", "hub-leases"):
+                saved = hub.state(bucket).get(position_key("ending"))
+                assert saved is not None and saved.value == b"1"
+
+
+@pytest.mark.feature("handled-reader-positions")
+def test_reopen_keeps_the_floor_when_the_legacy_position_row_is_gone(signer: Any) -> None:
+    with closing(started(signer)) as old:
+        publish(old, "ending", "acknowledged")
+        publish(old, "ending", "pending")
+        old.state("hub-leases").create(position_key("ending"), b"1")
+        legacy = old.state("hub-versions")
+        entry = legacy.get(position_key("ending"))
+        if entry is not None:
+            legacy.delete(entry.key, entry.revision)
+        with closing(started(signer)) as hub:
+            selected(hub, {"ending": "running"})
+            assert received(hub.events.consumer(DURABLE, TOPIC, POLICY)) == ["pending"]
+
+
+@pytest.mark.parametrize(("legacy", "lasting"), [(1, 2), (2, 1)])
+@pytest.mark.feature("handled-reader-positions")
+def test_resume_uses_the_higher_position_in_either_store(signer: Any, legacy: int, lasting: int) -> None:
+    with closing(started(signer)) as old:
+        for identity in ("first", "second", "pending"):
+            publish(old, "ending", identity)
+        old.state("hub-versions").create(position_key("ending"), str(legacy).encode())
+        old.state("hub-leases").create(position_key("ending"), str(lasting).encode())
+        with closing(started(signer)) as hub:
+            selected(hub, {"ending": "running"})
+            assert received(hub.events.consumer(DURABLE, TOPIC, POLICY)) == ["pending"]
+
+
+@pytest.mark.feature("handled-reader-positions")
+def test_missing_reader_markers_stay_in_the_legacy_store(signer: Any) -> None:
+    with closing(started(signer)) as hub:
+        publish(hub, "active", "active")
+        publish(hub, "missing", "unknown")
+        selected(hub, {"active": "running"})
+        assert hub.open_swarms(20) == {}
+        key = f"reader-missing.{'missing'.encode().hex()}"
+        assert hub.state("hub-versions").get(key) is not None
+        assert hub.state("hub-leases").get(key) is None
+
+
 @pytest.mark.parametrize("terminal", ["stopped", "drained"])
 @pytest.mark.feature("hub-readers-running-swarms")
 def test_a_hub_start_opens_running_readers_only_and_reopen_restores_them(signer: Any, terminal: str) -> None:
