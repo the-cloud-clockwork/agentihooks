@@ -1,0 +1,10 @@
+{
+  "id": "swarm-health-no-nats",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-red-pane-watch-import",
+  "behaviour": "On a computer without nats-py every scripts.swarm.cli command, and the install that leads to it, loads without pane_watch carrying the message server client into scripts.install at module load, because that import stands only under TYPE_CHECKING.",
+  "seam": "scripts.swarm.cli, in a process where nats cannot be imported",
+  "tests": [
+    "tests/test_swarm_health_no_nats.py::test_the_swarm_commands_load_without_nats_installed"
+  ]
+}
