@@ -2199,7 +2199,7 @@ def test_only_an_actual_failed_unit_test_step_reads_pytest_failure_logs(store, n
     assert f"failed in the job {name}" in ledger.added[0][1]["description"]
 
 
-def test_unit_progress_lines_without_a_summary_still_name_the_failed_test(store):
+def test_unit_progress_lines_without_a_summary_still_name_the_failed_test(store: RedisStore) -> None:
     ledger = Ledger()
     recorded = recorded_test_failure(900, [("3.12", 1)], missing=False)
 
@@ -2212,7 +2212,8 @@ def test_unit_progress_lines_without_a_summary_still_name_the_failed_test(store)
 
     refresh(store, ledger, run)
     assert len(ledger.added) == 1
-    assert "unit test tests/test_api.py::test_rule" in ledger.added[0][1]["description"]
+    assert "tests/test_api.py::test_rule" in ledger.added[0][1]["description"]
+    assert "in the job unit (3.12, 1) at commit" in ledger.added[0][1]["description"]
 
 
 def test_multiple_matching_coverage_consumers_keep_their_job_fixers(store: RedisStore) -> None:
