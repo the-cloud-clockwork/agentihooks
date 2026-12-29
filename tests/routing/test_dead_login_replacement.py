@@ -66,7 +66,7 @@ def slot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Slot:
     monkeypatch.setattr(openbao_kv, "read", lambda bao, key: (dict(found.record), 1))
     monkeypatch.setattr(openbao_kv, "update", update)
     monkeypatch.setattr(login, "machine", lambda: "isolated-machine")
-    monkeypatch.setattr(login, "logins", lambda: {1: login.login_account(target)})
+    monkeypatch.setattr(login, "logins", lambda: {1: login.login_account(1)})
     monkeypatch.setattr(login, "sync", lambda environ, number: login.TAKE)
     monkeypatch.setattr(renewal.native_login, "check", lambda environ, account: None)
     monkeypatch.setattr(renewal.native_login, "answered", lambda environ, account: True)
