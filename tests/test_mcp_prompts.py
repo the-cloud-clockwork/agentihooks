@@ -29,12 +29,15 @@ def workflow_home(root: Path, label: str = "caller") -> Path:
         "CI-MANIFESTO#4.1": f"## 4.1 Release\n{label} release doctrine.\n",
         "DELIVERY-MANIFESTO#0": f"## 0 Delivery\n{label} delivery doctrine.\n",
         "rule/handoffs": f"{label} handoffs rule.",
+        "CI-MANIFESTO#12": f"## 12 Handoff\n{label} continuity instructions.\n",
         **{
             f"skill/{name}": skill(name, f"{label} {name} instructions.")
             for name in ("dev-cycle", "audit-ci", "handoff", "init-swarm", "take-master")
         },
     }
-    return write_home(root, docs, assets={key: {} for key in docs})
+    assets = {key: {} for key in docs}
+    assets["skill/handoff"] = {"templates/handoff.md": "# Existing handoff template\n"}
+    return write_home(root, docs, assets=assets)
 
 
 def prompt_text(result: Any) -> str:
@@ -70,6 +73,8 @@ def prompt_text(result: Any) -> str:
                 "digest of rule/handoffs",
                 "skill://handoff/SKILL.md",
                 "template://handoff/handoff-v2",
+                "doctrine://docs/CI-MANIFESTO%2312",
+                "- doctrine://assets/skill/handoff/templates/handoff.md",
             ),
         ),
         (
@@ -161,5 +166,10 @@ async def test_workflow_builders_return_prompt_results(tmp_path: Path, monkeypat
         result = await builder("current work")
         assert isinstance(result, PromptResult)
         assert "Asked for: current work" in prompt_text(result)
+    long_home = LIBRARY.home(
+        write_home(tmp_path / "long", {"skill/handoff": "x" * 70_000, "rule/handoffs": "Keep continuity."})
+    )
+    long = await prompts.compose("handoff", long_home, "")
+    assert "[cut at character 60000 of 70000: read on with offset=60000]" in prompt_text(long)
     with pytest.raises(PromptError, match="(?i)(missing|not found|unknown)"):
         await prompts.compose("audit_ci", LIBRARY.home(write_home(tmp_path / "empty", {})), "")

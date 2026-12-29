@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import asyncio
-import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
@@ -57,24 +57,43 @@ def available(name: str, caller: Home) -> bool:
     return all(source in indexed for source in sources(WORKFLOWS[name]))
 
 
-def release_section() -> str:
-    from pathlib import Path
+def heading(line: str) -> tuple[int, str]:
+    parts = line.split(maxsplit=1)
+    if len(parts) != 2 or not line.startswith("#"):
+        return 0, ""
+    marker, title = parts
+    if marker.strip("#") or len(marker) > 6:
+        return 0, ""
+    return len(marker), title.rstrip("#").strip()
 
+
+def release_section() -> str:
     file = Path(_session.caller_folder()) / "CLAUDE.md"
     try:
         text = file.read_text()
     except OSError as exc:
         raise PromptError("Missing repository CLAUDE.md release instructions") from exc
     lines = text.splitlines()
-    start = next(
-        (i for i, line in enumerate(lines) if re.fullmatch(r"#{1,6}\s+Release dance\s*#*\s*", line, re.IGNORECASE)),
-        None,
-    )
+    start = next((i for i, line in enumerate(lines) if heading(line)[1].casefold() == "release dance"), None)
     if start is None:
         raise PromptError("Missing Release dance section in repository CLAUDE.md")
-    level = len(lines[start]) - len(lines[start].lstrip("#"))
-    end = next((i for i in range(start + 1, len(lines)) if re.match(rf"^#{{1,{level}}}\s", lines[i])), len(lines))
+    level = heading(lines[start])[0]
+    end = next((i for i in range(start + 1, len(lines)) if 0 < heading(lines[i])[0] <= level), len(lines))
     return "\n".join(lines[start:end])
+
+
+def handoff_links(caller: Home) -> list[str]:
+    links = []
+    document = caller.documents.get("CI-MANIFESTO#12")
+    if document is not None:
+        uri = "doctrine://docs/" + quote(document.id, safe="/")
+        links.append(f"- {document.id}: {document.digest or document.description} ({uri})")
+    links.extend(
+        "- doctrine://assets/" + quote(key, safe="/")
+        for key in caller.assets
+        if key.startswith(("skill/handoff/", "CI-MANIFESTO#12/"))
+    )
+    return links
 
 
 async def compose(name: str, caller: Home, request: str) -> PromptResult:
@@ -86,7 +105,11 @@ async def compose(name: str, caller: Home, request: str) -> PromptResult:
             text, _mime, _meta = await asyncio.to_thread(doctrine.render, caller, source)
         except (DoctrineError, ValueError, StopIteration) as exc:
             raise PromptError(f"Missing workflow doctrine: {source}") from exc
+        if len(text) > 60_000:
+            text = text[:60_000] + f"\n\n[cut at character 60000 of {len(text)}: read on with offset=60000]"
         parts.extend((f"{source}: {digest}", text))
+    if name == "handoff":
+        parts.extend(handoff_links(caller))
     if name == "release_dance":
         parts.append(await asyncio.to_thread(release_section))
     parts.extend(f"skill://{quote(skill, safe='')}/SKILL.md" for skill in workflow.skills)
