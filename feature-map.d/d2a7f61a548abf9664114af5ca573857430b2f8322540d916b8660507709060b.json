@@ -12,6 +12,7 @@
     "tests/test_doctrine_triggers.py::test_a_digest_the_context_left_out_is_told_on_the_next_call",
     "tests/test_doctrine_triggers.py::test_codex_gets_the_digest_after_the_call",
     "tests/test_doctrine_triggers.py::test_codex_retries_a_notice_the_final_emitter_dropped",
+    "tests/test_doctrine_triggers.py::test_codex_private_home_delivers_profile_doctrine_after_the_tool",
     "tests/test_doctrine_triggers.py::test_each_harness_reads_its_own_home",
     "tests/test_doctrine_triggers.py::test_a_home_without_a_readable_sidecar_tells_nothing",
     "tests/test_doctrine_triggers.py::test_the_digests_stay_out_of_the_enforcement_list",

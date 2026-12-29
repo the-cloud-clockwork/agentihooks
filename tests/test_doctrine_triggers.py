@@ -178,6 +178,47 @@ def test_codex_retries_a_notice_the_final_emitter_dropped(
     assert len(traces) == 1
 
 
+@pytest.mark.feature("doctrine-trigger-digest")
+@pytest.mark.parametrize("compiled", [False, True], ids=["legacy", "compiled"])
+def test_codex_private_home_delivers_profile_doctrine_after_the_tool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], compiled: bool
+) -> None:
+    from hooks import hook_manager
+    from hooks.context import injection_trace
+    from hooks.targets import emitter
+    from scripts.codex_session import supervisor
+    from scripts.swarm.store import AgentRecord
+
+    profile = _home(tmp_path / "profile", ["mcp__agentibrain"], body="Brain tool rules.")
+    if compiled:
+        _compiled(profile, tools=["mcp__agentibrain"])
+    directory = tmp_path / "execution"
+    directory.mkdir()
+    spec = supervisor.Launch("fixture", AgentRecord("fixture", "eng", "task"), str(tmp_path), str(profile), {})
+    private = supervisor.execution_home(spec, directory)
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
+    monkeypatch.setenv("CODEX_HOME", private.environ["CODEX_HOME"])
+    monkeypatch.setattr(emitter, "_told", [])
+    traces: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(injection_trace, "record", lambda *args: traces.append(args))
+    payload = {
+        "session_id": "private-home",
+        "tool_name": "mcp__agentibrain__vault_list",
+        "tool_input": {"prefix": "", "limit": 1},
+        "cwd": str(tmp_path),
+    }
+    hook_manager.on_post_tool_use(payload)
+    emitter.flush("PostToolUse")
+    output = capsys.readouterr().out
+    assert "=== DOCTRINE ===" in output and SECTION in output
+    assert "Brain tool rules." in output and private.codex_home in output
+    assert len(traces) == 1 and traces[0][:3] == ("private-home", "doctrine", SECTION)
+    hook_manager.on_post_tool_use(payload)
+    emitter.flush("PostToolUse")
+    assert "=== DOCTRINE ===" not in capsys.readouterr().out
+    assert len(traces) == 1
+
+
 @pytest.mark.parametrize("target", sorted(HOMES))
 @pytest.mark.feature("doctrine-trigger-digest")
 def test_each_harness_reads_its_own_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str) -> None:
