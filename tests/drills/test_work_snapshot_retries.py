@@ -19,6 +19,7 @@ from tests.events.nats_server import cluster
 from tests.store_double import StoreDouble
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_snapshot_retries_a_late_server_answer_and_keeps_every_record(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -81,6 +82,7 @@ def test_snapshot_retries_a_late_server_answer_and_keeps_every_record(
     assert "state decode of inbox of drill" in lines
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_snapshot_timeout_retries_end_with_the_original_error_and_no_file(tmp_path: Path) -> None:
     failure = BusTimeout("server stayed late")
     calls = 0
@@ -108,6 +110,7 @@ def test_snapshot_timeout_retries_end_with_the_original_error_and_no_file(tmp_pa
 @pytest.mark.parametrize(
     "failure", [APIError(code=403, description="denied"), ValueError("bad record"), TimeoutError()]
 )
+@pytest.mark.feature("drill-work-ledger")
 def test_snapshot_read_does_not_retry_other_errors(failure: Exception) -> None:
     calls = 0
 
@@ -122,6 +125,7 @@ def test_snapshot_read_does_not_retry_other_errors(failure: Exception) -> None:
     assert calls == 1
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_snapshot_read_does_not_retry_cancellation() -> None:
     calls = 0
 
@@ -135,6 +139,7 @@ def test_snapshot_read_does_not_retry_cancellation() -> None:
     assert calls == 1
 
 
+@pytest.mark.feature("drill-work-ledger")
 def test_snapshot_budget_cancels_the_read_without_writing_a_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
