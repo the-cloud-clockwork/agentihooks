@@ -116,7 +116,7 @@ def test_a_store_that_does_not_answer_still_fails_both_passes(
 def tools(swarms: RedisStore) -> Any:
     settings = {"hive_placement": "True", "repo": "x/served"}
     swarms.redis.hset(swarms.key(SERVED, "config"), mapping=settings)
-    return SimpleNamespace(redis=swarms.redis)
+    return SimpleNamespace(redis=swarms.redis, environ={})
 
 
 def _bus() -> Mock:

@@ -11,6 +11,7 @@ import scripts.swarm.store as swarm_store
 from scripts import openbao_kv
 from scripts.hive import auth, cli, create, create_github, create_render, invite, machine, nats_grant, registry
 from scripts.hive.bundle_origin import SETTINGS_PATH
+from scripts.swarm import lease
 from tests.codex_fakes import http_error
 from tests.hive.test_create import NAME, NOW, PR, RECORD, REPO, RESYNC, SIGNER, SWARM_REPO, TARGET, TEMPLATE, Run, Store
 from tests.hive.test_invite import LIKE, SWARM, URL, Bao, _bao
@@ -76,7 +77,8 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(create.setup, "publish", lambda *args: published.append(args) or "settings written")
     monkeypatch.setattr(swarm_store, "RedisStore", OneStore)
     Store.working = Store.placing = True
-    Store.swarm_state = "running"
+    Store.swarm_state, Store.led_by = "running", ""
+    monkeypatch.setattr(lease, "led_elsewhere", lambda store, slug: Store.led_by)
 
     def beat(at=NOW * 1000):
         member = invite._env(bao.records[RECORD]["credential"])[invite.HIVE_ID]

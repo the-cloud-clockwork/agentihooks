@@ -21,6 +21,7 @@ from scripts.hive import (
     nats_grant,
     registry,
 )
+from scripts.swarm import lease
 from tests.hive.test_invite import CA, LIKE, SWARM, Bao, _bao, _credential
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("codes_in_order")]
@@ -144,6 +145,7 @@ class Store:
     working = True
     placing = True
     swarm_state = "running"
+    led_by = ""
 
     def __init__(self, redis):
         self.redis = redis
@@ -189,7 +191,8 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(create.setup, "publish", lambda env, path, dry: published.append(dry) or f"settings {dry}")
     monkeypatch.setattr(swarm_store, "RedisStore", Store)
     Store.working = Store.placing = True
-    Store.swarm_state = "running"
+    Store.swarm_state, Store.led_by = "running", ""
+    monkeypatch.setattr(lease, "led_elsewhere", lambda store, slug: Store.led_by)
 
     def beat():
         member = invite._env(bao.records[RECORD]["credential"])[invite.HIVE_ID]
@@ -476,12 +479,54 @@ def test_a_crash_in_the_first_step_resumes_the_same_hive(world, monkeypatch):
     assert world.bao.records[RECORD]["credential"] == first
 
 
-@pytest.mark.parametrize("dry_run", [True, False])
-def test_no_swarm_placing_on_hives_is_a_refusal_before_anything_is_named(world, dry_run):
+def test_no_swarm_placing_on_hives_is_a_refusal_before_anything_is_named(world):
     Store.placing = False
     with pytest.raises(auth.HiveError, match="set hive-placement=on"):
-        create.create(world.tools, create.Options(dry_run=dry_run))
+        create.create(world.tools, create.Options())
     assert world.run.calls == []
+    assert not (world.home / "agentihooks" / create.STATE_FILE).exists()
+
+
+@pytest.mark.feature("hive-create-hosted-placement")
+def test_a_swarm_another_host_controls_places_on_hives_whatever_its_setting(world: SimpleNamespace) -> None:
+    Store.placing, Store.led_by = False, "agentihooks-swarm"
+
+    done = create.create(world.tools, create.Options(dry_run=True))
+
+    assert done == f"dry run of hive create {NAME}: nothing written"
+
+
+@pytest.mark.feature("hive-create-hosted-placement")
+def test_a_hosted_controller_places_on_hives_whatever_the_setting(world: SimpleNamespace) -> None:
+    Store.placing = False
+    world.tools.environ["AGENTIHOOKS_DEPLOYMENT"] = "distributed"
+
+    done = create.create(world.tools, create.Options(dry_run=True))
+
+    assert done == f"dry run of hive create {NAME}: nothing written"
+
+
+@pytest.mark.feature("hive-create-dry-run-whole")
+def test_a_dry_run_prints_every_step_and_file_and_names_each_refusal_at_the_end(world: SimpleNamespace) -> None:
+    Store.placing = False
+    (world.home / ".ssh" / "id_ed25519.pub").unlink()
+
+    with pytest.raises(auth.HiveError) as refused:
+        create.create(world.tools, create.Options(dry_run=True))
+
+    said = str(refused.value)
+    assert said.startswith(
+        f"dry run of hive create {NAME}: nothing written, and a real run would refuse: no running swarm"
+    )
+    assert said.endswith("; no public key under ~/.ssh to authorize on the hive sshd")
+    steps = [line.split(": ")[1] for line in world.lines if line.startswith(f"hive create {NAME}: ")]
+    assert steps == [title for title, _ in create.STEPS]
+    assert [line for line in world.lines if line.startswith(f"--- k8s/manifests/{NAME}/ssh-lan.yaml")]
+    assert (
+        f"hive create {NAME}: ssh keys: a real run would refuse: no public key under ~/.ssh to authorize on the hive sshd"
+        in world.lines
+    )
+    assert world.bao.written == []
     assert not (world.home / "agentihooks" / create.STATE_FILE).exists()
 
 
@@ -584,13 +629,12 @@ def test_cli_create_defaults_are_the_options_defaults(monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("signer", [None, "file:/nats-signer", "k8s/nats-signer"])
-@pytest.mark.parametrize("dry_run", [True, False])
-def test_create_without_the_hub_signer_record_refuses_before_anything_is_named(world, signer, dry_run):
+def test_create_without_the_hub_signer_record_refuses_before_anything_is_named(world, signer):
     del world.tools.environ[nats_grant.SIGNER_ENV]
     if signer:
         world.tools.environ[nats_grant.SIGNER_ENV] = signer
     with pytest.raises(auth.HiveError) as refused:
-        create.create(world.tools, create.Options(dry_run=dry_run))
+        create.create(world.tools, create.Options())
     assert str(refused.value) == (
         "hive create lists the new hive member on the hub NATS signer record, "
         "so AGENTIHOOKS_NATS_SIGNER must name an OpenBao record under agentihooks/hub/"
@@ -736,7 +780,9 @@ def test_the_dry_run_of_a_hub_record_without_member_swarms_is_refused(world: Any
     with pytest.raises(auth.HiveError) as refused:
         create.create(world.tools, create.Options(dry_run=True))
 
-    assert str(refused.value) == member_swarms.unscoped(SIGNER)
+    assert str(refused.value) == (
+        f"dry run of hive create {NAME}: nothing written, and a real run would refuse: {member_swarms.unscoped(SIGNER)}"
+    )
     assert world.bao.written == []
 
 

@@ -1,0 +1,11 @@
+{
+  "id": "hive-create-hosted-placement",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/loyal-create",
+  "behaviour": "Hive create takes a running swarm as one that places on hives when its controller is hosted or another host holds its lease, whatever its hive-placement setting, and by that setting only where this machine runs the controller in local mode.",
+  "seam": "scripts.hive.create._placing through create()",
+  "tests": [
+    "tests/hive/test_create.py::test_a_swarm_another_host_controls_places_on_hives_whatever_its_setting",
+    "tests/hive/test_create.py::test_a_hosted_controller_places_on_hives_whatever_the_setting"
+  ]
+}
