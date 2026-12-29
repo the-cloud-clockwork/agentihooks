@@ -87,6 +87,8 @@ def test_repeatable_complete_compiler_contract(tmp_path: Path, harness: str) -> 
     assert budget.measure("role", first.role) is None
     assert len(first.index) <= 2_500
     assert first.front_door == FrontDoor(kernel=("security",), skills=("worktree",))
+    assert set(first.path_rules) == {"python"}
+    assert first.triggers["ci.3"].paths == ("stacks/**",)
     assert "**/*.py" in first.path_rules["python"]
     assert "Python rule body" in first.path_rules["python"]
     assert first.instructions_files["task"] == "Template body\n"
