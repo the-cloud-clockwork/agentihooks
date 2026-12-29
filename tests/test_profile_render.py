@@ -2258,10 +2258,9 @@ def test_stamp_names_bundle_commit_and_chain(world: dict[str, Any], monkeypatch:
     from scripts.profiles import render
 
     monkeypatch.setenv("AGENTIHOOKS_CONNECTORS", "project-rules")
-    base = render._base_digest()
     assert render.stamp("rb-role") == {
         "bundle_commit": _git(world["bundle"], "rev-parse", "HEAD").strip(),
-        "base": base,
+        "base": render._base_digest(),
         "profiles": render._profiles_digest(render._chain("rb-role")),
         "chain": ["rb-base", "rb-kit", "rb-role"],
         "connectors": ["project-rules"],
@@ -2275,7 +2274,7 @@ def test_stamp_names_bundle_commit_and_chain(world: dict[str, Any], monkeypatch:
     }
     assert render._stamp(None, []) == {
         "bundle_commit": "",
-        "base": base,
+        "base": render._base_digest(),
         "profiles": render._profiles_digest([]),
         "chain": [],
         "connectors": ["project-rules"],
