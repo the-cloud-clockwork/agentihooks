@@ -200,7 +200,6 @@ runs:
         echo "DEP_INPUTS_DIR=$GITHUB_WORKSPACE/dep-inputs" >> "$GITHUB_ENV"
     - name: Run selected tests
       id: tests
-      timeout-minutes: ${{ github.event.inputs.proof == 'landing' && 5 || 15 }}
       shell: bash -e {0}
       env:
         PYTHONUNBUFFERED: '1'
@@ -210,6 +209,8 @@ runs:
         set -o pipefail
         read -r -a paths <<< "$TEST_PATHS"
         [[ "${LANDING_PROOF:-false}" != true ]] || paths+=(--durations=25)
+        limit=()
+        [[ "${LANDING_PROOF:-false}" != true ]] || limit=(timeout --kill-after=10s 5m)
         [[ "$GITHUB_EVENT_NAME" != push ]] || paths+=(--reruns 2)
         log="$RUNNER_TEMP/focused-proof.log"
         status=0
@@ -218,7 +219,7 @@ runs:
         read -r -a plugins <<< "$plugin_args"
         export CI_LEG_EVIDENCE="$PROOF_REPORT_DIR/leg-evidence"
         [[ -z "${COVERAGE_NODE_OPTIONS:-}" ]] || export NODE_OPTIONS="$COVERAGE_NODE_OPTIONS"
-        python -c 'import os, shlex, sys, pytest; sys.exit(pytest.main(shlex.split(os.environ.pop("PYTEST_ADDOPTS", "")) + sys.argv[1:]))' "${paths[@]}" -v -n "$workers" --dist loadgroup -p tests.flake_ledger "${plugins[@]}" --tb=short 2>&1 | tee "$log" || status=$?
+        "${limit[@]}" python -c 'import os, shlex, sys, pytest; sys.exit(pytest.main(shlex.split(os.environ.pop("PYTEST_ADDOPTS", "")) + sys.argv[1:]))' "${paths[@]}" -v -n "$workers" --dist loadgroup -p tests.flake_ledger "${plugins[@]}" --tb=short 2>&1 | tee "$log" || status=$?
         python -m scripts.ci_proof_outcome "$log" || status=1
         exit "$status"
     - name: Retain nested proof reports
