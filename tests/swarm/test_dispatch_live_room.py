@@ -13,7 +13,7 @@ from tests.swarm.test_expert_live_room import OnHives
 from tests.swarm.test_host_gate import _decide
 from tests.swarm.test_tick import FakeRuntime
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("dispatcher-launch-live-hive-room")]
+pytestmark = pytest.mark.unit
 _fixtures = (setup,)
 STARTED = "dispatcher launch started"
 CHECK = "dispatch-live-room"
@@ -24,6 +24,7 @@ def launch(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(seat_launch, "start", lambda *given: [STARTED])
 
 
+@pytest.mark.feature("dispatcher-launch-live-hive-room")
 def test_a_stored_room_of_zero_starts_the_dispatcher_a_hive_has_a_place_for() -> None:
     store = swarm()
     _decide(store, 0, slug=SLUG, granted_at=NOW)
@@ -43,6 +44,7 @@ def go(setup: Any, runtime: Any) -> list[str]:
 
 
 @pytest.mark.parametrize("deployment", ["compose", "hybrid"])
+@pytest.mark.feature("dispatcher-launch-live-hive-room")
 def test_the_controller_starts_the_dispatcher_on_the_live_room_of_a_hive(
     setup: Any, monkeypatch: pytest.MonkeyPatch, deployment: str
 ) -> None:
@@ -50,6 +52,7 @@ def test_the_controller_starts_the_dispatcher_on_the_live_room_of_a_hive(
 
 
 @pytest.mark.parametrize("room", [0, 9])
+@pytest.mark.feature("dispatcher-launch-live-hive-room")
 def test_full_hives_hold_the_dispatcher_whatever_the_stored_room_says(
     setup: Any, monkeypatch: pytest.MonkeyPatch, room: int
 ) -> None:
@@ -60,6 +63,7 @@ def test_full_hives_hold_the_dispatcher_whatever_the_stored_room_says(
 
 
 @pytest.mark.parametrize("room,starts", [(0, False), (10, True)])
+@pytest.mark.feature("dispatcher-launch-live-hive-room")
 def test_a_dispatcher_no_hive_has_room_for_follows_the_live_room_of_this_machine(
     setup: Any, monkeypatch: pytest.MonkeyPatch, room: int, starts: bool
 ) -> None:
@@ -76,6 +80,7 @@ def test_a_dispatcher_no_hive_has_room_for_follows_the_live_room_of_this_machine
     "refusal,full,reason",
     [("placement refused", False, "placement refused"), ("", True, "no session slot for the dispatcher")],
 )
+@pytest.mark.feature("dispatcher-launch-live-hive-room")
 def test_other_waits_still_hold_a_dispatcher_placed_on_hives(refusal: str, full: bool, reason: str) -> None:
     store = swarm()
     _decide(store, 0, slug=SLUG, granted_at=NOW)
@@ -83,6 +88,7 @@ def test_other_waits_still_hold_a_dispatcher_placed_on_hives(refusal: str, full:
     assert line.startswith(reason)
 
 
+@pytest.mark.feature("dispatcher-launch-live-hive-room")
 def test_a_swarm_without_hives_still_waits_on_the_stored_room() -> None:
     store = swarm()
     _decide(store, 0, slug=SLUG, granted_at=NOW)
@@ -90,10 +96,12 @@ def test_a_swarm_without_hives_still_waits_on_the_stored_room() -> None:
     assert line.startswith("holding the dispatcher spawn: host memory room 0")
 
 
+@pytest.mark.feature("dispatcher-launch-live-hive-room")
 def test_the_registered_check_passes() -> None:
     assert fresh_proof.CHECKS[CHECK]()
 
 
+@pytest.mark.feature("dispatcher-launch-live-hive-room")
 def test_the_check_refuses_a_launch_that_asks_the_stored_room_beside_a_hive() -> None:
     native = dispatch_seat.run
 
@@ -106,11 +114,13 @@ def test_the_check_refuses_a_launch_that_asks_the_stored_room_beside_a_hive() ->
 
 
 @pytest.mark.parametrize("wait", ["placed_elsewhere", "no_slot"])
+@pytest.mark.feature("dispatcher-launch-live-hive-room")
 def test_the_check_refuses_a_launch_that_lost_another_wait(wait: str) -> None:
     with patch.object(seat_spawn, wait, return_value=""):
         assert not fresh_proof.CHECKS[CHECK]()
 
 
+@pytest.mark.feature("dispatcher-launch-live-hive-room")
 def test_the_check_refuses_a_launch_that_lost_the_host_hold() -> None:
     with patch.object(seat_spawn, "host_hold", return_value=""):
         assert not fresh_proof.CHECKS[CHECK]()
