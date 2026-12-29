@@ -450,6 +450,26 @@ def test_a_browser_that_opens_no_page_is_not_reachable(environ: Environ) -> None
     assert browser.authorize("http://localhost:1/oauth/authorize", ACCOUNT, environ) == "browser_not_reachable"
 
 
+@pytest.mark.feature("login-slot-chrome-profile")
+@pytest.mark.parametrize("error", [OSError, browser.subprocess.SubprocessError])
+def test_a_browser_profile_that_cannot_open_starts_no_session(
+    environ: Environ, monkeypatch: pytest.MonkeyPatch, error: type[Exception]
+) -> None:
+    from unittest.mock import Mock
+
+    opened = Mock(side_effect=error("profile cannot open"))
+    run = Mock()
+    monkeypatch.setattr(browser.profiles, "open_url", opened)
+    monkeypatch.setattr(browser, "_run", run)
+
+    assert (
+        browser.authorize("http://localhost:1/oauth/authorize", ACCOUNT, environ)
+        is browser.Outcome.BROWSER_NOT_REACHABLE
+    )
+    opened.assert_called_once()
+    run.assert_not_called()
+
+
 @pytest.mark.feature("master-login-browser-click")
 @pytest.mark.parametrize("account", ["unknown@example.com", "lost@example.com"])
 def test_an_account_with_no_browser_here_starts_no_session(environ: Environ, page: Imitate, account: str) -> None:
