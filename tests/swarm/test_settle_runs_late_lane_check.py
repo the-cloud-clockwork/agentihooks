@@ -1,5 +1,6 @@
 import pytest
 
+from scripts.feature_checks import settle_runs_late_lane
 from scripts.swarm import fresh_proof
 from scripts.tick import engine
 
@@ -8,6 +9,7 @@ CHECK = "settle-runs-late-lane"
 
 @pytest.mark.feature("tick-settle-after-finished-prerequisites")
 def test_the_registered_check_proves_late_completion_and_dropped_requirement_suppression() -> None:
+    assert fresh_proof.CHECKS[CHECK] is settle_runs_late_lane.check
     assert fresh_proof.CHECKS[CHECK]() is True
 
 
