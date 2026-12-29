@@ -1,6 +1,7 @@
 import pytest
 
 from scripts.events import nats
+from scripts.feature_checks.registered import hub_versions_newest_only
 from scripts.swarm import fresh_proof
 
 pytestmark = pytest.mark.unit
@@ -9,6 +10,7 @@ CHECK = "hub-versions-newest-only"
 
 @pytest.mark.feature("hub-versions-store-history")
 def test_hub_versions_check_passes_on_the_shipped_history() -> None:
+    assert fresh_proof.CHECKS[CHECK] is hub_versions_newest_only.check
     assert fresh_proof.CHECKS[CHECK]() is True
 
 
