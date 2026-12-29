@@ -564,12 +564,12 @@ class TestStatusFormatting:
 
     def test_a_healthy_daemon_prints_no_diverged_block(self, state_dir, monkeypatch):
         monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
-        monkeypatch.setenv("MCP_TRANSPORT", "sse")
+        monkeypatch.setenv("MCP_TRANSPORT", "http")
         (Path.home() / ".claude.json").write_text(
-            json.dumps({"mcpServers": {"agentihooks": {"type": "sse", "url": "http://localhost:8642/sse"}}}),
+            json.dumps({"mcpServers": {"agentihooks": {"type": "http", "url": "http://localhost:8642/mcp"}}}),
             encoding="utf-8",
         )
-        mcp_daemon._write_pidfile({"pid": 4242, "transport": "sse", "host": "localhost", "port": 8642})
+        mcp_daemon._write_pidfile({"pid": 4242, "transport": "http", "host": "localhost", "port": 8642})
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
         monkeypatch.setattr(mcp_daemon, "healthy", lambda *a, **k: True)
 
@@ -582,7 +582,7 @@ class TestCliMain:
     ) -> None:
         monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "none")
         assert mcp_daemon.main("start", "/venv/bin/python", "/repo") == 1
-        assert "supervised elsewhere, not started" in capsys.readouterr().err
+        assert "supervised externally" in capsys.readouterr().err
 
     def test_status_returns_the_status_exit_code(self, state_dir, monkeypatch):
         monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
@@ -622,7 +622,7 @@ def test_the_module_starts_the_server_without_loading_the_installer(state_dir: P
         check=False,
     )
     assert ran.returncode == 1
-    assert "supervised elsewhere, not started" in ran.stderr
+    assert "supervised externally" in ran.stderr
     assert "scripts.tool_deps" in ran.stderr
     assert "scripts.install" not in ran.stderr
 

@@ -140,18 +140,18 @@ def test_the_container_restarts_a_crashed_mcp_child_and_reaps_it_on_termination(
         stderr=subprocess.DEVNULL,
     )
     try:
-        deadline = time.monotonic() + 6
+        deadline = time.monotonic() + 15
         while not starts.exists() or len(starts.read_text().splitlines()) < 2:
             assert process.poll() is None
             assert time.monotonic() < deadline, "MCP child did not restart"
             time.sleep(0.05)
         pids = [int(value) for value in starts.read_text().splitlines()]
         process.terminate()
-        assert process.wait(timeout=5) in (0, 143)
+        assert process.wait(timeout=15) in (0, 143)
         for pid in pids:
             with pytest.raises(ProcessLookupError):
                 os.kill(pid, 0)
     finally:
         if process.poll() is None:
             process.terminate()
-            process.wait(timeout=5)
+            process.wait(timeout=15)

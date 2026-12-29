@@ -25,8 +25,7 @@ from hooks.mcp._session import CALLER_VARIABLES, LEDGER_TOKEN, SESSION_VARIABLES
 if TYPE_CHECKING:
     from fastmcp import FastMCP
 
-DEFAULT_TRANSPORT = "http"
-RETIRED_TRANSPORT = "stdio"
+DEFAULT_TRANSPORT: Literal["http"] = "http"
 _DEFAULT_HOST = "localhost"
 _DEFAULT_PORT = 8642
 ASK_VARIABLE = "AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION"
@@ -62,9 +61,9 @@ def resolve_transport() -> Literal["http"]:
     from scripts.mcp_daemon import served_transport
 
     raw = os.getenv("MCP_TRANSPORT", "")
-    if served_transport(raw) != "http":
+    if served_transport(raw) != DEFAULT_TRANSPORT:
         raise SystemExit(f"MCP_TRANSPORT={raw!r} is refused; use http.")
-    return "http"
+    return DEFAULT_TRANSPORT
 
 
 def build_server(categories: Sequence[str] | None = None, name: str = "agentihooks") -> FastMCP[Any]:
