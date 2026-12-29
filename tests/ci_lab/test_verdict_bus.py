@@ -196,7 +196,6 @@ def test_the_switch_opens_both_buckets_without_creating_them(tmp_path: Path, mon
 def test_a_failed_bucket_lookup_closes_its_client_and_preserves_the_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failed_bucket: str
 ) -> None:
-    clients: list["Bus"] = []
     failure = RuntimeError("bucket unavailable")
 
     class Bus:
@@ -212,6 +211,7 @@ def test_a_failed_bucket_lookup_closes_its_client_and_preserves_the_error(
         def close(self) -> None:
             self.closed = True
 
+    clients: list[Bus] = []
     monkeypatch.setattr(factory, "open_bus", lambda config: Bus())
     with pytest.raises(RuntimeError) as raised:
         verdict_bus.opened({SWITCH: "true"}, fake_redis(), LocalObjects(tmp_path))
