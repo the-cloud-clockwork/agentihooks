@@ -1640,7 +1640,7 @@ def test_the_remove_command_builds_its_plan_from_the_member_and_its_options(stor
     monkeypatch.setattr(remove, "remove", removed)
 
     assert cli.main(["remove", member]) == 0
-    assert capsys.readouterr().out == "hive anton-9 is removed\n"
+    assert capsys.readouterr().out == "hive remove anton-9: every step ended\n"
     assert cli.main(["remove", "anton-9", "--dry-run"]) == 0
     given = ["--label", "l", "--path", "p", "--repo", "o/r", "--base", "main2", "--wait", "5"]
     assert cli.main(["remove", member, *given]) == 0

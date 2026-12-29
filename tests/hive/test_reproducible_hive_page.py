@@ -11,7 +11,7 @@ REFERENCE = Path(__file__).resolve().parents[2] / "docs" / "reference"
 PAGE = REFERENCE / "reproducible-hive.md"
 BY_HAND = REFERENCE / "hive-by-hand.md"
 SUBCOMMANDS = re.compile(r"(?:agentihooks |`)hive ([a-z]+(?:-[a-z]+)*)")
-OTHER_TOOLS = ("kubectl", "hive-reproduce", "python -m", "herdr machine", "helm ")
+OTHER_TOOLS = ("kubectl -", "hive-reproduce", "python -m", "herdr machine", "helm ")
 MOVED = (
     "## Invite a member by hand",
     "## Give a hive made before the rule its code",

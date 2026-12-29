@@ -85,7 +85,10 @@ def test_a_host_reports_nothing_unless_told_where(
 @pytest.mark.feature("hive-remove-step-times")
 @pytest.mark.parametrize(
     ("given", "last"),
-    [([], f"hive {LABEL} is removed"), (["--dry-run"], f"dry run of hive remove {LABEL}: nothing written")],
+    [
+        ([], f"hive remove {LABEL}: every step ended"),
+        (["--dry-run"], f"dry run of hive remove {LABEL}: nothing written"),
+    ],
 )
 def test_the_command_stamps_every_step_once_and_closes_with_one_line(
     given: list[str], last: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path

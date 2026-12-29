@@ -137,6 +137,10 @@ def wip_push(path: Path) -> str:
     return act.snapshot(path)
 
 
+def unreported(line: str) -> None:
+    """Drop a finished step's line, for a caller that reads only what remove returns."""
+
+
 @dataclass(frozen=True)
 class Host:
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
@@ -150,6 +154,7 @@ class Host:
     worktrees: Path = field(default_factory=lambda: Path.home() / "dev" / "worktrees")
     rescue: Callable[[Path], str] = wip_push
     started: Callable[[], int] = pod_started
+    out: Callable[[str], None] = unreported
 
 
 @dataclass(frozen=True)
@@ -689,10 +694,13 @@ def _parts(redis: "StoreClient", plan: Plan) -> list[Plan]:
 
 
 def remove(store: "RedisStore", bao: openbao_kv.OpenBao | None, plan: Plan, host: Host) -> list[str]:
-    """Run every step for each masters member of the hive, then for the hive itself."""
+    """Run every step for each masters member of the hive, then for the hive itself, reporting each as it ends."""
     lines: list[str] = []
     for each in (*_parts(store.redis, plan), plan):
-        lines += [f"{title}: {line}" for title, step in STEPS for line in step(store, bao, each, host)]
+        for title, step in STEPS:
+            for line in step(store, bao, each, host):
+                lines.append(f"{title}: {line}")
+                host.out(f"hive remove {each.label}: {title}: {line}")
         if not plan.dry_run:
             auth.link(store.redis, {each.hive: ""})
     if plan.dry_run:

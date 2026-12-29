@@ -141,7 +141,7 @@ agentihooks hive install          # user service that runs agentihooks hive run
 A Kubernetes worker pod joins the same way, waiting for `hive add` to deliver its credential; see
 [Worker hives in Kubernetes](#worker-hives-in-kubernetes). A pod can instead mount a credential that
 `agentihooks hive invite <label>` writes into OpenBao, which brings a new hive up from an empty namespace; see
-[Reproducible hive](../reference/reproducible-hive.md).
+[Invite a member by hand](../reference/hive-by-hand.md#invite-a-member-by-hand).
 
 ### Checking an added machine
 
@@ -187,7 +187,7 @@ hosted endpoint a worker pod names with the chart's `workers.hiveUrl`; neither m
 `agentihooks hive invite` and `agentihooks hive join` today are a different path that came later: `hive invite`
 writes a member credential into an OpenBao record for a hive brought up from an empty namespace, and `hive join`
 reads that invite file and posts to `/hive/refresh`. Neither restores a join endpoint. See
-[Reproducible hive](../reference/reproducible-hive.md) and the
+[Invite a member by hand](../reference/hive-by-hand.md#invite-a-member-by-hand) and the
 [add a hive quick start](../getting-started/add-hive-quick-start.md).
 
 ### Hive add troubleshooting

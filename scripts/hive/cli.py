@@ -245,9 +245,9 @@ def _create(args: argparse.Namespace) -> str:
     return create.create(tools, options)
 
 
-def _remove(args: argparse.Namespace) -> list[str]:
+def _remove(args: argparse.Namespace) -> str:
     from scripts import openbao_kv
-    from scripts.hive import bus_revocations, invite, machine, member_swarms, remove
+    from scripts.hive import bus_revocations, create, invite, machine, member_swarms, remove
     from scripts.swarm.store import RedisStore
 
     bao = openbao_kv.from_env(os.environ)
@@ -274,7 +274,10 @@ def _remove(args: argparse.Namespace) -> list[str]:
         sync=member_swarms.sync_target(os.environ),
         made_as=made_as if made_as != label else "",
     )
-    return remove.remove(store, bao, plan, remove.Host())
+    remove.remove(store, bao, plan, remove.Host(out=create.report))
+    return (
+        f"dry run of hive remove {label}: nothing written" if args.dry_run else f"hive remove {label}: every step ended"
+    )
 
 
 def _unlist(member: str) -> list[str]:
@@ -347,7 +350,7 @@ def _retire(args: argparse.Namespace) -> str:
         from scripts.hive import both_stores
 
         return both_stores.settle_all(redis_client(), args.apply)
-    return "\n".join(_remove(args))
+    return _remove(args)
 
 
 def _drain(wait_s: int) -> str:
