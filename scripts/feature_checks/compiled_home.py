@@ -19,7 +19,8 @@ GLOBS = "**/*.py"
 START_LIMIT = 16_000
 KERNEL = "Synthetic compiler kernel."
 ROLE = "Synthetic compiler role."
-INDEX = "probe.trigger — Trigger proof — bash.python → doctrine://probe.trigger"
+BODY = "Synthetic manifesto body."
+INDEX = "probe.3 — Trigger proof — bash.python → doctrine://probe.3"
 
 
 def rendered(place: Path, on: bool) -> Path:
@@ -28,12 +29,13 @@ def rendered(place: Path, on: bool) -> Path:
     files = {
         f"profiles/{PROFILE}/profile.yml": f"name: {PROFILE}\ndisclosure: {'on' if on else 'off'}\n",
         f"profiles/{PROFILE}/CLAUDE.md": "A made up profile.\n",
+        "manifestos/PROBE-MANIFESTO.md": f"# Probe Manifesto\n\n## 2. Role proof\n\n{BODY}\n\n## 3. Trigger proof\n\nBODY\n",
         "doctrine.yaml": (
             "version: 1\nkernel:\n"
             f"  probe: {{text: {KERNEL}}}\n"
             "sections:\n"
-            f"  probe.role: {{title: Role proof, level: role, digest: {ROLE}}}\n"
-            "  probe.trigger: {title: Trigger proof, level: trigger, digest: Read before Python., "
+            f"  probe.2: {{title: Role proof, level: role, digest: {ROLE}}}\n"
+            "  probe.3: {title: Trigger proof, level: trigger, digest: Read before Python., "
             "triggers: {tools: [bash.python]}}\n"
         ),
         f".claude/rules/{RULE}.md": f'---\npaths:\n  - "{GLOBS}"\n---\n\n{WORDS}\n',
@@ -67,6 +69,7 @@ def compiled(root: Path) -> bool:
         len(start) <= START_LIMIT
         and all(part in start for part in (KERNEL, ROLE, INDEX))
         and "<!-- manifesto:" not in start
+        and BODY not in start
         and WORDS not in start
         and list(rules) == [f"{RULE}.md"]
         and all(words in rules[f"{RULE}.md"] for words in ("paths:", GLOBS, WORDS))
