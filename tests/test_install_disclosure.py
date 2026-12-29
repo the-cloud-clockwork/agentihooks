@@ -59,3 +59,19 @@ def test_switching_to_disclosure_removes_only_managed_always_rules(
     assert operator.read_text() == "OPERATOR RULE\n"
     assert (rules / "python-files.md").is_file()
     assert not (rules / "credentials.md").exists()
+
+
+@pytest.mark.feature("global-disclosure-install")
+def test_disclosed_rule_refresh_keeps_only_current_path_rules(machine: Any, doctrine_world: dict[str, Path]) -> None:
+    from scripts.profiles import native
+    from scripts.targets.claude_target import ClaudeAdapter
+
+    disclose(doctrine_world["profiles"])
+    _install(machine, "claude")
+    source = doctrine_world["bundle"] / ".claude" / "rules" / "python-files.md"
+    source.write_text(source.read_text().replace("PYTHON RULE MARKER", "REFRESHED PATH MARKER"))
+    assert native.refresh(ClaudeAdapter())
+    rules = Path.home() / ".claude" / "rules"
+    assert "REFRESHED PATH MARKER" in (rules / "python-files.md").read_text()
+    assert not (rules / "credentials.md").exists()
+    assert "REFRESHED PATH MARKER" not in _persona("claude").read_text()

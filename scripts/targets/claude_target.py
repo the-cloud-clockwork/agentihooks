@@ -346,7 +346,9 @@ def refresh_rules(rules_dir: Path, claude_md: Path, local_md: Path, dry_run: boo
     return collect_profile_rules(rules_dir, claude_md, local_md)
 
 
-def _refresh_rule_files(rules_dir: Path) -> None:
+def _refresh_rule_files(rules_dir: Path, *, path_only: bool = False) -> None:
+    from scripts.profiles.doctrine import path_rule
+
     _i = _install_module()
     with _i._sync_lock():
         layers = next(
@@ -361,7 +363,9 @@ def _refresh_rule_files(rules_dir: Path) -> None:
             _install_rule_files(
                 rules_dir,
                 [Path(src) for src in layers],
-                lambda path: path.suffix == ".md" and path.name != "README.md",
+                lambda path: (
+                    path.suffix == ".md" and path.name != "README.md" and (not path_only or path_rule(path.read_text()))
+                ),
             )
 
 

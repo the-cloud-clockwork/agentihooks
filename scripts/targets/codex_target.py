@@ -829,10 +829,12 @@ class CodexAdapter:
         doc = self._load_toml(config_path)
         managed = self._take_managed(home, doc)
         ours = _LIMIT not in doc or self._wrote_limit(doc, managed)
-        text = write_persona(dst, text, *self.markers, max_bytes=32_768 if disclosed else None)
         if disclosed:
             self._withdraw_limit(doc, managed)
-        else:
+            if _LIMIT in doc:
+                managed[_LIMIT] = None
+        text = write_persona(dst, text, *self.markers, max_bytes=32_768 if disclosed else None)
+        if not disclosed:
             if ours:
                 doc[_LIMIT] = self._limit_for(text)
             managed[_LIMIT] = doc[_LIMIT] if ours else None

@@ -304,15 +304,29 @@ class Disclosed(_Standing):
         if target == "codex":
             from functools import partial
 
-            writer = partial(writer, disclosed=True)
+            from scripts.targets.codex_target import CodexAdapter
+
+            writer = partial(cast(CodexAdapter, self.adapter).write_instructions, disclosed=True)
         with _published(target, folder, wanted), _doctrine(self.adapter.home(), self.compiled, target):
             writer(text, profile_chain)
         if target not in SHARING:
             from scripts.profiles.doctrine import path_rule
 
-            self.adapter.install_features(
-                "rules", self.rule_layers, lambda path: path.is_file() and path_rule(path.read_text())
-            )
+            if self.rule_layers:
+                self.adapter.install_features(
+                    "rules",
+                    self.rule_layers,
+                    lambda path: (
+                        path.is_file()
+                        and path.suffix == ".md"
+                        and path.name != "README.md"
+                        and path_rule(path.read_text())
+                    ),
+                )
+            else:
+                from scripts.targets.claude_target import _refresh_rule_files
+
+                _refresh_rule_files(self.adapter.home() / "rules", path_only=True)
         withdraw(target, {_doctrine_path(self.adapter), *(folder / name for name in wanted)})
 
 

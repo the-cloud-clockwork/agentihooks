@@ -217,7 +217,7 @@ def test_a_persona_that_cannot_be_written_leaves_the_last_good_home(
     before = skill.read_text()
     skill.write_text(before + "CHANGED SKILL\n")
 
-    def fail(*_args: object) -> None:
+    def fail(*_args: object, **_kwargs: object) -> None:
         raise OSError("disk full")
 
     monkeypatch.setattr(type(get_adapter(target)), "write_instructions", fail)
@@ -244,7 +244,7 @@ def test_a_failed_first_switch_leaves_the_inline_home_with_its_rules(
         skills = {path.name: path.is_symlink() for path in _skills(target).iterdir()}
         return _persona(target).read_bytes(), {path.name: path.read_text() for path in rules.glob("*.md")}, skills
 
-    def fail(*_args: object) -> None:
+    def fail(*_args: object, **_kwargs: object) -> None:
         raise OSError("disk full")
 
     _install(machine, target)
@@ -260,7 +260,10 @@ def test_a_failed_first_switch_leaves_the_inline_home_with_its_rules(
     assert not (_persona(target).parent / "doctrine").exists()
 
     _install(machine, target)
-    assert home()[1] == {"mine.md": "MY OWN RULE\n"}
+    expected = {"mine.md": "MY OWN RULE\n"}
+    if target == "claude":
+        expected["python-files.md"] = inline[1]["python-files.md"]
+    assert home()[1] == expected
 
     _undisclose(doctrine_world)
     _install(machine, target)
@@ -280,7 +283,7 @@ def test_a_failed_return_to_the_inline_install_keeps_the_doctrine(
     persona = _persona(target).read_bytes()
     _undisclose(doctrine_world)
 
-    def fail(*_args: object) -> None:
+    def fail(*_args: object, **_kwargs: object) -> None:
         raise OSError("disk full")
 
     monkeypatch.setattr(type(get_adapter(target)), "install_persona", fail)
