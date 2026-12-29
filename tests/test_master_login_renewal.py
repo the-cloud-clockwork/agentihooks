@@ -541,6 +541,37 @@ def test_a_person_at_a_terminal_signs_in_there_and_no_browser_session_starts(
     assert not [name for call in native.calls() for name in call["env"] if name.startswith(login.TOKEN_PREFIX)]
 
 
+@pytest.mark.feature("login-slot-chrome-profile")
+def test_a_colliding_account_email_cannot_publish_a_renewal(
+    slot: Path, native: Native, records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import master_login_profiles as profiles
+
+    expected, received = "one+tag@example.com", "one-tag@example.com"
+    home = login.home(SLOT)
+    (home / login.CONFIG).write_text(json.dumps({login.ACCOUNT: {"emailAddress": expected}}))
+    row = profiles.rows()[str(SLOT)]
+    data = Path(row["user_data"])
+    (data / "Local State").write_text(
+        json.dumps({"profile": {"info_cache": {"Default": {"user_name": expected, "name": "Synthetic"}}}})
+    )
+    selected = profiles.select(SLOT, expected, {}, "Default")
+    profiles.completed(SLOT, selected, expected, {})
+    before = profiles.rows()
+    native.set(email=received)
+    writes: list[bool] = []
+
+    def never_update(*args: object, **kwargs: object) -> None:
+        writes.append(True)
+        raise AssertionError("a different account must not reach the store")
+
+    monkeypatch.setattr(openbao_kv, "update", never_update)
+    assert _renew() == 1
+    assert _grant(slot) == OLD
+    assert profiles.rows() == before
+    assert writes == []
+
+
 @pytest.mark.feature("master-login-renew-beside-sessions")
 def test_a_terminal_whose_output_goes_to_a_file_shows_no_link(
     slot: Path, native: Native, records: Records, capfd: pytest.CaptureFixture[str]

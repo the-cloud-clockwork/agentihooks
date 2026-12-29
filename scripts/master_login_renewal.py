@@ -68,11 +68,13 @@ class Try(TypedDict):
 
 
 def by_hand(environ: Mapping[str, str], target: Path, account: str) -> str:
+    from scripts import master_login_profile_cli as profile_cli
     from scripts import master_login_profiles as profiles
 
     number = int(environ.get(profiles.SLOT) or login.slot())
+    expected = profile_cli.returned(login.home(number)) or account
     try:
-        selected = profiles.select(number, account, environ, environ.get("AGENTIHOOKS_CHROME_PROFILE"))
+        selected = profiles.select(number, expected, environ, environ.get("AGENTIHOOKS_CHROME_PROFILE"))
     except profiles.ProfileRefused as exc:
         return str(exc)
     argv = [shutil.which("claude") or "claude", *login.SETTINGS, *login.LOGIN]
@@ -91,9 +93,12 @@ def _link(path: Path, process: "subprocess.Popen[str]") -> str | None:
 def by_browser(environ: Mapping[str, str], target: Path, account: str) -> str:
     """Sign in through the browser that holds the account, with nobody at the keyboard; why it failed, if it did.
     The link native Claude opens stands only in the private folder that is removed with the try."""
+    from scripts import master_login_profile_cli as profile_cli
     from scripts import master_login_profiles as profiles
 
-    if profiles.for_account(account, environ) is None:
+    number = int(environ.get(profiles.SLOT) or login.slot())
+    expected = profile_cli.returned(login.home(number)) or account
+    if profiles.for_account(expected, environ) is None:
         return f"{account}: no valid Chrome profile map; run agentihooks claude login --master --slot N --set-browser --chrome-profile DIRECTORY"
     path, opener = target.parent / "link", target.parent / "open"
     opener.write_text(OPENER.format(link=shlex.quote(str(path))))
@@ -261,6 +266,10 @@ def renew(number: int, environ: Mapping[str, str], sign_in: SignIn) -> str:
         refused = refused or _refusal(environ, target, account, 0 if hand else previous)
         if refused:
             raise login.LoginRefused(refused)
+        try:
+            profile_cli.verify(target, profile_cli.returned(login.home(number)), selected)
+        except profiles.ProfileRefused as exc:
+            raise login.LoginRefused(str(exc)) from exc
         if not login.publish(bao, target, 0, number=number, replaces=stored if hand else None):
             raise login.LoginRefused(NOT_STORED)
         if unsaved := _unsaved(bao, number, target):

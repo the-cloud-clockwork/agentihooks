@@ -35,7 +35,7 @@ def renewed() -> bool:
     write, with nothing changed, then takes the later login of its own account without its renewal key, which its
     record holds, with its holder kept and no private folder left."""
     from scripts import master_claude_login as login
-    from scripts import master_login_browser, master_login_renewal, openbao_kv
+    from scripts import master_login_browser, master_login_profiles, master_login_renewal, openbao_kv
 
     records: dict[str, dict[str, str]] = {}
     keeps = False
@@ -48,6 +48,11 @@ def renewed() -> bool:
 
     with TemporaryDirectory() as folder:
         home = Path(folder)
+        chrome = home / "chrome"
+        (chrome / "Default").mkdir(parents=True)
+        (chrome / "Local State").write_text(
+            json.dumps({"profile": {"info_cache": {"Default": {"user_name": EMAIL, "name": "Synthetic"}}}})
+        )
         native = home / "claude"
         native.write_text(NATIVE.format(home=home))
         native.chmod(0o700)
@@ -71,11 +76,14 @@ def renewed() -> bool:
             patch.object(login.hooks_config, "AGENTIHOOKS_HOME", home / "ah"),
             patch.object(openbao_kv, "from_env", return_value=store),
             patch.object(master_login_browser, "authorize", click),
+            patch.object(master_login_profiles, "_locations", return_value=[(chrome, "/bin/true")]),
             patch.dict(os.environ, {"PATH": path, **dict.fromkeys(login.POD_ENVS, "")}),
         ):
             login.home(1).mkdir(parents=True)
             (login.home(1) / login.CREDENTIALS).write_text(json.dumps({login.GRANT: OLD}))
             (login.home(1) / login.CONFIG).write_text(json.dumps({login.ACCOUNT: {"emailAddress": EMAIL}}))
+            selected = master_login_profiles.discover({})[0]
+            master_login_profiles.completed(1, selected, EMAIL, {})
             with login.holding("master@probe", os.getpid(), alone=False, number=1):
                 before = _files(login.root(1))
                 lost = not signed_in(EMAIL) and _files(login.root(1)) == before

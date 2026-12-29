@@ -591,14 +591,14 @@ def test_a_browser_without_the_mapped_tab_clicks_nothing(environ: Environ, page:
 
 
 @pytest.mark.feature("login-slot-chrome-profile")
-def test_selecting_a_profile_records_its_browser_server_without_the_old_table(
-    environ: Environ, page: Imitate, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_selecting_a_profile_records_its_browser_server_without_the_old_table(environ: Environ, page: Imitate) -> None:
     from scripts import claude_login
     from scripts import master_claude_login as login
     from scripts import master_login_profiles as profiles
 
-    monkeypatch.setattr(login, "logins", lambda: {1: ACCOUNT})
+    saved = login.home(1)
+    saved.mkdir(parents=True)
+    (saved / login.CONFIG).write_text(json.dumps({login.ACCOUNT: {"emailAddress": EMAIL}}))
     assert (
         claude_login.main(
             ["--master", "--slot", "1", "--set-browser", "--chrome-profile", "Default", "--browser-server", "another"],
@@ -611,6 +611,32 @@ def test_selecting_a_profile_records_its_browser_server_without_the_old_table(
     assert browser.authorize(shown.link, ACCOUNT, environ) is browser.Outcome.SUCCESS
     args = shown.session()["args"]
     assert list(json.loads(args[args.index("--mcp-config") + 1])["mcpServers"]) == ["another"]
+
+
+@pytest.mark.feature("login-slot-chrome-profile")
+@pytest.mark.parametrize("broken", ["removed", "malformed"])
+def test_an_unavailable_registration_does_not_hide_another_slot(environ: Environ, broken: str) -> None:
+    from scripts import master_login_profiles as profiles
+
+    rows = profiles.rows()
+    definition = Path(rows["1"]["server_profile"]) / ".claude" / ".mcp.json"
+    entry = json.loads(definition.read_text())["mcpServers"][SERVER]
+    another = definition.parent.parent.parent / "two" / ".claude"
+    another.mkdir(parents=True)
+    (another / ".mcp.json").write_text(json.dumps({"mcpServers": {"another": entry}}))
+    rows["2"].update(server_profile=str(another.parent), server="another")
+    (profiles.hooks_config.AGENTIHOOKS_HOME / profiles.MAP).write_text(json.dumps(rows))
+    command = Path(environ["PATH"].split(os.pathsep)[0]) / "npx"
+    command.write_text("#!/bin/sh\nexit 0\n")
+    command.chmod(0o755)
+    if broken == "removed":
+        definition.unlink()
+    else:
+        definition.write_text("{")
+    assert not browser.held(ACCOUNT, environ)
+    assert browser.missing(ACCOUNT, environ) == [SERVER]
+    assert browser.held("lost@example.com", environ)
+    assert browser.missing("lost@example.com", environ) == []
 
 
 @pytest.mark.feature("master-login-browser-click")
