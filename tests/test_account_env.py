@@ -28,8 +28,8 @@ CODEX_ACCOUNTS = {
 }
 
 LOADER = (
-    'if [[ $- == *i* ]] && command -v agentihooks >/dev/null; then eval "$(agentihooks accounts env)" '
-    '&& eval "$(agentihooks access env)"; fi'
+    'if [[ $- == *i* ]] && [[ -z "${AGENTIHOOKS_HIVE_ID:-}" ]] && command -v agentihooks >/dev/null; then '
+    'eval "$(agentihooks accounts env)" && eval "$(agentihooks access env)"; fi'
 )
 
 ACCOUNTS = {
@@ -167,6 +167,18 @@ def test_unreachable_openbao_falls_back_to_the_owner_only_file(tmp_path, monkeyp
     assert "OTHER_NAME" not in out
     assert len(err.strip().splitlines()) == 2
     assert "OpenBao" in err and "tok-a" not in err and "tok two" not in err
+
+
+def test_a_denied_openbao_read_is_named_denied_not_unreachable(tmp_path, monkeypatch, capsys):
+    _environ(tmp_path, monkeypatch)
+    _openbao(monkeypatch, error=HTTPError("http://bao", 403, "permission denied", None, None))
+    _fallback(tmp_path, "AH_CC_TOKEN_one=tok-1\n")
+
+    assert account_env.main(["env"]) == 0
+
+    err = capsys.readouterr().err
+    assert "OpenBao denied" in err
+    assert "unreachable" not in err
 
 
 @pytest.mark.parametrize(("url", "bao"), [("", ""), ("http://bao:8200", ""), ("", "fixture-bao")])
@@ -319,6 +331,26 @@ def test_a_bridge_or_probe_shell_does_not_fetch_accounts(tmp_path, monkeypatch):
     shell = subprocess.run(
         ["bash", "--noprofile", "--norc", "-c", f'. "{bashrc}" >/dev/null 2>&1; printf %s "$AH_CC_TOKEN_one"'],
         env={"HOME": str(tmp_path), "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        capture_output=True,
+        check=True,
+    )
+
+    assert shell.stdout == b""
+
+
+@pytest.mark.feature("bashrc-loader-interactive-only")
+def test_a_hive_pane_never_asks_for_the_accounts_or_access_commands(tmp_path, monkeypatch):
+    bashrc = _bashrc(tmp_path, monkeypatch)
+    install._update_bashrc_block()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "agentihooks"
+    fake.write_text('#!/usr/bin/env bash\necho "export AH_CC_TOKEN_one=tok-1"\n')
+    fake.chmod(0o755)
+
+    shell = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-i", "-c", f'. "{bashrc}" 2>&1; printf %s "$AH_CC_TOKEN_one"'],
+        env={"HOME": str(tmp_path), "PATH": f"{bin_dir}:{os.environ['PATH']}", "AGENTIHOOKS_HIVE_ID": "hive-z54s"},
         capture_output=True,
         check=True,
     )
