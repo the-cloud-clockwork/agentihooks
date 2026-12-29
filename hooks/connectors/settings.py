@@ -33,7 +33,7 @@ def selected(declared: Mapping[str, Mapping[str, int] | bool], environ: Mapping[
         return {}
     if value.lower() in ("on", "true", "1", "yes"):
         value = "project-rules"
-    named = {name.strip(): {} for name in value.split(",") if name.strip()}
+    named: dict[str, dict[str, int]] = {name.strip(): {} for name in value.split(",") if name.strip()}
     return {name: dict(row) for name, row in {**named, **declared}.items() if isinstance(row, Mapping)}
 
 
