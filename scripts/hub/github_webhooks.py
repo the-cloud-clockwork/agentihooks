@@ -208,7 +208,6 @@ def handler(ingress: Ingress, audit: DeliveryLog | None = None) -> type[BaseHTTP
                     audit.record({key: self.headers.get(key, "") for key in LOGGED_HEADERS}, body, status)
                 except Exception:
                     print("github-webhook: could not retain delivery answer", file=sys.stderr)
-                    status = 503
             self.send_response(status)
             self.send_header("Content-Length", "0")
             self.end_headers()

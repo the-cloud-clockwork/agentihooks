@@ -2043,12 +2043,17 @@ on standard error; a notice carries neither header, so both print `None`.
 Requests carrying `X-GitHub-Delivery` also retain one short answer record in the existing
 `hub-github` bus state store. The record contains only delivery, event, repository, head,
 answer and time (Unix seconds). Payloads and signatures are never stored. Repository and head
-are empty when the body has no recognized repository name or commit hash. The collection keeps
-at most the latest 1,024 delivery names; another answer for the same name replaces its record.
+are empty when the body has no recognized repository name or commit hash. Records are
+spread by delivery name over many small keys, at most eight records each: 512 keys for `check_run`
+deliveries and 2,048 for every other event, so a flood of check runs pushes no other answer out. A
+ninth record in a key replaces its oldest one, and another answer for the same name replaces its
+record. At the load of 29 December 2026, about 6,700 deliveries an hour of which 400 are no check
+run, an answer lasts more than a day, and that of a check run about half an hour.
 Lookup excludes records seven days old, and each write prunes expired records. The backing
 bucket retains its existing history policy; this is a bound on the searchable collection,
 not a physical erasure promise for old bus revisions. Notices without a delivery header keep
-the standard error log only. A failed audit write returns `503` so GitHub can retry.
+the standard error log only. A failed audit write changes no answer: the receiver logs
+`github-webhook: could not retain delivery answer` and that delivery has no record.
 
 Read an answer after a receiver replacement with its existing bus configuration and credentials:
 

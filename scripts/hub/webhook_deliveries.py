@@ -3,13 +3,16 @@ import re
 import time
 from collections.abc import Callable, Mapping
 from typing import Any, TypedDict, cast
+from zlib import crc32
 
 from scripts.events.bus import Bus, StateConflict
 from scripts.hub.pulls import BUCKET
 
 KEY = "delivery-answers"
 MAX_AGE_S = 7 * 86400
-MAX_RECORDS = 1024
+MAX_RECORDS = 8
+RUNS, OTHERS = "check_run", "others"
+KEYS = {RUNS: 512, OTHERS: 2048}
 ATTEMPTS = 16
 
 
@@ -52,6 +55,11 @@ def metadata(body: bytes) -> tuple[str, str]:
     return repository, head
 
 
+def key(group: str, delivery: str) -> str:
+    """The one key that holds the answers of this delivery among those of its group."""
+    return f"{KEY}-{group}-{crc32(delivery.encode()) % KEYS[group]}"
+
+
 class DeliveryLog:
     def __init__(self, bus: Bus, clock: Callable[[], float] = time.time) -> None:
         self._bus = bus
@@ -75,24 +83,29 @@ class DeliveryLog:
             answer=answer,
             time=now,
         )
+        place = key(RUNS if record["event"] == RUNS else OTHERS, delivery)
         store = self._bus.state(BUCKET)
         for _ in range(ATTEMPTS):
-            entry = store.get(KEY)
+            entry = store.get(place)
             records = [] if entry is None else self._live(entry.value, now)
             records = [item for item in records if item["delivery"] != delivery]
             records.append(record)
             value = json.dumps(records[-MAX_RECORDS:], separators=(",", ":")).encode()
             try:
                 if entry is None:
-                    store.create(KEY, value)
+                    store.create(place, value)
                 else:
-                    store.update(KEY, value, entry.revision)
+                    store.update(place, value, entry.revision)
                 return
             except StateConflict:
                 continue
         raise StateConflict("webhook delivery answers remained busy")
 
     def find(self, delivery: str) -> Delivery | None:
-        entry = self._bus.state(BUCKET).get(KEY)
-        records = [] if entry is None else self._live(entry.value, self._clock())
-        return next((record for record in records if record["delivery"] == delivery), None)
+        store, now = self._bus.state(BUCKET), self._clock()
+        for group in KEYS:
+            entry = store.get(key(group, delivery))
+            for record in [] if entry is None else self._live(entry.value, now):
+                if record["delivery"] == delivery:
+                    return record
+        return None

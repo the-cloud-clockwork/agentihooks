@@ -11,7 +11,7 @@ from scripts.events import memory, nats
 from scripts.events.bus import Bus, StateConflict
 from scripts.events.config import BusConfig
 from scripts.hub import github_webhooks
-from scripts.hub.webhook_deliveries import MAX_AGE_S, MAX_RECORDS, DeliveryLog
+from scripts.hub.webhook_deliveries import KEYS, MAX_AGE_S, MAX_RECORDS, OTHERS, RUNS, DeliveryLog, key
 from tests.events.test_nats import url as url
 from tests.hub.test_github_webhooks import request
 
@@ -61,7 +61,7 @@ def test_answer_and_time_survive_receiver_restart(url: str) -> None:
             "answer": 200,
             "time": 100.0,
         }
-        raw = restarted.state("hub-github").get("delivery-answers")
+        raw = restarted.state("hub-github").get(key(OTHERS, "before-restart"))
         assert raw is not None
         assert b"do not retain" not in raw.value
         assert b"signature" not in raw.value
@@ -70,22 +70,35 @@ def test_answer_and_time_survive_receiver_restart(url: str) -> None:
         restarted.close()
 
 
+@pytest.mark.parametrize(("group", "event"), [(OTHERS, "push"), (RUNS, "check_run")])
 @pytest.mark.feature("github-webhook-delivery-audit")
-def test_records_expire_and_the_collection_is_bounded() -> None:
+def test_records_expire_and_the_collection_is_bounded(group: str, event: str) -> None:
     bus = cast(Bus, memory.open_bus(BusConfig()))
     now = [100.0]
     audit = DeliveryLog(bus, clock=lambda: now[0])
-    audit.record(headers("old"), BODY, 200)
+
+    def answered(delivery: str) -> None:
+        audit.record({**headers(delivery), "X-GitHub-Event": event}, BODY, 200)
+
+    answered("old")
     now[0] += MAX_AGE_S
     assert audit.find("old") is None
-    for number in range(MAX_RECORDS + 1):
-        audit.record(headers(str(number)), BODY, 200)
-    assert audit.find("old") is None
-    assert audit.find("0") is None
-    assert audit.find(str(MAX_RECORDS)) is not None
-    raw = bus.state("hub-github").get("delivery-answers")
+    place = key(group, "0")
+    together = [name for name in map(str, range(KEYS[group] * MAX_RECORDS * 4)) if key(group, name) == place]
+    first, *rest = together[: MAX_RECORDS + 1]
+    assert len(rest) == MAX_RECORDS
+    answered(first)
+    assert audit.find(first) is not None
+    for name in rest:
+        answered(name)
+    assert audit.find(first) is None
+    assert all(audit.find(name) is not None for name in rest)
+    raw = bus.state("hub-github").get(place)
     assert raw is not None
     assert len(json.loads(raw.value)) == MAX_RECORDS
+    assert {key(group, name) for name in map(str, range(KEYS[group] * 20))} == {
+        f"delivery-answers-{group}-{number}" for number in range(KEYS[group])
+    }
     bus.close()
 
 
@@ -122,8 +135,9 @@ def test_a_request_without_a_verified_signature_is_answered_and_stores_nothing(
 ) -> None:
     bus = cast(Bus, memory.open_bus(BusConfig()))
     assert ("status", 200) in deliver(bus, "authentic")
-    before = bus.state("hub-github").get("delivery-answers")
-    assert before is not None
+    places = [key(group, name) for group in KEYS for name in ("authentic", "stranger")]
+    before = bus.state("hub-github").get_many(places)
+    assert [entry is not None for entry in before] == [place == key(OTHERS, "authentic") for place in places]
     ingress = github_webhooks.Ingress(github_webhooks.LazyPulls(bus), SECRET)
     cls = github_webhooks.handler(ingress, DeliveryLog(bus, clock=lambda: 100.0))
     with monkeypatch.context() as patched:
@@ -131,7 +145,7 @@ def test_a_request_without_a_verified_signature_is_answered_and_stores_nothing(
             patched.setattr(bus, "state", unavailable)
         sent = request(ingress, path, BODY, length, cls, {**headers("stranger"), **changed})
     assert sent[0] == ("status", answer)
-    assert bus.state("hub-github").get("delivery-answers") == before
+    assert bus.state("hub-github").get_many(places) == before
     bus.close()
 
 
