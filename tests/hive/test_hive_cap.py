@@ -262,6 +262,7 @@ def test_a_hive_keeps_its_last_slot_for_a_waiting_expert_past_the_old_hold_limit
     assert found.run("hive-a") == ["held"]
     assert refusals() == 0
     found.wall += 1
+    registry.beat(found.rig.redis, "hive-a", {"heartbeat_at": found.wall})
     assert found.run("hive-a") == ["held"]
 
 
@@ -357,6 +358,7 @@ def test_a_hive_asks_again_once_the_hub_stopped_counting_the_expert_room(
     assert found.run("hive-a") == ["held"]
     assert _refusals(capsys) == 0
     found.wall += 1
+    registry.beat(found.rig.redis, "hive-a", {"heartbeat_at": found.wall})
     assert found.run("hive-a") == ["held"]
     assert _refusals(capsys) == 1
 

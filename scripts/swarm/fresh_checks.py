@@ -2131,7 +2131,14 @@ def expert_room_hold() -> bool:
     def refusal(room: int, lineages: list[Any]) -> str:
         with (
             patch.object(registry, "show", return_value={"max_agents": 48, "excluded": []}),
-            patch.object(Admission, "_expert_waiting", return_value={"probe": [("probe", row.id) for row in lineages]}),
+            patch.object(expert_lineage, "running", return_value=lineages),
+            patch.object(
+                Admission,
+                "_expert_waiting",
+                side_effect=lambda: {
+                    "probe": [("probe", row.id) for row in expert_lineage.waiting(store, "probe", [])]
+                },
+            ),
             patch.object(Admission, "_expert_room", return_value=room),
         ):
             return admission._full("probe", 0)
