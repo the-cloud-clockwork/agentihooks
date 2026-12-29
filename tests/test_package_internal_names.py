@@ -41,7 +41,7 @@ def internal_names(root: Path) -> dict[str, list[str]]:
     passes; the package manifestos may name manifestos and cite their sections."""
     found = {}
     for path in sorted(p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
-        cited = path.relative_to(root).parts[0] == "manifestos" or path.name == "doctrine.yaml"
+        cited = path.relative_to(root).parts[0] == "manifestos" or path == root / "doctrine.yaml"
         text = path.read_text(errors="replace")
         for number, line in enumerate(text.splitlines(), 1):
             if LEAKS.search(CITATIONS.sub(" ", line) if cited else line):
