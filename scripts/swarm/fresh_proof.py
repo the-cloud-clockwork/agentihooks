@@ -869,6 +869,10 @@ def _lab_client(records: _LabRecords) -> Any:
     return StoreClient(lambda: cast(Any, records))
 
 
+def memory_client() -> Any:
+    return _lab_client(_LabRecords())
+
+
 def lab_queue_reads_changes() -> bool:
     """Whether an ask of a lab worker after one claim is sent a few records and names the same jobs in order without the
     claimed one, and the whole queue is read again once the connection was lost."""
