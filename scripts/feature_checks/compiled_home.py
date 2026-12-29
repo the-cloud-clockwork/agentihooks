@@ -17,6 +17,9 @@ RULE = "python-files"
 WORDS = "Every made up Python file is typed."
 GLOBS = "**/*.py"
 START_LIMIT = 16_000
+KERNEL = "Synthetic compiler kernel."
+ROLE = "Synthetic compiler role."
+INDEX = "probe.trigger — Trigger proof — bash.python → doctrine://probe.trigger"
 
 
 def rendered(place: Path, on: bool) -> Path:
@@ -25,6 +28,14 @@ def rendered(place: Path, on: bool) -> Path:
     files = {
         f"profiles/{PROFILE}/profile.yml": f"name: {PROFILE}\ndisclosure: {'on' if on else 'off'}\n",
         f"profiles/{PROFILE}/CLAUDE.md": "A made up profile.\n",
+        "doctrine.yaml": (
+            "version: 1\nkernel:\n"
+            f"  probe: {{text: {KERNEL}}}\n"
+            "sections:\n"
+            f"  probe.role: {{title: Role proof, level: role, digest: {ROLE}}}\n"
+            "  probe.trigger: {title: Trigger proof, level: trigger, digest: Read before Python., "
+            "triggers: {tools: [bash.python]}}\n"
+        ),
         f".claude/rules/{RULE}.md": f'---\npaths:\n  - "{GLOBS}"\n---\n\n{WORDS}\n',
     }
     for name, text in files.items():
@@ -54,6 +65,7 @@ def compiled(root: Path) -> bool:
     named = {row["source"] for row in json.loads((root / "claude.sources.json").read_text())}
     return (
         len(start) <= START_LIMIT
+        and all(part in start for part in (KERNEL, ROLE, INDEX))
         and "<!-- manifesto:" not in start
         and WORDS not in start
         and list(rules) == [f"{RULE}.md"]
