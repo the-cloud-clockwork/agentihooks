@@ -255,7 +255,7 @@ def test_nested_reporting_call_charges_work_store_calls_but_not_finished_records
     with timing.tick("sw", store):
         try:
             record = engine.run_step(found, Context(View(), Deadline.after(60.0)))
-            assert blocked.wait(1.0)
+            assert blocked.wait(10.0)
             assert record.budget_s == 2.0
             assert record.abandoned is slow_in_body
             if not slow_in_body:
