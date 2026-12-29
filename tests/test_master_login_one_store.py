@@ -1508,3 +1508,26 @@ def test_a_pass_leaves_the_login_a_request_under_way_was_started_on_in_the_keepe
     assert login.tend({}, 1, now=DUE + login.REQUEST_S) == "take"
     assert len(seen) == 1
     assert not (_own() / login.CREDENTIALS).exists()
+
+
+@pytest.mark.feature("master-login-key-in-keeper-folder")
+def test_removing_a_slot_takes_the_login_out_of_the_keepers_folder_and_a_renewal_that_ends_later_stores_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    _slot(SHORT)
+    monkeypatch.setattr(openbao_kv, "merge", lambda bao, path, entries, stale=(): store.record.clear())
+    removed: list[str] = []
+
+    def answered_after_the_removal(environ: Mapping[str, str], account: str) -> bool:
+        folder = Path(environ[login.SELECTORS[1]])
+        removed.append(login.remove(1, _bao(store)))
+        assert not (folder / login.CREDENTIALS).exists()
+        (folder / login.CREDENTIALS).write_text(json.dumps({login.GRANT: RENEWED}))
+        return False
+
+    monkeypatch.setattr(native_login, "rejected", answered_after_the_removal)
+    login.tend({}, 1, now=DUE)
+    assert removed == ["masteratexample_com"]
+    assert store.record == {}
+    assert not (_own() / login.CREDENTIALS).exists()
