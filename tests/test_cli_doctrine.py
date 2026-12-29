@@ -1,5 +1,6 @@
 """The agentihooks doctrine command: what check refuses, its options, and how deep read goes."""
 
+import argparse
 import json
 import os
 import subprocess
@@ -31,6 +32,56 @@ def _plant(world: dict[str, Path]) -> None:
 def test_the_delegate_names_the_command_module() -> None:
     assert cli_delegates.DELEGATED_CLIS["doctrine"] == "scripts.doctrine.cli"
     assert cli_delegates.delegated_cli(["doctrine", "check"]) is cli.main
+
+
+@pytest.mark.feature("doctrine-canary")
+def test_canary_forwards_its_options_and_exit_code(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    seen: list[argparse.Namespace] = []
+
+    def run(args: argparse.Namespace) -> int:
+        seen.append(args)
+        return 7
+
+    monkeypatch.setattr(cli.canary, "main", run)
+    report = tmp_path / "report.json"
+    assert (
+        cli.main(
+            [
+                "canary",
+                "--profile",
+                "engineer",
+                "--profile",
+                "master",
+                "--agent",
+                "claude",
+                "--agent",
+                "codex",
+                "--disclosure",
+                "off",
+                "--disclosure",
+                "on",
+                "--case",
+                "release-dance",
+                "--case",
+                "question-from-the-doctrine",
+                "--out",
+                str(tmp_path),
+                "--report",
+                str(report),
+            ]
+        )
+        == 7
+    )
+    assert len(seen) == 1
+    assert vars(seen[0]) == {
+        "command": "canary",
+        "profile": ["engineer", "master"],
+        "agent": ["claude", "codex"],
+        "disclosure": ["off", "on"],
+        "case": ["release-dance", "question-from-the-doctrine"],
+        "out": tmp_path,
+        "report": report,
+    }
 
 
 @pytest.mark.feature("doctrine-command")
