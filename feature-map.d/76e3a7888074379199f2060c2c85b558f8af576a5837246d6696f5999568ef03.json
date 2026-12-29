@@ -7,9 +7,6 @@
   "tests": [
     "tests/test_mcp_compat.py::test_inbox_channel_round_trip",
     "tests/test_mcp_compat.py::test_serena_router_round_trip",
-    "tests/test_mcp_compat.py::test_browser_proxy_round_trip",
-    "tests/test_collection_imports.py::test_no_test_module_loads_the_mcp_sdk_while_collecting",
-    "tests/test_collection_imports.py::test_test_modules_that_load_the_mcp_sdk_when_run_share_one_worker",
-    "tests/test_ci_mutation_planned_selection.py::test_every_test_selection_passes_the_planner_contracts_on_this_tree"
+    "tests/test_mcp_compat.py::test_browser_proxy_round_trip"
   ]
 }
