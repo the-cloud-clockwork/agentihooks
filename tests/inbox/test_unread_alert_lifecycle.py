@@ -35,7 +35,7 @@ class Ledger(FakeLedger):
 def rig() -> SimpleNamespace:
     inbox = InboxStore(StoreDouble())
     store = RedisStore(inbox.redis)
-    store.create(SwarmConfig("sw", "/repo", max_eng=1))
+    store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=1))
     for seat, name, lane in (
         ("master@sw", "sw-master-1", "master"),
         ("slave@sw", "sw-slave-1", "slave"),
@@ -125,6 +125,16 @@ def test_slave_unread_mail_has_one_renewed_alert_and_front_door_notice(rig: Simp
     rig.hub.flush()
     assert [item_id for _, item_id, _ in rig.ledger.cleared] == [alert["item"]]
     assert len([item for item in rig.inbox.inbox("master@sw") if item.sender == ledger_alerts.SENDER]) == 1
+
+
+@pytest.mark.feature("inbox-unread-alert-lifecycle-and-route")
+def test_an_unread_slave_alert_reaches_only_the_front_door_once(rig: SimpleNamespace) -> None:
+    item = rig.inbox.send("worker", "slave@sw", "unread work")
+    for n in (1, 2, 3):
+        wake.wake_pass(rig.inbox, "sw", rig.store.agents("sw"), rig.hub.herdr, rig.ledger, item.created_at + n * W, W)
+    ledger_alerts.deliver(rig.inbox, "sw", rig.ledger.doc["alerts"], rig.ledger.rev, "master@sw", since=0)
+    assert len([row for row in rig.inbox.inbox("master@sw") if row.sender == ledger_alerts.SENDER]) == 1
+    assert not [row for row in rig.inbox.inbox("slave@sw") if row.sender == ledger_alerts.SENDER]
 
 
 @pytest.mark.feature("inbox-unread-alert-lifecycle-and-route")
