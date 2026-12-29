@@ -396,6 +396,36 @@ def test_a_pass_that_logs_many_long_waits_makes_the_requests_of_one_that_logs_on
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
+@pytest.mark.parametrize(
+    ("minutes", "on", "age", "long"),
+    [
+        (720, CHECKS, 20, False),
+        (720, {"kind": "lab", "target": URL}, 20, False),
+        (720, {"kind": "task", "target": "t2"}, 20, True),
+        (180, TIME, 20, True),
+        (31, None, 20, True),
+        (720, REPLY, 61, True),
+    ],
+)
+def test_fifty_waits_with_a_decided_verdict_read_no_history(
+    rig: Callable[..., Rig], minutes: int, on: dict[str, Any] | None, age: int, long: bool
+) -> None:
+    made: dict[int, tuple[int, dict[str, int]]] = {}
+    for count in (2, 50):
+        held = rig("observe")
+        held.crew(count)
+        for number in range(count):
+            name = f"engineer@a1b2c3-1{number:03}"
+            idle.declare_wait(held.store.redis, "sw", name, NOW + minutes * MINUTE, "a build", NOW, on)
+        made[count] = held.asks(NOW + age * MINUTE)
+        histories = {command: calls for command, calls in made[count][1].items() if "wait-history" in command}
+        assert not histories, f"unneeded histories: {histories}; requests by kind: {made[count]}"
+        lines = long_wait.quiet.kept_lines(held.store, "sw", long_wait.LOGGED, NOW)
+        assert len(lines) == (count if long else 0)
+    assert made[50][0] == made[2][0] <= 7, f"requests by kind: {made}"
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
 def test_a_refused_write_keeps_no_line_and_the_next_pass_logs_the_wait_again(
     rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch
 ) -> None:
