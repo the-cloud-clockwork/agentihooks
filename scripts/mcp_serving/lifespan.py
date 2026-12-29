@@ -214,6 +214,7 @@ def _inputs(change: Change, file: str) -> bool:
         parts[-1] in ("doctrine.yaml", ".claude")
         or "manifestos" in parts
         or "templates" in parts
+        or "skills" in parts
         or any(parts[position : position + 2] == (".claude", "skills") for position in range(len(parts) - 1))
     )
 
@@ -225,7 +226,7 @@ def _belongs(file: str, layer: Path) -> bool:
     parts = path.relative_to(layer).parts
     return bool(parts) and (
         parts == ("doctrine.yaml",)
-        or parts[0] in ("manifestos", "templates")
+        or parts[0] in ("manifestos", "templates", "skills")
         or parts[:2] == (".claude", "skills")
         or parts == (".claude",)
     )
