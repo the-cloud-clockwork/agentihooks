@@ -35,7 +35,7 @@ def goes_on() -> bool:
     """Whether the beats go on after each malformed answer, each told in one line without token or address, and end at
     the first refused token, after which the unit asks the scheduler nothing more."""
     with loaded_modules.lent(loaded_modules.absent()):
-        from scripts.ci_lab import worker
+        from scripts.ci_lab import worker, worker_memory
 
     answers = [*MALFORMED, json.dumps({"expires_ms": 2})]
     refused, later, said = threading.Event(), threading.Event(), StringIO()
@@ -67,4 +67,5 @@ def goes_on() -> bool:
         pod.pool.shutdown()
     told = said.getvalue()
     ended = refused.is_set() and not later.is_set()
-    return ended and told.count(JOB) == len(MALFORMED) and TOKEN not in told and URL not in told
+    skipped = [line for line in told.splitlines() if JOB in line and not line.startswith(worker_memory.PREFIX)]
+    return ended and len(skipped) == len(MALFORMED) and TOKEN not in told and URL not in told
