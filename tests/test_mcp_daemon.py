@@ -35,9 +35,10 @@ def state_dir(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _clean_env(monkeypatch):
+def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for var in ("AGENTIHOOKS_MCP_SUPERVISOR", "AGENTIHOOKS_MCP_TRANSPORT", "MCP_TRANSPORT", "MCP_HOST", "MCP_PORT"):
         monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr(mcp_daemon, "_answer", lambda *a, **k: None)
 
 
 class TestBackendSelection:
@@ -239,7 +240,7 @@ class TestStatusDivergence:
         monkeypatch.setenv("MCP_PORT", "9000")
         mcp_daemon._write_pidfile({"pid": 4242, "transport": "sse", "host": "localhost", "port": 8642})
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
-        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)
+        monkeypatch.setattr(mcp_daemon, "healthy", lambda *a, **k: True)
 
         st = mcp_daemon.status()
 
@@ -254,33 +255,29 @@ class TestStatusDivergence:
         monkeypatch.setenv("MCP_TRANSPORT", "sse")
         mcp_daemon._write_pidfile({"pid": 4242, "transport": "streamable-http", "host": "localhost", "port": 8642})
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
-        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)
+        monkeypatch.setattr(mcp_daemon, "healthy", lambda *a, **k: True)
 
         st = mcp_daemon.status()
 
         assert any("streamable-http" in d for d in st.divergences), st.divergences
         assert st.exit_code() == 2
 
-    def test_matching_daemon_exits_0(self, state_dir, monkeypatch):
+    def test_matching_daemon_exits_0(self, state_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self._pidfile_backend(monkeypatch)
-        monkeypatch.setenv("MCP_TRANSPORT", "sse")
+        monkeypatch.setenv("MCP_TRANSPORT", "http")
         (Path.home() / ".claude.json").write_text(
-            json.dumps({"mcpServers": {"agentihooks": {"type": "sse", "url": "http://localhost:8642/sse"}}}),
-            encoding="utf-8",
+            json.dumps({"mcpServers": {"agentihooks": {"type": "http", "url": "http://localhost:8642/mcp"}}})
         )
-        mcp_daemon._write_pidfile({"pid": 4242, "transport": "sse", "host": "localhost", "port": 8642})
+        mcp_daemon._write_pidfile({"pid": 4242, "transport": "http", "host": "localhost", "port": 8642})
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
-        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)
-
-        st = mcp_daemon.status()
-
-        assert st.divergences == []
-        assert st.exit_code() == 0
+        monkeypatch.setattr(mcp_daemon, "healthy", lambda: True)
+        assert mcp_daemon.status().divergences == []
+        assert mcp_daemon.status().exit_code() == 0
 
     def test_stopped_daemon_exits_1(self, state_dir, monkeypatch):
         self._pidfile_backend(monkeypatch)
         monkeypatch.setenv("MCP_TRANSPORT", "sse")
-        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: False)
+        monkeypatch.setattr(mcp_daemon, "healthy", lambda *a, **k: False)
         assert mcp_daemon.status().exit_code() == 1
 
     def test_a_transport_the_server_does_not_speak_is_the_one_divergence_named(
@@ -288,46 +285,30 @@ class TestStatusDivergence:
     ) -> None:
         self._pidfile_backend(monkeypatch)
         monkeypatch.setenv("MCP_TRANSPORT", "websocket")
-        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: False)
-        assert mcp_daemon.status().divergences == [
-            "transport 'websocket' is not one the server speaks: sse, streamable-http"
-        ]
+        monkeypatch.setattr(mcp_daemon, "healthy", lambda *a, **k: False)
+        assert mcp_daemon.status().divergences == ["transport 'websocket' is not one the server speaks: http"]
 
-    def test_a_stored_stdio_reads_as_the_default_and_matches_its_daemon(
-        self, state_dir: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_a_stored_stdio_is_reported_as_refused(self, state_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self._pidfile_backend(monkeypatch)
         monkeypatch.setenv("MCP_TRANSPORT", "stdio")
-        (Path.home() / ".claude.json").write_text(
-            json.dumps({"mcpServers": {"agentihooks": {"type": "http", "url": "http://localhost:8642/mcp"}}}),
-            encoding="utf-8",
-        )
-        mcp_daemon._write_pidfile({"pid": 4242, "transport": "streamable-http", "host": "localhost", "port": 8642})
-        monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
-        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)
+        assert mcp_daemon.status().divergences == ["transport 'stdio' is not one the server speaks: http"]
 
-        assert mcp_daemon.status().divergences == []
-
-    def test_client_entry_type_mismatch_is_reported(self, state_dir, monkeypatch):
-        """Claude Code names streamable-http "http"; an "sse" daemon behind an
-        "http" entry never connects."""
+    def test_client_entry_type_mismatch_is_reported(self, state_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self._pidfile_backend(monkeypatch)
-        monkeypatch.setenv("MCP_TRANSPORT", "sse")
+        monkeypatch.setenv("MCP_TRANSPORT", "http")
         (Path.home() / ".claude.json").write_text(
-            json.dumps({"mcpServers": {"agentihooks": {"type": "http", "url": "http://localhost:8642/mcp"}}}),
-            encoding="utf-8",
+            json.dumps({"mcpServers": {"agentihooks": {"type": "sse", "url": "http://localhost:8642/sse"}}})
         )
-        mcp_daemon._write_pidfile({"pid": 4242, "transport": "sse", "host": "localhost", "port": 8642})
+        mcp_daemon._write_pidfile({"pid": 4242, "transport": "http", "host": "localhost", "port": 8642})
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
-        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)
-
+        monkeypatch.setattr(mcp_daemon, "healthy", lambda: True)
         assert any("declares type" in d for d in mcp_daemon.status().divergences)
 
 
 class TestEnsureRunning:
     @pytest.mark.parametrize(
         ("supervisor", "transport", "detail"),
-        [("pidfile", "stdio", "unknown transport 'stdio'"), ("none", "sse", "supervised elsewhere, not started")],
+        [("pidfile", "stdio", "MCP transport 'stdio' is refused; use http"), ("none", "sse", "supervised externally")],
     )
     def test_an_unknown_transport_or_another_supervisor_touches_no_daemon(
         self, state_dir: Path, monkeypatch: pytest.MonkeyPatch, supervisor: str, transport: str, detail: str
@@ -354,13 +335,13 @@ class TestEnsureRunning:
             return mcp_daemon.DaemonState(running=running, backend="pidfile", detail="port taken")
 
         monkeypatch.setattr(mcp_daemon, "ensure_running", ensure_running)
-        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)
+        monkeypatch.setattr(mcp_daemon, "healthy", lambda *a, **k: True)
         assert mcp_daemon.ensure() is True
         assert started == []
 
-        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: False)
+        monkeypatch.setattr(mcp_daemon, "healthy", lambda *a, **k: False)
         assert mcp_daemon.ensure() is running
-        assert started == [("streamable-http", False)]
+        assert started == [("http", False)]
         assert ("port taken" in capsys.readouterr().err) is not running
 
     def test_start_on_a_live_daemon_does_not_spawn_a_second(self, state_dir, monkeypatch):
@@ -372,18 +353,19 @@ class TestEnsureRunning:
             raise AssertionError("spawned a second daemon racing for the port")
 
         monkeypatch.setattr(mcp_daemon, "_spawn_detached", _explode)
+        monkeypatch.setattr(mcp_daemon, "healthy", lambda: True)
 
         state = mcp_daemon.ensure_running("sse", "/venv/bin/python", "/repo", restart=False)
 
         assert state.running is True
-        assert state.detail == "already running"
+        assert state.detail == "healthz answers"
 
     def test_restart_stops_first(self, state_dir, monkeypatch):
         order = []
         monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
         monkeypatch.setattr(mcp_daemon, "_stop_unlocked", lambda: order.append("stop") or True)
         monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a, **k: order.append("spawn") or 777)
-        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)
+        monkeypatch.setattr(mcp_daemon, "healthy", lambda *a, **k: True)
 
         mcp_daemon.ensure_running("sse", "/venv/bin/python", "/repo", restart=True)
 
@@ -412,7 +394,8 @@ class TestEnsureRunning:
         monkeypatch.setattr(mcp_daemon, "_already_running", lambda: events.append("check") or False)
         monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a, **k: events.append("spawn") or 777)
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
-        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)
+        answers = iter((False, True))
+        monkeypatch.setattr(mcp_daemon, "healthy", lambda: next(answers))
 
         mcp_daemon.ensure_running("sse", "/venv/bin/python", "/repo", restart=False)
 
@@ -427,7 +410,7 @@ class TestEnsureRunning:
         monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
         monkeypatch.setattr(mcp_daemon, "_stop_unlocked", lambda: False)
         monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a, **k: 777)
-        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)  # someone answers
+        monkeypatch.setattr(mcp_daemon, "healthy", lambda *a, **k: True)  # someone answers
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: False)  # but not us
 
         state = mcp_daemon.ensure_running("sse", "/venv/bin/python", "/repo")
@@ -453,7 +436,7 @@ class TestEnsureRunning:
         monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
         monkeypatch.setattr(mcp_daemon, "stop", lambda: False)
         monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *a, **k: 777)
-        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: False)
+        monkeypatch.setattr(mcp_daemon, "healthy", lambda *a, **k: False)
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: False)
 
         state = mcp_daemon.ensure_running("sse", "/venv/bin/python", "/repo")
@@ -466,7 +449,7 @@ class TestEnsureRunning:
 class TestConfigResolution:
     def test_env_file_is_read_when_process_env_is_unset(self, state_dir):
         (state_dir / ".env").write_text("export MCP_TRANSPORT=sse  # inline\n", encoding="utf-8")
-        assert mcp_daemon.configured_transport() == "sse"
+        assert mcp_daemon.configured_transport() == "http"
 
     def test_first_assignment_wins_matching_hooks_config(self, state_dir):
         """hooks/config.py parses with os.environ.setdefault, so a later duplicate
@@ -477,10 +460,10 @@ class TestConfigResolution:
     def test_process_env_beats_the_file(self, state_dir, monkeypatch):
         (state_dir / ".env").write_text("MCP_TRANSPORT=sse\n", encoding="utf-8")
         monkeypatch.setenv("MCP_TRANSPORT", "streamable-http")
-        assert mcp_daemon.configured_transport() == "streamable-http"
+        assert mcp_daemon.configured_transport() == "http"
 
     def test_defaults_when_nothing_is_configured(self, state_dir):
-        assert mcp_daemon.configured_transport() == "streamable-http"
+        assert mcp_daemon.configured_transport() == "http"
         assert mcp_daemon.configured_host() == "localhost"
         assert mcp_daemon.configured_port() == 8642
 
@@ -504,7 +487,7 @@ class TestEnvParserParity:
         """
         (state_dir / "custom.env").write_text("MCP_TRANSPORT=sse\n", encoding="utf-8")
 
-        assert mcp_daemon.configured_transport() == "sse"
+        assert mcp_daemon.configured_transport() == "http"
 
     def test_main_env_wins_over_a_companion(self, state_dir):
         """setdefault means first-assignment-wins, and .env is loaded first."""
@@ -561,7 +544,7 @@ class TestStatusFormatting:
         )
         mcp_daemon._write_pidfile({"pid": 4242, "transport": "sse", "host": "localhost", "port": 8642})
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
-        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: False)
+        monkeypatch.setattr(mcp_daemon, "healthy", lambda *a, **k: False)
         return mcp_daemon.status()
 
     def test_every_divergence_is_printed(self, state_dir, monkeypatch):
@@ -588,7 +571,7 @@ class TestStatusFormatting:
         )
         mcp_daemon._write_pidfile({"pid": 4242, "transport": "sse", "host": "localhost", "port": 8642})
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
-        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)
+        monkeypatch.setattr(mcp_daemon, "healthy", lambda *a, **k: True)
 
         assert "DIVERGED" not in mcp_daemon.format_status(mcp_daemon.status())
 
@@ -604,7 +587,7 @@ class TestCliMain:
     def test_status_returns_the_status_exit_code(self, state_dir, monkeypatch):
         monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
         monkeypatch.setenv("MCP_TRANSPORT", "sse")
-        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: False)
+        monkeypatch.setattr(mcp_daemon, "healthy", lambda *a, **k: False)
         assert mcp_daemon.main("status", "/venv/bin/python", "/repo") == 1
 
     def test_unknown_action_exits_2(self, state_dir):
@@ -664,12 +647,13 @@ def test_a_start_looks_for_the_port_often_and_gives_up_after_four_seconds(
     monkeypatch.setattr(mcp_daemon, "_stop_unlocked", lambda: False)
     monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *_: 777)
     monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
-    monkeypatch.setattr(mcp_daemon, "port_open", closed)
+    monkeypatch.setattr(mcp_daemon, "healthy", closed)
     monkeypatch.setattr(
         mcp_daemon, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=nap, strftime=time.strftime)
     )
     state = mcp_daemon.ensure_running("sse", "/venv/bin/python", "/repo")
-    assert "not answering yet" in state.detail
+    assert not state.running
+    assert "healthz" in state.detail
     assert max(naps) <= 0.02
     assert clock[0] - 100 == pytest.approx(4.0, abs=0.3)
 

@@ -2682,7 +2682,7 @@ def _remove_mcp_from_user_scope(servers: dict) -> None:
         _cprint(f"  [--] Not found (already removed?)  : {', '.join(missing)}")
 
 
-VALID_MCP_TRANSPORTS = ("sse", "streamable-http")
+VALID_MCP_TRANSPORTS = ("http",)
 
 
 def _resolve_installer_mcp_transport() -> str:
@@ -2769,63 +2769,32 @@ def _resolve_server_python() -> Path:
 
 
 def _build_mcp_config(target: str = "claude") -> dict:
-    """The agentihooks MCP entry of a harness: the url of this machine's server and the headers that say who calls.
-
-    The server's own ``~/.agentihooks/.env`` decides its category set for every client pointing at it.
-    """
     from hooks.mcp._session import registration_headers
 
     transport = _resolve_installer_mcp_transport()
-
     if transport not in VALID_MCP_TRANSPORTS:
-        print(
-            f"ERROR: unknown transport {transport!r} (from AGENTIHOOKS_MCP_TRANSPORT "
-            "or ~/.agentihooks/.env MCP_TRANSPORT).\n"
-            "Valid values: sse, streamable-http.",
-            file=sys.stderr,
-        )
+        print(f"ERROR: MCP transport {transport!r} is refused; use http.", file=sys.stderr)
         sys.exit(1)
-
-    # `localhost`, not the dotted quad. Both name the loopback interface, so the
-    # security boundary is identical — but a Claude Code Enterprise policy was
-    # observed dropping a `127.0.0.1` MCP entry from the client's configured-server
-    # set entirely, while accepting the byte-identical entry spelled `localhost`.
-    # The rejected entry does not appear in `claude mcp list` at all and `claude
-    # mcp get` reports it as not configured, so the failure looks like the server
-    # was never installed rather than like a policy denial.
     host = os.environ.get("MCP_HOST", "localhost")
     try:
         port = int(os.environ.get("MCP_PORT", "8642"))
     except ValueError:
         print("ERROR: MCP_PORT is not an integer.", file=sys.stderr)
         sys.exit(1)
-
-    if transport == "sse":
-        path = os.environ.get("MCP_SSE_PATH", "/sse")
-        # Claude Code's config schema names streamable-http "http" — it does not
-        # accept the SDK's own "streamable-http" literal. Mismatching these
-        # produces an entry that silently never connects.
-        client_type = "sse"
-    else:
-        path = os.environ.get("MCP_STREAMABLE_HTTP_PATH", "/mcp")
-        client_type = "http"
-
-    # The daemon itself serves plaintext, which is correct for the default
-    # loopback bind — the bind is the boundary and TLS to 127.0.0.1 buys
-    # nothing. An operator who fronts it with a TLS reverse proxy, or moves it
-    # off loopback, needs the client to address it as https, so the scheme is a
-    # knob rather than a literal.
     scheme = os.environ.get("MCP_SCHEME", "http").strip().lower()
     if scheme not in ("http", "https"):
         print(f"ERROR: MCP_SCHEME must be http or https, got {scheme!r}.", file=sys.stderr)
         sys.exit(1)
+    path = os.environ.get("MCP_STREAMABLE_HTTP_PATH", "/mcp")
+    entry = {
+        "type": "http",
+        "url": f"{scheme}://{host}:{port}{path}",
+        "headers": registration_headers(target),
+    }
+    if target == "claude":
+        import shlex
 
-    # No "not answering yet" hint here. This runs earlier in step 6 than
-    # _ensure_mcp_daemon, so the port is normally closed at this point and the
-    # message fired on every healthy network-mode install — and it named a
-    # systemctl command that cannot work under the pidfile backend. Whether the
-    # daemon came up is reported by _ensure_mcp_daemon, which actually knows.
-    entry = {"type": client_type, "url": f"{scheme}://{host}:{port}{path}", "headers": registration_headers(target)}
+        entry["headersHelper"] = f"{shlex.quote(sys.executable)} -m hooks.mcp --headers"
     return {"mcpServers": {MCP_SERVER_NAME: entry}}
 
 
@@ -2858,11 +2827,9 @@ def _ensure_mcp_daemon(transport: str) -> None:
         pid = f", pid {state.pid}" if state.pid else ""
         _cprint(f"  [OK] Daemon running ({state.backend}, {transport}{pid}) — {state.detail}")
         return
-    if state.backend == "none":
-        _cprint(f"  [--] MCP daemon: {state.detail}")
-        return
-    _cprint(f"  [WARN] Daemon did not start ({state.backend}): {state.detail}")
-    _cprint("         Retry with: agentihooks mcp start")
+    _cprint(f"  [ERROR] Daemon did not start ({state.backend}): {state.detail}")
+    _cprint("          Retry with: agentihooks mcp start")
+    raise SystemExit(1)
 
 
 def _systemd_user_unit_path() -> Path:

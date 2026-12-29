@@ -25,7 +25,7 @@ from hooks.mcp._session import CALLER_VARIABLES, LEDGER_TOKEN, SESSION_VARIABLES
 if TYPE_CHECKING:
     from fastmcp import FastMCP
 
-DEFAULT_TRANSPORT = "streamable-http"
+DEFAULT_TRANSPORT = "http"
 RETIRED_TRANSPORT = "stdio"
 _DEFAULT_HOST = "localhost"
 _DEFAULT_PORT = 8642
@@ -58,18 +58,13 @@ def _env_choice(key: str) -> bool | None:
     return True if raw in ("1", "true", "yes", "on") else False if raw in ("0", "false", "no", "off") else None
 
 
-def resolve_transport() -> Literal["sse", "streamable-http"]:
-    """The transport MCP_TRANSPORT names, streamable HTTP when it is unset, unknown or still the retired stdio."""
-    raw = os.getenv("MCP_TRANSPORT", "").strip().lower()
-    if raw == "sse":
-        return "sse"
-    if raw not in ("", DEFAULT_TRANSPORT, RETIRED_TRANSPORT):
-        print(
-            f"[agentihooks] WARNING: unknown MCP_TRANSPORT={raw!r}; serving {DEFAULT_TRANSPORT}. "
-            f"Valid values: {DEFAULT_TRANSPORT}, sse",
-            file=sys.stderr,
-        )
-    return DEFAULT_TRANSPORT
+def resolve_transport() -> Literal["http"]:
+    from scripts.mcp_daemon import served_transport
+
+    raw = os.getenv("MCP_TRANSPORT", "")
+    if served_transport(raw) != "http":
+        raise SystemExit(f"MCP_TRANSPORT={raw!r} is refused; use http.")
+    return "http"
 
 
 def build_server(categories: Sequence[str] | None = None, name: str = "agentihooks") -> FastMCP[Any]:
@@ -92,6 +87,13 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
         on_duplicate="error",
         mask_error_details=True,
     )
+    from starlette.requests import Request
+    from starlette.responses import PlainTextResponse
+
+    @mcp.custom_route("/healthz", methods=["GET"])
+    async def healthz(request: Request) -> PlainTextResponse:
+        return PlainTextResponse("ok")
+
     watch.tell_by_home(mcp)
     unknown = [category for category in requested if category not in CATEGORY_MODULES]
     for category in requested:
@@ -117,14 +119,11 @@ def tool_names(mcp: FastMCP[Any]) -> list[str]:
 
 
 def network_settings(transport: str) -> dict[str, Any]:
-    """Where the server listens; the host stays the name the installer writes into each url."""
-    http = transport == DEFAULT_TRANSPORT
-    path = os.getenv("MCP_STREAMABLE_HTTP_PATH", "/mcp") if http else os.getenv("MCP_SSE_PATH", "/sse")
     return {
         "host": os.getenv("MCP_HOST", _DEFAULT_HOST),
         "port": _env_int("MCP_PORT", _DEFAULT_PORT),
-        "path": path,
-        "stateless_http": http and _stateless(),
+        "path": os.getenv("MCP_STREAMABLE_HTTP_PATH", "/mcp"),
+        "stateless_http": _stateless(),
     }
 
 
