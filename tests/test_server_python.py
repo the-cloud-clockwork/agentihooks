@@ -171,7 +171,7 @@ def test_a_repair_of_a_shared_environment_brings_the_server_packages(
 
 
 @pytest.mark.feature("mcp-server-python")
-def test_every_documented_install_brings_the_server_packages() -> None:
+def test_no_documented_install_leaves_packages_out() -> None:
     pages = [ROOT / "CLAUDE.md", ROOT / "README.md", *(ROOT / "docs").rglob("*.md")]
     installs = [
         line
