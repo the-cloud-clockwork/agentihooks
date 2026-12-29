@@ -1,11 +1,21 @@
 """Live check that the installed FastMCP and MCP SDK still offer every name and argument the disclosure plan relies on.
-The contract test reads its list here."""
+It is played in a new process, by the Python of the installed agentihooks command. The contract test reads its list
+here."""
 
 import importlib
 import inspect
+import os
+import subprocess
+import sys
 from collections.abc import Sequence
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
+from scripts import tool_deps
+
+ROOT = Path(__file__).resolve().parents[2]
+SECONDS = 60
 PROVIDER = "fastmcp.server.providers.Provider"
 SKILLS = "fastmcp.server.providers.skills.SkillsDirectoryProvider"
 AUTH = "fastmcp.server.auth"
@@ -105,3 +115,25 @@ def lacks(dotted: str, arguments: Sequence[str]) -> list[str]:
     called = held.__init__ if inspect.isclass(held) else held
     taken = getattr(held, "model_fields", None) or inspect.signature(called).parameters
     return [name for name in arguments if name not in taken]
+
+
+def probe() -> bool:
+    """Whether the installed packages lack nothing of the contract."""
+    return not any(lacks(dotted, arguments) for dotted, arguments in CONTRACT.values())
+
+
+def read() -> bool:
+    """Whether it holds in a new process that carries none of the session's settings."""
+    with TemporaryDirectory() as folder:
+        done = subprocess.run(
+            [str(tool_deps.command_python() or sys.executable), "-m", "scripts.feature_checks.fastmcp_api_contract"],
+            cwd=ROOT,
+            env={"HOME": folder, "AGENTIHOOKS_HOME": folder, "PATH": os.defpath},
+            capture_output=True,
+            timeout=SECONDS,
+        )
+    return done.returncode == 0
+
+
+if __name__ == "__main__":
+    sys.exit(0 if probe() else 1)
