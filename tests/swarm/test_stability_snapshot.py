@@ -64,6 +64,9 @@ def test_health_limits_match_the_snapshot():
 
 
 def test_session_caps_and_hive_liveness_match_the_snapshot() -> None:
+    from hooks.context.quota_usage import band
+
+    assert [band(pct) for pct in (52, 48, 24, 9, 4)] == [0, 1, 2, 3, 4]
     assert session_bands.WEEK_FLOOR == 5.0
     assert session_bands.HIVE_CEILING == 12
     assert registry.LIVE_MS == 90_000
