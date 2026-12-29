@@ -183,7 +183,8 @@ login, and its profile names no connector. The adapter can go when all of these 
 `project-rules` ships with AgentiHooks and is on unless `AGENTIHOOKS_CONNECTORS` or a profile leaves it out. Where the
 harness does not load the `.claude` tree itself, it gives a session the project banner: the rule files of the repository
 and Claude's memory of the project, once at the start and once after a compaction, never on a count of tool calls. In
-Claude Code it says nothing. For Codex a start also links the repository's skills where Codex looks for them.
+Claude Code it says nothing. For Codex a start also links the repository's skills where Codex looks for them; with the
+connector off there is no banner and no link.
 
 | Setting | Meaning |
 |---------|---------|
@@ -192,7 +193,8 @@ Claude Code it says nothing. For Codex a start also links the repository's skill
 
 In every harness the shared MCP server lists the rule files of the caller's repository as the resource `project://rules`,
 served under the connector's name as `project://project_rules/rules`, and the tool `project_rules_read` reads one by
-name. `connector_status` names the repository's root, the number of rules, the memory file and both settings.
+name. `connector_status` names the repository's root, the number of rules, the memory file and both settings of the
+process that answers.
 
 [agentibrain-kernel](https://github.com/The-Cloud-Clockwork/agentibrain-kernel/tree/dev) is the second reference, on its
 `dev` branch. `agentibrain/connector` is a connector in a package of its own, with context, a refresh, an alert check
