@@ -2,9 +2,11 @@
   "id": "codex-ended-rows-removed",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-codex-transport-ended-rows",
-  "behaviour": "The transport row of a Codex launch is deleted when its agent is dropped after the launch exited, and each tick deletes a small portion of the rows of ended launches that no listed agent carries. The row of a launch that still runs, or whose end is not known, stays, and a launch that finishes after its row is gone still removes its home.",
+  "behaviour": "The transport row of a Codex launch is deleted when its agent is dropped after the launch exited, and each tick deletes a small portion of the rows of ended launches that no listed agent carries. A busy claim leaves that row for the next sweep while other selected rows are removed; direct end and dead-server releases still raise on contention. The row of a launch that still runs, or whose end is not known, stays, and a launch that finishes after its row is gone still removes its home.",
   "seam": "scripts.codex_session.binding.BindingStore.sweep_ended under scripts.swarm.execution.ExecutionRegistry.reconcile, and scripts.swarm.store.RedisStore.drop_agent",
   "tests": [
+    "tests/codex_session/test_ended_rows.py::test_a_busy_ended_row_waits_while_the_sweep_removes_the_others",
+    "tests/codex_session/test_ended_rows.py::test_a_busy_claim_still_raises_outside_the_sweep",
     "tests/codex_session/test_ended_rows.py::test_the_row_of_an_exited_launch_goes_with_its_agent",
     "tests/codex_session/test_ended_rows.py::test_a_dropped_agent_keeps_a_row_that_is_not_known_to_have_exited",
     "tests/codex_session/test_ended_rows.py::test_a_drop_stands_when_its_row_cannot_be_deleted_and_the_tick_deletes_it",

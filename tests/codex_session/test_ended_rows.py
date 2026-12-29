@@ -83,6 +83,89 @@ def reconcile(bindings: BindingStore, now_ms: int) -> None:
     bindings.store.execution_registry.reconcile(SLUG, IDLE, now_ms)
 
 
+def contend_claim(bindings: BindingStore, monkeypatch: pytest.MonkeyPatch, record: TransportRecord) -> list[int]:
+    endpoints = bindings.store.key(SLUG, ENDPOINTS)
+    pipeline = type(bindings.redis.pipeline())
+    checked = pipeline.hget
+    attempts: list[int] = []
+
+    def changed_meanwhile(pipe: Any, name: str, key: str) -> Any:
+        if name == endpoints and key == record.endpoint_ref:
+            attempts.append(len(attempts) + 1)
+            bindings.redis.hset(endpoints, "other-endpoint", f"other-{attempts[-1]}")
+        return checked(pipe, name, key)
+
+    monkeypatch.setattr(pipeline, "hget", changed_meanwhile)
+    return attempts
+
+
+@pytest.mark.feature("codex-ended-rows-removed")
+@pytest.mark.parametrize("entry", ["sweep", "reconcile", "retired"])
+def test_a_busy_ended_row_waits_while_the_sweep_removes_the_others(
+    bindings: BindingStore, monkeypatch: pytest.MonkeyPatch, entry: str
+) -> None:
+    from scripts.inbox.receipts import MOVE_ATTEMPTS
+
+    if entry == "retired":
+        agent = listed(bindings, "eng-1")
+        busy = row(agent.execution_id, EXITED, agent.name, seat=agent.seat)
+    else:
+        busy = row("busy", EXITED)
+    ready = row("ready", EXITED, seat=f"eng-8@{SLUG}")
+    add(bindings, busy, ready)
+    endpoints, publishing = (bindings.store.key(SLUG, part) for part in (ENDPOINTS, PUBLISHING))
+    bindings.redis.hset(
+        endpoints, mapping={busy.endpoint_ref: busy.execution_id, ready.endpoint_ref: ready.execution_id}
+    )
+    bindings.redis.hset(publishing, mapping={busy.seat: busy.execution_id, ready.seat: ready.execution_id})
+    with monkeypatch.context() as patched:
+        attempts = contend_claim(bindings, patched, busy)
+        if entry == "retired":
+            assert bindings.store.drop_agent(SLUG, busy.agent_name, 5)
+            assert busy.agent_name not in bindings.store.listed(SLUG)
+            assert bindings.get(SLUG, busy.execution_id) == busy
+            assert len(attempts) == MOVE_ATTEMPTS
+            attempts.clear()
+        if entry == "sweep":
+            assert bindings.sweep_ended(SLUG, 6) == 1
+        else:
+            reconcile(bindings, 6)
+        assert len(attempts) == MOVE_ATTEMPTS
+    assert kept(bindings) == {busy.execution_id}
+    assert bindings.redis.hget(endpoints, busy.endpoint_ref) == busy.execution_id
+    assert bindings.redis.hget(publishing, busy.seat) == busy.execution_id
+    assert bindings.redis.hget(endpoints, ready.endpoint_ref) is None
+    assert bindings.redis.hget(publishing, ready.seat) is None
+    assert bindings.sweep_ended(SLUG, 7) == 1
+    assert kept(bindings) == set()
+    assert bindings.redis.hget(endpoints, busy.endpoint_ref) is None
+    assert bindings.redis.hget(publishing, busy.seat) is None
+
+
+@pytest.mark.feature("codex-ended-rows-removed")
+@pytest.mark.parametrize("entry", ["end", "settle_dead"])
+def test_a_busy_claim_still_raises_outside_the_sweep(
+    bindings: BindingStore, monkeypatch: pytest.MonkeyPatch, entry: str
+) -> None:
+    from scripts.inbox.receipts import MOVE_ATTEMPTS
+
+    busy = row("busy", CONNECTED)
+    add(bindings, busy)
+    endpoints, publishing = (bindings.store.key(SLUG, part) for part in (ENDPOINTS, PUBLISHING))
+    bindings.redis.hset(endpoints, busy.endpoint_ref, busy.execution_id)
+    bindings.redis.hset(publishing, busy.seat, busy.execution_id)
+    attempts = contend_claim(bindings, monkeypatch, busy)
+    with pytest.raises(InboxContention, match="the inbox changed meanwhile"):
+        if entry == "end":
+            bindings.end(SLUG, replace(busy, state=EXITED))
+        else:
+            bindings.settle_dead(SLUG, busy)
+    assert len(attempts) == MOVE_ATTEMPTS
+    assert kept(bindings) == {busy.execution_id}
+    assert bindings.redis.hget(endpoints, busy.endpoint_ref) == busy.execution_id
+    assert bindings.redis.hget(publishing, busy.seat) == busy.execution_id
+
+
 @pytest.mark.feature("codex-ended-rows-removed")
 def test_the_row_of_an_exited_launch_goes_with_its_agent(bindings: BindingStore) -> None:
     ended, live = listed(bindings, "eng-1"), listed(bindings, "eng-2")
