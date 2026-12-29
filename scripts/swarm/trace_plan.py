@@ -449,8 +449,8 @@ def _log(record, who, mode, home):
         gate_log.append(who.swarm, gate_log.Row.of(GATE.name, FAIL_KINDS[mode], who, reason=reason), home)
 
 
-def _legacy_filed(record, key, text, ledger, who):
-    return key in record["filed"] and text in {item["text"] for item in ledger.state(who.swarm).get("followups", [])}
+def _legacy_filed(record: dict[str, Any], key: str, text: str, ledger: Any, who: Who) -> bool:
+    return key in record["filed"] and {"text": text} in ledger.listed(who.swarm, "followups", ("text",))
 
 
 def _file_cuts(folder, record, ledger, who, home):

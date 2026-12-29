@@ -255,7 +255,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Phases, planning and plan trace
 
-- `scripts/swarm`: `phase_planning`, `phase_projection`, `phase_state`, `phases`, `plan_cap_floor`, `trace_plan`
+- `scripts/swarm`: `phase_planning`, `phase_projection`, `phase_state`, `phases`, `plan_cap_floor`, `trace_plan`, `trace_rows`
 
 ### Publishing and landing of agent work
 

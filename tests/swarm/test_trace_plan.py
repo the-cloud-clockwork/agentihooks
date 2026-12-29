@@ -10,6 +10,7 @@ from hooks.classifier import Answer, ClassifierUnavailable, DecisionResult
 from scripts.gates import Who
 from scripts.gates import log as gate_log
 from scripts.swarm import trace_plan
+from tests.swarm.ledger_items import LedgerItems
 
 DOGHOUSE = (
     "# Plan\n\n"
@@ -865,7 +866,7 @@ def test_a_changed_failed_or_unchecked_plan_is_traced_whole(ask, previous):
 # run
 
 
-class Ledger:
+class Ledger(LedgerItems):
     def __init__(self, refuse=False):
         self.followups, self.refuse, self.ids, self.doc = [], refuse, [], {}
 

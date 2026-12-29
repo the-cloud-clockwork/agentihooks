@@ -137,6 +137,7 @@ from scripts.swarm import (
     timer,
     timing,
     trace_plan,
+    trace_rows,
     waits,
 )
 from scripts.swarm import ledger_client as ledger_client
@@ -2421,7 +2422,7 @@ def _dev_red_run(store, slug):
 def cmd_trace_plan(store: RedisStore, args: argparse.Namespace) -> None:
     agent = _worker(store, args)
     ledger = LedgerClient()
-    doc = ledger.state(args.slug)
+    doc = trace_rows.document(ledger, args.slug, agent.task)
     state = trace_plan.intent(doc, agent.task)
     who = Who(name=agent.name, swarm=args.slug, task=agent.task)
     folder = ledger_workspace.folder(args.slug, agent.task)

@@ -2795,7 +2795,7 @@ def test_trace_plan_reads_the_ledger_of_its_swarm_and_runs_without_a_task_row(en
     ledger.state = lambda slug: slugs.append(slug) or state(slug)
     del ledger.rows["t1"]
     assert run("sw", "--as", "engineer@a1b2c3-0001", "trace-plan") == 0
-    assert slugs == ["sw"]
+    assert set(slugs) == {"sw"}
     assert (seen[0]["task"], seen[0]["phase"], seen[0]["project intent"]) == ("", "", "Project intent")
 
 

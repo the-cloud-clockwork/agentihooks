@@ -10,6 +10,7 @@ import pytest
 
 from scripts.gates import intent
 from scripts.swarm import cli, fresh_proof, trace_plan
+from tests.swarm.ledger_items import LedgerItems
 
 pytestmark = pytest.mark.unit
 SLUG, ME, TASK = "demo", "engineer@a1b2c3-0001", "t-close"
@@ -21,12 +22,14 @@ def test_the_plan_trace_prints_what_the_judge_step_settled(capsys: pytest.Captur
 
     checked, settled = {"verdict": "fail", "reason": "off"}, {"verdict": "pass", "reason": "the judge ruled"}
     doc: dict[str, Any] = {"tasks": [{"id": TASK}], "phases": []}
+    ledger: Any = LedgerItems()
+    ledger.state = lambda slug: doc  # pyright: ignore[reportUnknownLambdaType]
     store = MagicMock()
     store.config.return_value = SimpleNamespace(gates={})
     record = {"verdict": trace_plan.PASS, "pieces": [], "reasons": []}
     with (
         patch.object(cli, "_worker", return_value=SimpleNamespace(name=ME, task=TASK)),
-        patch.object(cli, "LedgerClient", return_value=SimpleNamespace(state=lambda slug: doc)),
+        patch.object(cli, "LedgerClient", return_value=ledger),
         patch.object(trace_plan, "run", return_value=(record, False)),
         patch.object(intent, "plan_check", return_value=checked),
         patch.object(intent_judge, "settle", return_value=settled) as settle,

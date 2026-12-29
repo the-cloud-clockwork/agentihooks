@@ -4,7 +4,7 @@ code over the shared database."""
 import sys
 import urllib.error
 import uuid
-from collections.abc import Generator, Iterable, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass
@@ -303,6 +303,17 @@ class LedgerClient:
     def artifacts(self, slug: str) -> list[dict[str, Any]]:
         """The ledger's artifact rows, read without the rest of the ledger."""
         rows: list[dict[str, Any]] = self._resource(slug, "artifacts", collection=True)
+        return rows
+
+    def parts(self, slug: str, *keys: str) -> dict[str, Any]:
+        """The named parts of the ledger as its whole document holds them, such as ``overview`` or ``tasks/t1`` with
+        its comments, read in one transaction without the rest."""
+        return _stored(slug, lambda storage, folder: storage.read_ledger(folder, slug, *keys))
+
+    def listed(self, slug: str, collection: str, names: tuple[str, ...]) -> list[dict[str, Any]]:
+        """Every row of a collection in stored order, cut to the plain fields ``names``."""
+        found = _stored(slug, lambda storage, folder: storage.read_flags(folder, slug, (collection,), names))
+        rows: list[dict[str, Any]] = found[collection]
         return rows
 
     def freezes(self, slug: str) -> list[dict[str, Any]]:
@@ -668,6 +679,23 @@ class LedgerClient:
 
     def binned(self, slug):
         return self._lifecycle(slug, {"action": "binned"})
+
+
+def _stored(slug: str, read: Callable[[Any, Path], dict[str, Any] | None]) -> dict[str, Any]:
+    """What ``read`` finds in the ledger database; no answer or no such ledger raises, so neither is ever taken for an
+    empty ledger."""
+    import os
+
+    from scripts.swarm_ledger import storage
+    from scripts.swarm_ledger.repository.folder import ledger_folder
+
+    try:
+        found = read(storage, ledger_folder(os.environ))
+    except storage.Error as exc:
+        raise LedgerUnreachable(f"ledger {slug}: {exc}") from exc
+    if not found:
+        raise LedgerUnreachable(f"ledger {slug}: the database gave no answer or holds no such ledger")
+    return found
 
 
 def pass_state(ledger: Any, slug: str, scope: "live_rows.Scope | None" = None) -> dict[str, Any]:
