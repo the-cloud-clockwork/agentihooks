@@ -262,3 +262,34 @@ async def test_sidecar_edit_exposes_a_new_uri_and_notifies_on_the_next_request(
         await untouched.list_resources()
         assert not unrelated.methods
         assert (home / store.DIR / store.INDEX).read_bytes() == rendered
+
+
+@pytest.mark.parametrize("gone", ["folder", "bundle", "shared_bundle", "user_bundle", "profile", "parent"])
+@pytest.mark.feature("mcp-layer-lifespan")
+def test_a_home_whose_source_layer_is_gone_keeps_its_rendered_catalogue(
+    gone: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import profile_chain
+    from hooks.mcp import _library
+
+    for name in ("AGENTIHOOKS_BUNDLE_PATH", profile_chain.SHARED_BUNDLE_ENV, profile_chain.USER_BUNDLE_ENV):
+        monkeypatch.delenv(name, raising=False)
+    bundle = tmp_path / "bundle"
+    sample = bundle / "profiles" / "sample"
+    sample.mkdir(parents=True)
+    (sample / "profile.yml").write_text("name: sample\n" + ("extends: [lost]\n" if gone == "parent" else ""))
+    stamp: dict[str, Any] = {"chain": ["package:engineer"], "profiles": "source"}
+    state: dict[str, Any] = {}
+    if gone == "folder":
+        state = {"bundle": {"path": str(tmp_path / "lost")}}
+    elif gone in ("profile", "parent"):
+        state, stamp["chain"] = {"bundle": {"path": str(bundle)}}, ["lost", "sample"]
+    else:
+        stamp[f"{gone}_commit"] = "rendered"
+    docs = {"rule/one": "ONE\n\n", "shared/two": "TWO\n"}
+    home = write_home(tmp_path / "home", docs)
+    (home / profile_chain.RENDER_STAMP).write_text(json.dumps({"render": stamp}))
+    monkeypatch.setattr(profile_chain, "read_state", lambda: state)
+
+    assert list(LIBRARY.home(home).documents) == list(docs)
+    assert {key: _library.read(home, key) for key in docs} == docs
