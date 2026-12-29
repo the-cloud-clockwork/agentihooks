@@ -1,0 +1,152 @@
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from scripts.events.config import BusConfig
+from scripts.events.memory import open_bus
+from scripts.hub.inbox_wake import InboxWake
+from scripts.inbox import wake
+from scripts.inbox.store import InboxStore
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, SwarmError
+from scripts.swarm_ledger import ledger_alerts
+from tests.inbox.test_wake import FakeHerdr, FakeLedger, W
+from tests.store_double import StoreDouble
+
+pytestmark = pytest.mark.feature("inbox-unread-alert-lifecycle-and-route")
+
+
+class Ledger(FakeLedger):
+    def __init__(self, inbox: InboxStore) -> None:
+        super().__init__()
+        self.inbox = inbox
+        self.doc: dict[str, Any] = {"alerts": []}
+        self.rev = 0
+
+    def raise_alert(self, slug: str, source: str, text: str, item: str | None = None) -> None:
+        super().raise_alert(slug, source, text, item)
+        self.rev += 1
+        ctx = SimpleNamespace(rev=self.rev, at=self.rev, dirty=False)
+        ledger_alerts.raise_source(self.doc, ctx, source, text, item)
+        ledger_alerts.deliver(self.inbox, slug, self.doc["alerts"], self.rev, "master@sw")
+
+
+@pytest.fixture
+def rig() -> SimpleNamespace:
+    inbox = InboxStore(StoreDouble())
+    store = RedisStore(inbox.redis)
+    store.create(SwarmConfig("sw", "/repo", max_eng=1))
+    for seat, name, lane in (
+        ("master@sw", "sw-master-1", "master"),
+        ("slave@sw", "sw-slave-1", "slave"),
+        ("eng-1@sw", "sw-eng-1", "eng"),
+    ):
+        store.put_agent("sw", AgentRecord(name, lane, lane, seat=seat, state="working"))
+        store.seats.occupy(seat, name, at=1)
+    ledger = Ledger(inbox)
+    hub = InboxWake(open_bus(BusConfig()), store=store, ledger=ledger, herdr=FakeHerdr({}))
+    return SimpleNamespace(inbox=inbox, store=store, ledger=ledger, hub=hub)
+
+
+@pytest.mark.parametrize("ending", ["closed", "gone"])
+@pytest.mark.parametrize("world", ["", "remote"])
+def test_hub_flush_clears_ended_alerts_without_a_wake_record_once(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, ending: str, world: str
+) -> None:
+    monkeypatch.setattr("scripts.hive.scope.members", lambda redis: ["remote"])
+    inbox = InboxStore(rig.inbox.redis, world=world)
+    item = inbox.send("operator", "eng-1@sw", "answer this")
+    live = inbox.send("operator", "eng-1@sw", "still waiting")
+    inbox.redis.sadd(inbox.key(wake.ALERTED, "sw"), item.id, live.id)
+    if ending == "closed":
+        inbox.settle(item.id, "sw-eng-1", "done", "answered")
+    else:
+        inbox.redis.delete(inbox.key("item", item.id))
+    rig.hub.flush()
+    rig.hub.flush()
+    assert [item_id for _, item_id, _ in rig.ledger.cleared] == [item.id]
+    assert inbox.redis.smembers(inbox.key(wake.ALERTED, "sw")) == {live.id}
+
+
+def test_hub_keeps_a_legacy_alert_while_another_world_has_its_open_message(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("scripts.hive.scope.members", lambda redis: ["remote"])
+    item = rig.inbox.send("operator", "eng-1@sw", "answer this")
+    remote = InboxStore(rig.inbox.redis, world="remote")
+    remote.redis.hset(remote.key("item", item.id), mapping=rig.inbox.redis.hgetall(rig.inbox.key("item", item.id)))
+    rig.inbox.redis.sadd(rig.inbox.key(wake.ALERTED, "sw"), item.id)
+    rig.inbox.settle(item.id, "sw-eng-1", "done", "moved")
+    rig.hub.flush()
+    assert rig.ledger.cleared == []
+    remote.settle(item.id, "sw-eng-1", "done", "answered")
+    rig.hub.flush()
+    assert [item_id for _, item_id, _ in rig.ledger.cleared] == [item.id]
+
+
+def test_hub_retries_refused_alert_cleanup(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    item = rig.inbox.send("operator", "eng-1@sw", "answer this")
+    rig.inbox.redis.sadd(rig.inbox.key(wake.ALERTED, "sw"), item.id)
+    rig.inbox.settle(item.id, "sw-eng-1", "done", "answered")
+
+    def refuse(*args: Any) -> None:
+        raise SwarmError("ledger unavailable")
+
+    with monkeypatch.context() as blocked:
+        blocked.setattr(rig.ledger, "close_item_alerts", refuse)
+        rig.hub.flush()
+    assert rig.inbox.redis.smembers(rig.inbox.key(wake.ALERTED, "sw")) == {item.id}
+    rig.hub.flush()
+    assert [item_id for _, item_id, _ in rig.ledger.cleared] == [item.id]
+
+
+def test_slave_unread_mail_has_one_renewed_alert_and_front_door_notice(rig: SimpleNamespace) -> None:
+    first = rig.inbox.send("worker", "slave@sw", "first work")
+    second = rig.inbox.send("worker", "slave@sw", "second work")
+    for n in (1, 2, 3):
+        wake.wake_pass(rig.inbox, "sw", rig.store.agents("sw"), rig.hub.herdr, rig.ledger, second.created_at + n * W, W)
+    [alert] = rig.ledger.doc["alerts"]
+    assert "2 messages to slave@sw" in alert["text"] and first.id in alert["text"]
+    notices = [item for item in rig.inbox.inbox("master@sw") if item.sender == ledger_alerts.SENDER]
+    assert len(notices) == 1
+    assert not [item for item in rig.inbox.inbox("slave@sw") if item.sender == ledger_alerts.SENDER]
+    alert_id = alert["id"]
+    rig.inbox.settle(first.id, "sw-slave-1", "done", "answered")
+    rig.hub.flush()
+    [alert] = rig.ledger.doc["alerts"]
+    assert alert["id"] == alert_id and second.id in alert["text"] and first.id not in alert["text"]
+    assert rig.ledger.cleared == []
+    rig.inbox.settle(second.id, "sw-slave-1", "done", "answered")
+    rig.hub.flush()
+    rig.hub.flush()
+    assert [item_id for _, item_id, _ in rig.ledger.cleared] == [alert["item"]]
+    assert len([item for item in rig.inbox.inbox("master@sw") if item.sender == ledger_alerts.SENDER]) == 1
+
+
+def test_operator_mail_keeps_its_individual_alert_and_other_alerts_keep_slave_routing(rig: SimpleNamespace) -> None:
+    orders = [rig.inbox.send("operator", "slave@sw", text) for text in ("first order", "second order")]
+    for n in (1, 2, 3):
+        wake.wake_pass(
+            rig.inbox, "sw", rig.store.agents("sw"), rig.hub.herdr, rig.ledger, orders[-1].created_at + n * W, W
+        )
+    assert sorted(alert["item"] for alert in rig.ledger.doc["alerts"]) == sorted(order.id for order in orders)
+    rig.ledger.raise_alert("sw", ledger_alerts.SLAVE, "slave health needs repair", item="health")
+    assert any("slave health needs repair" in item.text for item in rig.inbox.inbox("slave@sw"))
+
+
+def test_a_retired_reader_seat_does_not_raise_alerts_on_later_passes(rig: SimpleNamespace) -> None:
+    rig.store.update("sw", max_eng=0)
+    rig.store.put_agent("sw", AgentRecord("sw-eng-1", "eng", "eng", seat="eng-1@sw", state="finished"))
+    rig.inbox.send("worker", "eng-1@sw", "old work")
+    for n in (1, 2, 3):
+        wake.wake_pass(
+            rig.inbox,
+            "sw",
+            [a for a in rig.store.agents("sw") if a.state != "finished"],
+            rig.hub.herdr,
+            rig.ledger,
+            10**15 + n * W,
+            W,
+        )
+        rig.hub.flush()
+    assert rig.ledger.doc["alerts"] == []
