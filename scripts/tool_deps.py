@@ -21,7 +21,6 @@ from scripts import dependency_environment
 
 SOURCE = Path(__file__).resolve().parents[1]
 CONNECTORS = "agentihooks.connectors"
-SERVER_PACKAGES = "scripts/packaging/hooks-env-excludes.txt"
 TIMEOUT_SECONDS = 600
 _NAME = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 _COMMIT = re.compile(r"\+g([0-9a-f]{7,40})")
@@ -31,8 +30,8 @@ _PYTHON = re.compile(r"^version(?:_info)?\s*=\s*((\d+\.\d+)\.\d+)", re.MULTILINE
 def command_python() -> Path | None:
     """The Python of the installed agentihooks command, None when no command is linked.
 
-    MCP servers run from it: a pull and an install keep its packages at the declared versions, while the environment
-    the hooks run from may be shared with programs that need an older MCP.
+    MCP servers run from it: a pull and an install keep its packages at the declared versions, while other programs may
+    move those of the environment the hooks run from.
     """
     link = Path.home() / ".local" / "bin" / "agentihooks"
     python = link.resolve().parent / "python"
@@ -141,7 +140,7 @@ def command_is_current(checkout: Path) -> bool:
 
 
 def servers_run_elsewhere() -> bool:
-    """Whether the installed command has an environment of its own, so this one must not take the server packages."""
+    """Whether the installed command has an environment of its own, which the MCP servers run from."""
     python = command_python()
     return python is not None and python.parents[1].resolve() != Path(sys.prefix).resolve()
 
@@ -185,13 +184,7 @@ def missing(specs: list[str], found: Callable = importlib.metadata.distribution)
 
 def missing_here() -> list[str]:
     path = SOURCE / "pyproject.toml"
-    if not path.is_file():
-        return []
-    specs = declared(path.read_text())
-    if servers_run_elsewhere():
-        servers = (SOURCE / SERVER_PACKAGES).read_text().split()
-        specs = [spec for spec in specs if (name := _NAME.match(spec)) and name[1] not in servers]
-    return missing(specs)
+    return missing(declared(path.read_text())) if path.is_file() else []
 
 
 def call(argv: list[str]) -> str:

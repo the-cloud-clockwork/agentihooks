@@ -7,8 +7,7 @@ install into), the sync up- and downgrades packages the other repos depend on.
 An editable install records its source folder in the venv. Into the venv the
 hooks run from, a source outside a primary checkout, such as a worktree that
 wt.sh done later removes, leaves every hook and gate condition importing from
-a deleted folder, so they fail open. An install of agentihooks into a shared
-venv also leaves out the packages only its MCP servers need.
+a deleted folder, so they fail open.
 """
 
 import os
@@ -20,7 +19,6 @@ from typing import Any
 
 from hooks.context.git_folders import after_cds, located_readings
 from hooks.hook_manager import BlockAction
-from scripts import tool_deps
 
 _ACTIVE_SYNC_RE = re.compile(r"\buv\s+(?:run|sync)\b[^|&;\n]*--active\b")
 _PIP = re.compile(r"pip[\d.]*")
@@ -104,18 +102,8 @@ def _in_primary_checkout(folder: Path) -> bool:
     return found.returncode == 0 and dirs[0] == dirs[1]
 
 
-def _brings_server_packages(folder: Path, tokens: list[str]) -> bool:
-    """Whether an install of agentihooks itself takes the MCP server packages into a venv no server runs from."""
-    return (
-        (folder / tool_deps.SERVER_PACKAGES).is_file()
-        and not any(word.endswith(tool_deps.SERVER_PACKAGES) for word in tokens)
-        and tool_deps.servers_run_elsewhere()
-    )
-
-
 def _editable_refusal(command: str, cwd: Path) -> str:
-    """The refusal for an editable install into the hooks' venv whose source is not inside a primary checkout, or that
-    brings the MCP server packages along."""
+    """The refusal for an editable install into the hooks' venv whose source is not inside a primary checkout."""
     assigns_venv = bool(_ASSIGNS_VENV.search(command))
     for tokens, folders in located_readings(command):
         if not _installs(tokens):
@@ -131,14 +119,6 @@ def _editable_refusal(command: str, cwd: Path) -> str:
                         "removes a worktree, every hook and gate condition that imports from it fails open.\n"
                         f"Install from the primary checkout (uv pip install --python {sys.prefix}/bin/python -e "
                         "<primary checkout>), or name the worktree's own venv with --python."
-                    )
-                if _brings_server_packages(folder, tokens):
-                    return (
-                        f"BLOCKED: this install moves the venv the hooks run from ({sys.prefix}) to a new major version "
-                        "of MCP, and a program that shares the venv may need the old one. The MCP servers run from the "
-                        "agentihooks command, so leave their packages out:\n"
-                        f"uv pip install --python {sys.prefix}/bin/python --excludes "
-                        f"{folder.resolve() / tool_deps.SERVER_PACKAGES} -e '{folder.resolve()}[all]'"
                     )
     return ""
 
