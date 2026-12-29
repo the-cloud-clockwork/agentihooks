@@ -212,7 +212,7 @@ def compact(caller: Caller) -> None:
         if connector is not None:
             _ask(name, connector, caller, contract.COMPACT)
             own = _configured(name, connector)
-            if own is not None and own.on_compact:
+            if own is not None and own.on_compact and named[name].every != 0:
                 forced.append(name)
     every = _cadence(named)
     _keep(caller, lambda kept: kept.update(every=every, calls={}, forced=forced))
