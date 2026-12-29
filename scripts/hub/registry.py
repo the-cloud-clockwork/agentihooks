@@ -31,6 +31,7 @@ class Reactor:
     poll: Callable[[Callable[[], bool]], None] | None = None
     policy: QueuePolicy = REACTOR_POLICY
     retry_ms: tuple[int, ...] = RETRY_MS
+    background_poll: bool = False
 
     def __post_init__(self):
         if not isinstance(self.name, str) or not _NAME.fullmatch(self.name):
