@@ -192,3 +192,96 @@ def test_a_refused_row_keeps_prior_actions_and_continues_with_the_next(
     assert any("refused" in action and "proof has not arrived" in action for action in actions)
     (line,) = told(capsys)
     assert line["refusals"] == [{"task": "refused", "reason": "proof has not arrived"}]
+
+
+@pytest.mark.feature("merge-pass-stops-at-budget")
+def test_a_spent_deadline_starts_no_row_and_each_next_pass_resumes_the_remaining_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.tick.deadline import Deadline
+    from tests.store_double import StoreDouble
+
+    now = [0.0]
+    finished: list[str] = []
+    store = ready.RedisStore(StoreDouble())
+    rows = {str(index): {"id": str(index), "state": "pr", "awaiting": fresh_proof.FRESH} for index in range(5)}
+
+    def close(run: ready.Pass, snapshot: Any, row: dict[str, Any], closed: set[str]) -> list[str]:
+        now[0] += 2.0
+        finished.append(row["id"])
+        rows[row["id"]].update(state="done", awaiting="")
+        closed.add(row["id"])
+        return [f"closed {row['id']}"]
+
+    def play(seconds: float) -> list[str]:
+        run = ready.Pass(store, "sw", object(), lambda url: None, lambda url: None, 0)
+        snapshot = {key: dict(row) for key, row in rows.items()}
+        return ready.merge_pass(run, snapshot, Deadline(now[0] + seconds, lambda: now[0]))
+
+    monkeypatch.setattr(ready, "_close_fresh", close)
+    assert play(0.0) == []
+    assert finished == []
+    for index in range(5):
+        assert play(1.0) == [f"closed {index}"]
+        assert finished == [str(value) for value in range(index + 1)]
+    assert play(1.0) == []
+    rows["new"] = {"id": "new", "state": "pr", "awaiting": fresh_proof.FRESH}
+    assert play(1.0) == ["closed new"]
+    assert finished == ["0", "1", "2", "3", "4", "new"]
+
+
+@pytest.mark.feature("merge-pass-stops-at-budget")
+def test_resumption_skips_removed_rows_and_keeps_omitted_rows_ahead_of_new_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.tick.deadline import Deadline
+    from tests.store_double import StoreDouble
+
+    now = [0.0]
+    visited: list[str] = []
+    store = ready.RedisStore(StoreDouble())
+    run = ready.Pass(store, "sw", object(), lambda url: None, lambda url: None, 0)
+    rows = {name: {"id": name, "awaiting": fresh_proof.FRESH} for name in ("gone", "first", "last")}
+
+    def close(run: ready.Pass, rows: Any, row: dict[str, Any], closed: set[str]) -> list[str]:
+        visited.append(row["id"])
+        now[0] += 2.0
+        return []
+
+    monkeypatch.setattr(ready, "_close_fresh", close)
+    ready.merge_pass(run, rows, Deadline(0.0, lambda: now[0]))
+    changed = {name: rows.get(name, {"id": name, "awaiting": fresh_proof.FRESH}) for name in ("new", "last", "first")}
+    ready.merge_pass(run, changed, Deadline(1.0, lambda: now[0]))
+    ready.merge_pass(run, changed, Deadline(3.0, lambda: now[0]))
+    assert visited == ["first", "last"]
+
+
+@pytest.mark.feature("merge-pass-stops-at-budget")
+def test_dependent_notifications_left_by_a_spent_deadline_are_finished_next_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.tick.deadline import Deadline
+    from tests.store_double import StoreDouble
+
+    now = [0.0]
+    notified: list[str] = []
+    store = ready.RedisStore(StoreDouble())
+    run = ready.Pass(store, "sw", object(), lambda url: None, lambda url: None, 0)
+    rows = {"closed": {"id": "closed", "awaiting": fresh_proof.FRESH}, "dependent": {"id": "dependent"}}
+
+    def close(run: ready.Pass, rows: Any, row: dict[str, Any], closed: set[str]) -> list[str]:
+        closed.add(row["id"])
+        now[0] += 2.0
+        return []
+
+    def dependents(run: ready.Pass, rows: Any, closed: set[str], parts: Any) -> list[str]:
+        if "closed" in closed and "dependent" in rows:
+            notified.append("dependent")
+        return []
+
+    monkeypatch.setattr(ready, "_close_fresh", close)
+    monkeypatch.setattr(ready, "_dependents", dependents)
+    ready.merge_pass(run, rows, Deadline(1.0, lambda: now[0]))
+    assert notified == []
+    ready.merge_pass(run, rows, Deadline(3.0, lambda: now[0]))
+    assert notified == ["dependent"]
