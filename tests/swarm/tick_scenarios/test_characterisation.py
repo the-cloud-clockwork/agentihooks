@@ -438,7 +438,7 @@ def assert_rests(record: dict[str, Any], gap_s: float, lane: str | None) -> set[
     assert ran == set(wide), f"the first pass left {sorted(set(wide) - ran)} unrun"
     always = set(ran)
     for index, rows in enumerate(later, start=1):
-        expected = {name for name in ran if index * gap_s <= wide[name] - engine.CRON_S}
+        expected = {name for name in ran if index * gap_s < wide[name]}
         rested = {name for name in ran if rows.get(name, ["", False])[1]}
         assert rested == expected, f"pass {index + 1} rested {sorted(rested)}, expected {sorted(expected)}"
         always &= rested

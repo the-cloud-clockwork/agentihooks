@@ -5121,8 +5121,8 @@
       "id": "swarm-tick-step-isolation",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/tc-b9",
-      "behaviour": "Every registered tick step declares a budget from its tick report p95 and an interval from the plan's interval table; the engine waits on a step for at most its budget, records a step still running then as late and goes on, so a 300 second step before spawn no longer delays it, and spawn, needing only judge, orphans and preempt, starts by forty seconds into the pass.",
-      "seam": "scripts.tick.engine.run_group with step budgets from scripts.tick.steps.budgets.timing_of and the start bound from scripts.tick.registry.latest_start",
+      "behaviour": "Every registered tick step declares a budget from its tick report p95 and an interval from the plan's interval table; the engine waits on a step for at most its budget, records a step still running then as late and goes on, so a 300 second step before spawn no longer delays it, and spawn, needing only judge, orphans and preempt, starts by forty seconds into the pass. A step above sixty seconds rests its entire effective interval after its last successful or failed end, runs at equality, and records a zero work skip that releases its dependents. Critical steps and the ledger stop writer run each pass while ledger health probing rests for two minutes.",
+      "seam": "scripts.tick.engine.run_group with step budgets from scripts.tick.steps.budgets.timing_of and the start bound from scripts.tick.registry.latest_start, engine.resting with timing.step_ends and the ledger health to ledger stop dependency",
       "tests": [
         "tests/tick/test_step_isolation.py::test_a_300_second_step_before_spawn_no_longer_delays_spawn",
         "tests/tick/test_step_isolation.py::test_critical_path_steps_stay_off_the_slow_lane_and_need_no_slow_step",
@@ -5138,8 +5138,8 @@
         "tests/tick/test_step_isolation.py::test_an_undeclared_step_is_refused",
         "tests/tick/test_step_isolation.py::test_every_registered_call_step_declares_its_measured_timing",
         "tests/tick/test_step_isolation.py::test_latest_start_follows_the_longest_needs_path",
-        "tests/tick/test_intervals.py::test_a_wide_step_runs_every_other_pass_and_a_critical_step_every_pass",
-        "tests/tick/test_intervals.py::test_a_slow_lane_step_at_cadence_three_runs_once_in_three_passes",
+        "tests/tick/test_intervals.py::test_a_wide_step_rests_its_full_interval_and_a_critical_step_runs_every_pass",
+        "tests/tick/test_intervals.py::test_a_slow_lane_step_at_cadence_three_rests_the_full_interval",
         "tests/tick/test_intervals.py::test_a_slow_lane_step_at_cadence_one_runs_every_pass",
         "tests/tick/test_intervals.py::test_a_skipped_step_counts_as_ended_for_its_dependents",
         "tests/tick/test_intervals.py::test_a_skipped_step_in_a_parallel_pass_ends_for_its_dependents",
@@ -5155,7 +5155,11 @@
         "tests/tick/test_intervals.py::test_every_registered_step_writing_the_pass_state_runs_every_pass",
         "tests/swarm/tick_scenarios/test_characterisation.py::test_interval_scenario_runs_each_wide_step_once_and_rests_it_once",
         "tests/swarm/tick_scenarios/test_characterisation.py::test_interval_slow_scenario_runs_a_slow_step_once_in_three_passes",
-        "tests/swarm/tick_scenarios/test_characterisation.py::test_engine_ignoring_the_last_run_hash_breaks_the_interval_scenarios"
+        "tests/swarm/tick_scenarios/test_characterisation.py::test_engine_ignoring_the_last_run_hash_breaks_the_interval_scenarios",
+        "tests/tick/test_intervals.py::test_resting_uses_the_whole_interval_and_runs_at_equality",
+        "tests/tick/test_intervals.py::test_sixty_passes_keep_full_rest_spacing_and_skipped_counts",
+        "tests/tick/test_intervals.py::test_the_original_wide_and_slow_steps_declare_their_full_intervals",
+        "tests/tick/test_host.py::test_a_resting_health_probe_keeps_the_stop_writer_running_until_recovery"
       ]
     },
     {
@@ -11235,7 +11239,9 @@
       "ledger_item": "ledger:rig-grade-swarm/phases/p-doc-22-december",
       "behaviour": "A worker proof case that must checkpoint gets ten seconds or more, inside the time the proof waits for the container, so a slow runner does not end it incomplete; the late, missing and forced cases keep their short budgets and end incomplete.",
       "seam": "checkpoint_seconds of the swarm node proof's container case against SHUTDOWN_WAIT_SECONDS of the supervision proof",
-      "rules": ["test-wait-bound-under-ten-seconds"],
+      "rules": [
+        "test-wait-bound-under-ten-seconds"
+      ],
       "tests": [
         "tests/test_worker_supervision_proof.py::test_a_case_that_must_checkpoint_has_ten_seconds_inside_the_proof_wait",
         "tests/test_worker_supervision_proof.py::test_a_case_that_must_end_incomplete_keeps_its_short_budget"
@@ -11247,7 +11253,9 @@
       "ledger_item": "ledger:rig-grade-swarm/phases/p-doc-22-december",
       "behaviour": "A throwaway kind cluster of the chart proofs or the startup stages measurement that does not start is deleted and started once more; a second failure fails the job. Its nodes mount container layers volatile, so a container that ends does not save the runner's whole Docker disk.",
       "seam": "deploy/helm/agentihooks-swarm/ci/create-kind-cluster.sh against the kind command, and its callers kind-smoke.sh, kind-published.sh and the measure job of startup-stages.yml",
-      "rules": ["kind-cluster-start-without-second-attempt"],
+      "rules": [
+        "kind-cluster-start-without-second-attempt"
+      ],
       "tests": [
         "tests/test_ci_runtime_pulls.py::test_kind_cluster_that_does_not_start_is_deleted_and_started_once_more",
         "tests/test_ci_runtime_pulls.py::test_kind_smoke_creates_the_cluster_from_the_retried_node_pull",
