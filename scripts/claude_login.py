@@ -188,6 +188,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--read", action="store_true")
     parser.add_argument("--renew", action="store_true")
     parser.add_argument("--chrome-profile", metavar="DIRECTORY")
+    parser.add_argument("--browser-server", metavar="NAME")
     parser.add_argument("--browser-map", action="store_true")
     parser.add_argument("--set-browser", action="store_true")
     store = parser.add_mutually_exclusive_group()
@@ -197,7 +198,9 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _validate(options: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
-    if (options.chrome_profile or options.browser_map or options.set_browser) and not options.master:
+    if (
+        options.chrome_profile or options.browser_server or options.browser_map or options.set_browser
+    ) and not options.master:
         parser.error("browser profile flags need --master")
     if (options.browser_map or options.set_browser) and (
         options.renew or options.sync or options.list or options.remove is not None

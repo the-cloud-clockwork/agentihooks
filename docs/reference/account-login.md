@@ -546,6 +546,12 @@ profile's `.mcp.json`, and every `${NAME}` it refers to must be set where the
 command runs. A valid Chrome row is required before any authorization link
 opens, even when the browser server is configured.
 
+Pass `--browser-server NAME` with profile selection or `--set-browser` to record
+an installed browser server directly in that row. This also configures a new
+slot for automatic authorization without creating the old table; choose the
+server connected to the selected Chrome profile. The agent can only select
+the tab already opened there and refuses when that connection cannot see it.
+
 One short Claude session on a pool token gets that one server and four of its
 tools: tabs, snapshot, find and click. It has no tool that types, navigates, runs
 page code or reads a file. Chrome opens the link in the mapped profile; the session
