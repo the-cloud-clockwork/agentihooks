@@ -34,6 +34,7 @@ class Collector:
     def tool(self, function: Any = None, **_options: object) -> Any:
         def keep(fn: Any) -> Any:
             assert iscoroutinefunction(fn)
+            assert iscoroutinefunction(getattr(scheduler_tools, fn.__name__))
             self.tools[fn.__name__] = fn
             return fn
 

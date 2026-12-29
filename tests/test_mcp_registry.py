@@ -275,7 +275,7 @@ def test_legacy_names_and_read_only_hints(tools: dict[str, Any]) -> None:
     for name in retained:
         if name.endswith(("_list", "_show", "_status")):
             assert tools[name].annotations is not None, name
-            assert tools[name].annotations.readOnlyHint is True, name
+            assert tools[name].annotations.read_only_hint is True, name
 
 
 @pytest.mark.feature("mcp-composition-root")
