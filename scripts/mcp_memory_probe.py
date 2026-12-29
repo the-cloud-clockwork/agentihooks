@@ -4,8 +4,8 @@
 
 Starts the server of this checkout on a free port under a throwaway home, once without and once with protocol sessions,
 and never touches the installed daemon. At each level every session connects before the first tool listing and stays
-connected until the memory is read, and the health address is asked for as long as the listings run. Exit 1 when the
-memory is unread or not below what one server process per session took, or when the health address misses an answer. A
+connected until the memory is read, and the health address is asked 1,000 times or more from the first listing until
+after the last. Exit 1 when the memory is unread or not below what one server process per session took, or when the health address misses an answer. A
 failed listing ends the run.
 """
 
@@ -131,7 +131,7 @@ def faults(reading: Reading) -> list[str]:
 
 def report(readings: list[Reading]) -> str:
     lines = [
-        "| Server | Sessions | Memory | Budget | p95 of a tool listing | Listings | Health answers during the load |",
+        "| Server | Sessions | Memory | Budget | p95 of a tool listing | Listings | Health answers |",
         "|---|---|---|---|---|---|---|",
     ]
     for one in readings:
