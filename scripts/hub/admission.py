@@ -413,7 +413,7 @@ class Admission:
                 return kept
             if full := full or swarm.busy():
                 refused(slug, request, full)
-                if full.startswith(ROOM_FOR):
+                if "kept for expert lineages" in full:
                     self._record_expert_room(self._expert_rooms_kept)
                 return {hive_admission.HELD: full}
             timer.mark("full")
