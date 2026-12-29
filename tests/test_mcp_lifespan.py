@@ -224,9 +224,18 @@ async def test_sidecar_edit_exposes_a_new_uri_and_notifies_on_the_next_request(
             invalidated.set()
 
     instance.add_provider(Dynamic())
-    async with caller(
-        instance, home, sent={_session.header("AGENTIHOOKS_AGENT_NAME"): "caller"}, mode=mode, message_handler=heard
-    ) as client:
+    async with (
+        caller(
+            instance, home, sent={_session.header("AGENTIHOOKS_AGENT_NAME"): "caller"}, mode=mode, message_handler=heard
+        ) as client,
+        caller(
+            instance,
+            other,
+            sent={_session.header("AGENTIHOOKS_AGENT_NAME"): "other"},
+            mode=mode,
+            message_handler=unrelated,
+        ) as untouched,
+    ):
         await untouched.list_resources()
         before = {str(resource.uri) for resource in await client.list_resources()}
         assert "doctrine://rule/new" not in before
