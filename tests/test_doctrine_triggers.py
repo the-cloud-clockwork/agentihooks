@@ -50,12 +50,18 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _call(tool: str = "Bash", command: str = "kubectl get pods", session: str = "s1", agent: str = "") -> str:
-    from hooks.context import doctrine_triggers
+    from hooks import hook_manager
 
-    payload: dict[str, Any] = {"tool_input": {"command": command}, "agent_id": agent, "cwd": ""}
-    blocks = doctrine_triggers.blocks(payload, session, tool)
-    context = "\n\n".join(text for _, text in blocks)
-    doctrine_triggers.claim_told(payload, session, tool, context)
+    payload: dict[str, Any] = {
+        "tool_input": {"command": command},
+        "tool_name": tool,
+        "session_id": session,
+        "agent_id": agent,
+        "cwd": "",
+    }
+    blocks = [block for block in hook_manager._session_blocks(payload, session) if block[0] == "doctrine"]
+    context = hook_manager._fit_pretool(blocks)
+    hook_manager._claim_pretool(payload, context, True, None)
     return context
 
 
