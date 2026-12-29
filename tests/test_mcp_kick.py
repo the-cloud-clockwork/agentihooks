@@ -20,7 +20,8 @@ def test_session_start_waits_for_the_daemon_kick() -> None:
 
 
 @pytest.mark.feature("mcp-http-daemon-lifecycle")
-def test_the_session_kick_starts_a_stopped_daemon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("startup", ["normal", "slow", "nothing", "dies"])
+def test_the_session_kick_starts_a_stopped_daemon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, startup: str) -> None:
     import socket
     import sys
 
@@ -36,7 +37,19 @@ def test_the_session_kick_starts_a_stopped_daemon(tmp_path: Path, monkeypatch: p
     monkeypatch.setenv("MCP_HOST", "127.0.0.1")
     monkeypatch.setenv("MCP_PORT", str(port))
     monkeypatch.setenv("MCP_CATEGORIES", "channels")
-    monkeypatch.setattr(tool_deps, "command_python", lambda: Path(sys.executable))
+    python = Path(sys.executable)
+    if startup in {"slow", "dies"}:
+        python = tmp_path / "delayed-python"
+        python.write_text(
+            f"#!{sys.executable}\n"
+            "import os, sys, time\n"
+            + ("sys.exit(0)\n" if startup == "dies" else "time.sleep(6)\n")
+            + f"os.execv({sys.executable!r}, [{sys.executable!r}, *sys.argv[1:]])\n"
+        )
+        python.chmod(0o755)
+    monkeypatch.setattr(tool_deps, "command_python", lambda: python)
+    if startup == "nothing":
+        monkeypatch.setattr(mcp_kick, "kick", lambda: None)
     assert not mcp_daemon.healthy()
     try:
         mcp_kick.kick()
