@@ -252,13 +252,8 @@ def test_a_resting_health_probe_keeps_the_stop_writer_running_until_recovery(
     clock = [1_700_000_005.0]
     probes: list[float] = []
 
-    def probe(slug: str, now: int, read: Any) -> bool:
-        probes.append(clock[0])
-        healthy = len(probes) > 1
-        outage.observe(slug, "ledger", [] if healthy else ["Ledger health probe failed"], now)
-        return healthy
-
-    monkeypatch.setattr(outage, "ledger_health", probe)
+    client = _Client(None)
+    monkeypatch.setattr(client, "metadata", lambda slug: probes.append(clock[0]) or client.found)
     monkeypatch.setattr(host.ledger_view, "stored", lambda slug: object() if cached else None)
     monkeypatch.setattr(engine.time, "time", lambda: clock[0])
     boxes: list[dict[str, Any]] = []
@@ -269,7 +264,9 @@ def test_a_resting_health_probe_keeps_the_stop_writer_running_until_recovery(
             token = timing.PASS.set({"pass_id": f"p{index}", "start_ms": start * 1000})
             box: dict[str, Any] = {}
             try:
-                _run("before", [], _pass(box, store=store, ledger=_Client(None)), monkeypatch)
+                if index == 3:
+                    client.found = {}
+                _run("before", [], _pass(box, store=store, ledger=client), monkeypatch)
             finally:
                 timing.PASS.reset(token)
             boxes.append(box)
