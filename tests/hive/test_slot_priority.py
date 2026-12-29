@@ -8,10 +8,8 @@ from scripts.hive import admission
 from scripts.swarm import local_slots
 from tests.hive.test_controller_launch import setup as setup
 
-pytestmark = pytest.mark.feature("seat-priority-slot-order")
-
-
 @pytest.mark.parametrize("higher", ["master", "expert"])
+@pytest.mark.feature("seat-priority-slot-order")
 def test_a_local_claim_cannot_take_a_waiting_higher_class_slot(
     setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, higher: str
 ) -> None:
@@ -24,6 +22,7 @@ def test_a_local_claim_cannot_take_a_waiting_higher_class_slot(
     assert setup.store.redis.hgetall(local_slots.key("host")) == {}
 
 
+@pytest.mark.feature("seat-priority-slot-order")
 def test_a_local_claim_uses_its_actual_profile_and_keeps_its_own_credit(
     setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -37,6 +36,7 @@ def test_a_local_claim_uses_its_actual_profile_and_keeps_its_own_credit(
     assert set(setup.store.redis.hgetall(local_slots.key("host"))) == {request.member}
 
 
+@pytest.mark.feature("seat-priority-slot-order")
 def test_a_wait_on_another_host_does_not_consume_a_local_slot(
     setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -48,6 +48,7 @@ def test_a_wait_on_another_host_does_not_consume_a_local_slot(
 
 
 @pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.feature("seat-priority-slot-order")
 def test_a_worker_successor_cannot_take_a_waiting_expert_slot_or_change_receipts(
     setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, dry_run: bool
 ) -> None:
@@ -65,6 +66,7 @@ def test_a_worker_successor_cannot_take_a_waiting_expert_slot_or_change_receipts
         assert setup.store.redis.hgetall(seat_priority.key("slots:host")) == before
 
 
+@pytest.mark.feature("seat-priority-slot-order")
 def test_a_successor_keeps_its_predecessor_when_a_higher_class_waits(setup: SimpleNamespace) -> None:
     assert admission.reserve(setup.store.redis, "host", "old", 1)[0]
     previous = setup.store.redis.zscore(admission.key("host"), "old")
@@ -76,6 +78,7 @@ def test_a_successor_keeps_its_predecessor_when_a_higher_class_waits(setup: Simp
     assert admission.pending(setup.store.redis, "host") == 1
 
 
+@pytest.mark.feature("seat-priority-slot-order")
 def test_retrying_a_successor_reservation_never_counts_its_own_place(setup: SimpleNamespace) -> None:
     first = admission.reserve_successor(setup.store.redis, "host", "next", 1)
     assert first is not None
@@ -85,6 +88,7 @@ def test_retrying_a_successor_reservation_never_counts_its_own_place(setup: Simp
     assert setup.store.redis.zscore(admission.key("host"), "next") == first.expires
 
 
+@pytest.mark.feature("seat-priority-slot-order")
 def test_a_successor_reservation_preserves_named_hive_affinity(setup: SimpleNamespace) -> None:
     request = seat_priority.Request("next", "expert", hive="home")
     assert admission.reserve_successor(setup.store.redis, "other", request, 1) is None
@@ -92,6 +96,7 @@ def test_a_successor_reservation_preserves_named_hive_affinity(setup: SimpleName
     assert setup.store.redis.hgetall(seat_priority.key("hive:other")) == {}
 
 
+@pytest.mark.feature("seat-priority-slot-order")
 def test_successful_native_completion_clears_only_its_logical_priority_waits(setup: SimpleNamespace) -> None:
     slug = setup.config.slug
     identity = seat_priority.Request(f"{slug}/next", "expert", owner=f"{slug}/task")
