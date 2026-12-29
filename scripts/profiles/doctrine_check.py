@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import json
-import math
 import os
 import re
 import sys
-from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path, PurePosixPath
@@ -19,6 +17,9 @@ from hooks.context.injection_budget import units
 from hooks.doctrine import budget, gate
 from hooks.doctrine.layers import Layer
 from hooks.doctrine.loader import load
+from hooks.doctrine.schema import Doctrine, Section
+from hooks.doctrine.search import rank as rank_doctrine
+from hooks.doctrine.search import search as search_doctrine
 from scripts.profiles import binding, doctrine, sidecar
 from scripts.profiles.sidecar import DoctrineError
 
@@ -39,9 +40,7 @@ CITED = re.compile(r"((?:[A-Z][\w-]*\s+)*Manifesto)\s+§\s*(\d+(?:\.\d+)*)")
 ROLE = re.compile(r"^(?:<!-- profile: |# Role rules$)", re.M)
 HEADED = re.compile(r"^#{2,6} (\d+(?:\.\d+)*)", re.M)
 Slot = Callable[[dict[str, Any], Mapping[str, str]], Path | None]
-WORD = re.compile(r"[a-z0-9]+")
 TITLE_WEIGHT = 3
-K1, B = 1.2, 0.75
 
 
 def _persona(home: Path) -> str:
@@ -260,18 +259,7 @@ def check(home: Path | None, layers: Sequence[Layer] | None = None, as_json: boo
 
 def rank(texts: Mapping[str, str], query: str) -> list[tuple[str, float]]:
     """The documents that hold a query word, best BM25 score first and equal scores by id."""
-    counts = {key: Counter(WORD.findall(text.casefold())) for key, text in texts.items()}
-    sizes = {key: count.total() for key, count in counts.items()}
-    average = sum(sizes.values()) / len(sizes) if sizes else 0.0
-    scores: dict[str, float] = {}
-    for word in dict.fromkeys(WORD.findall(query.casefold())):
-        holding = [key for key, count in counts.items() if word in count]
-        weight = math.log(1 + (len(counts) - len(holding) + 0.5) / (len(holding) + 0.5))
-        for key in holding:
-            times = counts[key][word]
-            length = K1 * (1 - B + B * sizes[key] / average)
-            scores[key] = scores.get(key, 0.0) + weight * times * (K1 + 1) / (times + length)
-    return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+    return rank_doctrine(texts, query)
 
 
 def search(home: Path, query: str, limit: int) -> list[tuple[str, str]]:
@@ -279,11 +267,20 @@ def search(home: Path, query: str, limit: int) -> list[tuple[str, str]]:
     found = doctrine.record(home)
     described = {row["id"]: row["description"] for row in _rows(found)}
     digests = {key: str(row["digest"]) for key, row in _sections(found).items()}
-    weighted = {
-        key: f"{key} {described[key]} " * TITLE_WEIGHT + f"{digests.get(key, '')} {text}"
+    sections = {
+        key: Section(
+            digests.get(key, ""),
+            (),
+            (),
+            {},
+            id=key,
+            title=f"{key} {described[key]} " * TITLE_WEIGHT,
+            text=text,
+        )
         for key, text in doctrine.texts(home).items()
     }
-    return [(key, described[key] or key) for key, _ in rank(weighted, query)[: max(limit, 1)]]
+    ranked = search_doctrine(Doctrine(sections=sections), query, (), max(limit, 1))
+    return [(key, described[key] or key) for key, _ in ranked]
 
 
 def lookup(home: Path, query: str, limit: int) -> int:
