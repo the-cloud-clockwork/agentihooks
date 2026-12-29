@@ -102,11 +102,26 @@ def test_a_complete_successful_run_is_green_and_names_its_evidence() -> None:
     assert "actions/runs/12" in github_gate.text(results)
 
 
-@pytest.mark.parametrize("result, expected", [("failure", "failure"), ("skipped", "failure"), ("pending", None), ("success", "success")])
+@pytest.mark.parametrize(
+    "result, expected", [("failure", "failure"), ("skipped", "failure"), ("pending", None), ("success", "success")]
+)
 def test_the_required_verdict_includes_external_results_without_holding_individual_checks(
-    result: str, expected: str | None,
+    result: str,
+    expected: str | None,
 ) -> None:
-    state = State("run", "https://github.com/org/repo", HEAD, OTHER, int(Priority.PROMOTION), "dev", "tree", "grader", Flags(), {}, [])
+    state = State(
+        "run",
+        "https://github.com/org/repo",
+        HEAD,
+        OTHER,
+        int(Priority.PROMOTION),
+        "dev",
+        "tree",
+        "grader",
+        Flags(),
+        {},
+        [],
+    )
     state.outputs[github_gate.OUTPUT] = {"install-smoke": result}
     targets = scheduler._checks(state)
     assert targets[scheduler.REQUIRED][1] == expected
