@@ -395,7 +395,8 @@ def test_a_pass_over_fifty_agents_makes_the_requests_of_a_pass_over_two(rig: Cal
         held.crew(count)
         assert len(held.run(NOW + 20 * MINUTE)) == count // 2
         made[count] = held.asks(NOW + 21 * MINUTE)
-    assert made[50][0] == made[2][0] <= MOST_REQUESTS, f"{made[50][0]} requests for fifty agents, for two {made[2]}"
+        assert made[count][1][f"GET {long_wait.hold_expiry.KEY}:long-wait"] == 1
+    assert made[50][0] == made[2][0] <= MOST_REQUESTS + 1, f"{made[50][0]} requests for fifty agents, for two {made[2]}"
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
@@ -405,10 +406,11 @@ def test_a_pass_that_logs_many_long_waits_makes_the_requests_of_one_that_logs_on
         held = rig("observe")
         held.crew(count)
         made[count] = held.asks(NOW + 20 * MINUTE)
+        assert made[count][1][f"GET {long_wait.hold_expiry.KEY}:long-wait"] == 1
         lines = long_wait.quiet.kept_lines(held.store, "sw", long_wait.LOGGED, NOW)
         assert {line["agent"] for line in lines} == {f"engineer@a1b2c3-1{number:03}" for number in range(1, count, 2)}
         assert held.run(NOW + 21 * MINUTE) == []
-    assert made[50][0] == made[2][0] <= MOST_LOGGING, f"{made[50]} for twenty five lines, for one {made[2]}"
+    assert made[50][0] == made[2][0] <= MOST_LOGGING + 1, f"{made[50]} for twenty five lines, for one {made[2]}"
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
@@ -434,11 +436,12 @@ def test_fifty_waits_with_a_decided_verdict_read_no_history(
             name = f"engineer@a1b2c3-1{number:03}"
             idle.declare_wait(held.store.redis, "sw", name, NOW + minutes * MINUTE, "a build", NOW, on)
         made[count] = held.asks(NOW + age * MINUTE)
+        assert made[count][1][f"GET {long_wait.hold_expiry.KEY}:long-wait"] == 1
         histories = {command: calls for command, calls in made[count][1].items() if "wait-history" in command}
         assert not histories, f"unneeded histories: {histories}; requests by kind: {made[count]}"
         lines = long_wait.quiet.kept_lines(held.store, "sw", long_wait.LOGGED, NOW)
         assert len(lines) == (count if long else 0)
-    assert made[50][0] == made[2][0] <= 7, f"requests by kind: {made}"
+    assert made[50][0] == made[2][0] <= 8, f"requests by kind: {made}"
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")

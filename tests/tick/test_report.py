@@ -189,7 +189,9 @@ def test_the_event_steps_run_their_passes_with_the_pass_state(monkeypatch: pytes
     calls: list[tuple[Any, ...]] = []
     box: dict[str, Any] = {"live": {"a", "b"}}
     monkeypatch.setattr(progress, "origin", lambda path: ("origin", path))
-    found = _run("wrapper events", calls, _pass(box, deadline=123.0), monkeypatch)
+    found = _run("wrapper events", calls, _pass(box), monkeypatch)
+    deadline = calls[4][-1]
+    assert isinstance(deadline, Deadline)
     assert found == [f"ran {n}" for n in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 15)]
     assert calls[:5] == [
         ("skip", ledger_events.event_pass, "inbox", STORE, "sw", DOC, "ledger", 7, "view"),
@@ -201,7 +203,7 @@ def test_the_event_steps_run_their_passes_with_the_pass_state(monkeypatch: pytes
             ready.merge_pass,
             ("pass", STORE, "sw", "ledger", "view", REREAD, 7, {"room": ready.Room(2)}),
             "rows",
-            123.0,
+            deadline,
         ),
     ]
     assert calls[7:] == [
