@@ -72,7 +72,7 @@ def test_a_start_and_a_refresh_through_the_connector_are_one_record_each(served:
     fake = served(Fake(every=1))
     fake.says = {"start": [Block(MEMORY), Block(SIGNAL, title="Signals")], "refresh": [Block(SIGNAL)]}
     lifecycle.start("one", "/w")
-    assert lifecycle.tool_call({}, "one") == [("connector", SIGNAL)]
+    assert lifecycle.tool_call({}, "one") == [("connector", f"=== CONNECTOR: brain ===\n{SIGNAL}")]
     found = rows()
     assert _outcomes(found) == [("task_transition", "delivered", "delivered"), ("refresh", "delivered", "delivered")]
     assert set(found[0]) == consultation.FIELDS["delivery"] | {"id"}
@@ -167,7 +167,7 @@ def test_a_count_that_fails_costs_neither_the_text_nor_the_hook(
 
     monkeypatch.setattr(consultation, failing, fail)
     served(Fake(every=1, says={"refresh": [Block(MEMORY)]}))
-    assert lifecycle.tool_call({}, "one") == [("connector", MEMORY)]
+    assert lifecycle.tool_call({}, "one") == [("connector", f"=== CONNECTOR: brain ===\n{MEMORY}")]
     assert rows() == []
     assert "consultation metrics unavailable" in caplog.text
     assert "private path" not in caplog.text
