@@ -674,7 +674,7 @@ Runner classes: 53 workflows, 219 jobs, 17 problems
 ```
 
 Take the edit out and put the setting on the jobs of the other workflows that need it, commit and run the check again.
-The check takes under a second. It runs for a push that changes one of these:
+The check took 0.6 seconds on 29 December. It runs for a push that changes one of these:
 
 | File | Why |
 |---|---|

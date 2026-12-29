@@ -29,8 +29,9 @@ def verdict(trigger: str) -> tuple[int, str] | None:
     """The exit code and the lines the push check answers to a push that writes ``trigger`` where the protected executor
     starts its events, or None when it plans no such step. The hold counts as in force."""
     from scripts import ci_prepush, ci_runner_classes
+    from scripts.ci_runner_trust import EXECUTOR_FILE
 
-    executor = ci_prepush.EXECUTOR_SOURCES[0]
+    executor = f".github/workflows/{EXECUTOR_FILE}"
     held = [path for path in (ROOT / executor).parent.iterdir() if path.is_file()]
     held += [ROOT / ci_runner_classes.TABLE, ROOT / ci_runner_classes.REASONS]
     files = {path.relative_to(ROOT).as_posix(): path.read_text() for path in held}
