@@ -1,5 +1,6 @@
 import hashlib
 import json
+import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -1297,3 +1298,171 @@ def test_the_sync_command_refuses_a_reading_without_a_sync_a_sync_without_master
     except SystemExit as stopped:
         found = stopped.code
     assert found == code
+
+
+KEYLESS: dict[str, object] = {key: value for key, value in RENEWED.items() if key != "refreshToken"}
+STRAY: dict[str, object] = {"accessToken": "stray-access", "expiresAt": 9_000_000_000_000}
+
+
+def _keeper(
+    monkeypatch: pytest.MonkeyPatch, renewed: dict[str, object] | None
+) -> list[tuple[str, str, dict[str, object]]]:
+    """Claude Code as the keeper starts it: it finds a login in its login folder and leaves the renewed one there,
+    or, refused, the same login with both keys blank. Returns its config folder, login folder and login of each start."""
+    seen: list[tuple[str, str, dict[str, object]]] = []
+
+    def rejected(environ: Mapping[str, str], account: str) -> bool:
+        folder = Path(environ[login.SELECTORS[1]])
+        found = _held(folder)
+        seen.append((environ[login.SELECTORS[0]], str(folder), found))
+        left = renewed or {**found, "accessToken": "", "refreshToken": "", "expiresAt": 0}
+        (folder / login.CREDENTIALS).write_text(json.dumps({login.GRANT: left}))
+        return renewed is None
+
+    monkeypatch.setattr(native_login, "rejected", rejected)
+    return seen
+
+
+def _own(number: int = 1) -> Path:
+    return login.root(number) / login.RENEWING
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_a_slot_folder_never_holds_the_renewal_key_on_the_renewer_or_under_a_record_that_names_none() -> None:
+    target = _slot(None)
+    assert login.restore(_record(NEW, renewer="workstation"), target) is True
+    assert _held(target) == SHORT
+    assert login.restore(_record({**NEW, "expiresAt": 3000}), target) is True
+    assert "refreshToken" not in _held(target)
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_the_keeper_renews_the_whole_stored_login_in_a_folder_of_its_own_and_the_slot_never_holds_the_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    target = _slot(SHORT)
+    seen = _keeper(monkeypatch, RENEWED)
+    assert login.tend({}, 1, now=DUE) == "take"
+    assert seen == [(str(_own()), str(_own()), NEW)]
+    assert store.grant() == RENEWED
+    assert _held(target) == KEYLESS
+    assert not (_own() / login.CREDENTIALS).exists()
+    assert login.tend({}, 1, now=DUE) == "current"
+    assert len(seen) == 1
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_the_keeper_renews_though_the_login_file_of_the_slot_holds_something_else(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    _slot(STRAY)
+    seen = _keeper(monkeypatch, RENEWED)
+    login.tend({}, 1, now=DUE)
+    assert [found for _, _, found in seen] == [NEW]
+    assert store.grant() == RENEWED
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_a_renewal_the_record_did_not_take_is_published_by_the_next_pass_before_anything_is_sent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    target = _slot(SHORT)
+    _own().mkdir(parents=True)
+    (_own() / login.CONFIG).write_text(json.dumps({login.ACCOUNT: ACCOUNT}))
+    (_own() / login.CREDENTIALS).write_text(json.dumps({login.GRANT: RENEWED}))
+    seen = _keeper(monkeypatch, None)
+    assert login.tend({}, 1, now=DUE) == "take"
+    assert store.grant() == RENEWED
+    assert _held(target) == KEYLESS
+    assert seen == []
+    assert not (_own() / login.CREDENTIALS).exists()
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_a_renewed_login_stays_in_the_keepers_folder_and_no_key_is_sent_until_the_record_holds_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    _slot(SHORT)
+    seen = _keeper(monkeypatch, RENEWED)
+
+    def down(bao: object, path: str, change: Callable[[dict[str, str]], Mapping[str, str]]) -> int:
+        if "grant" in change(dict(store.record)):
+            raise openbao_kv.OpenBaoError(0, "down")
+        return store.update(bao, path, change)
+
+    monkeypatch.setattr(openbao_kv, "update", down)
+    login.tend({}, 1, now=DUE)
+    assert _held(_own()) == RENEWED
+    assert store.grant() == NEW
+    assert login.tend({}, 1, now=ENDED) == "not published"
+    assert len(seen) == 1
+    monkeypatch.setattr(openbao_kv, "update", store.update)
+    assert login.tend({}, 1, now=ENDED) == "take"
+    assert store.grant() == RENEWED
+    assert len(seen) == 1
+    assert not (_own() / login.CREDENTIALS).exists()
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_a_key_refused_in_the_keepers_folder_is_marked_in_the_record_and_never_sent_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    target = _slot(SHORT)
+    seen = _keeper(monkeypatch, None)
+    assert login.tend({}, 1, now=ENDED) == "current"
+    assert login.marked(store.record)
+    assert store.grant() == NEW
+    assert _held(target) == SHORT
+    assert not (_own() / login.CREDENTIALS).exists()
+    assert login.tend({}, 1, now=ENDED) == "current"
+    assert len(seen) == 1
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_a_recovery_takes_the_stored_login_without_its_key_and_no_renewal(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="other-machine"))
+    target = _slot(EMPTIED)
+    assert login.recover(target, {}) is True
+    assert _held(target) == SHORT
+    assert (store.claims, store.leases) == (0, 0)
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_the_wait_for_a_running_renewal_sees_one_in_the_keepers_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    _slot(SHORT)
+    lock = _own() / login.REFRESH_LOCK
+    lock.mkdir(parents=True)
+    monkeypatch.setattr(login, "RENEWAL_WAIT_S", 0.3)
+    started = time.monotonic()
+    login.await_renewal()
+    assert time.monotonic() - started >= 0.3
+    lock.rmdir()
+    started = time.monotonic()
+    login.await_renewal()
+    assert time.monotonic() - started < 0.2
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_a_slot_that_still_holds_a_key_publishes_its_newer_login_and_loses_the_key_at_the_next_sync(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = Store(monkeypatch, _record(OLD, renewer="workstation"))
+    target = _slot(NEW)
+    assert login.sync({}, 1) == "publish"
+    assert store.grant() == NEW
+    assert login.sync({}, 1) == "take"
+    assert _held(target) == SHORT
+    assert login.sync({}, 1) == "current"
+    assert store.grant() == NEW
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_the_live_check_fails_a_slot_that_holds_the_renewal_key_of_a_stored_login() -> None:
+    assert one_store.fault(_record(NEW, renewer="workstation"), NEW, 0.0) == one_store.KEY_HELD
+    assert one_store.fault(_record(NEW, renewer="workstation"), SHORT, 0.0) == ""
+    assert one_store.fault({}, NEW, 0.0) == ""
