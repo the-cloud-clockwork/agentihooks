@@ -50,7 +50,8 @@ class Output(io.StringIO):
         return super().write(text)
 
 
-def probe() -> bool:
+def probe(claim: bool = False) -> bool:
+    from scripts.swarm import naming
     from scripts.swarm_ledger import lock_timing, storage
     from scripts.swarm_ledger.repository import postgres
 
@@ -70,25 +71,43 @@ def probe() -> bool:
         lock_timing.Stamp(0, 0, 0, "2000-01-01T00:00:00+00:00"),
         lock_timing.Stamp(2, 0.5, 0.2, "2000-01-01T00:00:02+00:00"),
     ]
+    claimant = naming.build("engineer", "000000", 1)
     token = lock_timing.CURRENT.set(None)
     try:
         with TemporaryDirectory() as folder:
             path = Path(folder) / "ledger.sqlite3"
             writer = cast(Any, storage.build(path))
-            writer.create(
-                SLUG,
-                {"title": "Proof", "phases": [{"id": "p1", "title": "Proof", "tasks": []}], "chat": []},
-                size="swarm",
-            )
+            content: dict[str, Any] = {
+                "title": "Proof",
+                "phases": [{"id": "p1", "title": "Proof", "tasks": []}],
+                "chat": [],
+            }
+            if claim:
+                content["tasks"] = [{"id": "t1", "title": "Proof", "phase": "p1", "lane": "eng"}]
+            writer.create(SLUG, content, size="swarm")
             logger.addHandler(handler)
             with (
                 patch.object(lock_timing, "sample", side_effect=stamps),
                 patch.multiple(logger, disabled=False, level=logging.WARNING, propagate=False),
             ):
                 connection.lock_ledger(SLUG)
-                _, rejected = writer.apply_ops(
-                    SLUG, ops=[{"op": "add", "id": "proof", "thread": "chat", "text": "Proof"}]
-                )
+                if claim:
+                    written = writer.apply_task_update(
+                        SLUG,
+                        {
+                            "op": "task_update",
+                            "id": "proof",
+                            "by": "swarm",
+                            "item": "tasks/t1",
+                            "fields": {"state": "claimed", "claimed_by": claimant, "workspace": folder},
+                            "if_state": ["open"],
+                        },
+                    )
+                    rejected = written is None or bool(written.rejected)
+                else:
+                    _, rejected = writer.apply_ops(
+                        SLUG, ops=[{"op": "add", "id": "proof", "thread": "chat", "text": "Proof"}]
+                    )
                 connection.commit()
             stored = cast(Any, storage.build(path)).get_document(SLUG)
     finally:
@@ -96,16 +115,35 @@ def probe() -> bool:
         handler.close()
         lock_timing.CURRENT.reset(token)
     lines = output.getvalue().splitlines()
-    if len(lines) != 1 or output.early or rejected or not stored["chat"]:
+    if len(lines) != 1 or output.early or rejected:
         return False
     record = json.loads(lines[0].removeprefix("ledger-lock "))
+    if claim:
+        phases = record.get("phases", {})
+        if not (
+            stored["tasks"][0].get("claimed_by") == claimant
+            and record.get("caller") == f"{__name__}.probe"
+            and record.get("operations") == {"task_update": 1}
+            and record.get("backend_pid") == raw.get_backend_pid()
+            and all(
+                name in phases and {"wall_ms", "cpu_ms"} <= phases[name].keys()
+                for name in ("row_reads", "event_load", "mutation_apply", "commit")
+            )
+        ):
+            return False
+    elif not stored["chat"]:
+        return False
     return (
         raw.released
-        and record.get("operation") == "apply_ops"
+        and record.get("operation") == ("apply_task_update" if claim else "apply_ops")
         and record.get("wall_ms") == 2000
         and record.get("ledger") == SLUG
         and record.get("outcome") == "commit"
     )
+
+
+def claim_probe() -> bool:
+    return probe(claim=True)
 
 
 def holds() -> bool:
@@ -134,4 +172,4 @@ def holds() -> bool:
 
 
 if __name__ == "__main__":
-    sys.exit(0 if probe() else 1)
+    sys.exit(0 if probe() and claim_probe() else 1)

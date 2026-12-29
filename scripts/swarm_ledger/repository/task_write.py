@@ -193,28 +193,31 @@ def claim_context(connection: Any, slug: str, rows: Rows, task: Doc) -> Parts:
 
 
 def update(repository: Any, connection: Any, slug: str, op: Doc, gate: Any) -> Written | None:
-    task_id: str = op["item"].split("/")[1]
-    parts = own = keys(task_id, op["fields"])
-    rows = read(connection, slug, parts)
-    if ROOT not in rows:
-        raise Missing(slug)
-    state: Doc = assemble(rows)  # pyright: ignore[reportAssignmentType]
-    task = row_of(state, task_id)
-    if task is None or not admitted(connection, slug, state, task, op):
-        return None
-    response_keys = tuple(state)
-    if op["fields"].get("claimed_by") or op["fields"].get("state") == "claimed" != task.get("state"):
-        parts = (*parts, *claim_context(connection, slug, rows, task))
-    dependencies: list[str] = [*(task.get("depends_on") or []), *(task.get("parked_on") or [])]
-    named = tuple(task_parts(name) for name in dependencies)
-    if named:
-        parts = (*parts, *named)
-        rows.update(read(connection, slug, named, UNTHREADED))
-    if parts is not own:
-        state = assemble(rows)  # pyright: ignore[reportAssignmentType]
-    before: Doc = thawed(state)  # pyright: ignore[reportAssignmentType]
-    state["_meta"]["events"] = repository.event_log(connection, slug)
-    rejected, ctx = mutation.narrow(slug, state, repository.domain, op, gate)
+    with request_metrics.step("row_reads"):
+        task_id: str = op["item"].split("/")[1]
+        parts = own = keys(task_id, op["fields"])
+        rows = read(connection, slug, parts)
+        if ROOT not in rows:
+            raise Missing(slug)
+        state: Doc = assemble(rows)  # pyright: ignore[reportAssignmentType]
+        task = row_of(state, task_id)
+        if task is None or not admitted(connection, slug, state, task, op):
+            return None
+        response_keys = tuple(state)
+        if op["fields"].get("claimed_by") or op["fields"].get("state") == "claimed" != task.get("state"):
+            parts = (*parts, *claim_context(connection, slug, rows, task))
+        dependencies: list[str] = [*(task.get("depends_on") or []), *(task.get("parked_on") or [])]
+        named = tuple(task_parts(name) for name in dependencies)
+        if named:
+            parts = (*parts, *named)
+            rows.update(read(connection, slug, named, UNTHREADED))
+        if parts is not own:
+            state = assemble(rows)  # pyright: ignore[reportAssignmentType]
+        before: Doc = thawed(state)  # pyright: ignore[reportAssignmentType]
+    with request_metrics.step("event_load"):
+        state["_meta"]["events"] = repository.event_log(connection, slug)
+    with request_metrics.step("mutation_apply"):
+        rejected, ctx = mutation.narrow(slug, state, repository.domain, op, gate)
     persist(repository, connection, slug, (rows, partial_containers(parts)), (before, state), ctx)
     written = row_of(state, task_id)
     response = {key: state[key] for key in response_keys}

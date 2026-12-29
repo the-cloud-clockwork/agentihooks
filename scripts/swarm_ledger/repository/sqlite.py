@@ -979,6 +979,7 @@ class SQLiteLedgerRepository:
             held: Any = connection
             with held:
                 request_metrics.begin_ledger(held, slug, BEGIN_IMMEDIATE)
+                lock_timing.operation("apply_task_update", (op.get("op"),))
                 with request_metrics.step("apply_locked"):
                     return task_write.update(self, held, slug, op, gate)
 
