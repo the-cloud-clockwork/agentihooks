@@ -705,6 +705,20 @@ def two_pods(tmp_path: Path, beat: int) -> tuple[Service, Client, RedisStore]:
     return service, client, store
 
 
+@pytest.mark.feature("herdr-hive-lifecycle")
+def test_a_renamed_hives_old_label_stays_unrestored_once_its_code_name_has_pods(tmp_path: Path) -> None:
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, 1 if argv[-1] == TARGET else 0, "", "refused")
+
+    record = {"id": "hive-three", "name": LABEL, "made_as": "swarm-hive-003"}
+    hives = {"swarm-hive-003": record, **{label: record for label in PODS}}
+    saved = {"swarm-hive-003": hive_lifecycle.SavedMachine(TARGET, (), None)}
+
+    lines = hive_lifecycle.restore(hives, PODS, {}, saved, tmp_path / "known_hosts", run, NOW, hives)
+
+    assert lines == []
+
+
 def labels(client: Client) -> list[str]:
     return sorted(entry["label"] for entry in client.machines)
 
