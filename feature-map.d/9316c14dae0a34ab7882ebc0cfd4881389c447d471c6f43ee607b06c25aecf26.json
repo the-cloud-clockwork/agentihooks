@@ -16,7 +16,6 @@
     "tests/test_doctrine_reload.py::test_clear_takes_the_pending_marker_back",
     "tests/test_doctrine_reload.py::test_refresh_rules_names_the_new_command_and_does_its_work",
     "tests/test_doctrine_reload.py::test_whole_rules_go_only_to_a_home_with_the_switch_off",
-    "tests/test_doctrine_reload.py::test_a_home_whose_index_cannot_be_read_gets_the_notice_without_ids",
-    "tests/test_cli_doctrine.py::test_canary_forwards_its_options_and_exit_code"
+    "tests/test_doctrine_reload.py::test_a_home_whose_index_cannot_be_read_gets_the_notice_without_ids"
   ]
 }
