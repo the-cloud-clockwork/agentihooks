@@ -8,6 +8,7 @@ import pytest
 from scripts.swarm import fresh_proof
 from scripts.swarm_ledger import ledger
 
+
 @pytest.mark.feature("service-pod-served-checks-read")
 def test_the_served_option_reads_the_configured_service_instead_of_local_names(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
