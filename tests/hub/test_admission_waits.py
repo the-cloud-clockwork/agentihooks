@@ -1,8 +1,10 @@
 import json
+import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from pathlib import Path
-from threading import Event, Thread
+from threading import Event, Thread, get_native_id
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -19,7 +21,7 @@ from scripts.swarm.store import AgentRecord
 from scripts.swarm_ledger import ledger_workspace
 from scripts.swarm_ledger.ledger_workspace import WORK_FOLDER
 from scripts.swarm_v2 import masters
-from tests.hub.test_admission import SLUG, ask, task_copy, timed_lines
+from tests.hub.test_admission import SLUG, ask, late_clock, task_copy, timed_lines
 from tests.hub.test_admission import rig as rig
 
 THREAD_NS = admission._thread_ns  # pyright: ignore[reportPrivateUsage]
@@ -205,6 +207,39 @@ def test_a_claim_granted_in_time_prints_one_line_with_its_milliseconds_and_steps
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a in time: finished after 0 ms release=0 held=0 "
     )
     assert line.endswith(" primed=0 transfer=0 cpu=0 runqueue=0")
+
+
+@pytest.mark.feature("hub-admission-serving-identity")
+@pytest.mark.parametrize("late", [False, True])
+def test_a_completed_claim_names_the_process_and_native_thread_of_its_local_writer(
+    rig: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    late: bool,
+) -> None:
+    identities: list[tuple[int, int]] = []
+    update = rig.ledger.update_task
+
+    def write_task(*args: Any, **fields: Any) -> dict[str, Any]:
+        identities.append((os.getpid(), get_native_id()))
+        return update(*args, **fields)
+
+    monkeypatch.setattr(rig.ledger, "update_task", write_task)
+    if late:
+        rig.admitter.clock = late_clock(1)
+
+    with ThreadPoolExecutor(max_workers=1) as serving:
+        admitted = serving.submit(copy_context().run, rig.admitter.admit, SLUG, ask()).result()
+
+    assert admitted is not None
+    assert rig.store.claimant(SLUG, "t1") == admitted["name"]
+    printed = capsys.readouterr()
+    [line] = timed_lines(printed.err if late else printed.out)
+    assert timed_lines(printed.out if late else printed.err) == []
+    identity = re.search(r"\bprocess_id=(\d+) native_thread_id=(\d+)\b", line)
+    assert identity is not None
+    assert [tuple(map(int, identity.groups()))] == identities
+    assert identities[0][1] != get_native_id()
 
 
 @pytest.mark.feature("hub-admission-step-timing")
