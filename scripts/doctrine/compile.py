@@ -143,7 +143,11 @@ def compile(
     return Compiled(
         _check("kernel", "\n\n".join(kernel)),
         _check("role", "\n\n".join(role), role_sources),
-        {section.id: _path_rule(section) for section in sections if isinstance(section, RuleEntry) and section.paths},
+        {
+            section.id: _path_rule(section)
+            for section in sections
+            if section.paths and (isinstance(section, RuleEntry) or section.level != "trigger")
+        },
         instructions,
         triggers,
         discovery,
