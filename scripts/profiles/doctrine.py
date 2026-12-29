@@ -16,7 +16,7 @@ from hooks import config
 from hooks.context import profile_chain
 from hooks.doctrine import schema as doctrine_schema
 from hooks.doctrine import slicer
-from scripts.profiles import sidecar
+from scripts.profiles import sidecar, sources
 from scripts.profiles.sidecar import DoctrineError
 
 KEY = "disclosure"
@@ -314,8 +314,9 @@ def _same_number(wanted: str, ids: Collection[str]) -> list[str]:
 
 
 def resolve(doc_id: str, ids: Collection[str], aliases: Mapping[str, Sequence[str]]) -> str:
-    """The doc or group id a reference names: an id, ``<alias>#<n>`` or a citation such as ``CI Manifesto §2.1``."""
-    wanted = doc_id.strip()
+    """The doc or group id a reference names: an id, its ``doctrine://`` address, ``<alias>#<n>`` or a citation such as
+    ``CI Manifesto §2.1``."""
+    wanted = doc_id.strip().removeprefix(sources.DOCTRINE_URI)
     if re.fullmatch(r"§\s*\d+(?:\.\d+)*", wanted):
         raise AmbiguousCitation(f"ambiguous citation {doc_id}; name the document")
     if wanted in ids:

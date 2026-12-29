@@ -10,13 +10,14 @@ from pathlib import Path
 from hooks.context import profile_chain, quarantine
 from hooks.doctrine import loader
 from hooks.doctrine.layers import Layer
-from hooks.doctrine.schema import Doctrine, RuleEntry
+from hooks.doctrine.schema import Doctrine, RuleEntry, Section
 from scripts.doctrine.compile import Compiled, compile
 from scripts.profiles import doctrine, sidecar, sources
 from scripts.targets._common import linked_profile_names
 
 KEY = "compiled"
 RULES = "rules"
+PREFIX = "rule/"
 TRIGGERS = ".agentihooks-triggers.json"
 JOINER = "\n\n---\n\n"
 
@@ -31,23 +32,40 @@ class Origin:
     doctrine: Doctrine
 
 
-def _path_rule(name: str, path: Path) -> RuleEntry:
+def _path_rule(path: Path, known: Mapping[str, Section]) -> RuleEntry:
+    """A rule file that names paths, with the digest, tools and roles its doctrine entry gives it."""
     text = path.read_text()
     body = quarantine.annotate(doctrine.front(text)[1], sources.source(path))
-    globs = tuple(doctrine.rule_paths(text))
-    return RuleEntry(doctrine.describe(text), (), (), {}, name, "trigger", text=body, path=path, paths=globs)
+    name = next((name for name in (f"{PREFIX}{path.stem}", path.stem) if name in known), f"{PREFIX}{path.stem}")
+    entry = known.get(name) or Section(doctrine.describe(text), (), (), {})
+    globs = entry.paths or tuple(doctrine.rule_paths(text))
+    return RuleEntry(
+        entry.digest or doctrine.describe(text),
+        entry.triggers,
+        entry.enforcements,
+        {},
+        name,
+        "trigger",
+        entry.roles,
+        title=entry.title,
+        text=body,
+        path=path,
+        paths=globs,
+        content=entry.content,
+    )
 
 
 def origins(layers: Sequence[Layer], rules: Mapping[str, Path]) -> list[Origin]:
-    """Each layer's doctrine with the roles its sections inherit across layers, after the rule files that name paths."""
-    files = {path.stem: path for path in rules.values() if doctrine.path_rule(path.read_text())}
-    found = [Origin(Path(), Doctrine(rules={name: _path_rule(name, path) for name, path in files.items()}))]
+    """Each layer's doctrine with the roles its sections inherit across layers, then the rule files that name paths."""
     whole = loader.load(layers)
+    found: list[Origin] = []
     for layer in layers:
         own = loader.load([layer])
         merged = replace(own, sections={key: whole.sections[key] for key in own.sections})
         found.append(Origin(layer.root / sidecar.NAME, merged))
-    return found
+    known = {**whole.sections, **whole.rules}
+    files = [_path_rule(path, known) for path in rules.values() if doctrine.path_rule(path.read_text())]
+    return [*found, Origin(Path(), Doctrine(rules={rule.id: rule for rule in files}))]
 
 
 def rows(found: Sequence[Origin]) -> list[sources.Named]:
@@ -88,7 +106,7 @@ def start_text(compiled: Compiled, markers: tuple[str, str]) -> str:
 
 
 def _place(doc: doctrine.Doc, place: str, rules: Mapping[str, str]) -> str:
-    if doc.id.partition("/")[2] in rules and doc.id.startswith("rule/"):
+    if doc.id.startswith(PREFIX) and (doc.id in rules or doc.id.removeprefix(PREFIX) in rules):
         return "path"
     if place == "front":
         return place
@@ -108,6 +126,6 @@ def write(home: Path, compiled: Compiled, live: Callable[[str], str]) -> None:
     folder = home / RULES
     folder.mkdir()
     for name, text in compiled.path_rules.items():
-        (folder / f"{name.replace('/', '-')}.md").write_text(live(text))
+        (folder / f"{name.removeprefix(PREFIX).replace('/', '-')}.md").write_text(live(text))
     table = {name: asdict(row) for name, row in compiled.triggers.items()}
     (home / TRIGGERS).write_text(json.dumps(table, indent=1, ensure_ascii=False) + "\n")
