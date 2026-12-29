@@ -290,9 +290,7 @@ def test_a_long_unterminated_filename_is_checked_within_five_seconds(text: str) 
 
 @pytest.mark.feature("docs-name-existing-modules")
 def test_every_contributor_page_keeps_the_same_discovered_names() -> None:
-    old_files = re.compile(
-        r"(?<![\w./~<>{}$*+-])(?:\.\.?/)*((?:\.?[\w-][\w.+-]*/)*[\w-][\w.+-]*\.py)(?![\w/*+-])"
-    )
+    old_files = re.compile(r"(?<![\w./~<>{}$*+-])(?:\.\.?/)*((?:\.?[\w-][\w.+-]*/)*[\w-][\w.+-]*\.py)(?![\w/*+-])")
     tree = module_groups.checkout(ROOT)
     empty = module_groups.Tree(frozenset(), lambda _: "")
     for path in sorted(tree.paths):
