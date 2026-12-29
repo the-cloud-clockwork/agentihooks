@@ -1,0 +1,12 @@
+{
+  "id": "seat-reservation-release",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-priority-in-code",
+  "behaviour": "A local launch retry credits its own pending claim under the same atomic cap check and refuses another agent at the cap. Finished and ended records release local occupancy even while their process remains visible and free an expert lineage for one successor before the reap.",
+  "seam": "scripts.swarm.local_slots.claim and occupancy; scripts.swarm.expert_seat.run",
+  "tests": [
+    "tests/hive/test_local_slots.py::test_retrying_its_own_pending_local_claim_keeps_the_last_slot_and_refuses_another_agent",
+    "tests/hive/test_local_slots.py::test_a_terminal_record_releases_its_local_place_while_its_process_is_still_scanned",
+    "tests/swarm/test_expert_seat.py::test_a_terminal_record_frees_its_expert_seat_before_the_next_reap"
+  ]
+}
