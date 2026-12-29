@@ -20,7 +20,7 @@ from typing import Any, cast
 
 from packaging.version import InvalidVersion, Version
 
-from scripts import session_bands, updater
+from scripts import seat_priority, session_bands, updater
 from scripts.events.bus import SERVE_WAITED_MS
 from scripts.handoff import envelope, transfers
 from scripts.hive import account_slots, agent_hives, pod_identity, pod_owner
@@ -37,7 +37,7 @@ from scripts.swarm.capacity import Account
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
 from scripts.swarm.master_start import DEADLINE_MS
-from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmError, connect
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
 from scripts.swarm_ledger.ledger_workspace import WORK_FOLDER
 
 ADMITTED = "spoke-admission"
@@ -375,6 +375,14 @@ class Admission:
                 selected.setdefault(chosen["id"], []).append((slug, lineage.id))
         return selected
 
+    def _priority_waits(self, hive: str) -> tuple[seat_priority.Wait, ...]:
+        return tuple(
+            seat_priority.Wait(
+                seat_priority.Request(f"{slug}/{lineage}", "expert", hive=hive), self.clock(), "expert awaiting a place"
+            )
+            for slug, lineage in self._expert_waiting().get(hive, [])
+        )
+
     def _expert_rooms_kept(self) -> dict[str, bool]:
         from scripts.hive import registry
 
@@ -437,7 +445,14 @@ class Admission:
             def refusal() -> tuple[dict[str, Any] | None, str]:
                 if not busy and (kept := self._kept(slug, request, offer)):
                     return kept, ""
-                full = busy or self._full(request["hive"], reserved) or self._account_hold(slug, lane, row, accounts)
+                identity = seat_priority.Request(
+                    f"{slug}/{request['task']}", lane, str((row.get("launch_assignment") or {}).get("profile", ""))
+                )
+                full = (
+                    busy
+                    or self._account_hold(slug, lane, row, accounts)
+                    or self._full(request["hive"], reserved, identity)
+                )
                 return None, full
 
             counted = admission_keys.counted(self.store, found.slugs, request, offer)
@@ -786,38 +801,42 @@ class Admission:
         holder: object = self.store.redis.get(turn_key(hive))  # pyright: ignore[reportUnknownMemberType]
         return str(holder).startswith(f"{offer} ")
 
-    def _full(self, hive: str, reserved: int) -> str:
-        """The hive's live worker executions across every swarm, with the slots it keeps for waiting tasks only it
-        takes, against its registry max agents, then the room it keeps for expert lineages; empty below the cap or
-        when none is set and no room is kept."""
-        from scripts.hive import headroom, placement, registry, reports
-        from scripts.swarm import expert_launch
+    def _full(self, hive: str, reserved: int, request: seat_priority.Request | None = None) -> str:
+        from scripts.hive import headroom, registry, reports
         from scripts.swarm import lease as swarm_lease
 
-        record: Any = registry.show(self.store.redis, hive) or {}  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType, reportUnknownArgumentType]
+        request = request or seat_priority.Request("hub", "eng")
+        record: Any = registry.show(self.store.redis, hive) or {}
         cap = record.get("max_agents")
-        slugs = cast(list[str], self.store.slugs())  # pragma: no mutate
+        slugs = cast(list[str], self.store.slugs())
         hosts = {hive, ""} if hive == readiness.ROOT else {hive}
-        experts = bool(record) and placement.hosts(expert_launch.LANE, record)
-        if cap is None and not experts:
-            return ""
         listed = agent_lists.everywhere(slugs, self.store.execution_registry.agents)
         live = agent_lists.unlisted(cast(Any, self.store).redis, hive, listed, cap or 0)
-        for agents in listed.rows.values():
-            live += sum(
-                1
-                for agent in agents
-                if agent.hive in hosts and agent.lane not in (MASTER, SLAVE) and agent.state not in TERMINAL_STATES
-            )
+        live += sum(
+            1
+            for agents in listed.rows.values()
+            for agent in agents
+            if agent.hive in hosts and agent.state not in TERMINAL_STATES
+        )
         if hive == readiness.ROOT:
             reading = headroom.read(self.store.redis, hive, swarm_lease.now_ms(self.store))
             live = max(live, reports.sessions_on(self.store, hive, reading))
+        waits = self._priority_waits(hive)
+        result = seat_priority.check(
+            self.store.redis,
+            request,
+            seat_priority.Room(f"hive:{hive}", cap if cap is not None else 2**63 - 1, live + reserved, waits=waits),
+        )
+        if result.allowed:
+            return ""
         kept = f" with {reserved} kept for tasks only the root hive takes" if reserved else ""
+        capped = f"{live} of {cap} agents on the hive{kept}"
         if cap is not None and live + reserved >= cap:
-            return f"{live} of {cap} agents on the hive{kept}"
-        free = None if cap is None else cap - live - reserved
-        waiting = self._expert_waiting().get(hive, []) if experts else []
-        return self._expert_hold(hive, waiting, free, f"{live} of {cap} agents on the hive{kept}")
+            return capped
+        if waits and request.rank > 1 and "waiting expert" in result.reason:
+            waiting = [(wait.request.member.split("/", 1)[0], wait.request.member.split("/", 1)[1]) for wait in waits]
+            return self._expert_hold(hive, waiting, None if cap is None else cap - live - reserved, capped)
+        return result.reason
 
     def _expert_hold(self, hive: str, waiting: list[tuple[str, str]], free: int | None, capped: str) -> str:
         """Keep worker admission behind waiting experts until they sit or their lineages end."""

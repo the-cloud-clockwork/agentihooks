@@ -40,6 +40,9 @@ def _taken(**listed: list[str]) -> str:
     herdr._quota_accounts = [Account("claude", "account", "room", 0, 80, 80, 2)]
     store = Mock()
     store.redis.get.return_value = None
+    store.redis.hgetall.return_value = {}
+    store.slugs.return_value = []
+    store.agents.return_value = []
     launcher: Any = launch.HiveLaunch(store, SWARM, Mock(), herdr)
     request = SpawnRequest(
         SwarmConfig(SWARM, SWARM, 1, 1), "master", "master@probe-0001", {"id": "master", "seat": "master@probe"}
