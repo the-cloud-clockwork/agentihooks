@@ -94,9 +94,7 @@ def test_global_install_uses_the_compiler_switch(
 
     monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", environment_on)
     bundle = doctrine_world["bundle"]
-    (bundle / "doctrine.yaml").write_text(
-        "version: 1\nkernel:\n  install-floor: {text: COMPILER KERNEL MARKER}\n"
-    )
+    (bundle / "doctrine.yaml").write_text("version: 1\nkernel:\n  install-floor: {text: COMPILER KERNEL MARKER}\n")
     manifest = doctrine_world["profiles"] / "engineer" / "profile.yml"
     if profile_value == "mapping":
         manifest.write_text(manifest.read_text() + "disclosure: {start: [shared/security]}\n")
