@@ -63,10 +63,11 @@ def test_swarm_done_on_a_reopened_task_refuses_until_its_new_pull_request_merges
     seat_agent(store, ledger, "sw", "t1")
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@a1b2c3-0001")
     capsys.readouterr()
-    assert run("sw", "done") == 1
-    assert run("sw", "done", "--pr", OLD) == 1
-    assert run("sw", "done", "--pr", NEW) == 1
-    assert refusal_lines(capsys.readouterr().err).splitlines() == [
+    answers = []
+    for flags in ((), ("--pr", OLD), ("--pr", NEW)):
+        assert run("sw", "done", *flags) == 1
+        answers.append(refusal_lines(capsys.readouterr().err).rstrip("\n"))
+    assert answers == [
         "swarm: a code task is done only with its merged pull request or its commit on dev: give --pr <url>, or "
         "--commit <GitHub commit link> for a direct landing",
         f"swarm: pull request {OLD} belongs to this task before it reopened; give the new pull request with --pr <url>",
