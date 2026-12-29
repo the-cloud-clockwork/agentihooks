@@ -365,7 +365,8 @@ def _resolve_disclosure(dirs: Sequence[tuple[str, Path]] = ()) -> bool:
         value = cast("dict[str, object]", metadata)[doctrine.KEY]
         found = doctrine.switch(value)
         if found is None and not isinstance(value, dict):
-            raise DoctrineError(f"profile {name}: disclosure must be on or off")
+            fields = ", ".join(doctrine.FIELDS)
+            raise DoctrineError(f"profile {name}: {doctrine.KEY} must be a mapping of {fields}, or on or off")
         enabled = enabled if found is None else found
     return enabled
 
