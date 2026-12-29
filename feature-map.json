@@ -13943,6 +13943,27 @@
       ]
     },
     {
+      "id": "quick-api-handover",
+      "origin": "regression",
+      "ledger_item": "https://github.com/the-cloud-clockwork/agentihooks/issues/17735",
+      "behaviour": "A Claude agent started with authentication api gets the ANTHROPIC endpoint, credential, custom headers and model names its caller runs on through a private file its launcher removes before the harness starts. A pane with its own endpoint and credential keeps them, a failed launch leaves no file, every other mode gets nothing, and status names the way back of an api seat that is down.",
+      "seam": "scripts.api_handover, called by scripts.init_agent._write_launcher and main, and scripts.quick.recovery.api_start",
+      "tests": [
+        "tests/quick/test_api_handover.py::test_a_seat_in_mode_api_gets_the_values_its_caller_runs_on_and_they_stand_nowhere_else",
+        "tests/quick/test_api_handover.py::test_the_shell_left_in_the_pane_holds_none_of_the_handed_values",
+        "tests/quick/test_api_handover.py::test_a_pane_that_has_its_own_endpoint_and_token_keeps_both",
+        "tests/quick/test_api_handover.py::test_a_pane_with_half_a_set_never_mixes_it_with_the_callers",
+        "tests/quick/test_api_handover.py::test_a_pane_with_its_own_key_keeps_it_when_the_caller_runs_on_a_plain_key",
+        "tests/quick/test_api_handover.py::test_an_env_file_of_the_operator_does_not_replace_the_callers_endpoint",
+        "tests/quick/test_api_handover.py::test_a_launch_that_fails_or_times_out_leaves_no_file",
+        "tests/quick/test_api_handover.py::test_a_dry_run_writes_no_values",
+        "tests/quick/test_api_handover.py::test_every_other_mode_gets_nothing",
+        "tests/quick/test_api_handover.py::test_a_codex_agent_and_a_caller_without_an_endpoint_get_nothing",
+        "tests/quick/test_api_handover.py::test_status_names_the_masters_pane_for_an_api_seat_that_is_down",
+        "tests/quick/test_api_handover.py::test_the_notices_of_a_failed_start_send_only_an_api_seat_to_the_masters_pane"
+      ]
+    },
+    {
       "id": "quick-launcher-survival",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-quick-master-relaunch",
@@ -13966,7 +13987,8 @@
       "seam": "scripts.herdr_gc.clean_run_dir",
       "tests": [
         "tests/test_herdr_gc.py::test_old_launchers_with_live_started_pids_survive_cleanup",
-        "tests/test_herdr_gc.py::test_an_out_of_range_started_pid_uses_the_age_rule"
+        "tests/test_herdr_gc.py::test_an_out_of_range_started_pid_uses_the_age_rule",
+        "tests/test_herdr_gc.py::test_values_a_killed_launch_left_behind_are_swept"
       ]
     },
     {

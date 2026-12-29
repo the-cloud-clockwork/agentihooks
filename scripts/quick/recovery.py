@@ -28,9 +28,14 @@ REASONS = {
 NOTICE = """
 agentihooks quick: {seat} did not start again: {reason}
 It is tried again by itself for about 15 minutes after the first failure, then once an hour.
-To start it at once, run this here or in any other shell:
+To start it at once, run this {where}:
   {restart}
 """
+ANY_SHELL = "here or in any other shell"
+API_START = (
+    "the retry round holds no API endpoint or token of its own and starts this seat only when the pane's shell has "
+    "them; otherwise run this in the master's pane: {restart}"
+)
 RETURN = """The last session of this seat is {session}. To return to it instead, run:
   {resume}
 and have it run this first, or it ends again at its next stop:
@@ -61,6 +66,17 @@ def _relaunch(folder: Path, seat: str, option: str) -> str:
 def restart(folder: Path, seat: registry.Seat) -> str:
     """The command that starts the seat's successor from any shell."""
     return _relaunch(folder, seat.seat, "--force")
+
+
+def _where(seat: registry.Seat) -> str:
+    return "in the master's pane, which holds the API endpoint and token" if seat.auth == "api" else ANY_SHELL
+
+
+def api_start(folder: Path, seat: registry.Seat) -> str:
+    """How an api seat that is down comes back; empty for any other seat."""
+    if seat.auth != "api" or seat.state == registry.READY:
+        return ""
+    return API_START.format(restart=restart(folder, seat))
 
 
 def resume(seat: registry.Seat) -> str:
@@ -101,7 +117,7 @@ def reason(found: Member, outcome: str, base: Mapping[str, str], bare: Callable[
 
 def notice(folder: Path, seat: registry.Seat, reason: str) -> str:
     """What the seat's pane says after a failed start: the reason, the way back and the seat's last session."""
-    text = NOTICE.format(seat=seat.seat, reason=reason, restart=restart(folder, seat))
+    text = NOTICE.format(seat=seat.seat, reason=reason, where=_where(seat), restart=restart(folder, seat))
     if not seat.session_id:
         return text
     adopt = _relaunch(folder, seat.seat, "--adopt")
@@ -110,7 +126,7 @@ def notice(folder: Path, seat: registry.Seat, reason: str) -> str:
 
 STOPPED = """
 agentihooks quick: {seat} failed to start the same way twice in a row and is not tried again by itself: {reason}
-To start it, fix that and run this here or in any other shell:
+To start it, fix that and run this {where}:
   {restart}
 """
 
@@ -118,7 +134,7 @@ To start it, fix that and run this here or in any other shell:
 def stopped(folder: Path, seat: registry.Seat, why: str) -> str:
     """What the seat's pane says once the same reason has failed its start twice in a row: the reason and the way to
     start it again by hand."""
-    return STOPPED.format(seat=seat.seat, reason=why, restart=restart(folder, seat))
+    return STOPPED.format(seat=seat.seat, reason=why, where=_where(seat), restart=restart(folder, seat))
 
 
 def _streak_path(folder: Path, seat: str) -> Path:

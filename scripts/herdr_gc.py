@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from scripts import herdr_host, herdr_panes
+from scripts import api_handover, herdr_host, herdr_panes
 from scripts.herdr_host import HerdrError
 from scripts.herdr_panes import PaneRecord
 from scripts.inbox import wake
@@ -23,7 +23,7 @@ GRACE_ENV = "AGENTIHOOKS_HERDR_GC_GRACE_MINUTES"
 DEFAULT_GRACE_MINUTES = 5
 IDLE_MS = 5 * 60_000
 RUN_FILE_AGE_S = 24 * 3600
-RUN_SUFFIXES = (".sh", ".route", ".prompt", ".started")
+RUN_SUFFIXES = (".sh", ".route", ".prompt", ".started", api_handover.SUFFIX)
 SHELLS = frozenset({"bash", "zsh", "sh", "dash", "fish", "ksh", "tcsh", "csh"})
 SHELL_TYPED = re.compile(r"[$#%>]\s+\S")
 SWEPT_TAB = re.compile(rf"{naming.PATTERNS['pane'].pattern}|{naming.TYPES['master']}-\d+-[a-z0-9]+(?:-[a-z0-9]+)*")

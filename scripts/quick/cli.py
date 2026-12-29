@@ -199,6 +199,8 @@ def _status(environ: Mapping[str, str]) -> int:
     herdr = tick.LiveHerdr(dict(environ))
     for seat in found.swarm.seats:
         ways = {"resume": recovery.resume(seat), "restart": recovery.restart(found.folder, seat)}
+        if told := recovery.api_start(found.folder, seat):
+            ways["api_start"] = told
         if seat.state == registry.PENDING and tick.occupant(seat, herdr):
             adopt = ["agentihooks", "quick", "relaunch", seat.seat, "--folder", str(found.folder), "--adopt"]
             ways["occupied"] = shlex.join(adopt)

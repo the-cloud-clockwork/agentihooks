@@ -16,6 +16,7 @@ from typing import Any, NamedTuple
 
 from scripts import (
     agent_choice,
+    api_handover,
     claude_trust,
     gh_config,
     herdr_host,
@@ -584,7 +585,7 @@ def _replace_quick_launchers(launcher: Path, safe_name: str) -> None:
         pid = _launch_pid(previous)
         if pid is None or _alive(pid):
             continue
-        for suffix in (".sh", ".prompt", ".opening", ".route", ".started"):
+        for suffix in (".sh", ".prompt", ".opening", ".route", ".started", api_handover.SUFFIX):
             previous.with_suffix(suffix).unlink(missing_ok=True)
 
 
@@ -637,14 +638,17 @@ def _write_launcher(
     quick = bool(environ.get("AGENTIHOOKS_QUICK_SWARM"))
     cleanup = [] if quick else [str(launcher), *([] if app_server or prompt_file is None else [str(prompt_file)])]
     shell = environ.get("SHELL") or "/bin/bash"
+    api = api_handover.lines(launcher, api_handover.values(spec.auth, spec.agent, environ))
     launcher.write_text(
         "#!/usr/bin/env bash\n"
+        f"{api.take}"
         "set -u\n"
         "set -m\n"
         f"cd {shlex.quote(str(directory))} || exit 1\n"
         f'echo "$$" > {shlex.quote(str(_started_marker(launcher)))}\n'
         f"{operator_env.source_line(environ)}"
         f"{master_services.source_line(environ)}"
+        f"{api.export}"
         f"{_access_export()}"
         f"{_predecessor_export(environ)}"
         f"{gh_config.SHELL_PIN}"
@@ -664,6 +668,7 @@ def _write_launcher(
         f'{exit_command} "$native_status" {exit_identity}\n'
         f"rm -f {shlex.join(cleanup)}\n"
         f"[ -e {shlex.quote(str(root))}/closing-$$ ] && {{ rm -f {shlex.quote(str(root))}/closing-$$; exit 0; }}\n"
+        f"{api.drop}"
         "unset AGENTIHOOKS_AGENT_NAME\n"
         "unset AGENTIHOOKS_EXIT_RECORD\n"
         "unset AGENTIHOOKS_PROFILE_REPORT\n"
@@ -1318,6 +1323,7 @@ def main(
 
     def discard() -> None:
         launcher.unlink(missing_ok=True)
+        api_handover.discard(launcher)
         if prompt_file is not None:
             prompt_file.unlink(missing_ok=True)
 
@@ -1331,6 +1337,7 @@ def main(
             )
     report += _codex_hooks(agent, active_env)
     marker = _started_marker(launcher)
+    api_handover.write(launcher, api_handover.values(args.auth, agent, active_env))
     if host == "herdr":
         try:
             report += _start_herdr(launcher, directory, name, args, agent, active_env)
