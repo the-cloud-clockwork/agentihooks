@@ -19,7 +19,7 @@ from scripts.swarm import seat_crons
 from scripts.swarm.store import RedisStore
 from tests.events.nats_server import running
 
-pytestmark = [pytest.mark.integration, pytest.mark.feature("seat-consumer-read")]
+pytestmark = pytest.mark.feature("seat-consumer-read")
 SEAT = "eng-1@inspection"
 PRIVATE = "message-and-credential-sentinel"
 
