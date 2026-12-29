@@ -7,7 +7,7 @@ import pytest
 from scripts import ci_test_plan
 from scripts.swarm import fresh_proof, merge_queue, store
 from tests.store_double import StoreDouble
-from tests.swarm.landed_scripts import EARLIER, SHA, GitHub
+from tests.swarm.landed_scripts import EARLIER, SHA, GitHub, checkout
 
 pytestmark = pytest.mark.unit
 
@@ -309,3 +309,40 @@ def test_the_changed_job_is_found_behind_many_runs_that_skip_it(
     oldest = 60
     ended.append({**github.run, "id": oldest})
     assert refusal() == ""
+
+
+@pytest.fixture(scope="module")
+def dev() -> dict[str, str]:
+    return checkout()
+
+
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
+def test_the_outage_rules_proof_job_of_this_repository_closes_on_its_own_run(
+    github: GitHub, dev: dict[str, str]
+) -> None:
+    """Task t3332: one job of the proofs workflow and its runner class; a proof of another kind skips the job."""
+    key = "outage-patterns"
+    github.sources, github.changed = dev, [WORKFLOW, DATA, "changelog.d/fix.md"]
+    github.before = {WORKFLOW: dev[WORKFLOW].replace(f"\n  {key}:\n", f"\n  {key}:\n    name: {key}\n")}
+    assert github.before[WORKFLOW] != dev[WORKFLOW]
+    github.jobs = [{"name": "tests leg 1", "conclusion": "success"}, {"name": key, "conclusion": "skipped"}]
+    assert f"{WAITS}job {key} of {WORKFLOW} before it closes" in refusal()
+    github.jobs[1]["conclusion"] = "success"
+    assert refusal() == ""
+
+
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
+@pytest.mark.parametrize(
+    ("path", "shown"),
+    [
+        (".github/actions/setup-uv/action.yml", True),
+        (".github/jobs/proofs/mutation/action.yml", True),
+        (".github/workflows/protected-execution.yml", False),
+    ],
+)
+def test_a_ci_file_of_this_repository_waits_for_a_run_or_asks_for_a_session_check(
+    github: GitHub, dev: dict[str, str], path: str, shown: bool
+) -> None:
+    github.sources, github.changed, github.jobs = dev, [path], []
+    github.before = {path: "on: workflow_call\njobs: {}\n"}
+    assert (WAITS if shown else CHECK) in refusal()

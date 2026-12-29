@@ -1,6 +1,8 @@
-"""Live check that a fix whose landing changed only tests closes on its commit and a green repeat run, and that a
-landing of runtime code waits for a registered check, asked of the installed close with GitHub answered from memory."""
+"""Live check that a fix whose landing changed only tests closes on its commit and a green repeat run, that one of a
+workflow closes on a green run of the job it changed, and that a landing of runtime code waits for a registered check,
+asked of the installed close with GitHub answered from memory."""
 
+import base64
 import io
 import json
 import tarfile
@@ -12,6 +14,8 @@ from unittest.mock import MagicMock, patch
 SLUG = TASK = "probe"
 LANDED, SHARED, LATER = "a" * 40, "b" * 40, "c" * 40
 TEST, CI_ONLY, RUNTIME = "tests/test_probe.py", "ci/check.py", "runtime.py"
+WORKFLOW = ".github/workflows/check.yml"
+CHANGED_JOB = f"job check of {WORKFLOW}"
 RAN = f"[gw0] [100%] PASSED {TEST}::test_probe\n"
 SUMMED = 'SUM = "ci/check.py.sha256"\n'
 COMPUTED = "import importlib\n\n\ndef load(name):\n    return importlib.import_module(f'ci.{name}')\n"
@@ -34,24 +38,34 @@ CONSUMERS: dict[str, Any] = {"units": [], "tests": {f"{TEST}::test_probe": {"uni
 
 
 def reads() -> bool:
-    """Whether tests alone, and a source only CI runs, close on a run that executed the tests and on no other run, and
-    a runtime file, or that source once a runtime module computes its name, asks for a registered check."""
+    """Whether tests alone, and a source only CI runs, close on a run that executed the tests and on no other run, a
+    workflow closes on a run of the job it changed, and a runtime file, also beside that workflow, or that source once a
+    runtime module computes its name, asks for a registered check."""
     from scripts.swarm import fresh_proof
 
-    closed = [refusal(TEST), refusal(CI_ONLY)]
+    closed = [refusal(TEST), refusal(CI_ONLY), refusal(WORKFLOW, ran="success")]
     unproven = refusal(TEST, log="")
-    held = [refusal(RUNTIME), refusal(CI_ONLY, COMPUTED)]
+    waiting = [refusal(WORKFLOW), refusal(WORKFLOW, ran="skipped")]
+    held = [refusal(RUNTIME), refusal(CI_ONLY, COMPUTED), refusal(WORKFLOW, ran="success", beside=RUNTIME)]
     unnamed = all(fresh_proof.NAMELESS in refusal for refusal in held)
-    return closed == ["", ""] and unnamed and bool(unproven) and fresh_proof.NAMELESS not in unproven
+    named = all(CHANGED_JOB in refusal and fresh_proof.NAMELESS not in refusal for refusal in waiting)
+    return closed == ["", "", ""] and unnamed and named and bool(unproven) and fresh_proof.NAMELESS not in unproven
 
 
-def refusal(changed: str, runtime: str = SUMMED, log: str = RAN) -> str:
-    """Why the close of a fix that landed the changed file is refused, empty when it closes."""
+def refusal(changed: str, runtime: str = SUMMED, log: str = RAN, ran: str = "", beside: str = "") -> str:
+    """Why the close of a fix that landed the changed file, and one beside it, is refused, empty when it closes; ran is
+    how the changed job ended in the one run of its workflow."""
     from scripts import ci_test_plan
     from scripts.swarm import fresh_proof, github_reads, merge_queue, store
     from scripts.swarm_ledger import ledger_tasks
 
     def read(path: str) -> Any:
+        if beside and path.startswith(f"repos/o/r/commits/{LANDED}?"):
+            return {"files": [{"filename": changed}, {"filename": beside}]}
+        if ran and "/actions/workflows/check.yml/" in path:
+            return {"workflow_runs": [{**RUN, "id": 11}]}
+        if "/actions/runs/11/" in path:
+            return {"jobs": [{"name": "check", "conclusion": ran}]}
         return github(path, changed, runtime)
 
     def kept(endpoint: str, fetch: Callable[[], str]) -> str:
@@ -91,7 +105,7 @@ def sources(runtime: str) -> dict[str, str]:
     """The made up repository: one script a workflow starts and one module the package starts."""
     return {
         "pyproject.toml": '[project.scripts]\nprobe = "runtime:load"\n',
-        ".github/workflows/check.yml": "on: push\njobs: {check: {steps: [{run: python ci/check.py}]}}\n",
+        WORKFLOW: "on: push\njobs: {check: {steps: [{run: python ci/check.py}]}}\n",
         CI_ONLY: "",
         RUNTIME: runtime,
     }
@@ -102,6 +116,10 @@ def _report() -> bytes:
     with zipfile.ZipFile(packed, "w") as archive:
         archive.writestr("focused-leg-1.json", json.dumps(REPORT))
     return packed.getvalue()
+
+
+def _written(text: str) -> dict[str, str]:
+    return {"encoding": "base64", "content": base64.b64encode(text.encode()).decode()}
 
 
 def github(path: str, changed: str, runtime: str) -> Any:
@@ -115,6 +133,8 @@ def github(path: str, changed: str, runtime: str) -> Any:
             "truncated": False,
             "tree": [{"path": name, "type": "blob", "sha": name} for name in sources(runtime)],
         },
+        f"contents/{WORKFLOW}?ref={LANDED}%5E": _written("on: push\njobs: {check: {steps: []}}\n"),
+        f"contents/{WORKFLOW}?ref={LANDED}": _written(sources(runtime)[WORKFLOW]),
         "actions/workflows/check.yml/runs?": {"workflow_runs": []},
         "actions/workflows/dev-push.yml/runs?": {"workflow_runs": []},
         "actions/workflows/proofs.yml/runs?": {"workflow_runs": [RUN]},

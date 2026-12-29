@@ -26,6 +26,10 @@
     "tests/swarm/test_ci_only_fix_closes.py::test_a_workflow_no_run_can_show_asks_for_a_session_check",
     "tests/swarm/test_ci_only_fix_closes.py::test_a_job_whose_whole_name_is_worked_out_in_the_run_asks_for_a_session_check",
     "tests/swarm/test_ci_only_fix_closes.py::test_a_workflow_github_did_not_return_is_asked_again",
-    "tests/swarm/test_ci_only_fix_closes.py::test_the_changed_job_is_found_behind_many_runs_that_skip_it"
+    "tests/swarm/test_ci_only_fix_closes.py::test_the_changed_job_is_found_behind_many_runs_that_skip_it",
+    "tests/swarm/test_ci_only_fix_closes.py::test_the_outage_rules_proof_job_of_this_repository_closes_on_its_own_run",
+    "tests/swarm/test_ci_only_fix_closes.py::test_a_ci_file_of_this_repository_waits_for_a_run_or_asks_for_a_session_check",
+    "tests/feature_checks/test_tests_only_close.py::test_the_check_fails_when_a_changed_job_counts_without_a_green_run",
+    "tests/feature_checks/test_tests_only_close.py::test_the_check_fails_when_the_changed_job_is_not_seen"
   ]
 }

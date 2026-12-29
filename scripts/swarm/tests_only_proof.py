@@ -7,6 +7,7 @@ import subprocess
 import tarfile
 import zipfile
 from collections.abc import Callable, Generator, Iterable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
@@ -23,11 +24,12 @@ ALLOWED = ("tests/", "changelog.d/", "feature-map.d/")
 ARTIFACT = re.compile(r"proof-reports-leg-(\d+)-attempt-(\d+)$")
 OUTCOME = re.compile(r"\b(PASSED|SKIPPED|FAILED|ERROR|XFAIL|XPASS)\s+(tests/[^\s:]+)::")
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
-EXPRESSION = re.compile(r"\$\{\{.*?\}\}")
-MATRIX = re.compile(r" \([^()]*\)$")
+MATRIX = re.compile(r" \([^()]*\)(?= / |$)")
 EVENTS = ("push", "workflow_dispatch", "schedule")
-RUNS = 10
+RUNS = 100
 SEEN = "a session or a service may load it"
+UNSHOWN = "no changed test, script or job of the landing shows it"
+CHECKED = (*ci_only_sources.CI_SCRIPTS, *done_gate.PROSE)
 JUDGE = sha256(
     b"".join(Path(source).read_bytes() for source in (__file__, done_gate.__file__)) + ci_only_sources.JUDGE.encode()
 ).hexdigest()
@@ -67,20 +69,37 @@ def _page(path: str) -> bool:
     )
 
 
-def _collect(rows: list[dict[str, Any]], tests: set[str], scripts: set[str]) -> Held | None:
-    """Sort the files of one commit into tests and scripts, or name the first that needs a session check."""
+@dataclass
+class _Files:
+    """What the commits of a landing changed: tests, scripts, edits of workflows and actions, and every other CI file,
+    removed ones too, which nothing shows by itself."""
+
+    tests: set[str] = field(default_factory=set[str])
+    scripts: set[str] = field(default_factory=set[str])
+    edits: set[ci_only_sources.Edit] = field(default_factory=set[ci_only_sources.Edit])
+    loose: set[str] = field(default_factory=set[str])
+
+
+def _collect(rows: list[dict[str, Any]], sha: str, into: _Files) -> Held | None:
+    """Sort the files of one commit, or name the first that needs a session check."""
     if not rows:
         raise ValueError("a commit without files")
     for row in rows:
-        for path in (row["filename"], row.get("previous_filename") or ""):
+        name, previous = row["filename"], row.get("previous_filename") or ""
+        for path in (name, previous):
             if PurePosixPath(path).name in (*done_gate.INSTRUCTIONS, "SKILL.md"):
                 return Held(path, SEEN)
             if path and not (path.startswith(ALLOWED) or path == "feature-map.json" or _page(path)):
-                if not path.endswith(ci_only_sources.SCRIPTS):
+                if path.endswith(ci_only_sources.SCRIPTS):
+                    into.scripts.add(path)
+                elif path.startswith(ci_only_sources.CI) and not path.endswith(CHECKED):
+                    into.loose.add(path)
+                else:
                     return Held(path, SEEN)
-                scripts.add(path)
-        if row["filename"].startswith("tests/"):
-            tests.add(row["filename"])
+        if name.startswith("tests/"):
+            into.tests.add(name)
+        if row.get("status") != "removed" and (ci_only_sources.is_workflow(name) or ci_only_sources.is_action(name)):
+            into.edits.add(ci_only_sources.Edit(name, sha, "" if row.get("status") == "added" else previous or name))
     return None
 
 
@@ -91,16 +110,21 @@ def _owns(task: dict[str, Any], message: str) -> bool:
 def _changed(
     task: dict[str, Any], repo: str, sha: str, read: Callable[[str], Any]
 ) -> tuple[set[str], ci_only_sources.Placed] | Held:
-    """The tests and the placed scripts the task's own commits changed, or the file that needs a session check. The
-    landed commit is judged before the history is read."""
+    """The tests, the placed scripts and the changed CI jobs of the task's own commits, or the file that needs a session
+    check. The landed commit is judged before the history is read."""
     root = f"repos/{repo}"
-    tests: set[str] = set()
-    scripts: set[str] = set()
-    if held := _collect(_pages(f"{root}/commits/{sha}", "files", read), tests, scripts):
+    files = _Files()
+
+    def placed() -> ci_only_sources.Placed | Held:
+        if not files.scripts and not files.edits:
+            return {}
+        return ci_only_sources.place(repo, sha, files.scripts, read, files.edits)
+
+    if held := _collect(_pages(f"{root}/commits/{sha}", "files", read), sha, files):
         return held
-    placed = ci_only_sources.place(repo, sha, scripts, read) if scripts else {}
-    if isinstance(placed, Held):
-        return placed
+    found, judged = placed(), (set(files.scripts), set(files.edits))
+    if isinstance(found, Held):
+        return found
     history = f"{root}/commits?sha={sha}"
     issue = re.fullmatch(rf"https://github.com/{re.escape(repo)}/issues/(\d+)", task.get("issue_url") or "")
     if issue:
@@ -113,17 +137,21 @@ def _changed(
         rows = read(f"{history}&per_page=100&page={page}")
         for row in rows:
             if row["sha"] != sha and _owns(task, row["commit"]["message"]):
-                if held := _collect(_pages(f"{root}/commits/{row['sha']}", "files", read), tests, scripts):
+                if held := _collect(_pages(f"{root}/commits/{row['sha']}", "files", read), row["sha"], files):
                     return held
         if len(rows) < 100:
-            if scripts != set(placed):
-                placed = ci_only_sources.place(repo, sha, scripts, read)
-            return placed if isinstance(placed, Held) else (tests, placed)
+            if judged != (files.scripts, files.edits):
+                found = placed()
+            if isinstance(found, Held):
+                return found
+            if files.loose and not files.tests and not found:
+                return Held(min(files.loose), UNSHOWN)
+            return files.tests, found
     raise SwarmError("GitHub did not return the complete task landing history")
 
 
 def remembered(kind: str, asked: tuple[object, ...], ask: Callable[[], Any]) -> Any:
-    """The JSON answer of ``ask`` about a landed commit, which never changes: kept in the swarm store under what was
+    """The JSON answer of ``ask`` about a landed commit or a finished run, which never changes: kept in the swarm store under what was
     asked and the judging code. An ask that raises, or answers None or an empty text, keeps nothing."""
     named = sha256(json.dumps(asked).encode()).hexdigest()
     key, client = f"{store.PREFIX}:landing-kept:{JUDGE}:{kind}:{named}", store.shared_client()
@@ -261,35 +289,62 @@ def _green_runs(repo: str, sha: str, read: Callable[[str], Any]) -> Generator[di
 def _finished_runs(
     repo: str, sha: str, workflow: str, read: Callable[[str], Any]
 ) -> Generator[tuple[str, dict[str, Any]]]:
-    """The dev runs of a workflow that ended by themselves and hold the commit, its own first, then the newest."""
+    """The dev runs of a workflow that ended by themselves, those of the commit itself first, then the newest."""
     seen: set[int] = set()
     name = PurePosixPath(workflow).name
     for scope in (f"head_sha={sha}&", ""):
-        query = f"{scope}branch=dev&status=completed&per_page=20"
+        query = f"{scope}branch=dev&status=completed&per_page={RUNS}"
         for run in read(f"repos/{repo}/actions/workflows/{name}/runs?{query}")["workflow_runs"]:
             ended = run["status"] == "completed" and run["conclusion"] in ("success", "failure")
-            if run["id"] in seen or run["head_branch"] != "dev" or run["event"] not in EVENTS or not ended:
-                continue
-            seen.add(run["id"])
-            if _holds(repo, sha, run, read):
+            if run["id"] not in seen and run["head_branch"] == "dev" and run["event"] in EVENTS and ended:
+                seen.add(run["id"])
                 yield workflow, run
 
 
+def _ran_jobs(repo: str, run: dict[str, Any], read: Callable[[str], Any]) -> list[dict[str, Any]]:
+    """The jobs of a finished run that were not skipped, each with its green steps, read once for each attempt."""
+
+    def ask() -> list[dict[str, Any]]:
+        return [
+            {
+                "name": job["name"],
+                "conclusion": job["conclusion"],
+                "steps": [step for step in job.get("steps") or [] if step["conclusion"] == "success"],
+            }
+            for job in _pages(f"repos/{repo}/actions/runs/{run['id']}/jobs", "jobs", read)
+            if job["conclusion"] != "skipped"
+        ]
+
+    return remembered("jobs", (repo, run["id"], run.get("run_attempt")), ask)
+
+
 def _like(written: str, shown: str) -> bool:
-    return bool(re.fullmatch(".*".join(re.escape(part) for part in EXPRESSION.split(written)), shown))
+    parts = ci_only_sources.EXPRESSION.split(written)
+    return bool(re.fullmatch(".*".join(re.escape(part) for part in parts), shown))
+
+
+def _named(written: str, shown: str) -> bool:
+    """Whether a run shows a job of that name, with or without the values of its matrix."""
+    return _like(written, shown) or _like(written, MATRIX.sub("", shown))
 
 
 def _ran(step: ci_only_sources.Step, job: dict[str, Any]) -> bool:
     """Whether a job of a run is the step's job and it and the step are green."""
-    if job["conclusion"] != "success" or not _like(step.job, MATRIX.sub("", job["name"])):
+    if job["conclusion"] != "success" or not _named(step.job, job["name"]):
         return False
     shown: list[dict[str, Any]] = job.get("steps") or []
-    return any(one["conclusion"] == "success" and _like(step.name, one["name"]) for one in shown)
+    return not step.name or any(one["conclusion"] == "success" and _like(step.name, one["name"]) for one in shown)
+
+
+def _shows(step: ci_only_sources.Step, jobs: list[dict[str, Any]]) -> bool:
+    """Whether the jobs a run did not skip hold the step's job green, and none red among those it is asked with."""
+    red = [job for job in jobs if job["conclusion"] != "success" and step.among and _named(step.among, job["name"])]
+    return not red and any(_ran(step, job) for job in jobs)
 
 
 def _unrun(repo: str, sha: str, placed: ci_only_sources.Placed, read: Callable[[str], Any]) -> set[str]:
-    """The scripts no green job on dev ran since the commit. A run may be red for another job. Each workflow gives one
-    run in turn, so one with many runs that skip the job does not hold up the others."""
+    """The scripts and changed jobs no green job on dev ran since the commit. A run may be red for another job. Each
+    workflow gives one run in turn, so one with many runs that skip the job does not hold up the others."""
     left = set(placed)
     workflows = sorted({step.workflow for steps in placed.values() for step in steps})
     runs = [itertools.islice(_finished_runs(repo, sha, workflow, read), RUNS) for workflow in workflows]
@@ -301,8 +356,10 @@ def _unrun(repo: str, sha: str, placed: ci_only_sources.Placed, read: Callable[[
         workflow, run = found
         waiting = {path: [step for step in placed[path] if step.workflow == workflow] for path in left}
         if any(waiting.values()):
-            jobs = _pages(f"repos/{repo}/actions/runs/{run['id']}/jobs", "jobs", read)
-            left -= {path for path, steps in waiting.items() if any(_ran(step, job) for step in steps for job in jobs)}
+            jobs = _ran_jobs(repo, run, read)
+            shown = {path for path, steps in waiting.items() if any(_shows(step, jobs) for step in steps)}
+            if shown and _holds(repo, sha, run, read):
+                left -= shown
     return left
 
 
@@ -341,6 +398,8 @@ def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | Held | No
             return landed
         tests, placed = landed
         left = _unrun(repo, sha, placed, read)
+        if not all(path.endswith(ci_only_sources.SCRIPTS) for path in left):
+            return _needs_run(task, sorted(left))
         if not tests and not left:
             return ""
         for run in _green_runs(repo, sha, read):

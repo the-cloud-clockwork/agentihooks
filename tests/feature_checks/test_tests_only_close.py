@@ -2,6 +2,7 @@ from unittest.mock import patch
 
 import pytest
 
+from scripts.feature_checks import tests_only_close
 from scripts.swarm import ci_only_sources, done_gate, fresh_proof, tests_only_proof
 
 pytestmark = pytest.mark.unit
@@ -47,4 +48,21 @@ def test_the_check_fails_when_every_landing_gets_one_answer(answer: str | None) 
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 def test_the_check_fails_when_a_run_counts_without_the_changed_tests() -> None:
     with patch.object(tests_only_proof, "_executed", return_value=True):
+        assert fresh_proof.CHECKS[NAME]() is False
+
+
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
+def test_the_check_fails_when_a_changed_job_counts_without_a_green_run() -> None:
+    with patch.object(tests_only_proof, "_unrun", return_value=set[str]()):
+        assert fresh_proof.CHECKS[NAME]() is False
+
+
+@pytest.mark.feature("ci-only-fix-closes-on-its-jobs")
+@pytest.mark.parametrize(
+    "answer", [{}, ci_only_sources.Held(tests_only_close.WORKFLOW, "always")], ids=["unseen", "held"]
+)
+def test_the_check_fails_when_the_changed_job_is_not_seen(
+    answer: ci_only_sources.Placed | ci_only_sources.Held,
+) -> None:
+    with patch.object(ci_only_sources.Tree, "changed", return_value=answer):
         assert fresh_proof.CHECKS[NAME]() is False

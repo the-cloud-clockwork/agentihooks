@@ -1,4 +1,5 @@
-"""Which GitHub workflow steps start a script of a landed tree, and what else names it.
+"""Which GitHub workflow steps start a script of a landed tree, and what else names it; and which jobs of a run show a
+workflow or an action that a commit changed.
 
 A script is placed when every file that names it is a workflow, a GitHub action or a script placed the same way, and a
 workflow step stands at the top. Each script is judged alone by who names it: its path, its module, a listing or a
@@ -6,6 +7,7 @@ computed name of its folder. A name put together wholly from outside the tree is
 """
 
 import ast
+import base64
 import contextlib
 import io
 import json
@@ -13,12 +15,13 @@ import re
 import sys
 import tarfile
 import zlib
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from functools import cached_property
 from hashlib import sha256
 from importlib.util import resolve_name
 from pathlib import Path, PurePosixPath
 from typing import Any, NamedTuple, cast
+from urllib.parse import quote
 
 import yaml
 
@@ -55,18 +58,34 @@ RUNNERS = frozenset(("bash", "sh", "zsh", "python", "python3", "node", "source",
 MAY_FAIL = ("|| true", "|| :")
 READ_S = 60
 FILES, TEXT_BYTES, TREE_BYTES = 200_000, 8_000_000, 400_000_000
+ANY = "${{ }}"
+EXPRESSION = re.compile(r"\$\{\{.*?\}\}")
+JOBS = ".github/jobs/"
+OWN_REF = re.compile(r"(?:\$\{\{ *github\.(?:workflow_)?sha *\}\}|dev)?")
+RUNS_ALWAYS = ("", "always()", "!cancelled()")
 UNSTARTED = "no workflow step starts it"
+UNSHOWN = "no run on dev can show it"
 NAMED = "it is also named in {by}"
 JUDGE = sha256(Path(__file__).read_bytes() + sys.version.encode()).hexdigest()
 KEPT_S = 30 * 24 * 60 * 60
 
 
 class Step(NamedTuple):
-    """A step of a job as a run shows them; an expression in a name stands for any text."""
+    """A step of a job as a run shows them; an expression in a name stands for any text. Without a step name it is the
+    job itself, which counts only while no job named like ``among`` is red in that run."""
 
     workflow: str
     job: str
     name: str
+    among: str = ""
+
+
+class Edit(NamedTuple):
+    """A workflow or an action a commit changed, and its path before that commit, empty when it was new."""
+
+    path: str
+    commit: str
+    before: str
 
 
 class Held(NamedTuple):
@@ -98,6 +117,29 @@ def _load(text: str) -> dict[Any, Any]:
     except yaml.YAMLError:
         return {}
     return cast(dict[Any, Any], body) if isinstance(body, dict) else {}
+
+
+def is_workflow(path: str) -> bool:
+    return path.startswith(WORKFLOWS) and path.endswith(YAML)
+
+
+def is_action(path: str) -> bool:
+    return path.startswith(CI) and path.endswith(ACTIONS)
+
+
+def _landed(job: dict[str, Any], step: dict[str, Any]) -> bool:
+    """Whether the folder a step takes its action from holds the commit of the run, not one an input or a base names."""
+    folder = PurePosixPath(str(step.get("uses", "")).removeprefix("./").partition(CI)[0] or ".")
+    taken: list[dict[str, Any]] = [
+        other.get("with") or {}
+        for other in job.get("steps", [])
+        if str(other.get("uses", "")).startswith("actions/checkout@")
+    ]
+    return all(
+        not found.get("repository") and OWN_REF.fullmatch(str(found.get("ref") or ""))
+        for found in taken
+        if PurePosixPath(str(found.get("path") or ".")) == folder
+    )
 
 
 def _starts_a_file(command: str) -> bool:
@@ -281,10 +323,82 @@ class Tree:
                     for top, before in self._jobs(caller, (workflow, *below)):
                         yield top, f"{before}{job.get('name') or key} / "
 
-    def _steps(self, target: str, workflow: str) -> Iterator[Step]:
+    def _ends(self, workflow: str, before: str, below: tuple[str, ...] = ()) -> Iterator[str]:
+        """The names a run gives the last jobs of a workflow, those no other job of it waits for."""
+        jobs = self._workflows[workflow].get("jobs", {})
+        needs = [job.get("needs") or [] for job in jobs.values()]
+        needed = {name for wanted in needs for name in ([wanted] if isinstance(wanted, str) else wanted)}
+        for key, job in jobs.items():
+            if key not in needed:
+                yield from self._shown(key, job, before, (workflow, *below))
+
+    def _shown(self, key: str, job: dict[str, Any], before: str, below: tuple[str, ...] = ()) -> Iterator[str]:
+        """The names a run gives a job: its own, or the last jobs of the workflow it calls. None for a name that is
+        one expression, since it could be any job."""
+        name = str(job.get("name") or key)
+        if not EXPRESSION.sub("", name).strip():
+            return
+        if not job.get("uses"):
+            yield f"{before}{name}"
+            return
+        called = f"{WORKFLOWS}{str(job['uses']).partition('@')[0].rpartition(WORKFLOWS)[2]}"
+        if called in self._workflows and called not in below:
+            yield from self._ends(called, f"{before}{name} / ", below)
+        else:
+            yield f"{before}{name} / {ANY}"
+
+    def _job(self, workflow: str, key: str) -> frozenset[Step]:
+        """What shows that a job of a workflow ran and passed."""
+        job = self._workflows[workflow]["jobs"][key]
+        inside = f"{job.get('name') or key} / {ANY}" if job.get("uses") else ""
+        return frozenset(
+            Step(top, shown, "", f"{before}{inside}" if inside else shown)
+            for top, before in self._jobs(workflow)
+            for shown in self._shown(key, job, before)
+        )
+
+    def changed(self, path: str, old: dict[Any, Any], new: dict[Any, Any]) -> Placed | Held:
+        """What shows each job a commit changed in a workflow, and the workflow itself when more than jobs changed."""
+        jobs, was, now = self._workflows[path].get("jobs") or {}, old.get("jobs") or {}, new.get("jobs") or {}
+        if not now:
+            return Held(path, UNSHOWN)
+        keys = [key for key, job in now.items() if was.get(key) != job and key in jobs]
+        placed: Placed = {f"job {key} of {path}": self._job(path, key) for key in keys}
+        if not keys or {**old, "jobs": 0} != {**new, "jobs": 0}:
+            placed[path] = frozenset(
+                Step(top, shown, "", f"{before}{ANY}")
+                for top, before in self._jobs(path)
+                for shown in self._ends(path, before)
+            )
+        return placed if all(placed.values()) else Held(path, UNSHOWN)
+
+    def used(self, action: str) -> Placed | Held:
+        """The steps and jobs that use an action, straight or through another action that always does."""
+        users, waiting = {action}, [action]
+        while waiting:
+            path = waiting.pop()
+            for where, text in self.texts.items():
+                steps = _load(text).get("runs", {}).get("steps", []) if is_action(where) and where not in users else []
+                if any(
+                    self._starts(path, where, step) and str(step.get("if", "")).strip("${} ") in RUNS_ALWAYS
+                    for step in steps
+                ):
+                    users.add(where)
+                    waiting.append(where)
+        found = {step for path in users for workflow in self._workflows for step in self._steps(path, workflow, True)}
+        for path in users:
+            asked = f'"{PurePosixPath(path).parent.relative_to(JOBS)}"' if path.startswith(JOBS) else ""
+            for workflow, body in self._workflows.items():
+                for key, job in body.get("jobs", {}).items():
+                    if asked and asked in str((job.get("with") or {}).get("command", "")):
+                        found |= self._job(workflow, key)
+        return {action: frozenset(found)} if found else Held(action, UNSHOWN)
+
+    def _steps(self, target: str, workflow: str, own: bool = False) -> Iterator[Step]:
+        """The steps of a workflow that start the target; ``own`` leaves out one that takes it from another commit."""
         for key, job in self._workflows[workflow].get("jobs", {}).items():
             for step in job.get("steps", []):
-                if step.get("continue-on-error") or job.get("continue-on-error"):
+                if step.get("continue-on-error") or job.get("continue-on-error") or own and not _landed(job, step):
                     continue
                 if self._starts(target, workflow, step):
                     command = str(step.get("run") or step.get("uses")).strip().splitlines()[0]
@@ -376,10 +490,18 @@ def _texts(content: bytes, paths: frozenset[str]) -> tuple[dict[str, str], set[s
     return texts, packed
 
 
-def _judged(repo: str, sha: str, scripts: list[str], read: Callable[[str], Any]) -> Placed | Held:
+def _written(repo: str, path: str, ref: str, read: Callable[[str], Any]) -> dict[Any, Any]:
+    """A workflow as it stood at a commit, empty when it was no YAML."""
+    answer = read(f"repos/{repo}/contents/{quote(path)}?ref={quote(ref, safe='')}")
+    return _load(base64.b64decode(answer["content"]).decode())
+
+
+def _judged(repo: str, sha: str, scripts: list[str], edits: list[Edit], read: Callable[[str], Any]) -> Placed | Held:
     listed = read(f"repos/{repo}/git/trees/{sha}?recursive=1")
     if listed["truncated"]:
-        return Held(scripts[0], "its commit holds more files than GitHub lists at once")
+        return Held(
+            [*scripts, *(edit.path for edit in edits)][0], "its commit holds more files than GitHub lists at once"
+        )
     paths = frozenset(row["path"] for row in listed["tree"] if row["type"] == "blob")
     if absent := [script for script in scripts if script not in paths]:
         return Held(absent[0], UNSTARTED)
@@ -390,6 +512,17 @@ def _judged(repo: str, sha: str, scripts: list[str], read: Callable[[str], Any])
         if isinstance(found, Held):
             return found
         placed[script] = found
+    for edit in edits:
+        if edit.path not in paths:
+            continue
+        if is_action(edit.path):
+            shown = tree.used(edit.path)
+        else:
+            old = _written(repo, edit.before, f"{edit.commit}^", read) if edit.before else {}
+            shown = tree.changed(edit.path, old, _written(repo, edit.path, edit.commit, read))
+        if isinstance(shown, Held):
+            return shown
+        placed |= shown
     return placed
 
 
@@ -406,17 +539,20 @@ def _unpacked(kept: str | bytes) -> Placed | Held:
     return {path: frozenset(Step(*step) for step in steps) for path, steps in answer["placed"].items()}
 
 
-def place(repo: str, sha: str, scripts: set[str], read: Callable[[str], Any]) -> Placed | Held:
-    """The steps that start each script in the tree of the commit, or the first one that keeps its check. The answer
-    is read from GitHub once and kept in the swarm store; a read that failed raises and keeps nothing."""
-    asked = sorted(scripts)
-    named = sha256("\n".join(asked).encode()).hexdigest()
+def place(
+    repo: str, sha: str, scripts: set[str], read: Callable[[str], Any], edits: Iterable[Edit] = ()
+) -> Placed | Held:
+    """The steps that start each script in the tree of the commit and the jobs each edit changed or runs in, or the
+    first file that keeps its check. The answer is read from GitHub once and kept in the swarm store; a read that
+    failed raises and keeps nothing."""
+    asked, changes = sorted(scripts), sorted(edits)
+    named = sha256("\\n".join([*asked, *map(json.dumps, changes)]).encode()).hexdigest()
     key, client = f"{store.PREFIX}:ci-only-sources:{JUDGE}:{repo}:{sha}:{named}", store.shared_client()
     if client is not None:
         with contextlib.suppress(*store.store_errors()):
             if (kept := client.get(key)) is not None:
                 return _unpacked(kept)
-    found = _judged(repo, sha, asked, read)
+    found = _judged(repo, sha, asked, changes, read)
     if client is not None:
         with contextlib.suppress(*store.store_errors()):
             client.set(key, _packed(found), ex=KEPT_S)
