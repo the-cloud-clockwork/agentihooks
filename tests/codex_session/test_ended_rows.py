@@ -208,7 +208,7 @@ def test_a_busy_managed_retirement_waits_while_other_agents_retire(
         assert kept(bindings) == {busy.execution_id}
     assert runner.retire(agents[0]) is True
     assert bindings.store.drop_agent(SLUG, agents[0].name, 6)
-    assert bindings.store.listed(SLUG) == {}
+    assert bindings.store.listed(SLUG) == set()
     assert kept(bindings) == set()
     assert bindings.redis.hget(endpoints, busy.endpoint_ref) is None
     assert bindings.redis.hget(publishing, busy.seat) is None
@@ -290,6 +290,26 @@ def test_a_tick_removes_only_the_rows_of_launches_known_to_have_ended(bindings: 
     bindings.redis.hset(bindings.store.key(SLUG, RECORDS), mapping=unreadable)
     reconcile(bindings, now)
     assert kept(bindings) == {"died-today", "listed", STARTING, CONNECTED, DEGRADED, STOOD_DOWN, *unreadable}
+
+
+@pytest.mark.feature("codex-ended-rows-removed")
+def test_a_sweep_reads_each_claim_table_once_for_the_whole_batch(
+    bindings: BindingStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add(bindings, *(row(f"ended-{index}", EXITED) for index in range(binding.SWEPT_AT_ONCE)))
+    claims = {bindings.store.key(SLUG, part) for part in (ENDPOINTS, PUBLISHING)}
+    reads: list[str] = []
+    hvals = bindings.redis.hvals
+
+    def counted(name: str) -> Any:
+        if name in claims:
+            reads.append(name)
+        return hvals(name)
+
+    monkeypatch.setattr(bindings.redis, "hvals", counted)
+    assert bindings.sweep_ended(SLUG, 1) == binding.SWEPT_AT_ONCE
+    assert kept(bindings) == set()
+    assert len(reads) <= len(claims)
 
 
 @pytest.mark.feature("codex-ended-rows-removed")
