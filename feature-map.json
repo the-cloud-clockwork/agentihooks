@@ -18193,12 +18193,16 @@
         "tests/quick/test_cli.py::test_up_refuses_a_registry_removed_during_native_startup",
         "tests/quick/test_authentication.py::test_master_auth_reports_the_master_s_own_real_authentication",
         "tests/quick/test_authentication.py::test_default_auth_picks_api_with_nothing_registered_to_route_to",
-        "tests/quick/test_authentication.py::test_default_auth_stays_routed_when_an_account_is_registered",
         "tests/quick/test_authentication.py::test_default_auth_stays_routed_with_no_gateway",
         "tests/quick/test_cli.py::test_up_explicit_api_auth_marks_every_engineer_and_leaves_the_masters_own_auth_alone",
         "tests/quick/test_cli.py::test_up_with_no_auth_picks_api_by_itself_for_a_master_on_an_inherited_api_token",
         "tests/test_init_agent.py::test_api_authentication_request_stays_api_and_never_becomes_a_named_reference",
-        "tests/quick/test_room_tick_launch.py::test_the_api_mode_never_puts_the_inherited_token_in_argv_or_the_registry"
+        "tests/quick/test_room_tick_launch.py::test_the_api_mode_never_puts_the_inherited_token_in_argv_or_the_registry",
+        "tests/quick/test_authentication.py::test_default_auth_picks_api_for_a_token_master_even_with_accounts_registered",
+        "tests/quick/test_authentication.py::test_default_auth_stays_routed_on_a_claude_ai_login_master_with_accounts_registered",
+        "tests/quick/test_authentication.py::test_default_auth_stays_routed_on_an_already_routed_master",
+        "tests/quick/test_cli.py::test_up_with_no_auth_still_routes_when_the_master_itself_is_routed_and_accounts_are_registered",
+        "tests/quick/test_cli.py::test_up_with_no_auth_still_picks_api_when_accounts_are_registered_but_the_master_runs_on_a_token"
       ],
       "rules": [
         "native-default-shared-login",

@@ -76,16 +76,35 @@ def test_master_auth_reports_the_master_s_own_real_authentication(environ: dict[
 
 
 @pytest.mark.feature("quick-native-authentication")
-def test_default_auth_picks_api_with_nothing_registered_to_route_to(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(authentication, "claude_registered", lambda environ: False)
+def test_default_auth_picks_api_with_nothing_registered_to_route_to() -> None:
     environ = {"ANTHROPIC_BASE_URL": "https://gateway.example/v1", "ANTHROPIC_AUTH_TOKEN": "unused"}
     assert authentication.default_auth(environ) == "api"
 
 
 @pytest.mark.feature("quick-native-authentication")
-def test_default_auth_stays_routed_when_an_account_is_registered(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(authentication, "claude_registered", lambda environ: True)
-    environ = {"ANTHROPIC_BASE_URL": "https://gateway.example/v1", "ANTHROPIC_AUTH_TOKEN": "unused"}
+def test_default_auth_picks_api_for_a_token_master_even_with_accounts_registered() -> None:
+    """How the master runs decides, not whether an account is registered: a token master has no claude ai login
+    such an account could fall back to, stale or fresh."""
+    environ = {
+        "ANTHROPIC_BASE_URL": "https://gateway.example/v1",
+        "ANTHROPIC_AUTH_TOKEN": "unused",
+        "AH_CC_TOKEN_stale": "unused",
+        "AH_CC_TOKEN_fresh": "unused",
+    }
+    assert authentication.default_auth(environ) == "api"
+
+
+@pytest.mark.feature("quick-native-authentication")
+def test_default_auth_stays_routed_on_a_claude_ai_login_master_with_accounts_registered() -> None:
+    environ = {"AH_CC_TOKEN_stale": "unused", "AH_CC_TOKEN_fresh": "unused"}
+    assert authentication.master_auth(environ) == "routed"
+    assert authentication.default_auth(environ) == "routed"
+
+
+@pytest.mark.feature("quick-native-authentication")
+def test_default_auth_stays_routed_on_an_already_routed_master() -> None:
+    environ = {"AH_CC_TOKEN_alpha": "unused"}
+    assert authentication.master_auth(environ) == "routed"
     assert authentication.default_auth(environ) == "routed"
 
 

@@ -70,9 +70,8 @@ def master_auth(environ: Mapping[str, str]) -> str:
 
 
 def default_auth(environ: Mapping[str, str]) -> str:
-    """routed, unless the master itself runs on an inherited API token with no account registered to route to."""
+    """routed, unless the master itself runs on an inherited API token: how the master runs decides, a registered
+    account or not, because a token master has no claude ai login such an account could fall back to."""
     from hooks.context.account_sessions import API_ACCOUNT
 
-    if master_auth(environ) == API_ACCOUNT and not claude_registered(environ):
-        return API_ACCOUNT
-    return "routed"
+    return API_ACCOUNT if master_auth(environ) == API_ACCOUNT else "routed"

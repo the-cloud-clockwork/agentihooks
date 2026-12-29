@@ -166,6 +166,41 @@ def test_up_with_no_auth_picks_api_by_itself_for_a_master_on_an_inherited_api_to
 
 
 @pytest.mark.feature("quick-native-authentication")
+def test_up_with_no_auth_still_routes_when_the_master_itself_is_routed_and_accounts_are_registered(
+    quick_env: dict[str, str], tmp_path: Path
+) -> None:
+    environ = {**quick_env, "AH_CC_TOKEN_alpha": "unused"}
+    assert cli.main(["up", "--agents", "2", "--dir", str(tmp_path)], environ) == 0
+    swarm = registry.load(tmp_path / "scratchpad" / "repo" / "quick-d039e169")
+    assert swarm is not None
+    assert [(row["harness"], row["auth"], row["account"]) for row in map(cli.dataclasses.asdict, swarm.seats)] == [
+        ("claude", "routed", ""),
+        ("claude", "routed", ""),
+    ]
+
+
+@pytest.mark.feature("quick-native-authentication")
+def test_up_with_no_auth_still_picks_api_when_accounts_are_registered_but_the_master_runs_on_a_token(
+    quick_env: dict[str, str], tmp_path: Path
+) -> None:
+    """How the master runs decides: a registered account, stale or fresh, is no fallback for a token master."""
+    environ = {
+        **quick_env,
+        "ANTHROPIC_BASE_URL": "https://gateway.example/v1",
+        "ANTHROPIC_AUTH_TOKEN": "unused",
+        "AH_CC_TOKEN_stale": "unused",
+        "AH_CC_TOKEN_fresh": "unused",
+    }
+    assert cli.main(["up", "--agents", "2", "--dir", str(tmp_path)], environ) == 0
+    swarm = registry.load(tmp_path / "scratchpad" / "repo" / "quick-d039e169")
+    assert swarm is not None
+    assert [(row["harness"], row["auth"], row["account"]) for row in map(cli.dataclasses.asdict, swarm.seats)] == [
+        ("claude", "api", ""),
+        ("claude", "api", ""),
+    ]
+
+
+@pytest.mark.feature("quick-native-authentication")
 def test_up_reports_an_unbound_native_engineer_as_pending(
     quick_env: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
