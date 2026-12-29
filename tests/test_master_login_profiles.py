@@ -182,6 +182,19 @@ def test_automatic_resolution_requires_a_valid_mapping(machine: dict[str, str]) 
 
 
 @pytest.mark.feature("login-slot-chrome-profile")
+def test_automatic_sign_in_without_a_map_starts_no_native_login(
+    machine: dict[str, str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts import master_login_renewal as renewal
+
+    started = Mock(side_effect=AssertionError("must refuse before native login"))
+    monkeypatch.setattr(renewal.native, "start", started)
+    reason = renewal.by_browser(machine, tmp_path / "claude", "oneatexample_com")
+    assert "oneatexample_com" in reason and "Chrome" in reason and "--set-browser" in reason
+    started.assert_not_called()
+
+
+@pytest.mark.feature("login-slot-chrome-profile")
 def test_profile_directory_cannot_escape_the_chrome_home(machine: dict[str, str]) -> None:
     profiles = module()
     folder = Path(machine["XDG_CONFIG_HOME"]) / "google-chrome"

@@ -68,9 +68,16 @@ class Try(TypedDict):
 
 
 def by_hand(environ: Mapping[str, str], target: Path, account: str) -> str:
-    """Sign in on this terminal, where native Claude shows its link to the person at it; why it failed, if it did."""
+    from scripts import master_login_profiles as profiles
+
+    number = int(environ.get(profiles.SLOT) or login.slot())
+    try:
+        selected = profiles.select(number, account, environ, environ.get("AGENTIHOOKS_CHROME_PROFILE"))
+    except profiles.ProfileRefused as exc:
+        return str(exc)
     argv = [shutil.which("claude") or "claude", *login.SETTINGS, *login.LOGIN]
-    code = subprocess.run(argv, env=login.child(environ, target), stderr=subprocess.STDOUT).returncode
+    child = {**login.child(environ, target), "BROWSER": profiles.opener(selected, target.parent)}
+    code = subprocess.run(argv, env=child, stderr=subprocess.STDOUT).returncode
     return EXITED.format(code=code) if code else ""
 
 
@@ -84,6 +91,10 @@ def _link(path: Path, process: "subprocess.Popen[str]") -> str | None:
 def by_browser(environ: Mapping[str, str], target: Path, account: str) -> str:
     """Sign in through the browser that holds the account, with nobody at the keyboard; why it failed, if it did.
     The link native Claude opens stands only in the private folder that is removed with the try."""
+    from scripts import master_login_profiles as profiles
+
+    if profiles.for_account(account, environ) is None:
+        return f"{account}: no valid Chrome profile map; run agentihooks claude login --master --slot N --set-browser --chrome-profile DIRECTORY"
     path, opener = target.parent / "link", target.parent / "open"
     opener.write_text(OPENER.format(link=shlex.quote(str(path))))
     opener.chmod(login.PRIVATE_DIR)
@@ -225,17 +236,20 @@ def _unsaved(bao: openbao_kv.OpenBao, number: int, target: Path) -> str:
 
 
 def renew(number: int, environ: Mapping[str, str], sign_in: SignIn) -> str:
-    """Sign slot ``number`` in again, store the new login, read it back and say so. LoginRefused or OpenBaoError when
-    it was not stored or not found there, and then the slot stays as it was."""
+    from scripts import master_login_profile_cli as profile_cli
+    from scripts import master_login_profiles as profiles
+
     account = login.logins().get(number)
     if not account:
         raise login.LoginRefused(login.EMPTY.format(number=number))
     bao = openbao_kv.from_env(environ)
     if bao is None:
         raise login.LoginRefused(NO_STORE)
+    native_sign_in = sign_in in (by_hand, by_browser)
+    selected = profile_cli.renewal_profile(number, account, environ, sign_in is by_hand) if native_sign_in else None
     with _alone(), _recorded(number, account, sign_in is by_hand), _private(number) as target:
         record = openbao_kv.read(bao, login.creds(number))[0]
-        refused = _signed_in(environ, target, account, sign_in)
+        refused = _signed_in({**environ, profiles.SLOT: str(number)}, target, account, sign_in)
         stored = login.stored_grant(record)
         local = login.slot_grant(number)
         dead = login.stored_dead(record)
@@ -251,6 +265,8 @@ def renew(number: int, environ: Mapping[str, str], sign_in: SignIn) -> str:
             raise login.LoginRefused(NOT_STORED)
         if unsaved := _unsaved(bao, number, target):
             raise login.LoginRefused(unsaved)
+        if native_sign_in:
+            profile_cli.remembered(number, selected, target, environ)
         login.note(login.root(number), target, "login")
         ends = time.strftime(DATE, time.gmtime(_ends(target) / 1000))
     taken = TAKEN if login.sync(environ, number) == login.TAKE else WAITING

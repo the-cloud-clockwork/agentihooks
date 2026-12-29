@@ -56,6 +56,24 @@ def verify(target: Path, expected: str, selected: profiles.Profile | None) -> st
     return account
 
 
+def renewal_profile(number: int, account: str, environ: Mapping[str, str], attended: bool) -> profiles.Profile | None:
+    try:
+        return (
+            profiles.select(number, account, environ, environ.get("AGENTIHOOKS_CHROME_PROFILE"))
+            if attended
+            else profiles.bound(number, account, environ)
+        )
+    except profiles.ProfileRefused as exc:
+        raise login.LoginRefused(str(exc)) from exc
+
+
+def remembered(number: int, selected: profiles.Profile | None, target: Path, environ: Mapping[str, str]) -> None:
+    try:
+        profiles.completed(number, selected, returned(target), environ)
+    except profiles.ProfileRefused as exc:
+        raise login.LoginRefused(str(exc)) from exc
+
+
 @contextmanager
 def attempt(
     target: Path, environ: Mapping[str, str], selected: profiles.Profile | None, rendered: Path

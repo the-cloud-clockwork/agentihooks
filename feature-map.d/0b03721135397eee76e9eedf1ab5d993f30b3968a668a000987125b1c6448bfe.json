@@ -19,6 +19,7 @@
     "tests/test_master_login_profiles.py::test_updating_one_binding_preserves_other_slots_and_only_metadata",
     "tests/test_master_login_profiles.py::test_profile_directory_cannot_escape_the_chrome_home",
     "tests/test_master_login_profiles.py::test_automatic_resolution_requires_a_valid_mapping",
+    "tests/test_master_login_profiles.py::test_automatic_sign_in_without_a_map_starts_no_native_login",
     "tests/test_master_login_profiles.py::test_mapping_flags_show_and_change_without_a_login",
     "tests/feature_checks/test_login_slot_chrome_profile.py::test_fresh_check_uses_only_synthetic_profiles",
     "tests/feature_checks/test_login_slot_chrome_profile.py::test_fresh_check_detects_a_missing_binding"

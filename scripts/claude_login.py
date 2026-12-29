@@ -421,7 +421,6 @@ def renewing(
     attended = bool(chrome_profile) or (console.tty() and sys.stdout.isatty())
     try:
         given = dict(environ)
-        given[profiles.SLOT] = str(number)
         if attended:
             selected = profile_cli.choose(number, environ, console, chrome_profile)
             if selected is not None:
