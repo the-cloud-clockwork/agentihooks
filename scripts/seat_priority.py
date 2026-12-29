@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any, cast
 
 from scripts.inbox.record_step import step
@@ -52,6 +54,7 @@ class Decision:
     reason: str = ""
     handover: Candidate | None = None
     overdue: bool = False
+    since: int = 0
 
 
 def rank(lane: str, profile: str = "") -> int:
@@ -117,8 +120,13 @@ def _decide(
         "reason": reason,
         "notified": current.get("notified", False) or overdue,
         "asked": current.get("asked", "") or (victim.name if victim else ""),
+        "delivery": {
+            **current.get("delivery", {}),
+            **({"handover": asdict(victim)} if victim else {}),
+            **({"overdue": True} if overdue else {}),
+        },
     }
-    return Decision(False, reason, victim, overdue)
+    return Decision(False, reason, victim, overdue, since)
 
 
 def decide(
@@ -127,8 +135,9 @@ def decide(
     resource: Resource,
     *,
     now_ms: int,
-    candidates: Sequence[Candidate] = (),
+    candidates: Sequence[Candidate] | None = None,
 ) -> Decision:
+    candidates = candidates if candidates is not None else discovered(redis, request, resource, now_ms)
     if isinstance(redis, dict):
         waits = cast(dict[str, Any], redis).get("priority_waits", {})
         result = _decide(waits, request, resource, now_ms, candidates)
@@ -136,7 +145,7 @@ def decide(
             redis["priority_waits"] = waits
         return result
 
-    def body(commands: Commands) -> tuple[bool, str, str, bool]:
+    def body(commands: Commands) -> tuple[bool, str, str, bool, int]:
         raw = commands.hgetall(WAITS)
         waits = {name: json.loads(value) for name, value in raw.items()}
         result = _decide(waits, request, resource, now_ms, candidates)
@@ -147,11 +156,19 @@ def decide(
             encoded = json.dumps(row)
             if raw.get(name) != encoded:
                 commands.hset(WAITS, name, encoded)
-        return result.allowed, result.reason, result.handover.name if result.handover else "", result.overdue
+        return (
+            result.allowed,
+            result.reason,
+            result.handover.name if result.handover else "",
+            result.overdue,
+            result.since,
+        )
 
-    allowed, reason, victim, overdue = body(redis) if isinstance(redis, Commands) else step(redis, body, (WAITS,))
+    allowed, reason, victim, overdue, since = (
+        body(redis) if isinstance(redis, Commands) else step(redis, body, (WAITS,))
+    )
     chosen = next((candidate for candidate in candidates if candidate.name == victim), None)
-    return Decision(allowed, reason, chosen, overdue)
+    return Decision(allowed, reason, chosen, overdue, since)
 
 
 def clear(redis: Any, request: Request, resource_key: str = "") -> None:
@@ -179,29 +196,46 @@ def clear(redis: Any, request: Request, resource_key: str = "") -> None:
 def recorded(redis: Any, member: str, hive: str = "", lane: str = "eng", profile: str = "") -> Request:
     from scripts.swarm.store import RedisStore
 
+    store = RedisStore(redis)
     slug, _, name = member.partition("/")
     name = name.split("/", 1)[0] if name else slug
-    if "/" not in member:
+    if "/" in member:
+        record = next(iter(store.agents_named(slug, (name,))), None)
+    else:
         slug = ""
-    record = next(iter(RedisStore(redis).agents_named(slug, (name,))), None) if slug else None
+        record = None
+        for swarm in store.slugs():
+            found = next(
+                (agent for agent in store.execution_registry.agents(swarm) if member in (agent.name, agent.execution_id)),
+                None,
+            )
+            if found is not None:
+                slug, name, record = swarm, found.name, found
+                break
     return Request(slug, name, record.lane if record else lane, record.profile if record else profile, hive)
 
 
 def tell(redis: Any, request: Request, decision: Decision) -> None:
-    from scripts.inbox.store import InboxStore
+    from scripts.inbox.store import DuplicateItem, InboxStore
 
     inbox = InboxStore(redis)
+
+    def send(address: str, text: str, task: str = "") -> None:
+        token = hashlib.sha256(f"{request.slug}/{request.name}/{decision.since}/{address}".encode()).hexdigest()[:12]
+        try:
+            inbox.send("swarm", address, text, task=task, item_id=token)
+        except DuplicateItem:
+            pass
+
     if decision.handover is not None:
         victim = decision.handover
-        inbox.send(
-            "swarm",
+        send(
             victim.name,
             f"Hand over your waiting or idle seat for {request.lane} {request.name}. Push any work before handing over.",
-            task=victim.task,
+            victim.task,
         )
     if decision.overdue:
-        inbox.send(
-            "swarm",
+        send(
             f"master@{request.slug}",
             f"The {request.lane} seat {request.name} has been empty for two minutes: {decision.reason}",
         )
@@ -232,7 +266,7 @@ def hive_resource(redis: Any, request: Request, now_ms: int) -> Resource:
     if hive == readiness.ROOT:
         used = max(used, reports.sessions_on(store, hive, reading) + len(pending))
     if cap is None:
-        cap = used + admission.room(reading).room
+        cap = used + (admission.room(reading).room if reading is not None else 1)
     own = sum(
         name == f"{request.slug}/{identity}" or name.startswith(f"{request.slug}/{identity}/")
         for name in members | pending
@@ -240,3 +274,80 @@ def hive_resource(redis: Any, request: Request, now_ms: int) -> Resource:
         if identity
     )
     return Resource(f"hive:{hive}", used, cap, min(1, own))
+
+
+def local_work(root: Path, name: str, now_ms: int) -> bool | None:
+    from hooks.lifecycle import gitstate
+
+    stem = name.replace("@", "-")
+    paths = [
+        path
+        for path in root.glob("*/*")
+        if path.name == stem or (path.name.startswith(stem + "-") and path.name[len(stem) + 1 :].isdigit())
+    ]
+    if not paths:
+        return None
+    states = [gitstate.inspect(path, now_ms / 1000) for path in paths]
+    if any(state is None for state in states):
+        return None
+    return all(not state.dirty and not state.unpushed and not state.busy for state in states if state is not None)
+
+
+def discovered(redis: Any, request: Request, resource: Resource, now_ms: int) -> list[Candidate]:
+    from scripts.hive import reports
+    from scripts.swarm import readiness
+    from scripts.swarm.store import RedisStore
+
+    if isinstance(redis, dict) or rank(request.lane, request.profile) > 1:
+        return []
+    store = RedisStore(redis)
+    found: list[Candidate] = []
+    for slug in store.slugs():
+        for agent in store.execution_registry.agents(slug):
+            hive = agent.hive or readiness.ROOT
+            keys = {f"hive:{hive}", f"account:{agent.harness}:{agent.account}"}
+            if resource.key not in keys or agent.state in ("finished", "ended"):
+                continue
+            raw = redis.get(reports.key(hive))
+            report = json.loads(raw) if raw else {}
+            if not 0 <= now_ms - report.get("observed_at", 0) <= 60_000:
+                continue
+            execution = report.get("executions", {}).get(agent.execution_id, {})
+            if execution.get("generation") != agent.generation:
+                continue
+            data = execution.get("priority", {})
+            if data.get("state") not in ("idle", "waiting") or data.get("pushed") is not True:
+                continue
+            found.append(
+                Candidate(
+                    agent.name,
+                    agent.lane,
+                    data["state"],
+                    data["since"],
+                    True,
+                    agent.profile,
+                    agent.task,
+                    slug,
+                )
+            )
+    return found
+
+
+def flush(redis: Any) -> None:
+    for name, raw in redis.hgetall(WAITS).items():
+        row = json.loads(raw)
+        delivery = row.get("delivery", {})
+        if not delivery:
+            continue
+        victim = Candidate(**delivery["handover"]) if delivery.get("handover") else None
+        request = Request(row["slug"], row["name"], row["lane"])
+        tell(redis, request, Decision(False, row["reason"], victim, delivery.get("overdue", False), row["since"]))
+
+        def settled(commands: Commands, member: str = name, pending: dict[str, Any] = delivery) -> None:
+            current_raw = commands.hget(WAITS, member)
+            current = json.loads(current_raw) if current_raw else {}
+            if current.get("delivery") == pending:
+                current.pop("delivery", None)
+                commands.hset(WAITS, member, json.dumps(current))
+
+        step(redis, settled, (WAITS,))

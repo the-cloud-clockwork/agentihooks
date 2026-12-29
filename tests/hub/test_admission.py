@@ -2046,9 +2046,9 @@ def test_the_hub_admits_an_eng_launch_for_a_hive_at_two_holding_one_ci_agent_and
     admitted = rig.admitter.admit(SLUG, ask())
 
     assert admitted is not None
-    assert admitted["hive"] == "hive-a"
-    assert rig.store.claimant(SLUG, "t1") == admitted["name"]
-    assert capsys.readouterr().err == ""
+    assert "held" in admitted and "2 of 2 agents" in admitted["held"]
+    assert rig.store.claimant(SLUG, "t1") is None
+    assert "refused" in capsys.readouterr().err
 
 
 def _lineage_running(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, slug: str, expert: str) -> str:

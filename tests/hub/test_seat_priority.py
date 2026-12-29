@@ -27,7 +27,9 @@ def test_hub_counts_master_and_slave_against_the_hive_cap(rig: SimpleNamespace) 
     from scripts.hive import registry
 
     registry.update(rig.store.redis, "one", ["max-agents=1"])
-    rig.store.put_agent(SLUG, AgentRecord("master-running", "master", "master", hive="one", state="working"))
+    rig.store.put_agent(
+        SLUG, AgentRecord("master-running", "master", "master", hive="one", seat=f"master@{SLUG}", state="working")
+    )
     answer = rig.admitter.admit(SLUG, ask(hive="one"))
     assert answer is not None and "held" in answer
     assert rig.store.claimant(SLUG, "t1") is None
@@ -38,6 +40,8 @@ def test_hub_releases_a_finished_record_without_waiting_for_reaping(rig: SimpleN
     from scripts.hive import registry
 
     registry.update(rig.store.redis, "one", ["max-agents=1"])
-    rig.store.put_agent(SLUG, AgentRecord("expert-finished", "expert", "expert", hive="one", state="finished"))
+    rig.store.put_agent(
+        SLUG, AgentRecord("expert-finished", "expert", "expert", hive="one", seat=f"expert-1@{SLUG}", state="finished")
+    )
     answer = rig.admitter.admit(SLUG, ask(hive="one"))
     assert answer is not None and "held" not in answer

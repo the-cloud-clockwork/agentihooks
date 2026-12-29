@@ -20,7 +20,7 @@ from typing import Any, cast
 
 from packaging.version import InvalidVersion, Version
 
-from scripts import session_bands, updater
+from scripts import seat_priority, session_bands, updater
 from scripts.events.bus import SERVE_WAITED_MS
 from scripts.handoff import envelope, transfers
 from scripts.hive import account_slots, agent_hives, pod_identity, pod_owner
@@ -37,7 +37,7 @@ from scripts.swarm.capacity import Account
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
 from scripts.swarm.master_start import DEADLINE_MS
-from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmError, connect
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
 from scripts.swarm_ledger.ledger_workspace import WORK_FOLDER
 
 ADMITTED = "spoke-admission"
@@ -731,11 +731,7 @@ class Admission:
         live = agent_lists.unlisted(cast(Any, self.store).redis, hive, listed, cap or 0)
         waiting: list[tuple[str, str]] = []
         for slug, agents in listed.rows.items():
-            live += sum(
-                1
-                for agent in agents
-                if agent.hive in hosts and agent.lane not in (MASTER, SLAVE) and agent.state not in TERMINAL_STATES
-            )
+            live += sum(1 for agent in agents if agent.hive in hosts and agent.state not in TERMINAL_STATES)
             if experts:
                 waiting += [
                     (slug, lineage.id)
@@ -935,13 +931,18 @@ class Admission:
 
     def _recorded(
         self, slug: str, request: dict[str, Any], now: int, timer: _StepTimer, names: list[str]
-    ) -> AgentRecord | None:
+    ) -> AgentRecord | dict[str, Any] | None:
         """The claim of the task with its agent's name, its execution and the hub launch check that frees both when no
         hive starts it; None when another holder has the task."""
         from scripts.swarm import launch_check, tick
 
         task_id, lane = request["task"], request["lane"]
         redis = cast(Any, self.store).redis
+        ordered = seat_priority.Request(slug, self._key(slug, request), lane, hive=request["hive"])
+        decision = seat_priority.decide(redis, ordered, seat_priority.hive_resource(redis, ordered, now), now_ms=now)
+        if not decision.allowed:
+            seat_priority.tell(redis, ordered, decision)
+            return {hive_admission.HELD: decision.reason}
         redis.set(claiming_key(self._key(slug, request)), request["hive"], px=tick.LEASE_MS)
         self.store.names.read_ahead(slug, self.store.config(slug).code, lane)
         name = self.store.next_name(slug, lane, now)

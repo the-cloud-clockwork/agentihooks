@@ -24,7 +24,7 @@ rules:
               ...
       - metavariable-regex:
           metavariable: $FUNC
-          regex: ^(body|reserve|claim|claim_successor|admit|_taken)$
+          regex: ^(body|reserve|claim|claim_successor|admit|_taken|_recorded)$
       - pattern-not-inside: |
           $DECISION = seat_priority.decide(...)
           ...

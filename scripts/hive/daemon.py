@@ -977,6 +977,9 @@ def execution_report(redis: "StoreClient", local_id: str, herdr: "HerdrRuntime")
             listed[slug] = store.agents(slug)
     records = [(slug, agent) for slug in slugs for agent in listed[slug] if agent.execution_id]
     with terminate_agent.one_scan(), agent_reads.one_listing():
+        from scripts import seat_priority
+
+        seat_priority.flush(redis)
         return _reported(redis, local_id, herdr, records)
 
 
@@ -985,8 +988,9 @@ def _reported(
 ) -> dict[str, Any]:
     from dataclasses import asdict
 
+    from scripts import seat_priority
     from scripts.hive import pod_owner
-    from scripts.swarm import live_binding
+    from scripts.swarm import idle, live_binding
     from scripts.swarm_v2.runtime.process import local_namespace, started_ms
 
     report = {"names": sorted(herdr.live_names(others=False)), "panes": {}, "executions": {}}
@@ -1016,7 +1020,21 @@ def _reported(
     facts = live_binding.observed(herdr.bindings([agent for _, agent in hosted]))
     report["panes"] = herdr.conversations() or {}
     for slug, agent in hosted:
+        state = idle.verdict(
+            herdr.status(agent),
+            idle.heartbeat(redis, slug, agent.name),
+            idle.wait(redis, slug, agent.name),
+            report["observed_at"],
+        )
+        waiting = idle.wait(redis, slug, agent.name) or {}
         report["executions"][agent.execution_id] = {
+            "priority": {
+                "state": state,
+                "since": waiting.get("at", agent.started_at),
+                "pushed": seat_priority.local_work(Path.home() / "dev" / "worktrees", agent.name, report["observed_at"])
+                if state in ("idle", "waiting")
+                else None,
+            },
             "slug": slug,
             "name": agent.name,
             "generation": agent.generation,

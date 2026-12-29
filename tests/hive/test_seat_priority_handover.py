@@ -33,10 +33,8 @@ def test_admission_discovers_only_fresh_safe_matching_execution_candidates(
 ) -> None:
     store = RedisStore(StoreDouble())
     store.create(SwarmConfig("proof", "agentihooks", 4, 4))
-    worker = AgentRecord(
-        "engineer@abc-0001", "eng", "task", hive="one", state="working", execution_id="execution", generation=1
-    )
-    store.put_agent("proof", worker)
+    worker = AgentRecord("engineer@a1b2c3-0001", "eng", "task", hive="one", seat="eng-1@proof", state="working")
+    worker = store.start_execution("proof", worker)
     now = 100_000
     store.redis.set(
         reports.key("one"),
@@ -44,7 +42,7 @@ def test_admission_discovers_only_fresh_safe_matching_execution_candidates(
             {
                 "observed_at": now - age,
                 "executions": {
-                    "execution": {
+                    worker.execution_id: {
                         "generation": generation,
                         "priority": {"state": "waiting", "since": 10, "pushed": pushed},
                     }
