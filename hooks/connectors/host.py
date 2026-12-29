@@ -110,10 +110,10 @@ def _within(
 ) -> list[tuple[Block, str]]:
     said: list[tuple[Block, str]] = []
     for block in blocks:
-        message = block.message if chars is None else block.message[: max(0, chars - char_overhead)]
-        text = _cut(message, max(0, room - overhead))
-        if chars is not None:
-            text = text[: max(0, chars - char_overhead)]
+        text = _cut(block.message, max(0, room - overhead))
+        if chars is not None and len(text) > max(0, chars - char_overhead):
+            left = chars - char_overhead - len(CUT)
+            text = text[:left] + CUT if left > 0 else ""
         room -= len(text.encode()) + (overhead if text else 0)
         if chars is not None:
             chars -= len(text) + (char_overhead if text else 0)
