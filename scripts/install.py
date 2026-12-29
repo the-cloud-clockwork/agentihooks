@@ -2798,10 +2798,9 @@ def _build_mcp_config(target: str = "claude") -> dict:
     if scheme not in ("http", "https"):
         print(f"ERROR: MCP_SCHEME must be http or https, got {scheme!r}.", file=sys.stderr)
         sys.exit(1)
-    path = os.environ.get("MCP_STREAMABLE_HTTP_PATH", "/mcp")
     entry = {
         "type": "http",
-        "url": f"{scheme}://{host}:{port}{path}",
+        "url": f"{scheme}://{host}:{port}{os.environ.get('MCP_STREAMABLE_HTTP_PATH', '/mcp')}",
         "headers": registration_headers(target),
     }
     if target == "claude":
@@ -2838,8 +2837,7 @@ def _ensure_mcp_daemon(transport: str) -> None:
     if state.backend == "none":
         _cprint(f"  [--] MCP daemon: {state.detail}")
         return
-    _cprint(f"  [ERROR] Daemon did not start ({state.backend}): {state.detail}")
-    _cprint("          Retry with: agentihooks mcp start")
+    _cprint(f"  [ERROR] Daemon did not start ({state.backend}): {state.detail}\nRetry with: agentihooks mcp start")
     raise SystemExit(1)
 
 
