@@ -131,7 +131,7 @@ def _asked(root: Path) -> type_proof.Asked | None:
         return None
     head, tree = publish.git(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
     branch = ci_prepush._fragment_branch(root, ci_prepush.BASE)  # pyright: ignore[reportPrivateUsage]
-    return type_proof.Asked(type_proof.Push(repository, head, tree, branch, True))
+    return type_proof.Asked(type_proof.Push(repository, head, tree, branch, True), proof=type_proof.landing_kind())
 
 
 def _unheld(root: Path, asked: type_proof.Asked | None) -> None:
@@ -179,13 +179,13 @@ def _ungraded(root: Path) -> None:
         "red": f"repair what its proof names, {link}, or run its failed job again when a runner broke it",
     }.get(
         state,
-        f"prove it:\ngit push origin HEAD:refs/heads/{ref}\ngh workflow run proofs.yml --ref {ref} -f proof=type-gate",
+        f"prove it:\ngit push origin HEAD:refs/heads/{ref}\ngh workflow run proofs.yml --ref {ref} -f proof={type_proof.landing_kind()}",
     )
     named = "\n".join(touching[:REASON_LINES])
     if more := len(touching[REASON_LINES:]):
         named += f"\nand {more} more"
     raise SwarmError(
-        f"dev gained Python that touches this landing and no type proof of the rebased tree is green, nothing was "
+        f"dev gained Python that touches this landing and no {type_proof.landing_kind()} proof of the rebased tree is green, nothing was "
         f"pushed:\n{named}\nBefore you land this tree again, {following}"
     )
 

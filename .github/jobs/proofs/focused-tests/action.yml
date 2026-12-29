@@ -26,7 +26,7 @@ runs:
         done >> "$GITHUB_ENV"
     - name: Pass on that the admission put this tests proof on a home machine
       id: admitted
-      if: github.event.inputs.proof == 'tests'
+      if: github.event.inputs.proof == 'tests' || github.event.inputs.proof == 'landing'
       shell: bash -e {0}
       run: |
         [[ "$RUNNER_ENVIRONMENT" == self-hosted ]] || { echo '::error::The admission refused this run, so no test of the proof starts.'; exit 1; }
@@ -34,6 +34,19 @@ runs:
     - uses: actions/checkout@v4
       with:
         fetch-depth: ${{ fromJSON(inputs.context).history && '0' || '1' }}
+    - name: Read the landing regression selection
+      if: github.event.inputs.proof == 'landing'
+      shell: bash -e {0}
+      run: |
+        mapfile -t paths < tests/landing-set.txt
+        [[ ${#paths[@]} -gt 0 ]] || { echo '::error::The landing selection is empty.'; exit 1; }
+        declare -A seen=()
+        for path in "${paths[@]}"; do
+          [[ "$path" =~ ^tests/[a-zA-Z0-9_./-]+\.py$ && "$path" != *..* && -f "$path" && -z "${seen[$path]:-}" ]] || { echo '::error::The landing selection requires unique existing Python test files.'; exit 1; }
+          seen[$path]=1
+        done
+        echo "TEST_PATHS=${paths[*]}" >> "$GITHUB_ENV"
+        echo 'EXISTING_ONLY=false' >> "$GITHUB_ENV"
     - name: Require explicit test paths
       shell: bash -e {0}
       run: |
@@ -62,7 +75,7 @@ runs:
       with:
         python-version: '3.12'
     - name: Refuse Docker tests before installation
-      if: github.event.inputs.proof == 'tests'
+      if: github.event.inputs.proof == 'tests' || github.event.inputs.proof == 'landing'
       shell: bash -e {0}
       run: python -m scripts.ci_proof_legs docker
     - name: Refuse a named test that does not exist
@@ -187,13 +200,16 @@ runs:
         echo "DEP_INPUTS_DIR=$GITHUB_WORKSPACE/dep-inputs" >> "$GITHUB_ENV"
     - name: Run selected tests
       id: tests
+      timeout-minutes: ${{ github.event.inputs.proof == 'landing' && 5 || 15 }}
       shell: bash -e {0}
       env:
         PYTHONUNBUFFERED: '1'
         PROOF_REPORT_DIR: ${{ runner.temp }}/proof-reports
+        LANDING_PROOF: ${{ github.event.inputs.proof == 'landing' }}
       run: |
         set -o pipefail
         read -r -a paths <<< "$TEST_PATHS"
+        [[ "${LANDING_PROOF:-false}" != true ]] || paths+=(--durations=25)
         [[ "$GITHUB_EVENT_NAME" != push ]] || paths+=(--reruns 2)
         log="$RUNNER_TEMP/focused-proof.log"
         status=0
