@@ -86,6 +86,16 @@ def _path_rule(section: Section) -> str:
     return f"---\n{paths}\n---\n\n{text}"
 
 
+def _identity(names: list[str]) -> str:
+    linked = {name.casefold() for name in _common.linked_profile_names()}
+    persona = next(
+        (name for name in reversed(names) if name.casefold() not in linked), names[0] if names else "default"
+    )
+    return _common.identity_preamble(
+        [persona, *(name for name in names if name != persona and name.casefold() in linked)]
+    )
+
+
 def compile(
     doctrine: Doctrine | Sequence[Doctrine],
     chain_roles: Sequence[tuple[str, str | Path]],
@@ -98,7 +108,7 @@ def compile(
     sections = _sections(layers, set(names))
     discovery = index.build(sections)
     kernel_entries = _ordered([layer.kernel for layer in layers])
-    kernel = [_common.identity_preamble(names), *(entry.text for entry in kernel_entries.values())]
+    kernel = [_identity(names), *(entry.text for entry in kernel_entries.values())]
     kernel.extend(section.digest for section in sections if section.level == "always" and not section.paths)
     kernel.extend(part for part in (discovery, MCP_POINTER) if part)
     role = [source.read_bytes().decode() if isinstance(source, Path) else source for _, source in chain_roles]

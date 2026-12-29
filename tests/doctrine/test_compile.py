@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from hooks.context import tool_matcher
-from hooks.doctrine import budget
+from hooks.doctrine import budget, index
 from hooks.doctrine.schema import Doctrine, FrontDoor, KernelEntry, parse
 
 
@@ -72,7 +72,7 @@ def test_existing_schema_and_budget_contract(tmp_path: Path) -> None:
 @pytest.mark.parametrize("harness", ["claude", "codex"])
 def test_repeatable_complete_compiler_contract(tmp_path: Path, harness: str) -> None:
     doctrine = _doctrine(tmp_path)
-    roles = [("engineer", "# Engineer\nEntire role source.\n")]
+    roles = [("default", "# Parent\nEntire parent source.\n"), ("engineer", "# Engineer\nEntire role source.\n")]
     first = _compile()(doctrine, roles, harness)
     assert asdict(first) == asdict(_compile()(doctrine, roles, harness))
     assert "You are **engineer**" in first.kernel
@@ -81,7 +81,7 @@ def test_repeatable_complete_compiler_contract(tmp_path: Path, harness: str) -> 
     assert first.index in first.kernel
     assert "MANIFESTO BODY" not in first.kernel
     assert "Deploy through CI." not in first.kernel
-    assert roles[0][1] in first.role
+    assert all(text in first.role for _, text in roles)
     assert "Deploy through CI." in first.role
     assert budget.measure("kernel", first.kernel) is None
     assert budget.measure("role", first.role) is None
@@ -96,6 +96,8 @@ def test_repeatable_complete_compiler_contract(tmp_path: Path, harness: str) -> 
 @pytest.mark.feature("doctrine-compiler-core")
 def test_index_covers_all_deferred_ids_with_when_and_uri(tmp_path: Path) -> None:
     result = _compile()(_doctrine(tmp_path), [("engineer", "Role")], "claude")
+    doctrine = _doctrine(tmp_path)
+    assert result.index == index.build([*doctrine.sections.values(), *doctrine.rules.values()])
     rows = result.index.splitlines()
     for identifier, title, when in (
         ("ci.2", "Deployment", "role engineer"),
