@@ -222,3 +222,31 @@ if bao kv get -mount=secret "k8s/agentihooks-hive-$name" >/dev/null 2>&1; then
 fi
 mark "gone: $name from the hive list, herdr and OpenBao"
 python3 "$cycle/times.py" "$marks" "$out/cycle-create.txt" "$out/cycle-remove.txt" | tee "$out/cycle.txt"
+
+mark "creating a replacement throwaway hive for the drained engineer successor"
+workstation "$make" 2>&1 | tee "$out/cycle-successor-create.txt"
+successor="$(sed -n 's/.*: engineer: \(engineer@[^ ]*\) in .*/\1/p' "$out/cycle-successor-create.txt")"
+[[ -n "$successor" && "$successor" != "$engineer" ]]
+workstation "export CYCLE_PREDECESSOR=$engineer CYCLE_SUCCESSOR=$successor; python3 -" <<'PY' | tee "$out/cycle-transfer.txt"
+import os
+import time
+
+from scripts.handoff import transfers
+from scripts.swarm.store import connect
+
+store = connect()
+predecessor, successor = (os.environ[key] for key in ("CYCLE_PREDECESSOR", "CYCLE_SUCCESSOR"))
+deadline = time.monotonic() + 180
+while time.monotonic() < deadline:
+    row = next((row for row in transfers.list_transfers(store, "cycle") if row["predecessor"] == predecessor), None)
+    if row and row["successor"] == successor and row["continuity"]["state"] == "confirmed":
+        assert row["continuity"]["by"] == successor
+        assert row["handoff"] and row["next"] in row["handoff"]
+        print(f"successor {successor} read transfer {row['id']} from drained engineer {predecessor}")
+        print(row["handoff"])
+        break
+    time.sleep(2)
+else:
+    raise SystemExit("the drained engineer successor did not confirm reading its handoff")
+PY
+mark "seen: the successor read and confirmed the drained engineer document"
