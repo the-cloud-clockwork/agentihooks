@@ -50,10 +50,11 @@ def test_every_twenty_refreshes_at_twenty_and_forty_then_forty_one_after_compact
 @pytest.mark.feature("connector-blocks")
 def test_max_chars_clamps_all_direct_blocks_and_kinds_follow_brain(home: Homes, install: Install) -> None:
     install(fake=Fake(says={"start": [Block("é" * 100), Block("second")]}))
-    caller = host.Caller(home({"fake": {"max_chars": 40, "max_bytes": 1000}}), "one", "/w", "codex")
+    caller = host.Caller(home({"fake": {"max_chars": 80, "max_bytes": 1000}}), "one", "/w", "codex")
     said = host.ask(caller, "start", ["fake"])
     assert said.texts
-    assert sum(len(text) for _, text in said.texts) <= 40
+    assert sum(len(text) for _, text in said.texts) <= 80
+    assert said.texts[0][1].endswith(host.CUT)
     assert KINDS.index("connector") == KINDS.index("brain") + 1
     assert fit(said.texts, 1000) == "\n".join(text for _, text in said.texts)
 
@@ -256,8 +257,8 @@ def test_connector_character_limit_is_used_until_a_profile_overrides_it(home: Ho
     caller = host.Caller(root, "one", "/w", "codex")
     said = host.ask(caller, "start", ["fake"])
     assert sum(len(text) for _, text in said.texts) == 12000
-    home({"fake": {"max_chars": 60}})
-    assert sum(len(text) for _, text in host.ask(caller, "start", ["fake"]).texts) == 60
+    home({"fake": {"max_chars": 80}})
+    assert sum(len(text) for _, text in host.ask(caller, "start", ["fake"]).texts) == 80
 
 
 @pytest.mark.feature("connector-blocks")

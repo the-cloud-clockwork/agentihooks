@@ -88,6 +88,7 @@ async def _seen(server: Any, home: Path | None, sent: dict[str, str] | None = No
         ({"role:master"}, ["master"]),
         ({"role:master", "role:engineer"}, ["master", "engineer"]),
         ({"connector:brain"}, ["engineer"]),
+        ({"connector:project-rules"}, ["master", "engineer"]),
         ({"connector:brain", "role:master"}, []),
         ({"other"}, ["master", "engineer", "nobody"]),
     ],
@@ -397,7 +398,7 @@ def test_the_command_prints_the_tags_of_the_session(
     home = write_home(tmp_path / "home", {"rule/one": "e"}, role="engineer", connectors=("brain",))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "demo")
-    assert printed() == ["connector:brain", "role:engineer", "swarm"]
+    assert printed() == ["connector:brain", "connector:project-rules", "role:engineer", "swarm"]
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "demo-doctor")
     monkeypatch.setenv("AGENTIHOOKS_SWARM_LANE", "ci")
-    assert printed() == ["ci", "connector:brain", "doctor", "role:engineer", "swarm"]
+    assert printed() == ["ci", "connector:brain", "connector:project-rules", "doctor", "role:engineer", "swarm"]

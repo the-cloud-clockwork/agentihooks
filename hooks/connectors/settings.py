@@ -47,7 +47,11 @@ def settings(home: Path | None) -> dict[str, Setting]:
         except (OSError, ValueError):
             record = None
     found: object = cast(dict[str, object], record).get("connectors") if isinstance(record, dict) else None
-    rows = cast(dict[str, dict[str, int] | bool], found) if isinstance(found, dict) else {}
+    rows: dict[str, dict[str, int] | bool]
+    if isinstance(found, list):
+        rows = {name: dict[str, int]() for name in cast(list[object], found) if isinstance(name, str)}
+    else:
+        rows = cast(dict[str, dict[str, int] | bool], found) if isinstance(found, dict) else {}
     return {
         name: Setting(row.get("every"), row.get("max_bytes", MAX_BYTES), row.get("max_chars"), "max_bytes" in row)
         for name, row in selected(rows, os.environ).items()
