@@ -14,8 +14,9 @@ check, the gate lint stage, for a push that adds a Python file the
 coordination module, the [module groups page stage](#module-groups-page-stage), for a push that
 changes a file the list of allowed dead code counts, the [dead code list stage](#dead-code-list-stage), for a push that
 changes a module under `hooks` or `scripts`, the [patched names stage](#patched-names-stage), for a
-push that touches a public page, the [public page words stage](#public-page-words-stage) and, for a push that adds or
-changes a test file, the [wall clock markers stage](#wall-clock-markers-stage). The strict type gate and the touched tests run only with
+push that touches a public page, the [public page words stage](#public-page-words-stage), for a push that adds or
+changes a test file, the [wall clock markers stage](#wall-clock-markers-stage) and, for a push that changes the
+protected executor or what renders it, the [runner policy stage](#runner-policy-stage). The strict type gate and the touched tests run only with
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; CI grades types on every pull request
 and over the whole tree at promotion. `agentihooks swarm <id> publish` runs it after its
 commit with `--branch` set to the branch it pushes and, until `dev` holds the
@@ -653,6 +654,35 @@ Mark the test, commit and run the check again. Most files take a few hundredths 
 helper can make a test the push leaves alone need the mark; only the lint job, which still reads the whole folder, finds
 that. The stage is left out of a push that adds or changes no Python file under `tests` and of a repository without
 `scripts/ci_wall_clock.py`.
+
+The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
+landing, and is judged and left out in the same way.
+
+## Runner policy stage
+
+Only the installed protected executor may take its runner from admission. An edit of that workflow its renderer does not
+make, such as an `env` block for the whole file, takes that right away and every admitted job is refused. The lint job
+of the gate to `main` holds this with `scripts/ci_runner_classes.py`; this stage runs the same check before the push:
+
+```bash
+python -m scripts.ci_runner_classes
+```
+
+```text
+Runner classes: 53 workflows, 219 jobs, 17 problems
+::error::protected-execution.yml/execute: only the protected executor job takes its runner from admission
+```
+
+Take the edit out and put the setting on the jobs of the other workflows that need it, commit and run the check again.
+The check takes under a second. It runs for a push that changes one of these:
+
+| File | Why |
+|---|---|
+| `.github/workflows/protected-execution.yml` | The installed executor |
+| `scripts/ci_executor/`, `scripts/ci_runner_trust.py` | The code that renders it |
+| `.github/workflows/trusted-actors.json` | The actors the rendered runner names |
+
+Every other push leaves the stage out, and so does a repository without `scripts/ci_runner_classes.py`.
 
 The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
 landing, and is judged and left out in the same way.

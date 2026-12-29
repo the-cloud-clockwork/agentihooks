@@ -63,6 +63,14 @@ WORDS_BASELINE = "tests/DOCS_SANITY_BASELINE.json"
 DOCS_WORDS_HOLD = "_docs_words_step"
 WALL_CLOCK_GRADER = "scripts/ci_wall_clock.py"
 WALL_CLOCK_HOLD = "_wall_clock_step"
+RUNNER_CLASSES_GRADER = "scripts/ci_runner_classes.py"
+RUNNER_CLASSES_HOLD = "_runner_classes_step"
+EXECUTOR_SOURCES = (
+    ".github/workflows/protected-execution.yml",
+    ".github/workflows/trusted-actors.json",
+    "scripts/ci_executor/",
+    "scripts/ci_runner_trust.py",
+)
 RELEASED_MAP_HOLD = "_released_map_step"
 FRESH_CHECKS_GRADER = "scripts/ci_prepush/fresh_checks_proof.py"
 FRESH_CHECKS_HOLD = "_fresh_checks_step"
@@ -531,6 +539,18 @@ def _wall_clock_step(root: Path, own: set[str]) -> list[tuple[str, list[str]]]:
     return [("wall clock markers", [sys.executable, "-m", "scripts.ci_wall_clock", "--files", *names])]
 
 
+def _runner_classes_step(root: Path, own: set[str]) -> list[tuple[str, list[str]]]:
+    """Return the step that refuses a push whose protected executor breaks the runner policy, or none when the branch
+    changes neither that workflow nor what renders it, the repository holds no such check or the hold is retired. The
+    lint job of the gate runs the same check. Its number is the red dev push runs per landing, which can be red for any
+    cause, not only the policy."""
+    if not any(name.startswith(EXECUTOR_SOURCES) for name in own) or not (root / RUNNER_CLASSES_GRADER).is_file():
+        return []
+    if not hold_expiry.live(_redis(), RUNNER_CLASSES_HOLD):
+        return []
+    return [("runner policy", [sys.executable, "-m", "scripts.ci_runner_classes"])]
+
+
 def _fresh_checks_command(root: Path, base: str, branch: str) -> list[str]:
     """Return the command that asks GitHub for the green run of the test of each changed list, the fresh session checks
     among them, or nothing when the push changes none, dev holds HEAD already or the repository holds no such check or
@@ -649,6 +669,7 @@ def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = F
     steps.extend(_patched_names_step(root, merge_base, own))
     steps.extend(_docs_words_step(root, merge_base, grade))
     steps.extend(_wall_clock_step(root, own))
+    steps.extend(_runner_classes_step(root, own))
     from hooks.context.local_test_guard import local_tests_allowed
 
     if not local_tests_allowed():
