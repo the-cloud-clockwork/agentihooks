@@ -34,7 +34,24 @@ def test_a_later_profile_changes_a_setting_or_turns_a_connector_off(tmp_path: Pa
         {"connectors": {"brain": {"every": 5}, "project-rules": False, "never-on": False}},
     )
     assert profile_chain.connectors(dirs[:2]) == {"brain": {"every": 20, "max_bytes": 900}, "project-rules": {}}
-    assert profile_chain.connectors(dirs) == {"brain": {"every": 5, "max_bytes": 900}}
+    assert profile_chain.connectors(dirs) == {
+        "brain": {"every": 5, "max_bytes": 900},
+        "project-rules": False,
+        "never-on": False,
+    }
+
+
+@pytest.mark.feature("connector-profile-key")
+def test_a_profile_can_disable_the_default_connector_after_rendering(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_CONNECTORS", "project-rules")
+    dirs = _chain(tmp_path, {"disclosure": {}, "connectors": {"project-rules": False}})
+    declared = doctrine.declared(dirs)
+    assert declared is not None
+    root = tmp_path / "rendered"
+    doctrine.write(root, doctrine.plan(declared, doctrine.Layers({}, dirs, {}, [], {}, []), tmp_path))
+    assert settings(root) == {}
 
 
 @pytest.mark.feature("connector-profile-key")
@@ -60,8 +77,12 @@ def test_the_rendered_home_keeps_the_connectors_where_the_host_reads_them(tmp_pa
 
 
 @pytest.mark.feature("connector-off-by-default")
-def test_no_shipped_profile_names_a_connector() -> None:
+def test_no_shipped_profile_names_a_connector(monkeypatch: pytest.MonkeyPatch) -> None:
     shipped = sorted((ROOT / "profiles").rglob("profile.yml"))
     assert len(shipped) > 5
     naming = [path for path in shipped if "connectors" in (yaml.safe_load(path.read_text()) or {})]
-    assert naming == [], "his order of 14 December: a hook that only puts text into a session goes"
+    assert naming == []
+    monkeypatch.setenv("AGENTIHOOKS_CONNECTORS", "project-rules")
+    assert "project-rules" in settings(None)
+    monkeypatch.setenv("AGENTIHOOKS_CONNECTORS", "off")
+    assert settings(None) == {}
