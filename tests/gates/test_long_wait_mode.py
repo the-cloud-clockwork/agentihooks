@@ -2,17 +2,17 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from scripts.swarm.store import AgentRecord, RedisStore
 
-from scripts.gates import catalog, entry
+from scripts.gates import catalog, entry, modes
 from scripts.inbox.store import InboxStore
 from scripts.swarm import cli, long_wait
+from scripts.swarm.store import AgentRecord, RedisStore
 from tests.swarm import test_cli, test_long_wait
 
 cli_env = test_cli.env
 wait_rig = test_long_wait.rig
 pytestmark = pytest.mark.unit
-MODES = [("deny", "enforce"), ("log only", "observe"), ("skip", "off")]
+MODES = [(modes.label(mode), mode) for mode in ("enforce", "observe", "off")]
 
 
 @pytest.fixture
