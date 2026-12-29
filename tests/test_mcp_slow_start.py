@@ -1,6 +1,7 @@
 """A server whose process lives and that has not answered yet is still starting: init waits for it, no start stops it."""
 
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -54,6 +55,7 @@ def slow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Slow]:
     monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
     monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "http")
     monkeypatch.setenv("MCP_HOST", "127.0.0.1")
+    monkeypatch.setattr(os, "devnull", str(root / "hooks" / "__init__.py"))
     monkeypatch.setattr(install, "AGENTIHOOKS_ROOT", root)
     monkeypatch.setattr(install, "_resolve_server_python", lambda: Path(sys.executable))
 
