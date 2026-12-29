@@ -41,6 +41,7 @@ def test_claude_render_writes_a_row_per_rule_and_doctrine_file(bundle: Path) -> 
         ("rule", "delivery-tiers.md"),
         ("rule", "instructions-register-engine.md"),
         ("rule", "planners-first.md"),
+        ("rule", "profile-authoring.md"),
         ("rule", "recon-before-edit.md"),
         ("rule", "tick-pattern.md"),
         ("rule", "worktrees.md"),
@@ -72,7 +73,7 @@ def test_codex_render_writes_the_same_rows(bundle: Path) -> None:
     root = render.rendered_root()
     claude = json.loads(sources.path("rb-role", "claude", root).read_text())
     codex = json.loads(sources.path("rb-role", "codex", root).read_text())
-    assert codex == claude and len(codex) == 15
+    assert codex == claude and len(codex) == 16
 
 
 @pytest.mark.parametrize("target", ["claude", "codex"])
