@@ -175,32 +175,34 @@ class BindingStore:
 
     def sweep_ended(self, slug: str, now_ms: int) -> int:
         """Delete up to SWEPT_AT_ONCE rows of ended launches that no listed agent carries, and return how many."""
-        from scripts.inbox.receipts import InboxContention
-
         rows = self.redis.hvals(self.store.key(slug, RECORDS))
         ended = [record for raw in rows if (record := _readable(raw)) and _finished_with(record, now_ms)]
         if not ended:
             return 0
         listed = self.store.listed(slug)
         chosen = [record for record in ended if record.agent_name not in listed][:SWEPT_AT_ONCE]
-        removed = 0
-        for record in chosen:
-            try:
-                self._forget(slug, [record])
-            except InboxContention:
-                continue
-            removed += 1
-        return removed
+        return self._forget(slug, chosen, defer_contended=True)
 
-    def _forget(self, slug: str, records: list[TransportRecord]) -> None:
+    def _forget(self, slug: str, records: list[TransportRecord], *, defer_contended: bool = False) -> int:
+        from scripts.inbox.receipts import InboxContention
+
         if not records:
-            return
+            return 0
         claims = (self.redis.hvals(self.store.key(slug, part)) for part in (ENDPOINTS, PUBLISHING))
         holders = {holder for held in claims for holder in held}
+        forgotten = []
         for record in records:
-            if record.execution_id in holders:
-                self.release(slug, record)
-        self.redis.hdel(self.store.key(slug, RECORDS), *(record.execution_id for record in records))
+            try:
+                if record.execution_id in holders:
+                    self.release(slug, record)
+            except InboxContention:
+                if not defer_contended:
+                    raise
+                continue
+            forgotten.append(record.execution_id)
+        if forgotten:
+            self.redis.hdel(self.store.key(slug, RECORDS), *forgotten)
+        return len(forgotten)
 
     def settle_dead(self, slug: str, record: TransportRecord) -> TransportRecord:
         """Move a record whose server died to failed and free its endpoint and publishing claim."""
