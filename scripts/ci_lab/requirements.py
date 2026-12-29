@@ -8,6 +8,7 @@ OVERHEAD = GIB // 2
 MEMORY = {"static": 3 * GIB, "test": GIB, "stats": 3 * GIB, "mutant": 3 * GIB}
 JOB_MEMORY = {("static", "lint"): GIB, ("static", "semgrep"): 3 * GIB // 2}
 SOLO = frozenset({("static", "type-gate")})
+RUN_LIMIT = 6 * GIB
 LEAST = min(*MEMORY.values(), *JOB_MEMORY.values())
 UNBOUNDED = 2**63 - 1
 

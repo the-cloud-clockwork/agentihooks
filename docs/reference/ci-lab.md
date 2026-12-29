@@ -137,7 +137,12 @@ MiB](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51948706321
 process that lives less than one reading, grows after its last one or leaves both the tree and the session is missed, and program files a
 neighbour also maps count in part, so a charge needs a margin. The scheduler publishes the highest of a kind and job
 since it started as `ci_lab_job_memory_high_bytes` and the units read as `ci_lab_job_memory_readings_total`: the two
-figures a new charge is set from.
+figures a new charge is set from. A run whose processes hold more than `requirements.RUN_LIMIT` together, 6 GiB, is
+ended at the next reading: its log says so, its code is that of a killed process, -9, and its unit ends red while the
+worker and the units beside it go on. The largest honest unit of the seven days to 29 December 2026 held 2.9 GiB. That
+day [one mutant that never ended](https://github.com/the-cloud-clockwork/agentihooks/runs/160924913425) grew by 2 GB a
+minute, took two workers with it at their 16 GiB, one after the other, and nine units beside it had to run again. The
+reading of an ended run stays in the published highest figure.
 
 Read the worker process's own `VmRSS` and `VmHWM` in `/proc/<worker pid>/status` separately from a unit's report and
 the pod's cgroup memory. On 27 December 2026 one worker process held 1603796 KiB resident with a high water mark of
@@ -4572,6 +4577,7 @@ completes when every part is final and fails when any part fails.
 | Rows read `suspicious` | A mutant's child crashed or was killed | Read the unit's log |
 | One changed function shows as several `mutant` units of the `mutation` job | Its mutants price over the 1800 second limit: more than 321 of them | Nothing to fix; each part's report names its own mutants, and [Mutant units over the sandbox timeout](#mutant-units-over-the-sandbox-timeout) prints the parts |
 | A failed mutant unit's report holds no rows and its log stops mid run | A sandbox run passed the 1800 second limit and was killed, or the runner exited non zero | The report's `seconds` spans both runs: under 1800, no run hit the limit and the runner failed. At 1800 or more, a run may have hit it, and the unit's log is the output of its last run, the one that stopped. The price reads no test time, so slow covering tests let a unit of 321 or fewer mutants reach the limit: speed up those tests, or split the function in the code so it creates fewer mutants |
+| A unit's log ends with `the lab ended this run: its processes held <n> MiB together` | The run passed `requirements.RUN_LIMIT`, most often a mutant whose loop never ends and keeps what it makes | Give the loop a bound the mutant cannot remove, or cut the loop out of the changed function |
 | A folder with a random name stays under `CI_LAB_MIRROR_STORE` | The scheduler stopped during an expansion, before its cleanup ran | Remove the folder; the `git worktree prune` that ends the next promotion or backfill expansion of that repository drops its registration |
 
 ### Grades of a commit
