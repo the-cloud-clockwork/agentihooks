@@ -19,10 +19,9 @@ ABSENT = "tests/DOCS_ABSENT_NAMES.json"
 REMEDY = f"correct the page, or list a sample name or a name of another repository in {ABSENT}"
 HISTORY = ("CHANGELOG.md", "Swarm-v2.md")
 PAST = "docs/research/"
-NAMED_FILE = re.compile(r"(?<![\w./~<>{}$*+-])(?:\.\.?/)*+((?:\.?[\w-][\w.+-]*+/)*+[\w-][\w.+-]*\.py)(?![\w/*+-])")
+NAMED_FILE = re.compile(r"[\w./+-]+")
 NAMED_MODULE = re.compile(r"(?<![\w./@-])(?:hooks|scripts|tests)(?:\.[A-Za-z_]\w*)+(?![\w/-])")
 SUFFIXES = (".json", ".log", ".md", ".py", ".sh", ".toml", ".txt", ".yaml", ".yml")
-DELETED = re.compile(r"^## Deleted.*?(?=(?:^## |\Z))", re.MULTILINE | re.DOTALL)
 FOLDERS = ("swarm", "swarm_v2", "swarm_ledger", "hive", "hub", "events", "inbox", "gates", "tick")
 MARKS = {"works", "fails", "unknown"}
 MEMBERS = re.compile(r"- `(?P<folder>scripts/[\w/]+)`: (?P<names>`\w+`(?:, `\w+`)*)")
@@ -157,10 +156,61 @@ def contributor_page(path: str) -> bool:
     return placed and path.endswith(".md") and path not in HISTORY and not path.startswith(PAST)
 
 
+class DeletedSections:
+    def sub(self, replacement: str, text: str) -> str:
+        kept: list[str] = []
+        deleted = False
+        lines = text.split("\n")
+        for index, line in enumerate(lines):
+            if line.startswith("## "):
+                deleted = line.startswith("## Deleted")
+                if deleted:
+                    kept.append(replacement)
+            if not deleted:
+                kept.append(line)
+                if index < len(lines) - 1:
+                    kept.append("\n")
+        return "".join(kept)
+
+
+DELETED = DeletedSections()
+
+
+def named_files(text: str) -> set[str]:
+    found: set[str] = set()
+    for match in NAMED_FILE.finditer(text):
+        if match.start() and text[match.start() - 1] in "~<>{}$*":
+            continue
+        parts = match.group().split("/")
+        first = 0
+        while first < len(parts) and parts[first] in {".", ".."}:
+            first += 1
+        parts = parts[first:]
+        selected: tuple[int, int] | None = None
+        for index, part in enumerate(parts):
+            if part and part[0] not in ".+":
+                offset = part.find(".py", 1)
+                while offset >= 0:
+                    end = offset + 3
+                    if end < len(part):
+                        if part[end] == ".":
+                            selected = (index, end)
+                    elif index == len(parts) - 1 and (match.end() == len(text) or text[match.end()] != "*"):
+                        selected = (index, end)
+                    offset = part.find(".py", end)
+            folder = part.removeprefix(".")
+            if not folder or folder[0] in ".+":
+                break
+        if selected:
+            index, end = selected
+            found.add("/".join([*parts[:index], parts[index][:end]]))
+    return found
+
+
 def absent_names(page: str, tree: Tree) -> set[str]:
     """Return the Python files and modules a page names outside its deleted sections that the tree does not hold."""
     text = DELETED.sub("", page)
-    files = {name for name in NAMED_FILE.findall(text) if name not in tree.endings}
+    files = named_files(text) - tree.endings
     named = {name for name in NAMED_MODULE.findall(text) if not name.endswith(SUFFIXES)}
     return files | {name for name in named if not tree.leads(name)}
 
