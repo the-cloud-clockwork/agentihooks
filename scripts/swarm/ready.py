@@ -36,6 +36,7 @@ from scripts.swarm import (
     staged_compatibility,
     waits,
 )
+from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.store import ASSIST, MANUAL, AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_alerts, ledger_kinds
@@ -313,6 +314,7 @@ class _Parts:
     began: float = field(default_factory=lambda: monotonic())
     counts: dict[str, int] = field(default_factory=lambda: dict.fromkeys(PARTS, 0))
     seconds: dict[str, float] = field(default_factory=lambda: dict.fromkeys(PARTS, 0.0))
+    refusals: list[dict[str, str]] = field(default_factory=list)
 
     @contextmanager
     def timed(self, part: str) -> Iterator[None]:
@@ -324,10 +326,16 @@ class _Parts:
             self.counts[part] += 1
             self.seconds[part] += monotonic() - began
 
+    def refused(self, task_id: str, reason: str) -> str:
+        self.refusals.append({"task": task_id, "reason": reason})
+        return f"task {task_id} write refused: {reason}"
+
     def tell(self, slug: str) -> None:
         """Log one line with every part and the seconds of the whole pass."""
         parts = {part: {"count": self.counts[part], "seconds": round(self.seconds[part], 3)} for part in PARTS}
         line = {"event": PARTS_EVENT, "slug": slug, "wall_s": round(monotonic() - self.began, 3), "parts": parts}
+        if self.refusals:
+            line["refusals"] = self.refusals
         print(json.dumps(line), file=sys.stderr, flush=True)
 
 
@@ -344,30 +352,38 @@ def _merge_rows(run: Pass, rows: Mapping[str, dict[str, Any]], parts: _Parts) ->
     actions: list[str] = []
     closed: set[str] = set()
     for task_id, row in _turns(run, rows):
-        row = dict(row)
-        if row.get("awaiting") == fresh_proof.FRESH:
-            if task_id not in closed:
-                with parts.timed(NAMED if row.get(fresh_proof.FIELD) else UNNAMED):
-                    actions += _close_fresh(run, rows, row, closed)
-            continue
-        if row.get("awaiting") != AWAITING:
-            if row.get("state") == "pr" and row.get("pr_url"):
-                pull = run.github(row["pr_url"])
-                if pull is not None and pull.state == "OPEN" and pull.merge_problem:
-                    found = {"url": row["pr_url"], "agent": row.get("claimed_by")}
-                    with parts.timed(UNMERGEABLE):
-                        actions += _unmergeable(run, row, found, pull)
-                if pull is not None and pull.state == "MERGED" and task_id not in closed:
-                    with parts.timed(MERGED):
-                        actions += _close_merged(run, rows, row, closed)
-            continue
-        found = record(run.store, run.slug, task_id)
-        if not awaiting(row) or found is None or found["agent"] != row.get("claimed_by"):
-            actions += _leave(run, task_id, row)
-            continue
-        with parts.timed(ADVANCES):
-            actions += _advance(run, rows, row, found, closed)
+        try:
+            actions += _merge_row(run, rows, task_id, dict(row), closed, parts)
+        except LedgerRefused as exc:
+            actions.append(parts.refused(task_id, str(exc)))
     return actions + _dependents(run, rows, closed, parts)
+
+
+def _merge_row(
+    run: Pass, rows: Mapping[str, dict[str, Any]], task_id: str, row: dict[str, Any], closed: set[str], parts: _Parts
+) -> list[str]:
+    if row.get("awaiting") == fresh_proof.FRESH:
+        if task_id not in closed:
+            with parts.timed(NAMED if row.get(fresh_proof.FIELD) else UNNAMED):
+                return _close_fresh(run, rows, row, closed)
+        return []
+    if row.get("awaiting") != AWAITING:
+        actions: list[str] = []
+        if row.get("state") == "pr" and row.get("pr_url"):
+            pull = run.github(row["pr_url"])
+            if pull is not None and pull.state == "OPEN" and pull.merge_problem:
+                found = {"url": row["pr_url"], "agent": row.get("claimed_by")}
+                with parts.timed(UNMERGEABLE):
+                    actions += _unmergeable(run, row, found, pull)
+            if pull is not None and pull.state == "MERGED" and task_id not in closed:
+                with parts.timed(MERGED):
+                    actions += _close_merged(run, rows, row, closed)
+        return actions
+    found = record(run.store, run.slug, task_id)
+    if not awaiting(row) or found is None or found["agent"] != row.get("claimed_by"):
+        return _leave(run, task_id, row)
+    with parts.timed(ADVANCES):
+        return _advance(run, rows, row, found, closed)
 
 
 def _close_fresh(run: Pass, rows: Mapping[str, dict[str, Any]], row: dict[str, Any], closed: set[str]) -> list[str]:
@@ -490,14 +506,17 @@ def _dependents(run: Pass, rows: Mapping[str, dict[str, Any]], closed: set[str],
         merged = sorted(closed.intersection([*(row.get("depends_on") or []), *(row.get("parked_on") or [])]))
         if not merged or task_id in closed or row.get("state") not in ("claimed", "pr") or not row.get("pr_url"):
             continue
-        with parts.timed(DEPENDENTS):
-            pull = _dependent_read(run, row["pr_url"])
-            if pull is None or pull.state != "OPEN" or not pull.merge_problem:
-                continue
-            if _working_owner(run, dict(row), pull):
-                actions.append(
-                    f"task {task_id} {row['pr_url']} {pull.merge_problem} after task {merged[0]} merged, its owner was told"
-                )
+        try:
+            with parts.timed(DEPENDENTS):
+                pull = _dependent_read(run, row["pr_url"])
+                if pull is None or pull.state != "OPEN" or not pull.merge_problem:
+                    continue
+                if _working_owner(run, dict(row), pull):
+                    actions.append(
+                        f"task {task_id} {row['pr_url']} {pull.merge_problem} after task {merged[0]} merged, its owner was told"
+                    )
+        except LedgerRefused as exc:
+            actions.append(parts.refused(task_id, str(exc)))
     return actions
 
 
