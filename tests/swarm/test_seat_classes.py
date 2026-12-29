@@ -344,7 +344,7 @@ def test_the_launch_claims_a_login_as_a_master_does_from_the_slot_of_its_class(
     monkeypatch.setattr(claude_ai.launch_override, "execvpe", lambda harness, argv, env: passed.append(argv))
     monkeypatch.setattr(install, "_write_route_report", Mock())
     claude_ai.launch_claude("claude", [front_door_route.CLASS_LOGIN, held, "--name", TITLE], environ, "")
-    assert front.call_args.args[2] == first
+    assert front.call_args.args[2:] == ((first,) if first else ())
     assert front_door_route.CLASS_LOGIN not in passed[0] and held not in passed[0]
 
 
