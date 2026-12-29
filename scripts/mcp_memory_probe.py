@@ -51,20 +51,21 @@ def p95(spent: list[float]) -> float:
 def soak(port: int, least: int, loaded: threading.Event) -> tuple[int, int]:
     """Ask the health address one request after another, at least that often and until the load ended.
 
-    Returns how many came back 200 and how many were sent.
+    Returns how many came back 200 and how many were sent. The first request that gets no reply ends it.
     """
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=mcp_probe.TIMEOUT_S)
     healthy = asked = 0
-    while asked < least or not loaded.is_set():
-        asked += 1
-        try:
+    try:
+        while asked < least or not loaded.is_set():
+            asked += 1
             connection.request("GET", HEALTH_PATH)
             reply = connection.getresponse()
             reply.read()
             healthy += reply.status == 200
-        except (OSError, http.client.HTTPException):
-            connection.close()
-    connection.close()
+    except (OSError, http.client.HTTPException):
+        return healthy, asked
+    finally:
+        connection.close()
     return healthy, asked
 
 
