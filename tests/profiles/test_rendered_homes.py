@@ -35,7 +35,7 @@ def test_the_compiled_files_keep_their_names_and_live_texts(tmp_path: Path) -> N
 
     compiled.write(tmp_path, built, lambda text: text.replace("OLD", "LIVE"))
 
-    assert (tmp_path / "rules" / "rule-py.md").read_text() == text.replace("OLD", "LIVE")
+    assert (tmp_path / "rules" / "py.md").read_text() == text.replace("OLD", "LIVE")
     row = {"digest": "Annotate.", "tools": ["bash.python"], "paths": ["**/*.py"], "content": []}
     assert json.loads((tmp_path / TRIGGERS).read_text()) == {"rule/py": {"id": "rule/py", **row}}
 
@@ -52,6 +52,31 @@ def test_a_later_layer_names_the_source_of_an_id_it_repeats(tmp_path: Path) -> N
         "floor": (bundle / "doctrine.yaml", "NEW"),
         "base": (package / "doctrine.yaml", "BASE"),
     }
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
+@pytest.mark.parametrize(
+    ("declared", "name"),
+    [
+        ("sections:\n  rule/py: {level: trigger, digest: DECLARED, triggers: {tools: [bash.python]}}\n", "rule/py"),
+        ("rules:\n  py: {level: trigger, digest: DECLARED, triggers: {tools: [bash.python]}}\n", "py"),
+        ("", "rule/py"),
+    ],
+)
+def test_a_rule_file_and_its_doctrine_entry_are_one_rule(tmp_path: Path, declared: str, name: str) -> None:
+    bundle = tmp_path / "bundle"
+    _write(bundle / "doctrine.yaml", f"version: 1\n{declared}")
+    file = _write(bundle / ".claude" / "rules" / "py.md", PATH_RULE)
+
+    found = compiled.origins([Layer("bundle", bundle)], {"py.md": file})
+    built = compiled.build(found, [("engineer", tmp_path)])
+
+    assert set(built.path_rules) == set(built.triggers) == {name}
+    assert "PYTHON RULE MARKER" in built.path_rules[name]
+    row = built.triggers[name]
+    assert row.paths == ("**/*.py",)
+    assert (row.digest, row.tools) == (("DECLARED", ("bash.python",)) if declared else ("Rules for Python files", ()))
+    assert [item.file for item in compiled.rows(found)] == [file]
 
 
 @pytest.fixture
@@ -127,7 +152,7 @@ def test_the_start_text_is_compiled_only_with_the_switch_on(
         rows = json.loads((out / TRIGGERS).read_text())
         assert rows["fleet.3"]["tools"] == ["bash.kubectl"]
         assert rows["fleet.3"]["digest"] == "CLUSTER DIGEST MARKER"
-        assert rows["python-files"]["paths"] == ["**/*.py"]
+        assert rows["rule/python-files"]["paths"] == ["**/*.py"]
         assert "PACKAGE RULE MARKER" in doctrine.read(out, "rule/pkg-rule")
         assert "PYTHON RULE MARKER" in doctrine.read(out, "rule/python-files")
         assert "LAW BODY MARKER" in doctrine.read(out, "fleet#2")
@@ -141,7 +166,7 @@ def test_the_source_rows_name_each_doctrine_id_with_the_switch_on(
     _switch(monkeypatch, on)
     _rendered()
     named = {name for name in _source_names() if name.startswith(DOCTRINE_ROW)}
-    expected = {f"{DOCTRINE_ROW}{name}" for name in ("floor", "fleet.2", "fleet.3", "python-files")}
+    expected = {f"{DOCTRINE_ROW}{name}" for name in ("floor", "fleet.2", "fleet.3", "rule/python-files")}
     assert named == (expected if on else set())
 
 
@@ -208,6 +233,26 @@ def test_codex_leaves_the_repository_limit_alone_with_the_switch_on(
     out = _rendered("codex")
     assert not on or (out / "AGENTS.md").stat().st_size > 32_768
     assert ("project_doc_max_bytes" not in tomllib.loads((out / "config.toml").read_text())) is on
+
+
+@pytest.mark.feature("profile-rendered-homes-compiled")
+@pytest.mark.parametrize("on", [False, True])
+def test_a_codex_home_reaches_the_path_rules_through_the_trigger_rows(
+    fleet_world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, on: bool
+) -> None:
+    from scripts.profiles import doctrine
+
+    _switch(monkeypatch, on)
+    out = _rendered("codex")
+    assert (out / TRIGGERS).exists() is on
+    if on:
+        rows = json.loads((out / TRIGGERS).read_text())
+        assert rows["rule/python-files"]["paths"] == ["**/*.py"]
+        assert "→ doctrine://rule/python-files\n" in (out / "AGENTS.md").read_text()
+        assert "PYTHON RULE MARKER" in doctrine.read(out, "doctrine://rule/python-files")
+        assert "LAW BODY MARKER" in doctrine.read(out, "doctrine://fleet.2")
+        (out / TRIGGERS).unlink()
+        assert (_rendered("codex") / TRIGGERS).is_file()
 
 
 @pytest.mark.feature("profile-rendered-homes-compiled")
