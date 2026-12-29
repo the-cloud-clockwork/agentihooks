@@ -31,7 +31,7 @@ def choose(
         print(str(exc))
     found = sorted(profiles.discover(environ), key=lambda row: profiles.account_name(row.email) != expected)
     if not found:
-        return None
+        return profiles.select(number, expected, environ)
     for row in found:
         print(f"{row.directory}: {row.name}, {row.email}")
     if not console.tty():
