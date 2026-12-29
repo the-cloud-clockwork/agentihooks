@@ -171,6 +171,7 @@ def test_the_whole_plan_is_not_a_section(swarm: str, capsys: pytest.CaptureFixtu
     )
 
 
+@pytest.mark.feature("plan-read-section")
 def test_a_task_without_plan_lines_names_and_prints_the_sections_of_its_plan(
     swarm: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -188,6 +189,7 @@ def test_a_task_without_a_plan_has_no_section(swarm: str) -> None:
     assert refused("none", "--section", "B.2") == "task none has no plan"
 
 
+@pytest.mark.feature("plan-read-section")
 def test_a_packaged_plan_names_the_sections_its_slice_cites(monkeypatch: pytest.MonkeyPatch) -> None:
     source = (
         "## 1. One\n## 2. Two\n## 3. Three\n## 6. Image\n### 6.1 Duty\nRun.\n## 9. Packages\n"
