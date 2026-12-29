@@ -22,7 +22,7 @@ CHECKS = {
     "fastmcp_lint_refuses_fault": "from scripts import fastmcp_lint; fastmcp_lint.main = lambda *args: 0",
     "http_daemon_lifecycle": (
         "from scripts import mcp_daemon; from types import SimpleNamespace; "
-        "mcp_daemon.ensure_running = lambda *args, **kwargs: SimpleNamespace(running=False, pid=None)"
+        "mcp_daemon.ensure_running = lambda *args, **kwargs: SimpleNamespace(running=False, pid=None, detail='removed')"
     ),
     "skills_provider_transforms": (
         "from fastmcp import FastMCP; original = FastMCP.add_transform; "

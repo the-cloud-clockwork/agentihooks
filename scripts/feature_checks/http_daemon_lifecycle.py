@@ -85,6 +85,9 @@ def probe(root: Path) -> bool:
         if pid is not None:
             handle = os.pidfd_open(pid)
         if not first.running or pid is None:
+            print(first.detail, file=sys.stderr)
+            if mcp_daemon.logfile().is_file():
+                print(mcp_daemon.logfile().read_text()[-4000:], file=sys.stderr)
             return False
         registrations = []
         for _ in range(2):
