@@ -1,10 +1,15 @@
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import replace
 from typing import Any, Protocol
 
 from scripts.ci_gate_dispatch import graded_head
+from scripts.ci_lab.delivery import authoritative_gates
+from scripts.ci_lab.grade_state import Plan, State
+from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.manifests import Actions, FetchRefused
+from scripts.ci_lab.units import Priority
 
 OUTPUT = "github-gate-results"
 RECOVERY = frozenset({"unit-lost", "unit-rerun"})
@@ -34,6 +39,57 @@ def text(results: Mapping[str, str]) -> str:
         return ""
     rows = [f"{name}: {result}" for name, result in sorted(results.items()) if not name.startswith("_")]
     return "\nGitHub gate results " + results.get("_run", "(no matching run)") + ":\n" + "\n".join(rows)
+
+
+def target(state: State, status: str, result: str | None) -> tuple[str, str | None]:
+    external = state.outputs.get(OUTPUT)
+    if status == "completed" and external and not state.superseded:
+        read = conclusion(external)
+        if read is None:
+            return "in_progress", None
+        if read != "success":
+            return status, "failure"
+    return status, result
+
+
+def plan(original: Plan, workflows: Mapping[str, Any], block: Mapping[str, Any]) -> Plan:
+    names = expected(workflows, authoritative_gates(block, Priority.PULL_REQUEST))
+    if not names:
+        return original
+    return replace(original, outputs={**original.outputs, OUTPUT: dict.fromkeys(names, "pending")})
+
+
+def outputs(original: Plan, enabled: bool) -> dict[str, dict[str, str]]:
+    return {job: dict(values) for job, values in original.outputs.items() if job != OUTPUT or enabled}
+
+
+def refresh(state: State, reader: Callable[[str, str, tuple[str, ...]], dict[str, str] | None] | None) -> None:
+    external = state.outputs.get(OUTPUT)
+    if external and conclusion(external) is None and reader is not None:
+        names = tuple(name for name in external if not name.startswith("_"))
+        results = reader(state.repo.removeprefix("https://github.com/"), state.promotion or state.head, names)
+        if results is not None:
+            state.outputs[OUTPUT] = results
+
+
+def matching(
+    request: GradeRequest,
+    run: str,
+    latest: str | None,
+    required: tuple[str, ...],
+    grade: Callable[[str], State | None],
+    enabled: bool,
+) -> str | None:
+    for candidate in dict.fromkeys((run, latest)):
+        if candidate is None or not (candidate == run or candidate.startswith(f"{run}-")):
+            continue
+        state = grade(candidate)
+        if state is not None and not state.superseded and state.required == list(required):
+            if enabled and (request.gate or request.promotion):
+                if OUTPUT not in state.outputs or request.asked_ms > state.asked_ms:
+                    continue
+            return candidate
+    return None
 
 
 def _result(jobs: Sequence[Mapping[str, Any]], completed: bool) -> str:

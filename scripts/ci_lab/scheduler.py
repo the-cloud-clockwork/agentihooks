@@ -743,14 +743,7 @@ def _checks(state: State) -> dict[str, tuple[str, str | None]]:
     status, conclusion = _target(state, list(state.units))
     if status == "completed" and not state.superseded:
         conclusion = _concluded(state)
-    external = state.outputs.get(github_gate.OUTPUT)
-    if status == "completed" and external and not state.superseded:
-        result = github_gate.conclusion(external)
-        if result is None:
-            status, conclusion = "in_progress", None
-        elif result != "success":
-            conclusion = "failure"
-    targets[REQUIRED] = (status, conclusion)
+    targets[REQUIRED] = github_gate.target(state, status, conclusion)
     return targets
 
 
@@ -1667,11 +1660,7 @@ class Scheduler:
             tree=plan.tree,
             grader=plan.grader,
             flags=plan.flags,
-            outputs={
-                job: dict(values)
-                for job, values in plan.outputs.items()
-                if job != github_gate.OUTPUT or self.ports.gate_results is not None
-            },
+            outputs=github_gate.outputs(plan, self.ports.gate_results is not None),
             skipped=sorted(plan.skipped),
             ref=ref,
             manifest=plan.manifest,
@@ -1716,16 +1705,7 @@ class Scheduler:
 
     def _matching(self, request: GradeRequest, lane: str, run: str, required: tuple[str, ...]) -> str | None:
         latest = self.client.get(f"{LANES}{request.repo}|{lane}|{int(request.tier)}")
-        for candidate in dict.fromkeys((run, latest)):
-            if candidate is None or not (candidate == run or candidate.startswith(f"{run}-")):
-                continue
-            state = self.grade(candidate)
-            if state is not None and not state.superseded and state.required == list(required):
-                if self.ports.gate_results is not None and (request.gate or request.promotion):
-                    if github_gate.OUTPUT not in state.outputs or request.asked_ms > state.asked_ms:
-                        continue
-                return candidate
-        return None
+        return github_gate.matching(request, run, latest, required, self.grade, self.ports.gate_results is not None)
 
     def _replace_frame(self, state: State) -> dict[str, str]:
         state.superseded = True
@@ -2001,12 +1981,7 @@ class Scheduler:
 
     @pass_times.step("post")
     def _post(self, state: State, now_ms: int) -> list[str]:
-        external = state.outputs.get(github_gate.OUTPUT)
-        if external and github_gate.conclusion(external) is None and self.ports.gate_results is not None:
-            names = tuple(name for name in external if not name.startswith("_"))
-            results = self.ports.gate_results(_slug(state.repo), state.promotion or state.head, names)
-            if results is not None:
-                state.outputs[github_gate.OUTPUT] = results
+        github_gate.refresh(state, self.ports.gate_results)
         moved = _moved(state)
         if not moved:
             return []
@@ -2532,10 +2507,7 @@ class MirrorExpander:
         plan = replace(plan, left_out=left_out, elsewhere=elsewhere, posts_gate=posts, ungraded=ungraded)
         plan = replace(plan, manifest=commit, unlisted=unlisted, times=times)
         if request.gate or request.promotion:
-            block = lab_block(self._git(mirror, "show", f"{grader}:{DELIVERY}"))
-            delegated = github_gate.expected(workflows, authoritative_gates(block, Priority.PULL_REQUEST))
-            if delegated:
-                plan = replace(plan, outputs={**plan.outputs, github_gate.OUTPUT: dict.fromkeys(delegated, "pending")})
+            plan = github_gate.plan(plan, workflows, lab_block(self._git(mirror, "show", f"{grader}:{DELIVERY}")))
         return replace(plan, merge_base=merge_base, graded_commit=request.graded_commit)
 
     def _graded_base(self, mirror: Mirror, graded_commit: str) -> tuple[str, dict[str, str]]:
