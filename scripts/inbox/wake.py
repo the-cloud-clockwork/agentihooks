@@ -1,10 +1,11 @@
 """Wake pass run by the swarm tick: prompt idle herdr panes holding pending inbox items, escalate items nobody reads.
 
-Ladder per pending item: up to three wakes one retry window apart, then an inbox item for the swarm master,
-then an alert on the ledger page, closed when the item closes. Every step is appended to the item's history, so the
+Ladder per pending item: up to three wakes one retry window apart, then an inbox item for the swarm master, one for all
+the unread mail of an address, then an alert on the ledger page, closed when the item closes. Every step is appended to the item's history, so the
 count survives restarts.
 """
 
+import re
 import uuid
 from dataclasses import dataclass, replace
 from typing import Any
@@ -14,7 +15,7 @@ from scripts.inbox import addresses, exits
 from scripts.inbox.dispatch import Dispatcher
 from scripts.inbox.seats import is_seat
 from scripts.inbox.seen import SEEN_ON_LEDGER, SeenMarks
-from scripts.inbox.store import CLOSED, InboxStore, Item, redelivery_ms
+from scripts.inbox.store import CLOSED, OPEN, InboxStore, Item, redelivery_ms
 from scripts.swarm import capabilities, idle, outage
 from scripts.swarm.delivery import READY, post
 from scripts.swarm.store import MASTER, RedisStore, SwarmError
@@ -47,6 +48,11 @@ NO_BEAT = "no hook beat"
 HIVE_WAKE = "hive-wake"
 HELD = "held it until it can be closed"
 SHUT = "closed it"
+ESCALATION = "inbox-escalation:"
+NOBODY = "Nobody has read "
+UNREAD_ALERT = re.compile(rf"On ledger \S+: alert \S+ \({ledger_alerts.INBOX}\): ")
+NOTICE = "unread-notice"
+NOTICE_LIFE_S = 7 * 24 * 3600
 
 
 def window_ms(environ):
@@ -71,7 +77,8 @@ def decide(
 ) -> str | None:
     """pane is the receiver's herdr status, None when it sits outside herdr, FROZEN for a master waiting on an input
     prompt while another master is live; the window clock skips the swarm's outage time since the item's last step,
-    and starts no earlier than since. since None holds the item."""
+    and starts no earlier than since. since None holds the item. An alert about an unread message goes straight to its
+    last step, which raises nothing for an alert, and a notice about unread mail gets no step."""
     if item.state != "pending" or item.fyi or since is None:
         return None
     steps = [e.get("event") for e in history]
@@ -81,12 +88,24 @@ def decide(
     due = now_ms - last - outage.paused_ms(slug, last, now_ms) >= window
     if pane == FROZEN:
         return PASSED if due else None
-    if TO_MASTER in steps:
+    if TO_MASTER in steps or _about_unread_alert(item):
         return TO_OPERATOR if due else None
+    if _unread_notice(item):
+        return None
     wakes = steps.count(WOKEN)
     if pane in READY and wakes < MAX_WAKES and (wakes == 0 or due):
         return WOKEN
-    return TO_MASTER if due and not item.ref.startswith(("inbox-escalation:", "spawn-stall:")) else None
+    return TO_MASTER if due and not item.ref.startswith((ESCALATION, "spawn-stall:")) else None
+
+
+def _about_unread_alert(item: Item) -> bool:
+    """The item brings its reader a ledger alert that another message is unread."""
+    return item.sender == ledger_alerts.SENDER and bool(UNREAD_ALERT.match(item.text))
+
+
+def _unread_notice(item: Item) -> bool:
+    """The item is a master's notice that mail of an address is unread."""
+    return item.ref.startswith(ESCALATION) and item.text.startswith(NOBODY)
 
 
 def last_step(since: int, history: list[dict]) -> int:
@@ -201,8 +220,8 @@ def _wake_world(
             and receiver != boss.name
             and not _sent_from(inbox, item, boss, master)
         ):
-            raised = inbox.send(BY, master, _master_text(item), ref=f"inbox-escalation:{item.id}")
-            inbox.note(item.id, TO_MASTER, BY, raised_note(master, raised.id), now_ms)
+            raised = _raise_unread(inbox, item, master, _answering(inbox, slug, agents))
+            inbox.note(item.id, TO_MASTER, BY, raised_note(master, raised), now_ms)
             actions.append(f"raised message {item.id} to {master}")
         elif step in (TO_MASTER, TO_OPERATOR):
             notice = item.sender == ledger_alerts.SENDER
@@ -480,11 +499,45 @@ def _gist(item):
     return first[:200]
 
 
-def _master_text(item):
-    return (
-        f"Nobody has read message {item.id} from {item.sender} to {item.address}: {_gist(item)}. "
-        f"Check on {item.address} or pass the work on, then close this one."
-    )
+def _master_text(mail: list[Item]) -> str:
+    """mail is the unread mail of one address, the oldest first."""
+    oldest, address = mail[0], mail[0].address
+    named = f"message {oldest.id} from {oldest.sender}"
+    unread = f"{named} to {address}" if len(mail) == 1 else f"{len(mail)} messages to {address}. The oldest is {named}"
+    return f"{NOBODY}{unread}: {_gist(oldest)}. Check on {address} or pass the work on, then close this one."
+
+
+def _raise_unread(inbox: InboxStore, item: Item, master: str, answering: set[str]) -> str:
+    """The id of the one open notice about the unread mail of item's address, renewed in place while a master in
+    answering holds it, else sent to master."""
+    key = inbox.key(NOTICE, item.address)
+    pending: list[Item] = inbox.pending_items(item.address)
+    waiting = {row.id: row for row in (*pending, item)}.values()
+    text = _master_text([row for row in waiting if not (row.fyi or _about_unread_alert(row) or _unread_notice(row))])
+    held = inbox.redis.get(key)
+    if not held or not _renewed(inbox, held, text, answering):
+        held = inbox.send(BY, master, text, ref=f"{ESCALATION}{item.id}").id
+    inbox.redis.set(key, held, ex=NOTICE_LIFE_S)
+    return held
+
+
+def _answering(inbox: InboxStore, slug: str, agents: list[Any]) -> set[str]:
+    """The live masters, without one that waits on an input prompt while another is live."""
+    return {a.name for a in agents if a.lane == MASTER and not _spare_master(inbox, slug, agents, a.name)}
+
+
+def _renewed(inbox: InboxStore, notice_id: str, text: str, answering: set[str]) -> bool:
+    """Give the notice its new text in whichever world holds it open for a master in answering."""
+    from scripts.hive import scope
+
+    for world in [inbox] if scope.member() else InboxStore(inbox.redis).worlds():
+        key = world.key("item", notice_id)
+        if world.redis.exists(key):
+            notice = world.get(notice_id)
+            if notice.state in OPEN and _receiver(world, notice.address)[0] in answering:
+                world.redis.hset(key, "text", text)
+                return True
+    return False
 
 
 def _operator_text(item):
