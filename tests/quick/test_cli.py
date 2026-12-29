@@ -135,6 +135,37 @@ def test_up_persists_default_for_mixed_engineers_without_changing_master(
 
 
 @pytest.mark.feature("quick-native-authentication")
+def test_up_explicit_api_auth_marks_every_engineer_and_leaves_the_masters_own_auth_alone(
+    quick_env: dict[str, str], tmp_path: Path
+) -> None:
+    assert cli.main(["up", "--agents", "2", "--auth", "api", "--dir", str(tmp_path)], quick_env) == 0
+    swarm = registry.load(tmp_path / "scratchpad" / "repo" / "quick-d039e169")
+    assert swarm is not None
+    assert [(row["harness"], row["auth"], row["account"]) for row in map(cli.dataclasses.asdict, swarm.seats)] == [
+        ("claude", "routed", ""),
+        ("claude", "api", ""),
+    ]
+
+
+@pytest.mark.feature("quick-native-authentication")
+def test_up_with_no_auth_picks_api_by_itself_for_a_master_on_an_inherited_api_token(
+    quick_env: dict[str, str], tmp_path: Path
+) -> None:
+    environ = {
+        **quick_env,
+        "ANTHROPIC_BASE_URL": "https://gateway.example/v1",
+        "ANTHROPIC_AUTH_TOKEN": "unused",
+    }
+    assert cli.main(["up", "--agents", "2", "--dir", str(tmp_path)], environ) == 0
+    swarm = registry.load(tmp_path / "scratchpad" / "repo" / "quick-d039e169")
+    assert swarm is not None
+    assert [(row["harness"], row["auth"], row["account"]) for row in map(cli.dataclasses.asdict, swarm.seats)] == [
+        ("claude", "api", ""),
+        ("claude", "api", ""),
+    ]
+
+
+@pytest.mark.feature("quick-native-authentication")
 def test_up_reports_an_unbound_native_engineer_as_pending(
     quick_env: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
