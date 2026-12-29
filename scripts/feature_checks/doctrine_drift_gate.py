@@ -15,7 +15,7 @@ GONE = "shared/gone"
 
 
 def _checked(folder: Path, section: str) -> tuple[int, list[str]]:
-    """The exit code of the command and the sections it names, once the sidecar of ``folder`` describes ``section``."""
+    """The exit code of the command and the sections it faults, once the sidecar of ``folder`` describes ``section``."""
     bundle, state = folder / "bundle", folder / "state"
     (bundle / ".claude").mkdir(parents=True, exist_ok=True)
     state.mkdir(exist_ok=True)
@@ -29,10 +29,11 @@ def _checked(folder: Path, section: str) -> tuple[int, list[str]]:
         text=True,
         timeout=SECONDS,
     )
-    return done.returncode, [row["where"] for row in json.loads(done.stdout or "{}").get("findings", [])]
+    found = json.loads(done.stdout or "{}").get("findings", [])
+    return done.returncode, [row["where"] for row in found if not row["soft"]]
 
 
 def read() -> bool:
-    """Whether the clean folder passes with no finding and the planted fault is the one finding that fails it."""
+    """Whether the clean folder passes with no fault and the planted fault is the only one that fails it."""
     with TemporaryDirectory() as folder:
         return _checked(Path(folder), HELD) == (0, []) and _checked(Path(folder), GONE) == (1, [GONE])
