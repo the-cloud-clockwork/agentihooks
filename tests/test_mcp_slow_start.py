@@ -8,6 +8,7 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -167,3 +168,90 @@ def test_a_unit_is_stopped_only_when_it_is_silent_past_its_start(
     monkeypatch.setattr(subprocess, "run", systemctl)
     assert not _session_start(tmp_path).running
     assert commands.count("stop") == stops
+
+
+@pytest.fixture
+def clock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The time the daemon code reads, and a home of its own whose server is this process."""
+    now = [datetime(2026, 12, 29, 10, tzinfo=UTC).timestamp()]
+    told = SimpleNamespace(
+        strftime=lambda form: time.strftime(form, time.localtime(now[0])), monotonic=time.monotonic, sleep=time.sleep
+    )
+    dated = SimpleNamespace(now=lambda zone: datetime.fromtimestamp(now[0], zone), strptime=datetime.strptime)
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
+    monkeypatch.setattr(mcp_daemon, "time", told)
+    monkeypatch.setattr(mcp_daemon, "datetime", dated)
+    return now
+
+
+def _restart_itself(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    """What the self restart ran, with the process left as it is."""
+    from scripts.mcp_serving import restart
+
+    ran: list[object] = []
+    monkeypatch.setattr(os, "execve", lambda *call: ran.append(call))
+    restart.replace_process()
+    return ran
+
+
+def _old_record(pid: int) -> dict[str, object]:
+    record: dict[str, object] = {
+        "pid": pid,
+        "transport": "http",
+        "host": "127.0.0.1",
+        "port": 8642,
+        "started_at": "2026-01-01T00:00:00+0000",
+        "argv": [sys.executable, "-m", "hooks.mcp"],
+    }
+    mcp_daemon.pidfile().write_text(json.dumps(record))
+    return record
+
+
+@pytest.mark.feature("mcp-http-daemon-lifecycle")
+@pytest.mark.xdist_group("mcp-sdk")
+@pytest.mark.parametrize(("later", "stops"), [(3, 0), (10_000, 1)], ids=["still starting", "long up and silent"])
+def test_a_server_that_restarted_itself_counts_from_that_restart(
+    clock: list[float], monkeypatch: pytest.MonkeyPatch, later: int, stops: int
+) -> None:
+    record = _old_record(os.getpid())
+    assert _restart_itself(monkeypatch)
+    renewed = mcp_daemon.read_pidfile()
+    assert datetime.strptime(renewed.pop("started_at"), "%Y-%m-%dT%H:%M:%S%z").timestamp() == clock[0]
+    assert renewed == {name: value for name, value in record.items() if name != "started_at"}
+
+    stopped: list[bool] = []
+    monkeypatch.setattr(mcp_daemon, "PORT_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(mcp_daemon, "LATE_ANSWER_SECONDS", 0.1)
+    monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
+    monkeypatch.setattr(mcp_daemon, "_answer", lambda *_a, **_k: None)
+    monkeypatch.setattr(mcp_daemon, "_stop_unlocked", lambda: stopped.append(True))
+    monkeypatch.setattr(mcp_daemon, "_start_pidfile", lambda *_: mcp_daemon.DaemonState(False, "pidfile"))
+    clock[0] += later
+    assert _session_start(mcp_daemon.state_dir()).starting is not bool(stops)
+    assert len(stopped) == stops
+
+
+@pytest.mark.feature("mcp-http-daemon-lifecycle")
+@pytest.mark.xdist_group("mcp-sdk")
+def test_a_self_restart_leaves_the_record_of_another_server_and_makes_none(
+    clock: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _restart_itself(monkeypatch)
+    assert mcp_daemon.read_pidfile() == {}
+    record = _old_record(os.getppid())
+    assert _restart_itself(monkeypatch)
+    assert mcp_daemon.read_pidfile() == record
+
+
+@pytest.mark.feature("mcp-http-daemon-lifecycle")
+@pytest.mark.xdist_group("mcp-sdk")
+def test_a_record_that_cannot_be_written_does_not_hold_the_self_restart(
+    clock: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(record: dict[str, object]) -> None:
+        raise OSError("no space left on device")
+
+    _old_record(os.getpid())
+    monkeypatch.setattr(mcp_daemon, "_write_pidfile", full)
+    assert _restart_itself(monkeypatch)
