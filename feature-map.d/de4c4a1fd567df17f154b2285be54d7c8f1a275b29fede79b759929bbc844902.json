@@ -1,0 +1,12 @@
+{
+  "id": "service-pod-served-checks-read",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-service-pod-program-refuse",
+  "behaviour": "The fresh-checks command with --served reads the fresh session check names from the configured ledger service through its existing trusted transport and prints them sorted, one per line. A failed or invalid served read fails without substituting local names. Without the option the command prints the local registry without a request. This supplies the observed deployed registry read without starting a program in a service pod.",
+  "seam": "scripts.swarm_ledger.ledger.fresh_checks_command and build_parser; scripts.swarm_ledger.api.routes.global_read; scripts.swarm_ledger.ledger_link.urlopen",
+  "tests": [
+    "tests/swarm_ledger/test_served_checks_command.py::test_the_served_option_reads_the_configured_service_instead_of_local_names",
+    "tests/swarm_ledger/test_served_checks_command.py::test_a_failed_served_read_never_substitutes_local_names",
+    "tests/swarm_ledger/test_served_checks_command.py::test_the_default_still_prints_the_local_registry_without_a_request"
+  ]
+}
