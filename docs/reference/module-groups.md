@@ -50,20 +50,21 @@ that serves a new feature gets a new group there, with a row in the table.
 The check before a push names such a module first, in its
 [module groups page stage](prepush-gate.md#module-groups-page-stage).
 
-### Names on every contributor page
-
-The same functions read every Markdown page at the root and under `docs/`, and report each Python file or dotted
-`hooks`, `scripts` or `tests` module a page names that is not in this repository, with the page and the name. A short
-file name passes when any tracked file has it. `CHANGELOG.md`, `Swarm-v2.md`, `docs/research/` and a section whose level
-two heading starts with "Deleted" may name what is gone; `changelog.d/` and `evidence/` are not read.
-
-After moving or removing a module, correct the pages the check names. A sample name, or a file of another repository,
-stands under its page in `tests/DOCS_ABSENT_NAMES.json`. An entry its page no longer needs is a fault too.
-
 The same test fails when a group marked fails names no operator order that keeps it,
 when a deleted group names no commit or one of its modules is back, and when an
 unknown group has no line under
 [What would prove an unknown group](#what-would-prove-an-unknown-group).
+
+### Names on every contributor page
+
+The same functions read every Markdown page at the root and under `docs/`, and report each Python file or dotted
+`hooks`, `scripts` or `tests` module a page names that is not in this repository, with the page and the name. A short
+file name passes when any tracked file has it, and a name behind an existing module file, such as a function, is not
+checked. `CHANGELOG.md`, `Swarm-v2.md`, `docs/research/` and a section whose level two heading starts with "Deleted" may
+name what is gone; `changelog.d/` and `evidence/` are not read.
+
+After moving or removing a module, correct the pages the check names. A sample name, or a file of another repository,
+stands under its page in `tests/DOCS_ABSENT_NAMES.json`. An entry its page no longer needs is a fault too.
 
 ## Failing groups
 
