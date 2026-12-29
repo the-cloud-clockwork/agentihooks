@@ -148,6 +148,22 @@ existing small-unit red and green proofs are recorded in [the investigation](htt
 Twenty stored small static reports read live ranged from 12554240 to 298002432 bytes, but their worker identities
 were unavailable: they establish individual unit figures, not twenty units from that same worker.
 
+The worker emits JSON lines beginning `ci-lab worker memory ` at the start and end of units and allocating stages:
+`bundle`, `trampolines`, `trampoline-copy`, `static-report`, `mutation-report` and `upload`, inside the wider
+`executor`, `delivery` and `cleanup` intervals. Each event reads only the worker's own resident and high-water
+bytes, never its children. The process identity is `worker`, `pid` and `trace_started_ns`; the last identifies
+this trace instance, rather than the operating system's process start time. A report's separate `worker_process`
+object carries the same identity and process readings. It does not contribute to `peak_memory_bytes` or
+`tree_peak_memory_bytes`. Twenty reports with the same process identity can therefore establish the same-worker
+proof without reading lease values.
+
+Events carry a sequence, span and the other active intervals so concurrent work remains visible. A high-water
+increase with overlapping units identifies candidate intervals, not a unique allocating unit. At most 64 active
+intervals are printed; `active_omitted` names any truncation, which also prevents exclusive attribution. Missing
+process readings stay unknown. Neither unavailable diagnostics nor a closed diagnostic stream changes the unit's
+outcome. The trace contains no lease tokens, URLs, payloads, environment or exception text. A trace must name the
+cause before an allocator repair is justified; adding the trace alone does not close the investigation.
+
 A job's `lease_history` keeps every
 attempt: a reaped lease records `reaped_ms`, a finished attempt returned to pending by a retry records its `outcome`,
 each with `leased_ms`, `heartbeat_ms`, `expires_ms` and `worker`. A lost job's history is printed as

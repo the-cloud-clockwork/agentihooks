@@ -29,7 +29,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 from scripts import ci_cpu_quota
-from scripts.ci_lab import contract, requirements, worktrees
+from scripts.ci_lab import contract, requirements, worker_memory, worktrees
 from scripts.ci_lab.outcomes import COMPLETED, CRASH_CHARS, UNSERVED
 from scripts.ci_lab.sandbox import CannotRun
 from scripts.ci_lab.units import Unit
@@ -224,15 +224,14 @@ class Client:
         return {} if reply is None else reply["urls"]
 
     def bundle(self, job: str, token: str, sha: str) -> bytes | None:
-        """Return the git bundle of the lease's graded commit, or None when the token no longer holds the lease or
-        no served repository's store holds the commit."""
-        try:
-            reply = self._send("/bundle", {"job": job, "token": token, "sha": sha})
-        except urllib.error.HTTPError as error:
-            if error.code in (REFUSED, NOT_FOUND):
-                return None
-            raise
-        return base64.b64decode(reply["bundle"])
+        with worker_memory.stage("bundle"):
+            try:
+                reply = self._send("/bundle", {"job": job, "token": token, "sha": sha})
+            except urllib.error.HTTPError as error:
+                if error.code in (REFUSED, NOT_FOUND):
+                    return None
+                raise
+            return base64.b64decode(reply["bundle"])
 
     def complete(self, job: str, token: str, outcome: str) -> bool:
         """Record the job's outcome; False when the token no longer holds the lease."""
@@ -245,20 +244,18 @@ class Client:
         return self._held("/crash", body) is not None
 
     def put(self, url: str, path: Path) -> None:
-        """Upload a file's bytes to a presigned PUT URL. A refusal raises the storage's HTTPError again with its body
-        still readable and a message that adds the error code of the S3 body, and that the request expired when the
-        body says so, but never the URL or any other body field."""
-        request = urllib.request.Request(url, data=path.read_bytes(), method="PUT")
-        try:
-            urllib.request.urlopen(request, timeout=self.timeout).close()
-        except urllib.error.HTTPError as error:
-            body = error.read()
-            reason = error.reason
-            if code := STORAGE_CODE.search(body):
-                reason = f"{reason}, storage code {code[1].decode()}"
-            if EXPIRED in body:
-                reason = f"{reason}, request has expired"
-            raise urllib.error.HTTPError(error.url, error.code, reason, error.headers, io.BytesIO(body)) from None
+        with worker_memory.stage("upload"):
+            request = urllib.request.Request(url, data=path.read_bytes(), method="PUT")
+            try:
+                urllib.request.urlopen(request, timeout=self.timeout).close()
+            except urllib.error.HTTPError as error:
+                body = error.read()
+                reason = error.reason
+                if code := STORAGE_CODE.search(body):
+                    reason = f"{reason}, storage code {code[1].decode()}"
+                if EXPIRED in body:
+                    reason = f"{reason}, request has expired"
+                raise urllib.error.HTTPError(error.url, error.code, reason, error.headers, io.BytesIO(body)) from None
 
 
 @dataclass
@@ -371,16 +368,15 @@ class Worker:
         return list(self.running.values())
 
     def _reported(self, lease: Lease) -> None:
-        """Run one unit; when it raises, post its crash reason under the lease, with the packages the lab's cache lacks
-        when that is why, and raise on. A scheduler that does not take the reason changes nothing."""
-        try:
-            self._unit(lease)
-        except BaseException as error:
-            lacks = error.missing if isinstance(error, CannotRun) else ()
-            missing = [URL_QUERY.sub("", name) for name in lacks]
-            with contextlib.suppress(OSError, http.client.HTTPException, ValueError):
-                self.client.crash(lease.job, lease.token, crash_reason(error), missing)
-            raise
+        with worker_memory.unit(self.name, lease.job, lease.unit.kind):
+            try:
+                self._unit(lease)
+            except BaseException as error:
+                lacks = error.missing if isinstance(error, CannotRun) else ()
+                missing = [URL_QUERY.sub("", name) for name in lacks]
+                with contextlib.suppress(OSError, http.client.HTTPException, ValueError):
+                    self.client.crash(lease.job, lease.token, crash_reason(error), missing)
+                raise
 
     def _unit(self, lease: Lease) -> None:
         """Run one unit in its own fresh folder under runs, then deliver it unless its lease was lost or run abandoned
@@ -396,17 +392,18 @@ class Worker:
         beat.start()
         try:
             try:
-                finished = self.executors[lease.unit.kind](lease, root)
+                with worker_memory.stage("executor"):
+                    finished = self.executors[lease.unit.kind](lease, root)
             except worktrees.Unserved:
                 finished = None
-            with contextlib.suppress(Lost):
+            with contextlib.suppress(Lost), worker_memory.stage("delivery"):
                 self._deliver(lease, finished, lost)
         finally:
             try:
                 with contextlib.suppress(RuntimeError):
                     beat.close()
             finally:
-                with contextlib.suppress(OSError):
+                with contextlib.suppress(OSError), worker_memory.stage("cleanup"):
                     worktrees.empty(root)
                     root.rmdir()
 
