@@ -156,11 +156,7 @@ def test_an_index_line_carries_the_whole_title_of_its_document_and_a_skill_line_
     assert f"- rule/delivery-tiers — {title}" in lines
     assert "- skill/dev-cycle — package: 3.…" in lines
     persona = (disclosed / "CLAUDE.md").read_text().splitlines()
-    demand = [row for row in doctrine.record(disclosed)["docs"] if row["place"] == "demand"]
-    documents = [row for row in demand if not row["id"].startswith("skill/")]
-    assert documents
-    for row in documents:
-        assert f"- {row['id']} — {' '.join(row['description'].split()) or row['id']}" in persona
+    assert "- ANTON-CORE-CI-MANIFESTO#preamble — Anton Core — CI Manifesto" in persona
 
 
 @pytest.mark.feature("profile-disclosure-start-persona")

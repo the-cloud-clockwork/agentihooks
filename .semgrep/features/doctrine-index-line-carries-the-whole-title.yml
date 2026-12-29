@@ -19,6 +19,17 @@ rules:
               def _label(...):
                   ...
           - pattern: return _summary(...)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  def index_text(...):
+                      ...
+              - pattern-inside: |
+                  def _label(...):
+                      ...
+          - pattern-either:
+              - pattern: $TEXT[:SUMMARY]
+              - pattern: $CUT = _summary
     paths:
       include:
         - /scripts/profiles/doctrine.py

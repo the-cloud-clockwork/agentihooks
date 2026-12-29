@@ -14,6 +14,19 @@ class LabelCutsEveryLine:
         return _summary(description)
 
 
+class LabelSlicesEveryLine:
+    def _label(doc_id, description):
+        # ruleid: feature-doctrine-index-line-carries-the-whole-title
+        return description[:SUMMARY]
+
+
+class CutUnderAnotherName:
+    def index_text(rows, home, commands=False):
+        # ruleid: feature-doctrine-index-line-carries-the-whole-title
+        cut = _summary
+        return "\n".join(f"- {doc_id} — {cut(description)}" for doc_id, description in rows)
+
+
 class DocumentLinesWhole:
     def _label(doc_id, description):
         whole = " ".join(description.split())
