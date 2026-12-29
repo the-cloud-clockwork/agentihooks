@@ -313,6 +313,7 @@ STEPS = (
         BEFORE,
         held(_ledger_stop),
         needs=frozenset({"ledger health"}),
+        reads=pass_domains("ledger", "slug"),
         writes=pass_domains("stop"),
         lane=Lane("tick"),
         feature="swarm-tick-step-isolation",

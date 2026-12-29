@@ -6070,7 +6070,7 @@ second, and never under the step's declared floor; with fewer than 60 walls it i
 and intervals live in the checked in timing table `scripts.tick.steps.budgets.FLOORS`; a step the table does not name
 is refused when the step is built.
 A step whose interval is above 60 seconds rests on every pass that starts before its whole interval has elapsed since
-the end of its last `ok` or `failed` run: with a pass each minute a 120 second step runs about every third pass. A
+the end of its last `ok` or `failed` run: with passes about a minute apart a 120 second step runs about every third pass. A
 resting step starts no thread, ends at once for the steps that need it, and leaves a `skipped` record with `rested`
 true. The end of each run is kept in the swarm's `tick:step-ran` hash; a late or held run stores no end, so the step
 stays due on the next pass, and a step with no stored end or an unreadable hash is due. A step that writes the pass
