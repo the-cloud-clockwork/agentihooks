@@ -1,6 +1,5 @@
 import hashlib
 import json
-import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -1437,14 +1436,17 @@ def test_the_wait_for_a_running_renewal_sees_one_in_the_keepers_folder(monkeypat
     _slot(SHORT)
     lock = _own() / login.REFRESH_LOCK
     lock.mkdir(parents=True)
-    monkeypatch.setattr(login, "RENEWAL_WAIT_S", 0.3)
-    started = time.monotonic()
+    waits: list[float] = []
+
+    def renewal_ends(seconds: float) -> None:
+        waits.append(seconds)
+        lock.rmdir()
+
+    monkeypatch.setattr(login.time, "sleep", renewal_ends)
     login.await_renewal()
-    assert time.monotonic() - started >= 0.3
-    lock.rmdir()
-    started = time.monotonic()
+    assert len(waits) == 1
     login.await_renewal()
-    assert time.monotonic() - started < 0.2
+    assert len(waits) == 1
 
 
 @pytest.mark.feature("master-login-one-store")

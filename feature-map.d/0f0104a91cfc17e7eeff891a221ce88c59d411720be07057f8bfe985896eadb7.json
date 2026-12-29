@@ -68,6 +68,16 @@
     "tests/deployment/test_worker_hive.py::test_the_start_script_tells_the_sessions_of_a_cluster_pod_that_they_run_in_one",
     "tests/test_master_login_one_store.py::test_a_pass_that_waited_too_long_for_the_slot_sends_no_key_and_the_request_time_is_read_at_the_write",
     "tests/test_master_login_one_store.py::test_a_request_time_that_is_no_time_or_lies_far_ahead_holds_no_renewal_back",
-    "tests/test_master_login_one_store.py::test_a_fault_on_one_slot_leaves_the_keeper_pass_to_the_other_slots"
+    "tests/test_master_login_one_store.py::test_a_fault_on_one_slot_leaves_the_keeper_pass_to_the_other_slots",
+    "tests/test_master_login_one_store.py::test_a_slot_folder_never_holds_the_renewal_key_on_the_renewer_or_under_a_record_that_names_none",
+    "tests/test_master_login_one_store.py::test_the_keeper_renews_the_whole_stored_login_in_a_folder_of_its_own_and_the_slot_never_holds_the_key",
+    "tests/test_master_login_one_store.py::test_the_keeper_renews_though_the_login_file_of_the_slot_holds_something_else",
+    "tests/test_master_login_one_store.py::test_a_renewal_the_record_did_not_take_is_published_by_the_next_pass_before_anything_is_sent",
+    "tests/test_master_login_one_store.py::test_a_renewed_login_stays_in_the_keepers_folder_and_no_key_is_sent_until_the_record_holds_it",
+    "tests/test_master_login_one_store.py::test_a_key_refused_in_the_keepers_folder_is_marked_in_the_record_and_never_sent_again",
+    "tests/test_master_login_one_store.py::test_a_recovery_takes_the_stored_login_without_its_key_and_no_renewal",
+    "tests/test_master_login_one_store.py::test_the_wait_for_a_running_renewal_sees_one_in_the_keepers_folder",
+    "tests/test_master_login_one_store.py::test_a_slot_that_still_holds_a_key_publishes_its_newer_login_and_loses_the_key_at_the_next_sync",
+    "tests/test_master_login_one_store.py::test_the_live_check_fails_a_slot_that_holds_the_renewal_key_of_a_stored_login"
   ]
 }
