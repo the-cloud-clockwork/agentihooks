@@ -137,6 +137,14 @@ def test_machine_without_chrome_keeps_manual_link_and_has_no_row(
 
 
 @pytest.mark.feature("login-slot-chrome-profile")
+def test_installed_chrome_without_a_signed_in_profile_is_refused(machine: dict[str, str]) -> None:
+    profiles = module()
+    local_state(Path(machine["XDG_CONFIG_HOME"]) / "google-chrome", {"Default": ""})
+    with pytest.raises(profiles.ProfileRefused, match="one_example_com.*Chrome"):
+        profiles.select(1, "one_example_com", machine)
+
+
+@pytest.mark.feature("login-slot-chrome-profile")
 def test_callback_without_selected_profile_only_binds_an_unambiguous_account(machine: dict[str, str]) -> None:
     profiles = module()
     profiles.completed(1, None, "one@example.com", machine)
