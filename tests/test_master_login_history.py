@@ -113,7 +113,9 @@ def test_a_login_adds_one_row_without_a_key(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(openbao_step, "target", lambda *given: None)
 
     def signs_in(argv: list[str], env: Mapping[str, str]) -> SimpleNamespace:
-        _slot(SIGNED)
+        staged = Path(env["CLAUDE_CONFIG_DIR"])
+        (staged / login.CONFIG).write_text(json.dumps({login.ACCOUNT: ACCOUNT}))
+        (staged / login.CREDENTIALS).write_text(json.dumps({login.GRANT: SIGNED}))
         return SimpleNamespace(returncode=0)
 
     console = openbao_step.Console(lambda prompt: "", lambda prompt: "", lambda: False)

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import claude_login, master_login_browser, openbao_kv, openbao_step
+from scripts import claude_login, master_login_browser, master_login_profiles, openbao_kv, openbao_step
 from scripts import master_claude_login as login
 from scripts.feature_checks.login_renewed import NATIVE
 from scripts.master_login_browser import Outcome
@@ -86,6 +86,14 @@ def _native(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (folder / "grant").write_text(json.dumps({login.GRANT: grant}))
     (folder / "account").write_text(json.dumps({login.ACCOUNT: {"emailAddress": "n3@example.com"}}))
     monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
+    chrome = folder / "chrome"
+    (chrome / "Default").mkdir(parents=True)
+    (chrome / "Local State").write_text(
+        json.dumps({"profile": {"info_cache": {"Default": {"user_name": "n3@example.com", "name": "Synthetic"}}}})
+    )
+    monkeypatch.setattr(master_login_profiles, "_locations", lambda environ: [(chrome, "/bin/true")])
+    selected = master_login_profiles.discover(os.environ)[0]
+    master_login_profiles.completed(3, selected, "n3@example.com", os.environ)
 
 
 def _renew() -> int:

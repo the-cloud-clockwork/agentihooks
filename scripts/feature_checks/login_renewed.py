@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.request import Request
 
-EMAIL, OTHER = "probe@example.com", "other@example.com"
+EMAIL, OTHER = "probe@example.com", "probe@example-com"
 OLD: dict[str, object] = {"accessToken": "a", "refreshToken": "b", "refreshTokenExpiresAt": 1000, "expiresAt": 1}
 NEW: dict[str, object] = {"accessToken": "c", "refreshToken": "d", "refreshTokenExpiresAt": 2000, "expiresAt": 2}
 NATIVE = """#!/bin/sh
