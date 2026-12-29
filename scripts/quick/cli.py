@@ -56,7 +56,10 @@ def parser() -> argparse.ArgumentParser:
         help="N=JSON argument list engineer N runs instead of the common command",
     )
     up.add_argument(
-        "--auth", default="routed", help="routed, default or named:reference; one choice or one per engineer"
+        "--auth",
+        default="",
+        help="routed, default, api or named:reference; one choice or one per engineer; default is routed, or api "
+        "by itself for a master that runs on an inherited API token with no account registered",
     )
     up.add_argument("--dir", default="", help="Directory the engineers work in; default the current one")
     up.add_argument("--names", help="Session name of each engineer in pane order, kept at every later start: a,b,c")
@@ -109,11 +112,11 @@ def _harnesses(value: str, engineers: int) -> list[str]:
 def _swarm_for(
     args: argparse.Namespace, environ: dict[str, str], caller: str, quick_id: str, directory: Path
 ) -> registry.Swarm:
-    from scripts.quick.authentication import selections
+    from scripts.quick.authentication import default_auth, master_auth, selections
 
     names = layout.seats(args.agents)
     harnesses = _harnesses(args.harness, len(names) - 1)
-    policies = selections(args.auth, harnesses, environ)
+    policies = selections(args.auth or default_auth(environ), harnesses, environ)
     commands = recipe.recipes(
         args.command_argv, args.engineer_command or [], harnesses, {**environ, "PWD": str(directory)}
     )
@@ -121,7 +124,7 @@ def _swarm_for(
     panes = layout.build(caller, args.agents, layout.HerdrPanes(directory, environ))
     harness = environ.get("AGENTIHOOKS_TARGET") or "claude"
     session = environ.get("CLAUDE_CODE_SESSION_ID", "")
-    master = registry.Seat(1, names[0], caller, harness, titles[0], session_id=session)
+    master = registry.Seat(1, names[0], caller, harness, titles[0], session_id=session, auth=master_auth(environ))
     engineers = [
         registry.Seat(position, name, pane, harness, title, auth=mode, account=account, command=command)
         for position, (name, pane, harness, title, (mode, account), command) in enumerate(

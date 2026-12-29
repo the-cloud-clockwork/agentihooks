@@ -942,9 +942,9 @@ def _transport(args: argparse.Namespace, agent: str) -> str:
 
 
 def _auth_value(value: str) -> str:
-    if value in ("", "interactive", "default") or (value.startswith("named:") and value != "named:"):
+    if value in ("", "interactive", "default", "api") or (value.startswith("named:") and value != "named:"):
         return value
-    raise argparse.ArgumentTypeError("authentication must be interactive, default or named:reference")
+    raise argparse.ArgumentTypeError("authentication must be interactive, default, api or named:reference")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -1012,7 +1012,7 @@ def _parser() -> argparse.ArgumentParser:
         help=AGENT_HELP,
     )
     parser.add_argument(
-        "--auth", type=_auth_value, default="", help="interactive, default or named:reference authentication"
+        "--auth", type=_auth_value, default="", help="interactive, default, api or named:reference authentication"
     )
     parser.add_argument("--profile", default="", help="Role profile for this run")
     parser.add_argument("--claim-fence", default="", help="Pinned event bus claim identity for this execution")
@@ -1191,7 +1191,7 @@ def _auth_request(args: argparse.Namespace, environ: dict[str, str]) -> None:
         from scripts.quick.authentication import selections
 
         mode, account = selections(args.auth, [args.agent or "claude"], environ)[0]
-        args.auth = mode if mode == "default" else f"named:{account}"
+        args.auth = mode if mode in ("default", "api") else f"named:{account}"
 
 
 def _routed_only(args: argparse.Namespace) -> bool:
