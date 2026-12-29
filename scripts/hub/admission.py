@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
 from pathlib import Path
+from threading import get_native_id
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -146,7 +147,8 @@ class _StepTimer:
             f" {step}={calls}/{in_row}/{round(1000 * waited)}"
             for step, (calls, in_row, waited) in self._requests.items()
         )
-        return f"{marks}{spent} requests{asked}" if asked else f"{marks}{spent}"
+        identity = f" process_id={os.getpid()} native_thread_id={get_native_id()}"
+        return f"{marks}{spent}{identity} requests{asked}" if asked else f"{marks}{spent}{identity}"
 
 
 def refused(slug: str, request: dict[str, Any], reason: str) -> None:

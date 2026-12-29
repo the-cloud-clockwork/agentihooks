@@ -206,7 +206,9 @@ def test_a_claim_granted_in_time_prints_one_line_with_its_milliseconds_and_steps
     assert line.startswith(
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a in time: finished after 0 ms release=0 held=0 "
     )
-    assert line.endswith(" primed=0 transfer=0 cpu=0 runqueue=0")
+    assert line.endswith(
+        f" primed=0 transfer=0 cpu=0 runqueue=0 process_id={os.getpid()} native_thread_id={get_native_id()}"
+    )
 
 
 @pytest.mark.feature("hub-admission-serving-identity")
@@ -297,7 +299,9 @@ def test_a_claim_line_names_the_store_requests_of_each_step_and_those_made_one_a
     assert rig.admitter.admit(SLUG, ask()) is not None
 
     timings, _, requests = capsys.readouterr().out.strip().partition(" requests ")
-    assert timings.endswith(" primed=0 transfer=0 cpu=0 runqueue=0")
+    assert timings.endswith(
+        f" primed=0 transfer=0 cpu=0 runqueue=0 process_id={os.getpid()} native_thread_id={get_native_id()}"
+    )
     assert re.search(r"\brow=3/2/\d+ ", requests)
     assert re.search(r" rest=\d+/\d+/\d+$", requests)
 
@@ -311,7 +315,9 @@ def test_a_claim_line_names_the_processor_time_of_its_thread_and_its_wait_for_a_
     rig.admitter.admit(SLUG, ask())
 
     [line] = timed_lines(capsys.readouterr().out)
-    assert re.search(r" transfer=0 cpu=\d+ runqueue=\d+$", line)
+    assert re.search(
+        rf" transfer=0 cpu=\d+ runqueue=\d+ process_id={os.getpid()} native_thread_id={get_native_id()}$", line
+    )
 
 
 @pytest.mark.feature("hub-admission-thread-time")
@@ -347,7 +353,7 @@ def test_a_claim_line_counts_its_thread_from_the_start_of_the_claim_and_only_wha
     assert rig.admitter.admit(SLUG, ask()) is not None
 
     [line] = timed_lines(capsys.readouterr().out)
-    assert line.endswith(f" transfer=0 {named}")
+    assert line.endswith(f" transfer=0 {named} process_id={os.getpid()} native_thread_id={get_native_id()}")
 
 
 @pytest.mark.feature("hub-claim-one-write")
