@@ -546,6 +546,24 @@ class HiveLaunch:
         hosts = placement.master_hosts(hives, listed, now, front, home) if lane in (placement.MASTER, SLAVE) else hives
         return ([], hosts) if isinstance(hosts, placement.Wait) else (hosts, None)
 
+    def _priority_hives(
+        self, lane: str, profile: str, task: dict[str, Any], hives: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], placement.Wait | None]:
+        from scripts import seat_priority
+
+        member = f"{self.slug}/{task['id']}"
+        request = seat_priority.Request(member, lane, profile, task.get("hive", ""), member)
+        available: list[dict[str, Any]] = []
+        refused: list[str] = []
+        for hive in hives:
+            result = seat_priority.check(self.store.redis, request, seat_priority.Room(f"hive:{hive['id']}", 1, 0))
+            if result.allowed:
+                available.append(hive)
+            else:
+                refused.append(result.reason)
+        waiting = placement.Wait("; ".join(refused), profile) if refused and not available else None
+        return available, waiting
+
     def _select(
         self,
         config: SwarmConfig,
@@ -571,6 +589,9 @@ class HiveLaunch:
         held = seat_classes.settings(config, lane, profile)
         hives = placement.of_class(hosting(hives, profile, advertised), seat_classes.tied(held))
         hives = [hive for hive in hives if placement.hosts(lane, hive, (profile,))]
+        hives, priority_wait = self._priority_hives(lane, profile, task, hives)
+        if priority_wait is not None:
+            return self._record_wait(lane, task, priority_wait)
         required: str | None = task.get("requires_harness")
         pinned: str = chosen.get("agent") or "auto"
         if required and pinned not in ("auto", required):
@@ -1028,25 +1049,41 @@ class HiveLaunch:
             pipe.execute()
         return self.wait(placed)
 
+    def _hive_limit(
+        self, request: SpawnRequest, selected: Selection, reading: dict[str, Any] | None, limit: int
+    ) -> int:
+        cap = (registry.show(self.store.redis, selected.hive) or {}).get("max_agents")
+        if cap is None:
+            return limit
+        taken = reports.sessions_on(self.store, selected.hive, reading)
+        own = int(
+            any(
+                agent.name == request.name
+                and agent.hive in (selected.hive, "")
+                and agent.state not in ("finished", "ended")
+                for agent in self.store.agents(self.slug)
+            )
+        )
+        return min(limit, max(0, cap - taken + own))
+
     def reserve_room(self, request: SpawnRequest, selected: Selection) -> str:
         from scripts import seat_priority
 
         profile = getattr(getattr(selected, "profile", None), "profile", "")
         member = f"{self.slug}/{request.name}"
-        identity = seat_priority.Request(member, request.lane, profile, request.task.get("hive", ""))
+        identity = seat_priority.Request(
+            member, request.lane, profile, request.task.get("hive", ""), f"{self.slug}/{request.task['id']}"
+        )
         resource = f"hive:{selected.hive}"
         waiting = seat_priority.check(self.store.redis, identity, seat_priority.Room(resource, 1, 0))
         if not waiting.allowed:
             return waiting.reason
-        if selected.master_placement is not None:
-            return ""
         from scripts.swarm import local_slots
         from scripts.swarm.commands import hive_id
 
         reading = headroom.read(self.store.redis, selected.hive, lease.now_ms(self.store))
-        member = f"{self.slug}/{request.name}"
         local = selected.hive == hive_id() and request.lane != placement.MASTER
-        limit = admission.room(reading, first=selected.first).room
+        limit = self._hive_limit(request, selected, reading, admission.room(reading, first=selected.first).room)
         if local:
             running = local_slots.running(self.store, self.slug, request.task["id"])
             bound = local_slots.maximum(self.store, self.slug, running + limit, request.lane)
@@ -1154,6 +1191,9 @@ class HiveLaunch:
             self.end(agent, LATE)
             self.unplace(order.task)
             return Outcome("spawn", Status.REFUSED, HIVE, detail=LATE)
+        from scripts import seat_priority
+
+        seat_priority.forget(self.store.redis, f"hive:{order.hive}", f"{self.slug}/{order.task}")
         ledger_workspace.launched_on(self.store, self.slug, order.task, order.hive)
         placed = Placed(
             agent.pane_id,
