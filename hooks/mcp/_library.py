@@ -212,7 +212,7 @@ def read(root: Path, id: str) -> str:
     key = doctrine.resolve(id, names, home.source_aliases or {})
     if key in home.source_texts:
         return home.source_texts[key]
-    return "\n\n".join(home.source_texts[doc.id] for doc in home.documents.values() if doc.group == key)
+    return "".join(home.source_texts[doc.id] for doc in home.documents.values() if doc.group == key)
 
 
 def _now() -> str:
