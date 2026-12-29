@@ -434,6 +434,7 @@ def test_the_prompt_steps_run_in_order_under_their_names(monkeypatch: pytest.Mon
         ("claude_md_cap", hm._prompt_claude_md_cap, (payload, "s", typed)),
         ("enforcements", hm._prompt_enforcements, (payload, "s")),
         ("rules_refresh", hm._prompt_rules_refresh, ("s",)),
+        ("connectors", hm.connectors.prompt, (payload, "s")),
         ("voice", hm._prompt_voice, (payload, "s", typed)),
         ("controls", hm._prompt_controls, (payload, "s", typed)),
         ("refocus", hm._inject_refocus, ("s", "prompt")),
