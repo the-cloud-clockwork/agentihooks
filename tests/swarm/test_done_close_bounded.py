@@ -67,6 +67,7 @@ def never(*args: Any, **kwargs: Any) -> Any:
         ("ledger", "update_task", "save task"),
     ],
 )
+@pytest.mark.feature("done-close-bounded")
 def test_an_unanswered_check_stops_and_names_its_step(
     closing: Any,
     monkeypatch: pytest.MonkeyPatch,
@@ -88,6 +89,7 @@ def test_an_unanswered_check_stops_and_names_its_step(
     assert store.claimant("sw", "t1") == AGENT
 
 
+@pytest.mark.feature("done-close-bounded")
 def test_slow_checks_answer_and_every_proof_precedes_the_save(
     closing: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -127,6 +129,7 @@ def test_slow_checks_answer_and_every_proof_precedes_the_save(
     assert json.loads(capsys.readouterr().out.splitlines()[-1])["state"] == "done"
 
 
+@pytest.mark.feature("done-close-bounded")
 def test_a_timed_out_write_keeps_its_operation_and_retry_checks_afresh(
     closing: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -165,6 +168,7 @@ def test_a_timed_out_write_keeps_its_operation_and_retry_checks_afresh(
     assert ledger.rows["t1"]["state"] == "done"
 
 
+@pytest.mark.feature("done-close-bounded")
 def test_a_refused_proof_still_prevents_the_write(
     closing: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -176,6 +180,7 @@ def test_a_refused_proof_still_prevents_the_write(
     assert ledger.rows["t1"]["state"] == "claimed"
 
 
+@pytest.mark.feature("done-close-bounded")
 def test_dispatcher_close_has_a_named_deadline(
     closing: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -189,6 +194,7 @@ def test_dispatcher_close_has_a_named_deadline(
     assert store.agent("sw", name).state == "working"
 
 
+@pytest.mark.feature("done-close-bounded")
 def test_steps_share_a_total_deadline_and_restore_the_previous_timer(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm.models import SwarmError
 
