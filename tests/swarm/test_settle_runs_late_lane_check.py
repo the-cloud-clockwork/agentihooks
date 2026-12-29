@@ -13,7 +13,9 @@ def test_the_registered_check_proves_late_completion_and_dropped_requirement_sup
 
 @pytest.mark.feature("tick-settle-after-finished-prerequisites")
 @pytest.mark.parametrize("fault", ["lane", "dropped", "records"])
-def test_the_check_refuses_regressed_admission_or_missing_execution(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+def test_the_check_refuses_regressed_admission_or_missing_execution(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
     if fault == "lane":
         monkeypatch.setattr(engine, "_completing", lambda step: False)
     elif fault == "dropped":
