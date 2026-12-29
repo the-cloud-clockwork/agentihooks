@@ -402,3 +402,5 @@ agentihooks link-profile unlink brain-profile
 ```
 
 By default `link` auto-appends the new name to the active chain and re-runs `agentihooks init`, so a single command takes a chain from `anton` to `anton,brain-profile` end-to-end. Use `--no-append` to register the path without modifying the chain, or `--no-init` to skip the immediate re-install. Built-in/bundle names always win on collision — the link is rejected unless you pass `--name <alias>`. Linked dirs whose path is later deleted from disk are warn-skipped from the chain on the next `agentihooks init`, with a hint pointing at `link-profile unlink`. See `agentihooks link-profile` in the [CLI reference](../reference/cli-commands.md#agentihooks-link-profile) for full flag and state details.
+
+To give a profile to one agent and no other, link it into that agent's folder instead of the chain: `agentihooks link-profile link <path> --solo`. See [solo links](../reference/cli-commands.md#solo-links-one-profile-for-one-folder).

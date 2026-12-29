@@ -2088,6 +2088,8 @@ agentihooks link-profile unlink <name> [--no-init]
 agentihooks link-profile list
 ```
 
+With `--solo` the same commands work in one repo or agent folder and leave the global install alone; see [solo links](#solo-links-one-profile-for-one-folder).
+
 ### Subcommands
 
 | Subcommand | Description |
@@ -2142,6 +2144,51 @@ If a linked profile's directory is later deleted from disk, `agentihooks init` w
 ```
 [WARN] Linked profile 'brain' path is missing — run 'agentihooks link-profile unlink brain' to clean up. Skipping.
 ```
+
+### Solo links: one profile for one folder
+
+A solo link brings a profile to the agents that start in one folder and to no other agent. It works for Claude Code and Codex, writes nothing into a harness home, and changes neither the global chain nor `state.json`. It is made once, by the command; no session start repeats it. Agent sessions may run it.
+
+```bash
+agentihooks link-profile link <path-or-name> --solo [--into DIR] [--target claude|codex] [--name <alias>] [--force]
+agentihooks link-profile unlink <name> --solo [--into DIR]
+agentihooks link-profile list --solo [--into DIR]
+agentihooks init --here [--force]
+```
+
+| Command | Effect |
+|---|---|
+| `link --solo` | Adds the profile to `.agentihooks/config.yaml` of the folder and links it. Without `--into` the folder is the current one. |
+| `unlink --solo` | Takes the profile out of the config and removes what its link made. |
+| `list --solo` | Shows each file of each solo link and marks one that is missing, outdated or changed by hand. |
+| `init --here` | Applies the config of the current folder and of every folder below it, in parallel. Folders whose name starts with a dot, `node_modules`, `venv` and `__pycache__` are skipped. |
+
+Only the named profile comes, never the profiles it extends:
+
+| In the profile | In the folder | Kind |
+|---|---|---|
+| `.claude/skills/<name>/` | `.claude/skills/<name>` | link |
+| `.claude/agents/*.md`, `.claude/commands/*.md` | the same place | link |
+| `.claude/rules/*.md` | the same place | written file |
+| `CLAUDE.md` | `.claude/rules/<profile>.md` | written file |
+| `.claude/skills/<name>/`, `.codex/skills/<name>/` | `.agents/skills/<name>`, for Codex | link |
+
+Rules are written as files because Claude Code treats a rule link that leads out of the folder as an external import: it asks on screen, and never loads one with a `paths` header. After a rule or the text of the profile changes, run `agentihooks init --here` again; `list --solo` shows `[OUTDATED]` until then. Linked files follow the profile by themselves, but a skill, agent or command added later also needs that run.
+
+The config is the truth and belongs in git:
+
+```yaml
+profiles:
+  - path: ../../../profiles/content
+  - name: brain
+    targets: [claude]
+```
+
+`path` counts from the folder of the config file, or is absolute; `name` alone is a profile agentihooks knows, built in, from a bundle or linked; beside `path` it renames the profile. `targets` is left out for both harnesses. The links, the written files and the record `.agentihooks/solo.json` belong to one machine, so the command lists them in the folder's `.gitignore`. On a fresh clone, `agentihooks init --here` at the top of the repository makes them all.
+
+A file of the folder that already has a needed name stops the command before anything changes, and every such file is named. `--force` moves each one into `.agentihooks/solo-backup` and links over it; `unlink --solo` brings it back. A written file that was changed by hand counts as the folder's own and is never removed.
+
+The home folder, a harness home and a folder that contains one are refused, and so is a `.claude/skills` or `.agents/skills` that leads out of the folder.
 
 ---
 
