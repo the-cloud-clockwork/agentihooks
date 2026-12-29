@@ -138,22 +138,34 @@ def _profile_yml(path: Path) -> dict[str, Any]:
     return cast(dict[str, Any], loaded) if isinstance(loaded, dict) else {}
 
 
-def switched(dirs: Sequence[tuple[str, Path]]) -> bool:
-    """Whether a chain's homes start with compiled doctrine: the last profile's own on or off, else the environment."""
-    values = [_profile_yml(path).get(KEY) for _, path in dirs]
-    return next((value for value in reversed(values) if isinstance(value, bool)), config.AGENTIHOOKS_DISCLOSURE)
+def switch(value: object) -> bool | None:
+    """The on or off a ``disclosure:`` value holds, or None when it is neither."""
+    if isinstance(value, bool):
+        return value
+    return {"on": True, "off": False}.get(value) if isinstance(value, str) else None
+
+
+def unswitched(dirs: Sequence[tuple[str, Path]]) -> str:
+    """The last profile that names start or skills in a chain whose profiles hold neither on nor off, or nothing."""
+    values = [(name, manifest[KEY]) for name, path in dirs if KEY in (manifest := _profile_yml(path))]
+    if any(switch(value) is not None for _, value in values):
+        return ""
+    return next((name for name, _ in reversed(values)), "")
 
 
 def declared(dirs: Sequence[tuple[str, Path]], compiled: bool = False) -> Disclosure | None:
     """The chain's ``disclosure:`` keys unioned in chain order, or None when no profile declares one and the home is
     not a compiled one. The value on or off is the switch of a compiled home and names nothing."""
     found: dict[str, list[str]] = {key: [] for key in FIELDS}
-    seen = compiled
+    seen = on = compiled
     for profile, path in dirs:
         manifest = _profile_yml(path)
-        if KEY not in manifest or isinstance(manifest[KEY], bool):
+        if KEY not in manifest:
             continue
         raw: object = manifest[KEY]
+        if (value := switch(raw)) is not None:
+            on = value
+            continue
         if not isinstance(raw, dict):
             raise DoctrineError(f"profile {profile}: {KEY} must be a mapping of {', '.join(FIELDS)}, or on or off")
         keys = cast(dict[str, object], raw)
@@ -163,7 +175,7 @@ def declared(dirs: Sequence[tuple[str, Path]], compiled: bool = False) -> Disclo
         for key in FIELDS:
             found[key] += _names(profile, key, keys.get(key, []))
     if not seen:
-        if named := profile_chain.connectors(list(dirs)):
+        if not on and (named := profile_chain.connectors(list(dirs))):
             raise DoctrineError(f"connectors {', '.join(named)} need a chain with the {KEY} key: its record names them")
         return None
     return Disclosure(tuple(dict.fromkeys(found["start"])), tuple(dict.fromkeys(found["skills"])))

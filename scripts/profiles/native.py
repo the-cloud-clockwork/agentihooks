@@ -339,10 +339,13 @@ def standing(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed | 
 
 
 def _resolve_disclosure(dirs: Sequence[tuple[str, Path]] = ()) -> bool:
+    """Whether a chain starts with compiled doctrine: the last profile's own on or off, else the environment. A
+    mapping of names leaves the value as it is."""
     import yaml
 
     from hooks import config
     from hooks.doctrine.schema import DoctrineError
+    from scripts.profiles import doctrine
 
     enabled = config.AGENTIHOOKS_DISCLOSURE
     for name, root in dirs:
@@ -357,18 +360,17 @@ def _resolve_disclosure(dirs: Sequence[tuple[str, Path]] = ()) -> bool:
             continue
         if not isinstance(metadata, dict):
             raise DoctrineError(f"profile {name}: disclosure metadata must be a mapping")
-        if "disclosure" not in metadata:
+        if doctrine.KEY not in metadata:
             continue
-        value = cast("dict[str, object]", metadata)["disclosure"]
-        if isinstance(value, bool):
-            enabled = value
-        elif isinstance(value, str) and value in ("on", "off"):
-            enabled = value == "on"
-        elif isinstance(value, dict):
-            enabled = True
-        else:
+        value = cast("dict[str, object]", metadata)[doctrine.KEY]
+        found = doctrine.switch(value)
+        if found is None and not isinstance(value, dict):
             raise DoctrineError(f"profile {name}: disclosure must be on or off")
+        enabled = enabled if found is None else found
     return enabled
+
+
+switched = _resolve_disclosure
 
 
 def installer(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed | Returned:
