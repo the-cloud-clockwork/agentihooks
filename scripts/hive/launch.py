@@ -1097,7 +1097,7 @@ class HiveLaunch:
         from scripts.swarm.commands import hive_id
 
         reading = headroom.read(self.store.redis, selected.hive, lease.now_ms(self.store))
-        local = selected.hive == hive_id() and request.lane != placement.MASTER
+        local = selected.hive == hive_id() and request.lane not in (placement.MASTER, SLAVE)
         limit = self._hive_limit(request, selected, reading, admission.room(reading, first=selected.first).room)
         if local:
             running = local_slots.running(self.store, self.slug, request.task["id"])
