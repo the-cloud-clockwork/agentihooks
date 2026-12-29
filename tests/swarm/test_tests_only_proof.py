@@ -435,3 +435,87 @@ def test_a_run_of_the_landed_commit_is_read_before_the_newest_runs(
     assert close() == ""
     assert any("/actions/runs/6/" in path for path in proof["reads"]) is not own
     assert len([path for path in proof["downloads"] if path.endswith("/zip")]) == 1
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("readers", [229, 317])
+def test_plant_closes_on_its_selected_dev_consumers(proof: dict[str, Any], readers: int) -> None:
+    support = "tests/ci_lab/plants/lint.hold-the-fastmcp-source-contract.json"
+    changed = "tests/swarm/test_example.py"
+    consumers = [changed, "tests/test_plant_catalogue.py", "tests/test_plant_names.py"]
+    proof["files"] = [{"filename": support}, {"filename": changed}]
+    proof["manifest"] = (
+        "manifest",
+        {
+            "units": [],
+            "tests": {
+                f"{path}::test_one": {"units": [], "files": [support]}
+                for path in [*consumers, *(f"tests/test_reader_{index}.py" for index in range(readers - 3))]
+            },
+        },
+    )
+    proof["record"]["paths"] = consumers
+    proof["log"] = "".join(f"PASSED {path}::test_one\n" for path in consumers)
+    assert close() == ""
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("outcome", ["PASSED", "SKIPPED", "FAILED"])
+def test_selected_support_consumers_must_all_pass(proof: dict[str, Any], outcome: str) -> None:
+    support = "tests/fixtures/data.json"
+    consumers = ["tests/swarm/test_example.py", "tests/test_fixture_reader.py"]
+    proof["files"] = [{"filename": support}]
+    proof["manifest"] = (
+        "manifest",
+        {"units": [], "tests": {f"{path}::test_one": {"units": [], "files": [support]} for path in consumers}},
+    )
+    proof["record"]["paths"] = consumers
+    proof["log"] += f"{outcome} {consumers[1]}::test_one\n"
+    assert (close() == "") is (outcome == "PASSED")
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_support_selection_cannot_hide_a_changed_test(proof: dict[str, Any]) -> None:
+    support, missing = "tests/fixtures/data.json", "tests/test_missing.py"
+    proof["files"] = [{"filename": support}, {"filename": missing}]
+    proof["manifest"] = (
+        "manifest",
+        {"units": [], "tests": {"tests/swarm/test_example.py::test_one": {"units": [], "files": [support]}}},
+    )
+    assert missing in close()
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_every_support_file_needs_a_selected_consumer(proof: dict[str, Any]) -> None:
+    support, missing = "tests/fixtures/one.json", "tests/fixtures/two.json"
+    proof["files"] = [{"filename": support}, {"filename": missing}]
+    proof["manifest"] = (
+        "manifest",
+        {
+            "units": [],
+            "tests": {
+                "tests/swarm/test_example.py::test_one": {"units": [], "files": [support]},
+                "tests/test_unselected.py::test_one": {"units": [], "files": [missing]},
+            },
+        },
+    )
+    assert missing in close()
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_missing_test_proof_bounds_the_historical_run_search(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    missing = "tests/test_missing.py"
+    proof["files"] = [{"filename": missing}]
+    read = fresh_proof._read
+
+    def listed(path: str) -> Any:
+        if "/actions/workflows/" in path:
+            return {"workflow_runs": [{**proof["run"], "id": index} for index in range(100, 120)]}
+        return read(path)
+
+    monkeypatch.setattr(fresh_proof, "_read", listed)
+    answer = close()
+    assert len(proof["downloads"]) <= 4
+    assert missing in answer

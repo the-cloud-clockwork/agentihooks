@@ -5,6 +5,11 @@
   "behaviour": "A fix whose entire landing changes only tests, changelog fragments or feature map records closes on a successful GitHub dev run at its landing or a later dev descendant whose current attempt executed all changed tests. Mixed landings and earlier product changes still require a registered fresh session check; omitted, skipped, expired, stale or unrelated test evidence cannot close the task. Task history includes only commits naming the task itself; issue-only commits belonging to other work do not impose a session requirement. A known task added event bounds issue-free history in the prewrite proof only; unknown creation keeps complete history. Workflow reachability may admit CI-only sources; a source that a runtime file imports, names, lists or computes from its folder retains the session requirement, and affected test consumers or a green job that ran the source must execute.",
   "seam": "scripts.swarm.fresh_proof.require",
   "tests": [
+    "tests/swarm/test_tests_only_proof.py::test_plant_closes_on_its_selected_dev_consumers",
+    "tests/swarm/test_tests_only_proof.py::test_selected_support_consumers_must_all_pass",
+    "tests/swarm/test_tests_only_proof.py::test_support_selection_cannot_hide_a_changed_test",
+    "tests/swarm/test_tests_only_proof.py::test_every_support_file_needs_a_selected_consumer",
+    "tests/swarm/test_tests_only_proof.py::test_missing_test_proof_bounds_the_historical_run_search",
     "tests/swarm/test_tests_only_proof.py::test_tests_only_landing_closes_on_its_executed_green_dev_tests",
     "tests/swarm/test_tests_only_proof.py::test_later_dev_descendant_can_prove_the_landing",
     "tests/swarm/test_tests_only_proof.py::test_one_product_file_keeps_the_registered_check_requirement",
