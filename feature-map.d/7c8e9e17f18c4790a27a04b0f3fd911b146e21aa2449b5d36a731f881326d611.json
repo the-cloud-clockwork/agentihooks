@@ -2,8 +2,8 @@
   "id": "seat-priority-hive-order",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-priority-in-code",
-  "behaviour": "Hive place admission uses canonical lane and profile class ordering, preserves a higher class wait until the launch is seated, isolates each hive and credits only the own reservation. The physical cap applies except for the workstation slave exception recorded by the front door; its count still holds following workers and higher classes still go first.",
-  "seam": "scripts.seat_priority.decide and check, scripts.hive.admission.reserve, HiveLaunch selection and reserve_room, Admission._full with eligible expert waits after account eligibility",
+  "behaviour": "Hive place admission uses canonical lane and profile class ordering, preserves a higher class wait until the launch is seated, isolates each hive and credits only the own reservation. The physical cap applies except for the workstation slave exception recorded by the front door; its count still holds following workers and higher classes still go first. The hub qualifies native high class wait requests through the same harness and account candidate calculation as expert lineages; an empty qualification keeps no local room and leaves swarm waits unchanged.",
+  "seam": "scripts.seat_priority.decide and check, scripts.hive.admission.reserve, HiveLaunch selection and reserve_room, Admission._full, Eligibility.candidates and Admission.priority_wait after account eligibility",
   "tests": [
     "tests/test_seat_priority.py::test_a_waiting_higher_class_keeps_the_hive_place",
     "tests/test_seat_priority.py::test_priority_never_opens_a_place_past_the_operator_cap",
@@ -29,12 +29,12 @@
     "tests/hub/test_place_priority.py::test_a_real_hub_grant_asks_the_same_canonical_decision",
     "tests/hub/test_place_priority.py::test_an_account_ineligible_request_cannot_enter_place_admission",
     "tests/hub/test_admission.py::test_the_hub_physical_cap_counts_every_class",
-    "tests/hub/test_native_priority_wait.py::test_a_native_expert_profile_without_a_lineage_gets_only_its_qualified_hive_wait",
-    "tests/hub/test_native_priority_wait.py::test_a_native_expert_without_an_eligible_account_holds_no_hive_or_slot",
-    "tests/hub/test_native_priority_wait.py::test_losing_native_account_eligibility_clears_only_its_local_place_waits",
-    "tests/hub/test_native_priority_wait.py::test_native_expert_qualification_uses_its_class_login_on_the_asking_hive",
-    "tests/hub/test_native_priority_wait.py::test_a_native_wait_requires_the_hub_to_permit_its_harness",
-    "tests/hub/test_native_priority_wait.py::test_native_qualification_dry_run_keeps_the_wait_store_unchanged",
-    "tests/hub/test_native_priority_wait.py::test_the_priority_wait_operation_keeps_the_subject_hive_binding"
+    "tests/hub/test_seat_eligibility.py::test_a_native_expert_profile_without_a_lineage_gets_only_its_qualified_hive_wait",
+    "tests/hub/test_seat_eligibility.py::test_a_native_expert_without_an_eligible_account_holds_no_hive_or_slot",
+    "tests/hub/test_seat_eligibility.py::test_losing_native_account_eligibility_clears_only_its_local_place_waits",
+    "tests/hub/test_seat_eligibility.py::test_native_expert_qualification_uses_its_class_login_on_the_asking_hive",
+    "tests/hub/test_seat_eligibility.py::test_a_native_wait_requires_the_hub_to_permit_its_harness",
+    "tests/hub/test_seat_eligibility.py::test_native_qualification_dry_run_keeps_the_wait_store_unchanged",
+    "tests/hub/test_seat_eligibility.py::test_the_priority_wait_operation_keeps_the_subject_hive_binding"
   ]
 }
