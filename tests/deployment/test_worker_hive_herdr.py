@@ -41,7 +41,7 @@ def values(members: int = 2, enabled: bool = True) -> dict[str, Any]:
             "herdr": {
                 "enabled": enabled,
                 "hiveCode": "proof-hive",
-                "computerCidr": "192.0.2.7/32",
+                "service": {"type": "LoadBalancer", "loadBalancerSourceRanges": ["192.0.2.0/24"]},
                 "serverSecret": {"name": "herdr-server"},
                 "clientSecret": {"name": "herdr-client"},
                 "store": {
@@ -148,6 +148,8 @@ def test_herdr_has_one_small_account_free_pod_and_a_stable_ssh_identity() -> Non
     }
     service = resource(docs, "Service", "-hive-herdr")
     assert service["spec"]["selector"] == helper["spec"]["selector"]["matchLabels"]
+    assert service["spec"]["type"] == "LoadBalancer"
+    assert service["spec"]["loadBalancerSourceRanges"] == ["192.0.2.0/24"]
     assert service["spec"]["ports"] == [{"name": "ssh", "port": 2222, "targetPort": "ssh", "protocol": "TCP"}]
 
 
@@ -188,9 +190,7 @@ def test_herdr_network_opens_only_the_computer_its_workers_dns_and_one_store() -
     worker_peer = {"podSelector": {"matchLabels": worker["spec"]["selector"]["matchLabels"]}}
     assert spec["podSelector"] == helper_peer["podSelector"]
     assert spec["policyTypes"] == ["Ingress", "Egress"]
-    assert spec["ingress"] == [
-        {"from": [{"ipBlock": {"cidr": "192.0.2.7/32"}}], "ports": [{"port": 2222, "protocol": "TCP"}]}
-    ]
+    assert spec["ingress"] == [{"ports": [{"port": 2222, "protocol": "TCP"}]}]
     assert spec["egress"] == [
         {"to": [worker_peer], "ports": [{"port": 2222, "protocol": "TCP"}]},
         {
@@ -225,7 +225,7 @@ def test_herdr_network_opens_only_the_computer_its_workers_dns_and_one_store() -
         ("hiveCode", ""),
         ("serverSecret.name", ""),
         ("clientSecret.name", ""),
-        ("computerCidr", "0.0.0.0/0"),
+        ("service.loadBalancerSourceRanges", ["0.0.0.0/0"]),
         ("store.podLabels", {}),
         ("store.namespace", ""),
         ("store.secretName", ""),
