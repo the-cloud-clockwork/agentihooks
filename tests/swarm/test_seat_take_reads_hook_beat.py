@@ -5,6 +5,7 @@ import pytest
 from scripts.feature_checks import seat_take_reads_hook_beat as probe
 from scripts.swarm import master_start
 
+
 @pytest.mark.parametrize("path", probe.PATHS)
 @pytest.mark.parametrize("age", [1, 119_999])
 @pytest.mark.parametrize("hive", ["", "home"])
