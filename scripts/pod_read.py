@@ -14,7 +14,7 @@ MAX_BYTES = 262144
 
 
 def _read(namespace: str, pod: str, container: str, command: list[str]) -> str:
-    done = pod_code._run(["kubectl", "exec", pod, "-n", namespace, "-c", container, "--", *command])
+    done = pod_code.run(["kubectl", "exec", pod, "-n", namespace, "-c", container, "--", *command])
     if done.returncode:
         raise ValueError("native read failed; a file may have disappeared or access was refused")
     if len(done.stdout) > MAX_BYTES:
@@ -112,12 +112,12 @@ def main(argv: list[str] | None = None) -> int:
         prog="agentihooks pod-read", description="Bounded native reads from service containers"
     )
     parser.add_argument("mode", choices=("versions", "threads"))
-    parser.add_argument("--namespace", type=pod_code._matching(pod_code.NAME), default=pod_code.NAMESPACE)
-    parser.add_argument("--pod", type=pod_code._matching(pod_code.NAME))
-    parser.add_argument("--pid", type=pod_code._matching(IDENTIFIER), default="1")
+    parser.add_argument("--namespace", type=pod_code.matching(pod_code.NAME), default=pod_code.NAMESPACE)
+    parser.add_argument("--pod", type=pod_code.matching(pod_code.NAME))
+    parser.add_argument("--pid", type=pod_code.matching(IDENTIFIER.pattern), default="1")
     args = parser.parse_args(argv)
     try:
-        containers = pod_code._containers(args.namespace, args.pod)
+        containers = pod_code.containers(args.namespace, args.pod)
     except (ValueError, KeyError, TypeError):
         print("pod-read: unread: could not list service containers", file=sys.stderr)
         return 2

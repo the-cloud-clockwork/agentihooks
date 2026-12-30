@@ -47,7 +47,7 @@ def cluster(monkeypatch: pytest.MonkeyPatch) -> tuple[list[list[str]], dict[str,
             command, int(replies.get("failed", 0)), cast(bytes, replies[key]), b"private failure detail"
         )
 
-    monkeypatch.setattr(pod_code, "_run", run)
+    monkeypatch.setattr(pod_code, "run", run)
     return calls, replies
 
 
