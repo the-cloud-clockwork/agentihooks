@@ -239,3 +239,34 @@ def test_native_slot_and_account_requests_share_the_managed_task_owner(monkeypat
 
     assert launch_admission.check(environ, "next", "claude")
     assert seen[0].identity == "rig/task"
+
+
+@pytest.mark.feature("seat-priority-account-order")
+def test_native_retries_with_new_execution_tokens_clear_the_same_actor_wait(rig: SimpleNamespace) -> None:
+    environ = {
+        a.EXECUTION_ENV: "first-execution",
+        a.OWNER_ENV: "rig/task",
+        "AGENTIHOOKS_SLOT_MEMBER": "rig/expert",
+        launch_admission.LANE: "expert",
+    }
+    rig.first.wait("first-execution", "claude", "a", account_priority.identity(environ), "session ceiling")
+    environ[a.EXECUTION_ENV] = "next-execution"
+
+    rig.first.launch(
+        "next-execution", "claude", "a", lambda account: "seated", priority=account_priority.identity(environ)
+    )
+    rig.first.release("next-execution", "claude", "a")
+
+    assert rig.second.take("worker", "claude", "a", priority=p.Request("worker", "eng")) == "a"
+
+
+@pytest.mark.feature("seat-priority-account-order")
+def test_late_account_seating_cannot_clear_a_newer_successors_wait(rig: SimpleNamespace) -> None:
+    old = p.Request("rig/old", "expert", owner="rig/task")
+    newer = replace(old, member="rig/new")
+    rig.first.wait("old-execution", "claude", "a", old, "session ceiling")
+    rig.first.wait("new-execution", "claude", "a", newer, "session ceiling")
+
+    rig.first.seated("old-execution", old)
+
+    assert rig.second.take("worker", "claude", "a", priority=p.Request("worker", "eng")) is None
