@@ -46,7 +46,7 @@ def test_an_offer_at_the_swarm_cap_is_held_before_the_claim_with_agents_of_every
 def test_an_offer_below_the_swarm_cap_is_admitted_with_only_live_workers_of_that_swarm_counted(
     rig: SimpleNamespace,
 ) -> None:
-    rig.store.update(SLUG, max_agents=2)
+    rig.store.update(SLUG, max_agents=4)
     execution(rig, "review", "starting", "hive-b")
     execution(rig, "master", "working", "hive-a")
     execution(rig, "slave", "working", "hive-a")
