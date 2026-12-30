@@ -19,7 +19,7 @@ def matches(receipt: dict[str, Any], tree: str, core: str) -> bool:
         return False
     return all(
         isinstance(images, list)
-        and bool(images)
+        and bool(cast(list[object], images))
         and all(isinstance(image, str) and bool(image) for image in cast(list[object], images))
         for images in cast(dict[str, object], hives).values()
     )
