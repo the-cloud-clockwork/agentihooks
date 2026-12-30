@@ -99,9 +99,12 @@ def test_a_watch_whose_gate_is_shut_reads_rested(capsys: pytest.CaptureFixture[s
 @pytest.mark.feature("pass-time-told")
 def test_a_watch_cut_at_its_lane_end_reads_cut(capsys: pytest.CaptureFixture[str]) -> None:
     slow = named("stall watch", lambda tick, get: time.sleep(1.0) or [])
-    with recording(Store()), pool.running(critical_s=0.2, reserves={}):
-        engine.run_group("planted", context(), [slow])
-    assert [(line["step"], line["reason"]) for line in left_out(capsys)] == [("stall watch", "cut")]
+    try:
+        with recording(Store()), pool.running(critical_s=0.2, reserves={}):
+            engine.run_group("planted", context(), [slow])
+        assert [(line["step"], line["reason"]) for line in left_out(capsys)] == [("stall watch", "cut")]
+    finally:
+        engine._RUNNING[(SWARM, "stall watch")].join(10)
 
 
 @pytest.mark.feature("lab-private-test-fixtures")
