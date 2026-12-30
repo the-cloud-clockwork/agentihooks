@@ -24,7 +24,7 @@ def test_status_exposes_declared_classes_and_keeps_slave_seat_identity(
     for number, (key, lane, profile) in enumerate(cases, start=1):
         name = store.next_name("sw", lane, 2000 + number)
         names[key] = store.start_execution(
-            "sw", AgentRecord(name, lane, "", profile=profile, seat=f"{lane}-{number}@sw")
+            "sw", AgentRecord(name, lane, "", profile=profile, seat=f"{lane}-{number + 4}@sw")
         ).name
     monkeypatch.setattr(status.HerdrRuntime, "live_names", lambda self: set(names.values()))
 
