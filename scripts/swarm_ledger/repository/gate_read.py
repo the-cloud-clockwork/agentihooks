@@ -1,10 +1,13 @@
 import json
 import sqlite3
-from typing import Any
+from typing import Any, cast
 
+from . import sqlite
 from .events import READ_SINCE
 from .rows import encode
-from .sqlite import BEGIN, Missing, assembled, partial_rows, read_only
+from .sqlite import BEGIN, Missing, partial_rows
+
+_REPOSITORY = cast(Any, sqlite)
 
 MEMBERS = encode(["_meta", "members"])
 OWNERS = """
@@ -22,7 +25,7 @@ WHERE slug=? AND (
 
 def snapshot(connection: Any, slug: str, name: str) -> tuple[dict[str, tuple[Any, ...]], list[str]] | None:
     rows = partial_rows(connection, slug, (["_meta", "members", name], ["policy"]))
-    state = assembled(slug, rows, None)
+    state = _REPOSITORY.assembled(slug, rows, None)
     member = state.get("_meta", {}).get("members", {}).get(name)
     if member is None:
         return None
@@ -35,7 +38,7 @@ def snapshot(connection: Any, slug: str, name: str) -> tuple[dict[str, tuple[Any
 
 
 def read_gate(directory: object, slug: str, name: str) -> dict[str, Any] | None:
-    with read_only(directory) as connection:
+    with _REPOSITORY.read_only(directory) as connection:
         if connection is None:
             return None
         try:
@@ -47,6 +50,6 @@ def read_gate(directory: object, slug: str, name: str) -> dict[str, Any] | None:
     if found is None:
         return None
     rows, values = found
-    state = assembled(slug, rows, None)
+    state = _REPOSITORY.assembled(slug, rows, None)
     state["_meta"]["events"] = [event for value in values if (event := json.loads(value)).get("by") == "operator"]
     return state

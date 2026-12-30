@@ -11,6 +11,7 @@ from scripts.swarm_ledger import storage
 @pytest.mark.feature("ledger-hook-member-event-projection")
 def test_fresh_prompt_gate_check_is_registered_and_passes() -> None:
     check = fresh_proof.CHECKS.get("prompt-gate-bounded-timing")
+    assert check is not None
     assert check is prompt_gate.bounded_timing
     assert check() is True
 

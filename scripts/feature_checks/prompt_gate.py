@@ -2,7 +2,7 @@ import json
 import sqlite3
 from contextlib import closing, nullcontext
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock, patch
 
 from hooks.prompt_budget import PromptBudget
@@ -16,8 +16,8 @@ FORBIDDEN = "handled-history-and-unrelated-progress"
 def bounded_timing() -> bool:
     me = naming.build("engineer", "abcdef", 1)
     peer = naming.build("engineer", "abcdef", 2)
-    slug = naming.proof_slug({"AGENTIHOOKS_AGENT_NAME": me, "AGENTIHOOKS_SWARM_TASK": "prompt-gate-timing"})
-    state = {
+    slug = cast(Any, naming).proof_slug({"AGENTIHOOKS_AGENT_NAME": me, "AGENTIHOOKS_SWARM_TASK": "prompt-gate-timing"})
+    state: dict[str, Any] = {
         "phases": [{"id": "p1"}],
         "_meta": {
             "members": {
@@ -37,7 +37,8 @@ def bounded_timing() -> bool:
     try:
         with closing(sqlite3.connect(":memory:")) as connection:
             connection.executescript(sqlite.SCHEMA + sqlite.ROWS_SCHEMA)
-            flat = rows.flatten(state)
+            connection.execute("INSERT INTO ledgers VALUES (?, 0, 0, '', '{}', 0)", (slug,))
+            flat = cast("dict[str, tuple[Any, ...]]", cast(Any, rows).flatten(state))
             for table in rows.TABLES:
                 connection.executemany(
                     f"INSERT INTO {table} VALUES (?, ?, ?, ?, ?, ?, ?)",
