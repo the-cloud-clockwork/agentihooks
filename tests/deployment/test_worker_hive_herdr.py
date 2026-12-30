@@ -46,7 +46,7 @@ def values(members: int = 2, enabled: bool = True) -> dict[str, Any]:
                 "clientSecret": {"name": "herdr-client"},
                 "store": {
                     "secretName": "records-client",
-                    "key": "AGENTIHOOKS_STATE_BUS_URL",
+                    "key": "AGENTIHOOKS_BUS_URL",
                     "namespace": "records",
                     "podLabels": {"app": "records"},
                     "port": 4222,
@@ -114,16 +114,18 @@ def test_herdr_has_one_small_account_free_pod_and_a_stable_ssh_identity() -> Non
     env = {item["name"]: item for item in container["env"]}
     assert env["HOME"]["value"] == "/home/worker"
     assert env["AGENTIHOOKS_SWARM_STORE"]["value"] == "records"
-    assert env["AGENTIHOOKS_STATE_BUS_URL"]["valueFrom"]["secretKeyRef"] == {
+    assert env["AGENTIHOOKS_BUS"]["value"] == "nats"
+    assert env["AGENTIHOOKS_BUS_URL"]["valueFrom"]["secretKeyRef"] == {
         "name": "records-client",
-        "key": "AGENTIHOOKS_STATE_BUS_URL",
+        "key": "AGENTIHOOKS_BUS_URL",
     }
     assert set(env) == {
         "HOME",
         "HIVE_HERDR_HOME",
         "AGENTIHOOKS_HOME",
         "AGENTIHOOKS_SWARM_STORE",
-        "AGENTIHOOKS_STATE_BUS_URL",
+        "AGENTIHOOKS_BUS",
+        "AGENTIHOOKS_BUS_URL",
         "HIVE_HERDR_TARGETS",
         "HIVE_HERDR_IDENTITY_FILE",
         "HIVE_HERDR_KNOWN_HOSTS_FILE",

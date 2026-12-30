@@ -124,7 +124,8 @@ spec:
           command: [/opt/venv/bin/python, /run/proof/seed.py]
           env:
             - {name: AGENTIHOOKS_SWARM_STORE, value: records}
-            - name: AGENTIHOOKS_STATE_BUS_URL
+            - {name: AGENTIHOOKS_BUS, value: nats}
+            - name: AGENTIHOOKS_BUS_URL
               valueFrom:
                 secretKeyRef: {name: proof-store, key: url}
           volumeMounts:

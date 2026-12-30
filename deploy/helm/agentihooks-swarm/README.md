@@ -20,7 +20,11 @@ pods receive only its public key beside their existing authorized keys. The
 supervisor uses strict host-key checking and explicit ordinal-to-pod SSH targets.
 
 `store.secretName` and `store.key` reference only the existing records endpoint
-as `AGENTIHOOKS_STATE_BUS_URL`. Set the store's `namespace`, `podLabels` and single
+as `AGENTIHOOKS_BUS_URL`, with `AGENTIHOOKS_BUS=nats`. For authenticated NATS,
+`store.credentialsKey` selects a dedicated service credential in the same Secret
+as `AGENTIHOOKS_BUS_CREDENTIALS`; keep account logins and hub signing keys out.
+Use the certified hostname in a `tls://` URL for TLS with system trust.
+Set the store's `namespace`, `podLabels` and single
 `port`; configure `dns.namespace` and `dns.podLabels` if cluster DNS differs from
 the defaults. Egress permits only same-hive worker SSH, that DNS service on
 TCP/UDP 53 and the selected store. Worker ingress admits only this helper's SSH.

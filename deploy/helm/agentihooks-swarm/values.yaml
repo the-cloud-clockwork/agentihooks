@@ -548,7 +548,8 @@ workers:
         k8s-app: kube-dns
     store:
       secretName: ""
-      key: AGENTIHOOKS_STATE_BUS_URL
+      key: AGENTIHOOKS_BUS_URL
+      credentialsKey: ""
       namespace: ""
       podLabels: {}
       port: 4222

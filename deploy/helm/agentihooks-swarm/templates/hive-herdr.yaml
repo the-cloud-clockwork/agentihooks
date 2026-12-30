@@ -99,11 +99,20 @@ spec:
               value: /home/worker/.agentihooks
             - name: AGENTIHOOKS_SWARM_STORE
               value: records
-            - name: AGENTIHOOKS_STATE_BUS_URL
+            - name: AGENTIHOOKS_BUS
+              value: nats
+            - name: AGENTIHOOKS_BUS_URL
               valueFrom:
                 secretKeyRef:
                   name: {{ $store.secretName }}
                   key: {{ $store.key }}
+            {{- with $store.credentialsKey }}
+            - name: AGENTIHOOKS_BUS_CREDENTIALS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $store.secretName }}
+                  key: {{ . }}
+            {{- end }}
             - name: HIVE_HERDR_TARGETS
               value: {{ toJson $targets | quote }}
             - name: HIVE_HERDR_IDENTITY_FILE
