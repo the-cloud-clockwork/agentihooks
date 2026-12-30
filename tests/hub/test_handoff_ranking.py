@@ -33,8 +33,8 @@ def test_a_ranking_decision_reuses_its_agents_and_the_next_decision_reads_again(
     rig.store.update(SLUG, max_agents=4)
     waiting_handoffs(rig, 1)
     swarm_priority.publish(rig.store, SLUG, [{"task": "h000", "lane": "eng", "at": 5_000}], 7_000)
-    agents = Mock(wraps=rig.store.agents)
-    monkeypatch.setattr(rig.store, "agents", agents)
+    agents = Mock(wraps=rig.store.execution_registry.agents)
+    monkeypatch.setattr(rig.store.execution_registry, "agents", agents)
     judge = swarm_priority.hold
     listings: list[int] = []
 
