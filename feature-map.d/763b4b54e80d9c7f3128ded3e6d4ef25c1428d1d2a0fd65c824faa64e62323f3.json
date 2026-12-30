@@ -31,7 +31,8 @@
     "tests/swarm/test_downscale_work.py::test_same_cap_cancellation_during_selection_sends_no_departure",
     "tests/swarm/test_downscale_work.py::test_expert_recovery_retains_the_mission_and_transfer",
     "tests/swarm/test_forced_downscale.py::test_a_wait_declared_after_the_last_work_heartbeat_is_prioritized",
-    "tests/swarm/test_store.py::test_expected_retirement_accepts_a_legacy_record_and_rejects_another_generation"
+    "tests/swarm/test_store.py::test_expected_retirement_accepts_a_legacy_record_and_rejects_another_generation",
+    "tests/swarm/test_downscale_work.py::test_only_active_forced_requests_publish_retained_work"
   ],
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-downscale-forced"
 }
