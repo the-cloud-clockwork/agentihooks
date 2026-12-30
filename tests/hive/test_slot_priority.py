@@ -8,6 +8,7 @@ import pytest
 from scripts import launch_admission, seat_priority
 from scripts.hive import admission
 from scripts.swarm import local_slots
+from scripts.swarm.store import AgentRecord
 from tests.hive.test_controller_launch import setup as setup
 
 
@@ -148,16 +149,19 @@ def native_root(setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> Iter
     launch_admission.finish(False)
 
 
+def native_record(rig: SimpleNamespace, lane: str, task: str = "") -> AgentRecord:
+    name = rig.store.next_name(rig.config.slug, lane)
+    label = "eng-1" if lane == "eng" else lane
+    return rig.store.start_execution(
+        rig.config.slug,
+        AgentRecord(name, lane, task, hive="root", harness="claude", seat=f"{label}@{rig.config.slug}"),
+    )
+
+
 @pytest.mark.feature("seat-priority-slot-order")
 def test_a_native_master_counts_every_class_once_under_the_physical_hive_cap(native_root: SimpleNamespace) -> None:
-    from scripts.swarm.store import AgentRecord
-
-    for name, lane in (("current-master", "master"), ("current-slave", "slave")):
-        native_root.store.put_agent(
-            native_root.config.slug,
-            AgentRecord(name, lane, "", hive="root", harness="claude", seat=f"{lane}@{native_root.config.slug}"),
-        )
-    native_root.reading["sessions"]["claude"] = ["current-master", "current-slave"]
+    agents = [native_record(native_root, lane) for lane in ("master", "slave")]
+    native_root.reading["sessions"]["claude"] = [agent.name for agent in agents]
     with pytest.raises(RuntimeError, match="hive"):
         launch_admission.check(native_root.environ, "next-master", "claude")
     assert admission.pending(native_root.store.redis, "root") == 0
@@ -218,17 +222,12 @@ def test_a_native_master_and_remote_launch_share_the_last_physical_place(native_
 def test_native_critical_lanes_keep_worker_and_global_exemptions_when_the_hive_has_room(
     native_root: SimpleNamespace, lane: str
 ) -> None:
-    from scripts.swarm.store import AgentRecord
-
     native_root.store.redis.hset(
         native_root.store.key(native_root.config.slug, "config"),
         mapping={"local_max_agents": "0", "max_agents": "1"},
     )
-    native_root.store.put_agent(
-        native_root.config.slug,
-        AgentRecord("worker", "eng", "task", hive="root", harness="claude", seat=f"eng-1@{native_root.config.slug}"),
-    )
-    native_root.reading["sessions"]["claude"] = ["worker"]
+    agent = native_record(native_root, "eng", "task")
+    native_root.reading["sessions"]["claude"] = [agent.name]
     native_root.environ.update({launch_admission.LANE: lane, "AGENTIHOOKS_PROFILE": lane})
     assert launch_admission.check(native_root.environ, "next", "claude", dry_run=True)
     assert admission.pending(native_root.store.redis, "root") == 0
@@ -241,20 +240,14 @@ def test_a_native_master_replaces_its_own_live_place_at_the_cap(
     native_root: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.hive import registry
-    from scripts.swarm.store import AgentRecord
 
     native_root.store.redis.hset(registry.key("root"), "max_agents", "1")
-    native_root.store.put_agent(
-        native_root.config.slug,
-        AgentRecord(
-            "old-master", "master", "", hive="root", harness="claude", seat=f"master@{native_root.config.slug}"
-        ),
-    )
-    native_root.reading["sessions"]["claude"] = ["old-master"]
-    old = SimpleNamespace(session_id="old-session", name="old-master", target="claude", process=SimpleNamespace(pid=7))
+    agent = native_record(native_root, "master")
+    native_root.reading["sessions"]["claude"] = [agent.name]
+    old = SimpleNamespace(session_id="old-session", name=agent.name, target="claude", process=SimpleNamespace(pid=7))
     monkeypatch.setattr(launch_admission, "sessions", lambda: [old])
-    monkeypatch.setattr(launch_admission, "agent_environ", lambda *args: ("root", "old-execution"))
+    monkeypatch.setattr(launch_admission, "agent_environ", lambda *args: ("root", agent.execution_id))
     native_root.environ[launch_admission.SESSION] = "old-session"
     assert launch_admission.check(native_root.environ, "next-master", "claude")
     assert admission.pending(native_root.store.redis, "root") == 1
-    assert [row.name for row in native_root.store.agents(native_root.config.slug)] == ["old-master"]
+    assert [row.name for row in native_root.store.agents(native_root.config.slug)] == [agent.name]
