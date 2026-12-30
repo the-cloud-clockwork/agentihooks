@@ -309,6 +309,12 @@ def _rebase(root: Path) -> None:
 
 def _check(root: Path, python: str, head: str) -> None:
     """Run the worktree's own prepush check on head unless head already passed it for a landing."""
+    from scripts.ci_prepush import hive_profiles
+
+    if hive_profiles.needed(publish.git(root, "remote", "get-url", "origin"), True) and hive_profiles.main(
+        ["--root", str(root)]
+    ):
+        raise SwarmError("the pinned hive profile compatibility proof is missing or red; nothing was pushed")
     if ci_prepush.lands(root):
         return
     command = [python, "-m", "scripts.ci_prepush", "--landing"]
