@@ -55,6 +55,7 @@ def save(store: RedisStore, slug: str, agent: AgentRecord, row: dict[str, Any], 
     existing = cast(Any, store).handoff(slug, agent.task)
     marker = previous.get("recovery", {})
     if existing and previous.get("agent") == agent.name and all(marker.get(k) == v for k, v in identity.items()):
+        record_transfer(store, slug, agent, existing, at)
         return
     text = recovery_text(slug, agent, kept)
     request = master_retire.request(store, slug, agent)
@@ -80,7 +81,18 @@ def save(store: RedisStore, slug: str, agent: AgentRecord, row: dict[str, Any], 
         built.update(remote_branch="unknown", remote_head="unknown", continue_from="unknown")
     built["recovery"] = {"kind": "forced-downscale", **kept, **identity}
     cast(Any, store).put_handoff(slug, agent.task, text, seat=agent.seat, envelope=built)
-    cast(Any, transfers).record(store, slug, agent, "operator", text, at)
+    record_transfer(store, slug, agent, text, at)
+
+
+def record_transfer(store: RedisStore, slug: str, agent: AgentRecord, text: str, at: int) -> None:
+    previous: dict[str, Any] = cast(Any, transfers).latest_for_seat(store, slug, agent.task, agent.seat) or {}
+    request = master_retire.request(store, slug, agent)
+    if (
+        previous.get("predecessor") != agent.name
+        or previous.get("handoff") != text
+        or previous.get("at", 0) < request.get("at", at)
+    ):
+        cast(Any, transfers).record(store, slug, agent, "operator", text, at)
 
 
 def recovery_text(slug: str, agent: AgentRecord, kept: dict[str, Any]) -> str:

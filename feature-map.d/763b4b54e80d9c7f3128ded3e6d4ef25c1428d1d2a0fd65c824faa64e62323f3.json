@@ -2,7 +2,7 @@
   "id": "forced-downscale",
   "origin": "regression",
   "behaviour": "Authorized downscale changes the total cap silently unless forced. Force asks only excess counted live workers once, waiting workers first, then lowest rank and newest start, experts last; masters and slaves follow their existing rules. A changed cap or natural departures cancels obsolete requests. After twenty five minutes runtime retires only after retaining work and a recovery handoff. The front door never leaves. Status shows remaining departures.",
-  "seam": "agentihooks swarm downscale; scripts.swarm.downscale.command, reconcile, run and report; forced_downscale tick step",
+  "seam": "agentihooks swarm downscale; scripts.swarm.downscale.command, reconcile, run and report; scripts.swarm.downscale_work local, remote and save; hive execution reports; forced_downscale tick step",
   "tests": [
     "tests/tick/steps/test_forced_downscale.py::test_forced_downscale",
     "tests/swarm/test_forced_downscale.py::test_plain_command_changes_only_the_cap",
@@ -21,7 +21,9 @@
     "tests/swarm/test_forced_downscale.py::test_recovery_replaces_an_old_same_name_handoff",
     "tests/swarm/test_forced_downscale.py::test_expert_worktree_is_preserved_without_losing_its_mission",
     "tests/swarm/test_forced_downscale.py::test_remote_preservation_requires_a_fresh_matching_host_receipt",
-    "tests/swarm/test_forced_downscale.py::test_active_work_during_a_checked_wait_keeps_normal_ordering"
+    "tests/swarm/test_forced_downscale.py::test_active_work_during_a_checked_wait_keeps_normal_ordering",
+    "tests/swarm/test_downscale_work.py::test_retention_keeps_the_commit_and_uncommitted_source",
+    "tests/swarm/test_downscale_work.py::test_recovery_retries_an_interrupted_transfer_without_losing_the_document"
   ],
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-downscale-forced"
 }
