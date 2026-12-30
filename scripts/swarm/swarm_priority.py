@@ -1,7 +1,7 @@
 import json
 import sys
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 from scripts import seat_priority
 from scripts.hive import lane_places, lanes
@@ -83,17 +83,18 @@ def hold(
     raw = store.redis.get(store.key(slug, READY))
     waiting: dict[str, Any] = {}
     try:
-        waiting = json.loads(raw) if raw else {}
+        decoded: object = json.loads(raw) if raw else {}
+        waiting = cast(dict[str, Any], decoded)
         usable = (
-            isinstance(waiting, dict)
+            isinstance(decoded, dict)
             and isinstance(waiting.get("tasks"), list)
             and now_ms - waiting["at"] <= FRESH_MS
             and all(
                 isinstance(row, dict)
-                and isinstance(row.get("task"), str)
-                and bool(row["task"])
-                and isinstance(row.get("lane"), str)
-                and bool(row["lane"])
+                and isinstance(cast(dict[str, Any], row).get("task"), str)
+                and bool(cast(dict[str, Any], row)["task"])
+                and isinstance(cast(dict[str, Any], row).get("lane"), str)
+                and bool(cast(dict[str, Any], row)["lane"])
                 for row in waiting["tasks"]
             )
         )

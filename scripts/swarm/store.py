@@ -566,7 +566,7 @@ class RedisStore:
         """Save the seat a reclaimed task's mail moved to, so the task's next life takes that seat."""
         self.redis.set(self.key(slug, "handoff-seat", task), seat)
 
-    def clear_handoff(self, slug, task):
+    def clear_handoff(self, slug: str, task: str) -> None:
         self.redis.delete(
             self.key(slug, "handoff", task),
             self.key(slug, "handoff-seat", task),

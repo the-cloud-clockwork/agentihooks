@@ -116,7 +116,8 @@ def test_legacy_cleanup_only_removes_finished_handoffs_and_runs_once(
             row["state"] = "done" if row["id"] != "h000" else "open"
     refuse_long_replies(rig, monkeypatch, 100)
     ranker(rig).poll()
-    assert rig.store.handoff_envelope_tasks(SLUG) == ["h000"]
+    envelopes = rig.store.handoff_envelopes(SLUG, [f"h{number:03}" for number in range(320)])
+    assert {task for task, envelope in envelopes.items() if envelope is not None} == {"h000"}
     assert rig.store.handoff(SLUG, "h001") == ""
     assert rig.store.handoff(SLUG, "h000") == "handoff"
     rig.store.put_handoff(SLUG, "h001", "late record", envelope={"reason": "quota"})
@@ -157,7 +158,7 @@ def test_the_ranking_reactor_has_singleton_ownership() -> None:
     from scripts.events.config import BusConfig
     from scripts.events.memory import open_bus
 
-    bus = open_bus(BusConfig())
+    bus: Any = open_bus(BusConfig())
     try:
         configured = registry.configured(bus)
         reactor = next(reactor for reactor in configured if reactor.name == "handoff-ranking")
