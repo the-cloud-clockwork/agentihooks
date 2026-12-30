@@ -162,3 +162,8 @@ class OpensOneStore(Protocol):
         """One state store of ``swarm`` without its view, which first asks the server for the names of the swarm's
         event and dead letter streams."""
         ...
+
+
+@runtime_checkable
+class BoundedStateReader(Protocol):
+    def get_bounded(self, key: str, max_bytes: int) -> StateEntry | None: ...
