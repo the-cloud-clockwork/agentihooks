@@ -180,6 +180,7 @@ def test_the_tasks_report_proves_its_own_agents_gone_after_the_cut(
         tasks.LANE,
         "t1",
         hive="chaos-hive",
+        runtime_target={"host_id": "chaos-hive"},
         member=pod_identity.name(),
         pane_id="original-pane",
         launched_at=CUT - 1_000,
