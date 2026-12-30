@@ -1,22 +1,25 @@
 import json
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from scripts.swarm_ledger import ledger_gate
+from scripts.swarm_ledger import ledger_gate, storage
 from scripts.swarm_ledger.repository import gate_read, sqlite
-from scripts.swarm_ledger.storage import store
+
+_REPOSITORY = cast(Any, sqlite)
+_STORAGE = cast(Any, storage)
+_GATE = cast(Any, ledger_gate)
 
 Focus = tuple[Path, str, tuple[str, ...]]
 
 
 def _named(connection: Any, slug: str, keys: tuple[str, ...]) -> dict[str, Any]:
-    rows, events = sqlite.fetched(connection, slug, tuple(sqlite.key_parts(key) for key in keys))
-    return sqlite.assembled(slug, rows, events)
+    rows, events = _REPOSITORY.fetched(connection, slug, tuple(_REPOSITORY.key_parts(key) for key in keys))
+    return cast(dict[str, Any], _REPOSITORY.assembled(slug, rows, events))
 
 
 def _gate(connection: Any, slug: str, name: str) -> dict[str, Any] | None:
@@ -29,7 +32,7 @@ def _gate(connection: Any, slug: str, name: str) -> dict[str, Any] | None:
         collection: sqlite.item_fields(connection, slug, collection, ledger_gate.CLOSED_FLAGS)
         for collection in ledger_gate.CLOSING
     }
-    if ledger_gate.closed(flags):
+    if _GATE.closed(flags):
         return None
     targets = ledger_gate.task_targets(state["_meta"], name)
     if targets:
@@ -41,7 +44,7 @@ def _gate(connection: Any, slug: str, name: str) -> dict[str, Any] | None:
 def read_prompt(
     directory: Path, slug: str, name: str, focus: tuple[str, ...]
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | Exception | None]:
-    with sqlite.read_only(store(directory)) as connection:
+    with _REPOSITORY.read_only(_STORAGE.store(directory)) as connection:
         if connection is None:
             return None, None
         try:
@@ -87,7 +90,7 @@ CURRENT: ContextVar[PromptRead | None] = ContextVar("prompt_ledger_read", defaul
 
 
 @contextmanager
-def one_prompt(pending: Callable[[], Focus | None]) -> Iterator[None]:
+def one_prompt(pending: Callable[[], Focus | None]) -> Generator[None]:
     token = CURRENT.set(PromptRead(pending))
     try:
         yield

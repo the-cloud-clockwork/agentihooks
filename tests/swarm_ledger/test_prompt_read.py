@@ -95,8 +95,10 @@ def test_the_next_prompt_reads_current_ledger_state(prompt: dict[str, Any], chan
     elif change == "closed":
         doc["phases"][0]["done"] = True
     elif change == "task":
-        doc["tasks"][0]["claimed_by"] = "engineer@abc123-5678"
+        peer = "engineer@abc123-5678"
+        doc["tasks"][0]["claimed_by"] = peer
         doc["_meta"]["members"][NAME]["claims"] = []
+        doc["_meta"]["members"][peer] = {"role": "member", "handled_rev": 0, "claims": []}
     else:
         doc["_meta"]["events"].append(
             {"rev": 2, "by": "operator", "kind": "comment", "target": "tasks/task", "text": "New order"}
@@ -107,7 +109,7 @@ def test_the_next_prompt_reads_current_ledger_state(prompt: dict[str, Any], chan
     submit()
     assert len(prompt["snapshots"]) == 1
     assert any("New order" in context for context in prompt["contexts"]) == (change == "order")
-    assert not prompt["contexts"] if change != "order" else prompt["contexts"]
+    assert bool(prompt["contexts"]) == (change == "order")
 
 
 @pytest.mark.feature("prompt-ledger-one-read")
@@ -199,3 +201,15 @@ def test_a_master_prompt_shares_its_due_intent_read(prompt: dict[str, Any], monk
     assert len(prompt["snapshots"]) == 1
     assert any("Keep the guard" in context for context in prompt["contexts"])
     assert any("Current swarm intent" in context for context in prompt["contexts"])
+
+
+@pytest.mark.feature("prompt-ledger-one-read")
+def test_the_fresh_session_probe_checks_installed_prompt_sharing(monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import nullcontext
+
+    from scripts.feature_checks.registered import prompt_ledger_one_read
+    from scripts.swarm_ledger import prompt_read
+
+    assert prompt_ledger_one_read.check()
+    monkeypatch.setattr(prompt_read, "one_prompt", lambda pending: nullcontext())
+    assert not prompt_ledger_one_read.check()

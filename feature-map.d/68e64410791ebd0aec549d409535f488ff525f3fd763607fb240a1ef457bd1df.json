@@ -11,6 +11,7 @@
     "tests/swarm_ledger/test_prompt_read.py::test_a_missing_gate_does_not_skip_due_refocus",
     "tests/swarm_ledger/test_prompt_read.py::test_a_refocus_decode_failure_does_not_skip_operator_orders",
     "tests/swarm_ledger/test_prompt_read.py::test_a_prompt_without_due_refocus_fetches_no_whole_collections",
-    "tests/swarm_ledger/test_prompt_read.py::test_a_master_prompt_shares_its_due_intent_read"
+    "tests/swarm_ledger/test_prompt_read.py::test_a_master_prompt_shares_its_due_intent_read",
+    "tests/swarm_ledger/test_prompt_read.py::test_the_fresh_session_probe_checks_installed_prompt_sharing"
   ]
 }
