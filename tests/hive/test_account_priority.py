@@ -270,3 +270,15 @@ def test_late_account_seating_cannot_clear_a_newer_successors_wait(rig: SimpleNa
     rig.first.seated("old-execution", old)
 
     assert rig.second.take("worker", "claude", "a", priority=p.Request("worker", "eng")) is None
+
+
+@pytest.mark.feature("seat-priority-account-order")
+def test_a_seated_successor_releases_its_predecessors_account_wait(rig: SimpleNamespace) -> None:
+    old = p.Request("rig/old", "expert", owner="rig/task")
+    newer = replace(old, member="rig/new")
+    rig.first.wait("old-execution", "claude", "a", old, "session ceiling")
+
+    rig.first.launch("new-execution", "claude", "a", lambda account: "seated", previous="old-execution", priority=newer)
+    rig.first.release("new-execution", "claude", "a")
+
+    assert rig.second.take("worker", "claude", "a", priority=p.Request("worker", "eng")) == "a"
