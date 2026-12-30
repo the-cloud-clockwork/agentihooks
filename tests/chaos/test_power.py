@@ -181,6 +181,29 @@ def test_a_play_that_ends_early_still_writes_its_report_and_keeps_it_as_evidence
     assert (kept / power.SERVERS[0] / "server.log").is_file()
 
 
+@pytest.mark.feature("power-cut-gate")
+def test_power_cut_resource_identity_contains_only_folders_and_ports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(power.EVIDENCE, str(tmp_path / "evidence"))
+    folder = tmp_path / "play"
+    with pytest.raises(RuntimeError, match="exited with"):
+        asyncio.run(power.play(folder, power.NIGHT, within_s=1, binary="/bin/false"))
+
+    resources = json.loads((folder / "report.json").read_text())["resources"]
+    assert set(resources) == {"folder", "servers", "starters"}
+    assert resources["folder"] == str(folder)
+    assert resources["starters"] is None
+    assert set(resources["servers"]) == set(power.SERVERS)
+    ports = []
+    for name, server in resources["servers"].items():
+        assert set(server) == {"folder", "client", "route", "monitor", "files", "front", "nowhere"}
+        assert server["folder"] == str(folder / name)
+        ports.extend(server[key] for key in ("client", "route", "monitor", "files"))
+    assert len(set(ports)) == len(ports)
+    assert all(0 < port < 65536 for port in ports)
+
+
 @pytest.mark.timeout(400)
 @pytest.mark.parametrize("scene", ["kept", "fast"])
 def test_with_synced_writes_both_record_streams_are_back_by_themselves_or_by_the_keeper(

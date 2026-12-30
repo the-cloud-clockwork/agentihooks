@@ -68,6 +68,7 @@ TODAY = {
 }
 EDGES = (
     ("reap", "orphans"),
+    ("settle", "forced_downscale"),
     ("recover master", "strays"),
     ("recover master", "front door give back"),
     ("page relay", "live agents"),
@@ -95,7 +96,7 @@ def test_registry_waves_reproduce_todays_constraints() -> None:
     waves = wave_of()
     for before, after in EDGES:
         assert waves[before] < waves[after], (before, after)
-    assert waves["settle"] == max(waves.values())
+    assert waves["forced_downscale"] == max(waves.values())
 
 
 @pytest.mark.feature("tick-keeps-agents-of-a-silent-hive")

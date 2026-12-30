@@ -28,6 +28,7 @@ SECTION_FIELDS = (
     "version",
     "supersedes",
     "paths",
+    "compiled_only",
 )
 
 
@@ -55,6 +56,7 @@ class Section:
     supersedes: tuple[str, ...] = ()
     layer: str = ""
     layer_rank: int = -1
+    compiled_only: bool = False
 
     @property
     def file(self) -> Path | None:
@@ -201,6 +203,9 @@ def human_version(fields: Mapping[str, object]) -> str:
 def section(data: object, root: Path, identifier: str = "", kind: type[Section] = Section) -> Section:
     fields = aliased(data, SECTION_FIELDS)
     level = disclosure(fields)
+    compiled_only = fields.get("compiled_only", False)
+    if not isinstance(compiled_only, bool):
+        raise DoctrineError("compiled_only must be a boolean")
     digest = text(fields, "digest")
     if level != "request" and not digest and (kind is Section or not text(fields, "path")):
         raise DoctrineError(f"digest is required for disclosure level {level}")
@@ -226,6 +231,7 @@ def section(data: object, root: Path, identifier: str = "", kind: type[Section] 
         names(triggers, "content"),
         human_version(fields),
         names(fields, "supersedes"),
+        compiled_only=compiled_only,
     )
 
 

@@ -202,7 +202,6 @@ TARGET = {("gate-protected.yml", "grade"), ("gate-required.yml", "report"), ("qu
 
 CLASSED = {
     ("lab-sandbox.yml", "lab-sandbox"),
-    ("writer-lock.yml", "lab-sandbox"),
     ("proofs.yml", "planner-sandbox"),
     ("protected-execution-fixture.yml", "admission"),
     ("protected-execution-fixture.yml", "execute"),

@@ -13,8 +13,14 @@
   },
   {
     "job": "semgrep/gates",
-    "step": "shared-thread-and-outage-scans-run-concurrently",
-    "task": "t-gate-red-guarded-scans-order",
-    "reason": "Both protected scans again run as separately discoverable steps until the released lab holds the joined worker reader. The coordinator and reader remain available for a later concurrency restoration."
+    "step": "shared-thread-patches-keep-an-exact-shrinking-baseline",
+    "task": "t-guarded-scans-joined-again",
+    "reason": "The released lab reader now recognizes both protected scans in the joined parallel step. Both worker grades and protected inputs remain enforced by the retained coordinator."
+  },
+  {
+    "job": "semgrep/gates",
+    "step": "outage-rules-for-tests-hold-on-every-test-file",
+    "task": "t-guarded-scans-joined-again",
+    "reason": "The released lab reader now recognizes both protected scans in the joined parallel step. Both worker grades and protected inputs remain enforced by the retained coordinator."
   }
 ]

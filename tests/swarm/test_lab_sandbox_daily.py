@@ -10,6 +10,7 @@ from scripts.feature_checks import lab_sandbox_daily
 from scripts.swarm import dev_push_watch, fresh_proof
 
 pytestmark = pytest.mark.unit
+RUN_STEP = "      - name: Run the lab sandbox tests under real bubblewrap"
 
 
 @pytest.mark.feature("lab-sandbox-daily")
@@ -20,14 +21,30 @@ pytestmark = pytest.mark.unit
         ("'refs/heads/dev' || github.sha", "'refs/heads/main' || github.sha"),
         ("tests/ci_lab/test_sandbox.py ", ""),
         ("sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\n", "true\n"),
+        ("bwrap --dev-bind / / --unshare-net true\n", "true\n"),
+        ("if grep -q SKIPPED ", "if false "),
+        ("            exit 1\n", "            exit 0\n"),
+        (f"{RUN_STEP}\n", f"{RUN_STEP}\n        if: false\n"),
+        (f"{RUN_STEP}\n", f"{RUN_STEP}\n        continue-on-error: true\n"),
     ],
-    ids=["no-schedule", "grades-main", "test-left-out", "userns-refused"],
+    ids=[
+        "no-schedule",
+        "grades-main",
+        "test-left-out",
+        "userns-refused",
+        "no-probe",
+        "skip-passes",
+        "skip-exits-green",
+        "step-off",
+        "failure-forgiven",
+    ],
 )
 def test_the_check_fails_once_the_daily_run_proves_less(tmp_path: Path, kept: str, broken: str) -> None:
     assert fresh_proof.CHECKS["lab-sandbox-daily"] is lab_sandbox_daily.holds
     folder = tmp_path / "workflows"
-    shutil.copytree(lab_sandbox_daily.WORKFLOWS, folder)
+    folder.mkdir()
     daily = folder / "lab-sandbox.yml"
+    shutil.copy(lab_sandbox_daily.WORKFLOWS / daily.name, daily)
     with patch.object(lab_sandbox_daily, "WORKFLOWS", folder):
         assert lab_sandbox_daily.holds() is True
         text = daily.read_text(encoding="utf-8")

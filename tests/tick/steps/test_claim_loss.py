@@ -87,6 +87,8 @@ def test_retirement_preserves_other_claims_and_fences_its_own_reopen(
         {"state": "open", "claimed_by": ""} if reopened else {"state": "claimed", "claimed_by": "successor"}
     )
     monkeypatch.setattr(tick.master_retire, "forget", Mock())
+    monkeypatch.setattr(tick.master_retire, "reason", Mock(return_value=""))
+    store.agents_named.return_value = [agent]
     monkeypatch.setattr(tick.reports, "Reports", Mock(return_value=Mock(removed=Mock(return_value=False))))
     monkeypatch.setattr(tick.retire_watch, "reported_gone", Mock(return_value=False))
     monkeypatch.setattr(tick, "_refund_parked", Mock())
@@ -98,7 +100,7 @@ def test_retirement_preserves_other_claims_and_fences_its_own_reopen(
     assert agents._retire_ended("swarm", store, ledger, runtime, rows, agent, 1000) == ["retired engineer"]
     runtime.retire.assert_called_once_with(agent, homes=[])
     store.release.assert_called_once_with("swarm", "task", agent.name)
-    store.drop_agent.assert_called_once_with("swarm", agent.name)
+    store.drop_agent.assert_called_once_with("swarm", agent.name, expected=agent)
     if owner == agent.name:
         ledger.update_task.assert_called_once_with(
             "swarm",

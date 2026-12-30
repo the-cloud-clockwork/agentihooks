@@ -184,6 +184,7 @@ def test_selection_passes_exact_lines_before_generation_and_reloads_source_packa
     from scripts.ci_mutation import selection as selection_module
     from scripts.ci_mutation.selection import run_selected
 
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("CI", "true")
     monkeypatch.setattr(engine_config, "_config", None)
     project = tmp_path / "mutants"

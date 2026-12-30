@@ -78,3 +78,50 @@ def asked(store: RedisStore, slug: str, names: list[str]) -> set[str]:
 def reason(store: RedisStore, slug: str, name: str) -> str:
     raw = store.redis.hget(_key(store, slug), name)
     return json.loads(raw)["reason"] if raw else ""
+
+
+def request(store: RedisStore, slug: str, agent: AgentRecord) -> dict[str, Any]:
+    raw = store.redis.hget(_key(store, slug), agent.name)
+    return json.loads(raw) if raw else {}
+
+
+def ask(
+    store: RedisStore,
+    slug: str,
+    agent: AgentRecord,
+    reason: str,
+    text: str,
+    now_ms: int,
+    metadata: dict[str, Any] | None = None,
+) -> bool:
+    from scripts.inbox.store import DuplicateItem, new_item_id
+
+    inbox = InboxStore(store.redis, keep_seat=True)
+    record = {
+        "at": now_ms,
+        "reason": reason,
+        "item": new_item_id(),
+        "world": inbox.world or inbox.home(agent.name),
+        "started_at": agent.started_at,
+        "execution_id": agent.execution_id,
+        **(metadata or {}),
+    }
+    if not store.redis.hsetnx(_key(store, slug), agent.name, json.dumps(record)):
+        record = request(store, slug, agent)
+        if (record.get("reason"), record.get("started_at"), record.get("execution_id")) != (
+            reason,
+            agent.started_at,
+            agent.execution_id,
+        ):
+            return False
+        inbox = InboxStore(store.redis, world=record.get("world"), keep_seat=True)
+        try:
+            inbox.get(record["item"])
+            return False
+        except InboxError:
+            pass
+    try:
+        inbox.send(exits.BY, agent.name, text, ref=f"{REF}:{record['at']}", task=agent.task, item_id=record["item"])
+    except DuplicateItem:
+        return False
+    return True

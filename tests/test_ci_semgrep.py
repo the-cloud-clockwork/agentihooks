@@ -75,9 +75,8 @@ def test_scan_keeps_the_reusable_workflow_steps() -> None:
 SLOWEST_STEPS_BEFORE_THE_SCAN_SECONDS = 261
 
 GATE_STEPS = [
-    "Shared Thread patches keep an exact shrinking baseline",
+    "Shared Thread and outage scans run concurrently",
     "Retain every shared Thread patch identity",
-    "Outage rules for tests hold on every test file",
     "Ledger load CPU budgets grade the executable gate",
     "Ledger load CPU source guard detects faults and accepts separate processes",
     "New test waits keep a bound of ten seconds or more",
@@ -356,7 +355,7 @@ def _test_rules_step() -> dict[str, Any]:
     step = next(
         step
         for step in _jobs()["gates"]["steps"]
-        if step.get("name") == "Outage rules for tests hold on every test file"
+        if step.get("name") == "Shared Thread and outage scans run concurrently"
     )
     return {**step, "run": "exec bash .github/scripts/semgrep-guarded.sh outage"}
 

@@ -128,6 +128,22 @@ def test_the_gate_plays_the_cuts_in_a_row_names_the_slowest_and_passes_when_none
 
 
 @pytest.mark.feature("power-cut-gate")
+def test_the_gate_log_keeps_each_plays_resource_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = whole()
+    resources = {"folder": "/tmp/proof/1/0", "servers": {"one": {"folder": "/tmp/proof/1/0/one", "client": 20000}}}
+    report["resources"] = resources
+    plays(monkeypatch, [report])
+
+    assert gate.main(["--plays", "1", "--report", str(tmp_path / "report.json")]) == 0
+
+    printed = json.loads(capsys.readouterr().out.splitlines()[0])
+    saved = json.loads((tmp_path / "report.json").read_text())
+    assert printed["resources"] == saved["plays"][0]["resources"] == resources
+
+
+@pytest.mark.feature("power-cut-gate")
 def test_the_gate_fails_when_one_play_of_the_row_falls_short_and_names_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

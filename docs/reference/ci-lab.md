@@ -6903,8 +6903,8 @@ ls -A "$probe"
 
 The `bwrap` command prints `Read-only file system` and exits 1, and `ls` prints nothing.
 
-The `lab-sandbox` job of the writer lock workflow proves the sandbox under real bubblewrap. It runs
-when a person or agent dispatches that workflow, and fails when any of its tests fails or skips. See
+The daily `Lab sandbox` workflow proves the sandbox under real bubblewrap. It also runs when a person
+or agent dispatches it, and fails when any of its tests fails or skips. See
 [The job under real bubblewrap](#the-job-under-real-bubblewrap).
 These tests prove the read only trees:
 
@@ -6927,7 +6927,7 @@ above carry no feature entry; the job that runs them unskipped is mapped as
 The six tests that need real bubblewrap skip in the unit shards of the Tests workflow, which run
 on self hosted runners where bubblewrap cannot isolate. Each one first probes
 `bwrap --dev-bind / / --unshare-net true` and skips when `bwrap` is missing or the probe fails.
-The `lab-sandbox` job of the `Writer lock` workflow (`.github/workflows/writer-lock.yml`) runs
+The `lab-sandbox` job of the `Lab sandbox` workflow (`.github/workflows/lab-sandbox.yml`) runs
 them on a GitHub hosted runner, where a skip turns the job red:
 
 | Test | Skip reason when bubblewrap cannot isolate |
@@ -6944,36 +6944,14 @@ bubblewrap run there too.
 
 #### When the job runs
 
-| Run | `lab-sandbox` |
+| Run | Tests |
 |---|---|
-| A direct dispatch of the `Writer lock` workflow, on any branch | Runs, whatever the branch changed |
-| The Tests workflow, on the gate's dispatched run on `dev` or on a manual dispatch elsewhere | Skipped |
+| The schedule, once a day at 04:43 UTC | The newest `dev` head |
+| A dispatch of the `Lab sandbox` workflow | The branch it is started on |
 
-The job's condition:
-
-```yaml
-if: github.workflow == 'Writer lock'
-```
-
-GitHub gives a called workflow its caller's `github` context, so under the Tests workflow
-`github.workflow` is `Tests` and the condition holds only when the `Writer lock` workflow itself is
-dispatched. A gate run shows `writer-lock / lab-sandbox` as skipped.
-
-#### Daily run
-
-The `Lab sandbox` workflow (`.github/workflows/lab-sandbox.yml`) runs the same steps once a day at
-04:43 UTC on the newest `dev` head. GitHub starts a schedule from `main`, so a change to the
-workflow counts once it is released. A dispatch of it tests the branch it is started on. No landing
-and no gate waits for it. The swarm master hears of a scheduled run that failed, by name and link;
-see [Promotion](promotion.md). To run it by hand:
-
-```bash
-gh workflow run lab-sandbox.yml --ref <branch>
-```
-
-A step changed in the `lab-sandbox` job of `writer-lock.yml` changes here too:
-`test_the_daily_run_takes_the_steps_of_the_writer_lock_job_on_dev` in
-`tests/test_ci_lab_sandbox_pr.py` holds both equal.
+GitHub starts a schedule from `main`, so a change to the workflow counts once it is released. No
+landing and no gate waits for the job. The swarm master hears of a scheduled run that failed, by name
+and link; see [Promotion](promotion.md).
 
 #### What the job does
 
@@ -6982,7 +6960,7 @@ green delivery run.
 
 | Step | Does | Fails the job when |
 |---|---|---|
-| Checkout | Checks out `github.sha` without persisted credentials | |
+| Checkout | Checks out `dev` on a schedule and `github.sha` on a dispatch, without persisted credentials | |
 | Python and uv | Python 3.12, and uv `0.12.23` pinned by checksum with no cache | |
 | `Let bubblewrap create user and network namespaces` | Installs `bubblewrap` with apt only when `bwrap` is not on `PATH`, runs `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`, then probes `bwrap --dev-bind / / --unshare-net true` | The install, the sysctl or the probe exits non zero |
 | `Install dependencies` | `uv pip install --system` with `.github/test-requirements.lock` and `.github/test-excludes.txt`, through `.github/scripts/pypi-retry.sh`, which retries a package index outage until 150 seconds of backoff are spent, not counting the attempts, and installs again every package an attempt cut at its time limit wrote | The install still fails after its retries |
@@ -7010,8 +6988,7 @@ step with:
 #### What the gate reads
 
 The Tests workflow's `writer-lock` job calls `writer-lock.yml`, and `Gate — Required` needs
-`writer-lock`. In a gate run the `lab-sandbox` job is skipped, which leaves `writer-lock` green, so
-the gate grades the `scenario` job alone.
+`writer-lock`. It grades the `scenario` job; the lab sandbox tests are no part of it.
 
 The Tests workflow skips its `writer-lock` job when `lab.authoritative` in `delivery.yaml` names
 `writer-lock`, and `Gate — Required` then reads the `lab/writer-lock` check run in its place
@@ -7020,7 +6997,7 @@ The Tests workflow skips its `writer-lock` job when `lab.authoritative` in `deli
 
 #### Runner class
 
-`.github/runner-classes.json` lists `writer-lock.yml/lab-sandbox` as `hosted`, and the runner
+`.github/runner-classes.json` lists `lab-sandbox.yml/lab-sandbox` as `hosted`, and the runner
 routing tests keep the job in their `CLASSED` set of jobs that stay on GitHub hosted runners. The runner class check refuses any other `runs-on` for it:
 
 ```bash
@@ -7029,12 +7006,20 @@ python -m scripts.ci_runner_classes
 
 It prints `Runner classes: <n> workflows, <m> jobs, 0 problems` when every job matches its class.
 A `lab-sandbox` job routed to a self hosted runner label prints
-`::error::writer-lock.yml/lab-sandbox: runs-on must be ubuntu-latest for a hosted job` and exits 1.
+`::error::lab-sandbox.yml/lab-sandbox: runs-on must be ubuntu-latest for a hosted job` and exits 1.
 
-#### The workflow is frozen
+#### Change the job
 
-The job runs from the graded head, like every `Writer lock` and Tests job, so a head could
-otherwise edit or drop it on itself. `tests/registry/FROZEN_GATES.json` holds
+`lab-sandbox.yml` is not a frozen gate file: change it with its guard tests in one landing. A new test
+file goes into the run step, the argument check of
+`test_the_lab_sandbox_run_fails_on_a_skipped_or_failed_test`, the parts the fresh session check
+`lab-sandbox-daily` looks for, and the expected list of files a step reaches in
+`tests/test_ci_pull_request_api.py::test_no_script_a_step_runs_calls_the_api`.
+
+#### Change the writer lock workflow
+
+The writer lock jobs run from the graded head, like every Tests job, so a head could otherwise edit or
+drop them on itself. `tests/registry/FROZEN_GATES.json` holds
 `.github/workflows/writer-lock.yml` with the blobs the base accepts (pull request
 [#11870](https://github.com/the-cloud-clockwork/agentihooks/pull/11870), feature
 `frozen-writer-lock-workflow`). The protected grader refuses a head that changes the workflow to
@@ -7048,9 +7033,7 @@ Only blobs listed after the base's own blob are accepted; when the base's blob i
 listed blob is. To roll the file back, announce the earlier bytes again with
 `python -m scripts.ci_frozen announce`, which lists them last, then land them.
 
-#### Change the job
-
-Adding a test file or changing a step takes two landings on `dev` with a release between them:
+A change takes two landings on `dev` with a release between them:
 
 1. Write the new workflow to a file and announce its exact bytes with
    `python -m scripts.ci_frozen announce .github/workflows/writer-lock.yml <file>`. It adds the blob to
@@ -7059,25 +7042,22 @@ Adding a test file or changing a step takes two landings on `dev` with a release
    `The head changes tests/registry/FROZEN_GATES.json and the frozen gate file .github/workflows/writer-lock.yml together; land the registry by its own pull request first.`
 3. After the release, put the announced bytes in place with
    `python -m scripts.ci_frozen land .github/workflows/writer-lock.yml <blob>` and land them with their
-   guard tests. A new test file goes into the run step, the argument check of
-   `test_the_lab_sandbox_run_fails_on_a_skipped_or_failed_test`, and the expected list of files a
-   step reaches in `tests/test_ci_pull_request_api.py::test_no_script_a_step_runs_calls_the_api`.
+   guard tests.
 
 #### Run it by hand
 
 Dispatch the workflow on a branch and read the job:
 
 ```bash
-gh workflow run writer-lock.yml --ref <branch>
-gh run list --workflow writer-lock.yml --branch <branch> --limit 1 --json databaseId,status,conclusion
+gh workflow run lab-sandbox.yml --ref <branch>
+gh run list --workflow lab-sandbox.yml --branch <branch> --limit 1 --json databaseId,status,conclusion
 gh run view <run id> --json jobs --jq '.jobs[] | select(.name == "lab-sandbox") | {databaseId, conclusion}'
 gh run view <run id> --job <job id> --log | grep -E 'PASSED|FAILED|SKIPPED|::error::|::warning::'
 ```
 
-A dispatch also runs the `scenario` job, the Postgres writer lock scenarios described in
-[Shared ledger database sessions](shared-ledger-database.md#verification-in-ci). A green
-`lab-sandbox` job lists every test of the three files as `PASSED`; the delivery head ran 40 with
-none skipped.
+A green `lab-sandbox` job lists every test of the three files as `PASSED`; the first scheduled run,
+[52101586788](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52101586788), ran 107
+with none skipped.
 
 To show the job catches a weakened sandbox, commit the plant on a
 `diffcheck/` branch and dispatch on it. With `--ro-bind` changed to `--bind` in
@@ -7087,7 +7067,7 @@ To show the job catches a weakened sandbox, commit the plant on a
 git switch -c diffcheck/<name>
 git commit -am "Plant a writable grader tree"
 git push origin diffcheck/<name>
-gh workflow run writer-lock.yml --ref diffcheck/<name>
+gh workflow run lab-sandbox.yml --ref diffcheck/<name>
 ```
 
 The job is red. `test_a_unit_cannot_restore_write_bits_or_write_into_a_read_only_tree` fails on
@@ -7101,33 +7081,35 @@ branch after reading the run with `git push origin --delete diffcheck/<name>`.
 
 #### Guard tests
 
-`tests/test_ci_lab_sandbox_pr.py` holds the job's wiring; every test there maps to the
-`lab-sandbox-bwrap-pull-request-tier` entry of `feature-map.json`:
+`tests/test_ci_lab_sandbox_pr.py` holds the job's wiring. Its step tests map to the
+`lab-sandbox-bwrap-pull-request-tier` entry of the feature map, its tests of when the job runs to
+`lab-sandbox-daily`:
 
 | Test | Proves |
 |---|---|
-| `test_the_lab_sandbox_job_runs_only_on_a_direct_run_of_the_writer_lock` | The job's `needs`, `if` and `runs-on` hold, and the `scenario` job does not need it |
+| `test_the_lab_sandbox_tests_run_once_a_day_and_nothing_waits_for_them` | The workflow starts on its schedule and on a dispatch only, with read access to the contents |
+| `test_the_daily_run_tests_dev_and_a_dispatch_its_own_commit` | The checkout takes `dev` on a schedule and the run's own commit on a dispatch, on a GitHub hosted runner |
 | `test_the_job_fails_unless_bubblewrap_isolates_after_the_userns_restriction_is_lifted` | The prepare step comes before the run step, runs the sysctl and then the probe, and exits with the probe's code |
 | `test_the_job_installs_bubblewrap_from_the_ubuntu_archive_when_the_runner_lacks_it` | Without `bwrap` on `PATH`, apt updates and installs from the archive source list only, with retries, before the sysctl |
 | `test_the_lab_sandbox_run_fails_on_a_skipped_or_failed_test` | A pass exits 0, a skip and a failure exit 1, an empty collection exits 5, the three files run in order and the log lands in `$RUNNER_TEMP/lab-sandbox.log` |
 
 The prepare step tests run its shell with fake `sudo` and `bwrap` on `PATH`, so they need neither
 root nor bubblewrap and run in every unit shard. `tests/test_ci_writer_lock.py` holds the
-workflow's three jobs and the outputs of its `inputs` job.
+writer lock workflow's two jobs and the outputs of its `inputs` job.
 
 #### Limitations
 
 - Only the three test files in the run step run. A new real bubblewrap test elsewhere is not
   covered until the run step names its file.
-- The unit shards still skip the six real bubblewrap tests. That job and its daily
-  run are the only places they run in CI.
+- The unit shards still skip the six real bubblewrap tests. This job is the only
+  place they run in CI.
 - No push, gate or release starts the job; a change to the sandbox is proven under real bubblewrap
-  only by the daily run or when someone dispatches one of the two workflows.
+  only by the daily run or when someone dispatches the workflow.
 
 #### Delivery evidence
 
 Pull request [#11849](https://github.com/the-cloud-clockwork/agentihooks/pull/11849) delivered the
-job:
+job, then part of the writer lock workflow:
 
 - Skipped before:
   [Tests run 43726066026](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/43726066026),
@@ -7168,8 +7150,8 @@ job:
 | `lab-sandbox` fails in that step on the `sysctl` line | The runner kernel has no `kernel.apparmor_restrict_unprivileged_userns` setting, or `sudo` is refused | The `sysctl` error in the step log; the job needs a GitHub hosted Ubuntu runner |
 | The apt archive warning appears and the `bubblewrap` install fails | The Ubuntu archive index did not load, and no loaded index carries `bubblewrap` | The apt lines above the failure name the source that did not load |
 | `lab-sandbox` fails with pytest exit code 5 and `no tests ran` | A file in the run step's list was renamed, moved or emptied | Update the run step and the guard tests as in [Change the job](#change-the-job) |
-| The protected grader refuses the pull request with `The head changes the frozen gate file .github/workflows/writer-lock.yml ...` | The head changes the workflow to a blob the base registry does not accept | Announce the blob first, as in [Change the job](#change-the-job) |
-| `writer-lock.yml/lab-sandbox: runs-on must be ubuntu-latest for a hosted job` | The job's `runs-on` was routed to a self hosted runner label | Restore `runs-on: ubuntu-latest`; the self hosted runners have no bubblewrap, so every real case would skip |
+| The protected grader refuses the pull request with `The head changes the frozen gate file .github/workflows/writer-lock.yml ...` | The head changes the workflow to a blob the base registry does not accept | Announce the blob first, as in [Change the writer lock workflow](#change-the-writer-lock-workflow) |
+| `lab-sandbox.yml/lab-sandbox: runs-on must be ubuntu-latest for a hosted job` | The job's `runs-on` was routed to a self hosted runner label | Restore `runs-on: ubuntu-latest`; the self hosted runners have no bubblewrap, so every real case would skip |
 
 ## Static plant proofs
 

@@ -913,6 +913,14 @@ class NatsStateStore:
         value = self._run(nats_payload.decode(self._read_chunk, entry.value or b""))
         return StateEntry(key=key, value=value, revision=entry.revision)
 
+    def get_bounded(self, key: str, max_bytes: int) -> StateEntry | None:
+        try:
+            entry = self._run(self._kv.get(key))
+        except KeyNotFoundError:
+            return None
+        value = self._run(nats_payload.decode_bounded(self._read_chunk, entry.value or b"", max_bytes))
+        return StateEntry(key=key, value=value, revision=entry.revision)
+
     def get_many(self, keys: list[str]) -> list[StateEntry | None]:
         read = nats_batch.read_entries(
             self._js, f"KV_{self._bucket}", keys, self._kv_subject, self._read_chunk, self._last_revision

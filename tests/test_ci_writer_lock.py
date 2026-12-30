@@ -18,7 +18,7 @@ def test_writer_lock_keys_inputs_before_starting_the_postgres_scenario() -> None
     jobs = workflow["jobs"]
     key = jobs["inputs"]
     assert "services" not in key
-    assert set(jobs) == {"inputs", "lab-sandbox", "scenario"}
+    assert set(jobs) == {"inputs", "scenario"}
     assert key["outputs"] == {"hit": "${{ steps.key.outputs.hit }}", "key": "${{ steps.key.outputs.key }}"}
     [lookup] = [step for step in key["steps"] if step.get("uses") == "./.github/actions/input-key"]
     assert lookup["id"] == "key"

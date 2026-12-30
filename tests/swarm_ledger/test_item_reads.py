@@ -208,17 +208,18 @@ def test_tasks_prints_a_task_without_lane_or_title_with_empty_fields(monkeypatch
     assert capsys.readouterr().out == "t9  open    \n"
 
 
-def test_get_names_the_item_forms_when_it_refuses_one(capsys):
+def test_get_names_the_item_forms_when_it_refuses_one(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         ledger.build_parser().parse_args(["--slug", SLUG, "get", "chat/c1"])
     err = capsys.readouterr().err
     assert (
         "argument item: name tasks/<id>, tasks/<id>/comments, phases/<id>, followups/<id>, priorities/<id>, "
-        "focus/<target>, focus/<target>/tasks, tasks, freezes, focus or orders\n" in err
+        "focus/<target>, focus/<target>/tasks, tasks, freezes, focus, orders or diagnostics/store/<bucket>/<key>\n"
+        in err
     )
 
 
-def test_get_and_tasks_document_their_forms(capsys):
+def test_get_and_tasks_document_their_forms(capsys: pytest.CaptureFixture[str]) -> None:
     parser = ledger.build_parser()
     for argv in (["--help"], ["get", "--help"], ["tasks", "--help"]):
         with pytest.raises(SystemExit):
@@ -230,7 +231,7 @@ def test_get_and_tasks_document_their_forms(capsys):
     )
     assert (
         "item tasks/<id>, tasks/<id>/comments, phases/<id>, followups/<id>, priorities/<id>, focus/<target>, "
-        "focus/<target>/tasks, tasks, freezes, focus or orders" in out
+        "focus/<target>/tasks, tasks, freezes, focus, orders or diagnostics/store/<bucket>/<key>" in out
     )
     assert "how many of the newest comments of tasks/<id>/comments to print, 20 without it" in out
     assert "tasks list open tasks, one line each, filtered by state, lane or title text" in out

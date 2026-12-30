@@ -219,7 +219,8 @@ def test_a_native_successor_preserves_the_managed_tasks_account_owner(monkeypatc
 @pytest.mark.feature("seat-priority-account-order")
 def test_native_slot_and_account_requests_share_the_managed_task_owner(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[p.Request] = []
-    monkeypatch.setattr(launch_admission, "_store", lambda environ: SimpleNamespace())
+    prepared: list[p.Request] = []
+    monkeypatch.setattr(launch_admission, "_store", lambda environ: SimpleNamespace(redis=object()))
     monkeypatch.setattr(launch_admission, "sessions", lambda: [])
     monkeypatch.setattr(
         launch_admission, "_scope", lambda *args: launch_admission.Scope("one", "rig", "expert", "next")
@@ -232,14 +233,20 @@ def test_native_slot_and_account_requests_share_the_managed_task_owner(monkeypat
     monkeypatch.setattr(launch_admission, "_budgets", lambda *args: ())
     monkeypatch.setattr(launch_admission, "_account_identity", lambda *args: None)
 
+    def prepare(redis: object, environ: object, request: p.Request, harness: str, *, dry_run: bool = False) -> bool:
+        prepared.append(request)
+        return True
+
     def claim(store: object, request: Any, room: object, *, dry_run: bool) -> None:
         seen.append(request.identity)
 
+    monkeypatch.setattr(launch_admission.native_priority_wait, "prepare", prepare)
     monkeypatch.setattr(launch_admission, "_claim", claim)
     environ = {a.OWNER_ENV: "rig/task", launch_admission.SESSION: "prior", "AGENTIHOOKS_PROFILE": "expert"}
 
     assert launch_admission.check(environ, "next", "claude")
     assert seen[0].identity == "rig/task"
+    assert prepared[0].identity == "rig/task"
 
 
 @pytest.mark.feature("seat-priority-account-order")

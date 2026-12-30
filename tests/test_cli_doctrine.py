@@ -21,7 +21,8 @@ from tests.test_profile_render import _commit, _write
 from tests.test_profile_render import world as world
 
 REPO = Path(__file__).resolve().parents[1]
-BARE = "the profile engineer cites §4.4 with no document; name the document"
+BARE = "the profile engineer cites §4.4, which the Development Manifesto does not hold"
+DEVELOPMENT = "# Development Manifesto\n\n## 4. The Cycle\n\nFOUR MARKER\n\n### 4.4 Review\n\nFOUR FOUR MARKER\n"
 
 
 def _plant(world: dict[str, Path]) -> None:
@@ -99,6 +100,19 @@ def test_check_exits_1_on_a_planted_violation(
     out = capsys.readouterr().out.splitlines()
     assert [line for line in out if line.startswith("FAULT")] == [f"FAULT: {BARE}"]
     assert out[-1] == "1 faults"
+
+
+@pytest.mark.feature("doctrine-command")
+def test_check_reads_a_bare_paragraph_as_the_development_manifesto(
+    doctrine_world: dict[str, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    home = _render(doctrine_world, SIDECAR)
+    _write(config.PACKAGE_MANIFESTOS / "DEVELOPMENT-MANIFESTO.md", DEVELOPMENT)
+    _plant(doctrine_world)
+
+    assert cli.main(["check", "--home", str(home)]) == 0
+
+    assert capsys.readouterr().out.splitlines()[-1] == "0 faults"
 
 
 @pytest.mark.feature("doctrine-command")

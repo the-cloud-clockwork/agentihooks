@@ -526,7 +526,9 @@ def test_an_owner_is_restored_only_for_a_live_current_agent_that_holds_its_claim
 @pytest.mark.feature("swarm-tick-agents-reap")
 def test_a_refused_retire_is_recorded_with_its_refusal_and_retried(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = Calls()
-    monkeypatch.setattr(tick, "master_retire", SimpleNamespace(forget=calls.fn("forget")))
+    monkeypatch.setattr(
+        tick, "master_retire", SimpleNamespace(forget=calls.fn("forget"), reason=lambda store, slug, name: "")
+    )
     reports = SimpleNamespace(removed=calls.fn("removed", False))
     monkeypatch.setattr(tick, "reports", SimpleNamespace(Reports=lambda redis: reports))
     monkeypatch.setattr(tick, "reaper", SimpleNamespace(scratch_homes=lambda slug, task: (slug, task, "homes")))
@@ -545,7 +547,9 @@ def test_an_ended_agent_whose_drop_the_store_refuses_is_kept_without_settling_it
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls = Calls()
-    monkeypatch.setattr(tick, "master_retire", SimpleNamespace(forget=calls.fn("forget")))
+    monkeypatch.setattr(
+        tick, "master_retire", SimpleNamespace(forget=calls.fn("forget"), reason=lambda store, slug, name: "")
+    )
     reports = SimpleNamespace(removed=calls.fn("removed", True))
     monkeypatch.setattr(tick, "reports", SimpleNamespace(Reports=lambda redis: reports))
     monkeypatch.setattr(tick, "_refund_parked", calls.fn("refund_parked"))
@@ -557,6 +561,7 @@ def test_an_ended_agent_whose_drop_the_store_refuses_is_kept_without_settling_it
         key=lambda slug, *parts: "/".join((slug, *parts)),
         release=calls.fn("release"),
         drop_agent=calls.fn("drop_agent", False),
+        agents_named=lambda slug, names: [_agent()],
     )
     actions = agents._retire_ended("sw", store, "ledger", "runtime", {}, _agent(), NOW)
     assert actions == ["kept eng@1-1, the store refused its drop, retrying next pass"]

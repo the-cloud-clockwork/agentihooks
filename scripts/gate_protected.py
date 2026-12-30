@@ -462,13 +462,13 @@ def _lab_problems(base: dict[str, Any], head: dict[str, Any], gate: dict[str, An
 
     A gate whose base condition reads the lab verdict keeps that condition exactly, except that while the head's lab
     authority job is a reviewed lab verdict rendering cut after its authority read, a gate that needs that job may read
-    its own lab clause from it instead. A gate whose base condition reads its lab clause from the lab authority job may
-    read it from the lab verdict job again while it needs that job. Any other gate reads the lab verdict or the lab
-    authority job, or the needs context by a computed key or as a whole, only through its base condition plus its
-    exact lab clause, and reads the lab authority job only while the head holds that cut and the gate needs it. The lab
-    verdict job may gain the grader checkout's parser and lint tool locks on its exact dependency install, and never
-    loses them. It may also gain its exact merge group rendering, then its exact gate run rendering, and never loses
-    either.
+    its own lab clause from it instead. A gate whose base condition reads the lab authority job keeps that condition
+    exactly too, except that it may read its lab clause from the lab verdict job again while it needs that job. Any
+    other gate reads the lab verdict or the lab authority job, or the needs context by a computed key or as a whole,
+    only through its base condition plus its exact lab clause, and reads the lab authority job only while the head holds
+    that cut and the gate needs it. The lab verdict job may gain the grader checkout's parser and lint tool locks on its
+    exact dependency install, and never loses them. It may also gain its exact merge group rendering, then its exact
+    gate run rendering, and never loses either.
     """
     problems: list[str] = []
     if head.get(LAB_VERDICT_JOB) not in _lab_forms(base.get(LAB_VERDICT_JOB)):
@@ -490,10 +490,12 @@ def _lab_problems(base: dict[str, Any], head: dict[str, Any], gate: dict[str, An
         if LAB_VERDICT_JOB in str(reviewed).lower():
             moved = str(reviewed).replace(verdict, authority) if quick and LAB_AUTHORITY_JOB in needs else reviewed
             return condition not in (reviewed, moved)
-        restored = str(reviewed).replace(authority, verdict) if LAB_VERDICT_JOB in needs else reviewed
-        reads = any(job in str(condition).lower() for job in LAB_JOBS) or _reads_needs_freely(str(condition))
         unwired = LAB_AUTHORITY_JOB in str(condition).lower() and not (quick and LAB_AUTHORITY_JOB in needs)
-        return reads and (unwired or condition not in (reviewed, lab_clause(reviewed, need), restored))
+        if LAB_AUTHORITY_JOB in str(reviewed).lower():
+            restored = str(reviewed).replace(authority, verdict) if LAB_VERDICT_JOB in needs else reviewed
+            return unwired or condition not in (reviewed, restored)
+        reads = any(job in str(condition).lower() for job in LAB_JOBS) or _reads_needs_freely(str(condition))
+        return reads and (unwired or condition not in (reviewed, lab_clause(reviewed, need)))
 
     return problems + [
         f"The head's {need} condition differs from its base condition plus its exact lab clause; "
