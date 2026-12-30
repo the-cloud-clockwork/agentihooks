@@ -1065,3 +1065,32 @@ def test_master_mail_check_refuses_lost_movement_or_forged_lines(monkeypatch: py
     else:
         monkeypatch.setattr(exits, "master_mail_from_occupant", lambda *args: True)
     assert not fresh_proof.CHECKS["master-line-follows-occupant"]()
+
+
+@pytest.mark.feature("expected-agent-retirement")
+@pytest.mark.parametrize("broken", ["missing", "replacement"])
+def test_expected_agent_retirement_check_rejects_missing_or_unsafe_retirement(
+    monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    from scripts.feature_checks.registered import expected_agent_retirement
+    from scripts.swarm.store import AgentRecord, RedisStore
+
+    check = fresh_proof.CHECKS["expected-agent-retirement"]
+    assert check is expected_agent_retirement.check
+    assert check()
+    drop = RedisStore.drop_agent
+
+    def changed(
+        store: RedisStore,
+        slug: str,
+        name: str,
+        at: int | None = None,
+        expected: AgentRecord | None = None,
+        before: Callable[[Any], Any] | None = None,
+    ) -> bool:
+        if broken == "missing":
+            return False
+        return drop(store, slug, name, at=at, before=before)
+
+    monkeypatch.setattr(RedisStore, "drop_agent", changed)
+    assert not check()
