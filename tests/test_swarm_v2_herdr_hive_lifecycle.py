@@ -923,6 +923,23 @@ def test_live_pod_addresses_are_discovered_once_with_the_same_hives_trusted_key(
 
 
 @pytest.mark.feature("herdr-follows-hive-pods")
+def test_a_live_pod_is_discovered_from_its_siblings_trusted_entry(tmp_path: Path) -> None:
+    service, client, store = setup(tmp_path, NOW)
+    reported_pods(store)
+    client.machines[0].update(label=f"{LABEL}-1", target=PODS[f"{LABEL}-1"])
+    known = tmp_path / ".ssh" / "known_hosts"
+    known.write_text("[10.10.30.207]:2231 ssh-ed25519 fixture\n")
+    client.ready.update(PODS.values())
+
+    service.run_pass()
+    service.run_pass()
+
+    assert labels(client) == ["devbox", *PODS]
+    assert [client.adds(label) for label in PODS] == [1, 0]
+    assert "[10.10.30.207]:2230 ssh-ed25519 fixture\n" in known.read_text()
+
+
+@pytest.mark.feature("herdr-follows-hive-pods")
 def test_discovery_never_uses_another_machines_host_key(tmp_path: Path) -> None:
     service, client, store = setup(tmp_path, NOW)
     reported_pods(store)
