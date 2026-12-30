@@ -2,7 +2,7 @@
   "id": "metrics-report-process",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-metrics-step-own-process",
-  "behaviour": "The metrics step computes its profiled stage report in a dedicated child with its original row values, readiness and time. Its projected snapshot omits unrelated history and prose, fits the unchanged worker limit and records each input part's byte size. The parent stores identical stage rows on the existing cadence; one report runs at once, and child death or timeout fails visibly and reaps the child before retry. The fresh check rejects an unprojected oversized snapshot.",
+  "behaviour": "The metrics step computes its profiled stage report in a dedicated child with its original row values, readiness and time. Its projected snapshot omits unrelated history and prose, fits the unchanged worker limit and records each input part's byte size. The parent stores identical stage rows on the existing cadence; one report runs at once, and child death or timeout fails visibly and reaps the child before retry. The fresh check rejects an unprojected oversized snapshot. Missing health findings or a missing pull request view never suppress independent agent, ledger and hive collection. Each unavailable input is reported, and an unavailable pull emits no invented merge or duration.",
   "seam": "scripts.swarm.metrics_process.report, stage_detector.record and the metrics tick input",
   "tests": [
     "tests/swarm/test_metrics_process.py::test_projection_preserves_current_readiness_and_historical_opening_rules",
@@ -14,6 +14,8 @@
     "tests/swarm/test_metrics_process.py::test_a_dead_or_timed_out_child_is_reported_reaped_and_replaced_before_retry",
     "tests/swarm/test_metrics_process.py::test_a_second_report_waits_for_the_same_child_and_never_starts_after_its_deadline",
     "tests/swarm/test_fresh_proof.py::test_the_metrics_fresh_check_rejects_a_lost_process_or_parent_write",
-    "tests/tick/steps/test_metrics_record.py::test_metrics_record"
+    "tests/tick/steps/test_metrics_record.py::test_metrics_record",
+    "tests/tick/steps/test_metrics_record.py::test_metrics_collect_independent_sources_when_optional_inputs_are_unavailable",
+    "tests/swarm/test_metrics_swarm.py::test_a_missing_pull_view_keeps_agent_events_without_inventing_a_merge"
   ]
 }
