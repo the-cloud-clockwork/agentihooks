@@ -72,14 +72,17 @@ def submit() -> None:
 
 @pytest.mark.feature("prompt-ledger-one-read")
 @pytest.mark.parametrize("due", [False, True])
-def test_one_prompt_reads_one_selective_snapshot(prompt: dict[str, Any], due: bool) -> None:
+def test_one_prompt_reads_one_selective_snapshot(
+    prompt: dict[str, Any], due: bool, capfd: pytest.CaptureFixture[str]
+) -> None:
     if not due:
         swarm_refocus.refocus_context("prompt", "prompt")
         prompt["snapshots"].clear()
         prompt["contexts"].clear()
     submit()
     counts = [len(statements) for statements in prompt["snapshots"]]
-    print(f"prompt ledger snapshot reads={len(counts)} SQL statements per snapshot={counts} refocus_due={due}")
+    with capfd.disabled():
+        print(f"prompt ledger snapshot reads={len(counts)} SQL statements per snapshot={counts} refocus_due={due}")
     assert len(counts) == 1
     assert any("Keep the guard" in context for context in prompt["contexts"])
     assert any("Current swarm intent" in context for context in prompt["contexts"]) == due
@@ -207,9 +210,11 @@ def test_a_master_prompt_shares_its_due_intent_read(prompt: dict[str, Any], monk
 def test_the_fresh_session_probe_checks_installed_prompt_sharing(monkeypatch: pytest.MonkeyPatch) -> None:
     from contextlib import nullcontext
 
+    from scripts.feature_checks import prompt_ledger_read
     from scripts.feature_checks.registered import prompt_ledger_one_read
     from scripts.swarm_ledger import prompt_read
 
+    assert prompt_ledger_one_read.check is prompt_ledger_read.holds
     assert prompt_ledger_one_read.check()
     monkeypatch.setattr(prompt_read, "one_prompt", lambda pending: nullcontext())
     assert not prompt_ledger_one_read.check()
