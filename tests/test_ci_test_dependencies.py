@@ -1173,6 +1173,7 @@ PINNED_TOOL_STEPS = {
     (".github/workflows/test.yml", "lint", "Install ruff"): ("ruff",),
     (".github/workflows/test.yml", "lint", "Install vulture"): ("vulture",),
     (".github/workflows/test.yml", "lint-actions", "Prepare the dashboard query checker in the background"): (
+        "cryptography",
         "jsonschema",
         "lz4",
         "orjson",
