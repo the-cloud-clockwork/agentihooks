@@ -49,8 +49,6 @@ from scripts.gates import log as gate_log
 from scripts.gates.identity import refusal
 from scripts.handoff import check as handoff_check
 from scripts.handoff import contracts as handoff_contracts
-from scripts.handoff import envelope as handoff_envelope
-from scripts.handoff import transfers
 from scripts.handoff.resolve import Resolver
 from scripts.hive import hive_names, scope
 from scripts.inbox import exits, outbox
@@ -84,7 +82,6 @@ from scripts.swarm import (
     fresh_proof,
     git_https,
     handoff_commands,
-    hive_release,
     idle,
     instruction_cli,
     lane_lines,
@@ -130,7 +127,6 @@ from scripts.swarm import (
     stack,
     stages,
     take_master,
-    tasks_read,
     templates,
     tick_heartbeat,
     tick_master,
