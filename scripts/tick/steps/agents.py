@@ -270,12 +270,20 @@ def _retire_ended(slug: Any, store: Any, ledger: Any, runtime: Any, rows: Any, a
         tick.retire_watch.failed(store, slug, agent.name, runtime.refusal(agent), now_ms)
         if not _handed_on(slug, store, agent, now_ms):
             return [f"could not retire {agent.name}, retrying next tick"]
-    if store.drop_agent(slug, agent.name, expected=agent) is False:
-        from scripts.tick.steps.common import DROP_REFUSED
+    from scripts.tick.steps.common import DROP_REFUSED
 
+    observed: list[AgentRecord] = store.agents_named(slug, [agent.name])
+    if not any(
+        (a.started_at, a.execution_id, a.generation, a.task)
+        == (agent.started_at, agent.execution_id, agent.generation, agent.task)
+        for a in observed
+    ):
         return [f"kept {agent.name}{DROP_REFUSED}"]
+    store.redis.hset(retired, agent.name, now_ms)
     tick._refund_parked(slug, store, rows, agent)
     store.release(slug, agent.task, agent.name)
+    if store.drop_agent(slug, agent.name, expected=agent) is False:
+        return [f"kept {agent.name}{DROP_REFUSED}"]
     tick.master_retire.forget(store, slug, agent.name)
     row = rows.get(agent.task, {})
     goes_on = (

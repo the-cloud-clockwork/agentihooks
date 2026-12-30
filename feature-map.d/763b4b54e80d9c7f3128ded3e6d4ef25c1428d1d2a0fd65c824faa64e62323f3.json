@@ -25,7 +25,7 @@
     "tests/swarm/test_downscale_work.py::test_retention_keeps_the_commit_and_uncommitted_source",
     "tests/swarm/test_downscale_work.py::test_recovery_retries_an_interrupted_transfer_without_losing_the_document",
     "tests/swarm/test_downscale_work.py::test_a_successful_empty_source_scan_differs_from_an_unreadable_repository",
-    "tests/swarm/test_downscale_work.py::test_failed_registry_retirement_keeps_the_claim_and_replacement",
+    "tests/swarm/test_downscale_work.py::test_replacement_during_runtime_retirement_keeps_its_claim",
     "tests/swarm/test_downscale_work.py::test_forced_departures_refund_the_started_claim",
     "tests/swarm/test_downscale_work.py::test_a_reserved_but_unsent_departure_is_delivered_once_on_retry",
     "tests/swarm/test_downscale_work.py::test_same_cap_cancellation_during_selection_sends_no_departure",

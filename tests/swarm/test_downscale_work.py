@@ -89,22 +89,26 @@ def test_a_successful_empty_source_scan_differs_from_an_unreadable_repository(
 
 
 @pytest.mark.feature("forced-downscale")
-def test_failed_registry_retirement_keeps_the_claim_and_replacement(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_replacement_during_runtime_retirement_keeps_its_claim(monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
     from scripts.swarm import downscale
 
     store, ledger, runtime = seeded()
     agent = store.agents_named(SLUG, ["engineer-4"])[0]
     assert store.claim(SLUG, agent.task, agent.name, 60_000)
     store.redis.hset(store.key(SLUG, "started-lives"), agent.task, 1)
-    expected: list[Any] = []
+    replacement = replace(agent, generation=2, execution_id="replacement")
+    dropped: list[str] = []
 
-    def replaced(*args: Any, **kwargs: Any) -> bool:
-        expected.append(kwargs.get("expected"))
-        return False
+    def retire(*args: Any, **kwargs: Any) -> bool:
+        monkeypatch.setattr(store, "agents_named", lambda *a: [replacement])
+        return True
 
-    monkeypatch.setattr(store, "drop_agent", replaced)
+    monkeypatch.setattr(runtime, "retire", retire)
+    monkeypatch.setattr(store, "drop_agent", lambda *a, **kw: dropped.append(agent.name))
     downscale.retire(store, SLUG, agent, ledger.rows, NOW, ledger, runtime)
-    assert expected == [agent]
+    assert not dropped
     assert store.claimant(SLUG, agent.task) == agent.name
     assert store.redis.hget(store.key(SLUG, "started-lives"), agent.task) == "1"
 
