@@ -45,6 +45,7 @@ OPERATIONS: dict[str, Callable[[account_slots.Slots, dict[str, Any]], Any]] = {
     "seated": lambda slots, request: slots.seated(
         request["execution"],
         seat_priority.Request(**request["priority"]),
+        previous=request.get("previous", ""),
     ),
     "release": lambda slots, request: slots.release(
         request["execution"],

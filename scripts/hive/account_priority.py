@@ -31,11 +31,19 @@ def judge(
     return result
 
 
-def forget(value: dict[str, Any], hive: str, execution: str, request: p.Request | None = None) -> None:
+def forget(
+    value: dict[str, Any],
+    hive: str,
+    execution: str,
+    request: p.Request | None = None,
+    *,
+    previous: str = "",
+) -> None:
     rows = value.get("waits", {})
     for owner, row in list(rows.items()):
         matches = (
-            owner == request.identity and row["request"]["member"] == request.member
+            owner == request.identity
+            and (row["request"]["member"] == request.member or bool(previous and row["execution"] == previous))
             if request is not None
             else row["hive"] == hive and row["execution"] == execution
         )
@@ -53,7 +61,7 @@ def identity(environ: Mapping[str, str]) -> p.Request:
     execution = environ["AGENTIHOOKS_SLOT_EXECUTION"]
     slug = environ.get("AGENTIHOOKS_SUCCESSOR_SWARM") or environ.get("AGENTIHOOKS_SWARM", "")
     return p.Request(
-        f"{slug}/{execution}" if slug else execution,
+        environ.get("AGENTIHOOKS_SLOT_MEMBER") or (f"{slug}/{execution}" if slug else execution),
         environ.get("AGENTIHOOKS_SUCCESSOR_LANE") or environ.get("AGENTIHOOKS_SWARM_LANE", ""),
         environ.get("AGENTIHOOKS_PROFILE", ""),
         owner=environ.get("AGENTIHOOKS_SLOT_OWNER", ""),
