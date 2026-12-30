@@ -5,7 +5,7 @@
       "id": "prompt-heartbeat-attribution",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/bug-prompt-hook-slow",
-      "behaviour": "A claimed root or hive prompt heartbeat can be measured against an isolated real store with canonical names, aliases and joined peers while retaining the heartbeat, turn, typed time and pending operator word.",
+      "behaviour": "A claimed prompt heartbeat reads joined member inventory at most once on root and never as a joined hive member, retaining heartbeat, turn, typed time and pending operator word. A later prompt reloads inventory and follows a changed host. Isolated real store profiles retain numeric wall, CPU and command attribution.",
       "seam": "The complete prompt heartbeat over isolated NATS records and state buckets",
       "tests": [
         "tests/swarm/test_prompt_heartbeat_cost.py::test_claimed_prompt_heartbeat_records_its_cost_and_keeps_the_guard_values"

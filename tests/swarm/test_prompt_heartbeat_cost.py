@@ -88,7 +88,7 @@ class Profile:
 @pytest.mark.feature("prompt-heartbeat-attribution")
 @pytest.mark.parametrize("hive", [False, True], ids=["root", "hive"])
 @pytest.mark.parametrize("aliased", [False, True], ids=["canonical", "alias"])
-@pytest.mark.parametrize("peers", [1, 6, 24])
+@pytest.mark.parametrize("peers", [1, 4, 6, 24])
 @pytest.mark.parametrize("pending", [False, True], ids=["ordinary", "keep-going"])
 def test_claimed_prompt_heartbeat_records_its_cost_and_keeps_the_guard_values(
     monkeypatch: pytest.MonkeyPatch, url: str, peers: int, aliased: bool, hive: bool, pending: bool, tmp_path: Path
@@ -154,5 +154,18 @@ def test_claimed_prompt_heartbeat_records_its_cost_and_keeps_the_guard_values(
             assert int(client.get(idle.key(SLUG, "prompt", TARGET, prefix))) == at
             expected_word = (at, idle.KEEP) if pending else idle.NO_WORD
             assert idle.said(client.get(idle.key(SLUG, "word", TARGET, prefix))) == expected_word
+            if not hive:
+                credentials = hive_state._OPENED[hive_state.CREDENTIALS]
+                credentials.create("member.new-peer", json.dumps({"id": "new-peer", "joined_at": 1}).encode())
+                members = hive_state._OPENED[hive_state.RECORDS]
+                hive_state.amend(members, hive_state.INDEX, lambda current: [*current, "new-peer"])
+                client.hset(f"agenti:swarm:{SLUG}:hosts", TARGET, "new-peer")
+                hook_manager._swarm_heartbeat("working", "another prompt", session="heartbeat-fixture", typed=False)
+                moved_prefix = f"{scope.root('new-peer')}:swarm"
+                moved = json.loads(client.get(idle.key(SLUG, "heartbeat", TARGET, moved_prefix)))
+                assert moved["state"] == idle.WORKING
+                assert int(client.get(idle.key(SLUG, "turn", TARGET, moved_prefix))) == 1
+            inventory = profile.rows.get("scripts.hive.auth.members", [0, 0, 0])
+            assert inventory[0] <= (0 if hive else 1), report
         finally:
             bus.close()
