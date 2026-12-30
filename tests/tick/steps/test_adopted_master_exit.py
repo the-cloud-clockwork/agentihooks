@@ -5,6 +5,7 @@ import pytest
 
 from scripts.swarm import seat_crons
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm.tick import Placed
 from scripts.swarm_v2 import masters as master_seats
 from scripts.swarm_v2 import slave_seats
 from scripts.tick.steps import masters
@@ -27,7 +28,7 @@ def store() -> RedisStore:
 
 
 def _runtime(live: bool = True) -> Any:
-    return SimpleNamespace(live_names=lambda: {NAME} if live else set(), recover=lambda name: f"placed {name}")
+    return SimpleNamespace(live_names=lambda: {NAME} if live else set(), recover=lambda name: Placed(pane_id="%1", harness="codex"))
 
 
 @pytest.mark.parametrize("exit_kind", ["current", "stale", "none"])
@@ -78,3 +79,12 @@ def test_an_ended_master_is_not_reseated(store: RedisStore, recorded: bool, live
     assert masters._recover_master(SLUG, store.config(SLUG), store, _runtime(live), NOW) == []
     assert master_seats.held(store.redis, SLUG, store.agents(SLUG)) == {}
     assert store.seats.occupant(SEAT).generation == generation
+
+
+def test_the_registered_check_detects_a_missing_reseat(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import adopted_master_exit
+    from scripts.feature_checks.registered.adopted_master_clears_exit import check
+
+    assert check()
+    monkeypatch.setattr(adopted_master_exit._Seats, "left", lambda self, name, seat: False)
+    assert not check()
