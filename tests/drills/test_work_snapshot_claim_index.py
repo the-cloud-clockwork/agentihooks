@@ -8,9 +8,6 @@ import pytest
 
 from scripts.drills import work_ledger
 
-pytestmark = pytest.mark.feature("drill-snapshot-indexed-claims")
-
-
 def capture(claims: list[dict[str, Any]], registry: list[dict[str, Any]]) -> dict[str, Any]:
     for row in [*claims, *registry]:
         row["swarm"] = "drill"
@@ -25,6 +22,7 @@ def capture(claims: list[dict[str, Any]], registry: list[dict[str, Any]]) -> dic
         return asyncio.run(work_ledger.snapshot(object(), object(), tasks={"drill": []}))
 
 
+@pytest.mark.feature("drill-snapshot-indexed-claims")
 def test_claim_index_preserves_the_first_matching_task_and_owner_and_every_record() -> None:
     claims = [
         {"id": "first", "key": "task", "owner": "runner", "generation": 7},
@@ -61,6 +59,7 @@ def test_claim_index_preserves_the_first_matching_task_and_owner_and_every_recor
     }
 
 
+@pytest.mark.feature("drill-snapshot-indexed-claims")
 def test_snapshot_matches_claims_with_linear_key_visits() -> None:
     visits = 0
 
@@ -70,7 +69,7 @@ def test_snapshot_matches_claims_with_linear_key_visits() -> None:
             visits += int(key == "key")
             return super().__getitem__(key)
 
-    claims = [Claim(id=f"claim-{i}", key=f"task-{i}", owner=f"runner-{i}", generation=i) for i in range(128)]
+    claims: list[dict[str, Any]] = [Claim(id=f"claim-{i}", key=f"task-{i}", owner=f"runner-{i}", generation=i) for i in range(128)]
     registry = [{"id": f"registry-{i}", "task": f"task-{i}", "name": f"runner-{i}"} for i in range(128)]
     result = capture(claims, registry)
     assert [row["task_generation"] for row in result["registry"]["drill"]] == list(range(128))
@@ -78,6 +77,7 @@ def test_snapshot_matches_claims_with_linear_key_visits() -> None:
 
 
 @pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.feature("drill-snapshot-indexed-claims")
 def test_backup_names_its_set_and_completion_before_indexing_and_closes_clients(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], fails: bool
 ) -> None:
