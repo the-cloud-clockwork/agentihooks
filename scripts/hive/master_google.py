@@ -32,8 +32,6 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.hazmat.primitives.hashes import SHA256
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from psutil import Error as ProcessError
-from psutil import Process
 
 from scripts import gws_credentials, openbao_kv
 from scripts.events import factory
@@ -77,6 +75,14 @@ def _state_path(slug: str, execution: str, generation: int) -> Path:
     return Path(config.AGENTIHOOKS_HOME) / "master-google" / f"{name}.json"
 
 
+def _alive(pid: int) -> bool:
+    handle = os.pidfd_open(pid)
+    try:
+        return not select.select([handle], [], [], 0)[0]
+    finally:
+        os.close(handle)
+
+
 def reported(report: dict[str, Any]) -> dict[str, Any]:
     try:
         path = _state_path(report["slug"], report["execution_id"], report["generation"])
@@ -92,10 +98,10 @@ def reported(report: dict[str, Any]) -> dict[str, Any]:
             return {}
         if state["status"] is not None and not isinstance(state["status"], int):
             return {}
-        if not Process(state["pid"]).is_running():
+        if not _alive(state["pid"]):
             return {}
         return {key: state[key] for key in ("count", "error", "status")}
-    except (OSError, ValueError, TypeError, KeyError, ProcessError):
+    except (OSError, ValueError, TypeError, KeyError):
         return {}
 
 
