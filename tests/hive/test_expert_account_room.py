@@ -6,9 +6,9 @@ import pytest
 from scripts.hive import registry
 from scripts.swarm import capacity, expert_lineage, offer_quota
 from scripts.swarm.store import AgentRecord
+from tests.helpers import narrow_ledger
 from tests.hive.test_hive_cap import _expert_waits
 from tests.hive.test_hive_cap import hives as hives
-from tests.helpers import narrow_ledger
 from tests.swarm.test_events_placement import rig as rig
 from tests.swarm.test_readiness import SLUG, doc, snapshot, task
 
