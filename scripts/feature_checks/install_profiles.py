@@ -68,7 +68,7 @@ def _homes(home: Path) -> bool:
     source = bundle / "profiles" / "install-check" / "CLAUDE.md"
     _write(source.with_name("profile.yml"), "name: install-check\notel:\n  agent_class: engineer\n")
     _write(source, "INSTALL CHECK BEFORE\n")
-    _git(bundle, "init", "-q")
+    _git(bundle, "init", "-q", "-b", "dev")
     _commit(bundle)
     install._save_state({"bundle": {"path": str(bundle)}})
 
