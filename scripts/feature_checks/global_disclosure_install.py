@@ -93,9 +93,9 @@ def _bounded() -> bool:
 
 
 def played(home: Path) -> bool:
-    from scripts.targets._common import _install_module
+    from scripts.targets._common import install_module
 
-    install = _install_module()
+    install = install_module()
     if Path.home() != home or not install.STATE_JSON.is_relative_to(home):
         raise RuntimeError("global install check requires its own empty home")
     bundle = home / "bundle"
