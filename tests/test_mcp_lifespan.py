@@ -117,9 +117,149 @@ async def test_reload_marks_lists_dirty_even_without_a_rendered_file_change(tmp_
     assert len(heard.methods) == 3
 
 
+@pytest.mark.parametrize("contract", ["paths", "poll_delay_ms", "rust_timeout"])
+@pytest.mark.feature("mcp-layer-lifespan")
+async def test_source_watcher_polls_only_served_inputs_with_a_five_second_delay(
+    contract: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.mcp_serving import lifespan as _lifespan
+
+    package, bundle, profile, external = (
+        tmp_path / "package",
+        tmp_path / "bundle",
+        tmp_path / "bundle/profiles/sample",
+        tmp_path / "linked",
+    )
+    layers = (package, bundle, profile, external)
+    expected: set[Path] = set()
+    for layer in layers:
+        for name in ("manifestos", "templates", "skills", ".claude/skills", ".claude/rules"):
+            folder = layer / name
+            folder.mkdir(parents=True, exist_ok=True)
+            expected.add(folder)
+        sidecar = layer / "doctrine.yaml"
+        sidecar.write_text("version: 1\nsections: {}\n")
+        expected.add(sidecar)
+        (layer / ".git/objects").mkdir(parents=True)
+    monkeypatch.setattr(_lifespan, "source_layers", lambda _home=None: layers)
+    monkeypatch.setattr(_lifespan, "_memberships", lambda: {tmp_path / "home": layers})
+    captured = asyncio.Event()
+    observed: dict[str, Any] = {}
+
+    async def watch(*paths: Path, **options: Any) -> AsyncIterator[set[tuple[Any, str]]]:
+        observed.update(paths=set(paths), **options)
+        captured.set()
+        yield set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(_lifespan, "awatch", watch)
+    async with _lifespan.source_lifespan(server()):
+        await asyncio.wait_for(captured.wait(), 10)
+        assert observed[contract] == {"paths": expected, "poll_delay_ms": 5000, "rust_timeout": 2000}[contract]
+        assert "force_polling" not in observed
+
+
+@pytest.mark.parametrize("kind", ["rule", "skill"])
+@pytest.mark.feature("mcp-layer-lifespan")
+async def test_changed_source_rule_or_skill_is_served_within_ten_seconds(
+    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastmcp.server.providers import Provider
+    from mcp.types import TextResourceContents
+
+    from hooks.context import profile_chain
+    from scripts.mcp_serving import lifespan as _lifespan
+    from scripts.mcp_serving import watch as content_watch
+    from tests.mcp_homes import skill
+
+    bundle = tmp_path / "bundle"
+    layer = bundle / "profiles/sample"
+    layer.mkdir(parents=True)
+    (layer / "profile.yml").write_text("name: sample\n")
+    source = layer / (".claude/rules/one.md" if kind == "rule" else ".claude/skills/one/SKILL.md")
+    source.parent.mkdir(parents=True)
+    before = "BEFORE" if kind == "rule" else skill("one", "BEFORE")
+    after = "AFTER" if kind == "rule" else skill("one", "AFTER")
+    source.write_text(before)
+    (layer / "doctrine.yaml").write_text(
+        "version: 1\nsections:\n  rule/one:\n    path: .claude/rules/one.md\n"
+        if kind == "rule"
+        else "version: 1\nsections: {}\n"
+    )
+    home = write_home(tmp_path / "home", {f"{kind}/one": before})
+    (home / profile_chain.RENDER_STAMP).write_text(json.dumps({"chain": ["sample"], "profiles": "source"}))
+    monkeypatch.setattr(profile_chain, "read_state", lambda: {"bundle": {"path": str(bundle)}})
+    monkeypatch.setenv("WATCHFILES_FORCE_POLLING", "true")
+    monkeypatch.delenv("WATCHFILES_POLL_DELAY_MS", raising=False)
+    changed = asyncio.Event()
+
+    async def idle(_mcp: Any) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(content_watch, "_watch", idle)
+
+    class Dynamic(Provider):
+        def invalidate(self) -> None:
+            changed.set()
+
+    instance = server()
+    instance.add_provider(Dynamic())
+    uri = "doctrine://rule/one" if kind == "rule" else "skill://one/SKILL.md"
+    async with caller(instance, home) as client:
+        initial = await client.read_resource(uri)
+        assert isinstance(initial[0], TextResourceContents)
+        assert initial[0].text == before
+        await asyncio.wait_for(_lifespan.changes(instance).watching.wait(), 10)
+        changed.clear()
+        source.write_text(after)
+        async with asyncio.timeout(10):
+            await changed.wait()
+            result = await client.read_resource(uri)
+            assert isinstance(result[0], TextResourceContents)
+            assert result[0].text == after
+
+
+@pytest.mark.feature("mcp-layer-lifespan")
+async def test_source_watcher_reloads_an_atomically_replaced_doctrine_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastmcp.server.providers import Provider
+
+    from scripts.mcp_serving import lifespan as _lifespan
+
+    layer = tmp_path / "layer"
+    layer.mkdir()
+    sidecar = layer / "doctrine.yaml"
+    sidecar.write_text("version: 1\nsections: {}\n")
+    monkeypatch.setattr(_lifespan, "source_layers", lambda _home=None: (layer,))
+    monkeypatch.setenv("WATCHFILES_FORCE_POLLING", "true")
+    monkeypatch.delenv("WATCHFILES_POLL_DELAY_MS", raising=False)
+    changed = asyncio.Event()
+
+    class Dynamic(Provider):
+        def invalidate(self) -> None:
+            changed.set()
+
+    instance = server()
+    instance.add_provider(Dynamic())
+    async with _lifespan.source_lifespan(instance):
+        await asyncio.wait_for(_lifespan.changes(instance).watching.wait(), 10)
+        replacement = layer / "replacement.yaml"
+        replacement.write_text("version: 1\nsections:\n  rule/new:\n    text: NEW\n")
+        replacement.replace(sidecar)
+        await asyncio.wait_for(changed.wait(), 10)
+
+
 @pytest.mark.parametrize(
     "member",
-    ["doctrine.yaml", "manifestos/ONE.md", "templates/one.md", ".claude/skills/one/SKILL.md", "skills/one/SKILL.md"],
+    [
+        "doctrine.yaml",
+        "manifestos/ONE.md",
+        "templates/one.md",
+        ".claude/skills/one/SKILL.md",
+        "skills/one/SKILL.md",
+        ".claude/rules/one.md",
+    ],
 )
 @pytest.mark.parametrize("existing", [True, False])
 @pytest.mark.feature("mcp-layer-lifespan")
