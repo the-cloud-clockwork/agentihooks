@@ -280,3 +280,33 @@ def test_an_ended_expert_wait_is_removed_from_global_priority(store: RedisStore)
     view = readiness.view_of(store.config("sw"), {"tasks": [], "phases": [], "freezes": []}, [])
     swarm_priority.refresh(store, view, lease.now_ms(store))
     assert store.redis.hget(seat_priority.key("swarm:sw"), f"sw/{lineage.id}") is None
+
+
+@pytest.mark.feature("downscale-cap-counts-everyone")
+def test_a_denied_priority_change_declares_both_records(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    from collections.abc import Callable, Sequence
+    from typing import Any
+
+    from scripts import seat_priority
+
+    original = seat_priority.step
+
+    def guarded(client: Any, body: Callable[[Any], Any], keys: Sequence[str] = ()) -> Any:
+        class Declared:
+            def __init__(self, commands: Any) -> None:
+                self.commands = commands
+
+            def __getattr__(self, name: str) -> Any:
+                def invoke(*args: Any, **kwargs: Any) -> Any:
+                    if args and isinstance(args[0], str):
+                        assert args[0] in keys, f"undeclared record {args[0]}"
+                    return getattr(self.commands, name)(*args, **kwargs)
+
+                return invoke
+
+        return original(client, lambda commands: body(Declared(commands)), keys)
+
+    monkeypatch.setattr(seat_priority, "step", guarded)
+    request = seat_priority.Request("sw/future", "eng")
+    assert not seat_priority.check(store.redis, request, seat_priority.Room("swarm:sw", 0, 0)).allowed
+    assert store.redis.hget(seat_priority.owner_key(request.identity), "swarm:sw") == request.member
