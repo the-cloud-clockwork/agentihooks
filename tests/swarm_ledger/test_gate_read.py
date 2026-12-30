@@ -1,11 +1,15 @@
 import json
 import os
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from types import TracebackType
+from typing import Any, cast
 
 import pytest
 
+from scripts.swarm import naming
 from scripts.swarm_ledger import ledger_gate, ledger_hook, storage
 from scripts.swarm_ledger.repository import postgres, sqlite
 from tests.swarm_ledger.test_ledger_hook import BOSS, NAME, PEER, routed_ledger
@@ -106,3 +110,74 @@ def test_gate_projection_reads_new_orders_and_acknowledgements_without_a_cache(
     assert [event["rev"] for event in fresh["_meta"]["events"]] == [12]
     assert storage.read_gate(directory, slug, "absent") is None
     assert storage.read_gate(directory, "absent-ledger", NAME) is None
+
+
+class _CountRows:
+    def __init__(self, connection: Any, transferred: list[int]) -> None:
+        self.connection = connection
+        self.transferred = transferred
+
+    def __enter__(self) -> "_CountRows":
+        self.connection.__enter__()
+        return self
+
+    def __exit__(
+        self, kind: type[BaseException] | None, value: BaseException | None, trace: TracebackType | None
+    ) -> Any:
+        return self.connection.__exit__(kind, value, trace)
+
+    def execute(self, sql: str, parameters: tuple[Any, ...] = ()) -> Any:
+        cursor = self.connection.execute(sql, parameters)
+        if sql.lstrip().upper().startswith(("SELECT", "WITH")):
+            found = list(cursor)
+            self.transferred[0] += len(found)
+            return found
+        return cursor
+
+
+@pytest.mark.feature("ledger-hook-member-event-projection")
+def test_gate_projection_bounds_transferred_rows_for_a_large_crew(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = routed_ledger()
+    state["_meta"]["rev"] = 11
+    members = state["_meta"]["members"]
+    for number in range(10, 210):
+        members[naming.build("engineer", "abcdef", number)] = {"role": "member", "claims": []}
+    cast(Any, storage.build(tmp_path / storage.DATABASE)).import_document("gate-transfer", state)
+    monkeypatch.setattr(storage, "store", lambda unused: tmp_path)
+    original = cast(Any, sqlite).read_only
+    transferred = [0]
+
+    @contextmanager
+    def measured(directory: object) -> Iterator[Any]:
+        with original(directory) as connection:
+            yield _CountRows(connection, transferred)
+
+    monkeypatch.setattr(sqlite, "read_only", measured)
+    found = storage.read_gate(tmp_path, "gate-transfer", NAME)
+
+    assert found is not None
+    assert len(found["_meta"]["members"]) == len(members)
+    assert transferred[0] <= len(members) + 40
+
+
+@pytest.mark.feature("ledger-hook-member-event-projection")
+def test_gate_projection_preserves_nested_legacy_claims(stored: tuple[object, str]) -> None:
+    directory, slug = stored
+    state = routed_ledger()
+    state["_meta"]["rev"] = 11
+    state["_meta"]["members"][PEER]["claims"] = {"tasks/t3": {"held": True}}
+    if isinstance(directory, Path):
+        repository = cast(Any, storage.build(directory / storage.DATABASE))
+    else:
+        repository = postgres.PostgresLedgerRepository(os.environ["LEDGER_TEST_POSTGRES_URL"])
+    repository.import_document(slug, state, replace=True)
+
+    found = storage.read_gate(directory, slug, NAME)
+
+    assert found is not None
+    assert found["_meta"]["members"][PEER] == {"role": "member", "claims": {"tasks/t3": {"held": True}}}
+    assert ledger_gate.unhandled_for(found["_meta"], PEER, state["tasks"]) == ledger_gate.unhandled_for(
+        state["_meta"], PEER, state["tasks"]
+    )
