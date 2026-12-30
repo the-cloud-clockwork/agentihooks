@@ -391,14 +391,30 @@ class Admission:
         profile = str((row.get("launch_assignment") or {}).get("profile", ""))
         return seat_priority.Request(f"{slug}/{request['task']}", request["lane"], profile)
 
+    def _waiting_priority(self, slug: str) -> Future[dict[str, list[tuple[str, str]]]] | None:
+        from scripts.swarm import swarm_priority
+
+        if not self.store.config(slug).max_agents:
+            return None
+        handoffs = self._aside(partial(self.view.handoffs, slug, self.clock()))
+        experts = self._aside(self._expert_waiting)
+        swarm_priority.publish(self.store, slug, handoffs.result(), self.clock())
+        return experts
+
     def _swarm_priority(
-        self, slug: str, request: seat_priority.Request, experts: dict[str, list[tuple[str, str]]], task: str
+        self,
+        slug: str,
+        request: seat_priority.Request,
+        experts: Future[dict[str, list[tuple[str, str]]]] | None,
+        task: str,
     ) -> str:
         from scripts.swarm import swarm_priority
 
+        if experts is None:
+            return ""
         live = self.store.agents(slug)
         running = {agent.task for agent in live if agent.lane == "expert" and agent.state not in TERMINAL_STATES}
-        for places in experts.values():
+        for places in experts.result().values():
             for swarm_slug, name in places:
                 if swarm_slug == slug and name not in running:
                     seat_priority.remember(
@@ -464,13 +480,7 @@ class Admission:
         lane, row = request["lane"], view.rows[request["task"]]
         accounts = self._aside(partial(self._accounts, found.slugs))
         heads = self._aside(partial(self._heads, slug, row))
-        limited = bool(self.store.config(slug).max_agents)
-        handoffs = self._aside(partial(self.view.handoffs, slug, self.clock())) if limited else None
-        experts = self._aside(self._expert_waiting) if limited else None
-        if handoffs is not None:
-            from scripts.swarm import swarm_priority
-
-            swarm_priority.publish(self.store, slug, handoffs.result(), self.clock())
+        experts = self._waiting_priority(slug)
         reserved = kept_slots.result()
         identity = self._place_request(slug, request, row)
         with self._turn(request["hive"], offer) as busy, SwarmTurn(self.store, slug) as swarm:
@@ -496,10 +506,9 @@ class Admission:
                     self._record_expert_room(self._expert_rooms_kept)
                 return {hive_admission.HELD: full}
             timer.mark("full")
-            if experts is not None:
-                if held := self._swarm_priority(slug, identity, experts.result(), request["task"]):
-                    refused(slug, request, held)
-                    return {hive_admission.HELD: held, hive_admission.WAIT_MS: readiness.UNFIT_NAK_MS}
+            if held := self._swarm_priority(slug, identity, experts, request["task"]):
+                refused(slug, request, held)
+                return {hive_admission.HELD: held, hive_admission.WAIT_MS: readiness.UNFIT_NAK_MS}
             view.rows[request["task"]] = {**row, **view.lane_line(request["task"])}
             with self._claiming(offer, request["hive"]):
                 admitted = self._claim(slug, request, view.rows, view.doc, timer, swarm, heads)
