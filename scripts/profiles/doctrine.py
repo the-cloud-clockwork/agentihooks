@@ -423,12 +423,8 @@ def _sidecars(layers: Layers, docs: Sequence[Doc], aliases: Mapping[str, Sequenc
 
 
 def trigger_text(rows: Iterable[tuple[str, Sequence[str], str]]) -> str:
-    """The trigger index: one line per triggered doc with its tool matchers and digest, or nothing."""
-    lines = [
-        f"- {', '.join(triggers)}: {doc_id}" + (f" — {digest}" if digest else "")
-        for doc_id, triggers, digest in rows
-        if triggers
-    ]
+    """The trigger index: one line per triggered doc with its tool matchers, or nothing; the hook tells the digest."""
+    lines = [f"- {', '.join(triggers)}: {doc_id}" for doc_id, triggers, _ in rows if triggers]
     if not lines:
         return ""
     lead = "Before a tool call one of these matchers names, read the document beside it."
