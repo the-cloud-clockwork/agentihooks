@@ -476,8 +476,13 @@ def _renew_leases(hub: HubRunner) -> None:
 
 
 def _settle_claims(hub: HubRunner, free: FreeHub) -> None:
+    """A hub that is stopping reads as free of loops, so it settles nothing: at_work is read before the stopped mark,
+    which stop sets together with clearing the held loops."""
+    at_work = hub.at_work
+    if hub.stopped.is_set():
+        return
     try:
-        free.settle(hub.at_work)
+        free.settle(at_work)
     except Exception:
         print("hub: the free hub is not known", file=sys.stderr)
         traceback.print_exc()
@@ -485,6 +490,19 @@ def _settle_claims(hub: HubRunner, free: FreeHub) -> None:
         hub.look(free.known)
     except Exception:
         print("hub: the leases of the other hub are not read", file=sys.stderr)
+        traceback.print_exc()
+
+
+def _leave_claims(settler: Interval | None, free: FreeHub | None) -> None:
+    """End the settler with its join, so no tick takes the lease again, then give the lease claims back."""
+    if settler is None or free is None:
+        return
+    with suppress(RuntimeError):
+        settler.close()
+    try:
+        free.leave()
+    except Exception:
+        print("hub: the lease claims is not given back", file=sys.stderr)
         traceback.print_exc()
 
 
@@ -586,7 +604,7 @@ def main(argv: list[str]) -> int:
     known = None if free is None else lambda: free.known
     hub = HubRunner(bus, reactors, holder, detach=not args.once, free=known)
     keeper = None if args.once else Interval(functools.partial(_renew_leases, hub), every=LEASE_RENEW_S)
-    settler = free and Interval(functools.partial(_settle_claims, hub, free), every=LEASE_RENEW_S)
+    settler = None if free is None else Interval(functools.partial(_settle_claims, hub, free), every=LEASE_RENEW_S)
     for beside in filter(None, (keeper, settler, copier, counter)):
         beside.start()
     previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
@@ -596,11 +614,12 @@ def main(argv: list[str]) -> int:
             return {"run": _run}[args.action](hub, args.once)
     finally:
         hub.stop()
+        _leave_claims(settler, free)
         if keeper is not None:
             keeper.close()
         bus.close()
         signal.signal(signal.SIGTERM, previous)
         signal.signal(signal.SIGINT, interrupted)
-        for reader in filter(None, (copier, counter, settler)):
+        for reader in filter(None, (copier, counter)):
             with suppress(RuntimeError):
                 reader.close()

@@ -2614,6 +2614,12 @@ older than 15 seconds or nobody at that subject, the first hub answers the claim
 seconds; a `hub: the free hub is not known` line means that failed. Before, claims went to either hub at random: on 25
 December the one with the loops was late 13 of 13 times, the other 1 of 7.
 
+A hub that is stopping settles nothing more: it takes no lease `claims`, and gives its own back before it closes its
+bus. Before, a stopping hub read as free of loops once its loops were cleared, took the lease on its way out and kept
+it 15 seconds, so the fresh hub of a roll held no sweep back: on 30 December that happened in three of four rolls. A
+hub at work says who answers the claims whenever that changes: `hub: <pod> answers the claims, its lease runs <n> ms
+more`, or `hub: no other hub answers the claims, <pod> answers them itself`.
+
 A hub that stands still longer than its leases live loses some of them to the other hub, and then no hub is free. On 25
 December such a split stood 78 minutes. The hub with fewer loops ends it, at a tie the one with the greater pod name
 (`scripts/hub/split_loops.py`): once one other hub held all the other loops unchanged for 30 seconds, each of its loops
