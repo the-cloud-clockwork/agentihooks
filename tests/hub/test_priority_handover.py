@@ -11,7 +11,7 @@ from scripts.events.config import BusConfig
 from scripts.events.memory import open_bus
 from scripts.hive import account_slots, registry
 from scripts.hive.orders import DONE, Ack, CommandOrder, Orders
-from scripts.hub import preemption
+from scripts.hub import preemption, seat_handover
 from scripts.inbox.store import InboxStore
 from scripts.swarm import idle, preempt
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -112,7 +112,7 @@ def requests(rig: SimpleNamespace, agent: AgentRecord) -> list[Any]:
     return [
         item
         for item in InboxStore(rig.store.redis).open_items(agent.name)
-        if item.ref.startswith("seat-priority-handover:")
+        if item.ref.startswith(f"{seat_handover.REF}:")
     ]
 
 
