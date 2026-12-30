@@ -26,12 +26,18 @@ def _refused(lane: str, seat: str, **changes: Any) -> str:
         "total_mb": 64 * 1024,
         **changes,
     }
+    def limit_room(_request: SpawnRequest, _selected: Selection, _reading: Any, limit: int) -> int:
+        return limit
+
+    def reserve_room(_redis: Any, _hive: str, _identity: seat_priority.Request, limit: int, **_kw: Any) -> tuple[bool, int]:
+        return limit > 0, 0
+
     with (
         patch.object(headroom, "read", return_value=reading),
         patch.object(Admission, "_priority_waits", return_value=()),
         patch.object(seat_priority, "check", return_value=seat_priority.Decision(True)),
-        patch.object(launcher, "_hive_limit", side_effect=lambda _request, _selected, _reading, limit: limit),
-        patch.object(admission, "reserve", side_effect=lambda _redis, _hive, _identity, limit, **_kw: (limit > 0, 0)),
+        patch.object(launcher, "_hive_limit", side_effect=limit_room),
+        patch.object(admission, "reserve", side_effect=reserve_room),
     ):
         return launcher.reserve_room(request, selected)
 
