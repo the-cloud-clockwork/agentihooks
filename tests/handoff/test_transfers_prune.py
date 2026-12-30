@@ -1,0 +1,171 @@
+import json
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from scripts.handoff import transfers
+from scripts.swarm.store import AgentRecord, RedisStore
+from scripts.tick.steps.agents import _transfers
+from tests.store_double import StoreDouble
+
+pytestmark = pytest.mark.feature("swarm-handoff-transfer-prune")
+WINDOW = 7 * 86400 * 1000
+NOW = 2 * WINDOW
+OLD = NOW - WINDOW - 1
+
+
+@pytest.fixture
+def store() -> RedisStore:
+    return RedisStore(StoreDouble())
+
+
+def put(store: RedisStore, name: str, state: str = "live", stamp: Any = OLD, **extra: Any) -> dict[str, Any]:
+    row = {
+        "id": name,
+        "seat": f"{name}@sw",
+        "task": "task",
+        "at": 1,
+        "predecessor": "old",
+        "successor": "",
+        "handoff": "kept handoff",
+        "next": "continue",
+        "continuity": {"state": "pending"},
+        "binding": {"state": state, "at": stamp},
+        **extra,
+    }
+    with store.redis.pipeline() as pipe:
+        transfers._write(pipe, store, "sw", row)
+        pipe.execute()
+    return row
+
+
+def ids(store: RedisStore) -> set[str]:
+    return set(store.redis.hkeys(store.key("sw", "transfers")))
+
+
+def wrapper(store: RedisStore) -> list[str] | None:
+    tick = SimpleNamespace(transfers=transfers, skip_refused=lambda fn, *args: fn(*args))
+    values = {"store": store, "slug": "sw", "runtime": SimpleNamespace(live_names=lambda: set())}
+    return _transfers(tick, values.__getitem__)
+
+
+def test_wrapper_keeps_pending_recent_agent_and_restore_rows(store: RedisStore) -> None:
+    put(store, "pending", "pending")
+    put(store, "recent", stamp=NOW)
+    put(store, "predecessor", predecessor="current")
+    put(store, "successor", successor="current")
+    put(store, "restored")
+    store.put_agent("sw", AgentRecord("current", "eng", "task", seat="current@sw"))
+    store.put_restored("sw", [{"transfer": "restored"}])
+    before = store.redis.hgetall(store.key("sw", "transfers"))
+    wrapper(store)
+    assert store.redis.hgetall(store.key("sw", "transfers")) == before
+
+
+@pytest.mark.parametrize("state", ["live", "absent"])
+def test_prune_removes_only_old_ended_rows(store: RedisStore, state: str) -> None:
+    put(store, "ended", state)
+    put(store, "boundary", state, NOW - WINDOW)
+    put(store, "pending", "pending")
+    put(store, "recent", state, NOW)
+    put(store, "missing", state, None)
+    put(store, "invalid", state, "unknown")
+    put(store, "predecessor", state, predecessor="current")
+    put(store, "successor", state, successor="current")
+    put(store, "restored", state)
+    store.put_agent("sw", AgentRecord("current", "eng", "task", seat="current@sw"))
+    store.put_restored("sw", [{"transfer": "restored"}])
+    before = ids(store)
+    assert transfers.prune(store, "sw", NOW) == ["removed 1 ended handoff transfers"]
+    assert ids(store) == before - {"ended"}
+
+
+def test_rank_pages_bound_reads_and_deletions_and_finish_the_sweep(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(transfers, "PRUNE_BATCH", 5)
+    for index in range(23):
+        put(store, f"{index:02}", "pending" if index < 7 else "absent")
+    read = store.redis.hmget
+    reads = []
+
+    def bounded(key: str, fields: Any, *args: Any) -> Any:
+        if key == store.key("sw", "transfers"):
+            reads.append(len(fields))
+            assert len(fields) <= 5
+        return read(key, fields, *args)
+
+    def whole(*args: Any, **kwargs: Any) -> Any:
+        pytest.fail("pruning read the entire transfer hash")
+
+    monkeypatch.setattr(store.redis, "hmget", bounded)
+    monkeypatch.setattr(store.redis, "hgetall", whole)
+    monkeypatch.setattr(store.redis, "hscan", whole)
+    for _ in range(20):
+        before = len(ids(store))
+        transfers.prune(store, "sw", NOW)
+        assert before - len(ids(store)) <= 5
+    assert ids(store) == {f"{index:02}" for index in range(7)}
+    assert reads and max(reads) <= 5
+
+
+def test_prune_cleans_indexes_and_keeps_indexed_readers_consistent(store: RedisStore) -> None:
+    put(store, "ended", "absent", successor="gone", seat="shared@sw", at=1)
+    put(store, "kept", "pending", seat="shared@sw", at=2)
+    put(store, "empty-seat")
+    transfers.prune(store, "sw", NOW)
+    assert ids(store) == {"kept"}
+    for part in ("at", "task:task", "seat:shared@sw"):
+        assert store.redis.zrange(transfers._index(store, "sw", part), 0, -1) == ["kept"]
+    assert not store.redis.smembers(transfers._index(store, "sw", "unbound"))
+    assert store.redis.smembers(transfers._index(store, "sw", "seats")) == {"shared@sw"}
+    assert [row["id"] for row in transfers.latest_by_seat(store, "sw")] == ["kept"]
+    assert transfers.latest_for_seat(store, "sw", "shared@sw")["id"] == "kept"
+    assert transfers.last_handoff(store, "sw", "task") == "kept handoff"
+    assert transfers._unbound(store, "sw") == []
+
+
+def test_a_concurrent_transfer_change_defers_the_prune(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    row = put(store, "ended")
+    pipeline = store.redis.pipeline
+    changed = False
+
+    def raced(*args: Any, **kwargs: Any) -> Any:
+        pipe = pipeline(*args, **kwargs)
+        execute = pipe.execute
+
+        def finish(*args: Any, **kwargs: Any) -> Any:
+            nonlocal changed
+            if not changed:
+                changed = True
+                row["binding"] = {"state": "pending"}
+                store.redis.hset(store.key("sw", "transfers"), "ended", json.dumps(row))
+            return execute(*args, **kwargs)
+
+        pipe.execute = finish
+        return pipe
+
+    monkeypatch.setattr(store.redis, "pipeline", raced)
+    assert transfers.prune(store, "sw", NOW) == []
+    assert ids(store) == {"ended"}
+    assert json.loads(store.redis.hget(store.key("sw", "transfers"), "ended"))["binding"] == {"state": "pending"}
+    assert store.redis.zrange(transfers._index(store, "sw", "at"), 0, -1) == ["ended"]
+
+
+def test_wrapper_observes_then_prunes_and_returns_the_removal(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+
+    def observe(*args: Any) -> None:
+        calls.append("observe")
+
+    def prune(*args: Any) -> list[str]:
+        calls.append("prune")
+        return ["removed ended transfers"]
+
+    monkeypatch.setattr(transfers, "observe", observe)
+    monkeypatch.setattr(transfers, "prune", prune)
+    assert wrapper(store) == ["removed ended transfers"]
+    assert calls == ["observe", "prune"]
