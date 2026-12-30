@@ -168,7 +168,7 @@ def test_the_tasks_report_proves_its_own_agents_gone_after_the_cut(
         monkeypatch.delenv(pod_identity.SETTING, raising=False)
     else:
         monkeypatch.setenv(pod_identity.SETTING, identity)
-    monkeypatch.setenv("HOSTNAME", "chaos-pod")
+    monkeypatch.setattr(pod_identity.registry, "member_name", lambda: "chaos-pod")
     monkeypatch.setattr(tasks, "now_ms", lambda: CUT + 2_000)
     store = SimpleNamespace(redis=StoreDouble())
     runtime = Mock(spec=tasks.StandIn)
