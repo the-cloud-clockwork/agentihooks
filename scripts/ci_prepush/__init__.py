@@ -661,7 +661,11 @@ def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = F
     standing = _standing(root, base, merge_base, branch, own, moved)
     if standing:
         print(f"ci_prepush: left out, green since the last check: {', '.join(sorted(standing))}")
+    from scripts.ci_prepush import hive_profiles
+
     steps = _lint_steps(root)
+    if landing and hive_profiles.needed(_git(root, "remote", "get-url", "origin"), landing):
+        steps.append(("pinned hive profiles", [python, "-m", "scripts.ci_prepush.hive_profiles", "--root", str(root)]))
     steps.extend(_feature_step(root, base))
     if SIZE_STEP not in standing:
         steps.extend(_size_step(root, merge_base, grade, own))
