@@ -229,7 +229,15 @@ def source_home(home: Home) -> Home:
     return replace(
         home,
         documents=documents,
-        skills=dict(read_skills({doc.skill.name: doc.skill for doc in docs.values() if doc.skill is not None})),
+        skills=dict(
+            read_skills(
+                {
+                    doc.skill.name: doc.skill
+                    for doc in docs.values()
+                    if doc.skill is not None and doc.skill.name in home.skills
+                }
+            )
+        ),
         instructions=index.instructions or home.instructions,
         assets=assets,
         watched=watched,
