@@ -252,7 +252,7 @@ def test_a_missing_pull_view_keeps_agent_events_without_inventing_a_merge(
     store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, ".", 0, 0))
     store.put_agent(SLUG, AgentRecord(**{**AGENT, "execution_id": ""}))
-    state = doc([event("task claimed", NOW)])
+    state = doc([event("task claimed", NOW), event("task done", NOW + 1)])
     state["tasks"] = [{**TASK, "state": "done"}]
     monkeypatch.setattr(metrics_swarm.host_budget, "read_host", lambda: HostSample(2.0, 2, 512, 1))
     monkeypatch.setattr(metrics_swarm.gate_log, "since", lambda *args, **kwargs: [])

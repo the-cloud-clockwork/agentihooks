@@ -5,7 +5,7 @@ import pytest
 from scripts.swarm import metrics
 from scripts.tick import cpu_worker, registry
 from scripts.tick.deadline import Deadline
-from scripts.tick.steps import RAISED, CallStep
+from scripts.tick.steps import RAISED, CallStep, PassBox
 
 
 @pytest.mark.feature("metrics-report-process")
@@ -40,7 +40,7 @@ def test_metrics_collect_independent_sources_when_optional_inputs_are_unavailabl
 ) -> None:
     from unittest.mock import Mock
 
-    box: dict[str, Any] = {"found": []} if has_findings else {}
+    box: dict[str, Any] = PassBox({"found": []} if has_findings else {})
     values: dict[str, Any] = {
         "slug": "scratch",
         "store": None,
