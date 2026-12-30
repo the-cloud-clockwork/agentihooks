@@ -435,7 +435,7 @@ def _roll_log_if_large() -> None:
         pass
 
 
-def _spawn_detached(python: str, transport: str, cwd: str) -> int:
+def _spawn_detached(python: str, transport: str, cwd: str, *, start_new_session: bool = True) -> int:
     logfile().parent.mkdir(parents=True, exist_ok=True)
     _roll_log_if_large()
     log = open(logfile(), "ab")  # noqa: SIM115 - handed to the child, closed below
@@ -447,7 +447,7 @@ def _spawn_detached(python: str, transport: str, cwd: str) -> int:
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=log,
-            start_new_session=True,
+            start_new_session=start_new_session,
         )
     finally:
         log.close()
