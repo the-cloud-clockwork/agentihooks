@@ -164,7 +164,6 @@ def test_check_of_the_linked_bundle_needs_no_home(
 
 
 @pytest.mark.feature("doctrine-command")
-@pytest.mark.feature("doctrine-document-coverage")
 def test_check_of_a_named_bundle_folder_reads_that_folder(tmp_path: Path) -> None:
     bundle = tmp_path / "other"
     _write(bundle / ".claude" / "CLAUDE.md", "## Security\n\nFLOOR\n")
