@@ -1,0 +1,59 @@
+version: 1
+documents:
+  role-package-master:
+    path: role-sections.md
+    title: Master reference
+    roles:
+    - master
+sections:
+  role.package.master.1:
+    document: role-package-master
+    heading: '1'
+    title: Coordination
+    level: request
+    roles:
+    - master
+    digest: Before coordination, triage, a fix, inbox work or scheduled work, read the master responsibilities and
+      proof requirements.
+  role.package.master.2:
+    document: role-package-master
+    heading: '2'
+    title: Master pool
+    level: request
+    roles:
+    - master
+    digest: Before allocating masters, changing a seat or handling the shared inbox, read login, scaling, routing
+      and front door responsibilities.
+  role.package.master.3:
+    document: role-package-master
+    heading: '3'
+    title: Scaling
+    level: request
+    roles:
+    - master
+    digest: Before changing scaling or reporting capacity, read automatic scaling, host room and operator clearance.
+  role.package.master.4:
+    document: role-package-master
+    heading: '4'
+    title: Plans
+    level: request
+    roles:
+    - master
+    digest: Before filing a plan or standalone task, read the required specification, slice and ingestion boundaries.
+  role.package.master.5:
+    document: role-package-master
+    heading: '5'
+    title: Hives
+    level: request
+    roles:
+    - master
+    digest: Before responding to a hive outage or completing a merge batch, read hive priority and running state
+      checks.
+  rule/golden-rules:
+    path: .claude/rules/golden-rules.md
+    title: Golden Rules
+    level: request
+    roles:
+    - master
+    digest: The unchanged golden rules and quoted operator orders govern seat knowledge, warrants, handoffs, enforcement
+      and proof.
