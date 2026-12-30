@@ -10,7 +10,6 @@ from scripts.swarm_ledger import ledger_gate, ledger_hook, storage
 from scripts.swarm_ledger.repository import postgres, sqlite
 from tests.swarm_ledger.test_ledger_hook import BOSS, NAME, PEER, routed_ledger
 
-pytestmark = pytest.mark.feature("ledger-hook-member-event-projection")
 FORBIDDEN = "unrelated-history-must-stay-in-database"
 
 
@@ -40,6 +39,7 @@ def stored(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.M
     return directory, slug
 
 
+@pytest.mark.feature("ledger-hook-member-event-projection")
 def test_gate_does_not_decode_handled_events_or_other_members_progress(
     stored: tuple[object, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -69,6 +69,7 @@ def test_gate_does_not_decode_handled_events_or_other_members_progress(
     assert state["policy"] == {"require_handled_to_stop": True}
 
 
+@pytest.mark.feature("ledger-hook-member-event-projection")
 def test_gate_projection_matches_routing_for_every_member(stored: tuple[object, str]) -> None:
     directory, slug = stored
     original = routed_ledger()
@@ -80,6 +81,7 @@ def test_gate_projection_matches_routing_for_every_member(stored: tuple[object, 
         )
 
 
+@pytest.mark.feature("ledger-hook-member-event-projection")
 def test_gate_projection_reads_new_orders_and_acknowledgements_without_a_cache(
     stored: tuple[object, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
