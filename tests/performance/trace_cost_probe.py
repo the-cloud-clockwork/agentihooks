@@ -122,17 +122,28 @@ def actor(folder: Path, target: str) -> None:
     (folder / "events.json").write_text(json.dumps(rows))
 
 
+def process_role(pid: str) -> str:
+    parts = (Path("/proc") / pid / "cmdline").read_bytes().split(b"\0")
+    if b"-m" in parts:
+        module = parts[parts.index(b"-m") + 1].decode(errors="replace")
+        if module.startswith(("hooks.", "scripts.", "tests.")):
+            return module
+    if len(parts) > 3 and b"from hooks._async import run_job" in parts[2]:
+        return parts[-2].decode(errors="replace")
+    return "unclassified"
+
+
 def monitor_children(done: threading.Event, roles: dict[int, str]) -> None:
     children = Path(f"/proc/self/task/{os.getpid()}/children")
-    while not done.wait(0.01):
+    while not done.is_set():
         for value in children.read_text().split():
             try:
-                parts = (Path("/proc") / value / "cmdline").read_bytes().split(b"\0")
-                role = parts[-2].decode(errors="replace") if len(parts) > 1 else ""
+                role = process_role(value)
             except (OSError, ValueError):
                 continue
-            if role in ("trace_flush", "trace_recovery"):
+            if role != "unclassified":
                 roles[int(value)] = role
+        time.sleep(0.01)
 
 
 def stop_children() -> None:
@@ -192,7 +203,7 @@ def owner_snapshot() -> list[dict[str, Any]]:
 
 def drain(roles: dict[int, str], folder: Path) -> list[dict[str, Any]]:
     rows = []
-    deadline = time.monotonic() + 90
+    deadline = time.monotonic() + (90 if os.environ.get("OTEL_LANGFUSE_ENABLED") == "true" else 15)
     while time.monotonic() < deadline:
         try:
             pid, status, usage = os.wait4(-1, os.WNOHANG)
