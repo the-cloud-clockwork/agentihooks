@@ -34,6 +34,7 @@ EXPORTS = (
     account_slots.EXECUTION_ENV,
     account_slots.PREVIOUS_ENV,
     account_slots.OWNER_ENV,
+    account_slots.MEMBER_ENV,
 )
 
 
@@ -200,6 +201,7 @@ def _account_identity(environ: dict[str, str], scope: Scope, live: Sequence[Sess
     environ.setdefault(
         account_slots.OWNER_ENV, current[1].identity.identity if current is not None else f"{scope.slug}/{scope.name}"
     )
+    environ[account_slots.MEMBER_ENV] = f"{scope.slug}/{scope.name}"
     environ[LANE], environ[SWARM] = scope.lane, scope.slug
     environ[MARK] = "1"
     environ[MASTER] = "1" if scope.lane in ("master", "slave") else "0"

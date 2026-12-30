@@ -213,6 +213,7 @@ def test_a_native_successor_preserves_the_managed_tasks_account_owner(monkeypatc
     assert environ[a.OWNER_ENV] == "rig/task"
     assert account_priority.identity(environ).identity == "rig/task"
     assert account_priority.identity(environ).lane == "expert"
+    assert account_priority.identity(environ).member == "rig/next"
 
 
 @pytest.mark.feature("seat-priority-account-order")

@@ -1033,7 +1033,7 @@ class HerdrRuntime:
                     agent,
                     saved.get("account"),
                     seat_priority.Request(
-                        f"{config.slug}/{task.get('execution_id') or name}",
+                        f"{config.slug}/{name}",
                         lane,
                         profile,
                         owner=f"{config.slug}/{task['id']}",
@@ -1200,13 +1200,14 @@ class HerdrRuntime:
 
     def _account_launch(self, config: Any, lane: str, task: dict[str, Any], name: str, argv: list[str]) -> Placed:
         if task.get("account_slot_hive"):
-            from scripts.hive.account_slots import EXECUTION_ENV, HIVE_ENV, OWNER_ENV
+            from scripts.hive.account_slots import EXECUTION_ENV, HIVE_ENV, MEMBER_ENV, OWNER_ENV
 
             argv = [
                 "env",
                 f"{HIVE_ENV}={task['account_slot_hive']}",
                 f"{EXECUTION_ENV}={task['execution_id']}",
                 f"{OWNER_ENV}={config.slug}/{task['id']}",
+                f"{MEMBER_ENV}={config.slug}/{name}",
                 f"AGENTIHOOKS_SWARM_LANE={lane}",
                 *argv,
             ]
