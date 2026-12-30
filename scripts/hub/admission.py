@@ -121,6 +121,7 @@ class _StepTimer:
         self._seen = (0, 0, 0.0)
         self.marks: dict[str, int] = {}
         self._requests: dict[str, tuple[int, int, float]] = {}
+        self._waits: dict[str, dict[str, tuple[float, int]]] = {}
 
     def mark(self, step: str) -> None:
         now = self._clock()
@@ -135,6 +136,12 @@ class _StepTimer:
         if calls:
             before = self._requests.get(step, (0, 0, 0.0))
             self._requests[step] = (int(before[0] + calls), int(before[1] + in_row), before[2] + waited)
+        if totals := record_waits.TOTALS.get():
+            phase = self._waits.setdefault(step, {})
+            for name, (seconds, samples) in totals.items():
+                before, count = phase.get(name, (0.0, 0))
+                phase[name] = before + seconds, count + samples
+            totals.clear()
 
     def line(self) -> str:
         """Each step's milliseconds, then the milliseconds this thread ran and stood in line for a processor, then for
@@ -151,7 +158,18 @@ class _StepTimer:
             for step, (calls, in_row, waited) in self._requests.items()
         )
         identity = f" process_id={os.getpid()} native_thread_id={get_native_id()}"
-        return f"{marks}{spent}{identity} requests{asked}" if asked else f"{marks}{spent}{identity}"
+        line = f"{marks}{spent}{identity} requests{asked}" if asked else f"{marks}{spent}{identity}"
+        if self._waits:
+            waits = {
+                step: {
+                    **{name: [round(1000 * seconds), samples] for name, (seconds, samples) in totals.items()},
+                    "unclassified_ms": (self.marks[step] if step in self.marks else self._clock() - self._last)
+                    - round(1000 * self._requests.get(step, (0, 0, 0.0))[2]),
+                }
+                for step, totals in self._waits.items()
+            }
+            line += f" request_waits={json.dumps(waits, separators=(',', ':'))}"
+        return line
 
 
 def refused(slug: str, request: dict[str, Any], reason: str) -> None:

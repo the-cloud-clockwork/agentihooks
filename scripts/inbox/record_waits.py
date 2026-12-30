@@ -12,6 +12,7 @@ from threading import Lock, get_native_id
 from typing import Any
 
 CLAIM: ContextVar[tuple[int, int] | None] = ContextVar("claim_record_requests", default=None)
+TOTALS: ContextVar[dict[str, tuple[float, int]] | None] = ContextVar("claim_record_totals", default=None)
 
 
 @dataclass
@@ -42,11 +43,25 @@ class Request:
         with suppress(Exception):
             finished = time.perf_counter()
             wall = finished - self.began
-            if wall <= 1:
-                return
             ended, started = self.ended, self.started
             ended = ended if ended is not None and ended <= finished else None
             started = started if started is not None and started <= finished else None
+            elapsed = {
+                "wall": wall,
+                "queue": started - self.began if started is not None else None,
+                "coroutine": ended - started if started is not None and ended is not None else None,
+                "resume": finished - ended if ended is not None else None,
+            }
+            if self.claim == (self.process_id, self.native_thread_id) and (totals := TOTALS.get()) is not None:
+                for name, seconds in elapsed.items():
+                    if seconds is not None:
+                        before, calls = totals.get(name, (0.0, 0))
+                        totals[name] = before + seconds, calls + 1
+                for name, (seconds, calls) in self.waits.copy().items():
+                    before, samples = totals.get(name, (0.0, 0))
+                    totals[name] = before + seconds, samples + calls
+            if wall <= 1:
+                return
             report = {
                 "operation": self.operation,
                 "requested_at": self.requested_at,
@@ -56,9 +71,9 @@ class Request:
                 "process_id": self.process_id,
                 "native_thread_id": self.native_thread_id,
                 "wall_ms": wall * 1000,
-                "queue_ms": (started - self.began) * 1000 if started is not None else None,
-                "coroutine_ms": (ended - started) * 1000 if started is not None and ended is not None else None,
-                "resume_ms": (finished - ended) * 1000 if ended is not None else None,
+                "queue_ms": elapsed["queue"] * 1000 if elapsed["queue"] is not None else None,
+                "coroutine_ms": elapsed["coroutine"] * 1000 if elapsed["coroutine"] is not None else None,
+                "resume_ms": elapsed["resume"] * 1000 if elapsed["resume"] is not None else None,
                 "waits": {
                     name: {"wall_ms": seconds * 1000, "calls": calls}
                     for name, (seconds, calls) in self.waits.copy().items()
@@ -74,9 +89,11 @@ CURRENT: ContextVar[Request | None] = ContextVar("claim_record_request_waits", d
 @contextmanager
 def claiming() -> Generator[None, None, None]:
     token = CLAIM.set((os.getpid(), get_native_id()))
+    totals = TOTALS.set({})
     try:
         yield
     finally:
+        TOTALS.reset(totals)
         CLAIM.reset(token)
 
 
