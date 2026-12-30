@@ -158,3 +158,19 @@ def test_unavailable_pod_retains_its_viewer_but_an_explicitly_ended_agent_does_n
     projection.sync([], held={"first"})
     assert set(herdr.panes) == {before["first"]}
     assert before["second"] not in herdr.panes
+
+
+@pytest.mark.feature("herdr-follows-hive-pods")
+def test_cold_restart_reuses_restored_layout_without_accumulating_empty_screens() -> None:
+    herdr = Herdr()
+    active = [agent("first", "pod-a"), agent("second", "pod-b")]
+    module().Projection(HIVE, herdr).sync(active)
+    for _ in range(3):
+        for pane in herdr.panes.values():
+            pane["tokens"] = {}
+            pane.pop("agent", None)
+        herdr.pane()
+        module().Projection(HIVE, herdr).sync(active)
+        assert len(herdr.panes) == 2
+        assert {pane["tokens"]["hive_agent"] for pane in herdr.panes.values()} == {"first", "second"}
+        assert len(herdr.workspaces) == 1

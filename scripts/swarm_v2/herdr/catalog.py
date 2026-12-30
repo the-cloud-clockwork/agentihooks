@@ -4,6 +4,7 @@ import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from scripts.hive.machine import check_entry_label
 from scripts.swarm_v2.herdr.endpoints import EndpointRefused
 
 LIST = ("herdr", "machine", "list", "--json")
@@ -12,9 +13,6 @@ SAVED = re.compile(r"Saved SSH machine ([0-9A-Za-z_-]+)")
 FIELDS = ("id", "label", "target", "session")
 
 Run = Callable[[list[str]], subprocess.CompletedProcess]
-
-
-from scripts.hive.machine import check_entry_label
 
 
 @dataclass(frozen=True)

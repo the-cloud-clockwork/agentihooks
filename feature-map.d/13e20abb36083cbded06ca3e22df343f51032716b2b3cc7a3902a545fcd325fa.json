@@ -31,6 +31,7 @@
     "tests/hive/test_herdr_hive_sources.py::test_source_metadata_comes_from_the_remote_pane",
     "tests/hive/test_herdr_hive_sources.py::test_store_members_route_colliding_terminal_ids_to_their_own_pods",
     "tests/hive/test_herdr_hive_sources.py::test_viewer_ssh_is_strict_and_never_takes_over_or_stops_the_remote_agent",
-    "tests/hive/test_herdr_hive_sources.py::test_waiting_records_keep_their_kind_and_waiting_state"
+    "tests/hive/test_herdr_hive_sources.py::test_waiting_records_keep_their_kind_and_waiting_state",
+    "tests/hive/test_herdr_hive_session.py::test_cold_restart_reuses_restored_layout_without_accumulating_empty_screens"
   ]
 }

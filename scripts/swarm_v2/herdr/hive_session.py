@@ -10,10 +10,11 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from scripts.hive import machine, names
 from scripts.hive.auth import HiveError
+from scripts.scheduler.process_interval import Interval
 from scripts.storage.errors import StoreError
 from scripts.swarm.store import SwarmError, connect
 from scripts.swarm_v2.herdr.hive_agents import collect
@@ -132,6 +133,16 @@ class Runtime:
                 self.server.wait()
 
 
+def target_map(text: str) -> dict[str, str]:
+    decoded = json.loads(text)
+    if not isinstance(decoded, dict):
+        raise HiveError("HIVE_HERDR_TARGETS must be a mapping")
+    entries = cast(dict[object, object], decoded)
+    if any(not isinstance(key, str) or not machine.terminal_target(value) for key, value in entries.items()):
+        raise HiveError("HIVE_HERDR_TARGETS must map members or ordinals to explicit SSH targets")
+    return {str(key): machine.terminal_target(value) for key, value in entries.items()}
+
+
 def view(argv: list[str]) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--target", required=True)
@@ -142,9 +153,34 @@ def view(argv: list[str]) -> int:
     command = ssh(args.target, args.identity_file, args.known_hosts_file, tty=True)
     remote = shlex.join(["herdr", "--session", "default", "terminal", "attach", args.terminal])
     stopped = threading.Event()
-    while not stopped.is_set():
-        subprocess.run([*command, remote], check=False)
-        stopped.wait(INTERVAL_S)
+    child: subprocess.Popen[bytes] | None = None
+
+    def attach() -> None:
+        nonlocal child
+        try:
+            if child is None or child.poll() is not None:
+                child = subprocess.Popen([*command, remote])
+        except OSError:
+            stopped.set()
+            raise
+
+    for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(signum, lambda _signal, _frame: stopped.set())
+    interval = Interval(attach, every=INTERVAL_S, at_once=True)
+    interval.start()
+    try:
+        stopped.wait()
+    finally:
+        try:
+            interval.close()
+        finally:
+            if child is not None and child.poll() is None:
+                child.terminate()
+                try:
+                    child.wait(timeout=TIMEOUT_S)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
     return 0
 
 
@@ -160,25 +196,36 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--hive must be the canonical hive code")
     if args.session == "default" and os.environ.get("HIVE_HERDR_HOME") != str(Path.home()):
         parser.error("default session requires HIVE_HERDR_HOME to identify the dedicated HOME")
-    targets = json.loads(os.environ.get("HIVE_HERDR_TARGETS", "{}"))
-    if not isinstance(targets, dict) or any(not machine.terminal_target(value) for value in targets.values()):
-        parser.error("HIVE_HERDR_TARGETS must map members or ordinals to explicit SSH targets")
+    try:
+        targets = target_map(os.environ.get("HIVE_HERDR_TARGETS", "{}"))
+    except (HiveError, ValueError) as failed:
+        parser.error(str(failed))
     stopped = threading.Event()
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, lambda _signal, _frame: stopped.set())
     runtime = Runtime(args.session, dict(os.environ))
     projection = Projection(args.hive, runtime.cli)
+
+    def reconcile() -> None:
+        try:
+            runtime.ensure()
+            active, held = collect(connect(), args.hive, runtime.panes, targets, int(time.time() * 1000))
+            projection.sync(active, held)
+        except (HiveError, SwarmError, StoreError, OSError, ValueError, subprocess.SubprocessError) as failed:
+            print(f"hive Herdr pass unavailable: {type(failed).__name__}", file=sys.stderr, flush=True)
+        except BaseException:
+            stopped.set()
+            raise
+
+    interval = Interval(reconcile, every=INTERVAL_S, at_once=True)
+    interval.start()
     try:
-        while not stopped.is_set():
-            try:
-                runtime.ensure()
-                active, held = collect(connect(), args.hive, runtime.panes, targets, int(time.time() * 1000))
-                projection.sync(active, held)
-            except (HiveError, SwarmError, StoreError, OSError, ValueError, subprocess.SubprocessError) as failed:
-                print(f"hive Herdr pass unavailable: {type(failed).__name__}", file=sys.stderr, flush=True)
-            stopped.wait(INTERVAL_S)
+        stopped.wait()
     finally:
-        runtime.close()
+        try:
+            interval.close()
+        finally:
+            runtime.close()
     return 0
 
 

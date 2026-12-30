@@ -139,8 +139,8 @@ def pod_target(member: str) -> str:
 
 def check_entry_label(label: str) -> None:
     # Important operator order. Do not change. A random code everywhere, never a number or a count.
-    hive = pod_hive(label)
-    if hive is not None and names.valid(hive):
+    hive, separator, suffix = label.rpartition("-")
+    if separator and suffix.isdecimal() and names.valid(hive):
         raise auth.HiveError("a herdr entry uses the hive code alone, without a number")
 
 

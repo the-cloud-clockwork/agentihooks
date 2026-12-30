@@ -93,17 +93,17 @@ class Projection:
     def sync(self, agents: Iterable[Agent], held: set[str] | None = None) -> None:
         desired = {agent.key: agent for agent in agents}
         held = held or set()
-        workspace, root = self._workspace()
+        workspace, _ = self._workspace()
         panes = self.cli(["pane", "list", "--workspace", workspace])["panes"]
         owned: dict[str, dict[str, Any]] = {}
         stale: list[str] = []
-        spare = root
+        spares: list[dict[str, Any]] = []
         for pane in panes:
             tokens = pane.get("tokens", {})
             key = tokens.get("hive_agent")
             if key is None:
-                if spare is None and not tokens and not pane.get("agent"):
-                    spare = pane
+                if not tokens and not pane.get("agent"):
+                    spares.append(pane)
                 continue
             wanted = desired.get(key)
             if (
@@ -117,14 +117,15 @@ class Projection:
         for key, agent in desired.items():
             pane = owned.get(key)
             if pane is None:
-                if spare is not None:
-                    pane, spare = spare, None
+                if spares:
+                    pane = spares.pop(0)
                 else:
                     pane = self.cli(["tab", "create", "--workspace", workspace, "--label", agent.name, "--no-focus"])[
                         "root_pane"
                     ]
                 self.cli(["pane", "run", pane["pane_id"], f"exec {shlex.join(viewer(agent))}"])
             self._report(pane["pane_id"], agent)
+        stale.extend(pane["pane_id"] for pane in spares if desired or owned)
         for pane_id in stale:
             self.cli(["pane", "close", pane_id])
         for key in held - desired.keys():
