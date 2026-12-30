@@ -51,7 +51,7 @@ def test_declared_live_proof_goes_to_its_closing_seat_but_failed_repairs_go_to_b
     row = ledger.rows["t1"]
     assert row["state"] == "open" and not row["claimed_by"]
     assert not row.get("done")
-    assert store.claimant("sw", "t1") == ""
+    assert not store.claimant("sw", "t1")
     assert store.handoff("sw", "t1") == doc.read_text()
     assert row["contract"]["must"] == "Live observation"
     items = [item for item in InboxStore(store.redis).inbox("slave-2@sw") if item.task == "t1"]
@@ -88,6 +88,8 @@ def test_a_later_handoff_keeps_the_live_declaration_and_its_single_message(env: 
     assert row["awaiting"] == "live" and not row.get("done")
     assert not readiness.ready(row, ledger.rows, ledger.state("sw"), {}, "", slug="sw")
     assert store.handoff_envelope("sw", "t1")["live_proof"]["seat"] == "slave-2@sw"
+    assert run("sw", "--as", agent.name, "handoff", str(doc)) == 0
+    assert ledger.rows["t1"]["awaiting"] == "live"
     assert len([item for item in InboxStore(store.redis).inbox("slave-2@sw") if item.task == "t1"]) == 1
 
 
