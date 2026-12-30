@@ -214,7 +214,8 @@ def test_get_names_the_item_forms_when_it_refuses_one(capsys: pytest.CaptureFixt
     err = capsys.readouterr().err
     assert (
         "argument item: name tasks/<id>, tasks/<id>/comments, phases/<id>, followups/<id>, priorities/<id>, "
-        "focus/<target>, focus/<target>/tasks, tasks, freezes, focus, orders or diagnostics/store/<bucket>/<key>\n" in err
+        "focus/<target>, focus/<target>/tasks, tasks, freezes, focus, orders or diagnostics/store/<bucket>/<key>\n"
+        in err
     )
 
 
