@@ -1,7 +1,7 @@
 {
   "id": "swarm-handoff-transfer-prune",
   "origin": "inventory",
-  "behaviour": "Each handoff transfers pass reads and removes at most five hundred transfer rows whose live or absent binding ended over seven days ago. Pending, recent, current agent linked and restore referenced rows stay. Hash rows and their indexes leave together, and concurrent transfer changes defer pruning.",
+  "behaviour": "Each handoff transfers pass reads and removes at most five hundred transfer rows whose live or absent binding ended over seven days ago. Pending rows without proven later seat occupancy, recent, current agent linked and restore referenced rows stay. Hash rows and their indexes leave together, and concurrent transfer changes defer pruning.",
   "seam": "scripts.handoff.transfers.prune and scripts.tick.steps.agents._transfers",
   "tests": [
     "tests/handoff/test_transfers_prune.py::test_wrapper_keeps_pending_recent_agent_and_restore_rows",
