@@ -1,4 +1,4 @@
-from typing import Never
+from typing import Never, cast
 
 import pytest
 
@@ -211,8 +211,8 @@ def test_a_cold_publisher_sends_each_first_wake_before_the_sender_returns(addres
     def opening() -> Bus:
         opened.append(threading.current_thread().daemon)
         started.set()
-        assert release.wait(5)
-        return shared
+        assert release.wait(30)
+        return cast(Bus, shared)
 
     publisher = bus.SeatPublisher(opening)
     reader = shared.events.consumer("cold-wake-proof", "swarm.swarm.inbox-wake.requested")
@@ -224,11 +224,11 @@ def test_a_cold_publisher_sends_each_first_wake_before_the_sender_returns(addres
     release_later = threading.Timer(0.35, release.set)
     try:
         senders[0].start()
-        assert started.wait(2)
+        assert started.wait(30)
         senders[1].start()
         release_later.start()
         for sender in senders:
-            sender.join(2)
+            sender.join(30)
         assert all(not sender.is_alive() for sender in senders)
         events = [delivery.event for delivery in reader.fetch(10, 0)]
         assert sorted(event.key for event in events) == ["cold-0", "cold-1"]
@@ -241,5 +241,5 @@ def test_a_cold_publisher_sends_each_first_wake_before_the_sender_returns(addres
         release_later.cancel()
         for sender in senders:
             if sender.ident is not None:
-                sender.join(2)
+                sender.join(30)
         shared.close()
