@@ -5,6 +5,16 @@
   "behaviour": "The login clock preserves free-slot scheduling, typed-word protection and ordinary-reader emergency thresholds while protecting master and slave slots across machines, accepting only its own answered-reader proof and requiring master clearance after an interrupted try.",
   "seam": "scripts.routing.login_clock.due, start, main and shown; fleet holder observations; clock attempt state; claude login list",
   "tests": [
-    "tests/routing/test_login_clock.py::test_a_free_slot_keeps_its_seven_day_renewal_boundary"
+    "tests/routing/test_login_clock.py::test_a_free_slot_keeps_its_seven_day_renewal_boundary",
+    "tests/routing/test_login_clock.py::test_a_protected_holder_blocks_the_clock_even_after_expiry",
+    "tests/routing/test_login_clock.py::test_a_hand_sign_in_cannot_unlock_another_occupied_slot",
+    "tests/routing/test_login_clock.py::test_slot_one_can_establish_clock_proof_during_a_quiet_hour",
+    "tests/routing/test_login_clock.py::test_a_stopped_clock_try_stays_blocked_until_master_clearance",
+    "tests/routing/test_login_clock_holders.py::test_remote_protected_accounts_are_matched_independently_of_slot_number",
+    "tests/routing/test_login_clock_holders.py::test_an_unreadable_or_stale_machine_protects_every_slot",
+    "tests/routing/test_login_clock_holders.py::test_a_failed_fleet_read_keeps_slots_protected",
+    "tests/routing/test_login_clock_state.py::test_clock_success_waits_for_each_old_reader_answer_and_rejects_refusal",
+    "tests/routing/test_login_clock_state.py::test_no_reader_or_incomplete_reader_observation_never_proves_safety",
+    "tests/routing/test_login_clock_state.py::test_an_interrupted_clock_attempt_requires_an_explicit_master_clearance"
   ]
 }
