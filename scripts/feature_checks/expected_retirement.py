@@ -11,7 +11,7 @@ def holds() -> bool:
     slug: str = cast(Any, naming).proof_slug(
         {"AGENTIHOOKS_AGENT_NAME": owner, "AGENTIHOOKS_SWARM_TASK": "expected-retirement"}
     )
-    store = RedisStore(fresh_proof.memory_client())
+    store: Any = RedisStore(fresh_proof.memory_client())
     store.create(SwarmConfig(slug, "/repo", 2, 0))
     seat = f"{naming.seat_label('eng', 1)}@{slug}"
     first = store.start_execution(
@@ -29,7 +29,7 @@ def holds() -> bool:
         AgentRecord(store.next_name(slug, "eng"), "eng", "replacement", seat=seat, started_at=2),
         first.execution_id,
     )
-    projected = store.agents_named(slug, [older.name])
+    projected = store.redis.hget(store.key(slug, "agents"), older.name)
     named = store.names.entry(older.name)
     with patch.object(store, "project_agent", return_value=None):
         newer = store.start_execution(
@@ -38,6 +38,6 @@ def holds() -> bool:
     return (
         not store.drop_agent(slug, older.name, expected=older)
         and store.execution(slug, newer.execution_id) == newer
-        and store.agents_named(slug, [older.name]) == projected
+        and store.redis.hget(store.key(slug, "agents"), older.name) == projected
         and store.names.entry(older.name) == named
     )
