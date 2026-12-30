@@ -1,0 +1,16 @@
+{
+  "id": "turn-end-incremental-transcripts",
+  "origin": "regression",
+  "task": "t-turn-end-jobs-read-new-lines",
+  "behaviour": "End of turn brain writing, error notification and auto save resume independent conversation positions, preserve cumulative output and stay below 150 MB peak on a 120 MB conversation.",
+  "seam": "hooks.context.brain_writer_hook.write_markers, hooks.hook_manager.notify_on_error, hooks.memory.auto_save.auto_save_session",
+  "tests": [
+    "tests/memory/test_turn_end_incremental.py::test_existing_outputs",
+    "tests/memory/test_turn_end_incremental.py::test_append_reads_only_new_lines_with_cumulative_output",
+    "tests/memory/test_turn_end_incremental.py::test_replaced_or_truncated_conversation_resets",
+    "tests/memory/test_turn_end_incremental.py::test_markers_cross_records_and_decoder_survives_append",
+    "tests/memory/test_turn_end_incremental.py::test_codex_completion_split_between_reads",
+    "tests/memory/test_turn_end_incremental.py::test_incomplete_line_is_consumed_after_append",
+    "tests/memory/test_turn_end_incremental.py::test_large_conversation_peak_and_output"
+  ]
+}

@@ -1,0 +1,242 @@
+from __future__ import annotations
+
+import io
+import json
+import resource
+import subprocess
+import sys
+from collections.abc import Iterator
+from contextlib import ExitStack
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+
+pytestmark = pytest.mark.feature("turn-end-incremental-transcripts")
+JOBS = ("brain_writer", "notify_on_error", "auto_save")
+STAMP = "2026-12-30T00:00:00Z"
+MARKER = "Error: bad\n<!-- @lesson -->Keep it<!-- @/lesson -->"
+
+
+def _entry(role: str, text: str) -> dict[str, Any]:
+    return {"type": role, "timestamp": STAMP, "message": {"content": [{"type": "text", "text": text}]}}
+
+
+def _append(path: Path, *entries: dict[str, Any]) -> int:
+    data = "".join(json.dumps(entry) + "\n" for entry in entries).encode()
+    with path.open("ab") as handle:
+        handle.write(data)
+    return len(data)
+
+
+def _run_job(job: str, path: Path, home: Path) -> dict[str, Any]:
+    from hooks import config
+
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(config, "AGENTIHOOKS_HOME", home))
+        if job == "brain_writer":
+            from hooks.context import brain_writer_hook as writer
+
+            stack.enter_context(patch.object(config, "BRAIN_WRITER_ENABLED", True))
+            stack.enter_context(patch.object(config, "BRAIN_WRITER_OUTBOX", home / "outbox"))
+            stack.enter_context(patch.object(writer, "_drain_outbox", return_value=0))
+            publish = stack.enter_context(patch.object(writer, "_publish_to_http", return_value=(1, [])))
+            stack.enter_context(patch("hooks.context.project_sessions.marker_scope", return_value=None))
+            writer.write_markers("session", str(path))
+            return {"markers": publish.call_args.args[0] if publish.called else []}
+        if job == "auto_save":
+            from hooks.memory.auto_save import auto_save_session
+
+            store = stack.enter_context(patch("hooks.memory.store.MemoryStore"))
+            auto_save_session("session", str(path))
+            return store.return_value.save.call_args.kwargs if store.return_value.save.called else {}
+        from hooks.hook_manager import notify_on_error
+
+        stack.enter_context(
+            patch("hooks.integrations.mailer.scan_for_config_files", return_value=({"test": True}, None))
+        )
+        send = stack.enter_context(
+            patch(
+                "hooks.integrations.mailer.send_error_notification",
+                return_value=SimpleNamespace(success=True, recipients_count=0),
+            )
+        )
+        notify_on_error(str(path))
+        return send.call_args.kwargs if send.called else {}
+
+
+class _CountedFile:
+    def __init__(self, handle: Any, counts: list[int]) -> None:
+        self.handle = handle
+        self.counts = counts
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.handle, name)
+
+    def __enter__(self) -> _CountedFile:
+        self.handle.__enter__()
+        return self
+
+    def __exit__(self, *args: Any) -> Any:
+        return self.handle.__exit__(*args)
+
+    def read(self, *args: Any) -> Any:
+        data = self.handle.read(*args)
+        self.counts.append(len(data))
+        return data
+
+    def readline(self, *args: Any) -> Any:
+        data = self.handle.readline(*args)
+        self.counts.append(len(data))
+        return data
+
+    def __iter__(self) -> Iterator[Any]:
+        return self
+
+    def __next__(self) -> Any:
+        data = self.readline()
+        if not data:
+            raise StopIteration
+        return data
+
+
+def test_existing_outputs(tmp_path: Path) -> None:
+    path = tmp_path / "conversation.jsonl"
+    _append(path, _entry("user", "Task\nmore"), _entry("assistant", MARKER), _entry("assistant", "Finished"))
+    assert _run_job("brain_writer", path, tmp_path / "brain") == {
+        "markers": [{"type": "lesson", "attrs": {}, "content": "Keep it", "at": STAMP, "scope": None}]
+    }
+    saved = _run_job("auto_save", path, tmp_path / "auto")
+    assert saved == {
+        "content": "[Task] Task\nmore\n\n[Result] Finished\n\n[Stats] 3 turns | session: session",
+        "tags": ["auto", "session-summary"],
+        "summary": "Task",
+        "session_id": "session",
+        "source": "auto",
+    }
+    mailed = _run_job("notify_on_error", path, tmp_path / "mail")
+    assert mailed["patterns"] == "error:"
+    assert f"## Error Details\n\n{MARKER}\n\n---" in mailed["content"]
+
+
+@pytest.mark.parametrize("job", JOBS)
+def test_append_reads_only_new_lines_with_cumulative_output(job: str, tmp_path: Path) -> None:
+    path = tmp_path / "conversation.jsonl"
+    _append(path, _entry("user", "Task"), _entry("assistant", MARKER))
+    with path.open("ab") as handle:
+        line = (json.dumps(_entry("assistant", "x" * 8192)) + "\n").encode()
+        for _ in range(128):
+            handle.write(line)
+    home = tmp_path / "state"
+    _run_job(job, path, home)
+    appended = _append(path, _entry("assistant", "Finished"))
+    counts: list[int] = []
+    original = io.open
+
+    def counted(file: Any, *args: Any, **kwargs: Any) -> Any:
+        handle = original(file, *args, **kwargs)
+        return _CountedFile(handle, counts) if file == path or file == str(path) else handle
+
+    import builtins
+
+    with patch.object(io, "open", counted), patch.object(builtins, "open", counted):
+        actual = _run_job(job, path, home)
+    assert sum(counts) <= appended * 3 + 8192
+    assert actual == _run_job(job, path, tmp_path / "fresh")
+
+
+@pytest.mark.parametrize("job", JOBS)
+@pytest.mark.parametrize("replacement", [False, True])
+def test_replaced_or_truncated_conversation_resets(job: str, replacement: bool, tmp_path: Path) -> None:
+    path = tmp_path / "conversation.jsonl"
+    _append(path, _entry("user", "Task"), _entry("assistant", MARKER))
+    home = tmp_path / "state"
+    _run_job(job, path, home)
+    target = tmp_path / "new.jsonl" if replacement else path
+    target.write_bytes(b"")
+    _append(target, _entry("user", "New"), _entry("assistant", "New result"))
+    if replacement:
+        target.replace(path)
+    assert _run_job(job, path, home) == _run_job(job, path, tmp_path / "fresh")
+
+
+def test_markers_cross_records_and_decoder_survives_append(tmp_path: Path) -> None:
+    path = tmp_path / "conversation.jsonl"
+    _append(path, _entry("assistant", "<!-- @lesson -->First"))
+    assert _run_job("brain_writer", path, tmp_path / "state") == {"markers": []}
+    _append(path, _entry("assistant", "Second<!-- @/lesson -->"))
+    assert _run_job("brain_writer", path, tmp_path / "state") == _run_job("brain_writer", path, tmp_path / "fresh")
+
+
+def test_codex_completion_split_between_reads(tmp_path: Path) -> None:
+    path = tmp_path / "rollout.jsonl"
+    _append(
+        path,
+        {
+            "type": "response_item",
+            "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Task"}]},
+        },
+        {
+            "type": "response_item",
+            "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Answer"}]},
+        },
+    )
+    _run_job("auto_save", path, tmp_path / "state")
+    _append(path, {"type": "event_msg", "payload": {"type": "task_complete", "last_agent_message": "Answer"}})
+    assert _run_job("auto_save", path, tmp_path / "state") == _run_job("auto_save", path, tmp_path / "fresh")
+
+
+@pytest.mark.parametrize("job", JOBS)
+def test_incomplete_line_is_consumed_after_append(job: str, tmp_path: Path) -> None:
+    path = tmp_path / "conversation.jsonl"
+    _append(path, _entry("user", "Task"))
+    data = json.dumps(_entry("assistant", MARKER)).encode()
+    with path.open("ab") as handle:
+        handle.write(data[:30])
+    _run_job(job, path, tmp_path / "state")
+    with path.open("ab") as handle:
+        handle.write(data[30:] + b"\n")
+    assert _run_job(job, path, tmp_path / "state") == _run_job(job, path, tmp_path / "fresh")
+
+
+def _probe(job: str, path: str, home: str) -> None:
+    output = _run_job(job, Path(path), Path(home))
+    print(json.dumps({"output": output, "peak": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024}))
+
+
+@pytest.mark.parametrize("job", JOBS)
+def test_large_conversation_peak_and_output(job: str, tmp_path: Path) -> None:
+    path = tmp_path / "conversation.jsonl"
+    _append(path, _entry("user", "Task\nmore"), _entry("assistant", MARKER))
+    count = 0
+    with path.open("ab") as handle:
+        line = (json.dumps(_entry("assistant", "x" * 8192)) + "\n").encode()
+        while handle.tell() < 120_000_000:
+            handle.write(line)
+            count += 1
+    _append(path, _entry("assistant", "Finished"))
+    small = tmp_path / "small.jsonl"
+    _append(small, _entry("user", "Task\nmore"), _entry("assistant", MARKER), _entry("assistant", "Finished"))
+    expected = _run_job(job, small, tmp_path / "expected")
+    if job == "auto_save":
+        expected["content"] = expected["content"].replace("3 turns", f"{count + 3} turns")
+    elif job == "notify_on_error":
+        expected["content"] = expected["content"].replace(str(small), str(path))
+    process = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; from tests.memory.test_turn_end_incremental import _probe; _probe(*sys.argv[1:])",
+            job,
+            str(path),
+            str(tmp_path / "child"),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    observed = json.loads(process.stdout.splitlines()[-1])
+    assert observed["output"] == expected
+    assert observed["peak"] < 150_000_000, observed
