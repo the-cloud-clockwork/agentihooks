@@ -68,6 +68,8 @@ def started() -> bool:
     from hooks.context import profile_chain
     from scripts import master_claude_login as login
     from scripts import master_login_browser, master_login_profiles, master_login_renewal, openbao_kv
+    from scripts.events import memory
+    from scripts.events.config import BusConfig
     from scripts.routing import login_clock, login_clock_holders, login_schedule
 
     clock, signed = [NOW - 60], list[int]()
@@ -102,7 +104,7 @@ def started() -> bool:
         with (
             patch.dict(os.environ, {"HOME": folder, "PATH": SERVICE_PATH}, clear=True),
             patch.object(login.hooks_config, "AGENTIHOOKS_HOME", home),
-            patch.object(login_schedule.store, "connect", return_value=SimpleNamespace(slugs=list)),
+            patch.object(login_schedule.store, "connect", return_value=SimpleNamespace(slugs=list, redis=None)),
             patch.object(openbao_kv, "from_env", return_value=store),
             patch.object(profile_chain, "read_state", return_value={"bundle": {"path": str(home / "bundle")}}),
             patch.object(master_login_browser, "WINDOWS", str(windows)),
@@ -110,6 +112,11 @@ def started() -> bool:
             patch.object(master_login_renewal, "by_browser", sign_in),
             patch.object(master_login_renewal, "time", time),
             patch.object(login_clock, "time", time),
+            patch.object(
+                login_clock.state.hive_state,
+                "records",
+                return_value=memory.open_bus(BusConfig(backend="memory")).state("clock"),
+            ),
             patch.object(login_clock_holders, "snapshot", return_value=login_clock_holders.Snapshot({}, {}, ())),
             patch.object(login_clock, "subprocess", SimpleNamespace(Popen=run, DEVNULL=None)),
         ):

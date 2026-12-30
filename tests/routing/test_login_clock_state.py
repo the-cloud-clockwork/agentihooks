@@ -8,6 +8,19 @@ from scripts import master_claude_login as login
 pytestmark = [pytest.mark.unit, pytest.mark.feature("login-clock-leaves-used-slots")]
 
 
+@pytest.fixture(autouse=True)
+def shared_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from scripts.events import memory
+    from scripts.events.config import BusConfig
+    from scripts.routing import login_clock_state as state
+
+    shared = memory.open_bus(BusConfig(backend="memory")).state("clock")
+    monkeypatch.setattr(state.swarm_store, "connect", lambda environ: SimpleNamespace(redis=None))
+    monkeypatch.setattr(state.hive_state, "records", lambda redis, identity: shared)
+
+
 @pytest.mark.feature("login-clock-leaves-used-slots")
 def test_clock_success_waits_for_each_old_reader_answer_and_rejects_refusal(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -63,4 +76,23 @@ def test_an_interrupted_clock_attempt_requires_an_explicit_master_clearance(
         state.clear(1, "engineer")
     assert state.blocked(1)
     state.clear(1, "master")
+    assert not state.blocked(1)
+
+
+@pytest.mark.feature("login-clock-leaves-used-slots")
+def test_a_stopped_attempt_is_shared_by_machines_and_cleared_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.routing import login_clock_state as state
+
+    monkeypatch.setattr(login, "logins", lambda: {1: "account"})
+    monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", str(tmp_path / "first"))
+    state.begin(1, [], 100)
+    monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", str(tmp_path / "second"))
+    assert state.blocked(1)
+    with pytest.raises(PermissionError):
+        state.begin(1, [], 200)
+    state.clear(1, "master")
+    assert not state.blocked(1)
+    monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", str(tmp_path / "first"))
     assert not state.blocked(1)

@@ -2,6 +2,7 @@ import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from scripts import master_claude_login as login
 from scripts import terminate_agent
@@ -30,6 +31,9 @@ def _local(named: dict[int, str]) -> tuple[dict[int, str], dict[int, tuple[str, 
         home, actor, profile = terminate_agent.agent_environ(
             session.process.pid, ("CLAUDE_CONFIG_DIR", "AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_PROFILE")
         )
+        if not home:
+            protected.update(dict.fromkeys(named, "local session environment unreadable"))
+            continue
         if home not in homes:
             continue
         number = homes[home]
@@ -44,6 +48,41 @@ def _local(named: dict[int, str]) -> tuple[dict[int, str], dict[int, tuple[str, 
     return protected, readers
 
 
+def _agents(store: Any, named: dict[int, str], slugs: tuple[str, ...]) -> dict[int, str]:
+    protected: dict[int, str] = {}
+    for slug in slugs:
+        for agent in store.agents(slug):
+            if agent.state in agent_lists.ENDED:
+                continue
+            if not naming.master_lane(agent.name) and agent.lane not in ("master", "slave"):
+                continue
+            if agent.route_kind != "master-login" and agent.harness != "claude":
+                continue
+            for number, account in named.items():
+                if not agent.account or account == agent.account:
+                    protected[number] = f"{agent.name} on {agent.hive or 'local machine'}"
+    return protected
+
+
+def _machines(redis: Any, named: dict[int, str], readers: dict[int, tuple[str, ...]]) -> dict[int, str]:
+    protected: dict[int, str] = {}
+    known: set[str] = set()
+    now = int(time.time() * 1000)
+    for hive in registry.hives(redis):
+        identity = str(hive["id"])
+        known.update(str(hive[key]) for key in ("id", "name", "machine", "hostname") if hive.get(key))
+        report, readable = agent_lists.processes(redis, identity)
+        if not registry.live(hive, now) or not readable or report is None:
+            protected.update(dict.fromkeys(named, f"machine {identity} unreadable"))
+            continue
+        for number, account in named.items():
+            if report.get(f"claude:{account}", 0) or report.get(f"interactive:claude:{account}", 0):
+                readers[number] = (*readers.get(number, ()), "")
+    if machine.recorded(redis) - set(machine.removed(redis)) - known:
+        protected.update(dict.fromkeys(named, "machine inventory unreadable"))
+    return protected
+
+
 def snapshot() -> Snapshot:
     named = login.logins()
     if not named:
@@ -55,33 +94,8 @@ def snapshot() -> Snapshot:
         protected, readers = _local(named)
         store = swarm_store.connect(os.environ)
         slugs = tuple(store.slugs())
-        for slug in slugs:
-            for agent in store.agents(slug):
-                if agent.state in agent_lists.ENDED:
-                    continue
-                if not naming.master_lane(agent.name) and agent.lane not in ("master", "slave"):
-                    continue
-                if agent.route_kind != "master-login" and agent.harness != "claude":
-                    continue
-                for number, account in named.items():
-                    if not agent.account or account == agent.account:
-                        protected[number] = f"{agent.name} on {agent.hive or 'local machine'}"
-        hives = registry.hives(store.redis)
-        known: set[str] = set()
-        now = int(time.time() * 1000)
-        for hive in hives:
-            identity = str(hive["id"])
-            known.update(str(hive[key]) for key in ("id", "name", "machine", "hostname") if hive.get(key))
-            report, readable = agent_lists.processes(store.redis, identity)
-            if not registry.live(hive, now) or not readable or report is None:
-                protected.update(dict.fromkeys(named, f"machine {identity} unreadable"))
-                continue
-            for number, account in named.items():
-                if report.get(account, 0):
-                    readers[number] = (*readers.get(number, ()), "")
-        unknown = machine.recorded(store.redis) - set(machine.removed(store.redis)) - known
-        if unknown:
-            protected.update(dict.fromkeys(named, "machine inventory unreadable"))
+        protected.update(_agents(store, named, slugs))
+        protected.update(_machines(store.redis, named, readers))
     except Exception:
         protected.update(dict.fromkeys(named, "machine or agent list unreadable"))
     return Snapshot(protected, readers, slugs)

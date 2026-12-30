@@ -30,8 +30,12 @@ def held(monkeypatch: pytest.MonkeyPatch) -> set[str]:
         environ["FILLED"] = "yes"
         return ["FILLED"]
 
+    from scripts.events import memory
+    from scripts.events.config import BusConfig
     from scripts.routing import login_clock_holders as holders
 
+    shared = memory.open_bus(BusConfig(backend="memory")).state("clock")
+    monkeypatch.setattr(login_clock.state.hive_state, "records", lambda redis, identity: shared)
     monkeypatch.setattr(holders.swarm_store, "connect", lambda environ: SimpleNamespace(redis=None, slugs=list))
     monkeypatch.setattr(holders.registry, "hives", lambda redis: [])
     monkeypatch.setattr(holders.machine, "recorded", lambda redis: set())

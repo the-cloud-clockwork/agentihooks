@@ -2,18 +2,22 @@ import fcntl
 import json
 import os
 import tempfile
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import TypedDict, cast
+from uuid import uuid4
 
 from scripts import master_claude_login as login
 from scripts import master_login_history
+from scripts.hive import hive_state
 from scripts.swarm import naming
+from scripts.swarm import store as swarm_store
 
 
 class Attempt(TypedDict):
+    identity: str
     account: str
     at: float
     completed: float
@@ -24,6 +28,15 @@ class Attempt(TypedDict):
 class State(TypedDict):
     attempts: dict[str, Attempt]
     notices: list[str]
+
+
+def _shared(number: int, change: Callable[[Attempt | None], Attempt] | None = None) -> Attempt | None:
+    account = login.logins().get(number)
+    if not account:
+        return None
+    store = hive_state.records(swarm_store.connect(os.environ).redis, "login-clock")
+    key = f"login-clock-attempt-{account}"
+    return cast(Attempt | None, hive_state.read(store, key) if change is None else hive_state.amend(store, key, change))
 
 
 @contextmanager
@@ -51,19 +64,45 @@ def _save(path: Path, state: State) -> None:
 def begin(number: int, readers: Sequence[str], at: float) -> None:
     with _locked() as (path, state):
         state["attempts"][str(number)] = Attempt(
-            account=login.logins()[number], at=at, completed=0, readers=list(readers), blocked=True
+            identity=uuid4().hex,
+            account=login.logins()[number],
+            at=at,
+            completed=0,
+            readers=list(readers),
+            blocked=True,
         )
         _save(path, state)
+        attempt = state["attempts"][str(number)]
+
+        def start(previous: Attempt | None) -> Attempt:
+            if previous and previous["blocked"]:
+                raise PermissionError("a master must clear the stopped clock attempt on another machine")
+            return attempt
+
+        _shared(number, start)
 
 
 def completed(number: int, at: float) -> None:
     with _locked() as (path, state):
         attempt = state["attempts"][str(number)]
         attempt["completed"], attempt["blocked"] = at, False
+
+        def finish(previous: Attempt | None) -> Attempt:
+            if previous is None or previous["identity"] != attempt["identity"]:
+                raise PermissionError("the clock attempt changed on another machine")
+            return attempt
+
+        _shared(number, finish)
         _save(path, state)
 
 
 def blocked(number: int) -> bool:
+    try:
+        shared = _shared(number)
+    except Exception:
+        return True
+    if shared is not None:
+        return shared["blocked"]
     with _locked() as (_, state):
         attempt = state["attempts"].get(str(number))
         return bool(attempt and attempt["account"] == login.logins().get(number) and attempt["blocked"])
@@ -73,6 +112,9 @@ def clear(number: int, actor: str) -> None:
     parsed = naming.parse(actor)
     if actor != "master" and (parsed is None or parsed.kind != "master"):
         raise PermissionError("a master must clear a stopped clock attempt")
+    shared = _shared(number)
+    if shared is not None:
+        _shared(number, lambda previous: {**cast(Attempt, previous), "blocked": False})
     with _locked() as (path, state):
         if attempt := state["attempts"].get(str(number)):
             attempt["blocked"] = False

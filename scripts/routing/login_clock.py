@@ -4,6 +4,7 @@ The hourly check only reads files and starts this module as a process of its own
 """
 
 import fcntl
+import hashlib
 import os
 import subprocess
 import sys
@@ -136,7 +137,8 @@ def _move_notices(now: float) -> None:
                 f"Login slot {number} is protected by {reason} and expires {login_expiry.date(ends)}. "
                 "Move the masters and slaves to another login before it ends; the clock will leave this slot alone."
             )
-            if login_expiry._send(text, key, slug):  # pyright: ignore[reportPrivateUsage]
+            item = "login-clock-move-" + hashlib.sha256(key.encode()).hexdigest()
+            if login_expiry._deliver(slug, item, key, text, "move warning"):  # pyright: ignore[reportPrivateUsage]
                 state.tell(key)
 
 

@@ -14,8 +14,16 @@ WORKER = "AH_CC_TOKEN_workeratexample_com"
 
 @pytest.fixture(autouse=True)
 def ah(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    from scripts.routing import login_clock_holders as holders
+    from types import SimpleNamespace
 
+    from scripts.events import memory
+    from scripts.events.config import BusConfig
+    from scripts.routing import login_clock_holders as holders
+    from scripts.routing import login_clock_state as state
+
+    shared = memory.open_bus(BusConfig(backend="memory")).state("clock")
+    monkeypatch.setattr(state.swarm_store, "connect", lambda environ: SimpleNamespace(redis=None))
+    monkeypatch.setattr(state.hive_state, "records", lambda redis, identity: shared)
     monkeypatch.setattr(holders, "snapshot", lambda: holders.Snapshot({}, {}, ()))
     monkeypatch.setattr(login, "MANAGED", tmp_path / "no-managed-settings.json")
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
