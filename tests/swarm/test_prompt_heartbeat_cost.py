@@ -85,10 +85,11 @@ class Profile:
 @pytest.mark.parametrize("hive", [False, True], ids=["root", "hive"])
 @pytest.mark.parametrize("aliased", [False, True], ids=["canonical", "alias"])
 @pytest.mark.parametrize("peers", [1, 6, 24])
+@pytest.mark.parametrize("pending", [False, True], ids=["ordinary", "keep-going"])
 def test_claimed_prompt_heartbeat_records_its_cost_and_keeps_the_guard_values(
-    monkeypatch: pytest.MonkeyPatch, url: str, peers: int, aliased: bool, hive: bool, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, url: str, peers: int, aliased: bool, hive: bool, pending: bool, tmp_path: Path
 ) -> None:
-    case = f"{peers}-{'alias' if aliased else 'canonical'}-{'hive' if hive else 'root'}"
+    case = f"{peers}-{'alias' if aliased else 'canonical'}-{'hive' if hive else 'root'}-{'keep' if pending else 'ordinary'}"
     with opened(url, f"heartbeat-{case}") as client:
         bus = open_bus(BusConfig(backend="nats", url=url))
         try:
@@ -96,7 +97,8 @@ def test_claimed_prompt_heartbeat_records_its_cost_and_keeps_the_guard_values(
             monkeypatch.setattr(hook_redis, "client", lambda environ=None: client)
             at = time.time_ns() // 1_000_000
             typed_time.keep(SLUG, name, at)
-            typed_time.keep_word(SLUG, name, (at, idle.KEEP))
+            if pending:
+                typed_time.keep_word(SLUG, name, (at, idle.KEEP))
             swarm_heartbeat.keep_typed("keep going", now_ms=at, typed=True)
             counts: Counter[str] = Counter()
             one = StoreClient._one
@@ -135,6 +137,7 @@ def test_claimed_prompt_heartbeat_records_its_cost_and_keeps_the_guard_values(
             assert int(client.get(idle.key(SLUG, "turn", TARGET, prefix))) == 1
             assert int(client.get(idle.key(SLUG, "turn-at", TARGET, prefix))) == at
             assert int(client.get(idle.key(SLUG, "prompt", TARGET, prefix))) == at
-            assert idle.said(client.get(idle.key(SLUG, "word", TARGET, prefix))) == (at, idle.KEEP)
+            expected_word = (at, idle.KEEP) if pending else idle.NO_WORD
+            assert idle.said(client.get(idle.key(SLUG, "word", TARGET, prefix))) == expected_word
         finally:
             bus.close()
