@@ -46,13 +46,14 @@ def scheduler(monkeypatch):
 
 
 @pytest.fixture
-def home(tmp_path, monkeypatch):
+def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     from hooks import config
     from scripts.swarm.store import RedisStore
     from tests.store_double import StoreDouble
 
     monkeypatch.setattr("scripts.swarm.store.connect", lambda: RedisStore(StoreDouble()))
     monkeypatch.setattr(config, "AGENTIHOOKS_HOME", tmp_path / "ah-home")
+    monkeypatch.setattr("hooks.lifecycle.reinstall.refresh_packages", lambda python, repos: None)
     return tmp_path / "ah-home"
 
 
