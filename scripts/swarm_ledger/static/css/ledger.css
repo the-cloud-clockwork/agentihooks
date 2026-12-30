@@ -778,7 +778,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .sw-title { font-size: var(--fs-body); }
   .sw-head .sw-btn { min-height: 40px; }
   .sw-modes { border-left: 0; padding-left: 0; }
-  .sw-capacity { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
+  .sw-capacity { grid-template-columns: minmax(0, 1fr); }
+  .sw-capacity, .sw-roles { row-gap: 4px; }
   .sw-blockhead { flex-wrap: wrap; }
   .sw-table { font-size: var(--fs-meta); }
   .stat { padding: 10px 0; }
