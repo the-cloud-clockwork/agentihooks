@@ -7,8 +7,11 @@ import json
 import re
 import shlex
 import shutil
+import sys
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import cache
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, cast
 
@@ -178,7 +181,12 @@ def unswitched(dirs: Sequence[tuple[str, Path]]) -> str:
     return next((name for name, _ in reversed(values)), "")
 
 
-def declared(dirs: Sequence[tuple[str, Path]], compiled: bool = False) -> Disclosure | None:
+@cache
+def _unknown_key(profile: str, key: str, build: str) -> None:
+    print(f"WARNING: profile {profile}: {KEY} key {key} is unknown in agentihooks {build}; ignored", file=sys.stderr)
+
+
+def declared(dirs: Sequence[tuple[str, Path]], compiled: bool = False, *, strict: bool = False) -> Disclosure | None:
     """The chain's ``disclosure:`` keys unioned in chain order, or None when no profile declares one and the home is
     not a compiled one. The value on or off is the switch of a compiled home and names nothing."""
     found: dict[str, list[str]] = {key: [] for key in FIELDS}
@@ -194,7 +202,14 @@ def declared(dirs: Sequence[tuple[str, Path]], compiled: bool = False) -> Disclo
             raise DoctrineError(f"profile {profile}: {KEY} must be a mapping of {', '.join(FIELDS)}, or on or off")
         keys = cast(dict[str, object], raw)
         if unknown := sorted(str(key) for key in keys if key not in FIELDS):
-            raise DoctrineError(f"profile {profile}: {KEY} key {unknown[0]} is unknown; known: {', '.join(FIELDS)}")
+            if strict:
+                raise DoctrineError(f"profile {profile}: {KEY} key {unknown[0]} is unknown; known: {', '.join(FIELDS)}")
+            try:
+                build = version("agentihooks")
+            except PackageNotFoundError:
+                build = "uninstalled"
+            for key in unknown:
+                _unknown_key(profile, key, build)
         seen = True
         for key in FIELDS:
             found[key] += _names(profile, key, keys.get(key, []))

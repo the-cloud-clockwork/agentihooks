@@ -53,3 +53,29 @@ def test_render_keeps_starting_with_a_new_bundle_key(
     assert len(lines) == 1
     assert "dc-base" in lines[0]
     assert version("agentihooks") in lines[0]
+
+
+def test_doctrine_check_reports_unknown_profile_keys_as_faults(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from hooks.doctrine.layers import Layer
+    from scripts.profiles import doctrine_check
+
+    (tmp_path / "profile.yml").write_text("disclosure:\n  strat: []\n")
+    assert doctrine_check.check(None, [Layer("checked-profile", tmp_path)]) == 1
+    assert "profile checked-profile: disclosure key strat is unknown" in capsys.readouterr().out
+
+
+def test_init_agent_prepares_an_isolated_home_with_an_unknown_key(doctrine_world: dict[str, Path]) -> None:
+    import argparse
+
+    from scripts import init_agent
+
+    manifest = doctrine_world["profiles"] / "dc-base" / "profile.yml"
+    manifest.write_text(manifest.read_text() + "disclosure:\n  future_launch_option: true\n")
+    _commit(doctrine_world["bundle"], "future launch option")
+    args = argparse.Namespace(profile="engineer", handoff=False, resume=None, overlay=[], bundle_revision="")
+    environment: dict[str, str] = {}
+    init_agent._prepare_profile(args, "claude", [], environment)
+    assert environment["AGENTIHOOKS_PROFILE"] == "engineer"
+    assert (Path(environment["CLAUDE_CONFIG_DIR"]) / "CLAUDE.md").is_file()
