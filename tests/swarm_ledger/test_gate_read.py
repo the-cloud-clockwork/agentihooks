@@ -97,7 +97,7 @@ def test_gate_projection_reads_new_orders_and_acknowledgements_without_a_cache(
         repository = sqlite.SQLiteLedgerRepository(directory / sqlite.DATABASE)
     else:
         repository = postgres.PostgresLedgerRepository(os.environ["LEDGER_TEST_POSTGRES_URL"])
-    repository.import_document(slug, source)
+    repository.import_document(slug, source, replace=True)
 
     fresh = storage.read_gate(directory, slug, NAME)
 
