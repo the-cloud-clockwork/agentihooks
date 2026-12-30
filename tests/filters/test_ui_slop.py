@@ -97,16 +97,24 @@ def test_shipped_filters_have_the_requested_contract() -> None:
 
 
 @pytest.mark.feature("ledger-log-module-filter-scope")
-def test_ledger_filter_leaves_out_only_the_store_diagnostics_module_by_path() -> None:
+def test_ledger_filter_leaves_out_only_the_store_modules_by_path() -> None:
     spec = schema.load(PROJECT)
     listed = subprocess.run(
         ["git", "-C", str(ROOT), "ls-files", "-z", "scripts/swarm_ledger"], check=True, capture_output=True, text=True
     )
     tracked = [name for name in listed.stdout.split("\0") if name]
-    left_out = "scripts/swarm_ledger/api/diagnostics.py"
-    for name in {*tracked, left_out}:
+    module = "scripts/swarm_ledger/api/diagnostics.py"
+    folder = "scripts/swarm_ledger/repository/"
+    left_out = {module, f"{folder}rows.py", f"{folder}new/x.py"}
+    near = {
+        "scripts/swarm_ledger/repository.py",
+        "scripts/swarm_ledger/repositories/x.py",
+        "scripts/swarm_ledger/api.py",
+    }
+    for name in {*tracked, *left_out, *near}:
+        covered = name != module and not name.startswith(folder)
         for path in (name, str(ROOT / name)):
-            assert runner._applies(spec, {"file_path": path}) == (name != left_out), path
+            assert runner._applies(spec, {"file_path": path}) == covered, path
 
 
 def test_capacity_tail_edit_is_sent_back(shipped_filters, stub):
