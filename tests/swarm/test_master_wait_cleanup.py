@@ -103,6 +103,29 @@ def test_old_cleanup_keeps_the_successor_wait(up: Any) -> None:
     assert kept(store, request)
 
 
+@pytest.mark.parametrize("uncertain", [False, True])
+@pytest.mark.feature("one-kept-place-per-waiting-seat")
+def test_resume_refusal_clears_only_a_definitively_ended_attempt(
+    up: Any, monkeypatch: pytest.MonkeyPatch, uncertain: bool
+) -> None:
+    store, _, runtime = up
+    old = gone_master(store)
+    request = waiting(store, old)
+    stable = waiting(store, old, owner="sw/master")
+
+    def refuse(config: Any, agent: AgentRecord, text: str) -> None:
+        if uncertain:
+            runtime.live.add(agent.name)
+        raise SpawnError("resume refused", "ambiguous" if uncertain else "unavailable")
+
+    monkeypatch.setattr(runtime, "resume", refuse)
+    previous = master_launch.Previous(AgentRecord(old, MASTER, MASTER, seat="master@sw"), 10)
+    with pytest.raises(SpawnError):
+        master_launch._resume(store, "sw", runtime, 100, previous)
+    assert kept(store, request) is uncertain
+    assert kept(store, stable) is uncertain
+
+
 @pytest.mark.feature("one-kept-place-per-waiting-seat")
 def test_the_fresh_check_rejects_reserving_every_free_place(monkeypatch: pytest.MonkeyPatch) -> None:
     from dataclasses import replace
