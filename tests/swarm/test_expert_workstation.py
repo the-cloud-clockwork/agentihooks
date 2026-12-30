@@ -279,6 +279,21 @@ def test_named_affinity_controls_actual_hive_selection(setup: Any, target: str) 
 
 
 @pytest.mark.feature("expert-workstation-lineage")
+def test_a_named_selection_wait_leaves_an_unrelated_hive_free(setup: Any) -> None:
+    from scripts.hive import placement
+
+    setup.herdr._profile_decision.return_value = ProfileDecision("expert", "task", "expert")
+    lineage = expert_lineage.start(setup.store, "fixture", GOOD, "mission", "xhigh", MASTER, 1_000)
+    named = pin(setup.store, "fixture", lineage.id, "other")
+    waiting = setup.launcher.select(setup.config, "expert", expert_lineage.placement_task(named))
+    assert isinstance(waiting, placement.Wait)
+    setup.herdr._profile_decision.return_value = ProfileDecision("engineer", "task", "engineer")
+    worker = setup.launcher.select(setup.config, "eng", {"id": "worker"})
+    assert not isinstance(worker, placement.Wait)
+    assert worker.hive == "remote"
+
+
+@pytest.mark.feature("expert-workstation-lineage")
 def test_named_affinity_is_rechecked_before_the_final_reservation(setup: Any) -> None:
     from scripts.hive import admission
 
