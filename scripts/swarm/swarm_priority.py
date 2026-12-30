@@ -39,13 +39,13 @@ def publish(store: Any, slug: str, waiting: list[dict[str, Any]], now_ms: int) -
 
 
 def refresh(store: Any, view: readiness.Snapshot, now_ms: int) -> None:
-    from scripts.swarm import expert_lineage
+    from scripts.swarm import expert_lineage, hash_pages
     from scripts.swarm.store import SwarmError
 
     if not store.config(view.slug).max_agents:
         return
     publish(store, view.slug, handoffs(store, view, now_ms), now_ms)
-    for raw in store.redis.hgetall(seat_priority.key(f"swarm:{view.slug}")).values():
+    for raw in hash_pages.fields(store.redis, seat_priority.key(f"swarm:{view.slug}")).values():
         request = seat_priority.Request(**json.loads(raw)["request"])
         if request.lane != "expert":
             continue
