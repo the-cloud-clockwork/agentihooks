@@ -27,6 +27,7 @@ def kept(store: Any, request: p.Request) -> bool:
 
 
 @pytest.mark.parametrize("route", ["new", "resume", "recover", "tick"])
+@pytest.mark.feature("one-kept-place-per-waiting-seat")
 def test_seating_the_front_door_clears_earlier_attempts_only(up: Any, route: str) -> None:
     store, _, runtime = up
     old = gone_master(store)
@@ -52,6 +53,7 @@ def test_seating_the_front_door_clears_earlier_attempts_only(up: Any, route: str
 
 
 @pytest.mark.parametrize("uncertain", [False, True])
+@pytest.mark.feature("one-kept-place-per-waiting-seat")
 def test_only_a_definitively_refused_master_drops_its_wait(
     up: Any, monkeypatch: pytest.MonkeyPatch, uncertain: bool
 ) -> None:
@@ -70,6 +72,7 @@ def test_only_a_definitively_refused_master_drops_its_wait(
     assert kept(store, requests[0]) is uncertain
 
 
+@pytest.mark.feature("one-kept-place-per-waiting-seat")
 def test_tick_final_refusal_clears_the_failed_attempt(up: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     store, _, runtime = up
     requests = []
@@ -83,6 +86,7 @@ def test_tick_final_refusal_clears_the_failed_attempt(up: Any, monkeypatch: pyte
     assert not kept(store, requests[0])
 
 
+@pytest.mark.feature("one-kept-place-per-waiting-seat")
 def test_the_fresh_check_rejects_reserving_every_free_place(monkeypatch: pytest.MonkeyPatch) -> None:
     from dataclasses import replace
 
