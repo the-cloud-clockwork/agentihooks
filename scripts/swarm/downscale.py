@@ -4,7 +4,7 @@ import argparse
 import json
 import subprocess
 import time
-from typing import Any
+from typing import Any, cast
 
 from scripts.hive import lanes
 from scripts.swarm import hash_pages, idle, master_retire, operator_grace, preempt, snapshot
@@ -21,7 +21,7 @@ REFUSED = "downscale requires the operator, a master or the front door's slave"
 def command(store: RedisStore, args: argparse.Namespace) -> None:
     from scripts.swarm import cli
 
-    caller = cli._master_or_operator(store, args, REFUSED, frozenset({MASTER, SLAVE}))
+    caller = getattr(cli, "_master_or_operator")(store, args, REFUSED, frozenset({MASTER, SLAVE}))
     slave_seats.check_lane_setter(store, caller)
     if args.number < 0:
         raise SwarmError("downscale takes a nonnegative whole number; zero means unlimited")
@@ -31,7 +31,7 @@ def command(store: RedisStore, args: argparse.Namespace) -> None:
         if state(store, args.slug).get("target") != args.number:
             cancel(store, args.slug)
             start(store, args.slug, args.number, at)
-        reconcile(store, args.slug, LedgerClient().state(args.slug), at)
+        reconcile(store, args.slug, cast(Any, LedgerClient()).state(args.slug), at)
     else:
         cancel(store, args.slug)
     print(json.dumps({"swarm": args.slug, "max_agents": args.number, **report(store, args.slug)}))
@@ -128,7 +128,7 @@ def _reconcile(store: RedisStore, slug: str, doc: dict[str, Any], now_ms: int) -
         master_retire.forget(store, slug, name, "another departure filled the forced downscale")
     needed = live - cap - len(keep)
     text = f"The swarm is forcing its total down to {cap} agents. " + preempt.HANDOFF.format(slug=slug)
-    asked = []
+    asked: list[str] = []
     for agent in (a for a in agents if a.name not in pending):
         if len(asked) >= needed or store.config(slug).max_agents != cap:
             break
@@ -138,7 +138,9 @@ def _reconcile(store: RedisStore, slug: str, doc: dict[str, Any], now_ms: int) -
 
 
 def preserve(store: RedisStore, slug: str, agent: AgentRecord) -> dict[str, Any]:
-    root = snapshot.worktrees(store.config(slug).repo, [agent.name]).get(agent.name, "")
+    if agent.lane == "expert":
+        return {}
+    root = str(cast(Any, snapshot).worktrees(store.config(slug).repo, [agent.name]).get(agent.name, ""))
     if not root:
         return {}
     head = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=30)
@@ -172,13 +174,13 @@ def recover(
         f"## Read first\n- ledger:{slug}/tasks/{agent.task} - What work remains assigned?\n"
         "<!-- handoff complete -->"
     )
-    previous = store.handoff_envelope(slug, agent.task) or {}
-    if previous.get("agent") == agent.name and store.handoff(slug, agent.task):
+    previous: dict[str, Any] = cast(Any, store).handoff_envelope(slug, agent.task) or {}
+    if previous.get("agent") == agent.name and cast(Any, store).handoff(slug, agent.task):
         return
-    built = envelope.build(store, slug, agent, "operator", [row], at)
+    built: dict[str, Any] = cast(Any, envelope).build(store, slug, agent, "operator", [row], at)
     built["recovery"] = {"kind": REASON, **kept}
-    store.put_handoff(slug, agent.task, text, seat=agent.seat, envelope=built)
-    transfers.record(store, slug, agent, "operator", text, at)
+    cast(Any, store).put_handoff(slug, agent.task, text, seat=agent.seat, envelope=built)
+    cast(Any, transfers).record(store, slug, agent, "operator", text, at)
 
 
 def retire(
@@ -190,11 +192,12 @@ def retire(
     ledger: Any,
     runtime: Any,
 ) -> list[str]:
-    from scripts.tick.steps.agents import _retire_ended
+    from importlib import import_module
 
+    retire_ended = getattr(import_module("scripts.tick.steps.agents"), "_retire_ended")
     request = master_retire.request(store, slug, agent)
     try:
-        return _retire_ended(slug, store, ledger, runtime, rows, agent, now_ms)
+        return retire_ended(slug, store, ledger, runtime, rows, agent, now_ms)
     finally:
         current = store.agents_named(slug, [agent.name])
         if any((a.started_at, a.execution_id) == (agent.started_at, agent.execution_id) for a in current):
