@@ -26,6 +26,7 @@ def ranker(rig: SimpleNamespace) -> Any:
     )
 
 
+@pytest.mark.feature("hub-admission-swarm-max-agents")
 def test_admission_with_two_thousand_tasks_and_eighteen_hundred_handoffs_reads_only_kept_ranks(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -47,6 +48,7 @@ def test_admission_with_two_thousand_tasks_and_eighteen_hundred_handoffs_reads_o
 
 
 @pytest.mark.parametrize("age", [0, 60_001, 120_000])
+@pytest.mark.feature("hub-admission-swarm-max-agents")
 def test_a_kept_handoff_ranking_remains_usable_for_two_minutes(rig: SimpleNamespace, age: int) -> None:
     rig.store.update(SLUG, max_agents=4)
     waiting_handoffs(rig, 1)
@@ -56,6 +58,7 @@ def test_a_kept_handoff_ranking_remains_usable_for_two_minutes(rig: SimpleNamesp
 
 
 @pytest.mark.parametrize("saved", [None, "{", json.dumps({"at": -113_001, "tasks": []})])
+@pytest.mark.feature("hub-admission-swarm-max-agents")
 def test_admission_continues_with_one_line_when_kept_ranks_are_missing_old_or_unreadable(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], saved: str | None
 ) -> None:
@@ -73,6 +76,7 @@ def test_admission_continues_with_one_line_when_kept_ranks_are_missing_old_or_un
     assert "kept ranking" in logged[0]
 
 
+@pytest.mark.feature("hub-admission-swarm-max-agents")
 def test_background_ranking_is_bounded_and_admissions_do_not_refresh_it(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -92,6 +96,7 @@ def test_background_ranking_is_bounded_and_admissions_do_not_refresh_it(
     select.assert_not_called()
 
 
+@pytest.mark.feature("hub-admission-swarm-max-agents")
 def test_legacy_cleanup_only_removes_finished_handoffs_and_runs_once(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -112,6 +117,7 @@ def test_legacy_cleanup_only_removes_finished_handoffs_and_runs_once(
     assert rig.store.handoff(SLUG, "h001") == "late record"
 
 
+@pytest.mark.feature("hub-admission-swarm-max-agents")
 def test_a_failed_background_read_keeps_the_last_successful_ranking(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -127,6 +133,7 @@ def test_a_failed_background_read_keeps_the_last_successful_ranking(
     assert capsys.readouterr().err.count("handoff ranking refresh failed") == 1
 
 
+@pytest.mark.feature("hub-admission-swarm-max-agents")
 def test_the_ranking_reactor_has_singleton_ownership() -> None:
     from scripts.hub.handoff_ranking import HandoffRanking
 
