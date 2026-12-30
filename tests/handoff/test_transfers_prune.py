@@ -182,3 +182,56 @@ def test_wrapper_observes_then_prunes_and_returns_the_removal(
     monkeypatch.setattr(transfers, "prune", prune)
     assert wrapper(store) == ["removed ended transfers"]
     assert calls == ["observe", "prune"]
+
+
+@pytest.mark.feature("swarm-handoff-pending-superseded")
+@pytest.mark.parametrize("moved", [False, True])
+def test_pending_attached_transfer_is_pruned_only_after_its_seat_moves(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, moved: bool
+) -> None:
+    old = AgentRecord("sw-old", "eng", "t9", seat="eng-9@sw")
+    new = AgentRecord("sw-new", "eng", "t9", seat=old.seat)
+    store.seats.occupy(old.seat, old.name, 1)
+    row = transfers.record(store, "sw", old, "recycle", DOC, 2)
+    store.seats.occupy(new.seat, new.name, 3)
+    monkeypatch.setattr(transfers, "now_ms", lambda: 4)
+    transfers.attach(store, "sw", new)
+    if moved:
+        store.seats.occupy(new.seat, "sw-later", 5)
+
+    transfers.prune(store, "sw", NOW)
+
+    assert (transfers.get(store, "sw", row["id"]) is None) is moved
+    if not moved:
+        assert transfers.last_handoff(store, "sw", "t9") == DOC
+
+
+@pytest.mark.feature("swarm-handoff-pending-superseded")
+@pytest.mark.parametrize("occupied_at", [1, 3])
+def test_pending_unattached_transfer_requires_proven_later_occupancy(store: RedisStore, occupied_at: int) -> None:
+    old = AgentRecord("sw-old", "eng", "t9", seat="eng-9@sw")
+    row = transfers.record(store, "sw", old, "recycle", DOC, 2)
+    store.seats.occupy(old.seat, "sw-later", occupied_at)
+
+    transfers.prune(store, "sw", NOW)
+
+    assert (transfers.get(store, "sw", row["id"]) is None) is (occupied_at > row["at"])
+
+
+@pytest.mark.feature("swarm-handoff-pending-superseded")
+@pytest.mark.parametrize("protected", ["current", "unknown", "agent", "restore"])
+def test_pending_transfer_current_unknown_and_recovery_guards_are_kept(store: RedisStore, protected: str) -> None:
+    old = AgentRecord("sw-old", "eng", "t9", seat="eng-9@sw")
+    row = transfers.record(store, "sw", old, "recycle", DOC, 2)
+    if protected == "current":
+        store.seats.occupy(old.seat, old.name, 3)
+    elif protected != "unknown":
+        store.seats.occupy(old.seat, "sw-later", 3)
+    if protected == "agent":
+        store.put_agent("sw", old)
+    elif protected == "restore":
+        store.put_restored("sw", [{"name": old.name, "transfer": row["id"]}])
+
+    transfers.prune(store, "sw", NOW)
+
+    assert transfers.get(store, "sw", row["id"]) is not None
