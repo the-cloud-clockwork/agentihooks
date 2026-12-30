@@ -59,4 +59,4 @@ def kept() -> bool:
         lock = login.home(1) / login.REFRESH_LOCK
         lock.mkdir(parents=True)
         session_waits = _outlasts(login.await_renewal, lock.rmdir)
-    return session_waits and _stop_waits() and "KillMode=mixed\n" in daemon.unit("/bin/agentihooks")
+    return session_waits and _stop_waits() and "KillMode=process\n" in daemon.unit("/bin/agentihooks")
