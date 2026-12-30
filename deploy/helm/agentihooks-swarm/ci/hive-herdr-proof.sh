@@ -178,6 +178,7 @@ kubectl -n hive-proof apply -f "$proof/launch.yaml"
 kubectl -n hive-proof rollout status deployment/proof-agentihooks-swarm-worker-hive --timeout=90s
 kubectl -n hive-proof rollout status deployment/proof-agentihooks-swarm-hive-herdr --timeout=90s
 cat > "$proof/client.py" <<'PY'
+import json
 import os
 import shutil
 import socket
@@ -201,10 +202,11 @@ def ssh(host: str, identity: str, hosts: str, command: str) -> subprocess.Comple
 command = 'herdr --session default status server --json'
 for attempt in range(20):
     ready = ssh(helper, 'operator', 'helper_known_hosts', command)
-    if ready.returncode == 0:
+    reply = json.loads(ready.stdout) if ready.returncode == 0 else {}
+    if reply.get('result', reply).get('running') is True:
         break
     time.sleep(2)
-assert ready.returncode == 0, ready.stderr
+assert ready.returncode == 0 and reply.get('result', reply).get('running') is True, ready.stdout + ready.stderr
 workspaces = ssh(helper, 'operator', 'helper_known_hosts', 'herdr --session default workspace list')
 assert workspaces.returncode == 0 and 'p7q9' in workspaces.stdout, workspaces.stdout + workspaces.stderr
 target = f'ssh -F /dev/null -i /home/worker/.ssh/worker_key -p 2222 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/home/worker/.ssh/known_hosts worker@{worker} true'
