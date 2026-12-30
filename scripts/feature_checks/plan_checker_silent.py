@@ -1,5 +1,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 from unittest.mock import patch
 
 from hooks.classifier import Answer, ClassifierUnavailable, DecisionResult
@@ -11,12 +12,11 @@ from scripts.swarm import naming, prompt, trace_plan
 def _retry(probability: float) -> bool:
     who = Who(name=naming.build("engineer", "a1b2c3", 1), swarm="probe", task="probe")
     state = {"task": "Retry a missing plan verdict"}
-    calls = 0
+    calls = [0]
 
-    def decide(state: dict, questions: dict[str, Question], **kwargs: object) -> DecisionResult:
-        nonlocal calls
-        calls += 1
-        if calls < 3:
+    def decide(state: dict[str, Any], questions: dict[str, Question], **kwargs: object) -> DecisionResult:
+        calls[0] += 1
+        if calls[0] < 3:
             raise ClassifierUnavailable("timeout")
         answers = {
             name: Answer(type="score", score=1.0, confidence=0.9)
@@ -38,7 +38,7 @@ def _retry(probability: float) -> bool:
         record, blocked = trace_plan.run(folder, state, object(), who, "enforce", home=folder, now_ms=3)
         expected = trace_plan.PASS if probability == 0.9 else trace_plan.FAIL
         return (
-            calls == 3
+            calls[0] == 3
             and record["verdict"] == expected
             and not blocked
             and build.plan_areas(folder, who, (), state)[0] == expected

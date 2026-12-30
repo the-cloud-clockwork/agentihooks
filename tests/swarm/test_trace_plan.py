@@ -3,6 +3,7 @@ import json
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -1397,7 +1398,7 @@ def test_a_classifier_that_never_answers_allows_work_and_retries_before_landing(
     monkeypatch.setenv("AGENTIHOOKS_CLASSIFIER_FALLBACK_TIMEOUT_S", "0.1")
     attempts = []
 
-    def silent(state: dict, questions: dict, **kwargs: object) -> DecisionResult:
+    def silent(state: dict[str, Any], questions: dict[str, Any], **kwargs: object) -> DecisionResult:
         attempts.append(state)
         try:
             fallbacks._run(
@@ -1413,7 +1414,7 @@ def test_a_classifier_that_never_answers_allows_work_and_retries_before_landing(
     started = time.monotonic()
     first, blocked = run(folder, ledger, home, "enforce")
     assert (first["verdict"], blocked) == ("unchecked", False)
-    assert build.plan_areas(folder, WHO, [], INTENT) == ("unchecked", [])
+    assert build.plan_areas(folder, WHO, (), INTENT) == ("unchecked", [])
     again, blocked = run(folder, ledger, home, "enforce", now_ms=22)
     assert (again["verdict"], blocked, len(attempts), again["at"]) == ("unchecked", False, 2, 22)
     assert time.monotonic() - started < 10
@@ -1421,7 +1422,7 @@ def test_a_classifier_that_never_answers_allows_work_and_retries_before_landing(
     final, blocked = run(folder, ledger, home, "enforce", now_ms=33)
     expected = "pass" if recovered == 0.9 else "fail"
     assert (final["verdict"], blocked, len(answering.calls)) == (expected, False, 1)
-    assert build.plan_areas(folder, WHO, [], INTENT)[0] == expected
+    assert build.plan_areas(folder, WHO, (), INTENT)[0] == expected
 
 
 @pytest.mark.feature("plan-checker-silent")
