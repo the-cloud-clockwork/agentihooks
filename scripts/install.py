@@ -1744,7 +1744,8 @@ def _update_bashrc_block() -> None:
         f"}}\n"
         f"agentienv\n"
         f'case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac\n'
-        f'if [[ $- == *i* ]] && command -v agentihooks >/dev/null; then eval "$(agentihooks accounts env)" && eval "$(agentihooks access env)"; fi\n'
+        f'if [[ $- == *i* ]] && [[ -z "${{AGENTIHOOKS_HIVE_ID:-}}" ]] && command -v agentihooks >/dev/null; then '
+        f'eval "$(agentihooks accounts env)" && eval "$(agentihooks access env)"; fi\n'
         f'alias agenti="agentihooks claude"\n{import_module("scripts.pane_restore").shell_line()}'
         f"{_BLOCK_END}\n"
     )
