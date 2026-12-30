@@ -1,0 +1,14 @@
+{
+  "id": "doctrine-document-coverage",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-doctrine-document-coverage",
+  "behaviour": "The doctrine gate reports uncovered numbered sections of migrated documents, hard for CI and soft for unfinished Development and Delivery, while absent and legacy documents keep their behavior and the package declares the existing Delivery source.",
+  "seam": "hooks.doctrine.gate.check over declared documents and their numbered sections",
+  "tests": [
+    "tests/doctrine/test_document_coverage.py::test_a_document_with_every_section_covered_has_no_coverage_finding",
+    "tests/doctrine/test_document_coverage.py::test_an_uncovered_document_section_is_reported_at_its_severity",
+    "tests/doctrine/test_document_coverage.py::test_an_absent_document_does_not_create_coverage_findings",
+    "tests/doctrine/test_document_coverage.py::test_a_legacy_document_without_explicit_sections_keeps_its_behavior",
+    "tests/doctrine/test_document_coverage.py::test_the_package_declares_the_existing_delivery_document"
+  ]
+}
