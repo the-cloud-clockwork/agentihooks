@@ -8,7 +8,7 @@ documents:
 sections:
   rule/golden-rules:
     path: .claude/rules/golden-rules.md
-    title: Golden Rules
+    title: Rules
     level: request
     roles:
     - master
@@ -17,7 +17,7 @@ sections:
   role.package.master.1:
     document: role-package-master
     heading: '1'
-    title: Coordination
+    title: Work
     level: request
     roles:
     - master
@@ -26,7 +26,7 @@ sections:
   role.package.master.2:
     document: role-package-master
     heading: '2'
-    title: Planning
+    title: Plan
     level: request
     roles:
     - master
@@ -35,7 +35,7 @@ sections:
   role.package.master.3:
     document: role-package-master
     heading: '3'
-    title: Hives
+    title: Hive
     level: request
     roles:
     - master
