@@ -252,7 +252,7 @@ async def test_slot_helper_keeps_the_launch_repository_after_changing_directory(
         check=True,
     )
     headers = json.loads(done.stdout)
-    async with caller(build_server(["doctrine", "disclosure"]), home, sent=headers) as client:
+    async with caller(build_server(["doctrine", "disclosure", "connectors"]), home, sent=headers) as client:
         if operation == "prompt":
             assert "publish caller repository" in prompt_text(await client.get_prompt("release_dance"))
         elif operation == "project_rules_read":
