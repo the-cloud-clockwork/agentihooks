@@ -224,6 +224,8 @@ def retire_legacy(
     now_ms: int,
 ) -> list[str]:
     lines: list[str] = []
+    if not any(pod_targets(hive, now_ms) for hive in live.values()):
+        return lines
     listed = machine.saved_machines(run)
     for label in sorted(listed):
         hive = live.get(label)
