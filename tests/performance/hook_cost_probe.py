@@ -150,12 +150,12 @@ def run_one(
     folder: Path,
     target: str,
     event: str,
-    concurrency: int,
-    index: int,
+    session: tuple[int, int],
     profiled: bool,
     refusal: str = "",
     setup: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    concurrency, index = session
     name = f"{target}-{event}-{concurrency}-{index}-{int(profiled)}-{refusal or 'benign'}"
     home = folder.parent.parent / "hook-replay-homes" / f"{target}-{concurrency}-{index}-{int(profiled)}-{refusal}"
     env = environment(home, target)
@@ -372,12 +372,12 @@ def measured_replay(folder: Path, setup: dict[str, Any]) -> dict[str, Any]:
                 for profiled in (False, True):
                     with ThreadPoolExecutor(max_workers=concurrency) as executor:
                         futures = [
-                            executor.submit(run_one, folder, target, event, concurrency, index, profiled, setup=setup)
+                            executor.submit(run_one, folder, target, event, (concurrency, index), profiled, setup=setup)
                             for index in range(concurrency)
                         ]
                         runs.extend(future.result() for future in futures)
     refusals = [
-        run_one(folder, target, "PreToolUse", 1, 0, True, refusal, setup)
+        run_one(folder, target, "PreToolUse", (1, 0), True, refusal, setup)
         for target in ("claude", "codex")
         for refusal in ("credential", "protected-push")
     ]
