@@ -40,7 +40,7 @@ def values(members: int = 2, enabled: bool = True) -> dict[str, Any]:
             "ssh": {"enabled": True, "port": 2222},
             "herdr": {
                 "enabled": enabled,
-                "hiveCode": "proof-hive",
+                "hiveCode": "p7q9",
                 "service": {"type": "LoadBalancer", "loadBalancerSourceRanges": ["192.0.2.0/24"]},
                 "serverSecret": {"name": "herdr-server"},
                 "clientSecret": {"name": "herdr-client"},
@@ -107,7 +107,7 @@ def test_herdr_has_one_small_account_free_pod_and_a_stable_ssh_identity() -> Non
     assert pod["automountServiceAccountToken"] is False
     assert container["image"] == worker["spec"]["template"]["spec"]["containers"][0]["image"]
     assert container["command"] == ["/usr/bin/tini", "--", "/bin/bash", "/opt/hive-herdr/start.sh"]
-    assert container["args"] == ["proof-hive"]
+    assert container["args"] == ["p7q9"]
     assert container["resources"]["requests"] == {"cpu": "100m", "memory": "256Mi"}
     assert container["resources"]["limits"]["memory"] == "256Mi"
     assert "envFrom" not in container
@@ -255,12 +255,12 @@ def test_each_additional_hive_has_its_own_helper_targets_and_keys() -> None:
     extra.pop("replicas")
     extra.update(name="second", credentialSecret={"name": "second-member", "key": "credential"})
     extra["herdr"].update(
-        hiveCode="second-code", serverSecret={"name": "second-server"}, clientSecret={"name": "second-client"}
+        hiveCode="q8r2", serverSecret={"name": "second-server"}, clientSecret={"name": "second-client"}
     )
     config["workers"]["hives"] = [extra]
     docs = documents(config)
     container = resource(docs, "Deployment", "-hive-herdr-second")["spec"]["template"]["spec"]["containers"][0]
-    assert container["args"] == ["second-code"]
+    assert container["args"] == ["q8r2"]
     targets = json.loads(next(item["value"] for item in container["env"] if item["name"] == "HIVE_HERDR_TARGETS"))
     assert all("-worker-hive-second-" in target for target in targets.values())
     assert len([doc for doc in docs if doc["kind"] == "Deployment" and "-hive-herdr" in doc["metadata"]["name"]]) == 2
