@@ -1,0 +1,291 @@
+import json
+import os
+import resource
+import statistics
+import subprocess
+import sys
+import threading
+import time
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from types import FrameType
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+EVENTS = (
+    "SessionStart",
+    "SessionEnd",
+    "UserPromptSubmit",
+    "PreToolUse",
+    "PostToolUse",
+    "Stop",
+    "SubagentStart",
+    "SubagentStop",
+    "Notification",
+    "PreCompact",
+    "InstructionsLoaded",
+    "PermissionRequest",
+    "Elicitation",
+    "PostToolUseFailure",
+)
+
+
+def probe(output: Path, profiled: bool) -> None:
+    started = time.perf_counter()
+    rows: dict[str, list[float]] = defaultdict(lambda: [0.0] * 6)
+    local = threading.local()
+    prefix = str(ROOT) + "/"
+
+    def trace(frame: FrameType, event: str, arg: Any) -> None:
+        if event not in ("call", "return"):
+            return
+        filename = frame.f_code.co_filename
+        if not filename.startswith(prefix):
+            return
+        relative = filename[len(prefix) :]
+        if not relative.startswith(("hooks/", "scripts/")):
+            return
+        stack = getattr(local, "stack", None)
+        if stack is None:
+            stack = local.stack = []
+        if event == "call":
+            name = f"{relative}:{frame.f_code.co_qualname}"
+            if relative == "hooks/context/conditions.py" and frame.f_code.co_name == "execute":
+                entry = frame.f_locals.get("entry", {})
+                name += f"[{entry.get('id', Path(entry.get('path', 'unknown')).name)}]"
+            stack.append([name, time.thread_time(), time.perf_counter(), 0.0, 0.0])
+        elif stack:
+            name, cpu_start, wall_start, child_cpu, child_wall = stack.pop()
+            cpu = time.thread_time() - cpu_start
+            wall = time.perf_counter() - wall_start
+            row = rows[name]
+            row[0] += 1
+            row[1] += cpu
+            row[2] += max(0.0, cpu - child_cpu)
+            row[3] += wall
+            row[4] += max(0.0, wall - child_wall)
+            if stack:
+                stack[-1][3] += cpu
+                stack[-1][4] += wall
+
+    original_waitpid = os.waitpid
+
+    def waitpid(pid: int, options: int) -> tuple[int, int]:
+        waited, status, usage = os.wait4(pid, options)
+        if waited:
+            stack = getattr(local, "stack", [])
+            owner = next((item[0] for item in reversed(stack) if "conditions.py:execute[" in item[0]), None)
+            owner = owner or (stack[-1][0] if stack else "unattributed-child")
+            rows[owner][5] += usage.ru_utime + usage.ru_stime
+        return waited, status
+
+    if profiled:
+        sys.setprofile(trace)
+        threading.setprofile(trace)
+        os.waitpid = waitpid
+
+    from hooks import hook_manager
+
+    original_leave = hook_manager.leave
+
+    def finish(code: int) -> None:
+        sys.setprofile(None)
+        threading.setprofile(None)
+        os.waitpid = original_waitpid
+        own = resource.getrusage(resource.RUSAGE_SELF)
+        children = resource.getrusage(resource.RUSAGE_CHILDREN)
+        report = {
+            "exit_code": code,
+            "wall_seconds": time.perf_counter() - started,
+            "cpu_seconds": own.ru_utime + own.ru_stime + children.ru_utime + children.ru_stime,
+            "parent_cpu_seconds": own.ru_utime + own.ru_stime,
+            "child_cpu_seconds": children.ru_utime + children.ru_stime,
+            "functions": {
+                name: dict(
+                    zip(("calls", "inclusive_cpu", "self_cpu", "inclusive_wall", "self_wall", "child_cpu"), values)
+                )
+                for name, values in rows.items()
+            },
+        }
+        output.write_text(json.dumps(report, sort_keys=True))
+        original_leave(code)
+
+    hook_manager.leave = finish
+    hook_manager.main()
+
+
+def environment(home: Path, target: str) -> dict[str, str]:
+    env = {name: os.environ[name] for name in ("PATH", "LANG", "SYSTEMROOT") if name in os.environ}
+    env.update(
+        {
+            "HOME": str(home),
+            "XDG_CONFIG_HOME": str(home / "config"),
+            "XDG_RUNTIME_DIR": str(home / "runtime"),
+            "GH_CONFIG_DIR": str(Path.home() / ".config/gh"),
+            "CLAUDE_CONFIG_DIR": str(home / "claude"),
+            "CODEX_HOME": str(home / "codex"),
+            "COPILOT_HOME": str(home / "copilot"),
+            "AGENTIHOOKS_HOME": str(home / "agentihooks"),
+            "AGENTIBRAIN_HOME": str(home / "brain"),
+            "AGENTIHOOKS_SWARM_HOME": str(home / "swarm"),
+            "AGENTIHOOKS_SWARM_DATABASE_URL": "redis://127.0.0.1:1/0",
+            "REDIS_URL": "redis://127.0.0.1:1/0",
+            "AGENTIHOOKS_TARGET": target,
+            "PYTHONPATH": str(ROOT),
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "OTEL_SDK_DISABLED": "true",
+        }
+    )
+    for folder in (home, home / "config", home / "runtime", home / "agentihooks", home / "claude", home / "codex"):
+        folder.mkdir(parents=True, exist_ok=True)
+    return env
+
+
+def run_one(
+    folder: Path, target: str, event: str, concurrency: int, index: int, profiled: bool, refusal: str = ""
+) -> dict[str, Any]:
+    name = f"{target}-{event}-{concurrency}-{index}-{int(profiled)}-{refusal or 'benign'}"
+    home = folder.parent.parent / "hook-replay-homes" / f"{target}-{concurrency}-{index}-{int(profiled)}-{refusal}"
+    env = environment(home, target)
+    workspace = home / "workspace"
+    workspace.mkdir(exist_ok=True)
+    transcript = home / "transcript.jsonl"
+    entry = {
+        "type": "assistant",
+        "message": {"role": "assistant", "content": [{"type": "text", "text": "synthetic replay " * 100}]},
+    }
+    transcript.write_text((json.dumps(entry) + "\n") * 500)
+    command = "git status --short"
+    if refusal == "credential":
+        command = "cat .env"
+    elif refusal == "protected-push":
+        command = "git push origin HEAD:main"
+    tool = "exec_command" if target == "codex" else "Bash"
+    args = {"cmd" if target == "codex" else "command": command}
+    payload = {
+        "hook_event_name": event,
+        "session_id": name,
+        "cwd": str(workspace),
+        "transcript_path": str(transcript),
+        "tool_name": tool,
+        "tool_input": args,
+        "tool_response": {"stdout": "", "exit_code": 0},
+        "prompt": "Read repository status.",
+        "source": "startup",
+        "reason": "other",
+        "notification_type": "idle_prompt",
+    }
+    output = folder / "runs" / f"{name}.json"
+    output.parent.mkdir(exist_ok=True)
+    call = [sys.executable, "-m", "tests.performance.hook_cost_probe", str(output), str(int(profiled))]
+    result = subprocess.run(
+        call, input=json.dumps(payload), text=True, capture_output=True, cwd=ROOT, env=env, timeout=90, check=False
+    )
+    assert output.exists(), f"No report: {name}, exit {result.returncode}, stderr {result.stderr[-2000:]}"
+    row = json.loads(output.read_text())
+    row.update(
+        target=target,
+        event=event,
+        concurrency=concurrency,
+        index=index,
+        profiled=profiled,
+        refusal=refusal,
+        process_exit=result.returncode,
+    )
+    if row["exit_code"]:
+        row["diagnostic"] = result.stderr[-3000:]
+    output.write_text(json.dumps(row, sort_keys=True))
+    return row
+
+
+def table(report: dict[str, Any], folder: Path) -> None:
+    text = [
+        "# Hook cost controlled replay",
+        "",
+        "Fresh Python processes, isolated package configuration, synthetic 500 entry transcript. "
+        "Twenty agents means twenty concurrent hook sessions replayed on one CI runner. "
+        "No installed private bundle, production Redis or authenticated agents. "
+        "Timings include profiler overhead; unprofiled pairs give actual total CPU. "
+        "Self CPU shares add; inclusive times overlap. Child CPU is measured separately.",
+        "",
+        "| Target | Event | Sessions | Plain CPU median s | Profile CPU median s | Profile wall median s | Child CPU median s |",
+        "|---|---|---:|---:|---:|---:|---:|",
+    ]
+    for target in ("claude", "codex"):
+        for event in EVENTS:
+            for concurrency in (1, 20):
+                rows = [
+                    r
+                    for r in report["runs"]
+                    if (r["target"], r["event"], r["concurrency"]) == (target, event, concurrency)
+                ]
+                plain = [r for r in rows if not r["profiled"]]
+                traced = [r for r in rows if r["profiled"]]
+                values = [
+                    statistics.median(r[key] for r in selected)
+                    for selected, key in (
+                        (plain, "cpu_seconds"),
+                        (traced, "cpu_seconds"),
+                        (traced, "wall_seconds"),
+                        (traced, "child_cpu_seconds"),
+                    )
+                ]
+                text.append(f"| {target} | {event} | {concurrency} | " + " | ".join(f"{v:.6f}" for v in values) + " |")
+    totals: dict[str, float] = defaultdict(float)
+    denominator = 0.0
+    for row in report["runs"]:
+        if row["profiled"]:
+            denominator += row["cpu_seconds"]
+            for name, values in row["functions"].items():
+                totals[name] += values["self_cpu"] + values["child_cpu"]
+    ranked = sorted(totals.items(), key=lambda item: item[1], reverse=True)
+    report["summary"] = [
+        {"part": name, "cpu_seconds": cpu, "share_percent": cpu / denominator * 100} for name, cpu in ranked[:20]
+    ]
+    text += [
+        "",
+        "Largest additive function costs across the replay. Shares use total parent plus child CPU; "
+        "uninstrumented bootstrap and profiler overhead remain in the denominator.",
+        "",
+        "| Part | Attributed CPU s | Share |",
+        "|---|---:|---:|",
+    ]
+    text += [f"| {r['part']} | {r['cpu_seconds']:.6f} | {r['share_percent']:.2f}% |" for r in report["summary"]]
+    (folder / "table.md").write_text("\n".join(text) + "\n")
+
+
+def replay(folder: Path) -> dict[str, Any]:
+    folder.mkdir(parents=True, exist_ok=True)
+    runs = []
+    for target in ("claude", "codex"):
+        for event in EVENTS:
+            for concurrency in (1, 20):
+                for profiled in (False, True):
+                    with ThreadPoolExecutor(max_workers=concurrency) as executor:
+                        futures = [
+                            executor.submit(run_one, folder, target, event, concurrency, index, profiled)
+                            for index in range(3 if concurrency == 1 else 20)
+                        ]
+                        runs.extend(future.result() for future in futures)
+    refusals = [
+        run_one(folder, target, "PreToolUse", 1, 0, True, refusal)
+        for target in ("claude", "codex")
+        for refusal in ("credential", "protected-push")
+    ]
+    report = {
+        "events": list(EVENTS),
+        "runs": runs,
+        "refusals": refusals,
+        "failures": [
+            {key: r[key] for key in ("target", "event", "exit_code", "diagnostic")} for r in runs if r["exit_code"]
+        ],
+        "source_commit": os.environ.get("GITHUB_SHA", "unknown"),
+    }
+    table(report, folder)
+    (folder / "raw.json").write_text(json.dumps(report, sort_keys=True))
+    return report
+
+
+if __name__ == "__main__":
+    probe(Path(sys.argv[1]), bool(int(sys.argv[2])))
