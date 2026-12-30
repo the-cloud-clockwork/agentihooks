@@ -134,6 +134,72 @@ def replaced(label: str, targets: dict[str, str], live: dict[str, dict[str, Any]
     )
 
 
+def pod_targets(hive: dict[str, Any], now_ms: int) -> dict[str, str]:
+    members = hive.get("members", {})
+    return {
+        f"{hive['name']}-{ordinal}": target
+        for member in registry.live_members(hive, now_ms)
+        if (ordinal := machine.pod_ordinal(member))
+        and (target := machine.terminal_target(members[member].get("terminal_target")))
+    }
+
+
+def discover(
+    live: dict[str, dict[str, Any]],
+    retired: dict[str, str],
+    saved: dict[str, SavedMachine],
+    known_hosts: Path,
+    now_ms: int,
+) -> None:
+    for hive in list(live.values()):
+        if hive["name"] in retired or hive.get("draining") == "yes":
+            continue
+        keys = {
+            " ".join(line.split()[1:3])
+            for label, entry in saved.items()
+            if live.get(label, {}).get("id") == hive["id"] and label not in retired
+            for line in entry.host_keys
+            if len(line.split()) >= 3 and not line.startswith("@")
+        }
+        if not keys:
+            continue
+        for label, target in pod_targets(hive, now_ms).items():
+            if label in retired or label in live and live[label]["id"] != hive["id"]:
+                continue
+            existing = {" ".join(line.split()[1:3]) for line in host_keys(known_hosts, target)}
+            if existing - keys:
+                continue
+            previous = saved.get(label)
+            if previous is None or previous.target != target or not previous.host_keys:
+                rebound = tuple(f"{machine.known_host(target)} {key}" for key in sorted(keys))
+                saved[label] = SavedMachine(target, rebound, None)
+            live[label] = hive
+
+
+def retire_legacy(
+    live: dict[str, dict[str, Any]],
+    targets: dict[str, str],
+    saved: dict[str, SavedMachine],
+    outages: dict[str, Outage],
+    run: Callable[..., subprocess.CompletedProcess[str]],
+    now_ms: int,
+) -> list[str]:
+    lines: list[str] = []
+    listed = machine.saved_machines(run)
+    for label in sorted(listed):
+        hive = live.get(label)
+        if hive is None or machine.pod_hive(label) == hive["name"]:
+            continue
+        pods = pod_targets(hive, now_ms)
+        if not any(targets.get(pod) == target and reachable(pod, run) for pod, target in pods.items()):
+            continue
+        machine.run_checked(run, ["herdr", "machine", "remove", listed[label]["id"]], None, machine.HERDR_TIMEOUT_S)
+        saved.pop(label, None)
+        outages.pop(label, None)
+        lines.append(f"removed herdr machine {label}: live pod terminal reachable")
+    return lines
+
+
 def restore(
     live: dict[str, dict[str, Any]],
     targets: dict[str, str],
@@ -150,7 +216,7 @@ def restore(
         endpoint = machine.endpoint(entry.target)
         if live[label].get("draining") == "yes" or endpoint in held or waiting(entry, now_ms):
             continue
-        if replaced(label, targets, live):
+        if machine.pod_hive(label) != live[label].get("name") and replaced(label, targets, live):
             continue
         held.add(endpoint)
         add = ["herdr", "machine", "add", "--label", label, "--remote-session", machine.REMOTE_SESSION, entry.target]
@@ -161,6 +227,7 @@ def restore(
             saved[label] = replace(entry, failed_at=now_ms)
             lines.append(f"could not restore herdr machine {label}: {failed}")
             continue
+        targets[label] = entry.target
         lines.append(f"restored herdr machine {label} from {entry.target}")
     return lines
 
@@ -189,7 +256,7 @@ def reconcile(
             lines.extend(machine.forget(label, known_hosts, run, False, retired[label]))
             outages.pop(label, None)
         elif entry.get("enabled") is False:
-            if label in live:
+            if label in live and reachable(label, run):
                 lines.extend(machine.switch(entry, True, run, "hive live again"))
         else:
             registered = label in hives or bool(machine.named_member(redis, label) or machine.pod_hive(label))
@@ -197,4 +264,7 @@ def reconcile(
             if why and label not in live:
                 lines.extend(machine.switch(entry, False, run, why))
                 outages.pop(label, None)
-    return [*lines, *restore(live, targets, retired, saved, known_hosts, run, now_ms)]
+    discover(live, retired, saved, known_hosts, now_ms)
+    lines.extend(restore(live, targets, retired, saved, known_hosts, run, now_ms))
+    lines.extend(retire_legacy(live, targets, saved, outages, run, now_ms))
+    return lines

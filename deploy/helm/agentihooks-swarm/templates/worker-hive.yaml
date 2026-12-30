@@ -318,6 +318,8 @@ spec:
               value: /run/hive-join/ssh/host_key
             - name: HIVE_SSH_PORT
               value: {{ $workers.ssh.port | quote }}
+            - name: HIVE_TERMINAL_TARGETS
+              value: {{ $workers.ssh.targets | default dict | toJson | quote }}
             {{- end }}
           {{- if $workers.ssh.enabled }}
           ports:

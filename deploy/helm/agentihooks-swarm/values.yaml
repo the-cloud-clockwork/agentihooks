@@ -530,6 +530,7 @@ workers:
   ssh:
     enabled: false
     port: 2222
+    targets: {}
   # Memory in MiB per agent, multiplied by maxAgents into the pod's memory request and limit.
   memoryPerAgentMi:
     request: 700
