@@ -9,7 +9,6 @@ from hooks.doctrine.schema import parse
 from scripts.doctrine.compile import compile
 from scripts.profiles import doctrine, doctrine_check
 
-FEATURE = "compiled-only-role-digests"
 DIGEST = "Keep the integration branch open while CI grades its release."
 IDENTIFIER = "CI-MANIFESTO#3"
 
@@ -36,7 +35,7 @@ def _plan(root: Path, home: Path, inline: bool = False) -> doctrine.Plan:
     return doctrine.plan(doctrine.Disclosure(start, ()), layers, home)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("compiled-only-role-digests")
 @pytest.mark.parametrize("inline", [False, True])
 def test_uncompiled_mark_keeps_index_and_record_without_a_role_digest(tmp_path: Path, inline: bool) -> None:
     root, home = tmp_path / "source", tmp_path / "home"
@@ -56,7 +55,7 @@ def test_uncompiled_mark_keeps_index_and_record_without_a_role_digest(tmp_path: 
     assert "Full branch model source." in doctrine.read(home, IDENTIFIER)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("compiled-only-role-digests")
 def test_false_mark_preserves_the_unmarked_start_byte_for_byte(tmp_path: Path) -> None:
     root, home = tmp_path / "source", tmp_path / "home"
     _source(root)
@@ -67,7 +66,7 @@ def test_false_mark_preserves_the_unmarked_start_byte_for_byte(tmp_path: Path) -
     assert before.load == after.load
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("compiled-only-role-digests")
 def test_compiled_mark_places_the_digest_at_its_original_role_level(tmp_path: Path) -> None:
     found = parse(_source(tmp_path, True), tmp_path)
     assert found.sections[IDENTIFIER].level == "role"
@@ -75,8 +74,10 @@ def test_compiled_mark_places_the_digest_at_its_original_role_level(tmp_path: Pa
     assert DIGEST in built.role
 
 
-@pytest.mark.feature(FEATURE)
-@pytest.mark.parametrize("mark", ["true", "false", 1, 0, [], {}])
+@pytest.mark.feature("compiled-only-role-digests")
+@pytest.mark.parametrize("mark", ["true", "false", 1, 0, None, [], {}])
 def test_compiled_only_rejects_nonboolean_values(tmp_path: Path, mark: object) -> None:
+    source = _source(tmp_path)
+    source["sections"][IDENTIFIER]["compiled_only"] = mark
     with pytest.raises(ValueError, match="compiled_only.*boolean"):
-        parse(_source(tmp_path, mark), tmp_path)
+        parse(source, tmp_path)
