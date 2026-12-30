@@ -2,7 +2,7 @@
   "id": "expert-workstation-lineage",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-expert-stays-on-workstation",
-  "behaviour": "Expert start and expert set accept a durable workstation mark. Every session of that lineage, including handoff successors, uses workstation placement only. A full workstation names the workstation in its wait and holds no remote worker capacity. Existing unmarked lineages retain their placement, one live session per lineage and the workstation capacity of twenty.",
+  "behaviour": "Expert start and expert set accept mutually exclusive durable workstation or named hive affinity. Every session of that lineage, including handoff successors, retains that placement. Selection and final reservation refuse another hive and a wait holds no worker capacity on another hive. Existing unmarked lineages retain ordinary placement, one live session per lineage and the operator hive cap.",
   "seam": "expert CLI, persisted lineage, expert seat placement and handoff, hub worker admission and hive worker room",
   "tests": [
     "tests/swarm/test_expert_workstation.py::test_start_keeps_the_workstation_mark_with_the_mission",
@@ -14,6 +14,14 @@
     "tests/swarm/test_expert_workstation.py::test_a_workstation_wait_leaves_remote_hub_workers_free",
     "tests/swarm/test_expert_workstation.py::test_a_new_workstation_mark_releases_an_existing_remote_hive_hold",
     "tests/swarm/test_expert_workstation.py::test_the_fresh_session_check_sees_a_lost_workstation_mark",
-    "tests/swarm/test_expert_workstation.py::test_a_workstation_filling_during_spawn_is_named_in_the_wait"
+    "tests/swarm/test_expert_workstation.py::test_a_workstation_filling_during_spawn_is_named_in_the_wait",
+    "tests/swarm/test_expert_workstation.py::test_start_keeps_the_named_hive_with_the_mission",
+    "tests/swarm/test_expert_workstation.py::test_set_replaces_named_affinity_without_starting_a_second_session",
+    "tests/swarm/test_expert_workstation.py::test_the_first_session_and_handoff_successor_keep_the_named_hive",
+    "tests/swarm/test_expert_workstation.py::test_a_named_lineage_is_counted_only_on_its_hive",
+    "tests/swarm/test_expert_workstation.py::test_a_named_wait_holds_no_other_hives_worker_room",
+    "tests/swarm/test_expert_workstation.py::test_named_affinity_controls_actual_hive_selection",
+    "tests/swarm/test_expert_workstation.py::test_named_affinity_is_rechecked_before_the_final_reservation",
+    "tests/swarm/test_expert_workstation.py::test_legacy_lineages_have_no_named_hive_affinity"
   ]
 }
