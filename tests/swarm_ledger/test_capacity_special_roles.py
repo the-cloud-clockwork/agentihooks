@@ -7,7 +7,7 @@ from tests.swarm_ledger.ledger_page import fulfill_events
 from tests.swarm_ledger.test_tabs import SWARM, browser, tab
 
 __all__ = ["browser", "tab"]
-pytestmark = [pytest.mark.browser, pytest.mark.feature("capacity-expert-slave-classes")]
+pytestmark = pytest.mark.browser
 
 
 def show(tab: Page, agents: list[dict[str, Any]]) -> None:
@@ -18,6 +18,7 @@ def show(tab: Page, agents: list[dict[str, Any]]) -> None:
     expect(tab.locator("#capacity-roles [data-role]").first).to_be_visible()
 
 
+@pytest.mark.feature("capacity-expert-slave-classes")
 def test_existing_capacity_counts_keep_profiles_and_finished_filter(tab: Page) -> None:
     show(
         tab,
@@ -48,6 +49,7 @@ def test_existing_capacity_counts_keep_profiles_and_finished_filter(tab: Page) -
     }
 
 
+@pytest.mark.feature("capacity-expert-slave-classes")
 def test_capacity_counts_experts_and_slaves_by_their_resolved_class(tab: Page) -> None:
     show(
         tab,
@@ -70,6 +72,7 @@ def test_capacity_counts_experts_and_slaves_by_their_resolved_class(tab: Page) -
         expect(row.locator(".sw-role-name")).to_have_text(role)
 
 
+@pytest.mark.feature("capacity-expert-slave-classes")
 def test_specialist_counts_show_zero_and_update_with_the_status(tab: Page) -> None:
     show(tab, [])
     for role in ("expert", "slave"):
