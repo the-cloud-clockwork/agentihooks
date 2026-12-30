@@ -17,10 +17,12 @@ import json
 import os
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from hooks import hook_manager
-from hooks.context import project_cache
+from hooks.connectors.contract import Block, Event
+from hooks.context import brain_adapter, project_cache
 from scripts.swarm import metrics_fleet
 from scripts.swarm_ledger.server_supervisor import reap, subreap
 
@@ -43,7 +45,13 @@ def kept():
     return [entry["content"] for entry in entries], metrics_fleet.feed_at_ms() > LONG_AGO * 1000
 
 
+def start(event: Event) -> list[Block]:
+    brain_adapter.inject_on_session_start(event.session, event.cwd)
+    return []
+
+
 with (
+    patch("hooks.connectors.discovery.load", return_value=SimpleNamespace(every=0, start=start)),
     patch("scripts.swarm.store.shared_client", return_value=None),
     patch("hooks.lifecycle.deps_kick.kick"),
     patch("hooks.lifecycle.guard.kick"),
@@ -84,6 +92,7 @@ def seen(home: Path) -> dict[str, list[object]]:
         "PATH": os.environ.get("PATH", os.defpath),
         "HOME": str(home),
         "AGENTIHOOKS_TARGET": "claude",
+        "AGENTIHOOKS_CONNECTORS": "feed-proof",
         "BRAIN_ENABLED": "true",
         "SEEN": str(found),
     }
