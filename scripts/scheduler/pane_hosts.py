@@ -101,9 +101,7 @@ class Hosts:
     def _remote(self, machine_id: str, command: str, incoming: str | None = None) -> str:
         entry = self.catalog[machine_id]
         argv = [
-            "python3",
-            "-m",
-            "scripts.scheduler.pane_probe",
+            "agentihooks-pane-probe",
             command,
             "--session",
             entry.get("session") or "default",
