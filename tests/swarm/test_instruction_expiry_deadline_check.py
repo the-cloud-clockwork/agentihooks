@@ -3,6 +3,7 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks import instruction_expiry_deadline
 from scripts.swarm import fresh_proof
 from scripts.tick import registry
 from scripts.tick.adapters.fakes import FakeHost
@@ -16,6 +17,7 @@ def step() -> Any:
 
 @pytest.mark.feature("instruction-expiry")
 def test_the_expiry_deadline_check_is_registered_and_passes() -> None:
+    assert fresh_proof.CHECKS["instruction-expiry-deadline"] is instruction_expiry_deadline.holds
     assert fresh_proof.CHECKS["instruction-expiry-deadline"]()
 
 
