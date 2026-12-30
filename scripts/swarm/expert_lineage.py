@@ -39,6 +39,12 @@ UNFINISHED = (
 
 
 @dataclass(frozen=True)
+class Affinity:
+    workstation: bool = False
+    hive: str = ""
+
+
+@dataclass(frozen=True)
 class Lineage:
     """One lineage: its id is its seat label, its mission is the address of the saved text."""
 
@@ -80,8 +86,7 @@ def _start(
     source: str,
     effort: str,
     starter: tuple[str, int],
-    workstation: bool,
-    hive: str = "",
+    affinity: Affinity,
 ) -> Lineage:
     """Save the mission text and open a running lineage for it; a malformed mission or another effort is refused."""
     found = expert_mission.problems(text)
@@ -101,8 +106,8 @@ def _start(
         state=RUNNING,
         started_by=by,
         started_at=at,
-        workstation=workstation,
-        hive=hive,
+        workstation=affinity.workstation,
+        hive=affinity.hive,
     )
     with store.redis.pipeline() as pipe:
         pipe.hset(store.key(slug, MISSIONS), expert_mission.digest(text), text)
@@ -112,12 +117,20 @@ def _start(
     return lineage
 
 
-def start(store: Any, slug: str, text: str, source: str, effort: str, by: str, at: int, *, hive: str = "") -> Lineage:
-    return _start(store, slug, text, source, effort, (by, at), False, hive)
+def start(store: Any, slug: str, text: str, source: str, effort: str, by: str, at: int) -> Lineage:
+    return _start(store, slug, text, source, effort, (by, at), Affinity())
 
 
 def start_workstation(store: Any, slug: str, text: str, source: str, effort: str, by: str, at: int) -> Lineage:
-    return _start(store, slug, text, source, effort, (by, at), True)
+    return _start(store, slug, text, source, effort, (by, at), Affinity(workstation=True))
+
+
+def start_hive(
+    store: Any, slug: str, text: str, source: str, effort: str, starter: tuple[str, int], hive: str
+) -> Lineage:
+    if not hive:
+        raise SwarmError("an expert lineage hive must be named")
+    return _start(store, slug, text, source, effort, starter, Affinity(hive=hive))
 
 
 def get(store: Any, slug: str, name: str) -> Lineage:

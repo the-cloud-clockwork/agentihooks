@@ -99,7 +99,7 @@ def cmd_start(store: Any, args: argparse.Namespace) -> None:
     handed = _start_handoff(store, args)
     at = now_ms()
     if hive := getattr(args, "hive", ""):
-        lineage = expert_lineage.start(store, args.slug, text, str(path), args.effort, by, at, hive=hive)
+        lineage = expert_lineage.start_hive(store, args.slug, text, str(path), args.effort, (by, at), hive)
     else:
         start = expert_lineage.start_workstation if args.workstation else expert_lineage.start
         lineage = start(store, args.slug, text, str(path), args.effort, by, at)
