@@ -5,8 +5,12 @@
   "behaviour": "Live binding verification keeps an expert whose account was unobserved while its own root or assigned hive hook beat is strictly inside the existing fallback grace. An observed different account still retires it, and an expired or absent beat keeps the existing recovery. Missing environment and absent process failures remain failures.",
   "seam": "scripts.swarm.live_binding.record, scripts.tick.steps.observe._verify",
   "tests": [
-    "tests/tick/steps/test_unseen_account_ends_no_expert.py",
-    "tests/swarm/test_live_binding.py::test_absent_live_environment_fields_are_named",
-    "tests/swarm/test_live_binding.py::test_tick_reclaims_each_mismatched_agent_on_its_task"
+    "tests/tick/steps/test_unseen_account_ends_no_expert.py::test_fresh_expert_keeps_its_execution_when_account_was_not_observed",
+    "tests/tick/steps/test_unseen_account_ends_no_expert.py::test_observed_different_account_still_retires_a_fresh_expert",
+    "tests/tick/steps/test_unseen_account_ends_no_expert.py::test_unobserved_account_uses_existing_recovery_without_a_fresh_beat",
+    "tests/tick/steps/test_unseen_account_ends_no_expert.py::test_fresh_beat_keeps_missing_environment_and_absent_process_failures",
+    "tests/tick/steps/test_unseen_account_ends_no_expert.py::test_registered_fresh_check_plays_the_verification_contract",
+    "tests/tick/steps/test_unseen_account_ends_no_expert.py::test_fresh_check_detects_ignoring_the_own_hook_beat",
+    "tests/tick/steps/test_unseen_account_ends_no_expert.py::test_fresh_check_detects_suppressing_an_observed_contradiction"
   ]
 }
