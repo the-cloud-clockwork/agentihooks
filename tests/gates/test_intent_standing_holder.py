@@ -158,6 +158,7 @@ def test_a_legacy_failure_requests_a_fresh_judgement_for_the_live_holder(rig: Si
 def test_the_current_holders_shared_refusal_survives_tied_or_skewed_clocks(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, at: int
 ) -> None:
+    assert not rig.closes()
     old = rig.state.read(TASK)
     shared = {**old, "holder": SUCCESSOR, "at": at}
     store = SimpleNamespace(

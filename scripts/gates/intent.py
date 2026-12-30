@@ -1041,17 +1041,15 @@ def plan_check(
     inputs, ruled = _fingerprint(doc, task), _ruled(task)
     kept = [row for row in traced["pieces"] if row["kept"]]
     pieces = [row["what"] for row in kept]
-    if previous and (
-        previous.get("inputs") != inputs
-        or not _same_phase(previous, task)
-        or (previous["verdict"] == FAIL and not _same_holder(previous, task.get("claimed_by", ""), task))
-    ):
+    if previous and (previous.get("inputs") != inputs or not _same_phase(previous, task)):
         previous = None
     rounds = intent_judge.carried(previous or {}, task)
     if previous and previous.get("planned") != traced["plan_hash"] and not previous.get("asked"):
         previous = None
     covered = _covered(task, previous)
     lifted = _lifts_weaken(covered, [*(area for row in kept for area in row["areas"]), *(task.get("territory") or [])])
+    if previous and previous["verdict"] == FAIL and not _same_holder(previous, task.get("claimed_by", ""), task):
+        previous = None
     if previous and _stands(previous, ruled, covered, pieces, lifted):
         return {"verdict": previous["verdict"], "reason": previous["reason"]}
     state = intent_history.prepare(plan_state(doc, task, kept, covered, lifted))
