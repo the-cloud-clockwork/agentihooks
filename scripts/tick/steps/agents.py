@@ -275,9 +275,9 @@ def _retire_ended(slug: Any, store: Any, ledger: Any, runtime: Any, rows: Any, a
     from scripts.tick.steps.common import DROP_REFUSED
 
     observed: list[AgentRecord] = store.agents_named(slug, [agent.name])
-    if not any(
+    if any(
         (a.started_at, a.execution_id, a.generation, a.task)
-        == (agent.started_at, agent.execution_id, agent.generation, agent.task)
+        != (agent.started_at, agent.execution_id, agent.generation, agent.task)
         for a in observed
     ):
         return [f"kept {agent.name}{DROP_REFUSED}"]

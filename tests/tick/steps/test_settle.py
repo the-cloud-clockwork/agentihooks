@@ -12,4 +12,4 @@ def test_settle() -> None:
 
     assert settle.needs == budgets.SPAWN_NEEDS | {"dispatch seat"}
     assert by_name["quota notice"][0] < by_name["dispatch seat"][0] < index
-    assert index == len(waves) - 1
+    assert index < by_name["forced_downscale"][0] == len(waves) - 1

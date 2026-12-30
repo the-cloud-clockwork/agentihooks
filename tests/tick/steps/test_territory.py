@@ -103,8 +103,12 @@ class _RefundStore:
 
     def __init__(self, envelope: dict[str, str] | None) -> None:
         self.envelope = envelope
+        self.redis = SimpleNamespace(hget=lambda key, name: None)
         self.asked: list[tuple[str, str]] = []
         self.refunded: list[tuple[str, str, str, int]] = []
+
+    def key(self, slug: str, *parts: str) -> str:
+        return "/".join((slug, *parts))
 
     def handoff_envelope(self, slug: str, task_id: str) -> dict[str, str] | None:
         self.asked.append((slug, task_id))
