@@ -8,8 +8,9 @@ import pytest
 from nats.js import JetStreamContext
 
 from scripts.events import nats, nats_readers
-from scripts.events.config import BusConfig
 from scripts.hub.runner import report_ready
+from tests.events.test_nats_open_swarms import started
+from tests.hive.test_nats_grant import signer as signer
 
 pytestmark = pytest.mark.unit
 
@@ -60,9 +61,9 @@ def test_reader_position_snapshot_failure_stops_every_opened_watcher(failed: int
 
 @pytest.mark.feature("handled-reader-position-audit")
 def test_live_reader_position_audit_ignores_marks_and_deletions_without_key_reads(
-    url: str, monkeypatch: pytest.MonkeyPatch
+    signer: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    with closing(nats.open_bus(BusConfig(url=url))) as bus:
+    with closing(started(signer)) as bus:
         lasting, legacy = (bus.state(bucket) for bucket in ("hub-leases", "hub-versions"))
         for store in (lasting, legacy):
             store.create("reader-position.same", b"4")
