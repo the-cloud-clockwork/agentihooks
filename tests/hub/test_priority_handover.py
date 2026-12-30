@@ -124,8 +124,8 @@ def test_a_qualified_high_class_wait_asks_a_safe_idle_holder_on_its_resource(
     rig: SimpleNamespace, resource: str
 ) -> None:
     agent = holder(rig, "lower")
-    before = rig.store.config(SLUG)
     waiting(rig, resource)
+    before = rig.store.config(SLUG)
     rig.reactor.poll()
     sent = requests(rig, agent)
     assert len(sent) == 1
