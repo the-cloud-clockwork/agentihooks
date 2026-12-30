@@ -18,6 +18,8 @@ def _asked(**rooms: int) -> list[tuple[str, int, int]]:
     """The task each asked agent gives up, with the agents and the cap of the waiting task's lane the hub logs, after
     two passes over live hives with that many places. Two engineers sit on the full hive, an urgent ci task waits."""
     from scripts.events import state
+    from scripts.events.config import BusConfig
+    from scripts.events.memory import open_bus
     from scripts.hive import both_stores, headroom, registry, scope
     from scripts.hive.orders import DONE, Ack, CommandOrder, Orders
     from scripts.hub import preemption
@@ -53,6 +55,8 @@ def _asked(**rooms: int) -> list[tuple[str, int, int]]:
 
     with (
         TemporaryDirectory() as folder,
+        contextlib.closing(open_bus(BusConfig(backend="memory"))) as events,
+        patch.object(preemption.factory, "open_bus", return_value=Mock(state=events.state)),
         patch.dict(os.environ, {"AGENTIHOOKS_HOME": folder}),
         patch.object(state, "backend", return_value="redis"),
         patch.object(both_stores, "buckets", return_value=frozenset()),

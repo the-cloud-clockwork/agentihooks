@@ -21,6 +21,8 @@ class AccountBuckets(Protocol):
 
 
 def _accounts(bucket: AccountBuckets, hives: list[str]) -> list[tuple[str, seat_priority.Wait]]:
+    if not hives:
+        return []
     keys = bucket.accounts(hives)
     state = bucket()
     return [
