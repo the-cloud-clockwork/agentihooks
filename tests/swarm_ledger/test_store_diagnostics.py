@@ -152,3 +152,106 @@ def test_authenticated_exact_get_is_the_only_route_to_the_reader(reader: Any, mo
         routes.dispatch(request, services)
     assert error.value.status == 400
     selected.assert_not_called()
+
+
+@pytest.mark.feature("service-store-diagnostics")
+@pytest.mark.parametrize(
+    ("bucket", "payload", "expected"),
+    [
+        ("execution-starts", None, None),
+        (
+            "execution-starts",
+            {
+                "id": "started:one",
+                "time": 200,
+                "author": "hive-one",
+                "data": {"name": "engineer-one", "hive": "hive-one", "generation": 2},
+            },
+            {
+                "id": "set",
+                "time": 200,
+                "author": "hive-one",
+                "data": {"name": "engineer-one", "hive": "hive-one", "generation": "set"},
+            },
+        ),
+        (
+            "hive-presence",
+            {
+                "heartbeat_ms": 200,
+                "expires_ms": 300,
+                "member": "hive-pod",
+                "machine": "worker-one",
+                "booted_s": 1,
+                "boot_id": "boot",
+            },
+            {
+                "heartbeat_ms": 200,
+                "expires_ms": "set",
+                "member": "hive-pod",
+                "machine": "set",
+                "booted_s": "set",
+                "boot_id": "set",
+            },
+        ),
+        ("hive-presence", {"heartbeat_ms": 200, "expires_ms": 300}, {"heartbeat_ms": 200, "expires_ms": "set"}),
+        (
+            "hub-outages",
+            {
+                "boots": {"hive-one": {"machine": "worker-one", "booted_s": 1}},
+                "open": {
+                    "first_boot_s": 1,
+                    "newest_boot_s": 2,
+                    "opened_ms": 2000,
+                    "machines": {"worker-one": 1},
+                    "hives": {"hive-one": 3000, "hive-two": None},
+                },
+            },
+            {
+                "boots": 1,
+                "open": {
+                    "first_boot_s": 1,
+                    "newest_boot_s": 2,
+                    "opened_ms": 2000,
+                    "machines": "set",
+                    "hives": {"hive-one": 3000, "hive-two": None},
+                },
+            },
+        ),
+        ("hub-outages", {"boots": {}, "open": None}, {"boots": 0, "open": None}),
+    ],
+)
+def test_projection_matches_real_writer_shapes(
+    reader: Any, connection: tuple[Mock, Mock], bucket: str, payload: Any, expected: Any
+) -> None:
+    _, state = connection
+    state.get_bounded.return_value = StateEntry("known", json.dumps(payload).encode(), 8)
+    result = reader.read("test-swarm", bucket, "known")["data"]
+    assert result["present"] is True
+    assert result["value"] == expected
+
+
+@pytest.mark.feature("service-store-diagnostics")
+def test_approved_fields_cannot_carry_nested_or_arbitrary_text(reader: Any, connection: tuple[Mock, Mock]) -> None:
+    _, state = connection
+    payload = {
+        "time": {"token": "opaque"},
+        "author": "line one\nline two",
+        "data": {"name": ["opaque"], "hive": "hive-one"},
+    }
+    state.get_bounded.return_value = StateEntry("known", json.dumps(payload).encode(), 8)
+    value = reader.read("test-swarm", "execution-starts", "known")["data"]["value"]
+    assert value == {"time": "set", "author": "set", "data": {"name": "set", "hive": "hive-one"}}
+
+
+@pytest.mark.feature("service-store-diagnostics")
+def test_bounded_decoder_errors_are_sanitized(reader: Any, connection: tuple[Mock, Mock]) -> None:
+    from scripts.events.bus import PayloadTooLarge
+
+    opener, state = connection
+    for failure, status in [(PayloadTooLarge("remote detail"), 413), (ValueError("remote detail"), 502)]:
+        state.get_bounded.side_effect = failure
+        with pytest.raises(APIError) as error:
+            reader.read("test-swarm", "hive-presence", "known")
+        assert error.value.status == status
+        assert "remote detail" not in str(error.value)
+    assert opener.return_value.close.call_count == 2
