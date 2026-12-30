@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from scripts.inbox import store_calls
+from scripts.inbox import record_waits, store_calls
 from scripts.inbox.records import Records
 from tests.hub.test_admission import SLUG, ask
 from tests.hub.test_admission import rig as rig
@@ -69,7 +69,8 @@ def test_slow_claim_requests_name_the_operation_and_wait_without_changing_the_an
         read_record()
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(time, "perf_counter", lambda: now[0])
+    serving, counter = get_native_id(), time.perf_counter
+    monkeypatch.setattr(time, "perf_counter", lambda: now[0] if get_native_id() == serving else counter())
     if case != "unscoped":
         monkeypatch.setattr(rig.store, "claim", claim)
 
@@ -91,7 +92,11 @@ def test_slow_claim_requests_name_the_operation_and_wait_without_changing_the_an
     assert not [warning for warning in recwarn if "was never awaited" in str(warning.message)]
     assert requests == [(1, 1)]
     assert backend_calls == ([] if case == "rejected" else ["$KV.private-bucket-name.private-record-name"])
-    lines = [record.message for record in caplog.records if record.message.startswith("claim-record-request ")]
+    lines = [
+        record.message
+        for record in caplog.records
+        if record.name == record_waits.__name__ and record.message.startswith("claim-record-request ")
+    ]
     if case in ("short", "threshold", "unscoped"):
         assert lines == []
     else:
