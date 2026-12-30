@@ -8,8 +8,7 @@ import pytest
 from scripts import mcp_daemon
 from scripts.feature_checks import mcp_missing_state
 
-FEATURE = "mcp-missing-state"
-pytestmark = [pytest.mark.feature(FEATURE), pytest.mark.wall_clock]
+pytestmark = [pytest.mark.feature("mcp-missing-state"), pytest.mark.wall_clock]
 
 
 def test_a_detached_server_keeps_a_client_then_ends_after_its_own_folder_is_removed() -> None:
