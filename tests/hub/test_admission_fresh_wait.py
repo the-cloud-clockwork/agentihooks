@@ -43,10 +43,12 @@ def test_an_unchanged_repair_or_proof_wait_still_admits_its_seat(rig: SimpleName
 
 @pytest.mark.feature("swarm-spawn-claim-before-launch")
 def test_the_registered_claim_check_rejects_an_ignored_wait_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import claim_fresh_wait
     from scripts.swarm import fresh_proof
     from scripts.swarm_ledger import ledger_tasks
 
-    check = fresh_proof.CHECKS["claim-fresh-wait"]
+    assert "claim-fresh-wait" in fresh_proof.CHECKS
+    check = claim_fresh_wait.refused
     assert check() is True
     guarded = ledger_tasks._guarded
 

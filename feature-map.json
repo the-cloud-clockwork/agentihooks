@@ -4915,8 +4915,8 @@
       "id": "swarm-spawn-claim-before-launch",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-spawn-claim-write",
-      "behaviour": "The spawn pass launches a lane agent only after the ledger server accepted its claim: claimed_by and state claimed, clearing a stale protected branch so publication and reclaim never read it; a pass running from its last good view claims and launches nothing.",
-      "seam": "scripts.tick.steps.place._prepare called with the pass ledger offline and online",
+      "behaviour": "The spawn pass launches a lane agent only after the ledger server accepted its claim: claimed_by and state claimed, clearing a stale protected branch so publication and reclaim never read it; a pass running from its last good view claims and launches nothing. The claim-fresh-wait session check verifies that a fresh wait arriving at the final claim is refused while matching repair and proof waits remain admissible.",
+      "seam": "scripts.tick.steps.place._prepare called with the pass ledger offline and online, and Admission._mark with a wait arriving at the guarded ledger write",
       "tests": [
         "tests/hub/test_admission.py::test_the_hub_admits_an_offer_by_claiming_starting_seating_and_marking_it_claimed",
         "tests/hub/test_admission.py::test_a_ledger_that_refuses_the_claim_releases_the_claim_and_the_agent",
