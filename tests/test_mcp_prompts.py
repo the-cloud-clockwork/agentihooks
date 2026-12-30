@@ -20,7 +20,7 @@ def network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(LIBRARY, "_homes", OrderedDict())
     monkeypatch.setattr(LIBRARY, "_changed", set())
     monkeypatch.setattr(LIBRARY, "_left", {})
-    for name in ("ALLOWED_TOOLS", "MCP_CATEGORIES", "AGENTIHOOKS_DOCTRINE_SAMPLER"):
+    for name in ("ALLOWED_TOOLS", "MCP_CATEGORIES", "AGENTIHOOKS_DOCTRINE_SAMPLER", "AGENTIHOOKS_CALLER_CWD"):
         monkeypatch.delenv(name, raising=False)
 
 
