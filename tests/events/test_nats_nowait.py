@@ -1,6 +1,7 @@
 import asyncio
 import json
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -17,7 +18,7 @@ from scripts.events.envelope import Envelope
 from tests.events import nats_server
 
 
-def subscription(messages: list[object]) -> SimpleNamespace:
+def subscription(messages: Sequence[object]) -> SimpleNamespace:
     return SimpleNamespace(
         pending_msgs=0,
         _sub=SimpleNamespace(next_msg=AsyncMock(side_effect=messages)),
