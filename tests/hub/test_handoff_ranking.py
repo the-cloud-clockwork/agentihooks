@@ -27,6 +27,33 @@ def ranker(rig: SimpleNamespace) -> Any:
 
 
 @pytest.mark.feature("hub-admission-swarm-max-agents")
+def test_a_ranking_decision_reuses_its_agents_and_the_next_decision_reads_again(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.store.update(SLUG, max_agents=4)
+    waiting_handoffs(rig, 1)
+    swarm_priority.publish(rig.store, SLUG, [{"task": "h000", "lane": "eng", "at": 5_000}], 7_000)
+    agents = Mock(wraps=rig.store.agents)
+    monkeypatch.setattr(rig.store, "agents", agents)
+    judge = swarm_priority.hold
+    listings: list[int] = []
+
+    def hold(*args: Any, **kwargs: Any) -> str:
+        before = agents.call_count
+        result = judge(*args, **kwargs)
+        listings.append(agents.call_count - before)
+        return result
+
+    monkeypatch.setattr(swarm_priority, "hold", hold)
+    assert rig.admitter.admit(SLUG, ask()) == {"held": "place kept for waiting handoff h000"}
+    before = agents.call_count
+    rig.store.clear_handoff(SLUG, "h000")
+    assert rig.admitter.admit(SLUG, ask())["hive"] == "hive-a"
+    assert agents.call_count > before
+    assert listings == [0, 0]
+
+
+@pytest.mark.feature("hub-admission-swarm-max-agents")
 def test_admission_with_two_thousand_tasks_and_eighteen_hundred_handoffs_reads_only_kept_ranks(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
