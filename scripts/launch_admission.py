@@ -33,6 +33,7 @@ EXPORTS = (
     account_slots.HIVE_ENV,
     account_slots.EXECUTION_ENV,
     account_slots.PREVIOUS_ENV,
+    account_slots.OWNER_ENV,
 )
 
 
@@ -193,6 +194,11 @@ def _account_identity(environ: dict[str, str], scope: Scope, live: Sequence[Sess
     environ[account_slots.PREVIOUS_ENV] = execution or (f"pid:{scope.machine}:{old.process.pid}" if old else "")
     resource = RESOURCE.get()
     environ[account_slots.EXECUTION_ENV] = resource[1].member.rsplit("/", 1)[1] if resource is not None else uuid4().hex
+    current = CURRENT.get()
+    environ[account_slots.OWNER_ENV] = (
+        current[1].identity.identity if current is not None else f"{scope.slug}/{scope.name}"
+    )
+    environ[LANE], environ[SWARM] = scope.lane, scope.slug
     environ[MARK] = "1"
     environ[MASTER] = "1" if scope.lane in ("master", "slave") else "0"
 

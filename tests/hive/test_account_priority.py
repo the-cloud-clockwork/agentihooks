@@ -10,6 +10,7 @@ from scripts import launch_admission
 from scripts import seat_priority as p
 from scripts.events.config import BusConfig
 from scripts.events.memory import open_bus
+from scripts.hive import account_priority
 from scripts.hive import account_slots as a
 from scripts.hub import slots as hub_slots
 from scripts.swarm import runtime
@@ -43,6 +44,8 @@ def test_a_higher_account_wait_keeps_the_next_opening_across_hives(
 @pytest.mark.feature("seat-priority-account-order")
 def test_account_order_uses_the_profile_and_never_the_master_ownership_flag(rig: SimpleNamespace) -> None:
     rig.first.wait("expert", "claude", "a", p.Request("expert", "review", "expert"), "session ceiling")
+    value = json.loads(rig.bus.state("account-slots").get(a.key("claude", "a")).value)
+    assert account_priority.waits(value)[0].request.profile == "expert"
 
     assert rig.second.take("worker", "claude", "a", master=True, priority=p.Request("worker", "eng")) is None
     assert rig.first.take("expert", "claude", "a", priority=p.Request("expert", "review", "expert")) == "a"

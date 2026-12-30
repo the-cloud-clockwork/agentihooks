@@ -3,13 +3,14 @@ import json
 import os
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import asdict
 from typing import Any, cast
 
-from scripts import local_secret, session_bands
+from scripts import local_secret, seat_priority, session_bands
 from scripts.events import subjects
 from scripts.events.bus import Bus, StateConflict
 from scripts.events.config import SWARMS_ENV
-from scripts.hive import pod_identity, presence
+from scripts.hive import account_priority, pod_identity, presence
 
 TTL_MS = presence.TTL_MS
 LIVE = frozenset({"working", "running", "idle", "waiting", "blocked"})
@@ -21,6 +22,7 @@ EXECUTION_ENV = "AGENTIHOOKS_SLOT_EXECUTION"
 ADMITTED_HIVE = "AGENTIHOOKS_ADMITTED_HIVE"
 ADMITTED_EXECUTION = "AGENTIHOOKS_ADMITTED_EXECUTION"
 PREVIOUS_ENV = "AGENTIHOOKS_SLOT_PREVIOUS"
+OWNER_ENV = "AGENTIHOOKS_SLOT_OWNER"
 UNTIL_ENV = "AGENTIHOOKS_LAUNCH_UNTIL"
 UNBOUND = "hive"
 REQUEST_TIMEOUT_MS = 10_000
@@ -131,6 +133,7 @@ class Slots:
             def renew(value: dict[str, Any]) -> None:
                 now = self.clock()
                 _live(value, now)
+                account_priority.ended(value, self.hive, executions, ENDED)
                 owned = {name: row for name, row in value["holders"].items() if row["hive"] == self.hive}
                 for execution, row in owned.items():
                     state = executions.get(execution, {}).get("pane", {}).get("state")
@@ -158,10 +161,18 @@ class Slots:
             _change(self.bus.state("account-slots"), key(harness, account), renew)
 
     def take(
-        self, execution: str, harness: str, preferred: str = "", *, master: bool = False, previous: str = ""
+        self,
+        execution: str,
+        harness: str,
+        preferred: str = "",
+        *,
+        master: bool = False,
+        previous: str = "",
+        priority: seat_priority.Request | None = None,
     ) -> str | None:
         report = cast(dict[str, Any], self.read())
         self.heartbeat(report, {})
+        request = priority or seat_priority.Request(execution)
         for slot in report["slots"]:
             if slot["harness"] != harness or (preferred and slot["account"] != preferred):
                 continue
@@ -171,13 +182,29 @@ class Slots:
                 _live(value, now)
                 holders = value["holders"]
                 holder = holders.get(execution)
-                cap = _cap(value, slot)
-                if holder:
-                    return holder["hive"] == self.hive and cap > 0 and (master or _used(value) <= cap)
-                old = holders.get(previous)
-                credit = _replacement(value, report, self.hive, harness, slot["account"], previous, master)
-                if not _slot_allowed(value, cap, master, previous, credit):
+                cap, used = _cap(value, slot), _used(value)
+                credit = int(bool(holder and holder["hive"] == self.hive and not holder.get("master")))
+                if not holder:
+                    credit = int(_replacement(value, report, self.hive, harness, slot["account"], previous, master))
+                limit = max(cap, used + 1) if master and cap > 0 else cap
+                result = account_priority.judge(
+                    value, self.hive, execution, request, harness, slot["account"], limit, used, credit, now
+                )
+                if not result.allowed:
                     return False
+                allowed = (
+                    holder["hive"] == self.hive and cap > 0 and (master or used <= cap)
+                    if holder
+                    else _slot_allowed(value, cap, master, previous, credit)
+                )
+                if not allowed:
+                    account_priority.remember(
+                        value, self.hive, execution, request, "account capacity or login ownership is unavailable", now
+                    )
+                    return False
+                if holder:
+                    return True
+                old = holders.get(previous)
                 row: dict[str, Any] = {**self._place(), "expires_ms": now + TTL_MS}
                 if credit:
                     row["previous"] = previous
@@ -194,10 +221,33 @@ class Slots:
 
             if _change(self.bus.state("account-slots"), key(harness, slot["account"]), reserve):
                 return slot["account"]
+        if preferred and not any(row["harness"] == harness and row["account"] == preferred for row in report["slots"]):
+            self.wait(execution, harness, preferred, request, NO_SLOT)
         return None
 
-    def release(self, execution: str, harness: str, account: str, *, previous: str = "") -> None:
+    def wait(self, execution: str, harness: str, account: str, priority: seat_priority.Request, reason: str) -> None:
+        self._accounts([{"harness": harness, "account": account}])
+
+        def remember(value: dict[str, Any]) -> None:
+            account_priority.remember(value, self.hive, execution, priority, reason, self.clock())
+
+        _change(self.bus.state("account-slots"), key(harness, account), remember)
+
+    def seated(self, execution: str, priority: seat_priority.Request | None = None) -> None:
+        request = priority or seat_priority.Request(execution)
+        for harness, account in self._accounts([]):
+
+            def forget(value: dict[str, Any]) -> None:
+                account_priority.forget(value, self.hive, execution, request)
+
+            _change(self.bus.state("account-slots"), key(harness, account), forget)
+
+    def release(
+        self, execution: str, harness: str, account: str, *, previous: str = "", keep_wait: bool = False
+    ) -> None:
         def remove(value: dict[str, Any]) -> None:
+            if not keep_wait:
+                account_priority.forget(value, self.hive, execution)
             holders = value.get("holders", {})
             holder = holders.get(execution, {})
             if holder.get("hive") == self.hive:
@@ -218,20 +268,30 @@ class Slots:
         *,
         master: bool = False,
         previous: str = "",
+        priority: seat_priority.Request | None = None,
     ) -> Any:
         try:
-            options = {"previous": previous} if previous else {}
-            account = self.take(execution, harness, preferred, master=master, **options)
+            options: dict[str, Any] = {"previous": previous} if previous else {}
+            account = self.take(
+                execution,
+                harness,
+                preferred,
+                master=master,
+                **options,
+                **({"priority": priority} if priority is not None else {}),
+            )
         except Exception as exc:
             raise Unavailable(UNANSWERED) from exc
         if account is None:
             raise Unavailable(NO_SLOT)
         try:
-            return invoke(account)
+            result = invoke(account)
         except Exception as exc:
             if getattr(exc, "status", "") != "ambiguous":
-                self.release(execution, harness, account, **options)
+                self.release(execution, harness, account, keep_wait=True, **options)
             raise
+        self.seated(execution, priority)
+        return result
 
 
 def request_subject(swarm: str, hive: str) -> str:
@@ -282,7 +342,14 @@ class Remote(Slots):
         return self.ask({**request, **pod_identity.own()})
 
     def take(
-        self, execution: str, harness: str, preferred: str = "", *, master: bool = False, previous: str = ""
+        self,
+        execution: str,
+        harness: str,
+        preferred: str = "",
+        *,
+        master: bool = False,
+        previous: str = "",
+        priority: seat_priority.Request | None = None,
     ) -> str | None:
         request: dict[str, Any] = {
             "execution": execution,
@@ -294,12 +361,55 @@ class Remote(Slots):
             request["master"] = True
         if previous:
             request["previous"] = previous
+        if priority is not None:
+            request["priority"] = asdict(priority)
         return self._answered({"op": "take", "hive": self.hive, **request, **pod_identity.own()})
 
-    def release(self, execution: str, harness: str, account: str, *, previous: str = "") -> None:
-        request = {"op": "release", "hive": self.hive, "execution": execution, "harness": harness, "account": account}
+    def wait(self, execution: str, harness: str, account: str, priority: seat_priority.Request, reason: str) -> None:
+        self._answered(
+            {
+                "op": "wait",
+                "hive": self.hive,
+                "execution": execution,
+                "harness": harness,
+                "account": account,
+                "priority": asdict(priority),
+                "reason": reason,
+                **pod_identity.own(),
+            }
+        )
+
+    def seated(self, execution: str, priority: seat_priority.Request | None = None) -> None:
+        self._answered(
+            {
+                "op": "seated",
+                "hive": self.hive,
+                "execution": execution,
+                "priority": asdict(priority or seat_priority.Request(execution)),
+                **pod_identity.own(),
+            }
+        )
+
+    def release(
+        self,
+        execution: str,
+        harness: str,
+        account: str,
+        *,
+        previous: str = "",
+        keep_wait: bool = False,
+    ) -> None:
+        request: dict[str, Any] = {
+            "op": "release",
+            "hive": self.hive,
+            "execution": execution,
+            "harness": harness,
+            "account": account,
+        }
         if previous:
             request["previous"] = previous
+        if keep_wait:
+            request["keep_wait"] = True
         self.ask(request)
 
 
@@ -345,14 +455,14 @@ def execute(
 
     if held := local_secret.refusal():
         raise Unavailable(held)
-    try:
-        check_account(harness, account, environ)
-    except RuntimeError as exc:
-        raise Unavailable(str(exc)) from exc
-    consumed = (UNTIL_ENV, *(EXPORTS if environ.get(MARK) else (HIVE_ENV, EXECUTION_ENV, PREVIOUS_ENV)))
+    consumed = (UNTIL_ENV, OWNER_ENV, *(EXPORTS if environ.get(MARK) else (HIVE_ENV, EXECUTION_ENV, PREVIOUS_ENV)))
     child = {name: value for name, value in environ.items() if name not in consumed}
     hive = environ.get(HIVE_ENV)
     if not hive:
+        try:
+            check_account(harness, account, environ)
+        except RuntimeError as exc:
+            raise Unavailable(str(exc)) from exc
         return invoke(child)
     config = BusConfig.from_environ()
     bus = open_bus(config)
@@ -361,6 +471,12 @@ def execute(
         slots = _slots(
             bus, config.backend, hive, lambda: _reading(hive, previous) if previous else _reading(hive), environ
         )
+        priority = account_priority.identity(environ)
+        try:
+            check_account(harness, account, environ)
+        except RuntimeError as exc:
+            slots.wait(environ[EXECUTION_ENV], harness, account, priority, str(exc))
+            raise Unavailable(str(exc)) from exc
         if environ.get(MARK):
             child.update({ADMITTED_HIVE: hive, ADMITTED_EXECUTION: environ[EXECUTION_ENV]})
         return slots.launch(
@@ -369,15 +485,21 @@ def execute(
             account,
             lambda selected: invoke(child),
             master=master or environ.get("AGENTIHOOKS_SUCCESSOR_MASTER") == "1",
-            **({"previous": environ[PREVIOUS_ENV]} if environ.get(PREVIOUS_ENV) else {}),
+            **({"priority": priority} if priority.lane or priority.profile else {}),
+            **({"previous": previous} if previous else {}),
         )
     finally:
         bus.close()
 
 
-def room(hive: str, execution: str, harness: str, account: str) -> bool:
-    """Whether the hub holds or takes a worker slot on ``account`` for ``execution`` on ``hive``, reserving it so the
-    launcher's own take for the same execution finds the holder."""
+def room(
+    hive: str,
+    execution: str,
+    harness: str,
+    account: str,
+    *,
+    priority: seat_priority.Request | None = None,
+) -> bool:
     from scripts.events.config import BusConfig
     from scripts.events.factory import open_bus
 
@@ -385,7 +507,10 @@ def room(hive: str, execution: str, harness: str, account: str) -> bool:
     bus = open_bus(config)
     try:
         slots = _slots(bus, config.backend, hive, lambda: _reading(hive), os.environ)
-        return slots.take(execution, harness, account) == account
+        return (
+            slots.take(execution, harness, account, **({"priority": priority} if priority is not None else {}))
+            == account
+        )
     except Exception as exc:
         raise Unavailable(UNANSWERED) from exc
     finally:
