@@ -18,21 +18,25 @@ REFUSED = "downscale requires the operator, a master or the front door's slave"
 
 
 def command(store: RedisStore, args: argparse.Namespace) -> None:
+    from scripts.hub.admission import SwarmTurn
     from scripts.swarm import cli
 
     caller = getattr(cli, "_master_or_operator")(store, args, REFUSED, frozenset({MASTER, SLAVE}))
     slave_seats.check_lane_setter(store, caller)
     if args.number < 0:
         raise SwarmError("downscale takes a nonnegative whole number; zero means unlimited")
-    store.update(args.slug, max_agents=args.number)
-    at = int(time.time() * 1000)
-    if args.force and args.number:
-        if state(store, args.slug).get("target") != args.number:
+    doc = cast(Any, LedgerClient()).state(args.slug) if args.force and args.number else {}
+    with SwarmTurn(store, args.slug) as turn:
+        if busy := turn.busy():
+            raise SwarmError(busy)
+        store.update(args.slug, max_agents=args.number)
+        at = int(time.time() * 1000)
+        if args.force and args.number:
+            if state(store, args.slug).get("target") != args.number:
+                start(store, args.slug, args.number, at)
+            _reconcile(store, args.slug, doc, at)
+        else:
             cancel(store, args.slug)
-            start(store, args.slug, args.number, at)
-        reconcile(store, args.slug, cast(Any, LedgerClient()).state(args.slug), at)
-    else:
-        cancel(store, args.slug)
     print(json.dumps({"swarm": args.slug, "max_agents": args.number, **report(store, args.slug)}))
 
 
@@ -125,6 +129,26 @@ def current(store: RedisStore, slug: str, agent: AgentRecord, request: dict[str,
     )
 
 
+def refund_due(store: RedisStore, slug: str, agent: AgentRecord) -> bool:
+    request = master_retire.request(store, slug, agent)
+    if request.get("reason") == REASON and request.get("task") == agent.task:
+        return (request.get("started_at"), request.get("execution_id"), request.get("generation")) == (
+            agent.started_at,
+            agent.execution_id,
+            agent.generation,
+        )
+    recovery = (cast(Any, store).handoff_envelope(slug, agent.task) or {}).get("recovery", {})
+    return recovery.get("kind") == REASON and all(
+        recovery.get(key) == value
+        for key, value in {
+            "started_at": agent.started_at,
+            "execution_id": agent.execution_id,
+            "generation": agent.generation,
+            "claim_generation": store.claim_generation(slug, agent.task),
+        }.items()
+    )
+
+
 def _reconcile(store: RedisStore, slug: str, doc: dict[str, Any], now_ms: int) -> list[str]:
     force = state(store, slug)
     if not force:
@@ -152,9 +176,11 @@ def _reconcile(store: RedisStore, slug: str, doc: dict[str, Any], now_ms: int) -
     needed = live - cap - len(keep)
     text = f"The swarm is forcing its total down to {cap} agents. " + preempt.HANDOFF.format(slug=slug)
     asked: list[str] = []
-    for agent in (a for a in agents if a.name not in pending):
-        if len(asked) >= needed or store.config(slug).max_agents != cap:
+    for agent in agents:
+        if store.config(slug).max_agents != cap or state(store, slug) != force:
             break
+        if agent.name not in keep and (agent.name in pending or needed <= 0):
+            continue
         metadata = {
             "force_at": force["at"],
             "generation": agent.generation,
@@ -163,6 +189,8 @@ def _reconcile(store: RedisStore, slug: str, doc: dict[str, Any], now_ms: int) -
         }
         if master_retire.ask(store, slug, agent, REASON, text, now_ms, metadata):
             asked.append(agent.name)
+            if agent.name not in keep:
+                needed -= 1
     return [f"asked {name} to hand off for forced downscale" for name in asked]
 
 
@@ -196,7 +224,11 @@ def retire(
         return retire_ended(slug, store, ledger, runtime, rows, agent, now_ms)
     finally:
         current = store.agents_named(slug, [agent.name])
-        if any((a.started_at, a.execution_id) == (agent.started_at, agent.execution_id) for a in current):
+        if request and any(
+            (a.started_at, a.execution_id, a.generation, a.task)
+            == (agent.started_at, agent.execution_id, agent.generation, agent.task)
+            for a in current
+        ):
             store.redis.hsetnx(store.key(slug, "master-retire-requests"), agent.name, json.dumps(request))
 
 
