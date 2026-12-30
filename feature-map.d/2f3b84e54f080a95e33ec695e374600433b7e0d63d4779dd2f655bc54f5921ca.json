@@ -19,6 +19,14 @@
     "tests/hive/test_slot_priority.py::test_a_native_master_and_remote_launch_share_the_last_physical_place",
     "tests/hive/test_slot_priority.py::test_native_critical_lanes_keep_worker_and_global_exemptions_when_the_hive_has_room",
     "tests/hive/test_slot_priority.py::test_a_native_master_replaces_its_own_live_place_at_the_cap",
-    "tests/hive/test_slot_priority.py::test_a_reported_native_execution_is_not_counted_again_as_a_pending_place"
+    "tests/hive/test_slot_priority.py::test_a_reported_native_execution_is_not_counted_again_as_a_pending_place",
+    "tests/hub/test_native_priority_wait.py::test_native_preflight_remembers_a_hub_qualified_expert_before_host_refusals",
+    "tests/hub/test_native_priority_wait.py::test_an_account_ineligible_native_expert_never_remembers_a_physical_wait",
+    "tests/hub/test_native_priority_wait.py::test_a_native_retry_rechecks_account_eligibility_before_retaining_its_wait",
+    "tests/hub/test_native_priority_wait.py::test_a_qualified_native_intent_stays_until_its_launch_is_seated",
+    "tests/hub/test_native_priority_wait.py::test_an_unavailable_native_qualification_keeps_no_old_hive_wait_or_extra_place",
+    "tests/hub/test_native_priority_wait.py::test_native_qualification_dry_run_never_remembers_or_reserves_a_place",
+    "tests/hub/test_native_priority_wait.py::test_a_native_reservation_race_never_replaces_the_account_qualified_actor_wait",
+    "tests/hub/test_native_priority_wait.py::test_a_late_native_qualification_answer_cannot_create_a_server_side_wait"
   ]
 }
