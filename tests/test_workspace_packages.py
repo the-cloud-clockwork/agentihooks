@@ -28,8 +28,9 @@ def _entries(python: str) -> str:
         [
             python,
             "-c",
-            "from importlib.metadata import entry_points; "
-            "print(','.join(sorted(e.name for e in entry_points(group='agentihooks.connectors'))))",
+            "from importlib.metadata import distribution; "
+            "print(','.join(sorted(e.name for name in ('fleet-fixture', 'unrelated-sentinel') "
+            "for e in distribution(name).entry_points if e.group == 'agentihooks.connectors')))",
         ]
     )
 
@@ -43,7 +44,13 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, Pat
     python = str(environment / "bin/python")
     fleet = _project(tmp_path / "fleet", "fleet-fixture")
     other = _project(tmp_path / "other", "unrelated-sentinel")
-    for folder in (fleet, other):
+    ambient = _project(tmp_path / "ambient", "ambient-connector")
+    project = ambient / "pyproject.toml"
+    project.write_text(
+        project.read_text()
+        + '\n[project.entry-points."agentihooks.connectors"]\nproject-rules = "backend:build_editable"\n'
+    )
+    for folder in (fleet, other, ambient):
         _run(["uv", "pip", "install", "--python", python, "--no-deps", "--editable", str(folder)])
     monkeypatch.setattr(config, "AGENTIHOOKS_HOME", tmp_path / "state")
     monkeypatch.setattr(reinstall, "decide", lambda repo: reinstall.Decision.UP_TO_DATE)
