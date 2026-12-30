@@ -27,7 +27,7 @@ CITED = re.compile(
     r"(?:\s*(?:,|and|or|to)\s*§\s*\d+(?:\.\d+)*)*"
 )
 CITED_NUMBER = re.compile(r"§\s*(\d+(?:\.\d+)*)")
-DEFAULT = "Development Manifesto"
+DEVELOPMENT_MANIFESTO = "Development Manifesto"
 
 
 @dataclass(frozen=True)
@@ -274,12 +274,13 @@ def _templates(doctrine: Doctrine) -> Iterator[Finding]:
 
 
 def _ambiguity(title: str, number: str, held: Catalogue) -> str:
-    """Why a citation names no single document, or nothing; one with no document is read as the default's."""
+    """Why a citation names no single document, or nothing."""
     from scripts.profiles import doctrine as profiles
 
     if title.startswith("`"):
         return ""
-    named = title or DEFAULT
+    bare = not profiles.citation_alias(title)
+    named = DEVELOPMENT_MANIFESTO if bare else title
     words = named.split()
     phrases = [" ".join(words[start:]) for start in range(len(words))]
     cited = next((phrase for phrase in phrases if profiles.citation_alias(phrase) in held.aliases), named)
@@ -288,7 +289,7 @@ def _ambiguity(title: str, number: str, held: Catalogue) -> str:
     except profiles.AmbiguousCitation as exc:
         return f"has an {exc}"
     except DoctrineError:
-        return "" if title else f"cites §{number}, which the {DEFAULT} does not hold"
+        return f"cites §{number}, which the {DEVELOPMENT_MANIFESTO} does not hold" if bare else ""
     return ""
 
 

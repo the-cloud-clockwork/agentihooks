@@ -266,7 +266,8 @@ over its budget is printed as a note and leaves the exit code alone:
   repeat its section;
 - a front door skill or template that no layer ships;
 - a citation in a profile's `CLAUDE.md` that two documents answer. One with no document, such as `§4.4`, is read as that
-  paragraph of the Development Manifesto and is a fault only where that manifesto has no heading of the number.
+  paragraph of the Development Manifesto and is a fault where no Development Manifesto of the layers has a heading of
+  the number.
 
 A section on demand over 8,000 characters and a skill that repeats 240 characters of the persona are printed as a
 `NOTE` and do not fail the check.
