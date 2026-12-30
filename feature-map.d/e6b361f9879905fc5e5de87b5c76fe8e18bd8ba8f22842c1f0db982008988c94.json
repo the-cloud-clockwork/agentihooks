@@ -1,0 +1,11 @@
+{
+  "id": "connector-documentation",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t6-3",
+  "behaviour": "The package FastMCP connector section resolves independently, has a nonempty body and cites the implemented connector protocol in hooks.connectors.contract. The connector reference documents lifecycle, host isolation, discovery, settings ownership and caller-filtered mounting; the context pillar describes brain delivery and the outstanding adapter retirement.",
+  "seam": "Package doctrine fastmcp.13 through hooks.doctrine.slicer.slice and the connector contract citation",
+  "tests": [
+    "tests/test_package_doctrine.py::TestPackageContent::test_connectors_section_cites_the_runtime_contract",
+    "tests/test_package_doctrine.py::TestPackageContent::test_each_number_has_an_independent_slice"
+  ]
+}
