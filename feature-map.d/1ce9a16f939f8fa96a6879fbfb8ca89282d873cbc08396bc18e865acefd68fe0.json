@@ -1,0 +1,13 @@
+{
+  "id": "capacity-expert-slave-classes",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-panel-counts-experts-slaves",
+  "behaviour": "The capacity panel preserves its existing role counts and finished filter, and shows expert and slave live counts from authoritative agent classes, including zero and status updates, without inferring identity from agent names or worn profiles. Swarm status exposes the existing class resolver result and preserves slave seat identity.",
+  "seam": "status_report agent projection and the capacity panel rendered page rows",
+  "tests": [
+    "tests/swarm_ledger/test_capacity_special_roles.py::test_existing_capacity_counts_keep_profiles_and_finished_filter",
+    "tests/swarm_ledger/test_capacity_special_roles.py::test_capacity_counts_experts_and_slaves_by_their_resolved_class",
+    "tests/swarm_ledger/test_capacity_special_roles.py::test_specialist_counts_show_zero_and_update_with_the_status",
+    "tests/swarm/test_status_agent_classes.py::test_status_exposes_declared_classes_and_keeps_slave_seat_identity"
+  ]
+}
