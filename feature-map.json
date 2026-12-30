@@ -2842,7 +2842,7 @@
       "id": "hub-admission-expert-room-reserve",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-expert-room-reserve",
-      "behaviour": "While an account-eligible expert lineage waits for a place, hub admission keeps room on one compatible hive until its expert is seated or the lineage ends. Accountless experts keep no room and the other hives keep taking worker offers. Rising measured room, missing headroom readings and elapsed hold periods do not release an eligible hold. Existing quota rules, caps, root reservations and expert seat launch ordering stay unchanged.",
+      "behaviour": "Each account-eligible waiting expert keeps one place on a compatible hive, including the last measured place below its count cap. Workers may use extra room. Accountless experts keep no room and unrelated hives remain free. A waiting lineage stays eligible across old hold periods, and seating or stopping it releases its place. Quota rules, operator caps and root reservations remain enforced.",
       "seam": "expert_lineage.waiting through Admission.admit, Admission._full and the existing expert seat pass",
       "tests": [
         "tests/hub/test_expert_priority.py::test_workers_leave_rising_room_for_the_expert_until_the_expert_seat_pass",

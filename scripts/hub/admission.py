@@ -440,7 +440,10 @@ class Admission:
         from scripts.hive import registry
 
         waiting = self._expert_waiting()
-        return {hive["id"]: bool(waiting.get(hive["id"])) for hive in registry.hives(self.store.redis)}
+        return {
+            hive["id"]: bool(waiting.get(hive["id"]) and self._full(hive["id"], 0, dry_run=True))
+            for hive in registry.hives(self.store.redis)
+        }
 
     def _record_expert_room(self, read: Callable[[], dict[str, bool]]) -> None:
         """Records on each hive read names whether its last measured room is kept for a waiting expert, so its spokes
@@ -859,7 +862,9 @@ class Admission:
         holder: object = self.store.redis.get(turn_key(hive))  # pyright: ignore[reportUnknownMemberType]
         return str(holder).startswith(f"{offer} ")
 
-    def _full(self, hive: str, reserved: int, request: seat_priority.Request | None = None) -> str:
+    def _full(
+        self, hive: str, reserved: int, request: seat_priority.Request | None = None, *, dry_run: bool = False
+    ) -> str:
         from scripts.hive import headroom, registry, reports
         from scripts.swarm import lease as swarm_lease
 
@@ -880,10 +885,16 @@ class Admission:
             reading = headroom.read(self.store.redis, hive, swarm_lease.now_ms(self.store))
             live = max(live, reports.sessions_on(self.store, hive, reading))
         waits = self._priority_waits(hive, listed)
+        limit = cap if cap is not None else 2**63 - 1
+        if waits and request.rank > 1:
+            measured = self._expert_room(hive)
+            if measured is not None:
+                limit = min(limit, live + reserved + max(0, measured))
         result = seat_priority.check(
             self.store.redis,
             request,
-            seat_priority.Room(f"hive:{hive}", cap if cap is not None else 2**63 - 1, live + reserved, waits=waits),
+            seat_priority.Room(f"hive:{hive}", limit, live + reserved, waits=waits),
+            dry_run=dry_run,
         )
         if result.allowed:
             return ""

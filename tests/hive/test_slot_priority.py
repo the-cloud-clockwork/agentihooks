@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts import launch_admission, seat_priority
-from scripts.hive import admission
+from scripts.hive import admission, registry
 from scripts.swarm import local_slots
 from scripts.swarm.store import AgentRecord
 from tests.hive.test_controller_launch import setup as setup
@@ -174,6 +174,7 @@ def test_a_native_master_counts_every_class_once_under_the_physical_hive_cap(nat
 def test_a_native_slave_cannot_pass_a_waiting_higher_class(
     native_root: SimpleNamespace, resource: str, higher: str
 ) -> None:
+    registry.update(native_root.store.redis, "root", ["max-agents=1"])
     seat_priority.remember(native_root.store.redis, resource, seat_priority.Request("first", higher), "no place")
     before = native_root.store.redis.hgetall(seat_priority.key(resource))
     native_root.environ.update({launch_admission.LANE: "slave", "AGENTIHOOKS_PROFILE": "slave"})

@@ -83,6 +83,11 @@ def _store(
         hexists=lambda key, field: False,
         exists=lambda key: False,
         hget=lambda key, field: None,
+        hgetall=lambda key: {},
+        lrange=lambda key, start, end: [],
+        run_step=lambda body, keys: body(
+            SimpleNamespace(hgetall=lambda key: {}, hdel=lambda *args: 0, delete=lambda *args: 0)
+        ),
         get=get or (lambda key: None),
         pexpire=calls.fn("pexpire"),
     )

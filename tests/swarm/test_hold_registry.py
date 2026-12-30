@@ -386,7 +386,7 @@ def test_every_registered_hold_asks_whether_it_was_retired_before_it_holds() -> 
 @pytest.mark.feature("seat-priority-standing-order")
 def test_direct_class_order_survives_generic_hold_retirement(rig: SimpleNamespace) -> None:
     store = rig.store
-    store.redis.hset(store.key(SLUG, "config"), "max_agents", "2")
+    store.redis.hset(store.key(SLUG, "config"), "max_agents", "1")
     seat_priority.remember(
         store.redis, f"swarm:{SLUG}", seat_priority.Request("expert", "expert"), "expert awaiting a place"
     )
@@ -401,6 +401,8 @@ def test_direct_class_order_survives_generic_hold_retirement(rig: SimpleNamespac
     held = rig.admitter._swarm_priority(SLUG, seat_priority.Request("worker", "eng"), ready, "t1")
 
     assert "waiting expert" in held
+    store.redis.hset(store.key(SLUG, "config"), "max_agents", "2")
+    assert rig.admitter._swarm_priority(SLUG, seat_priority.Request("worker", "eng"), ready, "t1") == ""
 
 
 @pytest.mark.feature("swarm-hold-registered-or-shrinking")
