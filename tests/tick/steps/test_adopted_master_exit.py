@@ -29,7 +29,7 @@ def store() -> RedisStore:
 
 def _runtime(live: bool = True) -> Any:
     return SimpleNamespace(
-        live_names=lambda: {NAME} if live else set(), recover=lambda name: Placed(pane_id="%1", harness="codex")
+        live_names=lambda: {NAME} if live else set(), recover=lambda name: Placed(pane_id="%1", harness="codex", model="gpt-6", effort="high")
     )
 
 

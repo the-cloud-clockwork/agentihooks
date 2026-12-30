@@ -481,7 +481,7 @@ def _recover_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: An
     for agent in agents:
         if agent.name not in live and agent.state != "finished":
             store.drop_agent(slug, agent.name)
-    if occupant != name:
+    if occupant != name or store.seats.left(name, seat):
         store.seats.occupy(seat, name, now_ms)
     swarm_priority.master_settled(store, slug, adopted, seated=True)
     return [f"adopted live master {name}"]
