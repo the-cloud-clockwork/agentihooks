@@ -256,8 +256,8 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Focus and operator priority
 
-- `scripts/swarm`: `focus_budget`, `focus_push`, `focused_urgent`, `freeze`, `orders`, `preempt`, `priority_sweep`, `swarm_lanes`
-- `scripts/tick/steps`: `focus_push`, `freeze_expiry`, `orders`
+- `scripts/swarm`: `downscale`, `focus_budget`, `focus_push`, `focused_urgent`, `freeze`, `orders`, `preempt`, `priority_sweep`, `swarm_lanes`
+- `scripts/tick/steps`: `downscale`, `focus_push`, `freeze_expiry`, `orders`
 
 ### Operator limits, grace and mail
 
