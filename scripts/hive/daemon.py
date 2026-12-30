@@ -996,7 +996,7 @@ def _reported(
     from dataclasses import asdict
 
     from scripts.hive import pod_owner
-    from scripts.swarm import live_binding
+    from scripts.swarm import downscale_work, live_binding
     from scripts.swarm_v2.runtime.process import local_namespace, started_ms
 
     report = {"names": sorted(herdr.live_names(others=False)), "panes": {}, "executions": {}}
@@ -1008,16 +1008,19 @@ def _reported(
 
     placed = [(slug, agent) for slug, agent in records if agent.runtime_target.get("host_id") == local_id]
     hosted = [(slug, agent) for slug, agent in placed if runs(agent)]
-    admitted = [agent for _, agent in records if not agent.runtime_target and agent.hive == local_id and runs(agent)]
+    admitted = [
+        (slug, agent) for slug, agent in records if not agent.runtime_target and agent.hive == local_id and runs(agent)
+    ]
     if admitted:
-        bound = live_binding.observed(herdr.bindings(admitted))
+        bound = live_binding.observed(herdr.bindings([agent for _, agent in admitted]))
         report["admitted"] = {
             agent.execution_id: {
                 "generation": agent.generation,
                 "pane": asdict(herdr.observe(agent)),
                 "binding": bound.get(agent.name),
+                **downscale_work.reported(redis, slug, agent),
             }
-            for agent in admitted
+            for slug, agent in admitted
         }
     if not hosted:
         return report
@@ -1033,6 +1036,7 @@ def _reported(
             "reported": herdr.reported(agent),
             "binding": facts.get(agent.name),
             "pane": asdict(herdr.observe(agent)),
+            **downscale_work.reported(redis, slug, agent),
         }
     return report
 
