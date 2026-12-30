@@ -223,3 +223,28 @@ def test_a_dispatcher_cannot_take_the_place_of_waiting_higher_priority_work(stor
             lambda _: {"id": "dispatcher"},
         )
     assert f"waiting {waiting}" in str(refused.value.error)
+
+
+@pytest.mark.feature("downscale-cap-counts-everyone")
+def test_native_admission_keys_are_granted_and_the_ready_index_is_read_only() -> None:
+    from scripts.events import record_names
+    from scripts.events.memory import subject_matches
+    from scripts.hive import nats_grant
+    from scripts.swarm.keyspace import ROOT
+
+    allowed = nats_grant.member_claims("member", ("cycle",), member="m1")["pub"]["allow"]
+    keys = [
+        "swarm:cycle:admitting",
+        "swarm:cycle:successor-admission:total",
+        "swarm:local-slots:root",
+        "swarm:seat-priority:waiting:swarm:cycle",
+        "swarm:seat-priority:waiting:hive:root",
+        "swarm:seat-priority:waiting:slots:root",
+        "swarm:seat-priority:owner:cycle/future",
+    ]
+    for key in keys:
+        encoded = ".".join(record_names.token(piece) for piece in f"{ROOT}:{key}".split(":"))
+        subject = f"$KV.{record_names.BUCKET}.k.{encoded}"
+        assert any(subject_matches(pattern, subject) for pattern in allowed), key
+    encoded = ".".join(record_names.token(piece) for piece in f"{ROOT}:swarm:cycle:ready-handoffs".split(":"))
+    assert not any(subject_matches(pattern, f"$KV.{record_names.BUCKET}.k.{encoded}") for pattern in allowed)
