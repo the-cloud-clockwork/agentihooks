@@ -289,6 +289,38 @@ def _probe(job: str, path: str, home: str) -> None:
     print(json.dumps({"output": output, "peak": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024}))
 
 
+def test_probe_peak_excludes_parent_memory(tmp_path: Path, request: pytest.FixtureRequest) -> None:
+    path = tmp_path / "conversation.jsonl"
+    _append(path, _entry("user", "Task"), _entry("assistant", MARKER))
+    expected = _run_job("brain_writer", path, tmp_path / "expected")
+    process = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import os, sys\n"
+            "pressure = bytearray(300 * 1024 * 1024)\n"
+            "for offset in range(0, len(pressure), 4096):\n"
+            "    pressure[offset] = 1\n"
+            "pid = os.fork()\n"
+            "if pid == 0:\n"
+            "    os.execv(sys.executable, [sys.executable, '-c', sys.argv[1], *sys.argv[2:]])\n"
+            "_, status = os.waitpid(pid, 0)\n"
+            "sys.exit(os.waitstatus_to_exitcode(status))\n",
+            "import sys; from tests.memory.test_turn_end_incremental import _probe; _probe(*sys.argv[1:])",
+            "brain_writer",
+            str(path),
+            str(tmp_path / "child"),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    observed = json.loads(process.stdout.splitlines()[-1])
+    assert observed["output"] == expected
+    request.node.user_properties.append(("peak_bytes", observed["peak"]))
+    assert 0 < observed["peak"] < 150_000_000, observed
+
+
 @pytest.mark.parametrize("job", JOBS)
 @pytest.mark.parametrize("unclosed", [False, True])
 @pytest.mark.feature("turn-end-incremental-transcripts")
