@@ -5,6 +5,7 @@ document."""
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
+from datetime import datetime
 from itertools import batched
 from typing import Any
 
@@ -165,6 +166,38 @@ class Narrow:
         found = self._ledger.focus_verdicts(slug, target)
         startable = [task_id for task_id in waiting if not verdict(found, task_id) and checks(rows[task_id])]
         return sum(not snapshot.claimed(task_id) for task_id in startable)
+
+    def handoffs(self, slug: str) -> list[str]:
+        from scripts.swarm import offer_quota
+
+        store = self._store()
+        opened: list[dict[str, Any]] = self._ledger.tasks_where(
+            slug, states=("open",), fields=(*WAITING_FIELDS, "requires_harness", "profile")
+        )
+        envelopes = store.handoff_envelopes(slug, [row["id"] for row in opened])
+        candidates = [row for row in opened if envelopes.get(row["id"])]
+        if not candidates:
+            return []
+        rows = self._related(slug, candidates) | {row["id"]: row for row in candidates}
+        view = self._snapshot(slug, rows)
+        candidates = [
+            row
+            for row in candidates
+            if readiness.offerable(row, view) and offer_quota.permitted(store.config(slug), row["lane"], row)
+        ]
+        if not candidates:
+            return []
+        judged = self._ledger.focus_verdicts(slug, f"{focus_check.IDS}:{','.join(row['id'] for row in candidates)}")
+        ready = [row["id"] for row in candidates if not verdict(judged, row["id"])]
+        return sorted(
+            ready,
+            key=lambda task: (
+                datetime.fromisoformat(
+                    str((envelopes[task] or {}).get("time", "1970-01-01T00:00:00+00:00"))
+                ).timestamp(),
+                task,
+            ),
+        )
 
     def branched(self, slug: str, names: Iterable[str]) -> dict[str, dict[str, Any]]:
         """The tasks on any of the branches a continuation may take, cut to the fields its forbidden set reads."""
