@@ -6,6 +6,7 @@
   "seam": "Generated hive unit kill policy and real child and helper lifetimes during its modeled service stop",
   "tests": [
     "tests/integration/test_login_renewal_stop.py::test_hive_unit_stop_keeps_agent_server_and_ends_daemon_helpers",
-    "tests/hive/test_daemon.py::test_service_contract"
+    "tests/hive/test_daemon.py::test_service_contract",
+    "tests/hive/test_login_renewal_unit.py::test_renewal_check_requires_the_agent_preserving_unit_policy"
   ]
 }
