@@ -4,8 +4,35 @@ from typing import Any, cast
 from unittest.mock import patch
 
 
+class Ledger:
+    def __init__(self, rows: dict[str, Any]) -> None:
+        self.rows = rows
+
+    def update_task(self, _slug: str, task: str, fields: dict[str, Any], **guard: Any) -> dict[str, Any]:
+        current = self.rows[task]
+        if current["state"] not in guard["if_state"]:
+            return current
+        if any(current.get(key) != value for key, value in guard.get("if_match", {}).items()):
+            return current
+        current.update(fields)
+        return dict(current)
+
+
+class Runtime:
+    def __init__(self, store: Any, slug: str, retired: list[str]) -> None:
+        self.store, self.slug, self.retired = store, slug, retired
+
+    def retire(self, agent: Any, **_kwargs: Any) -> bool:
+        from scripts.handoff import transfers
+
+        transfer = transfers.latest_for_seat(self.store, self.slug, agent.task, agent.seat)
+        if not self.store.handoff(self.slug, agent.task) or not transfer:
+            return False
+        self.retired.append(agent.name)
+        return True
+
+
 def holds() -> bool:
-    from scripts.handoff import transfers
     from scripts.inbox.store import InboxStore
     from scripts.swarm import downscale, fresh_proof, master_retire, naming
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -40,33 +67,11 @@ def holds() -> bool:
         doc = {"tasks": list(rows.values())}
         retired: list[str] = []
 
-        class Ledger:
-            def __init__(self) -> None:
-                self.rows = rows
-
-            def update_task(self, _slug: str, task: str, fields: dict[str, Any], **guard: Any) -> dict[str, Any]:
-                current = self.rows[task]
-                if current["state"] not in guard["if_state"]:
-                    return current
-                if any(current.get(key) != value for key, value in guard.get("if_match", {}).items()):
-                    return current
-                current.update(fields)
-                return dict(current)
-
-        class Runtime:
-            def __init__(self) -> None:
-                self.retired = retired
-
-            def retire(self, agent: Any, **_kwargs: Any) -> bool:
-                transfer = transfers.latest_for_seat(store, slug, agent.task, agent.seat)
-                if not store.handoff(slug, agent.task) or not transfer:
-                    return False
-                self.retired.append(agent.name)
-                return True
+        ledger, runtime = Ledger(rows), Runtime(store, slug, retired)
 
         def run(at: int) -> None:
             with patch("scripts.inbox.record_bell.publish", return_value=None):
-                downscale.run(store, slug, doc, at, Ledger(), Runtime())
+                downscale.run(store, slug, doc, at, ledger, runtime)
 
         now = 1_800_000_000_000
         downscale.start(store, slug, 1, now)
