@@ -59,8 +59,9 @@ def test_a_clean_home_passes_and_reports_every_budget(
 
 @pytest.mark.feature("profile-doctrine-check")
 def test_a_home_over_its_budgets_is_reported_and_fails(
-    doctrine_world: dict[str, Path], capsys: pytest.CaptureFixture[str]
+    doctrine_world: dict[str, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", True)
     long = SIDECAR.replace("Fix in a worktree, never on the target.", "d" * 401)
     long = long.replace("Read a doctrine section before the first change it covers.", "i" * 2001)
     claude = doctrine_world["profiles"] / "engineer" / "CLAUDE.md"
@@ -72,6 +73,22 @@ def test_a_home_over_its_budgets_is_reported_and_fails(
     over = [line.split()[0] for line in out.splitlines() if line.endswith("over budget")]
     assert over == ["role", "digest", "instructions", "opening"]
     assert out.splitlines()[-1] == "4 faults"
+
+
+@pytest.mark.feature("profile-doctrine-check")
+def test_a_home_that_is_not_compiled_gets_a_note_for_a_role_over_its_budget(
+    doctrine_world: dict[str, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    claude = doctrine_world["profiles"] / "engineer" / "CLAUDE.md"
+    claude.write_text("r" * 4001)
+
+    code, out = _check(_render(doctrine_world, SIDECAR), capsys)
+
+    assert code == 0
+    assert [line.split()[0] for line in out.splitlines() if line.endswith("over budget")] == ["role"]
+    told = [line for line in out.splitlines() if line.startswith(("FAULT", "NOTE"))]
+    assert len(told) == 1 and told[0].startswith("NOTE: the role output holds ") and told[0].endswith(", over 4000")
+    assert out.splitlines()[-1] == "0 faults"
 
 
 @pytest.mark.feature("profile-doctrine-check")
@@ -254,7 +271,7 @@ def test_an_inline_home_is_checked_too(doctrine_world: dict[str, Path], capsys: 
 
 @pytest.mark.feature("profile-doctrine-check")
 @pytest.mark.parametrize("role", manifestos.roles())
-def test_every_packaged_role_has_no_fault_but_its_size_with_no_bundle(
+def test_every_packaged_role_has_no_fault_and_a_note_on_its_size_with_no_bundle(
     world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], role: str
 ) -> None:
     from scripts.profiles import render
@@ -267,9 +284,10 @@ def test_every_packaged_role_has_no_fault_but_its_size_with_no_bundle(
     code, out = _check(home, capsys)
 
     size = len((home / "CLAUDE.md").read_text())
-    named = [line for line in out.splitlines() if line.startswith("FAULT")]
-    over = [f"FAULT: the kernel output holds {size} characters, over 12000"] if size > 12_000 else []
-    assert (code, named) == (len(over), over)
+    faults = [line for line in out.splitlines() if line.startswith("FAULT")]
+    notes = [line for line in out.splitlines() if line.startswith("NOTE: the kernel output")]
+    over = [f"NOTE: the kernel output holds {size} characters, over 12000"] if size > 12_000 else []
+    assert (code, faults, notes) == (0, [], over)
 
 
 @pytest.mark.feature("profile-doctrine-check")

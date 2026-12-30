@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from hooks import config
 from scripts import cli_delegates
 from scripts.doctrine import cli
 from tests.profiles.doctrine_world import disclose
@@ -102,8 +103,9 @@ def test_check_exits_1_on_a_planted_violation(
 
 @pytest.mark.feature("doctrine-command")
 def test_check_exits_1_on_a_size_over_budget(
-    doctrine_world: dict[str, Path], capsys: pytest.CaptureFixture[str]
+    doctrine_world: dict[str, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", True)
     _write(doctrine_world["profiles"] / "engineer" / "CLAUDE.md", "r" * 4001)
 
     assert cli.main(["check", "--home", str(_render(doctrine_world, SIDECAR))]) == 1
