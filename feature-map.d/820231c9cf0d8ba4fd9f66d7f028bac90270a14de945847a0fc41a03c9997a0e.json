@@ -1,0 +1,12 @@
+{
+  "id": "drill-snapshot-indexed-claims",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-drill-compare-fits-memory",
+  "behaviour": "A drill snapshot joins execution registry rows to the first claim for the same task and owner with linear claim key visits, preserving every record and generation. Backup capture prints and flushes its selected set name and completion before indexing and closes clients after success or failure.",
+  "seam": "scripts.drills.work_ledger.snapshot and capture_backup",
+  "tests": [
+    "tests/drills/test_work_snapshot_claim_index.py::test_claim_index_preserves_the_first_matching_task_and_owner_and_every_record",
+    "tests/drills/test_work_snapshot_claim_index.py::test_snapshot_matches_claims_with_linear_key_visits",
+    "tests/drills/test_work_snapshot_claim_index.py::test_backup_names_its_set_and_completion_before_indexing_and_closes_clients"
+  ]
+}
