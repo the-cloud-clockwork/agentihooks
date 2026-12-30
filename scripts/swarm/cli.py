@@ -1676,6 +1676,10 @@ def cmd_status(store: Any, args: Any) -> None:
     quota = quota_view.lines(decision, now_ms(), quota_view.live(agents), config.scaling)
     held = hive_names.worded_lines(spawn_holds(store, args.slug), named) + failed_panes.status_lines(store, args.slug)
     held += incidents.status_lines(store, args.slug) + stand_in.status_lines(store, args.slug)
+    from scripts.swarm import downscale
+
+    if (forced := downscale.report(store, args.slug))["target"] is not None:
+        held.append(f"forced downscale  {forced['remaining']} still to leave  target {forced['target']}")
     from scripts.hive import admission, join_report, placement_waits
     from scripts.hub import exit_holds
 
