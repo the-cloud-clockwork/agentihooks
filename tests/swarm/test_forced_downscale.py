@@ -227,6 +227,7 @@ def test_replacement_during_preservation_is_not_retired(monkeypatch: pytest.Monk
     old = store.agents_named(SLUG, ["engineer-4"])[0]
 
     def preserve(*args: Any) -> dict[str, Any]:
+        store.drop_agent(SLUG, old.name)
         store.put_agent(SLUG, replace(old, started_at=NOW + 1, generation=2, execution_id="replacement"))
         return {"worktree": "/kept", "pushed": False}
 
