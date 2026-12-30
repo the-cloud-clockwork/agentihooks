@@ -4,13 +4,12 @@ import pytest
 
 from scripts.swarm import fresh_proof
 
-pytestmark = pytest.mark.feature("global-disclosure-install")
-
-
+@pytest.mark.feature("global-disclosure-install")
 def test_global_disclosure_install_check_is_registered_and_passes() -> None:
     assert fresh_proof.CHECKS["global-disclosure-install"]() is True
 
 
+@pytest.mark.feature("global-disclosure-install")
 @pytest.mark.parametrize(
     "fault",
     [
