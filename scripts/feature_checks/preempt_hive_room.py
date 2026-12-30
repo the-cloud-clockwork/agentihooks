@@ -19,6 +19,7 @@ def _asked(**rooms: int) -> list[tuple[str, int, int]]:
     two passes over live hives with that many places. Two engineers sit on the full hive, an urgent ci task waits."""
     from scripts.events import state
     from scripts.hive import both_stores, headroom, registry, scope
+    from scripts.hive.orders import DONE, Ack, Orders
     from scripts.hub import preemption
     from scripts.inbox import bus, record_bell
     from scripts.swarm import engine_migration, fresh_proof
@@ -43,6 +44,22 @@ def _asked(**rooms: int) -> list[tuple[str, int, int]]:
         patch.object(scope, "member", return_value=""),
         patch.object(bus, "publish"),
         patch.object(record_bell, "publish"),
+        patch.object(
+            Orders,
+            "command",
+            lambda orders, hive, order: Ack(
+                DONE,
+                {},
+                work_state={
+                    "execution_id": order.execution_id,
+                    "generation": order.generation,
+                    "observed_at": now,
+                    "known": True,
+                    "dirty": False,
+                    "unpushed": False,
+                },
+            ),
+        ),
         patch.object(engine_migration, "repo_origin", return_value=""),
         contextlib.redirect_stderr(shown),
     ):

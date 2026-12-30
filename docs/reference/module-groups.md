@@ -408,7 +408,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hive launches and execution events
 
-- `scripts/hive`: `account_priority`, `account_slots`, `admission`, `drain_repeat`, `execution_events`, `execution_stop`, `handoff_order`, `lane_places`, `lanes`, `launch`, `launch_logs`, `launch_steps`, `native_priority_wait`, `orders`, `placement`, `placement_waits`, `pod_owner`, `pod_room`, `resume_order`, `spoke`, `starts`, `stop_names`
+- `scripts/hive`: `account_priority`, `account_slots`, `admission`, `drain_repeat`, `execution_events`, `execution_stop`, `handoff_order`, `lane_places`, `lanes`, `launch`, `launch_logs`, `launch_steps`, `native_priority_wait`, `orders`, `placement`, `placement_waits`, `pod_owner`, `pod_room`, `resume_order`, `spoke`, `starts`, `stop_names`, `work_state`
 - `scripts/hub`: `starts`
 
 ### Hive join checks
