@@ -380,6 +380,7 @@ def _isolate_real_user_paths(
     for _inherited in [name for name in os.environ if name.startswith("AGENTIHOOKS_")]:
         monkeypatch.delenv(_inherited)
     monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "none")
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", "false")
     # Mutation stats collection runs this suite with its cache set; nested gate runs must not share it.
     monkeypatch.delenv("MUTATION_STATS_CACHE", raising=False)
     monkeypatch.delenv("MUTATION_STATS_ROOT", raising=False)
