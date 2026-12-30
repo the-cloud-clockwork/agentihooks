@@ -234,7 +234,7 @@ def _findings_pass(cli: Any, get: Get) -> Any:
 def _metrics(cli: Any, get: Get) -> list[str]:
     box, view = get("box"), get("view")
     findings = box.get("found")
-    unavailable = []
+    unavailable: list[str] = []
     if findings is None:
         unavailable.append("metrics health findings unavailable: health findings step stored no result")
     if view is None:
