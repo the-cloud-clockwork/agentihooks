@@ -12,6 +12,8 @@
     "tests/hub/test_priority_handover.py::test_unknown_work_protects_the_holder_until_its_own_hive_replies",
     "tests/hub/test_priority_handover.py::test_one_wait_episode_asks_one_holder_once_across_refreshes_and_resources",
     "tests/hub/test_priority_handover.py::test_hive_affinity_and_unrelated_accounts_never_take_a_holders_place",
-    "tests/hub/test_priority_handover.py::test_lower_class_and_finished_waiters_do_not_displace_a_worker"
+    "tests/hub/test_priority_handover.py::test_lower_class_and_finished_waiters_do_not_displace_a_worker",
+    "tests/hub/test_priority_handover.py::test_a_capacity_wait_keeps_its_numeric_limit_for_recovery",
+    "tests/hub/test_priority_handover.py::test_a_refreshed_hive_cap_with_free_room_never_requests_a_handover"
   ]
 }
