@@ -153,6 +153,29 @@ def test_herdr_has_one_small_account_free_pod_and_a_stable_ssh_identity() -> Non
     assert service["spec"]["ports"] == [{"name": "ssh", "port": 2222, "targetPort": "ssh", "protocol": "TCP"}]
 
 
+@pytest.mark.feature("hive-herdr-pod")
+def test_herdr_configures_the_records_connector_without_saved_hive_settings() -> None:
+    from scripts.events.config import store_config
+
+    config = values()
+    config["workers"]["herdr"]["store"]["credentialsKey"] = "credentials"
+    helper = resource(documents(config), "Deployment", "-hive-herdr")
+    env = helper["spec"]["template"]["spec"]["containers"][0]["env"]
+    resolved = {item["name"]: item["value"] for item in env if "value" in item}
+    resolved.update({"AGENTIHOOKS_HOME": "/proof/no-saved-settings"})
+    for item in env:
+        if "valueFrom" in item:
+            ref = item["valueFrom"]["secretKeyRef"]
+            assert ref["name"] == "records-client"
+            resolved[item["name"]] = (
+                "proof-service-credential" if ref["key"] == "credentials" else "nats://records:4222"
+            )
+    bus = store_config(resolved)
+    assert bus.backend == "nats"
+    assert bus.url == "nats://records:4222"
+    assert bus.credentials == "proof-service-credential"
+
+
 @pytest.mark.parametrize("members", [1, 2])
 @pytest.mark.feature("hive-herdr-pod")
 def test_workers_keep_their_readiness_rollout_and_reservations_without_waiting_for_herdr(members: int) -> None:
