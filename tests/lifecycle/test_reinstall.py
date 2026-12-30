@@ -510,7 +510,7 @@ def test_run_init_starts_with_the_five_session_override_variables_unset(
         assert not any(env.get(name) for name in FIVE)
         assert env["AGENTIHOOKS_KEPT_PROBE"] == "kept"
         assert call.kwargs["cwd"] == tmp_path
-    assert init_call.args[0] == ["/venv/bin/python", "-m", "scripts.install", "init"]
+    assert init_call.args[0] == ["/venv/bin/python", "-m", "scripts.install", "init", "--defer-profile-render"]
     assert schedule_call.args[0] == [
         "/venv/bin/python",
         "-m",

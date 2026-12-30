@@ -380,15 +380,16 @@ def refresh_rule_files(rules_dir: Path, *, path_only: bool = False) -> None:
 def refresh_every_home(caller: str) -> None:
     from hooks.context.rules_refresh import kept_indexes
     from scripts import mcp_daemon
-    from scripts.profiles import render
+    from scripts.profiles import brain_server, render
     from scripts.targets import SUPPORTED_TARGETS
 
     root = render.rendered_root()
     known = {key: kept_indexes(_newest(root, key)) for key in render.rendered_profiles("claude") if key != caller}
-    for target in SUPPORTED_TARGETS:
-        keys = render.rerender(target, skip=[caller] if target == "claude" else [])
-        if target == "claude":
-            _mark_homes(root, keys, known)
+    with brain_server.install_answers():
+        for target in SUPPORTED_TARGETS:
+            keys = render.rerender(target, skip=[caller] if target == "claude" else [])
+            if target == "claude":
+                _mark_homes(root, keys, known)
     if mcp_daemon.reload():
         _install_module()._cprint("  [OK] The MCP server read the changed profile homes again")
 

@@ -33,6 +33,7 @@ STRIPPED_ENV = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME")
 ERROR_LIMIT = 300
 NOTIFY_ENV = "AGENTIHOOKS_REINSTALL_NOTIFY"
 TARGET_BRANCH = "dev"
+NON_RUNTIME = ("tests/", "docs/", "feature-map.d/", "changelog.d/", ".github/")
 SWEEP_IDENTITY = "agentihooks-reinstall"
 STUCK_AFTER = 3
 INIT_KEY = "agentihooks init"
@@ -146,7 +147,9 @@ def fast_forward(cwd: Path) -> bool:
 
 def run_init(python: str, cwd: Path) -> bool:
     """`agentihooks init`, with none of the five session-override variables set in its own environment."""
-    return _install(python, cwd, "init") and _install(python, cwd, "swarm-terminal", "install", "--if-configured")
+    return _install(python, cwd, "init", "--defer-profile-render") and _install(
+        python, cwd, "swarm-terminal", "install", "--if-configured"
+    )
 
 
 def _install(python: str, cwd: Path, command: str, *args: str) -> bool:
@@ -259,6 +262,7 @@ def run_sweep(python: str, root: Path, repos: list[Path], notify: str) -> list[O
     _errors.clear()
     tell = partial(_tell, notify, root)
     notified = load_notified()
+    before = _commits(repos)
     outcomes: list[Outcome] = []
     for repo in repos:
         decision = decide(repo)
@@ -269,14 +273,16 @@ def run_sweep(python: str, root: Path, repos: list[Path], notify: str) -> list[O
         outcome = Outcome(repo, decision, decision is Decision.REINSTALL and fast_forward(repo))
         _count_failures(notified, tell, outcome)
         outcomes.append(outcome)
-    moved = any(outcome.forwarded for outcome in outcomes) or moved_since_last_sweep(repos)
+    heads = _commits(repos)
+    moved = runtime_moved(repos, before, heads)
     refreshed = refresh_packages(python, repos)
     init = False if refreshed is False else reinstall_once(python, root, bool(refreshed) or moved)
     if init is False:
         _notify_once(notified, tell, INIT_KEY, "failed", INIT_FAILED)
-    elif init:
-        notified.pop(INIT_KEY, None)
-    save_seen(_commits(repos))
+    else:
+        if init:
+            notified.pop(INIT_KEY, None)
+        save_seen(heads)
     save_notified(notified)
     log_run(outcomes, init)
     return outcomes
@@ -338,12 +344,26 @@ def save_seen(commits: dict[str, str]) -> None:
     path.write_text(json.dumps(commits, indent=2))
 
 
-def moved_since_last_sweep(repos: list[Path]) -> bool:
-    """Whether a repo's HEAD differs from the one the sweep before this one last saw, so a checkout something other
-    than this sweep's own fast-forward moved between two sweeps still gets installed; the first sweep ever has no
-    prior snapshot to compare and reports no move."""
+def non_runtime(path: str) -> bool:
+    """A path no install acts on and no profile home is built from."""
+    return path.startswith(NON_RUNTIME) or ("/" not in path and path.endswith(".md") and path != "CLAUDE.md")
+
+
+def _acts_on(repo: Path, old: str, new: str) -> bool:
+    if old == new:
+        return False
+    listed = _git(repo, "diff", "--name-only", old, new)
+    return listed.returncode != 0 or not all(map(non_runtime, listed.stdout.splitlines()))
+
+
+def runtime_moved(repos: list[Path], before: dict[str, str], heads: dict[str, str]) -> bool:
+    """Whether a clone holds a change an install acts on since the heads the last finished install saw, moved by
+    this sweep's fast-forward or by anyone else; the first sweep ever compares with the heads it started from, and a
+    change git cannot list counts as one."""
     seen = load_seen()
-    return bool(seen) and _commits(repos) != seen
+    if seen and seen.keys() != heads.keys():
+        return True
+    return any(_acts_on(repo, seen.get(str(repo)) or before[str(repo)], heads[str(repo)]) for repo in repos)
 
 
 def _pending_path() -> Path:
@@ -353,16 +373,15 @@ def _pending_path() -> Path:
 
 
 def reinstall_once(python: str, root: Path, forwarded: bool) -> bool | None:
-    """One init and one rules refresh after any fast-forward; a failed init stays pending for the next sweep."""
+    """One init and one rules refresh, which builds the profile homes; a failed one stays pending for the next sweep."""
     pending = _pending_path()
     if not forwarded and not pending.exists():
         return None
     pending.parent.mkdir(parents=True, exist_ok=True)
     pending.touch()
-    if not run_init(python, root):
+    if not (run_init(python, root) and refresh_rules(python, root)):
         return False
     pending.unlink()
-    refresh_rules(python, root)
     return True
 
 

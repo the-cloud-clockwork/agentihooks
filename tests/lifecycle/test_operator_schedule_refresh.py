@@ -21,7 +21,7 @@ def test_successful_reinstall_reconciles_existing_operator_jobs(
     monkeypatch.setattr(reinstall.subprocess, "run", ran)
     assert reinstall.reinstall_once("/venv/bin/python", tmp_path, True) is True
     assert [call.args[0][3:] for call in ran.call_args_list] == [
-        ["init"],
+        ["init", "--defer-profile-render"],
         ["swarm-terminal", "install", "--if-configured"],
         ["refresh-rules"],
     ]
