@@ -58,7 +58,7 @@ def verify(root: Path) -> bool:
         for job in jobs.get("jobs", []):
             if job.get("name") != "hive-profiles" or job.get("conclusion") != "success":
                 continue
-            logs = command(root, "gh", "api", f"repos/{REPO}/actions/jobs/{job['id']}/logs")
+            logs = command(root, "gh", "api", f"repos/{REPO}/actions/jobs/{job['id']}/logs", "--allow-escape-sequences")
             for line in logs.splitlines():
                 if MARKER not in line:
                     continue
