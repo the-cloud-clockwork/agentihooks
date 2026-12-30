@@ -11,7 +11,7 @@ from scripts.swarm_v2 import slave_seats
 from scripts.tick.steps import masters
 from tests.store_double import StoreDouble
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("adopted-master-clears-exit")]
+pytestmark = pytest.mark.unit
 
 SLUG = "sw"
 SEAT = "master@sw"
@@ -28,10 +28,13 @@ def store() -> RedisStore:
 
 
 def _runtime(live: bool = True) -> Any:
-    return SimpleNamespace(live_names=lambda: {NAME} if live else set(), recover=lambda name: Placed(pane_id="%1", harness="codex"))
+    return SimpleNamespace(
+        live_names=lambda: {NAME} if live else set(), recover=lambda name: Placed(pane_id="%1", harness="codex")
+    )
 
 
 @pytest.mark.parametrize("exit_kind", ["current", "stale", "none"])
+@pytest.mark.feature("adopted-master-clears-exit")
 def test_a_live_adopted_master_holds_its_seat_and_gets_a_slave_once(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch, exit_kind: str
 ) -> None:
@@ -71,6 +74,7 @@ def test_a_live_adopted_master_holds_its_seat_and_gets_a_slave_once(
 
 
 @pytest.mark.parametrize(("recorded", "live"), [(False, False), (True, False), (True, True)])
+@pytest.mark.feature("adopted-master-clears-exit")
 def test_an_ended_master_is_not_reseated(store: RedisStore, recorded: bool, live: bool) -> None:
     store.seats.record_exit(NAME, SEAT, "ended")
     if recorded:
@@ -81,6 +85,7 @@ def test_an_ended_master_is_not_reseated(store: RedisStore, recorded: bool, live
     assert store.seats.occupant(SEAT).generation == generation
 
 
+@pytest.mark.feature("adopted-master-clears-exit")
 def test_the_registered_check_detects_a_missing_reseat(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks import adopted_master_exit
     from scripts.feature_checks.registered.adopted_master_clears_exit import check

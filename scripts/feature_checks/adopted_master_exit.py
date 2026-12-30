@@ -35,7 +35,9 @@ def _adopt(exited: bool, live: bool = True, finished: bool = False) -> tuple[boo
     store.seats = seats
     store.agents.return_value = [AgentRecord(name, MASTER, MASTER, seat=seat, state="finished")] if finished else []
     store.execution_occupants.return_value = {}
-    runtime = SimpleNamespace(live_names=lambda: {name} if live else set(), recover=lambda name: Placed(pane_id="%1", harness="codex"))
+    runtime = SimpleNamespace(
+        live_names=lambda: {name} if live else set(), recover=lambda name: Placed(pane_id="%1", harness="codex")
+    )
     config = SimpleNamespace(code=code)
     with (
         patch.object(master_move, "superseded", return_value=False),
