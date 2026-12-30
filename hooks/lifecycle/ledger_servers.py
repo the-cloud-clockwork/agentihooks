@@ -134,7 +134,7 @@ def retire_hosted(
 
     project = stack_project(stack)
     services = {"swarm", "api", "front", "swarm-tailnet"}
-    removed = []
+    removed: list[str] = []
     try:
         result = run(
             [
@@ -172,7 +172,7 @@ def retire_hosted(
     return removed
 
 
-def _reconcile_install(settings: Mapping[str, Any]) -> None:
-    environ = {**settings.get("_agentihooks", {}).get("env", {}), **settings.get("env", {}), **os.environ}
+def reconcile_install(rendered: Mapping[str, Any]) -> None:
+    environ = {**rendered.get("_agentihooks", {}).get("env", {}), **rendered.get("env", {}), **os.environ}
     for message in retire_hosted(Path.home(), environ):
         print(message)
