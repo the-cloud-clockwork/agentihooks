@@ -13,6 +13,7 @@ from tests.performance.hook_cost_probe import ROOT, FunctionCosts
 
 def measure(session: str, source: Path, first: bool, profiled: bool) -> dict[str, Any]:
     costs = FunctionCosts()
+    entry_cpu = time.process_time()
     before = 0.0 if first else time.process_time()
     started = time.perf_counter()
     if profiled:
@@ -35,6 +36,8 @@ def measure(session: str, source: Path, first: bool, profiled: bool) -> dict[str
     return {
         "exit_code": code,
         "cpu_seconds": cpu,
+        "export_path_cpu": usage.ru_utime + usage.ru_stime - entry_cpu,
+        "harness_bootstrap_cpu": entry_cpu if first else 0.0,
         "wall_seconds": elapsed,
         "accepted_bytes": state.get("source", {}).get("accepted_bytes", 0),
         "deferred": bool(state.get("deferred_source") or state.get("overflow") or state.get("pending")),
@@ -100,6 +103,7 @@ def uploads(folder: Path, endpoint: str) -> list[dict[str, Any]]:
                             source_bytes=source.stat().st_size,
                         )
                     rows.extend(measured)
+                    (folder / "uploader.json").write_text(json.dumps(rows, sort_keys=True))
     return rows
 
 

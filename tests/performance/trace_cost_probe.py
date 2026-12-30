@@ -309,6 +309,8 @@ def replay(folder: Path) -> dict[str, Any]:
     thread.start()
     endpoint = f"http://127.0.0.1:{server.server_port}"
     try:
+        uploader = uploads(folder, endpoint)
+        (folder / "uploader.json").write_text(json.dumps(uploader, sort_keys=True))
         sessions = [
             session_case(folder, target, endpoint, enabled)
             for target in ("claude", "codex")
@@ -322,7 +324,7 @@ def replay(folder: Path) -> dict[str, Any]:
         report = {
             "sessions": sessions,
             "event_traces": event_traces,
-            "uploader": uploads(folder, endpoint),
+            "uploader": uploader,
             "source_commit": os.environ.get("GITHUB_SHA", "unknown"),
             "request_events": REQUEST_EVENTS,
         }
