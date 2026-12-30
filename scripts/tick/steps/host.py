@@ -307,7 +307,7 @@ STEPS = (
     CallStep("launch slots", "wrapper probes", held(_launch_slots)),
     CallStep("outage probes", "wrapper probes", held(_outage_probes)),
     CallStep("hive ledger", "wrapper probes", held(_hive_ledger), lane=SLOW),
-    CallStep("ledger health", BEFORE, held(_ledger_health), lane=Lane("tick")),
+    CallStep("ledger health", BEFORE, held(_ledger_health), writes=frozenset(), lane=Lane("tick")),
     CallStep(
         "ledger stop",
         BEFORE,
@@ -315,6 +315,7 @@ STEPS = (
         needs=frozenset({"ledger health"}),
         reads=pass_domains("ledger", "slug"),
         writes=pass_domains("stop"),
+        effects=frozenset(),
         lane=Lane("tick"),
         feature="swarm-tick-step-isolation",
         kept=True,
