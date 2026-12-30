@@ -68,12 +68,12 @@ def _machines(redis: "StoreClient", labels: dict[str, str], dry_run: bool) -> li
 
 
 def _herdr(labels: dict[str, str], own: set[str], held: set[str] | None, run: Run, dry_run: bool) -> list[str]:
-    """Renames each saved herdr entry of a hive in place, the terminal of a pod with its number kept; a counted entry
-    no hive owns gets a code of its own, unless this host cannot read which names are held."""
     lines: list[str] = []
     codes = dict(labels)
     for label, saved in sorted(machine.saved_machines(run).items()):
         hive = machine.terminal_hive(label, own)
+        if hive != label:
+            continue
         if hive not in codes and held is not None and names.COUNTED.fullmatch(hive):
             codes[hive] = names.fresh(held)
             held.add(codes[hive])
@@ -82,7 +82,7 @@ def _herdr(labels: dict[str, str], own: set[str], held: set[str] | None, run: Ru
         if dry_run:
             lines.append(f"would rename herdr machine {label} in place")
             continue
-        code = codes[hive] + label.removeprefix(hive)
+        code = codes[hive]
         machine.relabel(saved, code, run)
         lines.append(f"renamed herdr machine {label} to {code}")
     return lines
