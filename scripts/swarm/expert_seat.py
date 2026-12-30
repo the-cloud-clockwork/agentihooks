@@ -229,7 +229,7 @@ def _hold(slug: str, config: Any, store: Any, runtime: Any, lineage: expert_line
     refused = expert_launch.waits(expert_lineage.launch_failures(store, slug).get(lineage.id, {}), now_ms)
     held: str = (
         (refused and WAITS.format(lineage=lineage.id, error=refused))
-        or SEAT.seat_spawn.swarm_hold(slug, store, what)
+        or SEAT.seat_spawn.swarm_hold(slug, store, what, LANE, lineage.id)
         or SEAT.seat_spawn.placed_elsewhere(runtime, LANE, expert_lineage.placement_task(lineage))
         or SEAT.seat_spawn.no_slot(config, runtime, what)
         or ("" if on_hives else SEAT.seat_spawn.host_hold(slug, store, now_ms, what))

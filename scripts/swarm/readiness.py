@@ -140,7 +140,7 @@ class Source:
         agents = self._store.agents(slug)
         owned = {agent.task for agent in agents if agent.state != "finished"}
         fix = freeze.fix_phase(config)
-        return Snapshot(
+        view = Snapshot(
             slug,
             rows,
             doc,
@@ -151,6 +151,10 @@ class Source:
             config.lane_weights,
             swarm_lanes.held_tasks(agents),
         )
+        from scripts.swarm import lease, swarm_priority
+
+        swarm_priority.refresh(self._store, view, lease.now_ms(self._store))
+        return view
 
 
 def ready(
