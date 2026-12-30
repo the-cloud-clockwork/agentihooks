@@ -93,6 +93,13 @@ class ScopedStateStore:
         value = self._root._loop.run(nats_payload.decode(self._read_chunk, message.data or b""))
         return StateEntry(key=key, value=value, revision=self._revision(message))
 
+    def get_bounded(self, key: str, max_bytes: int) -> StateEntry | None:
+        message = self._root._loop.run(self._last(key))
+        if message is None:
+            return None
+        value = self._root._loop.run(nats_payload.decode_bounded(self._read_chunk, message.data or b"", max_bytes))
+        return StateEntry(key=key, value=value, revision=self._revision(message))
+
     def get_many(self, keys: list[str]) -> list[StateEntry | None]:
         root = self._root
         read = nats_batch.read_entries(root._js, self._stream, keys, self._subject, self._read_chunk, self._revision)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType, reportPrivateUsage]
