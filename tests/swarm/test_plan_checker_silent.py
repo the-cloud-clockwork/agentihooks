@@ -3,17 +3,18 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import fresh_proof, plan_checker_silent, prompt, trace_plan
+from scripts.feature_checks import plan_checker_silent
+from scripts.swarm import fresh_proof, prompt, trace_plan
 
-pytestmark = pytest.mark.feature("plan-checker-silent")
 
-
+@pytest.mark.feature("plan-checker-silent")
 def test_the_registered_check_retries_unchecked_plans_and_preserves_a_refusal() -> None:
     check = fresh_proof.CHECKS["plan-checker-silent"]
     assert check is plan_checker_silent.holds
     assert check()
 
 
+@pytest.mark.feature("plan-checker-silent")
 def test_the_check_fails_when_an_unchanged_unchecked_plan_stays_cached(monkeypatch: pytest.MonkeyPatch) -> None:
     real = trace_plan.run
 
@@ -25,6 +26,7 @@ def test_the_check_fails_when_an_unchanged_unchecked_plan_stays_cached(monkeypat
     assert not plan_checker_silent.holds()
 
 
+@pytest.mark.feature("plan-checker-silent")
 def test_the_check_fails_when_a_refusing_verdict_is_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
     real = plan_checker_silent.build.plan_areas
 
@@ -36,6 +38,7 @@ def test_the_check_fails_when_a_refusing_verdict_is_allowed(monkeypatch: pytest.
     assert not plan_checker_silent.holds()
 
 
+@pytest.mark.feature("plan-checker-silent")
 def test_the_check_fails_when_launch_requires_a_passing_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(prompt, "RECON_FIRST", ("before a passing verdict",))
     assert not plan_checker_silent.holds()
