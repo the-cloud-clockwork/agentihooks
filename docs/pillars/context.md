@@ -101,6 +101,36 @@ What covers live re-emphasis now, at a fraction of the token cost:
   into that checkout, reaches every profile with no operator `init`; see
   [`agentihooks doctrine reload`](../reference/cli-commands.md#agentihooks-doctrine-reload).
 
+## Brain context through connectors
+
+The brain supplies project memory, lessons, decisions and alerts through a context connector in its own package.
+AgentiHooks hosts the `hooks.connectors.contract.Connector` protocol: it selects connectors for the caller's home,
+delivers lifecycle events, saves per-session JSON state and bounds each answer. The brain owns its source access,
+private settings and decisions about which context is new. See the [connector reference](../reference/connectors.md)
+for discovery, profile activation, settings ownership and writing another project's connector.
+
+At a session or helper start, resume or return from compaction, `start` supplies context. `prompt` can check for
+alerts; `refresh` runs at the configured cadence or on an explicit request. `compact` lets the connector discard
+delivery state before the conversation is shortened. The connector's cadence and profile settings decide whether
+the next tool call forces a refresh. `every: 0` disables counted and forced post-compaction refreshes; a start and
+an explicit refresh remain separate events. This does not restore periodic rule-file reinjection.
+
+`connector_status(name="...")` diagnoses a selected connector; `connector_refresh(name="...")` asks it to read
+again. The deprecated `brain_status` and `brain_refresh` aliases select `agentibrain` and forward the caller's
+session and folder. Optional provider and proxy facets expose the brain's tools and resources through the shared
+MCP server, under a connector namespace and only to callers whose home enables that connector. The proxy uses its
+configured identity and does not forward the caller's incoming headers.
+
+A failed context call leaves the other connectors running. The brain's cached feed records the last successful
+source read, so a source outage makes that snapshot older rather than inventing a fresh reading. Swarm consultation
+records distinguish delivered context, an already-told session with nothing new, and missing context without
+storing the injected text.
+
+The adapter migration is still incomplete: host paths and profiles using `brain` must be reconciled with the
+`agentibrain` aliases; public brain settings compatibility, loader removal and adapter deletion remain unfinished.
+Legacy context delivery and Stop-writer imports still exist. The generic MCP tools do not supply adapter fallback.
+These are remaining connector-wiring dependencies, not completed removal.
+
 ## Token Compression Preprocessor
 
 ### The insight

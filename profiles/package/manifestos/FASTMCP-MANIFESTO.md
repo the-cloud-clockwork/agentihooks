@@ -50,7 +50,7 @@ Use in-memory `Client`, `mode="legacy"` for legacy capabilities, and default neg
 
 ## 13. Connectors
 
-Use the connector scaffold; request-scoped identity and unattended decline. Detailed policy is filled by t6.5.
+Implement `hooks.connectors.contract`; discover `agentihooks.connectors` entry points. Profiles bound delivery; packages own private settings. Mount with a namespace and caller visibility. Isolate host calls; decline unattended elicitation.
 
 ## 14. External references
 

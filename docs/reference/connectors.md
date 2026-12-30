@@ -6,8 +6,8 @@ parent: Reference
 # Context connectors
 
 A context connector is the part of a package that gives a session its context: text at the start, on a prompt or every
-few tool calls, and tools on the shared MCP server. AgentiHooks runs connectors the same way under Claude Code, Codex
-and Copilot, so a package writes one and knows nothing of the harness.
+few tool calls, and tools on the shared MCP server. AgentiHooks runs connectors under Claude Code and Codex,
+so a package writes one and leaves harness-specific delivery to the host.
 
 `project-rules` is on by default through the setting `AGENTIHOOKS_CONNECTORS`; no profile that ships with AgentiHooks
 names a connector. This page is about context connectors only: the MCP servers
@@ -16,8 +16,8 @@ a profile mounts are set as [bundles](../bundles.md) describe, and the old `agen
 
 ## Turning one on
 
-Name it under `connectors` in `profile.yml`. The chain also needs the [`disclosure`](progressive-disclosure.md) key,
-because the rendered home keeps the names in its doctrine record; a chain without it is refused at render.
+Name it under `connectors` in `profile.yml`. The rendered home records its connector selection;
+[`disclosure`](progressive-disclosure.md) homes keep the settings in their doctrine record.
 
 Keep the profile's own mandatory `otel.agent_class` when editing this manifest:
 
@@ -40,12 +40,17 @@ connectors:
 
 | Setting | Meaning |
 |---------|---------|
-| `every` | Tool calls between two refreshes. `0` means never. Left out, the connector's own number holds |
-| `max_bytes` | What all blocks of one event may say together, 4,096 by default. Longer text is cut and says so |
+| `every` | Tool calls between two counted refreshes. `0` disables counted refresh and the forced post-compaction refresh. Left out, the connector's cadence holds |
+| `max_bytes` | Explicit UTF-8 byte limit for all blocks of one event together; the legacy default is 4,096. Longer text is cut and says so |
+| `max_chars` | Character limit overriding `Cadence.max_chars`; a connector offering `cadence()` defaults to 4,096 characters. An explicit byte limit still applies |
 | `false` in place of the settings | Turns off a connector that an earlier profile of the chain turned on |
 
 Render the profile again and start a new session. `connector_status` tells what is installed, what your home names and
 what each reports. A connector that is named but not installed is left out and named in the hooks log.
+
+`AGENTIHOOKS_CONNECTORS` supplies the default comma-separated names. `true` selects `project-rules`;
+`false` disables all connectors. Otherwise the profile chain overrides individual defaults, including removing a
+connector with `false`.
 
 ## Keeping its package installed
 
@@ -58,17 +63,22 @@ of its repository and run `agentihooks init`.
 Nothing changes for a machine with no such link. A command linked from a wheel, as in the hive images, holds what its
 image was built with.
 
-## Who owns which setting
+## Settings namespace
 
 | Setting | Owner |
 |---------|-------|
 | Which connectors are on, `every`, `max_bytes` | The profile, through AgentiHooks |
 | Addresses, tokens, paths and everything else the connector needs | The connector's package, under its own names. AgentiHooks never reads them, passes them on or prints them |
 
-## Writing one
+Keep private settings behind the connector's own loader and environment-variable namespace. The host selects and
+bounds the connector; it does not become a settings store for another project. Status answers contain no credentials.
+
+## Discovery and writing one for another project
 
 A package offers a connector as an entry point. The name is the connector's name, lower case words joined by a dash; the
 value is a class or a function that returns the connector when called with no argument.
+Discovery loads and validates the factory result once per process. Install the package in the shared server's Python,
+declare its name in the profile, render the home and start a session before checking `connector_status(name="weather")`.
 
 ```toml
 [project.entry-points."agentihooks.connectors"]
@@ -76,11 +86,14 @@ weather = "my_package.connector:Weather"
 ```
 
 ```python
-from hooks.connectors.contract import Block, Event
+from hooks.connectors.contract import Block, Cadence, Event
 
 
 class Weather:
     every = 20
+
+    def cadence(self) -> Cadence:
+        return Cadence(every=20, on_compact=True, max_chars=4096)
 
     def start(self, event: Event) -> list[Block]:
         return [Block("Storm in the north.", title="Weather")]
@@ -98,27 +111,40 @@ class Weather:
         return {"source": "station 4"}
 ```
 
+## Protocol and host rules
+
+The public Protocol is `hooks.connectors.contract.Connector`; `Block`, `Event` and `Cadence` live in that module too.
+The original plan called it `hooks.connectors.protocol`; use the implemented module when importing the contract.
+The five lifecycle methods are required. Context methods return a sequence of `Block`, `compact` returns `None`,
+and `status` returns a mapping.
+
 | Method | Called |
 |--------|--------|
 | `start` | When a session or a helper starts, is resumed, or comes back from a compaction |
 | `prompt` | On each prompt, with its text in `event.prompt` |
-| `refresh` | Every `every` tool calls, on the first tool call after a compaction, and by `connector_refresh` |
+| `refresh` | At the configured tool-call cadence and by `connector_refresh`; compaction can schedule a refresh for the next tool call |
 | `compact` | Before the harness shortens the conversation: what the session was told is about to be lost |
 | `status` | By `connector_status`. Return a mapping and no secret |
+| `cadence` (optional) | Supplies `Cadence(every=None, on_compact=True, max_chars=4096)`; profile values override its cadence and limits |
 
-An `Event` carries the session, its folder, its harness and `state`: JSON values the connector keeps for that session
+Without `cadence()`, the host accepts the legacy `every` attribute; its positive value also enables post-compaction
+refresh. With `cadence()`, `on_compact` controls that refresh, except that an explicit profile `every: 0` disables it.
+
+An `Event` carries the event name, session, folder, harness, prompt text and `state`: JSON values the connector keeps for that session
 and may change. They are saved after the call and removed at the end of the session.
 
-A `Block` is text for the session itself. It goes before the brain in the order in which a full hook drops text; with
-the severity `alert` or `critical` it goes with the alerts. A block names no channel: a connector that builds one with
-a `channel` fails that call and loses its own text. To reach every session that listens to a channel, send with
-`agentihooks channel publish`.
+A `Block` without a channel is text for the calling session. Information joins the context blocks; `alert` and
+`critical` join the alerts. A `channel` names lowercase words joined by dashes. The host reconciles channel blocks
+through inbox delivery to subscribers and excludes them from direct session text; changed generations and
+withdrawals are delivered through that channel. For an explicit channel message, use `agentihooks channel publish`.
 
 Each call runs with a deadline of five seconds. A connector that raises, hangs or answers something else loses its own
 text for that event, with the reason in the hooks log. The next event asks it again, except after a hang: then the
-session leaves it alone for five minutes, so one slow source does not hold up every prompt.
+session leaves it alone for five minutes, so one slow source does not hold up every prompt. Other connectors still run.
+The host validates blocks and applies the configured byte and character budgets, including the connector banner.
+Keep `Event.state` JSON-serializable; the host logs and omits state it cannot save.
 
-### Tools and content
+## Mounting tools and content
 
 Two methods are optional. The shared MCP server asks for them once, when it starts.
 
@@ -126,18 +152,22 @@ Two methods are optional. The shared MCP server asks for them once, when it star
 - `proxy()` returns the address or the client configuration of another MCP server. Requests to it carry what the
   connector configured and none of the caller's own headers.
 
+`scripts.mcp_serving.connectors.connector_providers` returns `(provider, namespace)` pairs. `ProxySpec` supplies a
+proxy target and mode to `create_proxy`; incoming caller headers are disabled. Facets are loaded lazily after the
+caller has passed its connector visibility check. Adding a connector requires no new branch in the shared server.
+
 Everything they offer is served under the connector's name, with an underscore for each dash: the tool `forecast` of
 `weather` is `weather_forecast`, its resource `sky://today` is `sky://weather/today`. Only callers whose home names the
 connector can list, read or call it.
 
 ## The brain
 
-The brain still reaches a session through the adapter inside AgentiHooks. When a package offers a connector named
-`brain` and a home names it, that connector takes over the start, the refresh and the alert check for the sessions of
-that home. The adapter's own alert check stops with it, so a brain connector must look for alerts in `prompt`. When it
-is missing or does not load, the adapter goes on. The adapter reads the feed at a start and on no tool call, so
-`connector_status` names its pace as `every: 0`, which means never. `brain_status` and `brain_refresh` are older names
-for `connector_status` and `connector_refresh` with the name `brain`.
+The brain's package supplies lifecycle context and optional MCP facets through the same connector contract.
+For a selected and loaded connector, the host delivers start, prompt and refresh events instead of the legacy
+adapter path; prompt handling is where its alert check belongs. The connector owns feed access and private settings.
+`connector_status(name="...")` reports its state and `connector_refresh(name="...")` requests a refresh.
+The deprecated `brain_status` and `brain_refresh` tools now call those generic tools directly with `agentibrain`,
+forwarding the caller's session and folder. These aliases do not add an adapter fallback.
 [`agentihooks brain`](cli-commands.md#agentihooks-brain) asks the same source from a shell.
 
 What the connector tells a swarm task's session is counted in the consultation record: one
@@ -174,19 +204,16 @@ the direct one where searches are counted and where a trigger or an enforcement 
 `mcp__agentihooks__brain_kb_search` is `mcp__agentibrain__kb_search` there. `brain_status` and `brain_refresh` are the
 shared server's own tools and stay outside.
 
-### Homes still on the adapter
+### Adapter migration remains incomplete
 
-The adapter and its alert check serve every home whose profile names no `brain` connector, and every home where that
-connector is missing or does not load. The swarm seats are among them: a seat's brain is bound at launch with its own
-login, and its profile names no connector. The adapter can go when all of these hold:
+Generic alias and mounting support does not retire the legacy context adapter. Existing host and profile paths still
+recognize the connector name `brain`, while the deprecated tools select `agentibrain`; the real package registration
+and profile selection must be reconciled before relying on those names interchangeably.
 
-- the profiles of the swarm seats name the brain connector;
-- the profiles that ship with AgentiHooks declare `disclosure`, without which no connector can be named;
-- Copilot homes are certified with the connector;
-- the brain's own instructions call `connector_status` and `connector_refresh` in place of `brain_status` and
-  `brain_refresh`;
-- the Stop hook that writes to the brain and the project cache no longer import from the adapter's
-  file.
+The public `BRAIN_*` settings compatibility shim, removal of the brain environment loader and allowlist, and adapter
+deletion remain unfinished. The Stop writer and project-cache imports also require migration. Homes not served by
+the selected brain connector can still reach legacy context delivery. Keep these conditions explicit until the
+connector wiring dependency finishes; the generic MCP tools provide no fallback on their behalf.
 
 ## The examples
 
