@@ -1642,8 +1642,8 @@ def test_a_failure_report_without_its_admission_records_nothing(rig, fields):
     assert rig.admitter.admit(SLUG, ask()) == first
 
 
-def test_the_slot_service_routes_failure_reports_to_admission():
-    assert admission.OPERATIONS == ("admit", "reopen", "failed", "launched")
+def test_the_slot_service_routes_failure_reports_to_admission() -> None:
+    assert admission.OPERATIONS == ("admit", "reopen", "failed", "launched", "priority_wait")
 
 
 def test_the_slot_service_answers_admission_for_the_swarm_and_hive_of_its_subject():

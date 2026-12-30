@@ -326,8 +326,12 @@ def _slot_cap(hives: list[dict], selected: placement.MasterPlacement, fallback: 
     return caps[0] if caps else fallback
 
 
-def _by_origin(hives: list[dict], repo: str) -> list[dict]:
+def _by_origin(hives: list[dict[str, Any]], repo: str) -> list[dict[str, Any]]:
     """A hive that lists the origin of the swarm's checkout lists the swarm's repo, whatever path it keeps it at."""
+    return by_origin(hives, repo)
+
+
+def by_origin(hives: list[dict[str, Any]], repo: str) -> list[dict[str, Any]]:
     from scripts.hive.daemon import origin
 
     identity = origin(Path(repo))
