@@ -492,7 +492,6 @@ class Consumer:
             return UNKNOWN_ACTION
         return self._nudge(order, agent)
 
-
     def _work_state(self, order: CommandOrder, agent: AgentRecord) -> Ack:
         from scripts.hive import work_state
 
