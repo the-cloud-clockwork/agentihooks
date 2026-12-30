@@ -12,6 +12,7 @@ CONTRACT_TIMES = ("after_at",)
 CONTRACT_FLAGS = ("push", "after", "feature", "regression")
 REGRESSION_PHASE = re.compile(r"\bregressions?\b", re.IGNORECASE)
 FLAG_VALUES = ("yes", "no")
+REFUTED = "refuted"
 PROOF_KEYS = (
     "command",
     "output",
@@ -19,6 +20,8 @@ PROOF_KEYS = (
     "evidence",
     "fix",
     "filed",
+    REFUTED,
+    "judged_by",
     "finding",
     "slice",
     "feature",
@@ -40,7 +43,7 @@ NEEDS = {
 }
 
 
-def kind(task):
+def kind(task: dict[str, Any]) -> str:
     return task.get("kind") or "code"
 
 
@@ -100,9 +103,16 @@ def check_workflow(fields):
         raise ValueError("workflow tasks use the eng lane")
 
 
-def unmet(task):
+def refuted(task: dict[str, Any]) -> bool:
+    """Whether the proof of a task says its cause was refuted."""
+    return bool(str((task.get("proof") or {}).get(REFUTED, "")).strip())
+
+
+def unmet(task: dict[str, Any]) -> list[str]:
     """The proof fields a task still lacks before it may be marked done; empty when its contract is met."""
     proof = task.get("proof") or {}
+    if kind(task) == "troubleshoot" and refuted(task):
+        return [] if LINK_RE.match(str(proof.get("evidence", "")).strip()) else ["evidence"]
     needs = ("command", "output") if after(task) else NEEDS.get(kind(task), ())
     missing = [key for key in needs if not str(proof.get(key, "")).strip()]
     if kind(task) == "troubleshoot" and not any(str(proof.get(k, "")).strip() for k in ("fix", "filed")):

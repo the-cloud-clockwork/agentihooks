@@ -287,6 +287,21 @@ def test_a_relaunch_of_a_seat_that_is_not_pending_answers_in_its_own_pane(
 
 
 @pytest.mark.feature("quick-handoff-without-redis")
+@pytest.mark.parametrize("host", ["master"], indirect=True)
+def test_adopt_from_the_wrong_pane_names_the_seats_own_pane_and_the_full_command(
+    host: Host, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli.guard, "require", lambda environ: host.pane)
+    assert cli.main(["relaunch", "eng-1", "--folder", str(host.folder), "--adopt"], host.environ) == 1
+    out, err = capsys.readouterr()
+    assert out == "pane-of-master\n"
+    assert (
+        f"agentihooks quick: eng-1 adopts only from inside its own pane, {SEATS['eng-1']}; run there: "
+        f"agentihooks quick relaunch eng-1 --folder {host.folder} --adopt\n"
+    ) == err
+
+
+@pytest.mark.feature("quick-handoff-without-redis")
 def test_status_names_each_seats_current_session_and_the_way_back(
     host: Host, capsys: pytest.CaptureFixture[str]
 ) -> None:

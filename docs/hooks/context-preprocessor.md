@@ -18,13 +18,13 @@ permalink: /docs/hooks/context-preprocessor/
 
 ## Overview
 
-The Context Preprocessor compresses injected content — broadcast banners and verbose tool output — before it lands in the model's context window.
+The Context Preprocessor compresses injected content and verbose tool output before it lands in the model's context window.
 
 > **History:** the preprocessor was originally built to fit periodic rules/CLAUDE.md re-injection inside an 8,000-character budget. That periodic re-injection was **removed 2026-07-20** (the harness already loads rules and CLAUDE.md at position zero). The preprocessor survived because the same token-compression logic still pays off on the injections that remain. Its config keeps the historical `CONTEXT_REFRESH_*` names for back-compat.
 
 ### The problem
 
-Injected banners (fleet broadcasts, brain drumbeat) and captured tool output add up across a long session. Every character re-emitted is a token spent. Left raw, a chatty broadcast stream or a wall of `git log` output burns budget that could hold real work.
+Injected text and captured tool output add up across a long session. Every character re-emitted is a token spent. Left raw, a wall of `git log` output burns budget that could hold real work.
 
 ### The insight
 

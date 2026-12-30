@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 
-__all__ = ["TAKES", "Takes", "overdue"]
+__all__ = ["TAKES", "Takes", "oldest", "overdue"]
 
 
 @dataclass(frozen=True)
@@ -31,3 +31,14 @@ TAKES: Mapping[str, Takes] = MappingProxyType(
 def overdue(kind: str, leased_ms: int, now_ms: int) -> bool:
     """Whether a unit leased then runs too long now; a lease whose start was never stored does not."""
     return bool(leased_ms) and now_ms - leased_ms > TAKES[kind].limit * 1000
+
+
+def oldest(leased: Mapping[str, tuple[int, int]], now_ms: int) -> dict[str, float]:
+    """The seconds the longest leased unit of each kind has run, from each job's slots and lease start; a lease whose
+    start was never stored is left out."""
+    ages: dict[str, float] = {}
+    for job, (_, leased_ms) in leased.items():
+        if leased_ms:
+            kind = job.split(":")[1]
+            ages[kind] = max(ages.get(kind, 0.0), (now_ms - leased_ms) / 1000)
+    return ages

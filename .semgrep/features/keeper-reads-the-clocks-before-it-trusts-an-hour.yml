@@ -1,0 +1,22 @@
+rules:
+  - id: keeper-reads-the-clocks-before-it-trusts-an-hour
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The keeper tells a record of its leader's own log from a write after the return by the hour the servers
+      stamped on it. A server that starts after an outage with a clock that is behind stamps a later write with an
+      hour before the last record of the newest copy, so that write would be taken for own log and its key written
+      back with an older record. Read the hour of a record in Keeper.tail only where Keeper.clocks_agree said the
+      servers' clocks agree with the keeper's own.
+    paths:
+      include:
+        - /scripts/stream_keeper/service.py
+        - keeper-reads-the-clocks-before-it-trusts-an-hour.test.py
+    patterns:
+      - pattern: mend.stored(...)
+      - pattern-inside: |
+          async def tail(...):
+              ...
+      - pattern-not-inside: |
+          if <... await self.clocks_agree(...) ...>:
+              ...

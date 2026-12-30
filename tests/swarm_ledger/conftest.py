@@ -1,5 +1,4 @@
 import os
-import shutil
 import sys
 from collections.abc import Iterator
 from contextlib import nullcontext
@@ -7,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-import ledger_core  # noqa: E402
+from scripts.swarm_ledger import ledger_core
+from tests.memory_room import free_bytes
 
 MEMORY = Path("/dev/shm")
 MEMORY_ROOM = 16 << 20
@@ -16,14 +15,14 @@ MEMORY_ROOM = 16 << 20
 
 def derived_paths(path):
     return {
-        "ledger_server": {"PIDFILE": path / ".server.pid", "LOGFILE": path / ".server.log"},
-        "ledger_hook": {"LEDGER_DIR": path, "SESSIONS": path / ".sessions"},
+        "scripts.swarm_ledger.ledger_server": {"PIDFILE": path / ".server.pid", "LOGFILE": path / ".server.log"},
+        "scripts.swarm_ledger.ledger_hook": {"LEDGER_DIR": path, "SESSIONS": path / ".sessions"},
     }
 
 
 @pytest.fixture(scope="module")
 def memory_free() -> int:
-    return shutil.disk_usage(MEMORY).free if MEMORY.is_dir() else 0
+    return free_bytes(MEMORY)
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -71,10 +70,9 @@ def request_metrics_journal(monkeypatch: pytest.MonkeyPatch, _ledger_exit_guard:
 
 @pytest.fixture(autouse=True)
 def reload_retry(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("ledger_server", "scripts.swarm_ledger.ledger_server"):
-        module = sys.modules.get(name)
-        if module is not None:
-            monkeypatch.setattr(module, "RELOAD_RETRY", module.ReloadRetry())
+    module = sys.modules.get("scripts.swarm_ledger.ledger_server")
+    if module is not None:
+        monkeypatch.setattr(module, "RELOAD_RETRY", module.ReloadRetry())
 
 
 @pytest.fixture

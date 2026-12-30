@@ -7,7 +7,7 @@ nav_order: 30
 # Local test guard
 
 The local test guard checks shell commands at `PreToolUse` and blocks local
-test and mutation execution by default. Source and symbol inspection can pass
+test and mutation execution and direct type checker runs by default. Source and symbol inspection can pass
 without enabling local tests. This keeps investigation available while CI owns
 the test workload. The hook normalizes shell tool payloads from Claude, Codex
 and Copilot before applying the guard.
@@ -112,6 +112,10 @@ With local tests disabled, these examples are blocked:
 | `python3 -m unittest discover` | Executes tests |
 | `mutmut run` | Executes mutation testing |
 | `python3 -m scripts.ci_mutation` | Executes the mutation gate |
+| `basedpyright hooks` or `uvx basedpyright` | Starts the type checker |
+| `python3 -m scripts.type_gate --tree` or `python3 scripts/type_gate.py` | Starts the strict type gate, up to four checkers at once |
+| `python3 -m scripts.type_env` | Starts the strict type gate in the environment it prepares |
+| `python3 -c 'import scripts.type_gate as g; g.main()'` | Code on the command line that starts the strict type gate |
 | `python3 -c 'import pytest; pytest.main()'` | Calls a test runner |
 | `python3 -c "import runpy; runpy._run_module_as_main('pytest')"` | Launches a runner through `runpy` |
 | `npm test` or `node --test` | Executes JavaScript tests |
@@ -123,11 +127,25 @@ Adding a reader does not exempt execution elsewhere in the command. Both
 the latter calls it afterward. Shell wrappers, later command segments and
 command substitutions are checked too.
 
+## Type checks
+
+A type check runs in GitHub on the pushed branch:
+
+```bash
+gh workflow run proofs.yml --ref BRANCH -f proof=type-gate
+```
+
+Only a direct run is refused. `python3 -m scripts.ci_prepush` passes, and so
+does a command that only names the checker, such as `rg basedpyright` or
+`git log -- scripts/type_gate.py`. The `--refresh-types` option of the prepush
+check starts the checker, so without the setting below that option starts
+nothing, exits 1 and names the proof above.
+
 ## Configuration
 
 | Variable | Default | Effect |
 |---|---|---|
-| `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN` | Unset, treated as `false` | Only `true`, compared without case sensitivity, opts in to local test and mutation runs. Values such as `1` and `yes` leave the guard active. |
+| `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN` | Unset, treated as `false` | Only `true`, compared without case sensitivity, opts in to local test, mutation and type checker runs. Values such as `1` and `yes` leave the guard active. |
 
 Troubleshooting mode and the master coding window do not open local runs; the
 setting above is the only opening.
@@ -154,7 +172,7 @@ local tests still applies. In the Doctor swarm, tests run in CI; use the
 
 | Symptom | Check and action |
 |---|---|
-| `BLOCKED: Local test and mutation runs are disabled` | Read the entire submitted shell command, including later commands and substitutions. Push the change and use CI for any actual test or mutation run. |
+| `BLOCKED: Local test, mutation and type check runs are disabled` | Read the entire submitted shell command, including later commands and substitutions. Push the change and use CI for any actual test, mutation or type check run. |
 | A source read is refused | Use the direct import and positional reader form above. Remove assignments, keyword arguments and extra calls from the inspection command; use a separate command for unrelated work. |
 | A prose writer is refused | Distinguish quoted prose from real launch code, identifier strings and f-strings. Preserve the exact refused command for a regression report if it only writes data. |
 | An inspection fails after passing the guard | Check the interpreter, installed package and requested symbol. Permission to inspect does not install dependencies or guarantee that the symbol exists. |

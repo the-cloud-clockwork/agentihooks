@@ -1,5 +1,5 @@
 import { readOpen, readSection, readThread } from "./api.js";
-import { clearReads, readFailed, readPending, resourceRead, retryReads } from "./read_state.js";
+import { afterTables, clearReads, readFailed, readPending, resourceRead, retryReads } from "./read_state.js";
 import { closedRow, doc, meta, receiveLedger, resume } from "./sync.js";
 
 const FIRST = { tasks: 20, phases: 40, followups: 50, alerts: 50, slices: 100, freezes: 100, plans: 50 };
@@ -122,6 +122,7 @@ function loadFirst(name, limit) {
 }
 
 async function seedOnce() {
+  await afterTables();
   generation++;
   const turn = generation;
   clearReads("ledger/", true);
@@ -271,7 +272,7 @@ export function receiveChange(change) {
   if (heldRev >= change.rev) {
     eventRev = change.rev;
     for (const key of touched) clearReads(`ledger/${key === "_meta" ? "meta" : key}`, true);
-    refreshSummary(touched);
+    refreshSummary([...touched, ...(markInputsChanged(parts, rows) ? GRAPH : [])]);
     return;
   }
   if (change.from === undefined || change.from > heldRev) {

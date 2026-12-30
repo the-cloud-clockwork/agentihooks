@@ -161,6 +161,7 @@ def test_coverage_options_do_not_reach_a_nested_proof_runner(tmp_path: Path) -> 
     step = next(step for step in action["runs"]["steps"] if step.get("name") == "Run selected tests")
     line = next(line for line in step["run"].splitlines() if ' "${paths[@]}"' in line)
     invocation = shlex.split(line.partition(' "${paths[@]}"')[0])
+    invocation = invocation[invocation.index("python") :]
     invocation[0] = sys.executable
     fixture = tmp_path / "test_environment.py"
     fixture.write_text("import os\ndef test_nested_environment():\n    assert not os.getenv('PYTEST_ADDOPTS')\n")

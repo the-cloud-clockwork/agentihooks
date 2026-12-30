@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
@@ -137,6 +137,10 @@ def wip_push(path: Path) -> str:
     return act.snapshot(path)
 
 
+def unreported(line: str) -> None:
+    """Drop a finished step's line, for a caller that reads only what remove returns."""
+
+
 @dataclass(frozen=True)
 class Host:
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
@@ -150,6 +154,7 @@ class Host:
     worktrees: Path = field(default_factory=lambda: Path.home() / "dev" / "worktrees")
     rescue: Callable[[Path], str] = wip_push
     started: Callable[[], int] = pod_started
+    out: Callable[[str], None] = unreported
 
 
 @dataclass(frozen=True)
@@ -228,16 +233,21 @@ def drain(store: "RedisStore", plan: Plan, host: Host) -> list[str]:
     return lines
 
 
-def release(store: "RedisStore", hive: str, host: Host) -> tuple[list[str], list[str]]:
-    """Release every claim an agent on ``hive`` still holds without a handoff and reopen its ledger task, then retire
-    every unfinished agent on the hive; return the released tasks and the retired agents."""
+def release(
+    store: "RedisStore",
+    hive: str,
+    host: Host,
+    *,
+    settled: list[tuple[str, "AgentRecord"]] | None = None,
+) -> tuple[list[str], list[str]]:
+    """Release unfinished hive agents; settled selects a draining member whose claims release even with handoffs."""
     released: list[str] = []
     retired: list[str] = []
     ledger = host.ledger()
-    for slug, agent in on_hive(store, hive):
+    for slug, agent in on_hive(store, hive) if settled is None else settled:
         if agent.state == FINISHED:
             continue
-        if agent.task and not _handed(store, slug, agent):
+        if agent.task and (settled is not None or not _handed(store, slug, agent)):
             if _release_claim(store, ledger, slug, agent):
                 released.append(agent.task)
         if not store.drop_agent(slug, agent.name):
@@ -321,6 +331,17 @@ def settle(store: "RedisStore", hive: str, wait_s: int, host: Host, member: str 
     if staying:
         _recover(store, hive, handoff_s, staying, host)
         ended += f"; {staying[0][1].name} stays, another master takes its duties once the hive is silent"
+
+    def finish() -> None:
+        listed = _sibling_names(client, hive, leaving) if leaving else frozenset[str]()
+        selected = [
+            (slug, agent)
+            for slug, agent in hosted(store, hive)
+            if (slug, agent) not in staying and (leaving is None or _runs_on(client, agent, leaving, listed))
+        ]
+        release(store, hive, host, settled=selected)
+
+    _answered(host, end, finish)
     _answered(host, end, lambda: _withdraw(inbox, ordered, WITHDRAWN.format(hive=hive)))
     _answered(host, end, lambda: _withdraw(inbox, repeats.sent, WITHDRAWN.format(hive=hive)))
     return f"{ended}; only member {member} drained, the hive stays open for its other members" if leaving else ended
@@ -659,8 +680,29 @@ STEPS = (
 )
 
 
+def _parts(redis: "StoreClient", plan: Plan) -> list[Plan]:
+    """The plan of each masters member the plan's hive has."""
+    from scripts.hive import invite
+
+    plans: list[Plan] = []
+    for part in (part for part, hive in auth.parts(redis).items() if hive == plan.hive):
+        name = str((auth.member(redis, part) or registry.show(redis, part) or {}).get("name") or part)
+        made_as = machine.made_as(redis, part, name)
+        path = invite.default_path(made_as)
+        plans.append(replace(plan, hive=part, label=name, bao_path=path, made_as=made_as if made_as != name else ""))
+    return plans
+
+
 def remove(store: "RedisStore", bao: openbao_kv.OpenBao | None, plan: Plan, host: Host) -> list[str]:
-    lines = [f"{title}: {line}" for title, step in STEPS for line in step(store, bao, plan, host)]
+    """Run every step for each masters member of the hive, then for the hive itself, reporting each as it ends."""
+    lines: list[str] = []
+    for each in (*_parts(store.redis, plan), plan):
+        for title, step in STEPS:
+            for line in step(store, bao, each, host):
+                lines.append(f"{title}: {line}")
+                host.out(f"hive remove {each.label}: {title}: {line}")
+        if not plan.dry_run:
+            auth.link(store.redis, {each.hive: ""})
     if plan.dry_run:
         return [*lines, f"dry run of hive remove {plan.label}: nothing written"]
     return lines

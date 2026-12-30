@@ -1,0 +1,13 @@
+{
+  "id": "automated-cleanup-skips-relayed-copies",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-one-world-inbox-closes",
+  "behaviour": "Automated cleanup reads the receiving copy of activity questions and answers while keeping store requests bounded as the swarm grows.",
+  "seam": "Automated cleanup sweep and recorded activity state across inbox worlds",
+  "tests": [
+    "tests/swarm/test_automated_gc_relayed.py::test_a_relayed_copy_does_not_replace_an_open_activity_question",
+    "tests/swarm/test_automated_gc_relayed.py::test_a_relayed_copy_does_not_hide_or_supply_an_activity_answer",
+    "tests/swarm/test_automated_gc_relayed.py::test_relayed_copies_keep_cleanup_requests_bounded_as_the_swarm_grows",
+    "tests/swarm/test_automated_gc_relayed.py::test_fresh_check_fails_if_cleanup_accepts_a_relayed_question_copy"
+  ]
+}

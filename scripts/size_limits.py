@@ -174,7 +174,7 @@ def moved_from(unit: str, base: Measured, head: Measured, trees: tuple[Path, Pat
     found = [
         key
         for key in base
-        if key not in head and key.rpartition("::")[2] == name
+        if key not in head and key.rpartition("::")[2].rsplit(".", 1)[-1] == name.rsplit(".", 1)[-1]
         if wanted is not None and _parameters(head_tree, key) is None and _parameters(base_tree, key) == wanted
     ]
     return found[0] if len(found) == 1 else ""

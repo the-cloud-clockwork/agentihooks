@@ -2,11 +2,13 @@
   "id": "mcp-registration-export",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t11-4",
-  "behaviour": "agentihooks mcp export prints the registration of the shared MCP server for a client that is not Claude Code, Codex or Copilot. A client given only that text reaches the running server and is served its tools. The entry follows the server's own settings and carries no caller variable and no value of the shell that printed it.",
-  "seam": "scripts.mcp_daemon.main and hooks.mcp._session.registration_headers",
+  "behaviour": "agentihooks mcp export prints the registration of the shared MCP server for another client. A client given only that text reaches the running server and is served its tools. The entry follows the server's own settings and carries no caller variable or shell value. The registered fresh check also proves that every accepted transport resolves to HTTP and that stdio and unknown values are refused.",
+  "seam": "scripts.mcp_daemon.main, hooks.mcp._session.registration_headers and registration_export.served when server startup fails after the HTTP prerequisite passes",
   "tests": [
     "tests/test_mcp_export.py::test_a_client_given_only_the_printed_text_is_served_by_the_real_server",
     "tests/test_mcp_export.py::test_the_entry_follows_the_server_settings_and_names_no_caller",
+    "tests/test_mcp_export.py::test_registered_export_check_proves_http_only",
+    "tests/test_mcp_export.py::test_http_only_check_rejects_legacy_serving",
     "tests/test_registration_export_check.py::test_the_registered_check_passes_on_the_printed_entry",
     "tests/test_registration_export_check.py::test_the_registered_check_fails_on_a_missing_entry_or_one_that_carries_a_caller",
     "tests/test_registration_export_check.py::test_the_registered_check_fails_once_the_server_does_not_start"

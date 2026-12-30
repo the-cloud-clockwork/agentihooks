@@ -1,5 +1,5 @@
 import json
-from inspect import unwrap
+from typing import Any
 
 import pytest
 
@@ -8,6 +8,7 @@ from scripts.inbox.store import InboxStore
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2 import masters
 from scripts.swarm_v2.masters_channel import MastersChannel, Post
+from tests.mcp_doubles import sync_tool
 
 pytestmark = pytest.mark.unit
 
@@ -185,31 +186,20 @@ def test_channel_publish_refuses_a_masters_channel(monkeypatch):
     tools = {}
 
     class Mcp:
-        def tool(self, **_options: object):
+        def tool(self, function: Any = None, **_options: object) -> Any:
             def keep(fn):
-                tools[fn.__name__] = unwrap(fn)
+                tools[fn.__name__] = sync_tool(fn)
                 return fn
 
-            return keep
+            return keep(function) if function is not None else keep
 
-    saved = _broadcast_file(monkeypatch)
-    channels.register(Mcp())
+    collector = Mcp()
+    for function in channels.TOOLS:
+        collector.tool(function)
 
     answer = json.loads(tools["channel_publish"]("masters.sw", "secret"))
 
     assert answer == {"success": False, "error": REFUSAL}
-    assert saved == []
-    assert json.loads(tools["channel_publish"]("brain", "hello"))["success"] is True
-    assert [m["channel"] for m in saved[-1]] == ["brain"]
-
-
-def _broadcast_file(monkeypatch):
-    from hooks.context import broadcast
-
-    saved = []
-    monkeypatch.setattr(broadcast, "_read_broadcasts", lambda: [])
-    monkeypatch.setattr(broadcast, "_save_broadcasts", saved.append)
-    return saved
 
 
 REFUSAL = "masters.sw is a masters channel: master seats post with agentihooks swarm sw masters-channel say"
@@ -218,13 +208,11 @@ REFUSAL = "masters.sw is a masters channel: master seats post with agentihooks s
 def test_every_broadcast_publish_refuses_a_masters_channel(monkeypatch, capsys):
     import argparse
 
-    from hooks.context.broadcast import create_broadcast
     from scripts import install
-
-    saved = _broadcast_file(monkeypatch)
+    from scripts.inbox import channel_send
 
     with pytest.raises(ValueError) as refused:
-        create_broadcast("secret", channel="masters.sw")
+        channel_send.send(channel_send.Notice("secret", channel="masters.sw"), "sender", None)
     assert str(refused.value) == REFUSAL
     args = argparse.Namespace(
         action="publish", channel_name="masters.sw", chan_message=["secret"], ttl=None, severity="info"
@@ -233,9 +221,7 @@ def test_every_broadcast_publish_refuses_a_masters_channel(monkeypatch, capsys):
         install._cmd_channel(args)
     assert str(refused.value) == REFUSAL
     assert capsys.readouterr().out == ""
-    assert saved == []
-    assert create_broadcast("hello", channel="ops-masters.sw")
-    assert [m["channel"] for m in saved[-1]] == ["ops-masters.sw"]
+    assert channel_send.send(channel_send.Notice("hello", channel="ops-masters.sw"), "sender", None).failed == ()
 
 
 @pytest.mark.feature("masters-channel")

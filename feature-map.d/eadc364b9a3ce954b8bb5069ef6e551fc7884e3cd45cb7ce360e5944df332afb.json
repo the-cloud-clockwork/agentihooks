@@ -2,8 +2,8 @@
   "id": "swarm-lane-row-pick",
   "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/sl-page-row",
-  "behaviour": "Each task row of the ledger page carries a pick with lane 1, 2 and 3 beside the rank pick. It shows the lane of the task, else that of its phase, else 1, and follows a live change of either. A change sends swarm_lane_set for the task. The pick is off while a write of the task is sending and on a done task, and a refusal puts the stored lane back. No other part of the page shows a swarm lane.",
-  "seam": "scripts/swarm_ledger/static/js/render.js lanePick in taskRow, scripts/swarm_ledger/static/js/state.js swarmLane and pendingKey, scripts/feature_checks/swarm_lane_row_pick.py picked",
+  "behaviour": "Each task row of the ledger page carries a pick with lane 1, 2 and 3 beside the rank pick. It shows the lane of the task, else the one the open task page of the ledger answers for it, that of the task it reviews or of its phase, loaded on the page or not, else 1, and follows a live change of either. A change sends swarm_lane_set for the task. The pick is off while a write of the task is sending and on a done task, and a refusal puts the stored lane back. No other part of the page shows a swarm lane.",
+  "seam": "scripts/swarm_ledger/static/js/render.js lanePick in taskRow, scripts/swarm_ledger/static/js/state.js swarmLane and pendingKey, scripts/feature_checks/swarm_lane_row_pick.py picked, scripts/swarm_ledger/api/routes.py row_lanes in open_read",
   "tests": [
     "tests/swarm_ledger/test_swarm_lane_pick.py::test_each_task_row_shows_its_own_lane_else_its_phases_else_1",
     "tests/swarm_ledger/test_swarm_lane_pick.py::test_no_other_part_of_the_page_shows_a_lane",
@@ -15,6 +15,8 @@
     "tests/swarm_ledger/test_swarm_lane_row_check.py::test_the_registered_check_passes_on_the_installed_page",
     "tests/swarm_ledger/test_swarm_lane_row_check.py::test_the_check_fails_once_the_pick_breaks",
     "tests/swarm_ledger/test_swarm_lane_row_check.py::test_a_machine_that_cannot_run_the_page_says_so",
-    "tests/swarm_ledger/test_swarm_lane_row_check.py::test_a_node_behind_a_shim_gets_the_path_and_home_it_starts_with"
+    "tests/swarm_ledger/test_swarm_lane_row_check.py::test_a_node_behind_a_shim_gets_the_path_and_home_it_starts_with",
+    "tests/swarm_ledger/test_swarm_lane_true.py::test_the_open_task_page_answers_the_lane_of_each_task",
+    "tests/swarm_ledger/test_swarm_lane_true.py::test_a_row_shows_the_lane_of_a_phase_the_page_has_not_loaded_and_follows_its_move"
   ]
 }

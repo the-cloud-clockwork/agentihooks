@@ -43,6 +43,8 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
         "branch-dead-code",
         "branch-own-rules",
         "lab-plants-plan",
+        "outage-patterns",
+        "landing-tests",
         "tests-one",
         "tests-plan",
         "tests-leg",
@@ -290,7 +292,7 @@ def test_focused_proofs_check_out_shallow_unless_they_compare_history() -> None:
     checkout = next(step for step in job["steps"] if step.get("uses") == "actions/checkout@v4")
     assert checkout["with"]["fetch-depth"] == "${{ fromJSON(inputs.context).history && '0' || '1' }}"
     names = [step.get("name") for step in job["steps"]]
-    history = job["steps"][names.index("Require explicit test paths") + 1]
+    history = job["steps"][names.index("Refuse a named test that does not exist") + 1]
     assert history["name"] == "Fetch the history selected tests read"
     assert history["env"]["FULL_HISTORY"] == "${{ fromJSON(inputs.context).history }}"
     assert not [step for step in job["steps"] if "GH_TOKEN" in step.get("env", {})]
@@ -368,6 +370,103 @@ def test_focused_proofs_fetch_full_history_only_for_selected_tests_that_read_it(
     assert ("-f full_history=true" in result.stdout) is (shallow == "true" and not fetched)
 
 
+_FETCH_BOUND = "timeout --kill-after=5s 90s"
+
+
+def _fetch_history(
+    tmp_path: Path, failures: int, said: str, code: int, history_complete_after_try: int = 0
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    step = next(
+        s
+        for s in _workflow()["jobs"]["tests-docker"]["steps"]
+        if s.get("name") == "Fetch the history selected tests read"
+    )
+    (tmp_path / "tests").mkdir()
+    shutil.copy(_ROOT / "tests/swarm/test_parser_equivalence.py", tmp_path / "tests/test_reader.py")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "calls"
+    calls.touch()
+    stubs = {
+        "git": (
+            f'tries=$(grep -c "^git fetch" "{calls}" || true)\n'
+            'if [[ "$1" == rev-parse ]]; then\n'
+            f"  if (( {history_complete_after_try} && tries >= {history_complete_after_try} )); then echo false; else echo true; fi\n"
+            "  exit 0\n"
+            "fi\n"
+            f'echo "git $*" >> "{calls}"\n'
+            f"(( tries < {failures} )) || exit 0\n"
+            f'[[ -z "{said}" ]] || echo "{said} $((tries + 1))" >&2\n'
+            f"exit {code}\n"
+        ),
+        "sleep": f'echo "sleep $*" >> "{calls}"\n',
+        "timeout": f'echo "timeout $1 $2" >> "{calls}"\nshift 2\nexec "$@"\n',
+    }
+    for name, body in stubs.items():
+        (bin_dir / name).write_text(f"#!/usr/bin/env bash\n{body}")
+        (bin_dir / name).chmod(0o755)
+    result = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env={
+            **os.environ,
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "TEST_PATHS": "tests/test_reader.py",
+            "FULL_HISTORY": "false",
+            "GITHUB_SHA": "a" * 40,
+            "HISTORY_READS": step["env"]["HISTORY_READS"],
+        },
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    return result, calls.read_text().splitlines()
+
+
+@pytest.mark.feature("focused-tests-history-fetch-retries")
+def test_a_history_fetch_that_fails_once_is_tried_again_and_names_the_try_that_worked(tmp_path: Path) -> None:
+    result, calls = _fetch_history(tmp_path, failures=1, said="fatal: Could not resolve host", code=128)
+    assert result.returncode == 0, result.stdout + result.stderr
+    fetches = [call for call in calls if call.startswith("git fetch")]
+    assert len(fetches) == 2
+    assert fetches[0] == fetches[1]
+    assert calls.count(_FETCH_BOUND) == 2
+    assert calls.count("sleep 5") == 1
+    assert "Try 1 of 3 failed: exit 128, fatal: Could not resolve host 1" in result.stdout
+    assert "Try 2 of 3 worked." in result.stdout
+
+
+@pytest.mark.feature("focused-tests-history-fetch-retries")
+@pytest.mark.parametrize(
+    ("said", "code", "last"),
+    [
+        ("fatal: Could not resolve host", 128, "exit 128, fatal: Could not resolve host 3"),
+        ("", 124, "exit 124, no output"),
+    ],
+)
+def test_a_history_fetch_that_always_fails_ends_red_with_the_last_error_after_three_tries(
+    said: str, code: int, last: str, tmp_path: Path
+) -> None:
+    result, calls = _fetch_history(tmp_path, failures=9, said=said, code=code)
+    assert result.returncode == code, result.stdout + result.stderr
+    assert len([call for call in calls if call.startswith("git fetch")]) == 3
+    assert calls.count(_FETCH_BOUND) == 3
+    assert calls.count("sleep 5") == 2
+    errors = [line for line in result.stdout.splitlines() if line.startswith("::error")]
+    assert errors == [f"::error title=History fetch failed::No try of 3 worked. Last: {last}"]
+    assert not re.search(r"Try \d of 3 worked", result.stdout)
+
+
+@pytest.mark.feature("focused-tests-history-fetch-retries")
+def test_a_history_fetch_retry_leaves_out_unshallow_once_the_history_is_complete(tmp_path: Path) -> None:
+    result, calls = _fetch_history(
+        tmp_path, failures=1, said="error: cannot lock ref", code=1, history_complete_after_try=1
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    fetches = [call for call in calls if call.startswith("git fetch")]
+    assert ["--unshallow" in fetch for fetch in fetches] == [True, False]
+    assert fetches[0].replace(" --unshallow", "") == fetches[1]
+
+
 @pytest.mark.parametrize(
     ("paths", "code"),
     [
@@ -401,7 +500,7 @@ def test_a_focused_proof_sizes_pytest_workers_from_the_cpu_quota() -> None:
     lines = [line.strip() for line in step["run"].splitlines() if "workers" in line]
     assert len(lines) == 2
     assert lines[0] == "workers=$(python -m scripts.ci_cpu_quota)"
-    assert lines[1].startswith("python -c ")
+    assert lines[1].startswith('"${limit[@]}" python -c ')
     assert lines[1].endswith(
         '"${paths[@]}" -v -n "$workers" --dist loadgroup -p tests.flake_ledger "${plugins[@]}" --tb=short 2>&1 | tee "$log" || status=$?'
     )
@@ -701,6 +800,7 @@ def test_the_tests_plan_checks_the_paths_before_it_splits_them_into_legs() -> No
         "actions/checkout@v4",
         "Require explicit test paths",
         "actions/setup-python@v5",
+        "Refuse a named test that does not exist",
         "Split the requested tests into legs by recorded durations",
         "Pass on that the admission put this job on a home machine",
     ]
@@ -711,6 +811,7 @@ def test_the_tests_plan_checks_the_paths_before_it_splits_them_into_legs() -> No
         "name": "Split the requested tests into legs by recorded durations",
         "id": "plan",
         "shell": "bash -e {0}",
+        "env": {"PROOF_KIND": "${{ github.event.inputs.proof }}"},
         "run": "python -m scripts.ci_proof_legs plan",
     }
     assert composite(plan)["outputs"] == {
@@ -926,7 +1027,7 @@ def test_the_focused_steps_of_a_tests_proof_refuse_a_machine_the_admission_did_n
 ) -> None:
     steps = _workflow()["jobs"]["tests-docker"]["steps"]
     [step] = [step for step in steps if step.get("id") == "admitted"]
-    assert step["if"] == "github.event.inputs.proof == 'tests'"
+    assert step["if"] == "github.event.inputs.proof == 'tests' || github.event.inputs.proof == 'landing'"
     assert not [found for found in steps[: steps.index(step)] if "uses" in found]
     output = tmp_path / "output"
     output.touch()

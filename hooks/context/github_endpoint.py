@@ -2,6 +2,7 @@
 a substitution or a brace list. Such an address may still name a ruleset, a branch protection, GraphQL or a repository."""
 
 import re
+from pathlib import Path
 
 from hooks.context.read_only_shell import _options  # pyright: ignore[reportPrivateUsage]
 
@@ -10,7 +11,7 @@ FOLDS = 10
 _UNREAD_PART = re.compile(
     r"(?:\$\{[^}]*\}?|\$\([^/]*|\$\w+|\$[@*#?!$-]?|`[^`]*`?|\{(?=[^{}\s]*(?:,|\.\.))[^{}\s]*\}|\0)+"
 )
-_SUBSTITUTION = re.compile(r"\$\(\([^()]*\)\)|\$\([^()]*\)")
+_SUBSTITUTION = re.compile(r"\$\(\([^()]*\)\)|[$<]\([^()]*\)")
 _ADDRESS = re.compile(
     r"(?:--url=)?(?:https?://)?(?:[^/@]*@)?(?P<host>api\.github\.com(?::\d+)?|\0)(?P<path>[/\0][^?#]*).*",
     re.IGNORECASE | re.DOTALL,
@@ -23,6 +24,11 @@ _TOKEN_READ = re.compile(
     r"|\$\{?(?=\w*?(?:(?<![a-z])GH_|GITHUB))\w*(?:TOKEN|PAT)\b\}?",
     re.IGNORECASE,
 )
+_TOKEN_VARIABLE = re.compile(r"\$\{?\w*(?:TOKEN|PAT)\b", re.IGNORECASE)
+_AUTHORIZATION = re.compile(r"\s*authorization\s*:", re.IGNORECASE)
+_USER_PART = re.compile(r"(?:https?://)?[^/?#@]*@", re.IGNORECASE)
+_LOGIN_FILES = frozenset({"-n", "--netrc", "--netrc-optional", "--netrc-file", "-K", "--config"})
+_EXPANDED_LOGINS = frozenset({"--expand-header", "--expand-user", "--expand-oauth2-bearer"})
 _BODY = re.compile(r"-[dFT]|--(?:data(?:-[a-z]+)?|form(?:-string)?|json|upload-file)")
 _CURL_LETTERS = "AbcCdDeEFhHKmoPQrtTuUwxXyYz"
 _CURL_VALUES = frozenset(
@@ -46,6 +52,17 @@ _CURL_VALUES = frozenset(
         "upload-flags url url-query user user-agent variable vlan-priority write-out"
     ).split()
 )
+_REDIRECTION = re.compile(r"(?:\d*|&)[<>]")
+_SETTINGS_OPTIONS = frozenset({"-K", "--config", "--expand-config"})
+_SETTINGS_BYTES = 65536
+_SETTING = re.compile(r"(?P<name>-\S+|[^\s=:]+)[\s=:]*(?P<value>.*)")
+_QUOTED_SETTING = re.compile(r'"((?:\\.|[^"\\])*)')
+_CHANGING_SETTINGS = ("--request-target", "--data", "--form", "--json", "--upload-file", "--config")
+_AS_QUERY = frozenset({"-G", "--get"})
+_QUERY_ENDS = frozenset({"-:", "--next", "--no-get"})
+_DATA = re.compile(r"-d|--data(?:-[a-z]+)?")
+_HOST = re.compile(r"(?:https?://)?(?:[^/@]*@)?api\.github\.com(?![\w.-])", re.IGNORECASE)
+READS = frozenset({"GET", "HEAD"})
 _NUMBER = re.compile(r"[\d\0]+")
 _RULES = ("rulesets", "branches", "protection")
 _ROOTS = {"repos": 3, "repositories": 2, "orgs": 2, "organizations": 2, "enterprises": 2}
@@ -114,16 +131,110 @@ def login_marked(command: str) -> str:
     return _TOKEN_READ.sub(LOGIN_MARK, command)
 
 
-def hides_login_target(call: list[str]) -> bool:
-    """Whether the words after curl carry a GitHub login, outside the body they send, and name an address that is
-    held whole in something the command does not spell out."""
-    options = _options(["curl", *call], _CURL_LETTERS, _CURL_VALUES)
-    if not any(_LOGIN.search(value) for name, value in options if not _BODY.fullmatch(name)):
-        return False
+def hides_token(name: str, value: str) -> bool:
+    """Whether a variable is a token by its name and holds a value the command does not spell out."""
+    return bool(_TOKEN_VARIABLE.fullmatch(f"${name}")) and _UNREAD_PART.sub(UNREAD, value) == UNREAD
+
+
+def _hides_login(options: list[tuple[str, str]]) -> bool:
+    """Whether curl reads its login from a file, which stays unopened here, or takes it from a token variable
+    whose value the command does not spell out."""
+    names = {name for name, _ in options}
+    headers = [value for name, value in options if name in ("-H", "--header")]
+    variables = [value.partition("=")[0] for name, value in options if name == "--variable"]
+    stored = names & _EXPANDED_LOGINS and any("@" in variable for variable in variables)
+    if stored or names & _LOGIN_FILES or any(header[:1] == "@" for header in headers):
+        return True
+    logins = [value for name, value in options if name in ("-u", "--user", "--oauth2-bearer")]
+    logins += filter(_AUTHORIZATION.match, headers)
+    logins += [found[0] for name, value in options if name in ("", "--url") and (found := _USER_PART.match(value))]
+    return any(map(_TOKEN_VARIABLE.search, logins))
+
+
+def _addresses(options: list[tuple[str, str]]) -> list[str]:
+    """The addresses among the options and operands of a curl call, without its redirections."""
     pairs = zip([("", ""), *options], options, strict=False)
-    addresses = [
+    return [
         value
         for (option, before), (name, value) in pairs
-        if name == "--url" or (not name and (option or before[-1:] not in ("<", ">")))
+        if name == "--url"
+        or (not name and not _REDIRECTION.match(value) and (option or before[-1:] not in ("<", ">", "&")))
     ]
-    return any(_UNREAD_WHOLE.fullmatch(_UNREAD_PART.sub(UNREAD, address)) for address in addresses)
+
+
+def hides_login_target(call: list[str]) -> bool:
+    """Whether the words after curl carry a login that is, or may be, one of GitHub, outside the body they send, and
+    name an address that is held whole in something the command does not spell out."""
+    options = _options(["curl", *call], _CURL_LETTERS, _CURL_VALUES)
+    plain = any(_LOGIN.search(value) for name, value in options if not _BODY.fullmatch(name))
+    if not plain and not _hides_login(options):
+        return False
+    return any(_UNREAD_WHOLE.fullmatch(_UNREAD_PART.sub(UNREAD, address)) for address in _addresses(options))
+
+
+def _setting(line: str) -> list[tuple[str, str]]:
+    """The options one line of a curl settings file gives, a value built from a curl variable as an unread one."""
+    found = _SETTING.match(line.strip())
+    if not found or line.lstrip()[:1] == "#":
+        return []
+    name, value = found["name"], found["value"]
+    name = name if name[:1] == "-" else f"--{name}"
+    if quoted := _QUOTED_SETTING.match(value):
+        value = re.sub(r"\\(.)", r"\1", quoted[1])
+    else:
+        value = value.partition(" ")[0].partition("\t")[0]
+    if name.startswith("--expand-"):
+        name, value = f"--{name.removeprefix('--expand-')}", UNREAD
+    return _options(["curl", name, *([value] if value else [])], _CURL_LETTERS, _CURL_VALUES)
+
+
+def _settings(name: str, folder: Path) -> list[tuple[str, str]] | None:
+    """The options a curl settings file gives, or None for a name that is no small regular file."""
+    try:
+        source = folder / Path(name).expanduser()
+        if name == "-" or source.parts[1:2] in (("dev",), ("proc",)) or not source.is_file():
+            return None
+        if source.stat().st_size > _SETTINGS_BYTES:
+            return None
+        text = source.read_text("utf-8-sig", errors="replace")
+    except (OSError, ValueError, RuntimeError):
+        return None
+    return [option for line in text.split("\n") for option in _setting(line)]
+
+
+def _may_write(name: str, value: str) -> bool:
+    """Whether an option of a settings file is more than a part of a plain read. Curl takes the start of a long name
+    for the whole name."""
+    if name == "-X" or (len(name) > 2 and "--request".startswith(name)):
+        return value.upper() not in READS
+    changing = any(option.startswith(name) for option in _CHANGING_SETTINGS)
+    return bool(_BODY.fullmatch(name)) or name == "-K" or (len(name) > 2 and changing)
+
+
+def _on_github(address: str) -> bool:
+    """Whether an address is on GitHub, is out of sight, or has its host out of sight before a path of GitHub."""
+    read = _UNREAD_PART.sub(UNREAD, address)
+    if _UNREAD_WHOLE.fullmatch(read) or _HOST.match(read):
+        return True
+    found = _ADDRESS.fullmatch(read)
+    first = found["path"].lstrip("/").partition("/")[0] if found else ""
+    return first in (*_ROOTS, *_RULES, "graphql")
+
+
+def hides_in_settings(call: list[str], folder: Path, named: set[str], writes: bool) -> bool:
+    """Whether the words after curl name a settings file that may turn the call into a change on GitHub: one that
+    cannot be read, that the rest of the command names too and so may write, or that holds more than a plain read, or
+    one that gives the address of a call the command makes a write."""
+    options = _options(["curl", *call], _CURL_LETTERS, _CURL_VALUES)
+    files = [value for name, value in options if name in _SETTINGS_OPTIONS]
+    if not files:
+        return False
+    read = [None if Path(file).name in named else _settings(file, folder) for file in files]
+    settings = [option for found in read for option in found or []]
+    plain, given = _addresses(options), _addresses(settings)
+    used = {name for name, _ in (*options, *settings)}
+    queried = bool(used & _AS_QUERY) and not used & _QUERY_ENDS
+    changes = [name for name, value in settings if _may_write(name, value)]
+    if None in read or any(not (queried and _DATA.fullmatch(name)) for name in changes):
+        return not (plain if None in read else [*plain, *given]) or any(map(_on_github, [*plain, *given]))
+    return writes and any(map(_on_github, given))

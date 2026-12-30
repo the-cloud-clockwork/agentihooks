@@ -288,6 +288,15 @@ def add_plan(doc: dict, op: dict, ctx: OpContext) -> str:
     }
     if existing := next((row for row in plans if row["id"] == plan["id"]), None):
         return "" if existing == plan else f"plan {plan['id']} already exists"
+    from scripts.plans import retention
+
+    if plan.get("artifact") and plans:
+        try:
+            text = retention.stored(doc, plan)
+        except (ValueError, OSError) as exc:
+            return f"plan {plan['id']} cannot be read: {exc}"
+        if refusal := retention.revision_refusal(doc, text, plan["title"], [], op["by"]):
+            return refusal
     plans.append(plan)
     ctx.record(op["by"], "added", f"plans/{plan['id']}", text=plan["title"])
     return ""

@@ -20,9 +20,8 @@ DELETED_TEXT = (
     "Delivery requirements:",
     "LEDGER DECISION",
     "CI MANIFESTO",
-    "RULES IMPORTANT!!",
-    "a rule body of the project",
 )
+PROJECT_BANNER = ("RULES IMPORTANT!!", "a rule body of the project")
 DELETED_MODULES = (
     "hooks.tool_memory",
     "hooks.context.seat_notes",
@@ -32,7 +31,13 @@ DELETED_MODULES = (
     "hooks.context.thinking_policy",
     "hooks.context.compact_advisor",
     "hooks.context.ledger_decision",
+    "hooks.context.amygdala_hook",
+    "hooks.context.task_context",
+    "hooks.context.project_memory",
+    "hooks.context.project_render",
+    "hooks.context.broadcast_text",
 )
+STORED = {"severity": "critical", "persistent": True, "ttl_seconds": 3600, "expires_at": "2999-01-01T00:00:00Z"}
 CALLS = [
     ("ExitPlanMode", {"plan": "# Ship it", "planFilePath": "/plans/ship.md"}, {"plan": "# Ship it"}),
     ("Bash", {"command": "pip install requests"}, {"stdout": "", "stderr": "No matching distribution", "exitCode": 1}),
@@ -53,7 +58,6 @@ def session(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, str]:
     monkeypatch.setattr("scripts.swarm.store.shared_client", Mock(return_value=None))
     for flag in (
         "BRAIN_ENABLED",
-        "BROADCAST_ENABLED",
         "QUOTA_POLICY_ENABLED",
         "QUOTA_USAGE_INJECTION_ENABLED",
         "RETRY_BREAKER_ENABLED",
@@ -119,9 +123,73 @@ def test_a_start_and_twenty_tool_calls_carry_no_text_of_a_deleted_module(
     told = capsys.readouterr().out + "\n".join(text for _, text in emitter.drain_blocks())
     assert "session_id is `no-deleted-text`" in told, "the kept start text is missing, so this run proves nothing"
     assert [text for text in DELETED_TEXT if text in told] == []
+    starts = 0 if target == "claude" else 2
+    assert [told.count(text) for text in PROJECT_BANNER] == [starts, starts]
+
+
+@pytest.mark.feature("hook-modules-marked")
+def test_a_prompt_tells_no_emergency_signal_and_asks_no_brain_for_one(
+    session: dict[str, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from hooks import config
+    from hooks.hook_manager import EVENT_HANDLERS
+    from hooks.targets import emitter
+
+    asked = Mock(return_value={"active": True, "title": "Disk full", "content": "the vault disk is full"})
+    monkeypatch.setattr("hooks._brain_http.get", asked)
+    monkeypatch.setattr("hooks._brain_http.brain_http_enabled", lambda: True)
+    monkeypatch.setattr(config, "BRAIN_URL", "http://brain.example")
+    monkeypatch.setattr(config, "AMYGDALA_ENABLED", True, raising=False)
+    emitter.drain()
+
+    EVENT_HANDLERS["UserPromptSubmit"]({**session, "hook_event_name": "UserPromptSubmit", "prompt": "Go on."})
+
+    told = capsys.readouterr().out + "\n".join(text for _, text in emitter.drain_blocks())
+    assert "the vault disk is full" not in told
+    asked.assert_not_called()
+
+
+@pytest.mark.feature("emit-through-inbox")
+@pytest.mark.parametrize("target", ["claude", "codex", "copilot"])
+def test_a_broadcast_an_older_install_stored_reaches_no_session(
+    target: str, session: dict[str, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from hooks.context import broadcast
+    from hooks.hook_manager import EVENT_HANDLERS
+    from hooks.targets import emitter
+
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", target)
+    stored = Path(broadcast.BROADCAST_FILE)
+    stored.parent.mkdir(parents=True, exist_ok=True)
+    rows = [
+        {**STORED, "id": "old-fleet", "message": "fleet halt", "source": "operator", "delivered_to": []},
+        {**STORED, "id": "old-ops", "message": "ops freeze", "source": "operator", "channel": "*"},
+    ]
+    stored.write_text(json.dumps(rows), encoding="utf-8")
+    emitter.drain()
+    call = {**session, "tool_name": "Glob", "tool_input": {"pattern": "*.md"}, "tool_use_id": "call-1"}
+
+    EVENT_HANDLERS["SessionStart"]({**session, "hook_event_name": "SessionStart", "source": "startup"})
+    EVENT_HANDLERS["UserPromptSubmit"]({**session, "hook_event_name": "UserPromptSubmit", "prompt": "Go on."})
+    EVENT_HANDLERS["PreToolUse"]({**call, "hook_event_name": "PreToolUse"})
+    EVENT_HANDLERS["PostToolUse"]({**call, "hook_event_name": "PostToolUse", "tool_response": {"filenames": []}})
+
+    told = capsys.readouterr().out + "\n".join(text for _, text in emitter.drain_blocks())
+    assert "session_id is `no-deleted-text`" in told, "the kept start text is missing, so this run proves nothing"
+    assert [text for text in ("fleet halt", "ops freeze") if text in told] == []
 
 
 @pytest.mark.feature("hook-modules-marked")
 @pytest.mark.parametrize("module", DELETED_MODULES)
 def test_a_deleted_hook_module_is_gone(module: str) -> None:
     assert importlib.util.find_spec(module) is None
+
+
+@pytest.mark.feature("emit-through-inbox")
+@pytest.mark.parametrize("name", ["BROADCAST_ENABLED", "PROFILE_BROADCAST_ENABLED"])
+def test_no_setting_of_the_removed_delivery_is_left(name: str) -> None:
+    from hooks import config
+
+    defaults = json.loads((Path(config.__file__).parents[1] / "profiles/_base/env.defaults.json").read_text())
+    assert not hasattr(config, name)
+    assert name not in defaults

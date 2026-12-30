@@ -1,0 +1,25 @@
+rules:
+  - id: hub-follows-resume-orders
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The hub read the answer to a resume order only when an exit of the same agent came again, at its next pass five
+      minutes later, so a resume its hive answered failed cost five minutes more and one nobody answered was held
+      until a later report. Every look of the reconciler's poll follows the resume orders that hold an exit: keep the
+      call of self._follow in poll.
+    paths:
+      include:
+        - /scripts/hub/reconciler.py
+        - hub-follows-resume-orders.test.py
+    patterns:
+      - pattern-inside: |
+          class Reconciler:
+              ...
+      - pattern: |
+          def poll(...):
+              ...
+      - pattern-not: |
+          def poll(...):
+              ...
+              self._follow(...)
+              ...

@@ -135,18 +135,21 @@ def offer(agent: AgentRecord, task_revisions: Mapping[str, int], pending: str, d
     }
 
 
-def _pending(store: RedisStore, slug: str, reader, name: str, now: int) -> str:
+def _pending(store: RedisStore, slug: str, reader: Any, name: str, now: int) -> str:
+    return _unsettled(store, slug, reader, reader.hget(_key(store, slug, "pending"), name), now)
+
+
+def _unsettled(store: RedisStore, slug: str, reader: Any, op: str | None, now: int) -> str:
     from scripts.swarm_v2.api.commands import CommandQueue
 
-    op = reader.hget(_key(store, slug, "pending"), name)
     raw = op and reader.hget(_key(store, slug, "ops"), op)
     record = json.loads(raw) if raw else {}
     if record.get("state") == "queued":
-        return op if now - record["at"] < PENDING_MS else ""
+        return (op or "") if now - record["at"] < PENDING_MS else ""
     if record.get("state") != ISSUED or now - record["at"] >= WORKER_HOLD_MS:
         return ""
     worker = CommandQueue(store, slug).outcome(record["execution_id"], record["result"]["worker_command"])
-    return op if worker and worker["state"] in UNSETTLED else ""
+    return (op or "") if worker and worker["state"] in UNSETTLED else ""
 
 
 def _key(store: RedisStore, slug: str, part: str) -> str:
@@ -378,11 +381,14 @@ def view(
     task_revisions, now = published(store, slug) if task_revisions is None else task_revisions, lease.now_ms(store)
     destructive = destructive_on(environ)
     counts = conflicts(store, slug)
+    pending: dict[str, str] = store.redis.hgetall(_key(store, slug, "pending"))
     return {
         "controls": [asdict(control) for control in CONTROLS],
         "destructive": destructive,
         "agents": {
-            agent.name: offer(agent, task_revisions, _pending(store, slug, store.redis, agent.name, now), destructive)
+            agent.name: offer(
+                agent, task_revisions, _unsettled(store, slug, store.redis, pending.get(agent.name), now), destructive
+            )
             for agent in store.agents(slug)
         },
         "operations": operations(store, slug),

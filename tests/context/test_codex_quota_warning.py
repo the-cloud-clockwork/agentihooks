@@ -356,7 +356,6 @@ def test_the_quota_directive_is_neither_compressed_nor_logged(spent, monkeypatch
 
 def test_session_end_closes_only_the_entry_this_process_owns(monkeypatch):
     closed = []
-    monkeypatch.setattr("hooks.config.BROADCAST_ENABLED", True)
     monkeypatch.setattr("hooks.context.broadcast.mark_session_closed", lambda sid, pid: closed.append((sid, pid)))
     monkeypatch.setattr("hooks.context.broadcast.heartbeat_sessions", lambda: None)
     monkeypatch.setattr("hooks.context.account_sessions.agent_pid", lambda start=None: 4242)

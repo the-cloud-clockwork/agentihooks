@@ -135,6 +135,10 @@ class MemoryRecords(Answering):
     async def _since(self, wanted: str, after: int, revision: int) -> dict[str, Last] | None:
         return {name: last for name, last in self._matching(wanted).items() if last.seq > after}
 
+    async def _together(self, subjects: list[str], **start: int) -> tuple[dict[str, Last], int, int]:
+        found = {name: last for name in subjects if (last := self._last(name)) and last.seq >= start.get("seq", 0)}
+        return found, self._sequence, 0
+
     async def _headers(self, wanted: str) -> dict[str, Last]:
         return self._matching(wanted)
 

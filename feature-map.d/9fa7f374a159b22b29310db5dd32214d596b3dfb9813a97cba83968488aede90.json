@@ -1,0 +1,23 @@
+{
+  "id": "landing-proof",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-landing-proof-in-one-run",
+  "behaviour": "A single landing proof runs the existing type and static checks beside a curated regression selection, and accepts only their complete successful aggregate.",
+  "seam": "Proofs dispatch and focused tests carrier",
+  "tests": [
+    "tests/test_ci_anton_runners.py::test_trusted_reruns_of_queue_runs_keep_the_classified_anton_pool",
+    "tests/test_ci_landing_proof.py::test_landing_runs_both_halves_in_parallel_with_existing_runners",
+    "tests/test_ci_landing_proof.py::test_landing_verdict_refuses_every_incomplete_half",
+    "tests/test_ci_landing_proof.py::test_manifest_is_read_before_path_validation_and_cannot_use_dispatch_overrides",
+    "tests/test_ci_landing_proof.py::test_committed_landing_selection_is_explicit_existing_python_files",
+    "tests/test_landing_proof.py::test_a_type_child_cannot_hide_the_landing_aggregate",
+    "tests/test_landing_proof.py::test_a_separate_type_proof_never_satisfies_the_landing_requirement",
+    "tests/test_landing_proof.py::test_the_first_day_observes_before_the_fixed_deadline",
+    "tests/test_landing_proof.py::test_the_waiter_waits_for_the_landing_instead_of_its_type_child",
+    "tests/test_ci_landing_proof.py::test_the_manifest_validation_runs_before_installation",
+    "tests/test_landing_proof.py::test_observation_logs_missing_landing_proof_without_rejecting_green_type",
+    "tests/test_ci_landing_proof.py::test_the_five_minute_limit_uses_supported_composite_step_fields",
+    "tests/test_landing_proof.py::test_the_landing_gate_observes_failed_tests_before_requiring_the_aggregate",
+    "tests/test_landing_proof.py::test_the_waiter_recognizes_landing_before_github_lists_the_aggregate"
+  ]
+}

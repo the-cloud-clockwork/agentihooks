@@ -66,9 +66,10 @@ def test_open_page_refuses_an_oversized_first_row_with_resource_too_large() -> N
 
 @pytest.mark.feature("ledger-summary-read")
 def test_open_read_tasks_path_reads_task_rows_and_folds_in_the_held_marks(monkeypatch: pytest.MonkeyPatch) -> None:
-    rows: list[dict[str, Any]] = [{"id": "held-task"}, {"id": "loose-task"}]
+    rows: list[dict[str, Any]] = [{"id": "held-task"}, {"id": "loose-task", "phase": "p1"}]
     captured: dict[str, Any] = {}
     monkeypatch.setattr(routes.task_list, "rows", lambda repository, slug: (1, {}, rows))
+    monkeypatch.setattr(routes, "collection", lambda *_: [{"id": "p1", "swarm_lane": 2}])
 
     def fake_view_rows(path: str, given_rows: list[Any]) -> list[Any]:
         captured["args"] = (path, given_rows)
@@ -86,8 +87,8 @@ def test_open_read_tasks_path_reads_task_rows_and_folds_in_the_held_marks(monkey
     result = routes.open_read(services, "slug-x", "tasks", {})
     assert captured["args"] == ("tasks", rows)
     assert result == [
-        (0, {"id": "held-task", "marks": {"held": True}}),
-        (1, {"id": "loose-task", "marks": {"held": False}}),
+        (0, {"id": "held-task", "marks": {"held": True, "lane": 1}}),
+        (1, {"id": "loose-task", "phase": "p1", "marks": {"held": False, "lane": 2}}),
     ]
 
 

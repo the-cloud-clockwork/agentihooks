@@ -9,9 +9,10 @@ import os
 from collections.abc import Callable
 from typing import Any
 
+import anyio.to_thread
+
 from hooks.common import log
 from hooks.mcp._session import caller_environ, env_fallback_allowed, resolve_session_id
-from hooks.mcp._tools import tool
 from scripts.scheduler import commands
 
 
@@ -43,7 +44,7 @@ def _listed(kind: str) -> dict:
     return {"entries": found, "count": len(found)}
 
 
-def timer_add(
+async def timer_add(
     message: str,
     delay: str = "",
     at: str = "",
@@ -67,29 +68,40 @@ def timer_add(
         JSON with the timer entry and its id.
     """
 
-    def action() -> dict[str, Any]:
-        if bool(delay) == bool(at):
-            raise commands.CommandError("give delay or at")
-        when = {"at": commands.moment(at)} if at else {"delay": commands.seconds(delay)}
-        slot = commands.target_slot(target, name)
-        on = commands.seat_home(commands.connect(), slot)
-        return {"entry": commands.add_timer(on, owner(session_id, agent_name), slot, message, **when)}
+    def action() -> str:
+        def action() -> dict[str, Any]:
+            if bool(delay) == bool(at):
+                raise commands.CommandError("give delay or at")
+            when = {"at": commands.moment(at)} if at else {"delay": commands.seconds(delay)}
+            slot = commands.target_slot(target, name)
+            on = commands.seat_home(commands.connect(), slot)
+            return {"entry": commands.add_timer(on, owner(session_id, agent_name), slot, message, **when)}
 
-    return answer("timer_add", action)
+        return answer("timer_add", action)
+
+    return await anyio.to_thread.run_sync(action)
 
 
-def timer_list() -> str:
+async def timer_list() -> str:
     """List timers still waiting to fire on this machine, soonest first. Those aimed at a swarm's seats are included,
     whichever machine made them."""
-    return answer("timer_list", lambda: _listed("timer"))
+
+    def action() -> str:
+        return answer("timer_list", lambda: _listed("timer"))
+
+    return await anyio.to_thread.run_sync(action)
 
 
-def timer_cancel(timer_id: str) -> str:
+async def timer_cancel(timer_id: str) -> str:
     """Cancel a timer that has not fired."""
-    return answer("timer_cancel", lambda: {"entry": commands.withdraw(commands.connect(), "timer", timer_id)})
+
+    def action() -> str:
+        return answer("timer_cancel", lambda: {"entry": commands.withdraw(commands.connect(), "timer", timer_id)})
+
+    return await anyio.to_thread.run_sync(action)
 
 
-def stopwatch_start(
+async def stopwatch_start(
     message: str, limit: str, target: str = "fleet", name: str = "", session_id: str = "", agent_name: str = ""
 ) -> str:
     """Start a stopwatch that delivers message to a target when its elapsed time crosses limit.
@@ -106,27 +118,38 @@ def stopwatch_start(
         JSON with the stopwatch entry and its id.
     """
 
-    def action():
-        slot = commands.target_slot(target, name)
-        entry = commands.start_stopwatch(
-            commands.connect(), owner(session_id, agent_name), slot, message, limit=commands.seconds(limit)
-        )
-        return {"entry": entry}
+    def action() -> str:
+        def action() -> dict[str, Any]:
+            slot = commands.target_slot(target, name)
+            entry = commands.start_stopwatch(
+                commands.connect(), owner(session_id, agent_name), slot, message, limit=commands.seconds(limit)
+            )
+            return {"entry": entry}
 
-    return answer("stopwatch_start", action)
+        return answer("stopwatch_start", action)
+
+    return await anyio.to_thread.run_sync(action)
 
 
-def stopwatch_stop(stopwatch_id: str) -> str:
+async def stopwatch_stop(stopwatch_id: str) -> str:
     """Stop a running stopwatch and report its elapsed seconds."""
-    return answer("stopwatch_stop", lambda: {"entry": commands.stop_stopwatch(commands.connect(), stopwatch_id)})
+
+    def action() -> str:
+        return answer("stopwatch_stop", lambda: {"entry": commands.stop_stopwatch(commands.connect(), stopwatch_id)})
+
+    return await anyio.to_thread.run_sync(action)
 
 
-def stopwatch_show(stopwatch_id: str) -> str:
+async def stopwatch_show(stopwatch_id: str) -> str:
     """Show a stopwatch with its state and elapsed seconds."""
-    return answer("stopwatch_show", lambda: {"entry": commands.show_stopwatch(commands.connect(), stopwatch_id)})
+
+    def action() -> str:
+        return answer("stopwatch_show", lambda: {"entry": commands.show_stopwatch(commands.connect(), stopwatch_id)})
+
+    return await anyio.to_thread.run_sync(action)
 
 
-def cron_add(
+async def cron_add(
     message: str,
     expression: str,
     target: str = "fleet",
@@ -150,26 +173,37 @@ def cron_add(
         JSON with the cron entry and its id.
     """
 
-    def action() -> dict[str, Any]:
-        slot = commands.target_slot(target, name)
-        on = commands.seat_home(commands.connect(), slot)
-        entry = commands.add_cron(
-            on, owner(session_id, agent_name), slot, message, expression=expression, timezone=timezone
-        )
-        return {"entry": entry}
+    def action() -> str:
+        def action() -> dict[str, Any]:
+            slot = commands.target_slot(target, name)
+            on = commands.seat_home(commands.connect(), slot)
+            entry = commands.add_cron(
+                on, owner(session_id, agent_name), slot, message, expression=expression, timezone=timezone
+            )
+            return {"entry": entry}
 
-    return answer("cron_add", action)
+        return answer("cron_add", action)
+
+    return await anyio.to_thread.run_sync(action)
 
 
-def cron_list() -> str:
+async def cron_list() -> str:
     """List cron schedules on this machine, next firing first. Those aimed at a swarm's seats are included, whichever
     machine made them."""
-    return answer("cron_list", lambda: _listed("cron"))
+
+    def action() -> str:
+        return answer("cron_list", lambda: _listed("cron"))
+
+    return await anyio.to_thread.run_sync(action)
 
 
-def cron_remove(cron_id: str) -> str:
+async def cron_remove(cron_id: str) -> str:
     """Remove a cron schedule."""
-    return answer("cron_remove", lambda: {"entry": commands.withdraw(commands.connect(), "cron", cron_id)})
+
+    def action() -> str:
+        return answer("cron_remove", lambda: {"entry": commands.withdraw(commands.connect(), "cron", cron_id)})
+
+    return await anyio.to_thread.run_sync(action)
 
 
 TOOLS = (
@@ -183,9 +217,21 @@ TOOLS = (
     cron_list,
     cron_remove,
 )
-READERS = (timer_list, stopwatch_show, cron_list)
+READERS = (
+    timer_list,
+    stopwatch_show,
+    cron_list,
+)
 
 
 def register(mcp: Any) -> None:
+    from mcp.types import ToolAnnotations
+
     for function in TOOLS:
-        tool(mcp, reads=function in READERS)(function)
+        mcp.tool(
+            function,
+            output_schema=None,
+            tags=None,
+            annotations=ToolAnnotations(read_only_hint=function in READERS),
+            meta=None,
+        )

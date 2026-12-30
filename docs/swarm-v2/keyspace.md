@@ -31,8 +31,7 @@ counts again on every read until a refresh rewrites it.
 | Key | Kind and parts | Namespace |
 |---|---|---|
 | Brain feed snapshot | `feed` | installation, brain |
-| Project memory cache | `project-memory`, remote or repo | installation, brain, project |
-| Deferred project context | `pending`, session ID | installation, brain |
+| Consultation receipt | `consultation`, session ID | installation, brain |
 | Last published feed hash | `publish-hash` (single file, stamped) | installation, brain |
 | Brain marker idempotency key | uuid5 of format, namespace, session ID, type, task and content | installation, brain, project |
 | Scheduler keys (`redis_key`) | `<REDIS_KEY_PREFIX>:<installation>:<type>:<id>` | installation |

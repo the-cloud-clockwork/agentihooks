@@ -50,6 +50,7 @@ def test_quota_wait_frees_placement_but_keeps_dispatch_after_apply(
     monkeypatch.setitem(quota.__dict__, "run", compute)
     if forced_placing:
         monkeypatch.setitem(quota.__dict__, "placing", True)
+        monkeypatch.setitem(quota.__dict__, "kept", True)
     monkeypatch.setitem(expert.__dict__, "run", independent)
     monkeypatch.setitem(expert.__dict__, "needs", frozenset())
     monkeypatch.setitem(dispatch.__dict__, "run", dispatches)

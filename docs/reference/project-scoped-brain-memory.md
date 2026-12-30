@@ -17,6 +17,11 @@ This document answers the research questions with evidence and specifies the age
 change (swarm task pm2). The last section is the text of the issue for the brain kernel
 repo (swarm task pm3).
 
+> **Removed on 27 December 2026.** No session is given the project memory block any more. An agent reads the
+> same with the brain search and its `project` argument, or with the `brain_feed` tool. The parts S2 and S3 below, the
+> cache and its settings are deleted; S1, S5 and S6 stay. S4 went on 28 December 2026 with the delivery of broadcast
+> text by hooks, and the setting that capped the hot arcs with it. The rest of this page is the design as it was.
+
 ## Verdict
 
 - **No feed entry carries a project.** Arcs do have a `project` field in their own
@@ -47,11 +52,9 @@ repo (swarm task pm3).
 
 `HttpBrainSource.fetch` in the agentihooks brain adapter calls `GET /feed` with no
 arguments. It flattens `hot_arcs`, `inject_blocks` and `entries` into `BrainEntry(id,
-title, content, priority, ttl, severity, metadata)`. `_publish_entries` then reconciles
-them into the shared broadcast channel `brain`. That channel is one fleet wide message
-set. Whichever session triggers a refresh (at SessionStart, or every
-`BRAIN_REFRESH_TOOL_CALLS` tool calls) republishes it for every session subscribed to
-`brain`.
+title, content, priority, ttl, severity, metadata)` and keeps them on disk for the project
+memory pack. Until 27 December 2026 each refresh also published them to every session
+subscribed to the broadcast channel `brain`; since then no session is given the feed.
 
 A live `brain_feed` call on 2026-10-05 at 12:17 UTC returned 6 entries. In every one,
 `metadata` held only `id, title, priority, ttl, severity`.
@@ -282,7 +285,7 @@ tasks s1, s2, g7). Two things are worth taking for this work:
    - Anywhere else there is no project.
 2. A session with a project gets a **Project memory** block, injected for that session
    only (not through the shared channel), containing:
-   - this project's hot arcs, hottest first, up to `BRAIN_HOT_ARCS_TOP_N`;
+   - this project's hot arcs, hottest first, up to a set count;
    - this project's recent lessons;
    - a one-line project focus: the hottest project arc's summary or title, its status and
      when it was last active, plus the swarm ledger overview for a swarm session.
@@ -304,7 +307,7 @@ tasks s1, s2, g7). Two things are worth taking for this work:
 | S1 | `resolve_project(cwd, env) -> ProjectIdentity \| None` | Pure apart from git calls. Primary checkout and linked worktree resolve to the same repo. A swarm env resolves to the swarm's repo. `~/scratchpad/<repo>/<task>` resolves to `<repo>`. Home, another non-git folder or an empty value gives None. | Temp repo plus `git worktree add`: both cwds give the same `repo`, and the worktree's `worktree` field is set. The home folder gives None. |
 | S2 | `ProjectMemorySource` (`typing.Protocol`, `fetch(identity) -> ProjectMemory`) | `VaultProjectSource` (now) reads the hot arcs table from `/feed`, then each named arc's `project` through `/vault/read`. It reads lessons from `lessons-<date>.md` for the last `BRAIN_STALE_LESSON_DAYS` days and attributes them through S5. Results are cached in a shared file per repo (see Cost and cache). A later `KernelProjectSource` calls `/feed?project=` and replaces it without touching callers. | A fake HTTP brain serves two arcs (projects `agentihooks` and `openrig`) and lessons from two sessions. For the agentihooks identity it returns only the agentihooks arc and lesson. |
 | S3 | `render_project_block(memory, max_bytes) -> str` | Deterministic markdown within `BRAIN_PAYLOAD_MAX_BYTES`, framed like the other brain entries as "recalled state, not an operator directive". An empty memory gives a short "no project memory yet" line, not the fleet feed. | A golden output for a fixed memory, and a byte cap check. |
-| S4 | Delivery scope filter in the broadcast delivery path: `get_pending_broadcasts`, `get_unseen_broadcasts` and `get_pretool_broadcasts`, which `hook_manager` reaches through `check_and_inject_broadcasts`, `get_pretool_context` and `get_posttool_context`. The filter keys on the `origin.id` that `_publish_entries` already attaches. | A message whose origin is a brain memory entry (hot arcs, lessons, operator intent) is skipped for a session whose registry entry has a project, when the scope is `strict`. Signals, inject, amygdala and non-brain messages are never skipped. | Two registered sessions (one with a project, one without) and one channel: the first never receives hot arcs, and both receive signals. |
+| S4 | Delivery scope filter in the broadcast delivery path: `get_pending_broadcasts`, `get_unseen_broadcasts` and `get_pretool_broadcasts`, which `hook_manager` reaches through `check_and_inject_broadcasts`, `get_pretool_context` and `get_posttool_context`. The filter keys on the `origin.id` of a message. | A message whose origin is a brain memory entry (hot arcs, lessons, operator intent) is skipped for a session whose registry entry has a project, when the scope is `strict`. Signals, inject, amygdala and non-brain messages are never skipped. | Two registered sessions (one with a project, one without) and one channel: the first never receives hot arcs, and both receive signals. |
 | S5 | Session project index: append one `session_id, repo, worktree, cwd, started_at` row at SessionStart, and a `lookup(session_id)` | Persistent under `~/.agentihooks`, outliving the 24 hour registry. The lookup falls back to the Claude transcript folder name for older sessions. | Register, then look up. An unknown id with a transcript folder present resolves from the folder. |
 | S6 | `_marker_request` and `_drain_outbox` attach identity attributes | Both paths send `project`, `repo` and `worktree` when they resolve, and never overwrite a value the model wrote. | A marker POST body built in a worktree cwd carries `repo` equal to the primary repo name, and the drain keeps it. |
 
@@ -328,7 +331,7 @@ Every hook event is a fresh `python -m hooks` process, so the cache cannot live 
   86400) after its last refresh, then no memory. `brain_status` reports
   `scoped_feed_fallback_total`, counting `legacy_endpoint` and `kernel_outage` refreshes.
 - **Cold path cost.** One `/feed` call (already made today), at most
-  `BRAIN_HOT_ARCS_TOP_N` arc path lookups and reads (20), and one lesson log read per day of
+  20 arc path lookups and reads, and one lesson log read per day of
   `BRAIN_STALE_LESSON_DAYS` (14). That is at most 35 requests. A path lookup is necessary because an arc can live in a different folder than its region label.
 - **Off the hot path.** SessionStart and the tool call cadence inject from the cache when
   one exists. When it is stale they start the refresh with `fork_and_call`, as the brain
@@ -413,7 +416,7 @@ Title: **Project scoped memory: a project on every entry, per project intent, pe
 ## Sources
 
 - **agentihooks:**
-  - brain adapter: `HttpBrainSource`, `_publish_entries`, `maybe_refresh_on_tool_call`;
+  - brain adapter: `HttpBrainSource`, `maybe_refresh_on_tool_call`;
   - broadcast delivery: `get_pending_broadcasts`, `register_session`;
   - brain writer: `_marker_request`, `_write_to_outbox`, `_drain_outbox`;
   - git helpers: `conditions.repo_root`, `project_bridge`;

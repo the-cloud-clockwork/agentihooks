@@ -164,7 +164,7 @@ the member who `claim`ed it, else the orchestrator; chat starting `@name` belong
 In a swarm, use these reply routes:
 
 - For a message from ledger chat or a ledger comment, answer first on that same message with `agentihooks msg reply <id> "<text>"`, so the answer shows under his line.
-- Answer a message typed in the master pane in the pane only; never post it or its answer to the ledger.
+- Answer a message typed in the master pane in the pane only; never post it or its answer anywhere else.
 - Keep acknowledgements and completion replies on the originating message or pane.
 - An automated delivery alone never authorizes an operator reply; answer its sender and record operational proof.
 - `message added on chat` — follow its `| REPLY RULES: …`, the ledger's
@@ -244,7 +244,7 @@ process runs between passes.
    and its ledger under the name, paused; `agentihooks swarm names check <name>` checks a name first.
 2. Tasks: put them in the content's `tasks` list (`title`, `description`, `phase`, `lane` eng or ci), or add
    them later with `agentihooks api --slug <slug> --as <name> task add <id> <title> --lane eng --phase p1`.
-   The operator or a master can run work beside the main order in swarm lane 2 or 3; without a value it is lane 1.
+   The operator, a master or the front door's slave can run work beside the main order in swarm lane 2 or 3; without a value it is lane 1.
    Say what the lane is for with `agentihooks swarm <slug> set "lane-2-intent=<what the lane is for>"`, then move a
    phase with `agentihooks api --slug <slug> --as <name> phase set <phase> swarm_lane=2`, or file a task there with
    `agentihooks api --slug <slug> --as <name> task add <id> "<title>" --lane eng --phase <phase> --swarm-lane 2`.

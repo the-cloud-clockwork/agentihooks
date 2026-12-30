@@ -8,6 +8,7 @@ import pytest
 
 from hooks.mcp import _session
 from scripts import cli_delegates
+from scripts.doctrine import cli
 from scripts.profiles import doctrine
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
 from tests.profiles.test_disclosure import TWO_ONE
@@ -26,13 +27,13 @@ def stdio(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.feature("profile-disclosure-cli")
 def test_the_cli_delegates_doctrine_to_its_module() -> None:
-    assert cli_delegates.DELEGATED_CLIS["doctrine"] == "scripts.profiles.doctrine"
-    assert cli_delegates.delegated_cli(["doctrine", "read"]) is doctrine.main
+    assert cli_delegates.DELEGATED_CLIS["doctrine"] == "scripts.doctrine.cli"
+    assert cli_delegates.delegated_cli(["doctrine", "read"]) is cli.main
 
 
 @pytest.mark.feature("profile-disclosure-cli")
 def test_read_prints_a_cited_section_from_the_named_home(disclosed: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert doctrine.main(["read", "CI Manifesto §2.1", "--home", str(disclosed)]) == 0
+    assert cli.main(["read", "CI Manifesto §2.1", "--home", str(disclosed)]) == 0
     assert capsys.readouterr().out == TWO_ONE
 
 
@@ -42,7 +43,7 @@ def test_index_reads_this_sessions_home_by_default(
 ) -> None:
     monkeypatch.setenv("CODEX_HOME", str(disclosed))
 
-    assert doctrine.main(["index"]) == 0
+    assert cli.main(["index"]) == 0
     assert "- ANTON-CORE-CI-MANIFESTO#2.1 — 2.1 Fast Lane" in capsys.readouterr().out
 
 
@@ -50,22 +51,30 @@ def test_index_reads_this_sessions_home_by_default(
 def test_the_cli_refuses_without_a_home_and_an_unknown_id(
     disclosed: Path, stdio: None, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert doctrine.main(["index"]) == 1
+    assert cli.main(["index"]) == 1
     assert "no profile home with doctrine" in capsys.readouterr().err
-    assert doctrine.main(["read", "rule/nope", "--home", str(disclosed)]) == 1
+    assert cli.main(["read", "rule/nope", "--home", str(disclosed)]) == 1
     assert "unknown doctrine id rule/nope" in capsys.readouterr().err
 
 
 @pytest.mark.feature("profile-disclosure-mcp")
 def test_the_server_serves_the_doctrine_tools_from_their_category() -> None:
     from hooks.mcp import build_server
-    from hooks.mcp._registry import CATEGORY_MODULES
+    from hooks.mcp.tools import CATEGORY_MODULES
 
     tools = {tool.name: tool for tool in asyncio.run(build_server(["doctrine"]).list_tools())}
 
     assert CATEGORY_MODULES["doctrine"] == "hooks.mcp.doctrine"
-    assert set(tools) == {"doctrine_index", "doctrine_read"}
-    assert set(tools["doctrine_read"].parameters["properties"]) == {"id", "home"}
+    assert set(tools) == {
+        "doctrine_index",
+        "doctrine_read",
+        "doctrine_reload",
+        "list_resources",
+        "read_resource",
+        "list_prompts",
+        "get_prompt",
+    }
+    assert set(tools["doctrine_read"].parameters["properties"]) == {"id", "home", "format", "depth"}
 
 
 @pytest.mark.feature("profile-disclosure-mcp")
@@ -77,7 +86,9 @@ def test_doctrine_read_takes_an_explicit_home_under_a_network_transport(
     monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(disclosed))
 
-    assert json.loads(tools.doctrine_read("ci#2.1", str(disclosed))) == {
+    result = json.loads(tools.doctrine_read("ci#2.1", str(disclosed)))
+    assert set(result.pop("_meta")) == {"doctrine/etag", "doctrine/disclosure", "doctrine/version"}
+    assert result == {
         "success": True,
         "home": str(disclosed),
         "id": "ci#2.1",

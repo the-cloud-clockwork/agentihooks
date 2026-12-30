@@ -27,6 +27,7 @@ def name(slot: str) -> str:
 
 def _scan(redis: "StoreClient", now: float) -> dict[str, dict[str, Any]]:
     from scripts.routing.reservation import LaunchSlots
+    from scripts.swarm import agent_lists
 
     rows: dict[str, dict[str, Any]] = {}
     seen: set[str] = set()
@@ -36,7 +37,7 @@ def _scan(redis: "StoreClient", now: float) -> dict[str, dict[str, Any]]:
     for hive, raw, quota_raw in zip(hives, reports[::2], reports[1::2], strict=True):
         if raw is None:
             continue
-        counts = json.loads(raw)
+        counts = agent_lists.parsed(hive["id"], raw)[0] or {}
         seen.update(execution for ids in counts.get("_executions", {}).values() for execution in ids)
         quotas = json.loads(quota_raw or "{}")
         for slot in hive["slots"]:
@@ -102,6 +103,7 @@ def counts(harness: str, now: float) -> dict[str, int]:
 def elsewhere(redis: "StoreClient", harness: str, now: float, own: str) -> dict[str, int]:
     """Per account, what the launch reservation counts beyond this host's own hive report, which is its /proc."""
     from scripts.routing.reservation import LaunchSlots
+    from scripts.swarm import agent_lists
 
     slots: dict[str, int] = {}
     seen: set[str] = set()
@@ -109,7 +111,7 @@ def elsewhere(redis: "StoreClient", harness: str, now: float, own: str) -> dict[
         if not registry.live(hive, int(now * 1000)):
             continue
         document = f"{registry.key(hive['id'])}:sessions"
-        report = json.loads(redis.get(document) or "{}")
+        report = agent_lists.processes(redis, hive["id"])[0] or {}
         seen.update(execution for ids in report.get("_executions", {}).values() for execution in ids)
         counted = parts.summed(parts.others(redis, own, document)) if hive["id"] == own else report
         for slot, count in counted.items():

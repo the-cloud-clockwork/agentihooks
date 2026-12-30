@@ -1,5 +1,6 @@
 """The time the operator typed is kept on the master's machine first and reaches the store once the store takes it."""
 
+import subprocess
 from collections.abc import Callable
 from importlib import import_module
 from pathlib import Path
@@ -78,17 +79,21 @@ def test_a_time_that_arrives_late_counts_from_when_he_typed(rig: SimpleNamespace
 
 
 @pytest.mark.feature("master-hold-counts-from-its-answer")
-def test_a_tick_on_another_machine_knows_that_he_types_with_remote_control(
+def test_a_message_typed_with_remote_control_holds_five_minutes_on_every_machine(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     hook_manager: Any = import_module("hooks.hook_manager")
-    monkeypatch.setattr("scripts.swarm.remote_control.in_use", lambda _pid: True)
-    _types("where are we?")
-    hook_manager._swarm_heartbeat("idle", payload={})
-    monkeypatch.setattr("scripts.swarm.remote_control.in_use", lambda _pid: False)
+    command = ["sh", "-c", "read -r line", "claude", "--remote-control", "master 1"]
+    with subprocess.Popen(command, stdin=subprocess.PIPE) as running:
+        monkeypatch.setattr("hooks.context.account_sessions.agent_pid", lambda: running.pid)
+        _types("where are we?")
+        hook_manager._swarm_heartbeat("idle", payload={})
+        running.kill()
+    assert _held(rig, AT + 299_999)
+    assert not _held(rig, AT + 301_000)
     rig.elsewhere()
-    assert _held(rig, AT + 899_999)
-    assert not _held(rig, AT + 900_000)
+    assert _held(rig, AT + 299_999)
+    assert not _held(rig, AT + 301_000)
 
 
 @pytest.mark.feature("master-hold-counts-from-its-answer")

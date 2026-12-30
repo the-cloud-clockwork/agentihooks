@@ -1,0 +1,26 @@
+{
+  "id": "slave-start-ack-own-beat",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-start-ack-own-beat",
+  "behaviour": "A hive's live answer binds an agent of any lane whose record the tick already marked suspect or working while it still names only that hive, so a working slave is not ended by its own start's answer. An answer for another process, generation or a start that is over is still refused and reaped. A failed seat start whose hive answered that it ended the process frees its seat at once, waiting at most three heartbeats for that answer; any other answer, an answer that names no process, or none keeps the start, and a reopened session is not judged by it.",
+  "seam": "HiveLaunch.complete, HiveLaunch.reap_execution, seat_spawn.may_live, slave_seats._place",
+  "tests": [
+    "tests/hive/test_slave_ack_after_own_beat.py::test_an_agent_marked_before_its_answer_is_bound_and_not_reaped",
+    "tests/hive/test_slave_ack_after_own_beat.py::test_the_tick_look_that_marks_a_launching_slave_does_not_cost_its_start",
+    "tests/hive/test_slave_ack_after_own_beat.py::test_an_answer_naming_another_process_than_the_bound_one_is_still_reaped",
+    "tests/hive/test_slave_ack_after_own_beat.py::test_an_answer_for_a_start_that_is_over_is_still_reaped",
+    "tests/hive/test_slave_ack_after_own_beat.py::test_an_answer_for_another_generation_is_still_reaped",
+    "tests/feature_checks/test_slave_start_ack.py::test_the_registered_check_holds",
+    "tests/feature_checks/test_slave_start_ack.py::test_the_check_fails_when_the_answer_is_judged_wrong",
+    "tests/feature_checks/test_slave_start_ack.py::test_the_check_fails_when_the_end_of_the_start_is_judged_wrong",
+    "tests/swarm/test_reaped_start_drops_at_once.py::test_a_start_its_hive_ended_is_dead_though_the_last_report_still_names_it",
+    "tests/swarm/test_reaped_start_drops_at_once.py::test_a_reap_answered_a_little_later_is_waited_for",
+    "tests/swarm/test_reaped_start_drops_at_once.py::test_a_reap_the_hive_could_not_do_keeps_the_start",
+    "tests/swarm/test_reaped_start_drops_at_once.py::test_a_reap_nobody_answers_keeps_the_start_after_three_beats",
+    "tests/swarm/test_reaped_start_drops_at_once.py::test_a_start_nobody_reaped_is_judged_without_a_wait",
+    "tests/swarm/test_reaped_start_drops_at_once.py::test_the_reap_of_another_generation_says_nothing",
+    "tests/swarm/test_reaped_start_drops_at_once.py::test_an_end_that_names_no_process_keeps_the_start",
+    "tests/swarm/test_reaped_start_drops_at_once.py::test_a_reopened_session_is_not_judged_by_the_end_of_its_earlier_process",
+    "tests/swarm/test_reaped_start_drops_at_once.py::test_the_seat_of_a_reaped_slave_takes_the_next_start"
+  ]
+}

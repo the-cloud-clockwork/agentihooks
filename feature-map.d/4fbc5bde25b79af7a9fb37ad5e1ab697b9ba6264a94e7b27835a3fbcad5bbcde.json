@@ -1,0 +1,14 @@
+{
+  "id": "keeper-knows-where-its-own-log-parts-from-the-newest-copy",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "An older copy that led alone right before an outage holds writes in its own log that no other copy took, while the other copies wrote other records at the same sequences. Once it leads again it counts them, so above the floor a record is the newest copy's only where that copy holds the same record at the same sequence. While the newest copy is open the keeper reads every sequence of the leader's own log beside it and keeps the sequences at which the copy holds another record or none. A key that shows such a record is written back from the copies though it shows the copy's sequence, and a stream with a history is owed every record of the newest copy that stands at such a sequence, though its key shows a higher one. The journal line own log counts these sequences as apart. An own log that holds the copy's records has none and is treated as before.",
+  "seam": "scripts.stream_keeper.mend.apart, mend.Floor.apart, mend.lacking and mend.owed; scripts.stream_keeper.service.Keeper.tail, Keeper.repair and Keeper.written_back_history",
+  "semgrep_rule": "keeper-knows-where-its-own-log-parts-from-the-newest-copy",
+  "tests": [
+    "tests/stream_keeper/test_mend.py::test_a_key_that_shows_an_own_log_record_the_newest_copy_does_not_hold_is_written_back_at_the_same_sequence",
+    "tests/stream_keeper/test_mend_history.py::test_a_record_of_the_newest_copy_is_owed_where_the_own_log_holds_another_at_its_sequence",
+    "tests/stream_keeper/test_mend_history.py::test_writes_only_the_leading_copy_took_do_not_stand_for_the_newest_copys_records_at_their_sequences",
+    "tests/stream_keeper/test_room.py::test_a_stream_with_a_history_is_owed_the_newest_copys_records_where_its_leaders_own_log_parts_from_them"
+  ]
+}

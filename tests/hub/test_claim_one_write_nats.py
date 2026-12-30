@@ -2,10 +2,12 @@
 
 import itertools
 import json
+import re
 import time
 from collections.abc import Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from threading import Barrier, Event, local
 from traceback import extract_stack
 from types import SimpleNamespace
@@ -14,10 +16,11 @@ from typing import Any, cast
 import pytest
 
 from scripts.hive import admission as hive_admission
-from scripts.hive import lane_places, registry
+from scripts.hive import lane_places, pod_identity, registry
 from scripts.hub import admission
-from scripts.inbox import records, store_calls
-from scripts.swarm import admission_view, capacity, launch_check, offer_quota
+from scripts.inbox import record_layout, records, store_calls
+from scripts.inbox.record_store import joined
+from scripts.swarm import admission_view, capacity, fencing, launch_check, offer_quota
 from scripts.swarm import store as swarm_store
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.events.nats_server import running
@@ -28,6 +31,9 @@ from tests.swarm.test_readiness import doc, snapshot, task
 
 MOST_IN_A_ROW = 25
 MOST_FOR_ACCOUNTS = 14
+MOST_FOR_A_CLAIM = 6
+MOST_FOR_AN_EXECUTION = 4
+MOST_FOR_THE_PLACEMENT = 7
 _names = itertools.count()
 
 
@@ -53,7 +59,7 @@ def swarm(url: str, max_agents: int = 0) -> Iterator[SimpleNamespace]:
 
         def hub() -> admission.Admission:
             admitter = admission.Admission(store, ledger, cast(Any, source))
-            admitter.view = admission_view.Narrow(lambda: store, ledger, cast(Any, source), claims=claimant_only)
+            admitter.view = admission_view.Narrow(lambda: store, ledger, claims=claimant_only)
             return admitter
 
         yield SimpleNamespace(store=store, hub=hub, rows={row["id"]: row for row in found["tasks"]})
@@ -90,6 +96,132 @@ def test_a_whole_claim_makes_few_requests_one_after_another(url: str, monkeypatc
         with store_calls.into(count):
             assert hub.admit(SLUG, ask()) is not None
         assert count.in_row <= MOST_IN_A_ROW, "\n".join(asked)
+
+
+@pytest.mark.feature("claim-waits-side-by-side")
+def test_the_steps_of_a_claim_read_no_agent_list_whole_that_was_read_ahead(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(record_layout, "INLINE_ITEMS", 0)
+    with swarm(url) as rig:
+        hub = rig.hub()
+        assert hub.admit(SLUG, ask(task="t2")) is not None
+        rig.store.redis.forget()
+        aside, first_refusal, below = hub._aside, hub._first_refusal, records.Records.below
+        started, whole = list[Future[Any]](), list[str]()
+
+        def beside(read: Callable[[], Any]) -> Future[Any]:
+            started.append(aside(read))
+            return started[-1]
+
+        def once_read(*args: Any) -> Any:
+            assert not wait(started, 10).not_done
+            whole.clear()
+            return first_refusal(*args)
+
+        def counted(self: Any, root: str, beside: str = "", revision: int = 0) -> Any:
+            if joined() is not None:
+                whole.append(root)
+            return below(self, root, beside, revision)
+
+        monkeypatch.setattr(hub, "_aside", beside)
+        monkeypatch.setattr(hub, "_first_refusal", once_read)
+        monkeypatch.setattr(records.Records, "below", counted)
+
+        assert hub.admit(SLUG, ask()) is not None
+        assert [root for root in whole if ".agents." in root or ".executions." in root] == []
+
+
+@pytest.mark.feature("claim-waits-side-by-side")
+def test_the_check_whether_a_task_is_claimed_borrows_the_agent_lists_read_ahead(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(record_layout, "INLINE_ITEMS", 0)
+    with swarm(url) as rig:
+        hub = rig.hub()
+        assert hub.admit(SLUG, ask(task="t2")) is not None
+        hub.view = admission_view.Narrow(lambda: rig.store, hub.ledger, claims=admission_view.claimed)
+        rig.store.redis.forget()
+        aside, snapshot_of, first_refusal = hub._aside, hub.view._snapshot, hub._first_refusal
+        below = records.Records.below
+        started, whole, judged = list[Future[Any]](), list[str](), list[list[str]]()
+
+        def beside(read: Callable[[], Any]) -> Future[Any]:
+            started.append(aside(read))
+            return started[-1]
+
+        def once_read(*args: Any) -> Any:
+            assert not wait(started, 10).not_done
+            whole.clear()
+            return snapshot_of(*args)
+
+        def after_withdrawal(*args: Any) -> Any:
+            judged.append([root for root in whole if ".agents." in root or ".executions." in root])
+            return first_refusal(*args)
+
+        def counted(self: Any, root: str, beside: str = "", revision: int = 0) -> Any:
+            if joined() is not None:
+                whole.append(root)
+            return below(self, root, beside, revision)
+
+        monkeypatch.setattr(hub, "_aside", beside)
+        monkeypatch.setattr(hub.view, "_snapshot", once_read)
+        monkeypatch.setattr(hub, "_first_refusal", after_withdrawal)
+        monkeypatch.setattr(records.Records, "below", counted)
+
+        assert hub.admit(SLUG, ask()) is not None
+        assert judged == [[]]
+
+
+@pytest.mark.feature("hub-claim-one-write")
+def test_the_write_of_a_claim_asks_for_what_a_name_is_made_from_together(
+    url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(record_layout, "INLINE_ITEMS", 0)
+    with swarm(url) as rig:
+        hub = rig.hub()
+        first = hub.admit(SLUG, ask(task="t2"))
+        capsys.readouterr()
+        second = hub.admit(SLUG, ask())
+
+    in_a_row = {
+        step: int(count) for step, count in re.findall(r" (claim|execution)=\d+/(\d+)/\d+", capsys.readouterr().out)
+    }
+    assert in_a_row["claim"] <= MOST_FOR_A_CLAIM, in_a_row
+    assert in_a_row["execution"] <= MOST_FOR_AN_EXECUTION, in_a_row
+    assert first is not None and second is not None
+    assert len({first["name"], second["name"]}) == 2
+
+
+@pytest.mark.feature("hub-claim-one-write")
+def test_the_first_checks_of_a_handed_off_task_ask_for_its_last_agent_together(
+    url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(record_layout, "INLINE_ITEMS", 0)
+    monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
+    monkeypatch.setenv(pod_identity.SETTING, "true")
+    with swarm(url) as rig:
+        store, now = rig.store, datetime.now(UTC)
+        fencing.migrate_records(store, SLUG, writers_upgraded=True)
+        for hive in ("hive-a", "hive-b"):
+            registry.beat(store.redis, hive, {"heartbeat_at": round(now.timestamp() * 1000)})
+        registry.join(store.redis, "hive-a", "pod-0", round(now.timestamp() * 1000))
+        hub = rig.hub()
+        first = hub.admit(SLUG, ask(member="pod-0"))
+        assert first is not None
+        store.put_handoff(SLUG, "t1", "carry on", envelope={"agent": first["name"], "time": now.isoformat()})
+        assert hub.reopen(SLUG, ask(member="pod-0")) is True
+        assert store.execution_registry.archive(SLUG) == 1
+        again = ask(hive="hive-b", generation=rig.rows["t1"]["claim_generation"])
+        hub._hold(SLUG, again, "no free seat")
+        store.redis.set(f"{registry.key('hive-b')}:sessions", json.dumps({"claude:one": 1}))
+        store.redis.forget()
+        capsys.readouterr()
+        second = hub.admit(SLUG, again)
+
+    found = re.search(r" placement=\d+/(\d+)/\d+", line := capsys.readouterr().out)
+    assert second is not None and second["hive"] == "hive-b"
+    assert found is not None and int(found[1]) <= MOST_FOR_THE_PLACEMENT, line
 
 
 @pytest.mark.feature("hub-claim-one-write")

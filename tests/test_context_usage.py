@@ -61,3 +61,39 @@ def test_record_keeps_session_cost_and_reader_returns_it(monkeypatch, tmp_path):
     assert context_usage.session_cost("session-1") == 2.5
     context_usage.record_context_usage("session-1", _CONTEXT_WINDOW)
     assert context_usage.session_cost("session-1") is None
+
+
+_FIRST_PONG = {
+    "used_percentage": 8,
+    "context_window_size": 1000000,
+    "current_usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 48916,
+        "cache_read_input_tokens": 21846,
+        "output_tokens": 5,
+    },
+}
+
+
+@pytest.mark.feature("context-tokens-as-counted")
+def test_the_snapshot_keeps_the_tokens_the_harness_counted_not_its_rounded_percent(monkeypatch, tmp_path):
+    import hooks.context.context_usage as context_usage
+
+    monkeypatch.setattr(context_usage, "AGENTIHOOKS_HOME", tmp_path)
+    context_usage.record_context_usage("session-1", _FIRST_PONG)
+
+    assert context_usage.used_tokens("session-1") == 70764
+    assert context_usage.left_pct("session-1") == 92.0
+
+
+@pytest.mark.feature("context-tokens-as-counted")
+@pytest.mark.parametrize(
+    "usage", [None, {}, {"input_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}]
+)
+def test_a_window_without_counted_tokens_keeps_the_percent_of_its_size(monkeypatch, tmp_path, usage):
+    import hooks.context.context_usage as context_usage
+
+    monkeypatch.setattr(context_usage, "AGENTIHOOKS_HOME", tmp_path)
+    context_usage.record_context_usage("session-1", {**_FIRST_PONG, "current_usage": usage})
+
+    assert context_usage.used_tokens("session-1") == 80000

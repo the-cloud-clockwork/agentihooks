@@ -18,6 +18,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request
 
+from . import lock_timing
+
 MAX_SAMPLES = 50000
 RETENTION_SECONDS = 7 * 86400
 SLOW_SECONDS = 5.0
@@ -412,14 +414,16 @@ def detailed(text: str) -> None:
 @contextmanager
 def step(name: str) -> Iterator[None]:
     """Add the wall and thread CPU time of one ledger write substep to the current request's timing."""
-    timing = CURRENT.get()
+    timing, hold = CURRENT.get(), lock_timing.CURRENT.get()
     wall, cpu = time.perf_counter(), time.thread_time()
     try:
         yield
     finally:
+        wall, cpu = time.perf_counter() - wall, time.thread_time() - cpu
         if timing is not None:
-            timing.steps[name] = timing.steps.get(name, 0.0) + time.perf_counter() - wall
-            timing.step_cpu[name] = timing.step_cpu.get(name, 0.0) + time.thread_time() - cpu
+            timing.steps[name] = timing.steps.get(name, 0.0) + wall
+            timing.step_cpu[name] = timing.step_cpu.get(name, 0.0) + cpu
+        lock_timing.phase(hold, name, wall, cpu)
 
 
 @contextmanager

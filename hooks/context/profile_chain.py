@@ -182,27 +182,33 @@ def overlays(path: Path) -> list[str]:
     return data.get("allowedOverlays", [])
 
 
-def connectors(profile_dirs: list[tuple[str, Path]]) -> dict[str, dict[str, int]]:
-    """The connectors the chain turns on with their settings: a later profile changes one, or turns it off with false."""
-    found: dict[str, dict[str, int]] = {}
-    for profile, path in profile_dirs:
+def connectors(profile_dirs: list[tuple[str, Path]] | Path) -> dict[str, dict[str, int] | bool]:
+    found: dict[str, dict[str, int] | bool] = {}
+    dirs = [(profile_dirs.name, profile_dirs)] if isinstance(profile_dirs, Path) else profile_dirs
+    for profile, path in dirs:
         declared: object = _manifest(path).get("connectors")
         if declared is None:
             continue
+        if isinstance(declared, list):
+            names = cast("list[object]", declared)
+            if any(not isinstance(name, str) or not name for name in names):
+                raise ValueError(f"profile {profile} connectors must be a list of names")
+            declared = dict.fromkeys(cast("list[str]", names))
         if not isinstance(declared, dict):
-            raise ValueError(f"profile {profile} connectors must be a mapping of names to settings")
+            raise ValueError(f"profile {profile} connectors must be a list or mapping of names to settings")
         for name, given in cast("dict[str, object]", declared).items():
             if given is False:
-                found.pop(name, None)
+                found[name] = False
                 continue
             row = cast("dict[str, object]", given) if isinstance(given, dict) else {}
-            wrong = [
-                key for key, value in row.items() if key not in CONNECTOR_KEYS or type(value) is not int or value < 0
-            ]
+            keys = (*CONNECTOR_KEYS, "max_chars")
+            wrong = [key for key, value in row.items() if key not in keys or type(value) is not int or value < 0]
             if wrong or not isinstance(given, (dict, NoneType)):
-                keys = " and ".join(CONNECTOR_KEYS)
-                raise ValueError(f"profile {profile} connector {name} takes {keys} as whole numbers, or false")
-            found[name] = {**found.get(name, {}), **cast("dict[str, int]", row)}
+                raise ValueError(
+                    f"profile {profile} connector {name} takes {' and '.join(keys)} as whole numbers, or false"
+                )
+            previous = found.get(name)
+            found[name] = {**(previous if isinstance(previous, dict) else {}), **cast("dict[str, int]", row)}
     return found
 
 

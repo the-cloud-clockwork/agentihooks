@@ -1,0 +1,9 @@
+{{- if .Values.refuseOutside.create }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: refuse-outside
+data:
+  refuse-outside.sh: |
+{{ .Files.Get "files/refuse-outside.sh" | indent 4 }}
+{{- end }}

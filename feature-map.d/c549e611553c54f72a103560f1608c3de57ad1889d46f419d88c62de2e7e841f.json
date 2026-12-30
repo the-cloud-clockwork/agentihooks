@@ -1,9 +1,13 @@
 {
   "id": "agentihooks-image-cleanup-keeps-images-in-use",
   "origin": "inventory",
-  "behaviour": "The image cleanup deletes a version only when it has no tag, is older than 14 days, or 45 days for a hive worker image, is no part of a kept image, is written nowhere in this repository and was not run by the cluster. It deletes nothing when the lists of images the cluster ran do not cover 15 days. An image goes before its parts, a part stays while its image stays, and an image stays, with any image above it and all their parts, while the cluster runs one of its parts. The weekly run deletes, and a run by hand only lists unless deletion is asked for.",
+  "behaviour": "The image cleanup deletes a version only when it has no tag, is older than 14 days, or 45 days for a hive worker image, is no part of a kept image, is written nowhere in this repository and was not run by the cluster. It deletes nothing when the lists of images the cluster ran do not cover 15 days. An image goes before its parts, a part stays while its image stays, and an image stays, with any image above it and all their parts, while the cluster runs one of its parts. The weekly run deletes, and a run by hand only lists unless deletion is asked for. Opting into build tags lists old dev commit and full sha commit tags as provisional candidates while retaining running images, local pins, grace, releases and their parts. The report names candidate tags, creation times, newest age and missing protection inputs. Build cleanup requires an explicitly reviewed listing and complete reference sources before deletion. It rechecks source heads, inventory age and exact build tags before deleting, and preserves release retags and their parts. A complete build listing additionally requires a fresh pod workload and runner set snapshot, a rendered chart inventory with no unread charts, and every digest and build tag written in antoncore main or an open change head or base. Live tags protect ancestors and all their parts. Missing source coverage stops the protected listing before the registry is read. Source pins are read from one complete source archive per immutable head inside the job, never through per blob REST requests. Refused or cut archives end the listing before registry access, and source request counts are printed. A repository-only reference retains every version of that package and reports the hold, without guessing a tag. A name the inventory lists as a package family holds its package back the same way, and a malformed family list stops the listing. An explicit missing tag still fails the listing.",
   "seam": "scripts.ci_image_cleanup.main against a made up registry, and .github/workflows/image-cleanup.yml",
   "tests": [
+    "tests/test_ci_image_cleanup.py::test_build_tag_listing_keeps_running_images_parts_grace_and_pins",
+    "tests/test_ci_image_cleanup.py::test_build_tag_listing_keeps_release_mixed_and_unknown_tags",
+    "tests/test_ci_image_cleanup.py::test_build_tag_listing_refuses_apply_before_reading_registry",
+    "tests/test_ci_image_cleanup.py::test_build_tag_listing_discloses_missing_runtime_coverage",
     "tests/test_ci_image_cleanup.py::test_an_untagged_part_of_a_tagged_image_is_kept",
     "tests/test_ci_image_cleanup.py::test_every_tagged_version_stays",
     "tests/test_ci_image_cleanup.py::test_an_image_younger_than_fourteen_days_keeps_its_older_parts",
@@ -29,6 +33,18 @@
     "tests/feature_checks/test_image_cleanup_keeps_in_use.py::test_the_registered_check_holds_on_the_rule_as_it_is",
     "tests/feature_checks/test_image_cleanup_keeps_in_use.py::test_the_check_fails_once_hive_images_stay_another_time",
     "tests/feature_checks/test_image_cleanup_keeps_in_use.py::test_the_check_fails_once_a_pinned_image_goes",
-    "tests/feature_checks/test_image_cleanup_keeps_in_use.py::test_the_check_fails_once_a_run_deletes_more_than_its_limit"
+    "tests/feature_checks/test_image_cleanup_keeps_in_use.py::test_the_check_fails_once_a_run_deletes_more_than_its_limit",
+    "tests/test_ci_image_cleanup.py::test_build_listing_keeps_live_tag_and_hive_grace",
+    "tests/test_ci_image_cleanup.py::test_repository_inventory_keeps_main_and_open_change_pins",
+    "tests/test_ci_image_cleanup.py::test_failed_source_fetch_stops_before_registry",
+    "tests/test_ci_image_cleanup.py::test_live_inventory_refuses_stale_or_partial_sources",
+    "tests/test_ci_image_cleanup.py::test_live_inventory_preserves_full_image_references",
+    "tests/test_ci_image_cleanup.py::test_live_tag_keeps_its_parent_and_sibling_parts",
+    "tests/test_ci_image_cleanup.py::test_rendered_chart_coverage_is_required",
+    "tests/test_ci_image_cleanup.py::test_complete_listing_keeps_live_and_rendered_chart_tags",
+    "tests/test_ci_image_cleanup.py::test_protected_listing_stops_before_registry_when_charts_are_unread",
+    "tests/test_ci_image_cleanup.py::test_build_cleanup_keeps_in_use_tags_and_release_retags",
+    "tests/test_ci_image_cleanup.py::test_a_malformed_list_of_package_families_is_refused",
+    "tests/test_ci_image_cleanup.py::test_repository_only_reference_retains_the_package"
   ]
 }

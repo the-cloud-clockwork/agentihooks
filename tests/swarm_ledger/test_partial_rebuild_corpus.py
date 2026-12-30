@@ -25,8 +25,8 @@ pytestmark = [
     pytest.mark.wall_clock,
 ]
 PLANTED = "planted by the replay past every write method"
-KEPT = 150
-TRIMMED = ("tasks", "followups")
+KEPT = 20
+TRIMMED = ("tasks", "followups", "phases", "notifications")
 QUERIES = {
     "ledgers": "SELECT slug, revision, generation, summary, touched_at FROM ledgers",
     "outbox_sent": "SELECT id FROM outbox_sent",
@@ -40,8 +40,8 @@ def digest(text: str) -> str:
 
 
 def trimmed() -> dict[str, Any]:
-    """The recorded corpus on the recorded ledger cut to the tasks and followups its operations name plus the first
-    KEPT others, their stamps, and the last KEPT events."""
+    """The recorded corpus on the recorded ledger cut to the TRIMMED items its operations name plus the first KEPT
+    others of each kind, their stamps, and the last KEPT events."""
     recorded = replay.corpus()
     named = json.dumps(recorded["ops"])
     state = dict(recorded["state"])

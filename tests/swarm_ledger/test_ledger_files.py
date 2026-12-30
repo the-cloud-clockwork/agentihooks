@@ -1,13 +1,10 @@
 import os
-import sys
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-
-from scripts.swarm_ledger import ledger_core as core  # noqa: E402
-from scripts.swarm_ledger import ledger_files  # noqa: E402
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import ledger_files
 
 
 @pytest.mark.parametrize("name", ("LOG_MAX_BYTES", "rotate_if_full", "append_capped", "atomic_write"))

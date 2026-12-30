@@ -1,0 +1,10 @@
+{
+  "id": "swarm-lanes-claimable",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lane-share-counts-claimable",
+  "behaviour": "A fresh session check, swarm-lanes-claimable, asks the installed package over a ledger held in memory: a lane whose only open task no agent may claim is owed no seat, the open task page answers the lane a task takes from its phase, and a master and the slave of the front door set lanes while the slave beside another master and an engineer do not.",
+  "seam": "scripts/feature_checks/swarm_lanes_claimable.py answers",
+  "tests": [
+    "tests/swarm/test_lane_claimable.py::test_the_registered_check_passes_and_fails_once_a_rule_breaks"
+  ]
+}

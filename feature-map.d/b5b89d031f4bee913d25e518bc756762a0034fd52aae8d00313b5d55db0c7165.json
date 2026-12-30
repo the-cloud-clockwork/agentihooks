@@ -1,0 +1,10 @@
+{
+  "id": "mcp-version-policy",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t3-5",
+  "behaviour": "A tool registered in two versions is listed once and answers in the highest one; a call that pins the older version gets that one.",
+  "seam": "an MCP client over HTTP to hooks.mcp._tools.tool",
+  "tests": [
+    "tests/test_mcp_visibility.py::test_the_highest_version_is_served_and_an_older_one_only_when_pinned"
+  ]
+}

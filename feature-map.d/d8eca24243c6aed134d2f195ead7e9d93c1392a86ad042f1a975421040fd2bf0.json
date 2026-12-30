@@ -1,0 +1,13 @@
+{
+  "id": "stack-retired-service-removed",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-compose-retired-service-removed",
+  "behaviour": "One run of swarm init removes the container of a service the stack files no longer declare. It keeps the hive service of the join profile and, in an adopted stack, the two tailnet fronts, which only start-tailnet.sh starts.",
+  "seam": "scripts.swarm.stack_init.start on real containers of a throwaway Compose project",
+  "tests": [
+    "tests/swarm/test_stack_retired_service.py::test_one_apply_removes_a_retired_service_and_keeps_every_declared_one",
+    "tests/swarm/test_stack_retired_check.py::test_the_registered_check_passes_and_prints_nothing",
+    "tests/swarm/test_stack_retired_check.py::test_the_check_fails_once_the_apply_loses_the_removal_or_the_fronts",
+    "tests/swarm/test_stack_retired_check.py::test_the_check_fails_once_the_fronts_lose_their_profile"
+  ]
+}

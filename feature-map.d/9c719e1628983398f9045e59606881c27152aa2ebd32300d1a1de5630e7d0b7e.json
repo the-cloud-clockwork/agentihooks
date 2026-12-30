@@ -1,0 +1,19 @@
+{
+  "id": "pass-time-told",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-merge-pass-parts-timed",
+  "behaviour": "Each merge pass writes one swarm_merge_pass_parts line to the controller log with its wall seconds and the count and seconds of each of its six parts: named landed fixes, unnamed landed fixes, merged pull requests, unmergeable pull requests, advances and dependents. A part that held no task reads zero, and a pass that raises still writes the parts it reached. An unmergeable pull request of a released task counts as an advance. A recording pass that leaves out the stall watch, live agents, snapshot job or quiet pass writes one swarm_tick_step_left_out line with the step, its lane, when it became ready and the reason of its record: skipped, cut, held or rested. Neither line adds a store call or a GitHub read, and no step changes its order, budget, lane, writes or result.",
+  "seam": "scripts.swarm.ready.merge_pass and scripts.tick.engine._journal, and the fresh session check pass-time-told",
+  "tests": [
+    "tests/swarm/test_merge_pass_parts.py::test_a_pass_with_a_task_in_each_part_names_the_count_and_seconds_of_all_parts",
+    "tests/swarm/test_merge_pass_parts.py::test_a_pass_with_no_task_in_any_part_still_names_them_all_at_zero",
+    "tests/swarm/test_merge_pass_parts.py::test_a_pass_that_raises_still_writes_the_parts_it_reached",
+    "tests/swarm/test_merge_pass_parts.py::test_the_registered_check_fails_once_either_line_is_gone",
+    "tests/tick/test_left_out_steps.py::test_a_pass_past_its_lane_names_each_watch_it_left_out_and_no_other_step",
+    "tests/tick/test_left_out_steps.py::test_a_watch_that_ran_writes_no_line",
+    "tests/tick/test_left_out_steps.py::test_a_watch_whose_gate_is_shut_reads_rested",
+    "tests/tick/test_left_out_steps.py::test_a_watch_cut_at_its_lane_end_reads_cut",
+    "tests/tick/test_left_out_steps.py::test_a_watch_whose_earlier_run_still_works_reads_held",
+    "tests/tick/test_left_out_steps.py::test_the_watched_names_are_registered_steps"
+  ]
+}

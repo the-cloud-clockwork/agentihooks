@@ -5,11 +5,11 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from scripts import openbao_kv, runtime_env
+from scripts import local_secret, openbao_kv, runtime_env
 from scripts.hive import auth, bundle_origin, linked_profiles, registry
 from scripts.hive.config import TOKEN_PREFIXES
 
-NOT_SETTINGS = (auth.ENV_FILE, "hive-container.env")
+NOT_SETTINGS = (auth.ENV_FILE, "hive-container.env", local_secret.FILE)
 TICK_ONLY = frozenset({"SWARM_SECRET", "AGENTIHOOKS_LEDGER_AGENT_TOKEN"})
 HOST_ONLY_BY_REASON = {
     "workstation ssh target": ("ANTON_HOST", "ANTON_USER"),

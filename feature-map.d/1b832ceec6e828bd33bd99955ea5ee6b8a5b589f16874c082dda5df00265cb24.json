@@ -1,0 +1,13 @@
+{
+  "id": "publish-names-failed-gate",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-publish-names-failed-gate",
+  "behaviour": "A publish or a landing that the prepush check refuses names every gate that failed and shows the findings of each, also when a clean gate that ran later wrote to the error stream; a check that names no failed gate is shown whole, output and error stream together.",
+  "seam": "scripts.swarm.publish.publish and scripts.swarm.landing.onto_dev on a worktree whose own prepush check exits red",
+  "tests": [
+    "tests/swarm/test_publish_failed_gate.py::test_a_refused_publish_names_each_failed_gate_with_its_findings",
+    "tests/swarm/test_publish_failed_gate.py::test_a_refused_landing_names_each_failed_gate_with_its_findings",
+    "tests/swarm/test_publish_failed_gate.py::test_a_check_that_names_no_failed_gate_is_shown_whole",
+    "tests/swarm/test_publish_failed_gate.py::test_the_registered_check_fails_once_the_gate_is_unnamed_or_the_error_stream_stands_alone"
+  ]
+}

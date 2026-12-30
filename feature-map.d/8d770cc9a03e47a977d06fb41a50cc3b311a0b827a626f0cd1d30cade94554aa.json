@@ -1,0 +1,23 @@
+{
+  "id": "jetstream-backup-schedule-chart",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/drill-backup-schedule-chart",
+  "behaviour": "Opt in JetStream backups run through the bundled scheduler, upload independent archives before their completion manifest and expire old run objects with retryable cleanup; enabled chart values wire the controller without a Kubernetes CronJob.",
+  "seam": "Controller scheduler registration, chart settings, scratch capacity, completion ordering, retention and occurrence deduplication",
+  "tests": [
+    "tests/deployment/test_swarm_chart_backup.py::test_existing_releases_keep_backup_disabled",
+    "tests/deployment/test_swarm_chart_backup.py::test_backup_render_proof_is_wired_into_chart_ci",
+    "tests/deployment/test_swarm_chart_backup.py::test_enabled_backup_is_connected_to_controller_scheduler",
+    "tests/drills/test_scheduled_backup.py::test_real_scheduler_dispatches_configured_backup_without_blocking",
+    "tests/drills/test_scheduled_backup.py::test_disabled_and_changed_schedule_remove_previous_registration",
+    "tests/drills/test_scheduled_backup.py::test_all_archive_objects_precede_completion_manifest",
+    "tests/drills/test_scheduled_backup.py::test_failed_backup_never_publishes_completion_or_prunes",
+    "tests/drills/test_scheduled_backup.py::test_retention_removes_only_expired_completed_run_prefixes",
+    "tests/drills/test_scheduled_backup.py::test_replicas_do_not_repeat_completed_scheduled_occurrence",
+    "tests/drills/test_scheduled_backup.py::test_scratch_is_checked_before_capture",
+    "tests/drills/test_scheduled_backup.py::test_scheduler_service_registers_backup_before_dispatch",
+    "tests/drills/test_scheduled_backup.py::test_scheduler_child_keeps_backup_settings_and_secret_references",
+    "tests/drills/test_scheduled_backup.py::test_retention_retries_archive_objects_after_marker_was_removed",
+    "tests/deployment/test_swarm_chart_backup.py::test_published_backup_check_detects_missing_or_default_schedule"
+  ]
+}

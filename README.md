@@ -39,11 +39,11 @@ Full documentation: [the-cloud-clockwork.github.io/agentihooks](https://the-clou
 - **Gives each agent an identity.** A profile carries the persona, rules,
   skills, settings and MCP servers. Profiles chain, and a bundle repository
   holds your own.
-- **Keeps the agent informed.** Hooks inject enforcements, broadcasts and the
+- **Keeps the agent informed.** Hooks inject enforcements and the
   brain's memory feed into the session as it runs.
 - **Routes work across your quota.** Each launch goes to the Claude or Codex
-  account with room left, and a session whose quota runs out is told by fixed
-  rules to hand off, wait or stop.
+  account with room left, and a session at its weekly quota limit is told by fixed
+  rules to hand off or stop.
 - **Runs a swarm.** A ledger holds the plan and its tasks. A master, planners,
   engineers and CI agents work those tasks, each in its own worktree, and close
   each one with one landing.
@@ -61,7 +61,7 @@ opens its agent panes in.
 git clone https://github.com/The-Cloud-Clockwork/agentihooks
 cd agentihooks
 uv venv .venv
-uv pip install --python .venv/bin/python --excludes scripts/packaging/hooks-env-excludes.txt -e ".[all]"
+uv pip install --python .venv/bin/python -e ".[all]"
 
 .venv/bin/agentihooks init                  # Claude Code, ~/.claude
 .venv/bin/agentihooks init --target codex   # Codex, ~/.codex
@@ -166,10 +166,10 @@ Docs: [Identity](https://the-cloud-clockwork.github.io/agentihooks/docs/pillars/
 
 The brain is shared memory that outlives a session. It runs as its own service,
 [agentibrain-kernel](https://github.com/The-Cloud-Clockwork/agentibrain-kernel).
-AgentiHooks is its client: at session start and every 20 tool calls it reads
-the brain's feed of hot arcs, recent lessons and active signals and injects it
-into the session, and at Stop it posts the lesson, decision, milestone and
-signal markers the agent wrote. It finds the brain through `BRAIN_URL`, read from
+AgentiHooks is its client: at session start it gives a swarm task what the brain
+recalls for it and reads the brain's feed, whose age the fleet panel shows, and
+at Stop it posts the lesson, decision, milestone and signal markers the agent
+wrote. Agents read the feed with the brain's tools. It finds the brain through `BRAIN_URL`, read from
 `~/.agentibrain/.env` when the brain is installed. Without a brain the hooks
 skip this step.
 

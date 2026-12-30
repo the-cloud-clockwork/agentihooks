@@ -6,7 +6,9 @@ for them. The inputs come from the pod's own references, and a problem names an 
 
 import argparse
 import os
+import re
 import shlex
+import shutil
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -21,6 +23,8 @@ SERVICES_ENV = "HIVE_MASTER_SERVICES"
 LANE_ENV = "AGENTIHOOKS_SWARM_LANE"
 MASTER_LANE = "master"
 RETRY_SECONDS = 60.0
+POD_ENV = "AGENTIHOOKS_HIVE_CLUSTER_POD"
+SAVED_INPUT = re.compile(rf"\s*(?:export\s+)?(?:{'|'.join(INPUTS)})\s*=")
 
 
 def _folder(environ: Mapping[str, str]) -> Path:
@@ -53,6 +57,11 @@ def source_line(environ: Mapping[str, str]) -> str:
 def asks_hub(environ: Mapping[str, str]) -> bool:
     """Whether this hive declares gws, so its masters ask the hub for the Google sign in and nobody else has one."""
     return GWS in environ.get(SERVICES_ENV, "").split()
+
+
+def masterless(environ: Mapping[str, str]) -> bool:
+    """Whether this is a cluster pod of a hive that declares no master service, so it keeps no master input."""
+    return environ.get(POD_ENV) == "true" and not environ.get(SERVICES_ENV, "").split()
 
 
 def holder(environ: Mapping[str, str]) -> list[str]:
@@ -109,12 +118,45 @@ def _attempt(step: Callable[[], str]) -> str:
         return f"{type(exc).__name__}: {exc.strerror}"
 
 
+def _drop_saved_inputs(environ: Mapping[str, str]) -> str:
+    """Take the OpenBao address and token out of every env file the agents of this home load."""
+    for path in filter(Path.is_file, _folder(environ).parent.glob("*.env")):
+        lines = path.read_text().splitlines(keepends=True)
+        kept = [line for line in lines if not SAVED_INPUT.match(line)]
+        if kept != lines:
+            aicode_tokens.atomic_write(path, "".join(kept).encode(), 0o600)
+    return ""
+
+
+def _drop_logins() -> str:
+    """Delete every kept master login folder but one a live session reads, which is named in the log."""
+    home = master_claude_login.root(1).parent
+    read = {master_claude_login.root(number) for number in master_claude_login.readers()}
+    for folder in [*home.glob("master-login"), *home.glob("master-login-*"), *home.glob(master_claude_login.LEGACY)]:
+        if folder in read:
+            print(f"{folder} is kept: a live session reads this master login", file=sys.stderr, flush=True)
+        else:
+            shutil.rmtree(folder)
+    return ""
+
+
+def _forget(environ: Mapping[str, str]) -> list[str]:
+    """Take what an earlier start kept for masters out of the home, and return one line per part that stays."""
+    found = {
+        "saved settings": _attempt(lambda: _drop_saved_inputs(environ)),
+        "master logins": _attempt(_drop_logins),
+    }
+    return [f"{name}: {problem}" for name, problem in found.items() if problem]
+
+
 def restore(services: Sequence[str], environ: Mapping[str, str], home: Path) -> list[str]:
-    """Restore each declared service and return one line per service that is not restored."""
+    """Restore each declared service and return one line per service that is not restored. With none declared a
+    cluster pod keeps no master input; the env files of an earlier start may still name services, so the arguments
+    alone say that none is declared."""
     if not services:
         access_file(environ).unlink(missing_ok=True)
         _marker(environ).unlink(missing_ok=True)
-        return []
+        return _forget(environ) if environ.get(POD_ENV) == "true" else []
     _folder(environ).mkdir(parents=True, exist_ok=True)
     _marker(environ).touch()
     openbao = _openbao_problem(environ)

@@ -1,7 +1,7 @@
 {
   "id": "hub-admission-swarm-max-agents",
   "origin": "inventory",
-  "behaviour": "Hub admission holds an offer before the claim, naming the count and the cap, when the swarm's live workers across every hive, agents still starting included and masters and slaves left out, reach its max agents. One lock per swarm, shared by every hub pod, covers the count until the claimed agent is recorded as starting, so two hives never take the last slot together; a busy lock holds the offer and a lock that lapsed before the agent was recorded undoes the claim. A cap of zero skips the count and the lock.",
+  "behaviour": "Hub admission counts all live swarm agents and pending successors under a shared lock until the new agent is recorded, so two hubs never take the last place together. A cap of zero skips that lock. One singleton hub loop ranks claimable waiting handoffs oldest first using bounded ledger reads and keeps the result. Admission makes no ranking ledger request, reads the kept list for up to two minutes, logs one line and proceeds when it is missing, old or unreadable, and names ranking milliseconds in the admission log. Confirmed finished tasks lose their stored handoffs on close events; a bounded legacy pass clears old finished handoffs once while preserving unfinished continuations.",
   "seam": "Admission.admit",
   "tests": [
     "tests/hub/test_admission_swarm_cap.py::test_an_offer_at_the_swarm_cap_is_held_before_the_claim_with_agents_of_every_hive_counted",
@@ -10,7 +10,20 @@
     "tests/hub/test_admission_swarm_cap.py::test_two_hubs_admitting_for_two_hives_never_both_claim_the_last_swarm_slot",
     "tests/hub/test_admission_swarm_cap.py::test_the_swarm_lock_is_let_go_once_the_claimed_agent_is_recorded_and_counted",
     "tests/hub/test_admission_swarm_cap.py::test_a_failed_start_lets_the_swarm_lock_go_and_a_lapsed_lock_undoes_the_claim",
-    "tests/hub/test_admission_swarm_cap.py::test_an_offer_is_held_once_the_wait_for_a_busy_swarm_turn_ends"
+    "tests/hub/test_admission_swarm_cap.py::test_an_offer_is_held_once_the_wait_for_a_busy_swarm_turn_ends",
+    "tests/hub/test_admission_swarm_cap.py::test_waiting_handoffs_are_ranked_when_no_ledger_reply_can_hold_every_open_task",
+    "tests/hub/test_admission_swarm_cap.py::test_an_unreadable_handoff_ranking_is_logged_once_and_the_cap_still_holds",
+    "tests/hub/test_handoff_ranking.py::test_admission_with_two_thousand_tasks_and_eighteen_hundred_handoffs_reads_only_kept_ranks",
+    "tests/hub/test_handoff_ranking.py::test_a_kept_handoff_ranking_remains_usable_for_two_minutes",
+    "tests/hub/test_handoff_ranking.py::test_admission_continues_with_one_line_when_kept_ranks_are_missing_old_or_unreadable",
+    "tests/hub/test_handoff_ranking.py::test_background_ranking_is_bounded_and_admissions_do_not_refresh_it",
+    "tests/hub/test_handoff_ranking.py::test_legacy_cleanup_only_removes_finished_handoffs_and_runs_once",
+    "tests/hub/test_handoff_ranking.py::test_a_failed_background_read_keeps_the_last_successful_ranking",
+    "tests/hub/test_handoff_ranking.py::test_a_completed_handoff_in_kept_ranks_never_holds_new_work",
+    "tests/hub/test_handoff_ranking.py::test_the_ranking_reactor_has_singleton_ownership",
+    "tests/hub/test_handoff_ranking.py::test_retiring_kept_handoff_ordering_preserves_capacity_and_class_priority",
+    "tests/hub/test_handoff_ranking.py::test_ranking_import_accepts_an_injected_readiness_source",
+    "tests/hub/test_task_reply_wait_ends.py::test_only_a_confirmed_finished_task_loses_its_stored_handoff"
   ],
   "rules": [
     "admission-skips-swarm-max-agents"

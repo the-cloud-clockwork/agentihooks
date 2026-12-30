@@ -1,6 +1,5 @@
 import http.client
 import json
-import sys
 import threading
 import uuid
 from pathlib import Path
@@ -10,18 +9,14 @@ from unittest.mock import patch
 
 import pytest
 
+from scripts.swarm_ledger import api_service
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import ledger_server as server
+from scripts.swarm_ledger.repository.sqlite import DATABASE
+from scripts.swarm_ledger.storage import default as default_repository
 from tests.joined_server import JoinedServer
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-
-import ledger_core as core  # noqa: E402
-
-from scripts.swarm_ledger import api_service  # noqa: E402
-from scripts.swarm_ledger import ledger_server as server  # noqa: E402
-from scripts.swarm_ledger.repository.sqlite import DATABASE  # noqa: E402
-from scripts.swarm_ledger.storage import default as default_repository  # noqa: E402
-from tests.swarm_ledger.ledger_front import Front  # noqa: E402
-from tests.swarm_ledger.test_sqlite import CONTENT, store  # noqa: E402
+from tests.swarm_ledger.ledger_front import Front
+from tests.swarm_ledger.test_sqlite import CONTENT, store
 
 repository = default_repository()
 

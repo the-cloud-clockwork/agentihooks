@@ -17,15 +17,16 @@ runs:
         EXISTING_ONLY: ${{ fromJSON(inputs.context).existing }}
         PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright
         PYTHONNOUSERSITE: '1'
+        FASTMCP_MCP_CAMELCASE_COMPAT: 'false'
         UV_CONSTRAINT: ${{ github.workspace }}/.github/test-constraints.txt
       run: |
         read -r end < /proc/sys/kernel/random/uuid
-        for name in TEST_PATHS TEST_LEG EXISTING_ONLY PLAYWRIGHT_BROWSERS_PATH PYTHONNOUSERSITE UV_CONSTRAINT; do
+        for name in TEST_PATHS TEST_LEG EXISTING_ONLY PLAYWRIGHT_BROWSERS_PATH PYTHONNOUSERSITE FASTMCP_MCP_CAMELCASE_COMPAT UV_CONSTRAINT; do
           printf '%s<<%s\n%s\n%s\n' "$name" "$end" "${!name}" "$end"
         done >> "$GITHUB_ENV"
     - name: Pass on that the admission put this tests proof on a home machine
       id: admitted
-      if: github.event.inputs.proof == 'tests'
+      if: github.event.inputs.proof == 'tests' || github.event.inputs.proof == 'landing'
       shell: bash -e {0}
       run: |
         [[ "$RUNNER_ENVIRONMENT" == self-hosted ]] || { echo '::error::The admission refused this run, so no test of the proof starts.'; exit 1; }
@@ -33,6 +34,19 @@ runs:
     - uses: actions/checkout@v4
       with:
         fetch-depth: ${{ fromJSON(inputs.context).history && '0' || '1' }}
+    - name: Read the landing regression selection
+      if: github.event.inputs.proof == 'landing'
+      shell: bash -e {0}
+      run: |
+        mapfile -t paths < tests/landing-set.txt
+        [[ ${#paths[@]} -gt 0 ]] || { echo '::error::The landing selection is empty.'; exit 1; }
+        declare -A seen=()
+        for path in "${paths[@]}"; do
+          [[ "$path" =~ ^tests/[a-zA-Z0-9_./-]+\.py$ && "$path" != *..* && -f "$path" && -z "${seen[$path]:-}" ]] || { echo '::error::The landing selection requires unique existing Python test files.'; exit 1; }
+          seen[$path]=1
+        done
+        echo "TEST_PATHS=${paths[*]}" >> "$GITHUB_ENV"
+        echo 'EXISTING_ONLY=false' >> "$GITHUB_ENV"
     - name: Require explicit test paths
       shell: bash -e {0}
       run: |
@@ -57,6 +71,16 @@ runs:
         if [[ "${EXISTING_ONLY:-false}" == true ]]; then
           echo "TEST_PATHS=${selected[*]}" >> "$GITHUB_ENV"
         fi
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Refuse Docker tests before installation
+      if: github.event.inputs.proof == 'tests'
+      shell: bash -e {0}
+      run: python -m scripts.ci_proof_legs docker
+    - name: Refuse a named test that does not exist
+      shell: bash -e {0}
+      run: python -m scripts.ci_proof_names
     - name: Fetch the history selected tests read
       shell: bash -e {0}
       env:
@@ -73,10 +97,24 @@ runs:
           exit 0
         fi
         echo "::notice title=History fetched::Selected tests read git history: ${readers//$'\n'/ }"
-        git fetch --no-tags --unshallow --filter=blob:none origin "$GITHUB_SHA" '+refs/heads/dev:refs/remotes/origin/dev' '+refs/heads/main:refs/remotes/origin/main'
-    - uses: actions/setup-python@v5
-      with:
-        python-version: '3.12'
+        for try in 1 2 3; do
+          unshallow=()
+          [[ "$(git rev-parse --is-shallow-repository)" != true ]] || unshallow=(--unshallow)
+          code=0
+          said=$(timeout --kill-after=5s 90s git fetch --no-tags "${unshallow[@]}" --filter=blob:none origin "$GITHUB_SHA" '+refs/heads/dev:refs/remotes/origin/dev' '+refs/heads/main:refs/remotes/origin/main' 2>&1) || code=$?
+          [[ -z "$said" ]] || printf '%s\n' "$said"
+          if [[ $code == 0 ]]; then
+            echo "::notice title=History fetch::Try $try of 3 worked."
+            exit 0
+          fi
+          said=${said:-no output}
+          last="exit $code, ${said##*$'\n'}"
+          [[ $try != 3 ]] || break
+          echo "::warning title=History fetch::Try $try of 3 failed: $last"
+          sleep 5
+        done
+        echo "::error title=History fetch failed::No try of 3 worked. Last: $last"
+        exit "$code"
     - name: Set up uv
       uses: ./.github/actions/setup-uv
       with:
@@ -166,17 +204,22 @@ runs:
       env:
         PYTHONUNBUFFERED: '1'
         PROOF_REPORT_DIR: ${{ runner.temp }}/proof-reports
+        LANDING_PROOF: ${{ github.event.inputs.proof == 'landing' }}
       run: |
         set -o pipefail
         read -r -a paths <<< "$TEST_PATHS"
+        [[ "${LANDING_PROOF:-false}" != true ]] || paths+=(--durations=25)
+        limit=()
+        [[ "${LANDING_PROOF:-false}" != true ]] || limit=(timeout --kill-after=10s 5m)
         [[ "$GITHUB_EVENT_NAME" != push ]] || paths+=(--reruns 2)
         log="$RUNNER_TEMP/focused-proof.log"
         status=0
         workers=$(python -m scripts.ci_cpu_quota)
         plugin_args=$(python -m scripts.ci_test_plugins)
         read -r -a plugins <<< "$plugin_args"
+        export CI_LEG_EVIDENCE="$PROOF_REPORT_DIR/leg-evidence"
         [[ -z "${COVERAGE_NODE_OPTIONS:-}" ]] || export NODE_OPTIONS="$COVERAGE_NODE_OPTIONS"
-        python -c 'import os, shlex, sys, pytest; sys.exit(pytest.main(shlex.split(os.environ.pop("PYTEST_ADDOPTS", "")) + sys.argv[1:]))' "${paths[@]}" -v -n "$workers" --dist loadgroup -p tests.flake_ledger "${plugins[@]}" --tb=short 2>&1 | tee "$log" || status=$?
+        "${limit[@]}" python -c 'import os, shlex, sys, pytest; sys.exit(pytest.main(shlex.split(os.environ.pop("PYTEST_ADDOPTS", "")) + sys.argv[1:]))' "${paths[@]}" -v -n "$workers" --dist loadgroup -p tests.flake_ledger "${plugins[@]}" --tb=short 2>&1 | tee "$log" || status=$?
         python -m scripts.ci_proof_outcome "$log" || status=1
         exit "$status"
     - name: Retain nested proof reports

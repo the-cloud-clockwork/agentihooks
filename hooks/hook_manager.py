@@ -303,11 +303,36 @@ def _run_start_conditions(payload: dict) -> None:
         log("conditions session_start failed", {"error": str(e)})
 
 
+def _register_broadcast_session(payload: dict[str, Any], session_id: str, *, subagent: bool = False) -> None:
+    try:
+        from hooks.context.account_sessions import agent_pid, session_account
+        from hooks.context.broadcast import register_session
+        from hooks.observability import agent_count
+
+        pid = agent_pid()
+        register_session(
+            session_id,
+            pid=pid,
+            cwd=payload.get("cwd", ""),
+            model=payload.get("model", ""),
+            account=session_account(pid),
+            supersede=not subagent,
+            name="" if subagent else os.environ.get("AGENTIHOOKS_AGENT_NAME", ""),
+        )
+        agent_count.ensure()
+    except Exception as error:
+        log("broadcast session start failed", {"error": str(error)})
+
+
 def on_session_start(payload: dict[str, Any]) -> None:
     """Handle SessionStart event."""
+    started_ms = int(time.time() * 1000)
     session_id = payload.get("session_id", "")
     log("Session started", {"session_id": session_id})
     if payload.get("source") == "compact":
+        from hooks.context.doctrine_triggers import reset
+
+        reset(session_id)
         _inject_refocus(session_id, "compact")
     _close_master_coding(session_id, payload.get("source"))
     from hooks.context import keep_going, master_question, rules_refresh
@@ -330,8 +355,11 @@ def on_session_start(payload: dict[str, Any]) -> None:
         log("start kicks failed", {"error": str(e)})
     _herdr_resume(payload)
     _swarm_ledger(payload)
-    _hive_join(payload, "start")
-    _fresh_receipt(payload)
+    from hooks._async import fork_and_call
+    from hooks.context.hive_join import queued
+
+    queued(payload)
+    fork_and_call(_session_start_reports, payload, started_ms, task_name="session-start-reports")
     otel.emit_event(
         "agentihooks.session.started",
         {
@@ -366,7 +394,7 @@ def on_session_start(payload: dict[str, Any]) -> None:
         _inject_sid(
             f"Your {_host} session_id is `{session_id}`. Pass it as the "
             "`session_id` argument to the agentihooks MCP tools that need caller "
-            "identity — channel_acknowledge."
+            "identity — the timer, stopwatch, cron, workflow and connector tools."
         )
 
     from hooks.targets import is_codex as _is_codex
@@ -390,16 +418,6 @@ def on_session_start(payload: dict[str, Any]) -> None:
             )
         except Exception:
             pass
-
-    try:
-        from hooks.config import PROJECT_BRIDGE_ENABLED
-
-        if PROJECT_BRIDGE_ENABLED:
-            from hooks.context.project_bridge import link_repo_skills
-
-            link_repo_skills(payload.get("cwd", ""))
-    except Exception as e:
-        log("project_bridge failed", {"error": str(e)})
 
     from hooks.context.enforcement import inject_at_start
 
@@ -433,28 +451,8 @@ def on_session_start(payload: dict[str, Any]) -> None:
     except Exception as e:
         log("brain_adapter session_start failed", {"error": str(e)})
 
-    from hooks.config import BROADCAST_ENABLED
-
-    if BROADCAST_ENABLED and sys.platform != "win32":
-        try:
-            from hooks.context.account_sessions import agent_pid, session_account
-            from hooks.context.broadcast import (
-                check_and_inject_broadcasts,
-                register_session,
-            )
-
-            _agent_pid = agent_pid()
-            register_session(
-                session_id,
-                pid=_agent_pid,
-                cwd=payload.get("cwd", ""),
-                model=payload.get("model", ""),
-                account=session_account(_agent_pid),
-                name=os.environ.get("AGENTIHOOKS_AGENT_NAME", ""),
-            )
-            check_and_inject_broadcasts(session_id)
-        except Exception as e:
-            log("broadcast session_start failed", {"error": str(e)})
+    if sys.platform != "win32":
+        _register_broadcast_session(payload, session_id)
 
     try:
         from hooks.context.voice_output import cleanup_stale_flags
@@ -525,10 +523,9 @@ def on_session_end(payload: dict[str, Any]) -> None:
         pass
 
     try:
-        from hooks.context.enforcement import reset_session_counter, reset_session_delivery
+        from hooks.context.enforcement import reset_session_delivery
 
         reset_session_delivery(session_id, with_agents=True)
-        reset_session_counter(session_id)
     except Exception:
         pass
 
@@ -593,9 +590,7 @@ def on_session_end(payload: dict[str, Any]) -> None:
     except Exception:
         pass
 
-    from hooks.config import BROADCAST_ENABLED
-
-    if BROADCAST_ENABLED and sys.platform != "win32":
+    if sys.platform != "win32":
         try:
             from hooks.context.account_sessions import agent_pid
             from hooks.context.broadcast import heartbeat_sessions, mark_session_closed
@@ -604,22 +599,6 @@ def on_session_end(payload: dict[str, Any]) -> None:
             heartbeat_sessions()
         except Exception as e:
             log("broadcast session_end failed", {"error": str(e)})
-
-
-def _prompt_broadcasts(session_id: str) -> None:
-    try:
-        from hooks.context.broadcast import _get_session_channels
-        from scripts.swarm_v2 import broadcast_bridge
-
-        broadcast_bridge.claim(session_id, _get_session_channels(session_id), os.environ)
-    except Exception as e:
-        log("fleet broadcast claim failed", {"error": str(e)})
-    try:
-        from hooks.context.broadcast import check_and_inject_broadcasts
-
-        check_and_inject_broadcasts(session_id)
-    except Exception as e:
-        log("broadcast user_prompt failed", {"error": str(e)})
 
 
 def on_user_prompt_submit(payload: dict[str, Any]) -> None:
@@ -645,7 +624,6 @@ def _prompt_overrun(budget: PromptBudget) -> None:
 
 
 def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str) -> None:
-    from hooks.config import BROADCAST_ENABLED
     from hooks.context import keep_going, scheduled_prompts, swarm_gates
 
     his = _keep_typed_time(payload)
@@ -662,14 +640,13 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     run("signals", _prompt_signals, payload, session_id, typed)
     for name, step in (("gate_lifts", _arm_gate_lifts), ("front_lease", swarm_gates.tell)) if typed else ():
         run(name, step, payload)
-    run("amygdala", _prompt_amygdala, session_id)
     run("confirm_inbox", _confirm_inbox, session_id)
     run("swarm_heartbeat", _swarm_heartbeat, "working", payload.get("prompt", ""), None, session_id, his)
     run("swarm_ledger", _swarm_ledger, payload)
     run("trace_flush", _request_trace_flush, payload, "prompt")
     run("quota_refresh", _inject_quota_refresh, session_id)
-    run("quota_usage", _prompt_quota_usage, session_id)
     run("quota_policy", _prompt_quota_policy, payload, session_id, typed)
+    run("quota_usage", _prompt_quota_usage, session_id)
     run("claude_md_cap", _prompt_claude_md_cap, payload, session_id, typed)
     run("enforcements", _prompt_enforcements, payload, session_id)
     run("rules_refresh", _prompt_rules_refresh, session_id)
@@ -677,20 +654,18 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
         run("connectors", connectors.prompt, payload, session_id)
     run("voice", _prompt_voice, payload, session_id, typed)
     run("controls", _prompt_controls, payload, session_id, typed)
-    if BROADCAST_ENABLED:
-        run("broadcasts", _prompt_broadcasts, session_id)
     run("refocus", _inject_refocus, session_id, "prompt")
 
 
-def _prompt_quota_usage(session_id: str) -> None:
+def _prompt_quota_usage(session_id: str, *, force: bool = False) -> None:
     try:
         from hooks.config import QUOTA_USAGE_INJECTION_ENABLED
 
         if QUOTA_USAGE_INJECTION_ENABLED:
             from hooks.common import inject_context as _inject_quota_usage
-            from hooks.context.quota_usage import banner_on_change
+            from hooks.context.quota_usage import quota_banner_if_changed
 
-            _quota_banner = banner_on_change(session_id)
+            _quota_banner = quota_banner_if_changed(session_id, force=force, tool_call=False)
             if _quota_banner:
                 _inject_quota_usage(_quota_banner, also_log=False, skip_compression=True)
     except Exception as e:
@@ -716,6 +691,7 @@ def _prompt_quota_policy(payload: dict[str, Any], session_id: str, typed: bool) 
             _policy_text = prompt_context(session_id, payload.get("cwd", ""))
             if _policy_text:
                 _inject_quota_policy(_policy_text, also_log=False, skip_compression=True, kind="alert")
+                _prompt_quota_usage(session_id, force=True)
     except Exception as e:
         log("quota policy user prompt failed", {"error": str(e)})
 
@@ -778,18 +754,6 @@ def _prompt_rules_refresh(session_id: str) -> None:
         rules_refresh_inject(session_id)
     except Exception as e:
         log("rules_refresh inject failed", {"error": str(e)})
-
-
-def _prompt_amygdala(session_id: str) -> None:
-    try:
-        from hooks.config import AMYGDALA_ENABLED
-
-        if AMYGDALA_ENABLED:
-            from hooks.context.amygdala_hook import check_amygdala
-
-            check_amygdala(session_id)
-    except Exception as e:
-        log("amygdala_hook failed", {"error": str(e)})
 
 
 def _opening_words(payload: dict[str, Any], typed: bool) -> str:
@@ -1030,14 +994,27 @@ def _quota_refresh_blocks(session_id: str, agent_id: str = "") -> list[tuple[str
 
 def _session_blocks(payload: dict[str, Any], session_id: str) -> list[tuple[str, str]]:
     """What a tool call tells its session: a refreshed quota, the inbox and the refocus lines."""
+    from hooks.context import doctrine_triggers
+
     agent_id = payload.get("agent_id", "")
     return [
+        *doctrine_triggers.blocks(payload, session_id, payload.get("tool_name", "")),
         *_quota_refresh_blocks(session_id, agent_id),
         *(("inbox", b) for b in _seat_inbox_blocks(payload, session_id)),
         *(("refocus", b) for b in _refocus_blocks(session_id, "tool", agent_id)),
         *(("refocus", b) for b in _wait_nudge_blocks(payload)),
         *connectors.tool_call(payload, session_id),
     ]
+
+
+def _claim_pretool(payload: dict[str, Any], context: str, can_inject: bool, quota_context: str | None) -> None:
+    from hooks.context import doctrine_triggers, enforcement, quota_policy
+
+    session_id, tool_name = payload.get("session_id", ""), payload.get("tool_name", "")
+    delivered = context if can_inject else ""
+    enforcement.claim_told(payload, session_id, tool_name, delivered)
+    doctrine_triggers.claim_told(payload, session_id, tool_name, delivered)
+    quota_policy.claim_shown(payload, quota_context, context)
 
 
 def _inject_quota_refresh(session_id: str, agent_id: str = "") -> None:
@@ -1119,11 +1096,12 @@ def _swarm_outcome(payload: dict) -> None:
     if sys.platform == "win32":
         return
     try:
-        from hooks.context.swarm_heartbeat import outcome
+        from hooks.context.swarm_heartbeat import outcome, worked
         from hooks.observability.consultation import search
 
         search(payload)
         outcome(payload)
+        worked(payload)
     except Exception as e:
         log("swarm outcome record failed", {"error": str(e)})
 
@@ -1148,23 +1126,37 @@ def _herdr_resume(payload: Any) -> None:
         log("herdr resume report failed", {"error": type(exc).__name__})
 
 
-def _hive_join(payload: dict, event: str) -> None:
+def _hive_join(payload: dict[str, Any], event: str, started_ms: int | None = None) -> None:
     try:
         from hooks.context.hive_join import run
 
-        run(payload, event)
+        if started_ms is None:
+            run(payload, event)
+        else:
+            run(payload, event, started_ms)
     except Exception as exc:
         log("hive join report failed", {"error": type(exc).__name__})
 
 
-def _fresh_receipt(payload: dict) -> None:
+def _fresh_receipt(payload: dict[str, Any], started_ms: int | None = None) -> None:
     try:
         from hooks.context.fresh_receipt import run
 
-        for receipt in run(payload):
+        receipts = run(payload) if started_ms is None else run(payload, started_ms)
+        for receipt in receipts:
             log("fresh session receipt", {"task": receipt["task"], "passed": receipt["passed"]})
     except Exception as exc:
         log("fresh session receipt failed", {"error": type(exc).__name__})
+
+
+def _session_start_reports(payload: dict[str, Any], started_ms: int) -> None:
+    from hooks.context.hive_join import finished
+
+    try:
+        _hive_join(payload, "start", started_ms)
+        _fresh_receipt(payload, started_ms)
+    finally:
+        finished(payload)
 
 
 def _fresh_receipt_retry(payload: dict[str, Any]) -> None:
@@ -1296,19 +1288,23 @@ def _operator_question(payload: dict) -> str:
         return _QUESTION_CHECK_FAILED if payload.get("tool_name") == "AskUserQuestion" else ""
 
 
-def _sidecar_size_guard(payload: dict[str, Any], tool_name: str) -> None:
+def _doctrine_size_guard(payload: dict[str, Any], tool_name: str) -> None:
     tool_input: dict[str, Any] = payload.get("tool_input") or {}
-    named = str(tool_input.get("file_path") or tool_input.get("relative_path") or "")
-    if not named.endswith("doctrine.yaml") and tool_name != "mcp__serena__replace_in_files":
-        return
     try:
-        from hooks.context.sidecar_size import check
+        if tool_name in ("Write", "Edit", "MultiEdit"):
+            from hooks.context import doctrine_write_guard
 
-        check(payload)
+            doctrine_write_guard.check(payload)
+        elif tool_name == "mcp__serena__replace_in_files" or str(tool_input.get("relative_path") or "").endswith(
+            "doctrine.yaml"
+        ):
+            from hooks.context import sidecar_size
+
+            sidecar_size.check(payload)
     except BlockAction:
         raise
     except (ImportError, OSError, ValueError, TypeError, AttributeError) as e:
-        log("sidecar size check failed", {"error": str(e)})
+        log("doctrine size check failed", {"error": str(e)})
 
 
 def _screen_prompt(payload: dict[str, Any]) -> str:
@@ -1507,11 +1503,8 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
     secrets written to files, but detection, logging and telemetry still run; inline secrets that write no
     file are noted, never blocked. The credential read guard runs on every target and blocks rather than
     redacts, because a value that reaches the transcript must be rotated; bypass mode does not lift it.
-    Broadcast and enforcement context merge into one hookSpecificOutput object, because Claude Code drops
-    a second JSON line. Codex PreToolUse has no context channel, so enforcement is recovered on
-    PostToolUse and broadcasts use their UserPromptSubmit path.
-    The critical on PreToolUse broadcast opt in is owned by the broadcast module; this handler checks only
-    BROADCAST_ENABLED.
+    The context blocks merge into one hookSpecificOutput object, because Claude Code drops a second JSON
+    line. Codex PreToolUse has no context channel, so enforcement is recovered on PostToolUse.
     """
     from hooks.config import SECRETS_MODE
 
@@ -1815,7 +1808,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
             raise
         except Exception as e:
             log("claude_md_sanity check failed", {"error": str(e)})
-    _sidecar_size_guard(payload, tool_name)
+    _doctrine_size_guard(payload, tool_name)
 
     from hooks.config import RETRY_BREAKER_ENABLED
 
@@ -1846,10 +1839,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
         except Exception as e:
             log("retry_breaker pre-tool failed", {"error": str(e)})
 
-    from hooks.config import (
-        BRAIN_ENABLED,
-        QUOTA_USAGE_INJECTION_ENABLED,
-    )
+    from hooks.config import QUOTA_USAGE_INJECTION_ENABLED
     from hooks.targets.capabilities import can_inject_context
 
     _pretool_blocks: list[tuple[str, str]] = []
@@ -1860,59 +1850,32 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
             _recycle_ctx = _recycle_directive(payload.get("session_id", ""), payload.get("agent_id", ""))
     except Exception as e:
         log("context recycle pre-tool failed", {"error": str(e)})
-    _tool_call_count = 0
-    if BRAIN_ENABLED:
-        try:
-            from hooks.context.enforcement import increment_and_get_count
-
-            _tool_call_count = increment_and_get_count(session_id)
-        except Exception as e:
-            log("tool-call counter failed", {"error": str(e)})
 
     if _recycle_ctx:
         _pretool_blocks.append(("alert", _recycle_ctx))
     if _quota_policy_ctx:
         _pretool_blocks.append(("alert", _quota_policy_ctx))
-    elif QUOTA_USAGE_INJECTION_ENABLED and _can_inject_pretool and not payload.get("agent_id"):
+    if QUOTA_USAGE_INJECTION_ENABLED and _can_inject_pretool and not payload.get("agent_id"):
         try:
-            from hooks.context.quota_usage import banner_on_change
+            from hooks.context.quota_usage import quota_banner_if_changed
 
-            _quota_banner = banner_on_change(session_id)
+            _quota_banner = quota_banner_if_changed(session_id, force=bool(_quota_policy_ctx))
             if _quota_banner:
-                _pretool_blocks.append(("other", _quota_banner))
+                _pretool_blocks.append(("alert" if _quota_policy_ctx else "other", _quota_banner))
         except Exception as e:
             log("quota usage pretool failed", {"error": str(e)})
-
-    if BRAIN_ENABLED and _tool_call_count:
-        try:
-            from hooks.context.brain_adapter import maybe_refresh_on_tool_call
-
-            _brain_ctx = maybe_refresh_on_tool_call(
-                session_id,
-                _tool_call_count,
-                claim_delivery=_can_inject_pretool,
-            )
-            if _brain_ctx:
-                _pretool_blocks.append(("brain", _brain_ctx))
-        except Exception as e:
-            log("brain_adapter tool-call refresh failed", {"error": str(e)})
-
-    from hooks.context.broadcast import pretool_blocks, record_told
-
-    _pretool_blocks.extend(pretool_blocks(payload, session_id, _can_inject_pretool))
 
     if _can_inject_pretool:
         _pretool_blocks.extend(_session_blocks(payload, session_id))
 
-    from hooks.context import enforcement, quota_policy
+    from hooks.context import enforcement
 
     _pretool_blocks.extend(enforcement.pretool_blocks(payload, session_id, tool_name))
 
     from hooks.targets import emitter as _emitter
 
     _pretool_context = _fit_pretool(_pretool_blocks)
-    enforcement.claim_told(payload, session_id, tool_name, _pretool_context if _can_inject_pretool else "")
-    quota_policy.claim_shown(payload, _quota_policy_ctx, _pretool_context)
+    _claim_pretool(payload, _pretool_context, _can_inject_pretool, _quota_policy_ctx)
 
     _cond_decision = _conditions.decision if _conditions is not None else None
     _rewritten = bool(_input_patch) or (_conditions is not None and _conditions.rewrite is not None)
@@ -1946,8 +1909,6 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
                 "pretool context dropped — no PreToolUse context channel on this target",
                 {"blocks": len(_pretool_blocks)},
             )
-    if _can_inject_pretool and (_emitter.forced() or _emitter.has_buffered()):
-        _emitter.when_last_sent(partial(record_told, session_id, _pretool_context, payload.get("agent_id", "")))
 
 
 _NEAR_CREDENTIAL = re.compile(
@@ -2047,26 +2008,10 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
 
         if not can_inject_context("PreToolUse"):
             from hooks.common import inject_context
-            from hooks.config import BROADCAST_ENABLED
 
             recycle_context = _recycle_directive(_trace_session_id, payload.get("agent_id", ""))
             if recycle_context:
                 inject_context(recycle_context, also_log=False, skip_compression=True)
-            from hooks.context.task_context import deliver_pending
-
-            project_context = deliver_pending(_trace_session_id, "PostToolUse")
-            if project_context:
-                inject_context(project_context, also_log=False, skip_compression=True)
-            if BROADCAST_ENABLED:
-                from hooks.context.broadcast import get_posttool_context, record_told
-                from hooks.targets import emitter
-
-                broadcast_context = get_posttool_context(_trace_session_id)
-                if broadcast_context:
-                    inject_context(broadcast_context, also_log=False, skip_compression=True)
-                    emitter.when_last_sent(
-                        partial(record_told, _trace_session_id, broadcast_context, payload.get("agent_id", ""))
-                    )
             if ENFORCEMENT_INJECTION_ENABLED:
                 from hooks.context.enforcement import get_posttool_enforcements
 
@@ -2079,6 +2024,9 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
                 )
                 if enforcement_context:
                     inject_context(enforcement_context, also_log=False, skip_compression=True)
+            from hooks.context.doctrine_triggers import inject_after_tool
+
+            inject_after_tool(payload)
             _inject_after_tool(payload)
     except Exception as e:
         log("enforcement posttool fallback failed", {"error": str(e)})
@@ -2494,9 +2442,8 @@ def on_subagent_start(payload: dict[str, Any]) -> None:
     """Handle SubagentStart event — wire the brain through to subagents.
 
     Mirrors on_session_start brain logic so dispatched subagents get:
-      - brain context injected via brain_adapter
-      - broadcasts delivered via broadcast.check_and_inject_broadcasts
-      - brain.inject + brain.delivery spans visible in ClickHouse/Langfuse
+      - task recall injected via brain_adapter
+      - brain.delivery spans visible in ClickHouse/Langfuse
 
     This is the fix for the "subagents have no brain" gap (BRAIN-MVP item #21).
 
@@ -2535,28 +2482,8 @@ def on_subagent_start(payload: dict[str, Any]) -> None:
     except Exception as e:
         log("brain_adapter subagent_start failed", {"error": str(e)})
 
-    try:
-        from hooks.config import BROADCAST_ENABLED
-
-        if BROADCAST_ENABLED and agent_id:
-            from hooks.context.account_sessions import agent_pid, session_account
-            from hooks.context.broadcast import (
-                check_and_inject_broadcasts,
-                register_session,
-            )
-
-            _agent_pid = agent_pid()
-            register_session(
-                agent_id,
-                pid=_agent_pid,
-                cwd=payload.get("cwd", ""),
-                model=payload.get("model", ""),
-                account=session_account(_agent_pid),
-                supersede=False,
-            )
-            check_and_inject_broadcasts(agent_id)
-    except Exception as e:
-        log("broadcast subagent_start failed", {"error": str(e)})
+    if agent_id:
+        _register_broadcast_session(payload, agent_id, subagent=True)
 
 
 def on_subagent_stop(payload: dict[str, Any]) -> None:
@@ -2687,17 +2614,19 @@ def on_pre_compact(payload: dict[str, Any]) -> None:
         from hooks.context.enforcement import reset_session_delivery
 
         reset_session_delivery(session_id)
+        from hooks.context.doctrine_triggers import reset
+
+        reset(session_id)
     except Exception as e:
         log("enforcement compact reset failed", {"error": str(e)})
     try:
-        from hooks.context import broadcast, cron_texts, quota_policy, quota_usage
+        from hooks.context import cron_texts, quota_policy, quota_usage
 
         quota_usage.forget_bands(session_id)
         quota_policy.forget_told(session_id)
-        broadcast.forget_told(payload.get("agent_id") or session_id)
         cron_texts.compacted(payload)
     except (ImportError, OSError) as e:
-        log("quota band or broadcast compact reset failed", {"error": str(e)})
+        log("quota band compact reset failed", {"error": str(e)})
     _request_trace_flush(payload, "compact")
 
 
@@ -2742,6 +2671,13 @@ def on_permission_request(payload: dict[str, Any]) -> None:
         payload.get("session_id")
     ):
         emit_permission_decision("PermissionRequest", "deny", operator_mode.UNATTENDED_REFUSAL.format(tool=tool_name))
+
+
+def on_elicitation(payload: dict[str, Any]) -> None:
+    """Decline a question an MCP server asks in a pane nobody watches; no output leaves it to the user."""
+    log("Elicitation", {"server": payload.get("mcp_server_name")})
+    if not operator_mode.takes_questions(payload.get("session_id")):
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "Elicitation", "action": "decline"}}))
 
 
 def emit_permission_decision(
@@ -2844,6 +2780,7 @@ EVENT_HANDLERS = {
     "PreCompact": on_pre_compact,
     "InstructionsLoaded": on_instructions_loaded,
     "PermissionRequest": on_permission_request,
+    "Elicitation": on_elicitation,
     "PostToolUseFailure": on_post_tool_use_failure,
 }
 

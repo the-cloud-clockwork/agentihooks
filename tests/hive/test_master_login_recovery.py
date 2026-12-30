@@ -59,6 +59,7 @@ def test_a_hive_offers_a_recovery_only_login_without_restoring_it(
     monkeypatch.setattr(master_claude_login, "slot", lambda: 1)
     monkeypatch.setattr(master_logins, "usage", lambda account, now: (0.0, 5.0, now))
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: connection if environ is os.environ else None)
+    monkeypatch.setattr(openbao_kv, "update", lambda bao, path, change: 1)
     copy = {"grant": "synthetic-grant", "account": json.dumps({"emailAddress": "master@example.com"})}
     monkeypatch.setattr(master_claude_login, "stored", lambda bao, number: copy if number == 2 else {})
     restore = Mock(side_effect=AssertionError("inventory restored a login"))

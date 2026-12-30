@@ -12,6 +12,7 @@ from scripts.quick.member import DIR_ENV, SEAT_ENV
 from scripts.swarm import local_slots
 from scripts.swarm.store import AgentRecord
 from tests.hive.test_controller_launch import setup as setup
+from tests.store_double import StoreDouble
 
 
 @pytest.mark.feature("successor-launch-holds-agent-caps")
@@ -25,7 +26,8 @@ def test_successor_scope_preserves_override_precedence_and_worker_defaults(
         env.update({"AGENTIHOOKS_SWARM": "inherited", "AGENTIHOOKS_SWARM_LANE": "ci"})
     if mode == "explicit":
         env.update({guard.SWARM: "chosen", guard.LANE: "review"})
-    old = SimpleNamespace(session_id="old-session", name="old")
+    monkeypatch.setattr(guard, "agent_environ", lambda *args: ("", ""))
+    old = SimpleNamespace(session_id="old-session", name="old", process=SimpleNamespace(pid=7))
     expected = {"explicit": ("chosen", "review"), "inherited": ("inherited", "ci"), "default": ("", "eng")}
     slug, lane = expected[mode]
     assert guard._scope(env, "next", cast(Any, [old])) == guard.Scope("host", slug, lane, "next", "old")
@@ -101,7 +103,8 @@ def test_quick_predecessor_requires_the_exact_folder_seat_name_and_session(
 @pytest.mark.parametrize("total", [0, 3])
 def test_lane_and_total_budgets_keep_their_own_swarm_members_and_keys(total: int) -> None:
     store = Mock()
-    store.config.return_value = SimpleNamespace(max_eng=2, **({"max_agents": total} if total else {}))
+    store.redis = StoreDouble()
+    store.config.return_value = SimpleNamespace(max_eng=2, max_agents=total)
     store.key.side_effect = lambda slug, name: f"{slug}:{name}"
     scope = guard.Scope("host", "mine", "eng", "next")
     records = [
@@ -114,7 +117,7 @@ def test_lane_and_total_budgets_keep_their_own_swarm_members_and_keys(total: int
     if total:
         expected.append(
             local_slots.Budget(
-                "mine:successor-admission:total", "swarm max agents", 3, frozenset({"worker", "ci-worker"})
+                "mine:successor-admission:total", "swarm max agents", 3, frozenset({"worker", "ci-worker", "master"})
             )
         )
     assert guard._budgets(store, scope, records) == tuple(expected)
@@ -122,8 +125,8 @@ def test_lane_and_total_budgets_keep_their_own_swarm_members_and_keys(total: int
     store.key.assert_called_once_with("mine", "successor-admission")
     store.config.reset_mock()
     limits = guard._lane_limits(store, scope, records)
-    assert limits == [guard.Limit("eng lane", 1, 2), *([guard.Limit("swarm max agents", 2, 3)] if total else [])]
-    store.config.assert_called_once_with("mine")
+    assert limits == [guard.Limit("eng lane", 1, 2), *([guard.Limit("swarm max agents", 3, 3)] if total else [])]
+    store.config.assert_called_with("mine")
 
 
 @pytest.mark.feature("successor-launch-holds-agent-caps")
@@ -144,7 +147,7 @@ def test_dry_run_discovers_only_its_own_process_and_never_reserves_a_slot(
     monkeypatch.setattr(guard, "sessions", lambda: live)
     monkeypatch.setattr(guard, "hive_id", lambda: "host")
     monkeypatch.setattr(guard, "agent_environ", lambda pid, names: ("", ""))
-    monkeypatch.setattr(guard, "_host_limits", Mock(return_value=([], 2)))
+    monkeypatch.setattr(guard, "_host_limits", Mock(return_value=([guard.Limit("hive room", 0, 2)], 2)))
     monkeypatch.setattr(local_slots, "live", lambda: set())
     claim = Mock(wraps=local_slots.claim_successor)
     monkeypatch.setattr(local_slots, "claim_successor", claim)
@@ -169,7 +172,7 @@ def test_a_last_moment_host_refusal_names_the_local_cap_without_exporting_admiss
     monkeypatch.setattr(guard, "connect", lambda env: setup.store)
     monkeypatch.setattr(guard, "sessions", lambda: [])
     monkeypatch.setattr(guard, "hive_id", lambda: "host")
-    monkeypatch.setattr(guard, "_host_limits", lambda *args: ([], 2))
+    monkeypatch.setattr(guard, "_host_limits", lambda *args: ([guard.Limit("hive room", 0, 2)], 2))
     monkeypatch.setattr(local_slots, "claim_successor", lambda *args, **kwargs: 2)
     env = {guard.SESSION: "absent", guard.SWARM: setup.config.slug, guard.LANE: "eng"}
     with pytest.raises(RuntimeError, match="local slots cap: 2 of 2 agents"):

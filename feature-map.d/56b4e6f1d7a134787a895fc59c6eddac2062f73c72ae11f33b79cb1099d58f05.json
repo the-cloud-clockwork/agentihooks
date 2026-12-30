@@ -1,0 +1,14 @@
+{
+  "id": "keeper-needs-no-spare-server",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "The power cut of 26 December 2026 is played on three message servers that hold a copy each, with no fourth server to spare. Such servers refuse to take a waiting copy out of a stream's group, peer remap failed, since they have no other server to make the copy anew on. On that refusal the stream keeper sets the stream to one copy, which the servers do not refuse, takes the waiting copies out until the stream leads, and sets it back to the copies it had, which the servers then make anew on the servers they were taken from; its journal says lowered and raised. A refusal of another kind, a second refusal at one copy and a stream that does not answer with its own count again stop the repair. With another server to spare nothing of a stream's settings is changed. The play shows both record streams and the store beside them back whole on their three copies, with no stream left without a leader.",
+  "seam": "scripts.stream_keeper.lead.lead, lead.taken, lead.one_copy, lead.raised and lead.removed, mend.ask and mend.Refused.code, watch.Stream.settings; tests.chaos.power.SCENES night-keeper-three, tests.chaos.power.short_of_copies and tests.chaos.gate.misses",
+  "semgrep_rule": "keeper-needs-no-spare-server",
+  "tests": [
+    "tests/chaos/test_power.py::test_the_stream_keeper_brings_the_record_streams_back_on_three_servers_with_no_spare_one",
+    "tests/stream_keeper/test_lead.py::test_a_stream_is_set_to_one_copy_when_no_other_server_can_take_a_copy_and_back_to_its_own_once_it_leads",
+    "tests/stream_keeper/test_lead.py::test_a_refusal_the_one_copy_does_not_end_stops_the_way_and_nothing_more_is_asked",
+    "tests/stream_keeper/test_lead.py::test_a_stream_that_does_not_answer_with_its_own_copies_again_is_refused"
+  ]
+}

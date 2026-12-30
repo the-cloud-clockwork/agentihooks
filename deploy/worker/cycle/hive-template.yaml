@@ -1,0 +1,146 @@
+# One worker hive of the cycle proof, in the form of the GitOps template hive create renders. $$ writes a dollar sign.
+#@ file: k8s/argocd/apps/${name}.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ${name}
+  namespace: argocd
+spec:
+  sources:
+  - path: deploy/helm/agentihooks-swarm
+    helm:
+      releaseName: ${name}
+      valueFiles:
+      - $$values/k8s/values-overlays/${name}/values.yaml
+  - path: k8s/manifests/${name}
+  destination:
+    namespace: ${name}
+#@ file: k8s/values-overlays/${name}/values.yaml
+hiveOnly: true
+nats:
+  enabled: false
+networkPolicy:
+  enabled: false
+workers:
+  replicas: 1
+  image:
+    repository: localhost:5001/agentihooks-hive-worker
+    tag: cycle
+    pullPolicy: IfNotPresent
+  maxAgents: ${max_agents}
+  pinned: true
+  worktreeMinFreeGb: 1
+  memoryPerAgentMi:
+    request: 128
+    limit: ${memory_limit}
+  resources:
+    requests:
+      cpu: "${cpu_request}"
+    limits:
+      cpu: "${cpu_limit}"
+  drainSeconds: 60
+  nodeSelector:
+    cycle.agentihooks.io/node: ${node}
+  excluded: [master]
+  repositories:
+  - name: scratch
+    url: file:///srv/scratch.git
+    ref: dev
+  credentialSecret:
+    name: ${name}
+    key: credential
+  envFromSecrets:
+  - ${name}-env
+  - ${name}-accounts
+  - ${name}-settings
+  hostAliases:
+  - ip: 127.0.0.1
+    hostnames: [api.anthropic.com]
+  ssh:
+    enabled: true
+    port: 2222
+#@ file: k8s/manifests/${name}/namespace.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ${name}
+#@ file: k8s/manifests/${name}/hive.yaml
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: ${name}
+  namespace: ${name}
+spec:
+  target:
+    name: ${name}
+  data:
+  - secretKey: credential
+    remoteRef:
+      key: ${record}
+      property: credential
+  - secretKey: authorized_keys
+    remoteRef:
+      key: ${record}
+      property: ssh_authorized_keys
+  - secretKey: host_key
+    remoteRef:
+      key: ${record}
+      property: ssh_host_key
+---
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: ${name}-env
+  namespace: ${name}
+spec:
+  target:
+    name: ${name}-env
+  data:
+  - secretKey: SWARM_URL
+    remoteRef:
+      key: ${record}
+      property: swarm_url
+  - secretKey: LEDGER_CA_PEM
+    remoteRef:
+      key: ${record}
+      property: ca_pem
+---
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: ${name}-accounts
+  namespace: ${name}
+spec:
+  target:
+    name: ${name}-accounts
+  dataFrom:
+  - extract: {key: agentihooks/claude-creds}
+---
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: ${name}-settings
+  namespace: ${name}
+spec:
+  target:
+    name: ${name}-settings
+  dataFrom:
+  - extract: {key: k8s/agentihooks-swarm-workstation-hive-settings}
+#@ file: k8s/manifests/${name}/ssh-lan.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: ${name}-ssh-lan
+  namespace: ${name}
+  annotations:
+    metallb.universe.tf/loadBalancerIPs: ${lan_ip}
+    metallb.universe.tf/allow-shared-ip: agentihooks-swarm
+spec:
+  externalIPs: ["${lan_ip}"]
+  selector:
+    app.kubernetes.io/instance: ${name}
+    app.kubernetes.io/component: worker-hive
+  ports:
+  - name: ssh
+    port: ${ssh_port}
+    targetPort: ssh

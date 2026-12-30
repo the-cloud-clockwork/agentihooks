@@ -115,6 +115,7 @@ class WaitEnds:
         reads = self._reads({event.key: row} if row else {}, InboxStore(store.redis))
         _end_each(store, event.swarm, _held(store, event.swarm, event.key, ("task",)), reads, self.clock())
         if row and row.get("state") == "done":
+            store.clear_handoff(event.swarm, event.key)
             self._tell_dependents(store, event.swarm, event.key)
 
     @scope.one_pass()

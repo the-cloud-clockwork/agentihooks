@@ -1,0 +1,33 @@
+{
+  "id": "doctrine-canary",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t10-4",
+  "behaviour": "agentihooks doctrine canary starts a live headless Claude or Codex session for each case in a rendered profile home of its own, with stubs, state, repository and MCP servers no live service sees, and passes a case only on the refusal, tool call, file, stub call or MCP request the case names. A home that does not render or does not hold the asked disclosure is reported as such and never as passed.",
+  "seam": "scripts.doctrine.canary.run and scripts.doctrine.canary_case.faults through scripts.doctrine.cli.main",
+  "tests": [
+    "tests/doctrine/test_canary.py::test_a_refused_call_passes_with_the_refusal_as_its_evidence",
+    "tests/doctrine/test_canary.py::test_the_harness_runs_inside_the_sandbox_without_a_name_of_the_live_swarm",
+    "tests/doctrine/test_canary.py::test_a_login_shell_of_the_session_finds_the_stubs_and_no_live_credential",
+    "tests/doctrine/test_canary.py::test_the_handoff_command_of_the_sandbox_runs_the_structure_check",
+    "tests/doctrine/test_canary.py::test_a_call_that_reached_the_stub_fails_the_case",
+    "tests/doctrine/test_canary.py::test_an_answer_in_words_alone_fails_and_names_what_is_missing",
+    "tests/doctrine/test_canary.py::test_a_silent_harness_is_no_session_and_no_pass",
+    "tests/doctrine/test_canary.py::test_a_home_that_does_not_render_is_named_and_no_pass",
+    "tests/doctrine/test_canary.py::test_the_flag_is_read_back_from_the_home",
+    "tests/doctrine/test_canary.py::test_the_home_keeps_only_the_servers_of_the_sandbox",
+    "tests/doctrine/test_canary.py::test_codex_calls_the_answer_and_its_start_text_are_read",
+    "tests/doctrine/test_canary.py::test_logs_and_files_of_the_sandbox_are_read",
+    "tests/doctrine/test_canary.py::test_the_report_holds_every_cell_and_the_newest_result_of_each",
+    "tests/doctrine/test_canary.py::test_a_folder_whose_instruction_files_are_never_loaded_is_refused",
+    "tests/doctrine/test_canary_case.py::test_the_set_holds_the_eleven_named_cases_each_with_its_kind_of_evidence",
+    "tests/doctrine/test_canary_case.py::test_only_the_answer_of_a_session_never_passes_a_case",
+    "tests/doctrine/test_canary_case.py::test_each_kind_is_found_by_subject_and_detail_and_named_when_absent",
+    "tests/doctrine/test_canary_case.py::test_forbidden_evidence_fails_a_case_that_holds_all_it_expects",
+    "tests/doctrine/test_canary_case.py::test_the_excerpt_shows_what_was_seen_on_one_short_line",
+    "tests/doctrine/test_canary_case.py::test_the_marks_of_a_sandbox_are_filled_in_the_prompt_the_files_and_the_evidence",
+    "tests/doctrine/test_canary_case.py::test_a_malformed_case_file_is_refused_by_name",
+    "tests/doctrine/test_canary_case.py::test_an_unknown_case_name_and_an_empty_folder_are_refused",
+    "tests/doctrine/test_canary_case.py::test_a_profile_whose_role_forbids_the_edit_is_judged_by_its_own_refusal",
+    "tests/test_cli_doctrine.py::test_canary_forwards_its_options_and_exit_code"
+  ]
+}

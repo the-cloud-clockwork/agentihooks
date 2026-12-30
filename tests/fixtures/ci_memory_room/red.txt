@@ -1,0 +1,6 @@
+import shutil
+
+
+def has_room(folder, limit):
+    room = shutil.disk_usage(folder) if folder.is_dir() else None
+    return room is not None and room.free >= limit

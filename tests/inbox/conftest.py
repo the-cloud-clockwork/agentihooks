@@ -41,7 +41,7 @@ def recovery_deadline(mcp_sdk, monkeypatch):
         raise AssertionError("recovery loop exceeded its deadline")
 
     real_import = builtins.__import__
-    lock = threading.Lock()
+    lock = threading.RLock()
     running = [0, 0.0]
 
     def paused(*args, **kwargs):

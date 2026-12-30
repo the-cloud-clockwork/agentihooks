@@ -17,20 +17,21 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | reap | agents | tick | 22 | 60 | automated cleanup, ledger state, stopped branch | inbox, ledger, runtime | swarm-tick-agents-reap |
 | recover outages | agents | tick | 2 | 60 | automated cleanup, ledger state, stopped branch | none | none |
 | strays | agents | slow | 2 | 120 | drained resume, recover master | none | none |
-| ledger health | before | tick | 2 | 60 | none | none | none |
+| ledger health | before | tick | 2 | 120 | none | none | none |
 | ledger probe | before | tick | 7 | 120 | ledger watchdog | none | none |
-| ledger watchdog | before | tick | 2 | 120 | ledger health | none | none |
+| ledger stop | before | tick | 2 | 60 | ledger health | none | swarm-tick-step-isolation |
+| ledger watchdog | before | tick | 2 | 120 | ledger stop | none | none |
 | close space | close | tick | 2 | 60 | drained resume | none | none |
 | conversations | close | slow | 2 | 120 | none | none | none |
 | handoff transfers | close | tick | 2 | 60 | none | none | none |
 | session models | close | slow | 2 | 120 | none | none | none |
-| settle | close | tick | 2 | 60 | dispatch seat, launch checks, orphans, overrun pass, quiet pass, reap, track outages, verify | none | none |
+| settle | close | tick | 2 | 60 | dispatch seat, launch checks, orphans, overrun pass, quiet pass, reap, track outages, verify | none | tick-settle-after-finished-prerequisites |
 | heartbeat | closing | closing | 2 | 60 | none | none | none |
 | last tick | closing | closing | 2 | 60 | none | none | none |
 | status publish | closing | closing | 2 | 60 | health findings | none | tick-status-publish-last-findings |
 | step starvation | closing | closing | 2 | 60 | none | inbox | tick-step-starvation |
 | dispatch seat | dispatch seat | tick | 2 | 60 | drained resume, quota notice, sleeping | none | dispatch-seat-launch-detached |
-| expert seats | dispatch seat | tick | 2 | 60 | drained resume, reap | coordination, inbox, runtime | expert-seat-step |
+| expert seats | dispatch seat | tick | 30 | 60 | drained resume, reap | coordination, inbox, runtime | expert-seat-step |
 | drained resume | drained resume | tick | 2 | 60 | automated cleanup, front door give back, ledger state, master move fail over, master start watch, master wake, recover master, sleeping, stopped branch | none | none |
 | sleeping | drained resume | tick | 2 | 60 | automated cleanup, ledger state, stopped branch | none | none |
 | master down | master seats | tick | 2 | 60 | drained resume | none | none |
@@ -60,7 +61,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | quota pace sample | observe | slow | 2 | 600 | none | coordination | quota-pace-samples |
 | recover master | observe | tick | 2 | 60 | stopped branch | none | none |
 | track outages | observe | tick | 6 | 60 | automated cleanup, ledger state, stopped branch | none | none |
-| verify | observe | tick | 2 | 60 | automated cleanup, ledger state, stopped branch | none | none |
+| verify | observe | tick | 2 | 60 | automated cleanup, ledger state, stopped branch | none | swarm-tick-observe-verify |
 | pass budget | pass setup | tick | 2 | 60 | none | none | none |
 | spawn hold clear | pass setup | tick | 2 | 60 | none | none | none |
 | bottleneck remedy | placement | tick | 2 | 60 | ledger state | none | none |
@@ -88,7 +89,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | health findings | wrapper events | slow | 8 | 60 | tick view | coordination, host | tick-health-findings-worker |
 | hive rollout halt | wrapper events | slow | 2 | 600 | none | host, inbox | hive-rollout-halt-alert |
 | ledger event pass | wrapper events | slow | 2 | 60 | tick view | none | none |
-| long waits | wrapper events | slow | 2 | 60 | tick view | inbox, ledger | tick-long-waits |
+| long waits | wrapper events | slow | 2 | 60 | page relay, tick view | inbox, ledger | tick-long-waits |
 | master loop | wrapper events | tick | 2 | 120 | live agents, tick view | coordination, inbox | master-loop-seat-inbox |
 | merge pass | wrapper events | tick | 2 | 60 | tick view | none | none |
 | overrun pass | wrapper events | tick | 2 | 60 | live agents | none | none |
@@ -96,6 +97,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | progress checks | wrapper events | slow | 2 | 60 | tick view | none | none |
 | progress heads | wrapper events | slow | 2 | 60 | tick view | source_control | tick-progress-heads |
 | quiet pass | wrapper events | tick | 2 | 60 | none | none | none |
+| restart check | wrapper events | slow | 20 | 600 | none | ledger | workstation-restart-check |
 | stall watch | wrapper events | tick | 18 | 60 | live agents, tick view | none | none |
 | waits end | wrapper events | tick | 3 | 60 | tick view | none | none |
 | hive drain notice | wrapper health | slow | 2 | 120 | none | coordination | hive-stop-drain-notice |
@@ -106,8 +108,8 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | bottleneck status | wrapper metrics | slow | 2 | 120 | none | none | none |
 | inbox wake | wrapper metrics | slow | 2 | 60 | page relay | none | none |
 | knowledge warm | wrapper metrics | slow | 2 | 60 | none | host | tick-knowledge-warm |
-| metrics record | wrapper metrics | slow | 29 | 600 | health findings | none | none |
-| snapshot job | wrapper metrics | tick | 2 | 60 | none | none | none |
+| metrics record | wrapper metrics | slow | 29 | 600 | health findings | none | metrics-report-process |
+| snapshot job | wrapper metrics | tick | 2 | 600 | none | none | none |
 | delivery week | wrapper phases | slow | 2 | 600 | none | host | swarm-weekly-delivery-metrics |
 | dependency audit | wrapper phases | tick | 2 | 60 | none | none | swarm-ordering-dependency-audit |
 | focus id push | wrapper phases | slow | 2 | 60 | none | coordination, inbox | swarm-focus-id-push |

@@ -1,0 +1,20 @@
+{
+  "id": "ledger-alert-expiry-narrow-write",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-alert-expiry-narrow",
+  "behaviour": "The upkeep of the page servers ends a sync alert one hour after its last refusal on the alert's own stored rows, under the ledger lock, and never loads the ledger or keeps a copy of it; it stores what the whole ledger write stores, writes nothing when another server ended the alert first, leaves the alert to the next pass when the lock is refused, takes the whole write only when the ledger misses a part that write creates, and publishes a ledger this process already published.",
+  "seam": "scripts.swarm_ledger.api_service.expire_alerts on a stored ledger",
+  "tests": [
+    "tests/swarm_ledger/test_alert_expiry_loads_no_ledger_check.py::test_the_check_fails_once_the_expiry_leaves_the_alert_open",
+    "tests/swarm_ledger/test_alert_expiry_loads_no_ledger_check.py::test_the_check_fails_once_the_expiry_takes_the_whole_write",
+    "tests/swarm_ledger/test_alert_expiry_loads_no_ledger_check.py::test_the_registered_check_passes_on_the_expiry_as_it_is",
+    "tests/swarm_ledger/test_alert_expiry_narrow_write.py::test_a_ledger_missing_a_part_the_whole_write_creates_takes_the_whole_write",
+    "tests/swarm_ledger/test_alert_expiry_narrow_write.py::test_a_narrow_expiry_stores_what_the_whole_write_stores",
+    "tests/swarm_ledger/test_alert_expiry_narrow_write.py::test_a_pass_over_a_large_ledger_with_one_old_alert_never_asks_for_the_whole_document",
+    "tests/swarm_ledger/test_alert_expiry_narrow_write.py::test_a_refused_lock_leaves_the_alert_to_the_next_pass",
+    "tests/swarm_ledger/test_alert_expiry_narrow_write.py::test_an_alert_another_server_ended_before_the_lock_is_not_ended_again",
+    "tests/swarm_ledger/test_alert_expiry_narrow_write.py::test_an_expiry_fetches_no_more_rows_for_more_tasks",
+    "tests/swarm_ledger/test_alert_expiry_narrow_write.py::test_an_expiry_on_a_missing_ledger_names_it",
+    "tests/swarm_ledger/test_alert_expiry_narrow_write.py::test_an_expiry_publishes_only_a_published_ledger_it_wrote"
+  ]
+}

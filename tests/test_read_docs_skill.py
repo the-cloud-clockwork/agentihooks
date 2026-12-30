@@ -26,10 +26,24 @@ def lookup() -> ModuleType:
     return module
 
 
+def _copy_skill(source: Path, target: Path) -> Path:
+    shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__"))
+    return target
+
+
+def test_a_cache_file_that_vanishes_during_the_copy_does_not_fail_it(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    cache = source / "scripts" / "__pycache__"
+    cache.mkdir(parents=True)
+    (source / "scripts" / "lookup.py").write_text("")
+    (cache / "lookup.cpython-312.pyc.1234").symlink_to(cache / "vanished")
+    copy = _copy_skill(source, tmp_path / "read-docs")
+    assert [path.name for path in (copy / "scripts").iterdir()] == ["lookup.py"]
+
+
 @pytest.mark.feature("profile-skill-folders")
 def test_the_lookup_script_runs_from_a_copy_of_its_folder(tmp_path: Path) -> None:
-    shutil.copytree(SKILL, tmp_path / "read-docs")
-    script = tmp_path / "read-docs" / "scripts" / "lookup.py"
+    script = _copy_skill(SKILL, tmp_path / "read-docs") / "scripts" / "lookup.py"
     ran = subprocess.run([sys.executable, "-I", str(script), "--help"], capture_output=True, text=True, timeout=30)
     assert ran.returncode == 0, ran.stderr
     assert "--question" in ran.stdout
@@ -59,7 +73,7 @@ def index():
         "3": {
             "doc": "Configuration",
             "title": "Brain",
-            "content": "BRAIN_REFRESH_TOOL_CALLS controls refresh cadence.",
+            "content": "BRAIN_PAYLOAD_MAX_BYTES limits the task recall.",
             "url": "/agentihooks/docs/reference/configuration.html#brain",
         },
         "4": {
@@ -77,7 +91,7 @@ def index():
         ("What does the watch gate mean?", "Watch gate"),
         ("What is the ledger Priorities section?", "Priorities"),
         ("How does the swarm autonomy setting work?", "Autonomy"),
-        ("What does BRAIN_REFRESH_TOOL_CALLS mean?", "Brain"),
+        ("What does BRAIN_PAYLOAD_MAX_BYTES mean?", "Brain"),
     ],
 )
 def test_question_routes_to_section(lookup, index, question, heading):

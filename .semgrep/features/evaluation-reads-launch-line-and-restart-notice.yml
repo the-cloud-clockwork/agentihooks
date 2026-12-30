@@ -1,0 +1,47 @@
+rules:
+  - id: feature-evaluation-reads-launch-line-and-restart-notice
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The evaluation system on Langfuse, ordered on 2026-12-28, reads three texts of agentihooks. The launch line
+      of a routed Claude session names the account as account=NAME and the week left as 7d_left=N%, in that
+      order; the line of a launch the router gave no account says [agenti] router unavailable (REASON);
+      launching bare Claude; the notice of the restarting MCP server says the call did not run because the code
+      of the agentihooks server changed and that the server restarts now. Keep the three wordings: a golden run
+      lost 93 of 180 questions and miscounted 3 answers through such restarts, found on 2026-12-29, without
+      the two fields a run names no account and never stops at its quota line, and on the same day three
+      starts on an expired bare login were saved under the account of the start before them, issue 17800.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  def format_selection(...):
+                      ...
+              - pattern-either:
+                  - pattern: parts = $PARTS
+                  - pattern: "parts: $TYPE = $PARTS"
+              - metavariable-regex:
+                  metavariable: $PARTS
+                  regex: (?s)^(?!.*f"account=\{.*f"7d_left=\{).*$
+          - patterns:
+              - pattern-inside: |
+                  def fallback_line(...):
+                      ...
+              - pattern: return $LINE
+              - metavariable-regex:
+                  metavariable: $LINE
+                  regex: (?s)^(?!f"\[agenti\] router unavailable \(\{\w+\}\); launching bare Claude"$).*$
+          - patterns:
+              - pattern-either:
+                  - pattern: RESTARTING = $TEXT
+                  - pattern: "RESTARTING: $TYPE = $TEXT"
+              - metavariable-regex:
+                  metavariable: $TEXT
+                  regex: (?s)^(?!.*did not run. the code of the agentihooks server changed.*the server restarts now).*$
+                  constant-propagation: true
+    paths:
+      include:
+        - /scripts/claude_quota_balancer.py
+        - /scripts/routing/bare.py
+        - /scripts/mcp_serving/restart.py
+        - evaluation-reads-launch-line-and-restart-notice.test.py

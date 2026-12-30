@@ -1,0 +1,13 @@
+{
+  "id": "lab-empty-lease-inside-its-wait",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-lease-walk-once",
+  "behaviour": "A lease call of a CI lab worker counts its wait from its start, its offer included, and ends its walk one offer's time early, so a call that finds nothing among 30000 waiting units answers inside its wait. It begins no further walk that would outlast the wait. A worker whose offer took most of the wait still walks for half of it, so a unit that fits is granted. A call that granted nothing stores its offer once.",
+  "seam": "scripts.ci_lab.leases.Leases.lease over a queue whose answers move a controlled clock",
+  "tests": [
+    "tests/ci_lab/test_lease_walk.py::test_an_empty_call_over_a_live_size_queue_ends_inside_its_wait_and_reads_each_job_once",
+    "tests/ci_lab/test_lease_walk.py::test_a_worker_whose_offer_took_most_of_the_wait_still_gets_the_unit_that_fits",
+    "tests/ci_lab/test_lease_walk.py::test_an_empty_call_offers_the_slots_of_its_worker_once",
+    "tests/ci_lab/test_lease_walk.py::test_a_call_begins_no_further_walk_that_would_outlast_its_wait"
+  ]
+}

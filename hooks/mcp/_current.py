@@ -97,7 +97,7 @@ def serve_state(mcp: "FastMCP[Any]", transport: str) -> None:
     """Answer the state question and the reload request beside the MCP endpoint."""
     from starlette.responses import JSONResponse
 
-    from scripts.mcp_serving.watch import refresh
+    from scripts.mcp_serving.lifespan import reload as refresh
 
     report = watch(transport)
 

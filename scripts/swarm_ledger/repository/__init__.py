@@ -1,11 +1,6 @@
-import sys
 from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
-
-from scripts.swarm_ledger import HERE
-
-sys.path.insert(0, str(HERE))
 
 from .entry import Entry
 
@@ -71,6 +66,8 @@ class LedgerRepository(Protocol):
     ) -> tuple[dict, list]: ...
 
     def apply_task_update(self, slug: str, op: dict[str, object], gate: object = None) -> "Written | None": ...
+
+    def expire_alerts(self, slug: str) -> bool: ...
 
     def list_summaries(self) -> list: ...
 

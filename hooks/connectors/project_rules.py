@@ -1,44 +1,53 @@
-"""The rules of a repository for a harness that does not read ``.claude/rules`` itself. An example: no profile names it.
+"""The project banner of a repository for a harness that does not load the ``.claude`` tree itself.
 
-Claude Code loads those files on its own, so there the connector says nothing. The tool of its provider reads one file
-on request in every harness.
+Claude Code loads the rules and its project memory on its own, so there the connector says nothing. The resource and
+the tool of its provider list and read the rule files on request in every harness.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hooks.connectors.contract import Block, Event
+from hooks.connectors.contract import Block, Cadence, Event
 
 if TYPE_CHECKING:
     from fastmcp.server.providers import Provider
 
-FOLDER = Path(".claude", "rules")
 DIGEST = "digest"
+RULES_URI = "project://rules"
+MAX_CHARS = 12_000
+
+
+def _root(cwd: str) -> Path | None:
+    from hooks.context.project_bridge import _repo_root  # pyright: ignore[reportPrivateUsage]
+
+    return _repo_root(cwd)
 
 
 def _rules(cwd: str) -> dict[str, Path]:
-    """The rule files of the repository around a folder by name; a file that leads out of the repository is no rule."""
-    from hooks.context.project_bridge import _repo_root  # pyright: ignore[reportPrivateUsage]
+    from hooks.context.project_bridge import rule_files
 
-    root = _repo_root(cwd)
-    if root is None:
-        return {}
-    files = sorted((root / FOLDER).glob("*.md"))
-    return {
-        path.name: path
-        for path in files
-        if path.name != "README.md" and path.is_file() and path.resolve().is_relative_to(root.resolve())
-    }
+    root = _root(cwd)
+    return rule_files(root) if root else {}
 
 
-def _text(rules: Mapping[str, Path]) -> str:
-    parts = [f"--- {(FOLDER / name).as_posix()} ---\n{path.read_text().strip()}" for name, path in rules.items()]
-    return "\n\n".join(parts)
+def rules_resource() -> str:
+    """The root of the caller's repository and its rule files; the read tool gives the text of one."""
+    from fastmcp.exceptions import ResourceError
+
+    from hooks.context.project_bridge import RULES
+    from hooks.mcp._session import caller_folder
+
+    try:
+        folder = caller_folder()
+    except ValueError as exc:
+        raise ResourceError(str(exc)) from exc
+    files = [(RULES / name).as_posix() for name in _rules(folder)]
+    return json.dumps({"root": str(_root(folder) or ""), "rules": files}, ensure_ascii=False)
 
 
 def read_rule(folder: str = "", name: str = "") -> str:
@@ -62,26 +71,41 @@ def read_rule(folder: str = "", name: str = "") -> str:
 
 
 class ProjectRules:
-    every = 20
+    name = "project-rules"
+    settings_prefix = "PROJECT_BRIDGE_"
+    every = 0
+
+    def cadence(self) -> Cadence:
+        from hooks import config
+
+        return Cadence(every=None, on_compact=True, max_chars=config.PROJECT_BRIDGE_MAX_BYTES or MAX_CHARS)
 
     def _changed(self, event: Event) -> list[Block]:
-        """The rules when they differ from those this session last got."""
+        """The project banner when it differs from the one this session last got."""
+        from hooks import config
+        from hooks.context.project_bridge import build_banner
         from hooks.targets.capabilities import loads_project_rules
 
-        if loads_project_rules(event.target):
+        if not config.PROJECT_BRIDGE_ENABLED or loads_project_rules(event.target):
             return []
-        text = _text(_rules(event.cwd))
+        root = _root(event.cwd)
+        text = build_banner(root) if root else ""
         digest = hashlib.sha256(text.encode()).hexdigest()
         if not text or event.state.get(DIGEST) == digest:
             return []
         event.state[DIGEST] = digest
-        return [Block(text, title="Rules of this repository")]
+        return [Block(text)]
 
     def start(self, event: Event) -> list[Block]:
+        from hooks import config
+        from hooks.context.project_bridge import link_repo_skills
+
         event.state.clear()
+        if config.PROJECT_BRIDGE_ENABLED:
+            link_repo_skills(event.cwd, event.target)
         return self._changed(event)
 
-    def prompt(self, event: Event) -> list[Block]:
+    def prompt(self, event: Event) -> Sequence[Block]:
         return []
 
     def refresh(self, event: Event) -> list[Block]:
@@ -91,15 +115,33 @@ class ProjectRules:
         event.state.clear()
 
     def status(self, event: Event) -> dict[str, Any]:
+        from hooks import config
+        from hooks.context.project_bridge import memory_file
+        from hooks.mcp._session import caller_environ
         from hooks.targets.capabilities import loads_project_rules
 
-        return {"rules": list(_rules(event.cwd)), "read_by_the_harness": loads_project_rules(event.target)}
+        root = _root(event.cwd)
+        rules = list(_rules(event.cwd))
+        memory = memory_file(root, caller_environ()) if root else None
+        return {
+            "root": str(root or ""),
+            "count": len(rules),
+            "rules": rules,
+            "memory": str(memory or ""),
+            "read_by_the_harness": loads_project_rules(event.target),
+            "settings": {name: value for name, value in vars(config).items() if name.startswith(self.settings_prefix)},
+        }
 
     def provider(self) -> Provider:
         from fastmcp.server.providers import LocalProvider
 
-        from hooks.mcp._tools import tool
+        from hooks.mcp._tools import off_loop, tool
 
         offered = LocalProvider()
         tool(offered, reads=True, name="read")(read_rule)
+        offered.resource(RULES_URI, name="project_rules", mime_type="application/json")(off_loop(rules_resource))
         return offered
+
+
+def connector() -> ProjectRules:
+    return ProjectRules()

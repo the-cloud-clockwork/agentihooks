@@ -1,0 +1,18 @@
+rules:
+  - id: keeper-opens-one-copy-at-a-time
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Every lone server on a secured copy holds the whole list of its stream in memory, and three at once took more
+      than the keeper is given for the live record stream. Open a copy through Keeper.reading, which ends its lone
+      server with the block, one copy at a time.
+    paths:
+      include:
+        - /scripts/stream_keeper/**
+        - keeper-opens-one-copy-at-a-time.test.py
+    patterns:
+      - pattern: alone.opened(...)
+      - pattern-not-inside: |
+          @asynccontextmanager
+          async def reading(...):
+              ...

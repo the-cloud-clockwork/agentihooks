@@ -1,9 +1,9 @@
 import shutil
 
-import ledger_core as core
 import pytest
 
 from scripts.swarm_ledger import ledger_artifacts, ledger_bin, ledger_media
+from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_ledger.repository import bin_storage, media_files
 from tests.swarm_ledger.test_bin import make_ledger
 from tests.swarm_ledger.test_media import png

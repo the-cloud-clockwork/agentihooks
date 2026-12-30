@@ -1,0 +1,20 @@
+{
+  "id": "doctrine-bm25-search",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t2-3",
+  "behaviour": "Four argument search ranks visible merged doctrine titles, digests and section text with BM25, sorts ties by id, respects roles and limits, and returns stable empty and repeated results.",
+  "seam": "hooks.doctrine.search.search and rank",
+  "tests": [
+    "tests/doctrine/test_doctrine_search.py::test_worktree_off_dev_ranks_ci_3_1_first",
+    "tests/doctrine/test_doctrine_search.py::test_empty_query_returns_nothing",
+    "tests/doctrine/test_doctrine_search.py::test_identical_order_on_repeat",
+    "tests/doctrine/test_doctrine_search.py::test_title_digest_and_text_are_searchable",
+    "tests/doctrine/test_doctrine_search.py::test_roles_filter_before_the_limit",
+    "tests/doctrine/test_doctrine_search.py::test_limit_is_an_upper_bound",
+    "tests/doctrine/test_doctrine_search.py::test_ties_sort_by_id_independently_of_insertion_order",
+    "tests/doctrine/test_doctrine_search.py::test_only_the_declared_section_body_is_searchable",
+    "tests/doctrine/test_doctrine_search.py::test_hidden_sources_are_not_read",
+    "tests/doctrine/test_doctrine_search.py::test_rule_files_and_kernel_text_are_searchable",
+    "tests/doctrine/test_doctrine_search.py::test_bm25_matches_a_worked_score"
+  ]
+}

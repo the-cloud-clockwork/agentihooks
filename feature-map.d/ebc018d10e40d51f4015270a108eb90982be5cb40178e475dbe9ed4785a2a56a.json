@@ -1,0 +1,13 @@
+{
+  "id": "late-resume-may-not-act",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "A resume that comes late does not act. The hub gives the task of an unanswered resume order to a fresh agent only after it took the order's running marker and stored the failed answer itself, so no process of the hive is reopening the agent at that moment and none starts: a hive that reads the order afterwards finds it answered and reopens nothing. While a process of the hive runs the order at the deadline the task stays with its agent, for at most the six minutes the hive's own three runs may take. Before, the hub could give the task away while the hive recorded the reopened agent, which then stood beside its successor. Ruling of the front door master of 27 December 2026: the late one may not act any more.",
+  "seam": "scripts.hive.orders.Orders.abandoned and RESUME_HELD_MS read by scripts.hub.lifecycle.Lifecycle._resumed; scripts.hive.orders.Consumer._start_resume and Consumer.poll_commands",
+  "semgrep_rule": "late-resume-may-not-act",
+  "tests": [
+    "tests/hub/test_dead_resume_hub.py::test_a_hive_that_reads_a_resume_order_after_its_task_gave_way_reopens_nothing",
+    "tests/hub/test_dead_resume_hub.py::test_a_task_does_not_give_way_at_the_deadline_while_its_hive_is_reopening_the_agent",
+    "tests/hub/test_dead_resume_hub.py::test_a_resume_its_hive_still_runs_gives_way_only_after_the_time_of_the_hives_own_runs"
+  ]
+}

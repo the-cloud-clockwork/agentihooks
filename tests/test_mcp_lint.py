@@ -109,6 +109,16 @@ async def test_the_shipped_server_has_no_fault() -> None:
     assert await mcp_lint.faults() == []
 
 
+def test_tool_package_is_discovered_and_linted() -> None:
+    from hooks.mcp.tools import CATEGORY_MODULES
+    from scripts import mcp_lint
+
+    found = mcp_lint.discovered()
+    for name in ("channels", "conditions", "enforcement", "scheduler"):
+        assert CATEGORY_MODULES[name] in found
+    assert mcp_lint.ROOT / "hooks" / "mcp" / "tools" / "__init__.py" in mcp_lint._files(mcp_lint.SOURCES)
+
+
 @pytest.mark.feature("mcp-server-lint")
 async def test_a_registered_tool_runs_off_the_event_loop() -> None:
     from fastmcp import Client, FastMCP

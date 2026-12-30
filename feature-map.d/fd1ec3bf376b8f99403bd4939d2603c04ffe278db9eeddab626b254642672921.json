@@ -1,0 +1,14 @@
+{
+  "id": "lab-limited-gate-base-waits",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-base-waits-for-reset",
+  "behaviour": "A gate head whose base cannot be read because GitHub limits its App token waits until the reset time GitHub names, both at intake and when retrying the base. The waiting entry keeps the deadline across a scheduler restart, no early pass reads the base again, and the refusal does not count toward unanswered fetches. More than ten rate limits leave the head waiting and recovery grades it against its promoted base. Ten true failures still refuse the head, including when limits occur between them, without additional base reads.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick with MirrorExpander.gate_base raising GitAuthRefused through head_bases.resolved and head_bases.read_again, the store double and a file git mirror",
+  "tests": [
+    "tests/ci_lab/test_limited_gate_base.py::test_a_limited_gate_base_waits_through_restart_without_early_reads",
+    "tests/ci_lab/test_limited_gate_base.py::test_more_than_ten_gate_base_limits_do_not_refuse_the_head",
+    "tests/ci_lab/test_limited_gate_base.py::test_ten_true_gate_base_failures_refuse_with_limits_between_them",
+    "tests/ci_lab/test_limited_gate_base.py::test_the_registered_check_passes_on_the_installed_lab",
+    "tests/ci_lab/test_limited_gate_base.py::test_the_registered_check_rejects_lost_limits_and_failure_budgets"
+  ]
+}

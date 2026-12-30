@@ -1,0 +1,14 @@
+{
+  "id": "terminal-size-stub-takes-the-fallback",
+  "origin": "regression",
+  "behaviour": "A test that replaces the terminal size function takes the same argument with its default as the real one, so the test runner can report its result while the stub is active. A stub that cannot be called that way is refused by an outage rule over every test file in the full gate and over the changed test files in the type proof of a branch.",
+  "seam": "the rule terminal-size-stub-refuses-fallback, the gates job of .github/workflows/semgrep.yml and the branch-own-rules job of .github/workflows/proofs.yml",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3008",
+  "rules": [
+    "terminal-size-stub-refuses-fallback"
+  ],
+  "tests": [
+    "tests/test_ci_semgrep.py::test_the_terminal_size_rule_reaches_every_test_file",
+    "tests/test_terminal_size_stubs.py::test_the_reporter_writes_while_the_terminal_size_is_stubbed"
+  ]
+}

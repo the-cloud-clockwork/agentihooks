@@ -122,6 +122,7 @@ def test_a_secondary_limit_backs_off_one_minute_while_core_reports_quota(github)
     assert github.asked == [RUN, "rate_limit", RUN]
 
 
+@pytest.mark.feature("github-pause-keeps-longer")
 def test_a_secondary_limit_never_shortens_a_longer_core_backoff(github):
     run_wait.run_resolution(URL)
     github.core = {"remaining": 4000, "reset": RESET}
@@ -236,6 +237,7 @@ def test_a_rate_limited_read_names_the_utc_reset_in_its_error(github, kolkata):
     assert github.asked == [RUN, "rate_limit"]
 
 
+@pytest.mark.feature("github-pause-keeps-longer")
 def test_the_backoff_ends_at_its_recorded_time(github):
     (github.home / "github-backoff.json").write_text(json.dumps({"until": NOW}))
     assert not run_wait.backing_off()

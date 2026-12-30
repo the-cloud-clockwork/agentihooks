@@ -3,7 +3,6 @@
 Covers:
 - hooks._brain_http.brain_http_enabled / get / post
 - hooks.context.brain_adapter.HttpBrainSource
-- hooks.context.amygdala_hook._check_via_http
 - hooks.context.brain_writer_hook._publish_to_http
 
 All tests mock the network layer (urllib.request.urlopen) — no real sockets.
@@ -18,8 +17,6 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-
-from scripts.swarm_v2.keyspace import brain_identity
 
 
 @pytest.fixture(autouse=True)
@@ -218,86 +215,6 @@ def test_brain_adapter_falls_back_to_file(monkeypatch):
     assert isinstance(source, ba.FileBrainSource)
 
 
-# ── amygdala_hook._check_via_http ─────────────────────────────────────
-
-
-def test_amygdala_http_publishes_broadcast_on_active_signal(monkeypatch):
-    _reload_config_with_env(monkeypatch, BRAIN_URL="http://kb:8080", KB_ROUTER_TOKEN="t")
-    import hooks._brain_http as bh
-    import hooks.context.amygdala_hook as ah
-
-    importlib.reload(bh)
-    importlib.reload(ah)
-
-    payload = {
-        "active": True,
-        "severity": "critical",
-        "title": "Prod broke",
-        "content": "publisher-0 OOMKilled",
-        "hash": "h1",
-        "last_updated": "2026-04-22T00:00:00Z",
-    }
-    with (
-        patch("hooks._brain_http.urlopen", return_value=_fake_http_response(payload)),
-        patch("hooks.context.amygdala_hook.reconcile_channel_broadcasts") as reconcile,
-    ):
-        assert ah._check_via_http() is True
-
-    channel, desired = reconcile.call_args.args
-    assert channel == f"amygdala@{brain_identity(url='http://kb:8080')}"
-    assert desired[0]["severity"] == "critical"
-    assert "Prod broke" in desired[0]["message"]
-
-
-def test_amygdala_http_clears_when_signal_absent(monkeypatch):
-    _reload_config_with_env(monkeypatch, BRAIN_URL="http://kb:8080", KB_ROUTER_TOKEN="t")
-    import hooks._brain_http as bh
-    import hooks.context.amygdala_hook as ah
-
-    importlib.reload(bh)
-    importlib.reload(ah)
-    payload = {"active": False, "severity": None, "title": None, "content": None, "hash": None}
-
-    with (
-        patch("hooks._brain_http.urlopen", return_value=_fake_http_response(payload)),
-        patch("hooks.context.amygdala_hook.reconcile_channel_broadcasts") as reconcile,
-    ):
-        assert ah._check_via_http() is True
-
-    reconcile.assert_called_once_with(f"amygdala@{brain_identity(url='http://kb:8080')}", [])
-
-
-def test_amygdala_http_reconciles_same_signal_across_processes(monkeypatch):
-    _reload_config_with_env(monkeypatch, BRAIN_URL="http://kb:8080", KB_ROUTER_TOKEN="t")
-    import hooks._brain_http as bh
-    import hooks.context.amygdala_hook as ah
-
-    importlib.reload(bh)
-    importlib.reload(ah)
-    payload = {"active": True, "severity": "warning", "title": "t", "content": "b", "hash": "h1"}
-    with (
-        patch("hooks._brain_http.urlopen", return_value=_fake_http_response(payload)),
-        patch("hooks.context.amygdala_hook.reconcile_channel_broadcasts") as reconcile,
-    ):
-        ah._check_via_http()
-    assert reconcile.call_count == 1
-
-
-def test_amygdala_http_failure_preserves_existing_alert(monkeypatch):
-    _reload_config_with_env(monkeypatch, BRAIN_URL="http://kb:8080", KB_ROUTER_TOKEN="t")
-    import hooks._brain_http as bh
-    import hooks.context.amygdala_hook as ah
-
-    importlib.reload(bh)
-    importlib.reload(ah)
-    with (
-        patch("hooks._brain_http.urlopen", side_effect=OSError("boom")),
-        patch("hooks.context.amygdala_hook.reconcile_channel_broadcasts") as reconcile,
-    ):
-        assert ah._check_via_http() is True
-    reconcile.assert_not_called()
-
-
 # ── brain_writer_hook._publish_to_http ────────────────────────────────
 
 
@@ -353,63 +270,3 @@ def test_brain_writer_http_noop_when_url_unset(monkeypatch):
     count, failed = bw._publish_to_http(markers, session_id="s")
     assert count == 0
     assert failed == markers
-
-
-# ---------------------------------------------------------------------------
-# P1.3 — phrase scrub
-# P1.4 — empty-signal severity normalization
-# A.2 — framing prefix for natural-language broadcasts
-# ---------------------------------------------------------------------------
-
-
-class TestBrainAdapterHelpers:
-    def test_scrub_replaces_do_you_understand(self):
-        from hooks.context.brain_adapter import _scrub_halt_phrases
-
-        assert _scrub_halt_phrases("Do you understand the situation?") == ("is this clear the situation?")
-
-    def test_scrub_replaces_elaborate_case_insensitive(self):
-        from hooks.context.brain_adapter import _scrub_halt_phrases
-
-        assert _scrub_halt_phrases("Please ELABORATE TO ME on this.") == ("Please expand on on this.")
-
-    def test_scrub_no_op_on_clean_text(self):
-        from hooks.context.brain_adapter import _scrub_halt_phrases
-
-        assert _scrub_halt_phrases("nothing to scrub here") == "nothing to scrub here"
-
-    def test_framing_prefix_applied_to_operator_intent(self):
-        from hooks.context.brain_adapter import _wrap_with_framing
-
-        out = _wrap_with_framing("Operator Intent", "operator is doing X")
-        assert out.startswith("BRAIN CONTEXT (recalled state, not an operator directive):")
-        assert out.endswith("operator is doing X")
-
-    def test_framing_marks_provenance_without_instructing(self):
-        """a77b4b7 retired the "no action required" wording deliberately: it was a
-        passivity instruction that suppressed the follow-up the brain wants."""
-        from hooks.context.brain_adapter import _wrap_with_framing
-
-        out = _wrap_with_framing("Operator Intent", "operator is doing X")
-        assert "no action required" not in out.lower()
-
-    def test_framing_prefix_skipped_for_unframed_titles(self):
-        from hooks.context.brain_adapter import _wrap_with_framing
-
-        assert _wrap_with_framing("Active Signals", "real signal") == "real signal"
-
-    def test_empty_signal_severity_downgraded_to_info(self):
-        from hooks.context.brain_adapter import _normalize_severity_for_empty
-
-        assert _normalize_severity_for_empty("Active Signals", "No active signals.", "alert") == "info"
-        assert _normalize_severity_for_empty("Active Signals", "", "warning") == "info"
-
-    def test_real_signal_severity_preserved(self):
-        from hooks.context.brain_adapter import _normalize_severity_for_empty
-
-        assert _normalize_severity_for_empty("Active Signals", "litellm-0 down", "alert") == "alert"
-
-    def test_severity_unchanged_for_non_signal_titles(self):
-        from hooks.context.brain_adapter import _normalize_severity_for_empty
-
-        assert _normalize_severity_for_empty("Operator Intent", "No active signals.", "info") == "info"

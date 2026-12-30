@@ -12,12 +12,13 @@ from urllib.parse import quote
 import yaml
 
 from scripts import ci_jobs, gate_attempt
+from scripts.ci_gate_dispatch import SHORT_RUN
 from scripts.ci_queue_retry import _api, base_name, dependents, job_names, polling_jobs
 
 WORKFLOWS = Path(".github/workflows")
 GATE = "test.yml"
 MUTATION = "Mutation of "
-WATCHED = {GATE: "", "proofs.yml": MUTATION}
+WATCHED = {GATE: "", "proofs.yml": MUTATION, SHORT_RUN: ""}
 OPEN = ("in_progress", "queued", "pending", "waiting", "requested")
 RED = ("failure", "timed_out")
 HOSTED_GROUP = "GitHub Actions"
@@ -191,13 +192,23 @@ def gate_on_dev(run: dict[str, Any]) -> bool:
     return found == ("workflow_dispatch", "dev", f".github/workflows/{GATE}")
 
 
+def newer_on_dev(repo: str, run: dict[str, Any]) -> list[dict[str, Any]]:
+    """The runs on dev of the run's workflow and event that began after it."""
+    query = f"event={run['event']}&branch=dev&per_page=100"
+    listed = json.loads(_api(f"repos/{repo}/actions/workflows/{run['workflow_id']}/runs?{query}"))["workflow_runs"]
+    return [found for found in listed if found["run_number"] > run["run_number"]]
+
+
 def newer_gate(repo: str, run: dict[str, Any]) -> bool:
     """Whether the run is a gate on dev behind which a newer one is not finished, whose place a rerun would take."""
-    if not gate_on_dev(run):
-        return False
-    url = f"repos/{repo}/actions/workflows/{run['workflow_id']}/runs?event=workflow_dispatch&branch=dev&per_page=100"
-    gates = json.loads(_api(url))["workflow_runs"]
-    return any(gate["run_number"] > run["run_number"] and gate["status"] != "completed" for gate in gates)
+    return gate_on_dev(run) and any(gate["status"] != "completed" for gate in newer_on_dev(repo, run))
+
+
+def newer_round(repo: str, run: dict[str, Any]) -> bool:
+    """Whether the run is a dev round that a newer one, not cancelled itself, replaces: a rerun would take the waiting
+    place of that round or move an image tag back."""
+    dev_round = run.get("path") == f".github/workflows/{SHORT_RUN}"
+    return dev_round and any(found["conclusion"] != "cancelled" for found in newer_on_dev(repo, run))
 
 
 def jobs_of(repo: str, run_id: int, cached: bool = False) -> list[dict[str, Any]]:
@@ -285,6 +296,8 @@ def watch(
             return recovery | {"action": "cancel", "reason": f"{reason}; the run did not end after force cancel"}
         if action == "rerun" and newer_gate(repo, run):
             return recovery | {"action": "cancel", "reason": f"{reason}; a newer gate run is not finished"}
+        if action == "rerun" and newer_round(repo, run):
+            return recovery | {"action": "cancel", "reason": f"{reason}; a newer dev round replaces it"}
         if action == "rerun":
             _api("-X", "POST", f"repos/{repo}/actions/runs/{run['id']}/rerun-failed-jobs")
         return recovery

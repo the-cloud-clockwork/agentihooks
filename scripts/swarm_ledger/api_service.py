@@ -28,8 +28,6 @@ from email.message import Message
 from pathlib import Path
 from typing import Any, cast
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
 from scripts.gates import talk as talk_budget
 from scripts.swarm_ledger import ledger_alerts as alerts_module
 from scripts.swarm_ledger import ledger_blockers as blockers_module
@@ -146,8 +144,9 @@ def control_argv(body: Any) -> list[str]:
         pairs += overlay_pairs(asked["overlays"])
     if not pairs:
         raise ValueError(
-            "set needs max_eng, max_ci, max_plan, masters_step, compact_limit, effort_min, effort_max, autonomy, "
-            "scaling, load_high, load_low, memory_per_agent_mb, claude_model, codex_model, master_agent, overlays or gates"
+            "set needs max_eng, max_ci, max_plan, max_agents, masters_step, compact_limit, effort_min, effort_max, "
+            "autonomy, scaling, load_high, load_low, memory_per_agent_mb, claude_model, codex_model, master_agent, "
+            "overlays or gates"
         )
     return ["set", *pairs]
 
@@ -339,14 +338,14 @@ def refresh_quota(slug: str) -> tuple[dict[str, Any] | None, str]:
 
 
 def relay_to_inbox(slug: str, state: dict[str, Any]) -> list[Any]:
-    """Operator writes since the oldest revision not yet relayed become inbox items for the swarm on this ledger."""
+    """Operator writes and masters' task comments since the oldest revision not yet relayed become inbox items for the
+    swarm on this ledger."""
     meta = state["_meta"]
     since = unrelayed_since(RELAY, slug, meta["rev"])
     if since <= meta.get("events_trimmed", -1):
         since = record_trimmed(slug, since, meta["events_trimmed"])
-    events = [
-        e for e in meta.get("events", []) if since <= e.get("rev", -1) <= meta["rev"] and e.get("by") == "operator"
-    ]
+    relays: Callable[[dict[str, Any]], bool] = ports.swarm().operator_mail.relays
+    events = [e for e in meta.get("events", []) if since <= e.get("rev", -1) <= meta["rev"] and relays(e)]
     if not events:
         relayed(RELAY, slug, since, meta["rev"])
         return []
@@ -359,7 +358,8 @@ def relay_to_inbox(slug: str, state: dict[str, Any]) -> list[Any]:
         store: Any = swarm.store.RedisStore(inbox.redis)
         sent: list[Any] = swarm.operator_mail.relay(inbox, store, slug, state, events, cast(Any, watch_ledger).line)
         addresses = [swarm.masters.lead_of(slug, []), *swarm.masters.held(store.redis, slug, store.agents(slug))]
-        cast(Any, chat_receipts).post(server.repository, inbox, slug, events, addresses)
+        his = [e for e in events if e.get("by") == "operator"]
+        cast(Any, chat_receipts).post(server.repository, inbox, slug, his, addresses)
     except Exception as exc:
         sys.stderr.write(f"inbox relay for {slug}: {exc}\n")
         unrelayed_on(RELAY, slug, meta["rev"])
@@ -481,13 +481,14 @@ def replay_unrelayed() -> None:
 
 
 def expire_alerts() -> None:
-    """Write each ledger again whose alerts passed their expiry, so the write expires them."""
+    """End the alerts past their expiry in each ledger, with the whole ledger write only where a part is missing."""
     at = core.now_ms()
     for summary in server.ledger_summaries():
         slug = summary["slug"]
         state = server.repository.read(slug, "alerts")
         if any(ledger_alerts.expired(alert, at) for alert in state.get("alerts", [])):
-            server.repository.apply_ops(slug)
+            if not server.repository.expire_alerts(slug):
+                server.repository.apply_ops(slug)
 
 
 def doctor_phrase(slug: str, state: dict[str, Any]) -> None:

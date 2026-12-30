@@ -41,6 +41,12 @@ class Hive(ports.Hive):
         return hive_names
 
     @property
+    def fold(self) -> Any:
+        from scripts.hive import fold
+
+        return fold
+
+    @property
     def headroom(self):
         from scripts.hive import headroom
 

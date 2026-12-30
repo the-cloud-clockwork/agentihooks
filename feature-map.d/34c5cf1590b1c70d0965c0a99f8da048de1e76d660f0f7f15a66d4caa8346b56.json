@@ -1,0 +1,21 @@
+{
+  "id": "keeper-leaves-its-record-beside-the-gate",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "Once the stream keeper opened the gate it leaves one record on the key beside the gate that the hub's outage watch reads: the newest lines of its journal that tell a repair, which are the steps of a repair, the leader's own log, the opening and every alert line of a stream, each with the hour, the stream, the step and the rest in few words. The record is owed from the moment the gate is opened, before the held gate is forgotten, and one the servers do not take stays owed across the keeper's own start: the journal says once for each reason that it was not written, every later look tries again, and the gate stays open meanwhile. A keeper that only looks leaves none. The hub reads the record through the swarm's records and quotes its lines since the outage began in the item it leaves at the master seat. A login that may write that one key can leave it, and a play of the power cut that read the record misses when it does not end with the gate opened.",
+  "seam": "scripts.stream_keeper.service.Keeper.tick, Keeper.open, Keeper.repair, Keeper.record and Keeper.leave over a connection to the servers, Settings.record_subject; scripts.hub.outages.read_keeper and Outages.poll over the swarm's records; tests.chaos.power.record and tests.chaos.gate.unrecorded",
+  "semgrep_rule": "keeper-leaves-its-record-once-the-gate-is-open",
+  "tests": [
+    "tests/stream_keeper/test_record.py::test_the_record_lies_beside_the_gate_under_the_key_the_hub_reads",
+    "tests/stream_keeper/test_record.py::test_the_keeper_leaves_the_lines_of_its_repair_beside_the_gate_once_it_opened_it",
+    "tests/stream_keeper/test_record.py::test_a_record_the_servers_do_not_take_is_told_once_and_left_at_a_later_look_with_the_gate_open",
+    "tests/stream_keeper/test_record.py::test_a_keeper_that_ended_with_its_record_owed_leaves_it_at_its_first_look",
+    "tests/stream_keeper/test_record.py::test_the_record_holds_the_newest_lines_only_and_each_in_few_words",
+    "tests/stream_keeper/test_record.py::test_a_line_of_the_journal_with_values_of_any_kind_is_told_as_it_reads",
+    "tests/stream_keeper/test_record.py::test_the_line_seen_of_a_repair_names_the_copies_that_wait_and_the_record_tells_them",
+    "tests/stream_keeper/test_record.py::test_the_record_is_owed_from_the_moment_the_gate_is_opened_before_the_held_gate_is_forgotten",
+    "tests/hub/test_outages_nats.py::test_the_hub_reads_the_record_the_keeper_left_on_a_real_server_and_quotes_it_in_the_outage_item",
+    "tests/hub/test_outages_nats.py::test_a_login_that_may_write_that_one_key_leaves_the_record_and_one_that_may_not_is_told_in_the_journal",
+    "tests/chaos/test_copied_stores.py::test_a_play_whose_keeper_left_no_record_that_ends_with_the_gate_opened_is_a_miss"
+  ]
+}

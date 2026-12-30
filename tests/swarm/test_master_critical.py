@@ -12,7 +12,6 @@ from unittest import mock
 import pytest
 
 import scripts.swarm.cli  # noqa: F401
-from hooks.context import broadcast
 from scripts.hub import lifecycle  # noqa: F401
 from scripts.swarm import idle, ledger_client, master_critical, master_fallback, master_launch
 from scripts.swarm import runtime as runtime_module
@@ -37,23 +36,6 @@ RAISED = "raised the seat alert of swarm sw"
 class MasterRefused(FakeRuntime):
     def placement_refusal(self, lane: str, task: dict[str, Any]) -> str:
         return REFUSAL if lane == MASTER else ""
-
-
-class Alerts:
-    def __init__(self) -> None:
-        self.raised: list[tuple[str, str]] = []
-        self.options: list[dict[str, Any]] = []
-        self.cleared: list[str] = []
-        self.ids = True
-
-    def create(self, message: str, severity: str = "info", **options: Any) -> str | None:
-        self.raised.append((severity, message))
-        self.options.append(options)
-        return f"alert-{len(self.raised)}" if self.ids else None
-
-    def clear(self, message_id: str | None = None, channel: str | None = None) -> int:
-        self.cleared.append(message_id or "")
-        return 1
 
 
 class Ledger:
@@ -121,7 +103,7 @@ class Watched:
     def __init__(self, held: RedisStore, state: Path) -> None:
         self.store, self.state = held, state
         self.herdr: Any = MasterRefused()
-        self.ledger, self.alerts, self.seats = tasks(("t1", "eng")), Alerts(), Ledger()
+        self.ledger, self.seats = tasks(("t1", "eng")), Ledger()
         self.forced: list[tuple[str, int]] = []
         self.started: list[str] = []
         self.at = START
@@ -154,8 +136,6 @@ def watched(store: RedisStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
     monkeypatch.setattr(master_fallback, "start", watched.start)
     monkeypatch.setattr(master_fallback, "force", watched.force)
     monkeypatch.setattr(master_fallback.time, "time", lambda: watched.at / 1000)
-    monkeypatch.setattr(broadcast, "create_broadcast", watched.alerts.create)
-    monkeypatch.setattr(broadcast, "clear_broadcasts", watched.alerts.clear)
     return watched
 
 
@@ -196,7 +176,6 @@ def test_a_master_placement_refusal_for_thirty_minutes_puts_the_swarm_critical_a
     assert masters(watched.store) == []
     assert watched.forced == []
     assert watched.report().get("master_critical", {}).get("critical_at") is None
-    assert watched.alerts.raised == []
 
     watched.passes([30])
 
@@ -206,8 +185,7 @@ def test_a_master_placement_refusal_for_thirty_minutes_puts_the_swarm_critical_a
     assert report.get("master_critical", {}).get("since") == START
     assert report.get("master_critical", {}).get("critical_at") == CRITICAL_AT
     assert [found["subject"] for found in critical_findings(report)] == ["sw"]
-    assert [severity for severity, _ in watched.alerts.raised] == ["critical"]
-    assert "no bound master for 30 minutes" in watched.alerts.raised[0][1]
+    assert "no bound master for 30 minutes" in watched.seats.raised[0]
     assert watched.seats.raised == [master_critical.CRITICAL.format(slug="sw", minutes=30)]
 
 
@@ -231,10 +209,10 @@ def test_the_forced_master_up_starts_a_master_the_placement_refusal_cannot_block
     report = watched.report()
     assert report.get("master_critical") == {}
     assert critical_findings(report) == []
-    assert watched.alerts.cleared == ["alert-1"]
-    assert [severity for severity, _ in watched.alerts.raised] == ["critical", "resolved"]
-    assert launched.master in watched.alerts.raised[-1][1]
-    assert watched.seats.closed == [("seat-1", watched.alerts.raised[-1][1])]
+    assert launched.master in watched.seats.closed[-1][1]
+    assert watched.seats.closed == [
+        ("seat-1", f"Swarm sw is out of critical mode: master {launched.master} bound the front door seat.")
+    ]
 
 
 @pytest.mark.feature("swarm-master-critical")
@@ -268,8 +246,6 @@ def test_a_refused_forced_start_is_recorded_with_its_reason_and_time_and_raises_
     assert attempts == [
         {"at": CRITICAL_AT, "outcome": "failed", "reason": REFUSED, "ended_at": START + 31 * MINUTE, "code": 1}
     ]
-    assert [severity for severity, _ in watched.alerts.raised] == ["critical", "critical"]
-    assert REFUSED in watched.alerts.raised[-1][1]
     assert any(REFUSED in line for line in critical_findings(watched.report())[0]["evidence"])
 
 
@@ -280,14 +256,6 @@ class Forced:
     def __call__(self, slug: str, at: int) -> int:
         self.calls.append((slug, at))
         return 3
-
-
-@pytest.fixture
-def alerts(monkeypatch: pytest.MonkeyPatch) -> Alerts:
-    alerts = Alerts()
-    monkeypatch.setattr(broadcast, "create_broadcast", alerts.create)
-    monkeypatch.setattr(broadcast, "clear_broadcasts", alerts.clear)
-    return alerts
 
 
 def watch(
@@ -327,7 +295,6 @@ def test_the_critical_minutes_default_to_thirty_and_follow_the_env() -> None:
 @pytest.mark.feature("swarm-master-critical")
 def test_the_swarm_turns_critical_at_its_threshold_and_forces_master_up(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
 ) -> None:
     forced, env, ledger = Forced(), {master_critical.MINUTES: "2"}, Ledger()
     text = master_critical.CRITICAL.format(slug="sw", minutes=2)
@@ -342,13 +309,10 @@ def test_the_swarm_turns_critical_at_its_threshold_and_forces_master_up(
         RAISED,
     ]
     assert forced.calls == [("sw", START + 2 * MINUTE)]
-    assert alerts.raised == [("critical", text)]
-    assert alerts.options == [{"source": "swarm"}]
     assert ledger.raised == [text]
     assert master_critical.read(store, "sw") == {
         "since": START,
         "critical_at": START + 2 * MINUTE,
-        "alert": "alert-1",
         "attempts": [{"at": START + 2 * MINUTE, "outcome": "", "reason": ""}],
     }
 
@@ -356,19 +320,15 @@ def test_the_swarm_turns_critical_at_its_threshold_and_forces_master_up(
 @pytest.mark.feature("swarm-master-critical")
 def test_the_critical_alert_counts_the_minutes_since_the_outage_began(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
 ) -> None:
     began = 1_794_880_748_486
     watch(store, began, Forced())
     watch(store, began + 30 * MINUTE, Forced())
 
-    assert alerts.raised == [("critical", master_critical.CRITICAL.format(slug="sw", minutes=30))]
-
 
 @pytest.mark.feature("swarm-master-critical")
 def test_a_failed_forced_start_is_retried_once_per_retry_window(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
 ) -> None:
     forced = Forced()
     at = critical(store, forced)
@@ -387,7 +347,6 @@ def test_a_failed_forced_start_is_retried_once_per_retry_window(
 @pytest.mark.feature("swarm-master-critical")
 def test_a_forced_start_with_no_bound_master_by_the_retry_counts_as_failed(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
     code: int | None,
     reason: str,
 ) -> None:
@@ -406,17 +365,11 @@ def test_a_forced_start_with_no_bound_master_by_the_retry_counts_as_failed(
         {"at": at, "outcome": "failed", "reason": reason, "ended_at": retry, **({} if code is None else {"code": 0})},
         {"at": retry, "outcome": "", "reason": ""},
     ]
-    assert alerts.raised[-1] == (
-        "critical",
-        master_critical.STILL.format(slug="sw", at="1970-01-01 00:30Z", reason=reason),
-    )
-    assert alerts.cleared == ["alert-1"]
 
 
 @pytest.mark.feature("master-fallback-reboot-hardening")
 def test_a_forced_start_with_no_outcome_is_not_replaced_before_its_runners_bound_and_a_minute(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
 ) -> None:
     forced = Forced()
     at = critical(store, forced)
@@ -435,7 +388,6 @@ def test_a_forced_start_with_no_outcome_is_not_replaced_before_its_runners_bound
 @pytest.mark.feature("swarm-master-critical")
 def test_each_failed_forced_start_raises_the_ledger_seat_alert_again(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
 ) -> None:
     ledger = Ledger()
     at = critical(store, Forced(), ledger)
@@ -455,7 +407,6 @@ def test_each_failed_forced_start_raises_the_ledger_seat_alert_again(
 @pytest.mark.feature("swarm-master-critical")
 def test_a_failed_start_replaces_the_open_seat_alert_with_one_naming_its_reason(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
 ) -> None:
     ledger = Ledger()
     at = critical(store, Forced(), ledger)
@@ -479,7 +430,6 @@ def test_a_failed_start_replaces_the_open_seat_alert_with_one_naming_its_reason(
 @pytest.mark.feature("swarm-master-critical")
 def test_a_repeated_failure_reason_keeps_its_seat_alert_and_a_new_reason_replaces_it(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
 ) -> None:
     ledger, retry = Ledger(), master_critical.RETRY_MS
     at = critical(store, Forced(), ledger)
@@ -501,7 +451,6 @@ def test_a_repeated_failure_reason_keeps_its_seat_alert_and_a_new_reason_replace
 @pytest.mark.feature("swarm-master-critical")
 def test_a_refused_raise_after_a_replaced_seat_alert_names_the_close_and_the_next_pass_raises_it(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
 ) -> None:
     ledger = Ledger()
     at = critical(store, Forced(), ledger)
@@ -524,7 +473,7 @@ def test_a_refused_raise_after_a_replaced_seat_alert_names_the_close_and_the_nex
 
 
 @pytest.mark.feature("swarm-master-critical")
-def test_no_ledger_call_runs_while_the_record_lock_is_held(store: RedisStore, alerts: Alerts) -> None:  # noqa: F811
+def test_no_ledger_call_runs_while_the_record_lock_is_held(store: RedisStore) -> None:  # noqa: F811
     store.redis.set(store.key("sw", "master-retired-tasks"), '["t1"]')
     ledger = LockWatching(store, [{"id": "t1"}, {"id": "t2"}])
     at = critical(store, Forced(), ledger)
@@ -542,7 +491,6 @@ def test_no_ledger_call_runs_while_the_record_lock_is_held(store: RedisStore, al
 @pytest.mark.feature("swarm-master-critical")
 def test_a_ledger_that_refuses_the_seat_alert_is_named_and_the_watch_goes_on(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
 ) -> None:
     ledger, forced = Ledger(), Forced()
     ledger.broken = True
@@ -557,7 +505,6 @@ def test_a_ledger_that_refuses_the_seat_alert_is_named_and_the_watch_goes_on(
 @pytest.mark.feature("swarm-master-critical")
 def test_a_runner_that_cannot_start_fails_its_forced_start_in_the_same_pass(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
 ) -> None:
     def broken(slug: str, at: int) -> int:
         raise FileNotFoundError(2, "No such file or directory")
@@ -572,16 +519,11 @@ def test_a_runner_that_cannot_start_fails_its_forced_start_in_the_same_pass(
     assert master_critical.read(store, "sw")["attempts"] == [
         {"at": CRITICAL_AT, "outcome": "failed", "reason": reason, "ended_at": CRITICAL_AT}
     ]
-    assert alerts.raised[-1] == (
-        "critical",
-        master_critical.STILL.format(slug="sw", at="1970-01-01 00:30Z", reason=reason),
-    )
 
 
 @pytest.mark.feature("swarm-master-critical")
 def test_a_forced_start_is_recorded_before_its_runner_starts(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
 ) -> None:
     seen: list[list[dict[str, Any]]] = []
 
@@ -598,7 +540,6 @@ def test_a_forced_start_is_recorded_before_its_runner_starts(
 @pytest.mark.feature("swarm-master-critical")
 def test_a_front_door_master_still_starting_holds_the_forced_start_until_its_deadline(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
 ) -> None:
     forced = Forced()
     watch(store, START, forced)
@@ -617,7 +558,6 @@ def test_a_front_door_master_still_starting_holds_the_forced_start_until_its_dea
 @pytest.mark.feature("swarm-master-critical")
 def test_a_live_booting_front_door_master_inside_its_launch_ceiling_is_never_replaced(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
 ) -> None:
     forced = Forced()
     watch(store, START, forced)
@@ -633,7 +573,6 @@ def test_a_live_booting_front_door_master_inside_its_launch_ceiling_is_never_rep
 @pytest.mark.feature("swarm-master-critical")
 def test_a_live_booting_front_door_master_past_its_launch_ceiling_is_still_replaced(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
 ) -> None:
     forced = Forced()
     watch(store, START, forced)
@@ -651,7 +590,6 @@ def test_a_live_booting_front_door_master_past_its_launch_ceiling_is_still_repla
 @pytest.mark.feature("swarm-master-critical")
 def test_only_a_front_door_master_that_is_not_finished_holds_the_forced_start(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
     state: str,
     seat: str,
 ) -> None:
@@ -671,7 +609,6 @@ def test_only_a_front_door_master_that_is_not_finished_holds_the_forced_start(
 @pytest.mark.feature("swarm-master-critical")
 def test_only_a_live_working_master_on_the_front_door_seat_ends_critical_mode(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
     state: str,
     seat: str,
     live: bool,
@@ -683,7 +620,6 @@ def test_only_a_live_working_master_on_the_front_door_seat_ends_critical_mode(
     watch(store, at + MINUTE, Forced(), {name} if live else set())
 
     assert master_critical.read(store, "sw")["critical_at"] == at
-    assert alerts.cleared == []
 
 
 @pytest.mark.parametrize(
@@ -693,7 +629,6 @@ def test_only_a_live_working_master_on_the_front_door_seat_ends_critical_mode(
 @pytest.mark.feature("swarm-master-critical")
 def test_a_starting_front_door_master_whose_hooks_beat_since_its_launch_holds_the_seat(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
     live: bool,
     beat: int,
     holds: bool,
@@ -712,7 +647,6 @@ def test_a_starting_front_door_master_whose_hooks_beat_since_its_launch_holds_th
 @pytest.mark.feature("swarm-master-critical")
 def test_a_live_working_front_door_master_ends_critical_mode(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
     seat: str,
 ) -> None:
     ledger = Ledger()
@@ -723,15 +657,12 @@ def test_a_live_working_front_door_master_ends_critical_mode(
 
     assert watch(store, at + MINUTE, Forced(), {name}, ledger) == [cleared, "closed the seat alert seat-1 of swarm sw"]
     assert master_critical.read(store, "sw") == {}
-    assert alerts.cleared == ["alert-1"]
-    assert alerts.raised[-1] == ("resolved", cleared)
     assert ledger.closed == [("seat-1", cleared)]
 
 
 @pytest.mark.feature("swarm-master-critical")
 def test_a_ledger_that_cannot_close_the_seat_alert_is_named_and_critical_mode_still_ends(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
 ) -> None:
     at = critical(store, Forced())
     name, ledger = front_door(store), Ledger()
@@ -746,7 +677,6 @@ def test_a_ledger_that_cannot_close_the_seat_alert_is_named_and_critical_mode_st
 @pytest.mark.feature("swarm-master-critical")
 def test_a_master_binding_before_the_threshold_ends_the_outage_without_an_alert(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
 ) -> None:
     watch(store, START, Forced())
     assert master_critical.read(store, "sw") == {"since": START}
@@ -754,14 +684,12 @@ def test_a_master_binding_before_the_threshold_ends_the_outage_without_an_alert(
 
     assert watch(store, START + MINUTE, Forced(), {name}) == []
     assert master_critical.read(store, "sw") == {}
-    assert alerts.raised == []
 
 
 @pytest.mark.parametrize("state", ["stopped", "stopping", "paused", "drained"])
 @pytest.mark.feature("swarm-master-critical")
 def test_a_swarm_that_is_not_running_leaves_critical_mode_and_is_never_forced(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
     state: str,
 ) -> None:
     forced, ledger = Forced(), Ledger()
@@ -775,11 +703,10 @@ def test_a_swarm_that_is_not_running_leaves_critical_mode_and_is_never_forced(
     ]
     assert forced.calls == [("sw", at)]
     assert master_critical.read(store, "sw") == {}
-    assert alerts.raised[-1] == ("resolved", cleared)
 
 
 @pytest.mark.feature("swarm-master-critical")
-def test_a_sleeping_swarm_never_turns_critical(store: RedisStore, alerts: Alerts) -> None:  # noqa: F811
+def test_a_sleeping_swarm_never_turns_critical(store: RedisStore) -> None:  # noqa: F811
     forced = Forced()
     store.redis.set(store.key("sw", "master-retired-tasks"), '["t1"]')
 
@@ -793,7 +720,6 @@ def test_a_sleeping_swarm_never_turns_critical(store: RedisStore, alerts: Alerts
 @pytest.mark.feature("swarm-master-critical")
 def test_a_retired_swarm_with_new_work_counts_its_outage_and_keeps_its_retired_record(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
 ) -> None:
     store.redis.set(store.key("sw", "master-retired-tasks"), '["t1"]')
     ledger, forced = Ledger([{"id": "t1"}, {"id": "t2"}]), Forced()
@@ -808,7 +734,6 @@ def test_a_retired_swarm_with_new_work_counts_its_outage_and_keeps_its_retired_r
 @pytest.mark.feature("swarm-master-critical")
 def test_a_retired_swarm_whose_ledger_cannot_be_read_stays_awake(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
 ) -> None:
     store.redis.set(store.key("sw", "master-retired-tasks"), "[]")
     ledger, forced = Ledger(), Forced()
@@ -821,7 +746,7 @@ def test_a_retired_swarm_whose_ledger_cannot_be_read_stays_awake(
 
 
 @pytest.mark.feature("swarm-master-critical")
-def test_the_record_keeps_the_last_ten_forced_starts(store: RedisStore, alerts: Alerts) -> None:  # noqa: F811
+def test_the_record_keeps_the_last_ten_forced_starts(store: RedisStore) -> None:  # noqa: F811
     forced = Forced()
     at = critical(store, forced)
     for retry in range(1, 11):
@@ -835,7 +760,6 @@ def test_the_record_keeps_the_last_ten_forced_starts(store: RedisStore, alerts: 
 @pytest.mark.feature("swarm-master-critical")
 def test_the_pass_and_the_runner_each_hold_the_record_lock(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     taken: list[tuple[str, int, int]] = []
@@ -855,7 +779,6 @@ def test_the_pass_and_the_runner_each_hold_the_record_lock(
 @pytest.mark.feature("swarm-master-critical")
 def test_a_held_record_lock_keeps_the_pass_from_writing(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from scripts.storage.errors import LockFailed
@@ -883,7 +806,6 @@ def test_a_held_record_lock_keeps_the_pass_from_writing(
 @pytest.mark.feature("swarm-master-critical")
 def test_a_forced_start_ending_records_its_outcome(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
     code: int,
     output: str,
     outcome: str,
@@ -897,17 +819,15 @@ def test_a_forced_start_ending_records_its_outcome(
     assert attempt == {"at": at, "outcome": outcome, "reason": reason, "ended_at": at + MINUTE, "code": code}
     if code:
         assert line == f"forced master up of swarm sw at 1970-01-01 00:30Z failed: {reason}"
-        assert alerts.raised[-1][1] == master_critical.STILL.format(slug="sw", at="1970-01-01 00:30Z", reason=reason)
     else:
         assert line == "forced master up of swarm sw at 1970-01-01 00:30Z started a master"
-        assert len(alerts.raised) == 1
     assert master_critical.findings(store, "sw", at + MINUTE)[0].evidence[1] == (
         f"Last forced master up at 1970-01-01 00:30Z: {outcome}" + (f": {reason}" if reason else "")
     )
 
 
 @pytest.mark.feature("swarm-master-critical")
-def test_a_late_runner_never_overwrites_a_recorded_outcome(store: RedisStore, alerts: Alerts) -> None:  # noqa: F811
+def test_a_late_runner_never_overwrites_a_recorded_outcome(store: RedisStore) -> None:  # noqa: F811
     at = critical(store, Forced())
     retry = at + held_off()
     watch(store, retry, Forced())
@@ -925,31 +845,16 @@ def test_a_late_runner_never_overwrites_a_recorded_outcome(store: RedisStore, al
 
 def test_a_forced_start_ending_after_its_critical_state_cleared_writes_nothing(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
 ) -> None:
     assert master_critical.ended(store, "sw", CRITICAL_AT, 1, "boom", CRITICAL_AT + MINUTE) == (
         "forced master up of swarm sw at 1970-01-01 00:30Z ended after its critical state cleared"
     )
     assert master_critical.read(store, "sw") == {}
-    assert alerts.raised == []
-
-
-def test_a_broadcast_the_host_did_not_take_leaves_nothing_to_clear(
-    store: RedisStore,  # noqa: F811
-    alerts: Alerts,
-) -> None:
-    alerts.ids = False
-    at = critical(store, Forced())
-    master_critical.ended(store, "sw", at, 1, "boom", at + MINUTE)
-
-    assert master_critical.read(store, "sw")["alert"] is None
-    assert alerts.cleared == []
 
 
 @pytest.mark.feature("swarm-master-critical")
 def test_the_critical_finding_names_the_outage_and_the_last_forced_start(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
 ) -> None:
     assert master_critical.findings(store, "sw", START) == []
     watch(store, START, Forced())
@@ -969,7 +874,7 @@ def test_the_critical_finding_names_the_outage_and_the_last_forced_start(
     assert found.threshold == master_critical.THRESHOLD
 
 
-def test_finding_times_read_in_utc_on_a_host_in_another_zone(store: RedisStore, alerts: Alerts) -> None:  # noqa: F811
+def test_finding_times_read_in_utc_on_a_host_in_another_zone(store: RedisStore) -> None:  # noqa: F811
     try:
         with mock.patch.dict(os.environ, {"TZ": "JST-9"}):
             time.tzset()
@@ -1020,7 +925,6 @@ def test_a_clean_watch_within_five_minutes_is_no_finding(store: RedisStore) -> N
 @pytest.mark.feature("swarm-master-critical")
 def test_the_forced_runner_runs_master_up_replace_bounded_with_the_launch_env(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -1066,7 +970,6 @@ def test_the_forced_runner_runs_master_up_replace_bounded_with_the_launch_env(
 @pytest.mark.feature("swarm-master-critical")
 def test_the_forced_runner_records_a_launch_that_could_not_run(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     error: Exception,
@@ -1100,7 +1003,6 @@ def test_the_forced_runner_records_a_launch_that_could_not_run(
 @pytest.mark.feature("master-fallback-reboot-hardening")
 def test_a_timed_out_forced_runner_prints_the_partial_output_and_keeps_the_timeout_as_reason(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     printed: bytes | str,
@@ -1134,7 +1036,6 @@ def test_a_timed_out_forced_runner_prints_the_partial_output_and_keeps_the_timeo
 @pytest.mark.feature("swarm-master-critical")
 def test_a_forced_runner_refused_the_record_lock_prints_the_refusal_and_leaves_the_start_to_the_retry(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -1163,7 +1064,6 @@ def test_a_forced_runner_refused_the_record_lock_prints_the_refusal_and_leaves_t
 @pytest.mark.feature("swarm-master-critical")
 def test_a_pass_drops_the_watch_beat_of_a_swarm_the_fallback_no_longer_watches(
     store: RedisStore,  # noqa: F811
-    alerts: Alerts,
 ) -> None:
     store.create(SwarmConfig("old", "/repo", max_eng=0, max_ci=0))
     master_critical.beat(store, "old", START, "")

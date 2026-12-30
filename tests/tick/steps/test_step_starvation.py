@@ -3,8 +3,9 @@
 import hashlib
 import json
 import time
+from collections.abc import Callable
 from importlib import import_module
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -478,3 +479,189 @@ def test_a_stream_entry_id_reads_as_its_millisecond_and_sequence() -> None:
     assert step_starvation._position("1794000000000-7") == (1_794_000_000_000, 7)
     with pytest.raises(ValueError, match="^not a stream entry id: 1794000000000$"):
         step_starvation._position("1794000000000")
+
+
+EXITS = "exits sweep"
+STORED_RUNS = [
+    ("db66970fd29b4981827ca0b3dd938928", "ok", 1_798_434_302_215, 1_798_434_297_778, 1_798_434_312_080),
+    ("71375e4150ad4026a479e750b9132237", "cut", 1_798_434_437_708, 1_798_434_457_056, 1_798_434_463_980),
+    ("8ab066a7e53e48589e39f5baf9601591", "cut", 1_798_434_585_120, 1_798_434_594_780, 1_798_434_603_590),
+    ("32cd8ced3cfd42d5872a423a5604cbb0", "cut", 1_798_434_699_537, 1_798_434_705_121, 1_798_434_711_370),
+    ("2b546aee67d14d2aa6be57827801b5a0", "cut", 1_798_434_820_195, 1_798_434_833_741, 1_798_434_834_440),
+]
+
+
+def ran(store: RedisStore, at: int, step: str, run: str, outcome: str, **fields: Any) -> None:
+    """Store the timed row of the run of ``step`` in pass ``run``, which ended at ``at`` with ``outcome``."""
+    row = {"step": step, "pass_id": run, "outcome": outcome, "budget_s": 134.0, "wall_s": 60.0, **fields}
+    store.redis.xadd(store.key(SLUG, "tick:steps"), {"record": json.dumps(row)}, id=f"{at}-0")
+
+
+def cut(store: RedisStore, at: int, step: str, run: str) -> None:
+    row = {"step": step, "pass_id": run, "outcome": engine.CUT, "abandoned": False, "rested": False, "cut": True}
+    store.redis.xadd(store.key(SLUG, "tick:records"), {"record": json.dumps(row)}, id=f"{at}-0")
+
+
+@pytest.fixture
+def registered(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> Callable[[int], list[str]]:
+    """Run the registered step starvation step at a given time, at the two minute cadence of the controller."""
+    import_module("scripts.tick.steps.report")
+    monkeypatch.setenv(engine.CADENCE_ENV, "2")
+    found = next(step for step in registry.steps() if step.name == "step starvation")
+
+    def run(at: int) -> list[str]:
+        monkeypatch.setattr(cli, "now_ms", lambda: at)
+        state = {"store": store, "slug": SLUG, "box": {}}
+        return cast(list[str], found.run(Context(_GraphView(state, {}), Deadline.after(5.0))).writes[0].value)
+
+    return run
+
+
+def cut_passes(
+    store: RedisStore, registered: Callable[[int], list[str]], step: str, ended: str = "", passes: int = 5
+) -> list[list[str]]:
+    """Cut ``step`` in each of ``passes`` passes two minutes apart, its run ending 30 s later with outcome ``ended``
+    when given, and read each pass ten seconds after the cut row."""
+    lines = [registered(START)]
+    for index in range(1, passes + 1):
+        at = START + index * 2 * MINUTE
+        cut(store, at, step, f"p{index}")
+        lines.append(registered(at + 10_000))
+        if ended:
+            ran(store, at + 30_000, step, f"p{index}", ended)
+    return lines
+
+
+@pytest.mark.feature("tick-step-starvation")
+def test_the_stored_passes_whose_cut_runs_all_ended_with_success_raise_no_alarm(
+    store: RedisStore, registered: Callable[[int], list[str]]
+) -> None:
+    """The exits sweep of 28 December 2026, 05:04 to 05:14 UTC, was cut at its lane end in four passes and ended with
+    success in each. A stored run names its pass, its row's outcome, when that row and the run's own timed row were
+    stored, and when the step starvation step read."""
+    registered(STORED_RUNS[0][2] - 60_000)
+    for run, outcome, row_at, ended_at, read_at in STORED_RUNS:
+        row = {"step": EXITS, "pass_id": run, "outcome": outcome, "abandoned": False, "rested": False}
+        store.redis.xadd(store.key(SLUG, "tick:records"), {"record": json.dumps(row)}, id=f"{row_at}-0")
+        ran(store, ended_at, EXITS, run, "success")
+        assert registered(read_at) == []
+        assert step_starvation.read(store, SLUG)["steps"][EXITS] == {"done": row_at if outcome == "ok" else ended_at}
+    assert items(store) == []
+    assert step_starvation.findings(store, SLUG, STORED_RUNS[-1][4]) == []
+
+
+@pytest.mark.feature("tick-step-starvation")
+def test_a_cut_run_that_ends_after_the_read_of_its_pass_counts_at_the_next_read(
+    store: RedisStore, registered: Callable[[int], list[str]]
+) -> None:
+    """Every run ends 20 s after its pass read the records, so each miss lasts until the next pass."""
+    assert cut_passes(store, registered, EXITS, "success") == [[]] * 6
+    last = START + 10 * MINUTE
+    assert step_starvation.read(store, SLUG)["steps"][EXITS] == {
+        "done": last - 2 * MINUTE + 30_000,
+        "missed": last,
+        "misses": 1,
+    }
+    assert registered(last + 2 * MINUTE) == []
+    assert step_starvation.read(store, SLUG)["steps"][EXITS] == {"done": last + 30_000}
+
+
+@pytest.mark.feature("tick-step-starvation")
+def test_a_cut_run_that_outlives_the_next_pass_clears_the_held_miss_of_that_pass(
+    store: RedisStore, registered: Callable[[int], list[str]]
+) -> None:
+    """The pass after the cut is held because the run still works; the run ends later than both rows."""
+    registered(START)
+    cut(store, START + MINUTE, EXITS, "p1")
+    registered(START + MINUTE + 10_000)
+    journal(store, START + 3 * MINUTE, EXITS, engine.HELD)
+    registered(START + 3 * MINUTE + 10_000)
+    assert step_starvation.read(store, SLUG)["steps"][EXITS] == {"missed": START + MINUTE, "misses": 2}
+    journal(store, START + 5 * MINUTE, EXITS, engine.HELD)
+    ran(store, START + 5 * MINUTE + 1_000, EXITS, "p1", "success")
+    registered(START + 5 * MINUTE + 10_000)
+    assert step_starvation.read(store, SLUG)["steps"][EXITS] == {"done": START + 5 * MINUTE + 1_000}
+
+
+@pytest.mark.feature("tick-step-starvation")
+def test_a_slow_cut_run_that_ended_before_the_last_read_counts_once_its_row_arrives(
+    store: RedisStore, registered: Callable[[int], list[str]]
+) -> None:
+    """A slow lane row is stored after the closing read of its pass, later than the end of its run."""
+    registered(START)
+    journal(store, START + MINUTE, "spawn", engine.OK)
+    registered(START + MINUTE + 1_000)
+    ran(store, START + 2 * MINUTE, "pane evidence", "p1", "success")
+    journal(store, START + 3 * MINUTE, "spawn", engine.OK)
+    registered(START + 3 * MINUTE + 1_000)
+    cut(store, START + 4 * MINUTE, "pane evidence", "p1")
+    registered(START + 5 * MINUTE)
+    assert step_starvation.read(store, SLUG)["steps"]["pane evidence"] == {"done": START + 2 * MINUTE}
+
+
+@pytest.mark.feature("tick-step-starvation")
+@pytest.mark.parametrize("ended", ["", "abandoned", "error"])
+def test_cut_runs_that_never_complete_alarm_the_master_once(
+    store: RedisStore, registered: Callable[[int], list[str]], ended: str
+) -> None:
+    """A step cut every pass whose runs hang, overrun their budget or raise alarms once after three windows."""
+    lines = cut_passes(store, registered, EXITS, ended)
+    assert lines[:4] == [[]] * 4
+    assert lines[4:] == [
+        [f"step starvation: alarmed {MASTER}: Tick step {EXITS} has not completed for 6 minutes"],
+        [],
+    ]
+    assert len(items(store)) == 1
+
+
+@pytest.mark.feature("tick-step-starvation")
+@pytest.mark.parametrize("step", ["size pass", "ledger state"])
+def test_a_cut_step_that_hands_its_writes_to_the_pass_alarms_though_its_runs_end(
+    store: RedisStore, registered: Callable[[int], list[str]], step: str
+) -> None:
+    """The size pass loses its task writes when it is cut and the ledger state reads the tasks for its own pass, so a
+    run of either that ends after its lane completed nothing."""
+    lines = cut_passes(store, registered, step, "success")
+    assert [len(found) for found in lines] == [0, 0, 0, 0, 1, 0]
+    assert len(items(store)) == 1
+
+
+@pytest.mark.feature("tick-step-starvation")
+def test_a_success_of_another_pass_another_step_or_a_call_inside_the_run_completes_no_cut_run(
+    store: RedisStore, registered: Callable[[int], list[str]]
+) -> None:
+    """Only the timed row of the cut run itself counts."""
+    registered(START)
+    cut(store, START + MINUTE, EXITS, "p1")
+    ran(store, START + MINUTE + 1, EXITS, "p0", "success")
+    ran(store, START + MINUTE + 2, "verify", "p1", "success")
+    row = {"step": EXITS, "pass_id": "p1", "outcome": "success"}
+    store.redis.xadd(store.key(SLUG, "tick:steps"), {"record": json.dumps(row)}, id=f"{START + MINUTE + 3}-0")
+    registered(START + MINUTE + 10_000)
+    assert step_starvation.read(store, SLUG)["steps"][EXITS] == {"missed": START + MINUTE, "misses": 1}
+
+
+@pytest.mark.feature("tick-step-starvation")
+def test_the_timed_rows_are_read_only_while_a_cut_run_is_open(
+    store: RedisStore, registered: Callable[[int], list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pass with no cut run reads the pass records alone; an open cut run is looked up until it completed."""
+    streams: list[str] = []
+    xrevrange = store.redis.xrevrange
+
+    def noted(name: str, *args: Any, **kwargs: Any) -> Any:
+        streams.append(str(name).rpartition("tick:")[2])
+        return xrevrange(name, *args, **kwargs)
+
+    monkeypatch.setattr(store.redis, "xrevrange", noted)
+    registered(START)
+    journal(store, START + MINUTE, EXITS, engine.OK)
+    registered(START + MINUTE + 1)
+    assert streams == ["records", "records"]
+    cut(store, START + 2 * MINUTE, EXITS, "p2")
+    registered(START + 2 * MINUTE + 1)
+    ran(store, START + 3 * MINUTE, EXITS, "p2", "success")
+    registered(START + 3 * MINUTE + 1)
+    assert streams[2:] == ["records", "steps", "records", "steps"]
+    registered(START + 4 * MINUTE)
+    assert streams[6:] == ["records"]

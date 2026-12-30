@@ -22,7 +22,7 @@ def _reinstall() -> list[str]:
         patch.object(install, "_is_source_checkout", return_value=True),
         patch.object(install, "_cprint"),
         patch.object(install.shutil, "which", return_value="uv"),
-        patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as run,
+        patch.object(updater, "install_uv_tool", return_value=subprocess.CompletedProcess([], 0, "", "")) as run,
     ):
         install._install_cli_tool()
     return list(run.call_args.args[0])

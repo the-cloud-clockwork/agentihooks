@@ -1,0 +1,19 @@
+rules:
+  - id: keeper-leaves-its-record-once-the-gate-is-open
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The hub's outage watch quotes the lines the keeper leaves beside the gate. A keeper that forgets the gate it
+      held without owing that record tells every master after a power loss that it left no repair lines, and one
+      that ends between the two never leaves it. Mark the record as owed before the kept gate is removed, so this
+      look or a later one leaves it.
+    paths:
+      include:
+        - /scripts/stream_keeper/service.py
+        - keeper-leaves-its-record-once-the-gate-is-open.test.py
+    patterns:
+      - pattern: ($RESCUE / GATE).unlink(...)
+      - pattern-not-inside: |
+          ($RESCUE / RECORD_OWED).touch()
+          ...
+          ($RESCUE / GATE).unlink(...)

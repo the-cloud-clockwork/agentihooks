@@ -47,7 +47,7 @@ def _run(tmp_path: Path, job: str, name: str) -> tuple[subprocess.CompletedProce
 
 def _held(tmp_path: Path) -> bool:
     output = tmp_path / "output"
-    return output.exists() and output.read_text() == "held=true\n"
+    return output.exists() and "held=true" in output.read_text().splitlines()
 
 
 @pytest.mark.feature("type-proof-names-static-findings")
@@ -55,17 +55,20 @@ def _held(tmp_path: Path) -> bool:
 def test_a_static_job_of_the_type_proof_fails_only_in_the_step_that_holds_a_finding(name: str) -> None:
     jobs = _jobs()
     job = jobs[name]
-    assert job["if"] == jobs["branch-type-gate"]["if"] == "inputs.proof == 'type-gate'"
+    assert job["if"] == jobs["branch-type-gate"]["if"] == "inputs.proof == 'type-gate' || inputs.proof == 'landing'"
     *graded, hold = job["steps"]
     assert [step.get("continue-on-error") for step in graded] == [True] * len(graded)
     assert graded[-1]["timeout-minutes"] == 3
-    assert hold == {"name": HOLD, "if": f"steps.{graded[-1]['id']}.outputs.held == 'true'", "run": "exit 1"}
+    condition = f"steps.{graded[-1]['id']}.outputs.held == 'true'"
+    if name == "branch-own-rules":
+        condition = f"always() && ({condition} || steps.static.outcome == 'failure')"
+    assert hold == {"name": HOLD, "if": condition, "run": "exit 1"}
     assert hold["name"] == run_wait.HOLD_STEP
     assert name in run_wait.STATIC_JOBS
     assert job["timeout-minutes"] == 5
     assert "needs" not in job
     assert "needs" not in jobs["branch-type-gate"]
-    assert not [other for other, body in jobs.items() if name in str(body.get("needs", ""))]
+    assert [other for other, body in jobs.items() if name in str(body.get("needs", ""))] == ["landing"]
 
 
 @pytest.mark.feature("type-proof-names-static-findings")
@@ -163,9 +166,12 @@ def _own_rules(
     (tmp_path / "grader/scripts/sonar_findings.py").write_text(reader)
     report = "" if results is None else json.dumps({"results": results, "errors": []})
     (scripts / "semgrep-parallel.sh").write_text(
-        f"[[ $1 == baseline && -n $BASE ]] || exit 9\ncat > \"$RUNNER_TEMP/semgrep.json\" <<'R'\n{report}\nR\nexit {code}\n"
-        if report
-        else f"exit {code}\n"
+        "echo 'Syntax error: node was unexpected' >&2\n"
+        + (
+            f"[[ $1 == baseline && -n $BASE ]] || exit 9\ncat > \"$RUNNER_TEMP/semgrep.json\" <<'R'\n{report}\nR\nexit {code}\n"
+            if report
+            else f"exit {code}\n"
+        )
     )
     (tmp_path / "bin").mkdir()
     (tmp_path / "bin/semgrep").write_text(
@@ -260,11 +266,13 @@ def test_a_branch_that_changes_no_test_file_scans_none(tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("test-clock-read-at-load-refused")
-def test_a_scan_of_tests_that_breaks_says_so_and_holds_nothing(tmp_path: Path) -> None:
+def test_a_scan_of_tests_that_breaks_says_so_and_holds_the_job(tmp_path: Path) -> None:
     ran, summary = _own_rules(tmp_path, [], 0, changes=("tests/test_new.py",), tests_code=2)
-    assert (ran.returncode, summary) == (0, "### Our own Semgrep rules\nThe scan did not grade this head.\n")
-    assert "::warning title=own-rules::" in ran.stderr
-    assert not _held(tmp_path)
+    assert ran.returncode == 0
+    assert "did not grade this head" in summary
+    assert "changed tests scan exited 2" in ran.stderr
+    assert "::error title=own-rules::" in ran.stderr
+    assert _held(tmp_path)
 
 
 def _finding(rule: str) -> dict[str, Any]:
@@ -277,7 +285,7 @@ def _finding(rule: str) -> dict[str, Any]:
 
 
 @pytest.mark.feature("type-proof-names-static-findings")
-@pytest.mark.parametrize("code", [1, 2])
+@pytest.mark.parametrize("code", [0, 1])
 def test_a_new_finding_of_our_own_rules_is_named_once_and_holds_the_job(tmp_path: Path, code: int) -> None:
     ran, summary = _own_rules(tmp_path, [_finding("planted-rule"), _finding("planted-rule")], code)
     assert ran.returncode == 0, ran.stderr
@@ -296,11 +304,31 @@ def test_a_head_with_no_new_finding_names_none(tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("type-proof-names-static-findings")
-def test_a_scan_that_breaks_says_so_and_holds_nothing(tmp_path: Path) -> None:
+def test_a_scan_that_breaks_says_so_and_holds_the_job(tmp_path: Path) -> None:
     ran, summary = _own_rules(tmp_path, None, 2)
-    assert (ran.returncode, summary) == (0, "### Our own Semgrep rules\nThe scan did not grade this head.\n")
-    assert "::warning title=own-rules::" in ran.stderr
-    assert not _held(tmp_path)
+    assert ran.returncode == 0
+    assert "did not grade this head" in summary
+    assert "Syntax error: node was unexpected" in ran.stderr
+    assert "::error title=own-rules::" in ran.stderr
+    assert _held(tmp_path)
+
+
+@pytest.mark.feature("type-proof-names-static-findings")
+@pytest.mark.parametrize("results,code", [(None, 0), ([], 2), ([_finding("sample")], 2)])
+def test_an_unreadable_scan_holds_even_with_findings(
+    tmp_path: Path, results: list[dict[str, Any]] | None, code: int
+) -> None:
+    ran, summary = _own_rules(
+        tmp_path,
+        results,
+        code,
+    )
+    assert ran.returncode == 0
+    assert _held(tmp_path)
+    assert "did not grade this head" in summary
+    assert "No new finding." not in summary
+    assert "node was unexpected" in ran.stderr
+    assert "::error title=own-rules::" in ran.stderr
 
 
 @pytest.mark.feature("type-proof-names-sonar-findings")
@@ -318,11 +346,13 @@ def test_a_slow_pattern_is_named_beside_our_own_rules_and_holds_the_job(tmp_path
 
 
 @pytest.mark.feature("type-proof-names-sonar-findings")
-def test_a_reader_of_sonar_findings_that_breaks_says_so_and_holds_nothing(tmp_path: Path) -> None:
+def test_a_reader_of_sonar_findings_that_breaks_says_so_and_holds_the_job(tmp_path: Path) -> None:
     ran, summary = _own_rules(tmp_path, [], 0, reader="raise SystemExit(1)\n")
-    assert (ran.returncode, summary) == (0, "### Our own Semgrep rules\nThe scan did not grade this head.\n")
-    assert "::warning title=own-rules::" in ran.stderr
-    assert not _held(tmp_path)
+    assert ran.returncode == 0
+    assert "did not grade this head" in summary
+    assert "Sonar reader exited 1" in ran.stderr
+    assert "::error title=own-rules::" in ran.stderr
+    assert _held(tmp_path)
 
 
 @pytest.mark.feature("type-proof-names-sonar-findings")

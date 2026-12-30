@@ -107,9 +107,9 @@ def test_every_write_route_takes_the_release_message_of_a_master(
 
 @pytest.mark.feature("deliver-pending-scope-on-settle")
 def test_the_release_message_of_the_swarm_arrives_and_clears(ledger: dict[str, Any]) -> None:
-    assert write(ledger, "PUT", SAVES, update(WORKER, description="Add the retry"))[0] == 200
-    assert task()["pending_scope"] == ["Add the retry"]
-    text = "Scope held on tasks/t1 while its pull request checks ran is released:\n- Add the retry"
+    assert write(ledger, "PUT", SAVES, update(OTHER, description="Add the retry"))[0] == 200
+    assert task()["pending_scope"] == [{"by": OTHER, "text": "Add the retry"}]
+    text = f"Scope held on tasks/t1 while its pull request checks ran is released:\n- {OTHER} wrote: Add the retry"
     assert delivered(WORKER) == [(TICK, text)]
     assert (task()["description"], task()["pending_scope"], task()["pending_release"]) == ("Add the retry", [], {})
 

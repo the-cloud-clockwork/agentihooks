@@ -16,7 +16,7 @@ from typing import Any, Protocol, cast
 from scripts.events.bus import CallRanOut, StateConflict, StateRefused
 from scripts.events.record_names import HEADS
 from scripts.inbox import record_commands
-from scripts.inbox.record_layout import ENDS, KIND, PIECE_MARK, Body, Items, Parts, Table, Text, View, head_of
+from scripts.inbox.record_layout import ENDS, HASH, KIND, PIECE_MARK, Body, Items, Parts, Table, Text, View, head_of
 from scripts.inbox.record_step import JOINED, Moved
 from scripts.inbox.records import Record, RecordReader, Records, Step, TooLarge, key_of, parts_of
 from scripts.storage.errors import Changed, NotPermitted, StoreGone, StoreRefused, StoreSilent
@@ -94,6 +94,10 @@ class Answering(Records):
     def since(self, root: str, after: int, revision: int) -> dict[str, Record] | None:
         with as_redis():
             return super().since(root, after, revision)
+
+    def moved(self, keys: list[str], after: int) -> tuple[bool, int]:
+        with as_redis():
+            return super().moved(keys, after)
 
     def notes(self, root: str) -> dict[str, dict[str, str]]:
         with as_redis():
@@ -498,6 +502,32 @@ class RecordStore:
         with as_redis():
             found = cast(Records, self.records).matching(f"{HEADS}.{above}.>")
         return [":".join(parts_of(name)[1:]) for name in found]
+
+    def hash_page(self, name: str, cursor: int, count: int) -> tuple[int, dict[str, str]]:
+        with as_redis():
+            view = View(self.step(), self.records.now_ms(), bucket=self.bucket)
+            table = cast(Table | None, view.held(name, HASH))
+            if table is None:
+                return 0, {}
+            if table.parts is None:
+                rows = list((table.inline or {}).items())
+                end = cursor + count
+                return (end if end < len(rows) else 0), dict(rows[cursor:end])
+            names, after = cast(Records, self.records).stored(cursor, root=table.parts.root, count=count)
+            prefix = f"{table.parts.root}."
+            selected = [
+                (key.removeprefix(prefix), sequence)
+                for key, sequence in sorted(names.items(), key=lambda row: row[1])
+                if key.startswith(prefix) and PIECE_MARK not in key.removeprefix(prefix)[1:]
+            ]
+            if len(selected) > count:
+                selected = selected[:count]
+                after = selected[-1][1] + 1
+            table.parts.load(part for part, _ in selected)
+            fields = {
+                member for part, _ in selected for member in cast(dict[str, Any], table.parts.held.get(part) or {})
+            }
+            return after, table.some(fields)
 
 
 def _lives(notes: Mapping[str, str], now: int) -> bool:

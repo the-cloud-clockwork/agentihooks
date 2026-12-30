@@ -39,9 +39,18 @@ def beside_files(settled: list[str], shards: dict[str, Any]) -> dict[str, int]:
 def probed_plan(plan: dict[str, Any], budget: float, memory: KillMemory | None = None) -> dict[str, Any]:
     """Size shards of whole mutants and survivor slices for the lowest stage wall, six minutes per job when it fits."""
     results = plan["probe"]["results"]
-    survivors = sorted(name for name, status in results.items() if status == "survived")
+    survivors = sorted(
+        name
+        for name in plan["costs"]
+        if function_name(name) in plan["splits"] and results.get(name) in (None, "survived")
+    )
     settled = sorted(name for name, status in results.items() if status != "survived")
-    unit_costs = {name: survivor_units(plan, name, memory) for name in survivors}
+    unit_costs = {
+        name: survivor_units(plan, name, memory)
+        if name in results
+        else plan.get("unit_costs", {}).get(name, plan["splits"][function_name(name)]["costs"])
+        for name in survivors
+    }
     costs = {name: cost for name, cost in plan["costs"].items() if name not in results}
     costs.update({name: sum(units) for name, units in unit_costs.items()})
     splits = {function_name(name): plan["splits"][function_name(name)] for name in survivors}
@@ -83,6 +92,16 @@ def fitted_plan(plan: dict[str, Any], budget: float, memory: KillMemory | None =
         budget - plan["probe"]["seconds"],
         lambda left: probed_plan(without_files(plan, left), budget, memory),
     )
+    if fitted.get("by_file"):
+        from scripts.ci_mutation.continuation import bounded
+
+        finished = {name: 0 for name, status in plan["probe"]["results"].items() if status == "killed"}
+        fitted = {
+            **fitted,
+            "assignments": {**fitted["assignments"], **finished},
+            "costs": {**fitted["costs"], **dict.fromkeys(finished, 0.0)},
+        }
+        fitted = bounded(fitted, budget - plan["probe"]["seconds"])
     return {**fitted, "probe": {**plan["probe"], "plan": plan_fingerprint(fitted)}}
 
 

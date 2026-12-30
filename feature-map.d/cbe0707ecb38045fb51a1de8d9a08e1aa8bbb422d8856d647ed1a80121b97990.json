@@ -1,0 +1,19 @@
+{
+  "id": "master-login-coverage",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-full-day-proof",
+  "behaviour": "The existing hive beat records recorder start and hourly coverage before store gates. Coverage is bounded per machine. Failed automatic renewals and observed running session refusals keep safe reasons without raw exception or pane text, and local recording retries independently of inbox delivery. No authentication or renewal is added for proof. Hourly cadence survives process restarts, and per-machine hourly rows are retained independently of recorder start bursts.",
+  "seam": "master_login_recovery.start, login_clock.main, login_screens.step and master_login_history rows and recorder",
+  "tests": [
+    "tests/test_master_login_coverage.py::test_the_machine_records_start_and_hourly_before_store_and_busy_gates",
+    "tests/test_master_login_coverage.py::test_a_restarted_recorder_starts_again_and_a_late_beat_never_invents_missing_hours",
+    "tests/test_master_login_coverage.py::test_a_recording_write_failure_is_retried_on_the_next_beat",
+    "tests/test_master_login_coverage.py::test_each_machine_keeps_its_proof_day_when_other_machines_record_more",
+    "tests/test_master_login_coverage.py::test_a_failed_automatic_renewal_keeps_only_its_safe_reason",
+    "tests/test_master_login_coverage.py::test_a_running_refusal_is_kept_once_before_inbox_delivery_and_again_in_a_new_episode",
+    "tests/test_master_login_coverage.py::test_a_running_refusal_record_retries_even_after_the_inbox_item_was_delivered",
+    "tests/test_master_login_coverage.py::test_a_working_pane_or_unknown_slot_never_records_a_refusal",
+    "tests/test_master_login_coverage.py::test_restarting_every_five_minutes_does_not_restart_the_hour",
+    "tests/test_master_login_coverage.py::test_start_bursts_never_remove_the_hourly_proof_of_a_whole_day"
+  ]
+}

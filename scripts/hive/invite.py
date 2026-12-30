@@ -44,6 +44,8 @@ class Request:
     swarms: tuple[str, ...] = ()
     sync: str | None = None
     minted: Callable[[str], None] | None = None
+    masters: bool = False
+    part_of: str = ""
 
 
 def default_path(label: str) -> str:
@@ -70,6 +72,39 @@ def identity(redis: "StoreClient", label: str) -> tuple[str, str]:
     return name, machine.made_as(redis, member, name)
 
 
+def masters_identity(redis: "StoreClient", label: str | None) -> tuple[str, str, str]:
+    """The name of a hive's masters member and the name its record carries, those of the one it has or a fresh code,
+    and the id of the hive; refused without such a hive."""
+    hive = machine.named_member(redis, label) if label else None
+    if hive is None:
+        raise auth.HiveError(
+            f"--masters makes the masters member of a hive, and no hive is named {label or '(no name given)'}; "
+            "invite the hive first"
+        )
+    parts = auth.parts(redis)
+    _own_hive(parts, hive, f"{label}")
+    for part, owner in parts.items():
+        if owner == hive and (found := auth.member(redis, part)):
+            return *identity(redis, str(found["name"])), hive
+    code = names.fresh(machine.recorded(redis))
+    return code, code, hive
+
+
+def _own_hive(parts: Mapping[str, str], member: str | None, label: str) -> None:
+    """Refuse a masters member where a hive is asked for."""
+    if member in parts:
+        raise auth.HiveError(f"{label} is the masters member of another hive; invite that hive with --masters")
+
+
+def _following(redis: "StoreClient", request: Request, label: str, previous: str) -> list[str]:
+    """The masters members that follow a hive to the member replacing its previous one; refused for an invite that would
+    make a masters member a hive."""
+    parts = auth.parts(redis)
+    if not request.part_of:
+        _own_hive(parts, machine.named_member(redis, label), label)
+    return [part for part, hive in parts.items() if hive == previous]
+
+
 def invite(
     redis: "StoreClient",
     bao: openbao_kv.OpenBao,
@@ -77,7 +112,8 @@ def invite(
     run: Callable[..., subprocess.CompletedProcess[str]] | None = None,
 ) -> str:
     label, made_as = identity(redis, request.label)
-    current = _read(bao, request.path)
+    previous = _env(_read(bao, request.path).get(CREDENTIAL)).get(HIVE_ID, "")
+    moved = _following(redis, request, label, previous)
     like = _read(bao, request.like) if request.like else {}
     if request.like and not like:
         raise auth.HiveError(f"the record {request.like} that --like names is empty or missing")
@@ -91,7 +127,7 @@ def invite(
     }
     entries = {key: value for key, value in entries.items() if value}
     signer = _scoped_signer(bao, request.signer_path)
-    access, accessor = _openbao_access(bao, label, run)
+    access, accessor = _openbao_access(bao, label, run, request.masters)
     grant = _mint(redis, bao, label, accessor)
     if made_as != label:
         auth.rename(redis, grant["id"], label, made_as)
@@ -103,28 +139,40 @@ def invite(
         member_settings.update(AGENTIHOOKS_BUS="nats", AGENTIHOOKS_BUS_URL=bus_url)
     member_settings.update(access)
     try:
+        auth.link(redis, dict.fromkeys(moved, grant["id"]) | {grant["id"]: request.part_of})
         scoped = member_swarms.FIELD in signer
         if scoped:
             member_settings["AGENTIHOOKS_BUS_SCOPED"] = "1"
-        entries[CREDENTIAL] = auth.env_text(url, grant) + "".join(
+        entries[CREDENTIAL] = auth.env_text(url, grant | auth.named_hive(redis, grant["id"])) + "".join(
             f"{key}={value}\n" for key, value in member_settings.items() if value
         )
         total = openbao_kv.merge(bao, request.path, entries)
         if scoped:
             member_swarms.assign(bao, request.signer_path, [grant["id"]], request.swarms)
     except (openbao_kv.OpenBaoError, auth.HiveError) as exc:
-        try:
-            auth.revoke(redis, grant["id"], bao)
-        except auth.HiveError as revoked:
-            raise auth.HiveError(f"{exc}; the new member {grant['id']} was not revoked ({revoked})") from None
-        raise auth.HiveError(str(exc)) from None
+        links = dict.fromkeys(moved, previous) | {grant["id"]: ""}
+        raise auth.HiveError("; ".join([str(exc), *_undone(redis, bao, grant["id"], links)])) from None
     done = f"invited hive member {grant['id']} as {label}; {openbao_kv.summary(request.path, entries, total)}"
     if scoped:
         done = "; ".join([done, *member_swarms.sync(request.sync, run)])
-    previous = _env(current.get(CREDENTIAL)).get(HIVE_ID)
     if previous and previous != grant["id"]:
         return f"{done}; {_replaced(redis, bao, previous)}"
     return done
+
+
+def _undone(redis: "StoreClient", bao: openbao_kv.OpenBao, member: str, links: Mapping[str, str]) -> list[str]:
+    """Revoke the member of a failed invite and put the links back, each whatever the other does, and say what did not
+    work."""
+    problems: list[str] = []
+    try:
+        auth.revoke(redis, member, bao)
+    except auth.HiveError as exc:
+        problems.append(f"the new member {member} was not revoked ({exc})")
+    try:
+        auth.link(redis, links)
+    except auth.HiveError as exc:
+        problems.append(f"the masters member links were not put back ({exc})")
+    return problems
 
 
 def _replaced(redis: "StoreClient", bao: openbao_kv.OpenBao, previous: str) -> str:
@@ -162,9 +210,10 @@ def _read(bao: openbao_kv.OpenBao, path: str) -> dict[str, str]:
         raise auth.HiveError(str(exc)) from None
 
 
-def _openbao_access(bao: openbao_kv.OpenBao, label: str, run: Run | None) -> tuple[dict[str, str], str]:
-    """Return the shared hive OpenBao address and a token minted for this member with its accessor, or nothing."""
-    if not _read(bao, HIVE_TOKEN_PATH).get(HIVE_TOKEN_FIELD):
+def _openbao_access(bao: openbao_kv.OpenBao, label: str, run: Run | None, masters: bool) -> tuple[dict[str, str], str]:
+    """Return the shared hive OpenBao address and a token minted for this member with its accessor, or nothing for a
+    member that hosts no masters."""
+    if not masters or not _read(bao, HIVE_TOKEN_PATH).get(HIVE_TOKEN_FIELD):
         return {}, ""
     url = shared_openbao_url(run or subprocess.run)
     body = {"policies": [HIVE_POLICY], "display_name": f"hive-{label}", "meta": {"hive": label}}

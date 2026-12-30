@@ -18,7 +18,7 @@ from typing import Any
 from scripts.events import state
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.name_state import BUCKET as NAMES_BUCKET
-from scripts.swarm.name_state import KEEP, NameState, NamingError, row, state_key
+from scripts.swarm.name_state import KEEP, NameState, NamingError, read_many, row, state_key
 
 PREFIX = f"{ROOT}:names"
 TYPES = {
@@ -155,7 +155,7 @@ def seat_label(lane: str, index: int) -> str:
     return lane if lane in {"master", "dispatch", "slave"} and index == 1 else f"{lane}-{index}"
 
 
-def repo_name(path):
+def repo_name(path: Path | str) -> str:
     """The git repository holding path, the same from its primary checkout or any worktree; the folder outside git."""
     try:
         found = subprocess.run(
@@ -550,6 +550,21 @@ class NameRegistry:
     def _seq(self, code: str) -> dict[str, int]:
         return self.names_state.get("seq", code, partial(self._legacy_seq, code)) or {}
 
+    def read_ahead(self, slug: str, code: str, lane: str) -> None:
+        """Asks together for what ``next`` and the first look at its name read one after another, so inside a joined
+        step they are answered from it. Changes nothing, and nothing depends on it."""
+        client = self.names_state.legacy
+        if client is None or not code:
+            return
+        held = [state_key("codes", code), state_key("code-of", slug), state_key("seq", code)]
+        read_many(self.names_state.shared, held)
+        name = build(TYPES[lane], code, self._seq(code).get(TYPES[lane], 0) + 1)
+        with client.pipeline(transaction=False) as pipe:
+            pipe.hmget(self.names_state.shared.watch_key, [state_key("name", name), state_key("alias", name)])
+            pipe.hgetall(self.key("name", name))
+            pipe.get(self.key("alias", name))
+            pipe.execute()
+
     def next(self, slug: str, lane: str, at: int = 0) -> str:
         code = self.code_of(slug)
         if not code:
@@ -570,6 +585,17 @@ class NameRegistry:
         name = self.resolve(name)
         found = self.names_state.get("name", name, self._legacy_name(name))
         return {"name": name, **found} if found else {}
+
+    def entries(self, names: list[str]) -> dict[str, dict[str, Any]]:
+        """``entry`` of each of ``names``, read together."""
+        if not names:
+            return {}
+        current = self.resolve_many(names)
+        rows = self.names_state.get_many("name", list(current.values()), self._legacy_names)
+        return {
+            name: {"name": held, **found} if found else {}
+            for (name, held), found in zip(current.items(), rows, strict=True)
+        }
 
     def note(self, name, **fields):
         name = self.resolve(name)

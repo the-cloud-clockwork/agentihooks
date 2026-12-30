@@ -15,7 +15,9 @@ DELEGATED_CLIS = {
     "quota": "scripts.agents_quota",
     "pane": "scripts.pane_restore",
     "plan": "scripts.plans.cli",
-    "doctrine": "scripts.profiles.doctrine",
+    "doctrine": "scripts.doctrine.cli",
+    "mcp tags": "scripts.mcp_tags",
+    "mcp config": "scripts.mcp_config",
     "workflow": "scripts.workflows.cli",
     "headless": "scripts.headless.cli",
     "hive": "scripts.hive.cli",
@@ -47,6 +49,7 @@ DELEGATED_CLIS = {
     "unread-keys": "scripts.swarm.unread_keys",
     "swarm-key": "scripts.swarm_key",
     "pod-code": "scripts.pod_code",
+    "pod-read": "scripts.pod_read",
     "bus-backup": "scripts.bus_backup",
 }
 
@@ -54,14 +57,20 @@ DELEGATED_CLIS = {
 def add_read_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> None:
     add_parser("plan", help="Read only your task's plan chunk: read [--task ID] [--phase ID]")
     add_parser(
-        "doctrine", help="Read a rendered profile's doctrine: index | read ID | lookup WORDS | check [--home HOME]"
+        "doctrine",
+        help="Read a rendered profile's doctrine: index | read ID [--depth N] | lookup WORDS | check [--home HOME | "
+        "--bundle [PATH] | --profile NAME] [--json] | canary --profile NAME --out DIR | "
+        "reload [--profile NAME] [--dry-run | --clear]",
     )
     add_parser("swarm-key", help="Print one key of the swarm by its known name: KEY [FIELD] [--count | --life]")
     add_parser("pane", help="Show or run again the last command of a herdr pane: last | restore [--route SLUG]")
+    add_parser(
+        "pod-read", help="Read installed versions or thread counters: versions | threads [--pid PID] [--pod NAME]"
+    )
 
 
 def delegated_cli(argv: list[str]) -> Callable[[list[str]], int] | None:
-    for name in argv[:1]:
+    for name in (" ".join(argv[:2]), *argv[:1]):
         if name in DELEGATED_CLIS:
             module, _, function = DELEGATED_CLIS[name].partition(":")
             return getattr(importlib.import_module(module), function or "main")

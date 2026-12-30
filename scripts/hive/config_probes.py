@@ -15,6 +15,7 @@ from typing import Any
 PROBE_TIMEOUT_S = 5
 SECTIONS_TIMEOUT_S = 10.0
 UNKNOWN = "unknown"
+NO_MASTERS = "access=masters only"
 LOOKUP_PATH = "/v1/auth/token/lookup-self"
 TOKEN_HEADER = "X-Vault-Token"
 RUNNING: dict[str, threading.Thread] = {}
@@ -78,8 +79,11 @@ def gws(environ: Mapping[str, str]) -> list[str]:
 
 def openbao(environ: Mapping[str, str], opener: Opener = urllib.request.urlopen) -> list[str]:
     from scripts import openbao_kv
+    from scripts.hive import master_services
 
     url, token = environ.get(openbao_kv.URL_ENV), environ.get(openbao_kv.TOKEN_ENV)
+    if not token and master_services.masterless(environ):
+        return [NO_MASTERS]
     states = [f"address={'set' if url else 'missing'}", f"token={'present' if token else 'missing'}"]
     if not (url and token):
         return states

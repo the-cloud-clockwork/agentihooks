@@ -1,0 +1,9 @@
+{
+  "id": "ci-box-saves-the-disk-of-a-hive",
+  "origin": "inventory",
+  "behaviour": "A CI machine that saves its root disk every few seconds goes back to the short timers when its settings pod ends for any reason, and one that is off saves nothing.",
+  "seam": "files/apply.sh of the agentihooks-ci-box-settings chart run against a made up host",
+  "tests": [
+    "tests/ci_box_settings/test_apply_script.py::test_a_box_that_saves_its_root_disk_goes_back_to_short_timers_when_the_pod_ends"
+  ]
+}

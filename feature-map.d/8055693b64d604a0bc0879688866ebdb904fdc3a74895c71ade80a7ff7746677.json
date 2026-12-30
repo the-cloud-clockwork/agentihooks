@@ -1,0 +1,13 @@
+{
+  "id": "keeper-waits-until-a-copy-is-let-go",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "After the stream keeper took a waiting copy out of a stream's group it takes the next one out only when no copy that stands with records counts the first server in its group any more, or when the stream leads. A standing copy drops a server some moments after the removal; a second removal before that lets the servers give the second copy's place to the first server, the standing copy then never drops it and the stream has no leader for good. That was the state of 26 December 2026, an older copy standing beside two newer ones that wait, and the play shows it with a spare server and on three servers: every stream comes back by the keeper with its records kept. A copy that waits, and one that holds nothing, hold no removal back.",
+  "seam": "scripts.stream_keeper.lead.gone and lead.counted, watch.Copy.peers and watch.copy_of; tests.chaos.power.SCENES night-keeper-stands and night-keeper-three-stands, power.Scene.early and power.Cluster.end_early",
+  "semgrep_rule": "keeper-waits-until-a-copy-is-let-go",
+  "tests": [
+    "tests/chaos/test_power.py::test_the_stream_keeper_brings_back_streams_whose_older_copy_stands_beside_two_newer_ones_that_wait",
+    "tests/stream_keeper/test_lead.py::test_a_copy_is_not_gone_while_a_copy_that_stands_with_records_still_counts_its_server_in_the_group",
+    "tests/chaos/test_read_back.py::test_a_store_takes_its_records_at_a_set_pace_once_an_older_copy_stands"
+  ]
+}

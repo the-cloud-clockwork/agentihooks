@@ -1,6 +1,9 @@
 """Activity heartbeat of a swarm agent's session, read by the swarm tick before it counts the agent idle."""
 
+import hashlib
+import json
 import os
+import re
 import time
 from collections.abc import Mapping
 from typing import Any
@@ -13,6 +16,9 @@ from scripts.swarm import idle, session_model, typed_time
 PEER = ("Another Claude session sent a message:", "<cross-session-message ", "<agent-message ")
 QUICK = ("Quick swarm nudge:", "Quick swarm room:")
 _TYPED_AT: dict[str, int] = {}
+STEADY, STEADY_TTL_S = "steady-work", 3600
+STEADY_GAP_MS, NOTED_EVERY_MS, RESULTS_KEPT = 10 * 60_000, 60_000, 50
+WORD, DIGIT = re.compile(r"\w+"), re.compile(r"\d")
 
 
 def beat(state: str, environ: Any = None, redis: Any = None, now_ms: int | None = None, session: str = "") -> bool:
@@ -75,9 +81,7 @@ def keep_typed(
 ) -> bool:
     """Keep the time of a prompt the operator typed on this machine, with no call to the store; False for any other.
     ``typed`` is what this function said of the same prompt before its session was recorded."""
-    from hooks.context import account_sessions
     from hooks.context.operator_words import nobodys
-    from scripts.swarm import remote_control
 
     env = os.environ if environ is None else environ
     slug, name = master_coding.bound(session, env)
@@ -88,8 +92,6 @@ def keep_typed(
     at = _TYPED_AT[name] = time.time_ns() // 1_000_000 if now_ms is None else now_ms
     try:
         typed_time.keep(slug, name, at)
-        if remote_control.in_use(account_sessions.agent_pid()):
-            typed_time.keep_phone(slug, name, at)
     except OSError as error:
         log("typed time not kept", {"agent": name, "error": str(error)})
     return True
@@ -201,4 +203,56 @@ def push_mark(payload: dict[str, Any], environ: Any = None, redis: Any = None, n
         return True
     at = int(time.time() * 1000) if now_ms is None else now_ms
     pr_wait.mark(redis, slug, name, at, repo, branch, pr_wait.pushed_head(command, cwd))
+    return True
+
+
+def _result_print(payload: dict[str, Any]) -> str:
+    """What a tool call and its result are known by, empty with no result. The words that hold a digit are left out of
+    the result, so a clock, a count or an id in a repeated answer makes it no new one."""
+    answer = payload.get("tool_response") or payload.get("tool_output")
+    if not answer:
+        return ""
+    given: dict[str, Any] = {k: v for k, v in (payload.get("tool_input") or {}).items() if k != "description"}
+    words: list[str] = WORD.findall(json.dumps(answer, sort_keys=True, default=str))
+    told = " ".join(word for word in words if not DIGIT.search(word))
+    asked = json.dumps([payload.get("tool_name"), given], sort_keys=True, default=str)
+    return hashlib.sha256(f"{asked}\n{told}".encode()).hexdigest()[:16]
+
+
+def _steady(kept: dict[str, Any], found: str, at: int) -> bool:
+    """Whether this result is new, follows another new one closely and is due on the progress mark."""
+    if found in kept.get("seen", []):
+        return False
+    before, noted = kept.get("at", 0), kept.get("noted", 0)
+    kept.update(seen=[*kept.get("seen", []), found][-RESULTS_KEPT:], at=at)
+    if at - before > STEADY_GAP_MS or at - noted < NOTED_EVERY_MS:
+        return False
+    kept["noted"] = at
+    return True
+
+
+def worked(payload: dict[str, Any], environ: Any = None, redis: Any = None, now_ms: int | None = None) -> bool:
+    """Record on the progress mark of a worker that its tool calls keep bringing new results."""
+    env = os.environ if environ is None else environ
+    slug, name = env.get("AGENTIHOOKS_SWARM"), env.get("AGENTIHOOKS_AGENT_NAME")
+    if not (slug and name and env.get("AGENTIHOOKS_SWARM_TASK")):
+        return False
+    from hooks import state_file
+    from scripts.gates import quiet
+    from scripts.gates.base import Call
+    from scripts.gates.progress import Progress
+
+    found = _result_print(payload)
+    if not found or quiet.allowed(Call.from_payload(payload)):
+        return False
+    at = int(time.time() * 1000) if now_ms is None else now_ms
+    due: list[bool] = []
+    state_file.update(STEADY, f"{slug}/{name}", STEADY_TTL_S, lambda kept: due.append(_steady(kept, found, at)))
+    if not any(due):
+        return False
+    if redis is None:
+        from scripts.swarm.hook_redis import client
+
+        redis = client(env)
+    Progress(redis, slug).worked(name, at)
     return True

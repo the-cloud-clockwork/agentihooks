@@ -1,0 +1,23 @@
+{
+  "id": "keeper-lists-a-stream-whole",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "A list of a live stream is whole or it is an error, never a shorter list. The servers put the reader of a list on any copy of the stream, and a copy that has not taken the last writes ends the list early and counts nothing left. The keeper therefore takes the last record the stream counts before it lists, and when the list ends below it asks the stream itself for the next record above the end of the list: a record the stream had already counted means the list is short, and it is read again once no copy of the stream that is in sight is behind its leader, or after a limit, since the next reader may be put on a copy still behind; no record, or one written after the count, means the list is whole. A list that stays short is an error the write back tries again like a refusal of the servers. The first list of a repair of a stream with a history is tried again the same way. A list has reached the highest record anywhere in it, whatever order a reader sent it in. Both lists go this way, the newest record of every subject and every record of a stream with a history. Only the servers' answer that no message was found counts as no record above the list; the answer for a stream that is gone is an error. A list read again is said with the record it ended at and the record the stream holds, and a repair writes it as the line list read again of its journal.",
+  "seam": "scripts.stream_keeper.alone.whole, alone.beyond, alone.level, alone.held, alone.rows, alone.Short, LIST_TRIES, LIST_AGAIN_S and LEVEL_S; scripts.stream_keeper.service.Keeper.written_back, Keeper.written_back_history and Keeper.shown; alone.AGAIN and alone.NO_MESSAGE; Keeper.read",
+  "semgrep_rule": "keeper-reads-a-list-whole",
+  "tests": [
+    "tests/stream_keeper/test_alone.py::test_a_list_that_ends_before_a_record_the_stream_holds_is_read_again_until_it_is_whole",
+    "tests/stream_keeper/test_alone.py::test_every_record_of_a_stream_with_a_history_is_read_again_too_when_its_list_ends_early",
+    "tests/stream_keeper/test_alone.py::test_a_list_that_stays_short_of_the_stream_is_an_error_and_never_a_shorter_list",
+    "tests/stream_keeper/test_alone.py::test_a_short_list_is_read_again_once_no_copy_in_sight_is_behind_its_leader",
+    "tests/stream_keeper/test_alone.py::test_a_copy_that_stays_behind_holds_a_short_list_up_no_longer_than_the_limit",
+    "tests/stream_keeper/test_alone.py::test_a_list_is_whole_when_the_stream_holds_nothing_more_that_it_counted",
+    "tests/stream_keeper/test_alone.py::test_a_reader_cut_short_on_a_stream_of_three_copies_is_read_again_by_what_the_servers_say_it_holds",
+    "tests/stream_keeper/test_room.py::test_a_list_of_the_stream_that_stayed_short_is_read_again_by_the_write_back_as_after_a_refusal",
+    "tests/stream_keeper/test_alone.py::test_a_list_reaches_its_highest_record_wherever_in_the_list_that_record_came",
+    "tests/stream_keeper/test_room.py::test_the_first_list_of_a_stream_with_a_history_that_stayed_short_is_read_again_as_after_a_refusal",
+    "tests/stream_keeper/test_alone.py::test_a_list_read_again_is_said_with_the_record_it_ended_at_and_the_record_the_stream_holds",
+    "tests/stream_keeper/test_alone.py::test_a_stream_that_is_gone_is_not_taken_for_a_stream_with_no_record_above_the_list",
+    "tests/stream_keeper/test_room.py::test_a_list_read_again_during_a_repair_is_a_line_of_the_journal"
+  ]
+}

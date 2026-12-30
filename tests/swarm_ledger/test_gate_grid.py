@@ -17,6 +17,7 @@ ORDER = [
     "intent",
     "recon",
     "build",
+    "build-land",
     "claim-stop",
     "expert-stop",
     "push-stop",
@@ -25,6 +26,7 @@ ORDER = [
     "trace-plan",
     "nightwatch",
     "order-expert",
+    "long-wait",
 ]
 
 

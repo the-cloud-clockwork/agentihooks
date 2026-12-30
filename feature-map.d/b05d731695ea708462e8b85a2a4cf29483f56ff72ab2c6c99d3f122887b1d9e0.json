@@ -1,0 +1,15 @@
+{
+  "id": "prepush-rule-ownership",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-semgrep-rule-owner",
+  "behaviour": "The quick push gate checks feature rule ownership when feature rules or feature map metadata change, even when no test changes. It reuses CI ownership validation, accepts owned and explicitly unmapped rules, rejects unowned rules and stale exclusions, skips unrelated changes, and needs both map and validator. The focused command reads no tests.",
+  "seam": "scripts.ci_prepush.plan feature rule ownership stage and scripts.feature_map.main --rule-ownership reuse scripts.feature_map._rule_coverage",
+  "tests": [
+    "tests/test_ci_prepush.py::test_rule_only_push_checks_feature_rule_ownership",
+    "tests/test_ci_prepush.py::test_ownership_stage_runs_for_each_metadata_change",
+    "tests/test_ci_prepush.py::test_ownership_stage_skips_unrelated_changes",
+    "tests/test_ci_prepush.py::test_ownership_stage_requires_map_and_validator",
+    "tests/test_feature_map.py::test_focused_rule_ownership_cli_reuses_ci_policy_without_scanning_tests",
+    "tests/test_feature_map.py::test_focused_rule_ownership_preserves_ci_exclusion_errors"
+  ]
+}

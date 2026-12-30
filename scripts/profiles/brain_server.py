@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 from hooks.connectors.brain import NAME
+from hooks.mcp._library import THROWAWAY
 from hooks.mcp._session import header
 from scripts import tool_deps
 from scripts.profiles import connectors, doctrine
@@ -112,7 +113,7 @@ def proxied(servers: Mapping[str, dict[str, Any]], environ: Mapping[str, str], s
     with tempfile.TemporaryDirectory(prefix="brain-asked-", dir=state) as folder:
         index = Path(folder) / doctrine.DIR / doctrine.INDEX
         index.parent.mkdir()
-        index.write_text(json.dumps({"docs": [], "connectors": {NAME: {}}}))
+        index.write_text(json.dumps({"docs": [], "connectors": {NAME: {}}, THROWAWAY: True}))
         for _ in range(TRIES):
             try:
                 return _answer(shared["url"], headers, Path(folder), binding.get("mcp", ""))

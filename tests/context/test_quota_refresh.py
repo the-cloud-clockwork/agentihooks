@@ -358,7 +358,7 @@ def test_a_codex_session_hears_it_and_its_early_warning_is_armed_again(
 @pytest.mark.feature("quota-message-keeps-its-record")
 @pytest.mark.parametrize(
     ("action", "used", "limit"),
-    [("handoff", 98.5, 98), ("stop", 31, 30)],
+    [("handoff", 98.5, 98), ("handoff", 31, 30), ("stop", 99, 98)],
 )
 @pytest.mark.parametrize("hook", ["prompt", "tool", "after tool"])
 def test_each_directive_of_the_hook_keeps_its_record(

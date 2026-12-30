@@ -10,12 +10,15 @@ from scripts import launch_admission as guard
 from scripts.swarm import local_slots
 from scripts.swarm.store import AgentRecord
 from tests.hive.test_controller_launch import setup as setup
+from tests.store_double import StoreDouble
 
 
 @pytest.mark.feature("successor-launch-holds-agent-caps")
 @pytest.mark.parametrize("lane", ["eng", "ci", "plan", "review"])
 def test_live_successors_in_every_worker_lane_are_counted_once(monkeypatch: pytest.MonkeyPatch, lane: str) -> None:
     store = Mock()
+    store.redis = StoreDouble()
+    store.key.side_effect = lambda slug, name: f"{slug}:{name}"
     known = AgentRecord("known", "eng", "task")
     store.slugs.return_value = ["mine"]
     store.agents.return_value = [
@@ -51,6 +54,8 @@ def test_hive_limits_combine_live_and_placed_workers_with_measured_headroom(
 ) -> None:
     store = Mock()
     store.config.return_value = SimpleNamespace(local_max_agents=10)
+    store.redis.zscore.return_value = None
+    monkeypatch.setattr(guard.admission, "pending", lambda *args: 0)
     scope = guard.Scope("host", "mine", "eng", "next", "old")
     records = [
         ("mine", AgentRecord("old", "eng", "task", runtime_target={"host_id": "host"})),
@@ -76,7 +81,11 @@ def test_hive_limits_combine_live_and_placed_workers_with_measured_headroom(
     monkeypatch.setattr(guard.ceiling, "ceiling", ceiling)
     monkeypatch.setattr(guard.admission, "room", room)
     limits, maximum = guard._host_limits(store, scope, records)
-    assert limits == [guard.Limit("local slots", held, 10, 1), guard.Limit("hive max agents", 4, 4, 1)]
+    assert limits == [
+        guard.Limit("local slots", held, 10, 1),
+        guard.Limit("hive max agents", 4, 4, 1),
+        guard.Limit("hive room", 0, 2, 1),
+    ]
     assert maximum == 4
     guard.require_room(limits)
     store.config.assert_called_once_with("mine")
@@ -87,7 +96,9 @@ def test_hive_limits_combine_live_and_placed_workers_with_measured_headroom(
     read.assert_called_once_with(store.redis, "host", 12345)
     measure.assert_called_once_with(12345, previous=previous)
     ceiling.assert_called_once_with(4, measured)
-    room.assert_called_once_with(measured, 2, held - 2, top)
+    room.assert_any_call(measured, 2, held - 2, top)
+    room.assert_any_call(measured, 2, 0, top)
+    assert room.call_count == 2
     room.return_value = SimpleNamespace(room=0, reason="memory", detail="no free memory")
     with pytest.raises(RuntimeError, match="hive room cap: memory: no free memory"):
         guard._host_limits(store, guard.Scope("host", "mine", "eng", "extra"), records)
@@ -132,18 +143,20 @@ def test_successor_admission_preserves_non_worker_lane_exemptions(
 
 
 @pytest.mark.feature("successor-launch-holds-agent-caps")
-def test_slave_records_do_not_consume_worker_lane_or_total_reservations() -> None:
+def test_slave_records_consume_only_total_reservations() -> None:
     store = Mock()
+    store.redis = StoreDouble()
     store.config.return_value = SimpleNamespace(max_eng=1, max_agents=1)
     store.key.return_value = "mine:successor-admission"
     records = [("mine", AgentRecord("slave", "slave", ""))]
     scope = guard.Scope("host", "mine", "eng", "next")
     limits = guard._lane_limits(store, scope, records)
-    assert limits == [guard.Limit("eng lane", 0, 1), guard.Limit("swarm max agents", 0, 1)]
-    guard.require_room(limits)
+    assert limits == [guard.Limit("eng lane", 0, 1), guard.Limit("swarm max agents", 1, 1)]
+    with pytest.raises(RuntimeError, match="swarm max agents cap"):
+        guard.require_room(limits)
     assert guard._budgets(store, scope, records) == (
         local_slots.Budget("mine:successor-admission:eng", "eng lane", 1, frozenset()),
-        local_slots.Budget("mine:successor-admission:total", "swarm max agents", 1, frozenset()),
+        local_slots.Budget("mine:successor-admission:total", "swarm max agents", 1, frozenset({"slave"})),
     )
 
 
@@ -229,7 +242,9 @@ def test_a_successor_retries_a_conflicting_transaction_and_watches_all_budgets(
     watched = [watch for watch in watches if watch.called]
     assert len(watched) == 2
     for watch in watched:
-        watch.assert_called_once_with(local_slots.key("host"), "my-budget")
+        from scripts import seat_priority
+
+        watch.assert_called_once_with(local_slots.key("host"), seat_priority.key("slots:host"), "my-budget")
     clock.assert_called_once_with(setup.store)
     assert setup.store.redis.hgetall(local_slots.key("host")) == {"mine/next": "12345"}
     assert setup.store.redis.hgetall("my-budget") == {"next": "12345"}

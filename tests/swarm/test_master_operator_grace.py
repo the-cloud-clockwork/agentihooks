@@ -157,6 +157,12 @@ def test_the_running_answer_holds_the_master_until_it_ends_or_the_session_hangs(
     assert not operator_grace.held(store.redis, "sw", NAME, 1_210_000)
 
 
+@pytest.mark.feature("master-hold-counts-from-its-answer")
+def test_a_held_handoff_names_one_time() -> None:
+    assert [word for word in operator_grace.HELD[1].split() if word.isdigit()] == ["300"]
+    assert "Remote Control" not in operator_grace.HELD[1]
+
+
 @pytest.mark.feature("master-operator-grace-window")
 def test_a_replacing_master_and_an_exit_are_refused_while_the_operator_talks(env, monkeypatch, capsys):
     store, rt = _talking(env, monkeypatch)

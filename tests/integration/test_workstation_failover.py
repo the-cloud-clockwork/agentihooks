@@ -981,27 +981,54 @@ def test_the_command_prints_the_grade_and_honours_live(
     assert json.loads(capsys.readouterr().out)["accepted"] is False
 
 
-@pytest.mark.feature("workstation-failover-independent-drill")
-def test_the_fixture_host_keeps_its_lease_while_it_waits_for_the_next_minute(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lease, "LEASE_SECONDS", lease.LEASE_SECONDS)
+def fixture_host() -> Any:
     spec = importlib.util.spec_from_file_location(
         "failover_host", Path(__file__).with_name("workstation_failover") / "host.py"
     )
     assert spec is not None and spec.loader is not None
     host = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(host)
+    return host
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_the_fixture_host_keeps_its_lease_while_it_waits_for_the_next_minute(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lease, "LEASE_SECONDS", lease.LEASE_SECONDS)
+    host = fixture_host()
     host.shorten_lease()
     now = [1000.0]
-    clock = SimpleNamespace(time=lambda: now[0], sleep=lambda seconds: now.append(now.pop() + seconds))
+    clock = SimpleNamespace(
+        time=lambda: now[0], monotonic=lambda: now[0], sleep=lambda seconds: now.append(now.pop() + seconds)
+    )
     monkeypatch.setattr(host, "time", clock)
     monkeypatch.setattr(lease, "time", clock)
     bus = open_bus(BusConfig())
     try:
         state = bus.state("scheduler")
         held = lease.acquire(state, "entries")
-        host.wait_until_due(state, held, 1060.0)
+        assert host.wait_until_due(state, held, 1060.0) == pytest.approx(60.0)
         assert 1060.0 <= now[0] < 1061.0
+        assert host.wait_until_due(state, held, 1060.0) == 0.0
         lease.verify_lease(state, held)
         assert lease.LEASE_SECONDS == 30
     finally:
         bus.close()
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_the_reported_wait_is_only_what_the_host_slept(monkeypatch: pytest.MonkeyPatch) -> None:
+    host = fixture_host()
+    passed, stepped = [0.0], [0.0]
+
+    def sleep(seconds: float) -> None:
+        passed[0] += seconds
+
+    def slow_renewal(*args: Any) -> None:
+        passed[0] += 3
+        stepped[0] += 15
+
+    clock = SimpleNamespace(time=lambda: passed[0] + stepped[0], monotonic=lambda: passed[0], sleep=sleep)
+    monkeypatch.setattr(host, "time", clock)
+    monkeypatch.setattr(host.lease, "renew", slow_renewal)
+    assert host.wait_until_due(None, None, 40.0) == 20.0
+    assert passed[0] == 26.0

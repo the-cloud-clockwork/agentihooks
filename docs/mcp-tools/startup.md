@@ -35,7 +35,7 @@ identity of the shell that started it, because that shell is not its caller.
 
 | Variable | Default | Effect |
 |---|---|---|
-| `MCP_TRANSPORT` | `streamable-http` | `streamable-http` or `sse`. A stored `stdio` reads as the default. |
+| `MCP_TRANSPORT` | `http` | HTTP only. `sse`, `streamable-http` and `streamable_http` are warned aliases for HTTP; `stdio` and unknown values are refused. |
 | `MCP_CATEGORIES` | `all` | Comma separated categories. An unknown one is skipped with a warning. |
 | `ALLOWED_TOOLS` | unset | Comma separated tool names within the selected categories. Unset or blank serves all of them; matching ignores case. |
 
@@ -52,7 +52,7 @@ from fastmcp import Client
 async def main() -> None:
     async with Client("http://localhost:8700/mcp") as client:
         print([tool.name for tool in await client.list_tools()])
-        print((await client.call_tool("channel_list")).content[0].text)
+        print((await client.call_tool("enforcement_list")).content[0].text)
 
 
 asyncio.run(main())

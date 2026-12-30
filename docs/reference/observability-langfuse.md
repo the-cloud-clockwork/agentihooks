@@ -112,10 +112,16 @@ In the profile's `profile.yml`:
 
 ```yaml
 otel:
+  agent_class: engineer
   enabled: true
   langfuse:
     enabled: true
 ```
+
+Each profile's own `otel.agent_class` is mandatory, including when it extends
+another. Use lowercase words joined by dashes and retain it when changing,
+importing or reviewing telemetry settings. Hub packages declare it in
+`command.yml`; `kind: overlay` declares none. See [Agent classes](agent-classes.md).
 
 `agentihooks init` resolves the profile chain, then the settings profile, and
 writes `AGENTIHOOKS_LANGFUSE_ENABLED=1` (or `0`) into:

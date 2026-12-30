@@ -4,6 +4,7 @@
 import argparse
 import collections
 import functools
+import http.client
 import itertools
 import json
 import os
@@ -14,6 +15,7 @@ import urllib.error
 import urllib.request
 import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -53,6 +55,8 @@ Usage: ledger.py --slug SLUG --as NAME <command> [args]
                                       masters never run it, it slows every write
   get ITEM                            print one item through the ledger API: tasks/<id>, phases/<id>, followups/<id>
                                       or priorities/<id> (no --as needed)
+  get tasks/<id>/comments [--limit N]
+                                      print the newest comments of a task, newest last, with writer and time
   tasks [--state S] [--lane L] [--text T]
                                       list open tasks, one line each, by state, lane or title text (no --as needed)
   priority add ITEM TEXT              operator and swarm only, at most 20 words; agents are refused; ITEM may
@@ -112,26 +116,24 @@ LEDGER_AUTOSTART=0 (never start a server on a failed request).
 """
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import ledger_authority as authority  # noqa: E402
-import ledger_comments  # noqa: E402
-import ledger_core as core  # noqa: E402
-import ledger_gate as gate  # noqa: E402
-import ledger_kinds  # noqa: E402
-import ledger_link  # noqa: E402
-import ledger_publish  # noqa: E402
-import ledger_tasks  # noqa: E402
-import ledger_workspace  # noqa: E402
-
 from scripts.gates.base import Who
+from scripts.swarm_ledger import ledger_authority as authority
 from scripts.swarm_ledger import (
+    ledger_comments,
+    ledger_kinds,
+    ledger_link,
     ledger_plans,
+    ledger_publish,
     ledger_swarm_lane,
     ledger_task_duplicates,
+    ledger_tasks,
+    ledger_workspace,
     ports,
     storage,
     task_branches,
 )
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import ledger_gate as gate
 from scripts.swarm_ledger.adapters import hooks
 from scripts.swarm_ledger.repository import postgres
 
@@ -152,13 +154,17 @@ SHOW_JSON = functools.partial(json.dumps, indent=1, ensure_ascii=False)
 ITEM_ID = "[A-Za-z0-9][A-Za-z0-9._-]*"
 FOCUS_TARGET = f"(?:(?:plans|phases|slices|tasks)/{ITEM_ID}|(?:lane|kind):{ITEM_ID})"
 FOCUS_TASKS = re.compile(f"focus/{FOCUS_TARGET}/tasks")
+TASK_COMMENTS = re.compile(f"tasks/{ITEM_ID}/comments")
 LEDGER_ITEM = re.compile(
-    f"tasks|freezes|focus|orders|(?:tasks|phases|followups|priorities)/{ITEM_ID}|focus/{FOCUS_TARGET}(?:/tasks)?"
+    f"tasks|freezes|focus|orders|(?:tasks|phases|followups|priorities)/{ITEM_ID}|{TASK_COMMENTS.pattern}"
+    f"|focus/{FOCUS_TARGET}(?:/tasks)?"
 )
 ITEM_FORMS = (
-    "tasks/<id>, phases/<id>, followups/<id>, priorities/<id>, focus/<target>, focus/<target>/tasks, "
-    "tasks, freezes, focus or orders"
+    "tasks/<id>, tasks/<id>/comments, phases/<id>, followups/<id>, priorities/<id>, focus/<target>, "
+    "focus/<target>/tasks, tasks, freezes, focus or orders"
 )
+COMMENTS_SHOWN = 20
+COMMENT_TIMES = ("at", "edited_at")
 OBJECT_FORMS = {
     "proof": (ledger_kinds.PROOF_KEYS, "proof.evidence=E proof.output=O"),
     "contract": (
@@ -265,9 +271,10 @@ def client(slug: str, timeout: float = REQUEST_TIMEOUT) -> Any:
 
 
 def request(slug: str, ops: list[dict[str, Any]] | None = None, timeout: float | None = None) -> dict[str, Any]:
-    """One ledger read or write; unless a timeout is given, a write waits out the writer lock budget."""
+    """One ledger read or write; unless a timeout is given, a write waits out the writer lock budget and a read
+    waits the export limit."""
     if timeout is None:
-        timeout = REQUEST_TIMEOUT if ops is None else WRITE_TIMEOUT
+        timeout = EXPORT_TIMEOUT if ops is None else WRITE_TIMEOUT
     found = client(slug, timeout)
     return found.snapshot(slug) if ops is None else found.mutate(slug, ops)
 
@@ -460,8 +467,32 @@ def cmd_tree(args):
 
 
 def cmd_get(args: argparse.Namespace) -> None:
+    if TASK_COMMENTS.fullmatch(args.item):
+        return print_comments(args.slug, args.item, args.limit or COMMENTS_SHOWN)
+    if args.limit:
+        sys.exit(f"--limit counts comments: use it with tasks/<id>/comments, not {args.item}")
     listed = "/" not in args.item or bool(FOCUS_TASKS.fullmatch(args.item))
     print(SHOW_JSON(resource(args.slug, args.item, collection=listed)))
+
+
+def newest_comments(rows: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    """The last limit comments of a thread stored oldest first, each time as UTC text."""
+    return [
+        {key: _utc(value) if key in COMMENT_TIMES else value for key, value in row.items() if key != "revision"}
+        for row in rows[-limit:]
+    ]
+
+
+def _utc(at_ms: int) -> str:
+    return datetime.fromtimestamp(at_ms // 1000, UTC).isoformat()
+
+
+def print_comments(slug: str, item: str, limit: int) -> None:
+    rows = cast(list[dict[str, Any]], resource(slug, item, collection=True))
+    live = [row for row in rows if not row.get("deleted")]
+    print(SHOW_JSON(newest_comments(live, limit)))
+    if len(live) > limit:
+        print(f"the newest {limit} of {len(live)} comments; --limit N prints more", file=sys.stderr)
 
 
 def cmd_tasks(args):
@@ -578,6 +609,7 @@ def cmd_publish_plan(args: argparse.Namespace) -> None:
     title = args.title or ledger_publish.title_of(text, phases)
     stored: dict[str, Any] = {}
     try:
+        ledger_publish.check_revision(doc, text, title, phases, args.name)
         issue_title = ", ".join(phase["title"] for phase in selected)
         url, where = ledger_publish.publish(
             args.path, title, args.repo, plan_artifact(args, stored), issue_title=issue_title
@@ -671,6 +703,9 @@ def publish_task_plan(args: argparse.Namespace) -> None:
     title = args.title or (heading[1].strip() if heading else str(target["title"]))
     stored: dict[str, Any] = {}
     try:
+        doc = {key: resource(args.slug, key, collection=True) for key in ("plans", "artifacts")}
+        doc["phases"] = [{"id": args.task, "plan_url": target.get("plan_url", "")}]
+        ledger_publish.check_revision(doc, text, title, [args.task], args.name)
         url, where = ledger_publish.publish(
             args.path, title, args.repo, plan_artifact(args, stored), issue_title=str(target["title"])
         )
@@ -787,7 +822,7 @@ def cmd_alert(args):
 
 def his_words(args: argparse.Namespace, what: str) -> None:
     """Exit unless the quoted words are the operator's."""
-    import ledger_relay
+    from scripts.swarm_ledger import ledger_relay
 
     if not ledger_relay.verified(args.name, args.quote):
         sys.exit(f"{what} {NOT_HIS}")
@@ -828,7 +863,18 @@ def order_command(args: argparse.Namespace) -> None:
 
 
 def fresh_checks_command(args: argparse.Namespace) -> None:
-    print("\n".join(sorted(ports.swarm().fresh_proof.CHECKS)))
+    if args.served:
+        try:
+            request = urllib.request.Request(f"{base(args.slug).rstrip('/')}/api/v1/fresh-checks")
+            with ledger_link.urlopen(request, REQUEST_TIMEOUT) as response:
+                names = json.load(response)["data"]
+            if not isinstance(names, list) or any(not isinstance(name, str) for name in names):
+                raise ValueError
+        except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+            sys.exit("served fresh checks could not be read")
+    else:
+        names = ports.swarm().fresh_proof.CHECKS
+    print("\n".join(sorted(names)))
 
 
 def cmd_relay(args: argparse.Namespace) -> None:
@@ -846,8 +892,8 @@ def swarm_autonomy(slug):
         return ""
 
 
-def cmd_answer(args):
-    import ledger_answer
+def cmd_answer(args: argparse.Namespace) -> None:
+    from scripts.swarm_ledger import ledger_answer
 
     reason = ledger_answer.refusal(swarm_autonomy(args.slug))
     if reason:
@@ -908,6 +954,12 @@ def _ledger_item(value: str) -> str:
     if not LEDGER_ITEM.fullmatch(value):
         raise argparse.ArgumentTypeError(f"name {ITEM_FORMS}")
     return value
+
+
+def _count(value: str) -> int:
+    if not value.isdecimal() or int(value) < 1:
+        raise argparse.ArgumentTypeError("a limit is a whole number from 1")
+    return int(value)
 
 
 def cmd_time_left(args):
@@ -1209,6 +1261,9 @@ def build_parser() -> argparse.ArgumentParser:
     order.add_argument("--clear", action="store_true", help="remove the mark, with --quote")
     order.set_defaults(handler=order_command)
     checks = sub.add_parser("fresh-checks", help="print the registered checks --fresh-check takes, one per line")
+    checks.add_argument(
+        "--served", action="store_true", help="read the configured service registry instead of the local package"
+    )
     checks.set_defaults(handler=fresh_checks_command)
     followup = sub.add_parser("followup")
     followup.add_argument("action", choices=["add", "done", "open", "flag", "unflag"])
@@ -1241,13 +1296,19 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("tree", help="print a plan, phase, slice or task and everything under it, with states").add_argument(
         "node", nargs="?", help="plans/<id>, phases/<id>, slices/<id> or tasks/<id>; default the whole ledger"
     )
-    sub.add_parser(
+    got = sub.add_parser(
         "get",
         help=(
-            "print one task, phase, follow up, priority or focus target, the tasks of a focus target, "
-            "or every task, freeze or focus, through the ledger API"
+            "print one task, phase, follow up, priority or focus target, the comments of a task, "
+            "the tasks of a focus target, or every task, freeze or focus, through the ledger API"
         ),
-    ).add_argument("item", type=_ledger_item, help=ITEM_FORMS)
+    )
+    got.add_argument("item", type=_ledger_item, help=ITEM_FORMS)
+    got.add_argument(
+        "--limit",
+        type=_count,
+        help=f"how many of the newest comments of tasks/<id>/comments to print, {COMMENTS_SHOWN} without it",
+    )
     tasks = sub.add_parser("tasks", help="list open tasks, one line each, filtered by state, lane or title text")
     for flag in ("--state", "--lane", "--text"):
         tasks.add_argument(flag)

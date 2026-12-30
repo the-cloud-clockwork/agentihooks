@@ -1,0 +1,11 @@
+{
+  "id": "keeper-waits-without-scheduler",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-keeper-waits-without-scheduler",
+  "behaviour": "The stream keeper waits its configured tick interval between looks without starting or probing a machine scheduler. Failed looks, reconnects and slow alert delivery keep their existing behaviour and inspection pace.",
+  "seam": "scripts.stream_keeper.service.run and connected, scripts.scheduler.process_timer.async_wait with start_scheduler false, scheduler.service.ensure_running observed through the keeper's real wait",
+  "tests": [
+    "tests/stream_keeper/test_service.py::test_the_keeper_waits_between_looks_without_starting_a_scheduler",
+    "tests/stream_keeper/test_service.py::test_the_keeper_looks_again_after_each_wait_whatever_fails_in_between"
+  ]
+}

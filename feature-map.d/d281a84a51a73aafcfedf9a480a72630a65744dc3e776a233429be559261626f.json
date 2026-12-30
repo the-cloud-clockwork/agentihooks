@@ -1,0 +1,16 @@
+{
+  "id": "swarm-status-asks-refused-links-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-status-remembers-refused-members",
+  "behaviour": "One run of the swarm status command, plain or as JSON, asks the store once for the links of the masters members when its login may not read them, also when two of its readers ask at the same time, and shows each member as a hive of its own. The next run asks again, and so does every caller outside a status run. A timeout that is no refusal is raised and asked again, a login that may read the links reads them each time, and a refusal of one store client is not taken for another.",
+  "seam": "scripts.hive.fold.owners, scripts.swarm.status.one_run and scripts.swarm.cli.cmd_status",
+  "tests": [
+    "tests/swarm/test_status_member_reads.py::test_one_status_run_asks_a_store_that_refuses_the_member_links_once",
+    "tests/swarm/test_status_member_reads.py::test_the_registered_check_passes_and_fails_once_a_refusal_is_forgotten",
+    "tests/hive/test_masters_part.py::test_a_timeout_that_is_no_refusal_is_raised_and_asked_again",
+    "tests/hive/test_masters_part.py::test_a_login_that_may_read_the_links_sees_one_made_during_the_run",
+    "tests/hive/test_masters_part.py::test_a_refusal_of_one_client_is_not_taken_for_another",
+    "tests/hive/test_masters_part.py::test_a_refused_client_without_a_hash_is_known_by_identity",
+    "tests/hive/test_masters_part.py::test_a_refusal_outside_a_status_run_is_asked_again"
+  ]
+}

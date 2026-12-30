@@ -149,6 +149,62 @@ def test_a_withdrawn_task_is_terminated_without_launching(rig):
     rig.runtime.spawn.assert_not_called()
 
 
+@pytest.mark.feature("hive-restart-waits-lane-launches")
+@pytest.mark.parametrize("raises", [False, True])
+def test_a_launch_of_a_taken_offer_holds_the_restart_until_it_ends(rig: SimpleNamespace, raises: bool) -> None:
+    from scripts.hive import dispatch
+
+    placed, held = rig.runtime.spawn.return_value, list[bool]()
+
+    def spawn(request: object) -> object:
+        held.append(dispatch.busy())
+        if raises:
+            raise RuntimeError("response lost")
+        return placed
+
+    rig.runtime.spawn.side_effect = spawn
+    assert dispatch.busy() is False
+    assert rig.spoke.poll() == ("retry" if raises else "started")
+    assert held == [True]
+    assert dispatch.busy() is False
+
+
+@pytest.mark.feature("hive-restart-waits-lane-launches")
+def test_a_launch_asked_again_holds_the_restart_and_a_waiting_ask_does_not(rig: SimpleNamespace) -> None:
+    from scripts.hive import admission, dispatch
+
+    placed, held = rig.runtime.spawn.return_value, list[bool]()
+
+    def spawn(request: object) -> object:
+        held.append(dispatch.busy())
+        return placed
+
+    rig.runtime.spawn.side_effect = spawn
+    rig.tasks.request.side_effect = [admission.Unanswered("no responders for 'slots.rig.hive-a'"), rig.request]
+    assert rig.spoke.poll() == "asked"
+    assert dispatch.busy() is False
+    assert rig.spoke.poll() == "started"
+    assert held == [True]
+    assert dispatch.busy() is False
+
+
+@pytest.mark.feature("hive-restart-waits-lane-launches")
+def test_a_spoke_that_finds_no_offer_never_holds_the_restart(rig: SimpleNamespace) -> None:
+    from scripts.hive import dispatch
+
+    assert rig.spoke.poll() == "started"
+    held: list[bool] = []
+
+    def measure() -> dict[str, object]:
+        held.append(dispatch.busy())
+        return reading()
+
+    rig.spoke.measure = measure
+    assert rig.spoke.poll() == "empty"
+    assert held == [False]
+    assert dispatch.busy() is False
+
+
 @pytest.mark.feature("hub-admission-hive-max-agents")
 def test_an_offer_held_at_max_agents_stays_queued_and_a_hive_below_its_cap_takes_it(rig: SimpleNamespace) -> None:
     import json
@@ -899,6 +955,118 @@ def test_a_reading_without_an_older_sample_or_a_pod_counter_keeps_its_own_pod_lo
     assert count.samples == [(45_000, 1_000)]
     quiet = count.trailing(pod_reading(46_000, 1_000, 0.0))
     assert quiet == {**pod_reading(46_000, 1_000, 0.0), "trailing_pod_load": 0.0, "pod_load_since": 45_000}
+
+
+def node_reading(at: int, ticks: list[int] | None, used: float) -> dict[str, object]:
+    shown = {**pod_reading(at, 1_000 * at, 1.0), "cpus": 16, "load5": 12.0, "pod_cpus": 14, "used_cpus": used}
+    return {**shown, "cpu_ticks": ticks} if ticks else shown
+
+
+@pytest.mark.feature("hive-spoke-node-trailing-minute")
+def test_a_burst_between_the_take_and_the_launch_leaves_an_offer_its_room_when_the_minute_has_it(
+    rig: SimpleNamespace,
+) -> None:
+    from scripts.hive.spoke import Committed
+
+    rig.spoke.committed = Committed()
+    readings = iter(
+        [
+            node_reading(0, [500, 800], 10.0),
+            node_reading(60_000, [60_500, 96_800], 8.0),
+            node_reading(63_000, [65_000, 101_600], 15.0),
+        ]
+    )
+    rig.spoke.measure = lambda: next(readings)
+    rig.spoke._room(take=True)
+
+    assert rig.spoke.poll() == "started"
+
+    rig.runtime.spawn.assert_called_once()
+    rig.tasks.reopen.assert_not_called()
+
+
+@pytest.mark.feature("hive-spoke-node-trailing-minute")
+def test_a_quiet_moment_takes_no_offer_when_the_node_was_full_over_the_minute(rig: SimpleNamespace) -> None:
+    from scripts.hive.spoke import Committed
+
+    rig.spoke.committed = Committed()
+    readings = iter([node_reading(0, [500, 800], 14.0), node_reading(60_000, [84_500, 96_800], 2.0)])
+    rig.spoke.measure = lambda: next(readings)
+    rig.spoke._room(take=True)
+
+    assert rig.spoke.poll() == "held"
+
+    rig.tasks.request.assert_not_called()
+
+
+@pytest.mark.feature("hive-spoke-node-trailing-minute")
+def test_the_processors_used_cover_the_window_of_the_pod_load() -> None:
+    from scripts.hive.spoke import Committed
+
+    count = Committed()
+    assert count.trailing(node_reading(0, [500, 800], 9.0)) == node_reading(0, [500, 800], 9.0)
+
+    used = [
+        (count.trailing(node_reading(at, ticks, 1.0)) or {})["used_cpus"]
+        for at, ticks in ((30_000, [24_500, 48_800]), (60_000, [84_500, 96_800]), (90_000, [96_500, 144_800]))
+    ]
+
+    assert used == [8.0, 14.0, 12.0]
+    assert sorted(count.ticks) == [30_000, 60_000, 90_000]
+
+
+@pytest.mark.feature("hive-spoke-node-trailing-minute")
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [(None, [500, 800]), ([500, 800], None), ([500, 800], [400, 900]), ([500, 800], [600, 800])],
+)
+def test_a_window_whose_ticks_cannot_be_compared_keeps_the_processors_the_spoke_read(
+    first: list[int] | None, second: list[int] | None
+) -> None:
+    from scripts.hive.spoke import Committed
+
+    count = Committed()
+    count.trailing(node_reading(0, first, 3.0))
+
+    found = count.trailing(node_reading(60_000, second, 7.0))
+
+    assert found is not None
+    assert (found["used_cpus"], found["pod_load_since"]) == (7.0, 0)
+
+
+@pytest.mark.feature("hive-start-without-launch-named")
+def test_a_start_given_back_names_its_task_its_hive_and_its_reason(
+    rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import admission
+
+    full = reading(cpus=16, load5=12.0, used_cpus=12.5)
+    readings = iter([reading(), full])
+    rig.spoke.measure = lambda: next(readings)
+
+    assert rig.spoke.poll() == "retry"
+
+    why = f"SpawnUnavailable: spawn refused: {admission.refusal(admission.room(full))}"
+    expected = f"hive: start swarm=rig task={rig.event.key} hive=hive-a ended without a launch ({why})"
+    assert capsys.readouterr().err.splitlines().count(expected) == 1
+
+
+@pytest.mark.feature("hive-start-without-launch-named")
+def test_a_start_asked_again_and_given_back_names_its_reason_once(
+    rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import admission
+
+    unanswered = admission.Unanswered("no responders for 'slots.rig.hive-a'")
+    rig.tasks.request.side_effect = [unanswered, RuntimeError("spawn unavailable: serena")]
+    assert rig.spoke.poll() == "asked"
+    assert "ended without a launch" not in capsys.readouterr().err
+
+    assert rig.spoke.poll() == "retry"
+
+    ended = [line for line in capsys.readouterr().err.splitlines() if "ended without a launch" in line]
+    named = f"hive: start swarm=rig task={rig.event.key} hive=hive-a ended without a launch"
+    assert ended == [f"{named} (RuntimeError: spawn unavailable: serena)"]
 
 
 @pytest.mark.feature("hive-spoke-launch-time-room")

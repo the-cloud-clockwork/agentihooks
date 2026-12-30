@@ -25,16 +25,15 @@ def claude_pretool(monkeypatch):
     monkeypatch.setattr(emitter, "_forced", True)
     monkeypatch.setattr(emitter, "_buffer", [])
     monkeypatch.setattr(config, "SECRETS_MODE", "off")
-    for flag in ("QUOTA_POLICY_ENABLED", "QUOTA_USAGE_INJECTION_ENABLED", "BROADCAST_ENABLED", "RETRY_BREAKER_ENABLED"):
+    for flag in ("QUOTA_POLICY_ENABLED", "QUOTA_USAGE_INJECTION_ENABLED", "RETRY_BREAKER_ENABLED"):
         monkeypatch.setattr(config, flag, False)
-    monkeypatch.setattr(config, "BRAIN_ENABLED", True)
+    monkeypatch.setattr(config, "BRAIN_ENABLED", False)
     monkeypatch.setattr(config, "ENFORCEMENT_INJECTION_ENABLED", True)
-    monkeypatch.setattr("hooks.context.enforcement.increment_and_get_count", Mock(return_value=20))
     monkeypatch.setattr("hooks.context.context_recycle.directive", Mock(return_value=None))
     monkeypatch.setattr("hooks.lifecycle.guard.pretool", Mock(return_value=None))
     monkeypatch.setattr(
-        "hooks.context.brain_adapter.maybe_refresh_on_tool_call",
-        Mock(return_value="BRAIN CONTEXT\n" + "\n".join("* arc " + "a" * 90 for _ in range(80))),
+        "hooks.connectors.lifecycle.tool_call",
+        Mock(return_value=[("brain", "BRAIN CONTEXT\n" + "\n".join("* arc " + "a" * 90 for _ in range(80)))]),
     )
     monkeypatch.setattr("hooks.context.enforcement.get_pretool_enforcements", Mock(return_value=_enforcements()))
     monkeypatch.setattr(hook_manager, "_inbox_blocks", Mock(return_value=[]))
@@ -52,7 +51,7 @@ def test_over_budget_tool_call_keeps_every_enforcement_in_the_preview(claude_pre
         end = context.index(f"Rule {enforcement_id} must reach the model.")
         assert end < PREVIEW, f"{enforcement_id} lands at {end}, past the preview"
     assert "[context budget:" in context
-    assert "shortened brain feed and broadcasts" in context.splitlines()[-1]
+    assert "shortened task recall" in context.splitlines()[-1]
 
 
 def test_session_start_stdout_fits_the_budget_with_doctrine_first(monkeypatch, capsys):
@@ -71,7 +70,7 @@ def test_session_start_stdout_fits_the_budget_with_doctrine_first(monkeypatch, c
     assert not out.lstrip().startswith("{"), "session start stays plain stdout"
     assert units(out) < CLAUDE_CAP
     assert out.index(f"Rule {ENFORCEMENT_IDS[-1]} must reach the model.") < PREVIEW
-    assert "left out brain feed and broadcasts" in out
+    assert "left out task recall" in out
 
 
 def test_under_budget_keeps_every_block_in_priority_order():
@@ -86,17 +85,6 @@ def test_unknown_kind_ranks_last():
 
     blocks = [("mystery", "note"), ("other", "notice"), ("brain", "brain")]
     assert fit(blocks, 9000) == "notice\nbrain\nnote"
-
-
-@pytest.mark.parametrize(
-    ("severity", "kind"),
-    [("nuclear", "alert"), ("critical", "alert"), ("alert", "brain"), ("warning", "brain"), ("info", "brain")],
-)
-def test_only_critical_and_nuclear_broadcasts_rank_as_alerts(severity, kind):
-    from hooks.context.broadcast import context_kind, format_critical_context
-
-    msg = {"id": "b1", "severity": severity, "message": "signal quoting [CRITICAL] and\n  - [NUCLEAR] text"}
-    assert context_kind(format_critical_context([msg], "")) == kind
 
 
 def test_claimed_inbox_block_is_never_shortened_or_dropped():
@@ -123,7 +111,7 @@ def test_plain_context_is_dropped_from_a_block_message(monkeypatch):
     emitter.force_buffer(plain=True)
     emitter.buffer_context("session context", "enforcement")
     assert emitter.drain_for_block() == ""
-    assert not emitter.has_buffered()
+    assert emitter.drain() == ""
     emitter.force_buffer()
     emitter.buffer_context("tool context")
     assert emitter.drain_for_block() == "tool context"
@@ -135,7 +123,7 @@ def test_shortened_block_is_named_and_total_stays_under_budget():
     out = fit([("enforcement", "rule"), ("brain", "\n".join("line " + "x" * 50 for _ in range(100)))], 2000)
     assert units(out) <= 2000
     assert out.startswith("rule\nline ")
-    assert out.endswith("[context budget: shortened brain feed and broadcasts to stay under 2000 characters]")
+    assert out.endswith("[context budget: shortened task recall to stay under 2000 characters]")
 
 
 def test_budget_counts_utf16_units():
@@ -143,7 +131,7 @@ def test_budget_counts_utf16_units():
 
     out = fit([("alert", "\U0001f7e3" * 3000), ("brain", "b" * 600)], 5000)
     assert units(out) <= 5000
-    assert "left out brain feed and broadcasts" in out
+    assert "left out task recall" in out
 
 
 def test_budget_applies_only_to_claude(monkeypatch):

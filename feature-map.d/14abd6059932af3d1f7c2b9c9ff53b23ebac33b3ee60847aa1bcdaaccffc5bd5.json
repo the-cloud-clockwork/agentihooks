@@ -2,7 +2,7 @@
   "id": "swarm-lane-metrics",
   "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/sl-metrics",
-  "behaviour": "The metrics column of the ledger page always shows three rows after In PR, Lane 1, Lane 2 and Lane 3, each with its grip: the unfinished tasks in scope that work in the swarm lane and its live worker agents against its share, with the intent line of the lane as the title of the row. The swarm status carries the figures as swarm_lanes: a lane 1 task that a lane 2 or 3 task waits on counts in the waiting lane, eng, ci, plan and review agents that have not ended count in the lane their task works in, and the share splits those agents by the lane weights over the lanes with an agent or a ready task. Without a swarm, or on a status from before the lanes, a row counts the tasks of the document and names no agents. A fresh session check, swarm-lane-metrics, asks the installed status and page for both over a ledger held in memory.",
+  "behaviour": "The metrics column of the ledger page always shows three rows after In PR, Lane 1, Lane 2 and Lane 3, each with its grip: the unfinished tasks in scope that work in the swarm lane and its live worker agents against its share, with the intent line of the lane as the title of the row. The swarm status carries the figures as swarm_lanes: a lane 1 task that a lane 2 or 3 task waits on counts in the waiting lane, eng, ci, plan and review agents that have not ended count in the lane their task works in, and the share splits those agents by the lane weights over the lanes with an agent or a task an agent may claim now, by the rule the hub offers by, none owed more than its agents and the tasks they may claim, the rest going to the others by weight. Without a swarm, or on a status from before the lanes, a row counts the tasks of the document and names no agents. A fresh session check, swarm-lane-metrics, asks the installed status and page for both over a ledger held in memory.",
   "seam": "scripts.swarm.status lane_rows in status_report, scripts/swarm_ledger/ledger_server.py STREAM_PARTS, scripts/swarm_ledger/static/js/events.js SWARM_PARTS, scripts/swarm_ledger/static/js/stats.js laneRows in renderStats, scripts/feature_checks/swarm_lane_metrics.py answers",
   "tests": [
     "tests/swarm/test_status_lanes.py::test_each_lane_counts_its_unfinished_tasks_in_scope_with_a_pulled_dependency",
@@ -17,6 +17,10 @@
     "tests/swarm_ledger/test_lane_stats.py::test_a_lane_row_moves_by_its_grip",
     "tests/swarm_ledger/test_lane_metrics_check.py::test_the_registered_check_passes_on_the_installed_package",
     "tests/swarm_ledger/test_lane_metrics_check.py::test_the_check_fails_once_a_count_breaks",
-    "tests/swarm_ledger/test_lane_metrics_check.py::test_the_check_fails_once_the_rows_break"
+    "tests/swarm_ledger/test_lane_metrics_check.py::test_the_check_fails_once_the_rows_break",
+    "tests/swarm/test_lane_claimable.py::test_a_lane_with_only_work_no_agent_may_claim_is_owed_no_seat",
+    "tests/swarm/test_lane_claimable.py::test_a_feature_the_restriction_lets_go_gives_its_lane_a_share",
+    "tests/swarm/test_lane_claimable.py::test_no_task_is_judged_while_no_agent_works",
+    "tests/swarm/test_lane_claimable.py::test_a_lane_is_owed_no_more_seats_than_it_can_fill"
   ]
 }

@@ -1,0 +1,6 @@
+{
+  "tests/test_codeowners.py::test_every_rule_is_anchored_and_names_a_user_or_team": {
+    "reader": "standards-reader",
+    "reason": "The operator removed human code owner approval requirements; signed retirement validation and workflow wiring remain protected."
+  }
+}

@@ -14,7 +14,7 @@ AgentiHooks supports Claude Code and Codex; see the [Codex reference](../referen
 
 > "Your protection window stops being effective when Claude's context window pushes your rules toward the attention horizon. Context Intelligence keeps the highest-signal directives live in the recent window — without paying to re-emit what the harness already holds at position zero."
 
-> **Note (2026-07-20):** The periodic re-injection of `rules/*.md` and `CLAUDE.md` every N turns was **removed**. Claude Code loads both at position zero for the whole session, so re-emitting them verbatim was duplicate token spend that also broke the prompt cache. This page describes the layers that remain — token compression, context audit — plus the brain drumbeat and the one-shot `agentihooks refresh-rules` path that together cover live re-emphasis. Historical descriptions of the removed timer are kept below only where marked.
+> **Note (2026-07-20):** The periodic re-injection of `rules/*.md` and `CLAUDE.md` every N turns was **removed**. Claude Code loads both at position zero for the whole session, so re-emitting them verbatim was duplicate token spend that also broke the prompt cache. This page describes the layers that remain — token compression, context audit — plus the enforcement one-liners and the one-shot `agentihooks doctrine reload` path that together cover live re-emphasis. Historical descriptions of the removed timer are kept below only where marked.
 
 ## Table of contents
 {: .no_toc .text-delta }
@@ -35,7 +35,7 @@ This is the **number-one reliability killer for long agent sessions**:
 - Tool calling patterns revert to defaults
 - Security rules erode silently
 
-Context Intelligence is agentihooks' answer: a multi-layer system that keeps the highest-signal context live in the model's recent window — the compact, curated context (brain arcs on a refresh cadence, enforcement one-liners told once at start and after each compaction) rather than a verbatim re-dump of files the harness already loaded at position zero.
+Context Intelligence is agentihooks' answer: a multi-layer system that keeps the highest-signal context live in the model's recent window — the compact, curated context (enforcement one-liners told once at start and after each compaction) rather than a verbatim re-dump of files the harness already loaded at position zero.
 
 ---
 
@@ -46,12 +46,12 @@ Context Intelligence is agentihooks' answer: a multi-layer system that keeps the
 │                     Context Intelligence Stack                      │
 │                                                                     │
 │  ┌──────────────┐  ┌─────────────────┐  ┌──────────────────────┐   │
-│  │    Brain     │  │   Enforcement   │  │   Token              │   │
-│  │   Drumbeat   │  │                 │  │   Compression        │   │
+│  │   Project    │  │   Enforcement   │  │   Token              │   │
+│  │   memory     │  │                 │  │   Compression        │   │
 │  │              │  │                 │  │                      │   │
-│  │ hot arcs +   │  │ operator one-   │  │ 4 levels: off→aggr   │   │
-│  │ signals,     │  │ liners, once at │  │ 30–55% savings       │   │
-│  │ hash-deduped │  │ start + compact │  │ with mask safety     │   │
+│  │ arcs and     │  │ operator one-   │  │ 4 levels: off→aggr   │   │
+│  │ lessons, told│  │ liners, once at │  │ 30–55% savings       │   │
+│  │ when changed │  │ start + compact │  │ with mask safety     │   │
 │  └──────────────┘  └─────────────────┘  └──────────────────────┘   │
 │                                                                     │
 │  ┌─────────────────┐                                                │
@@ -82,10 +82,6 @@ Context Intelligence is agentihooks' answer: a multi-layer system that keeps the
 
 What covers live re-emphasis now, at a fraction of the token cost:
 
-- **Brain drumbeat** — `brain_adapter` re-publishes hot arcs, active signals, and
-  operator intent into the recent window on a counter-gated cadence
-  (`BRAIN_REFRESH_TOOL_CALLS`, default 20 tool calls), reconciled by content hash so an
-  unchanged brain re-publishes nothing.
 - **Enforcements** — operator-curated messages told once at SessionStart and
   once after each compaction (see [Guardrails](guardrails.md)); nothing repeats
   on a tool call count. The `cadence` field is kept for compatibility and
@@ -97,13 +93,13 @@ What covers live re-emphasis now, at a fraction of the token cost:
   with a `matcher` (`"matcher": "bash.kubectl"`) is told on its first matching
   tool call and once more on its first matching call after each compaction; see
   [Conditions](../hooks/conditions.md#matcher-grammar) for the grammar.
-- **One-shot `agentihooks refresh-rules`** — when a rule file is *edited*
-  mid-session, this pushes the new content to already-running sessions exactly
-  once. This is the only case where re-sending a rule file earns its tokens: the
-  copy at position zero is now stale. It also re-renders every installed
+- **One-shot `agentihooks doctrine reload`** — when a rule file is *edited*
+  mid-session, this tells already-running sessions exactly once: the ids and
+  addresses of what changed, or the whole rules for a home without doctrine on
+  demand, whose copy at position zero is now stale. It also re-renders every installed
   profile home from the bundle checkout, so merged bundle doctrine, once pulled
   into that checkout, reaches every profile with no operator `init`; see
-  [`agentihooks refresh-rules`](../reference/cli-commands.md#agentihooks-refresh-rules).
+  [`agentihooks doctrine reload`](../reference/cli-commands.md#agentihooks-doctrine-reload).
 
 ## Token Compression Preprocessor
 
@@ -239,12 +235,10 @@ A 200-turn session with a 10-file rule profile might look like this:
 | Turn | Context Intelligence activity |
 |------|-------------------------------|
 | 1 | Session start: rules + CLAUDE.md loaded at position zero by the harness; every enforcement told once |
-| 30 | Brain drumbeat: hot arcs + signals re-published (hash-deduped — silent if unchanged) |
-| any | Rule file edited → `agentihooks refresh-rules` pushes the new content once to running sessions |
-| 60, 90… | Brain drumbeat re-fires on its counter-gated cadence |
+| any | Rule file edited → `agentihooks doctrine reload` tells running sessions once what changed |
 | 200 | Stop: context audit report emitted (78% fill), top consumers named |
 
-The compact drumbeat lands in the model's **recent** context window — not at position zero. Attention weights are high, and the tokens spent are curated reminders, not a verbatim re-dump of files the harness already holds.
+An enforcement lands in the model's **recent** context window — not at position zero. Attention weights are high, and the tokens spent are curated reminders, not a verbatim re-dump of files the harness already holds.
 
 That's Context Intelligence.
 
@@ -258,8 +252,6 @@ That's Context Intelligence.
 # re-injection was removed 2026-07-20 — the harness loads them at position zero).
 CONTEXT_REFRESH_COMPRESSION=standard      # off | light | standard | aggressive
 CONTEXT_COMPRESSION_SCOPE=refresh         # refresh | all
-
-BRAIN_REFRESH_TOOL_CALLS=20               # brain refresh cadence (tool calls)
 
 CONTEXT_AUDIT_ENABLED=true
 CONTEXT_AUDIT_THRESHOLD_PCT=70

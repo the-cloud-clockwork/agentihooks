@@ -827,6 +827,14 @@ def test_old_launchers_with_live_started_pids_survive_cleanup(tmp_path: Path) ->
 
 
 @pytest.mark.feature("live-launcher-gc")
+def test_values_a_killed_launch_left_behind_are_swept(tmp_path: Path) -> None:
+    left = aged(tmp_path / "eng-1-261125-010101-123.apienv", herdr_gc.RUN_FILE_AGE_S + 60)
+    now = left.stat().st_mtime + herdr_gc.RUN_FILE_AGE_S + 60
+    assert herdr_gc.clean_run_dir(tmp_path, now, True) == [f"removed {left.name}"]
+    assert not left.exists()
+
+
+@pytest.mark.feature("live-launcher-gc")
 def test_an_out_of_range_started_pid_uses_the_age_rule(tmp_path: Path) -> None:
     launcher = aged(tmp_path / "oversized-261125-010101-123.sh", herdr_gc.RUN_FILE_AGE_S + 60)
     marker = launcher.with_suffix(".started")

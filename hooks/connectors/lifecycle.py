@@ -57,7 +57,7 @@ def active() -> bool:
 
 
 def start(session: str, cwd: str) -> None:
-    """A session or a helper begins, is resumed or comes back from a compaction. Broadcasts reach it right after."""
+    """A session or a helper begins, is resumed or comes back from a compaction."""
 
     def step(caller: Caller) -> list[Text]:
         from hooks.connectors import contract, host
@@ -82,12 +82,8 @@ def tool_call(payload: dict[str, Any], session: str) -> list[Text]:
 
     def step(caller: Caller) -> list[Text]:
         from hooks.connectors import contract, host
-        from hooks.context.broadcast import get_broadcast_context
 
-        said = host.ask(caller, contract.REFRESH, host.due(caller))
-        texts = _counted(caller, said, "refresh")
-        published = get_broadcast_context(caller.session, said.created) if said.created else None
-        return [*texts, (host.KIND, published)] if published else texts
+        return _counted(caller, host.ask(caller, contract.REFRESH, host.due(caller)), "refresh")
 
     speaker = str(payload.get("agent_id") or session)
     return _guarded("refresh", speaker, str(payload.get("cwd", "")), step)

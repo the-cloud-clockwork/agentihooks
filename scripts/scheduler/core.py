@@ -179,21 +179,22 @@ class Scheduler:
             self._state = open_scheduler_state(bucket())
         return self._state
 
-    def key(self, suffix: str) -> str:
+    def key(self, suffix: str, environ: "Mapping[str, str] | None" = None) -> str:
         from scripts.swarm_ledger import ledger_link
 
+        env = os.environ if environ is None else environ
         if self.namespace:
             return f"{self.namespace}:{suffix}"
-        if not ledger_link.local_mode(os.environ):
+        if not ledger_link.local_mode(env):
             from scripts.swarm.keyspace import ROOT
 
-            if member := os.environ.get("AGENTIHOOKS_HIVE_ID"):
+            if member := env.get("AGENTIHOOKS_HIVE_ID"):
                 return f"{ROOT}:hive:{member}:scheduler:{self.machine}:{suffix}"
             return f"{ROOT}:scheduler:{self.machine}:{suffix}"
         return redis_key("scheduler", f"{self.machine}:{suffix}")
 
-    def name(self, suffix: str) -> str:
-        return self.key(suffix).replace(":", ".")
+    def name(self, suffix: str, environ: "Mapping[str, str] | None" = None) -> str:
+        return self.key(suffix, environ).replace(":", ".")
 
     def document(self) -> dict:
         return self._read()[0]

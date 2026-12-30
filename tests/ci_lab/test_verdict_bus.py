@@ -24,6 +24,8 @@ from scripts.events.bus import Bus, BusClosed, StateConflict, StateEntry, StateR
 from scripts.events.config import BusConfig
 from scripts.hub import registry, runner
 from tests.ci_lab import test_scheduler as fixtures
+from tests.ci_lab.left_clients import closing
+from tests.ci_lab.left_clients import none_left as none_left
 from tests.ci_lab.test_scheduler import HEAD_A, SUITE_MANIFEST, Port, Run, fake_redis, key, plan, ref, unit
 from tests.ci_lab.test_scheduler import lab as lab
 from tests.ci_lab.test_scheduler import staticless as staticless
@@ -164,8 +166,12 @@ def test_one_reader_asks_once_per_kind_whether_it_is_disabled_and_the_next_one_a
 def test_the_switch_opens_both_buckets_without_creating_them(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     opened: list[tuple[str, bool]] = []
     configs: list[BusConfig] = []
+    closed: list[bool] = []
 
     class Bus:
+        def close(self) -> None:
+            closed.append(True)
+
         def state(self, bucket: str, fleet: bool = False) -> Bucket:
             opened.append((bucket, fleet))
             return Bucket()
@@ -179,9 +185,40 @@ def test_the_switch_opens_both_buckets_without_creating_them(tmp_path: Path, mon
         environ = {SWITCH: "true", "AGENTIHOOKS_BUS": backend, "AGENTIHOOKS_BUS_SCOPED": "1"}
         found = verdict_bus.opened(environ, fake_redis(), LocalObjects(tmp_path))
         assert isinstance(found.index, BusIndex)
+        assert closed == []
         assert opened == [(AGED, fleet), (KEPT, fleet)]
         assert (configs[-1].backend, configs[-1].provision, configs[-1].scoped) == (backend, False, False)
         opened.clear()
+
+
+@pytest.mark.feature("lab-verdict-bus")
+@pytest.mark.parametrize("failed_bucket", [AGED, KEPT])
+def test_a_failed_bucket_lookup_closes_its_client_and_preserves_the_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failed_bucket: str
+) -> None:
+    failure = RuntimeError("bucket unavailable")
+
+    class Bus:
+        def __init__(self) -> None:
+            self.closed = False
+            clients.append(self)
+
+        def state(self, bucket: str, fleet: bool = False) -> Bucket:
+            if bucket == failed_bucket:
+                raise failure
+            return Bucket()
+
+        def close(self) -> None:
+            self.closed = True
+
+    clients: list[Bus] = []
+    monkeypatch.setattr(factory, "open_bus", lambda config: Bus())
+    with pytest.raises(RuntimeError) as raised:
+        verdict_bus.opened({SWITCH: "true"}, fake_redis(), LocalObjects(tmp_path))
+
+    assert raised.value is failure
+    assert len(clients) == 1
+    assert sum(not client.closed for client in clients) == 0
 
 
 @pytest.mark.feature("lab-verdict-bus")
@@ -486,7 +523,7 @@ def test_a_merge_group_asks_for_the_verdicts_of_its_suite_in_one_call(tmp_path: 
 
 @pytest.fixture
 def url(tmp_path: Path) -> Iterator[str]:
-    with nats_server.running(tmp_path / "jetstream") as running:
+    with nats_server.running(tmp_path / "jetstream") as running, closing():
         yield running
 
 

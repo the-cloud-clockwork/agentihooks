@@ -2,6 +2,7 @@ import json
 import os
 import signal
 import subprocess
+import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -30,12 +31,34 @@ class Clock:
         self.now = round(self.now + seconds, 3)
 
 
+class Follower:
+    def __init__(self) -> None:
+        self.stuck = False
+        self.ends: list[str] = []
+
+    def wait(self, timeout: float) -> int:
+        self.ends.append(f"wait {timeout}")
+        if self.stuck:
+            raise subprocess.TimeoutExpired("docker", timeout)
+        return 0
+
+    def kill(self) -> None:
+        self.ends.append("kill")
+        self.stuck = False
+
+
 class Docker:
     def __init__(self) -> None:
         self.calls: list[tuple[str, ...]] = []
         self.options: list[dict[str, Any]] = []
         self.answer: Callable[[tuple[str, ...]], tuple[int, str, str] | str] = lambda args: ""
         self.after: Callable[[], None] = lambda: None
+        self.followed: list[tuple[list[str], str, Any, int]] = []
+        self.follower = Follower()
+
+    def follow(self, command: list[str], stdout: Any, stderr: Any) -> Follower:
+        self.followed.append((command, stdout.name, stderr, len(self.calls)))
+        return self.follower
 
     def run(self, command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
         args = tuple(command[1:]) if command[0] == "docker" else tuple(command)
@@ -51,6 +74,8 @@ class Docker:
 def docker(monkeypatch: pytest.MonkeyPatch) -> Iterator[Docker]:
     fake = Docker()
     monkeypatch.setattr(drill.subprocess, "run", fake.run)
+    monkeypatch.setattr(drill.subprocess, "Popen", fake.follow)
+    monkeypatch.setattr(drill, "FOLLOWED", [])
     drill.HALTED.clear()
     yield fake
     drill.HALTED.clear()
@@ -271,7 +296,7 @@ class World:
     def host(self, host: str, action: str) -> dict[str, Any]:
         masters = [{"seat": seat, "name": f"{seat} on {host}"} for seat in ("master", "master-2")]
         lease = {"dispatch_token": "new", "current_token": "new", "holder": host, "seat": "master@proof-failover"}
-        token = {**lease, "masters": masters}
+        token = {**lease, "masters": masters, "due_wait": 0.0}
         replies: dict[str, dict[str, Any]] = {
             "seed": {"lease_seconds": 30},
             "ready": {"holder": {"pid": 7}},
@@ -408,6 +433,7 @@ def test_each_scenario_takes_its_own_steps_and_keeps_what_it_saw(docker: Docker,
     steps, phases = STEPS[scenario]
     assert world.trace() == [*STARTED, *steps]
     assert observed.pop("phases") == pytest.approx(phases)
+    assert observed.pop("due_waits") == [0.0] * len(phases)
     target = "fallback" if scenario == "fallback" else "vm"
     recovery = {"drain": "resume", "scheduler-death": "dispatch"}.get(scenario, "recover")
     assert observed == {
@@ -487,6 +513,7 @@ def test_evidence_passes_only_what_the_hosts_answered(docker: Docker, clock: Clo
         "received": world.host("vm", "receive"),
         "seeded": {"lease_seconds": 30},
         "phases": [2.0, 7.0, 3.0],
+        "due_waits": [0.0, 0.0, 0.0],
         "drain": {"drain": 1},
         "return": {"return": 1},
         "death": {"death": 1},
@@ -499,6 +526,7 @@ def test_evidence_passes_only_what_the_hosts_answered(docker: Docker, clock: Clo
         "launch_seconds": 45,
         "elapsed": 7.0,
         "phases": [2.0, 7.0, 3.0],
+        "due_waits": [0.0, 0.0, 0.0],
         "rows": expected_rows(world, "vm"),
         "drain": {"drain": 1},
         "return": {"return": 1},
@@ -560,6 +588,66 @@ def test_a_recovery_over_its_budget_names_its_time_and_every_step(docker: Docker
         drill.Drill("net", "image", 3).run("drain")
     assert str(refused.value).startswith("recovery exceeded budget; phases 85.0s; steps workstation seed 1.0s, ")
     assert "vm drain 1.0s, workstation graceful 1.0s, vm resume 81.0s, vm receive 1.0s" in str(refused.value)
+
+
+def slow_recovery(
+    docker: Docker, clock: Clock, seconds: float, due_wait: Any, host: str = "fallback", action: str = "recover"
+) -> None:
+    world = World(docker, clock)
+
+    def answer(args: tuple[str, ...]) -> str:
+        found = world.answer(args)
+        if args[-1] != action or host not in args:
+            return found
+        clock.sleep(seconds)
+        return json.dumps({**json.loads(found), "due_wait": due_wait})
+
+    docker.answer = answer
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_a_wait_for_the_due_minute_is_no_recovery_time(docker: Docker, clock: Clock) -> None:
+    slow_recovery(docker, clock, 74, 52)
+    result = drill.Drill("net", "image", 3).run("fallback")
+    assert result["phases"] == pytest.approx([6.2, 78.2])
+    assert result["due_waits"] == [0.0, 52]
+    assert result["elapsed"] == pytest.approx(26.2)
+    assert result["grade"]["budget"] == 75.0
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_a_recovery_that_is_slow_by_itself_still_fails(docker: Docker, clock: Clock) -> None:
+    slow_recovery(docker, clock, 130, 55)
+    with pytest.raises(EvidenceError) as refused:
+        drill.Drill("net", "image", 3).run("fallback")
+    assert str(refused.value).startswith("recovery exceeded budget; phases 6.2s, 134.2s; steps workstation seed 1.0s, ")
+    assert str(refused.value).endswith("; waited for a due minute 0.0s, 55.0s; counted 79.2s")
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+@pytest.mark.parametrize("due_wait", [None, "52", True, -0.1, 60.1, float("nan")])
+def test_a_wait_that_cannot_be_true_fails_the_drill(docker: Docker, clock: Clock, due_wait: Any) -> None:
+    slow_recovery(docker, clock, 1, due_wait)
+    with pytest.raises(EvidenceError, match="^impossible wait for a due minute: "):
+        drill.Drill("net", "image", 3).run("fallback")
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_a_single_recovery_is_measured_without_its_wait_too(docker: Docker, clock: Clock) -> None:
+    slow_recovery(docker, clock, 130, 60, "vm", "dispatch")
+    result = drill.Drill("net", "image", 3).run("scheduler-death")
+    assert (result["due_waits"], result["elapsed"]) == ([60], pytest.approx(73))
+    slow_recovery(docker, clock, 133, 60, "vm", "dispatch")
+    with pytest.raises(EvidenceError, match="^recovery exceeded budget; .*; counted 76.0s$"):
+        drill.Drill("net", "image", 3).run("scheduler-death")
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+@pytest.mark.parametrize("due_wait", [None, 61, 6])
+def test_a_wait_longer_than_its_recovery_fails_the_drill(docker: Docker, clock: Clock, due_wait: Any) -> None:
+    slow_recovery(docker, clock, 2, due_wait, "vm", "dispatch")
+    with pytest.raises(EvidenceError, match=f"^impossible wait for a due minute: {due_wait} in a recovery of 5.0s$"):
+        drill.Drill("net", "image", 3).run("scheduler-death")
 
 
 class Subject:
@@ -681,35 +769,302 @@ def services(docker: Docker, probes: list[int], running: str = "true\n") -> None
     def answer(args: tuple[str, ...]) -> tuple[int, str, str] | str:
         if args == PROBE:
             return next(codes), "", ""
-        return {CLUSTER: "cluster-id\n", STATE: running, LOGS: (0, LONG, "c" + "d" * 3000)}.get(args, "")
+        return {NATS: "nats-id\n", CLUSTER: "cluster-id\n", STATE: running, LOGS: (0, LONG, "c" + "d" * 3000)}.get(
+            args, ""
+        )
 
     docker.answer = answer
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
-def test_services_start_and_are_awaited_until_both_answer(docker: Docker, clock: Clock) -> None:
+def test_services_start_and_are_awaited_until_both_answer(docker: Docker, clock: Clock, tmp_path: Path) -> None:
     services(docker, [1, 0])
-    drill.start_services("net", "image")
+    drill.start_services("net", "image", tmp_path)
     assert docker.calls == [NATS, CLUSTER, *([STATE, PROBE] * 2)]
     assert docker.options == [options(True)] * 2 + [options(True), options(False)] * 2
     assert clock.now == 100.2
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
-def test_an_exited_cluster_ends_the_wait_with_its_logs(docker: Docker, clock: Clock) -> None:
+def test_the_message_server_log_is_kept_from_its_start(docker: Docker, clock: Clock, tmp_path: Path) -> None:
+    services(docker, [], "false\n")
+    with pytest.raises(RuntimeError, match="^isolated cluster exited"):
+        drill.start_services("net", "image", tmp_path)
+    command = ["docker", "logs", "--follow", "--timestamps", "nats-id"]
+    kept = tmp_path / "message-server.log"
+    assert docker.followed == [(command, str(kept), subprocess.STDOUT, 1)]
+    assert kept.is_file()
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+@pytest.mark.parametrize(("stuck", "ends"), [(False, ["wait 10"]), (True, ["wait 10", "kill", "wait 10"])])
+def test_cleanup_ends_the_server_and_reads_its_log_out_first(
+    docker: Docker, tmp_path: Path, capsys: pytest.CaptureFixture[str], stuck: bool, ends: list[str]
+) -> None:
+    docker.follower.stuck = stuck
+    drill.follow_log("nats-id", tmp_path / "message-server.log")
+    drill.cleanup_resources("net")
+    assert [call[:2] for call in docker.calls] == [("kill", "nats-id"), ("container", "ls"), ("network", "ls")]
+    assert docker.options[0] == {"check": False, "capture_output": True, "timeout": 10}
+    assert docker.follower.ends == ends
+    assert ("may miss its last lines" in capsys.readouterr().err) is stuck
+    drill.cleanup_resources("net")
+    assert docker.follower.ends == ends
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+@pytest.mark.parametrize("halted", [False, True])
+def test_cleanup_redacts_the_final_server_log_and_keeps_errors(
+    docker: Docker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, halted: bool
+) -> None:
+    from hooks.secrets import scan
+
+    monkeypatch.setenv("SECRETS_MODE", "off")
+    kept = tmp_path / "message-server.log"
+    drill.follow_log("nats-id", kept)
+    fake_token = "ghp_" + "A" * 36
+    fake_strict = "xoxb-" + "1234567890-abcdef"
+    fake_generic = "supersecretpassword"
+    lines = (
+        "2026-12-28T07:00:00Z server error: connection refused\n"
+        "recovery took 2.5 seconds\n"
+        f"{fake_token}\n{fake_strict}\n"
+        f"password: {fake_generic}\n"
+        "REDIS_PASSWORD=x\n"
+    )
+
+    def ended(timeout: float) -> int:
+        kept.write_text(lines)
+        return 0
+
+    monkeypatch.setattr(docker.follower, "wait", ended)
+    if halted:
+        drill.HALTED.set()
+    drill.cleanup_resources("net")
+    text = kept.read_text()
+    assert text.startswith("2026-12-28T07:00:00Z server error: connection refused\nrecovery took 2.5 seconds\n")
+    assert not scan(text, mode="strict")
+    assert not scan(text, mode="memory")
+    assert fake_token not in text
+    assert fake_strict not in text
+    assert fake_generic not in text
+    assert "REDIS_PASSWORD=x" not in text
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+@pytest.mark.parametrize("failure", ["read", "redact", "write"])
+def test_failed_log_redaction_drops_raw_evidence_and_finishes_cleanup(
+    docker: Docker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failure: str
+) -> None:
+    kept = tmp_path / "message-server.log"
+    drill.follow_log("nats-id", kept)
+    fake_token = "ghp_" + "B" * 36
+    kept.write_text(fake_token)
+
+    def fail(*args: object, **kwargs: object) -> str:
+        raise RuntimeError(fake_token)
+
+    if failure == "redact":
+        monkeypatch.setattr("hooks.secrets.redact", fail)
+    else:
+        monkeypatch.setattr(Path, f"{failure}_text", fail)
+    drill.cleanup_resources("net")
+    assert not kept.exists()
+    output = capsys.readouterr()
+    assert "message server log removed" in output.err
+    assert fake_token not in output.out + output.err
+    assert [call[:2] for call in docker.calls] == [("kill", "nats-id"), ("container", "ls"), ("network", "ls")]
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+@pytest.mark.parametrize("stage", ["wait", "write"])
+def test_a_signal_during_log_cleanup_keeps_only_redacted_evidence(
+    docker: Docker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    handlers: dict[int, Callable[[int, Any], None]] = {}
+    monkeypatch.setattr(drill.signal, "signal", handlers.__setitem__)
+    drill.install_cleanup("net")
+    kept = tmp_path / "message-server.log"
+    drill.follow_log("nats-id", kept)
+    fake_token = "ghp_" + "C" * 36
+    error = "2026-12-28T07:00:00Z server error: connection refused\n"
+    kept.write_text(error + fake_token)
+    interrupted = False
+    write_text = Path.write_text
+
+    def interrupt() -> None:
+        nonlocal interrupted
+        if not interrupted:
+            interrupted = True
+            handlers[signal.SIGTERM](signal.SIGTERM, None)
+
+    def ended(timeout: float) -> int:
+        if stage == "wait":
+            interrupt()
+        return 0
+
+    def write(path: Path, text: str, *args: Any, **kwargs: Any) -> int:
+        if stage == "write":
+            interrupt()
+        return write_text(path, text, *args, **kwargs)
+
+    monkeypatch.setattr(docker.follower, "wait", ended)
+    monkeypatch.setattr(Path, "write_text", write)
+    with pytest.raises(SystemExit) as stopped:
+        drill.cleanup_resources("net")
+    assert stopped.value.code == 143
+    assert kept.read_text().startswith(error)
+    assert fake_token not in kept.read_text()
+    assert not drill.FOLLOWED
+    assert ("container", "ls", "-q", "-a", "--filter", "label=agentihooks.failover=net") in docker.calls
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_failed_log_redaction_truncates_if_removal_fails(
+    docker: Docker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    kept = tmp_path / "message-server.log"
+    drill.follow_log("nats-id", kept)
+    fake_token = "ghp_" + "D" * 36
+    kept.write_text(fake_token)
+
+    def fail_redaction(*args: object, **kwargs: object) -> str:
+        raise RuntimeError(fake_token)
+
+    def fail_removal(*args: object, **kwargs: object) -> None:
+        raise OSError("planted removal failure")
+
+    monkeypatch.setattr("hooks.secrets.redact", fail_redaction)
+    monkeypatch.setattr(Path, "unlink", fail_removal)
+    drill.cleanup_resources("net")
+    assert kept.read_bytes() == b""
+    output = capsys.readouterr()
+    assert "message server log removed" in output.err
+    assert fake_token not in output.out + output.err
+    assert not drill.FOLLOWED
+    assert [call[:2] for call in docker.calls] == [("kill", "nats-id"), ("container", "ls"), ("network", "ls")]
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_a_message_server_that_never_starts_leaves_an_empty_log(docker: Docker, tmp_path: Path) -> None:
+    def refused(args: tuple[str, ...]) -> str:
+        raise subprocess.CalledProcessError(125, "docker")
+
+    docker.answer = refused
+    with pytest.raises(subprocess.CalledProcessError):
+        drill.start_services("net", "image", tmp_path)
+    assert (tmp_path / "message-server.log").read_text() == ""
+
+
+FAKE_DOCKER = """#!/usr/bin/env bash
+cd "$(dirname "$0")" || exit 1
+until_removed() { for _ in {1..400}; do [[ -e removed ]] && return; sleep 0.05; done; }
+case "$*" in
+  "logs --follow"*)
+    echo "first line"
+    for _ in {1..400}; do
+      [[ -e removed ]] && exit
+      if [[ -e killed ]]; then
+        sleep 0.3
+        [[ -e removed ]] || echo "last line"
+        exit
+      fi
+      sleep 0.05
+    done ;;
+  "kill server") touch killed ;;
+  "container ls"*) echo server ;;
+  "container rm"*) touch removed ;;
+  inspect*) echo true ;;
+  *service=nats*) echo server ;;
+  *workstation_failover.services*) echo cluster ;;
+  *workstation_failover.host*)
+    if [[ "$ENDING" == signal ]]; then
+      mkdir signalled 2>/dev/null && kill -TERM "$PPID"
+      until_removed
+    fi
+    exit 1 ;;
+esac
+"""
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+@pytest.mark.parametrize(("ending", "code"), [("failure", 1), ("signal", 143)])
+def test_a_run_that_ends_early_keeps_the_server_log_to_its_last_line(tmp_path: Path, ending: str, code: int) -> None:
+    root = Path(__file__).resolve().parents[2]
+    commands, output = tmp_path / "bin", tmp_path / "evidence"
+    commands.mkdir()
+    (commands / "docker").write_text(FAKE_DOCKER)
+    (commands / "docker").chmod(0o755)
+    result = subprocess.run(
+        [drill.sys.executable, "-m", "scripts.packaging.failover_drill", "--output", str(output)],
+        cwd=root.parent if root.name == "mutants" else root,
+        env={
+            "PATH": f"{commands}:{os.environ['PATH']}",
+            "HOME": str(tmp_path),
+            "SWARM_SMOKE_IMAGE": "image",
+            "ENDING": ending,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert result.returncode == code, result.stderr
+    assert (output / "message-server.log").read_text().splitlines() == ["first line", "last line"]
+    readings = (output / "machine-load.jsonl").read_text().splitlines()
+    assert "loadavg" in json.loads(readings[0])
+
+
+class Seconds:
+    def __init__(self, rounds: int) -> None:
+        self.left = rounds
+        self.waits: list[float] = []
+
+    def wait(self, seconds: float) -> bool:
+        self.waits.append(seconds)
+        self.left -= 1
+        return self.left == 0
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_the_machine_load_is_read_every_second_until_stopped(
+    clock: Clock, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    system = tmp_path / "proc"
+    (system / "pressure").mkdir(parents=True)
+    (system / "loadavg").write_text("9.50 4.00 2.00 3/900 77\n")
+    (system / "pressure/io").write_text("some avg10=61.00\nfull avg10=40.00\n")
+    (system / "pressure/cpu").write_text("some avg10=2.00\n")
+    monkeypatch.setattr(drill, "SYSTEM", system)
+    stopped = Seconds(2)
+    drill.watch_load(tmp_path / "machine-load.jsonl", stopped.wait)
+    reading = {
+        "at": 5000.0,
+        "loadavg": "9.50 4.00 2.00 3/900 77",
+        "pressure/cpu": "some avg10=2.00",
+        "pressure/io": "some avg10=61.00\nfull avg10=40.00",
+        "pressure/memory": "unreadable: No such file or directory",
+    }
+    kept = (tmp_path / "machine-load.jsonl").read_text().splitlines()
+    assert [json.loads(line) for line in kept] == [reading, reading]
+    assert stopped.waits == [1, 1]
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_an_exited_cluster_ends_the_wait_with_its_logs(docker: Docker, clock: Clock, tmp_path: Path) -> None:
     services(docker, [], "false\n")
     with pytest.raises(RuntimeError) as failed:
-        drill.start_services("net", "image")
+        drill.start_services("net", "image", tmp_path)
     assert str(failed.value) == f"isolated cluster exited: {'b' * 3000} {'d' * 3000}"
     assert docker.calls[-1] == LOGS
     assert docker.options[-1] == options(False)
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
-def test_silent_services_are_refused_at_the_deadline(docker: Docker, clock: Clock) -> None:
+def test_silent_services_are_refused_at_the_deadline(docker: Docker, clock: Clock, tmp_path: Path) -> None:
     services(docker, [1] * 200)
     with pytest.raises(RuntimeError) as failed:
-        drill.start_services("net", "image")
+        drill.start_services("net", "image", tmp_path)
     assert str(failed.value) == f"isolated services did not become ready: {'b' * 3000} {'d' * 3000}"
     assert clock.now == 130.0
     assert docker.calls[-1] == LOGS
@@ -834,7 +1189,7 @@ def test_the_command_runs_the_drill_then_its_interruption_proof(
     ]
     assert stages == [
         ("install_cleanup", name),
-        ("start_services", name, "image"),
+        ("start_services", name, "image", output),
         ("suite", name, "image", output),
         ("cleanup_resources", name),
         ("cleanup_proof", "image", output),
@@ -857,6 +1212,9 @@ def test_a_failed_suite_is_cleaned_and_skips_the_interruption_proof(
     with pytest.raises(RuntimeError, match="^broken$"):
         drill.main()
     assert stages[-1] == ("cleanup_resources", f"failover-{named}")
+    readings = (tmp_path / "machine-load.jsonl").read_text().splitlines()
+    assert "loadavg" in json.loads(readings[0])
+    assert not [thread for thread in threading.enumerate() if thread.name == "machine-load"]
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")

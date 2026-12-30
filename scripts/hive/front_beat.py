@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from scripts.hive import pod_owner
 from scripts.hive.join_report import host
 from scripts.inbox.seats import seat_address
+from scripts.swarm import readable_swarms, seat_fence
 from scripts.swarm.store import MASTER, RedisStore
 from scripts.swarm_v2 import lease_file, stand_in
 
@@ -16,12 +17,15 @@ def renew(redis: "StoreClient", hive: str) -> None:
     """Renew the lease of every swarm whose front door runs here. The clock is read before the store is asked, so the
     file never holds longer than the store's record of the same renewal."""
     store = RedisStore(redis)
-    seats = {seat_address(slug, MASTER): slug for slug in store.slugs()}
+    configs = readable_swarms.configs(store)
+    seats = {seat_address(slug, MASTER): slug for slug in configs}
     for seat, held in store.seats.occupants(seats).items():
         slug = seats[seat]
         if not held.occupant or not _here(store, slug, held.occupant, hive):
             continue
-        lasts, asked_at = lease_file.lasts_s(store.config(slug).master_move_grace), lease_file.clock()
+        if seat_fence.replaced(redis, slug, held.occupant):
+            continue
+        lasts, asked_at = lease_file.lasts_s(configs[slug].master_move_grace), lease_file.clock()
         epoch, acting = stand_in.renew_lease(redis, slug, hive, lasts)
         lease_file.write(slug, lease_file.Lease(epoch, acting, lease_file.boot(), asked_at, lasts))
 

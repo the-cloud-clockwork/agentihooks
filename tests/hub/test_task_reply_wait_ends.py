@@ -212,3 +212,15 @@ def test_a_blocked_dependency_tells_no_dependent(rig: SimpleNamespace) -> None:
     rig.rows["t2"]["depends_on"] = ["t9"]
     rig.react.task_changed(_task_event(state="blocked"))
     assert rig.told("eng-2@sw") == []
+
+
+@pytest.mark.feature("hub-admission-swarm-max-agents")
+@pytest.mark.parametrize("state", ["done", "blocked", "open"])
+def test_only_a_confirmed_finished_task_loses_its_stored_handoff(rig: SimpleNamespace, state: str) -> None:
+    rig.rows["t9"]["state"] = state
+    rig.store.put_handoff("sw", "t9", "continuation", seat="eng-1@sw", envelope={"reason": "quota"})
+
+    rig.react.task_changed(_task_event())
+
+    assert bool(rig.store.handoff("sw", "t9")) is (state != "done")
+    assert bool(rig.store.handoff_envelope("sw", "t9")) is (state != "done")

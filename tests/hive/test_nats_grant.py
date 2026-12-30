@@ -288,6 +288,40 @@ def test_only_the_controller_moves_the_lead_and_only_of_the_two_record_stores() 
     assert moves(nats_grant.member_claims("UMEMBER")) == []
 
 
+@pytest.mark.feature("hub-grant-names-every-reactor-store")
+def test_the_controller_opens_and_writes_every_current_bucket(signer: nats_grant.Signer) -> None:
+    import asyncio
+
+    import nats as nats_client
+
+    from scripts.events.nats import auth_options
+
+    async def run() -> None:
+        admin = await nats_client.connect(signer.url, **auth_options(_user_creds(signer.account, "admin")))
+        controller = await nats_client.connect(
+            signer.url, **auth_options(_signed(signer, "controller", nats_grant.controller_claims()))
+        )
+        try:
+            for bucket in nats_grant.CONTROLLER_BUCKETS:
+                await admin.jetstream().create_key_value(bucket=bucket)
+                opened = await controller.jetstream().key_value(bucket)
+                await opened.put("proof", b"kept")
+                assert (await opened.get("proof")).value == b"kept"
+        finally:
+            await controller.close()
+            await admin.close()
+
+    asyncio.run(run())
+
+
+@pytest.mark.feature("hub-grant-names-every-reactor-store")
+@pytest.mark.parametrize("subject", ["$KV.inbox_legacy.proof", "$JS.API.STREAM.PURGE.KV_inbox_legacy"])
+def test_the_controller_is_refused_on_the_retired_inbox_bucket(signer: nats_grant.Signer, subject: str) -> None:
+    credentials = _signed(signer, "controller", nats_grant.controller_claims())
+    seen = _publish_refusals(signer, credentials, subject)
+    assert len(seen) == 1 and "permissions violation" in seen[0].lower()
+
+
 @pytest.mark.feature("controller-moves-streams-off-a-server")
 def test_only_the_controller_asks_a_stream_to_leave_a_server() -> None:
     def leaves(allowed: Iterable[str]) -> list[str]:
@@ -1038,7 +1072,7 @@ def test_a_push_connects_once_without_reconnecting_and_bounds_both_waits(monkeyp
         "connect": (
             "nats://x",
             {"allow_reconnect": False, "connect_timeout": 10, "inbox_prefix": f"_INBOX.{system.public}"},
-            ["allow_reconnect", "connect_timeout", "inbox_prefix", "signature_cb", "user_jwt_cb"],
+            ["allow_reconnect", "connect_timeout", "inbox_prefix", "name", "signature_cb", "user_jwt_cb"],
         ),
         "sent": [("$SYS.REQ.SERVER.PING", b""), ("$SYS.REQ.CLAIMS.UPDATE", b"a.b.c")],
         "closed": True,

@@ -3,14 +3,17 @@ import argparse
 
 def build_parser() -> argparse.ArgumentParser:
     from scripts.gates import quiet
+    from scripts.handoff import envelope as handoff_envelope
     from scripts.inbox import warrant
     from scripts.swarm import cli as cli_module
     from scripts.swarm import (
+        dev_push_watch,
         instruction_cli,
         landing_stop,
         launch_starts,
         master_drill,
         night_watch_drill,
+        seat_classes,
         seat_words_smoke,
         tasks_read,
         tick_report,
@@ -26,7 +29,6 @@ def build_parser() -> argparse.ArgumentParser:
         cmd_renew,
         cmd_swarm_tick,
         expert_commands,
-        handoff_envelope,
         ledger_kinds,
         master_launch,
         prerequisite_wait,
@@ -75,6 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("set").add_argument("pairs", nargs="+")
     sub.add_parser("save-template").add_argument("template_name", metavar="name")
     sub.add_parser("status").add_argument("--json", action="store_true")
+    sub.add_parser("classes").set_defaults(handler=seat_classes.command)
     sub.add_parser("tasks").set_defaults(handler=tasks_read.command)
     sub.add_parser("launches").set_defaults(handler=launch_starts.command)
     sub.add_parser("acting").set_defaults(handler=stand_in.command)
@@ -149,6 +152,9 @@ def build_parser() -> argparse.ArgumentParser:
     landings.add_argument("--repo", action="append", default=[], help="stop: OWNER/NAME, else the three swarm repos")
     landings.add_argument("--exempt", action="append", default=[], help="stop: an agent or task let through")
     landings.set_defaults(handler=landing_stop.command)
+    repair = sub.add_parser("repair")
+    repair.add_argument("url", help="the link of the red Dev push run")
+    repair.set_defaults(handler=dev_push_watch.repair_command)
     sub.add_parser("prepare")
     publish = sub.add_parser("publish")
     publish.add_argument("--message", "-m", required=True)
@@ -168,7 +174,7 @@ def build_parser() -> argparse.ArgumentParser:
     landing = done.add_mutually_exclusive_group()
     landing.add_argument("--pr", default="")
     landing.add_argument("--commit", default="", help="GitHub link of the commit on dev that landed the task directly")
-    for key in ledger_kinds.PROOF_KEYS:
+    for key in (key for key in ledger_kinds.PROOF_KEYS if key != "judged_by"):
         done.add_argument("--" + key.replace("_", "-"), dest=f"proof_{key}", default="")
     block = sub.add_parser("block")
     block.add_argument("note")
@@ -190,6 +196,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("restack")
     handoff = sub.add_parser("handoff")
     handoff.add_argument("doc")
+    handoff.add_argument("--proof-seat", default="", help="declare no code remains and name the closing seat")
     handoff.add_argument("--recap", default="")
     handoff.add_argument("--reason", choices=handoff_envelope.REASONS, default="recycle")
     confirm = sub.add_parser("confirm-handoff")

@@ -18,9 +18,8 @@ def test_bus_provisions_only_when_requested(monkeypatch: pytest.MonkeyPatch, pro
         create_key_value=AsyncMock(),
         key_value=AsyncMock(),
     )
-    client = SimpleNamespace(jetstream=Mock(return_value=js), close=AsyncMock(), options={})
-    connect = AsyncMock(return_value=client)
-    monkeypatch.setattr(nats.nats_client, "connect", connect)
+    client = SimpleNamespace(connect=AsyncMock(), jetstream=Mock(return_value=js), close=AsyncMock(), options={})
+    monkeypatch.setattr(nats, "Client", Mock(return_value=client))
     bus = nats.NatsBus(BusConfig(provision=provision), "nats://localhost:4222")
     try:
         assert bus._config.provision is provision

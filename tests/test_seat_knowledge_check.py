@@ -55,7 +55,7 @@ SLIPPED = "\n- A rule nobody ordered, slipped in above the pinned sections.\n"
 
 @pytest.fixture
 def copy(tmp_path: Path) -> Path:
-    return Path(shutil.copytree(PACKAGE, tmp_path / "package"))
+    return Path(shutil.copytree(PACKAGE, tmp_path / "package", ignore=shutil.ignore_patterns("__pycache__")))
 
 
 def _lines(capsys: pytest.CaptureFixture[str]) -> list[str]:

@@ -25,6 +25,14 @@ async def test_the_probe_fails_once_a_caller_gets_anything_but_its_own_home(
 
 
 @pytest.mark.feature("mcp-disclosure-caller-isolation")
+async def test_the_probe_fails_without_the_canonical_addresses(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.mcp_serving import doctrine
+
+    monkeypatch.setattr(doctrine, "entries", lambda _home: ())
+    assert await home_by_address.probe() is False
+
+
+@pytest.mark.feature("mcp-disclosure-caller-isolation")
 def test_the_registered_check_reads_the_probe_from_the_servers_python(monkeypatch: pytest.MonkeyPatch) -> None:
     assert fresh_proof._observe("home-served-by-address") is True
     monkeypatch.setattr(tool_deps, "command_python", lambda: Path("/bin/false"))

@@ -187,7 +187,7 @@ def admitted(store: RedisStore, ledger: dict[str, Any], task_id: str) -> dict[st
     reads.state = unread
     source: Any = SimpleNamespace(slugs=lambda: [SLUG], state=unread)
     admitter = admission.Admission(store, reads, source, clock=lambda: 7_000)
-    admitter.view = admission_view.Narrow(lambda: store, reads, source, claims=claimant_only)
+    admitter.view = admission_view.Narrow(lambda: store, reads, claims=claimant_only)
     answer = admitter.admit(SLUG, {"hive": "hive-a", "task": task_id, "lane": "eng", "generation": 0})
     assert answer is not None
     found: dict[str, Any] = answer["task"]

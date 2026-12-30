@@ -97,7 +97,8 @@ def test_the_share_splits_the_live_workers_over_the_lanes_with_ready_work(
     store: RedisStore, third: dict[str, Any], shares: list[int]
 ) -> None:
     held = [{"id": f"t{at}", "state": "claimed"} for at in range(10)]
-    ready = [{"id": "second", "state": "open", "swarm_lane": 2}, {"id": "third", "swarm_lane": 3, **third}]
+    ready = [{"id": name, "state": "open", "lane": "eng", "swarm_lane": 2} for name in ("second", "second more")]
+    ready += [{"id": name, "lane": "eng", "swarm_lane": 3, **third} for name in ("third", "third more")]
     seat(store, *((f"a{at}", "eng", f"t{at}") for at in range(10)))
     found = lanes(store, {"tasks": [*held, *ready, {"id": "finished", "state": "done"}]})
     assert [row["share"] for row in found.values()] == shares
@@ -116,7 +117,8 @@ def test_a_lane_with_an_agent_and_no_ready_work_keeps_its_share(store: RedisStor
 def test_the_weights_of_the_swarm_set_the_shares() -> None:
     config = SwarmConfig("sw", "/repo", 1, 1, lane_weights=[50, 0, 50])
     agents = [AgentRecord(f"a{at}", "eng", task) for at, task in enumerate(("taken", "third", "taken", "taken"))]
-    assert [row["share"] for row in status.lane_rows(LEDGER, config, agents).values()] == [2, 0, 2]
+    ledger = {**LEDGER, "tasks": [*LEDGER["tasks"], {"id": "more", "state": "open", "lane": "eng", "phase": "p3"}]}
+    assert [row["share"] for row in status.lane_rows(ledger, config, agents).values()] == [2, 0, 2]
 
 
 @pytest.mark.feature("swarm-lane-metrics")

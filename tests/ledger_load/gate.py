@@ -494,9 +494,15 @@ class Front(ResourceClient):
         self.read = ResourceClient(read_base, credentials, TIMEOUT_S)
 
     def request(self, slug: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
-        if payload is None:
-            return self.read.request(slug, path)
-        return super().request(slug, path, payload)
+        try:
+            if payload is None:
+                return self.read.request(slug, path)
+            return super().request(slug, path, payload)
+        except urllib.error.HTTPError as exc:
+            method = "GET" if payload is None else "POST"
+            address = exc.url.partition("?")[0]
+            print(f"load request {method} {address} failed: HTTP {exc.code}", file=sys.stderr, flush=True)
+            raise
 
 
 def load(write_port: int, read_port: int, token: str, pids: list[int], seconds: float) -> dict:

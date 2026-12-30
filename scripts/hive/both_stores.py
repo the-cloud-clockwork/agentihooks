@@ -68,8 +68,10 @@ def _within(call: Callable[[], object], seconds: float) -> None:
 
 
 def failures() -> tuple[type[BaseException], ...]:
-    from nats.errors import Error
-
+    try:
+        from nats.errors import Error
+    except ModuleNotFoundError:
+        return (ModuleNotFoundError, OSError, RuntimeError, ValueError, StateConflict, StateRefused)
     return (Error, OSError, RuntimeError, ValueError, StateConflict, StateRefused)
 
 

@@ -1,0 +1,134 @@
+#!/opt/venv/bin/python3
+"""Stand-in for gh and the GitOps repository of the hive cycle proof: one repository in a folder, whose pull requests
+land on squash as they do on a base with no merge queue, no required check and auto merge off."""
+
+import json
+import os
+import re
+import shutil
+import sys
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+HOME = Path(os.environ.get("CYCLE_GITOPS") or Path.home() / "gitops")
+TEMPLATE = Path(os.environ.get("CYCLE_TEMPLATE", "/srv/hive-template.yaml"))
+REPO, STATE = HOME / "repo", HOME / "state.json"
+PULL_URL = "https://github.com/{repo}/pull/{number}"
+
+
+class Refused(Exception):
+    """What gh prints before it exits 1."""
+
+
+def _load() -> dict[str, Any]:
+    if not STATE.exists():
+        held = REPO / "k8s/templates/agentihooks-hive.yaml"
+        held.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(TEMPLATE, held)
+        _save({"trees": [], "commits": [], "refs": {}, "pulls": []})
+    return json.loads(STATE.read_text())
+
+
+def _save(state: dict[str, Any]) -> None:
+    STATE.write_text(json.dumps(state))
+
+
+def _files() -> list[str]:
+    return sorted(str(path.relative_to(REPO)) for path in REPO.rglob("*") if path.is_file())
+
+
+def _flag(argv: list[str], *names: str) -> str:
+    return next((argv[argv.index(name) + 1] for name in names if name in argv), "")
+
+
+def _posted(state: dict[str, Any], kind: str, body: dict[str, Any]) -> str:
+    if kind == "refs":
+        name = body["ref"].removeprefix("refs/heads/")
+        if name in state["refs"]:
+            raise Refused("Reference already exists")
+        state["refs"][name] = body["sha"]
+        return str(body["sha"])
+    state[kind].append(body["tree"] if kind == "trees" else body)
+    return f"{kind}-{len(state[kind]) - 1}"
+
+
+def _api(state: dict[str, Any], argv: list[str]) -> str:
+    found = next(arg for arg in argv if arg.startswith("repos/"))
+    parts = urlsplit(found)
+    path = re.sub(r"^repos/[^/]+/[^/]+/", "", parts.path)
+    if _flag(argv, "-X") == "POST":
+        return _posted(state, path.removeprefix("git/"), json.load(sys.stdin))
+    if _flag(argv, "-X") == "PATCH":
+        state["refs"][path.removeprefix("git/refs/heads/")] = sha = json.load(sys.stdin)["sha"]
+        return str(sha)
+    if path.startswith("contents/") and parse_qs(parts.query).get("ref"):
+        held = REPO / path.removeprefix("contents/")
+        if not held.is_file():
+            raise Refused("Not Found (HTTP 404)")
+        return held.read_text().rstrip("\n")
+    if path.startswith("git/trees/"):
+        return "\n".join(_files())
+    if path.startswith("git/ref/heads/"):
+        return "base"
+    if path.startswith("git/commits/"):
+        return "base-tree"
+    if path.startswith("rules/branches/"):
+        return "false" if "merge_queue" in _flag(argv, "--jq") else "[]"
+    raise Refused(f"the stand in does not answer api {found}")
+
+
+def _land(state: dict[str, Any], pull: dict[str, Any]) -> None:
+    commit = state["commits"][int(state["refs"][pull["head"]].rpartition("-")[2])]
+    for entry in state["trees"][int(commit["tree"].rpartition("-")[2])]:
+        held = REPO / entry["path"]
+        if "content" in entry:
+            held.parent.mkdir(parents=True, exist_ok=True)
+            held.write_text(entry["content"])
+        else:
+            held.unlink()
+    pull["state"] = "MERGED"
+
+
+def _pull(state: dict[str, Any], argv: list[str]) -> str:
+    verb, pulls = argv[0], state["pulls"]
+    if verb == "list":
+        head = _flag(argv, "--head")
+        if head:
+            return next((pull["url"] for pull in pulls if pull["head"] == head and pull["state"] != "CLOSED"), "")
+        return "\n".join(pull["head"] for pull in pulls if pull["state"] == "OPEN")
+    if verb == "create":
+        url = PULL_URL.format(repo=_flag(argv, "-R"), number=len(pulls) + 1)
+        pulls.append({"url": url, "head": _flag(argv, "--head"), "title": _flag(argv, "--title"), "state": "OPEN"})
+        return url
+    pull = next(pull for pull in pulls if pull["url"] == argv[1])
+    if verb == "merge":
+        if "--auto" in argv:
+            raise Refused("GraphQL: Auto merge is not allowed for this repository (enablePullRequestAutoMerge)")
+        _land(state, pull)
+        return ""
+    if verb == "view" and _flag(argv, "--json") == "state":
+        return str(pull["state"])
+    if verb == "view" and _flag(argv, "--json") == "statusCheckRollup":
+        return json.dumps({"statusCheckRollup": [{"name": "stand in check", "conclusion": "SUCCESS"}]})
+    raise Refused(f"the stand in does not answer pr {' '.join(argv)}")
+
+
+def main(argv: list[str]) -> int:
+    """Answer one gh call and keep what it changed."""
+    state = _load()
+    try:
+        if argv[:1] not in (["api"], ["pr"]):
+            raise Refused(f"the stand in does not answer {' '.join(argv)}")
+        answer = (_api if argv[0] == "api" else _pull)(state, argv[1:])
+    except Refused as refused:
+        print(refused, file=sys.stderr)
+        return 1
+    _save(state)
+    if answer:
+        print(answer)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

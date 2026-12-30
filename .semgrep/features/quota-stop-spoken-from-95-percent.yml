@@ -1,0 +1,19 @@
+rules:
+  - id: feature-quota-stop-spoken-from-95-percent
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The operator, 2026-12-29: agents say nothing about stopping unless the week is 95 percent used or more.
+      STOP_WEEK_PCT is that level: below it a stop decision of the quota policy reaches no agent, before a
+      tool call or at the prompt. Keep it at 95; only the operator's own words move it.
+    patterns:
+      - pattern-either:
+          - pattern: STOP_WEEK_PCT = $LEVEL
+          - pattern: "STOP_WEEK_PCT: $TYPE = $LEVEL"
+      - metavariable-regex:
+          metavariable: $LEVEL
+          regex: ^(?!95(\.0)?$).*$
+    paths:
+      include:
+        - /hooks/context/quota_policy.py
+        - quota-stop-spoken-from-95-percent.test.py

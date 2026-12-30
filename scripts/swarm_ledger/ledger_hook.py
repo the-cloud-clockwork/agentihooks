@@ -19,19 +19,17 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
 sys.path.insert(1, str(HERE.parents[1]))
 LEDGER_DIR = Path(os.environ.get("LEDGER_DIR", Path.home() / "development-ledger")).expanduser()
 SESSIONS = LEDGER_DIR / ".sessions"
-GATE_READS = ("_meta.members", "_meta.events", "policy")
 SHOWN = 5
 CLI = "agentihooks api"
 VARIABLE = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
 ASSIGNMENT = re.compile(r"([A-Za-z_]\w*)=(.*)", re.DOTALL)
 
 
-def log(message):
-    import ledger_core as core
+def log(message: object) -> None:
+    from scripts.swarm_ledger import ledger_core as core
 
     try:
         core.append_capped(LEDGER_DIR / ".hook.log", f"{time.strftime('%H:%M:%S')} {message}\n")
@@ -46,11 +44,11 @@ def read_json(path):
         return None
 
 
-def write_session(path, data):
+def write_session(path: Path, data: dict[str, Any]) -> None:
+    from scripts.swarm_ledger.ledger_files import atomic_write
+
     SESSIONS.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data), encoding="utf-8")
-    os.replace(tmp, path)
+    atomic_write(path, json.dumps(data))
 
 
 def tokens_of(command):
@@ -119,8 +117,8 @@ def bind(payload, sid):
         write_session(SESSIONS / f"{sid}.json", new_session(*found))
 
 
-def context_text(session, owed, extra=""):
-    import watch_ledger
+def context_text(session: dict[str, Any], owed: list[dict[str, Any]], extra: str = "") -> str:
+    from scripts.swarm_ledger import watch_ledger
 
     lines = [watch_ledger.line(e) for e in owed[:SHOWN]]
     if len(owed) > SHOWN:
@@ -170,7 +168,7 @@ def expanded(command: str) -> str:
 
 
 def touched(command: str | None) -> bool:
-    import ledger_gate
+    from scripts.swarm_ledger import ledger_gate
 
     return any(
         is_ledger_cli(tokens) and any(t in ledger_gate.WRITE_COMMANDS for t in tokens)
@@ -215,9 +213,8 @@ def wait_seen(session: dict) -> bool:
 
 
 def on_tool(payload: dict[str, Any], session: dict[str, Any], state: dict[str, Any], sfile: Path) -> None:
-    import ledger_gate
-
     from scripts.gates.progress import outcome_of
+    from scripts.swarm_ledger import ledger_gate
 
     command = (payload.get("tool_input") or {}).get("command") if payload.get("tool_name") == "Bash" else None
     kind = outcome_of(command)
@@ -239,8 +236,8 @@ def on_tool(payload: dict[str, Any], session: dict[str, Any], state: dict[str, A
     write_session(sfile, session)
 
 
-def on_prompt(payload, session, state, sfile):
-    import ledger_gate
+def on_prompt(payload: dict[str, Any], session: dict[str, Any], state: dict[str, Any], sfile: Path) -> None:
+    from scripts.swarm_ledger import ledger_gate
 
     owed = first_shown(session, ledger_gate.unhandled_for(state["_meta"], session["name"], state.get("tasks", [])))
     if owed:
@@ -248,7 +245,7 @@ def on_prompt(payload, session, state, sfile):
 
 
 def stop_reasons(session: dict[str, Any], state: dict[str, Any]) -> tuple[list[str], int, dict[str, Any]]:
-    import ledger_gate
+    from scripts.swarm_ledger import ledger_gate
 
     pol = ledger_gate.policy(state)
     owed = ledger_gate.unhandled_for(state["_meta"], session["name"], state.get("tasks", []))
@@ -258,8 +255,7 @@ def stop_reasons(session: dict[str, Any], state: dict[str, Any]) -> tuple[list[s
 
 def post_bypass(session: dict[str, Any], unhandled: int) -> None:
     try:
-        import ledger
-
+        from scripts.swarm_ledger import ledger
         from scripts.swarm_ledger.authority_context import REMOTE_SERVICE, service_refused
         from scripts.tick.adapters import database_ledger
 
@@ -292,10 +288,8 @@ def on_stop(payload, session, state, sfile):
 HANDLERS = {"PostToolUse": on_tool, "UserPromptSubmit": on_prompt, "Stop": on_stop}
 
 
-def serve_ledgers():
-    import ledger_link
-
-    from scripts.swarm_ledger import server_lifetime, storage
+def serve_ledgers() -> None:
+    from scripts.swarm_ledger import ledger_link, server_lifetime, storage
 
     if (
         os.environ.get("LEDGER_AUTOSTART") == "0"
@@ -352,9 +346,9 @@ def gate_state(slug: str, name: str) -> dict[str, Any] | None:
     member's unhandled operator events target: never a whole tasks, phases or followups collection.
     """
     from scripts.swarm_ledger import ledger_gate
-    from scripts.swarm_ledger.storage import read_flags, read_ledger
+    from scripts.swarm_ledger.storage import read_flags, read_gate, read_ledger
 
-    state: dict[str, Any] | None = read_ledger(LEDGER_DIR, slug, *GATE_READS)
+    state = read_gate(LEDGER_DIR, slug, name)
     if not isinstance(state, dict) or not isinstance(state.get("_meta"), dict):
         return None
     if name not in state["_meta"].get("members", {}):

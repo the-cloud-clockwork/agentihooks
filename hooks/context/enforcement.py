@@ -15,8 +15,8 @@ Resolution (priority: local > runtime > profile chain > user bundle > shared bun
   4. <project>/.agentihooks/enforcements.json                  → source: "local"
 
 A hive never loads the runtime store, so with a hive configured a global set writes the root bundle's
-enforcements.json and is refused without one. Counters are per session in
-~/.agentihooks/enforcement_counters.json; session-keyed files drop their oldest sessions past a cap.
+enforcements.json and is refused without one. What each session was told is kept in
+~/.agentihooks/enforcement_delivery_state.json, which drops its oldest sessions past a cap.
 """
 
 import functools
@@ -33,7 +33,6 @@ from typing import Any
 from hooks import state_file
 from hooks.compat import fcntl
 from hooks.config import (
-    ENFORCEMENT_COUNTER_FILE,
     ENFORCEMENT_DELIVERY_STATE_FILE,
     ENFORCEMENT_FILE,
     ENFORCEMENT_INJECTION_ENABLED,
@@ -80,10 +79,6 @@ def _now_ms() -> int:
     return int(datetime.now(timezone.utc).timestamp() * 1000)
 
 
-def _counter_path() -> Path:
-    return Path(ENFORCEMENT_COUNTER_FILE).expanduser()
-
-
 def _delivery_path() -> Path:
     return Path(ENFORCEMENT_DELIVERY_STATE_FILE).expanduser()
 
@@ -109,25 +104,6 @@ def _save_store(entries: list[dict[str, Any]], path: Path | None = None) -> None
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(p.suffix + ".tmp")
     tmp.write_text(json.dumps({"enforcements": entries}, indent=2))
-    os.replace(str(tmp), str(p))
-
-
-def _load_counters() -> dict:
-    p = _counter_path()
-    if not p.exists() or p.stat().st_size == 0:
-        return {}
-    try:
-        data = json.loads(p.read_text())
-        return data if isinstance(data, dict) else {}
-    except (json.JSONDecodeError, OSError):
-        return {}
-
-
-def _save_counters(state: dict) -> None:
-    p = _counter_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(f".{os.getpid()}.{uuid.uuid4().hex}.tmp")
-    tmp.write_text(json.dumps(_recent(state)))
     os.replace(str(tmp), str(p))
 
 
@@ -438,16 +414,6 @@ def clear_enforcement(
     return count
 
 
-def increment_and_get_count(session_id: str) -> int:
-    """Increment the per-session tool-call counter and return the new value."""
-    with _file_lock(_counter_path()):
-        state = _load_counters()
-        cur = int(state.pop(session_id, 0)) + 1
-        state[session_id] = cur
-        _save_counters(state)
-        return cur
-
-
 def _state_key(session_id: str, agent_id: str = "") -> str:
     return f"{session_id}/{agent_id}" if session_id and agent_id else session_id
 
@@ -539,8 +505,6 @@ def _enforcement_message(msg: dict) -> str:
 
 def format_enforcement_banner(msg: dict) -> str:
     message = _enforcement_message(msg)
-    if msg.get("type") == doctrine_triggers.TYPE:
-        return message
     tag = msg.get("tag") or ""
     enforcement_id = msg.get("id", "")
 
@@ -641,8 +605,7 @@ def get_user_prompt_enforcements(session_id: str, cwd: str | Path | None = None)
 
 
 def _tool_entries(cwd: str | Path | None) -> list[dict[str, Any]]:
-    """What a tool call can be told: the enforcements, and the digests of the home's doctrine."""
-    return [*load_all_enforcements(cwd), *doctrine_triggers.entries()]
+    return load_all_enforcements(cwd)
 
 
 def get_pretool_enforcements(
@@ -711,14 +674,6 @@ def pretool_blocks(payload: dict[str, Any], session_id: str, tool_name: str) -> 
         tool_input=payload.get("tool_input") or {},
     )
     return [("enforcement", context)] if context else []
-
-
-def reset_session_counter(session_id: str) -> None:
-    with _file_lock(_counter_path()):
-        state = _load_counters()
-        if session_id in state:
-            del state[session_id]
-            _save_counters(state)
 
 
 def reset_session_delivery(session_id: str, *, with_agents: bool = False) -> None:

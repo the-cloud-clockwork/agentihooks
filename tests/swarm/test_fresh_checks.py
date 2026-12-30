@@ -424,6 +424,23 @@ def test_the_master_google_launch_check_cannot_tell_where_no_gws_is_declared(mon
         assert not fresh_proof.CHECKS["master-google-launch"]()
 
 
+@pytest.mark.feature("hive-no-master-inputs")
+def test_the_master_google_launch_check_fails_where_a_worker_of_a_hive_without_masters_holds_the_vault_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    check = fresh_proof.CHECKS["master-google-launch"]
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_CLUSTER_POD", "true")
+    monkeypatch.delenv(master_services.SERVICES_ENV, raising=False)
+    monkeypatch.setenv("OPENBAO_TOKEN", "probe-held")
+    assert not check()
+    monkeypatch.delenv("OPENBAO_TOKEN")
+    assert check()
+    monkeypatch.setenv("OPENBAO_TOKEN", "probe-held")
+    monkeypatch.delenv("AGENTIHOOKS_HIVE_CLUSTER_POD")
+    with pytest.raises(lab_start_check.CannotTell, match="declares no gws"):
+        check()
+
+
 @pytest.mark.feature("fresh-check-judged-by-service")
 def test_the_service_check_fails_once_nobody_is_asked_or_every_name_is_taken() -> None:
     check = fresh_proof.CHECKS["fix-check-asks-service"]
@@ -454,6 +471,17 @@ def test_the_master_fallback_check_fails_once_a_slow_start_is_cut_or_its_output_
     with patch.object(master_fallback, "carried", return_value=""):
         assert not check()
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.feature("master-fence-before-tick")
+def test_the_tick_fence_check_fails_once_the_supersede_call_is_omitted() -> None:
+    from scripts.feature_checks import master_fence_before_tick
+    from scripts.swarm import master_move
+
+    check = fresh_proof.CHECKS["master-fence-before-tick"]
+    assert check()
+    with patch.object(master_move, "supersede", return_value=[]):
+        assert not master_fence_before_tick.check()
 
 
 @pytest.mark.feature("master-fence-before-fallback")
@@ -1215,7 +1243,9 @@ def test_the_live_agent_sample_check_fails_once_the_sample_leaves_the_registry(l
 
 
 @pytest.mark.feature("promotion-red-test-quoting-outage")
-@pytest.mark.parametrize("undone", ["quoted sign decides", "quoted test id counts", "lost runner is a code red"])
+@pytest.mark.parametrize(
+    "undone", ["quoted sign decides", "quoted test id counts", "lost runner is a code red", "per test ownership"]
+)
 def test_the_quoted_outage_check_fails_once_a_quote_decides_or_a_lost_runner_is_no_outage(undone: str) -> None:
     from scripts.swarm import promotion_watch
 
@@ -1228,6 +1258,7 @@ def test_the_quoted_outage_check_fails_once_a_quote_decides_or_a_lost_runner_is_
         "quoted sign decides": ("outages", unread),
         "quoted test id counts": ("FAILED_TEST", re.compile(r"\b(?:FAILED|ERROR) (tests/.+?)(?: - |\s*$)", re.M)),
         "lost runner is a code red": ("runner_lost", lambda job, why: False),
+        "per test ownership": ("fixer_causes", promotion_watch.test_causes),
     }[undone]
     check = fresh_proof.CHECKS["promotion-red-quoting-outage"]
     assert check()
@@ -1338,6 +1369,22 @@ def test_the_shared_record_check_fails_once_a_record_names_one_writer_or_a_lost_
     check = fresh_proof.CHECKS["lost-answer-shared-record"]
     assert check()
     for owner, name, broken in ((records, "STEPS_KEPT", 1), (records.Records, "_holds_after_all", always)):
+        with patch.object(owner, name, broken):
+            assert not check()
+
+
+@pytest.mark.feature("record-batch-waits-once")
+def test_the_batch_check_fails_once_a_batch_waits_for_its_first_answer_or_an_incomplete_one_is_given_up() -> None:
+    from scripts.inbox import records
+
+    batch = records.Records._batch
+
+    async def awaited(self: Any, messages: Any, name: str, started: bool = False) -> dict[str, Any]:
+        return await batch(self, messages, name, started=True)
+
+    check = fresh_proof.CHECKS["record-batch-waits-once"]
+    assert check()
+    for owner, name, broken in ((records.Records, "_batch", awaited), (records, "INCOMPLETE", 0)):
         with patch.object(owner, name, broken):
             assert not check()
 
@@ -1511,7 +1558,7 @@ def test_the_scope_ruling_check_fails_once_a_ruling_clears_nothing_or_too_much()
     assert check()
     with patch.object(intent, "_stands", return_value=True):
         assert not check()
-    with patch.object(intent, "_beyond_ruling", return_value={}):
+    with patch.object(intent, "_findings", return_value={"added_scope": True}):
         assert not check()
     for authorizes in (master_alone, lambda comment: True):
         with patch.object(trace_plan, "_authorizes", authorizes):
@@ -1656,19 +1703,29 @@ def test_the_hand_started_master_check_fails_once_a_bare_record_stays_or_a_guard
 
 
 @pytest.mark.feature("hub-admission-expert-room-reserve")
-def test_the_expert_room_check_fails_once_a_hold_is_gone_never_ends_or_takes_a_spare_room() -> None:
+def test_the_expert_room_check_fails_once_waiting_priority_opens_or_never_releases() -> None:
     from scripts.hub.admission import Admission
     from scripts.swarm import expert_lineage
 
-    def once(store: Any, slug: str, name: str, hive: str, now: int) -> bool:
-        return now < expert_lineage.HOLD_MS
-
     check = fresh_proof.CHECKS["expert-room-hold"]
     assert check()
-    for held in (False, True):
-        with patch.object(expert_lineage, "room_held", return_value=held):
-            assert not check()
-    with patch.object(expert_lineage, "room_held", once):
+    original = Admission._expert_hold
+
+    def spare(admission: Admission, hive: str, waiting: list[tuple[str, str]], free: int | None, capped: str) -> str:
+        if waiting and admission._expert_room(hive) == 26:
+            return ""
+        return original(admission, hive, waiting, free, capped)
+
+    def expired(admission: Admission, hive: str, waiting: list[tuple[str, str]], free: int | None, capped: str) -> str:
+        if admission.clock() >= expert_lineage.HOLD_MS:
+            return ""
+        return original(admission, hive, waiting, free, capped)
+
+    with patch.object(Admission, "_expert_hold", return_value=""):
+        assert not check()
+    with patch.object(Admission, "_expert_hold", spare):
+        assert not check()
+    with patch.object(Admission, "_expert_hold", expired):
         assert not check()
     with patch.object(expert_lineage, "waiting", return_value=[SimpleNamespace(id="expert-1")]):
         assert not check()
@@ -1997,7 +2054,7 @@ def test_the_missing_skill_check_fails_once_the_home_is_refused_unfinished_or_un
 )
 def test_the_fastmcp_content_check_fails_once_the_package_lost_a_file(tmp_path: Path, lost: str) -> None:
     package = tmp_path / "package"
-    shutil.copytree(sidecar.PACKAGE, package)
+    shutil.copytree(sidecar.PACKAGE, package, ignore=shutil.ignore_patterns("__pycache__"))
     if lost:
         (package / lost).unlink()
 
@@ -2403,3 +2460,30 @@ def test_the_bound_thread_check_fails_when_the_listener_filter_is_removed() -> N
 
     with patch.object(Pump, "start", unfiltered):
         assert not fresh_proof.CHECKS["codex-pump-bound-thread"]()
+
+
+@pytest.mark.feature("shared-units-untouched-from-worktree")
+def test_the_hive_install_check_fails_once_a_worktree_writes_the_services_or_a_main_checkout_does_not() -> None:
+    from scripts.feature_checks import hive_install_worktree
+    from scripts.swarm import timer
+
+    check = hive_install_worktree.left_alone
+    assert fresh_proof.CHECKS["hive-install-from-worktree"] is check
+    assert check()
+    for refusal in ("", "refused"):
+        with patch.object(timer, "worktree_run", return_value=refusal):
+            assert not check()
+
+
+@pytest.mark.feature("kept-placing-steps-first-on-the-placement-worker")
+@pytest.mark.parametrize(("flag", "value"), [("kept", False), ("placing", False)])
+def test_the_placing_steps_check_fails_once_expert_seats_is_not_kept_or_not_placing(flag: str, value: bool) -> None:
+    from scripts.feature_checks.registered import placing_steps_kept
+    from scripts.tick import registry
+
+    expert = next(step for step in registry.steps() if step.name == "expert seats")
+    check = placing_steps_kept.check
+    assert fresh_proof.CHECKS["placing-steps-kept"] is check
+    assert check()
+    with patch.object(expert, flag, value):
+        assert not check()

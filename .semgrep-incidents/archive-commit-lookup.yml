@@ -1,0 +1,15 @@
+rules:
+  - id: archive-commit-lookup
+    languages: [yaml]
+    severity: ERROR
+    message: >-
+      A workflow step looks a commit up and then downloads its archive, two GitHub API requests for one checkout. The
+      Tests lint job lost its antoncore files to HTTP 403 of the installation rate limit. Ask for the archive of the
+      branch once, tarball/$REF, and read the commit from the archive's top folder.
+    patterns:
+      - pattern: |
+          run: $SCRIPT
+      - metavariable-regex:
+          metavariable: $SCRIPT
+          regex: (?s).*gh api [^\n]*/commits/[^\n]*\.sha\b.*gh api [^\n]*/(tarball|zipball)/.*
+      - focus-metavariable: $SCRIPT

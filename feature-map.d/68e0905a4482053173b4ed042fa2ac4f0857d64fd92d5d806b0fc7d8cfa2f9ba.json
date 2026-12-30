@@ -1,0 +1,10 @@
+{
+  "id": "mcp-lane-visibility",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t3-5",
+  "behaviour": "A component tagged master, ci or doctor is listed, read, called and prompted only by a caller whose lane, role or swarm is one: a master or slave lane or the master role, the ci lane or the cicd role, and the swarm of a Doctor.",
+  "seam": "an MCP client over HTTP to scripts.mcp_serving.visibility.CallerVisibility",
+  "tests": [
+    "tests/test_mcp_visibility.py::test_a_component_for_a_master_the_ci_or_a_doctor_is_shown_by_lane_role_and_swarm"
+  ]
+}

@@ -63,7 +63,7 @@ def test_remote_reopen_restores_on_the_server(live, mode):
 
 @pytest.mark.parametrize("mode", ["compose", "distributed"])
 def test_remote_local_storage_calls_name_the_server_route(mode):
-    import ledger_bin
+    from scripts.swarm_ledger import ledger_bin
 
     with (
         patch.dict(os.environ, {"AGENTIHOOKS_DEPLOYMENT": mode}),

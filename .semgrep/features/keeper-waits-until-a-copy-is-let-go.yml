@@ -1,0 +1,23 @@
+rules:
+  - id: keeper-waits-until-a-copy-is-let-go
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A copy that stands with records drops a server from its group some moments after that server's copy was taken
+      out. The keeper once took the next copy out before that: the servers gave its place to the first server, the
+      standing copy never dropped it, and the stream had no leader 30 s after. Leave the wait for a copy that was
+      taken out only when lead.counted says no standing copy counts its server any more, or when the stream leads.
+    paths:
+      include:
+        - /scripts/stream_keeper/**
+        - keeper-waits-until-a-copy-is-let-go.test.py
+    patterns:
+      - pattern-inside: |
+          async def gone(...):
+              ...
+      - pattern: |
+          if $SEEN:
+              return $FOUND
+      - pattern-not: |
+          if <... $OUT and not counted(...) ...>:
+              return $FOUND

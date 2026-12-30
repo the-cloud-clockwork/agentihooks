@@ -1,0 +1,34 @@
+{
+  "id": "master-login-refused-seats-restart",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3325",
+  "behaviour": "Masters and slaves on a master login slot whose stored record carries the mark of a refused login start again on the next login by themselves. The keeper pass of each machine asks the other stored logins, in the order a launch tries them, until one answers, only while a named session there runs on a refused slot: an answer counts five minutes and a silent login is asked again after two. Once one answers, each beat of the hive service marks the refused slot failed, so a launch tries it last, and leaves one reading for each hosted master and slave on it, a slave found by the login folder of its process: the slot, whether the pane shows the dead login line, and the operator words that wait there, the ones he sent and got no answer to and the ones he typed and never sent. The reap step of the tick ends such a session at its next pass with a runtime handoff that names the slot and quotes those words, and its first next action answers them; the master starts first and its slave on the login of that master. The five minute rule does not hold a session that shows the dead line; one that still answers stays while he talks to it, and its slave with it. With no other login that answers nothing is left and the seat stays, and the login notices send their one mail as before. A slot that took another login is not refused, and a reading ends by itself 90 seconds after its hive last said it. A session that shows Login expired while its slot gets a new access goes on in place. The runtime handoff of a numbered master is kept under its own seat and never replaces that of the front door.",
+  "seam": "scripts.hive.refused_logins.refused, sessions, probe, ready and step, called by scripts.hive.login_screens.beat and scripts.hive.master_login_recovery.refresh; scripts.swarm.idle.refuse_login and refused_login; hooks.context.operator_words.since and waiting; scripts.swarm.revoked_seats.refused_login and seated_handoff; scripts.tick.steps.agents._watch_agent; scripts.swarm.operator_grace.held; scripts.swarm.master_stall.recycle; the play scripts.feature_checks.refused_login_seats",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.refused_login_seats"
+  ],
+  "tests": [
+    "tests/hive/test_refused_logins.py::test_a_fault_for_one_session_is_named_and_leaves_the_other_its_beat",
+    "tests/hive/test_refused_logins.py::test_a_login_this_machine_holds_no_file_of_is_taken_from_its_record_before_it_is_asked",
+    "tests/hive/test_refused_logins.py::test_a_probe_that_breaks_comes_after_the_front_door_was_told",
+    "tests/hive/test_refused_logins.py::test_a_reading_ends_by_itself_once_its_hive_says_nothing_more",
+    "tests/hive/test_refused_logins.py::test_a_session_on_a_refused_slot_is_left_for_the_tick_once_another_login_answers",
+    "tests/hive/test_refused_logins.py::test_a_session_that_still_answers_is_left_as_one_that_is_not_silent",
+    "tests/hive/test_refused_logins.py::test_a_slave_that_claims_no_slot_is_found_by_the_login_folder_of_its_process",
+    "tests/hive/test_refused_logins.py::test_a_slot_that_took_another_login_or_whose_file_was_emptied_is_not_refused",
+    "tests/hive/test_refused_logins.py::test_his_last_message_counts_unless_a_turn_ended_after_it_a_minute_before_the_dead_line_was_seen",
+    "tests/hive/test_refused_logins.py::test_the_probe_asks_nothing_while_no_session_runs_on_a_refused_login",
+    "tests/hive/test_refused_logins.py::test_the_probe_finds_the_first_login_that_answers_and_rests_a_silent_one",
+    "tests/hive/test_refused_logins.py::test_the_words_he_sent_since_the_login_died_and_the_ones_he_typed_are_kept_whole",
+    "tests/integration/test_refused_master_login.py::test_a_renewal_key_the_service_refuses_moves_master_and_slave_to_the_login_that_answers",
+    "tests/swarm/test_refused_login_seats.py::test_a_master_that_still_answers_him_stays_with_its_slave_while_he_talks_to_it",
+    "tests/swarm/test_refused_login_seats.py::test_a_master_the_operator_waits_for_is_recycled_at_once_when_it_can_no_longer_answer",
+    "tests/swarm/test_refused_login_seats.py::test_a_reading_that_is_no_longer_fresh_ends_nobody",
+    "tests/swarm/test_refused_login_seats.py::test_a_slave_is_retired_with_its_own_handoff_and_kept_while_it_will_not_end",
+    "tests/swarm/test_refused_login_seats.py::test_an_agent_of_another_lane_has_no_refused_master_login",
+    "tests/swarm/test_refused_login_seats.py::test_master_and_slave_of_a_refused_slot_run_on_the_other_login_with_the_waiting_words_in_the_handoff",
+    "tests/swarm/test_refused_login_seats.py::test_the_handoff_of_a_numbered_master_leaves_the_one_of_the_front_door_alone"
+  ]
+}

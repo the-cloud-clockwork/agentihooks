@@ -82,16 +82,21 @@ agentihooks hive install          # user service that runs agentihooks hive run
   records the execution as working, with the hive's process target, pane, model and effort.
   Credentials sit outside what a member can read.
 - `hive install` writes and enables the `agentihooks-hive` user service, which runs `hive run` and restarts five
-  seconds after any exit. `hive run` publishes sessions, quota, slots and repos every fifteen seconds. After each
-  beat with no launch of a claimed start and no resume order process still running, it reads the git revision of the checkout it
-  loaded its code from;
+  seconds after any exit. From a linked git worktree it leaves the hive and ledger writer services of the
+  machine as they are, says so and exits 1. `hive run` publishes sessions, quota, slots and repos every fifteen
+  seconds. After each beat with no launch of a claimed start, no launch of a lane spoke and no resume order process still
+  running, it reads the git revision of the checkout it loaded its code from;
   when that revision moved, as after a `dev` pull, it prints
   `the hive <pid> restarts on the new code: the checkout moved from <old> to <new>` and exits, so the service starts it
-  again on the new code. Agents run in herdr panes outside the service's cgroup and keep running. A revision it cannot
+  again on the new code. Working agent servers and their viewers keep running while the daemon and its helper threads end. A revision it cannot
   read, as in an image with no git checkout, keeps it running. A revision it could not read at start and reads later
   restarts it once, since the code it loaded is then unknown. The hive keeps every resume order process it starts, so
-  a resume in flight finishes on the old code before the restart. A launch or resume order process that never
-  exits holds the restart until it exits.
+  a resume in flight finishes on the old code before the restart. A lane spoke counts as launching from the offer it
+  took until that launch started, failed or was put back; an idle spoke holds nothing. A launch or resume order process
+  that never ends holds the restart until it ends. A running pass of the login keeper holds the restart too, because a
+  renewal key works once and a renewal cut short loses its login; no other pass starts meanwhile, and a pass older than
+  ten minutes holds nothing. A stop of the service waits for that pass too, eighty seconds at most, and the unit
+  names `KillMode=process`, so systemd signals the service alone.
 - `agentihooks hive refresh` fetches a new bus login; `agentihooks hive revoke <id>` ends a member's
   ledger credential and bus login. `agentihooks hive end-logins <id> --until <unixtime>` ends the bus logins a member
   got up to that second and leaves the member as it is.
@@ -128,12 +133,15 @@ agentihooks hive install          # user service that runs agentihooks hive run
   empty) and its [headroom](#headroom) reading. `agents` is the number the home page and the Hives panel show for the
   hive: every open session its reading names, in a swarm or not, masters and slaves included, plus each triggered
   agent the reading does not name yet. `workers` alone counts against max agents.
+  A hive's [masters member](#the-masters-member-of-a-hive) has a line below its hive, and its agents count there.
+  While a hive drains, its line reads `draining since <UTC time>: <reason>` right after `live` or `stale`, and each of its
+  `member` lines reads `draining` instead of `taking agents`.
   `agentihooks hive show <id>` prints the full record as JSON.
 
 A Kubernetes worker pod joins the same way, waiting for `hive add` to deliver its credential; see
 [Worker hives in Kubernetes](#worker-hives-in-kubernetes). A pod can instead mount a credential that
 `agentihooks hive invite <label>` writes into OpenBao, which brings a new hive up from an empty namespace; see
-[Reproducible hive](../reference/reproducible-hive.md).
+[Invite a member by hand](../reference/hive-by-hand.md#invite-a-member-by-hand).
 
 ### Checking an added machine
 
@@ -179,7 +187,7 @@ hosted endpoint a worker pod names with the chart's `workers.hiveUrl`; neither m
 `agentihooks hive invite` and `agentihooks hive join` today are a different path that came later: `hive invite`
 writes a member credential into an OpenBao record for a hive brought up from an empty namespace, and `hive join`
 reads that invite file and posts to `/hive/refresh`. Neither restores a join endpoint. See
-[Reproducible hive](../reference/reproducible-hive.md) and the
+[Invite a member by hand](../reference/hive-by-hand.md#invite-a-member-by-hand) and the
 [add a hive quick start](../getting-started/add-hive-quick-start.md).
 
 ### Hive add troubleshooting
@@ -520,7 +528,8 @@ per request; any other path answers 404, like any unknown path. Every limit in t
 service; no flag or environment variable changes one.
 
 The answer names the member and carries its bus login, the swarms it may work for and the store settings of the
-deployment. It holds an empty `redis_url`: a host on an older release fails without that field. Nothing reads it any more.
+deployment. A host on release 2.17.1582 or older also asks it for a Redis address, which is not there, and fails to join or
+refresh; update that host first.
 
 ### What the answer carries
 
@@ -566,6 +575,11 @@ not answer. Every other answer, a certificate that does not check, a ledger CA i
 no number and TLS spoken to a port that answers plain HTTP end it at once. The controller's first step in the chart,
 `python -m scripts.swarm.gate_wait`, ends on the same answers of the ledger, and before it asks anything when
 `LEDGER_URL` is not set.
+
+`agentihooks hive set --wait` asks the swarm's records again for as long as they do not answer, their gate is held or
+they do not take the write, and ends at once on a refused login. The start script of a worker hive passes it on both of
+its `hive set` steps, after the join: a start that reaches them while the records are away waits there, where it once
+ended and its container was started again after a growing pause.
 
 The 503 text is fixed and carries no detail of the store. The service writes no request log, so for an answered request
 the client's reply is the only record.
@@ -759,6 +773,13 @@ Agents launched before this record existed have no placement. Set `AGENTIHOOKS_H
 controller, the ledger server and the auth service once their logs hold no new `hive agent token: no placement names`
 line for a running agent. Enforced, a launch whose placement cannot be written fails; before that it writes one log
 line. Each new placement drops the names the swarm no longer lists.
+
+A placement can follow the hive record a member writes itself, so for a master or a slave, numbered seats included, the
+member must also be in [`masterMembers`](#master-members). The ledger and the auth service ask this for the agent token,
+the hub for the Google sign in grant. A member outside the list is served, with one `hive master host:` line in the
+server log for each agent, and refused once `AGENTIHOOKS_HIVE_MASTER_HOSTS=enforce`. Set it on the hub, the ledger,
+the api and the auth service once a day of their logs names no real master. The workstation is no member and always
+passes.
 
 Limit: a master that a master member started itself has no placement until its first token. In that time another master
 member can name itself on that master's record and take the token first. Only the members in `masterMembers` can do so.
@@ -1076,7 +1097,7 @@ Five more sections carry states, never values:
 |---|---|
 | `herdr` | `installed=no`, or `server=answers` or `server=silent` and `version=<version>` |
 | `gws` | `installed=no`, or `installed=yes` and `login=ok`, `login=signed out` or, where `workers.masterServices` names `gws`, `login=per master` |
-| `openbao` | `address=set` or `missing`, `token=present` or `missing`, and with both `lookup=ok`, `refused` or `unreachable` from the token lookup |
+| `openbao` | `address=set` or `missing`, `token=present` or `missing`, and with both `lookup=ok`, `refused` or `unreachable` from the token lookup; `access=masters only` on a cluster pod whose chart declares no master service |
 | `conditions` | the installed condition keys, `<step>-<matcher>-<name>` |
 | `crons` | shared lifecycle, swarm tick and standing seat schedule declarations as `<owner> <expression>`, plus `scheduler=ready` after a successful backend read |
 
@@ -1092,7 +1113,7 @@ agentihooks hive compare --sections herdr,gws,openbao,conditions,crons
 `--sections` grades and summarises only the named sections, so a parity check can leave out accounts and repos that
 differ by design; an unknown section name is refused.
 
-Three intended differences are accepted, each by exact name, so a new name always stays a finding:
+Four intended differences are accepted, each by exact name, so a new name always stays a finding:
 
 - `HOST_ONLY_BY_REASON` in `scripts/hive/setup.py` lists, grouped by reason, the settings nothing on a hive reads and
   those that belong to the workstation alone by design, such as its local test opt in, desktop audio and mail login.
@@ -1101,6 +1122,8 @@ Three intended differences are accepted, each by exact name, so a new name alway
   when a hive has it and the workstation lacks it. It stays a difference when the workstation lists it and the hive
   does not, and between two hives.
 - `login=per master` in the `gws` section counts as `login=ok`. `login=signed out` stays a difference.
+- Where one of the two hives reports `access=masters only`, the `openbao` section and the settings `OPENBAO_URL` and
+  `OPENBAO_TOKEN` do not count: such a hive [keeps no master input](#a-hive-that-declares-no-master-service).
 
 A name an env file sets to nothing is no setting, so no hive has to carry it.
 
@@ -1114,7 +1137,8 @@ The snapshot also carries a `required` section: `OPENBAO_URL`, `OPENBAO_TOKEN` a
 (`AGENTIHOOKS_HIVE_ID`, `AGENTIHOOKS_HIVE_URL`, `AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL`),
 each `set` or `missing` in the hive process environment. The controller hive never joins itself, so only a member
 hive, one with a `hive.env` or a hive id, lists the join keys. An empty value counts as missing, and no value is ever
-published. Plain compare ignores this section.
+published. A cluster pod that declares no master service reports the two OpenBao names as `not needed`, which counts as
+complete. Plain compare ignores this section.
 
 ```bash
 agentihooks hive compare --required
@@ -1405,7 +1429,7 @@ A reading holds:
 | Field | Source |
 |---|---|
 | `cpus`, `load5` | CPU count and the five minute load average from `/proc/loadavg`. |
-| `cpu_ticks`, `used_cpus` | The node's busy and total CPU ticks from `/proc/stat`, and the CPUs used since the previous reading; `used_cpus` needs a previous reading, so the first reading after a start carries only the ticks. |
+| `cpu_ticks`, `used_cpus` | The node's busy and total CPU ticks from `/proc/stat`, and the CPUs used since the previous reading; `used_cpus` needs a previous reading, so the first reading after a start carries only the ticks. A lane spoke of a hive with a pod CPU limit judges the CPUs used over the trailing minute instead, see below. |
 | `available_mb`, `total_mb` | Available and total memory from `/proc/meminfo`. |
 | `pod_total_mb`, `pod_available_mb` | The cgroup v2 `memory.max` limit and that limit minus current use less inactive file pages, only when the limit is set. |
 | `pod_cpus`, `pod_cpu_usec`, `pod_load` | The cgroup v2 `cpu.max` quota and usage; `pod_load` needs a previous reading under 30 seconds old, so the pod CPU limit does not apply to the first reading after a start or a gap. |
@@ -1439,6 +1463,11 @@ the hive's own CPU, its pod load when the reading carries one and else `used_cpu
 swarm share, the line gives room 0. The swarm share is 40 percent of the machine's CPUs and memory; on the
 workstation its CPU limit counts the local agents at the same CPU per agent, see
 [Workstation admission room and the swarm share](#workstation-admission-room-and-the-swarm-share).
+
+A lane spoke measures for itself, once when it takes an offer and again right before the spawn. Both times it judges
+`used_cpus` over the trailing minute, the same window as its pod load, and not since its previous reading. That would
+be a fraction of a second at the take and a few seconds at the launch, so on a busy node an offer taken with room was
+given back seconds later. A hive without a pod CPU limit keeps the reading as it is.
 
 `hive run` publishes headroom on two paths:
 
@@ -2300,7 +2329,7 @@ offered task right after the claims stopped check:
 | The task | `GET tasks/<task id>` | The task row, or none when the task is gone | `row` |
 | The rows it names | `GET tasks?ids=<ids>` | Every task the row names in `depends_on`, `parked_on` or `group_members`, and its `merged_into` target. Skipped when it names none. | `rows` |
 | The running rows | `GET tasks?states=claimed,pr` | Every task claimed or in a pull request, which the claim reads for the task's overlaps | `rows` |
-| Its parts | `GET phases/<phase>` and `GET metadata` | The task's phase and the ledger overview, which the claim passes to the hive to choose the agent's profile. A `plan` task reads the whole document instead; see below. | `parts` |
+| Its parts | `GET phases/<phase>` and `GET metadata` | The task's phase and the ledger overview, which the claim passes to the hive to choose the agent's profile. A `plan` task also reads its steering rows; see below. | `parts` |
 | The claim gate verdict | `GET focus/tasks/<task id>` | The verdict the ledger judges for the task over its whole stored state | inside `withdrawal` |
 
 From these rows the view builds a readiness snapshot with no phases and no focus records, and judges the offer in two
@@ -2323,9 +2352,19 @@ A withdrawn offer is refused with
 `hub: events admission swarm=<slug> task=<task id> hive=<hive> refused: the offer is withdrawn, <reason>`, unless the
 asking hive's own earlier admission of the offer is kept, which it receives again.
 
-A task of kind `plan` still reads the whole ledger document through `readiness.Source.state`, because its claim
-seeds carry the steering evidence of the whole ledger. That read is fetched again only when the revision moved, so a
-plan task admission can still take seconds on a large ledger.
+A task of kind `plan` carries steering evidence in its claim seeds (`plan_evidence.evidence`), and builds the
+document that evidence reads from narrow reads too, inside the `parts` mark:
+
+| Read | Ledger request | What it returns |
+|---|---|---|
+| Each phase it depends on | `GET phases/<phase>` | Every phase the task's phase depends on, walked breadth first in `depends_on` order with each phase read once, the order the evidence walks them. The walk ends at a phase the ledger does not hold, where the evidence also stops. |
+| Their comments | `GET phases/<phase>/comments` | Each dependency phase's whole comment thread, page by page, since an item read carries only `comments_count` and the evidence prints the last five comments |
+| Their tasks | `GET tasks?phases=<phases>&fields=phase`, then `GET tasks?ids=<ids>&fields=phase,pr_url,proof,state,title` for 50 ids at a time | The tasks of those phases in stored order, read in parts because one reply over 262,144 bytes is refused, and laid over the rows the view already holds. Skipped when the phase depends on none. |
+| The artifacts | `GET artifacts` | The artifact rows, read only when the task's phase holds a published plan, which the evidence checks before it reads the plan's lines |
+
+The steering text equals the one built from the whole export. A task of kind `plan` with no phase, or a phase the
+ledger does not hold, reads nothing more and gets only the project intent, as before. Until
+28 December 2026 a plan task read the whole ledger here, and its `parts` step took 5.6 to 7.8 seconds.
 
 #### Slots counted before a take
 
@@ -2380,7 +2419,12 @@ database, so the read reaches no separate server. The same read is open to any l
 | `states` | Task states, comma separated, at most 200 characters | Its `state` is listed |
 | `pinned` | `1`, the only value accepted | It names a `hive` or sets `workstation` |
 | `branches` | Branch names, comma separated, at most 8,000 characters | Its `branch` is listed |
+| `phases` | Phase ids, comma separated, at most 8,000 characters | Its `phase` is listed |
 | `fields` | Field names, comma separated, at most 500 characters | Not a filter: each kept row carries only its `id` and the named fields it has |
+
+A request reaches this host's warm writer first and runs the route code in process only when no
+writer takes it, so a warm writer older than the `phases` filter answers `400 schema_invalid` and a plan task
+admission fails until that writer restarts on the new release.
 
 A row must pass every filter the query names. Without `fields` each row comes back whole with its `revision`,
 except its comments and answers, which come back as `comments_count` and `answers_count`. The reply is one page,
@@ -2392,12 +2436,13 @@ GET /api/v1/ledgers/<slug>/tasks?ids=t2,t3
 GET /api/v1/ledgers/<slug>/tasks?states=claimed,pr
 GET /api/v1/ledgers/<slug>/tasks?states=open&pinned=1
 GET /api/v1/ledgers/<slug>/tasks?branches=engineer-1&fields=branch,branch_repo,pr_url
+GET /api/v1/ledgers/<slug>/tasks?phases=p1,p2&fields=phase,title,state
 ```
 
 The ledger refuses a selection anywhere else with `400 schema_invalid`,
-`Only a plain tasks read takes a selection, and it names ids, states, pinned or branches`: on any path other than
-`tasks`, with `cursor`, `limit`, `offset`, `q`, `state` or `targets` beside it, or with no non empty `ids`,
-`states`, `pinned` or `branches`, so `fields` alone is refused. A `state`, `offset` or `q` on a path that is not a
+`Only a plain tasks read takes a selection, and it names ids, states, pinned, branches or phases`: on any path other
+than `tasks`, with `cursor`, `limit`, `offset`, `q`, `state` or `targets` beside it, or with no non empty `ids`,
+`states`, `pinned`, `branches` or `phases`, so `fields` alone is refused. A `state`, `offset` or `q` on a path that is not a
 ledger collection is refused before that check, with `400 schema_invalid`,
 `State and offset read the done rows of a collection`.
 
@@ -2420,10 +2465,10 @@ however long it took. Each timing is the milliseconds since the mark before it, 
 | `release` | Refusing a hive whose release is below the hub's |
 | `held` | The admission already kept for the offer |
 | `stopped` | The swarm's claims stopped check |
-| `row` | Reading the task row |
+| `row` | Reading the task row. A read of the swarm's stored agent lists starts beside it, whose copy `withdrawal`, `full` and `claim` borrow while a list is unchanged |
 | `rows` | Reading the rows it names and the running rows |
 | `parts` | Reading its phase and the overview, or the whole document for a `plan` task |
-| `withdrawal` | The local checks and the ledger's claim gate verdict |
+| `withdrawal` | The swarm's settings and agents, the local checks and the ledger's claim gate verdict |
 | `placement` | Whether the asking hive may run the task and has a free account seat for it. When no harness is permitted at all, the held answer names the lane, the harness it is set to and the one the task requires |
 | `cap` | The lane agent, required harness and profile check |
 | `turn` | What is left of the root slot count, which starts beside `withdrawal`, then waiting for the hive's admission turn |
@@ -2432,13 +2477,22 @@ however long it took. Each timing is the milliseconds since the mark before it, 
 | `seat` | Choosing the seat |
 | `execution` | Starting the execution, the one write of claim, execution and launch check, then letting the swarm's admission lock go |
 | `ledger` | Marking the task claimed on the ledger |
-| `continuation` | What is left of the reads that started earlier, the branch read beside `claim`, the seat notes, the copied work folder and recording the agent's hive beside `ledger`, then holding the seat and resolving the continuation |
+| `heads` | What is left of the branch read that started beside `turn` |
+| `copied` | What is left of the read of the copied work folder that started beside `ledger` |
+| `notes` | What is left of the read of the seat notes that started beside `ledger` |
+| `placed` | What is left of recording the agent's hive, started beside `ledger` |
+| `continuation` | Holding the seat and resolving the continuation |
 | `seeds` | The overlaps, the group and the claim seeds |
 | `primed` | Priming the spawn task |
 | `transfer` | The stack base and attaching the handoff transfer, then the one write of the seat, the pending life, the transfer and the kept admission |
 
+After the marks, `cpu` is the milliseconds the serving thread ran and `runqueue` those it was ready and stood in line
+for a processor, both from the start of the handler and without the reads it handed to other threads. A long `runqueue`
+points at a busy machine; long marks with both short point at waiting for the store, the ledger or another thread of the
+hub. A system that does not count the wait prints `cpu` alone.
+
 `row`, `rows` and `parts` replaced the single `snapshot` mark of releases before #13245, so a slow read now names
-itself. `continuation`, `seeds`, `primed` and `transfer` time the work after the ledger write, which the older line
+itself. `heads` to `transfer` time the work after the ledger write, which the older line
 left untimed. A line whose marks sum to far less than `finished after` waited in the hub's serve queue; see
 [How the hub serves requests](../reference/swarm-bus-scope.md#how-the-hub-serves-requests).
 
@@ -2533,7 +2587,7 @@ kubectl -n <namespace> logs deployment/agentihooks-swarm-hub | grep 'refused: th
 ```
 
 A `late:` line with a large `row`, `rows` or `parts` points at the ledger database. A large `parts` on a `plan` task
-is its whole document read. A large `turn` on the root hive is the root slot count across every `events` swarm. Each hub
+is most often the comments of a phase it depends on. A large `turn` on the root hive is the root slot count across every `events` swarm. Each hub
 pod reads that count at its start and every 40 seconds (`Admission.count_waiting`) and a claim uses it while it is younger than 120
 seconds; until 25 December every root claim waited 4 to 7 seconds for a count of its own, 1.2 to 1.5 of them for the
 release tags of GitHub. A `hub: waiting root tasks not counted:` line names why a count is missing.
@@ -2605,12 +2659,19 @@ master's account.
 - Feature `hub-admission-narrow-read` in `feature-map.json`. Its tests in `tests/hub/test_admission_gates.py` run two
   admissions on a ledger whose revision moves and count its export reads at zero, refuse an unfocused or waiting
   task without claiming it, and claim a task once its dependency is done.
-  `tests/swarm/test_admission_view.py` covers the view's reads, a gone task, the plan task's whole document, the
+  `tests/swarm/test_admission_view.py` covers the view's reads, a gone task, a plan task's steering rows, the
   verdict asked only after the local checks, the claimed count, the root slot count and the branch read.
   `tests/swarm_ledger/test_task_list_selecting.py` covers the selection's filters, its field cut, the client query
   and the refusal.
-- Semgrep incident rule `hub-admission-reads-full-export`, scoped to `scripts/hub/admission.py`: any `.snapshot(...)`
-  or `.state(...)` call there is an error. Run it by hand with:
+- Feature `plan-lane-admission-narrow-read`. `tests/swarm/test_admission_view.py` holds the steering built through
+  the view equal to the steering built from the whole export, for a plan task with transitive and cyclic
+  dependencies, comments, a published plan and more dependency tasks than one reply holds, and counts its reads: each
+  dependency phase and thread once, no export. `tests/swarm/test_ledger_client_task.py` and
+  `tests/swarm_ledger/test_task_list_selecting.py` cover the phase selection, a refusal raised without a whole tasks
+  read, and the thread and artifact reads.
+- Semgrep incident rule `hub-admission-reads-full-export`, scoped to `scripts/hub/admission.py` and
+  `scripts/swarm/admission_view.py`: any `.snapshot(...)`, `.state(...)`, `.tasks(...)` or `.export(...)` call there
+  is an error. Run it by hand with:
 
 ```bash
 semgrep scan --config .semgrep-incidents/hub-admission-reads-full-export.yml scripts/hub/
@@ -2636,9 +2697,9 @@ semgrep --test --config .semgrep-incidents/hub-admission-reads-full-export.yml \
 | Symptom | Cause | Fix |
 |---|---|---|
 | `late:` lines still show a `snapshot=` mark | The hub runs a release from before #13245 | Roll the hub to the newest release. |
-| `late:` lines show a large `parts` | The task is a `plan` task, whose admission reads the whole document | Expected on a large ledger. |
+| `late:` lines show a large `parts` | The task is a `plan` task, whose admission reads the comments of each phase it depends on page by page | Expected when such a phase holds hundreds of comments. |
 | An offer is refused `the offer is withdrawn, <reason>` while the task looks open | A local check or the ledger's claim gate holds it, such as a dependency or a focus elsewhere; the reason names it | Read the verdicts with `agentihooks api --slug <slug> get focus`, then clear the hold; see [Focus](swarm.md#focus). |
-| A selection read answers `400 schema_invalid` with `Only a plain tasks read takes a selection, ...` | It named a filter on a path other than `tasks`, beside `cursor`, `limit`, `offset`, `q`, `state` or `targets` on a `tasks` read, or with only `fields` | Send `ids`, `states`, `pinned` or `branches` on a plain `tasks` read. |
+| A selection read answers `400 schema_invalid` with `Only a plain tasks read takes a selection, ...` | It named a filter on a path other than `tasks`, beside `cursor`, `limit`, `offset`, `q`, `state` or `targets` on a `tasks` read, or with only `fields` | Send `ids`, `states`, `pinned`, `branches` or `phases` on a plain `tasks` read. |
 | A selection read answers `400 schema_invalid` with `State and offset read the done rows of a collection` | It sent `state`, `offset` or `q` on a path that is not a ledger collection | Drop that parameter, and send the selection on a plain `tasks` read. |
 | A selection read answers `400 schema_invalid` with `Request does not match the resource schema` | `pinned` carries a value other than `1`, a list passes its length limit, or the ledger server runs a release before #13245 | Send `pinned=1` and split a long list over several reads; otherwise roll the ledger server, or read through the ledger client from a checkout on the newest release. |
 
@@ -2675,7 +2736,10 @@ The spoke reads its claim in `spoke-work` after the failure and acts on it. Whil
 
 The backoff step is the `backoff_ms` entry for the delivery's attempt, the last entry once attempts outrun the list,
 and `ack_wait_ms` when the list is empty, as it is for every lane queue. Each failure also logs one line on the hive:
-`hive spoke for swarm <slug> lane <lane> poll failed (<error type>: <error>)`.
+`hive spoke for swarm <slug> lane <lane> poll failed (<error type>: <error>)`. A start given back also logs a line with
+its task, so the starts that end without a launch can be counted by reason:
+`hive: start swarm=<slug> task=<task id> hive=<hive> ended without a launch (<error type>: <error>)`. An ask the hub
+leaves unanswered or holds is no end of a start and logs no such line.
 
 `failed` goes first because the hub records it only against an admission the asking hive still holds. It stores the
 reason in the swarm's `launch-failures` hash and, when the runtime named a harness, that harness in
@@ -2756,6 +2820,9 @@ kubectl logs deployment/<release>-worker-hive -n <namespace> | grep 'poll failed
 journalctl --user -u agentihooks-hive --since "1 hour ago" | grep 'poll failed'
 # hive spoke for swarm <slug> lane eng poll failed (RuntimeError: spawn refused: <detail>)
 # hive spoke for swarm <slug> lane eng poll failed (Unanswered: <reason>)
+
+# The starts of the last hour that ended without a launch, each with its task and reason
+kubectl logs deployment/<release>-worker-hive -n <namespace> --since=1h | grep 'ended without a launch'
 
 # Harness steering and refused admissions on the hub
 kubectl -n <namespace> logs deployment/agentihooks-swarm-hub | grep -E 'hub: events (steering|admission .* refused)'
@@ -3100,7 +3167,28 @@ hive can pull the next offer.
 
 A spoke also ignores a claim or launch held by a hive whose presence expired, 45 seconds after its last beat. Every
 five minutes, the `reconciler` reactor rebuilds any missing `execution.started` from the swarm's agent records. It ends
-any execution that a hive reports gone. An execution on a lost hive ends with reason `lost`.
+any execution that a hive reports gone. An execution on a lost hive ends with reason `lost`, once the
+hive was quiet at two passes in a row with no gap or failed look for 45 seconds before the second, so after an outage a
+hive that lives beats again before it is judged.
+
+### When a machine comes back
+
+Every beat also carries this machine's name, the second its kernel booted, read from `/proc/stat`, and the name the
+kernel gave that boot, its `boot_id`; a machine whose boot second cannot be read adds none of them and breaks no beat.
+The machine's name is the node the chart names to the pods of the hub and of a hive in `AGENTIHOOKS_MACHINE`, else the
+kernel host name. The hub's `outages` reactor reads each hive's newest beat in the scopes of the swarms the hub serves;
+a swarm that does not answer is left out with its reason in the hub's log, and while none answers the watch waits. It
+watches these boots, and its own machine's, for a new one: another boot name than the one it last saw, since a
+step of the clock moves the boot second of one boot, or a later boot second where a side names no boot. A hive or a hub
+that now runs on another machine has moved and opens no outage. A further machine that boots within 900 seconds of the
+first joins the same outage.
+
+An outage closes with one item at the master seat of every swarm the hub serves, named so a second pass, a restarted
+hub or a second hub never sends it twice: for information once every hive on the outage's machines has beaten again,
+or as work naming the ones still silent once 600 seconds have passed since the outage's newest boot. A hive that was
+drained, removed or scaled away on purpose plays no part in it. The item names the outage's hour, each machine and its
+boot time, each hive and the seconds it took to beat again, and the stream keeper's repair lines since the outage's
+first boot, or says in one sentence that it left none.
 
 #### A hive of two pods
 
@@ -3528,15 +3616,20 @@ the judged launch time and pane, and the prompt the tick's resume also types:
 Your pane ended unexpectedly. Continue your task in this conversation and seat. Read your task progress and proof and handle your inbox before continuing.
 ```
 
-While the order is out the agent keeps its record, seat, task claim and task row, and the exit is held. Each later
-reading of the exit decides from the order's receipt:
+While the order is out the agent keeps its record, seat, task claim and task row, and the exit is held. The hub's
+reconciler reads the order's receipt again at every look, fifteen seconds apart, for each exit its last pass found
+held by an unanswered order, and at each later exit of the agent. Its pass over the executions runs every five
+minutes, and at the first look after a hive reported a pod that started since the last pass, so a hive that is back
+after a power loss has its ended agents judged within fifteen seconds of its first report. Each reading decides from
+the order's receipt:
 
 | What the reactor reads | Action |
 |---|---|
-| No answer, less than 30 minutes (`RESUME_DEADLINE_MS`) after the exit that ordered the resume | Holds the exit. |
+| No answer, less than 5 minutes (`RESUME_DEADLINE_MS`) after the exit that ordered the resume | Holds the exit. |
 | Answer `done` | Holds the exit. The agent runs in its new pane. |
 | Answer `failed` | Posts a swarm notice and drops the agent; its task reopens. |
-| No answer 30 minutes after the exit that ordered the resume | Posts a swarm notice naming `its hive never answered` and drops the agent; its task reopens. |
+| No answer 5 minutes after the exit that ordered the resume, and no process of the hive runs the order | Takes the order's running marker, stores the answer `failed` with `its hive never answered`, posts a swarm notice and drops the agent; its task reopens. A hive that reads the order later finds it answered and reopens nothing. |
+| No answer 5 minutes after that exit while a process of the hive runs the order | Holds the exit, for at most 6 minutes more (`RESUME_HELD_MS`, the time of the hive's own three runs), then closes the order as in the row above. |
 | An exit observed before the resumed pane's launch time | Holds it: the exit belongs to the old pane. |
 | An exit of the resumed pane | Judges it as a new death and orders the next attempt. |
 
@@ -3601,7 +3694,7 @@ hive ends the one that runs the agent's own conversation. It answers `done` only
 The hub and every hive need a release carrying pull request #11246:
 
 - A hub on an older release orders no resume; every dead hub started agent is dropped and its task reopens.
-- A hive on an older release cannot parse a resume order and deletes it unanswered, so the hub waits the full 30
+- A hive on an older release cannot parse a resume order and deletes it unanswered, so the hub waits the full 5
   minutes before it hands the task to a fresh agent. An order leaves out a launch time or pane that is unset, and
   other command orders never set them, so older hives still parse those.
 
@@ -4335,6 +4428,24 @@ crons, the progress email, page chat and the answers to the operator change side
 get one note each, the operator none. The return waits while the operator talks to the acting master and while a progress
 email is in flight. A pass that was cut is finished by the next one. When the home hive goes silent before the close, the
 stand in acts on and its mail moves back to it.
+
+#### After the workstation restarted
+
+The tick step `restart check` (`scripts/swarm/restart_check.py`) runs every ten minutes and keeps when the home hive was
+last seen. A report whose process 1 started after that sight is a restart: of the computer, or of the container when the
+home hive runs in one. A silent hive, a restart of the hive service alone and a clock corrected by less than the machine
+has run are none.
+
+Twenty minutes after the hive is back it reads what failed and files it as one troubleshoot task, `restart-<hive>-<minute
+of the start>`, never twice for one restart:
+
+- an agent of that hive that began before the restart, is in no report since, and neither ended nor waits for a decision;
+- a stand in that still does the front door's duties, or a front door seat with no working master;
+- a standing seat cron with a slot while the machine was away, at most three hours back, and no firing;
+- a status mail whose check came after the last sight and that has not left fifteen minutes later.
+
+When everything came back it only says so in the tick log. A second restart before that reading waits another twenty
+minutes. The check launches nothing, sends nothing and asks nobody.
 
 #### Master move code preload
 
@@ -5276,6 +5387,8 @@ The `agentihooks-swarm` chart runs worker pods from the hive worker image. Each 
    a pod from a chart without that setting writes no pin. A second `hive set` then writes `max-agents=<workers.maxAgents>`
    without `--keep`, or `max-agents=auto` when the chart sets none, so every start replaces a stored or hand-set cap with
    the chart value.
+   A container that sets `HIVE_RUNS=masters` registers as taking only masters and slaves instead; see
+   [The user a hive container runs as](#the-user-a-hive-container-runs-as).
    With `AGENTIHOOKS_HIVE_POD_IDENTITY` on, the start does not set `draining=no`. It opens a draining hive only when the
    newest entry of its drain history says that a pod of the hive was stopping, or that the tick's sweep found the hive
    quiet. A drain set by a person, a release or `agentihooks hive remove` stays until someone runs
@@ -5297,6 +5410,12 @@ old hive's agents hand off, or when the wait runs out. With `workers.rollout.ena
 A step the message server does not answer is tried again every 15 seconds until the wait ends, and the pod's log says
 `hive drain: no answer (...); trying again in 15 s`. Before, one missed answer failed the preStop, and Kubernetes
 stopped the pod at once with its agents still at work.
+
+An error that still ends the drain is also added to `logs/hive-drain-failures.log` in the home of the hive
+(`AGENTIHOOKS_HOME`, by default `~/.agentihooks`): the time in UTC, the hive, the pod and the full traceback. Secrets,
+URL logins and environment values of eight characters or more are replaced in it; paths that exist stay, so the
+traceback still names its files. Read it from the hive's next pod, or from the home folder on its server. A home on an
+emptyDir leaves with its pod, and the file with it; a drain killed by a signal writes nothing.
 
 The bundle origin and the token come from the hive settings record through `workers.envFromSecrets`. Write the
 whole record from the workstation with one command:
@@ -5403,6 +5522,57 @@ system drive. `hiveStorage.homeFolders.hives` lists hives whose `homeVolume` is 
 DaemonSet makes their folders on every node `homeFolders.nodeSelector` selects, except the nodes `hiveStorage.nodes`
 lists. [Worker hive home volume](#worker-hive-home-volume) gives examples, checks and refusals.
 
+### The user a hive container runs as
+
+The hive image holds two users, each with its own home. It starts as `worker` unless the container names the other one.
+
+| User | Id | Home | `HIVE_RUNS` |
+|---|---|---|---|
+| `worker` | 10001 | `/home/worker` | `workers`, the default, also when it is empty |
+| `master` | 10002 | `/home/master`, closed to every other user | `masters` |
+
+The image sets no `HOME`: the container runtime takes it from the user the container runs as. The start script puts the
+hive's settings, member credential, clones, npm prefix, herdr config and sshd files under that home.
+
+`HIVE_RUNS=masters` registers the hive as taking only masters and slaves: the start excludes every worker lane, on every
+start, in place of `HIVE_EXCLUDED` and of a list stored before. In a cluster the container also declares its master
+services, since [a pod that declares none](#master-services-on-a-worker-hive) starts without the vault address, the vault
+token and the master logins. Any other value stops the start with
+`worker-hive: HIVE_RUNS is workers or masters, not '<value>'`.
+
+The fresh session check `hive-image-master-user` fails on a hive whose image lacks the user `master` or its default of
+`workers`, and in a session whose home is not the one of its user. A machine that runs no hive image cannot tell.
+
+### Servers of a masters container
+
+The containers of one pod share `localhost`. A start with `HIVE_RUNS=masters` therefore writes `local-servers.env`, mode
+0600, into the agentihooks folder of its home. It holds `AGENTIHOOKS_LOCAL_SECRET`, made once and kept on later starts,
+and the two ports `MCP_PORT` and `AGENTIHOOKS_SERENA_ROUTER_PORT`: 8644 and 8645 unless the container names others. The
+servers, the command line, an ssh shell and every session of that home read it. `agentihooks hive setup` never copies it.
+
+| Listener of a hive | Kind | What keeps a worker of the same pod out |
+|---|---|---|
+| MCP server | port on localhost | its own port, and the secret on every route |
+| Serena router | port on localhost | its own port, and the secret on every route |
+| sshd | port, `HIVE_SSH_PORT` | public key only, for the one user of the container |
+| Google sign in holder | abstract socket, which the pod shares | it refuses a caller that does not descend from the master's session |
+| Ledger writer | file socket | the agentihooks folder of the home |
+| herdr server | file socket | the config folder of the home |
+| Codex app server | file socket | the home and the `/tmp` of the container |
+
+While the home keeps the secret, a port of its servers counts as its own only when a process of the same container
+listens on it. A listener outside the container stops the container start, `agentihooks hive run`, `agentihooks mcp start`,
+`agentihooks serena start` and every Claude or Codex launch, and nothing is sent to it. The reason reads
+`port <port> is held by user <id> outside this container`. The container start asks the same for `HIVE_SSH_PORT` before
+sshd comes up.
+
+The start script then keeps both server ports bound for the whole life of the container, on `127.0.0.1` and `::1`, with a
+process that never listens. The servers listen beside it, which the kernel allows to the same user alone, so no other
+container can take a port while a server is down or restarts. The container ends when that process ends. sshd binds its
+port itself; its host key shows a client any other server there.
+
+A hive that runs workers, a workstation and a plain install ask for no secret and never ask who holds a port.
+
 ### Master services on a worker hive
 
 A hive that takes masters declares what a master needs in its chart; the default is none:
@@ -5427,6 +5597,55 @@ environments and is no wall between agents.
 A service that is not restored prints one `<service>: <reason>` line in the pod log, naming missing inputs and never a
 value. The hive runs meanwhile and tries again every minute. With `workers.rollout.enabled` the pod is not ready until
 every declared service is back, so declare a service only after its Secret and its OpenBao policy are in place.
+
+#### A hive that declares no master service
+
+A cluster pod with an empty `workers.masterServices` keeps none of those inputs, also when its home held them before or
+its Secret still carries them. Before anything else starts, the start script:
+
+- drops `OPENBAO_URL` and `OPENBAO_TOKEN` from its own environment, so no process it starts has them;
+- takes both out of every `*.env` file of the agentihooks home, and again out of a newly mounted member credential
+  before `hive join` reads it;
+- deletes the kept master login folders, `master-login`, `master-login-<slot>` and the older `master-claude`, and
+  `master-services/access.env`. A login folder a live session reads stays and is named in the pod log.
+
+A folder or file it cannot clear is named and stops the start. `hive join` and `hive refresh` save neither name there.
+Take the token out of the Secrets as well: the first process of the container and the mounted credential file still show
+what the Secret holds. A hive whose bus login is an `openbao:` reference, or that renews the Codex tokens into OpenBao,
+needs the token: declare `openbao` for it.
+
+### The masters member of a hive
+
+A hive may run its masters under a member of its own, so no worker login reaches what a master holds:
+
+```bash
+agentihooks hive invite hive-ab23 --masters
+```
+
+The hive must exist. The command makes a second member with a code, an OpenBao record and an OpenBao token of its own
+and prints all but the token; the hive's own member and record stay as they are. The same command again replaces the
+masters member and keeps its code. The replaced one stays listed inside the hive as lost until
+`hive remove`. The hub keeps which hive the member is part of beside the hive logins, where no
+member can write it, and the link follows when the hive's own member is replaced. The invite does not allow the member
+to host masters: add its id to `hive.join.masterMembers` for that.
+
+Everywhere it is shown the two are one hive: one row and one number of agents in `agentihooks hive list`, the Hives
+panel and the home page, and the hive's name in messages. `hive list` names the masters member below its hive with
+`live` or `lost`, and the Hives panel shows `masters lost` beside a live hive whose masters member sends no heartbeat.
+The hive admission lines of `agentihooks swarm <slug> status` and `autoscale` show the hive once with its own room; the
+masters member takes no worker, so its room is not added. While the hive itself is not live and its masters member is,
+the line shows the hive's name with the member's room. A health finding about the masters member names it inside its
+hive, for example `The masters member hive-cd45 of hive hive-ab23 has sent no heartbeat for 61 minutes`, and one that
+went quiet together with its hive is a line of evidence on the hive's own finding. The
+[hive metrics](swarm.md#ledger-response-time-and-hive-recovery) hold one row per hive.
+`agentihooks swarm <slug> probe` counts the two as one hive and fails while the masters member is lost, and the Doctor's
+worker pools leave the masters member out. The hub tells the member the name of its hive at the invite and at every
+`hive refresh`, as `AGENTIHOOKS_HIVE_PART_OF` in its login; its live gauges carry that name as `hive.name` and
+`hive.part_of`, and their reader adds its agents to the hive.
+A joined hive may not read the link, so its own `hive list` prints the two apart, and one run
+of its `swarm <slug> status` asks for the links once. Placement, limits and settings keep
+treating them as two: pass the member's own id to `hive set`. `agentihooks hive remove <hive>` removes the masters
+member first, then the hive; `hive remove` with the member's own code removes only that member.
 
 ### A Google sign in token for each master launch
 
@@ -5473,9 +5692,20 @@ The token never enters a file, an argument or the session's environment. The ima
 `/usr/local/libexec/gws`, owned by root with mode 0711: a program its user cannot read runs as a private process too. The
 holder gives no token to a program others can read.
 
-A refused grant, or a hub that answers `not configured`, still starts the master. The pane prints
-`agentihooks: this master has no Google sign in: <reason>`, and every `gws` command prints the reason again and runs signed
-out. A session opened again under the same execution is refused, because one execution gets one token. `gws auth status`
+When a grant ends, the hub records `master_grant_ended` with its agent, execution, generation, reason and UTC time.
+Only a completed ending is recorded; failed revokes retain their retry and repeated deliveries add no completion.
+The event contains no token, accessor or exception value. Older grant records may have an unknown agent or generation.
+Compare this hub event with the holder's safe renewal status before attributing a refusal to revocation; an ended
+grant alone does not distinguish an expired token from one already revoked.
+
+A refused grant, or a hub that answers `not configured`, still starts the master. The holder writes grant, renewal and
+caller failures only to `logs/master-google/<holder-pid>.log` under `AGENTIHOOKS_HOME`, with one backup after a mebibyte.
+Each JSON line records the exception class and, for OpenBao failures, the numeric HTTP status: 400 or 403 distinguishes
+an HTTP refusal from status 0, a transport or invalid-response failure. It records no exception message, token or body.
+A failed log write stays silent too. Each explicit `gws` command still prints its sign in reason and runs signed out.
+The hive join heartbeat carries the consecutive renewal failure count and last safe class and HTTP status into swarm
+health. Successful renewal clears the count; ended or replaced sessions and dead holders leave no current finding.
+A session opened again under the same execution is refused, because one execution gets one token. `gws auth status`
 does not check a token it is handed, so prove the sign in with a read.
 
 | Who can read the Google record | |
@@ -5892,7 +6122,7 @@ pod.
 **Container env file.** An ssh shell does not inherit the pod's environment. Each start writes
 `$AGENTIHOOKS_HOME/hive-container.env` (mode 0600), which agentihooks loads with the other `*.env` files in its home,
 so `agentihooks` commands in an ssh shell or herdr pane see the pod's settings. It copies the variables whose names
-start with `AH_`, `AGENTIHOOKS_`, `HIVE_`, `SWARM_`, `LANGFUSE_`, `BRAIN_`, `AMYGDALA_` or `MCP_KEY_`, plus `KB_ROUTER_TOKEN` and
+start with `AH_`, `AGENTIHOOKS_`, `HIVE_`, `SWARM_`, `LANGFUSE_`, `BRAIN_` or `MCP_KEY_`, plus `KB_ROUTER_TOKEN` and
 `SSL_CERT_FILE`, each value shell quoted. It leaves out `SWARM_SECRET` and `AGENTIHOOKS_LEDGER_AGENT_TOKEN`, values
 with a newline, and values with a single quote or backslash, which python-dotenv cannot read back; each of the last
 kind logs `worker-hive: <name> holds a quote or backslash, which python-dotenv cannot read back; left out`.
@@ -6204,7 +6434,8 @@ agentihooks hive invite hive-cd45
 agentihooks hive invite             # makes the code itself and prints it
 ```
 
-Each `hive invite` mints a new member with its own hive id. Sync each record into its own Kubernetes Secret through
+Each `hive invite` mints a new member with its own hive id. The record carries an OpenBao address and token only with
+`--masters`, which makes [the masters member](#the-masters-member-of-a-hive) of a hive. Sync each record into its own Kubernetes Secret through
 ExternalSecrets, then list the extra hives under `workers.hives`:
 
 ```yaml
@@ -6570,7 +6801,7 @@ still serving.
 
 #### Antoncore hives
 
-The antoncore swarm hives are one ArgoCD Application each, `swarm-hive-001` and `swarm-hive-003`, with values in
+The antoncore Kubernetes hives are one ArgoCD Application each, `swarm-hive-003` and `swarm-hive-005`, with values in
 `k8s/values-overlays/<hive>/values.yaml`. Each takes the `agentihooks-swarm` chart from
 `ghcr.io/the-cloud-clockwork/charts`, runs the hive worker image at tag `release` with
 `pullPolicy: Always`, and sets `workers.rollout.enabled: true` (the chart default is false), keeping the other
@@ -6585,12 +6816,11 @@ workers:
     enabled: true
 ```
 
-The release hive, `swarm-hive-001`, follows `targetRevision: '*'` and rolls at most once per automated sync window
-onto the newest chart. Manual syncs remain allowed. The stable hive, `swarm-hive-003`, pins its chart and keeps its
-daily manual drain then chart bump.
+Each hive belongs to one server and uses its allocation there. The Applications pin their chart revisions and
+enable automated sync: a chart revision update selects what ArgoCD deploys. There is no scheduled sync window
+or separate release and stable hive cadence. A hive configured with zero worker replicas has no worker pod to roll.
 
-ArgoCD syncs the release hive inside its automated sync window and the stable hive after its manual bump. Pod
-templates carry no chart version label
+Pod templates carry no chart version label
 ([#10072](https://github.com/the-cloud-clockwork/agentihooks/pull/10072)), but each leased worker hive on the `release`
 tag carries the synced chart's `appVersion` as its `release` stamp, so each newly synced chart changes it once and rolls the hive
 ([#12360](https://github.com/the-cloud-clockwork/agentihooks/issues/12360)). A rolled pod pulls the current `:release`
@@ -6609,17 +6839,19 @@ from down to serving again in 53 seconds to 6 minutes 42 seconds, and no sample 
 state other than Running or Terminating. 17 of its 104 samples showed two hives not ready. In those samples one
 replacement pod failed readiness on Redis socket timeouts. A replacement pod that cannot reach Redis stays unready,
 because its readiness marker ages past 60 seconds. The Lease then stays with that hive, and no other hive takes its
-turn while it is down.
+turn while it is down. Today a replacement must also pass the start probe before the Lease is freed; the next
+hive then waits for the cool off, 1800 seconds by default. Removing the scheduled window leaves the shared Lease,
+bounded drain, health checks and cool off in place.
 
 Watch a roll:
 
 ```bash
 kubectl get lease agentihooks-hive-rollout -n default -o jsonpath='{.spec.holderIdentity} {.spec.renewTime}{"\n"}'
-for n in 001 003; do
+for n in 003 005; do
   kubectl -n swarm-hive-$n get pods -l app.kubernetes.io/component=worker-hive \
     -o jsonpath='{range .items[*]}{.metadata.name} {.status.phase} {.status.containerStatuses[0].ready}{"\n"}{end}'
 done
-kubectl -n swarm-hive-001 get jobs | grep rollout
+kubectl -n swarm-hive-005 get jobs | grep rollout
 ```
 
 An empty holder means no roll is in progress. A holder naming `swarm-hive-<n>/swarm-hive-<n>` means that hive has its
@@ -6699,7 +6931,8 @@ and placement see one hive.
   names its pod.
 - **Placed starts.** A pod with no room, or without the login a master start names, leaves the start to a live sibling
   that has it. When no pod has it, the pod that reads the start claims and answers it.
-- **Metrics.** The hive gauges carry the pod as `hive.member`.
+- **Metrics.** The hive gauges carry the pod as `hive.member`, and those of a
+  [masters member](#the-masters-member-of-a-hive) its hive as `hive.part_of`.
 - **Missing pod.** The hive records how many pods `HIVE_MEMBERS` gives it and since when it has fewer live ones. After
   10 minutes the status shows one `missing hive pod` finding, until the pod is back.
 

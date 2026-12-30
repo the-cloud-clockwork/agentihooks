@@ -1,7 +1,7 @@
-"""Live check that the installed tick commands work on the ledger folder of the proof swarm they tick while the env files
-and the shell name the live ledger, that a real swarm's tick keeps the live one, and that a proof naming no folder is
-refused. It opens no ledger and runs no pass: it reads the settings in force when a pass would begin, on a throwaway
-home with made up addresses."""
+"""Live check that the installed tick, start, pause, stop, restore, close, reopen, set and snapshot commands work on the
+ledger folder of their proof swarm while the env files and the shell name the live ledger, that a real swarm keeps the
+live one, and that a proof naming no folder is refused. It opens no ledger and runs no pass: it reads the settings in
+force when a pass would begin, on a throwaway home with made up addresses."""
 
 import os
 import sys
@@ -39,6 +39,43 @@ def _host(store: Any, slug: str) -> None:
 
     commands: Any = cli
     commands._tick_host(store, 0.0)
+
+
+def _typed(word: str, *given: str) -> Callable[[Any, str], None]:
+    """The command line of one command on a swarm, up to where its own work begins."""
+
+    def command(store: Any, slug: str) -> None:
+        from scripts.gates.base import Who
+        from scripts.swarm import cli
+
+        def handler(*_: Any) -> None:
+            cli.run_tick(store, slug)
+
+        def refused(_args: Any, _who: Any, reason: Exception) -> int:
+            raise reason
+
+        def key(*parts: str) -> str:
+            return ":".join(parts)
+
+        def exists(name: str) -> int:
+            return int(name == key(slug, "config"))
+
+        store.names.swarm_slug.return_value = slug
+        store.key.side_effect = key
+        store.redis.exists.side_effect = exists
+        with (
+            patch.object(cli, "connect", return_value=store),
+            patch.object(cli.clearance, "admitted", return_value=store),
+            patch.object(cli.clearance, "holder", return_value=cli.clearance.OPERATOR),
+            patch.object(cli, "control_notifications"),
+            patch.object(cli.signal, "signal"),
+            patch.object(Who, "from_env", return_value=Who()),
+            patch.object(cli, "failed", refused),
+            patch.object(cli, f"cmd_{word}", handler),
+        ):
+            cli.dispatch([slug, word, *given])
+
+    return command
 
 
 def _settings(command: Callable[[Any, str], None], folder: Path, slug: str, named: dict[str, str]) -> dict[str, str]:
@@ -91,6 +128,10 @@ def _kept(command: Callable[[Any, str], None], folder: Path) -> bool:
 
 
 def holds() -> bool:
-    """Whether both tick commands keep a proof on its own ledger and a real swarm on the live one."""
+    """Whether both tick commands, and the lifecycle commands, set and snapshot typed for a proof, keep it on its own
+    ledger and a real swarm on the live one."""
+    words = ("start", "pause", "stop", "restore", "close", "reopen", "snapshot")
+    typed = {"set": _typed("set", "active=on"), **{word: _typed(word) for word in words}}
+    commands = {"one": _one, "host": _host, **typed}
     with tempfile.TemporaryDirectory(prefix="proof-tick-ledger-") as folder:
-        return _kept(_one, Path(folder) / "one") and _kept(_host, Path(folder) / "host")
+        return all(_kept(command, Path(folder) / name) for name, command in commands.items())

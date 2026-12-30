@@ -1,0 +1,7 @@
+{"type":"user","sessionId":"claude-fixture","message":{"content":"=== ENFORCEMENTS [IMPORTANT] ===\nquoted user banner"}}
+{"type":"attachment","attachment":{"type":"hook_additional_context","hookEvent":"SessionStart","content":"=== CONTEXT INJECTION ===\nagentihooks active\n=== ENFORCEMENTS [IMPORTANT] ===\nkeep branches safe\nATTENTION TO QOUTA USAGE\n7D REMAINING: 51% | resets Sun 11:00 UTC\n=== TOOL MEMORY ===\nread once\n=== INBOX: message one from peer ===\nhello\n=== DOCTRINE ===\nread the rule\n=== CONNECTOR ===\nconnected\n"}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"one","name":"Read","input":{}},{"type":"tool_use","id":"two","name":"Bash","input":{}},{"type":"text","text":"=== DOCTRINE ===\nquoted answer"}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"one","content":"=== CONNECTOR ===\nquoted result"}]}}
+{"type":"attachment","attachment":{"type":"queued_command","content":"ATTENTION TO QOUTA USAGE\nquoted queued prompt"}}
+{broken
+[]

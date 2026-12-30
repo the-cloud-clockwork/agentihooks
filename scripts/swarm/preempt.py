@@ -164,6 +164,9 @@ def run(slug: str, config: Any, store: Any, doc: dict, now_ms: int, seats: Seats
     agents = store.agents(slug)
     holders = {lane: [a for a in agents if a.lane == lane and seats.holds(a)] for lane in caps}
     occupancy = tuple((lane, len(holders[lane]), cap) for lane, cap in caps.items())
+    seated = [a for held in holders.values() for a in held]
+    if 0 < config.max_agents < len(seated):
+        return step(slug, store, seats.rows, doc, LaneSnapshot({}, occupancy), now_ms, seats.placement)
 
     @cache
     def order() -> tuple[Any, Any]:
@@ -175,7 +178,6 @@ def run(slug: str, config: Any, store: Any, doc: dict, now_ms: int, seats: Seats
 
     full = {lane: (claimable(lane), holders[lane]) for lane, held, cap in occupancy if cap and held >= cap}
     crowded: list[tuple[str, dict[str, Any], list[AgentRecord]]] = []
-    seated = [a for held in holders.values() for a in held]
     for lane in (lane for lane, held, cap in occupancy if held < cap):
         hives = {task["id"]: seats.placement.crowded(lane, task) for task in doc["tasks"] if _urgent_open(task, lane)}
         if any(hives.values()):

@@ -1,9 +1,8 @@
 import json
 
-import ledger_artifacts
-import ledger_core
 import pytest
 
+from scripts.swarm_ledger import ledger_artifacts, ledger_core, new_ledger
 from scripts.swarm_ledger.repository import legacy, sqlite
 from scripts.swarm_ledger.repository.sqlite import Missing, read_ledger, scope
 from tests.swarm_ledger.test_sqlite import CONTENT, chat, document, store
@@ -15,7 +14,7 @@ def generation(repo, slug):
 
 
 def fresh(warnings=None):
-    doc, meta, _ = legacy.fresh(__import__("new_ledger").build_doc(CONTENT))
+    doc, meta, _ = legacy.fresh(new_ledger.build_doc(CONTENT))
     if warnings is not None:
         meta["warnings"] = warnings
     return doc, meta

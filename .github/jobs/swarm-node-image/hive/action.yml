@@ -67,3 +67,7 @@ runs:
         version="${RELEASE#v}"
         printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
         helm push "$RUNNER_TEMP/chart/agentihooks-swarm-$version.tgz" "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
+    - name: Publish the CI platform charts of the release
+      shell: bash -e {0}
+      run: |
+        python3 -m scripts.ci_chart_publish --commit "$GITHUB_SHA" --release "$RELEASE"

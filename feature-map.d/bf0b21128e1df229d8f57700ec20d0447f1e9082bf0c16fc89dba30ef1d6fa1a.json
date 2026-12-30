@@ -1,0 +1,14 @@
+{
+  "id": "swarm-publish-landed-task",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-publish-landed-task",
+  "behaviour": "Publishing more work for a task whose recorded link names a landed commit treats it as no open pull request and publishes its successor branch. A real open pull request keeps its existing delivery branch and its unsettled work remains protected.",
+  "seam": "agentihooks swarm publish",
+  "tests": [
+    "tests/swarm/test_publish_landed_task.py::test_publish_after_a_direct_landing_keeps_the_successor_branch",
+    "tests/swarm/test_publish.py::test_prepare_and_publish_keep_the_open_pull_requests_delivery_branch",
+    "tests/swarm/test_publish.py::test_successor_publishes_past_a_settled_pull_request_only",
+    "tests/swarm/test_publish_landed_task_check.py::test_the_registered_check_passes",
+    "tests/swarm/test_publish_landed_task_check.py::test_the_registered_check_rejects_a_broken_link_reading"
+  ]
+}

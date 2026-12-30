@@ -52,7 +52,7 @@ When multiple agent pods (K8s StatefulSet, Docker Compose, etc.) share a single 
 
 - **Race conditions** on `state.json` — last writer wins, install metadata gets pinned to whichever pod wrote last
 - **Cross-pod state leaks** — a session flag from pod A appears as active in pod B
-- **`--force` becomes destructive across the fleet** — wiping one pod's state takes down everyone's broadcasts and session caches
+- **`--force` becomes destructive across the fleet** — wiping one pod's state takes down everyone's session caches
 
 ### The fix
 
@@ -210,7 +210,7 @@ cd agentihooks
 
 # 3. Create the venv and install
 uv venv .venv
-uv pip install --python .venv/bin/python --excludes scripts/packaging/hooks-env-excludes.txt -e ".[all]"
+uv pip install --python .venv/bin/python -e ".[all]"
 
 # 4. Copy your env file (from backup, 1Password, etc.)
 cp /path/to/backup/.env ~/.agentihooks/.env
@@ -240,7 +240,7 @@ source ~/.bashrc
 
 ## Clean reinstalls with `--force`
 
-`agentihooks init --force` resets install state without nuking persistent data. Use it when state has drifted, the install metadata is stale, or you want a known-good baseline without losing broadcasts, enforcements, or brain data.
+`agentihooks init --force` resets install state without nuking persistent data. Use it when state has drifted, the install metadata is stale, or you want a known-good baseline without losing enforcements, or brain data.
 
 ### What gets reset
 
@@ -249,7 +249,7 @@ source ~/.bashrc
 | `state.json` | Install metadata — re-derived on init |
 | `active-sessions.json` | Session registry — naturally repopulated |
 | `mcp-tool-cache.json` | MCP cache — repopulated on first MCP call |
-| `broadcast_delivery_state.json`, `broadcast_delivery_ended.json` | Per-session delivery tracking of running and ended sessions (broadcasts themselves survive) |
+| `broadcast.json`, `broadcast_delivery_state.json`, `broadcast_delivery_ended.json` | Broadcast text and its delivery record that an older install left; nothing reads them |
 | `controls_flags/`, `voice_flags/`, `prod_bypass/`, `force_refresh/` | Per-session flags — naturally re-armed by signals |
 | `state/` | Transient state files — re-derived |
 | `*.pid`, `ctx_refresh_*.json` | Stale PIDs + session refresh signals |
@@ -262,8 +262,6 @@ source ~/.bashrc
 |---|---|
 | `.env`, `.venv` | Operator secrets + Python env (expensive rebuild) |
 | `enforcements.json` | Operator-defined enforcement rules |
-| `broadcast.json` | Active broadcasts |
-| `enforcement_counters.json` | Per-session counters (reset naturally) |
 | `enforcement_delivery_state.json` | Rules each live session was already told; cleared per session at compaction and session end |
 | `quota-accounts/` | Quota tracking config |
 | `known-mcp-servers.json` | MCP server registry |

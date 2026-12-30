@@ -1,5 +1,6 @@
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -31,7 +32,7 @@ def store(monkeypatch):
     from tests.store_double import StoreDouble
 
     store = RedisStore(StoreDouble())
-    store.create(SwarmConfig("sw", "/repo", 2, 1))
+    store.create(SwarmConfig("sw", "/repo", 2, 1, repo_origin="github.com/o/r"))
     monkeypatch.setattr(commands, "hive_id", lambda: "home")
     assert lease.acquire(store, "sw", "home") is not None
     return store
@@ -52,7 +53,7 @@ def called(monkeypatch):
 def test_the_job_runs_every_refresh_with_its_own_arguments(store, called):
     ledger = Ledger()
     assert refresh_job.run(store, "sw", ledger, 5) == ["applied", "updated", "filed", "fired"]
-    config = store.config("sw")
+    config = replace(store.config("sw"), repo="o/r")
     assert called == [
         ("queue", (store, "sw", [{"id": "sw-t1"}], ledger)),
         ("speed", ("sw", config, store, 5)),
@@ -240,7 +241,7 @@ def never_returns(*args):
 
 
 store = RedisStore(StoreDouble())
-store.create(SwarmConfig("sw", "/repo", 2, 1))
+store.create(SwarmConfig("sw", "/repo", 2, 1, repo_origin="github.com/o/r"))
 commands.hive_id = lambda: "home"
 lease.acquire(store, "sw", "home")
 for module in (queue_priority, ci_speed, flakes, langfuse, grafana_alerts):
@@ -248,6 +249,7 @@ for module in (queue_priority, ci_speed, flakes, langfuse, grafana_alerts):
 defects.refresh = never_returns
 ledger_client.LedgerClient = Ledger
 refresh_job.connect = lambda: store
+refresh_job.refreshes(store, "sw", Ledger(), 0)
 refresh_job.LIMIT_S = 3
 refresh_job.main(["sw"])
 """

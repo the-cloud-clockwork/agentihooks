@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from scripts.swarm_ledger import ledger, ledger_artifacts, ledger_plans, ledger_publish
+from scripts.swarm_ledger import ledger, ledger_artifacts, ledger_plans, ledger_publish, ledger_tasks
 from scripts.swarm_ledger import ledger_core as core
 from tests.swarm_ledger import test_plan_kind
 from tests.swarm_ledger.test_plan_kind import add, update
@@ -149,6 +149,35 @@ def test_a_task_without_a_slice_is_refused_in_a_phase_whose_plan_has_anchors(pub
     state, rejected = add(published, "mastered", by="master@abcdef-0001")
     assert (rejected, state["_meta"]["warnings"]) == (["add-mastered"], [UNSLICED])
     assert not any(t["id"] in ("loose", "mastered") for t in state["tasks"])
+
+
+@pytest.mark.feature("plan-shared-phase-single-repair")
+def test_a_shared_phase_takes_a_single_repair_after_a_plan_and_still_asks_a_planner_for_its_slice(
+    plan_ledger, tmp_path, monkeypatch, capsys
+):
+    add(plan_ledger, "earlier", by="master@abcdef-0001")
+    publish(plan_ledger, tmp_path, monkeypatch, capsys)
+    state, rejected = add(plan_ledger, "repair", by="master@abcdef-0001")
+    assert rejected == []
+    assert not task(state, "repair").get("plan_slice")
+    assert ledger_tasks.unsliced_refusal(state, {"phase": "p1"}, "planner@abcdef-0002") == UNSLICED
+
+
+@pytest.mark.feature("plan-shared-phase-single-repair")
+def test_a_plan_phase_with_a_follow_up_refuses_a_task_without_a_slice_whatever_another_phase_holds(published):
+    later = {"op": "phase_add", "id": "add-p2", "by": "planner", "phase": "p2", "title": "Later"}
+    core.check_op(later)
+    assert core.sync(published, ops=[later])[1] == []
+    for name, fields in {
+        "plan": {"lane": "plan", "kind": "plan"},
+        "built": {"plan_slice": "first"},
+        "found": {"follow_up": True},
+        "elsewhere": {"phase": "p2"},
+    }.items():
+        assert add(published, name, **fields)[1] == []
+    state, rejected = add(published, "loose", by="master@abcdef-0001")
+    assert (rejected, state["_meta"]["warnings"]) == (["add-loose"], [UNSLICED])
+    assert not any(t["id"] == "loose" for t in state["tasks"])
 
 
 def test_a_task_moved_without_a_slice_into_an_anchored_phase_drops_its_slice_as_a_follow_up(published):

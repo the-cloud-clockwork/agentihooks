@@ -1,0 +1,11 @@
+{
+  "id": "execution-lookup-keeps-current-and-inline-archive",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-leftover-readers-and-grant",
+  "behaviour": "Execution lookup prefers current rows, then inline archived rows, and returns no row for an absent identity. Record backed history remains available without the retired external chunk archive.",
+  "seam": "scripts.swarm.fencing.execution_row",
+  "tests": [
+    "tests/swarm/test_fencing_archive_migration.py::test_execution_row_does_not_follow_retired_archive_references",
+    "tests/swarm/test_fencing_archive_migration.py::test_execution_row_keeps_current_and_inline_archive_precedence"
+  ]
+}

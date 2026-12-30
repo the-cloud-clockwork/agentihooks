@@ -80,11 +80,14 @@ def master(front: bool) -> tuple[str, str]:
 
 
 def child(config: Any, lane: str, argv: list[str]) -> tuple[str, ...]:
-    """The range a launched child re-clamps into: a master's is pinned to the effort its spawn chose for its seat."""
-    if lane != "master":
+    """The range a launched child re-clamps into: a master or expert is pinned to its chosen launch effort."""
+    if lane not in ("master", expert_launch.LANE):
         return bounds(config, lane)
     given = [after for arg, after in zip(argv, argv[1:]) if arg == "--effort"]
     given += [arg.removeprefix(CODEX_EFFORT).replace('"', "") for arg in argv if arg.startswith(CODEX_EFFORT)]
+    if lane == expert_launch.LANE:
+        held = given[-1] if given and given[-1] in expert_launch.EFFORTS else expert_launch.DEFAULT_EFFORT
+        return held, held
     chosen = level(given[-1]) if given else None
     held = chosen or OTHER_MASTER
     return held, held

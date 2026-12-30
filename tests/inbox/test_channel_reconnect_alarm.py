@@ -8,9 +8,10 @@ import pytest
 
 CASE = "tests/inbox/test_channel_reconnect.py::test_running_channel_rechecks_pending_items_after_redis_returns"
 SUBSCRIBER = "tests/inbox/test_channel_reconnect.py::test_channel_replaces_a_failed_subscriber_and_resets_its_backoff"
+PUMP = "tests/inbox/test_codex_pump.py::test_an_open_server_request_holds_a_nudge_too"
 
 PROBE = """
-import builtins, importlib.abc, json, os, signal, sys, time
+import builtins, faulthandler, gc, importlib.abc, json, os, signal, sys, time
 
 import pytest
 
@@ -52,12 +53,40 @@ def arm(which, seconds):
     return real(which, seconds)
 
 
+collected, moments = [], []
+stacks = os.fdopen(os.dup(2), "w")
+
+
+class Litter:
+    def __init__(self):
+        self.me = self
+
+    def __del__(self):
+        import json
+
+        collected.append(json.__name__)
+
+
+def collect(which, seconds):
+    left = real(which, seconds)
+    if bool(seconds) not in moments:
+        moments.append(bool(seconds))
+        Litter()
+        faulthandler.dump_traceback_later(10, exit=True, file=stacks)
+        gc.collect()
+        faulthandler.cancel_dump_traceback_later()
+        collected.append(signal.getitimer(which)[0] > 0)
+    return left
+
+
 class Recorder:
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_setup(self, item):
         signal.setitimer = arm
         if os.environ.get("IMPORT_STALL"):
             builtins.__import__ = stall
+        if os.environ.get("COLLECT_UNDER_LOCK"):
+            sys.modules["tests.inbox.conftest"]._setitimer = collect
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_call(self, item):
@@ -66,7 +95,8 @@ class Recorder:
 
 
 code = pytest.main([sys.argv[1], "-q", "-p", "no:cacheprovider"], plugins=[Recorder()])
-print(json.dumps({"code": int(code), "armed": armed, **({"stalled": stalled} if os.environ.get("IMPORT_STALL") else {})}))
+planted = {"IMPORT_STALL": ("stalled", stalled), "COLLECT_UNDER_LOCK": ("collected", collected)}
+print(json.dumps({"code": int(code), "armed": armed, **dict(row for name, row in planted.items() if os.environ.get(name))}))
 """
 
 
@@ -80,6 +110,7 @@ def _probe(case=CASE, **planted):
         text=True,
         timeout=300,
     )
+    assert result.returncode == 0, result.stdout + result.stderr
     return json.loads(result.stdout.splitlines()[-1]), result.stdout + result.stderr
 
 
@@ -102,3 +133,8 @@ def test_an_import_that_stalls_inside_the_reconnect_alarm_window_is_not_charged_
 def test_the_reconnect_alarm_still_fires_on_a_stall_outside_imports():
     report, output = _probe(CALL_STALL="6")
     assert report["code"] == 1 and "recovery loop exceeded its deadline" in output, output
+
+
+def test_an_object_collected_as_the_alarm_is_paused_or_restarted_may_import_and_leaves_the_alarm_as_it_was():
+    report, output = _probe(PUMP, COLLECT_UNDER_LOCK="1")
+    assert report["code"] == 0 and report["collected"] == ["json", False, "json", True], output

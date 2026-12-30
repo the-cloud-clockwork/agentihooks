@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -13,9 +14,9 @@ NAME = "solo-canary"
 
 
 @pytest.fixture
-def started(monkeypatch, tmp_path):
+def started(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> InboxStore:
     import hooks.common as common
-    from hooks import config, hook_manager
+    from hooks import hook_manager
     from tests.store_double import StoreDouble
 
     store = InboxStore(StoreDouble())
@@ -25,14 +26,16 @@ def started(monkeypatch, tmp_path):
     monkeypatch.setattr("hooks.context.account_sessions.agent_pid", os.getpid)
     monkeypatch.setattr("hooks.lifecycle.deps_kick.kick", lambda: False)
     monkeypatch.setattr(common, "inject_context", lambda *a, **k: None)
-    monkeypatch.setattr(config, "BROADCAST_ENABLED", True)
     monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", NAME)
     hook_manager.on_session_start({"hook_event_name": "SessionStart", "session_id": SID, "cwd": str(tmp_path)})
     return store
 
 
-def test_a_started_init_agent_session_takes_mail_under_its_name(started, monkeypatch, capsys):
+@pytest.mark.feature("broadcast-delivery-file-keeps-session-registry")
+def test_a_started_init_agent_session_takes_mail_under_its_name(
+    started: InboxStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     from hooks.context.inbox_delivery import pending_context
 
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "operator-shell")

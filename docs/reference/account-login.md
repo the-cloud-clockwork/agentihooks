@@ -94,7 +94,7 @@ in the first empty slot; `--slot N` logs slot N in again. Up to
 `$AGENTIHOOKS_HOME/master-login-N/claude`, each with its own OpenBao record,
 `secret/agentihooks/master-claude-login` and
 `secret/agentihooks/master-claude-login-N`. `--list` prints each stored login,
-its account, the live master holding it, its five hour and week usage, the date its
+its account and Chrome profile, the live master holding it, its five hour and week usage, the date its
 sign in ends and the last renewal try with its result; `--remove N` deletes a free login
 and clears its record. A login command refuses while a master or another login
 command holds that slot. Native Claude is the only refresher of the login.
@@ -158,10 +158,11 @@ machine published in between is not replaced either. A login saved without its
 sign in end date is ordered by the end of its access alone. Taking the stored
 login keeps every other entry of the login file.
 
-The record names its `renewer`, the machine that published the login. That
-machine holds the login whole. Every other machine holds it without the renewal
-key, so its Claude Code cannot renew, cannot be refused and cannot empty the
-login file; a record that names no renewer is restored whole.
+The record names its `renewer`, the machine whose keeper renews the login. No
+slot folder holds the renewal key, on the renewer as on every other machine, so
+the Claude Code of a session cannot renew, cannot be refused and cannot empty the
+login file. The key lies in the record and, for the seconds of one renewal, in
+the keeper's own folder beside the slot.
 
 With `OPENBAO_URL` and `OPENBAO_TOKEN` set, a slot and its record are brought to
 one login at each master launch, at each Stop of a session on the slot, and by:
@@ -174,6 +175,8 @@ agentihooks claude login --master --sync --slot 1
 The sync publishes a newer local login that carries its renewal key, or takes
 the stored one this machine should hold, also while masters and slaves hold the
 slot: the file is replaced in one step and a running session reads it again.
+A slot that still holds a key, from a sign in made inside it or from an older
+version, publishes its login when it is newer and loses the key at the next sync.
 `--read` changes nothing. Each prints one line with the way, `publish`, `take`
 or `current`, and for the slot here and for the record a short digest of the
 access key and the time that access ends, never a key:
@@ -231,7 +234,7 @@ python -m scripts.feature_checks.master_login_one_store
 
 The live check reads every slot that holds a login file on the machine against
 its record and prints one line a slot, digests and times only. It exits 1 when a
-slot holds the renewal key though the record names another renewer, holds a
+slot holds the renewal key of a stored login, holds a
 login file without an access key while the record holds a login, holds a
 login whose access ended while the record holds a newer one, or holds a login
 whose access ended while a session on the machine reads it. A slot whose access
@@ -256,7 +259,9 @@ when all of this holds:
 - its sign in ends later than the one of the slot and the one of the record.
 
 It then goes to the record the way every login does, this machine becomes its renewer,
-and the slot takes it at once. Every other machine takes it at its next sync. The
+and the slot takes it at once. The record is read back after the write, and the last line says that the login is
+saved in OpenBao. When the record does not hold it, or cannot be read, the line says so and the command exits 1.
+Every other machine takes the login at its next sync. The
 command needs `OPENBAO_URL` and `OPENBAO_TOKEN`, and a login of the slot on this
 machine. Without `--slot` it renews the slot in use.
 
@@ -265,8 +270,8 @@ clicked in the browser of the account, as the next section describes, and the li
 printed nowhere. A captcha or a signed out browser needs a person: run the command on a
 terminal.
 
-Every other end removes the private folder, leaves the slot, its holders and the record
-as they were, and exits 1 with one line:
+Every other end removes the private folder, leaves the slot and its holders as they were, writes nothing to the
+record unless only the read back failed, and exits 1 with one line:
 
 ```text
 agentihooks claude login: master login slot 1 is unchanged: the browser authorization ended in captcha
@@ -308,7 +313,7 @@ in time. The prompt hook keeps the time the operator last typed in
 what was said. Only processes of this machine count: a session on another machine that reads the same account does not
 hold the slot.
 
-A slot is tried only on a machine that holds the browser of its account: a row for it in `login-browsers.json`, every
+A slot is tried only on a machine that holds the browser of its account: a valid row in its local Chrome map, every
 variable its server refers to, and the command of that server. The scheduler service has a bare environment, so the
 clock asks the operator's login shell for a variable that is not set, and looks for the command on the `PATH` and then
 in the Windows folder `/mnt/c/Windows/System32`. When the table names the account and one of them is still missing, each
@@ -320,21 +325,43 @@ reports, and `--list` shows them for this machine. Both say `in use` for a slot 
 its Claude sessions, and until when its renewal waits for them. `--list` calls a slot `free` only when no master holds
 it and no process of this machine reads it.
 
+### History of a login
+
+Each login keeps a history of four events, so an early end can be explained:
+
+| Event | When a row is added |
+|---|---|
+| `login` | a sign in ended well: `--master`, `--renew` or the browser sign in of a launch |
+| `refresh` | this machine stored a login of the same sign in with a later access end |
+| `restored` | the stored login replaced the copy of this machine |
+| `refused` | the launch check failed (`launch check`), also when the check got no answer, or the service refused the key of a renewal (`renewal key`) |
+
+A row holds the time, the machine, the account and the two end dates of the login, never a key, a part of one or a
+digest of one. The newest 100 rows of each event are kept. `--master --list` prints the newest five rows below each
+login; `--master --list --slot N` prints all rows of slot N, also when the slot holds no login any more.
+
+A machine writes its rows to `history.json` beside the slot at the event. The keeper of a hive carries new rows into
+`secret/agentihooks/master-claude-login-history-N` at its next pass, within about a minute, and the list reads that
+record together with the rows of its own machine. With no OpenBao, or while it does not answer, the list shows this
+machine only. Claude Code refreshes a login inside a session as well; that row appears when the machine next stores
+the login, so with no OpenBao there is no `refresh` row. `--remove N` keeps the history.
+
 ### One renewer at a time
 
 Claude Code renews a login by itself when its access ends within five minutes,
-and it empties the login file when the renewal is refused. Two machines that
-send the same renewal key in the same second lose the login of one. So the
-`renewer` of the record is the lock every machine shares: only that machine
-holds the renewal key, and one check-and-set write in OpenBao decides who it
+and it empties the login file when the renewal is refused. Two senders of the
+same renewal key lose the login, whether they are two machines or two writers of
+one login file. So the key lies in one place, the record, and the `renewer` of
+the record is the lock every machine shares: only the keeper of that machine
+takes the key out, into a folder of its own that no session reads, and one
+check-and-set write in OpenBao decides who it
 is. The `renewer` field is a lease: a machine takes the renewal only where no
 machine holds it, when the record names no renewer or the named renewer is
 silent. A renewer is silent when the access of the stored login ends within two
 minutes, or has ended, and the record still holds that login, though the renewer
 should have renewed it from five minutes before the end. So a workstation that
 is off hands the renewal to the other machine, one holder at a time; when the
-first machine is back it takes the login without the renewal key and renews
-nothing.
+first machine is back it renews nothing.
 
 The record carries two more fields beside the renewer. `asked` says when the
 renewal was last taken and by which pass: its time, then the process and a
@@ -344,9 +371,13 @@ only when the record then holds exactly its own value. For 90 seconds after it
 nobody takes the renewal or sends the key again, not the renewer either, so two
 machines that want one slot in the same second, and two passes of one machine,
 send its key once. The time is read at that write, and a pass that then waits
-more than 30 seconds for the slot sends nothing, so the 90 seconds always cover
-the whole request. A value that is no time, or lies more than 90 seconds ahead,
-holds nothing back. A launch that takes the renewal sets the field too, though it
+more than 10 seconds for the slot sends nothing, so the 90 seconds cover the
+whole request, a probe of 45 seconds and one renewal of 30 begun at its limit.
+Once the request ended without a new login the pass closes it: the time alone
+stays in the field. An open request holds back every other machine for as long as
+it is open, because the answer may lie in the folder of the machine that asked;
+that machine settles it at its next pass. A value that is no time, or lies more
+than 90 seconds ahead, holds nothing back. A launch that takes the renewal sets the field too, though it
 sends nothing: the session it starts may. `refused` is the digest of a login
 whose renewal key the service refused: no machine sends that key or takes its
 renewal again, every machine holds that login without its renewal key, and a
@@ -363,23 +394,67 @@ workstation and a member machine. The hive service of a pod is told by
 the start script of the pod hands them `AGENTIHOOKS_HIVE_CLUSTER_POD` with the
 other container settings.
 
+A renewal key works once. A process that is ended after it sent the key and before
+it saved the answer loses the login, and Claude Code sends the same key again when
+only the answer was lost; the service then refuses the key and ends the login. So
+our own code waits for a running renewal. A hive on a moved checkout restarts, and
+a stopped hive service ends, after a running pass of its keeper: the restart waits
+ten minutes at most, the stop eighty seconds, and the unit's `KillMode=process` keeps
+systemd from signalling the renewal itself. `terminate-agent` and the end of a
+retired or recycled seat send their first signal once no slot of this machine
+renews, thirty seconds later at most. Claude Code marks a renewal by the folder `.oauth_refresh.lock` in the
+folder that holds the login it renews: the keeper's `renewal` folder beside the
+slot, or the slot's `claude` folder on a machine with no store. A lost answer, a
+renewal that outlasts these waits, a crash or a forced kill can still lose a login.
+The time limit of a probe does not end Claude Code while that lock folder stands
+either, unless it stands five minutes longer, when no request runs any more.
+Claude Code itself gives one request 30 seconds; the answer to a slower one is
+lost inside it, and no setting of ours changes that.
+
+Claude Code blanks both keys of the login file when the service refused the key.
+The keeper that sent the key reads that in its own folder and marks the login as
+refused in its record, so no machine sends the spent key again.
+
 The hive service keeps the logins, one pass a minute over every slot that holds
 a login file on the machine, whether a session reads the slot or not:
 
 1. It syncs the slot with its record, as the command does.
 2. Where the stored login is about to end, within five minutes for its renewer
    and within two for every other machine, it takes the renewal for one request
-   and restores the whole login the record holds. It never sends a login the
-   record does not hold.
-3. It lets Claude Code renew that login: one small request from a folder of its
-   own, `renewal` beside the slot's `claude` folder, under Claude Code's own
-   lock. It then publishes the renewed login, and every other machine takes it
-   at its next pass, before its copy ends.
+   and writes the whole login the record holds into its own folder, `renewal`
+   beside the slot's `claude` folder. It never sends a login the record does not
+   hold, and what the slot's own login file holds decides nothing.
+3. It lets Claude Code renew that login there: one small request with that
+   folder as config and login folder, under Claude Code's own lock. It then
+   publishes the renewed login from that folder, takes the login file out of it
+   once the record holds the login, and brings the slot to the record. A renewed
+   login the record did not take, because OpenBao did not answer, stays in that
+   folder: the next pass publishes it before anything else and sends no key
+   until then. A login that came back from the renewal of the record's own login
+   takes its place whatever its dates say, because the old key is spent once the
+   service answered: the service may name a sooner end of the sign in with each
+   renewal, and Claude Code keeps the sooner one. The end of the sign in orders
+   only logins of unknown origin. A login with a renewal key that has no place in
+   the record is never deleted: it is kept beside the slot as
+   `unplaced-login-TIME.json`, its path is printed, and the front door seat of
+   every running swarm gets one inbox item for it. `--remove` takes that file
+   away with the slot. A pass that sent nothing itself leaves a login file it finds
+   there while the request of another pass may be under way, 90 seconds from
+   the lease. Removing a slot takes the login file out of that folder, and a
+   renewal that ends after the removal stores nothing. Every other machine takes the renewed login
+   at its next pass, normally before its copy ends. The service may refuse the
+   old access as soon as the login is renewed, whatever its end date says, so a
+   session on another machine can be refused in the seconds before that pass.
+   It then shows the line of the next section and goes on by itself.
 4. Refused means the service refused the key, which Claude Code answers by
-   emptying the login file. The pass then marks the login in its record, unless
+   blanking both keys of the login file in that folder. The pass then marks the login in its record, unless
    the record holds another login by then, and takes the stored login again. A
-   request that got no answer, through a lost connection, a timeout or a busy
-   service, marks nothing and is sent again after the 90 seconds.
+   request that ended without a login, through an error status, a lost
+   connection, a timeout or a busy service, marks nothing. The key goes out again
+   after the 90 seconds, as often as it takes: giving the login up would lose it
+   for certain, and one more request saves it whenever the key was not spent. A
+   spent key has nothing left to lose, since the service ends the old access as it
+   renews.
 5. A hive that is no member tells the front door seat of every running swarm of
    a marked login: one inbox item a swarm, under an id fixed by swarm, slot and
    login, so two machines and many passes leave one item. It names the slot, the
@@ -389,18 +464,23 @@ a login file on the machine, whether a session reads the slot or not:
 A fault on one slot, such as a folder that cannot be written, is printed with
 its slot number and leaves the pass to the other slots.
 
-A launch on a slot nobody on the machine holds takes the renewal first when no
-machine holds it, so a slot that lay idle past the end of its access starts on a
-login its Claude Code can renew. A session on a login without renewal key keeps
-sending its access key up to the real end and never empties the file; it reads a
-replaced file by itself, with no restart.
+A launch takes no renewal for its session, since no session renews. A launch
+whose login fails its check, a front door launch on its first slot included,
+runs one keeper pass over that slot before it gives the slot up: a slot that lay idle past the end of its access is renewed there,
+in the keeper's own folder and under the same lease as every pass, and the
+check runs again. Where another pass has that request under way the launch
+sends nothing and takes its outcome, awaited 90 seconds at most. A fault of the
+pass is named and stops no launch, and a cluster pod sends no key. A session
+keeps sending its access key up to the real end and never empties the file; it
+reads a replaced file by itself, with no restart.
 
-### A session that shows Login expired
+### A session that shows Login expired or OAuth token revoked
 
 A master or slave whose login ended, or whose login file was emptied, stops at
-`Login expired · Please run /login`. The hive service of its own machine reads
-the pane of every Claude master and slave it runs at each beat, every 15
-seconds, and acts when that line is the whole last reply:
+`Login expired · Please run /login`. One whose access was refused before its end
+stops at `OAuth token revoked · Please run /login`. The hive service of its own
+machine reads the pane of every Claude master and slave it runs at each beat,
+every 15 seconds, and acts when one of these lines is the whole last reply:
 
 1. The front door seat of the session's swarm gets one inbox item for the
    episode. It is sent under the session's own name, so a member machine can
@@ -410,18 +490,62 @@ seconds, and acts when that line is the whole last reply:
 3. Once the slot of the session holds an access that has not ended and nothing
    is typed in its pane, the session is told to go on, at most once a minute,
    until the line is gone.
+4. A session that shows `OAuth token revoked` is told only when its slot holds
+   another login than the refused one, and once for each login, so an account
+   that is really revoked is not told again and again. A login that came into the
+   slot up to a minute before the line was first seen counts as another one: the
+   keeper may replace the file between the refusal and the beat that sees it.
 
 The episodes are kept in `login-screens.json` under the agentihooks home, so a
-restart of the hive service tells nobody twice. Each session is handled on its
-own: a fault for one is printed, keeps its episode and leaves the others their
-beat, and the file is written as the episodes change. An episode of a session
-that one beat does not list is carried on, and an episode ends by itself after a
-day, when a session that still shows the line starts a new one. The play of this step runs on a
-throwaway folder with a made up login and touches no real one:
+restart of the hive service tells nobody twice. `slot-logins.json` beside it
+names the login of each slot by the short digest of its access key, with the
+time it replaced another one there and the sessions told on it. Each session is
+handled on its own: a fault for one is printed, keeps its episode and leaves the
+others their beat, and the file is written as the episodes change. An episode of
+a session that one beat does not list is carried on, and an episode ends by
+itself after a day, when a session that still shows the line starts a new one.
+The play of this step runs on a throwaway folder with a made up login and
+touches no real one:
 
 ```bash
 python -m scripts.feature_checks.login_expired_screen
 ```
+
+### The Chrome profile of a slot
+
+The first sign in lists this computer's signed-in Chrome profiles with their
+directory, name and email. Pick a directory there, or pass it without a prompt:
+
+```bash
+agentihooks claude login --master --slot 1 --chrome-profile Default
+```
+
+Profiles come from Chrome's Local State on Linux, macOS, or Windows through
+WSL. An existing slot accepts only a profile signed in to its account. The
+returned login must also match that account before the saved login changes.
+The sign in runs in a private folder while the previous login stays in place.
+
+After a successful sign in, this machine remembers the slot, account, profile
+directory and name in `$AGENTIHOOKS_HOME/login-slot-browsers.json`. This readable
+map contains no credentials and never goes into OpenBao. Later sign ins and
+renewals open Chrome with that exact `--profile-directory`, including when the
+default browser last used another profile. Two profiles of one account remain
+separate choices.
+
+Show the map, or change an existing slot's profile without signing in again:
+
+```bash
+agentihooks claude login --master --browser-map
+agentihooks claude login --master --slot 1 --set-browser --chrome-profile Default
+```
+
+A deleted profile or changed Chrome account makes its row stale. The attended
+command names the account and lists the profiles again; use `--chrome-profile`
+to select its signed-in profile. The clock starts nothing without a valid row.
+On a computer without Chrome the native sign-in link remains printed for copying
+by hand, and the default browser is not opened. A returned account creates a row
+only when it identifies one local profile unambiguously; otherwise the next
+attended sign in asks again. A failed sign in writes no row.
 
 ### The authorization page in the browser of the account
 
@@ -434,19 +558,24 @@ in no argument:
 python -m scripts.master_login_browser operator@example.com < link-file
 ```
 
-The table `login-browsers.json` in a bundle profile names the browser server of
-each account:
+Automatic authorization uses the same machine map. When a row is first saved,
+an existing bundle `login-browsers.json` entry can supply its browser server
+name and bundle profile. These become metadata of that row; authorization
+does not read the old table. The server definition still comes from that
+profile's `.mcp.json`, and every `${NAME}` it refers to must be set where the
+command runs. A valid Chrome row is required before any authorization link
+opens, even when the browser server is configured.
 
-```json
-{"operator@example.com": "playwright-ext-operator"}
-```
+Pass `--browser-server NAME` with profile selection or `--set-browser` to record
+an installed browser server directly in that row. This also configures a new
+slot for automatic authorization without creating the old table; choose the
+server connected to the selected Chrome profile. The agent can only select
+the tab already opened there and refuses when that connection cannot see it.
 
-The server itself is read from the `.mcp.json` of the same profile, and every
-`${NAME}` it refers to must be set where the command runs.
-
-One short Claude session on a pool token gets that one server and five of its
-tools: navigate, snapshot, find, click and tabs. It has no tool that types, runs
-page code or reads a file. It opens the link in one tab, reads the account the page
+One short Claude session on a pool token gets that one server and four of its
+tools: tabs, snapshot, find and click. It has no tool that types, navigates, runs
+page code or reads a file. Chrome opens the link in the mapped profile; the session
+selects that exact existing tab or refuses, then reads the account the page
 shows, clicks authorize when it is the right one, and closes its tab. It solves no
 CAPTCHA and never signs out. It reports what it saw, and code decides:
 
@@ -491,6 +620,28 @@ swarm, a paused one included, and one more once it has ended. No mail is sent. T
 the account, the end date, the command that signs in again, the last renewal try with
 its result, and the other stored logins. After a captcha or a signed out browser it
 says that a person is needed.
+
+### Notice when only the operator signs a login in
+
+A renewal that ends in a captcha or a signed out browser is told at once, whatever the login's end
+date is. The front door master seat of each open swarm gets one inbox item with the slot, its account,
+how many other logins have room and the command to run on a terminal,
+`agentihooks claude login --master --renew --slot N`, the next live master in its place while that seat is
+empty. A running expert whose mission is the logins gets it too. Each hears of one login once, until it is
+signed in again. A renewal that timed out or found no browser tells nobody, since the clock tries it again.
+
+The operator gets no mail while any master login answers, that is, while it was not refused and its end
+date has not passed. A login only a computer that is off holds counts by its last report. Once none answers any more he gets one mail, `No master claude.ai login that answers is
+left`, for one login only a person signs in, the first with room. It says what broke, when that login was last
+signed in, that this sign in had not run out while its end date is ahead, and the one command.
+
+A second notice starts with `Critical`. It goes out once, by inbox only, when the login in use has less than
+a day of room at the rate of its last six hours and no login of any computer has room. No master starts
+on a pool token then, and the front door goes on with the first login that has room.
+
+Each computer keeps what it knows of its logins in the swarm store at the hourly check.
+`agentihooks progress-email logins <repo>` puts them together in the one line the progress mail
+carries.
 
 The check only reads the stored date. It does not call Claude, does not refresh a
 login and takes no slot's lock. A login that is revoked before its end date, or

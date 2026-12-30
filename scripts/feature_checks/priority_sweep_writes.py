@@ -6,6 +6,12 @@ from unittest.mock import Mock, patch
 COUNT = 250
 
 
+def _store() -> Mock:
+    store = Mock()
+    store.redis.get.return_value = None
+    return store
+
+
 def every_one_cleared() -> bool:
     from jsonschema import Draft202012Validator
 
@@ -28,7 +34,7 @@ def every_one_cleared() -> bool:
         "priorities": [{"id": n, "item": f"tasks/{n}"} for n in ids],
     }
     with patch.object(ledger_events, "new_events", return_value=[]):
-        priority_sweep.priority_pass(Mock(), "probe", doc, Ledger(), judge=Mock(), github=Mock())
+        priority_sweep.priority_pass(_store(), "probe", doc, Ledger(), judge=Mock(), github=Mock())
     return cleared == ids
 
 
@@ -53,5 +59,5 @@ def goes_past_a_refusal() -> bool:
         "priorities": [{"id": n, "item": f"tasks/{n}"} for n in ids],
     }
     with patch.object(ledger_events, "new_events", return_value=[]):
-        told = priority_sweep.priority_pass(Mock(), "probe", doc, Ledger(), judge=Mock(), github=Mock())
+        told = priority_sweep.priority_pass(_store(), "probe", doc, Ledger(), judge=Mock(), github=Mock())
     return asked == ids and told == [f"cleared the priority on tasks/{n}: its item is done" for n in ids[1:]]

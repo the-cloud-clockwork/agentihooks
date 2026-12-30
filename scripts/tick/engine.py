@@ -52,6 +52,8 @@ HELD = "held"
 SKIPPED = "skipped"
 CUT = "cut"
 CUT_EVENT = "swarm_tick_step_cut"
+LEFT_OUT_EVENT = "swarm_tick_step_left_out"
+WATCHED = frozenset({"stall watch", "live agents", "snapshot job", "quiet pass"})
 SETTLE_S = 0.05
 
 _RUNNING: dict[tuple[str | None, str], Thread] = {}
@@ -312,6 +314,8 @@ def _scheduled(
     """Run ``ordered`` in one schedule, applying each step's writes through ``apply`` as it ends and resting each
     step ``gate`` shuts as it becomes ready."""
     rest = resting(ordered, cadence_s())
+    if isinstance(gate, SiteGate):
+        gate.deadline = ctx.deadline
     found = pool.active()
     if found is None or not found.parallel:
         return _in_turn(ordered, ctx, apply or {}, rest, gate)
@@ -374,6 +378,7 @@ class SiteGate:
     guard: Lock = field(default_factory=Lock, compare=False)
     opening: dict[str, Event] = field(default_factory=dict[str, Event], compare=False)
     sites: tuple[str, ...] = ()
+    deadline: Deadline | None = None
 
     def __call__(self, step: Step, records: Mapping[str, StepRecord]) -> bool:
         """Return whether ``step`` runs, first running the hooks of the earlier ``sites`` not yet run, then its own
@@ -403,7 +408,10 @@ class SiteGate:
         if first:
             self._open(group, opening)
         found = pool.active()
-        return found is None or opening.wait(min(step.budget_s, found.lane(step.lane).remaining))
+        if found is None:
+            return True
+        deadline = self.deadline if _completing(step) and self.deadline is not None else found.lane(step.lane)
+        return opening.wait(min(step.budget_s, deadline.remaining))
 
     def _open(self, group: str, opening: Event) -> None:
         """Run the hook of site ``group`` and keep its answer, then release the steps waiting on it."""
@@ -453,7 +461,16 @@ def _sequential(step: Step, ctx: Context, apply: Appliers, rest: frozenset[str])
     offset = _offset()
     if step.name in rest:
         return _journal(step, _rested(step), offset)
-    return _journal(step, _applied(run_step(step, ctx), apply), offset)
+    return _journal(step, _ran(step, _applied(run_step(step, ctx), apply)), offset)
+
+
+def _ran(step: Step, record: StepRecord) -> StepRecord:
+    """Store the end of an ok or failed run in ``tick:step-ran`` as soon as the run ends, for a recording pass, and
+    return the record. The rest of its lane may end after the next pass started, which would find no end to rest on."""
+    store, slug = timing.STORE.get(), timing.SWARM.get()
+    if store is not None and slug is not None and timing.PASS.get() is not None and record.outcome in (OK, FAILED):
+        timing.step_ended(store, slug, step.name, time.time())
+    return record
 
 
 def _rested(step: Step) -> StepRecord:
@@ -462,13 +479,7 @@ def _rested(step: Step) -> StepRecord:
 
 
 def resting(ordered: Iterable[Step], cadence: float) -> frozenset[str]:
-    """Return the steps of ``ordered`` whose interval at ``cadence`` has not elapsed since their last ended run.
-
-    Only a step whose interval is above one cron minute can rest. A step rests while the pass start, or the clock
-    outside a recording pass, is within its interval less one cron minute of its last end, so a step runs again on
-    the first pass starting more than that after its last end, up to one cron minute before its full interval has
-    passed since that end. Without a recording store nothing rests.
-    """
+    """Return steps whose full interval since their last ended run has not elapsed."""
     store, slug, current = timing.STORE.get(), timing.SWARM.get(), timing.PASS.get()
     every = {step.name: interval_s(step, cadence) for step in ordered}
     wide = {name: seconds for name, seconds in every.items() if seconds > CRON_S}
@@ -476,7 +487,7 @@ def resting(ordered: Iterable[Step], cadence: float) -> frozenset[str]:
         return frozenset()
     now = time.time() if current is None else current["start_ms"] / 1000
     ends = timing.step_ends(store, slug)
-    return frozenset(name for name, every in wide.items() if name in ends and now - ends[name] <= every - CRON_S)
+    return frozenset(name for name, every in wide.items() if name in ends and now - ends[name] < every)
 
 
 def _offset() -> float | None:
@@ -491,6 +502,12 @@ def _critical(step: Step) -> bool:
     return step.lane != SLOW and not (found is not None and found.handed_of((step.name,)))
 
 
+def _left_out(record: StepRecord) -> str:
+    """Return why the pass left the step of ``record`` out: rested, skipped, held or cut; empty when it did not."""
+    reasons = {"rested": record.rested, SKIPPED: record.skipped, HELD: record.held, CUT: record.cut}
+    return next((reason for reason, found in reasons.items() if found), "")
+
+
 def _journal(step: Step, record: StepRecord, offset: float | None) -> StepRecord:
     """Append one ``tick:records`` row for ``record`` while a pass is recording, and return the record unchanged.
 
@@ -498,7 +515,6 @@ def _journal(step: Step, record: StepRecord, offset: float | None) -> StepRecord
     its run began, the ready offset when it never ran. A step on the critical chain moves the pass record's
     ``critical_end_s`` to its start offset plus its wall time when that is later. An
     abandoned step that started counts every write domain it declares as dropped, since its result never applies.
-    An ok or failed run of any step also stores its end time in ``tick:step-ran``.
     """
     store, slug, current = timing.STORE.get(), timing.SWARM.get(), timing.PASS.get()
     if store is None or slug is None or current is None:
@@ -525,8 +541,9 @@ def _journal(step: Step, record: StepRecord, offset: float | None) -> StepRecord
         "dropped": dropped,
         "conflicts": len(record.conflicts),
     }
-    if record.outcome in (OK, FAILED):
-        timing.step_ended(store, slug, step.name, time.time())
+    if step.name in WATCHED and (reason := _left_out(record)):
+        line = {"event": LEFT_OUT_EVENT, "slug": slug, "pass_id": current["pass_id"], "step": step.name}
+        print(json.dumps({**line, "reason": reason, "lane": step.lane, "ready_s": offset}), file=sys.stderr, flush=True)
     if start is not None and _critical(step):
         current["critical_end_s"] = max(current.get("critical_end_s", 0.0), start + record.wall_s)
     timing.append_record(store, slug, "tick:records", row)
@@ -570,16 +587,15 @@ def _held_back(ordered: tuple[Step, ...], reserves: Mapping[str, float]) -> dict
     return held
 
 
-def _lane_of(step: Step, found: pool.Pass, held: Mapping[str, float]) -> Deadline:
-    """Return the deadline of the step's lane less the seconds it leaves to the reserved steps that need it."""
-    lane = found.lane(step.lane)
+def _lane_of(step: Step, found: pool.Pass, held: Mapping[str, float], deadline: Deadline | None = None) -> Deadline:
+    """Return the lane deadline, or the pass deadline for completion, less any downstream reserve."""
+    lane = deadline if deadline is not None and _completing(step) else found.lane(step.lane)
     return Deadline(lane.expires_at - held.get(step.name, 0.0), lane.clock)
 
 
 def _drops(step: Step, dropped: set[str], found: pool.Pass) -> bool:
-    """Return whether ``step``, cut before it ended, drops its dependents: a need was dropped or its whole lane ran out,
-    never a reserve it left to a step that needs it."""
-    return bool(registry.failure_needs(step) & dropped) or found.lane(step.lane).expired
+    """Drop lost requirements and expired ordinary lanes; completion uses the pass deadline."""
+    return bool(registry.failure_needs(step) & dropped) or (not _completing(step) and found.lane(step.lane).expired)
 
 
 def _cut_off(
@@ -607,8 +623,8 @@ def _lane_context(lane: Deadline, ctx: Context) -> Context:
 
 def _after(earlier: frozenset[str], step: Step, ctx: Context, found: pool.Pass, start: _Start) -> StepRecord:
     """Run ``step`` once every handed off step of an earlier group in ``earlier`` has ended or was held, dropping it
-    when one of them was dropped or its lane ran out before it started."""
-    lane = found.lane(step.lane)
+    when one of them was dropped or its applicable deadline ran out before it started."""
+    lane = ctx.deadline if _completing(step) else found.lane(step.lane)
     if earlier and not found.ended(earlier, lane.remaining, required=registry.failure_needs(step)):
         return StepRecord(step.name, 0.0, step.budget_s, abandoned=True, skipped=True)
     if lane.expired or not start.begin():
@@ -622,13 +638,20 @@ def _earlier(step: Step, names: set[str], found: pool.Pass, awaited: frozenset[s
     return found.handed_of(step.needs - names) | (step.needs & awaited)
 
 
-def _waiting(step: Step, names: set[str], found: pool.Pass, awaited: frozenset[str] = frozenset()) -> bool:
-    """Return whether ``step`` still waits, inside its lane, on a step outside ``names`` it waits on.
+def _waiting(
+    step: Step,
+    names: set[str],
+    found: pool.Pass,
+    awaited: frozenset[str] = frozenset(),
+    deadline: Deadline | None = None,
+) -> bool:
+    """Return whether ``step`` still waits, inside its applicable deadline, on a step outside ``names``.
 
     Such a step is submitted only once that step ended, so it never holds a pass worker while it waits.
     """
     earlier = _earlier(step, names, found, awaited)
-    return bool(earlier) and not found.lane(step.lane).expired and not found.settled(earlier)
+    lane = deadline if deadline is not None and _completing(step) else found.lane(step.lane)
+    return bool(earlier) and not lane.expired and not found.settled(earlier)
 
 
 def _ended(found: pool.Pass, record: StepRecord) -> StepRecord:
@@ -641,6 +664,10 @@ def _kept(step: Step) -> bool:
     """Return whether ``step`` is kept: it runs under its own budget and the pass deadline even after its lane
     expired or a step it needs was dropped."""
     return bool(getattr(step, "kept", False))
+
+
+def _completing(step: Step) -> bool:
+    return bool(getattr(step, "completing", False))
 
 
 def _placing(step: Step) -> bool:
@@ -685,8 +712,10 @@ def _expire(
     dropped, cut = lost
     for future in [future for future in running if future.done()]:
         step, _, _ = running.pop(future)
-        records[step.name] = _ended(found, _applied(future.result(), apply))
-        dropped.update({step.name} if records[step.name].skipped else ())
+        records[step.name] = _ended(found, _ran(step, _applied(future.result(), apply)))
+        record = records[step.name]
+        dropped.update({step.name} if record.skipped or record.abandoned else ())
+        cut.update({step.name} if record.cut else ())
     for future, (step, start, lane) in list(running.items()):
         if lane.expired and not future.done():
             running.pop(future)
@@ -734,11 +763,11 @@ def _eager(
             ready = _kept_first(
                 step
                 for step in pending
-                if step.needs & names <= records.keys() and not _waiting(step, names, found, awaited)
+                if step.needs & names <= records.keys() and not _waiting(step, names, found, awaited, ctx.deadline)
             )
             for step in ready:
                 pending.remove(step)
-                lane = _lane_of(step, found, held_back)
+                lane = _lane_of(step, found, held_back, ctx.deadline)
                 offsets[step.name] = _offset()
                 if step.name in rest | _shut(gate, step, records):
                     records[step.name] = _ended(found, _rested(step))
@@ -765,7 +794,7 @@ def _eager(
                     submitted.append(future)
                     running[future] = (step, start, lane)
             ended = [0.0] if any(step.name in records for step in ready) else []
-            held = any(_waiting(step, names, found, awaited) for step in pending)
+            held = any(_waiting(step, names, found, awaited, ctx.deadline) for step in pending)
             if not running:
                 if not ready and not held:
                     raise ValueError(f"steps {sorted(step.name for step in pending)} wait on needs that never end")

@@ -26,11 +26,12 @@ import secrets
 import sys
 from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import ledger_link  # noqa: E402
-import ledger_size  # noqa: E402
-
-from scripts.swarm_ledger import ports, storage
+from scripts.swarm_ledger import (
+    ledger_link,
+    ledger_size,
+    ports,
+    storage,
+)
 
 LIMITS = {"overview": 200, "phase description": 100}
 

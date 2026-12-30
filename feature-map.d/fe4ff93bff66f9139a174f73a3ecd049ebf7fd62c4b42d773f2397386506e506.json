@@ -1,0 +1,20 @@
+{
+  "id": "exits-sweep-busy-seats",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-exits-sweep-busy-seats",
+  "behaviour": "An exits sweep reads the open mail of every seat of the swarm once in each inbox world and hands it to each step that settles seat mail, and reads the takers, the exits and names of the gone ones, the seat histories, the current tasks of the live agents and the state of the slave seats together, so its store requests do not grow with the seats that hold mail. The mail is read before the tasks, so mail of a task an agent just picked up stays open, and a message one step withdrew is told to its sender once.",
+  "seam": "scripts.inbox.exits.sweep, InboxStore.histories, SeatRegistry.histories, NameRegistry.entries and ExecutionRegistry.current_tasks",
+  "tests": [
+    "tests/inbox/test_exits_busy_seats.py::test_a_sweep_over_seventeen_busy_seats_asks_the_store_as_often_as_over_one_in_each_world",
+    "tests/inbox/test_exits_busy_seats.py::test_the_gone_takers_of_the_mail_of_many_seats_are_read_together",
+    "tests/inbox/test_exits_busy_seats.py::test_a_message_one_step_withdrew_is_told_to_its_sender_once",
+    "tests/inbox/test_exits_busy_seats.py::test_a_notice_that_moved_to_another_seat_after_the_mail_was_read_stays_open",
+    "tests/inbox/test_exits_busy_seats.py::test_mail_for_a_task_the_agent_picked_up_as_the_seats_were_read_stays_open",
+    "tests/inbox/test_exits_busy_seats.py::test_the_histories_of_many_messages_are_read_in_pages",
+    "tests/inbox/test_exits_busy_seats.py::test_the_histories_of_many_seats_are_those_of_each_in_one_request",
+    "tests/inbox/test_exits_busy_seats.py::test_the_entries_of_many_names_are_those_of_each",
+    "tests/inbox/test_exits_busy_seats.py::test_the_current_tasks_of_many_agents_are_those_of_each_at_its_seat_in_one_request",
+    "tests/inbox/test_exits_busy_seats.py::test_the_registered_check_fails_once_a_read_goes_seat_by_seat"
+  ],
+  "rules": []
+}

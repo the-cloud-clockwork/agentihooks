@@ -1,0 +1,12 @@
+{
+  "id": "focused-docker-session-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3326",
+  "behaviour": "A registered fresh session check executes the carried focused Docker refusal against mixed selections, verifies the Docker-only ready command, and rejects an absent, late or incorrectly gated refusal before installation.",
+  "seam": "Registered focused-tests-refuse-docker-before-install check and the carried focused action and refusal helper",
+  "tests": [
+    "tests/feature_checks/test_focused_tests_docker.py::test_registered_check_proves_the_carried_refusal",
+    "tests/feature_checks/test_focused_tests_docker.py::test_check_refuses_an_unguarded_install",
+    "tests/feature_checks/test_focused_tests_docker.py::test_check_executes_the_helper_and_checks_its_guidance"
+  ]
+}

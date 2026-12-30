@@ -25,7 +25,7 @@ from scripts.swarm import (
 )
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.probe import ROOT
-from scripts.swarm.store import EVENTS_ENGINE, SLAVE, RedisStore, SwarmError, connect
+from scripts.swarm.store import EVENTS_ENGINE, SLAVE, RedisStore, SwarmConfig, SwarmError, connect
 from scripts.swarm_ledger.repository import hierarchy
 
 AUTHOR = "readiness"
@@ -140,7 +140,7 @@ class Source:
         agents = self._store.agents(slug)
         owned = {agent.task for agent in agents if agent.state != "finished"}
         fix = freeze.fix_phase(config)
-        return Snapshot(
+        view = Snapshot(
             slug,
             rows,
             doc,
@@ -151,6 +151,10 @@ class Source:
             config.lane_weights,
             swarm_lanes.held_tasks(agents),
         )
+        from scripts.swarm import lease, swarm_priority
+
+        swarm_priority.refresh(self._store, view, lease.now_ms(self._store))
+        return view
 
 
 def ready(
@@ -268,6 +272,24 @@ def offers(view: Snapshot, now_ms: int) -> list[Envelope]:
     return [offer(task, view, now_ms) for task in view.line]
 
 
+def offerable(task: dict[str, Any], view: Snapshot) -> bool:
+    """Whether the hub offers the task to the agents of its role lane now."""
+    return (
+        task.get("lane") in LANES
+        and (not task.get("workstation") or task.get("hive") in (None, "", ROOT))
+        and claimable(task, task["lane"], view)
+    )
+
+
+def view_of(config: SwarmConfig, doc: dict[str, Any], held: Iterable[str]) -> Snapshot:
+    """The claim view of a ledger while agents hold the tasks ``held``, for the shares of the swarm lanes; it reads a
+    paused swarm as a running one, since a pause holds every lane alike."""
+    owned = tuple(held)
+    rows = {task["id"]: task for task in doc["tasks"]}
+    graph, fix = hierarchy.project(doc)[0], freeze.fix_phase(config)
+    return Snapshot(config.slug, rows, doc, graph, fix, owned.__contains__, lambda _: True, config.lane_weights, owned)
+
+
 def _line(view: Snapshot) -> list[dict[str, Any]]:
     """The claimable tasks in one swarm lane: focused and urgent tasks first, then the tasks under an operator order,
     oldest order first, then the rest, then the follow ups no operator order, rank pin or backed focus lifts, each by
@@ -275,14 +297,7 @@ def _line(view: Snapshot) -> list[dict[str, Any]]:
     tasks go first, and each next task comes from the lane furthest under its share of the live worker agents."""
     from scripts.swarm import focus_budget
 
-    rows: Any = view.rows
-    ready = [
-        (task["lane"], task)
-        for task in rows.values()
-        if task.get("lane") in LANES
-        and (not task.get("workstation") or task.get("hive") in (None, "", ROOT))
-        and claimable(task, task["lane"], view)
-    ]
+    ready = [(task["lane"], task) for task in view.rows.values() if offerable(task, view)]
     focus, unfocused, band = view.classes
     return view.split.deal(task for _, task in focus_budget.ordered(ready, focus, band, unfocused))
 

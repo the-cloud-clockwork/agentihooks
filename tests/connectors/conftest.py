@@ -15,8 +15,9 @@ Install = Callable[..., None]
 
 
 @pytest.fixture(autouse=True)
-def fresh() -> Iterator[None]:
+def fresh(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Connectors are made once per process: each test makes its own."""
+    monkeypatch.setenv("AGENTIHOOKS_CONNECTORS", "")
     discovery.load.cache_clear()
     emitter.drain_blocks()
     yield
@@ -28,10 +29,14 @@ def fresh() -> Iterator[None]:
 def install(monkeypatch: pytest.MonkeyPatch) -> Install:
     """Offer connectors as the entry points of an installed package."""
 
+    installed_points = discovery.entry_points(group=discovery.GROUP)
+
     def offer(**connectors: object) -> None:
         points = [EntryPoint(name.replace("_", "-"), f"made.{name}:it", discovery.GROUP) for name in connectors]
         made = {point.name: connectors[point.name.replace("-", "_")] for point in points}
-        monkeypatch.setattr(discovery, "entry_points", lambda group: points if group == discovery.GROUP else [])
+        monkeypatch.setattr(
+            discovery, "entry_points", lambda group: [*installed_points, *points] if group == discovery.GROUP else []
+        )
         real = EntryPoint.load
         monkeypatch.setattr(
             EntryPoint, "load", lambda point: (lambda: made[point.name]) if point.name in made else real(point)

@@ -1,5 +1,5 @@
 """Live check of the brain command: a home that names a brain connector is refreshed and reported by it alone, and a home
-that names none by the brain adapter. Each home is a folder of its own, so no broadcast of this machine is touched."""
+that names none by the brain adapter. Each home is a folder of its own, so nothing of this machine is touched."""
 
 import json
 import os
@@ -12,16 +12,21 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[2]
 COMMAND = [sys.executable, "-m", "scripts.entry"]
 SECONDS = 60
-EVERY = "7"
-CONNECTOR = """
+ASKED = "BRAIN_OF_CHECK_ASKED"
+CONNECTOR = f"""
+import os
+from pathlib import Path
+
 from hooks.connectors.contract import Block
 
 class Brain:
     every = 3
     def start(self, event): return []
     prompt = compact = start
-    def refresh(self, event): return [Block("text of the connector", channel="brain")]
-    def status(self, event): return {"answers": "connector"}
+    def refresh(self, event):
+        Path(os.environ["{ASKED}"]).write_text("connector")
+        return [Block("text of the connector")]
+    def status(self, event): return {{"answers": "connector"}}
 """
 
 
@@ -35,23 +40,23 @@ def _install(folder: Path) -> None:
 
 
 def _asked(root: Path, connectors: dict[str, dict[str, int]]) -> tuple[list[str], list[str]]:
-    """Who published after a refresh, and the lines of the status, in a home that names these connectors."""
+    """Who was asked at a refresh, and the lines of the status, in a home that names these connectors."""
     (root / "home" / "doctrine").mkdir(parents=True)
     (root / "home" / "doctrine" / "index.json").write_text(json.dumps({"docs": [], "connectors": connectors}))
     (root / "feed").mkdir()
     (root / "feed" / "one.md").write_text("text of the adapter")
     _install(root / "packages")
-    broadcasts = root / "broadcast.json"
+    asked = root / "asked"
     env = {
         "PATH": os.environ.get("PATH", os.defpath),
         "HOME": str(root),
         "CLAUDE_CONFIG_DIR": str(root / "home"),
         "PYTHONPATH": str(root / "packages"),
-        "BROADCAST_FILE": str(broadcasts),
+        "BROADCAST_FILE": str(root / "broadcast.json"),
+        ASKED: str(asked),
         "BRAIN_ENABLED": "true",
         "BRAIN_SOURCE_TYPE": "file",
         "BRAIN_SOURCE_PATH": str(root / "feed"),
-        "BRAIN_REFRESH_TOOL_CALLS": EVERY,
     }
 
     def run(action: str) -> str:
@@ -60,7 +65,7 @@ def _asked(root: Path, connectors: dict[str, dict[str, int]]) -> tuple[list[str]
         return done.stdout
 
     run("refresh")
-    return [row["source"] for row in json.loads(broadcasts.read_text())], run("status").splitlines()
+    return ([asked.read_text()] if asked.is_file() else []), run("status").splitlines()
 
 
 def asks_connector() -> bool:
@@ -69,8 +74,8 @@ def asks_connector() -> bool:
         plain = pool.submit(_asked, Path(folder) / "plain", {})
         (by_connector, reported), (by_adapter, told) = named.result(), plain.result()
     return (
-        by_connector == ["connector:brain"]
+        by_connector == ["connector"]
         and "  answers:    connector" in reported
-        and by_adapter == ["brain-adapter"]
-        and f"  refresh:    every {EVERY} tool calls" in told
+        and by_adapter == []
+        and "  entries:    1" in told
     )

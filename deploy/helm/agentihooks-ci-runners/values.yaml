@@ -1,0 +1,37 @@
+# One release is one runner set. Several sets may share a namespace: then one of them creates the two
+# objects they share, the ConfigMap refuse-outside and the quota.
+
+# A ConfigMap with a script that ends a job before its first step when the job belongs to a pull request
+# whose code is not in the repository. A set uses it by mounting it and naming the script in
+# ACTIONS_RUNNER_HOOK_JOB_STARTED, as the examples do. The runner image needs bash, curl and jq.
+refuseOutside:
+  create: false
+
+# The most all pods of the namespace may request together.
+resourceQuota:
+  create: false
+  name: ci-runners
+  hard: {}
+
+# Runner pods of this set reach the cluster DNS and these ports outside the denied ranges, and nothing
+# reaches them. Without it a job reaches everything the network lets it.
+egress:
+  enabled: true
+  annotations: {}
+  deny:
+    - 0.0.0.0/8
+    - 10.0.0.0/8
+    - 100.64.0.0/10
+    - 127.0.0.0/8
+    - 169.254.0.0/16
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - 224.0.0.0/4
+    - 240.0.0.0/4
+  ports:
+    - 80
+    - 443
+
+# Passed to GitHub's own chart as it is. Its values are described in
+# https://github.com/actions/actions-runner-controller/blob/gha-runner-scale-set-0.14.2/charts/gha-runner-scale-set/values.yaml
+gha-runner-scale-set: {}

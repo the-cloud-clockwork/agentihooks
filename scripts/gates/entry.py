@@ -65,6 +65,7 @@ GATES = GateRegistry(
         "intent": lambda: import_module("scripts.gates.intent").IntentGate(),
         "recon": lambda: import_module("scripts.gates.recon").ReconGate(),
         "build": lambda: import_module("scripts.gates.build").BuildGate(),
+        "build-land": lambda: import_module("scripts.gates.build_landing").BuildLandingGate(),
         "claim-stop": lambda: import_module("scripts.gates.claim_stop").ClaimStop(),
         "expert-stop": lambda: import_module("scripts.gates.expert_stop").ExpertStop(),
         "push-stop": lambda: import_module("scripts.gates.push_stop").PushStop(),

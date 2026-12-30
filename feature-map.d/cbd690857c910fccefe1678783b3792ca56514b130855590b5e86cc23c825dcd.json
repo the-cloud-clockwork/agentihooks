@@ -15,7 +15,7 @@
     "tests/swarm_ledger/test_stamp_retention.py::test_a_write_that_changes_nothing_drops_no_stamp",
     "tests/swarm_ledger/test_stamp_retention.py::test_the_narrow_claim_write_drops_no_stamp_and_the_next_full_write_does",
     "tests/swarm_ledger/test_stamp_retention.py::test_a_closed_item_a_master_decided_keeps_its_owner_for_a_reopen_after_expiry_and_prune",
-    "tests/swarm_ledger/test_stamp_retention.py::test_a_prune_of_over_five_thousand_stamps_writes_several_path_changes_and_never_a_whole_change",
+    "tests/swarm_ledger/test_stamp_retention.py::test_a_prune_of_over_five_thousand_paths_writes_several_path_changes_and_never_a_whole_change",
     "tests/swarm_ledger/test_stamp_retention.py::test_a_second_pass_after_the_move_prunes_only_expired_stamps_and_keeps_every_kept_stamp",
     "tests/swarm_ledger/test_stamp_retention.py::test_a_prune_that_reaches_the_end_of_the_map_moves_only_kept_stamps"
   ]

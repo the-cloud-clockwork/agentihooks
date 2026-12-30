@@ -126,13 +126,14 @@ def test_the_chunk_failures_quote_the_lines_missed_or_exceeded(cases, definition
     assert exceeded.endswith(f"the pull request merges.. The phase must be able to use it for {PHASE}. {remove}")
 
 
-def test_formatter_output_is_never_scope_in_the_overdelivers_question(cases):
+def test_formatter_output_is_never_scope_in_the_overdelivers_question(cases: tuple[corpus.Case, ...]) -> None:
     named = {case.name: case for case in cases}
     assert intent.questions_for(named["formatter-reflow"].state)["overdelivers"].instructions == (
         "Does the change add scope the plan chunk does not ask for? Formatter output is never scope: lines whose only "
         "change is whitespace, wrapping, quoting, trailing commas or import order that the repository's format check "
         "requires on a changed file, in any part of that file, including such lines the pull request names as "
-        "formatter output. A new behaviour, file, command or feature is scope whatever the pull request calls it."
+        "formatter output. A new behaviour, file, command or feature is scope whatever the pull request calls it, "
+        "unless a scope_rulings entry names it: the task's master or the operator put that in scope."
     )
 
 

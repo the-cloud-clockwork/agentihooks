@@ -111,6 +111,9 @@ class MergedConsumer:
 
     def fetch(self, batch: int, timeout_ms: int) -> list[Delivery]:
         logs = self._logs()
+        current = set(map(id, logs))
+        self._consumers = {key: consumer for key, consumer in self._consumers.items() if key in current}
+        self._tried.intersection_update(current)
         self._bind_new(logs)
         deliveries = []
         deadline = monotonic() + timeout_ms / 1000

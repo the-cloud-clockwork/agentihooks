@@ -11,6 +11,6 @@
     "tests/test_ci_proofs_static_findings.py::test_the_type_proof_holds_changed_tests_to_the_rules_of_the_full_gate",
     "tests/test_ci_proofs_static_findings.py::test_a_finding_in_a_changed_test_file_is_named_and_holds_the_job",
     "tests/test_ci_proofs_static_findings.py::test_a_branch_that_changes_no_test_file_scans_none",
-    "tests/test_ci_proofs_static_findings.py::test_a_scan_of_tests_that_breaks_says_so_and_holds_nothing"
+    "tests/test_ci_proofs_static_findings.py::test_a_scan_of_tests_that_breaks_says_so_and_holds_the_job"
   ]
 }

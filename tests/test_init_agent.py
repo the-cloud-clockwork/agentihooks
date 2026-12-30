@@ -42,7 +42,9 @@ def test_the_agent_flag_explains_the_rotation_default():
 
 @pytest.mark.feature("quick-native-authentication")
 @pytest.mark.parametrize("harness", ["claude", "codex"])
-@pytest.mark.parametrize(("selection", "route"), [("default", "native-default"), ("named:alpha", "named:alpha")])
+@pytest.mark.parametrize(
+    ("selection", "route"), [("default", "native-default"), ("named:alpha", "named:alpha"), ("api", "api")]
+)
 def test_native_init_keeps_explicit_authentication_without_automatic_selection(
     harness: str,
     selection: str,
@@ -82,6 +84,7 @@ def test_native_init_keeps_explicit_authentication_without_automatic_selection(
         ("", True),
         ("interactive", True),
         ("default", True),
+        ("api", True),
         ("named:alpha", True),
         ("named:", False),
         ("invalid", False),
@@ -95,7 +98,7 @@ def test_native_authentication_parser_reports_exact_values(value: str, valid: bo
     else:
         with pytest.raises(argparse.ArgumentTypeError) as error:
             init_agent._auth_value(value)
-        assert str(error.value) == "authentication must be interactive, default or named:reference"
+        assert str(error.value) == "authentication must be interactive, default, api or named:reference"
 
 
 @pytest.mark.feature("quick-native-authentication")
@@ -103,7 +106,16 @@ def test_native_authentication_help_names_the_supported_modes(monkeypatch: pytes
     monkeypatch.setenv("COLUMNS", "160")
     lines = init_agent._parser().format_help().splitlines()
     line = next(line for line in lines if line.lstrip().startswith("--auth AUTH"))
-    assert line.split() == ["--auth", "AUTH", "interactive,", "default", "or", "named:reference", "authentication"]
+    assert line.split() == [
+        "--auth",
+        "AUTH",
+        "interactive,",
+        "default,",
+        "api",
+        "or",
+        "named:reference",
+        "authentication",
+    ]
 
 
 @pytest.mark.feature("quick-native-authentication")
@@ -117,6 +129,18 @@ def test_native_authentication_request_resolves_the_selected_harness(
     args = argparse.Namespace(auth="named:alpha", routed_only=False, agent=harness)
     init_agent._auth_request(args, {f"{prefix}alpha": "fixture"})
     assert args.auth == "named:alpha"
+
+
+@pytest.mark.feature("quick-native-authentication")
+def test_api_authentication_request_stays_api_and_never_becomes_a_named_reference(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import argparse
+
+    monkeypatch.setattr(init_agent.operator_env, "fill", lambda environ: None)
+    args = argparse.Namespace(auth="api", routed_only=False, agent="claude")
+    init_agent._auth_request(args, {})
+    assert args.auth == "api"
 
 
 @pytest.mark.feature("quick-native-authentication")
@@ -142,7 +166,8 @@ def test_legacy_authentication_keeps_routed_only_compatibility(auth: str) -> Non
 
 @pytest.mark.feature("quick-native-authentication")
 @pytest.mark.parametrize(
-    ("auth", "expected"), [("", False), ("interactive", False), ("default", True), ("named:alpha", True)]
+    ("auth", "expected"),
+    [("", False), ("interactive", False), ("default", True), ("api", True), ("named:alpha", True)],
 )
 def test_native_authentication_keeps_routed_refusal_scoped_to_explicit_modes(auth: str, expected: bool) -> None:
     import argparse

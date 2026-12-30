@@ -112,6 +112,7 @@ def test_an_install_registers_the_login_check_whether_or_not_the_sweep_is_on(
     scheduler: Scheduler, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool
 ) -> None:
     monkeypatch.setattr(timer.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(timer, "_live_home", lambda: True)
     monkeypatch.setattr(timer, "install_timer", lambda python, root: "sweep")
     monkeypatch.setattr(timer, "remove_timer", lambda: "sweep")
     monkeypatch.setattr("hooks.lifecycle.reinstall.reconcile_units", lambda python, root, on: "reinstall")

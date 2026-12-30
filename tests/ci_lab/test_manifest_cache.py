@@ -351,3 +351,128 @@ def test_the_measurement_prints_the_resident_and_traced_memory_of_its_expansions
     assert found["max_rss"] > found["traced_peak"] >= found["traced_kept"] > 0
     with pytest.raises(ValueError, match="^no manifest stored for other$"):
         manifest_measure.expand(LocalObjects(tmp_path / "empty"), "other", 1)
+
+
+@pytest.mark.feature("lab-scheduler-note-memory-diagnostic")
+def test_note_memory_counts_use_existing_reads_and_evict_with_the_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.ci_lab import manifest_cache, memory_trace
+
+    objects = LocalObjects(tmp_path / "objects")
+    cache = manifest_cache.Notes()
+    base = {"commit": "a", "tests": {"test": {"units": [], "files": [], "escapes": False}}}
+    body = json.dumps({"tests": ["test", "unlisted.py"], "outside": ["p", "q"]}).encode()
+    objects.write_once("notes/a/one.json", body)
+    original, reads = LocalObjects.read, []
+
+    def counted(store: LocalObjects, path: str) -> bytes:
+        reads.append(path)
+        return original(store, path)
+
+    monkeypatch.setattr(LocalObjects, "read", counted)
+    trace = memory_trace.Trace(lambda: None)
+    monkeypatch.setattr(memory_trace, "TRACE", trace)
+    with trace.watching("pass") as work:
+        for _ in range(2):
+            found = cache(objects, base, "notes/a/")
+            assert found["tests"]["test"]["outside"] == ["p", "q"]
+            assert work.notes == memory_trace.NoteStats("a", 1, len(body), 2, 2)
+    assert reads == ["notes/a/one.json"]
+    assert "outside" not in base["tests"]["test"]
+    for index in range(manifest_cache.FOLDERS + 1):
+        folder = f"notes/{index}/"
+        objects.write_once(folder + "one.json", body)
+        cache(objects, base, folder)
+    assert cache.sizes.keys() == cache.read.keys()
+    assert len(cache.sizes) == manifest_cache.FOLDERS
+
+
+@pytest.mark.feature("lab-scheduler-note-memory-diagnostic")
+def test_a_new_manifest_clears_previous_note_metadata_even_when_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.ci_lab import manifest_cache, memory_trace
+
+    trace = memory_trace.Trace(lambda: None)
+    monkeypatch.setattr(memory_trace, "TRACE", trace)
+    bases = manifest_cache.Bases()
+    with trace.watching("pass") as work:
+        for _ in range(2):
+            trace.note(memory_trace.NoteStats("old", 9, 999, 99, 99))
+            assert bases("repo", "new", lambda: {"commit": "new"}) == {"commit": "new"}
+            assert work.notes == memory_trace.NoteStats("new", 0, 0, 0, 0)
+
+
+def _original_notes(base: dict[str, Any], found: list[dict[str, list[str]]]) -> dict[str, Any]:
+    records = dict(base["tests"])
+    unlisted: dict[str, list[str]] = {}
+    for note in found:
+        for test in note["tests"]:
+            if test in records:
+                outside = sorted({*records[test].get("outside", ()), *note["outside"]})
+                records[test] = {**records[test], "outside": outside}
+            elif "::" not in test:
+                unlisted[test] = sorted({*unlisted.get(test, ()), *note["outside"]})
+    return {**base, "tests": records, **({expand_tests.UNLISTED: unlisted} if unlisted else {})}
+
+
+@pytest.mark.feature("lab-scheduler-retention-replay")
+def test_folded_notes_preserve_original_merge_and_share_equal_outside_lists() -> None:
+    from scripts.ci_lab import manifest_cache
+
+    base = {"tests": {"a": {"outside": ["old"]}, "b": {"outside": ["old"]}, "c": {}}}
+    found = [
+        {"tests": ["a", "b", "gone.py", "missing::case"], "outside": ["q", "p", "p"]},
+        {"tests": ["c", "a", "b", "gone.py"], "outside": ["p", "q"]},
+        {"tests": ["a", "b", "c"], "outside": ["r"]},
+    ]
+    compact = manifest_cache.folded(iter(found))
+    assert len(compact) == 2
+    expected = _original_notes(base, found)
+    assert manifest_cache.merged(base, compact) == expected
+    actual = manifest_cache.merged(base, iter(found))
+    assert actual == expected
+    assert actual["tests"]["a"]["outside"] is actual["tests"]["b"]["outside"]
+    assert base["tests"]["a"]["outside"] == ["old"]
+    assert manifest_cache.folded(iter([])) == []
+
+
+@pytest.mark.feature("lab-scheduler-retention-replay")
+def test_cached_note_fold_keeps_raw_stats_and_rebuilds_after_removal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.ci_lab import manifest_cache, memory_trace
+
+    objects = LocalObjects(tmp_path / "objects")
+    base = {"commit": "a", "tests": {"a": {}, "b": {}}}
+    cache = manifest_cache.Notes()
+    trace = memory_trace.Trace(lambda: None)
+    monkeypatch.setattr(memory_trace, "TRACE", trace)
+    found = [{"tests": ["a", "b"], "outside": ["p", "q"]}, {"tests": ["a"], "outside": ["q", "p"]}]
+    bodies = [json.dumps(note).encode() for note in found]
+    for index, body in enumerate(bodies):
+        objects.write_once(f"notes/{index}.json", body)
+    with trace.watching("pass") as work:
+        assert cache(objects, base, "notes/") == _original_notes(base, found)
+        assert work.notes == memory_trace.NoteStats("a", 2, sum(map(len, bodies)), 2, 2)
+    assert isinstance(cache.read["notes/"], set)
+    monkeypatch.setattr(LocalObjects, "keys", lambda self, prefix: ["notes/1.json"])
+    assert cache(objects, base, "notes/") == _original_notes(base, found[1:])
+
+
+@pytest.mark.feature("lab-scheduler-retention-replay")
+@pytest.mark.usefixtures("staticless")
+def test_folded_notes_preserve_every_expanded_unit_and_payload(tmp_path: Path) -> None:
+    from scripts.ci_lab import manifest_cache
+
+    suite = _suite(tmp_path, DELIVERY["lab"])
+    base = {**SUITE_MANIFEST, "commit": suite.base}
+    found = [
+        {"tests": [FIRST_TEST, GONE], "outside": ["docs/q.md", "docs/p.md"]},
+        {"tests": [FIRST_TEST], "outside": ["docs/p.md", "docs/q.md"]},
+    ]
+    original = _original_notes(base, found)
+    compact = manifest_cache.merged(base, manifest_cache.folded(iter(found)))
+    before = _expander(tmp_path, Port(original).manifests)
+    after = _expander(tmp_path, Port(compact).manifests)
+    for tier in TIERS:
+        assert after.expand(suite.request(tier)) == before.expand(suite.request(tier))

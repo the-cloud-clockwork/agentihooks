@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LOCK = ".github/test-requirements.lock"
 CI_TOOLS = ".github/ci-tools"
 CI_TOOLS_GENERATOR = ".github/scripts/lock-ci-tools.sh"
-CI_TOOL_SETS = ("audit", "browser-crypto", "build", "lint-tools", "parser", "semgrep")
+CI_TOOL_SETS = ("audit", "browser-crypto", "build", "lint-tools", "parser", "semgrep", "serena")
 
 
 def _unlocked_installs(root):
@@ -1174,6 +1174,7 @@ PINNED_TOOL_STEPS = {
     (".github/workflows/test.yml", "lint", "Install vulture"): ("vulture",),
     (".github/workflows/test.yml", "lint-actions", "Prepare the dashboard query checker in the background"): (
         "jsonschema",
+        "lz4",
         "orjson",
         "packaging",
         "pyyaml",

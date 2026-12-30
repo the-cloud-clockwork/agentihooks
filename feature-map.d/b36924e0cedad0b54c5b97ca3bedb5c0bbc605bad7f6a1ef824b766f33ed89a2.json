@@ -1,0 +1,11 @@
+{
+  "id": "hive-start-without-launch-named",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-three-starts-that-do-not-launch",
+  "behaviour": "Every start a lane spoke gives back without a launch, on its first ask or when the spoke asks again, prints one line on the hive that names the swarm, the task, the hive and the error with its reason. An ask the hub leaves unanswered or holds is no end of a start and prints no such line.",
+  "seam": "Spoke._give_back on the hive, reached from Spoke._apply and Spoke._ask_again",
+  "tests": [
+    "tests/hive/test_spoke.py::test_a_start_given_back_names_its_task_its_hive_and_its_reason",
+    "tests/hive/test_spoke.py::test_a_start_asked_again_and_given_back_names_its_reason_once"
+  ]
+}

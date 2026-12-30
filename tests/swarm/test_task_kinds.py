@@ -1,8 +1,11 @@
+from typing import Any
+
 import pytest
 
 from scripts.swarm import cli, prompt, templates
 from scripts.swarm_ledger import ledger_kinds
 from tests.helpers.seat import seat_agent
+from tests.swarm.close_output import refusal_lines
 from tests.swarm.test_cli import env, run  # noqa: F401
 
 KINDS = ("code", "ci", "ops", "troubleshoot", "tune", "research")
@@ -132,14 +135,19 @@ def test_code_after_merge_done_requires_recorded_proof(env, monkeypatch, capsys)
     "finding",
     ["my notes", "See https://example.com/artifact", "https://example.com/artifact explains the result", ""],
 )
-def test_research_done_refusal_explains_the_single_artifact_link(env, monkeypatch, capsys, finding):  # noqa: F811
+def test_research_done_refusal_explains_the_single_artifact_link(
+    env: Any,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    finding: str,
+) -> None:
     store, ledger = _start(env, "research")
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@a1b2c3-0001")
     capsys.readouterr()
 
     assert cli.main(["sw", "done", "--finding", finding]) == 1
 
-    assert capsys.readouterr().err == (
+    assert refusal_lines(capsys.readouterr().err) == (
         "swarm: a research task is done only with its proof: "
         "--finding must be a single link to the artifact; put prose in a task comment\n"
     )

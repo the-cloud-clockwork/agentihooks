@@ -27,6 +27,8 @@ class Agent:
 @dataclass
 class Config:
     state: str = "running"
+    slug: str = ""
+    master_hives: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -38,8 +40,8 @@ class Store:
     def agents(self, slug):
         return self.agents_by_slug.get(slug, [])
 
-    def config(self, slug):
-        return Config(self.states.get(slug, "running"))
+    def config(self, slug: str) -> Config:
+        return Config(self.states.get(slug, "running"), slug)
 
     def key(self, slug: str, name: str) -> str:
         return f"{slug}:{name}"

@@ -30,7 +30,6 @@ def hook(tmp_path, request):
         "AGENTIHOOKS_DISABLE_BYPASS_LOOKUP": "1",
         "CONDITIONS_ENABLED": "true",
         "BRAIN_ENABLED": "false",
-        "BROADCAST_ENABLED": "false",
         "REDIS_URL": "redis://127.0.0.1:1/0",
         "AGENTIHOOKS_SWARM": "demo",
         "AGENTIHOOKS_AGENT_NAME": "engineer@1-1",
@@ -89,7 +88,6 @@ def alone(tmp_path):
         "AGENTIHOOKS_DISABLE_BYPASS_LOOKUP": "1",
         "CONDITIONS_ENABLED": "true",
         "BRAIN_ENABLED": "false",
-        "BROADCAST_ENABLED": "false",
         "REDIS_URL": "redis://127.0.0.1:1/0",
     }
     for name in ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_GATE_PROMPTS"):

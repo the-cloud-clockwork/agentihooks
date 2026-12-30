@@ -58,3 +58,84 @@ def sync(stored: dict[str, str], target: object, left: bool) -> None:
 def launch_restores(stored: dict[str, str], target: object) -> None:
     # ok: feature-master-login-former-login-kept-aside
     restore(stored, target, force=True)
+
+
+def _wanted(stored: dict[str, str]) -> dict[str, object]:
+    full = stored_grant(stored)
+    if renews() and (stored.get("renewer") or machine()) == machine():
+        # ruleid: feature-master-login-key-in-keeper-folder
+        return full
+    # ok: feature-master-login-key-in-keeper-folder
+    return {key: value for key, value in full.items() if key != RENEWAL}
+
+
+def _renew(environ: dict[str, str], number: int) -> None:
+    target, folder = home(number), keeper_folder(number)
+    # ruleid: feature-master-login-key-in-keeper-folder
+    native_login.rejected({**child(environ, folder), SELECTORS[1]: str(target)}, login_account(number))
+    # ruleid: feature-master-login-key-in-keeper-folder
+    native_login.rejected(child(environ, target), login_account(number))
+    # ok: feature-master-login-key-in-keeper-folder
+    native_login.rejected(child(environ, keeper_folder(number)), login_account(number))
+
+
+def _usable(session: dict[str, str], found: str) -> bool:
+    # ok: feature-master-login-key-in-keeper-folder
+    return not native_login.rejected(session, found)
+
+
+def _tended(environ: dict[str, str], number: int) -> None:
+    # ruleid: feature-master-login-key-in-keeper-folder
+    native_login.rejected(child(environ, home(number)), login_account(number))
+
+
+def a_request_on_folder_settings_built_by_hand(environ: dict[str, str], number: int) -> None:
+    # ruleid: feature-master-login-key-in-keeper-folder
+    native_login.rejected({**environ, SELECTORS[0]: str(keeper_folder(number))}, login_account(number))
+    session = {**child(environ, keeper_folder(number)), SELECTORS[1]: str(home(number))}
+    # ruleid: feature-master-login-key-in-keeper-folder
+    native_login.rejected(session, login_account(number))
+
+
+def a_slot_given_the_whole_stored_login(stored: dict[str, str], number: int) -> None:
+    target, full = home(number), stored_grant(stored)
+    # ruleid: feature-master-login-key-in-keeper-folder
+    _write(target / CREDENTIALS, {GRANT: full})
+    # ruleid: feature-master-login-key-in-keeper-folder
+    _write(home(number) / CREDENTIALS, {**_read(home(number) / CREDENTIALS), GRANT: stored_grant(stored)})
+
+
+def the_keeper_writes_the_whole_login_into_its_own_folder(asked: dict[str, str], number: int) -> None:
+    folder, sent = keeper_folder(number), stored_grant(asked)
+    # ok: feature-master-login-key-in-keeper-folder
+    _write(folder / CREDENTIALS, {GRANT: sent})
+
+
+def restore(stored: dict[str, str], target: object) -> None:
+    full, grant, local = stored_grant(stored), _wanted(stored), _grant(target)
+    # ok: feature-master-login-key-in-keeper-folder
+    _write(target / CREDENTIALS, {**_read(target / CREDENTIALS), GRANT: grant})
+    # ruleid: feature-master-login-key-in-keeper-folder
+    _write(target / CREDENTIALS, {**_read(target / CREDENTIALS), GRANT: full})
+
+
+def _settle(bao: object, number: int, now: float, sent: object = None) -> bool:
+    folder = keeper_folder(number)
+    # ruleid: feature-master-login-key-in-keeper-folder
+    keep(bao, folder, 1, number)
+    # ok: feature-master-login-key-in-keeper-folder
+    keep(bao, folder, 1, number, renewed=True)
+    return False
+
+
+def _awaited(stored: dict[str, str], now: float) -> bool:
+    # ruleid: feature-master-login-key-in-keeper-folder
+    return _resting(stored, now) and stored.get(ASKED) != "here"
+
+
+def a_launch_awaits_no_request_of_a_refused_login(stored: dict[str, str], now: float) -> bool:
+    def _awaited(stored: dict[str, str], now: float) -> bool:
+        # ok: feature-master-login-key-in-keeper-folder
+        return _resting(stored, now) and not marked(stored) and stored.get(ASKED) != "here"
+
+    return _awaited(stored, now)

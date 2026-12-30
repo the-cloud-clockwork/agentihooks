@@ -7,6 +7,7 @@ rejection. The claude-byte-identical regression bar is exercised operationally
 """
 
 import json
+from pathlib import Path
 
 import install
 import pytest
@@ -416,6 +417,77 @@ class TestTargetConstantParity:
         assert hooks_default in SUPPORTED_TARGETS
 
 
+@pytest.mark.feature("global-disclosure-install")
+@pytest.mark.parametrize("disclosed", [False, True])
+def test_codex_disclosure_keeps_the_limit_and_counts_preserved_utf8_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, disclosed: bool
+) -> None:
+    import tomllib
+
+    from scripts.targets.codex_target import CodexAdapter
+
+    home = tmp_path / "codex"
+    home.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    adapter = CodexAdapter()
+    header, footer = adapter.markers
+    persona = home / "AGENTS.md"
+    persona.write_text(f"{header}\nOLD\n{footer}\n" + "é" * 16_384)
+    config = home / "config.toml"
+    config.write_text('model = "fixture"\n')
+    before = persona.read_bytes(), config.read_bytes()
+    if disclosed:
+        with pytest.raises(ValueError, match="32768"):
+            adapter.write_instructions(f"{header}\nNEW\n{footer}\n", ["engineer"], disclosed=True)
+        assert (persona.read_bytes(), config.read_bytes()) == before
+    else:
+        adapter.write_instructions(f"{header}\nNEW\n{footer}\n", ["engineer"])
+        assert persona.read_text().endswith("é" * 16_384)
+        assert tomllib.loads(config.read_text())["project_doc_max_bytes"] >= 65_536
+
+
+@pytest.mark.feature("global-disclosure-install")
+@pytest.mark.parametrize("size", [32_767, 32_768])
+def test_codex_disclosure_enforces_the_exact_byte_boundary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, size: int
+) -> None:
+    from scripts.targets.codex_target import CodexAdapter
+
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    adapter = CodexAdapter()
+    header, footer = adapter.markers
+    text = f"{header}\n{footer}\n"
+    text += "x" * (size - len(text.encode()))
+    if size == 32_768:
+        with pytest.raises(ValueError, match="32768"):
+            adapter.write_instructions(text, ["engineer"], disclosed=True)
+        assert not (tmp_path / "AGENTS.md").exists()
+    else:
+        adapter.write_instructions(text, ["engineer"], disclosed=True)
+        assert len((tmp_path / "AGENTS.md").read_bytes()) == size
+
+
+@pytest.mark.feature("global-disclosure-install")
+@pytest.mark.parametrize("operator_limit", [False, True])
+def test_codex_disclosure_withdraws_only_the_legacy_managed_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operator_limit: bool
+) -> None:
+    import tomllib
+
+    from scripts.targets.codex_target import CodexAdapter
+
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    adapter = CodexAdapter()
+    header, footer = adapter.markers
+    old = f"{header}\n" + "x" * 80_000 + f"\n{footer}\n"
+    (tmp_path / "AGENTS.md").write_text(old)
+    limit = 200_000 if operator_limit else adapter._limit_for(old)
+    (tmp_path / "config.toml").write_text(f"project_doc_max_bytes = {limit}\n")
+    adapter.write_instructions(f"{header}\nNEW\n{footer}\n", ["engineer"], disclosed=True)
+    found = tomllib.loads((tmp_path / "config.toml").read_text()).get("project_doc_max_bytes")
+    assert found == (limit if operator_limit else None)
+
+
 class TestNativeLayerDiscovery:
     """Each target resolves its OWN settings/MCP files. The previous design
     translated one Claude document per target, which could carry only
@@ -517,3 +589,29 @@ class TestClaudeSettingsForeignHooks:
         once = self._settings()["hooks"]
         adapter.write_settings(rendered)
         assert self._settings()["hooks"] == once
+
+
+@pytest.mark.feature("mcp-http-daemon-lifecycle")
+def test_legacy_agentihooks_sse_becomes_codex_http_with_caller_environment_headers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.targets.codex_target import codex_mcp_entry
+
+    monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "sse")
+    old = {
+        "type": "sse",
+        "url": "http://localhost:8642/sse",
+        "enabled_tools": ["allowed"],
+        "disabled_tools": ["blocked"],
+        "default_tools_approval_mode": "prompt",
+        "tool_approvals": {"allowed": "prompt"},
+    }
+    entry, reason = codex_mcp_entry("agentihooks", old)
+    assert not reason
+    assert entry is not None
+    assert entry["url"] == "http://localhost:8642/mcp"
+    assert entry["env_http_headers"]["x-agentihooks-agent-name"] == "AGENTIHOOKS_AGENT_NAME"
+    assert entry["enabled_tools"] == ["allowed"]
+    assert entry["disabled_tools"] == ["blocked"]
+    assert entry["default_tools_approval_mode"] == "prompt"
+    assert entry["tools"] == {"allowed": {"approval_mode": "prompt"}}

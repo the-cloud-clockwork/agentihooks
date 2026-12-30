@@ -32,6 +32,18 @@ REPOSITORY = Path(__file__).resolve().parents[2]
 GIT = ("git", "-c", "user.name=lab", "-c", "user.email=lab@example.invalid")
 MEMORY = 100 * 1024**3
 NAME = "a" * 64
+WITHOUT_PACKAGES = """
+import sys
+from unittest.mock import Mock
+from urllib.error import URLError
+
+sys.modules.update(dict.fromkeys(("libcst", "mutmut", "pytest")))
+from scripts.feature_checks import lab_shared_stats as check
+
+print(check.taken(), check.kept_when_stopped())
+check._Lab.call = Mock(side_effect=URLError("no store"))
+print(check.taken(), check.kept_when_stopped())
+"""
 SOURCE = """import os
 from pathlib import Path
 
@@ -281,6 +293,7 @@ def edited(data: bytes, change: Callable[[dict[str, Any]], object]) -> bytes:
 
 
 @pytest.mark.feature("lab-stats-shared-between-workers")
+@pytest.mark.timeout(180)
 @pytest.mark.parametrize(
     "broken",
     [
@@ -549,6 +562,15 @@ def test_the_registered_check_fails_once_a_stopped_trace_leaves_nothing(
         monkeypatch.setattr(shared_stats.Shared, "publish", lambda *_: None)
     assert lab_shared_stats.kept_when_stopped() is not bool(fault)
     assert fresh_proof.CHECKS["lab-stopped-trace-shared"] is lab_shared_stats.kept_when_stopped
+
+
+@pytest.mark.feature("lab-stats-shared-between-workers")
+def test_the_registered_checks_judge_the_sharing_where_no_test_package_is_installed() -> None:
+    plain = tracked(REPOSITORY / "scripts", REPOSITORY).parent
+    done = subprocess.run(
+        [sys.executable, "-c", WITHOUT_PACKAGES], cwd=plain, capture_output=True, text=True, timeout=60, check=False
+    )
+    assert (done.stdout, done.returncode) == ("True True\nFalse False\n", 0), done.stderr
 
 
 @pytest.mark.feature("lab-stats-batches-side-by-side")

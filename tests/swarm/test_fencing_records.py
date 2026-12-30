@@ -3,8 +3,6 @@ from typing import Any
 
 import pytest
 
-from tests.swarm.external_archive import externalize
-
 pytestmark = pytest.mark.unit
 
 
@@ -123,17 +121,17 @@ def test_migration_waits_for_every_writer_and_the_redis_backend(store: Any, monk
 def test_migration_retries_when_the_document_changes_under_it(store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import fencing
 
-    real = fencing.hydrate_archive
+    real = fencing._changes
     calls: list[int] = []
 
-    def racing(saved: Any, doc: dict[str, Any]) -> None:
-        real(saved, doc)
+    def racing(before: Any, doc: Any, rows: Any) -> Any:
         if not calls:
             fencing.write(store, "sw", lambda raced: raced.update(epoch=7))
         calls.append(1)
+        return real(before, doc, rows)
 
     fencing.read(store, "sw")
-    monkeypatch.setattr(fencing, "hydrate_archive", racing)
+    monkeypatch.setattr(fencing, "_changes", racing)
     fencing.migrate_records(store, "sw", writers_upgraded=True)
     assert len(calls) == 2
     assert fencing.read(store, "sw")["epoch"] == 7
@@ -308,7 +306,6 @@ def test_moving_rows_into_the_archive_writes_only_the_moved_rows(store: Any) -> 
     count = len(_log(store))
 
     def move(doc: dict[str, Any]) -> None:
-        fencing.hydrate_archive(store, doc)
         doc["archive"]["a"] = doc["executions"].pop("a")
 
     fencing.write(store, "sw", move)
@@ -455,33 +452,20 @@ def test_a_migration_racing_another_migration_writes_nothing(store: Any, monkeyp
     from scripts.swarm import fencing
 
     fencing.read(store, "sw")
-    real = fencing.hydrate_archive
+    real = fencing._changes
     calls: list[int] = []
 
-    def racing(saved: Any, doc: dict[str, Any]) -> None:
+    def racing(before: Any, doc: Any, rows: Any) -> Any:
         calls.append(1)
         if len(calls) == 1:
-            monkeypatch.setattr(fencing, "hydrate_archive", real)
+            monkeypatch.setattr(fencing, "_changes", real)
             fencing.migrate_records(store, "sw", writers_upgraded=True)
-        real(saved, doc)
+        return real(before, doc, rows)
 
-    monkeypatch.setattr(fencing, "hydrate_archive", racing)
+    monkeypatch.setattr(fencing, "_changes", racing)
     assert fencing.migrate_records(store, "sw", writers_upgraded=True) == 0
     assert calls == [1]
     assert fencing.records(store, "sw").layout("sw") == fencing.RECORDS
-
-
-def test_a_whole_document_batch_keeps_the_external_archive(store: Any) -> None:
-    from scripts.swarm import fencing
-    from scripts.tick.ports.records import FencedBatch, RecordWrite
-
-    fencing.write(store, "sw", lambda doc: doc["archive"].update(z=_row("z", "old", 0)))
-    externalize(store, "sw")
-    port = fencing.WholeDocumentRecords(store)
-    port.fenced_batch("sw", FencedBatch((RecordWrite("put", "grants", "g", 0, {"n": 1}),)))
-    doc = fencing.read(store, "sw")
-    assert doc["grants"] == {"g": {"n": 1}}
-    assert doc["archive"] == {"z": _row("z", "old", 0)}
 
 
 def test_the_fenced_batch_checks_the_lease_and_writes_all_or_nothing(store: Any) -> None:
@@ -1005,20 +989,6 @@ def test_a_whole_document_batch_on_a_new_swarm_imports_it_first(store: Any) -> N
         FencedBatch((RecordWrite("put", "grants", "g", BLIND, 1), RecordWrite("delete", "claims", "absent", BLIND))),
     )
     assert fencing.read(store, "sw")["grants"] == {"g": 1}
-
-
-def test_a_whole_document_archive_batch_keeps_the_archive_external(store: Any) -> None:
-    from scripts.swarm import fencing
-    from scripts.tick.ports.records import BLIND, FencedBatch, RecordWrite
-
-    fencing.write(store, "sw", lambda doc: doc["archive"].update(z=_row("z", "old", 0)))
-    externalize(store, "sw")
-    port = fencing.WholeDocumentRecords(store)
-    port.fenced_batch("sw", FencedBatch((RecordWrite("put", "archive", "y", BLIND, _row("y", "old", 1)),)))
-    stored = json.loads(_document(store).value)
-    assert stored["archive"] == {}
-    assert stored["archive_ref"].startswith("sw:archive:")
-    assert set(port.sections("sw", ("archive",))["archive"]) == {"y", "z"}
 
 
 def test_records_read_every_section_in_one_transaction(store: Any, monkeypatch: pytest.MonkeyPatch) -> None:

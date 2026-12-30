@@ -65,6 +65,15 @@ def test_import_converts_metadata_and_copies_content(hub: Path, tmp_path: Path) 
     assert not (profile / "command.yml").exists()
 
 
+@pytest.mark.feature("agent-class-count")
+def test_import_carries_the_class_of_the_agent_into_its_profile(hub: Path, tmp_path: Path) -> None:
+    command = hub / "agents/diagram/package/command.yml"
+    command.write_text(yaml.safe_dump({"name": "diagram", "otel": {"agent_class": "diagram", "enabled": False}}))
+    import_hub(hub, tmp_path / "bundle", False)
+    imported = yaml.safe_load((tmp_path / "bundle/profiles/diagram/profile.yml").read_text())
+    assert imported == {"name": "diagram", "otel": {"agent_class": "diagram"}}
+
+
 @pytest.mark.feature("hub-import-core")
 def test_hooks_with_portable_commands_and_safe_restrictions_are_kept(hub: Path, tmp_path: Path) -> None:
     stop = [{"type": "command", "command": "python /home/operator/stop.py"}, {"type": "command", "command": "echo"}]

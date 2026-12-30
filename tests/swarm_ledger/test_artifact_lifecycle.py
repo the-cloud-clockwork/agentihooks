@@ -1,15 +1,14 @@
 import json
-import sys
 from pathlib import Path
 from unittest.mock import patch
 
-import ledger_core as core
-import ledger_media as media
 import pytest
 
 from scripts.swarm import prompt
 from scripts.swarm_ledger import ledger, ledger_gate, ledger_tasks
 from scripts.swarm_ledger import ledger_artifacts as artifacts
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import ledger_media as media
 from scripts.swarm_ledger.storage import default as default_repository
 from tests.swarm_ledger import legacy_page
 from tests.swarm_ledger.test_artifacts import MARKDOWN
@@ -25,7 +24,6 @@ RULE = "proofs go on the task proof and the pull request"
 @pytest.fixture(autouse=True)
 def package_modules(ledger_dir, monkeypatch):
     monkeypatch.setattr(core, "LEDGER_DIR", ledger_dir)
-    monkeypatch.setitem(sys.modules, "ledger_artifacts", artifacts)
     monkeypatch.setitem(core.EXTENSION_OPS, "task_add", ledger_tasks)
     monkeypatch.setitem(core.EXTENSION_OPS, "task_update", ledger_tasks)
 

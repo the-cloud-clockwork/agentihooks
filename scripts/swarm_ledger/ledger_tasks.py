@@ -10,6 +10,7 @@ from scripts.swarm_ledger import (
     ledger_kinds,
     ledger_plans,
     ledger_rank,
+    ledger_refuted,
     ledger_swarm_lane,
     ports,
     task_dependencies,
@@ -73,6 +74,7 @@ UPDATABLE = (
     "swarm_lane",
     "recovery",
     "review_rounds",
+    "review_reader_launches",
     "review_readers",
     "pending_scope",
     "pending_comments",
@@ -98,6 +100,7 @@ MATCHED: dict[str, Any] = {
     "group_members": [],
     "review_readers": [],
     "review_rounds": {},
+    "review_reader_launches": {},
     "pending_scope": [],
     "pending_comments": {},
     "pending_release": {},
@@ -129,6 +132,7 @@ OBJECT_FIELDS = (
     "pull_scopes",
     "watchdog",
     "review_rounds",
+    "review_reader_launches",
     "pending_comments",
     "pending_release",
     "batching_oversize",
@@ -172,6 +176,12 @@ PUBLISH = (
     "publish the plan with agentihooks ledger publish-plan <file> --phase <phase id>, then link each task with "
     "task set <id> plan_url=<link>"
 )
+
+
+class TaskUpdateRefusal(ValueError):
+    def __init__(self, reason: str, holder: str) -> None:
+        super().__init__(reason)
+        self.holder = holder
 
 
 def check_lane(task: dict) -> None:
@@ -415,7 +425,8 @@ def check_lists(fields: dict[str, Any]) -> None:
     check_repository_branches(fields)
     check_pull_scopes(fields)
     check_pending_comments(fields)
-    for key in LIST_FIELDS:
+    ports.swarm().delivery_scope.check_pending_scope(fields)
+    for key in (field for field in LIST_FIELDS if field != "pending_scope"):
         value = fields.get(key, [])
         if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
             raise ValueError(f"{key} must be a list of nonempty strings")
@@ -450,6 +461,8 @@ def check_review_rounds(fields: dict[str, Any]) -> None:
     """Refuse review rounds that are not round counter names mapped to the stamps of the rounds spent on each."""
     if not _rounds(fields.get("review_rounds", {})):
         raise ValueError("review_rounds must map round counter names to lists of round stamps")
+    if not _rounds(fields.get("review_reader_launches", {})):
+        raise ValueError("review_reader_launches must map reader names to lists of launch ids")
 
 
 def check_pending_comments(fields: dict[str, Any]) -> None:
@@ -462,6 +475,8 @@ def check_review_guards(expected: dict[str, Any]) -> None:
         raise ValueError("if_match review_readers must list reader names")
     if not _rounds(expected.get("review_rounds", {})):
         raise ValueError("if_match review_rounds must map round counter names to lists of round stamps")
+    if not _rounds(expected.get("review_reader_launches", {})):
+        raise ValueError("if_match review_reader_launches must map reader names to lists of launch ids")
 
 
 def check_pending_guards(expected: dict[str, Any]) -> None:
@@ -508,6 +523,7 @@ def check_task(task: dict[str, Any]) -> None:
     check_difficulty(task)
     ledger_kinds.check(task)
     check_lane(task)
+    ledger_refuted.check(task)
     if task.get("state") == "done" and ledger_kinds.unmet(task):
         raise ValueError(f"tasks/{task.get('id')} is done without its proof: {', '.join(ledger_kinds.unmet(task))}")
 
@@ -647,10 +663,13 @@ def follow_up_refusal(op: dict) -> str:
     return ""
 
 
-def unsliced_refusal(doc: dict, task: dict, by: str) -> str:
-    if task.get("plan_slice") or task.get("slice") or task.get("follow_up") or by == SWARM:
-        return ""
-    if ledger_kinds.kind(task) == "plan":
+def _single_repair(task: dict[str, Any]) -> bool:
+    marked = task.get("plan_slice") or task.get("slice") or task.get("follow_up")
+    return not marked and ledger_kinds.kind(task) != "plan"
+
+
+def unsliced_refusal(doc: dict[str, Any], task: dict[str, Any], by: str) -> str:
+    if by == SWARM or not _single_repair(task):
         return ""
     from scripts.swarm_ledger import plan_ranges
 
@@ -659,12 +678,15 @@ def unsliced_refusal(doc: dict, task: dict, by: str) -> str:
         names = plan_ranges.anchors(doc, phase)
     except ValueError as exc:
         return str(exc)
-    if names:
-        return (
-            f"phase {phase['id']} has a plan with slice anchors: name the task's slice with --plan-slice "
-            f"on task add or plan_slice= on task set, one of {', '.join(names)}"
-        )
-    return ""
+    if not names:
+        return ""
+    shared = any(t.get("phase") == phase["id"] and _single_repair(t) for t in doc.get("tasks", []))
+    if shared and ports.swarm().naming.lane_of(by) != "plan":
+        return ""
+    return (
+        f"phase {phase['id']} has a plan with slice anchors: name the task's slice with --plan-slice "
+        f"on task add or plan_slice= on task set, one of {', '.join(names)}"
+    )
 
 
 def rank_refusal(by: str, field: str = "rank") -> str:
@@ -685,12 +707,6 @@ def update_refusal(doc: dict, op: dict, meta: dict | None = None) -> str:
         return refused
     if refused := outage_refusal(op, meta):
         return refused
-    if (
-        meta is not None
-        and op["item"].split("/")[1] in meta.get("outcomes", {})
-        and any(key in op["fields"] for key in ("state", "proof", "pr_url", "claimed_by"))
-    ):
-        return "committed outcomes require controller reconciliation"
     for field in ("rank", "difficulty", "phase", "lane", "swarm_lane"):
         if field in op["fields"] and (refusal := rank_refusal(op["by"], field)):
             return refusal
@@ -700,7 +716,12 @@ def update_refusal(doc: dict, op: dict, meta: dict | None = None) -> str:
     if phase is not None and phase not in {p["id"] for p in doc["phases"]}:
         return f"phase {phase} is not on this ledger: name one of its phase ids"
     task = next((t for t in doc["tasks"] if t["id"] == op["item"].split("/")[1]), {})
-    return park_refusal(op, task) or urgent_update_refusal(op, task) or class_refusal(task, op["fields"], op["by"], doc)
+    return (
+        park_refusal(op, task)
+        or urgent_update_refusal(op, task)
+        or ports.swarm().delivery_scope.scope_refusal(task, op["fields"], op["by"])
+        or class_refusal(task, op["fields"], op["by"], doc)
+    )
 
 
 def class_refusal(task: dict[str, Any], fields: dict[str, Any], by: str, doc: dict[str, Any]) -> str:
@@ -797,17 +818,12 @@ def _reopened(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
     return {**fields, "pr_url": "", "past_pulls": [*task.get("past_pulls", []), task["pr_url"]]}
 
 
-def _held_scope(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
-    return ports.swarm().delivery_scope.held_scope(task, fields)
-
-
 def held_comment_op(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     return ports.swarm().delivery_scope.held_comment_op(doc, op, ctx, ports.swarm().trace_plan._authorizes)
 
 
 def _update_fields(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
     fields = _reopened(task, fields)
-    fields = _held_scope(task, fields)
     if "contract" in fields:
         fields = {**fields, "contract": {**(task.get("contract") or {}), **fields["contract"]}}
     if (
@@ -858,20 +874,22 @@ def _normalized(op):
     return op
 
 
-def _done_refusal(doc, op, after, slug=""):
+def _done_refusal(doc: dict[str, Any], op: dict[str, Any], after: dict[str, Any], slug: str = "") -> str | None:
     if after.get("state") != "done":
         return None
     if ledger_kinds.unmet(after):
         return f"{op['item']} cannot be done without its proof: {', '.join(ledger_kinds.unmet(after))}"
     if ledger_kinds.kind(after) == "plan":
         return slice_refusal(op["item"], after, doc)
+    if ledger_kinds.refuted(after):
+        return None
     return fresh_refusal(slug, after) or None
 
 
 def fresh_refusal(slug: str, task: dict[str, Any]) -> str:
     """Why a fix may not be done yet: no receipt shows its check passing in a session started after its release. It
-    runs while the ledger is locked, so it reuses the answer ask_checks got however long the write waited. It
-    asks with the login of the closing machine, and a hive's may not register the check."""
+    runs while the ledger is locked, so it reuses the answers ask_checks got however long the write waited and never
+    asks GitHub. It asks with the login of the closing machine, and a hive's may not register the check."""
     from scripts.storage.errors import StoreError
 
     swarm = ports.swarm()
@@ -879,25 +897,41 @@ def fresh_refusal(slug: str, task: dict[str, Any]) -> str:
         return ""
     try:
         proof = swarm.fresh_proof
-        return proof.require(swarm.store.connect().redis, slug, task, proof.SERVED_LOCKED_S)
+        return proof.require(swarm.store.connect().redis, slug, task, proof.SERVED_LOCKED_S, proof.kept_landing)
     except swarm.fresh_proof.Unregistered as exc:
         return str(exc)
     except (swarm.store.SwarmError, StoreError) as exc:
         return f"tasks/{task.get('id')} is a fix and its fresh session receipt could not be read: {exc}"
 
 
-def ask_checks(doc: dict[str, Any], ops: list[dict[str, Any]]) -> None:
-    """Ask the hosted service about the check of each fix these writes close, when this host's package lacks it. The
-    answer is kept for the write, so the ledger never waits for the service while it is locked."""
+def ask_checks(slug: str, doc: dict[str, Any], ops: list[dict[str, Any]]) -> dict[tuple[str, str, str], Any]:
+    """Ask the hosted service about the check of each fix these writes close, when this host's package lacks it, and
+    GitHub about its landing. The write gets the answers, so the ledger never waits for either while it is locked:
+    the service's are kept, GitHub's are returned for the block that holds the write, landings_kept."""
     proof = ports.swarm().fresh_proof
+    closed = closed_tasks(doc, ops)
+    if any(check and check not in proof.CHECKS for check in {task.get(proof.FIELD) for task in closed}):
+        proof.served()
+    return proof.ask_landings(slug, closed)
+
+
+def closed_tasks(doc: dict[str, Any], ops: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The tasks of the ledger these writes close, each as its write leaves it."""
     closing = {
         op["item"].split("/")[1]: op["fields"]
         for op in ops
         if op["op"] == "task_update" and op["fields"].get("state") == "done"
     }
-    named = {{**task, **closing[task["id"]]}.get(proof.FIELD) for task in doc.get("tasks", []) if task["id"] in closing}
-    if any(check and check not in proof.CHECKS for check in named):
-        proof.served()
+    births: dict[str, int] = {}
+    for event in doc.get("_meta", {}).get("events", []):
+        at, target = event.get("at"), event.get("target", "")
+        if event.get("kind") == "added" and type(at) is int and at > 0 and target.startswith("tasks/"):
+            births[target] = min(at, births.get(target, at))
+    return [
+        {**task, **closing[task["id"]], "_history_since": births.get(f"tasks/{task['id']}")}
+        for task in doc.get("tasks", [])
+        if task["id"] in closing
+    ]
 
 
 def _apply_update(
@@ -942,11 +976,19 @@ def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if (gated := _gated(doc, op, ctx, task)) is not None:
         return gated
     op = _normalized(op)
-    fields = ports.swarm().delivery_scope.signed_comments(task, _update_fields(task, op["fields"]), op["by"])
+    delivery_scope = ports.swarm().delivery_scope
+    fields = delivery_scope.held_scope(task, _update_fields(task, op["fields"]), op["by"])
+    fields = delivery_scope.signed_scope(task, fields, op["by"])
+    fields = delivery_scope.signed_comments(task, fields, op["by"])
     _flush_pending_comments(task, fields, ctx)
+    fields, refusal = ledger_refuted.settled(task, fields)
     after = {**task, **fields}
-    check_lane(after)
-    if refusal := _done_refusal(doc, op, after, ctx.slug):
+    try:
+        check_lane(after)
+    except ValueError as exc:
+        holder = (task or {}).get("claimed_by") or after.get("claimed_by") or "nobody"
+        raise TaskUpdateRefusal(str(exc), holder) from exc
+    if refusal := refusal or _done_refusal(doc, op, after, ctx.slug):
         ctx.refused.append(refusal)
         return False
     _apply_update(task, {**task, **fields}, _changed(task, fields, op, ctx), op, ctx)

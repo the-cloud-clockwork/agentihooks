@@ -154,7 +154,13 @@ def test_the_bus_inbox_hands_each_completed_check_to_its_observer_in_delivery_or
 
 
 @pytest.mark.feature("lab-completed-check-shadow")
-@pytest.mark.parametrize(("data", "error"), [({"action": "completed"}, "KeyError"), ({"check_run": None}, "TypeError")])
+@pytest.mark.parametrize(
+    ("data", "error"),
+    [
+        ({"action": "completed"}, "KeyError: 'check_run'"),
+        ({"check_run": None}, "TypeError: argument of type 'NoneType' is not iterable"),
+    ],
+)
 def test_the_bus_inbox_terminates_a_completed_check_its_observer_cannot_read_with_a_logged_reason(
     data: dict[str, Any], error: str, caplog: pytest.LogCaptureFixture
 ) -> None:

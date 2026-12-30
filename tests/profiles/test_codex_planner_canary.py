@@ -430,6 +430,31 @@ def test_a_failing_recorded_sub_agent_leaves_the_planner_record_validated(
     assert binding.confirm(report, "planner", "codex", "account-one") == planner
 
 
+@pytest.mark.feature("launch-canary-fails-on-early-check-failure")
+@pytest.mark.parametrize("recorded", [True, False])
+def test_a_check_failing_in_another_thread_leaves_the_planner_launch_pending(
+    mounted: tuple[Path, Path, dict[str, Any]], monkeypatch: pytest.MonkeyPatch, recorded: bool
+) -> None:
+    _, report, _ = mounted
+    if recorded:
+        binding.bind_child(report, {"id": "thread-scout", "parentThreadId": "thread-planner"})
+    before = report.read_text()
+    monkeypatch.setenv("CODEX_THREAD_ID", "thread-scout")
+    assert binding.main("other-canary") == 2
+    assert report.read_text() == before
+
+
+@pytest.mark.feature("launch-canary-fails-on-early-check-failure")
+def test_a_check_failing_in_the_planner_thread_fails_its_launch(
+    mounted: tuple[Path, Path, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home, report, _ = mounted
+    monkeypatch.setenv("CODEX_HOME", "/other/home")
+    assert binding.main(binding.inspect(home, "planner", "codex")["canary"]) == 2
+    with pytest.raises(ValueError, match=MISMATCH):
+        binding.wait(report, 1)
+
+
 @pytest.mark.feature("codex-planner-sandbox-canary")
 def test_the_binding_record_reads_the_sandboxed_planner_report(mounted: tuple[Path, Path, dict[str, Any]]) -> None:
     home, _, _ = mounted

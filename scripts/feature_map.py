@@ -402,17 +402,31 @@ def check_released(map_path: Path, released: Path) -> int:
     return len(ids)
 
 
+def check_rule_ownership(root: Path, map_path: Path) -> int:
+    data = load(map_path)
+    rules = _rules(root)
+    owned = {entry["semgrep_rule"] for entry in data["features"] if "semgrep_rule" in entry}
+    _rule_coverage(rules, owned, data.get("unmapped_rules", []))
+    return len(rules)
+
+
 def check_changed(root: Path, map_path: Path, base: Path) -> int:
     """Give the verdicts ``validate`` gives on each entry the base map lacks or holds otherwise, reading only the test
-    files those entries name. Return the number of entries checked."""
+    files those entries name. A feature rule such an entry lists must be the ``semgrep_rule`` of an entry or stand in
+    ``unmapped_rules``. Return the number of entries checked."""
     held = {entry["id"]: entry for entry in load(base)["features"]} if base.is_file() else {}
-    entries = [entry for entry in load(map_path)["features"] if held.get(_require(entry, "id")) != entry]
+    data = load(map_path)
+    entries = [entry for entry in data["features"] if held.get(_require(entry, "id")) != entry]
     named = {node_id.partition("::")[0] for entry in entries for node_id in _nodes(entry, entry["id"])}
     tests = _marked_in(root, sorted(filter(is_test_file, named)))
     rules = _rules(root)
     incidents = _rule_ids(root / ".semgrep-incidents") if any("rules" in entry for entry in entries) else []
     for entry in entries:
         _entry(entry, root, rules, rules.union(incidents), tests)
+    owned = {entry["semgrep_rule"] for entry in data["features"] if "semgrep_rule" in entry}
+    listed = {rule for entry in entries for rule in entry.get("rules", [])} & rules
+    if missing := sorted(listed - owned - set(data.get("unmapped_rules", []))):
+        raise ValueError(f"unmapped rule: {missing}")
     return len(entries)
 
 
@@ -424,13 +438,20 @@ def main() -> None:
     parser.add_argument("--files", nargs="+")
     parser.add_argument("--released", type=Path)
     parser.add_argument("--changed", type=Path)
+    parser.add_argument("--rule-ownership", action="store_true")
     args = parser.parse_args()
     if args.record:
         print(entry_path(Path("feature-map.json"), args.record).as_posix())
         return
+    if args.rule_ownership:
+        count = check_rule_ownership(args.root, args.root / "feature-map.json")
+        print(f"Feature rule ownership: {count} rules covered")
+        return
     if args.files:
-        count = check_files(args.root, args.root / "feature-map.json", args.files)
-        print(f"Feature markers: {count} tests in {len(args.files)} test files match the feature map")
+        root = Path(args.root)
+        names = sorted({Path(os.path.relpath(root / Path(name), root)).as_posix() for name in args.files})
+        count = check_files(root, root / "feature-map.json", names)
+        print(f"Feature markers: {count} tests in {len(names)} test files match the feature map")
         return
     if args.released:
         count = check_released(args.root / "feature-map.json", args.released / "feature-map.json")

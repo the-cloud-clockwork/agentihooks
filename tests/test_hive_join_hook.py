@@ -207,11 +207,22 @@ def test_hive_reports_are_dispatched_at_start_and_end(
     from hooks.context import hive_join
 
     called = []
+    jobs = []
+
+    def fork(func: Any, *args: Any, **kwargs: Any) -> None:
+        if kwargs.get("task_name") == "session-start-reports":
+            jobs.append((func, args))
+
+    monkeypatch.setattr("hooks._async.fork_and_call", fork)
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
-    monkeypatch.setattr(hive_join, "run", lambda *args: called.append(args))
+    monkeypatch.setattr(hive_join, "run", lambda payload, event, *args: called.append((payload, event)))
     monkeypatch.setattr(hook_manager, "_request_trace_flush", lambda *args: None)
     payload = {"session_id": "session", "cwd": str(tmp_path)}
     hook_manager.EVENT_HANDLERS["SessionStart"](payload)
+    assert called == []
+    assert len(jobs) == 1
+    func, args = jobs.pop()
+    func(*args)
     flag = voice_output._FLAG_DIR / "session.voice"
     assert flag.resolve().is_relative_to(Path.home().resolve())
     assert voice_output._QUOTA_FLAG == flag.parent / "quota_exhausted"

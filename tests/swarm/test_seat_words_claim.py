@@ -29,3 +29,12 @@ def test_the_registered_check_fails_once_the_claim_is_per_swarm_or_freed_by_any_
         monkeypatch.setattr(smoke, name, fault)
     assert fresh_proof.CHECKS["seat-words-one-claim"] is seat_words_claim.once_per_image
     assert fresh_proof._observe("seat-words-one-claim") is not bool(name)
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+@pytest.mark.parametrize(("name", "seconds"), [("CLAIM_S", 2_592_000), ("RESULT_S", 7_200)])
+def test_the_registered_check_rejects_pending_and_kept_result_lifetime_regressions(
+    monkeypatch: pytest.MonkeyPatch, name: str, seconds: int
+) -> None:
+    monkeypatch.setattr(smoke, name, seconds)
+    assert not fresh_proof._observe("seat-words-one-claim")

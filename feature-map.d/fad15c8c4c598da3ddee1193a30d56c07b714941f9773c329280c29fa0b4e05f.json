@@ -1,0 +1,22 @@
+{
+  "id": "codex-idle-look-asks-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-codex-inbox-look-one-question",
+  "behaviour": "A look of the inbox pump of a Codex agent with nothing waiting asks the message servers one question, whether its mail, its seat, an item it holds or the swarm's executions moved since the last look, and reads only then or at its ten second reconcile. Mail for the name or the seat is submitted at the next look, with or without its bus delivery. A replaced execution ends the pump at the next look, and a stood down one submits nothing and ends at news or at its reconcile. A login that may not ask what moved keeps the look that checks its execution and pulls its seat feed.",
+  "seam": "scripts.inbox.codex Pump.step over a NATS server and over records held in memory",
+  "tests": [
+    "tests/inbox/test_codex_idle_look_check.py::test_the_registered_check_exercises_the_installed_codex_pump",
+    "tests/inbox/test_codex_idle_look_check.py::test_the_check_refuses_an_extra_read_at_each_idle_look",
+    "tests/inbox/test_codex_idle_look_check.py::test_the_check_refuses_looks_without_a_change_question",
+    "tests/inbox/test_codex_idle_look_check.py::test_the_check_refuses_mail_left_after_the_next_look",
+    "tests/inbox/test_codex_idle_look_nats.py::test_ten_idle_looks_of_the_pump_ask_ten_questions",
+    "tests/inbox/test_codex_idle_look_nats.py::test_a_write_of_the_operator_is_submitted_at_the_next_look",
+    "tests/inbox/test_codex_idle_look_nats.py::test_the_receipt_of_a_seat_item_is_settled_at_the_look_after_its_confirmation",
+    "tests/inbox/test_codex_pump_bus.py::test_an_idle_look_reads_neither_the_execution_nor_the_feed",
+    "tests/inbox/test_codex_pump_bus.py::test_mail_without_a_bus_delivery_is_submitted_at_the_next_look",
+    "tests/inbox/test_codex_pump_bus.py::test_a_replaced_execution_ends_the_pump_at_the_next_look",
+    "tests/inbox/test_codex_pump_bus.py::test_a_stood_down_pump_submits_nothing_and_ends_at_its_reconcile",
+    "tests/inbox/test_codex_pump_bus.py::test_mail_held_for_an_approval_keeps_the_looks_quiet_and_goes_once_it_is_resolved",
+    "tests/inbox/test_codex_pump_bus.py::test_mail_another_reader_left_unconfirmed_keeps_the_looks_of_the_pump_quiet"
+  ]
+}

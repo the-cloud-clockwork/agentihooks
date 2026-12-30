@@ -413,7 +413,9 @@ def test_a_failed_health_probe_stops_the_pass_only_without_a_stored_view(
     monkeypatch.setattr(host.ledger_view, "stored", lambda slug: view.LedgerView(7, STATE) if kept else None)
     box: dict[str, Any] = {}
     found = {"ledger": LedgerClient(), "slug": "sw", "box": box}
+    monkeypatch.setattr(outage, "open_records", lambda slug: [{"kind": "ledger"}])
     host._ledger_health(SimpleNamespace(now_ms=lambda: 1000), found.__getitem__)
+    host._ledger_stop(SimpleNamespace(), found.__getitem__)
     assert box == ({} if kept else {"stop": ["Ledger health probe failed"]})
 
 

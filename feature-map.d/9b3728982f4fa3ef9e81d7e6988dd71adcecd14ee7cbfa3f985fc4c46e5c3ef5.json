@@ -1,0 +1,19 @@
+{
+  "id": "hub-readers-running-swarms",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-readers-running-swarms",
+  "behaviour": "A hub opens readers only for eligible swarms, retires only its readers of ended swarms, and restores reopened swarms without losing pending events or changing active and paused cursors. Streams, records and archive readers remain.",
+  "seam": "Hub startup selection, NatsBus merged discovery, JetStream consumer metadata and persisted acknowledgment checkpoints",
+  "tests": [
+    "tests/events/test_nats_hub_readers.py::test_a_hub_start_opens_running_readers_only_and_reopen_restores_them",
+    "tests/events/test_nats_hub_readers.py::test_ending_removes_only_hub_readers_and_restart_replays_pending_events",
+    "tests/events/test_nats_hub_readers.py::test_eligible_readers_keep_their_cursor_when_another_swarm_ends",
+    "tests/events/test_nats_hub_readers.py::test_a_position_is_read_once_the_server_counted_the_acknowledgement",
+    "tests/events/test_nats_hub_readers.py::test_generic_archive_access_still_reads_ended_streams",
+    "tests/events/test_nats_hub_readers.py::test_missing_records_need_two_reads_an_hour_apart_across_hub_restarts",
+    "tests/events/test_nats_hub_readers.py::test_unknown_record_reads_remove_no_readers",
+    "tests/hub/test_reader_states.py::test_hub_reader_states_are_batched_and_new_swarms_refresh_the_batch",
+    "tests/hub/test_reader_states.py::test_hub_reader_configuration_uses_registered_durable_names",
+    "tests/events/test_nats_hub_readers.py::test_a_hub_that_missed_the_end_recovers_its_idle_reader_after_another_hub_retires_it"
+  ]
+}

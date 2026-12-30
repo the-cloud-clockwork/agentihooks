@@ -418,14 +418,14 @@ def test_the_dev_workflow_reader_judges_the_watched_repo_dev_pushes(monkeypatch)
     from tests.store_double import StoreDouble
 
     store = RedisStore(StoreDouble())
-    store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
+    store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, repo_origin="github.com/o/r"))
     path = ".github/workflows/hive-worker.yml"
     runs = [
         {"id": n, "name": "Worker hive pod", "path": path, "conclusion": "failure", "created_at": "t", "html_url": "u"}
         for n in range(10, 15)
     ]
     record = {"runs": runs, "green": {}, "jobs": {}}
-    monkeypatch.setattr(detect.ci_read, "dev_pushes", {"/repo": record}.get)
+    monkeypatch.setattr(detect.ci_read, "dev_pushes", {"o/r": record}.get)
     reader = detect.readers(store, None, "sw", 1, environ={}).get("dev workflow", lambda: [])
     assert [f.id for f in reader()] == ["red-dev-workflow/hive-worker.yml"]
     record["runs"].insert(0, {**runs[0], "id": 15, "conclusion": "success"})
@@ -480,11 +480,9 @@ def test_the_dev_workflow_reader_needs_no_checkout_folder_and_reports_a_failed_r
 
 
 @pytest.mark.feature("doctor-dev-workflow-no-checkout")
-@pytest.mark.parametrize(
-    ("remote", "read"), [("git@github.com:o/r.git", "o/r"), ("git@gitlab.com:o/r.git", "the checkout path")]
-)
-def test_the_dev_workflow_reader_with_no_stored_origin_reads_by_the_checkout_origin_else_by_its_path(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, remote: str, read: str
+@pytest.mark.parametrize("remote", ["git@github.com:o/r.git", "git@gitlab.com:o/r.git"])
+def test_the_dev_workflow_reader_with_no_stored_origin_reads_by_the_checkout_origin_and_never_by_its_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, remote: str
 ) -> None:
     from scripts.swarm.store import RedisStore, SwarmConfig
     from tests.store_double import StoreDouble
@@ -496,9 +494,12 @@ def test_the_dev_workflow_reader_with_no_stored_origin_reads_by_the_checkout_ori
     seen: list[str] = []
 
     def dev_pushes(repo: str) -> dict[str, object]:
-        seen.append("the checkout path" if repo == str(tmp_path) else repo)
+        seen.append(repo)
         return {"runs": [], "green": {}, "jobs": {}}
 
     monkeypatch.setattr(detect.ci_read, "dev_pushes", dev_pushes)
-    assert detect.readers(store, None, "sw", 1, environ={})["dev workflow"]() == []
-    assert seen == [read]
+    reader = detect.readers(store, None, "sw", 1, environ={})["dev workflow"]
+    unnamed = f"the dev workflow detector failed: ValueError: {tmp_path} names no GitHub repository"
+    named = "github" in remote
+    assert detect.collect({"dev workflow": reader}) == ([], [] if named else [unnamed])
+    assert seen == (["o/r"] if named else [])

@@ -427,10 +427,10 @@ def test_the_shipped_package_layer_resolves_with_no_bundle_by_role(
     monkeypatch.setattr(config, "PACKAGE_MANIFESTOS", SHIPPED)
 
     assert _names(config._resolve_manifesto_paths()) == PACKAGE
-    assert _names(config._resolve_manifesto_paths(role="master")) == PACKAGE[:3]
+    assert _names(config._resolve_manifesto_paths(role="master")) == PACKAGE
     assert _names(config._resolve_manifesto_paths(role="engineer")) == ENGINEER
-    assert _names(config._resolve_manifesto_paths(role="cicd")) == PACKAGE[:2]
-    assert _names(manifestos.paths(None, [_role("qa")])) == ["CI-MANIFESTO.md", "DEVELOPMENT-MANIFESTO.md"]
+    assert _names(config._resolve_manifesto_paths(role="cicd")) == [*PACKAGE[:2], "FASTMCP-MANIFESTO.md"]
+    assert _names(manifestos.paths(None, [_role("qa")])) == ENGINEER
 
 
 def test_a_bundle_stem_replaces_the_package_manifesto_and_another_stem_adds(
@@ -557,7 +557,7 @@ def test_homes_rendered_with_no_bundle_carry_the_three_package_manifestos(
     }
 
     assert carried == {
-        "master": PACKAGE[:3],
+        "master": PACKAGE,
         "engineer": ENGINEER,
-        "cicd": PACKAGE[:2],
+        "cicd": [*PACKAGE[:2], "FASTMCP-MANIFESTO.md"],
     }

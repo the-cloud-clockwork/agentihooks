@@ -1,0 +1,14 @@
+{
+  "id": "delivery-without-codeowner-approval",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-remove-code-owner-gate",
+  "behaviour": "Delivery has no human code owner approval hold.",
+  "seam": "GitHub ownership declarations, workflow steps and signed test retirement admission",
+  "tests": [
+    "tests/test_no_codeowner_gate.py::test_delivery_has_no_codeowners_file",
+    "tests/test_no_codeowner_gate.py::test_signed_retirement_needs_no_owner_review",
+    "tests/test_no_codeowner_gate.py::test_workflows_have_no_codeowner_approval_step",
+    "tests/test_no_codeowner_gate.py::test_workflows_run_gate_modules"
+  ],
+  "semgrep_rule": "feature-no-codeowner-approval"
+}

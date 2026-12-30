@@ -113,6 +113,7 @@ def test_the_engine_takes_every_selected_test_from_the_selection_file(
     config = SimpleNamespace(pytest_add_cli_args_test_selection=[])
     seen: list[list[str]] = []
     runner = SimpleNamespace(
+        status_by_exit_code={},
         Config=SimpleNamespace(get=lambda: config),
         PytestRunner=type("PytestRunner", (), {"run_tests": Mock(), "execute_pytest": Mock()}),
         collect_source_file_mutation_data=None,

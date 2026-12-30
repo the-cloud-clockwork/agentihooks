@@ -4,9 +4,8 @@ The scheduler's root filesystem is read only, so it cannot spool through the met
 table's rows under their event ids, never waits on ClickHouse, and drops a new event id once `CAP` rows of its table
 wait. `flush`, which the scheduler runs every `FLUSH_S` seconds on its own thread, posts a table's create and widen
 statements until both succeed once, then its waiting rows as JSONEachRow inserts of at most `metrics_outbox.BATCH`
-rows, and keeps the rows of a refused post for the next flush. An error a flush raises is logged with its traceback
-before it ends that thread. Rows still waiting when the process ends are lost; the lab's records and the object
-store keep every shadow row.
+rows, and keeps the rows of a flush that fails for the next one, logging the failure by its type. Rows still waiting
+when the process ends are lost; the lab's records and the object store keep every shadow row.
 """
 
 import json
@@ -30,6 +29,7 @@ class MemorySink:
         self.lock = Lock()
         self.waiting: dict[metrics_outbox.Table, dict[str, dict[str, object]]] = {}
         self.created: set[metrics_outbox.Table] = set()
+        self.failed = ""
 
     def append(self, table: metrics_outbox.Table, rows: list[dict[str, object]]) -> None:
         """Keep each row under its event id until a flush posts it; once CAP rows of the table wait, a row with a new
@@ -47,17 +47,21 @@ class MemorySink:
             logging.getLogger(__name__).warning("dropped %d %s rows past %d waiting", dropped, table.name, CAP)
 
     def flush(self) -> None:
-        """Post the waiting rows; an error the posting raises is logged with its traceback, then raised, which ends the
-        scheduler's flush interval, so no row reaches ClickHouse until the scheduler restarts."""
+        """Post the waiting rows; a refused post or an error leaves them for the next flush and never raises, which
+        would end the scheduler's flush interval. The failure is logged by its type alone, since a message may hold a
+        credential, and once until a flush succeeds or fails in another way."""
         try:
-            self._post_waiting()
-        except Exception:
-            logging.getLogger(__name__).exception("flush failed; rows stop reaching ClickHouse until a restart")
-            raise
+            failed = "" if self._post_waiting() else "refused"
+        except Exception as error:
+            failed = type(error).__name__
+        if failed and failed != self.failed:
+            logging.getLogger(__name__).error("flush failed, its rows wait for the next one: %s", failed)
+        self.failed = failed
 
-    def _post_waiting(self) -> None:
+    def _post_waiting(self) -> bool:
         """Post each table's waiting rows in inserts of at most `metrics_outbox.BATCH` rows once the table exists; a
-        row replaced while its insert is posted waits for the next flush, and the first refused post ends the flush."""
+        row replaced while its insert is posted waits for the next flush, and the first refused post ends the flush.
+        False when a post was refused."""
         with self.lock:
             tables = [(table, list(rows.items())) for table, rows in self.waiting.items() if rows]
         for table, rows in tables:
@@ -66,12 +70,13 @@ class MemorySink:
                 batch = rows[start : start + metrics_outbox.BATCH]
                 body = "\n".join(json.dumps(row) for _, row in batch).encode()
                 if not (self._created(table) and self._post(query, body)):
-                    return
+                    return False
                 with self.lock:
                     waiting = self.waiting[table]
                     for event, row in batch:
                         if waiting.get(event) is row:
                             del waiting[event]
+        return True
 
     def _created(self, table: metrics_outbox.Table) -> bool:
         """Whether the table exists, posting its create and widen statements until both succeed once."""

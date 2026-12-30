@@ -1,0 +1,14 @@
+{
+  "id": "stage-report-refuted-hold",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stage-report-refuted-hold",
+  "behaviour": "The stage report counts no wait for a fix whose cause is done as refuted, as the claim holds it, and counts the fix once its cause is proven; every other count equals the report over the whole rows, and the report's process gets the refuted mark and no other proof.",
+  "seam": "scripts.swarm.metrics_process.report",
+  "tests": [
+    "tests/swarm/test_stage_report_refuted_hold.py::test_the_report_counts_the_fix_only_once_its_cause_is_proven",
+    "tests/swarm/test_stage_report_refuted_hold.py::test_every_count_equals_the_report_over_the_whole_rows",
+    "tests/swarm/test_stage_report_refuted_hold.py::test_the_child_gets_the_refuted_mark_and_no_other_proof",
+    "tests/swarm/test_stage_report_refuted_hold.py::test_the_registered_check_passes_on_the_installed_report",
+    "tests/swarm/test_stage_report_refuted_hold.py::test_the_check_fails_once_the_mark_is_lost_or_nothing_is_counted"
+  ]
+}

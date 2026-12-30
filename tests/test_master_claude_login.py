@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from hooks.proc import start_time
 from scripts import aicode_tokens, openbao_kv
 from scripts import master_claude_login as login
 from scripts.claude_config import ROUTE_FOLDER
@@ -17,6 +18,7 @@ from tests.renewing_machine import renewing_machine  # noqa: F401
 OPERATOR_ACCOUNT = {"emailAddress": "operator@example.com"}
 MASTER_ACCOUNT = {"emailAddress": "master@example.com"}
 GRANT = {"accessToken": "access", "refreshToken": "refresh", "expiresAt": 2000}
+KEYLESS = {"accessToken": "access", "expiresAt": 2000}
 SHIPPED_MANAGED = login.MANAGED
 STORE = login.SELECTORS[1]
 
@@ -24,7 +26,7 @@ STORE = login.SELECTORS[1]
 @pytest.fixture(autouse=True)
 def no_managed_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(login, "MANAGED", tmp_path / "no-managed-settings.json")
-    monkeypatch.setattr(login, "renewal", lambda bao, number, now: login.stored(bao, number))
+    monkeypatch.setattr(login, "tend", lambda environ, number: login.CURRENT)
 
 
 @pytest.fixture
@@ -332,7 +334,8 @@ def test_the_child_drops_routed_and_api_credentials_and_pins_both_selectors(tmp_
     }
 
 
-def test_the_first_owner_takes_epoch_one_and_each_claim_takes_the_next(ah):
+def test_the_first_owner_takes_epoch_one_and_each_claim_takes_the_next(ah: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(login, "start_time", lambda pid: None)
     assert login.claim("master@a-1", 10, lambda pid: False) == 1
     assert login.claim("master@a-1", 11, lambda pid: False) == 2
     owner = login.root() / login.OWNER
@@ -461,7 +464,7 @@ def test_restore_writes_the_stored_grant_into_a_home_without_one(tmp_path):
     (target / login.CONFIG).write_text('{"mcpServers": {}}')
     copy = {"grant": json.dumps(GRANT), "account": json.dumps(MASTER_ACCOUNT)}
     assert login.restore(copy, target) is True
-    assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: GRANT}
+    assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: KEYLESS}
     assert (target / login.CREDENTIALS).stat().st_mode & 0o777 == 0o600
     assert json.loads((target / login.CONFIG).read_text()) == {"mcpServers": {}, login.ACCOUNT: MASTER_ACCOUNT}
 
@@ -481,7 +484,9 @@ def test_restore_replaces_a_stale_local_grant_with_a_newer_stored_copy(tmp_path)
     fresh = {**GRANT, "accessToken": "fresh", "expiresAt": 3000}
     copy = {"grant": json.dumps(fresh), "account": json.dumps(MASTER_ACCOUNT), "generation": "3000"}
     assert login.restore(copy, target) is True
-    assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: fresh}
+    assert json.loads((target / login.CREDENTIALS).read_text()) == {
+        login.GRANT: {"accessToken": "fresh", "expiresAt": 3000}
+    }
     older = {"grant": json.dumps({**GRANT, "accessToken": "older"}), "account": "{}", "generation": "1000"}
     assert login.restore(older, target) is False
     assert login.restore(older, target, force=True) is False
@@ -489,12 +494,12 @@ def test_restore_replaces_a_stale_local_grant_with_a_newer_stored_copy(tmp_path)
 
 
 def test_restore_skips_an_identical_copy_and_one_no_newer_than_the_local_grant(tmp_path):
-    target = _home(tmp_path)
+    target = _home(tmp_path, KEYLESS)
     same = {"grant": json.dumps(GRANT), "account": json.dumps(MASTER_ACCOUNT), "generation": "9999"}
     assert login.restore(same, target, force=True) is False
     equal = {"grant": json.dumps({**GRANT, "accessToken": "other"}), "account": "{}", "generation": "2000"}
     assert login.restore(equal, target) is False
-    assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: GRANT}
+    assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: KEYLESS}
 
 
 def test_recover_restores_the_slot_that_owns_the_target(ah, monkeypatch):
@@ -507,7 +512,9 @@ def test_recover_restores_the_slot_that_owns_the_target(ah, monkeypatch):
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: "bao")
     monkeypatch.setattr(login, "stored", lambda bao, number=None: copy if (bao, number) == ("bao", 2) else {})
     assert login.recover(target, {}) is True
-    assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: fresh}
+    assert json.loads((target / login.CREDENTIALS).read_text()) == {
+        login.GRANT: {"accessToken": "fresh", "expiresAt": 3000}
+    }
 
 
 def _slot_home(grant=GRANT):
@@ -1084,7 +1091,7 @@ def test_launch_preparation_recovers_the_stored_login_before_any_browser_step(ah
     def check(environ, account):
         grant = json.loads((login.home() / login.CREDENTIALS).read_text())[login.GRANT]
         calls.append(grant["accessToken"])
-        if grant != fresh:
+        if grant != {"accessToken": "fresh", "expiresAt": 3000}:
             raise native_login.LoginError(native_login.EXPIRED)
         return dict(native_login.PROOF)
 
@@ -1441,7 +1448,12 @@ def test_browser_home_preserves_an_existing_unheld_grant(ah, rendered):
     assert login.browser_home(_environ(rendered)) == login.home(2)
     assert login.login_account(1) == "masteratexample_com"
     held = json.loads((login.root(2) / login.OWNER).read_text())
-    assert held == {"epoch": 1, "alone": "master@a-1", "holders": {"master@a-1": os.getpid()}}
+    assert held == {
+        "epoch": 1,
+        "alone": "master@a-1",
+        "holders": {"master@a-1": os.getpid()},
+        "starts": {"master@a-1": start_time(os.getpid())},
+    }
 
 
 def test_native_master_launch_checks_the_session_before_exec(ah, rendered, tmp_path, monkeypatch):
@@ -1550,7 +1562,7 @@ def test_browser_renewal_keeps_the_slot_epoch_report_and_audit(ah, rendered, tmp
     monkeypatch.setattr(chain, "authorize", browser)
     assert login.prepare_launch(env, tmp_path) == (target, "masteratexample_com")
     assert checks == [(str(linked), "masteratexample_com")] * 2
-    assert from_env.call_args_list == [call(env)] * 4
+    assert from_env.call_args_list == [call(env)] * 5
     assert login.failed(2) is True
     assert checked_account.call_args_list == [call(target, env, number=2)] * 2
     assert keep.call_args_list == [call(bao, target, 1, 2)] * 2
@@ -1694,6 +1706,97 @@ def test_a_master_launch_prunes_dead_holders_from_every_slot(
     )
     login.prepare(_environ(rendered), tmp_path)
     assert json.loads((login.root(3) / login.OWNER).read_text()) == {"epoch": 9, "holders": {}}
+
+
+def _started(pid: int) -> int:
+    began = start_time(pid)
+    assert began is not None
+    return began
+
+
+def _record(number: int = 1) -> dict[str, object]:
+    return json.loads((login.root(number) / login.OWNER).read_text())
+
+
+@pytest.mark.feature("master-login-holder-pid-and-start")
+def test_a_claim_stores_the_start_time_of_each_live_holder(ah: Path) -> None:
+    login.claim("master@a-1", os.getppid())
+    login.claim("master@a-2", os.getpid())
+    assert _record()["starts"] == {"master@a-1": _started(os.getppid()), "master@a-2": _started(os.getpid())}
+    assert login.holders(login.root()) == {"master@a-1": os.getppid(), "master@a-2": os.getpid()}
+
+
+@pytest.mark.feature("master-login-holder-pid-and-start")
+def test_a_holder_whose_pid_was_reused_reads_dead_and_is_pruned(ah: Path) -> None:
+    login.root(2).mkdir(parents=True)
+    kept, reused = _started(os.getpid()), _started(os.getppid()) - 1
+    login._write(
+        login.root(2) / login.OWNER,
+        {
+            "epoch": 5,
+            "alone": "claude-login",
+            "holders": {"master@a-1": os.getpid(), "claude-login": os.getppid()},
+            "starts": {"master@a-1": kept, "claude-login": reused},
+        },
+    )
+    assert login.holders(login.root(2)) == {"master@a-1": os.getpid()}
+    assert login.prune_all() == {2: ["claude-login"]}
+    assert _record(2) == {"epoch": 5, "holders": {"master@a-1": os.getpid()}, "starts": {"master@a-1": kept}}
+
+
+@pytest.mark.feature("master-login-holder-pid-and-start")
+def test_prune_leaves_no_start_times_when_every_holder_is_dead(ah: Path) -> None:
+    login.root(2).mkdir(parents=True)
+    login._write(
+        login.root(2) / login.OWNER, {"epoch": 5, "holders": {"master@a-1": GONE_PID}, "starts": {"master@a-1": 7}}
+    )
+    assert login.prune_all() == {2: ["master@a-1"]}
+    assert _record(2) == {"epoch": 5, "holders": {}}
+
+
+@pytest.mark.feature("master-login-holder-pid-and-start")
+def test_a_claim_takes_the_name_of_a_holder_whose_pid_was_reused(ah: Path) -> None:
+    login.root().mkdir(parents=True)
+    reused = {"master@a-1": os.getppid(), "other": os.getpid()}
+    login._write(
+        login.root() / login.OWNER,
+        {"epoch": 3, "holders": reused, "starts": {name: _started(pid) + 1 for name, pid in reused.items()}},
+    )
+    assert login.claim("master@a-1", os.getpid()) == 4
+    assert _record() == {
+        "epoch": 4,
+        "holders": {"master@a-1": os.getpid()},
+        "starts": {"master@a-1": _started(os.getpid())},
+    }
+
+
+@pytest.mark.feature("master-login-holder-pid-and-start")
+def test_a_claim_without_a_readable_start_time_keeps_no_former_one(ah: Path) -> None:
+    login.root().mkdir(parents=True)
+    login._write(
+        login.root() / login.OWNER, {"epoch": 3, "holders": {"master@a-1": GONE_PID}, "starts": {"master@a-1": 7}}
+    )
+    login.claim("master@a-1", GONE_PID + 1)
+    assert _record() == {"epoch": 4, "holders": {"master@a-1": GONE_PID + 1}}
+
+
+@pytest.mark.feature("master-login-holder-pid-and-start")
+def test_a_record_without_a_start_time_counts_its_holder_by_pid(ah: Path) -> None:
+    login.root().mkdir(parents=True)
+    login._write(login.root() / login.OWNER, {"epoch": 3, "holders": {"master@a-1": os.getppid(), "gone": GONE_PID}})
+    assert login.holders(login.root()) == {"master@a-1": os.getppid()}
+
+
+@pytest.mark.feature("master-login-holder-pid-and-start")
+def test_release_drops_only_the_start_time_of_its_own_holder(ah: Path, rendered: Path) -> None:
+    login.claim("other", os.getppid())
+    login.claim("master@a-1", os.getpid())
+    login.release(login.home(), _environ(rendered))
+    assert _record() == {
+        "epoch": 2,
+        "holders": {"other": os.getppid()},
+        "starts": {"other": _started(os.getppid())},
+    }
 
 
 @pytest.mark.feature("login-folder-current")

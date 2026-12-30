@@ -62,19 +62,23 @@ def test_one_box_gets_one_daemonset_and_its_values() -> None:
         "NODE_NAME": "ci-node-1",
         "ENABLED": "true",
         "ROOT_MOUNT": "noauto_da_alloc,commit=60,noatime",
+        "KEEP_FREE": "",
+        "SAVE_ROOT_EVERY": "",
     }
     data = docs["ConfigMap", name]["data"]
     assert data["sysctls"].splitlines() == [
-        "vm.dirty_background_ratio = 25",
+        "vm.dirty_background_ratio = 40",
         "vm.dirty_expire_centisecs = 360000",
-        "vm.dirty_ratio = 50",
-        "vm.dirty_writeback_centisecs = 500",
+        "vm.dirty_ratio = 60",
+        "vm.dirty_writeback_centisecs = 90000",
+        "vm.watermark_boost_factor = 0",
     ]
     assert data["sysctl-defaults"].splitlines() == [
         "vm.dirty_background_ratio = 10",
         "vm.dirty_expire_centisecs = 3000",
         "vm.dirty_ratio = 20",
         "vm.dirty_writeback_centisecs = 500",
+        "vm.watermark_boost_factor = 15000",
     ]
     assert data["50-volatile.toml"].splitlines() == [
         "version = 3",
@@ -89,6 +93,19 @@ def test_the_script_tests_of_the_suite_run_on_what_the_chart_renders() -> None:
     name = "ci-box-settings-ci-node-1"
     assert docs["ConfigMap", name]["data"] == files()
     assert environment(docs["DaemonSet", name]) == given_environment("ci-node-1", "true")
+    own = [f"nodes.ci-node-1.{setting}" for setting in ("podDisk=300G", "keepFree=12G", "saveRootEvery=30")]
+    docs = render("nodes.ci-node-1.enabled=true", *own)
+    assert docs["ConfigMap", name]["data"] == files("300G")
+    assert environment(docs["DaemonSet", name]) == given_environment("ci-node-1", "true", "12G", "30")
+
+
+def test_a_pod_disk_goes_to_the_box_that_names_one() -> None:
+    docs = render("nodes.ci-node-1.enabled=true", "nodes.ci-node-1.podDisk=300G", "nodes.ci-node-2.podDisk=null")
+    sizes = {name: doc["data"]["pod-disk"] for (kind, name), doc in docs.items() if kind == "ConfigMap"}
+    assert sizes == {"ci-box-settings-ci-node-1": "300G\n", "ci-box-settings-ci-node-2": "\n"}
+    done = helm("nodes.ci-node-1.podDisk=300G", "throwaway={/var/lib/cni/networks}")
+    assert done.returncode != 0
+    assert "podDisk needs /var/lib/kubelet/pods in throwaway" in done.stderr
 
 
 def test_a_second_box_leaves_the_first_as_it_was() -> None:
@@ -104,7 +121,7 @@ def test_a_value_can_be_tried_on_one_box_alone() -> None:
     before = render(*both)
     after = render(
         *both,
-        r"nodes.ci-node-1.sysctls.vm\.dirty_ratio=40",
+        r"nodes.ci-node-1.sysctls.vm\.dirty_ratio=50",
         r"nodes.ci-node-1.rootMount=commit=30\,noatime",
     )
     tried = "ci-box-settings-ci-node-1"
@@ -113,10 +130,11 @@ def test_a_value_can_be_tried_on_one_box_alone() -> None:
         ("DaemonSet", tried),
     }
     assert after["ConfigMap", tried]["data"]["sysctls"].splitlines() == [
-        "vm.dirty_background_ratio = 25",
+        "vm.dirty_background_ratio = 40",
         "vm.dirty_expire_centisecs = 360000",
-        "vm.dirty_ratio = 40",
-        "vm.dirty_writeback_centisecs = 500",
+        "vm.dirty_ratio = 50",
+        "vm.dirty_writeback_centisecs = 90000",
+        "vm.watermark_boost_factor = 0",
     ]
     options = environment(after["DaemonSet", tried])["ROOT_MOUNT"]
     assert options == "commit=30,noatime"
@@ -128,13 +146,29 @@ def test_a_kernel_value_taken_out_goes_back_to_its_default() -> None:
     assert "vm.dirty_ratio = 20" in data["sysctls"].splitlines()
 
 
+def test_no_file_waits_longer_than_two_hours() -> None:
+    """A file waits at most the expiry plus one turn of the timer that looks for old files."""
+    data = render("nodes.ci-node-1.enabled=true")["ConfigMap", "ci-box-settings-ci-node-1"]["data"]
+    given = dict(line.split(" = ") for line in data["sysctls"].splitlines())
+    waits = int(given["vm.dirty_expire_centisecs"]) + int(given["vm.dirty_writeback_centisecs"])
+    assert waits / 100 <= 7200
+
+
 @pytest.mark.parametrize(
     ("setting", "reason"),
     [
         ("rootMount=nobarrier", 'cannot set the mount option "nobarrier"'),
         ("rootMount=commit=0", 'cannot set the mount option "commit=0"'),
         (r"sysctls.vm\.swappiness=1", "has no entry in sysctlDefaults"),
-        ("sysctl.a=1", "takes enabled, sysctls and rootMount only"),
+        ("sysctl.a=1", "takes enabled, sysctls, rootMount, podDisk, keepFree and saveRootEvery only"),
+        ("podDisk=300", "podDisk must be a size like 300G"),
+        ("podDisk=true", "podDisk must be a size like 300G"),
+        ("podDisk=0G", "podDisk must be a size like 300G"),
+        ("keepFree=8", "keepFree must be 1G to 16G"),
+        ("keepFree=0G", "keepFree must be 1G to 16G"),
+        ("keepFree=17G", "keepFree must be 1G to 16G"),
+        ("saveRootEvery=5", "saveRootEvery must be 10 to 99 seconds"),
+        ("saveRootEvery=30s", "saveRootEvery must be 10 to 99 seconds"),
     ],
 )
 def test_a_value_the_box_could_not_take_back_fails_the_render(setting: str, reason: str) -> None:

@@ -1,0 +1,23 @@
+{
+  "id": "unanswered-close-settled",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-unanswered-close-reconciled",
+  "behaviour": "A task close keeps one operation until the ledger answers it. When the answer is lost, swarm done asks once more under the same operation: a close the ledger took is read from its receipt and finishes the seat, or leaves a landed fix to its fresh session check, and is never applied twice; a refused one leaves the task open and tells the reason its receipt saved. When the second answer is lost too, the command says to run it again and keeps the operation in the task work folder, and that run reads the saved outcome. A kept operation serves only the agent that left it; when that agent sends a different close, the kept one is read first, so a saved close ends the task and a refused one makes way, and a close the ledger answered is judged afresh when run again.",
+  "seam": "scripts.swarm.close_outcome.close over the ledger route code, agentihooks swarm SLUG done over the store double, and fresh_proof.CHECKS",
+  "tests": [
+    "tests/swarm/test_close_outcome.py::test_a_close_saved_without_an_answer_is_read_before_a_different_one_is_sent",
+    "tests/swarm/test_close_outcome.py::test_a_close_the_ledger_answered_is_judged_afresh_when_run_again",
+    "tests/swarm/test_close_outcome.py::test_a_different_close_that_meets_silence_again_keeps_the_first_one",
+    "tests/swarm/test_close_outcome.py::test_a_kept_operation_serves_only_the_agent_and_the_close_that_left_it",
+    "tests/swarm/test_close_outcome.py::test_a_refused_close_whose_answer_was_lost_stays_open_and_tells_its_reason",
+    "tests/swarm/test_close_outcome.py::test_a_saved_close_whose_receipt_is_gone_is_not_applied_twice",
+    "tests/swarm/test_close_outcome.py::test_a_write_outside_a_close_keeps_an_operation_of_its_own",
+    "tests/swarm/test_close_outcome.py::test_an_accepted_close_whose_answer_was_lost_is_settled_and_applied_once",
+    "tests/swarm/test_close_outcome.py::test_an_unreadable_kept_operation_is_sent_as_a_new_one",
+    "tests/swarm/test_close_outcome.py::test_swarm_done_ends_its_agent_when_the_answer_of_an_accepted_close_was_lost",
+    "tests/swarm/test_close_outcome.py::test_swarm_done_leaves_a_landed_fix_to_its_check_when_the_answer_was_lost",
+    "tests/swarm/test_close_outcome.py::test_the_same_command_run_again_reads_the_outcome_two_lost_answers_left",
+    "tests/swarm/test_close_outcome_check.py::test_the_check_fails_once_a_close_is_sent_anew_or_a_refusal_loses_its_reason",
+    "tests/swarm_ledger/test_receipts.py::test_a_receipt_holds_the_reasons_of_refused_operations_only"
+  ]
+}

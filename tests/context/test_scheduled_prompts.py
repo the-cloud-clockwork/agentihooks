@@ -390,7 +390,6 @@ def test_smoke_the_hook_entry_point_marks_a_cron_prompt_automated_and_a_typed_on
         "AGENTIHOOKS_HOME": str(tmp_path / "home"),
         "LEDGER_DIR": str(tmp_path / "ledgers"),
         "AGENTIHOOKS_DISABLE_BYPASS_LOOKUP": "1",
-        "BROADCAST_ENABLED": "false",
     }
     base = {"session_id": "smoke", "cwd": str(tmp_path), "transcript_path": ""}
     run_hook(env, {**base, "hook_event_name": "UserPromptSubmit", "prompt": "You are master@a1-1 of swarm demo"})

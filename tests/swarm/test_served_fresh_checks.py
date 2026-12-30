@@ -160,9 +160,9 @@ def test_only_a_closing_fix_is_asked_about(service: Service) -> None:
         {"op": "task_update", "item": "tasks/t2", "fields": {"state": "done"}},
         {"op": "add", "item": "notes"},
     ]
-    ledger_tasks.ask_checks(doc, others)
+    ledger_tasks.ask_checks("s", doc, others)
     assert service.asked == []
-    ledger_tasks.ask_checks(doc, [{"op": "task_update", "item": "tasks/t1", "fields": {"state": "done"}}])
+    ledger_tasks.ask_checks("s", doc, [{"op": "task_update", "item": "tasks/t1", "fields": {"state": "done"}}])
     assert service.asked == ["/api/v1/fresh-checks"]
 
 
@@ -174,7 +174,7 @@ def test_a_close_lists_the_registered_checks_for_no_task(monkeypatch: pytest.Mon
     closing = [{"op": "task_update", "item": "tasks/t1", "fields": {"state": "done"}}]
 
     for task in ({"id": "t1"}, fix(fresh_check="fresh-receipt-rule")):
-        ledger_tasks.ask_checks({"tasks": [task]}, closing)
+        ledger_tasks.ask_checks("s", {"tasks": [task]}, closing)
 
     assert listed == []
 
@@ -184,3 +184,40 @@ def test_the_ledger_service_lists_the_checks_of_its_own_package() -> None:
     with served_page(ledger_server) as base, urllib.request.urlopen(f"{base}/api/v1/fresh-checks", timeout=5) as reply:
         assert json.loads(reply.read()) == {"data": sorted(fresh_proof.CHECKS)}
     assert request_metrics.route_name("/api/v1/fresh-checks") == "/api/v1/fresh-checks"
+
+
+@pytest.mark.feature("merge-pass-refused-write")
+def test_fresh_checks_ask_the_trusted_ledger_address_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm_ledger import hosted_probe
+
+    asked: list[str] = []
+
+    def listed(url: str) -> frozenset[str]:
+        asked.append(url)
+        return frozenset({"trusted-check"})
+
+    monkeypatch.setenv("LEDGER_URL", "https://trusted-ledger:8765/")
+    monkeypatch.setattr(hosted_probe, "address", lambda: "https://public-ledger.example")
+    monkeypatch.setattr(fresh_proof, "_listed", listed)
+    monkeypatch.setattr(fresh_proof, "SERVED", {})
+    assert fresh_proof.served() == frozenset({"trusted-check"})
+    assert fresh_proof.served() == frozenset({"trusted-check"})
+    assert asked == ["https://trusted-ledger:8765"]
+
+
+@pytest.mark.feature("merge-pass-refused-write")
+def test_fresh_checks_keep_the_public_fallback_without_a_trusted_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm_ledger import hosted_probe
+
+    asked: list[str] = []
+
+    def listed(url: str) -> frozenset[str]:
+        asked.append(url)
+        return frozenset()
+
+    monkeypatch.delenv("LEDGER_URL", raising=False)
+    monkeypatch.setattr(hosted_probe, "address", lambda: "https://public-ledger.example")
+    monkeypatch.setattr(fresh_proof, "_listed", listed)
+    monkeypatch.setattr(fresh_proof, "SERVED", {})
+    assert fresh_proof.served() == frozenset()
+    assert asked == ["https://public-ledger.example"]

@@ -1,0 +1,15 @@
+{
+  "id": "tick-settle-after-finished-prerequisites",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tick-settle-late-lane",
+  "behaviour": "Settle runs after every required prerequisite finished even when kept dispatch completed after the critical lane. A dropped or cut required step suppresses settle, including handed-off dependencies. Completion remains bounded by the pass deadline and its own step budget.",
+  "seam": "scripts.tick.engine.run_graph over the registered settle step and kept dispatch prerequisite",
+  "tests": [
+    "tests/tick/test_settle_late_lane.py::test_settle_runs_after_the_lane_only_when_its_required_steps_finished",
+    "tests/tick/test_settle_late_lane.py::test_settle_stays_off_when_a_required_step_is_cut",
+    "tests/tick/test_settle_late_lane.py::test_settle_stays_off_when_a_required_body_outlives_its_budget",
+    "tests/tick/test_settle_late_lane.py::test_settle_waits_for_a_pending_hook_only_inside_the_pass_deadline",
+    "tests/swarm/test_settle_runs_late_lane_check.py::test_the_registered_check_proves_late_completion_and_dropped_requirement_suppression",
+    "tests/swarm/test_settle_runs_late_lane_check.py::test_the_check_refuses_regressed_admission_or_missing_execution"
+  ]
+}

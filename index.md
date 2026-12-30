@@ -105,13 +105,13 @@ File read deduplication blocks a re-read if the file has not changed since last 
 
 **Talk to your entire agent fleet — in real time.**
 
-No other tool does this. One command. Claude Code and Codex sessions sharing the broadcast store.
+One command sends one inbox message to every live session on this host.
 
 ```bash
 agentihooks broadcast -s critical "Production incident — do NOT deploy."
 ```
 
-The broadcast system delivers your message to every session on its next hook event — before the next turn for `alert`, before every tool call for `critical`. Three severity tiers. File-based at small scale (no server needed), Redis-backed at Kubernetes scale. AI-assisted `emit` subcommand lets Claude Haiku pick the right severity from natural language. The session registry tracks every active agent so you know exactly who is in your fleet. Optional **channel-tagged** delivery for targeted messaging — subscribe a session to specific channels via the `AGENTIHOOKS_BASE_CHANNELS` env var (set per-profile, per-repo, or per-container) and only the right pods hear the right messages.
+Each session reads the message at its next tool call and gets it once. `-s alert` and `-s critical` are named in the text, and so is the time a TTL ends. The AI-assisted `emit` subcommand lets Claude Haiku pick the severity from natural language. The session list tracks every live session, and a message published to a channel reaches only the sessions whose `AGENTIHOOKS_BASE_CHANNELS` names it.
 
 [Read Pillar 4: Fleet Command →]({{ site.baseurl }}/docs/pillars/fleet-command/){: .btn .btn-blue }
 
@@ -261,7 +261,7 @@ channels  enforcement
 ```json
 "env": {
   "MCP_CATEGORIES": "channels",
-  "ALLOWED_TOOLS": "channel_list,channel_publish,brain_status"
+  "ALLOWED_TOOLS": "channel_publish,brain_status"
 }
 ```
 
@@ -302,14 +302,24 @@ AgentiHooks is a platform, not just a tool. Fork the repo and you immediately in
 
 **Add your own tools in three steps:**
 
-1. Create `hooks/mcp/mytools.py` with a `register(server)` function
-2. Add `"mytools": "hooks.mcp.mytools"` to `_registry.py`
+1. Create `hooks/mcp/tools/mytools.py` with module-level async tools, a `TOOLS` tuple and a `register(server)` function
+2. Add `"mytools": "hooks.mcp.tools.mytools"` to `CATEGORY_MODULES` in `hooks/mcp/tools/__init__.py`
 3. Run `agentihooks init` — your tools are live
 
 **Add your own profile:**
 
-Create a directory under `profiles/<name>/` with `.claude/CLAUDE.md` and
-`.claude/.mcp.json`. Run `agentihooks init --profile <name>`.
+Create `profiles/<name>/` with `CLAUDE.md`, `.claude/.mcp.json` and a `profile.yml`
+declaring its own mandatory agent class:
+
+```yaml
+otel:
+  agent_class: engineer
+```
+
+Use lowercase words joined by dashes. Agentihub packages use `command.yml`;
+`kind: overlay` declares no class. Preserve this when changing, importing or
+reviewing profiles. Run `agentihooks profile classes .`, then
+`agentihooks init --profile <name>`.
 
 **Stay merge-friendly:**
 

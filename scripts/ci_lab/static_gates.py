@@ -168,9 +168,20 @@ class Worker:
     env: tuple[str, ...]
     tools: tuple[str, ...]
     rewrites: bool = False
+    modules: tuple[str, ...] = ()
 
 
 WORKERS: dict[str, tuple[Worker, ...]] = {
+    ".github/scripts/semgrep-guarded.sh": (
+        Worker(
+            "thread",
+            "Shared Thread patches keep an exact shrinking baseline",
+            ("BASE",),
+            ("semgrep",),
+            modules=("scripts.ci_thread_patches",),
+        ),
+        Worker("outage", "Outage rules for tests hold on every test file", ("RULES",), ("semgrep",)),
+    ),
     ".github/scripts/semgrep-parallel.sh": (
         Worker("own", "Own rules hold on their fixtures and the code", ("RULES",), ("semgrep",)),
         Worker(
@@ -180,7 +191,7 @@ WORKERS: dict[str, tuple[Worker, ...]] = {
             ("semgrep",),
             rewrites=True,
         ),
-    )
+    ),
 }
 
 
@@ -322,7 +333,7 @@ def _workers(
         }
         gate = _gate(job, mode, registry, earlier, held, worker.tools)
         if gate is not None:
-            gates.append(replace(gate, rewrites=worker.rewrites))
+            gates.append(replace(gate, rewrites=worker.rewrites, modules=worker.modules or gate.modules))
     return tuple(gates)
 
 

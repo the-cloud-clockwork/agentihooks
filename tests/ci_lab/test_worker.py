@@ -6,8 +6,10 @@ import json
 import threading
 import time
 import urllib.error
+import urllib.request
 from collections.abc import Iterator
 from concurrent.futures import Future, wait
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -134,6 +136,33 @@ class Slow:
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
 
 
+class Garbled:
+    def __init__(self, scheduler: str, answer: bytes, route: str, times: int) -> None:
+        self.answers = [answer] * times
+
+        def forward(request: BaseHTTPRequestHandler) -> None:
+            body = request.rfile.read(int(request.headers.get("Content-Length", "0")))
+            if request.path.partition("?")[0] == route and self.answers:
+                answer = self.answers.pop()
+            else:
+                call = urllib.request.Request(scheduler + request.path, data=body or None)
+                with urllib.request.urlopen(call, timeout=10) as reply:
+                    answer = reply.read()
+            request.send_response(200)
+            request.send_header("Content-Length", str(len(answer)))
+            request.end_headers()
+            request.wfile.write(answer)
+
+        def silent(request: BaseHTTPRequestHandler, *_: object) -> None:
+            return None
+
+        handler = type(
+            "GarbledHandler", (BaseHTTPRequestHandler,), {"do_GET": forward, "do_POST": forward, "log_message": silent}
+        )
+        self.server = JoinedServer(("127.0.0.1", 0), handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+
 class Paced(threading.Event):
     def __init__(self) -> None:
         super().__init__()
@@ -150,6 +179,18 @@ def _serving(server: ThreadingHTTPServer) -> threading.Thread:
     return thread
 
 
+@contextmanager
+def garbling(scheduler: str, route: str, answer: bytes, times: int = 1) -> Iterator[Garbled]:
+    """The scheduler behind a server that gives the route's first calls the answer instead."""
+    garbled = Garbled(scheduler, answer, route, times)
+    _serving(garbled.server)
+    try:
+        yield garbled
+    finally:
+        garbled.server.shutdown()
+        garbled.server.server_close()
+
+
 @pytest.fixture
 def clock() -> Clock:
     return Clock()
@@ -160,6 +201,12 @@ def jobs() -> queue.Queue:
     from tests.store_double import StoreDouble
 
     return queue.Queue(StoreDouble())
+
+
+@pytest.fixture
+def garbled(scheduler: str, request: pytest.FixtureRequest) -> Iterator[Garbled]:
+    with garbling(scheduler, "/heartbeat", request.param) as garbled:
+        yield garbled
 
 
 @pytest.fixture
@@ -551,6 +598,41 @@ def test_a_heartbeat_whose_reply_is_cut_short_is_skipped_and_the_unit_delivered(
 
 
 @pytest.mark.feature("lab-worker-pod-loop")
+@pytest.mark.parametrize(
+    "garbled",
+    [b"no json", b"\xff", b"null", b"[]", b"{}", b'{"expires_ms": null}'],
+    ids=["no json", "no text", "null", "a list", "no expiry", "a null expiry"],
+    indirect=True,
+)
+def test_a_malformed_heartbeat_answer_is_one_skipped_beat_and_the_lease_lives_on(
+    garbled: Garbled,
+    lab: Counted,
+    jobs: queue.Queue,
+    clock: Clock,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    jobs.enqueue([UNIT_A], "h1", {})
+    expired: list[list[str]] = []
+
+    def held(lease: worker.Lease, root: Path) -> worker.Finished:
+        clock.now = 1400
+        beating(lab, len(lab.beats) + 2)
+        expired.append(jobs.expired(1800))
+        return finished(tmp_path, lease)
+
+    answered = pod(garbled.url, {"test": held}, tmp_path, heartbeat_s=0.01)
+    answered.run_once()
+
+    assert answered.drain() == []
+    assert garbled.answers == []
+    assert expired == [[]]
+    assert found(jobs, "h1:test:a").outcome == "passed"
+    told = [line for line in capsys.readouterr().err.splitlines() if line.startswith("ci-lab worker:")]
+    assert told == ["ci-lab worker: heartbeat of h1:test:a skipped, its answer is malformed"]
+
+
+@pytest.mark.feature("lab-worker-pod-loop")
 def test_a_refused_upload_url_ends_the_units_delivery(
     scheduler: str, jobs: queue.Queue, sink: Sink, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -770,6 +852,32 @@ def test_a_lease_call_the_scheduler_does_not_answer_backs_off_and_leases_again(
         "ci-lab worker: lease call failed, retrying in 10s: <HTTPError 500: 'Internal Server Error'>",
         "ci-lab worker: lease call failed, retrying in 1s: URLError(ConnectionRefusedError(111, 'Connection refused'))",
     ]
+
+
+@pytest.mark.feature("lab-worker-pod-loop")
+@pytest.mark.parametrize(
+    ("answer", "named"),
+    [
+        *((answer, "is no JSON object") for answer in (b"", b"no json", b"\xff", b"null", b"[]")),
+        *((answer, "holds no readable units") for answer in (b"{}", b'{"leases": null}', b'{"leases": [{}]}')),
+    ],
+)
+def test_a_malformed_lease_answer_is_one_skipped_request_and_the_next_one_gets_the_unit(
+    scheduler: str, jobs: queue.Queue, tmp_path: Path, capsys: pytest.CaptureFixture[str], answer: bytes, named: str
+) -> None:
+    jobs.enqueue([UNIT_A], "h1", {})
+    paced = Paced()
+    with garbling(scheduler, "/lease", answer) as garbled:
+        skipping = pod(garbled.url, {"test": lambda lease, _root: finished(tmp_path, lease)}, tmp_path)
+        skipping.stopping = paced
+
+        assert skipping.run_once() == []
+        assert [lease.job for lease in skipping.run_once()] == ["h1:test:a"]
+        assert skipping.drain() == []
+    assert paced.waits == [1.0]
+    assert found(jobs, "h1:test:a").outcome == "passed"
+    told = [line for line in capsys.readouterr().err.splitlines() if line.startswith("ci-lab worker:")]
+    assert told == [f"ci-lab worker: lease call failed, retrying in 1s: Malformed('the answer to /lease {named}')"]
 
 
 @pytest.mark.feature("lab-worker-pod-loop")

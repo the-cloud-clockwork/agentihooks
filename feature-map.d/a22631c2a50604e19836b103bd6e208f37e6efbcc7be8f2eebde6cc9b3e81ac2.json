@@ -1,0 +1,17 @@
+{
+  "id": "ledger-lock-fresh-session-proof",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-lock-long-holders",
+  "behaviour": "A fresh session checks installed ledger and claim write operations and transaction reporting against temporary data. The check refuses missing operation, caller, backend process, claim phase timings, hold duration, acquisition, release or output, including logging before commit, and needs no live service or test package.",
+  "seam": "scripts.feature_checks.ledger_lock_hold and registered ledger-lock-hold-reported through installed SQLiteLedgerRepository.apply_ops and apply_task_update, postgres.Connection and lock_timing output",
+  "tests": [
+    "tests/swarm/test_ledger_lock_hold_check.py::test_the_registered_check_runs_the_installed_writer_in_a_bare_child",
+    "tests/swarm/test_ledger_lock_hold_check.py::test_the_probe_uses_the_installed_operation_tag",
+    "tests/swarm/test_ledger_lock_hold_check.py::test_the_probe_refuses_missing_acquisition_release_or_output",
+    "tests/swarm/test_ledger_lock_hold_check.py::test_the_probe_refuses_a_report_without_the_operation_or_held_duration",
+    "tests/swarm/test_ledger_lock_hold_check.py::test_the_probe_refuses_a_report_emitted_before_the_write_commits",
+    "tests/swarm/test_ledger_lock_hold_check.py::test_the_claim_probe_requires_the_installed_operation_and_each_phase",
+    "tests/swarm/test_ledger_lock_hold_check.py::test_the_claim_probe_refuses_missing_identity_or_phases",
+    "tests/swarm/test_ledger_lock_hold_check.py::test_the_claim_probe_refuses_a_missing_phase"
+  ]
+}

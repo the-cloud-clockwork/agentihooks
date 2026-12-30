@@ -2,11 +2,16 @@
   "id": "documentation-evidence-from-own-source",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-doc-task-own-evidence",
-  "behaviour": "A generated documentation task carries only the change its own source task recorded: the commits that task closed with, else its pull request, else no diff.",
+  "behaviour": "A generated documentation task carries only the change its own source task recorded: the commits that task closed with, else its pull request, else no diff. Out of a proof that also holds text it takes the commits the done gate accepts as the task's own, on dev and named for the task or its issue, and no other commit the text mentions; while GitHub does not answer about them the request stays pending.",
   "seam": "Session end worker completion with two finished source tasks, and the queued documentation task",
   "tests": [
+    "tests/swarm/test_documentation_check.py::test_the_live_check_fails_once_no_commit_or_every_commit_beside_text_counts",
     "tests/swarm/test_fresh_checks.py::test_the_documentation_check_fails_once_a_commit_is_passed_over_or_given_to_every_source",
     "tests/test_documentation_session.py::test_a_commit_a_source_only_mentions_is_no_delivered_change",
+    "tests/test_documentation_session.py::test_a_proof_with_text_documents_the_commit_the_done_gate_takes_as_its_own_and_no_other",
+    "tests/test_documentation_session.py::test_a_proof_with_text_only_gets_a_documentation_task_that_says_nothing_is_recorded",
+    "tests/test_documentation_session.py::test_a_silent_github_keeps_the_request_until_it_answers_for_a_commit_beside_text",
+    "tests/test_documentation_session.py::test_a_split_source_documents_its_pull_request_beside_a_commit_its_text_names",
     "tests/test_documentation_session.py::test_every_recorded_commit_adds_its_change_and_a_shared_file_is_named_once",
     "tests/test_documentation_session.py::test_two_finished_sources_each_document_only_their_own_recorded_change"
   ]

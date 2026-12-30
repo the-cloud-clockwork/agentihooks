@@ -137,29 +137,29 @@ def apply_say(inbox: InboxStore, sender: str, entry: dict[str, Any]) -> list[str
     return [a.name for a in found]
 
 
-def relay_to_page(inbox: Any, slug: str, agents: list[Any], ledger: Any) -> int:
+def relay_to_page(held: Any, slug: str, agents: list[Any], ledger: Any) -> int:
     names = {a.name for a in agents}
-    pending = inbox.pending_items(OPERATOR)
-    senders = inbox.names.resolve_many([item.sender for item in pending])
+    pending = held.pending_items(OPERATOR)
+    senders = held.names.resolve_many([item.sender for item in pending])
     outside = sorted(set(senders.values()) - names)
-    slugs = inbox.names.slugs_of(outside) if outside else {}
+    slugs = held.names.slugs_of(outside) if outside else {}
     shown = 0
     for item in pending:
         sender = senders[item.sender]
         if item.state != "pending" or (sender not in names and slugs[sender] != slug):
             continue
         write = functools.partial(
-            show, ledger, slug, item, sender, inbox.entry_of(item.id), operator_line(inbox, slug, item)
+            show, ledger, slug, item, sender, held.entry_of(item.id), operator_line(held, slug, item)
         )
         try:
-            posted = post(inbox, item, write)
+            posted = post(held, item, write)
         except LedgerUnreachable as exc:
-            unshown(inbox, item, exc)
+            unshown(held, item, exc)
             break
         if not posted:
             continue
-        close_line(inbox, item)
-        inbox.close(item.id, OPERATOR, "done", "shown on the ledger page")
+        close_line(held, item)
+        held.close(item.id, OPERATOR, "done", "shown on the ledger page")
         shown += 1
     return shown
 
@@ -170,11 +170,11 @@ def show(ledger: Any, slug: str, item: Any, sender: str, entry: str, line: str) 
     return ledger.relay(slug, item.text, sender, item.id, line)
 
 
-def operator_line(inbox, slug, item):
+def operator_line(inbox: InboxStore, slug: str, item: Item) -> str:
     if not item.ref:
         return ""
     try:
-        asked = inbox.get(item.ref)
+        asked = inbox.receiving(item.ref)
     except InboxError:
         return ""
     ledger, _, rest = asked.ref.partition(":")
@@ -183,7 +183,7 @@ def operator_line(inbox, slug, item):
     return rest.partition(":")[2]
 
 
-def post(inbox: InboxStore, item: Item, write: Callable[[], bool | None]) -> bool:
+def post(held: InboxStore, item: Item, write: Callable[[], bool | None]) -> bool:
     """Run the ledger write that shows an inbox item; a refusal closes only that item and tells its sender why."""
     refused: str | SwarmError
     try:
@@ -193,15 +193,15 @@ def post(inbox: InboxStore, item: Item, write: Callable[[], bool | None]) -> boo
     except SwarmError as exc:
         refused = exc
     if refused:
-        acting = acting_for(inbox, item) if item.ref and item.address == OPERATOR else ""
-        if not may_cancel(inbox, item, refused, acting):
+        acting = acting_for(held, item) if item.ref and item.address == OPERATOR else ""
+        if not may_cancel(held, item, refused, acting):
             return False
-        closed = inbox.settle(item.id, item.address, "cancel", f"refused by the ledger page: {refused}")
-        if closed and item.sender != BY and not moved_on(inbox, item.sender):
+        closed = held.settle(item.id, item.address, "cancel", f"refused by the ledger page: {refused}")
+        if closed and item.sender != BY and not moved_on(held, item.sender):
             if acting:
-                tell_handed(inbox, item, acting)
+                tell_handed(held, item, acting)
             else:
-                inbox.send(BY, item.sender, REFUSED.format(id=item.id, reason=refused))
+                held.send(BY, item.sender, REFUSED.format(id=item.id, reason=refused))
         return False
     return True
 

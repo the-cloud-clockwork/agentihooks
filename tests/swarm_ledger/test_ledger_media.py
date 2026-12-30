@@ -1,9 +1,9 @@
 import os
 
-import ledger_core as core
 import pytest
 
 from scripts.swarm_ledger import ledger_artifacts as artifacts
+from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_ledger import ledger_media
 from tests.swarm_ledger.test_bin import make_ledger
 from tests.swarm_ledger.test_media import png

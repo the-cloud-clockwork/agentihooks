@@ -37,9 +37,11 @@ def test_long_waits_judges_the_rows_and_the_view_of_the_pass(monkeypatch: pytest
         return step(*args)
 
     monkeypatch.setattr(long_wait, "run", run)
-    state = {name: SimpleNamespace(redis=None) for name in ("store", "ledger", "rows", "inbox", "view")}
-    tick = SimpleNamespace(now_ms=lambda: 42, skip_refused=call)
+    state = {name: SimpleNamespace(redis=None) for name in ("store", "ledger", "rows", "inbox", "view", "agents")}
+    tick, gates = SimpleNamespace(now_ms=lambda: 42, skip_refused=call), {"long-wait": "enforce"}
+    state["config"] = SimpleNamespace(gates=gates)
     assert report._long_waits(tick, {**state, "slug": "sw"}.__getitem__) == ["logged"]
     [work] = seen
     assert (work.store, work.slug, work.ledger, work.now_ms) == (state["store"], "sw", state["ledger"], 42)
     assert (work.reads.rows, work.reads.inbox, work.reads.github) == (state["rows"], state["inbox"], state["view"])
+    assert work.agents is state["agents"] and work.gates is gates

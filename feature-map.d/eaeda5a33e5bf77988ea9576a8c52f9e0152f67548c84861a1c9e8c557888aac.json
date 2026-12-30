@@ -1,0 +1,23 @@
+{
+  "id": "ledger-lock-holder-timing",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-lock-long-holders",
+  "behaviour": "A PostgreSQL ledger advisory hold above one second emits one safe structured line after release with writer identity, phase wall and thread processor time, measured Linux native thread runqueue wait when available and other time. Acquisition waits and commit callbacks are excluded. Normal writes emit no line. Failed commits remain held until rollback or connection cleanup; missing scheduler counters remain unknown and diagnostic output failure never changes a write.",
+  "seam": "scripts.swarm_ledger.repository.postgres.Connection advisory grant through raw commit or rollback, scripts.swarm_ledger.lock_timing and request_metrics.step without an HTTP request context",
+  "tests": [
+    "tests/swarm_ledger/test_ledger_lock_timing.py::test_slow_hold_starts_after_grant_and_ends_after_commit_before_callbacks",
+    "tests/swarm_ledger/test_ledger_lock_timing.py::test_normal_holds_emit_nothing_even_after_slow_acquisition_and_retry",
+    "tests/swarm_ledger/test_ledger_lock_timing.py::test_rollback_records_the_release_and_its_phase_once",
+    "tests/swarm_ledger/test_ledger_lock_timing.py::test_failed_commit_remains_held_until_rollback_confirms_release",
+    "tests/swarm_ledger/test_ledger_lock_timing.py::test_missing_or_regressing_scheduler_data_is_unknown_not_inferred",
+    "tests/swarm_ledger/test_ledger_lock_timing.py::test_output_failure_never_changes_commit_or_callback",
+    "tests/swarm_ledger/test_ledger_lock_timing.py::test_concurrent_holders_keep_their_phase_counters_and_identity_apart",
+    "tests/swarm_ledger/test_ledger_lock_timing.py::test_a_slow_holder_emits_exactly_one_json_line",
+    "tests/swarm_ledger/test_ledger_lock_timing.py::test_scheduler_counter_reads_this_threads_runqueue_and_tolerates_its_absence",
+    "tests/swarm_ledger/test_ledger_lock_timing.py::test_connection_cleanup_confirms_release_after_failed_commit",
+    "tests/swarm_ledger/test_ledger_lock_timing.py::test_unavailable_holder_sample_never_changes_a_write",
+    "tests/swarm_ledger/test_ledger_lock_details.py::test_a_hold_names_its_caller_and_operation_kinds_without_recording_payloads",
+    "tests/swarm_ledger/test_ledger_lock_details.py::test_a_rollback_names_the_exception_type_without_its_message",
+    "tests/swarm_ledger/test_ledger_lock_details.py::test_a_failed_commit_keeps_its_exception_until_rollback_releases_the_lock"
+  ]
+}

@@ -1,0 +1,20 @@
+rules:
+  - id: keeper-asks-the-servers-through-its-rights
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The stream keeper writes an ask of the servers only in scripts.stream_keeper.mend.ask, with one of the asks
+      that scripts.stream_keeper.rights names; its calls into the JetStream library are held by the tests of those
+      rights. The login of a live keeper holds exactly what the rights name, so an ask written elsewhere is refused
+      by the servers in the middle of a repair, with the gate held.
+    paths:
+      include:
+        - /scripts/stream_keeper/**
+        - keeper-asks-the-servers-through-its-rights.test.py
+      exclude:
+        - /scripts/stream_keeper/rights.py
+    patterns:
+      - pattern-regex: \$JS\.API
+      - pattern-not-inside: |
+          async def ask(...):
+              ...

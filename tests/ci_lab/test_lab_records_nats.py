@@ -12,7 +12,7 @@ from typing import Any, cast
 
 import pytest
 
-from scripts.ci_lab import contract, lab_records, scheduler
+from scripts.ci_lab import contract, lab_records, scheduler, stored_kinds
 from scripts.ci_lab.queue import Queue
 from scripts.events import factory, memory, nats
 from scripts.events.bus import Bus
@@ -22,6 +22,8 @@ from scripts.hive import nats_grant
 from scripts.hub import registry, runner
 from scripts.inbox import record_store
 from scripts.inbox.record_client import GATE, ON_RECORDS
+from tests.ci_lab.left_clients import closing
+from tests.ci_lab.left_clients import none_left as none_left
 from tests.ci_lab.test_queue import unit
 from tests.events.nats_server import running
 
@@ -44,7 +46,7 @@ GRADE = {"run": "one", "tier": 3, "conclusion": "", "units": {"test:a": {"kind":
 
 @pytest.fixture
 def url(tmp_path: Path) -> Iterator[str]:
-    with running(tmp_path / "nats") as found:
+    with running(tmp_path / "nats") as found, closing():
         yield found
 
 
@@ -78,6 +80,19 @@ def test_the_queue_and_a_grade_outlive_a_scheduler_and_a_hub_start(
     records = second.store.records
     assert (records.bucket, records.get(GATE).value) == (LAB_BUCKET, ON_RECORDS.encode())
     assert capsys.readouterr().err == ""
+
+
+@pytest.mark.feature("lab-queue-turn-line")
+def test_the_scheduler_counts_every_message_its_steps_store(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    stored = stored_kinds.Stored()
+    monkeypatch.setattr(stored_kinds, "STORED", stored)
+    _hub_start(url)
+    client = lab_records.opened(_environ(url))
+    Queue(client).enqueue([unit("a")], "head", {})
+    records = client.store.records
+    kinds, _, _ = stored.take()
+    assert (kinds["queue job"], kinds["other"]) == (1, 1)
+    assert kinds.total() == records._run(records._info())["state"]["last_seq"]
 
 
 @pytest.mark.feature("lab-records-store")

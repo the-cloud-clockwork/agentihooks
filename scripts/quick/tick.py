@@ -9,10 +9,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from scripts import herdr_host
-from scripts.quick import completion, grace, paths, recipe, registry, room, seeds
+from scripts.quick import completion, grace, paths, recipe, recovery, registry, room, seeds
 from scripts.quick.layout import MASTER
 from scripts.swarm import limits
 from scripts.swarm.pane import INPUT_RULE
@@ -155,6 +155,12 @@ def _busy(seat: registry.Seat, herdr: Herdr) -> str:
     return "skipped-typed" if herdr.typed(seat.pane_id) else ""
 
 
+def occupant(seat: registry.Seat, herdr: Herdr) -> bool:
+    """Whether a live agent already sits in the seat's pane that this round never started: herdr still tracks an
+    agent there, or the pane's process tree runs more than a bare shell."""
+    return herdr.bare(seat.pane_id) is False or herdr.status(seat.pane_id) != "unknown"
+
+
 def tell(folder: Path, seat: registry.Seat, herdr: Herdr, text: str = "") -> str:
     """Tell an idle seat, with nothing typed in its pane, that room lines wait for it; the outcome."""
     why = _busy(seat, herdr)
@@ -201,14 +207,18 @@ def _missed(folder: Path, seat: registry.Seat) -> bool:
 
 def _outcome(folder: Path, seat: registry.Seat, herdr: Herdr, relaunch: Relaunch, now: float, force: Relaunch) -> str:
     if seat.state == registry.PENDING:
+        if recovery.blocked(folder, seat.seat):
+            return "blocked"
         shell = herdr.bare(seat.pane_id)
-        if shell:
-            return f"relaunched-{relaunch(folder, seat.seat)}"
-        if _kept_going(folder, seat):
-            return _ready_seat(folder, seat, herdr, now)
         if signed_out := _forced(folder, seat, herdr, force, shell):
             return signed_out
-        return tell(folder, seat, herdr) if _missed(folder, seat) else "pending"
+        if occupant(seat, herdr):
+            if _kept_going(folder, seat):
+                return _ready_seat(folder, seat, herdr, now)
+            return tell(folder, seat, herdr) if _missed(folder, seat) else "occupied"
+        if shell:
+            return f"relaunched-{relaunch(folder, seat.seat)}"
+        return "pending"
     if seat.state == registry.LAUNCHING and herdr.bare(seat.pane_id) and registry.release(folder, seat.seat):
         return f"relaunched-{relaunch(folder, seat.seat)}"
     if seat.state != registry.READY:
@@ -217,6 +227,22 @@ def _outcome(folder: Path, seat: registry.Seat, herdr: Herdr, relaunch: Relaunch
     if exited and registry.take(folder, seat.seat, registry.READY, registry.PENDING):
         return f"revived-{relaunch(folder, seat.seat)}"
     return _forced(folder, seat, herdr, force, exited) or _ready_seat(folder, seat, herdr, now)
+
+
+def _track(folder: Path, seat_name: str, outcome: str, base: Mapping[str, str], herdr: Herdr) -> None:
+    """Remember this round's own try at the seat, so the same reason failing its start twice in a row stops the
+    round trying it a third time; show that reason in the seat's pane once it does."""
+    swarm = registry.load(folder)
+    seat = swarm.seat(seat_name) if swarm else None
+    if swarm is None or seat is None:
+        return
+    if seat.state == registry.READY:
+        recovery.forget_streak(folder, seat_name)
+        return
+    found = recovery.Member(folder, swarm, seat)
+    why = recovery.reason(found, outcome, base, herdr.bare)
+    if recovery.bump_streak(folder, seat_name, why) >= recovery.STOP_AFTER:
+        recovery.announce(found, recovery.stopped(folder, seat, why), cast(recovery.Panes, herdr))
 
 
 def round_for(folder: Path, herdr: Herdr, relaunch: Relaunch, now: float, force: Relaunch) -> list[Row]:
@@ -234,10 +260,14 @@ def run_round(environ: Mapping[str, str], herdr: Herdr | None = None) -> list[Ro
     live = herdr or LiveHerdr(dict(environ))
 
     def relaunch(folder: Path, seat: str) -> str:
-        return launch.relaunch(folder, seat, environ, bare=live.bare, wait_s=0.0)
+        outcome = launch.relaunch(folder, seat, environ, bare=live.bare, wait_s=0.0)
+        _track(folder, seat, outcome, environ, live)
+        return outcome
 
     def force(folder: Path, seat: str) -> str:
-        return launch.force(folder, seat, environ, bare=live.bare)
+        outcome = launch.force(folder, seat, environ, bare=live.bare)
+        _track(folder, seat, outcome, environ, live)
+        return outcome
 
     now = time.time()
     rows: list[Row] = []

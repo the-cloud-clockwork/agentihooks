@@ -27,8 +27,6 @@ _SCRUB = (
     "BRAIN_ENABLED",
     "BRAIN_WRITER_ENABLED",
     "BRAIN_SOURCE_PATH",
-    "AMYGDALA_ENABLED",
-    "AMYGDALA_SIGNAL_PATH",
     "BRAIN_WRITER_MAX_MARKERS",
     "BRAIN_WRITER_OUTBOX",
     "POSTGRES_PASSWORD",
@@ -103,8 +101,6 @@ def test_brain_client_settings_come_from_the_brain_env(homes):
             _TOKEN: "t1",
             _URL: "http://127.0.0.1:8103",
             "BRAIN_SOURCE_PATH": "/vault/brain-feed",
-            "AMYGDALA_ENABLED": "true",
-            "AMYGDALA_SIGNAL_PATH": "/vault/brain-feed/amygdala-active.md",
             "BRAIN_WRITER_MAX_MARKERS": "9",
             "BRAIN_WRITER_OUTBOX": "/outbox",
         },
@@ -112,8 +108,6 @@ def test_brain_client_settings_come_from_the_brain_env(homes):
 
     config = load()
     assert config.BRAIN_SOURCE_PATH == "/vault/brain-feed"
-    assert config.AMYGDALA_ENABLED is True
-    assert config.AMYGDALA_SIGNAL_PATH == "/vault/brain-feed/amygdala-active.md"
     assert config.BRAIN_WRITER_MAX_MARKERS == 9
     assert config.BRAIN_WRITER_OUTBOX == "/outbox"
 

@@ -1,0 +1,14 @@
+{
+  "id": "github-pause-keeps-longer",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-github-pause-keeps-longer",
+  "behaviour": "Of two shared GitHub rate limit pauses saved at the same time, by threads or by processes on one home, the longer one stays whichever saves last. The pause still ends at its recorded time, a read of it takes no lock, and a hold whose lock stays taken for about a second saves without it. The fresh session check github-pause-keeps-longer saves the shorter pause last in a home of its own.",
+  "seam": "scripts.swarm.run_wait.hold",
+  "tests": [
+    "tests/swarm/test_github_pause.py::test_the_longer_pause_stays_when_the_shorter_one_saves_last",
+    "tests/swarm/test_github_pause.py::test_a_lock_that_never_frees_holds_up_neither_a_read_nor_a_hold",
+    "tests/swarm/test_github_pause.py::test_the_registered_check_fails_once_the_pause_is_saved_without_its_lock",
+    "tests/swarm/test_run_wait_rate_limit.py::test_the_backoff_ends_at_its_recorded_time",
+    "tests/swarm/test_run_wait_rate_limit.py::test_a_secondary_limit_never_shortens_a_longer_core_backoff"
+  ]
+}

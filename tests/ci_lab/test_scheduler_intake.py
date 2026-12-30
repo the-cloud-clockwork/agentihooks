@@ -87,6 +87,56 @@ def test_a_full_completed_check_batch_does_not_hide_the_head_in_the_next_batch(m
 
 
 @pytest.mark.feature("lab-intake-drain")
+def test_intake_prints_every_fetched_event_and_the_recording_backlog(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pages = Pages([Delivery(completed_check("lint", "success")), head(1)])
+    clock(monkeypatch, pages)
+    inbox = scheduler.BusInbox(pages)
+    assert len(inbox.heads()) == 1
+    assert capsys.readouterr().out == (
+        "intake fetched 2 events, returned 1 heads; 0 finished checks waiting to be recorded; stopped: short fetch\n"
+    )
+
+
+@pytest.mark.feature("lab-intake-drain")
+def test_intake_names_a_full_recording_backlog_without_fetching_a_waiting_head(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from concurrent.futures import Future
+
+    from scripts.ci_lab.beside import WAITING
+
+    pages = Pages([head(1)])
+    clock(monkeypatch, pages)
+    inbox = scheduler.BusInbox(pages, beside=True)
+    finished: Future[None] = Future()
+    finished.set_result(None)
+    inbox.recording.waiting = [finished, *(Future() for _ in range(WAITING))]
+    assert inbox.heads() == []
+    assert pages.asked == []
+    assert len(pages.remaining) == 1
+    assert capsys.readouterr().out == (
+        f"intake fetched 0 events, returned 0 heads; {WAITING} finished checks waiting to be recorded; "
+        "stopped: recording backlog full\n"
+    )
+
+
+@pytest.mark.feature("lab-intake-drain")
+def test_intake_prints_the_deadline_when_full_batches_leave_events_waiting(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pages = Pages([head(number) for number in range(3)], step=6)
+    clock(monkeypatch, pages)
+    inbox = scheduler.BusInbox(pages, batch=1)
+    assert len(inbox.heads()) == 2
+    assert len(pages.remaining) == 1
+    assert capsys.readouterr().out == (
+        "intake fetched 2 events, returned 2 heads; 0 finished checks waiting to be recorded; stopped: intake deadline\n"
+    )
+
+
+@pytest.mark.feature("lab-intake-drain")
 @pytest.mark.parametrize(("step", "count"), [(10.0, 2), (5.0, 4), (4.999, 5)])
 def test_intake_stops_at_its_deadline_and_the_next_call_reads_the_remaining_heads(
     step: float, count: int, monkeypatch: pytest.MonkeyPatch

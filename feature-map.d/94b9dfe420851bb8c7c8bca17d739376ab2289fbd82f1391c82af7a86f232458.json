@@ -1,0 +1,20 @@
+{
+  "id": "intent-check-pull-scope-ruling",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ruling-clears-pull-verdict",
+  "behaviour": "A scope ruling newer than a failed pull request intent verdict, from the operator, a master or a slave, has the pull request judged again with the ruling in view; missing work and weakened gates remain refused, stale rulings and engineer comments clear nothing, and unavailable classification preserves the failure.",
+  "seam": "scripts.gates.intent.Check.run and the persisted pull request intent verdict",
+  "live_check": ["python", "-m", "scripts.feature_checks.intent_pull_ruling"],
+  "tests": [
+    "tests/gates/test_intent_pull_ruling.py::test_a_new_authorized_ruling_rejudges_the_failed_pull",
+    "tests/gates/test_intent_pull_ruling.py::test_a_scope_ruling_leaves_missing_work_and_weakened_gates_refused",
+    "tests/gates/test_intent_pull_ruling.py::test_an_engineer_stale_or_unrelated_comment_clears_nothing",
+    "tests/gates/test_intent_pull_ruling.py::test_a_failed_ruling_is_judged_once_and_again_after_its_amendment",
+    "tests/gates/test_intent_pull_ruling.py::test_an_unanswered_ruling_keeps_the_failure_until_a_judge_answers",
+    "tests/gates/test_intent_pull_ruling.py::test_a_ruling_does_not_invalidate_a_stored_pass",
+    "tests/gates/test_intent_pull_ruling.py::test_only_pull_scope_questions_read_the_ruling",
+    "tests/gates/test_intent_pull_ruling.py::test_a_failed_pull_stays_refused_through_ruling_refresh_outages",
+    "tests/gates/test_intent_pull_ruling.py::test_an_inflight_pull_judgment_is_replaced_after_a_newer_ruling",
+    "tests/swarm/test_pull_ruling_fresh_check.py::test_the_fresh_pull_ruling_check_detects_a_stale_or_blind_judgment"
+  ]
+}

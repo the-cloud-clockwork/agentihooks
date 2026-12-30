@@ -47,7 +47,20 @@ def settle(
     held = frozenset(master.name for master, _ in fronts)
     if record.state:
         return _go_on(slug, config, store, lost, runtime, now_ms)
-    if not fronts or host(fronts[0][0]) != stand_in.home(store, config):
+    if not fronts:
+        empty = stand_in.front_empty(store, config, runtime.live_names(), now_ms)
+        if empty is None or not empty.due:
+            return Switch([])
+        to = stand_in.candidate(store, config, now_ms)
+        if to is None:
+            return Switch([])
+        if not stand_in.open_record(
+            store.redis, slug, record.epoch, to, stand_in.home(store, config), "empty seat", now_ms
+        ):
+            return Switch([])
+        stand_in.take_mail(store, slug)
+        return Switch([f"{to.seat} acts as front door: empty seat", *_tell(slug, store)])
+    if host(fronts[0][0]) != stand_in.home(store, config):
         return Switch([])
     [(front, age)] = fronts
     to = stand_in.candidate(store, config, now_ms)
@@ -225,6 +238,12 @@ def _tell(slug: str, store: RedisStore) -> list[str]:
     ref = f"{stand_in.NOTE}{epoch}"
     with suppress(DuplicateItem):
         text = TAKEN.format(slug=slug, at=at, reason=record.reason, front=front)
+        if record.reason == "empty seat":
+            text = (
+                "First repair the front door: inspect why the launch reported no hook and its startup failure "
+                "evidence; start it on the next slot that holds a login, never again on one whose login has "
+                "run out. Then " + text[0].lower() + text[1:]
+            )
         inbox.send(stand_in.TAKER, record.seat, text, ref=ref, item_id=stable_id("stand-in", slug, epoch, record.seat))
         told.append(f"told {record.seat} that it acts as front door")
     if before in ("", front) or inbox.pool.empty(slug, before):

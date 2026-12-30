@@ -1,5 +1,7 @@
 """Finds the MCP SDK a test module loads while collecting or when its tests run, from module sources under a root."""
 
+import ast
+import os
 import re
 from functools import cache
 from pathlib import Path
@@ -18,11 +20,21 @@ SDK_GROUP = 'xdist_group("mcp-sdk")'
 
 
 @cache
+def _entries(folder: Path) -> frozenset[str]:
+    try:
+        return frozenset(os.listdir(folder))
+    except OSError:
+        return frozenset()
+
+
+@cache
 def _module_file(root: Path, name: str) -> Path | None:
     base = root.joinpath(*name.split("."))
-    for path in (base.with_suffix(".py"), base / "__init__.py"):
-        if path.is_file():
-            return path
+    beside = _entries(base.parent)
+    if f"{base.name}.py" in beside and (path := base.with_suffix(".py")).is_file():
+        return path
+    if base.name in beside and "__init__.py" in _entries(base) and (path := base / "__init__.py").is_file():
+        return path
     return None
 
 
@@ -93,3 +105,78 @@ def loads_sdk_when_run(root: Path, source: str, seen: set[str] | None = None) ->
     return any(
         loads_heavy(root, name, seen) or calls_heavy(root, name, seen) for name in _import_names(source, _ANY_IMPORT)
     )
+
+
+def _grouped(marks: list[ast.expr]) -> bool:
+    return any(SDK_GROUP in ast.unparse(mark).replace("'", '"') for mark in marks)
+
+
+def _marks(scope: ast.Module | ast.ClassDef) -> list[ast.expr]:
+    assigned = [s.value for s in scope.body if isinstance(s, ast.Assign) and ast.unparse(s.targets[0]) == "pytestmark"]
+    return assigned + (scope.decorator_list if isinstance(scope, ast.ClassDef) else [])
+
+
+def _imported(tree: ast.Module) -> dict[str, str]:
+    names: dict[str, str] = {}
+    for statement in tree.body:
+        if isinstance(statement, ast.ImportFrom):
+            names |= {alias.asname or alias.name: f"{statement.module}.{alias.name}" for alias in statement.names}
+        elif isinstance(statement, ast.Import):
+            names |= {alias.asname or alias.name.split(".")[0]: alias.name for alias in statement.names}
+    return names
+
+
+def _members_and_requests(part: ast.AST) -> list[str]:
+    if isinstance(part, ast.Attribute) and ast.unparse(part.value) in ("self", "cls"):
+        return [part.attr]
+    if isinstance(part, ast.Call) and ast.unparse(part.func).endswith(("usefixtures", "getfixturevalue")):
+        return [arg.value for arg in part.args if isinstance(arg, ast.Constant) and isinstance(arg.value, str)]
+    return []
+
+
+def _reaches_sdk(root: Path, start: list[ast.AST], helpers: dict[str, list[ast.AST]], imported: dict[str, str]) -> bool:
+    waiting, met = list(start), set[str]()
+    while waiting:
+        node = waiting.pop()
+        parts = list(ast.walk(node))
+        names = {part.id for part in parts if isinstance(part, ast.Name)}
+        loaded = _import_names(ast.unparse(node), _ANY_IMPORT) | {imported[name] for name in names if name in imported}
+        if any(loads_heavy(root, name, set()) or calls_heavy(root, name, set()) for name in loaded):
+            return True
+        names |= {part.arg for part in parts if isinstance(part, ast.arg)}
+        names |= {name for part in parts for name in _members_and_requests(part)}
+        waiting += [helper for name in names - met for helper in helpers.get(name, [])]
+        met |= names
+    return False
+
+
+def ungrouped_sdk_tests(root: Path, source: str) -> list[str]:
+    """Return the tests of a source that load the MCP SDK outside its worker group, through helpers and fixtures too."""
+    if SDK_GROUP not in source:
+        return ["every test"]
+    tree = ast.parse(source)
+    if _grouped(_marks(tree)):
+        return []
+    helpers: dict[str, list[ast.AST]] = {}
+    tests: list[tuple[str, list[ast.AST]]] = []
+    shared: list[ast.AST] = []
+    for scope in (tree, *(node for node in tree.body if isinstance(node, ast.ClassDef))):
+        functions = [node for node in scope.body if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)]
+        around: list[ast.AST] = [*_marks(scope)]
+        for node in functions:
+            if not node.name.startswith("test"):
+                helpers.setdefault(node.name, []).append(node)
+                if node.name.startswith("setup") or "autouse=True" in map(ast.unparse, _keywords(node)):
+                    around.append(node)
+        if scope is tree:
+            shared = around
+            helpers |= {node.name: [node] for node in tree.body if isinstance(node, ast.ClassDef)}
+        for node in functions:
+            if node.name.startswith("test") and not _grouped([*_marks(scope), *node.decorator_list]):
+                tests.append((node.name, [node, *around, *shared]))
+    imported = _imported(tree)
+    return [name for name, start in tests if _reaches_sdk(root, start, helpers, imported)]
+
+
+def _keywords(function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.keyword]:
+    return [word for call in function.decorator_list if isinstance(call, ast.Call) for word in call.keywords]

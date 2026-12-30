@@ -447,10 +447,9 @@ def steps():
 def serve(root: Path, folder: Path, stack: ExitStack):
     sys.path.insert(0, str(root / "scripts/swarm_ledger"))
     sys.path.insert(1, str(root))
-    import ledger_core as core
-    import ledger_server
-    import new_ledger
+    from scripts.swarm_ledger import ledger_server, new_ledger
 
+    core = ledger_server.core
     folder.mkdir(parents=True, exist_ok=True)
     stack.enter_context(patch.object(core, "LEDGER_DIR", folder))
     stack.enter_context(patch.object(core, "now_ms", lambda: 1791300000000))
@@ -492,7 +491,7 @@ def record(
         browser = launch(pw)
         stack.callback(browser.close)
         context = browser.new_context(viewport=VIEWPORT, locale="en-US", timezone_id="UTC")
-        import ledger_server
+        from scripts.swarm_ledger import ledger_server
 
         api = FakeApi(ledger_server.PAGE_LIMITS, ledger_server.ports.swarm().phase_state.status)
         context.add_init_script(DETERMINISTIC)

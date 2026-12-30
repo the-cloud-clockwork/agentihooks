@@ -14,14 +14,17 @@ import json
 from collections import Counter
 from collections.abc import Coroutine, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from nats.aio.client import Client
 from nats.errors import Error as NatsError
 
+from scripts.stream_keeper import rights
 from scripts.stream_keeper.alone import Held
 
 API_S = 10.0
+OWN_S = 2.0
 EXPECTED = "Nats-Expected-Last-Subject-Sequence"
 TTL = "Nats-TTL"
 STEERS = ("Nats-Expected-", "Nats-Batch-")
@@ -31,7 +34,10 @@ AT_ONCE = 64
 
 
 class Refused(Exception):
-    """The servers refused a request or did not answer it."""
+    """The servers refused a request or did not answer it; `code` is the number they gave the refusal, 0 when they
+    gave none or no answer."""
+
+    code = 0
 
 
 class Unanswered(Refused):
@@ -60,8 +66,26 @@ async def ask(
         raise Refused(f"{subject}: {type(error).__name__}") from error
     found = json.loads(answer.data)
     if "error" in found:
-        raise Refused(f"{subject}: {found['error']}")
+        refusal = Refused(f"{subject}: {found['error']}")
+        refusal.code = int(found["error"].get("err_code", 0))
+        raise refusal
     return found
+
+
+async def own(client: Client) -> tuple[list[str], list[str]]:
+    """The subjects this login may publish on and the ones it is denied, as the server it reached names them: a tail
+    alone for a login held to no list. Refused when no answer comes within `OWN_S`, as for a login that may not
+    ask."""
+    try:
+        answer = await client.request(rights.OWN, b"", timeout=OWN_S)
+    except (NatsError, OSError) as error:
+        raise Refused(f"{rights.OWN}: {type(error).__name__}") from error
+    said: dict[str, Any] = json.loads(answer.data).get("data") or {}
+    held: dict[str, Any] = said.get("permissions") or {}
+    may: dict[str, Any] = held.get("publish") or {}
+    allow: list[str] = may.get("allow") or [">"]
+    deny: list[str] = may.get("deny") or []
+    return list(allow), list(deny)
 
 
 @dataclass(frozen=True)
@@ -89,6 +113,41 @@ def record(message: Mapping[str, Any]) -> Record:
 
 async def at(client: Client, stream: str, sequence: int) -> Record:
     return record((await ask(client, f"STREAM.MSG.GET.{stream}", {"seq": sequence}))["message"])
+
+
+async def stored(client: Client, stream: str, sequence: int) -> datetime:
+    """When the servers stored a record of the stream: the time its leader took it, kept by every copy."""
+    said: str = (await ask(client, f"STREAM.MSG.GET.{stream}", {"seq": sequence}))["message"]["time"]
+    return datetime.fromisoformat(said)
+
+
+async def ended(client: Client, stream: str) -> datetime:
+    """When the servers stored the last record the stream took."""
+    said: str = (await ask(client, f"STREAM.INFO.{stream}"))["state"]["last_ts"]
+    return datetime.fromisoformat(said)
+
+
+async def apart(live: Client, copy: Client, stream: str, span: Iterable[int]) -> frozenset[int]:
+    """The sequences of the span at which the stream holds a record that the copy does not hold: the copy holds
+    another one there, or none. A sequence the stream holds nothing at is none of them."""
+    found = set[int]()
+    for sequence in span:
+        try:
+            ours = await at(live, stream, sequence)
+        except Refused as error:
+            if not gone(error):
+                raise
+            continue
+        try:
+            theirs = await at(copy, stream, sequence)
+        except Refused as error:
+            if not gone(error):
+                raise
+            found.add(sequence)
+            continue
+        if (ours.subject, ours.digest) != (theirs.subject, theirs.digest):
+            found.add(sequence)
+    return frozenset(found)
 
 
 async def last(client: Client, stream: str, subject: str) -> Record | None:
@@ -121,38 +180,42 @@ async def put(client: Client, one: Record, expected: int) -> int:
     return int(found["seq"])
 
 
-def newest(copies: Mapping[str, Held]) -> dict[str, tuple[int, str]]:
-    """For every subject its highest sequence in any copy, and the server whose copy holds it."""
-    found = dict[str, tuple[int, str]]()
-    for server in sorted(copies):
-        for subject, sequence in copies[server].subjects.items():
-            if sequence > found.get(subject, (0, ""))[0]:
-                found[subject] = (sequence, server)
-    return found
+def take(found: dict[str, tuple[int, str]], server: str, subjects: Mapping[str, int]) -> None:
+    """Take what one more copy holds into `found`, which keeps for every subject its highest sequence in any copy
+    read so far and the server whose copy holds it; of two copies with the same sequence the first one read stays."""
+    for subject, sequence in subjects.items():
+        if sequence > found.get(subject, (0, ""))[0]:
+            found[subject] = (sequence, server)
 
 
 @dataclass(frozen=True)
 class Floor:
     """`last` is the last sequence the leading copy held when it was secured, 0 for a stream that was made anew;
-    `void` is the sequence below which a stream made anew holds nothing that counts."""
+    `void` is the sequence below which a stream made anew holds nothing that counts; `own` are the sequences above
+    `last` that the leader committed from its own log once it led, which no write after the return made; `apart`
+    are the sequences of that own log at which the newest copy holds another record or none, so a record there is
+    not the copy's record of that sequence."""
 
     last: int
     void: int = 0
+    own: frozenset[int] = frozenset()
+    apart: frozenset[int] = frozenset()
 
     def newer(self, sequence: int) -> bool:
         """Whether a record of the live stream was written after the stream came back."""
-        return sequence > self.last and sequence > self.void
+        return sequence > self.last and sequence > self.void and sequence not in self.own
 
 
 def lacking(
     wanted: Mapping[str, tuple[int, str]], live: Held, floor: Floor, left: frozenset[str]
 ) -> dict[str, tuple[int, str, int]]:
     """The subjects whose newest record the live stream lacks: the sequence in a copy, that copy's server, and the
-    sequence the subject shows in the live stream now. Subjects in `left` are not touched."""
+    sequence the subject shows in the live stream now. A subject that shows the copy's sequence lacks it too where
+    the leader's own log parts from the newest copy. Subjects in `left` are not touched."""
     found = dict[str, tuple[int, str, int]]()
     for subject, (sequence, server) in wanted.items():
         shown = live.subjects.get(subject, 0)
-        if subject not in left and not floor.newer(shown) and shown != sequence:
+        if subject not in left and not floor.newer(shown) and (shown != sequence or shown in floor.apart):
             found[subject] = (sequence, server, shown)
     return found
 
@@ -166,6 +229,13 @@ class Mended:
     raced: list[str] = field(default_factory=list)
     lapsing: set[str] = field(default_factory=set)
     ended: set[str] = field(default_factory=set)
+
+    def add(self, more: "Mended") -> None:
+        """Take in what the mending from one more copy did."""
+        self.written |= more.written
+        self.raced += more.raced
+        self.lapsing |= more.lapsing
+        self.ended |= more.ended
 
 
 async def write_back(
@@ -236,16 +306,24 @@ async def newest_of(client: Client, stream: str, subject: str) -> tuple[int, str
 
 
 def owed(
-    rows: Sequence[tuple[int, str]], shown: Mapping[str, int], raced: set[str], kept: bool, left: frozenset[str]
+    rows: Sequence[tuple[int, str]],
+    shown: Mapping[str, int],
+    raced: set[str],
+    kept: bool,
+    left: frozenset[str],
+    apart: frozenset[int] = frozenset(),
 ) -> list[tuple[int, str]]:
     """The records of the newest copy that a stream with a history lacks, by sequence and subject, in the order of
     their sequences: every record of a stream made anew, and of a kept stream the ones above what it shows of their
-    subject, so also a record below the floor that the leading copy lost. Subjects in `left`, and the `raced` ones a
-    write after the stream's return has reached, are not touched."""
+    subject, so also a record below the floor that the leading copy lost, and the ones at a sequence in `apart`,
+    where the stream holds another record of its leader's own log. Subjects in `left`, and the `raced` ones a write
+    after the stream's return has reached, are not touched."""
     return [
         (sequence, subject)
         for sequence, subject in sorted(rows)
-        if subject not in left and subject not in raced and not (kept and sequence <= shown.get(subject, 0))
+        if subject not in left
+        and subject not in raced
+        and not (kept and sequence <= shown.get(subject, 0) and sequence not in apart)
     ]
 
 
@@ -316,24 +394,31 @@ async def write_wave(
     lifetime ended in the copy since it was listed is not written. A subject another write has reached is added to
     `raced` and left alone from there on. The order inside a subject is kept by its expected sequence, across the
     subjects of the wave by the order they are asked for on the one connection. The records written, each with its
-    subject, new sequence, digest and whether it carries a lifetime."""
+    subject, new sequence, digest and whether it carries a lifetime.
+    """
     written = Written()
+    records = dict[int, Record]()
 
-    async def one(sequence: int, subject: str) -> None:
+    async def read(sequence: int, subject: str) -> None:
         if subject in raced:
             return
         try:
-            record = await at(copy, stream, sequence)
+            records[sequence] = await at(copy, stream, sequence)
         except Refused as error:
             if gone(error):
                 return
             raise
+
+    async def one(sequence: int, subject: str) -> None:
+        if (record := records.get(sequence)) is None:
+            return
         if now := await put_next(live, stream, record, last.get(subject, 0), again):
             last[subject] = now
             written.append((subject, now, record.digest, TTL in record.headers))
         else:
             raced.add(subject)
 
+    await together(read(sequence, subject) for sequence, subject in wave)
     await together(one(sequence, subject) for sequence, subject in wave)
     return written
 

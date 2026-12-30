@@ -1,6 +1,7 @@
 {
   "claude": {
     "home": [
+      ".agentihooks-connectors.json",
       ".agentihooks-plugins.json",
       ".agentihooks-render.json",
       ".claude.json",
@@ -26,6 +27,7 @@
   },
   "codex": {
     "home": [
+      ".agentihooks-connectors.json",
       ".agentihooks-render.json",
       ".profile-binding.json",
       "AGENTS.md",

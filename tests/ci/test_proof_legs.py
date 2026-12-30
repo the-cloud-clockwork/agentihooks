@@ -419,6 +419,7 @@ def test_a_leg_records_its_paths_collected_items_and_outcomes(tmp_path: Path, mo
         "paths": ["tests/test_a.py", "tests/test_b.py::test_y"],
         "items": 7,
         "counts": {"passed": 6, "skipped": 1, "warnings": 2},
+        "broke": [],
     }
 
 
@@ -440,7 +441,28 @@ def test_a_red_leg_still_records_its_counts(tmp_path: Path, monkeypatch: pytest.
         "paths": ["tests/test_a.py"],
         "items": 1,
         "counts": {"failed": 1},
+        "broke": None,
     }
+
+
+@pytest.mark.feature("focused-tests-proof-runs-parallel-legs")
+def test_a_red_leg_names_the_files_of_its_broken_cases_once() -> None:
+    log = (
+        "3 workers [9 items]\n"
+        "[gw0] [ 14%] FAILED tests/test_a.py::test_x[one two] \n"
+        "=========================== short test summary info ============================\n"
+        "\x1b[31mFAILED\x1b[0m tests/test_b.py::test_y[tests/test_c.py@1/1] - assert 1 == 2\n"
+        "FAILED tests/test_a.py::test_x[one two] - ValueError: ERROR tests/test_d.py\n"
+        "ERROR tests/test_a.py::test_z - KeyError\n"
+        "ERROR tests/test_e.py - ImportError\n"
+        "=== 2 failed, 5 passed, 2 errors in 0.20s ===\n"
+    )
+
+    assert ci_proof_outcome.record(log, "1", "tests", "1")["broke"] == [
+        "tests/test_a.py",
+        "tests/test_b.py",
+        "tests/test_e.py",
+    ]
 
 
 @pytest.mark.feature("focused-tests-proof-runs-parallel-legs")
@@ -473,6 +495,7 @@ def test_a_log_without_a_collection_line_records_no_items() -> None:
         "paths": ["tests/test_a.py"],
         "items": None,
         "counts": {"passed": 1},
+        "broke": [],
     }
 
 

@@ -31,6 +31,9 @@
     "tests/swarm/test_delivery_week.py::test_a_window_whose_runs_all_passed_has_no_red_run_per_landing",
     "tests/swarm/test_delivery_week.py::test_red_runs_per_landing_is_not_measured_without_a_finished_landing_or_a_whole_listing",
     "tests/swarm/test_delivery_week.py::test_red_runs_per_landing_is_not_measured_when_github_fails",
-    "tests/swarm/test_delivery_week.py::test_a_capped_listing_of_dev_push_runs_is_halved_until_it_fits"
+    "tests/swarm/test_delivery_week.py::test_a_capped_listing_of_dev_push_runs_is_halved_until_it_fits",
+    "tests/swarm/test_delivery_week.py::test_landing_counts_keep_at_most_four_compare_reads_in_flight",
+    "tests/swarm/test_delivery_week.py::test_landing_counts_refuse_a_window_older_than_github_keeps",
+    "tests/swarm/test_delivery_week.py::test_recovery_keeps_missing_and_falsy_landing_counts_below_the_floor"
   ]
 }

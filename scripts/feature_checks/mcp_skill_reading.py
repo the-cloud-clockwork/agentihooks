@@ -64,7 +64,7 @@ def probe(root: Path) -> bool:
     (skill / "node_modules" / "index.js").write_text("another")
     unmoved = not library.refresh()
     (skill / LARGE).write_bytes(b"changed")
-    noticed = library.refresh()
+    noticed = bool(library.refresh())
     found = library.home(root).skills[SKILL].manifest.files[LARGE]
     return unmoved and noticed and found.digest == "sha256:" + hashlib.sha256(b"changed").hexdigest()
 

@@ -1,6 +1,5 @@
 """Correction quarantine: proposals wait for the operator, a confirmed correction withholds its directive."""
 
-import json
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
@@ -430,57 +429,6 @@ def test_no_corrections_file_means_no_index():
     assert quarantine.digest() == ""
 
 
-@pytest.fixture()
-def broadcasts(tmp_path):
-    path = tmp_path / "broadcast.json"
-    stamp = {"created_at": "2026-10-05T00:00:00Z", "ttl_seconds": 3600, "expires_at": "2999-01-01T00:00:00Z"}
-    messages = [
-        {"id": "bc-keep", "message": OTHER, "severity": "critical", "persistent": True, "source": "op", **stamp},
-        {
-            "id": "bc-brain-2",
-            "message": f"[Operator Intent]\n{TEXT}",
-            "severity": "critical",
-            "persistent": True,
-            "source": "brain-adapter",
-            "origin": {"id": "operator-intent"},
-            **stamp,
-        },
-    ]
-    path.write_text(json.dumps(messages))
-    with patch("hooks.context.broadcast._broadcast_path", return_value=path):
-        yield path
-
-
-def test_a_regenerated_brain_broadcast_is_withheld_by_its_origin(broadcasts):
-    from hooks.context import broadcast
-
-    _confirmed("bc-brain-1", "unrelated words that never match anything here", "brain", {"id": "operator-intent"})
-
-    for getter in (
-        broadcast.get_pending_broadcasts,
-        broadcast.get_critical_broadcasts,
-        broadcast.get_unseen_broadcasts,
-        broadcast.get_pretool_broadcasts,
-    ):
-        assert [m["id"] for m in getter("sess-f")] == ["bc-keep"]
-    (row,) = _withheld("sess-f")
-    assert (row["source"], row["locator"]["layer"]) == ("bc-brain-2", "broadcast")
-
-
-def test_a_delivered_persistent_broadcast_is_withheld_on_the_pretool_path(broadcasts):
-    from hooks.context import broadcast
-
-    messages = json.loads(broadcasts.read_text())
-    for message in messages:
-        message["delivered_to"] = ["sess-p"]
-    broadcasts.write_text(json.dumps(messages))
-    _confirmed("bc-brain-2", TEXT, "brain", {"id": "operator-intent"})
-
-    with patch.object(broadcast, "BROADCAST_CRITICAL_ON_PRETOOL", True):
-        assert [m["id"] for m in broadcast.get_pretool_broadcasts("sess-p")] == ["bc-keep"]
-    assert [row["source"] for row in _withheld("sess-p")] == ["bc-brain-2"]
-
-
 def _merge(session, *runs):
     entries = [({"file": name, "path": f"/x/{name}"}, {"returncode": 0, "stdout": out}) for name, out in runs]
     payload = {"tool_name": "Bash", **({"session_id": session} if session else {})}
@@ -707,7 +655,6 @@ def test_find_reaches_the_priming_layers(tmp_path):
     with (
         patch("scripts.swarm.store.connect", return_value=store),
         patch.object(trace_sweep, "_stores", return_value=([], [])),
-        patch.object(trace_sweep.broadcast, "list_broadcasts", return_value=[]),
     ):
         assert [hit.action for hit in trace_sweep.find(row, tmp_path)] == ["held"]
 

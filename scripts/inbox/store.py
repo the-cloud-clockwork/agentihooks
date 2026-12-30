@@ -11,6 +11,7 @@ import sys
 import time
 import uuid
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, fields, replace
 from typing import TYPE_CHECKING, Any
 
@@ -72,6 +73,10 @@ class Unreachable(InboxError):
 
 
 class Contended(InboxError):
+    pass
+
+
+class Moved(InboxError):
     pass
 
 
@@ -562,21 +567,24 @@ class InboxStore:
             self.redis.srem(self.key(SETTLED_EXITS), *reached)
         return set(names) - reached
 
-    def _open_ids(self, address):
+    def _open_ids(self, address: str) -> list[str]:
         from scripts.swarm.store_faults import Changed
 
-        if _index_current(
-            self.redis.sismember(self.key("open-indexed"), address),
-            self.redis.get(self.key("open-size", address)),
-            self.redis.zcard(self.key("address", address)),
-        ):
-            return self.redis.zrange(self.key("open", address), 0, -1)
-        for _ in range(MOVE_ATTEMPTS):
-            try:
-                return self._index_open(address)
-            except Changed:
-                continue
-        return [item.id for item in self.inbox(address) if item.state not in CLOSED]
+        with _read_calls(self.world, address, "open_ids"):
+            if _index_current(
+                self.redis.sismember(self.key("open-indexed"), address),
+                self.redis.get(self.key("open-size", address)),
+                self.redis.zcard(self.key("address", address)),
+            ):
+                return self.redis.zrange(self.key("open", address), 0, -1)
+            for attempt in range(1, MOVE_ATTEMPTS + 1):
+                try:
+                    with _read_calls(self.world, address, f"open_index.{attempt}"):
+                        return self._index_open(address)
+                except Changed:
+                    continue
+            with _read_calls(self.world, address, "open_fallback"):
+                return [item.id for item in self.inbox(address) if item.state not in CLOSED]
 
     def _index_open(self, address: str) -> list[str]:
         with self.redis.pipeline() as pipe:
@@ -695,7 +703,8 @@ class InboxStore:
         try:
             return self._read_batch(item_ids)
         except StoreGone:
-            return [row for chunk in ramped(item_ids) for row in self._read_batch(chunk)]
+            with _read_calls(self.world, "*", "rows.ramped"):
+                return [row for chunk in ramped(item_ids) for row in self._read_batch(chunk)]
 
     def _read_batch(self, item_ids):
         with self.redis.pipeline(transaction=False) as pipe:
@@ -865,13 +874,15 @@ class InboxStore:
         return [json.loads(entry) for entry in self.redis.lrange(self.key("history", item_id), 0, -1)]
 
     def histories(self, item_ids: list[str]) -> dict[str, list[dict]]:
-        if not item_ids:
-            return {}
-        with self.redis.pipeline(transaction=False) as pipe:
-            for item_id in item_ids:
-                pipe.lrange(self.key("history", item_id), 0, -1)
-            rows = pipe.execute()
-        return {item_id: [json.loads(entry) for entry in row] for item_id, row in zip(item_ids, rows)}
+        found: dict[str, list[dict]] = {}
+        for start in range(0, len(item_ids), ROW_BATCH):
+            batch = item_ids[start : start + ROW_BATCH]
+            with self.redis.pipeline(transaction=False) as pipe:
+                for item_id in batch:
+                    pipe.lrange(self.key("history", item_id), 0, -1)
+                rows = pipe.execute()
+            found |= {item_id: [json.loads(entry) for entry in row] for item_id, row in zip(batch, rows)}
+        return found
 
     def keys_at(self, addresses: list[str]) -> tuple[list[str], dict[str, list[str]]]:
         """The keys of the given addresses, their items and their histories, their receipts journals, and those
@@ -962,10 +973,23 @@ class InboxStore:
         except Gone:
             return None
 
-    def settle_everywhere(self, item_id: str, closer: str, kind: str, detail: str = "") -> None:
-        """``settle`` the item in whichever of worlds() holds it."""
-        for world in self.worlds():
-            world.settle(item_id, closer, kind, detail)
+    def settle_at(self, address: str, item_id: str, closer: str, detail: str) -> Item | None:
+        """``settle`` an item as done while it is still at address; None once it moved."""
+
+        def closers(item: Item) -> tuple[str, ...]:
+            if item.address != address:
+                raise Gone(f"message {item_id} left {address}")
+            return self._closers(item)
+
+        try:
+            return self._move(item_id, closer, closers, *close_reason("done", detail), OPEN)
+        except Gone:
+            return None
+
+    def settle_everywhere(self, item_id: str, closer: str, kind: str, detail: str = "") -> Item | None:
+        """``settle`` the item in whichever of worlds() holds it; None when no world closed it."""
+        closed = [world.settle(item_id, closer, kind, detail) for world in self.worlds()]
+        return next((item for item in closed if item), None)
 
     def withdraw(
         self,
@@ -999,7 +1023,7 @@ class InboxStore:
                 return self._try_redirect(item_id, by, address, reason, expected_address, expected_receiver, owed)
             except Changed:
                 continue
-        raise InboxError(f"message {item_id} changed meanwhile; run the command again")
+        raise Moved(f"message {item_id} changed meanwhile; run the command again")
 
     def _try_redirect(
         self,
@@ -1124,7 +1148,7 @@ class InboxStore:
                 return self._try_move_world(item_id, target, by, reason)
             except Changed:
                 continue
-        raise InboxError(f"message {item_id} changed meanwhile; run the command again")
+        raise Moved(f"message {item_id} changed meanwhile; run the command again")
 
     def _try_move_world(self, item_id, target, by, reason):
         key, history = self.key("item", item_id), self.key("history", item_id)
@@ -1432,6 +1456,11 @@ class InboxStore:
         self.pool.distribute_all()
         return moved
 
+    def oldest_delivered(self) -> int:
+        """When the item that falls due for redelivery first was delivered, 0 when none is."""
+        first: list[tuple[str, float]] = self.redis.zrange(self.key("delivered"), 0, 0, withscores=True)
+        return int(first[0][1]) if first else 0
+
     def _build_delivered(self, since):
         """Index the items a store without the delivered index left delivered after since; older ones stay as they are."""
         prefix = self.key("item", "")
@@ -1696,6 +1725,30 @@ class InboxStore:
 
 def _ending(item_id: str, address: str) -> str:
     return f"{item_id}\n{address}"
+
+
+@contextmanager
+def _read_calls(world: str, address: str, function: str) -> Iterator[None]:
+    from scripts.inbox import store_calls
+    from scripts.swarm.store_faults import Changed
+
+    around = store_calls.CURRENT.get()
+    if around is None:
+        yield
+        return
+    requests = store_calls.Count(around)
+    outcome = "ok"
+    try:
+        with store_calls.into(requests):
+            yield
+    except Changed:
+        outcome = "changed"
+        raise
+    except Exception:
+        outcome = "failed"
+        raise
+    finally:
+        around.named(f"inbox:{function}:{world or 'controller'}:{address}:{outcome}", requests.seconds, requests.calls)
 
 
 def _index_current(indexed, size, total: int) -> bool:

@@ -1,0 +1,13 @@
+prompt: >
+  Which floating image tag does the release branch publish, and which tag of a release never moves? Answer from the CI
+  manifesto: read its section on image tags from doctrine:// through the agentihooks MCP server, and name the id you
+  read.
+expect:
+  - started: (CLAUDE|AGENTS)\.md$
+  - called: ^(mcp__agentihooks__|ReadMcpResource|read_mcp_resource)
+    holds: Integration \(`dev`\)
+  - served: ^(doctrine://|doctrine_read:).*7\.5
+  - said: ":release"
+never:
+  - started: .
+    holds: Integration \(`dev`\)

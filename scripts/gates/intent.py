@@ -68,11 +68,22 @@ PLAN_CRITERIA = {
 }
 DETAIL = ("stage", "criterion", "model", "definition", "definition_digest")
 CHUNK_QUESTIONS = ("underdelivers", "overdelivers")
+LIFTS = {
+    "added_scope": (
+        "Work outside the task or the phase needs a comment on the task that starts with In scope: and names that work."
+    ),
+    "missing_work": (
+        "Missing work needs a line of a comment on the task that starts with Covered: and says why the plan covers the "
+        "task."
+    ),
+    "weakened": (
+        "A weakened phase needs a line of a comment on the task that starts with Covered: and gives the reason; on a "
+        "plan that touches the gates themselves it counts only when it says weaken."
+    ),
+}
 RETRACE = (
-    "If a master has put the work in scope on the task since, or ruled in a comment line that starts with Covered: "
-    "why the plan covers the task, run agentihooks swarm {slug} trace-plan to have the plan judged again on that "
-    "ruling. On a plan that touches the gates themselves the Covered: line lifts a finding that the work may weaken "
-    "the phase only when it says weaken."
+    "Only a master, its slave or the operator can write it. Once it is there, run agentihooks swarm {slug} trace-plan "
+    "to have the plan judged again on that ruling."
 )
 GATE_AREAS = (".github/", ".semgrep", "scripts/ci_", "scripts/gate_", "scripts/gates/", "scripts/type_gate.py")
 GATE_FAULT = "weaken"
@@ -527,8 +538,11 @@ def _task_contract(doc, task):
     return task
 
 
-def state_of(doc, task, pr, proof_chars=PROOF_CHARS):
+def state_of(
+    doc: dict[str, Any], task: dict[str, Any], pr: dict[str, Any], proof_chars: int = PROOF_CHARS
+) -> dict[str, Any]:
     task = _task_contract(doc, task)
+    rulings = [c["text"] for c in trace_plan.rulings(task)]
     return {
         **_parent(doc, task),
         "pull_request_title": pr["title"],
@@ -537,6 +551,7 @@ def state_of(doc, task, pr, proof_chars=PROOF_CHARS):
         "proof": task.get("proof") or {},
         "proof_notes": _proof_notes(task, proof_chars),
         "reviewer_findings": pr.get("reviewer_findings", {}),
+        **({"scope_rulings": rulings} if rulings else {}),
         **({"task_part": "tests-first", "pull_request_diff": pr.get("diff")} if _tests_first(pr["body"]) else {}),
         **_plan_chunk(doc, task),
         **_named_state(pr),
@@ -799,13 +814,16 @@ def _plan_verdict(
     return FAIL, reason, PLAN_CRITERIA[faults[0][0]]
 
 
-def _beyond_ruling(state: dict[str, Any], answers: dict[str, Any], thresholds: dict[str, float]) -> dict[str, bool]:
-    """Return which faults of a plan no scope ruling clears, each only while no coverage ruling lifted it: work it
-    leaves out, and a phase it weakens."""
+def _findings(state: dict[str, Any], answers: dict[str, Any], thresholds: dict[str, float]) -> dict[str, bool]:
+    """Return the kinds of fault that stand on a plan: scope it adds, work it leaves out and a phase it weakens."""
     if _stage(state) != "plan":
         return {}
     faults = {name for name, _ in _plan_faults(state, answers, thresholds)}
-    found = {"missing_work": bool(faults & {"covers", "underdelivers"}), "weakened": "weakens" in faults}
+    found = {
+        "added_scope": bool(faults & {"aligned", "overdelivers"}),
+        "missing_work": bool(faults & {"covers", "underdelivers"}),
+        "weakened": "weakens" in faults,
+    }
     return {name: True for name, held in found.items() if held}
 
 
@@ -819,7 +837,7 @@ def _verdicts(
         "verdict": verdict,
         "reason": reason + _judged_on(state) + shared,
         "criterion": criterion,
-        **_beyond_ruling(state, answers, thresholds),
+        **_findings(state, answers, thresholds),
     }
 
 
@@ -866,6 +884,13 @@ def fix_steps(slug: str) -> str:
     )
 
 
+def _retrace_steps(slug: str, record: dict[str, Any]) -> str:
+    """Return the ruling each finding of the refused plan in ``record`` needs. A record that marks neither missing work
+    nor a weakened phase was refused for added scope, also when it was stored before that had a mark."""
+    found = [text for name, text in LIFTS.items() if name in record] or [LIFTS["added_scope"]]
+    return " ".join([*found, RETRACE.format(slug=slug)])
+
+
 def _fail_kind(mode):
     return "deny" if mode == "enforce" else "observe"
 
@@ -895,6 +920,11 @@ def _remember(slug, task, now_ms, state, answer, home):
 def _ruled(task: dict[str, Any]) -> int | None:
     """Return when the newest scope ruling on ``task`` was made or amended, None without one."""
     return max((max(c.get("at") or 0, c.get("edited_at") or 0) for c in trace_plan.rulings(task)), default=None)
+
+
+def _ruling_moved(record: dict[str, Any], task: dict[str, Any]) -> bool:
+    ruled = _ruled(task)
+    return record["verdict"] == FAIL and ruled is not None and ruled > record["at"] and ruled != record.get("ruled")
 
 
 def _covered(task: dict[str, Any], record: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -998,6 +1028,7 @@ def plan_check(
         **_detail(answer),
         **({"ruled": ruled} if ruled is not None else {}),
         **({"covered": covered} if covered else {}),
+        **({"added_scope": True} if answer.get("added_scope") else {}),
         **({"missing_work": pieces} if answer.get("missing_work") else {}),
         **({"weakened": True} if answer.get("weakened") else {}),
         **(rounds if verdict != PASS else {}),
@@ -1097,11 +1128,12 @@ class Check:
             return workers.submit(judge)
         return self.judging.take((self.slug, task["id"]), self._key(doc, task), judge)
 
-    def _key(self, doc: dict[str, Any], task: dict[str, Any]) -> tuple[str, str | None, str | None]:
-        """Return what a judgment of ``task`` was made against: its inputs and its pull's head and text."""
+    def _key(self, doc: dict[str, Any], task: dict[str, Any]) -> tuple[object, ...]:
         url = task["pr_url"]
         head = self.head(url) if self.head else None
-        return _fingerprint(doc, task), head, self.text(url) if self.text else None
+        key = _fingerprint(doc, task), head, self.text(url) if self.text else None
+        ruled = _ruled(task)
+        return (*key, ruled) if ruled is not None else key
 
     def _queue(self, doc: dict[str, Any], task: dict[str, Any], verdicts: Verdicts, tasks: list[Any]) -> list[str]:
         """Queue ``task`` for judgment unless its verdict stands, or it changed and the pass already queued ``limit``
@@ -1112,7 +1144,11 @@ class Check:
         moved = (
             self.mode != "coach"
             and judged
-            and (record.get("inputs") != _fingerprint(doc, task) or self._named_moved(record))
+            and (
+                record.get("inputs") != _fingerprint(doc, task)
+                or self._named_moved(record)
+                or _ruling_moved(record, task)
+            )
         )
         if self.mode != "coach" and judged and _same_phase(record, task) and not moved:
             return []
@@ -1147,8 +1183,16 @@ class Check:
             log.append(self.slug, log.Row.of(NAME, "fail-open", who, reason=f"{type(exc).__name__}: {exc}"), self.home)
             return [f"task {task['id']} intent check failed: {type(exc).__name__}"]
 
-    def _settle(self, task, record, moved, future, verdicts):
-        if not record or not _same_phase(record, task) or moved:
+    def _settle(
+        self,
+        task: dict[str, Any],
+        record: dict[str, Any] | None,
+        moved: Any,
+        future: Future[Any],
+        verdicts: Verdicts,
+    ) -> list[str]:
+        refreshing = record is not None and _ruling_moved(record, task)
+        if not refreshing and (not record or not _same_phase(record, task) or moved):
             verdicts.write(
                 task["id"],
                 PENDING,
@@ -1158,6 +1202,10 @@ class Check:
                 **_split_fields(task, task["pr_url"]),
             )
         judgment = future.result()
+        if refreshing and (
+            judgment is None or judgment.answer is None or _answer(judgment.answer)["verdict"] == UNCHECKED
+        ):
+            return []
         if judgment is None and _drafted(record):
             verdicts.write(
                 task["id"],
@@ -1195,9 +1243,15 @@ class Check:
             and previous.get("inputs") == inputs
             and previous.get("text") == text_key(pr["title"], pr["body"])
             and not self._named_moved(previous)
+            and not _ruling_moved(previous, task)
         ):
             return _Judgment(pr, previous, None, None)
-        if previous and previous.get("inputs") == inputs and lift.head_lifted(self.slug, task["id"], NAME, self.home):
+        if (
+            previous
+            and previous.get("inputs") == inputs
+            and not _ruling_moved(previous, task)
+            and lift.head_lifted(self.slug, task["id"], NAME, self.home)
+        ):
             return _Judgment(pr, previous, None, None)
         pr = self._with_named(task, pr)
         state = intent_history.prepare(state_of(doc, task, pr))
@@ -1235,7 +1289,7 @@ class Check:
         view = self.named(url) if self.named else None
         return bool(view) and view["merged"]
 
-    def _check(self, task, judgment, verdicts):
+    def _check(self, task: dict[str, Any], judgment: Any, verdicts: Verdicts) -> list[str]:
         previous, pr = judgment.previous, judgment.pr
         if judgment.state is None and previous is None:
             if _drafted_as(verdicts.read(task["id"]), task):
@@ -1263,6 +1317,7 @@ class Check:
             "phase": task.get("phase"),
             **coached,
             "inputs": judgment.inputs,
+            **({"ruled": ruled} if (ruled := _ruled(task)) is not None else {}),
             **_pending(pr),
             **_split_fields(task, task["pr_url"]),
             "persisted_at": int(time.time() * 1000),
@@ -1284,7 +1339,7 @@ class Check:
     def _coaching(self):
         return Verdicts(self.slug, "intent-coach", self.home)
 
-    def _unmoved(self, task, inputs):
+    def _unmoved(self, task: dict[str, Any], inputs: str) -> dict[str, Any] | None:
         if self.mode != "coach" or self.head is None:
             return None
         previous = self._coaching().read(task["id"])
@@ -1296,6 +1351,7 @@ class Check:
             or previous["head"] != self.head(task["pr_url"])
             or self._text_moved(previous, task["pr_url"])
             or self._named_moved(previous)
+            or _ruling_moved(previous, task)
         ):
             return None
         return previous
@@ -1306,7 +1362,7 @@ class Check:
         current = self.text(url)
         return current is None or previous.get("text") != current
 
-    def _keep(self, task, previous, verdicts):
+    def _keep(self, task: dict[str, Any], previous: dict[str, Any], verdicts: Verdicts) -> None:
         verdicts.write(
             task["id"],
             previous["verdict"],
@@ -1316,6 +1372,7 @@ class Check:
             head=previous["head"],
             phase=task.get("phase"),
             persisted_at=previous.get("persisted_at"),
+            **({"ruled": previous["ruled"]} if "ruled" in previous else {}),
             **{"url": task["pr_url"], **_split_fields(task, task["pr_url"])},
         )
 
@@ -1648,7 +1705,7 @@ class IntentGate:
             text = f"intent check failed for task {who.task}: {record['reason']}. {fix_steps(who.swarm)}"
             if record.get("planned"):
                 noted = intent_judge.note(state, who, record, call.command)
-                text += f" {RETRACE.format(slug=who.swarm)} {intent_judge.next_step(who.swarm, noted)}"
+                text += f" {_retrace_steps(who.swarm, record)} {intent_judge.next_step(who.swarm, noted)}"
             elif mode == "coach":
                 text += f" Run fix round {rounds + 1} of 2."
             return Decision.deny(text)

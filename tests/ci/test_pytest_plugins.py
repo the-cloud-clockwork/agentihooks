@@ -35,7 +35,8 @@ def _read(workflow: Path) -> subprocess.CompletedProcess[str]:
 
 @pytest.mark.feature("ci-pytest-plugin-parity")
 @pytest.mark.parametrize("extra", ["", " -p no:parity_sentinel"])
-def test_focused_callers_pass_every_full_check_disable(tmp_path: Path, extra: str) -> None:
+@pytest.mark.parametrize("timeout, method", [("60", "thread"), ("73", "signal")])
+def test_focused_callers_pass_every_full_check_disable(tmp_path: Path, extra: str, timeout: str, method: str) -> None:
     for name in ("proofs", "dev-short"):
         workflow = yaml.safe_load((ROOT / f".github/workflows/{name}.yml").read_text())
         assert any(
@@ -45,7 +46,12 @@ def test_focused_callers_pass_every_full_check_disable(tmp_path: Path, extra: st
         )
     document = yaml.safe_load(WORKFLOW.read_text())
     step = next(step for step in document["jobs"]["unit"]["steps"] if step.get("id") == "tests")
-    step["run"] = step["run"].replace("-p no:anyio", f"-p no:anyio{extra}")
+    step["run"] = (
+        step["run"]
+        .replace("-p no:anyio", f"-p no:anyio{extra}")
+        .replace("--timeout=60", f"--timeout={timeout}")
+        .replace("--timeout-method=thread", f"--timeout-method={method}")
+    )
     source = tmp_path / "test.yml"
     source.write_text(yaml.safe_dump(document))
     expected = _disables(_unit_run(document))
@@ -62,7 +68,7 @@ def test_focused_callers_pass_every_full_check_disable(tmp_path: Path, extra: st
         "elif module == 'scripts.ci_test_plugins':\n"
         "    os.execv(sys.executable, [sys.executable, '-m', module, os.environ['PLUGIN_WORKFLOW']])\n"
         "elif sys.argv[1] == '-c' or module == 'pytest':\n"
-        "    Path(os.environ['PLUGIN_CAPTURE']).write_text(json.dumps(sys.argv[3:]))\n"
+        "    Path(os.environ['PLUGIN_CAPTURE']).write_text(json.dumps({'args': sys.argv[3:], 'evidence': os.environ.get('CI_LEG_EVIDENCE')}))\n"
         "elif module != 'scripts.ci_proof_outcome':\n"
         "    raise SystemExit(2)\n"
     )
@@ -78,6 +84,7 @@ def test_focused_callers_pass_every_full_check_disable(tmp_path: Path, extra: st
             "TEST_PATHS": "tests/ci/test_pytest_plugins.py",
             "GITHUB_EVENT_NAME": "workflow_dispatch",
             "RUNNER_TEMP": str(tmp_path),
+            "PROOF_REPORT_DIR": str(tmp_path / "proof-reports"),
             "PLUGIN_WORKFLOW": str(source),
             "PLUGIN_CAPTURE": str(capture),
         },
@@ -86,12 +93,21 @@ def test_focused_callers_pass_every_full_check_disable(tmp_path: Path, extra: st
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    args = json.loads(capture.read_text())
+    captured = json.loads(capture.read_text())
+    args = captured["args"]
+    assert captured["evidence"] == str(tmp_path / "proof-reports" / "leg-evidence")
+    assert [
+        args[index + 1]
+        for index, value in enumerate(args)
+        if value == "-p" and args[index + 1] == "tests.ci_leg_evidence"
+    ] == ["tests.ci_leg_evidence"]
     actual = [
         args[index + 1] for index, value in enumerate(args) if value == "-p" and args[index + 1].startswith("no:")
     ]
     assert actual == expected
     assert args[0] == "tests/ci/test_pytest_plugins.py"
+    assert [arg for arg in args if arg.startswith("--timeout=")] == [f"--timeout={timeout}"]
+    assert [arg for arg in args if arg.startswith("--timeout-method=")] == [f"--timeout-method={method}"]
 
 
 @pytest.mark.feature("ci-pytest-plugin-parity")
@@ -103,7 +119,13 @@ def test_reader_tracks_the_full_command_without_coverage_options(tmp_path: Path)
     source.write_text(yaml.safe_dump(document))
     result = _read(source)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == [token for plugin in _disables(step["run"]) for token in ("-p", plugin)]
+    assert result.stdout.split() == [
+        *[token for plugin in _disables(step["run"]) for token in ("-p", plugin)],
+        "--timeout=60",
+        "--timeout-method=thread",
+        "-p",
+        "tests.ci_leg_evidence",
+    ]
     assert "no:pytest_cov" not in result.stdout
 
 
@@ -117,3 +139,45 @@ def test_reader_refuses_missing_source_or_disables(tmp_path: Path, run: str | No
     result = _read(source)
     assert result.returncode != 0
     assert "plugin" in result.stderr.lower()
+
+
+@pytest.mark.feature("ci-pytest-timeout-parity")
+@pytest.mark.parametrize(
+    "change",
+    [
+        ("-p tests.ci_leg_evidence", ""),
+        ("-p tests.ci_leg_evidence", "-p tests.ci_leg_evidence -p tests.ci_leg_evidence"),
+        ("--timeout=60", ""),
+        ("--timeout-method=thread", ""),
+        ("--timeout=60", "--timeout=60 --timeout=73"),
+        ("--timeout-method=thread", "--timeout-method=thread --timeout-method=signal"),
+    ],
+)
+def test_reader_refuses_missing_or_ambiguous_timeout(tmp_path: Path, change: tuple[str, str]) -> None:
+    document = yaml.safe_load(WORKFLOW.read_text())
+    step = next(step for step in document["jobs"]["unit"]["steps"] if step.get("id") == "tests")
+    step["run"] = step["run"].replace(*change)
+    source = tmp_path / "test.yml"
+    source.write_text(yaml.safe_dump(document))
+    result = _read(source)
+    assert result.returncode != 0
+    assert "timeout" in result.stderr.lower()
+
+
+@pytest.mark.feature("ci-pytest-timeout-parity")
+def test_reader_tracks_timeout_policy_changes(tmp_path: Path) -> None:
+    document = yaml.safe_load(WORKFLOW.read_text())
+    step = next(step for step in document["jobs"]["unit"]["steps"] if step.get("id") == "tests")
+    step["run"] = (
+        step["run"]
+        .replace("--timeout=60", "--timeout=73")
+        .replace("--timeout-method=thread", "--timeout-method=signal")
+    )
+    source = tmp_path / "test.yml"
+    source.write_text(yaml.safe_dump(document))
+    result = _read(source)
+    assert result.returncode == 0, result.stderr
+    assert [arg for arg in result.stdout.split() if arg.startswith("--timeout")] == [
+        "--timeout=73",
+        "--timeout-method=signal",
+    ]

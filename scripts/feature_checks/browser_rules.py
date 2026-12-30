@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from typing import Any, cast
 
 GUARD = "blank_tab_guard.py"
-RULE = "doctrine:rule/playwright"
+RULE = "rule/playwright"
 RETIRED = {"bundle-no-browser-resize", "bundle-playwright-reconnect", "bundle-playwright-blank-tabs"}
 LOOK = "mcp__playwright-cmd__browser_snapshot"
 RESIZE = "mcp__playwright-cmd__browser_resize"
@@ -18,7 +18,8 @@ def _rule_alone() -> bool:
     from hooks.context import doctrine_triggers, enforcement, tool_matcher
 
     entries = [*enforcement.load_all_enforcements(), *doctrine_triggers.entries()]
-    bound = {entry["id"]: entry["matcher"] for entry in entries if "playwright" in (entry.get("matcher") or "")}
+    bound = {entry["id"]: entry.get("matcher") or "+".join(entry.get("tools", [])) for entry in entries}
+    bound = {identifier: matcher for identifier, matcher in bound.items() if "playwright" in matcher}
     told = list(bound) == [RULE] and cast(Any, tool_matcher).parse(bound[RULE]).matches(LOOK)
     return told and RETIRED.isdisjoint(entry.get("id") for entry in entries)
 

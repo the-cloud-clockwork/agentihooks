@@ -4,8 +4,12 @@ import os
 import signal
 import sys
 import time
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 from hooks.proc import Process, _process, _target, processes
 from hooks.targets import is_codex_memory_thread
@@ -49,15 +53,17 @@ def _registry() -> dict[str, dict]:
 
 
 def _name(process: Process, proc: Path, table: dict[int, Process]) -> str:
+    from scripts.swarm import seat_classes
     from scripts.swarm.naming import plain
-    from scripts.swarm_v2.masters import is_title
+    from scripts.swarm_v2 import masters
 
     named = _argument(process.argv, "--name")
     parent = table.get(process.ppid)
     if parent and _target(parent) and not named:
         return ""
     identity = agent_environ(process.pid, ("AGENTIHOOKS_AGENT_NAME",), proc)[0]
-    return identity if not named or named == plain(identity) or (identity and is_title(named)) else named
+    titled = masters.is_title(named) or seat_classes.is_title(named)
+    return identity if not named or named == plain(identity) or (identity and titled) else named
 
 
 def _main_thread(target: str, session_id: str, info: dict, records: dict[str, dict]) -> tuple[str, str]:
@@ -78,9 +84,31 @@ def _main_thread(target: str, session_id: str, info: dict, records: dict[str, di
     return main_id, main_cwd
 
 
+_SCAN: ContextVar[list[list[Session]] | None] = ContextVar("session_scan", default=None)
+
+
+@contextmanager
+def one_scan() -> Generator[None]:
+    """Scan the open sessions of this machine once until the block ends, for a report that only shows them."""
+    token = _SCAN.set([])
+    try:
+        yield
+    finally:
+        _SCAN.reset(token)
+
+
 def sessions(
-    proc: Path = Path("/proc"), registry: dict[str, dict] | None = None, namespace: str | None = None
+    proc: Path = Path("/proc"), registry: dict[str, dict[str, Any]] | None = None, namespace: str | None = None
 ) -> list[Session]:
+    kept = _SCAN.get()
+    if kept is None or (proc, registry, namespace) != (Path("/proc"), None, None):
+        return _scanned(proc, registry, namespace)
+    if not kept:
+        kept.append(_scanned(proc, registry, namespace))
+    return list(kept[0])
+
+
+def _scanned(proc: Path, registry: dict[str, dict] | None, namespace: str | None) -> list[Session]:
     from hooks.context.broadcast import foreign_session
     from scripts.swarm_v2.runtime.process import local_namespace
 
@@ -407,6 +435,10 @@ def _execute(args: argparse.Namespace, items: list[Session]) -> int:
     if args.dry_run:
         print("result=validated signal=none")
         return 0
+    if selected.target == "claude":
+        from scripts import master_claude_login
+
+        master_claude_login.await_renewal()
     marked = _mark_exit(selected.process.pid)
     try:
         escalated = terminate(selected, members, args.term_timeout)

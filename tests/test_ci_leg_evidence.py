@@ -201,10 +201,10 @@ def test_run_tests_records_deadline_before_preamble() -> None:
     workflow = yaml.safe_load((Path(__file__).resolve().parents[1] / ".github/workflows/test.yml").read_text())
     steps = workflow["jobs"]["unit"]["steps"]
     step = next(step for step in steps if step.get("name") == "Run tests")
-    assert step["timeout-minutes"] == 16
+    assert step["timeout-minutes"] == 20
     first = step["run"].splitlines()[0]
     assert first.startswith("export CI_LEG_CAPTURE_DEADLINE=")
-    assert "time.monotonic() + 900" in first
+    assert "time.monotonic() + 1140" in first
 
 
 @pytest.mark.feature("pytest-native-timeout-regular-file")
@@ -494,7 +494,9 @@ def test_only_the_test_that_ran_out_of_its_limit_is_reported_as_a_timeout(
     monkeypatch.setenv("CI_LEG_EVIDENCE", str(tmp_path))
     if written is not None:
         (tmp_path / "timeout-run-gw3.txt").write_text(written, errors="surrogateescape")
-    sched = SimpleNamespace(config=SimpleNamespace(failures_db=SimpleNamespace(get_test_reruns=lambda test: 2)))
+    sched = SimpleNamespace(
+        config=SimpleNamespace(failures_db=SimpleNamespace(set_test_reruns=lambda test, count: None))
+    )
     pytest_handlecrashitem("t.py::test_slow", report, sched)
     assert report.longrepr == ("Timeout: t.py::test_slow ran past its 60 second limit" if named else crash)
     report.longrepr = crash
@@ -508,12 +510,12 @@ def test_only_the_test_that_ran_out_of_its_limit_is_reported_as_a_timeout(
     ("banner", "reruns", "left"),
     [
         ("+++ Timeout +++\n", 0, {"next": {"t.py::test_next": False}, "slow": {"t.py::test_after": False}}),
-        ("+++ Timeout +++\n", 2, None),
+        ("+++ Timeout +++\n", 2, {"next": {"t.py::test_next": False}, "slow": {"t.py::test_after": False}}),
         ("", 0, None),
     ],
     ids=["no-retries", "retries", "crash"],
 )
-def test_a_timed_out_test_leaves_the_queue_only_when_it_has_no_retries(
+def test_a_timed_out_test_leaves_the_queue_even_when_it_has_retries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, banner: str, reruns: int, left: dict[str, dict[str, bool]] | None
 ) -> None:
     from types import SimpleNamespace
@@ -529,7 +531,15 @@ def test_a_timed_out_test_leaves_the_queue_only_when_it_has_no_retries(
     kept = {scope: dict(unit) for scope, unit in queue.items()}
     monkeypatch.setenv("CI_LEG_EVIDENCE", str(tmp_path))
     (tmp_path / "timeout-run-gw3.txt").write_text(f"Timeout: {slow} ran past its 60 second limit\n{banner}")
-    config = SimpleNamespace(failures_db=SimpleNamespace(get_test_reruns=lambda test: reruns))
-    report = SimpleNamespace(node=SimpleNamespace(workerinput=WORKER), longrepr="crash")
+    budget = {slow: reruns}
+    config = SimpleNamespace(
+        failures_db=SimpleNamespace(
+            get_test_reruns=lambda test: budget[test],
+            set_test_reruns=lambda test, count: budget.__setitem__(test, count),
+        )
+    )
+    report = SimpleNamespace(node=SimpleNamespace(workerinput=WORKER), longrepr="crash", outcome="rerun")
     pytest_handlecrashitem(slow, report, SimpleNamespace(config=config, workqueue=queue))
     assert queue == (kept if left is None else left)
+    assert budget[slow] == (0 if banner else reruns)
+    assert report.outcome == ("failed" if banner else "rerun")

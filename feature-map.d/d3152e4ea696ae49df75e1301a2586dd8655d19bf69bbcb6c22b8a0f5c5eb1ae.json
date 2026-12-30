@@ -1,0 +1,19 @@
+{
+  "id": "lab-required-github-results",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/cut-lab-posts-gate-required",
+  "behaviour": "A full gate lab verdict reads every delegated job from the GitHub gate run grading the same head. Missing, skipped, cancelled and failed jobs are named and make it red; unfinished results hold it pending. Individual authoritative checks remain independent and the gate producer does not change.",
+  "seam": "scripts.ci_lab.github_gate.Reader and scheduler._checks over the same graded head",
+  "tests": [
+    "tests/ci_lab/test_github_gate.py::test_the_full_gate_sonar_display_name_keeps_its_result",
+    "tests/ci_lab/test_github_gate.py::test_an_unrelated_sonar_display_name_cannot_satisfy_the_gate",
+    "tests/ci_lab/test_github_gate.py::test_every_delegated_need_is_read_including_new_jobs",
+    "tests/ci_lab/test_github_gate.py::test_an_unsuccessful_needed_job_is_red_and_named",
+    "tests/ci_lab/test_github_gate.py::test_missing_jobs_are_red_instead_of_borrowing_another_heads_success",
+    "tests/ci_lab/test_github_gate.py::test_the_required_verdict_includes_external_results_without_holding_individual_checks",
+    "tests/ci_lab/test_github_gate.py::test_a_complete_successful_run_is_green_and_names_its_evidence",
+    "tests/ci_lab/test_github_gate.py::test_a_different_heads_gate_cannot_satisfy_the_verdict",
+    "tests/ci_lab/test_github_gate.py::test_all_matrix_legs_and_reusable_children_contribute_to_the_parent_result",
+    "tests/ci_lab/test_github_gate.py::test_an_unfinished_run_holds_missing_or_running_jobs_pending"
+  ]
+}

@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from scripts import mcp_daemon, tool_deps
+from scripts import local_secret, mcp_daemon, tool_deps
 
 UNIT_NAME = "agentihooks-serena-router.service"
 HOST = "127.0.0.1"
@@ -24,7 +24,7 @@ START_WAIT_SECONDS = 90
 
 
 def port() -> int:
-    return int(os.environ.get("AGENTIHOOKS_SERENA_ROUTER_PORT", "8643"))
+    return local_secret.router_port()
 
 
 def base_url() -> str:
@@ -104,10 +104,21 @@ def _start_pidfile(python: str) -> subprocess.Popen[bytes]:
     return proc
 
 
+def _opened(said: str) -> int | None:
+    """0 once this home's router holds its port, 1 while a listener outside the container does, None when it is closed."""
+    answers = mcp_daemon.port_open(HOST, port())
+    if held := local_secret.refusal(port()):
+        print(f"serena router failed to start: {held}", file=sys.stderr)
+        return 1
+    if not answers:
+        return None
+    print(f"serena router {said} at {base_url()}")
+    return 0
+
+
 def start(python: str = "") -> int:
-    if mcp_daemon.port_open(HOST, port()):
-        print(f"serena router already running at {base_url()}")
-        return 0
+    if (code := _opened("already running")) is not None:
+        return code
     python = python or str(tool_deps.command_python() or sys.executable)
     if mcp_daemon._systemctl_usable():
         router, error = None, _start_systemd(python)
@@ -118,9 +129,8 @@ def start(python: str = "") -> int:
         return 1
     deadline = time.monotonic() + START_WAIT_SECONDS
     while time.monotonic() < deadline:
-        if mcp_daemon.port_open(HOST, port()):
-            print(f"serena router running at {base_url()}")
-            return 0
+        if (code := _opened("running")) is not None:
+            return code
         if router is not None and router.poll() is not None:
             print(
                 f"serena router exited {router.returncode} before opening {base_url()}; see {_logfile()}",
@@ -158,8 +168,9 @@ def _request(path: str, payload: dict | None = None) -> dict | None:
     if not mcp_daemon.port_open(HOST, port(), timeout=0.5):
         return None
     data = json.dumps(payload).encode() if payload is not None else None
-    req = urllib.request.Request(f"{base_url()}{path}", data=data, headers={"Content-Type": "application/json"})
     try:
+        headers = {"Content-Type": "application/json", **local_secret.carried(port())}
+        req = urllib.request.Request(f"{base_url()}{path}", data=data, headers=headers)
         with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310 - fixed loopback URL
             return json.loads(resp.read())
     except (urllib.error.URLError, OSError, ValueError):

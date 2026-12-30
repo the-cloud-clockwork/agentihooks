@@ -4,12 +4,14 @@ import json
 import os
 import time
 from collections import Counter
-from collections.abc import Callable, Container, Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import partial
+from itertools import islice
 from typing import Any
 
 from scripts.gates import catalog, lift, modes, progress
@@ -17,7 +19,18 @@ from scripts.gates import log as gate_log
 from scripts.gates import quiet as quiet_gate
 from scripts.gates.talk import WORKER_LANES
 from scripts.handoff import transfers
-from scripts.hive import admission, hive_names, master_hive_findings, placement_waits, registry, reports, scope
+from scripts.hive import (
+    admission,
+    fold,
+    hive_names,
+    hive_state,
+    master_google_findings,
+    master_hive_findings,
+    placement_waits,
+    registry,
+    reports,
+    scope,
+)
 from scripts.inbox import outbox
 from scripts.inbox.store import InboxStore
 from scripts.swarm import (
@@ -41,6 +54,7 @@ from scripts.swarm import (
     overlays,
     plan_cap_floor,
     quota_view,
+    readiness,
     remote_control,
     retire_watch,
     review_rounds,
@@ -68,6 +82,7 @@ from scripts.swarm.health import (
     night_watch,
     order_waiting,
     ordering_dependencies,
+    pane_watch,
     prompt_backlog,
     quiet_hives,
     restore_wait,
@@ -111,11 +126,12 @@ def task_counts(tasks):
 @contextmanager
 def one_run() -> Iterator[None]:
     """One run of the status command: the hive members, each swarm's agents, launches and launch check reports and the
-    live masters are read once, and the findings read beside each other."""
+    live masters are read once, links of masters members the login may not read are asked for once, and the findings
+    read beside each other."""
     from scripts.hive import scope
     from scripts.routing import master_account
 
-    with scope.one_pass(), one_listing(), master_account.one_reading():
+    with scope.one_pass(), one_listing(), master_account.one_reading(), fold.one_refusal():
         yield
 
 
@@ -152,6 +168,21 @@ def readable_hives(store: Any) -> tuple[list[dict[str, Any]], dict[str, str]]:
     live = live_hives(store, pending_reader(refused))
     unreadable = {hive["id"]: refused[hive["id"]] for hive in live if hive["id"] in refused}
     return [hive for hive in live if hive["id"] not in unreadable], unreadable
+
+
+def shown_hives(store: Any) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """The readable live hives as lines show them: one entry per hive with its own room, its masters member's only
+    while the hive itself is not live. A masters member takes no worker, so its room is never added."""
+    hives, refused = readable_hives(store)
+    inside = fold.owners(store.redis, [{"id": hive_id} for hive_id in hive_state.index(store.redis)])
+    shown = {hive["id"]: hive for hive in hives if hive["id"] not in inside}
+    for part in hives:
+        own = inside.get(part["id"])
+        if own is not None and own not in shown and own not in refused:
+            record: Any = registry.show(store.redis, own) or {}
+            shown[own] = {**part, "id": own, "name": record.get("name", own)}
+    unread = {inside.get(hive_id, hive_id): why for hive_id, why in refused.items()}
+    return list(shown.values()), {hive_id: why for hive_id, why in unread.items() if hive_id not in shown}
 
 
 def auto_snapshot(config):
@@ -224,12 +255,13 @@ def gather_findings(
     green = frozenset(checks.green(tasks, passing))
     talk = talk_since_outcome(store, slug, rows)
     hives = registry.hives(store.redis)
+    inside = fold.owners(store.redis, hives)
     detectors: list[Callable[[], list[health.Finding]]] = [
         lambda: live_binding.findings(store, slug),
         lambda: retire_watch.findings(store, slug),
         lambda: stall_watch.findings(store, slug),
         lambda: drain_watch.findings(store, slug, limits, now_ms()),
-        lambda: launch_check.findings(store, slug),
+        lambda: launch_check.findings(store, slug, live_agents(agents, HerdrRuntime())),
         lambda: spawn_stall.findings(store, slug),
         lambda: harness_pin.findings(store, slug, now_ms()),
         lambda: step_starvation.findings(store, slug, now_ms()),
@@ -243,13 +275,15 @@ def gather_findings(
         lambda: ordering_dependencies.findings(store, slug),  # pyright: ignore[reportUnknownArgumentType]
         lambda: placement_waits.findings(store, slug, now_ms()),
         lambda: master_hive_findings.findings(store, slug, config, now_ms()),
+        lambda: master_google_findings.findings(store, slug),
         lambda: standing.findings(store.redis, slug, now_ms()),
+        lambda: pane_watch.findings(store.redis, slug, now_ms()),
         lambda: early_ends.findings(store, slug),  # pyright: ignore[reportUnknownArgumentType]
-        lambda: hive_writes.findings(store.redis, hives),
-        lambda: quiet_hives.findings(store.redis, now_ms(), hives),
-        lambda: missing_pods.findings(hives, now_ms()),
+        lambda: hive_writes.findings(store.redis, hives, inside),
+        lambda: quiet_hives.findings(store.redis, now_ms(), hives, inside),
+        lambda: missing_pods.findings(hives, now_ms(), inside),
         lambda: missing_ledger.findings(store, now_ms()),
-        lambda: slow_links.findings(hives, now_ms()),
+        lambda: slow_links.findings(hives, now_ms(), inside),
         lambda: restore_wait.findings(store, slug, now_ms()),
         lambda: fresh_wait.findings(store, slug, tasks, stamps or {}, now_ms()),
         lambda: lab_build.findings(store, slug, now_ms()),
@@ -482,28 +516,47 @@ def agent_reads(store: RedisStore, slug: str, agents: list[AgentRecord]) -> dict
 
 def lane_rows(state: dict[str, Any], config: SwarmConfig, agents: list[AgentRecord]) -> dict[str, dict[str, Any]]:
     """For each swarm lane its unfinished tasks in scope, the live worker agents whose task works in it, the share of
-    those agents its weight gives it while it has an agent or a ready task, and its intent line."""
+    those agents its weight gives it, never more than it can fill, and its intent line."""
     working = swarm_lanes.work_lanes(state)
-    left = [task for task in state.get("tasks", []) if task["id"] in working and not task.get("out_of_scope")]
-    tasks = Counter(working[task["id"]] for task in left)
-    ready = {working[task["id"]] for task in left if _starts_now(task, working)}
+    queued: dict[int, list[dict[str, Any]]] = {lane: [] for lane in lane_settings.LANES}
+    for task in state.get("tasks", []):
+        if task["id"] in working and not task.get("out_of_scope"):
+            queued[working[task["id"]]].append(task)
     workers = [agent for agent in agents if agent.lane in LANES and agent.state not in TERMINAL_STATES]
     live = Counter(working[agent.task] for agent in workers if agent.task in working)
-    share = swarm_lanes.targets(config.lane_weights, live.total(), ready | live.keys())
+    share = _lane_shares(state, config, agents, queued, live)
     return {
         str(lane): {
-            "tasks": tasks[lane],
+            "tasks": len(tasks),
             "agents": live[lane],
             "share": share.get(lane, 0),
             "intent": config.lane_intents.get(lane, ""),
         }
-        for lane in lane_settings.LANES
+        for lane, tasks in queued.items()
     }
 
 
-def _starts_now(task: dict[str, Any], unfinished: Container[str]) -> bool:
-    named = [*(task.get("depends_on") or []), *(task.get("parked_on") or [])]
-    return task.get("state") == "open" and not any(name in unfinished for name in named)
+def _lane_shares(
+    state: dict[str, Any],
+    config: SwarmConfig,
+    agents: list[AgentRecord],
+    queued: dict[int, list[dict[str, Any]]],
+    live: Counter[int],
+) -> dict[int, int]:
+    """The seats each lane is owed, up to its live agents and the tasks the hub would offer now; a lane's tasks are
+    judged only as far as its share asks, and none while no agent works."""
+    if not live:
+        return {}
+    view = readiness.view_of(config, state, {agent.task for agent in agents if agent.state not in TERMINAL_STATES})
+    claimable = {lane: filter(partial(readiness.offerable, view=view), tasks) for lane, tasks in queued.items()}
+    found: Counter[int] = Counter()
+
+    def room(lane: int, seats: int) -> int:
+        found[lane] += len(list(islice(claimable[lane], max(0, seats - live[lane] - found[lane]))))
+        return live[lane] + found[lane]
+
+    wanting = [lane for lane in queued if room(lane, 1)]
+    return swarm_lanes.shares(config.lane_weights, live.total(), wanting, room)
 
 
 def status_report(
@@ -529,6 +582,9 @@ def status_report(
     read = agent_reads(store, slug, visible)
     hive_named = hive_names.by_id(store.redis)
     quota_decision = capacity.shown(capacity.read(store, slug), config, plan_cap_floor.open_plans(tasks))
+    if found is None:
+        with launch_check.showing(visible):
+            found = findings(store, slug, config, tasks, events, view, stamps)
     return {
         "config": {
             **config.__dict__,
@@ -562,8 +618,8 @@ def status_report(
         "swarm_lanes": lane_rows(state, config, visible),
         "task_revisions": lifecycle.live_revisions(stamps, tasks),
         "spawns": store.spawns(slug),
-        "findings": found if found is not None else findings(store, slug, config, tasks, events, view, stamps),
-        "launch_checks": launch_check.reports(store, slug),
+        "findings": found,
+        "launch_checks": launch_check.reports(store, slug, visible),
         "failed_launch_panes": failed_panes.report(store, slug),
         "auto_snapshot": auto_snapshot(config),
         "restored": store.restored(slug),

@@ -1,0 +1,21 @@
+{
+  "id": "hub-grant-names-every-reactor-store",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-refused-stream-requests",
+  "behaviour": "The bus login of the hub and the controller may write and purge every state store that the hub opens when it starts its reactors, the outage watch among them, so no reactor is refused on its own store. No other login gets a right on it. A store the hub opens only later in a round is held as well: every call that opens a store is read from the code of the hub itself with the constant it names, and one that is missing from the login's list, or whose name can not be read from the code, fails by its module and line. A store of a swarm's scope, where the hives keep their beats, claims and start records, is opened on that swarm's own bus and never on the hub's unscoped one, which holds none of them on a scoped bus: each such call is read from the same code with the bus it is made on.",
+  "seam": "scripts.hub.runner.HubRunner over scripts.hub.registry.configured, scripts.hive.nats_grant.CONTROLLER_BUCKETS; the source of the modules of scripts.hub, read as syntax trees for each call of state; scripts.events.nats_names.permits on logins signed with controller_claims, member_claims and hive_join_claims; scripts.events.config.SCOPED_STATE_BUCKETS and the bus each call of state is made on, followed through a name and a parameter to for_swarm",
+  "semgrep_rule": "hub-store-opened-by-a-readable-name",
+  "tests": [
+    "tests/hive/test_nats_grant.py::test_the_controller_is_refused_on_the_retired_inbox_bucket",
+    "tests/hive/test_nats_grant.py::test_the_controller_opens_and_writes_every_current_bucket",
+    "tests/test_ci_hive_nats_grants.py::test_the_controller_grant_names_every_store_the_hub_opens_for_its_reactors",
+    "tests/test_ci_hive_nats_grants.py::test_the_controller_grant_covers_every_bucket_and_queue_the_hub_opens",
+    "tests/hive/test_hub_stores_granted.py::test_every_store_the_hub_s_own_code_opens_is_one_its_login_may_write",
+    "tests/hive/test_hub_stores_granted.py::test_every_store_of_a_swarm_s_scope_is_opened_on_that_swarm_s_own_bus",
+    "tests/hive/test_hub_stores_granted.py::test_the_reader_of_the_hub_s_code_tells_a_swarm_s_own_bus_from_any_other",
+    "tests/hive/test_hub_stores_granted.py::test_only_the_hub_s_login_may_write_the_store_of_the_outage_watch",
+    "tests/feature_checks/test_hub_own_stores.py::test_the_registered_check_proves_the_installed_rights",
+    "tests/feature_checks/test_hub_own_stores.py::test_the_check_refuses_a_hub_without_the_right_on_its_store",
+    "tests/feature_checks/test_hub_own_stores.py::test_the_check_refuses_a_hive_member_with_the_right"
+  ]
+}

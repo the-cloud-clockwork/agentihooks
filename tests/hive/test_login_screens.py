@@ -126,6 +126,88 @@ def test_nothing_is_said_to_a_session_while_something_is_typed_in_its_pane(item:
     item.assert_called_once()
 
 
+REVOKED = SCREEN.replace("Login expired", "OAuth token revoked")
+OTHER: dict[str, object] = {**LIVE, "accessToken": "other-access"}
+
+
+def _beats(herdr: Herdr, *seconds: float) -> int:
+    for second in seconds:
+        login_screens.step([("rig", MASTER)], herdr, NOW + second)
+    return len(herdr.told)
+
+
+@pytest.mark.feature("login-expired-screen-healed")
+def test_a_session_on_a_revoked_login_goes_on_once_when_its_slot_takes_another_one(item: Mock) -> None:
+    _slot(LIVE)
+    herdr = Herdr({"p1": WORKING})
+    _beats(herdr, 0, 300)
+    herdr.tails["p1"] = REVOKED
+    assert _beats(herdr, 315, 330, 390) == 0
+    assert master_login_recovery.due.is_set()
+    _slot(OTHER)
+    assert _beats(herdr, 405) == 1
+    assert herdr.told == [(MASTER.name, login_screens.GO_ON)]
+    assert _beats(herdr, 420, 480, 600) == 1
+    item.assert_called_once()
+    assert "master@rig-2 on hive-j5ba shows OAuth token revoked on master login slot 1" in item.call_args.args[2]
+
+
+@pytest.mark.feature("login-expired-screen-healed")
+def test_a_login_that_came_in_between_the_refusal_and_the_beat_that_sees_it_counts_as_another_one(item: Mock) -> None:
+    _slot(LIVE)
+    herdr = Herdr({"p1": WORKING})
+    _beats(herdr, 0)
+    _slot(OTHER)
+    herdr.tails["p1"] = REVOKED
+    assert _beats(herdr, 15, 30, 90) == 1
+
+
+@pytest.mark.feature("login-expired-screen-healed")
+def test_a_session_refused_on_an_unchanged_login_is_never_told_to_go_on(item: Mock) -> None:
+    herdr = Herdr({"p1": REVOKED})
+    _slot(LIVE)
+    assert _beats(herdr, 0, 60, 120) == 0
+    _slot({})
+    assert _beats(herdr, 135) == 0
+    _slot(LIVE)
+    assert _beats(herdr, 150, 210) == 0
+    _slot(OTHER)
+    assert _beats(herdr, 225) == 1
+    herdr.tails["p1"] = WORKING
+    _beats(herdr, 240)
+    herdr.tails["p1"] = REVOKED
+    assert _beats(herdr, 255, 315, 600) == 1
+
+
+@pytest.mark.feature("login-expired-screen-healed")
+def test_a_revoked_session_with_typed_text_or_an_undelivered_word_is_told_later(
+    item: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _slot(LIVE)
+    herdr = Herdr({"p1": WORKING})
+    _beats(herdr, 0)
+    _slot(OTHER)
+    herdr.tails["p1"] = TYPED.replace("Login expired", "OAuth token revoked")
+    assert _beats(herdr, 15, 90) == 0
+    herdr.tails["p1"] = REVOKED
+    with monkeypatch.context() as away:
+        away.setattr(herdr, "nudge", lambda agent, text: "no pane")
+        assert _beats(herdr, 105) == 0
+    assert _beats(herdr, 120, 135) == 1
+
+
+@pytest.mark.feature("login-expired-screen-healed")
+def test_the_memory_of_the_slot_logins_holds_no_key(item: Mock) -> None:
+    _slot(LIVE)
+    herdr = Herdr({"p1": REVOKED})
+    _beats(herdr, 0)
+    _slot(OTHER)
+    assert _beats(herdr, 15) == 1
+    kept = (Path(login.hooks_config.AGENTIHOOKS_HOME) / login_screens.LOGINS).read_text()
+    assert json.loads(kept)["1"] == {"login": login.digest(OTHER), "since": NOW + 15, "told": [MASTER.name]}
+    assert not any(key in kept for key in ("live-access", "other-access", "ended-renewal"))
+
+
 @pytest.mark.feature("login-expired-screen-healed")
 def test_a_session_that_works_or_holds_no_slot_and_a_pane_that_cannot_be_read_ask_for_nothing(item: Mock) -> None:
     herdr = Herdr({"p1": WORKING})
@@ -161,8 +243,8 @@ def test_a_fault_for_one_session_keeps_what_the_beat_did_for_the_others(
     assert told == [slave.name, MASTER.name, slave.name, slave.name]
     assert herdr.told == [(MASTER.name, login_screens.GO_ON)]
     kept = login_screens.episodes()
-    assert kept[MASTER.name] == {"since": NOW, "item": 1.0, "told": NOW}
-    assert kept[slave.name] == {"since": NOW, "item": 1.0}
+    assert {"since": NOW, "item": 1.0, "told": NOW}.items() <= kept[MASTER.name].items()
+    assert {"since": NOW, "item": 1.0}.items() <= kept[slave.name].items()
     assert capsys.readouterr().err.count("RuntimeError: relay broke") == 2
 
 
@@ -240,7 +322,12 @@ def test_the_play_on_a_throwaway_folder_shows_the_screen_seen_told_and_healed(
     assert login_expired_screen.main() == 0
     printed = capsys.readouterr().out.splitlines()
     assert printed[-1] == "ok: the screen was seen, told once, the keeper asked at once and the session told to go on"
-    assert len(printed) == 5
+    assert printed[4:7] == [
+        "waits: told 0 times while slot 1 held the revoked login",
+        "go on: told 1 time over two minutes after slot 1 took another login",
+        "go on: told 1 time where the other login came in before the line was seen",
+    ]
+    assert len(printed) == 8
 
 
 SLAVE = AgentRecord(name="slave@rig-2", lane="slave", task="", pane_id="p2", harness="claude")

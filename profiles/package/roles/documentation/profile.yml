@@ -1,2 +1,4 @@
 name: documentation
 description: "Documents delivered behavior using the project's documentation conventions"
+otel:
+  agent_class: documentation

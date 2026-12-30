@@ -102,8 +102,8 @@ def test_dispatch_reads_the_current_home_folder_after_an_earlier_event(folder, m
         monkeypatch.delenv("LEDGER_DIR")
     else:
         monkeypatch.setenv("LEDGER_DIR", configured)
-    read = Mock(wraps=storage.read_ledger)
-    monkeypatch.setattr(storage, "read_ledger", read)
+    read = Mock(wraps=storage.read_gate)
+    monkeypatch.setattr(storage, "read_gate", read)
 
     ledger_hook.dispatch({"session_id": "s1", "hook_event_name": "PostToolUse", "tool_name": "Read"})
 
@@ -201,15 +201,14 @@ def test_dispatch_skips_the_handler_when_the_ledger_vanishes_before_the_task_rea
     from scripts.swarm_ledger import storage
 
     reads = []
-    stored = storage.read_ledger
 
     def vanishing(directory: Path, slug: str, *keys: str) -> dict[str, Any] | None:
         reads.append(keys)
-        return stored(directory, slug, *keys) if len(reads) == 1 else None
+        return None
 
     monkeypatch.setattr(storage, "read_ledger", vanishing)
     assert gate_decisions(folder, monkeypatch, routed_ledger(), "PostToolUse") == []
-    assert [keys[0] for keys in reads] == ["_meta.members", "tasks/t1"]
+    assert [keys[0] for keys in reads] == ["tasks/t1"]
 
 
 @pytest.mark.feature("ledger-hook-bounded-read")

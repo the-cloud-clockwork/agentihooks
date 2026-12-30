@@ -117,12 +117,12 @@ def _starts(store: Any, slug: str, now_ms: int) -> list[Finding]:
     return spawns.silent_starts(agents, activity.first_events(slug), now_ms, beats)
 
 
-def _headroom(store, now_ms):
-    from scripts.hive import headroom, registry
+def _headroom(store: Any, now_ms: int) -> list[Finding]:
+    from scripts.hive import fold, headroom, registry
 
     hives = registry.hives(store.redis)
     readings = {hive["id"]: headroom.read(store.redis, hive["id"], now_ms) for hive in hives}
-    return spawns.missing_headroom(hives, readings, now_ms)
+    return spawns.missing_headroom(hives, readings, now_ms, fold.owners(store.redis, hives))
 
 
 def _once(load):
@@ -143,7 +143,7 @@ def _ci(store, tasks, now_ms):
 
 
 def _dev_workflows(config: SwarmConfig) -> list[Finding]:
-    return ci.red_dev_workflows(ci_read.dev_pushes(release_wait.repository(config) or config.repo))
+    return ci.red_dev_workflows(ci_read.dev_pushes(release_wait.named_repository(config)))
 
 
 def readers(

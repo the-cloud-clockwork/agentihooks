@@ -6,9 +6,11 @@ import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
-from threading import Event
+from threading import Event, Thread
 from typing import Any
 
 from scripts.packaging.failover_evidence import SCENARIOS, EvidenceError, crons, grade, inventory
@@ -20,12 +22,29 @@ STORES = (
     'nats-server --jetstream --port "$port" --store_dir "/tmp/$port" & done; wait'
 )
 HALTED = Event()
+SYSTEM = Path("/proc")
+LONGEST_SECONDS = 660
+DRAIN_SECONDS = 10
+DUE_SECONDS = 60
+FOLLOWED: list[tuple[str, subprocess.Popen[bytes], Path]] = []
 
 
 def docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     if HALTED.is_set():
         raise SystemExit(143)
     return subprocess.run(["docker", *args], check=check, text=True, capture_output=True, timeout=180)
+
+
+def due_wait(recovered: dict[str, Any], phase: float) -> float:
+    waited = recovered.get("due_wait")
+    if (
+        isinstance(waited, bool)
+        or not isinstance(waited, int | float)
+        or not 0 <= waited <= DUE_SECONDS
+        or waited > phase
+    ):
+        raise EvidenceError(f"impossible wait for a due minute: {waited!r} in a recovery of {phase:.1f}s")
+    return waited
 
 
 class Drill:
@@ -148,6 +167,7 @@ class Drill:
                 time.sleep(1.2)
             recovered = self.call("vm", "dispatch" if scenario == "scheduler-death" else "recover")
         phases = [time.monotonic() - start]
+        due_waits = [due_wait(recovered, phases[0])]
         if scenario == "fallback":
             self.call("vm", "receive")
             start = time.monotonic()
@@ -155,6 +175,7 @@ class Drill:
             time.sleep(1.2)
             recovered = self.call("fallback", "recover")
             phases.append(time.monotonic() - start)
+            due_waits.append(due_wait(recovered, phases[1]))
         target = "fallback" if scenario == "fallback" else "vm"
         received = self.call(target, "receive")
         isolation = self.isolation(workstation)
@@ -174,6 +195,7 @@ class Drill:
             "return": returned,
             "death": death,
             "phases": phases,
+            "due_waits": due_waits,
         }
 
     def evidence(self, scenario: str, observed: dict[str, Any]) -> dict[str, Any]:
@@ -231,8 +253,11 @@ class Drill:
             "scenario": scenario,
             "lease_seconds": observed["seeded"]["lease_seconds"],
             "launch_seconds": 45,
-            "elapsed": max(observed["phases"]),
+            "elapsed": max(
+                phase - waited for phase, waited in zip(observed["phases"], observed["due_waits"], strict=True)
+            ),
             "phases": observed["phases"],
+            "due_waits": observed["due_waits"],
             "rows": list(rows.values()),
             "drain": observed["drain"],
             "return": observed["return"],
@@ -248,7 +273,11 @@ class Drill:
                 return {**record, "grade": grade(record)}
             except EvidenceError as error:
                 phases = ", ".join(f"{phase:.1f}s" for phase in record["phases"])
-                raise EvidenceError(f"{error}; phases {phases}; steps {', '.join(self.steps)}") from error
+                waits = ", ".join(f"{waited:.1f}s" for waited in record["due_waits"])
+                raise EvidenceError(
+                    f"{error}; phases {phases}; steps {', '.join(self.steps)}; "
+                    f"waited for a due minute {waits}; counted {record['elapsed']:.1f}s"
+                ) from error
         finally:
             for container in self.containers:
                 docker("rm", "-f", "-v", container, check=False)
@@ -271,7 +300,33 @@ def fault_run(network: str, image: str, case: int, fault: str) -> dict[str, str]
     raise RuntimeError(f"{fault} planted fault unexpectedly passed")
 
 
+def finish_logs() -> None:
+    while FOLLOWED:
+        container, follower, kept = FOLLOWED[-1]
+        try:
+            try:
+                subprocess.run(["docker", "kill", container], check=False, capture_output=True, timeout=DRAIN_SECONDS)
+                follower.wait(timeout=DRAIN_SECONDS)
+            except subprocess.TimeoutExpired:
+                follower.kill()
+                follower.wait(timeout=DRAIN_SECONDS)
+                print("the kept message server log may miss its last lines", file=sys.stderr)
+            from hooks.secrets import redact
+
+            redacted = kept.with_suffix(".redacted")
+            redacted.write_text(redact(redact(kept.read_text(), mode="strict"), mode="memory"))
+            redacted.replace(kept)
+        except Exception:
+            try:
+                kept.unlink(missing_ok=True)
+            except OSError:
+                kept.write_bytes(b"")
+            print("message server log removed: could not safely retain its contents", file=sys.stderr)
+        FOLLOWED.pop()
+
+
 def cleanup_resources(name: str) -> None:
+    finish_logs()
     label = f"label=agentihooks.failover={name}"
     for kind in ("container", "network"):
         found = subprocess.run(
@@ -296,9 +351,49 @@ def install_cleanup(name: str) -> None:
     signal.signal(signal.SIGINT, terminate)
 
 
-def start_services(name: str, image: str) -> None:
+def follow_log(container: str, kept: Path) -> None:
+    with kept.open("w") as log:
+        follower = subprocess.Popen(
+            ["docker", "logs", "--follow", "--timestamps", container], stdout=log, stderr=subprocess.STDOUT
+        )
+    FOLLOWED.append((container, follower, kept))
+
+
+def machine_load() -> dict[str, str]:
+    load: dict[str, str] = {}
+    for source in ("loadavg", "pressure/cpu", "pressure/io", "pressure/memory"):
+        try:
+            load[source] = (SYSTEM / source).read_text().strip()
+        except OSError as error:
+            load[source] = f"unreadable: {error.strerror}"
+    return load
+
+
+def watch_load(kept: Path, stopped: Callable[[float], bool]) -> None:
+    with kept.open("w", buffering=1) as readings:
+        for _ in range(LONGEST_SECONDS):
+            readings.write(json.dumps({"at": time.time(), **machine_load()}) + "\n")
+            if stopped(1):
+                return
+
+
+@contextmanager
+def watched_load(kept: Path) -> Generator[None]:
+    stopped = Event()
+    watcher = Thread(target=watch_load, args=(kept, stopped.wait), name="machine-load", daemon=True)
+    watcher.start()
+    try:
+        yield
+    finally:
+        stopped.set()
+        watcher.join()
+
+
+def start_services(name: str, image: str, output: Path) -> None:
+    server_log = output / "message-server.log"
+    server_log.touch()
     common = ["run", "-d", "--network", name, "--label", f"agentihooks.failover={name}"]
-    docker(
+    nats = docker(
         *common,
         "--label",
         "agentihooks.failover.service=nats",
@@ -310,6 +405,7 @@ def start_services(name: str, image: str) -> None:
         "-c",
         STORES,
     )
+    follow_log(nats.stdout.strip(), server_log)
     cluster = docker(
         *common,
         "--label",
@@ -433,8 +529,9 @@ def main() -> None:
             Drill(name, image, 0).start("workstation")
             os.kill(os.getpid(), signal.SIGTERM)
         else:
-            start_services(name, image)
-            suite(name, image, args.output)
+            with watched_load(args.output / "machine-load.jsonl"):
+                start_services(name, image, args.output)
+                suite(name, image, args.output)
     finally:
         cleanup_resources(name)
     if not args.interrupt_proof:

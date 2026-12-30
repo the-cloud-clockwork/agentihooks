@@ -136,7 +136,8 @@ def test_the_line_names_every_part_of_letting_waiting_units_in_and_of_reading_th
     lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     run = lab({HEAD_A: plan({"lint": (unit(1),)})}, quiet_ms=0)
-    run.push(HEAD_A)
+    run.engine.queue.offer("worker", 1, 1000)
+    run.push(HEAD_A, event="backfill")
     run.engine._reached.add((REPO, HEAD_A))
     seconds = count()
     monkeypatch.setattr(pass_times, "clock", lambda: float(next(seconds)))

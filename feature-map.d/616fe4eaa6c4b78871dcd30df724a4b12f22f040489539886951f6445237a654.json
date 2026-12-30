@@ -1,0 +1,15 @@
+{
+  "id": "prepush-runner-policy",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-rendered-executor-policy",
+  "behaviour": "The prepush check refuses a push whose change of the protected executor workflow, or of what renders it, breaks the runner policy, with the lines of the runner class check the gate runs. The step is left out of a push that changes none of these files.",
+  "seam": "scripts.ci_prepush.plan and scripts.ci_prepush.run with scripts.ci_runner_classes.main on a temporary git repository",
+  "tests": [
+    "tests/test_ci_prepush_runner_classes.py::test_a_global_environment_in_the_protected_executor_is_refused_and_passes_once_it_is_gone",
+    "tests/test_ci_prepush_runner_classes.py::test_a_push_of_the_executor_or_of_what_renders_it_runs_the_existing_check",
+    "tests/test_ci_prepush_runner_classes.py::test_a_push_of_other_files_gets_no_step_and_reads_no_hold",
+    "tests/test_ci_prepush_runner_classes.py::test_a_repository_without_the_policy_check_gets_no_step",
+    "tests/test_ci_prepush_runner_classes.py::test_the_step_is_left_out_once_its_hold_is_retired",
+    "tests/test_prepush_runner_classes_check.py::test_the_registered_check_fails_once_the_step_is_gone_or_the_policy_refuses_none_or_every_push"
+  ]
+}

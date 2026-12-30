@@ -95,14 +95,14 @@ def test_a_source_checkout_installs_the_editable_tree_with_the_nats_extra(
     calls = []
     monkeypatch.setattr(install, "_is_source_checkout", lambda: True)
     monkeypatch.setattr(install.shutil, "which", lambda name: "/bin/uv")
-    monkeypatch.setattr(subprocess, "run", _uv_run(calls))
+    monkeypatch.setattr(updater, "install_uv_tool", _uv_run(calls))
 
     install._install_cli_tool()
 
     assert calls == [
         (
             ["/bin/uv", "tool", "install", "--editable", "--force", ".[nats]"],
-            {"cwd": str(install.AGENTIHOOKS_ROOT), "capture_output": True, "text": True},
+            {"cwd": str(install.AGENTIHOOKS_ROOT)},
         )
     ]
     assert printed == ["  [OK] CLI installed via: uv tool install --editable .[nats]"]
@@ -112,7 +112,7 @@ def test_a_failed_editable_install_reports_uv(wheel_install, monkeypatch):
     printed = wheel_install[2]
     monkeypatch.setattr(install, "_is_source_checkout", lambda: True)
     monkeypatch.setattr(install.shutil, "which", lambda name: "/bin/uv")
-    monkeypatch.setattr(subprocess, "run", _uv_run([], 1, " boom \n"))
+    monkeypatch.setattr(updater, "install_uv_tool", _uv_run([], 1, " boom \n"))
 
     install._install_cli_tool()
 
@@ -153,7 +153,7 @@ def reinstall(wheel_install: tuple[Path, Path, list[str]], monkeypatch: pytest.M
         calls: list[tuple[list[str], dict[str, object]]] = []
         monkeypatch.setattr(install, "_is_source_checkout", lambda: True)
         monkeypatch.setattr(install.shutil, "which", lambda name: "/bin/uv")
-        monkeypatch.setattr(subprocess, "run", _uv_run(calls))
+        monkeypatch.setattr(updater, "install_uv_tool", _uv_run(calls))
         install._install_cli_tool()  # pyright: ignore[reportPrivateUsage]
         return calls[0][0]
 

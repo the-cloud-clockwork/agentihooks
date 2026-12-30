@@ -49,7 +49,6 @@ def test_a_hive_master_clears_critical_seat_alerts_without_a_replacement(
     assert capsys.readouterr().out.splitlines() == [cleared, "closed the seat alert seat-1 of swarm sw"]
     assert master_critical.read(held.store, "sw") == {}
     assert held.seats.closed == [("seat-1", cleared)]
-    assert held.alerts.cleared == ["alert-1"]
     assert held.forced == []
     assert held.started == []
     assert master_fallback.load(held.state) == {}

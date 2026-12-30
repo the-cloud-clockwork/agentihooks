@@ -20,12 +20,14 @@ from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
 from scripts.hub.pulls import Observation, Pulls, suite_result
+from scripts.hub.webhook_deliveries import DeliveryLog
 
 SECRET_ENV = "AGENTIHOOKS_GITHUB_WEBHOOK_SECRET"
 NO_SECRET = f"{SECRET_ENV} must be set to verify GitHub webhooks"
 PATH = "/github"
 NOTICE_PATH = "/lab/head"
 ROUTES = (PATH, NOTICE_PATH)
+UNVERIFIED = frozenset({401, 404, 411, 413})
 SIGNATURE = "X-Hub-Signature-256"
 PORT = 8790
 MAX_BODY = 25 * 1024 * 1024
@@ -184,11 +186,12 @@ class Ingress:
         return 200
 
 
-def handler(ingress: Ingress) -> type[BaseHTTPRequestHandler]:
+def handler(ingress: Ingress, audit: DeliveryLog | None = None) -> type[BaseHTTPRequestHandler]:
     class Webhook(BaseHTTPRequestHandler):
         timeout = REQUEST_TIMEOUT_S
 
         def do_POST(self) -> None:
+            body = b""
             length = str(self.headers.get("Content-Length"))
             if self.path not in ROUTES:
                 status = 404
@@ -198,7 +201,13 @@ def handler(ingress: Ingress) -> type[BaseHTTPRequestHandler]:
                 status = 413
             else:
                 answer = ingress.receive if self.path == PATH else ingress.notice
-                status = answer(self.headers, self.rfile.read(int(length)))
+                body = self.rfile.read(int(length))
+                status = answer(self.headers, body)
+            if audit is not None and status not in UNVERIFIED:
+                try:
+                    audit.record({key: self.headers.get(key, "") for key in LOGGED_HEADERS}, body, status)
+                except Exception:
+                    print("github-webhook: could not retain delivery answer", file=sys.stderr)
             self.send_response(status)
             self.send_header("Content-Length", "0")
             self.end_headers()
@@ -219,17 +228,28 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="agentihooks github-webhook")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=PORT)
+    parser.add_argument("--delivery", help="Find a retained GitHub delivery answer without starting the receiver")
     args = parser.parse_args(argv)
     secret = os.environ.get(SECRET_ENV, "").encode()
-    if not secret:
+    if not secret and args.delivery is None:
         print(f"agentihooks github-webhook: {NO_SECRET}", file=sys.stderr)
         return 2
     config = replace(BusConfig.from_environ(os.environ), provision=False)
     bus = open_bus(config)
     index = open_bus(replace(config, scoped=False)) if config.scoped else None
+    audit = DeliveryLog(index or bus)
+    if args.delivery is not None:
+        try:
+            found = audit.find(args.delivery)
+            print(json.dumps(found))
+            return 0 if found is not None else 1
+        finally:
+            bus.close()
+            if index is not None:
+                index.close()
     lab_secret = os.environ.get(NOTICE_SECRET_ENV, "").encode()
     lab = LabIntake(bus.lab_heads, lab_secret) if lab_secret else None
-    server = ThreadingHTTPServer((args.host, args.port), handler(Ingress(LazyPulls(bus, index), secret, lab)))
+    server = ThreadingHTTPServer((args.host, args.port), handler(Ingress(LazyPulls(bus, index), secret, lab), audit))
     previous = signal.signal(signal.SIGINT, _interrupted)
     try:
         server.serve_forever()

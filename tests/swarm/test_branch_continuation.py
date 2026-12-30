@@ -30,11 +30,33 @@ def _task(envelope=None):
     return {**task, "handoff_envelope": envelope} if envelope else task
 
 
-def test_a_successor_cuts_its_worktree_from_the_predecessors_branch_and_pushes_back_to_it():
-    rendered = prompt.build("sw", "/repo", "eng", SUCCESSOR, _task(CONTINUED))
-    assert "wt.sh new engineer-a1b2c3-0002 --from origin/engineer-a1b2c3-0001 " in rendered
-    assert "git push -u origin HEAD:engineer-a1b2c3-0001" in rendered
-    assert "wt.sh new engineer-a1b2c3-0002 (" not in rendered
+def _prepare(case: WtBase, name: str, task: dict[str, Any]) -> str:
+    from unittest.mock import patch
+
+    from scripts.swarm import publish
+    from tests.swarm.test_tick import FakeLedger
+
+    ledger = FakeLedger([{**task, "claimed_by": name, "state": "claimed"}])
+    original = publish.execute
+
+    def execute(argv: list[str], root: Path, env: dict[str, str] | None = None) -> str:
+        if argv[0] == "bash":
+            cut = case.run_wt(argv[2], name.replace("@", "-"), *argv[3:])
+            case.assertEqual(cut.returncode, 0, cut.stderr)
+            return cut.stdout
+        return original(argv, root, env={**(env or {}), **case.env})
+
+    with patch.object(publish, "execute", side_effect=execute), patch.object(publish, "existing", return_value=None):
+        return str(publish.prepare("sw", AgentRecord(name, "eng", task["id"]), str(case.primary), ledger)["worktree"])
+
+
+@pytest.mark.feature("continued-code-prompt-uses-prepare")
+@pytest.mark.parametrize("kind", ["code", "ci"])
+def test_a_successor_prepares_its_worktree_without_forcing_the_predecessors_branch(kind: str) -> None:
+    rendered = prompt.build("sw", "/repo", "eng", SUCCESSOR, {**_task(CONTINUED), "kind": kind})
+    assert "2. Prepare your task worktree: agentihooks swarm sw prepare " in rendered
+    assert "wt.sh new engineer-a1b2c3-0002 --from origin/engineer-a1b2c3-0001" not in rendered
+    assert "git push -u origin HEAD:engineer-a1b2c3-0001" not in rendered
 
 
 def test_a_successor_whose_branch_is_gone_starts_fresh_and_reads_why():
@@ -60,8 +82,19 @@ def test_no_continuation_line_without_a_branch_verdict(envelope):
     assert "--from" not in rendered and "Start your worktree" not in rendered and "continue it" not in rendered
 
 
-def test_the_continuation_line_names_the_branch_its_head_and_the_push():
-    assert prompt.continuation_lines(_task(CONTINUED)) == [
+@pytest.mark.feature("continued-code-prompt-uses-prepare")
+@pytest.mark.parametrize("kind", ["code", "ci"])
+def test_the_code_continuation_line_leaves_the_branch_decision_to_prepare(kind: str) -> None:
+    assert prompt.continuation_lines({**_task(CONTINUED), "kind": kind}) == [
+        "Your predecessor's branch engineer-a1b2c3-0001 is on the remote at 4f2a9c0. The worktree preparation "
+        "command below starts from dev if its work has landed and continues the branch otherwise."
+    ]
+
+
+@pytest.mark.feature("continued-code-prompt-uses-prepare")
+@pytest.mark.parametrize("kind", ["troubleshoot", "tune", "ops"])
+def test_the_non_code_continuation_line_keeps_the_branch_its_head_and_the_push(kind: str) -> None:
+    assert prompt.continuation_lines({**_task(CONTINUED), "kind": kind}) == [
         "Your predecessor's branch engineer-a1b2c3-0001 is on the remote at 4f2a9c0: continue it. The worktree "
         "step below cuts your worktree from it; push with git push -u origin HEAD:engineer-a1b2c3-0001 so its "
         "commits and its pull request carry on."
@@ -74,9 +107,10 @@ def test_the_fresh_line_carries_the_recorded_reason():
     ]
 
 
-def test_the_prompt_places_the_continuation_line_before_the_seat_history():
+def test_the_prompt_places_the_continuation_line_before_the_seat_history() -> None:
     rendered = prompt.build("sw", "/repo", "eng", SUCCESSOR, _task(CONTINUED))
-    assert rendered.index("continue it. The worktree") < rendered.index("carries what earlier occupants left")
+    line = prompt.continuation_lines(_task(CONTINUED))[0]
+    assert rendered.index(line) < rendered.index("carries what earlier occupants left")
 
 
 def _reclaimed(verdict):
@@ -87,10 +121,13 @@ def _reclaimed(verdict):
 RECLAIM_KEYS = ("remote_branch", "remote_head", "continue_from", "fresh_reason")
 
 
-def test_a_reclaimed_task_cuts_its_worktree_from_the_retired_agents_branch():
-    rendered = prompt.build("sw", "/repo", "eng", SUCCESSOR, _reclaimed(CONTINUED))
-    assert "wt.sh new engineer-a1b2c3-0002 --from origin/engineer-a1b2c3-0001 " in rendered
-    assert "git push -u origin HEAD:engineer-a1b2c3-0001" in rendered
+@pytest.mark.feature("continued-code-prompt-uses-prepare")
+@pytest.mark.parametrize("kind", ["code", "ci"])
+def test_a_reclaimed_task_prepares_its_worktree_without_forcing_the_retired_branch(kind: str) -> None:
+    rendered = prompt.build("sw", "/repo", "eng", SUCCESSOR, {**_reclaimed(CONTINUED), "kind": kind})
+    assert "2. Prepare your task worktree: agentihooks swarm sw prepare " in rendered
+    assert "wt.sh new engineer-a1b2c3-0002 --from origin/engineer-a1b2c3-0001" not in rendered
+    assert "git push -u origin HEAD:engineer-a1b2c3-0001" not in rendered
 
 
 def test_a_reclaimed_task_with_no_pushed_branch_starts_fresh_and_reads_why():
@@ -99,13 +136,16 @@ def test_a_reclaimed_task_with_no_pushed_branch_starts_fresh_and_reads_why():
     assert "--from" not in rendered
 
 
-def test_a_handoff_envelope_wins_over_a_reclaim():
+def test_a_handoff_envelope_wins_over_a_reclaim() -> None:
     rendered = prompt.build("sw", "/repo", "eng", SUCCESSOR, {**_task(CONTINUED), "reclaim": FRESH})
-    assert "--from origin/engineer-a1b2c3-0001" in rendered and "Start your worktree fresh" not in rendered
+    assert "agentihooks swarm sw prepare " in rendered
+    assert "Your predecessor's branch engineer-a1b2c3-0001 is on the remote at 4f2a9c0." in rendered
+    assert "Start your worktree fresh" not in rendered
 
 
 class TestReclaimAfterARetirement(WtBase):
-    def test_a_reclaim_after_a_retirement_with_a_pushed_commit_starts_on_that_commit(self):
+    @pytest.mark.feature("continued-code-prompt-uses-prepare")
+    def test_a_reclaim_after_a_retirement_with_a_pushed_commit_starts_on_that_commit(self) -> None:
         store, ledger, runtime, first = self._first_life()
         made = self.run_wt("new", first.replace("@", "-"))
         self.assertEqual(made.returncode, 0, made.stderr)
@@ -115,19 +155,19 @@ class TestReclaimAfterARetirement(WtBase):
         subprocess.run(["git", "-C", mine, "commit", "-qm", "finished work"], check=True, env=self.gitenv)
         subprocess.run(["git", "-C", mine, "push", "-qu", "origin", "HEAD"], check=True, env=self.gitenv)
 
-        rendered = self._reclaim(store, ledger, runtime, first)
-        self.assertIn(f"--from origin/{first.replace('@', '-')}", rendered)
-        self.assertEqual(self._head(self._cut(rendered)), self._head(mine))
+        rendered, successor, task = self._reclaim(store, ledger, runtime, first)
+        self.assertIn("agentihooks swarm sw prepare ", rendered)
+        self.assertEqual(self._head(self._cut(rendered, successor, task)), self._head(mine))
 
-    def test_a_reclaim_after_a_retirement_that_never_pushed_starts_fresh_and_records_why(self):
+    def test_a_reclaim_after_a_retirement_that_never_pushed_starts_fresh_and_records_why(self) -> None:
         store, ledger, runtime, first = self._first_life()
-        rendered = self._reclaim(store, ledger, runtime, first)
+        rendered, successor, task = self._reclaim(store, ledger, runtime, first)
         why = f"no earlier life pushed a branch: checked {first.replace('@', '-')} on the remote"
         self.assertIn(f"Start your worktree fresh from dev: {why}.", rendered)
         dev = subprocess.run(
             ["git", "-C", str(self.primary), "rev-parse", "origin/dev"], capture_output=True, text=True
         )
-        self.assertEqual(self._head(self._cut(rendered)), dev.stdout.strip())
+        self.assertEqual(self._head(self._cut(rendered, successor, task)), dev.stdout.strip())
 
     def _first_life(self):
         from tests.store_double import StoreDouble
@@ -153,16 +193,18 @@ class TestReclaimAfterARetirement(WtBase):
         runtime.spawned.append((owner.lane, owner.name, "t1"))
         runtime.tasks.append(admitted["task"])
 
-    def _reclaim(self, store, ledger, runtime, first):
+    def _reclaim(self, store: RedisStore, ledger: Any, runtime: Any, first: str) -> tuple[str, str, dict[str, Any]]:
         runtime.live.discard(first)
         tick("sw", store, ledger, runtime, now_ms=2_000 + STARTUP_GRACE_MS)
         self._seat(store, ledger, runtime, 2_000 + STARTUP_GRACE_MS)
         successor = runtime.spawned[-1][1]
         self.assertNotEqual(successor, first)
         task = {"title": "task", "description": "task", **runtime.tasks[-1]}
-        return prompt.build("sw", str(self.primary), "eng", successor, task)
+        return prompt.build("sw", str(self.primary), "eng", successor, task), successor, task
 
-    def _cut(self, rendered):
+    def _cut(self, rendered: str, name: str, task: dict[str, Any]) -> str:
+        if "2. Prepare your task worktree: agentihooks swarm sw prepare " in rendered:
+            return _prepare(self, name, task)
         plain, rest = re.search(r"wt\.sh new (\S+)( --from \S+)?", rendered).groups()
         cut = self.run_wt("new", plain, *(rest.split() if rest else []))
         self.assertEqual(cut.returncode, 0, cut.stderr)
@@ -175,7 +217,8 @@ class TestReclaimAfterARetirement(WtBase):
 
 
 class TestHandoffOnAPushedBranch(WtBase):
-    def test_the_successor_worktree_head_equals_the_predecessor_head(self):
+    @pytest.mark.feature("continued-code-prompt-uses-prepare")
+    def test_the_successor_worktree_head_equals_the_predecessor_head(self) -> None:
         from tests.store_double import StoreDouble
 
         made = self.run_wt("new", "engineer-a1b2c3-0001")
@@ -200,19 +243,28 @@ class TestHandoffOnAPushedBranch(WtBase):
         subprocess.run(
             ["git", "-C", theirs, "commit", "-q", "--allow-empty", "-m", "more"], check=True, env=self.gitenv
         )
-        push = re.search(r"git push -u origin (\S+) so", prompt.build("sw", "/r", "eng", SUCCESSOR, _task(handed)))
-        subprocess.run(["git", "-C", theirs, "push", "-qu", "origin", push.group(1)], check=True, env=self.gitenv)
+        upstream = subprocess.run(
+            ["git", "-C", theirs, "rev-parse", "--abbrev-ref", "@{upstream}"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        self.assertEqual(upstream, "origin/engineer-a1b2c3-0001")
+        subprocess.run(
+            ["git", "-C", theirs, "push", "-qu", "origin", f"HEAD:{upstream.removeprefix('origin/')}"],
+            check=True,
+            env=self.gitenv,
+        )
         again = envelope(store, "sw", AgentRecord(SUCCESSOR, "eng", "t1", seat="eng-1@sw"), "recycle", [], 0)
         self.assertEqual((again["remote_branch"], again["remote_head"]), ("engineer-a1b2c3-0001", self._head(theirs)))
         third = self._successor("engineer@a1b2c3-0003", again)
         self.assertEqual(self._head(third), self._head(theirs))
 
-    def _successor(self, name, handed):
-        rendered = prompt.build("sw", str(self.primary), "eng", name, _task(handed))
-        plain, ref = re.search(r"wt\.sh new (\S+) --from (\S+)", rendered).groups()
-        cut = self.run_wt("new", plain, "--from", ref)
-        self.assertEqual(cut.returncode, 0, cut.stderr)
-        return cut.stdout.strip().splitlines()[-1]
+    def _successor(self, name: str, handed: dict[str, Any]) -> str:
+        task = _task(handed)
+        rendered = prompt.build("sw", str(self.primary), "eng", name, task)
+        self.assertIn("2. Prepare your task worktree: agentihooks swarm sw prepare ", rendered)
+        return _prepare(self, name, task)
 
     def _head(self, worktree):
         return subprocess.run(

@@ -1,0 +1,16 @@
+{
+  "id": "tick-retires-dead-hosted-codex-pane",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3012",
+  "behaviour": "A reported dead hosted Codex pane retires and releases its claim in one tick, never appears working, while unknown, starting and working panes remain watched.",
+  "seam": "agents._remote_gone_reason, agents._reap and idle.verdict",
+  "tests": [
+    "tests/tick/steps/test_dead_hosted_pane.py::test_a_dead_hosted_codex_pane_releases_its_claim_in_one_reap",
+    "tests/tick/steps/test_dead_hosted_pane.py::test_an_incomplete_or_live_hosted_pane_keeps_its_claim",
+    "tests/swarm/test_idle.py::test_a_dead_hosted_pane_is_dead_even_with_a_recent_working_heartbeat",
+    "tests/swarm/test_ghost_claims_check.py::test_the_fresh_check_refuses_each_original_fault"
+  ],
+  "rules": [
+    "dead-hosted-pane-kept"
+  ]
+}

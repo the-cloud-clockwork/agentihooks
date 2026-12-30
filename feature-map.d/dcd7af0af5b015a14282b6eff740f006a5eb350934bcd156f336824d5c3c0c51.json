@@ -1,0 +1,27 @@
+{
+  "id": "swarm-max-agents-setting",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/loyal-t-swarm-max-agents-setting",
+  "behaviour": "A swarm's max agents, zero and no cap until it is set, is set live with swarm set max-agents, which prints it back, and through the ledger set action from zero to fifty. The capacity decision keeps the total of the eng, ci, plan and review limits of both harnesses at or under it in manual, auto and quota scaling: running agents first, then one planner seat while plan work is ready, then urgent work, ready work and spare room up to the lane caps. Every running agent counts, one above its own lowered lane cap too. A total below the running agents starts nothing and asks nobody to hand off. Status and the autoscale preview show the cut limits; hub, hive, preemption and the claim queue read the stored lane caps, and the total has its own count at launch.",
+  "seam": "agentihooks swarm set max-agents, the ledger set action, scripts.swarm.capacity.autoscaled, calculate, numeric_inputs and shown, scripts.swarm.autoscale.trimmed and scripts.swarm.preempt.run",
+  "tests": [
+    "tests/swarm/test_swarm_max_agents.py::test_a_new_swarm_and_one_stored_without_the_field_have_no_swarm_cap",
+    "tests/swarm/test_swarm_max_agents.py::test_set_stores_max_agents_and_prints_it_back",
+    "tests/swarm/test_swarm_max_agents.py::test_set_refuses_max_agents_that_is_no_whole_number",
+    "tests/swarm/test_swarm_max_agents.py::test_the_ledger_set_action_takes_max_agents_from_zero_to_fifty",
+    "tests/swarm/test_swarm_max_agents.py::test_the_total_of_every_lane_limit_is_at_most_max_agents",
+    "tests/swarm/test_swarm_max_agents.py::test_manual_scaling_splits_the_total_by_ready_work",
+    "tests/swarm/test_swarm_max_agents.py::test_the_capacity_decision_itself_reports_limits_inside_max_agents",
+    "tests/swarm/test_swarm_max_agents.py::test_the_plan_floor_holds_inside_max_agents_while_urgent_work_fills_the_other_lanes",
+    "tests/swarm/test_swarm_max_agents.py::test_zero_or_a_total_above_the_lane_caps_leaves_the_manual_caps_as_they_are",
+    "tests/swarm/test_swarm_max_agents.py::test_zero_leaves_automatic_scaling_unbounded",
+    "tests/swarm/test_swarm_max_agents.py::test_a_total_at_or_below_the_live_agents_spawns_nothing",
+    "tests/swarm/test_swarm_max_agents.py::test_live_agents_above_a_lowered_lane_cap_count_against_the_total",
+    "tests/swarm/test_swarm_max_agents.py::test_the_trim_order_and_a_second_trim_changes_nothing",
+    "tests/swarm/test_swarm_max_agents.py::test_the_shown_manual_caps_hold_the_plan_floor_inside_the_total",
+    "tests/swarm/test_swarm_max_agents.py::test_the_lane_gates_read_the_stored_caps_and_leave_the_total_to_its_own_count",
+    "tests/swarm/test_swarm_max_agents.py::test_the_shown_manual_caps_keep_the_last_split_inside_the_lane_caps",
+    "tests/swarm/test_swarm_max_agents.py::test_status_and_the_autoscale_preview_show_the_manual_caps_cut_to_the_total",
+    "tests/swarm/test_swarm_max_agents.py::test_a_swarm_above_its_max_agents_asks_nobody_to_hand_off"
+  ]
+}

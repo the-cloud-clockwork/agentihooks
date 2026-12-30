@@ -1,0 +1,17 @@
+{
+  "id": "shared-stores-outside-a-swarm",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-shared-stores-outside-swarm",
+  "behaviour": "Shared bus stores use saved root hive settings or report missing settings while preserving explicit process backends.",
+  "seam": "Shared state and scheduler store opening with no process bus settings",
+  "tests": [
+    "tests/events/test_shared_store_settings.py::test_explicit_bus_settings_win",
+    "tests/events/test_shared_store_settings.py::test_saved_bus_does_not_change_redis_selection",
+    "tests/events/test_shared_store_settings.py::test_no_bus_settings_use_saved_root_hive",
+    "tests/events/test_shared_store_settings.py::test_no_durable_settings_refuses_private_memory",
+    "tests/events/test_shared_store_settings.py::test_routing_reports_missing_settings_instead_of_local_fallback",
+    "tests/test_shared_store_settings_check.py::test_the_registered_check_passes_on_the_repaired_openers",
+    "tests/test_shared_store_settings_check.py::test_the_check_refuses_the_old_implicit_memory_config",
+    "tests/test_shared_store_settings_check.py::test_the_check_refuses_each_private_store"
+  ]
+}

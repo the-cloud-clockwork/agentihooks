@@ -9,6 +9,7 @@ import pytest
 
 from scripts.hive import daemon, front_beat, headroom, orders, pod_owner, registry
 from scripts.storage.errors import StoreGone
+from scripts.swarm import seat_fence
 from scripts.swarm.store import PREFIX, RedisStore
 from scripts.swarm_v2 import lease_file, stand_in
 from tests.swarm.test_master_hive_failover import NOW, hive, seated
@@ -38,6 +39,22 @@ def test_the_hive_of_the_front_door_holds_the_lease_in_the_store_and_on_disk(hom
     assert lease_file.read("sw") == lease_file.Lease(0, "master@sw", "boot", 500.0, 240)
     assert stand_in.leased_by(home.redis, "sw") == "root"
     assert 0 < home.redis.ttl(f"{PREFIX}:sw:front-door-lease") <= 240
+
+
+@pytest.mark.feature("front-door-lease")
+def test_a_replaced_front_door_gets_no_store_or_disk_lease_from_its_returning_hive(home: SimpleNamespace) -> None:
+    front = seated(home.store, on="root")
+    RENEW(home.redis, "root")
+    expired = lease_file.read("sw")
+    home.now[0] += 241
+    home.redis.delete(f"{PREFIX}:sw:front-door-lease")
+    seat_fence.mark(home.redis, "sw", front.name, NOW)
+
+    RENEW(home.redis, "root")
+
+    assert stand_in.leased_by(home.redis, "sw") == ""
+    assert lease_file.read("sw") == expired
+    assert not stand_in.may_act_here("sw").may
 
 
 @pytest.mark.parametrize("seat", ["master", "master-2"])

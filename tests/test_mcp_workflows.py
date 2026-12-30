@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable
-from inspect import unwrap
+from inspect import iscoroutinefunction
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -17,6 +17,7 @@ from scripts.scheduler import commands
 from scripts.workflows import cli as workflow_cli
 from scripts.workflows import loader, store
 from scripts.workflows.runner import StageResult
+from tests.mcp_doubles import sync_tool
 
 pytestmark = pytest.mark.unit
 
@@ -40,17 +41,15 @@ stages:
 
 
 class Collector:
-    """A stand in server that keeps each registered tool by name."""
-
     def __init__(self) -> None:
         self.tools: dict[str, Callable[..., str]] = {}
 
-    def tool(self, **_options: object) -> Callable[[Callable[..., str]], Callable[..., str]]:
-        def keep(fn: Callable[..., str]) -> Callable[..., str]:
-            self.tools[fn.__name__] = unwrap(fn)
+    def tool(self, function: Any = None, **_options: object) -> Any:
+        def keep(fn: Callable[..., Any]) -> Callable[..., Any]:
+            self.tools[fn.__name__] = sync_tool(fn)
             return fn
 
-        return keep
+        return keep(function) if function is not None else keep
 
 
 @pytest.fixture
@@ -90,7 +89,8 @@ def scheduler(monkeypatch: pytest.MonkeyPatch) -> Any:
 @pytest.fixture
 def tools() -> dict[str, Callable[..., Any]]:
     collector = Collector()
-    workflows.register(collector)
+    for function in workflows.TOOLS:
+        collector.tool(function)
     return {name: lambda *a, fn=fn, **k: json.loads(fn(*a, **k)) for name, fn in collector.tools.items()}
 
 
@@ -102,6 +102,34 @@ def test_the_workflows_category_registers_every_tool(tools: dict[str, Callable[.
         "workflow_schedule",
         "workflow_unschedule",
     }
+
+
+@pytest.mark.feature("mcp-composition-root")
+def test_workflow_tools_are_module_level_coroutines() -> None:
+    assert len(workflows.TOOLS) == 5
+    for function in workflows.TOOLS:
+        assert iscoroutinefunction(function), function.__name__
+        assert function.__qualname__ == function.__name__
+
+
+@pytest.mark.feature("mcp-composition-root")
+def test_workflow_blocking_work_runs_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+    import threading
+
+    seen: list[int] = []
+
+    def listed() -> dict[str, Any]:
+        seen.append(threading.get_ident())
+        return {"success": True, "workflows": [], "errors": []}
+
+    monkeypatch.setattr(workflows, "listed", listed)
+
+    async def called() -> str:
+        return await workflows.workflow_list()
+
+    assert json.loads(asyncio.run(called())) == {"success": True, "workflows": [], "errors": []}
+    assert len(seen) == 1 and seen[0] != threading.get_ident()
 
 
 def test_workflow_list_names_each_workflow_with_its_layer_and_file(

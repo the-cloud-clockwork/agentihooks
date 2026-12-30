@@ -1,17 +1,15 @@
 import json
-import sys
-from inspect import unwrap
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-
-from hooks.context import conditions  # noqa: E402
-from hooks.filters import check  # noqa: E402
-from scripts.inbox import cli  # noqa: E402
-from scripts.inbox.store import InboxStore  # noqa: E402
-from scripts.swarm_ledger import ledger_agent_ops, ledger_core  # noqa: E402
+from hooks.context import conditions
+from hooks.filters import check
+from scripts.inbox import cli
+from scripts.inbox.store import InboxStore
+from scripts.swarm_ledger import ledger_agent_ops, ledger_core
+from tests.mcp_doubles import sync_tool
 
 FILTER = """mode: finders
 finders:
@@ -252,12 +250,12 @@ class _CaptureMCP:
     def __init__(self):
         self.tools = {}
 
-    def tool(self, **_options: object):
+    def tool(self, function: Any = None, **_options: object) -> Any:
         def register(fn):
-            self.tools[fn.__name__] = unwrap(fn)
+            self.tools[fn.__name__] = sync_tool(fn)
             return fn
 
-        return register
+        return register(function) if function is not None else register
 
 
 def test_condition_list_names_the_synthetic_tools_and_reports_a_misspelled_one(project_filters):
@@ -266,7 +264,8 @@ def test_condition_list_names_the_synthetic_tools_and_reports_a_misspelled_one(p
     (project_filters / "pre-ledger_writ-x.filter.yaml").write_text(FILTER)
     (project_filters / "pre-write+inbox_send-y.filter.yaml").write_text(FILTER)
     capture = _CaptureMCP()
-    mcp_conditions.register(capture)
+    for function in mcp_conditions.TOOLS:
+        capture.tool(function)
     listed = json.loads(capture.tools["condition_list"]())
     assert listed["synthetic_tools"] == ["judge", "ledger_write", "inbox_send"]
     assert listed["invalid"] == [

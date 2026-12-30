@@ -28,7 +28,7 @@ from scripts.events import nats_batch, nats_payload, nats_replicas, nkey
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.nats import publishes
 from scripts.events.record_names import CHECKS, token
-from scripts.inbox import store_calls
+from scripts.inbox import record_waits, store_calls
 
 ATTEMPTS = 8
 BATCH_LIMIT = 1000
@@ -234,6 +234,7 @@ class Records:
         self._believed_s = believed_s if self._direct else 0.0
         self._needed, self._asked_at = -1, -math.inf
         self._ready_for_writes = False
+        self.on_stored: Callable[[list[str]], object] | None = None
 
     @property
     def _by_consumer(self) -> bool:
@@ -263,7 +264,7 @@ class Records:
         since = time.monotonic()
         try:
             with store_calls.request():
-                return (self._run_call or self._bus._loop.run)(call)
+                return record_waits.run(call, self._run_call or self._bus._loop.run)
         except BusTimeout as error:
             self._name_refusal(since, error)
             raise
@@ -333,7 +334,8 @@ class Records:
 
     async def _from_leader(self, keys: list[str]) -> list[nats_batch.Last | None]:
         """The last message of each key as the stream's leader holds it, one request a key."""
-        return await nats_batch.one_by_one(self._bus._js, self._stream, [self._prefix + key for key in keys])
+        with record_waits.part("leader_reply"):
+            return await nats_batch.one_by_one(self._bus._js, self._stream, [self._prefix + key for key in keys])
 
     async def _by_name(self, names: list[str]) -> dict[str, nats_batch.Last]:
         """The last message of each of the subjects names, read without a consumer. A page of them counts only from a
@@ -406,10 +408,11 @@ class Records:
         places = 1 if isinstance(subjects, Few) else ROOM // ANSWERS
         free, turn = nats_batch.room(nc, "answers", ROOM), nats_batch.room(nc, "answers turn", 1)
         try:
-            async with turn:
-                while held < places:
-                    await free.acquire()
-                    held += 1
+            with record_waits.part("answer_room"):
+                async with turn:
+                    while held < places:
+                        await free.acquire()
+                        held += 1
             return await self._answer(subjects, **start)
         finally:
             for _ in range(held):
@@ -426,7 +429,8 @@ class Records:
             await nc.publish(direct, asked, reply=answers.subject)
             sent = 0
             while True:
-                message = await answers.next_msg(timeout=COMMIT_S)
+                with record_waits.part("answer_reply"):
+                    message = await answers.next_msg(timeout=COMMIT_S)
                 headers: dict[str, str] = message.headers or {}
                 status = headers.get("Status")
                 if status not in (None, END_OF_BATCH):
@@ -476,6 +480,19 @@ class Records:
         if found is None:
             return None
         return {subject.removeprefix(self._prefix): _record(last) for subject, last in found.items()}
+
+    @property
+    def tells_moves(self) -> bool:
+        """Whether this login may ask for several records in one answer, which moved needs."""
+        return self._direct
+
+    def moved(self, keys: list[str], after: int) -> tuple[bool, int]:
+        """Whether one of keys was written after the sequence after, asked in one request, and the sequence up to which
+        that is known. The gate is asked for as well, so an answer that holds nothing names how far its server is; one
+        that names nothing counts as moved. A server that is not as far as after leaves after as it was."""
+        subjects = [*{self._prefix + key: None for key in (*keys, GATE)}]
+        found, upto, _ = self._run(self._together(subjects, seq=after + 1))
+        return bool(found) or upto < 0, max(after, upto)
 
     async def _since(self, wanted: str, after: int, revision: int) -> dict[str, nats_batch.Last] | None:
         if not self._direct:
@@ -575,13 +592,15 @@ class Records:
             raise APIError.from_error(error)
         return found
 
-    def stored(self, begin: int) -> tuple[dict[str, int], int]:
-        """The names of at most PAGE records with their sequences, in the order they were stored from the sequence begin
-        on, and the sequence the next page begins at, 0 after the last one. A dropped record is left out.
+    def stored(self, begin: int, *, root: str = "", count: int | None = None) -> tuple[dict[str, int], int]:
+        """The names of at most count records with their sequences, in the order they were stored from begin on,
+        and the sequence the next page begins at, 0 after the last one. A dropped record is left out.
 
-        It asks for every name of the bucket, because for a narrower wildcard the server matches the names of a block
-        again for each message."""
-        read = nats_batch.page_from(self._bus._js, self._stream, f"{self._prefix}>", max(begin, 1), PAGE)
+        An empty root pages the whole bucket; a table root pages only its direct parts."""
+        subject = f"{self._prefix}{root}.*" if root else f"{self._prefix}>"
+        read = nats_batch.page_from(
+            self._bus._js, self._stream, subject, max(begin, 1), PAGE if count is None else count
+        )
         found, after = self._run(read)
         names = {
             subject.removeprefix(self._prefix): last.seq
@@ -713,21 +732,27 @@ class Records:
             error = stored.get("error")
         if error:
             raise APIError.from_error(error)
+        if self.on_stored is not None:
+            self.on_stored([subject for subject, _, _ in messages])
         self._wrote(stored)
         return stored.get("seq")
 
     async def _batch(self, messages: list[Message], name: str, started: bool = False) -> dict[str, Any]:
-        """The answer to the commit of messages, or with started the refusal of the first of them."""
+        """The answer to the commit of messages, or with started the refusal of the first of them. One message alone is
+        no batch: the server checks it all the same, and for each batch of a stream with one copy it builds a store on
+        disk and syncs it several times, in the one loop that takes every write of the stream."""
         nc, stored = self._bus._nc, dict[str, Any]()
         for number, (subject, data, headers) in enumerate(messages, 1):
-            batch = {**headers, "Nats-Batch-Id": name, "Nats-Batch-Sequence": str(number)}
-            if number == len(messages):
-                batch["Nats-Batch-Commit"] = "1"
-            elif number > 1 or not started:
-                await nc.publish(subject, data, headers=batch)
+            last = number == len(messages)
+            if len(messages) > 1:
+                headers = {**headers, "Nats-Batch-Id": name, "Nats-Batch-Sequence": str(number)}
+                if last:
+                    headers["Nats-Batch-Commit"] = "1"
+            if not last and (number > 1 or not started):
+                await nc.publish(subject, data, headers=headers)
                 continue
-            with store_calls.part("commit" if number == len(messages) else "first answer"):
-                answer = await nc.request(subject, data, timeout=COMMIT_S, headers=batch)
+            with store_calls.part("commit" if last else "first answer"):
+                answer = await nc.request(subject, data, timeout=COMMIT_S, headers=headers)
             stored |= json.loads(answer.data or b"{}")
             if "error" in stored:
                 break

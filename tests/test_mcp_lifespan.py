@@ -1,0 +1,322 @@
+import asyncio
+import json
+from collections import OrderedDict
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+import httpx
+import pytest
+
+from hooks.mcp import _session, build_server
+from hooks.mcp._library import LIBRARY
+from tests.mcp_homes import caller, write_home
+
+pytestmark = [pytest.mark.unit, pytest.mark.feature("mcp-layer-lifespan"), pytest.mark.xdist_group("mcp-sdk")]
+
+
+@pytest.fixture(autouse=True)
+def isolated(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
+    monkeypatch.setattr(LIBRARY, "_homes", OrderedDict())
+    monkeypatch.setattr(LIBRARY, "_changed", set())
+    monkeypatch.setattr(LIBRARY, "_left", {})
+    for name in ("ALLOWED_TOOLS", "MCP_CATEGORIES", "AGENTIHOOKS_DOCTRINE_SAMPLER"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def server() -> Any:
+    with patch("hooks.mcp._stateless", return_value=False):
+        return build_server(["doctrine", "disclosure"])
+
+
+class Heard:
+    def __init__(self) -> None:
+        self.methods: list[str] = []
+        self.ready = asyncio.Event()
+
+    async def __call__(self, message: Any) -> None:
+        method = getattr(message, "method", "")
+        if method in {
+            "notifications/resources/list_changed",
+            "notifications/prompts/list_changed",
+            "notifications/tools/list_changed",
+        }:
+            self.methods.append(method)
+            if len(set(self.methods)) == 3:
+                self.ready.set()
+
+
+@pytest.mark.parametrize("mode", ["legacy", "2026-07-28"])
+@pytest.mark.feature("mcp-layer-lifespan")
+async def test_legacy_clients_receive_each_changed_list_on_their_next_request_once(tmp_path: Path, mode: str) -> None:
+    from scripts.mcp_serving.watch import refresh
+
+    first = write_home(tmp_path / "first", {"rule/one": "ONE"})
+    other = write_home(tmp_path / "other", {"rule/other": "OTHER"})
+    instance = server()
+    heard, second_heard, unrelated = Heard(), Heard(), Heard()
+    async with (
+        caller(
+            instance, first, sent={_session.header("AGENTIHOOKS_AGENT_NAME"): "first"}, mode=mode, message_handler=heard
+        ) as client,
+        caller(
+            instance,
+            first,
+            sent={_session.header("AGENTIHOOKS_AGENT_NAME"): "second"},
+            mode=mode,
+            message_handler=second_heard,
+        ) as second,
+        caller(
+            instance,
+            other,
+            sent={_session.header("AGENTIHOOKS_AGENT_NAME"): "other"},
+            mode=mode,
+            message_handler=unrelated,
+        ) as untouched,
+    ):
+        await client.list_resources()
+        await second.list_resources()
+        await untouched.list_resources()
+        write_home(first, {"rule/one": "ONE", "rule/new": "NEW"})
+        assert await refresh(instance)
+        assert not heard.methods and not second_heard.methods
+        await client.list_resources()
+        await asyncio.wait_for(heard.ready.wait(), 10)
+        assert not second_heard.methods
+        await second.list_resources()
+        await asyncio.wait_for(second_heard.ready.wait(), 10)
+        await untouched.list_resources()
+        await client.list_resources()
+    assert len(heard.methods) == len(second_heard.methods) == 3
+    assert not unrelated.methods
+
+
+@pytest.mark.feature("mcp-layer-lifespan")
+@pytest.mark.parametrize("mode", ["legacy", "2026-07-28"])
+async def test_reload_marks_lists_dirty_even_without_a_rendered_file_change(tmp_path: Path, mode: str) -> None:
+    from hooks.mcp._current import serve_state
+
+    home = write_home(tmp_path / "home", {"rule/one": "ONE"})
+    instance = server()
+    serve_state(instance, "http")
+    heard = Heard()
+    async with caller(
+        instance, home, sent={_session.header("AGENTIHOOKS_AGENT_NAME"): "caller"}, mode=mode, message_handler=heard
+    ) as client:
+        await client.list_resources()
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=instance.http_app()), base_url="http://test"
+        ) as http:
+            response = await http.post("/reload")
+        assert response.status_code == 200
+        assert not heard.methods
+        await client.list_resources()
+        await asyncio.wait_for(heard.ready.wait(), 10)
+    assert len(heard.methods) == 3
+
+
+@pytest.mark.parametrize(
+    "member",
+    ["doctrine.yaml", "manifestos/ONE.md", "templates/one.md", ".claude/skills/one/SKILL.md", "skills/one/SKILL.md"],
+)
+@pytest.mark.parametrize("existing", [True, False])
+@pytest.mark.feature("mcp-layer-lifespan")
+async def test_source_watcher_invalidates_providers_for_every_layer_input(
+    member: str, existing: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastmcp.server.providers import Provider
+
+    from scripts.mcp_serving import lifespan as _lifespan
+
+    changed = asyncio.Event()
+
+    class Dynamic(Provider):
+        def invalidate(self) -> None:
+            changed.set()
+
+    layer = tmp_path / "layer"
+    file = layer / member
+    layer.mkdir()
+    if existing:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("BEFORE")
+    monkeypatch.setattr(_lifespan, "source_layers", lambda _home=None: (layer,))
+    instance = server()
+    instance.add_provider(Dynamic())
+    async with _lifespan.source_lifespan(instance):
+        await asyncio.wait_for(_lifespan.changes(instance).watching.wait(), 10)
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("AFTER")
+        await asyncio.wait_for(changed.wait(), 10)
+
+
+@pytest.mark.feature("mcp-layer-lifespan")
+async def test_source_watcher_does_not_busy_poll_membership_when_idle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.mcp_serving import lifespan as _lifespan
+
+    layer = tmp_path / "layer"
+    layer.mkdir()
+    (layer / "doctrine.yaml").write_text("version: 1\nsections: {}\n")
+    monkeypatch.setattr(_lifespan, "source_layers", lambda _home=None: (layer,))
+    instance = server()
+    calls = 0
+    original = _lifespan._memberships
+
+    def counting() -> dict[Path, tuple[Path, ...]]:
+        nonlocal calls
+        calls += 1
+        return original()
+
+    monkeypatch.setattr(_lifespan, "_memberships", counting)
+    async with _lifespan.source_lifespan(instance):
+        await asyncio.wait_for(_lifespan.changes(instance).watching.wait(), 10)
+        calls = 0
+        await asyncio.sleep(1.1)
+    assert calls <= 2, f"idle membership recompute ran {calls} times in 1.1s"
+
+
+@pytest.mark.feature("mcp-layer-lifespan")
+async def test_source_watcher_is_shared_by_clients_and_stops_with_the_daemon(tmp_path: Path) -> None:
+    from scripts.mcp_serving import lifespan as _lifespan
+
+    home = write_home(tmp_path / "home", {"rule/one": "ONE"})
+    instance = server()
+    state = _lifespan.changes(instance)
+    assert state.watcher is None
+    with patch.object(_lifespan.loader, "load", wraps=_lifespan.loader.load) as loaded:
+        async with _lifespan.source_lifespan(instance):
+            await asyncio.wait_for(state.watching.wait(), 10)
+            assert loaded.called
+            watcher = state.watcher
+            assert watcher is not None and not watcher.done()
+            async with caller(instance, home) as first:
+                await first.list_resources()
+                assert state.watcher is watcher
+                async with caller(instance, home):
+                    assert state.watcher is watcher
+                assert state.watcher is watcher and not watcher.done()
+            assert state.watcher is watcher and not watcher.done()
+        assert watcher.done()
+        assert state.watcher is None
+
+
+@pytest.mark.parametrize("mode", ["legacy", "2026-07-28"])
+@pytest.mark.parametrize("location", ["state", "environment"])
+@pytest.mark.feature("mcp-layer-lifespan")
+async def test_sidecar_edit_exposes_a_new_uri_and_notifies_on_the_next_request(
+    mode: str, location: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastmcp.server.providers import Provider
+    from mcp.types import TextResourceContents
+
+    from hooks.context import profile_chain
+    from scripts.mcp_serving import lifespan as _lifespan
+
+    bundle = tmp_path / "bundle"
+    layer = bundle / "profiles" / "sample"
+    layer.mkdir(parents=True)
+    (layer / "profile.yml").write_text("name: sample\n")
+    sidecar = layer / "doctrine.yaml"
+    sidecar.write_text("version: 1\nsections:\n  rule/one:\n    text: ONE\n")
+    home = write_home(tmp_path / "home", {"rule/one": "ONE"})
+    (home / profile_chain.RENDER_STAMP).write_text(json.dumps({"chain": ["sample"], "profiles": "source"}))
+    other_layer = bundle / "profiles" / "other"
+    other_layer.mkdir()
+    (other_layer / "profile.yml").write_text("name: other\n")
+    other = write_home(tmp_path / "other", {"rule/other": "OTHER"})
+    (other / profile_chain.RENDER_STAMP).write_text(json.dumps({"chain": ["other"], "profiles": "source"}))
+    state = {"bundle": {"path": str(bundle)}} if location == "state" else {}
+    monkeypatch.setattr(profile_chain, "read_state", lambda: state)
+    if location == "environment":
+        monkeypatch.setenv("AGENTIHOOKS_BUNDLE_PATH", str(bundle))
+    from scripts.profiles import doctrine as store
+
+    rendered = (home / store.DIR / store.INDEX).read_bytes()
+    instance, heard, unrelated = server(), Heard(), Heard()
+    invalidated, watching = asyncio.Event(), asyncio.Event()
+    awatch = _lifespan.awatch
+    from scripts.mcp_serving import watch as content_watch
+
+    async def idle(_mcp: Any) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(content_watch, "_watch", idle)
+
+    async def watch(*paths: Path, **options: Any) -> AsyncIterator[set[tuple[Any, str]]]:
+        async for batch in awatch(*paths, **options):
+            if any(sidecar.is_relative_to(path) for path in paths):
+                watching.set()
+            yield batch
+
+    monkeypatch.setattr(_lifespan, "awatch", watch)
+
+    class Dynamic(Provider):
+        def invalidate(self) -> None:
+            invalidated.set()
+
+    instance.add_provider(Dynamic())
+    async with (
+        caller(
+            instance, home, sent={_session.header("AGENTIHOOKS_AGENT_NAME"): "caller"}, mode=mode, message_handler=heard
+        ) as client,
+        caller(
+            instance,
+            other,
+            sent={_session.header("AGENTIHOOKS_AGENT_NAME"): "other"},
+            mode=mode,
+            message_handler=unrelated,
+        ) as untouched,
+    ):
+        await untouched.list_resources()
+        before = {str(resource.uri) for resource in await client.list_resources()}
+        assert "doctrine://rule/new" not in before
+        await asyncio.wait_for(watching.wait(), 10)
+        sidecar.write_text("version: 1\nsections:\n  rule/one:\n    text: ONE\n  rule/new:\n    text: NEW\n")
+        await asyncio.wait_for(invalidated.wait(), 10)
+        assert not heard.methods
+        after = {str(resource.uri) for resource in await client.list_resources()}
+        assert "doctrine://rule/new" in after
+        await asyncio.wait_for(heard.ready.wait(), 10)
+        result = await client.read_resource("doctrine://rule/new")
+        assert isinstance(result[0], TextResourceContents)
+        assert result[0].text == "NEW"
+        await client.list_resources()
+        assert len(heard.methods) == 3
+        await untouched.list_resources()
+        assert not unrelated.methods
+        assert (home / store.DIR / store.INDEX).read_bytes() == rendered
+
+
+@pytest.mark.parametrize("gone", ["folder", "bundle", "shared_bundle", "user_bundle", "profile", "parent"])
+@pytest.mark.feature("mcp-layer-lifespan")
+def test_a_home_whose_source_layer_is_gone_keeps_its_rendered_catalogue(
+    gone: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import profile_chain
+    from hooks.mcp import _library
+
+    for name in ("AGENTIHOOKS_BUNDLE_PATH", profile_chain.SHARED_BUNDLE_ENV, profile_chain.USER_BUNDLE_ENV):
+        monkeypatch.delenv(name, raising=False)
+    bundle = tmp_path / "bundle"
+    sample = bundle / "profiles" / "sample"
+    sample.mkdir(parents=True)
+    (sample / "profile.yml").write_text("name: sample\n" + ("extends: [lost]\n" if gone == "parent" else ""))
+    stamp: dict[str, Any] = {"chain": ["package:engineer"], "profiles": "source"}
+    state: dict[str, Any] = {}
+    if gone == "folder":
+        state = {"bundle": {"path": str(tmp_path / "lost")}}
+    elif gone in ("profile", "parent"):
+        state, stamp["chain"] = {"bundle": {"path": str(bundle)}}, ["lost", "sample"]
+    else:
+        stamp[f"{gone}_commit"] = "rendered"
+    docs = {"rule/one": "ONE\n\n", "shared/two": "TWO\n"}
+    home = write_home(tmp_path / "home", docs)
+    (home / profile_chain.RENDER_STAMP).write_text(json.dumps({"render": stamp}))
+    monkeypatch.setattr(profile_chain, "read_state", lambda: state)
+
+    assert list(LIBRARY.home(home).documents) == list(docs)
+    assert {key: _library.read(home, key) for key in docs} == docs

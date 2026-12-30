@@ -1,0 +1,22 @@
+{
+  "id": "keeper-repairs-within-its-memory",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "A repair holds one secured copy open at a time. The keeper reads the copies one after the other, each through a lone server that ends before the next starts, and merges every copy's list into the newest record of every subject as it reads it, with the gate as the newest copy of it holds it. It writes back from one open copy at a time and opens only the copies that hold what the stream lacks. A repair needs a base and a number of bytes for every key, measured in CI on real servers for two sizes of a stream; the keeper reads the memory it may hold from its control group and writes the alert line too large to repair, once, for a stream of one record a key whose largest copy needs more. The chart gives the keeper the memory a repair of the record stream as it stood on 27 December 2026 needs. A kept stream with no copy in sight needs no memory and is never told too large. A keeper that mends streams with a history counts such a stream by its records, each as the only one of its key, measured the same way on real servers. A lone server that does not start is started again by the write back, like a refusal of the servers.",
+  "seam": "scripts.stream_keeper.service.Keeper.read, Keeper.reading, Keeper.written_back, Keeper.findings, service.room, Settings.memory, ROOM_BASE and ROOM_PER_KEY; scripts.stream_keeper.mend.take; ROOM_PER_RECORD, service.needs, Keeper.too_large and Keeper.outgrows",
+  "semgrep_rule": "keeper-opens-one-copy-at-a-time",
+  "tests": [
+    "tests/stream_keeper/test_room.py::test_the_keeper_reads_the_copies_one_after_the_other_and_keeps_the_newest_record_of_every_subject",
+    "tests/stream_keeper/test_room.py::test_the_keeper_writes_back_from_one_open_copy_at_a_time_and_only_from_the_copies_that_hold_what_is_lacking",
+    "tests/stream_keeper/test_room.py::test_a_stream_of_one_record_a_key_too_large_for_the_keepers_memory_is_told_once_with_an_alert",
+    "tests/stream_keeper/test_room.py::test_a_keeper_that_does_not_know_its_memory_says_nothing_of_a_large_stream",
+    "tests/stream_keeper/test_room.py::test_the_keeper_reads_the_memory_it_may_hold_from_its_control_group",
+    "tests/chaos/test_keeper_room.py::test_a_repair_needs_no_more_memory_for_every_key_than_the_keeper_counts_and_runs_one_lone_server_at_a_time",
+    "tests/test_swarm_chart_stream_keeper.py::test_the_chart_gives_the_keeper_the_memory_a_repair_of_the_live_record_stream_needs",
+    "tests/stream_keeper/test_room.py::test_a_kept_stream_with_no_copy_in_sight_needs_no_memory_and_is_never_told_too_large",
+    "tests/stream_keeper/test_room.py::test_a_stream_with_a_history_too_large_for_the_memory_of_a_keeper_that_mends_it_is_told_by_its_records",
+    "tests/stream_keeper/test_room.py::test_a_lone_server_that_does_not_start_is_started_again_by_the_write_back_as_after_a_refusal",
+    "tests/chaos/test_keeper_room.py::test_a_repair_of_a_stream_with_a_history_needs_no_more_memory_for_every_record_than_the_keeper_counts",
+    "tests/chaos/test_keeper_room.py::test_the_measure_sees_a_keeper_that_holds_more_for_every_key_than_it_counts"
+  ]
+}

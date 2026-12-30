@@ -89,6 +89,7 @@ class Store:
         self.runs: dict[int, dict[str, Any]] = {}
         self.data: dict[int, bytes] = {}
         self.expired: set[int] = set()
+        self.lost: tuple[str, ...] = ()
         self.asked: list[str] = []
 
     def add(self, data: bytes, **changed: Any) -> int:
@@ -98,6 +99,8 @@ class Store:
 
     def api(self, endpoint: str, timeout: int = 60) -> bytes:
         self.asked.append(endpoint)
+        if endpoint.endswith(self.lost):
+            raise subprocess.TimeoutExpired(["gh"], timeout)
         actions = f"repos/{REPOSITORY}/actions/"
         assert endpoint.startswith(actions)
         kind, _, rest = endpoint.removeprefix(actions).partition("/")
@@ -779,19 +782,29 @@ def test_a_store_that_cannot_be_reached_keeps_nothing(
 
 
 @pytest.mark.feature("mutation-gate-keeps-results")
-def test_a_store_lost_between_two_records_keeps_nothing_of_the_first(
-    store: Store, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("lost", [1, 2, 3])
+@pytest.mark.parametrize("read", ["artifacts/{}/zip", "runs/{}"], ids=["download", "run"])
+def test_one_lost_record_is_named_and_every_other_one_still_counts(
+    store: Store, capsys: pytest.CaptureFixture[str], lost: int, read: str
 ) -> None:
-    older = store.add(packed(ENTRY))
-    store.add(packed(ENTRY))
+    for number in (1, 2, 3):
+        store.add(packed({f"key-{number}": {"path": f"scripts/{number}.py", "rows": [row(str(number))]}}))
+    store.lost = (read.format(lost),)
+    earlier: dict[str, list[dict[str, Any]]] = {}
+    found = kept.load(REPOSITORY, {f"scripts/{number}.py": f"key-{number}" for number in (1, 2, 3)}, earlier)
+    assert found == earlier == {f"scripts/{number}.py": [row(str(number))] for number in {1, 2, 3} - {lost}}
+    said = capsys.readouterr().out
+    assert said.count("::warning title=Kept mutation results::") == 1
+    assert f"::Record {lost} of run {lost} is lost, the others still count: TimeoutExpired: " in said
 
-    def lose(endpoint: str, timeout: int = 60) -> bytes:
-        if endpoint.endswith(f"artifacts/{older}/zip"):
-            raise subprocess.TimeoutExpired(["gh"], timeout)
-        return store.api(endpoint, timeout)
 
-    monkeypatch.setattr(ci_test_plan, "_api", lose)
+@pytest.mark.feature("mutation-gate-keeps-results")
+def test_a_store_that_loses_every_record_is_asked_for_five_and_keeps_nothing(store: Store) -> None:
+    for _ in range(8):
+        store.add(packed(ENTRY))
+    store.lost = ("/zip",)
     assert kept.load(REPOSITORY, {"scripts/a.py": "key"}) == {}
+    assert len([asked for asked in store.asked if asked.endswith("/zip")]) == 5
 
 
 @pytest.mark.feature("mutation-gate-keeps-results")
@@ -852,7 +865,7 @@ def test_a_kept_survivor_keeps_the_gate_red_until_a_clearance_covers_it(
 
 
 @pytest.mark.feature("mutation-gate-keeps-results")
-@pytest.mark.parametrize("status", ["timeout", "not checked", "suspicious"])
+@pytest.mark.parametrize("status", ["timeout", "not checked", "suspicious", "memory limit"])
 def test_a_file_with_an_unsettled_mutant_is_graded_again(gate: Gate, status: str) -> None:
     gate.status[gate.names("scripts/b.py")[1]] = status
     gate.run()
@@ -1106,6 +1119,7 @@ def test_a_shard_records_the_keys_the_kept_files_and_the_rows_each_owes(tmp_path
         "keys": {"scripts/a.py": "key", "scripts/b.py": "key"},
         "kept": ["scripts/a.py"],
         "planned": {"scripts/a.py": 2},
+        "expected": {"a1": {"path": "scripts/a.py", "units": 1}, "a2": {"path": "scripts/a.py", "units": 1}},
     }
 
 

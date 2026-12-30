@@ -5,8 +5,10 @@ holds `jetstream`, which it only reads: `GET /copy?account=A&stream=S` answers w
 request needs the token of TOKEN_FILE as its bearer, and a name with a path in it is refused. `fetch` is the keeper's
 side.
 
-`python -m scripts.stream_keeper.files keep ROOT INTO ACCOUNT/STREAM...` runs before the message server starts and
-copies the folders of the named streams into a new folder under INTO, as the power cut left them. A server given INTO
+`python -m scripts.stream_keeper.files keep ROOT INTO [ACCOUNT/STREAM...]` runs before the message server starts and
+copies the folders of the named streams into a new folder under INTO, as the power cut left them; with none named,
+every stream whose own settings ask for more than one copy. INTO holds at most `MOST_KEPT` such copies, and the
+command ends well whatever happens, so the server always starts. A server given INTO
 names those copies of a stream with `GET /kept?account=A&stream=S`, hands one out with `kept=NAME` on `/copy`, and on
 `POST /settled`, the keeper's word that every stream leads, keeps only the newest.
 """
@@ -35,6 +37,7 @@ STATE_FILE = "index.db"
 WHOLE = "copied.whole"
 PART = ".part"
 ROOM = 1.2
+MOST_KEPT = 3
 
 
 def folder(root: Path, account: str, stream: str) -> Path | None:
@@ -57,24 +60,50 @@ def whole(into: Path | None, name: str) -> Path | None:
     return next((one for one in kept(into) if one.name == name), None)
 
 
-def keep(root: Path, into: Path, names: Sequence[tuple[str, str]], stamp: str) -> Path | None:
+def copied(root: Path) -> list[tuple[str, str]]:
+    """Every stream of the store whose own settings ask for more than one copy, the streams the keeper keeps; one
+    whose settings can not be read counts too."""
+    found: list[tuple[str, str]] = []
+    for meta in sorted(root.glob("jetstream/*/streams/*/meta.inf")):
+        try:
+            alone = int(json.loads(meta.read_bytes())["num_replicas"]) < 2
+        except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
+            alone = False
+        if not alone:
+            found.append((meta.parents[2].name, meta.parent.name))
+    return found
+
+
+class NoCopy(Exception):
+    """Why a start made no copy; every older copy stays."""
+
+
+def keep(root: Path, into: Path, names: Sequence[tuple[str, str]], stamp: str) -> Path:
     """Copy the folder of every named stream the store holds into a new folder under `into`, as it stands before its
-    server starts: a waiting server deletes at its start what its snapshot names. The copy counts once it has its
-    name. None, and no copy, when the store holds none of the streams or the folder has no room for them; the older
-    copies stay either way, only `prune` removes them."""
-    found = [(account, stream, held) for account, stream in names if (held := folder(root, account, stream))]
+    server starts: a waiting server deletes at its start what its snapshot names. With none named, every stream that
+    `copied` finds. The copy counts once it has its name, and one that ends for any reason leaves no half. `NoCopy`
+    with the reason when the store holds none of the streams, the folder holds `MOST_KEPT` copies already or has no
+    room for them; the older copies stay either way, only `prune` removes them."""
+    found = [
+        (account, stream, held) for account, stream in names or copied(root) if (held := folder(root, account, stream))
+    ]
     if not found:
-        return None
+        raise NoCopy("the store holds none of the streams")
     into.mkdir(parents=True, exist_ok=True)
     for half in into.glob(f"*{PART}"):
         shutil.rmtree(half)
-    size = sum(one for _, _, held in found for _, one, _ in listing(held))
-    if shutil.disk_usage(into).free < size * ROOM:
-        return None
+    if len(kept(into)) >= MOST_KEPT:
+        raise NoCopy(f"the folder holds {MOST_KEPT} copies already")
+    if shutil.disk_usage(into).free < sum(one for _, _, held in found for _, one, _ in listing(held)) * ROOM:
+        raise NoCopy("the folder has no room for the copy")
     part = into / f"{stamp}{PART}"
-    for account, stream, held in found:
-        shutil.copytree(held, part / "jetstream" / account / "streams" / stream)
-    return part.rename(into / stamp)
+    try:
+        for account, stream, held in found:
+            shutil.copytree(held, part / "jetstream" / account / "streams" / stream, symlinks=True)
+        return part.rename(into / stamp)
+    except BaseException:
+        shutil.rmtree(part, ignore_errors=True)
+        raise
 
 
 def prune(into: Path) -> None:
@@ -211,10 +240,19 @@ def fetch(url: str, token: str, account: str, stream: str, into: Path, kept_name
     return target
 
 
+def step(given: Sequence[str]) -> str:
+    """What the step before a server's start says for `keep ROOT INTO [ACCOUNT/STREAM...]`: the folder of its copy, or
+    `no copy` and why. It raises nothing, so the message server of the same pod always starts."""
+    try:
+        streams = [(account, stream) for account, _, stream in (name.partition("/") for name in given[2:])]
+        return str(keep(Path(given[0]), Path(given[1]), streams, time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())))
+    except Exception as error:
+        return f"no copy: {type(error).__name__}: {error}"
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "keep":
-        streams = [(account, stream) for account, _, stream in (name.partition("/") for name in sys.argv[4:])]
-        print(keep(Path(sys.argv[2]), Path(sys.argv[3]), streams, time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())))
+        print(step(sys.argv[2:]))
     else:
         address, _, number = sys.argv[2].rpartition(":")
         before = Path(sys.argv[4]) if len(sys.argv) > 4 else None

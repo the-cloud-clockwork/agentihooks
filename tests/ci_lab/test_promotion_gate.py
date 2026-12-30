@@ -10,6 +10,7 @@ import requests
 from scripts.ci_lab import checks, delivery, outcomes, release_gate, scheduler, static_exclusions
 from scripts.ci_lab.digests import Toolchain
 from scripts.ci_lab.objects import LocalObjects
+from scripts.ci_lab.store import Verdict
 from scripts.ci_lab.units import Unit
 from scripts.ci_lab.webhooks import HeadEvent
 from scripts.dep_manifest import _git
@@ -26,6 +27,7 @@ from tests.ci_lab.test_scheduler import (
     Poster,
     Run,
     _commit,
+    _drop,
     _gate,
     _no_tests,
     _unknown,
@@ -135,6 +137,28 @@ def test_the_promotion_pull_request_of_a_flagged_tree_gets_the_required_gate_fro
     lab.tick(1000)
     assert {post[0] for post in engine.poster.posts} == {head}
     assert engine.required() == [GATE]
+
+
+@pytest.mark.feature("lab-posts-gate-required")
+def test_a_promotion_without_its_delivery_file_is_refused_by_name_before_posting_the_main_gate(
+    engine: Engine, origin: Origin
+) -> None:
+    repo, main, _ = origin
+    graded = _drop(repo, "delivery.yaml")
+    lane = f"promotion/{graded}"
+    head = snapshot(repo, graded, main, lane)
+    lab, inbox = engine.start()
+    inbox.pending.append(engine.head(head, main, lane))
+    refusal = f"file://{repo} lacks lab inputs at {head}: delivery.yaml"
+    actions = lab.tick(1000)
+    assert f"cannot expand {head}: {refusal}" in actions
+    assert "exit status" not in "\n".join(actions)
+    [post] = engine.poster.posts
+    assert post[0] == head
+    assert post[1:4] == (scheduler.REQUIRED, "completed", "failure")
+    assert refusal in post[4].summary
+    assert "exit status" not in post[4].summary
+    assert engine.required() == []
 
 
 def _left_to_github(engine: Engine, head: str) -> dict[str, set[str]]:
@@ -380,6 +404,46 @@ def test_a_waiting_promotion_starts_before_a_branch_that_waits_longer(
     lab.tick(2000)
     started = [grade.head for run in engine.runs() if (grade := lab.grade(run)) is not None]
     assert started == [head]
+
+
+@pytest.mark.feature("lab-promotion-reuses-gate-run")
+@pytest.mark.parametrize(
+    ("moved", "reads", "held"),
+    [
+        ({}, (), []),
+        ({"docs/base.md": "moved\n"}, (), ["size"]),
+        ({}, ("github.event.pull_request.head.sha",), ["size"]),
+    ],
+    ids=["the-same-trees", "another-grader-tree", "a-step-that-reads-the-commit"],
+)
+def test_a_promotion_takes_the_verdicts_of_the_grade_on_dev_of_the_same_trees(
+    engine: Engine,
+    origin: Origin,
+    monkeypatch: pytest.MonkeyPatch,
+    moved: dict[str, str],
+    reads: tuple[str, ...],
+    held: list[str],
+) -> None:
+    gates = [replace(_gate("size", "lint", ("src",), ("src",)), reads=reads)]
+    monkeypatch.setattr(scheduler, "discover", lambda workflow, registry, reusable: gates)
+    repo, before, _ = origin
+    promoted = _commit(repo, {"src/b.py": "b = 1\n"})
+    graded = _commit(repo, {"src/a.py": "a = 3\n"})
+    main = snapshot(repo, promoted, before, "main", moved)
+    lane = f"promotion/{graded}"
+    head = snapshot(repo, graded, main, lane)
+    lab, inbox = engine.start()
+    inbox.pending.append(engine.head(graded, promoted, "feature", ACTOR))
+    lab.tick(1000)
+    [on_dev] = [grade for run in engine.runs() if (grade := lab.grade(run)) is not None]
+    for slot in on_dev.units.values():
+        lab.store.put(Verdict(slot.kind, slot.key, True, False, 1.0), {}, b"")
+    inbox.pending.append(engine.head(head, main, lane))
+    lab.tick(2000)
+    [promotion] = [grade for run in engine.runs() if (grade := lab.grade(run)) is not None and grade.head == head]
+    assert promotion.grader == main
+    assert [slot.members[0] for slot in promotion.units.values()] == ["size"]
+    assert [slot.members[0] for slot in promotion.units.values() if slot.outcome != outcomes.PASSED] == held
 
 
 @pytest.mark.feature("lab-posts-gate-required")

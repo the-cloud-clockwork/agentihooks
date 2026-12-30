@@ -29,6 +29,7 @@ def _measured(rig: SimpleNamespace, cap: str, room: int) -> None:
         "measured_at": lease.now_ms(rig.store),
     }
     registry.update(rig.store.redis, "hive-a", [f"max-agents={cap}"])
+    registry.beat(rig.store.redis, "hive-a", {"repos": ["/repo"], "heartbeat_at": rig.admitter.clock()})
     rig.store.redis.set(headroom.key("hive-a"), json.dumps(reading))
 
 
@@ -58,7 +59,7 @@ def test_a_waiting_expert_and_not_an_ordinary_task_gets_the_last_measured_room_o
 
 @pytest.mark.feature("hub-admission-expert-room-reserve")
 @pytest.mark.parametrize("read", [True, False])
-def test_the_hub_admits_a_launch_beside_a_waiting_expert_with_measured_room_for_both_or_no_reading(
+def test_the_hub_holds_a_launch_beside_a_waiting_expert_with_measured_room_for_both_or_no_reading(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, read: bool
 ) -> None:
     _lineage_running(rig, monkeypatch, SLUG, "")
@@ -68,13 +69,13 @@ def test_the_hub_admits_a_launch_beside_a_waiting_expert_with_measured_room_for_
 
     admitted = rig.admitter.admit(SLUG, ask())
 
-    assert admitted is not None
-    assert rig.store.claimant(SLUG, "t1") == admitted["name"]
+    assert admitted is not None and "kept for expert lineages waiting for an expert" in admitted.get("held", "")
+    assert rig.store.claimant(SLUG, "t1") is None
 
 
 @pytest.mark.feature("hub-admission-expert-room-reserve")
 @pytest.mark.parametrize("cap, held", [("2", WAITING), ("48", ROOM_WAITING)])
-def test_the_room_kept_for_a_lineage_that_cannot_launch_goes_to_ordinary_tasks_after_the_limit(
+def test_the_room_kept_for_a_waiting_lineage_stays_kept_after_the_old_limit(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, cap: str, held: str
 ) -> None:
     _lineage_running(rig, monkeypatch, SLUG, "")
@@ -82,10 +83,10 @@ def test_the_room_kept_for_a_lineage_that_cannot_launch_goes_to_ordinary_tasks_a
     assert rig.admitter.admit(SLUG, ask()) == {"held": held}
 
     rig.admitter.clock = lambda: 7_000 + expert_lineage.HOLD_MS - 1
+    registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": rig.admitter.clock()})
     assert rig.admitter.admit(SLUG, ask()) == {"held": held}
 
     rig.admitter.clock = lambda: 7_000 + expert_lineage.HOLD_MS
-    admitted = rig.admitter.admit(SLUG, ask())
-
-    assert admitted is not None
-    assert rig.store.claimant(SLUG, "t1") == admitted["name"]
+    registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": rig.admitter.clock()})
+    assert rig.admitter.admit(SLUG, ask()) == {"held": held}
+    assert rig.store.claimant(SLUG, "t1") is None

@@ -13,12 +13,16 @@ else.
 
 ## What is proven
 
-- The settings ran on one machine so far. A power cut was rehearsed there: the machine was back after 40 seconds and
-  all its pods were ready after four and a half minutes.
-- How much less the drive is written is not measured yet.
-- Docker, kind and BuildKit inside a job mount their own layers, and removing one still writes all unsaved files of the
-  machine to the drive. The part for Docker inside jobs is still being built and is not in this version, so jobs that
-  use Docker keep a good part of their writes.
+- Six machines run with these settings. In 24 hours they wrote 45.4 TB before, and 10.2 TB in the first whole day with
+  everything below turned on, from 09:48 UTC on 28 December 2026. The busiest machine wrote 1.9 TB of it.
+- That day held more work, 2225 processor hours against 1884, in fewer jobs, 23 thousand job pods against 40 thousand.
+  For each processor hour the machines wrote 4.6 GB instead of 24.
+- Over 46 kinds of job the job times were 101% of those before.
+- Docker inside their jobs already kept its layers in memory too, which this chart does not do and the
+  [Docker sidecar](ci-docker.md) does. Without it,
+  removing a container of a job's own Docker, kind or BuildKit still writes all unsaved files of the disk it is on.
+- Five machines came back from an unclean stop by themselves. One was timed: back after 40 seconds, and all its pods
+  were ready after four and a half minutes.
 
 ## Why
 
@@ -44,13 +48,19 @@ The pod is privileged and changes files of the host. Read `files/apply.sh` in th
 | Setting | Before | With the chart |
 |---|---|---|
 | containerd container mounts (`50-volatile.toml`) | plain | `volatile`, no sync when a container ends |
-| `vm.dirty_background_ratio` | 10 | 25 |
-| `vm.dirty_ratio` | 20 | 50 |
+| `vm.dirty_background_ratio` | 10 | 40 |
+| `vm.dirty_ratio` | 20 | 60 |
 | `vm.dirty_expire_centisecs` | 3000 | 360000 (one hour) |
-| `vm.dirty_writeback_centisecs` | 500 | 500 |
+| `vm.dirty_writeback_centisecs` | 500 | 90000 (15 minutes) |
+| `vm.watermark_boost_factor` | 15000 | 0 |
 | options of `/` | `relatime` | `noauto_da_alloc,commit=60,noatime` |
 | unit `ci-box-boot.service` | none | drops CI state at the first boot after an unclean stop |
 | package hook `96-ci-box-sync` | none | one `sync` after each package run |
+| `/var/lib/kubelet/pods`, only with `podDisk` | a folder on `/` | an ext4 disk without a journal, new at every boot |
+| cache of files already on the drive, only with `keepFree` | dropped by the kernel when memory runs out | dropped when less than `keepFree` is free |
+| `/`, only with `saveRootEvery` | saved by the timers above | saved every so many seconds, whatever the timers say |
+
+A file waits at most 75 minutes in memory: the expiry plus one turn of the 15 minute timer.
 
 One pod per machine applies this and turns Ready only after it has read every value back. It looks again every ten
 minutes and starts over when something differs. `/etc/fstab` is never touched: the pod remounts `/` after each boot.
@@ -74,11 +84,41 @@ pulled again.
 It keeps everything else, among it `/etc/rancher`, the keys of the agent and `/var/lib/rancher/k3s/storage`. A folder
 that holds a mount point is left alone.
 
+## Three options for a machine
+
+**`keepFree: 12G`** drops the cache of files that are on the drive already whenever less than 12 GB is free, or less
+than 256 MB of the free memory is in blocks of 1 MB or more. Cache fills a CI machine within minutes. The kernel then
+looks for old cache to give up, finds files no job has saved yet, and saves those of every pod at once. In one traced
+minute on five busy machines this wrote 5.5 of 7.8 GB. Dropping the clean cache first gives the kernel no reason to
+look; unsaved files stay in memory. The pod looks every two seconds and logs every ten minutes how often it dropped.
+12G worked on machines with 64 GB. Kernel 7.0 also asks for blocks of 1 to 2 MB for large ext4 writes, which is what
+the 256 MB are for.
+
+**`podDisk: 300G`** keeps the pod folder on a disk of its own, made new at every boot: the file
+`/var/lib/ci-box/pods.img` on `/`, ext4 without a journal. A job that forces its files to the drive then writes only
+the file and its entry. Two servers of one job that forced 520 saves a second had caused 3052 MB of journal in 50
+seconds.
+
+- Every `emptyDir` on the machine is empty after a restart, also after a clean one.
+- The kubelet watches `/` only, so it neither sees this disk fill nor evicts a pod for it. The settings pod logs its use
+  every ten minutes.
+- The file takes its whole size at once, and a new size counts from the next boot. Never run `fstrim` on this disk.
+- When a step of making it fails or takes over two minutes, the machine starts with the plain folder and
+  `journalctl -b -u ci-box-boot` says `POD DISK FAILED`.
+- To turn it on, add it to the entry, wait until the settings pod says `pod folder: plain, its disk of 300G ...`, then
+  restart the empty machine. Afterwards the pod says `own disk` and `direct I/O 1`. To take it back, remove it and
+  restart.
+
+**`saveRootEvery: 30`** runs `sync -f /` every 30 seconds. Use it, with `rootMount: noatime`, on a machine that also
+holds data nobody else saves. A file on `/` is then on the drive within about 30 seconds, while job files on the pod disk
+still wait. When the settings pod ends for any reason, it sets the short timers back first. Such a machine writes more:
+one of the six did, and it wrote a third of all bytes.
+
 ## Values
 
 | Value | Default | Meaning |
 |---|---|---|
-| `nodes` | none | One entry per machine: `enabled`, and optionally `sysctls` and `rootMount` for that machine alone |
+| `nodes` | none | One entry per machine: `enabled`, and optionally `sysctls`, `rootMount`, `podDisk`, `keepFree` (1G to 16G) and `saveRootEvery` (10 to 99 seconds) for that machine alone |
 | `refusedNodes` | none | Machines that must never be listed; the render fails when one is |
 | `nodeSelector` | none | Labels a machine must carry besides its name |
 | `tolerations` | none | Tolerations of the pods, for tainted CI machines |
@@ -92,7 +132,7 @@ A tested file to start from is `deploy/helm/agentihooks-ci-box-settings/examples
 ## The rule for the list
 
 1. List a machine as `enabled: false` first. Its pod must turn Ready, which proves that it changed nothing on an
-   untouched machine: its log has no line but `settings in place, enabled=false` and the count of mounts.
+   untouched machine: its log has no line but `settings in place, enabled=false`, the count of mounts and the pod folder.
 2. Then flip it to `true` in a change of its own. Reverting that change puts the machine back.
 3. Put a machine back with `false`. Remove an entry only after its pod with `false` turned Ready. Removing the entry of
    a machine that is on leaves the settings there with nobody watching them.
@@ -158,10 +198,28 @@ sudo awk '/transactions/ { print $1 }' /proc/fs/jbd2/<drive>/info   # the differ
 
 | Other failure | Sign |
 |---|---|
-| Something still syncs the whole machine | `node_memory_Dirty_bytes` drops to near zero again and again |
+| Something still saves the whole machine: `keepFree` is off or too low, a pod runs into its own memory limit, or a job runs `sync` | `node_memory_Dirty_bytes` drops to near zero again and again |
 | One long stall when something syncs | `node_pressure_io_stalled_seconds_total`, `node_memory_Writeback_bytes` |
 | Slow memory allocation | `node_pressure_memory_stalled_seconds_total`, `node_vmstat_allocstall_*` |
 | A drive write error | `DRIVE WRITE ERROR` in the log of the settings pod |
+
+## Why the scripts do it this way
+
+The scripts carry no comments, so the reasons stand here.
+
+| Step | Reason |
+|---|---|
+| `make_durable` syncs every written file and its folder | with a one hour timer an unsaved unit file or link would be lost in a power cut |
+| `in_full` spells out every mount option, and `atime` with `relatime` | the kernel lists only options that differ from its defaults, and `relatime` alone does not clear `noatime` when `/` has no line in `/etc/fstab` |
+| the agent restart ends after 180 seconds | the unit has no start limit of its own |
+| one full `sync` before the timers change | what was written before must not start to wait an hour |
+| turning off removes the boot unit last | until everything is saved a power cut could leave empty images behind |
+| `sync -f /` after a refused mount is allowed to fail | it reads the write error and reports it, which is what clears it |
+| the settings pod sets the short timers back when it ends, with `saveRootEvery` | nobody saves `/` while the pod is gone |
+| the boot script reads the table of mounts before it moves a folder | a bind mount of the same disk does not stop `find -xdev` |
+| the pod disk is made new at every boot, and its file is kept | without a journal nobody could trust it after a power cut, and the space stays reserved |
+| the pod disk has small block groups | without a journal a new file searches past every inode deleted in the last minutes in its group |
+| `lost+found` is removed from the pod disk | the kubelet takes every folder in there for a pod |
 
 ## Try or change a value
 
@@ -172,7 +230,7 @@ nodes:
   ci-node-1:
     enabled: true
     sysctls:
-      vm.dirty_ratio: 40
+      vm.dirty_ratio: 50
     rootMount: noauto_da_alloc,commit=30,noatime
 ```
 
@@ -192,7 +250,7 @@ The chart is published as `oci://ghcr.io/the-cloud-clockwork/charts/ci-box-setti
 
 | Channel | Version | Published |
 |---|---|---|
-| Release | the AgentiHooks release number, such as `2.18.3` | with every release |
+| Release | the AgentiHooks release number, such as `2.18.3` | with every release, by the job that publishes the hive chart |
 | Development | `0.1.0-dev.<UTC time>` | when a push to `dev` changes the chart, from the newest commit that holds it and passed the short checks |
 
 Pin one exact version and raise it by hand. Each published chart names its commit in the annotation

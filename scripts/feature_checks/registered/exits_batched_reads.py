@@ -1,3 +1,3 @@
-from scripts.swarm import fresh_checks
+from scripts.feature_checks import exits_batched
 
-check = fresh_checks.exits_batched_reads
+check = exits_batched.batched_reads

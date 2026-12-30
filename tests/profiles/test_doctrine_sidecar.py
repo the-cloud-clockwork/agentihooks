@@ -98,12 +98,16 @@ def test_a_later_layer_replaces_a_section_and_two_renders_agree(doctrine_world: 
 
 
 @pytest.mark.feature("profile-doctrine-sidecar")
-def test_a_section_the_role_does_not_receive_is_skipped(doctrine_world: dict[str, Path]) -> None:
+@pytest.mark.parametrize("section_id", ["FRONT-DOOR#1", "front-door#1", "front-door.1"])
+def test_a_section_the_role_does_not_receive_is_skipped(doctrine_world: dict[str, Path], section_id: str) -> None:
     from scripts.profiles import doctrine
 
     text = "---\nroles: [master]\n---\n\n# Front Door Manifesto\n\n## 1. Only The Master\n\nMASTER MARKER\n"
     _write(doctrine_world["bundle"] / "manifestos" / "FRONT-DOOR.md", text)
-    sidecar = SIDECAR + "  FRONT-DOOR#1:\n    triggers: [bash.gh]\n"
+    sidecar = SIDECAR.replace(
+        "sections:\n", "documents:\n  front-door:\n    path: manifestos/FRONT-DOOR.md\nsections:\n"
+    )
+    sidecar += f"  {section_id}:\n    document: front-door\n    triggers: [bash.gh]\n"
 
     home = _render(doctrine_world, sidecar)
 
@@ -111,18 +115,43 @@ def test_a_section_the_role_does_not_receive_is_skipped(doctrine_world: dict[str
 
 
 @pytest.mark.feature("profile-doctrine-sidecar")
+@pytest.mark.parametrize("section_id", ["FRONT-DOOR#9", "front-door#9", "front-door.9"])
+def test_a_withheld_manifesto_still_refuses_an_unknown_section(
+    doctrine_world: dict[str, Path], section_id: str
+) -> None:
+    text = "---\nroles: [master]\n---\n\n# Front Door Manifesto\n\n## 1. Only The Master\n\nMASTER MARKER\n"
+    _write(doctrine_world["bundle"] / "manifestos" / "FRONT-DOOR.md", text)
+    sidecar = SIDECAR.replace(
+        "sections:\n", "documents:\n  front-door:\n    path: manifestos/FRONT-DOOR.md\nsections:\n"
+    )
+    sidecar += f"  {section_id}:\n    document: front-door\n"
+
+    with pytest.raises(ValueError, match=f"unknown doctrine id {section_id}"):
+        _render(doctrine_world, sidecar)
+
+
+@pytest.mark.feature("profile-doctrine-sidecar")
 @pytest.mark.parametrize(
     ("text", "refusal"),
     [
-        ("- a list\n", "must be a mapping of version, instructions, sections"),
+        (
+            "- a list\n",
+            "must be a mapping of version, instructions, documents, sections, kernel, rules, templates, front_door",
+        ),
         ("version: 1\nsections: [\n", "is not valid YAML"),
         ("sections: {}\n", "version must be 1"),
         ("version: 2\n", "version must be 1"),
         ("version: true\n", "version must be 1"),
-        ("version: 1\ntrigger: []\n", "key trigger is unknown; known: version, instructions, sections"),
+        (
+            "version: 1\ntrigger: []\n",
+            "key trigger is unknown; known: version, instructions, documents, sections, kernel, rules, templates, front_door",
+        ),
         ("version: 1\ninstructions: [a]\n", "instructions must be text"),
-        ("version: 1\nsections: []\n", "sections must be a mapping"),
-        (_section("owner: me"), "key owner is unknown; known: digest, triggers, enforcements, assets"),
+        ("version: 1\nsections: malformed\n", "sections must be a mapping"),
+        (
+            _section("owner: me"),
+            "key owner is unknown; known: digest, triggers, enforcements, assets, level, roles, document, title, text, path, heading",
+        ),
         (_section("digest: [a]"), "digest must be text"),
         (_section("triggers: edit"), "triggers must be a list of names"),
         (_section("triggers: ['bash.']"), "broken trigger: missing CLI name in matcher 'bash.'"),
@@ -197,3 +226,61 @@ def test_a_section_number_used_twice_makes_its_citation_ambiguous() -> None:
         doctrine.resolve("Core Manifesto §2", ids, {"core": ["CORE"]})
     assert doctrine.resolve("CORE#2", ids, {"core": ["CORE"]}) == "CORE#2"
     assert doctrine.resolve("Core Manifesto §3", ids, {"core": ["CORE"]}) == "CORE#3"
+
+
+@pytest.mark.feature("doctrine-core-loader")
+def test_profile_sidecar_preserves_level_and_manifesto_role_defaults(doctrine_world: dict[str, Path]) -> None:
+    from scripts.profiles import doctrine
+
+    manifesto = doctrine_world["bundle"] / "manifestos" / "ANTON-CORE-CI-MANIFESTO.md"
+    manifesto.write_text("---\nroles: [engineer]\n---\n" + manifesto.read_text())
+    home = _render(doctrine_world, _section("level: role\n    digest: Check the branch"))
+    row = doctrine.record(home)["sidecar"]["sections"][SECTION]
+    assert row["level"] == "role"
+    assert row["roles"] == ["engineer"]
+
+
+@pytest.mark.feature("doctrine-core-loader")
+@pytest.mark.parametrize("level", ["always", "role", "trigger"])
+def test_profile_sidecar_requires_eager_digests(doctrine_world: dict[str, Path], level: str) -> None:
+    with pytest.raises(ValueError, match="digest.*required"):
+        _render(doctrine_world, _section(f"level: {level}"))
+
+
+@pytest.mark.feature("doctrine-core-loader")
+def test_profile_sidecar_rejects_unknown_disclosure(doctrine_world: dict[str, Path]) -> None:
+    with pytest.raises(ValueError, match="unknown.*level|level.*unknown"):
+        _render(doctrine_world, _section("level: hidden"))
+
+
+@pytest.mark.feature("doctrine-core-loader")
+def test_profile_resolver_rejects_bare_section_as_ambiguous() -> None:
+    from scripts.profiles import doctrine
+
+    with pytest.raises(doctrine.AmbiguousCitation, match="ambiguous"):
+        doctrine.resolve("§3.1", ["CI#3.1"], {"ci": ["CI"]})
+
+
+@pytest.mark.feature("doctrine-core-loader")
+def test_profile_preserves_canonical_section_trigger_sources(doctrine_world: dict[str, Path]) -> None:
+    from scripts.profiles import doctrine
+
+    text = _section(
+        "level: trigger\n    digest: Check the branch\n    triggers:\n      tools: [bash.git]\n      paths: ['**/*.py']\n      content: ['^import fastmcp']"
+    )
+    text = text.replace(SECTION, "ci.2.1").replace("version: 1", "version: 1\nfront_door: [worktree, handoff]")
+    home = _render(doctrine_world, text)
+    row = doctrine.record(home)["sidecar"]["sections"][SECTION]
+    assert row["triggers"] == ["bash.git"]
+    assert row["paths"] == ["**/*.py"]
+    assert row["content"] == ["^import fastmcp"]
+
+
+@pytest.mark.feature("doctrine-core-loader")
+def test_profile_preserves_section_human_version(doctrine_world: dict[str, Path]) -> None:
+    from scripts.profiles import doctrine
+
+    home = _render(doctrine_world, _section("version: 2026-10-15\n    supersedes: [ci.2]"))
+    row = doctrine.record(home)["sidecar"]["sections"][SECTION]
+    assert row["version"] == "2026-10-15"
+    assert row["supersedes"] == ["ci.2"]

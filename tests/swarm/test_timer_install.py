@@ -65,6 +65,7 @@ def test_the_roots_are_the_running_checkout_and_the_install_root(monkeypatch, tm
     assert real_roots() == (tmp_path / "worktree", tmp_path / "primary")
 
 
+@pytest.mark.feature("shared-units-untouched-from-worktree")
 def test_a_run_from_a_linked_git_worktree_leaves_the_shared_units_alone(monkeypatch, tmp_path, capsys):
     from scripts.targets._common import _install_module
 

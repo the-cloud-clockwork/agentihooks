@@ -19,7 +19,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from scripts.ci_lab import sandbox, venvs
+from scripts.ci_lab import requirements, sandbox, venvs
 from tests.joined_server import JoinedServer
 
 BWRAP = ["--dev-bind", "/", "/", "--unshare-net", "--die-with-parent", "--"]
@@ -193,6 +193,24 @@ def test_a_child_left_after_the_unit_exits_is_killed_when_the_run_returns(tmp_pa
     outcome = unit.run(["/bin/sh", "-c", f"sleep 60 & echo $!; exit {code}"], timeout=30, net=True)
     assert outcome.code == code
     assert _gone_within(int(outcome.log.read_text().split()[0]), 5)
+
+
+@pytest.mark.feature("lab-run-memory-limit")
+def test_a_run_whose_processes_hold_too_much_memory_is_ended_and_its_log_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(requirements, "RUN_LIMIT", 128 * 2**20, raising=False)
+    whitelist = {"PATH": os.environ["PATH"]}
+    unit = _sandbox(tmp_path / "root", sandbox.PortAllocator(first=20000, last=20099, width=100), whitelist)
+    grown = "import os, time; os.fork(); print(os.getpid(), flush=True); held = b'x' * (96 * 2**20); time.sleep(20)"
+    sandbox.take_peak()
+    outcome = unit.run([sys.executable, "-c", grown], timeout=15, net=True)
+    first, second, *said = outcome.log.read_text().split(maxsplit=2)
+    assert outcome.code == -9
+    assert re.search(r"the lab ended this run: its processes held \d+ MiB together, over the 128 MiB", said[0])
+    assert _gone_within(int(first), 5)
+    assert _gone_within(int(second), 5)
+    assert sandbox.tree_peak() > 128 * 2**20
 
 
 @pytest.mark.feature("lab-sandbox-gone-probe-reaped-read")

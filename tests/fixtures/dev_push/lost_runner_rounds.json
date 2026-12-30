@@ -1,0 +1,471 @@
+[
+ {
+  "id": 52082090034,
+  "status": "completed",
+  "conclusion": "failure",
+  "head_sha": "0c49d26f5503698671893618ef22bd0d594e2439",
+  "html_url": "https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52082090034",
+  "run_attempt": 1,
+  "jobs": [
+   {
+    "id": 161043751590,
+    "name": "worker-image / execute_job",
+    "runner_name": "anton-oss-rsw6s-runner-lfvgj",
+    "steps": [
+     {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Set up runner",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run actions/checkout@v4",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run test \"$(git rev-parse HEAD)\" = \"$ADMITTED\"",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run ./source/.github/actions/protected-job",
+      "status": "in_progress",
+      "conclusion": null
+     },
+     {
+      "name": "Run actions/checkout@v4",
+      "status": "pending",
+      "conclusion": null
+     },
+     {
+      "name": "Post Run ./source/.github/actions/protected-job",
+      "status": "pending",
+      "conclusion": null
+     },
+     {
+      "name": "Post Run actions/checkout@v4",
+      "status": "pending",
+      "conclusion": null
+     }
+    ]
+   }
+  ],
+  "notes": {
+   "161043751590": [
+    {
+     "message": "The self-hosted runner lost communication with the server. Verify the machine is running and has a healthy network connection. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error."
+    }
+   ]
+  }
+ },
+ {
+  "id": 52082705968,
+  "status": "completed",
+  "conclusion": "failure",
+  "head_sha": "33b546e2d4e7df0a42ab8ad34e1f61f8efee16d1",
+  "html_url": "https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52082705968",
+  "run_attempt": 1,
+  "jobs": [
+   {
+    "id": 161043567800,
+    "name": "short / type-gate-tree / execute_job",
+    "runner_name": "anton-oss-rsw6s-runner-z6vxs",
+    "steps": [
+     {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Set up runner",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run actions/checkout@v4",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run test \"$(git rev-parse HEAD)\" = \"$ADMITTED\"",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run ./source/.github/actions/protected-job",
+      "status": "in_progress",
+      "conclusion": null
+     },
+     {
+      "name": "Run actions/checkout@v4",
+      "status": "pending",
+      "conclusion": null
+     },
+     {
+      "name": "Post Run ./source/.github/actions/protected-job",
+      "status": "pending",
+      "conclusion": null
+     },
+     {
+      "name": "Post Run actions/checkout@v4",
+      "status": "pending",
+      "conclusion": null
+     }
+    ]
+   },
+   {
+    "id": 161043975591,
+    "name": "short / tests leg 15",
+    "runner_name": "anton-oss-rsw6s-runner-27b8n",
+    "steps": [
+     {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Set up runner",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run actions/checkout@v4",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run ./.github/jobs/proofs/focused-tests",
+      "status": "in_progress",
+      "conclusion": null
+     },
+     {
+      "name": "Post Run ./.github/jobs/proofs/focused-tests",
+      "status": "pending",
+      "conclusion": null
+     },
+     {
+      "name": "Post Run actions/checkout@v4",
+      "status": "pending",
+      "conclusion": null
+     }
+    ]
+   },
+   {
+    "id": 161043975611,
+    "name": "short / tests leg 16",
+    "runner_name": "anton-oss-rsw6s-runner-zd4j2",
+    "steps": [
+     {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Set up runner",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run actions/checkout@v4",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run ./.github/jobs/proofs/focused-tests",
+      "status": "completed",
+      "conclusion": "failure"
+     },
+     {
+      "name": "Post Run ./.github/jobs/proofs/focused-tests",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Post Run actions/checkout@v4",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Complete job",
+      "status": "completed",
+      "conclusion": "success"
+     }
+    ]
+   },
+   {
+    "id": 161043975612,
+    "name": "short / tests leg 7",
+    "runner_name": "anton-oss-rsw6s-runner-jwvm2",
+    "steps": [
+     {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Set up runner",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run actions/checkout@v4",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run ./.github/jobs/proofs/focused-tests",
+      "status": "in_progress",
+      "conclusion": null
+     },
+     {
+      "name": "Post Run ./.github/jobs/proofs/focused-tests",
+      "status": "pending",
+      "conclusion": null
+     },
+     {
+      "name": "Post Run actions/checkout@v4",
+      "status": "pending",
+      "conclusion": null
+     }
+    ]
+   },
+   {
+    "id": 161043975626,
+    "name": "short / tests leg 17",
+    "runner_name": "anton-oss-rsw6s-runner-95hxz",
+    "steps": [
+     {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Set up runner",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run actions/checkout@v4",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run ./.github/jobs/proofs/focused-tests",
+      "status": "in_progress",
+      "conclusion": null
+     },
+     {
+      "name": "Post Run ./.github/jobs/proofs/focused-tests",
+      "status": "pending",
+      "conclusion": null
+     },
+     {
+      "name": "Post Run actions/checkout@v4",
+      "status": "pending",
+      "conclusion": null
+     }
+    ]
+   },
+   {
+    "id": 161043975641,
+    "name": "short / tests leg 14",
+    "runner_name": "anton-oss-rsw6s-runner-fnpbm",
+    "steps": [
+     {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Set up runner",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run actions/checkout@v4",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run ./.github/jobs/proofs/focused-tests",
+      "status": "in_progress",
+      "conclusion": null
+     },
+     {
+      "name": "Post Run ./.github/jobs/proofs/focused-tests",
+      "status": "pending",
+      "conclusion": null
+     },
+     {
+      "name": "Post Run actions/checkout@v4",
+      "status": "pending",
+      "conclusion": null
+     }
+    ]
+   },
+   {
+    "id": 161043975645,
+    "name": "short / tests leg 12",
+    "runner_name": "anton-oss-rsw6s-runner-vvjjw",
+    "steps": [
+     {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Set up runner",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run actions/checkout@v4",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run ./.github/jobs/proofs/focused-tests",
+      "status": "in_progress",
+      "conclusion": null
+     },
+     {
+      "name": "Post Run ./.github/jobs/proofs/focused-tests",
+      "status": "pending",
+      "conclusion": null
+     },
+     {
+      "name": "Post Run actions/checkout@v4",
+      "status": "pending",
+      "conclusion": null
+     }
+    ]
+   },
+   {
+    "id": 161043975649,
+    "name": "short / tests leg 18",
+    "runner_name": "anton-oss-rsw6s-runner-d6spt",
+    "steps": [
+     {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Set up runner",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run actions/checkout@v4",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run ./.github/jobs/proofs/focused-tests",
+      "status": "in_progress",
+      "conclusion": null
+     },
+     {
+      "name": "Post Run ./.github/jobs/proofs/focused-tests",
+      "status": "pending",
+      "conclusion": null
+     },
+     {
+      "name": "Post Run actions/checkout@v4",
+      "status": "pending",
+      "conclusion": null
+     }
+    ]
+   },
+   {
+    "id": 161049004536,
+    "name": "Short set",
+    "runner_name": "anton-oss-light-stmpq-runner-4j28p",
+    "steps": [
+     {
+      "name": "Set up job",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Set up runner",
+      "status": "completed",
+      "conclusion": "success"
+     },
+     {
+      "name": "Require every short check",
+      "status": "completed",
+      "conclusion": "failure"
+     },
+     {
+      "name": "Run actions/checkout@v4",
+      "status": "completed",
+      "conclusion": "skipped"
+     },
+     {
+      "name": "Leave the images to a newer green push",
+      "status": "completed",
+      "conclusion": "skipped"
+     },
+     {
+      "name": "Complete job",
+      "status": "completed",
+      "conclusion": "success"
+     }
+    ]
+   }
+  ],
+  "notes": {
+   "161043567800": [
+    {
+     "message": "The self-hosted runner lost communication with the server. Verify the machine is running and has a healthy network connection. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error."
+    }
+   ],
+   "161043975591": [
+    {
+     "message": "The self-hosted runner lost communication with the server. Verify the machine is running and has a healthy network connection. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error."
+    }
+   ],
+   "161043975611": [
+    {
+     "message": "Process completed with exit code 1."
+    }
+   ],
+   "161043975612": [
+    {
+     "message": "The self-hosted runner lost communication with the server. Verify the machine is running and has a healthy network connection. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error."
+    }
+   ],
+   "161043975626": [
+    {
+     "message": "The self-hosted runner lost communication with the server. Verify the machine is running and has a healthy network connection. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error."
+    }
+   ],
+   "161043975641": [
+    {
+     "message": "The self-hosted runner lost communication with the server. Verify the machine is running and has a healthy network connection. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error."
+    }
+   ],
+   "161043975645": [
+    {
+     "message": "The self-hosted runner lost communication with the server. Verify the machine is running and has a healthy network connection. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error."
+    }
+   ],
+   "161043975649": [
+    {
+     "message": "The self-hosted runner lost communication with the server. Verify the machine is running and has a healthy network connection. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error."
+    }
+   ],
+   "161049004536": [
+    {
+     "message": "Process completed with exit code 1."
+    }
+   ]
+  }
+ }
+]

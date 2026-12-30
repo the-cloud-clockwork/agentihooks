@@ -53,6 +53,9 @@ SLOTS_TOTAL = "ci_lab_slots_total"
 SLOTS_BUSY = "ci_lab_slots_busy"
 SLOTS_WANTED = "ci_lab_slots_wanted"
 QUEUE_WAIT_SECONDS = "ci_lab_queue_wait_seconds"
+UNIT_WAIT_SECONDS_TOTAL = "ci_lab_unit_wait_seconds_total"
+UNIT_WAITS_TOTAL = "ci_lab_unit_waits_total"
+UNIT_WAIT_SECONDS_BUCKET = "ci_lab_unit_wait_seconds_bucket"
 UNIT_DURATION_SECONDS = "ci_lab_unit_duration_seconds"
 UNIT_PEAK_MEMORY_BYTES = "ci_lab_unit_peak_memory_bytes"
 JOB_MEMORY_HIGH_BYTES = "ci_lab_job_memory_high_bytes"
@@ -66,6 +69,7 @@ HEADS_GRADED_TOTAL = "ci_lab_heads_graded_total"
 UNITS_REDELIVERED_TOTAL = "ci_lab_units_redelivered_total"
 UNITS_LOST_TOTAL = "ci_lab_units_lost_total"
 UNITS_OVERDUE = "ci_lab_units_overdue"
+OLDEST_UNIT_AGE_SECONDS = "ci_lab_oldest_unit_age_seconds"
 WORKERS_READY = "ci_lab_workers_ready"
 GITHUB_RATE_REMAINING = "ci_lab_github_rate_remaining"
 VERDICT_MISMATCH_TOTAL = "ci_lab_verdict_mismatch_total"
@@ -78,6 +82,9 @@ METRICS: Mapping[str, tuple[str, ...]] = {
     SLOTS_BUSY: (),
     SLOTS_WANTED: (),
     QUEUE_WAIT_SECONDS: ("class",),
+    UNIT_WAIT_SECONDS_TOTAL: ("class", "kind"),
+    UNIT_WAITS_TOTAL: ("class", "kind"),
+    UNIT_WAIT_SECONDS_BUCKET: ("class", "kind", "le"),
     UNIT_DURATION_SECONDS: ("kind",),
     UNIT_PEAK_MEMORY_BYTES: ("kind",),
     JOB_MEMORY_HIGH_BYTES: ("kind", "job"),
@@ -91,6 +98,7 @@ METRICS: Mapping[str, tuple[str, ...]] = {
     UNITS_REDELIVERED_TOTAL: (),
     UNITS_LOST_TOTAL: (),
     UNITS_OVERDUE: ("kind", "middle", "slow", "limit"),
+    OLDEST_UNIT_AGE_SECONDS: ("kind", "middle", "slow", "limit"),
     WORKERS_READY: (),
     GITHUB_RATE_REMAINING: (),
     VERDICT_MISMATCH_TOTAL: ("gate",),

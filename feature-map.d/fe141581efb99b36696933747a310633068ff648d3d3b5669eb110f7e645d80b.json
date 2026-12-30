@@ -1,0 +1,18 @@
+{
+  "id": "master-line-follows-occupant",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-operator-line-follows-master",
+  "behaviour": "Open master seat mail follows its replacement occupant to another hive or the controller, whether pending or delivered. The relay and exits sweep refuse foreign master mail unless its source hive held the occupant when the item was written. Verified controller receipts keep the line trusted across successive moves while refusing any changed contents.",
+  "seam": "InboxStore mailboxes after scripts.inbox.relay.relay and scripts.inbox.exits.sweep across master replacement",
+  "tests": [
+    "tests/inbox/test_dead_master_line.py::test_control_the_next_master_on_the_same_hive_gets_the_operators_line",
+    "tests/inbox/test_dead_master_line.py::test_the_next_master_elsewhere_gets_the_operators_line",
+    "tests/inbox/test_dead_master_line.py::test_trial_with_master_seats_moving_the_line_arrives",
+    "tests/inbox/test_dead_master_line.py::test_trial_with_master_seats_moving_a_line_a_hive_forged_is_still_refused",
+    "tests/inbox/test_dead_master_line.py::test_a_hive_cannot_use_an_old_or_missing_occupant_to_forge_operator_mail",
+    "tests/swarm/test_fresh_proof.py::test_master_mail_check_is_registered_and_passes",
+    "tests/swarm/test_fresh_proof.py::test_master_mail_check_refuses_lost_movement_or_forged_lines",
+    "tests/inbox/test_dead_master_line.py::test_an_unanswered_operator_line_survives_two_master_moves",
+    "tests/inbox/test_dead_master_line.py::test_a_hive_cannot_change_a_previously_verified_operator_line"
+  ]
+}

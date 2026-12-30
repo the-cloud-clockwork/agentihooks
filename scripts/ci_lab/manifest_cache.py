@@ -8,9 +8,11 @@ import json
 import time
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
+from sys import intern
 from threading import Lock
 from typing import Any
 
+from scripts.ci_lab import memory_trace
 from scripts.ci_lab.expand_tests import UNLISTED
 from scripts.ci_lab.manifests import FRESH_S, FetchPending, FetchRefused, Nearest, Packed
 from scripts.ci_lab.objects import Objects, manifest_folder, unit_path
@@ -54,6 +56,7 @@ class Bases:
     def __call__(self, slug: str, commit: str, load: Callable[[], Manifest]) -> Manifest:
         """Return the kept manifest of a repository's commit, loading it when none is kept, after the oldest of a full
         repository is dropped, so a load never runs beside `REVISIONS` kept ones."""
+        memory_trace.note(memory_trace.NoteStats(commit, 0, 0, 0, 0))
         key = (slug, commit)
         with self.lock:
             kept = self.found.setdefault(slug, {})
@@ -132,45 +135,88 @@ def shared_values(packed: Manifest) -> Manifest:
     return packed
 
 
+def _fold(groups: dict[tuple[str, ...], set[str]], note: Note) -> None:
+    outside = tuple(sorted({intern(path) for path in note["outside"]}))
+    groups.setdefault(outside, set()).update(intern(test) for test in note["tests"])
+
+
+def folded(found: Iterable[Note]) -> list[Note]:
+    groups: dict[tuple[str, ...], set[str]] = {}
+    for note in found:
+        _fold(groups, note)
+    return [{"tests": sorted(tests), "outside": list(outside)} for outside, tests in groups.items()]
+
+
 def notes(objects: Objects, folder: str) -> list[Note]:
-    """Return every note stored under the folder."""
-    return [json.loads(objects.read(name)) for name in objects.keys(folder)]
+    return folded(json.loads(objects.read(name)) for name in objects.keys(folder))
 
 
 class Notes:
-    """The notes read from the `FOLDERS` last used note folders. A note is named by its content and written once, so
-    each call lists the folder and reads only the notes no call read before."""
-
     def __init__(self) -> None:
-        self.read: dict[str, dict[str, Note]] = {}
+        self.read: dict[str, set[str]] = {}
+        self.sizes: dict[str, dict[str, tuple[int, int, int]]] = {}
+        self.groups: dict[str, dict[tuple[str, ...], set[str]]] = {}
         self.lock = Lock()
 
     def __call__(self, objects: Objects, base: Manifest, folder: str) -> Manifest:
-        """Return a copy of the manifest with every note stored under the folder merged into it."""
         with self.lock:
-            held = self.read[folder] = self.read.pop(folder, {})
+            names = objects.keys(folder)
+            held = self.read[folder] = self.read.pop(folder, set())
+            sizes = self.sizes.setdefault(folder, {})
+            groups = self.groups.setdefault(folder, {})
+            if held.difference(names):
+                held.clear()
+                sizes.clear()
+                groups.clear()
             while len(self.read) > FOLDERS:
-                del self.read[next(iter(self.read))]
-        names = objects.keys(folder)
-        for name in names:
-            if name not in held:
-                held[name] = json.loads(objects.read(name))
-        return merged(base, [held[name] for name in names])
+                oldest = next(iter(self.read))
+                del self.read[oldest]
+                del self.sizes[oldest]
+                del self.groups[oldest]
+            for name in names:
+                if name not in held:
+                    raw = objects.read(name)
+                    note: Note = json.loads(raw)
+                    _fold(groups, note)
+                    sizes[name] = (len(raw), len(note["outside"]), len(note["tests"]))
+                    held.add(name)
+                    del raw, note
+            memory_trace.note(
+                memory_trace.NoteStats(
+                    base["commit"],
+                    len(names),
+                    sum(size[0] for size in sizes.values()),
+                    max((size[1] for size in sizes.values()), default=0),
+                    max((size[2] for size in sizes.values()), default=0),
+                )
+            )
+            return merged(
+                base, ({"tests": sorted(tests), "outside": list(outside)} for outside, tests in groups.items())
+            )
 
 
 def merged(base: Manifest, found: Iterable[Note]) -> Manifest:
-    """Return a copy of the manifest with the files of each note added to the outside list of every test record the
-    note names, and of every test module the note names that no record holds to that module's list under
-    `expand_tests.UNLISTED`, present only when a note names such a module."""
     records: dict[str, dict[str, Any]] = dict(base["tests"])
     unlisted: dict[str, list[str]] = {}
-    for note in found:
+    groups = folded(found)
+    membership: dict[str, set[int]] = {}
+    for index, note in enumerate(groups):
         for test in note["tests"]:
-            if test in records:
-                outside = sorted({*records[test].get("outside", ()), *note["outside"]})
-                records[test] = {**records[test], "outside": outside}
-            elif "::" not in test:
-                unlisted[test] = sorted({*unlisted.get(test, ()), *note["outside"]})
+            if test in records or "::" not in test:
+                membership.setdefault(test, set()).add(index)
+    unions: dict[tuple[tuple[str, ...], tuple[int, ...]], list[str]] = {}
+    for test, indices in membership.items():
+        existing = tuple(sorted(set(records[test].get("outside", ())))) if test in records else ()
+        key = (existing, tuple(sorted(indices)))
+        if key not in unions:
+            outside = set(existing)
+            for index in indices:
+                outside.update(groups[index]["outside"])
+            unions[key] = sorted(outside)
+        if test in records:
+            records[test] = {**records[test], "outside": unions[key]}
+        else:
+            unlisted[test] = unions[key]
     return {**base, "tests": records, **({UNLISTED: unlisted} if unlisted else {})}
 
 

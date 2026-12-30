@@ -68,6 +68,9 @@ HELP = {
     contract.SLOTS_TOTAL: "Slots offered by ready workers.",
     contract.SLOTS_BUSY: "Slots running a unit.",
     contract.SLOTS_WANTED: "Slots the queue asks the autoscaler for.",
+    contract.UNIT_WAIT_SECONDS_TOTAL: "Observed seconds from enqueue to first successful lease.",
+    contract.UNIT_WAITS_TOTAL: "Units whose initial queue wait was observed at first successful lease.",
+    contract.UNIT_WAIT_SECONDS_BUCKET: "Cumulative counts of observed initial queue waits within each seconds bound.",
     contract.QUEUE_WAIT_SECONDS: "Predicted queue wait per class.",
     contract.UNIT_DURATION_SECONDS: "Last unit duration per kind.",
     contract.UNIT_PEAK_MEMORY_BYTES: "Last unit peak resident memory per kind.",
@@ -82,6 +85,7 @@ HELP = {
     contract.UNITS_REDELIVERED_TOTAL: "Units requeued after an expired lease.",
     contract.UNITS_LOST_TOTAL: "Units lost after a second expired lease.",
     contract.UNITS_OVERDUE: "Leased units past the limit of their kind, with its measured seconds.",
+    contract.OLDEST_UNIT_AGE_SECONDS: "Seconds the oldest leased unit of a kind has run, with the limit of the kind.",
     contract.WORKERS_READY: "Workers holding a live heartbeat.",
     contract.GITHUB_RATE_REMAINING: "GitHub API calls left in the window.",
     contract.VERDICT_MISMATCH_TOTAL: "Shadow verdicts that differ from Actions.",
@@ -92,6 +96,9 @@ COUNTERS = frozenset(
         contract.CACHE_HITS_TOTAL,
         contract.CACHE_MISSES_TOTAL,
         contract.CORE_SECONDS_TOTAL,
+        contract.UNIT_WAIT_SECONDS_TOTAL,
+        contract.UNIT_WAITS_TOTAL,
+        contract.UNIT_WAIT_SECONDS_BUCKET,
         contract.HEADS_GRADED_TOTAL,
         contract.JOB_MEMORY_READINGS_TOTAL,
         contract.UNITS_REDELIVERED_TOTAL,
@@ -163,11 +170,14 @@ def _sample(name: str, labels: tuple[tuple[str, str], ...], value: float) -> str
 
 class Registry:
     """Current values of the contract metrics, rendered as Prometheus text; the scheduler's pass thread and the
-    metrics port's request threads share one, so every read and write holds its lock."""
+    metrics port's request threads share one, so every read and write holds its lock. The counters named in ``zeroed``
+    hold a sample of zero from the start."""
 
-    def __init__(self) -> None:
+    def __init__(self, zeroed: Iterable[str] = ()) -> None:
         self.values: dict[str, dict[tuple[tuple[str, str], ...], float]] = {m.name: {} for m in CONTRACT}
         self.lock = threading.Lock()
+        for name in zeroed:
+            self.inc(name, 0.0)
 
     def set(self, name: str, value: float, labels: Mapping[str, str] | None = None) -> None:
         """Set a gauge sample."""
@@ -214,8 +224,8 @@ class Registry:
 
 
 def observe_load(registry: Registry, load: Load) -> None:
-    """Set the queue, slot, predicted wait, wanted slot, ready worker and overdue unit gauges from one
-    load snapshot."""
+    """Set the queue, slot, predicted wait, wanted slot, ready worker, overdue unit and oldest unit age gauges from
+    one load snapshot."""
     free = load.slots_free
     for name in CLASSES:
         labels = {"class": name}
@@ -230,6 +240,16 @@ def observe_load(registry: Registry, load: Load) -> None:
     registry.set(contract.WORKERS_READY, load.workers_ready)
     for kind, takes in TAKES.items():
         registry.set(contract.UNITS_OVERDUE, load.overdue.get(kind, 0), takes.labels(kind))
+        registry.set(contract.OLDEST_UNIT_AGE_SECONDS, load.oldest.get(kind, 0.0), takes.labels(kind))
+
+
+def observe_wait(registry: Registry, rank: int, kind: str, seconds: float) -> None:
+    labels = {"class": CLASSES[rank] if 0 <= rank < len(CLASSES) else "unranked", "kind": kind}
+    registry.inc(contract.UNIT_WAIT_SECONDS_TOTAL, seconds, labels)
+    registry.inc(contract.UNIT_WAITS_TOTAL, 1.0, labels)
+    for bound in (1, 5, 15, 30, 60, 120, 300, 600, 900, 1200, 1800, 3600):
+        registry.inc(contract.UNIT_WAIT_SECONDS_BUCKET, float(seconds <= bound), {**labels, "le": str(bound)})
+    registry.inc(contract.UNIT_WAIT_SECONDS_BUCKET, 1.0, {**labels, "le": "+Inf"})
 
 
 @step("observe unit")

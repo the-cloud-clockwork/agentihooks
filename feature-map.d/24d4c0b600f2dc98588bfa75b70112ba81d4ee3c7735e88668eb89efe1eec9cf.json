@@ -1,0 +1,11 @@
+{
+  "id": "kind-drain-message-server-ready",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-red-drain-proof-first-connect",
+  "behaviour": "The drain proof waits up to sixty seconds for its message server to answer through its service from the ledger pod before using the store; a failed background drain proof prints its actual cause.",
+  "seam": "the drain proof startup and the kind smoke background proof wait",
+  "tests": [
+    "tests/test_kind_proof_build_path.py::test_drain_waits_for_a_service_answer_before_store_use",
+    "tests/test_kind_proof_build_path.py::test_kind_prints_the_actual_background_drain_failure"
+  ]
+}

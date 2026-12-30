@@ -11,9 +11,12 @@ if TYPE_CHECKING:
     from tests.store_double_client import MemoryRecords
 
 NO_STORE = {
+    "test_timer_dispatch.py",
     "test_bus.py", "test_channel_bus.py", "test_channel_reconnect_alarm.py", "test_channel_server.py",
-    "test_codex_error_variants.py", "test_hook_records.py", "test_inbox_backlog.py", "test_note_age.py",
-    "test_record_client.py", "test_record_copies.py", "test_records_wait.py", "test_seat_mail_stores_check.py",
+    "test_codex_error_variants.py", "test_codex_idle_look_check.py", "test_hash_pages.py",
+    "test_hook_hold_failure.py", "test_hook_records.py", "test_inbox_backlog.py",
+    "test_inbox_idle_look.py", "test_inbox_push_loop.py",
+    "test_note_age.py", "test_record_client.py", "test_record_copies.py", "test_records_wait.py", "test_seat_mail_stores_check.py",
     "test_store_calls.py", "test_swarm_without_redis_check.py",
 }  # fmt: skip
 

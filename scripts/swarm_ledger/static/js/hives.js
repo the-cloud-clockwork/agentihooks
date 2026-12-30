@@ -27,6 +27,10 @@ function loadHives() {
     .finally(() => { hivesRead = null; });
 }
 
+export function hivesAsked() {
+  return hivesRead;
+}
+
 function called(hive) {
   return hive.name || UNNAMED;
 }
@@ -69,8 +73,16 @@ function nameCell(hive) {
   return !(hive.members_wanted > 1) ? name : h("span", {}, name, h("span", { class: "sw-sub", title: pods.join(" · "), text: pods.join(" · ") }));
 }
 
+function stateCell(hive) {
+  const parts = hive.parts || [], state = label(hive.live ? "live" : "quiet", hive.live ? "live" : "stalled");
+  if (!hive.live || !parts.length || parts.some((part) => part.live)) return state;
+  const mark = label("masters lost", "stalled");
+  mark.title = `${parts.map((part) => part.name).join(", ")} sends no heartbeat`;
+  return h("span", {}, state, " ", mark);
+}
+
 function hiveRow(hive) {
-  const values = [nameCell(hive), label(hive.live ? "live" : "quiet", hive.live ? "live" : "stalled"),
+  const values = [nameCell(hive), stateCell(hive),
     flag(hive, "ui"), flag(hive, "ephemeral"), text(hive, "excluded", (hive.excluded || []).join(",")),
     ceilingCell(hive), `${hive.agents}/${hive.unread ? "?" : hive.max_agents}`,
     hive.master ? h("span", { class: "sw-id", title: hive.master.name, text: hive.master.name }) : "—", moveButton(hive)];

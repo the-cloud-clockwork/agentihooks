@@ -1,0 +1,30 @@
+{
+  "id": "ci-script-fix-closes-on-its-job",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ci-script-fix-closes",
+  "behaviour": "A landing whose visible files are scripts that only GitHub workflows start closes on its commit on dev and a green job, in a dev run that holds the commit, whose green step started each script; the run may be red for another job. Each script is judged alone by who names it in the landed tree: a workflow step, an action or a script placed the same way. A script that a hook, a service, an image, a chart, a profile, the packaging or a session check also names keeps the registered fresh session check, and so does one nobody starts; the refusal names that script and no other. It holds for a marked fix and for a task nobody marked. The verdict on a landed tree is read once and kept in the swarm store.",
+  "seam": "scripts.swarm.fresh_proof.unmarked and require over scripts.swarm.ci_only_sources.place and scripts.swarm.tests_only_proof",
+  "tests": [
+    "tests/swarm/test_ci_script_close.py::test_the_two_proof_scripts_of_the_image_close_on_the_job_that_ran_them",
+    "tests/swarm/test_ci_script_close.py::test_the_failover_drill_closes_on_the_smoke_job_of_a_gate_red_for_another_job",
+    "tests/swarm/test_ci_script_close.py::test_a_script_a_session_check_also_loads_is_refused_by_name_and_it_alone",
+    "tests/swarm/test_ci_script_close.py::test_a_script_nobody_starts_is_refused_by_name_and_holds_no_other",
+    "tests/swarm/test_ci_script_close.py::test_a_file_an_agent_a_hive_or_a_session_also_runs_needs_its_check",
+    "tests/swarm/test_ci_script_close.py::test_a_text_that_starts_something_else_does_not_hold_the_script",
+    "tests/swarm/test_ci_script_close.py::test_a_script_no_green_job_ran_after_its_landing_waits_for_one",
+    "tests/swarm/test_ci_script_close.py::test_a_step_that_may_fail_proves_nothing",
+    "tests/swarm/test_ci_script_close.py::test_a_step_that_only_reads_a_script_or_passes_over_its_failure_starts_nothing",
+    "tests/swarm/test_ci_script_close.py::test_a_step_that_starts_a_script_in_another_form_counts",
+    "tests/swarm/test_ci_script_close.py::test_a_script_its_starter_only_reads_is_started_by_nobody",
+    "tests/swarm/test_ci_script_close.py::test_a_script_is_traced_through_what_github_puts_between_it_and_the_job",
+    "tests/swarm/test_ci_script_close.py::test_a_tree_github_did_not_return_whole_places_nothing",
+    "tests/swarm/test_ci_script_close.py::test_a_github_that_does_not_answer_keeps_the_task_open_and_closes_it_later",
+    "tests/swarm/test_ci_script_close.py::test_a_landed_tree_is_read_once",
+    "tests/swarm/test_ci_script_close.py::test_an_archive_that_lacks_a_listed_file_judges_nothing",
+    "tests/swarm/test_ci_script_close.py::test_a_file_a_job_left_in_the_checkout_is_no_source",
+    "tests/feature_checks/test_ci_script_fix_closes.py::test_the_registered_check_passes_and_asks_neither_github_nor_a_store",
+    "tests/feature_checks/test_ci_script_fix_closes.py::test_the_check_fails_when_a_skipped_step_counts_as_a_run",
+    "tests/feature_checks/test_ci_script_fix_closes.py::test_the_check_fails_when_a_script_something_else_names_is_let_through",
+    "tests/feature_checks/test_ci_script_fix_closes.py::test_the_check_fails_when_every_landing_gets_one_answer"
+  ]
+}

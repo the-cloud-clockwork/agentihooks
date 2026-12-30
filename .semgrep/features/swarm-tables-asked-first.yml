@@ -1,0 +1,19 @@
+rules:
+  - id: swarm-tables-asked-first
+    languages: [javascript]
+    severity: ERROR
+    message: Let the seed of the ledger and the other swarm parts wait for afterTables, or the page asks for seventy ledger reads in the same instant as its swarm tables and the hive and quota tables fill seconds late.
+    pattern-either:
+      - patterns:
+          - pattern: |
+              async function seedOnce() { ... }
+          - pattern-not: |
+              async function seedOnce() { await afterTables(); ... }
+      - patterns:
+          - pattern: loadSwarm(SWARM_PARTS.slice(TABLE_PARTS))
+          - pattern-not-inside: afterTables().then(...)
+    paths:
+      include:
+        - /scripts/swarm_ledger/static/js/main.js
+        - /scripts/swarm_ledger/static/js/seed.js
+        - '*.test.js'

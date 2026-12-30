@@ -153,21 +153,27 @@ def _hive_ledger(cli: Any, get: Get) -> None:
 
 def _ledger_health(cli: Any, get: Get) -> None:
     ledger, slug = get("ledger"), get("slug")
-    if (
-        isinstance(ledger, ledger_client.LedgerClient)
-        and not outage.ledger_health(
+    if isinstance(ledger, ledger_client.LedgerClient):
+        outage.ledger_health(
             slug,
             cli.now_ms(),
             lambda: isinstance(ledger.metadata(slug), dict),  # pyright: ignore[reportUnknownMemberType]
         )
+
+
+def _ledger_stop(cli: Any, get: Get) -> None:
+    ledger, slug = get("ledger"), get("slug")
+    if (
+        isinstance(ledger, ledger_client.LedgerClient)
+        and any(record["kind"] == "ledger" for record in outage.open_records(slug))
         and ledger_view.stored(slug) is None
     ):
         get("box")["stop"] = ["Ledger health probe failed"]
 
 
 def _past_health(call: Callable[[Any, Get], Any], cli: Any, get: Get) -> Any:
-    """Run ``call`` only when this pass's ledger health probe did not stop the pass, as the pass graph shuts every
-    ledger step past the probes."""
+    """Run ``call`` only when the ledger stop step did not stop this pass, as the pass graph shuts every ledger step
+    past the probes."""
     return [] if "stop" in get("box") else call(cli, get)
 
 
@@ -301,13 +307,25 @@ STEPS = (
     CallStep("launch slots", "wrapper probes", held(_launch_slots)),
     CallStep("outage probes", "wrapper probes", held(_outage_probes)),
     CallStep("hive ledger", "wrapper probes", held(_hive_ledger), lane=SLOW),
-    CallStep("ledger health", BEFORE, held(_ledger_health), writes=pass_domains("stop"), lane=Lane("tick")),
+    CallStep("ledger health", BEFORE, held(_ledger_health), writes=frozenset(), lane=Lane("tick")),
+    CallStep(
+        "ledger stop",
+        BEFORE,
+        held(_ledger_stop),
+        needs=frozenset({"ledger health"}),
+        reads=pass_domains("ledger", "slug"),
+        writes=pass_domains("stop"),
+        effects=frozenset(),
+        lane=Lane("tick"),
+        feature="swarm-tick-step-isolation",
+        kept=True,
+    ),
     CallStep("host pressure", "wrapper health", held(_host_pressure), lane=SLOW),
     CallStep(
         "ledger watchdog",
         BEFORE,
         held(partial(_past_health, _ledger_watchdog)),
-        needs=frozenset({"ledger health"}),
+        needs=frozenset({"ledger stop"}),
         reads=pass_domains("stop"),
         lane=Lane("tick"),
     ),

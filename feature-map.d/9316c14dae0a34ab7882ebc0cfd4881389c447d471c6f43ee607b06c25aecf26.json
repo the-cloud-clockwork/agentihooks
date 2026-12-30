@@ -1,0 +1,23 @@
+{
+  "id": "doctrine-reload",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t7-6",
+  "behaviour": "agentihooks doctrine reload renders every profile home again, deletes the old mcp-catalog folder, asks the MCP server to reload and writes one marker for each Claude home. For a home that keeps its doctrine on demand the marker holds a notice of at most 2,000 characters with the ids changed, added and removed and their served addresses, against every kept home of the profile, and each pending session receives it once. Whole rules go only to a home with the switch off. agentihooks refresh-rules names the new command and runs it.",
+  "seam": "scripts.doctrine.cli.main reload, hooks.context.rules_refresh.doctrine_change_notice and maybe_inject, scripts.targets.claude_target.refresh_every_home, scripts.install._cmd_refresh_rules, registered fresh check doctrine-reload via scripts.feature_checks.doctrine_reload.holds",
+  "tests": [
+    "tests/test_doctrine_reload.py::test_the_notice_names_the_changed_added_and_removed_ids_with_their_addresses",
+    "tests/test_doctrine_reload.py::test_the_notice_stays_within_2000_characters_and_counts_what_it_leaves_out",
+    "tests/test_doctrine_reload.py::test_every_address_of_the_index_is_one_the_server_serves",
+    "tests/test_doctrine_reload.py::test_a_reload_marks_the_change_and_each_pending_session_receives_it_once",
+    "tests/test_doctrine_reload.py::test_a_session_that_missed_a_reload_hears_both_changes_at_the_next",
+    "tests/test_doctrine_reload.py::test_a_text_rendered_after_the_marker_is_told_at_the_next_reload",
+    "tests/test_doctrine_reload.py::test_every_other_home_of_the_machine_is_marked_with_its_own_change",
+    "tests/test_doctrine_reload.py::test_a_reload_removes_the_old_catalog_folder_and_a_dry_run_keeps_it",
+    "tests/test_doctrine_reload.py::test_clear_takes_the_pending_marker_back",
+    "tests/test_doctrine_reload.py::test_refresh_rules_names_the_new_command_and_does_its_work",
+    "tests/test_doctrine_reload.py::test_whole_rules_go_only_to_a_home_with_the_switch_off",
+    "tests/test_doctrine_reload.py::test_a_home_whose_index_cannot_be_read_gets_the_notice_without_ids",
+    "tests/feature_checks/test_doctrine_reload.py::test_registered_check_passes_with_reload_behaviour",
+    "tests/feature_checks/test_doctrine_reload.py::test_check_fails_when_reload_behaviour_is_removed"
+  ]
+}

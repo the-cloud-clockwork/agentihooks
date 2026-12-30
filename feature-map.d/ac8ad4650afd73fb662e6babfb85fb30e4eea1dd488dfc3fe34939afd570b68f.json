@@ -1,0 +1,10 @@
+{
+  "id": "test-environment-put-back",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tests-restore-environment",
+  "behaviour": "After each test the process environment is what it was before that test: a setting the code under test added is gone, a changed or removed one is back, and a setting a class makes for itself stays for all its tests.",
+  "seam": "tests.conftest monkeypatch fixture over os.environ, observed by ordered tests in one pytest process",
+  "tests": [
+    "tests/test_environment_isolation.py::test_a_setting_left_by_one_test_never_reaches_the_next"
+  ]
+}

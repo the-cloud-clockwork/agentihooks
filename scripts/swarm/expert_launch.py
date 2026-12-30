@@ -1,7 +1,9 @@
-"""The launch an expert seat is held to: Claude Code on the Fable model at effort xhigh or max.
+"""The launch an expert seat is held to: Claude Code on the Fable model at effort xhigh or high.
 
 An expert lineage runs one harness and one model whatever the swarm, a lane setting, a saved handoff launch or a
-recorded session says. Its effort is the lineage's own: xhigh unless its start asked for max. No other lane runs at max.
+recorded session says. Its effort is the lineage's own: xhigh unless its start asked for high. A start asking for max
+is refused; a stored record still holding max, from before this held, comes back as xhigh wherever it is read. No
+lane, the expert lane included, ever runs at max.
 """
 
 from collections.abc import Mapping
@@ -16,17 +18,22 @@ if TYPE_CHECKING:
 LANE = "expert"
 HARNESS = "claude"
 MODEL = "fable"
-EFFORTS = ("xhigh", "max")
-DEFAULT_EFFORT = EFFORTS[0]
+EFFORTS = ("high", "xhigh")
+DEFAULT_EFFORT = "xhigh"
 EFFORT_KEY = "expert_effort"
 SOURCE = "expert"
 NO_FABLE = "no Claude account can run Fable for this expert"
 RETRY_MS = 15 * 60 * 1000
 
 
+def held(effort: str | None) -> str:
+    """A stored effort no longer run: xhigh for an old max, itself otherwise."""
+    return effort if effort in EFFORTS else DEFAULT_EFFORT
+
+
 def pin(lane: str, picked: "ModelPick", harness: str, effort: str | None) -> "ModelPick":
     """The pick an expert launches with, whatever was picked, saved or recorded: Fable at the effort asked for when
-    that is xhigh or max and at xhigh otherwise. Another lane's pick comes back unchanged, and an expert launch on
+    that is high or xhigh and at xhigh otherwise. Another lane's pick comes back unchanged, and an expert launch on
     another harness is refused."""
     if lane != LANE:
         return picked
@@ -34,8 +41,8 @@ def pin(lane: str, picked: "ModelPick", harness: str, effort: str | None) -> "Mo
         from scripts.swarm.tick import SpawnError
 
         raise SpawnError(f"an expert launches on {HARNESS}, never on {harness or 'no harness'}", "unsupported")
-    held = effort if effort in EFFORTS else DEFAULT_EFFORT
-    return replace(picked, model=MODEL, effort=held, source=SOURCE, confidence=None)
+    kept = held(effort)
+    return replace(picked, model=MODEL, effort=kept, source=SOURCE, confidence=None)
 
 
 def holds(lane: str, harness: str, effort: str) -> bool:

@@ -6,10 +6,10 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from scripts.routing import login_clock, login_expiry
+from scripts.routing import login_clock, login_expiry, login_notices
 from scripts.scheduler import service
 from scripts.scheduler.core import Scheduler
-from scripts.swarm import store
+from scripts.swarm import readable_swarms, store
 
 if TYPE_CHECKING:
     from scripts.events.bus import StateStore
@@ -57,18 +57,18 @@ def fire(event: dict[str, object], delivery_id: str, state: "StateStore") -> Non
 
 
 def running() -> list[str]:
-    """The swarms that are no proof swarm and have not ended."""
+    """The swarms with readable settings that are no proof swarm and have not ended."""
     from scripts.swarm.naming import PROOF_RE
     from scripts.swarm.seat_crons import ENDED
 
-    swarms = store.connect()  # pyright: ignore[reportUnknownMemberType]
-    known: list[str] = swarms.slugs()  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    return [slug for slug in known if not PROOF_RE.fullmatch(slug) and swarms.config(slug).state not in ENDED]
+    configs = readable_swarms.configs(store.connect())  # pyright: ignore[reportUnknownMemberType]
+    return [slug for slug, config in configs.items() if not PROOF_RE.fullmatch(slug) and config.state not in ENDED]
 
 
 def main() -> int:
     login_expiry.warn_ahead(running())
     login_clock.start()
+    login_notices.check()
     return 0
 
 

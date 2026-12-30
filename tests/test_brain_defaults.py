@@ -15,7 +15,9 @@ import importlib
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -30,9 +32,7 @@ _BRAIN_KEYS = (
     "BRAIN_SOURCE_PATH",
     "BRAIN_SOURCE_TYPE",
     "BRAIN_CHANNEL",
-    "BRAIN_REFRESH_TOOL_CALLS",
     "BRAIN_HTTP_TIMEOUT",
-    "BRAIN_HOT_ARCS_TOP_N",
     "BRAIN_PAYLOAD_MAX_BYTES",
 )
 
@@ -163,29 +163,36 @@ def test_managed_legacy_projection_is_a_temporary_fallback(brain_env, monkeypatc
     assert load().BRAIN_URL == "http://127.0.0.1:8103"
 
 
+@pytest.mark.feature("brain-settings-handed-on")
 def test_brain_owned_client_policy_is_loaded_from_agentibrain(brain_env, monkeypatch, tmp_path):
     hooks_home, load = brain_env
     brain_home = tmp_path / ".agentibrain"
     brain_home.mkdir()
     monkeypatch.setenv("AGENTIBRAIN_HOME", str(brain_home))
-    (hooks_home / ".env").write_text("BRAIN_CHANNEL=wrong-owner\nBRAIN_REFRESH_TOOL_CALLS=99\n")
+    (hooks_home / ".env").write_text("BRAIN_CHANNEL=wrong-owner\n")
     (brain_home / ".env").write_text(
-        "BRAIN_SOURCE_TYPE=file\n"
-        "BRAIN_CHANNEL=memory\n"
-        "BRAIN_REFRESH_TOOL_CALLS=17\n"
-        "BRAIN_HTTP_TIMEOUT=4\n"
-        "BRAIN_HOT_ARCS_TOP_N=7\n"
-        "BRAIN_PAYLOAD_MAX_BYTES=2048\n"
+        "BRAIN_SOURCE_TYPE=file\nBRAIN_CHANNEL=memory\nBRAIN_HTTP_TIMEOUT=4\nBRAIN_PAYLOAD_MAX_BYTES=2048\n"
     )
 
     config = load()
 
     assert config.BRAIN_SOURCE_TYPE == "file"
     assert config.BRAIN_CHANNEL == "memory"
-    assert config.BRAIN_REFRESH_TOOL_CALLS == 17
     assert config.BRAIN_HTTP_TIMEOUT == 4
-    assert config.BRAIN_HOT_ARCS_TOP_N == 7
     assert config.BRAIN_PAYLOAD_MAX_BYTES == 2048
+
+
+@pytest.mark.feature("brain-settings-handed-on")
+def test_a_pace_an_older_brain_file_still_names_is_not_handed_on(
+    brain_env: tuple[Path, Callable[[], ModuleType]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, load = brain_env
+    monkeypatch.delenv("BRAIN_REFRESH_TOOL_CALLS", raising=False)
+    monkeypatch.setenv("AGENTIBRAIN_HOME", str(tmp_path))
+    (tmp_path / ".env").write_text("BRAIN_REFRESH_TOOL_CALLS=17\nBRAIN_CHANNEL=memory\n")
+
+    assert load().BRAIN_CHANNEL == "memory"
+    assert "BRAIN_REFRESH_TOOL_CALLS" not in os.environ
 
 
 class _StubSource:
@@ -198,7 +205,6 @@ def _adapter_with_stub_source(monkeypatch):
 
     importlib.reload(adapter)
     monkeypatch.setattr(adapter, "_get_source", lambda: _StubSource())
-    monkeypatch.setattr("hooks.context.broadcast._load_broadcasts", lambda cleanup=False: [])
     return adapter
 
 
@@ -214,37 +220,6 @@ def test_status_warns_when_a_source_resolved_but_the_adapter_is_off(brain_env, m
 
     assert status["enabled"] is False
     assert any("BRAIN_ENABLED is false" in w for w in status["warnings"])
-
-
-def test_status_ignores_coordination_messages_on_the_brain_channel(brain_env, monkeypatch):
-    _, load = brain_env
-    load()
-    import hooks.context.brain_adapter as adapter
-
-    monkeypatch.setattr(
-        adapter,
-        "_get_source",
-        lambda: type(
-            "Source",
-            (),
-            {"fetch": lambda self: [adapter.BrainEntry("id", "title", "body"), adapter.BrainEntry("id2", "t", "b")]},
-        )(),
-    )
-    monkeypatch.setattr(
-        "hooks.context.broadcast._load_broadcasts",
-        lambda cleanup=False: [
-            {"channel": f"brain@{adapter.brain_id()}", "source": "brain-adapter"},
-            {"channel": f"brain@{adapter.brain_id()}", "source": "brain-adapter"},
-            {"channel": f"brain@{adapter.brain_id()}", "source": "mcp-channel"},
-            {"channel": "brain@url-other", "source": "brain-adapter"},
-        ],
-    )
-
-    status = adapter.get_status()
-
-    assert status["active_broadcasts"] == 2
-    assert status["channel"] == f"brain@{adapter.brain_id()}"
-    assert not any("feed has" in warning for warning in status["warnings"])
 
 
 def test_status_warns_when_a_url_carries_no_token(brain_env, monkeypatch):

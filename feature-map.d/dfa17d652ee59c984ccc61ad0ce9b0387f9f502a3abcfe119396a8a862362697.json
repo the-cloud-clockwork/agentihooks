@@ -1,0 +1,16 @@
+{
+  "id": "lab-limited-manifest-waits",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-manifest-waits-for-reset",
+  "behaviour": "A head whose packed dependency manifest GitHub refuses the CI lab for a rate limit goes back to its waiting entry until the time GitHub names, at least thirty seconds, also when its class has no quiet window. The refusal adds nothing to the head's count of unanswered fetches, so no number of limits refuses it, and the line of the held head names the time. Until then no pass starts the head or asks ahead for its merge or its manifest, and a newer head of its lane is held to the same limit without a request. Ten true failures, with limits between them or not, still refuse the head.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double, with an expander that reads scheduler.StoredManifests through manifests.Fetcher and Actions, GitHub's answers faked at requests",
+  "tests": [
+    "tests/ci_lab/test_limited_manifest_waits.py::test_a_head_refused_its_manifest_for_a_limit_is_graded_after_it_and_nothing_asks_github_before",
+    "tests/ci_lab/test_limited_manifest_waits.py::test_a_head_outlasts_more_limits_than_the_failures_that_refuse_it",
+    "tests/ci_lab/test_limited_manifest_waits.py::test_ten_true_failures_refuse_a_head_with_limits_between_them",
+    "tests/ci_lab/test_limited_manifest_waits.py::test_a_newer_head_of_the_lane_waits_for_the_same_limit_without_a_request",
+    "tests/ci_lab/test_limited_manifest_waits.py::test_nothing_is_asked_ahead_for_a_head_that_waits_for_a_limit",
+    "tests/ci_lab/test_limited_manifest_waits.py::test_the_registered_check_passes_on_the_installed_lab",
+    "tests/ci_lab/test_limited_manifest_waits.py::test_the_registered_check_fails_when_a_limit_is_counted_or_not_awaited"
+  ]
+}

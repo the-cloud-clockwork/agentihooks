@@ -13,6 +13,7 @@ from scripts.swarm_ledger import task_dependencies
 
 FOCUS = "a focus elsewhere holds it"
 SCOPE = "its phase {} is out of scope"
+REFUTED = ", closed as refuted: a master drops the dependency, cancels the task or reopens the cause"
 
 
 def hold(
@@ -63,6 +64,11 @@ def urgent(
 def waits(task: dict[str, Any], rows: dict[str, Any], slug: str = "") -> str:
     if task_dependencies.ready(task, rows, slug):
         return ""
+    if refuted := task_dependencies.refuted(task, rows):
+        return _named(refuted) + REFUTED
     named = dict.fromkeys((task.get("parked_on") or []) + (task.get("depends_on") or []))
-    open_ = [dep for dep in named if rows.get(dep, {}).get("state") != "done"]
-    return f"it waits on task {open_[0]}" if len(open_) == 1 else f"it waits on tasks {', '.join(open_)}"
+    return _named([dep for dep in named if rows.get(dep, {}).get("state") != "done"])
+
+
+def _named(tasks: list[str]) -> str:
+    return f"it waits on task{'' if len(tasks) == 1 else 's'} {', '.join(tasks)}"

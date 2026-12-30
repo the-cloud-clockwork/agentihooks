@@ -5,7 +5,6 @@ import json
 import time
 from collections.abc import Callable, Collection, Iterable, Sequence
 from contextvars import ContextVar
-from hashlib import sha256
 from itertools import batched
 from random import uniform
 from typing import Any, TypeVar, cast
@@ -415,85 +414,23 @@ def _record_archive(store: Any, slug: str) -> None:
 
 
 def _archived(store: Any, doc: dict[str, Any], execution_id: str) -> Any:
-    if RECORDS_SLUG in doc:
-        found = RedisRecords(store.redis).record(doc[RECORDS_SLUG], ARCHIVE, execution_id)
-        return None if found is None else found.value
-    return _archive_rows(store, doc.get(ARCHIVE_REF, "")).get(execution_id)
-
-
-def _archive_rows(store: Any, reference: str) -> dict[str, Any]:
-    from scripts.swarm.store import SwarmError
-
-    rows: dict[str, Any] = {}
-    seen: set[str] = set()
-    states = state.for_store(store, BUCKET)
-    while reference != "":
-        entry = states.get(reference)
-        if entry is None:
-            raise SwarmError("referenced execution archive is unavailable")
-        chunk = json.loads(entry.value)
-        for key, row in chunk["rows"].items():
-            if key not in seen:
-                rows[key] = row
-        seen.update(chunk["rows"])
-        seen.update(chunk["removed"])
-        reference = chunk["parent"]
-    return rows
-
-
-def _save_archive_chunk(store: Any, slug: str, parent: str, rows: dict[str, Any], removed: list[str]) -> str:
-    value = _encode({"parent": parent, "rows": rows, "removed": removed})
-    reference = f"{slug}:archive:{sha256(value).hexdigest()}"
-    states = state.for_store(store, BUCKET)
-    try:
-        states.create(reference, value)
-    except StateConflict:
-        entry = states.get(reference)
-        if entry is None or entry.value != value:
-            raise
-    return reference
-
-
-def hydrate_archive(store: Any, doc: dict[str, Any]) -> None:
-    doc["archive"] = {**_archive_rows(store, doc.get("archive_ref", "")), **doc["archive"]}
+    if RECORDS_SLUG not in doc:
+        return None
+    found = RedisRecords(store.redis).record(doc[RECORDS_SLUG], ARCHIVE, execution_id)
+    return None if found is None else found.value
 
 
 def execution_row(store: Any, doc: dict[str, Any], execution_id: str) -> dict[str, Any] | None:
-    """Finds an execution in the current rows, then the inline archive, then the external archive history."""
+    """Finds an execution in the current rows, then the inline archive, then its archived record."""
     return (
         doc["executions"].get(execution_id) or doc["archive"].get(execution_id) or _archived(store, doc, execution_id)
     )
-
-
-def _externalize_archive(store: Any, slug: str, doc: dict[str, Any]) -> None:
-    if "archive_ref" not in doc:
-        return
-    reference = doc["archive_ref"]
-    previous = _archive_rows(store, reference)
-    rows = doc["archive"]
-    changed = [key for key, row in rows.items() if key not in previous or previous[key] != row]
-    removed = sorted(previous.keys() - rows.keys())
-    if removed:
-        reference = _save_archive_chunk(store, slug, reference, {}, removed)
-    for start in range(0, len(changed), 64):
-        batch = {key: rows[key] for key in changed[start : start + 64]}
-        reference = _save_archive_chunk(store, slug, reference, batch, [])
-    doc["archive_ref"] = reference
-    doc["archive"] = {}
-
-
-def change_with_archive(store: Any, slug: str, doc: dict[str, Any], change: Callable[[dict[str, Any]], T]) -> T:
-    hydrate_archive(store, doc)
-    result = change(doc)
-    _externalize_archive(store, slug, doc)
-    return result
 
 
 def read(store: Any, slug: str) -> dict[str, Any]:
     doc = _decode(_entry(_states(store), store, slug).value)
     if MOVED in doc:
         return _read_records(store, slug)
-    hydrate_archive(store, doc)
     return doc
 
 
@@ -560,9 +497,6 @@ def write(store: Any, slug: str, change: Callable[[dict], T], fence: Any = None)
             return _write_records(_port(store), slug, change, fence)
         before = copy.deepcopy(doc)
         result = change(doc)
-        if doc["archive"] and "archive_ref" in doc:
-            hydrate_archive(store, doc)
-            _externalize_archive(store, slug, doc)
         if doc == before:
             return result
         try:
@@ -606,6 +540,13 @@ def bump(store: Any, slug: str, part: str) -> None:
             continue
         return
     raise SwarmError(CONTENTION)
+
+
+def execution_keys(store: Any, slug: str) -> list[str]:
+    if records_store := _migrated(store, slug):
+        return [records_store.key(slug, "executions")]
+    states = _states(store)
+    return [states.watch_key] if isinstance(states, RedisStateStore) else []
 
 
 def watch(store: Any, slug: str, pipe: Any) -> None:
@@ -659,9 +600,6 @@ def replace(store: Any, slug: str, saved: dict[str, Any] | None, beside: Callabl
         doc.update(restored)
         if records:
             doc.pop(ARCHIVE_REF, None)
-        elif ARCHIVE_REF in doc:
-            doc[ARCHIVE_REF] = ""
-            _externalize_archive(store, slug, doc)
 
     write(store, slug, change)
 
@@ -724,8 +662,6 @@ class WholeDocumentRecords:
             doc = _decode(entry.value)
         else:
             doc = {"executions": json.loads(entry.value)}
-        if ARCHIVE in names:
-            hydrate_archive(self.store, doc)
         return {name: {key: Record(entry.revision, value) for key, value in _view(doc, name).items()} for name in names}
 
     def record(self, slug: str, section: str, key: str) -> Record | None:
@@ -736,14 +672,9 @@ class WholeDocumentRecords:
         states = _states(self.store)
         entry = _entry(states, self.store, slug)
         doc = _decode(entry.value)
-        archived = any(write.section == ARCHIVE for write in batch.writes)
-        if archived:
-            hydrate_archive(self.store, doc)
         _admit(doc, entry.revision, batch)
         for write in batch.writes:
             _apply(doc, write)
-        if archived:
-            _externalize_archive(self.store, slug, doc)
         try:
             written = states.update(slug, _encode(doc), entry.revision)
         except StateConflict as exc:
@@ -874,7 +805,6 @@ def migrate_records(store: Any, slug: str, *, writers_upgraded: bool = False) ->
         entry = _entry(states, store, slug)
         current = int(pipe.get(states.revision_key))
         doc = _decode(entry.value)
-        hydrate_archive(store, doc)
         writes = _changes(EMPTY, doc, empty)
         writes.append(RecordWrite("put", ARCHIVED_NAMES, INDEXED, 0))
         writes.append(RecordWrite("put", META, LAYOUT, 0, RECORDS))

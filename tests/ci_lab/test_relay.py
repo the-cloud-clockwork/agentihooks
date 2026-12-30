@@ -271,7 +271,11 @@ def test_relayed_check_runs_carry_the_grade_run_its_units_and_the_lab_grade_page
     assert unit.units == (Unit("tests", "batch-2", ("tests/test_a.py",)),)
     assert required.units == (Unit("static", "ruff-1", ()), Unit("tests", "batch-2", ("tests/test_a.py",)))
     assert {output.run for output in calls.outputs} == {"run-7"}
-    assert required.summary == f"2 units of required on {HEAD} against {BASE}, relayed from the lab grade"
+    assert required.summary == (
+        f"2 units of required on {HEAD} against {BASE}, relayed from the lab grade"
+        "\nStatic checks: 1 of 1 units graded; 1 passed, 0 failed, 0 ungraded, 0 pending"
+        "\nUnit tests: ungraded (no units)"
+    )
 
 
 @pytest.mark.feature("lab-names-what-it-did-not-grade")

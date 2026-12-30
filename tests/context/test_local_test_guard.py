@@ -403,6 +403,102 @@ def test_unrelated_script_paths_pass(command: str, monkeypatch: pytest.MonkeyPat
     check_local_tests({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(tmp_path)})
 
 
+TYPE_CHECKS = [
+    "basedpyright",
+    "basedpyright scripts/type_gate.py",
+    "$V/basedpyright --outputjson",
+    "uv run basedpyright",
+    "uvx basedpyright@1.40.2",
+    "uvx --from basedpyright basedpyright hooks",
+    "python -m basedpyright --outputjson",
+    "python3 -I -mbasedpyright",
+    "python3 -Im basedpyright",
+    "python /venv/bin/basedpyright hooks",
+    "python -m scripts.type_gate --tree",
+    "$V/python -m scripts.type_gate --base /tmp/base --head .",
+    "AGENTIHOOKS_TYPE_WORKERS=1 python3 -W ignore -m scripts.type_gate --write",
+    "python3 -Im scripts.type_gate --tree",
+    "python scripts/type_gate.py --tree",
+    "python3 -I ./scripts/type_gate.py --tree",
+    "python /home/u/dev/agentihooks/scripts/type_gate.py --tree",
+    "cd scripts && python type_gate.py --tree",
+    "cd /elsewhere/agentihooks/scripts; python type_gate.py --tree",
+    "python -m scripts.type_env --base /tmp/base --head .",
+    "python scripts/type_env.py --base /tmp/base --head .",
+    "git fetch -q && python -m scripts.type_gate --tree | tail -5",
+    "eval 'python -m scripts.type_gate --tree'",
+    "bash -c 'basedpyright hooks'",
+    "python3 -c 'import basedpyright; basedpyright.main()'",
+    "python3 -c 'import scripts.type_gate as g; g.main()'",
+    "python3 -Ic 'from scripts import type_gate; type_gate.main()'",
+    "python3 -c \"import subprocess; subprocess.run(['basedpyright', 'hooks'])\"",
+    "python3 -c \"import runpy; runpy.run_module('scripts.type_gate')\"",
+    "python3 - <<'EOF'\nfrom scripts.type_gate import main\nmain(['--tree'])\nEOF",
+]
+
+
+@pytest.mark.feature("local-guard-type-checker-runs")
+@pytest.mark.parametrize("key", ["command", "cmd"])
+@pytest.mark.parametrize("command", TYPE_CHECKS)
+def test_a_direct_type_checker_run_is_blocked(
+    command: str, key: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from hooks.context.local_test_guard import check_local_tests
+
+    monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
+    with pytest.raises(BlockAction, match="run Proofs") as refusal:
+        check_local_tests({"tool_name": "Bash", "tool_input": {key: command}, "cwd": str(tmp_path)})
+    assert "gh workflow run proofs.yml --ref BRANCH -f proof=type-gate" in str(refusal.value)
+    assert "Set AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true to opt in to local runs." in str(refusal.value)
+
+
+@pytest.mark.feature("local-guard-type-checker-runs")
+@pytest.mark.parametrize("command", TYPE_CHECKS)
+def test_the_opt_in_allows_a_type_checker_run(command: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from hooks.context.local_test_guard import check_local_tests
+
+    monkeypatch.setenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", "true")
+    check_local_tests({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(tmp_path)})
+
+
+@pytest.mark.feature("local-guard-type-checker-runs")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "python -m scripts.ci_prepush",
+        "python -m scripts.ci_prepush --refresh-types",
+        "gh workflow run proofs.yml --ref my-branch -f proof=type-gate",
+        "rg basedpyright scripts",
+        "grep -rn 'python -m scripts.type_gate' docs",
+        "git log --oneline -5 -- scripts/type_gate.py",
+        "git log --grep 'basedpyright hooks'",
+        "git show origin/dev:scripts/type_gate.py | grep -n basedpyright",
+        "sed -n 1,40p scripts/type_gate.py",
+        "which basedpyright",
+        "uv pip install basedpyright==1.40.2",
+        "echo 'run python -m scripts.type_gate --tree in CI'",
+        "python -m json.tool scripts/type_gate.py",
+        "python -m ruff check scripts/type_gate.py",
+        "python filter.py scripts/type_gate.py",
+        "python -m scripts.type_gate_notes",
+        "python scripts/type_gate_notes.py",
+        "python -c 'print(1)' scripts/type_gate.py",
+        "python3 -c \"print('basedpyright')\"",
+        "python3 -c \"import pathlib; print(pathlib.Path('scripts/type_gate.py').read_text())\"",
+        "python3 - <<'EOF'\nfrom pathlib import Path\nPath('notes.md').write_text('run basedpyright in CI')\nEOF",
+        "python -W",
+        "python -m",
+    ],
+)
+def test_a_command_that_only_names_the_type_checker_passes(
+    command: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from hooks.context.local_test_guard import check_local_tests
+
+    monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
+    check_local_tests({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(tmp_path)})
+
+
 PLANNER_WRAPPER = (
     "from pathlib import Path\nimport sys\nsys.path.insert(0, str(Path.cwd()))\n"
     "from scripts.ci_mutation import plan\nraise SystemExit(plan.main())\n"
@@ -559,7 +655,6 @@ def test_pretool_guard_failure_logs_and_flushes_its_warning(monkeypatch):
 
     for flag in (
         "QUOTA_POLICY_ENABLED",
-        "BROADCAST_ENABLED",
         "ENFORCEMENT_INJECTION_ENABLED",
         "RETRY_BREAKER_ENABLED",
         "BRAIN_ENABLED",

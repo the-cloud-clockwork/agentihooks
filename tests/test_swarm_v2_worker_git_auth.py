@@ -67,7 +67,7 @@ def test_app_mints_only_the_permitted_repository_and_refreshes_five_minutes_earl
 @pytest.mark.parametrize(
     ("result", "answer"),
     [
-        (Mock(status_code=403), "GitHub answered 403"),
+        (Mock(status_code=403, headers={}, text=""), "GitHub answered 403"),
         (response(permissions={"contents": "read"}), OUTSIDE),
         (response(repositories=[{"full_name": "other/private"}]), OUTSIDE),
         (response(repositories=[]), OUTSIDE),

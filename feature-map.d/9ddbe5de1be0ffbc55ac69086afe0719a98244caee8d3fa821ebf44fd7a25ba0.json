@@ -1,0 +1,13 @@
+{
+  "id": "keeper-starts-no-repair-it-can-not-hold",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "A stream of one record a key whose repair needs more memory than the keeper may hold is refused when it is due: no repair of it starts, since one that outgrows the keeper's memory would end in the middle of its writes with the gate held. The keeper writes the line refused with the words too large to repair and an alert, once, and leaves the gate as it is; a keeper that only looks says it would refuse it. A stream that fits is repaired as before, and a keeper that does not know its memory refuses none. A keeper that mends streams with a history refuses one of them the same way, counted by its records.",
+  "seam": "scripts.stream_keeper.service.Keeper.tried, Keeper.outgrows, Keeper.tick and service.needs",
+  "semgrep_rule": "keeper-starts-no-repair-it-can-not-hold",
+  "tests": [
+    "tests/stream_keeper/test_room.py::test_a_stream_too_large_for_the_keepers_memory_is_refused_and_no_repair_of_it_starts",
+    "tests/stream_keeper/test_room.py::test_a_look_only_keeper_says_it_would_refuse_a_due_stream_too_large_for_its_memory",
+    "tests/stream_keeper/test_room.py::test_a_stream_with_a_history_too_large_for_the_keepers_memory_is_refused_and_no_repair_of_it_starts"
+  ]
+}

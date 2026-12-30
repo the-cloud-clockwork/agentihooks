@@ -1,0 +1,6 @@
+{
+  "tests/test_count_floor_approvals.py::test_the_approvals_mode_passes_without_a_reviewed_head[unset]": {
+    "reader": "standards-reader",
+    "reason": "The operator removed human code owner approval requirements; signed retirement validation and workflow wiring remain protected."
+  }
+}

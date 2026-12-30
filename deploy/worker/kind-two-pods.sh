@@ -7,6 +7,7 @@ name=proof-agentihooks-swarm-worker-hive
 one="$name-1"
 zero="$name-0"
 node="$(kubectl get nodes -o jsonpath='{.items[0].metadata.name}')"
+source deploy/worker/masters-proof.sh
 
 render() {
   helm template proof deploy/helm/agentihooks-swarm --show-only "templates/$1.yaml" \
@@ -18,7 +19,7 @@ render() {
     --set "workers.node=$node" --set hiveStorage.image=mirror.gcr.io/library/alpine:3.20 \
     --set hiveStorage.default.homes=/var/lib/two-pods/homes --set hiveStorage.default.tmp=/var/lib/two-pods/tmp \
     --set workers.rollout.enabled=true --set workers.rollout.drainSeconds=60 \
-    --set workers.rollout.startProbeSeconds=10 --set workers.rollout.coolOffSeconds=0 "${@:2}"
+    --set workers.rollout.startProbeSeconds=10 --set workers.rollout.coolOffSeconds=0 "${masters_values[@]}" "${@:2}"
 }
 only() {
   python3 -c '
@@ -45,7 +46,8 @@ revision() { kubectl get pod "$1" -o jsonpath='{.metadata.labels.controller-revi
 serve() {
   if ! kubectl rollout status "statefulset/$name" --timeout=240s; then
     kubectl get pods -o wide >&2
-    kubectl logs "$one" --tail=60 >&2 || true
+    kubectl logs "$one" -c worker-hive --tail=60 >&2 || true
+    kubectl logs "$one" -c masters --tail=60 >&2 || true
     return 1
   fi
 }
@@ -87,10 +89,11 @@ print(f"{len(rows)} readings: pod 1 ready on the new revision at {led}, pod 0 le
 PY
 }
 folders() {
-  kubectl exec "$1" -- python3 -c "$2"
+  kubectl exec "$1" -c worker-hive -- python3 -c "$2"
 }
 
 moving=(--set workers.firstMember=1 --set workers.keepDeployment=true)
+kubectl delete job/proof-agentihooks-swarm-storage --ignore-not-found --wait=true
 render worker-hive "${moving[@]}" | only job | kubectl apply -f -
 kubectl wait --for=condition=complete job/proof-agentihooks-swarm-storage --timeout=90s
 render hive-rollout | only rest | kubectl apply -f -
@@ -122,6 +125,7 @@ serve
 echo 'the Deployment left and pod 0 joined, with pod 1 ready' | tee -a "$out/two-pods.txt"
 
 for pod in "$zero" "$one"; do
+  prove_container_homes "$pod" "$image" "$out"
   folders "$pod" 'import pathlib, socket; [p.joinpath("owner").write_text(socket.gethostname()) for p in (pathlib.Path.home(), pathlib.Path("/tmp"))]'
 done
 own='import pathlib, socket; assert {p.joinpath("owner").read_text() for p in (pathlib.Path.home(), pathlib.Path("/tmp"))} == {socket.gethostname()}'
@@ -141,6 +145,9 @@ sleep 3
 kill "$recorder"
 ordered "$out/ordered-update.txt" | tee -a "$out/two-pods.txt"
 folders "$one" "$own"
+for pod in "$zero" "$one"; do
+  kubectl exec "$pod" -c masters -- bash -ec 'test "$(cat "$HOME/proof-private")" = private; test "$(cat /tmp/proof-home)" = "$HOME"'
+done
 hook release
 [[ -z "$(lease '{.spec.holderIdentity}')" ]]
 echo 'the rollout hooks held the lease for 5400 seconds and freed it once both pods served' | tee -a "$out/two-pods.txt"

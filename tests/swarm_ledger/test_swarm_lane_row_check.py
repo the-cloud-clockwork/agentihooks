@@ -31,10 +31,19 @@ def test_the_registered_check_passes_on_the_installed_page() -> None:
         ('|| item.state === "done" ? "" : false, on: { change: () => queue({ op: "swarm_lane_set"', None),
         ("lane: Number(pick.value)", "lane: pick.value"),
         ("(phases.find((p) => p.id === item.phase) || {}).swarm_lane || 1", "1"),
+        ("(item.marks || {}).lane || ", ""),
         ('sending && sending.op === "swarm_lane_set" ? sending.lane : swarmLane', "swarmLane"),
         ("function lanePick(key, item) {", "function lanePick(key, item) { throw 1;"),
     ],
-    ids=["no pick", "done task open", "lane as text", "phase forgotten", "sent lane not shown", "does not run"],
+    ids=[
+        "no pick",
+        "done task open",
+        "lane as text",
+        "phase forgotten",
+        "served lane forgotten",
+        "sent lane not shown",
+        "does not run",
+    ],
 )
 def test_the_check_fails_once_the_pick_breaks(kept: str, broken: str | None) -> None:
     render, state = scripts()

@@ -113,7 +113,7 @@ def _serve(slug: str, config: Any, store: Any, runtime: Any, now_ms: int) -> lis
     for agent in experts:
         if agent.state != "finished" and agent.task not in kept and agent.seat not in launching:
             actions += _guarded(agent.task, _end, slug, store, agent)
-    seated = {agent.task for agent in experts}
+    seated = {agent.task for agent in experts if agent.state not in ("finished", "ended")}
     for lineage in lineages:
         if lineage.id in seated or lineage.seat in launching:
             continue
@@ -221,16 +221,22 @@ def _launch(
 
 
 def _hold(slug: str, config: Any, store: Any, runtime: Any, lineage: expert_lineage.Lineage, now_ms: int) -> str:
-    """Why the launch of the lineage waits for room, kept beside the lineage, or nothing when it may go on."""
+    """Why the launch of the lineage waits for room, kept beside the lineage, or nothing when it may go on. The host
+    room stored with the last quota decision is asked only where no hive launcher reads the live rooms, since it stays
+    old while the quota notice step runs out of its time."""
     what = WHAT.format(lineage=lineage.id)
+    on_hives = getattr(runtime, "hive_launch", None) is not None
     refused = expert_launch.waits(expert_lineage.launch_failures(store, slug).get(lineage.id, {}), now_ms)
     held: str = (
         (refused and WAITS.format(lineage=lineage.id, error=refused))
-        or SEAT.seat_spawn.placed_elsewhere(runtime, LANE, {"id": lineage.id})
+        or SEAT.seat_spawn.swarm_hold(slug, store, what, LANE, lineage.id)
+        or SEAT.seat_spawn.placed_elsewhere(runtime, LANE, expert_lineage.placement_task(lineage))
         or SEAT.seat_spawn.no_slot(config, runtime, what)
-        or SEAT.seat_spawn.host_hold(slug, store, now_ms, what)
+        or ("" if on_hives else SEAT.seat_spawn.host_hold(slug, store, now_ms, what))
     )
     if held:
+        if getattr(lineage, "workstation", False):
+            held = f"workstation: {held}"
         expert_lineage.launch_waited(store, slug, lineage.id, failure_text(held), now_ms)
     return held
 
@@ -263,7 +269,7 @@ def launch(slug: str, config: Any, store: Any, runtime: Any, name: str, now_ms: 
     def prepare(record: AgentRecord) -> dict[str, Any]:
         transfer: dict[str, Any] | None = SEAT.transfers.attach(store, slug, record, seat=record.seat)
         task: dict[str, Any] = {
-            "id": name,
+            **expert_lineage.placement_task(lineage),
             "title": lineage.title,
             "mission": lineage.mission,
             "generation": number,
@@ -285,8 +291,9 @@ def launch(slug: str, config: Any, store: Any, runtime: Any, name: str, now_ms: 
         store.drop_agent(slug, failed.record.name)
         if SEAT.seat_spawn.room_refused(failed.error):
             SEAT.transfers.detach(store, slug, failed.record)
-            expert_lineage.launch_waited(store, slug, name, failure_text(failed.error), now_ms)
-            return WAITS.format(lineage=name, error=failed.error)
+            why = f"workstation: {failed.error}" if getattr(lineage, "workstation", False) else str(failed.error)
+            expert_lineage.launch_waited(store, slug, name, failure_text(why), now_ms)
+            return WAITS.format(lineage=name, error=why)
         why = failure_text(failed.error)
         expert_lineage.launch_failed(store, slug, name, failed.record.name, why, now_ms)
         SEAT.transfers.failed(store, slug, failed.record, why)

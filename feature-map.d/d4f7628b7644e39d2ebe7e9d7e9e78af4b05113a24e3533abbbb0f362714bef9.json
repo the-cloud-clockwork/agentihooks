@@ -1,0 +1,12 @@
+{
+  "id": "focused-tests-history-fetch-retries",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-proof-history-second-try",
+  "behaviour": "The focused tests job tries its git history fetch at most three times, five seconds apart, each try bounded at ninety seconds. It names the try that worked. When no try works the job ends red with the exit code and last error of the third one. A try that finds the history already complete leaves out the unshallow option, which git refuses there.",
+  "seam": "Run script of the history fetch step of the carried focused tests job",
+  "tests": [
+    "tests/test_ci_proofs.py::test_a_history_fetch_that_fails_once_is_tried_again_and_names_the_try_that_worked",
+    "tests/test_ci_proofs.py::test_a_history_fetch_that_always_fails_ends_red_with_the_last_error_after_three_tries",
+    "tests/test_ci_proofs.py::test_a_history_fetch_retry_leaves_out_unshallow_once_the_history_is_complete"
+  ]
+}

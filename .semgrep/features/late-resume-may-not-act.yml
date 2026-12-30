@@ -1,0 +1,15 @@
+rules:
+  - id: late-resume-may-not-act
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The hub once decided by itself that a hive never answered a resume order and gave the task to a fresh agent,
+      while a process of that hive could be reopening the agent at that moment and record it beside its successor.
+      Only Orders.abandoned of scripts.hive.orders closes an unanswered resume order: it takes the order's running
+      marker first, so no process of the hive runs the order and none starts. Read the answer it returns in the hub
+      and never write the words of that failure there.
+    paths:
+      include:
+        - /scripts/hub/**
+        - late-resume-may-not-act.test.py
+    pattern: '"its hive never answered"'

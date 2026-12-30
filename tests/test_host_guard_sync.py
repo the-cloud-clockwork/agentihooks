@@ -490,6 +490,7 @@ def test_init_reconciles_the_host_guard_beside_the_lifecycle_sweep(tmp_path, mon
 
     seen = []
     monkeypatch.setattr(timer.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(timer, "_live_home", lambda: True)
     monkeypatch.setattr(timer, "install_timer", lambda python, root: seen.append((python, root)) or "installed")
     monkeypatch.setattr(timer, "remove_timer", lambda: "removed")
     monkeypatch.setattr(sync, "reconcile", lambda home: f"guard {home}")

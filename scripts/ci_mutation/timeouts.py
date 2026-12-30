@@ -1,4 +1,5 @@
 import hashlib
+import json
 import mmap
 import os
 import signal
@@ -13,12 +14,24 @@ from typing import Any
 from mutmut.mutation.data import SourceFileMutationData
 
 from scripts.ci_mutation.killers import KillMemory
+from scripts.ci_mutation.memory import MEMORY_EXIT, watch_memory_errors
 from scripts.ci_mutation.mutant_shards import shard_tests
 
 SPIN_SECONDS = 30.0
 POLL_SECONDS = 1.0
 RETRY_SECONDS = 130.0
 RUNNING = struct.Struct("dQ")
+
+
+def record_memory(name: str | None, output: Path) -> None:
+    fields = dict(line.split(":", 1) for line in Path("/proc/self/status").read_text().splitlines())
+    record = {
+        "name": name,
+        "virtual_bytes": int(fields["VmPeak"].split()[0]) * 1024,
+        "resident_bytes": int(fields["VmHWM"].split()[0]) * 1024,
+    }
+    with output.open("a") as stream:
+        stream.write(json.dumps(record) + "\n")
 
 
 def node_number(test: str) -> int:
@@ -108,7 +121,8 @@ def retry_timeouts(
     def retry(pid: int, status: int) -> int | None:
         name, killer = records.pop(pid)
         running = watch.running(pid)
-        if engine.status_by_exit_code.get(engine.os.waitstatus_to_exitcode(status)) != "timeout" or killer is None:
+        code = engine.os.waitstatus_to_exitcode(status)
+        if code == MEMORY_EXIT or engine.status_by_exit_code.get(code) != "timeout" or killer is None:
             return None
         function = engine.mangled_name_from_mutant_name(name)
         tests = sorted(
@@ -140,10 +154,16 @@ def retry_timeouts(
     SourceFileMutationData.register_pid = remember
     SourceFileMutationData.stop_children = stop
     execute_pytest = engine.PytestRunner.execute_pytest
-    engine.PytestRunner.execute_pytest = watch.wrap(execute_pytest)
+    engine.PytestRunner.execute_pytest = watch.wrap(watch_memory_errors(execute_pytest))
+    previous_status = engine.status_by_exit_code.get(MEMORY_EXIT)
+    engine.status_by_exit_code[MEMORY_EXIT] = "timeout"
     try:
         yield retry
     finally:
+        if previous_status is None:
+            engine.status_by_exit_code.pop(MEMORY_EXIT)
+        else:
+            engine.status_by_exit_code[MEMORY_EXIT] = previous_status
         engine.PytestRunner.execute_pytest = execute_pytest
         SourceFileMutationData.register_pid = register_pid
         SourceFileMutationData.stop_children = stop_children

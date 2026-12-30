@@ -1,9 +1,6 @@
 from typing import Any
 
-import ledger_alerts
-import ledger_notifications
-import ledger_plans
-import ledger_priorities
+from scripts.swarm_ledger import ledger_alerts, ledger_notifications, ledger_plans, ledger_priorities
 
 from .events import keep_events
 from .stamp_retention import keep_stamps
@@ -22,8 +19,7 @@ def apply(
     created: bool = False,
 ) -> tuple[list[str], Any]:
     """Fold checkbox changes and ops into the stored state in place; returns (rejected ids, the context)."""
-    import ledger_artifacts
-    import ledger_media
+    from scripts.swarm_ledger import ledger_artifacts, ledger_media
 
     doc, meta = state, state.pop("_meta")
 
@@ -90,13 +86,14 @@ def finish(
         keep_events(meta, ctx.events, core, ctx.at)
 
 
-def narrow(slug: str, state: dict[str, Any], core: Any, op: dict[str, Any], gate: Any) -> tuple[list[str], Any]:
-    """Fold one claim shaped task update into a partial state holding its task, the rows it reads, every alert and the
-    meta keys the update touches; the passes a claim cannot change are skipped, so no other part is needed."""
+def narrow(slug: str, state: dict[str, Any], core: Any, op: dict[str, Any] | None, gate: Any) -> tuple[list[str], Any]:
+    """Fold one claim shaped task update, or none to only end old alerts, into a partial state holding its task, the
+    rows it reads, every alert and the meta keys the update touches; the passes neither can change are skipped, so no
+    other part is needed."""
     doc, meta = state, state.pop("_meta")
     ctx = core.Context(meta, core.now_ms(), slug)
     rejected: list[str] = []
-    run(doc, ctx, core, gate, [op], rejected)
+    run(doc, ctx, core, gate, [] if op is None else [op], rejected)
     stored: list[str] = meta.get("warnings") or []
     finish(doc, ctx, core, meta, [warning for warning in stored if core.size_warning(warning)], [], False)
     state["_meta"] = meta

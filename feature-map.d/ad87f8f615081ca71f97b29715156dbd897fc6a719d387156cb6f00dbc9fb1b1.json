@@ -1,0 +1,11 @@
+{
+  "id": "lab-loss-counters-zero",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-loss-counters-zero",
+  "behaviour": "A CI lab scheduler that has reaped no lease since it started answers GET /metrics on 9108 with ci_lab_units_lost_total and ci_lab_units_redelivered_total at 0, so the first loss or redelivery after a container restart rises from a stored zero and the alert CILabUnitsLost sees it.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler construction read through scripts.ci_lab.scheduler.listen and GET /metrics",
+  "tests": [
+    "tests/ci_lab/test_redelivery.py::test_a_scheduler_that_reaped_nothing_shows_its_lost_and_redelivered_counts_at_zero",
+    "tests/ci_lab/test_redelivery.py::test_the_fresh_session_check_refuses_a_scheduler_without_both_counts_at_zero"
+  ]
+}

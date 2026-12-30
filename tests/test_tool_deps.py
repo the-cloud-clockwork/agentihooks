@@ -36,6 +36,19 @@ def sync(repo):
     return [["git", "-C", repo, "fetch", "origin", "dev"], ["git", "-C", repo, "merge", "--ff-only", "origin/dev"]]
 
 
+@pytest.mark.parametrize("module", ["scripts.tool_deps", "scripts.hive.nats_grant"])
+@pytest.mark.feature("installer-names-updated-packages")
+def test_light_modules_load_without_packaging(module: str) -> None:
+    result = subprocess.run(
+        [sys.executable, "-c", f"import sys; sys.modules['packaging'] = None; import {module}"],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
 def test_declared_reads_the_project_dependencies():
     assert tool_deps.declared(BEFORE) == ["requests>=2.31.0", "mcp[cli]>=1.28,<2.0.0"]
 

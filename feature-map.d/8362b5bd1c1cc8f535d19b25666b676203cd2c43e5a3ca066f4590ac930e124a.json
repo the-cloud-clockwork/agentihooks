@@ -1,0 +1,14 @@
+{
+  "id": "lab-walks-share-reads",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-lease-walk-once",
+  "behaviour": "The lease walks of the CI lab share the waiting units they read: a walk reads none that a walk beside it or before it read at the same place in the order, two that need the same units at once read them once, and a unit that moved is read again. Walks that meet a lost connection at once read the queue again once. The fresh session check lab-walks-share-reads passes on that and fails once a walk keeps its reads to itself.",
+  "seam": "scripts.ci_lab.queue.Queue.waiting, and scripts.feature_checks.lab_shared_walks.shared, registered in scripts.feature_checks.registered",
+  "tests": [
+    "tests/ci_lab/test_lease_walk.py::test_a_walk_reads_nothing_a_walk_beside_it_read_meanwhile",
+    "tests/ci_lab/test_lease_walk.py::test_two_walks_that_need_the_same_jobs_at_once_read_them_once",
+    "tests/ci_lab/test_lease_walk.py::test_a_job_that_moved_is_read_again_at_its_new_place",
+    "tests/ci_lab/test_lease_walk.py::test_the_registered_check_fails_once_a_walk_keeps_its_reads_to_itself",
+    "tests/ci_lab/test_lease_walk.py::test_two_walks_that_meet_a_lost_connection_at_once_read_the_queue_again_once"
+  ]
+}

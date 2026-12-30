@@ -76,5 +76,7 @@ class RunConsumer:
         return Ack(DONE, {"host_id": self.hive})
 
     def _drop(self, item: str, failure: str) -> None:
+        if failure == IDENTITY:
+            self.orders.refuse(self.hive, item, failure)
         print(f"hive {self.hive} dropped run order {item}: {failure}", file=sys.stderr)
         self.redis.xdel(self.orders.stream(self.hive), item)

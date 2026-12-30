@@ -34,5 +34,5 @@ def holds() -> bool:
         found = member.Member(folder, swarm, seat)
         handed = TEXT in launch.opening(found)
         room.unread(folder, seat.seat)
-        told = missed and woken and rounds == ["room", "pending"]
+        told = missed and woken and rounds == ["room", "occupied"]
         return told and handed and TEXT not in launch.opening(found)

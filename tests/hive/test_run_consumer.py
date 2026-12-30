@@ -227,6 +227,60 @@ def test_a_run_order_for_another_hive_starts_nothing(
     assert redis.xlen(store.stream("host")) == 0
 
 
+@pytest.mark.feature("hive-run-order-identity-refusal")
+@pytest.mark.parametrize("finished", [False, True])
+def test_a_foreign_order_has_a_sender_readable_identity_refusal_without_changing_its_receipt(
+    setup: tuple[Any, ...], finished: bool
+) -> None:
+    redis, run_consumer, run_orders, start, _ = setup
+    store = run_orders.RunOrders(redis)
+    foreign = order(run_orders, hive="other")
+    intended = store.send("other", foreign)
+    if finished:
+        store.finish("other", intended, foreign, run_consumer.Ack(run_consumer.DONE, {"host_id": "other"}))
+    before = redis.hgetall(store.receipt(foreign))
+    item = redis.xadd(store.stream("host"), {"order": foreign.encode()})
+    run_consumer.RunConsumer(redis, "host").poll()
+    ack = store.refusal("host", item)
+    assert ack is not None
+    assert (ack.status, ack.failure) == (run_consumer.FAILED, run_consumer.IDENTITY)
+    assert start.calls == []
+    assert redis.xlen(store.stream("host")) == 0
+    assert redis.hgetall(store.receipt(foreign)) == before
+    assert store.refusal("other", item) is None
+
+
+@pytest.mark.feature("hive-run-order-identity-refusal")
+def test_an_identity_refusal_keeps_its_first_ack_and_expires(setup: tuple[Any, ...]) -> None:
+    redis, run_consumer, run_orders, _, _ = setup
+    store = run_orders.RunOrders(redis)
+    assert store.refusal("host", "1-0") is None
+    store.refuse("host", "1-0", run_consumer.IDENTITY)
+    store.refuse("host", "1-0", run_consumer.INVALID)
+    ack = store.refusal("host", "1-0")
+    assert ack is not None
+    assert (ack.status, ack.failure) == (run_consumer.FAILED, run_consumer.IDENTITY)
+    assert 0 < redis.ttl(f"{store.stream('host')}:refusal:1-0") <= run_orders.RECEIPT_SECONDS
+
+
+@pytest.mark.feature("hive-run-order-identity-refusal")
+def test_a_failed_refusal_write_leaves_the_order_for_retry(
+    setup: tuple[Any, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redis, run_consumer, run_orders, start, _ = setup
+    store = run_orders.RunOrders(redis)
+    item = redis.xadd(store.stream("host"), {"order": order(run_orders, hive="other").encode()})
+
+    def unavailable(*_args: Any) -> None:
+        raise OSError("store unavailable")
+
+    monkeypatch.setattr(run_orders.RunOrders, "refuse", unavailable)
+    with pytest.raises(OSError, match="store unavailable"):
+        run_consumer.RunConsumer(redis, "host").poll()
+    assert start.calls == []
+    assert redis.xrange(store.stream("host"))[0][0] == item
+
+
 @pytest.mark.parametrize(("fenced", "draining", "polled"), [(False, False, 1), (True, False, 0), (False, True, 0)])
 @pytest.mark.feature("hive-headless-run-consumer")
 def test_a_daemon_beat_polls_run_orders_only_on_a_hive_neither_fenced_nor_draining(

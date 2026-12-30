@@ -1,0 +1,42 @@
+{{- if .Values.egress.enabled }}
+{{- if not .Values.egress.ports }}
+{{- fail "ci-runners: egress.ports must list at least one port, an empty list would open every port" }}
+{{- end }}
+{{- $set := (index .Values "gha-runner-scale-set").runnerScaleSetName | default .Release.Name }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $set }}-egress
+  {{- with .Values.egress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  podSelector:
+    matchLabels:
+      actions.github.com/scale-set-name: {{ $set }}
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: {{- toYaml .Values.egress.deny | nindent 14 }}
+      ports:
+        {{- range .Values.egress.ports }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+{{- end }}

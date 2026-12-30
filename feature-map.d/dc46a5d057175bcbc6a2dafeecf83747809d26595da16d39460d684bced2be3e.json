@@ -1,0 +1,16 @@
+{
+  "id": "progress-email-review-gate",
+  "origin": "inventory",
+  "behaviour": "The progress-email record keeps a review field, set only by agentihooks progress-email review-save and read back by review, the same on every computer: the digest, facts and verdict a read-only agent's fact check of one rendered mail gave, never trusting a caller's own digest. What is no proper review (not a dict, a missing key, facts not a list) never replaces the one stored.",
+  "seam": "agentihooks progress-email review-save|review <repo>",
+  "tests": [
+    "tests/swarm/test_progress_email.py::test_a_review_saved_on_one_computer_is_the_one_another_reads",
+    "tests/swarm/test_progress_email.py::test_what_is_no_review_never_replaces_the_stored_one",
+    "tests/swarm/test_progress_email.py::test_sent_refuses_an_unreviewed_or_unproven_mail",
+    "tests/swarm/test_progress_email.py::test_a_successful_slow_send_is_recorded_once_after_approval",
+    "tests/swarm/test_progress_email.py::test_a_legacy_review_is_refused_without_a_key_error",
+    "tests/swarm/test_progress_email.py::test_an_inflight_mail_cannot_be_taken_over_or_sent_again",
+    "tests/swarm/test_progress_email.py::test_send_reads_reviewed_files_and_records_a_slow_provider_once",
+    "tests/swarm/test_progress_email.py::test_review_time_comes_from_the_store_clock"
+  ]
+}

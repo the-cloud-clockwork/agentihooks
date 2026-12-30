@@ -1,0 +1,10 @@
+{
+  "id": "collection-usage-error-names-itself",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-focused-proof-scheduler-aborts",
+  "behaviour": "A usage error raised while a serial run or a parallel test worker collects ends the run with that error printed, without a GitHub workflow command in it, and no waiting test is blamed.",
+  "seam": "the collection hook of tests/conftest.py",
+  "tests": [
+    "tests/test_workflow_commands.py::test_a_usage_error_during_collection_is_printed_and_blames_no_test"
+  ]
+}

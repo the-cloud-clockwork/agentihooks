@@ -1,0 +1,16 @@
+{
+  "id": "bus-connection-names-program-and-host",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3313",
+  "behaviour": "Every connection of ours to a message server carries the name program@host, where host is the pod or the machine, so the server's connection list charges its load to a sender. The word after the program is named only for the agentihooks command, so no swarm, account or task given to a program reaches the name, and every other connect option stays as it was.",
+  "seam": "The options the bus client, the stream keeper, the message server backup and the account update pass to the connect of the NATS library, and the connection list of a real server",
+  "tests": [
+    "tests/events/test_nats_connection_name.py::test_a_bus_connection_names_its_program_and_its_host",
+    "tests/events/test_nats_connection_name.py::test_a_value_given_to_a_program_never_reaches_the_name",
+    "tests/events/test_nats_connection_name.py::test_the_connection_list_of_a_server_shows_the_name",
+    "tests/events/test_nats_connection_name.py::test_the_stream_keeper_names_its_connection",
+    "tests/events/test_nats_connection_name.py::test_the_backup_names_its_connection",
+    "tests/events/test_nats_connection_name.py::test_an_account_update_names_its_connection",
+    "tests/events/test_nats_connection_name.py::test_the_inbox_channel_names_its_program_though_it_starts_from_inline_code"
+  ]
+}

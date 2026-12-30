@@ -46,8 +46,6 @@ def test_container_proofs_share_one_runner_without_losing_commands() -> None:
         "bash scripts/packaging/swarm-image-clients.sh local/agentihooks-swarm:clients-check",
         "docker run --rm --network none --entrypoint python local/agentihooks-swarm:clients-check"
         " -m scripts.ci_lab_smoke scripts.ci_test_plan",
-        'rm -rf "$RUNNER_TEMP/swarm-smoke-layers"\n'
-        'mv "$RUNNER_TEMP/swarm-smoke-layers-next" "$RUNNER_TEMP/swarm-smoke-layers"\n',
         'mkdir -p "$RUNNER_TEMP/swarm-smoke-runtime-images"\n'
         'docker save -o "$RUNNER_TEMP/swarm-smoke-runtime-images/images.tar" \\\n'
         "  mirror.gcr.io/library/python:3.12.12-slim-bookworm \\\n"
@@ -55,7 +53,6 @@ def test_container_proofs_share_one_runner_without_losing_commands() -> None:
     ]
     assert sum(step.get("uses") == "actions/checkout@v4" for step in steps) == 1
     named = {
-        "Keep the swarm smoke layers": "steps.layers.outputs.cache-hit != 'true'",
         "Load the saved runtime images": None,
         "Keep the runtime images": "steps.runtime-images.outputs.cache-hit != 'true' && steps.build.outcome == 'success'",
     }

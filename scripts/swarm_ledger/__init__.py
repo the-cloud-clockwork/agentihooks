@@ -6,12 +6,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TOOLS = {
-    "new": ("new_ledger", []),
+    "new": ("scripts.swarm_ledger.new_ledger", []),
     "storage": ("scripts.swarm_ledger.storage_migration.__main__", []),
-    "serve": ("ledger_server", []),
-    "watch": ("watch_ledger", []),
-    "chat": ("chat_ledger", []),
-    "proof": ("proof_ledger", []),
+    "serve": ("scripts.swarm_ledger.ledger_server", []),
+    "watch": ("scripts.swarm_ledger.watch_ledger", []),
+    "chat": ("scripts.swarm_ledger.chat_ledger", []),
+    "proof": ("scripts.swarm_ledger.proof_ledger", []),
     "time-writes": ("scripts.swarm_ledger.write_timing", []),
     "writer": ("scripts.swarm_ledger.warm_writer", []),
 }
@@ -22,10 +22,8 @@ def run(argv: list[str], prog: str = "ledger") -> object:
     from scripts.swarm_ledger import composition
 
     composition.wire()
-    if str(HERE) not in sys.path:
-        sys.path.insert(0, str(HERE))
     known = bool(argv) and argv[0] in TOOLS
-    module, prefix = TOOLS[argv[0]] if known else ("ledger", [])
+    module, prefix = TOOLS[argv[0]] if known else ("scripts.swarm_ledger.ledger", [])
     saved = sys.argv
     sys.argv = [
         f"agentihooks {prog} {argv[0]}" if known else f"agentihooks {prog}",

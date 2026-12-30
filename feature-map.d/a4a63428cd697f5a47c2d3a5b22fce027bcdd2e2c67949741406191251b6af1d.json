@@ -2,10 +2,15 @@
   "id": "mutation-stats-parts-fit-their-budget",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks",
-  "behaviour": "The mutation plan takes more than ten statistics parts, up to twenty four, while the slowest test bucket of a part is estimated above 240 seconds, so a gate over many changed files collects its statistics within the budget.",
-  "seam": "scripts.ci_mutation.plan.stats_part_count",
+  "behaviour": "The mutation plan takes more than ten statistics parts, up to twenty four, while the slowest test bucket of a part is estimated above 240 seconds, so a gate over many changed files collects its statistics within the budget. A test file or case no stored time matches weighs the mean of the timed ones, and the plan prints the seconds a part takes, with its fixed time and the factor measured on past gates. Up to four parts share the runner of the plan job only while their slowest buckets together stay inside 240 seconds; else at least five parts run in jobs of their own, when the limit of parts allows as many.",
+  "seam": "scripts.ci_mutation.plan.stats_part_count, scripts.ci_mutation.plan.runner_bucket, scripts.ci_mutation.plan.stats_part_seconds and scripts.ci_mutation.plan.main",
   "tests": [
     "tests/test_ci_mutation_plan.py::test_stats_parts_pass_the_limit_only_until_a_bucket_fits_the_budget",
-    "tests/test_ci_mutation_plan.py::test_stats_parts_stop_at_two_waves_of_runners"
+    "tests/test_ci_mutation_plan.py::test_stats_parts_stop_at_two_waves_of_runners",
+    "tests/test_ci_mutation_plan.py::test_a_test_without_a_stored_time_weighs_as_much_as_the_mean_of_the_timed_ones",
+    "tests/test_ci_mutation_plan.py::test_a_measured_statistics_part_stays_within_twice_its_estimate",
+    "tests/test_ci_mutation_plan.py::test_a_plan_without_a_statistics_test_expects_no_part_time",
+    "tests/test_ci_mutation_plan.py::test_stats_parts_share_the_plan_job_only_while_its_runner_holds_them",
+    "tests/test_ci_mutation_plan.py::test_parts_on_the_runner_of_the_plan_job_add_their_buckets"
   ]
 }

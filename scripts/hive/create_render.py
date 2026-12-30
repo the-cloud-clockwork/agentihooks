@@ -1,9 +1,10 @@
 """agentihooks hive create: one hive's antoncore files from the antoncore hive template."""
 
+import math
 from dataclasses import dataclass
 from string import Template
 
-from scripts.hive import auth
+from scripts.hive import admission, auth
 
 TEMPLATE_PATH = "k8s/templates/agentihooks-hive.yaml"
 FILE_MARK = "#@ file: "
@@ -11,6 +12,10 @@ LAN_IP_ANNOTATION = "metallb.universe.tf/loadBalancerIPs"
 SHARED_IP_ANNOTATION = "metallb.universe.tf/allow-shared-ip"
 SHARED_IP_KEY = "agentihooks-swarm"
 SSH_PORT_FIRST = 2222
+MAX_AGENTS = 28
+AGENT_CPU_M = admission.AGENT_CENTI * 10 * 100 // admission.HOST_PERCENT
+HIVE_MB = 512
+CPU_REQUEST_M = 8000
 
 
 @dataclass(frozen=True)
@@ -20,12 +25,37 @@ class Hive:
     ssh_port: int
     node: str
     lan_ip: str
+    max_agents: int = MAX_AGENTS
+
+
+def _cpu(millis: int) -> str:
+    return f"{millis}m" if millis % 1000 else str(millis // 1000)
+
+
+def _memory_limit(agents: int) -> int:
+    """MiB for each agent under which the hive itself and every agent fit below the admission's memory line."""
+    return math.ceil((admission.AGENT_MB * agents + HIVE_MB) * 100 / (admission.HOST_PERCENT * agents))
+
+
+def check_agents(template: str, max_agents: int) -> None:
+    """Refuse a number of agents the template would leave out of the files."""
+    if max_agents != MAX_AGENTS and "${max_agents}" not in template:
+        raise auth.HiveError(f"the hive template has no place for --max-agents {max_agents}; it fixes the number")
 
 
 def render(template: str, hive: Hive) -> dict[str, str]:
+    limit = hive.max_agents * AGENT_CPU_M
     try:
         text = Template(template).substitute(
-            name=hive.name, record=hive.record, ssh_port=str(hive.ssh_port), node=hive.node, lan_ip=hive.lan_ip
+            name=hive.name,
+            record=hive.record,
+            ssh_port=str(hive.ssh_port),
+            node=hive.node,
+            lan_ip=hive.lan_ip,
+            max_agents=str(hive.max_agents),
+            cpu_limit=_cpu(limit),
+            cpu_request=_cpu(min(CPU_REQUEST_M, limit)),
+            memory_limit=str(_memory_limit(hive.max_agents)),
         )
     except KeyError as exc:
         raise auth.HiveError(f"the hive template names an unknown placeholder {exc}") from None

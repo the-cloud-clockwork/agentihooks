@@ -161,6 +161,32 @@ def read_plan(path: str) -> bytes:
     return sys.stdin.buffer.read() if path == "-" else Path(path).read_bytes()
 
 
+def revision_ops(ops: list[dict[str, Any]], phases: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    linked = {phase["id"] for phase in phases if phase.get("plan")}
+    if not linked:
+        return ops
+    result = list[dict[str, Any]]()
+    for op in ops:
+        entry = op if op["op"] == "phase_add" else op.get("phases", [{}])[0]
+        if op["op"] in {"phase_add", "phase_append"} and entry.get("phase") in linked:
+            result.append(
+                {
+                    "op": "phase_update",
+                    "id": op["id"],
+                    "by": op["by"],
+                    "item": f"phases/{entry['phase']}",
+                    "fields": {
+                        key: value
+                        for key, value in entry.items()
+                        if key not in {"op", "id", "by", "phase", "not_duplicate"}
+                    },
+                }
+            )
+        else:
+            result.append(op)
+    return result
+
+
 def ingest(args: argparse.Namespace, env: Mapping[str, str]) -> dict[str, Any]:
     """Run one ingest and return its JSON report, or raise IngestError."""
     from scripts.gates import base
@@ -177,7 +203,7 @@ def ingest(args: argparse.Namespace, env: Mapping[str, str]) -> dict[str, Any]:
     who = identity.Who.from_env(env)
     by = author(who.name, who.swarm, slug, link.remote(env, slug=slug))
     doc: dict[str, list[dict[str, Any]]] = {
-        key: ledger.resource(slug, key, collection=True) for key in ("phases", "tasks", "plans")
+        key: ledger.resource(slug, key, collection=True) for key in ("phases", "tasks", "plans", "slices", "artifacts")
     }
     try:
         plan = normalize(
@@ -188,9 +214,18 @@ def ingest(args: argparse.Namespace, env: Mapping[str, str]) -> dict[str, Any]:
     plan_id = plan_of(plan.markdown)
     if any(row["id"] == plan_id for row in doc["plans"]):
         return {**report(doc, plan_id, swarm_state(slug, swarm.connect)), "ingested": False, "note": "already ingested"}
+    from scripts.swarm_ledger import ledger_publish
+
+    normalized: Any = plan
+    try:
+        ledger_publish.check_revision(
+            doc, plan.markdown, plan.title, [p["id"] for p in normalized.content["phases"] if "id" in p], by.name
+        )
+    except ledger_publish.PublishError as exc:
+        raise IngestError(str(exc)) from None
     phases = entries(plan, [p["id"] for p in doc["phases"]])
     placeholder = Links(plan_id, {}, "https://ledger.invalid/plan", "https://ledger.invalid/plan")
-    ops = batch(plan, phases, placeholder, by.name)
+    ops = revision_ops(batch(plan, phases, placeholder, by.name), doc["phases"])
     if args.dry_run:
         return {
             "dry_run": True,
@@ -202,6 +237,7 @@ def ingest(args: argparse.Namespace, env: Mapping[str, str]) -> dict[str, Any]:
     if by.seat:
         ledger.refused(ledger.call(slug, [{"op": "join", "id": f"join-{plan_id}", "by": by.name, "role": "member"}]))
     ops, url, where = publish(args, env, plan, phases, by, plan_id)
+    ops = revision_ops(ops, doc["phases"])
     state = ledger.call(slug, ops)
     if state.get("rejected") and where == "issue":
         from scripts.swarm_ledger import ledger_publish

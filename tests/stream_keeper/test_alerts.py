@@ -104,7 +104,8 @@ def run_until(monkeypatch: pytest.MonkeyPatch, held: Settings, looks: int, until
         self.note("KV_hub-leases", "seen")
         return []
 
-    async def wait(delay: float) -> None:
+    async def wait(delay: float, *, start_scheduler: bool) -> None:
+        assert not start_scheduler
         await asyncio.sleep(delay)
         if len(at) >= looks:
             stop = time.monotonic() + 20

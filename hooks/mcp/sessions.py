@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from hooks.common import log
 from hooks.mcp._session import caller_environ
+from hooks.mcp._tags import deprecated_alias
 from hooks.mcp._tools import tool
 
 if TYPE_CHECKING:
@@ -94,7 +95,7 @@ def _alias(mcp: Any, name: str, target: str) -> None:
         return respond(name, lambda: json.loads(request))
 
     alias.__doc__ = f"Compatibility alias for {target}; takes the {target} request as a JSON object and expires."
-    tool(mcp, reads=True, name=name)(alias)
+    deprecated_alias(mcp, name, target, alias, reads=True)
 
 
 def register(mcp: Any) -> None:

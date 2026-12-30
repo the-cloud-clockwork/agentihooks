@@ -41,7 +41,7 @@ def test_the_master_opening_prompt_orders_no_first_contact(
     assert prompt.FIRST_CONTACT in text
     assert 'agentihooks msg reply <id> "<text>", so the answer shows under his line.' in text
     assert (
-        "Answer a message typed in the master pane in the pane only; never post it or its answer to the ledger." in text
+        "Answer a message typed in the master pane in the pane only; never post it or its answer anywhere else." in text
     )
     assert (
         "When he asks for his ledger link, answer with the line agentihooks swarm sw --as sw-master-1 url prints."

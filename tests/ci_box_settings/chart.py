@@ -16,20 +16,28 @@ def values() -> dict[str, Any]:
     return yaml.safe_load((CHART / "values.yaml").read_text()) | yaml.safe_load(EXAMPLE.read_text())
 
 
-def files() -> dict[str, str]:
+def files(pod_disk: str = "") -> dict[str, str]:
     """Return the files the chart gives the pod of a machine."""
     given = values()
+    defaults = given["sysctlDefaults"]
     lines = {
-        name: "".join(f"{key} = {value}\n" for key, value in sorted(given[source].items()))
-        for name, source in (("sysctls", "sysctls"), ("sysctl-defaults", "sysctlDefaults"))
+        name: "".join(f"{key} = {value}\n" for key, value in sorted(source.items()))
+        for name, source in (("sysctls", defaults | given["sysctls"]), ("sysctl-defaults", defaults))
     }
     throwaway = "".join(f"{folder}\n" for folder in given["throwaway"] + given["extraThrowaway"])
-    return {path.name: path.read_text() for path in (CHART / "files").iterdir()} | lines | {"throwaway": throwaway}
+    lines |= {"throwaway": throwaway, "pod-disk": f"{pod_disk}\n"}
+    return {path.name: path.read_text() for path in (CHART / "files").iterdir()} | lines
 
 
-def environment(node: str, enabled: str) -> dict[str, str]:
+def environment(node: str, enabled: str, keep_free: str = "", save_root_every: str = "") -> dict[str, str]:
     """Return the environment of the pod of a machine."""
-    return {"NODE_NAME": node, "ENABLED": enabled, "ROOT_MOUNT": values()["rootMount"]}
+    return {
+        "NODE_NAME": node,
+        "ENABLED": enabled,
+        "ROOT_MOUNT": values()["rootMount"],
+        "KEEP_FREE": keep_free,
+        "SAVE_ROOT_EVERY": save_root_every,
+    }
 
 
 def program(folder: Path, name: str, text: str) -> None:

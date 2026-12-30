@@ -17,6 +17,7 @@ from hooks.targets import (
     is_copilot,
     split_global,
 )
+from hooks.targets import emitter as buffered
 from hooks.targets.capabilities import (
     allowed_permission_decisions,
     can_inject_context,
@@ -24,7 +25,7 @@ from hooks.targets.capabilities import (
     requires_envelope_block,
     supports_arg_mutation,
 )
-from hooks.targets.emitter import buffer_context, drain, flush, has_buffered
+from hooks.targets.emitter import buffer_context, drain, flush
 from hooks.targets.normalizer import exec_calls, normalize_payload
 
 
@@ -219,20 +220,20 @@ class TestEmitter:
         ctx = doc["hookSpecificOutput"]["additionalContext"]
         assert "first block" in ctx and "second block" in ctx
         assert doc["hookSpecificOutput"]["hookEventName"] == "PostToolUse"
-        assert not has_buffered(), "flush must clear the buffer"
+        assert not buffered._buffer, "flush must clear the buffer"
 
     def test_codex_pretooluse_flush_drops(self, codex, capsys):
         buffer_context("advisory note")
         flush("PreToolUse")
         assert capsys.readouterr().out == ""
-        assert not has_buffered()
+        assert not buffered._buffer
 
     def test_inject_context_buffers_on_codex(self, codex, capsys):
         from hooks.common import inject_context
 
         inject_context("hello codex", also_log=False, skip_compression=True)
         assert capsys.readouterr().out == ""
-        assert has_buffered()
+        assert buffered._buffer
         flush("SessionStart")
         doc = json.loads(capsys.readouterr().out)
         assert "hello codex" in doc["hookSpecificOutput"]["additionalContext"]
@@ -244,19 +245,19 @@ class TestEmitter:
         out = capsys.readouterr().out
         assert "=== CONTEXT INJECTION ===" in out
         assert "hello claude" in out
-        assert not has_buffered()
+        assert not buffered._buffer
 
     def test_drain_returns_joined_content_and_clears(self, codex, capsys):
         buffer_context("first block")
         buffer_context("second block")
         content = drain()
         assert "first block" in content and "second block" in content
-        assert not has_buffered()
+        assert not buffered._buffer
         # drain() never emits anything itself — unlike flush(), it's silent.
         assert capsys.readouterr().out == ""
 
     def test_drain_empty_is_safe(self, codex, capsys):
-        assert not has_buffered()
+        assert not buffered._buffer
         assert drain() == ""
         assert capsys.readouterr().out == ""
 
@@ -570,14 +571,12 @@ class TestPreToolUseLogAttribution:
 class TestCodexEnforcementFallback:
     def test_posttool_injects_due_enforcement_with_project_cwd(self, codex, monkeypatch):
         import hooks.common as common
-        import hooks.context.broadcast as broadcast
         import hooks.context.enforcement as enforcement
         import hooks.hook_manager as hm
 
         captured = []
         calls = []
         monkeypatch.setattr(common, "inject_context", lambda message, **kwargs: captured.append(message))
-        monkeypatch.setattr(broadcast, "get_posttool_context", lambda session_id: None)
         monkeypatch.setattr(
             enforcement,
             "get_posttool_enforcements",
@@ -598,7 +597,6 @@ class TestCodexEnforcementFallback:
 
     def test_a_codex_swarm_agent_at_the_compact_limit_gets_the_recycle_directive(self, codex, monkeypatch, tmp_path):
         import hooks.common as common
-        import hooks.context.broadcast as broadcast
         import hooks.context.context_recycle as recycle
         import hooks.context.enforcement as enforcement
         import hooks.hook_manager as hm
@@ -608,7 +606,6 @@ class TestCodexEnforcementFallback:
         monkeypatch.setattr(recycle, "AGENTIHOOKS_HOME", tmp_path)
         monkeypatch.setattr(recycle, "used_tokens", lambda session_id: 900_000)
         monkeypatch.setattr(common, "inject_context", lambda message, **kwargs: captured.append(message))
-        monkeypatch.setattr(broadcast, "get_posttool_context", lambda session_id: None)
         monkeypatch.setattr(enforcement, "get_posttool_enforcements", lambda session_id, cwd, **kw: None)
         call = {"session_id": "codex-recycle", "tool_name": "Bash", "tool_input": {"command": "ls"}, "cwd": "/p"}
         hm.on_pre_tool_use({"hook_event_name": "PreToolUse", **call})

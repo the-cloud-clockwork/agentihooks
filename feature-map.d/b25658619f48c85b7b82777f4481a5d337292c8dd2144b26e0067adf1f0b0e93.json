@@ -1,0 +1,19 @@
+{
+  "id": "focused-proof-refuses-a-named-test-that-does-not-exist",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-proof-named-tests-exist",
+  "behaviour": "A focused tests proof is red before any leg starts when it names a test its file does not define, with one error for each missing name. The plan job checks the names before it splits the request, and a proof without a plan checks them before it installs anything. existing_only skips a missing name with a warning and stays red when no requested test is left. A name the source alone cannot rule out, such as an inherited, imported or generated test or a parameter id, is left to pytest.",
+  "seam": "scripts.ci_proof_names missing and main, and the check step of the proofs/tests-plan and proofs/focused-tests jobs",
+  "tests": [
+    "tests/ci/test_proof_names.py::test_a_name_the_file_may_hold_is_accepted",
+    "tests/ci/test_proof_names.py::test_a_name_the_file_does_not_hold_is_missing",
+    "tests/ci/test_proof_names.py::test_a_file_whose_names_cannot_be_read_is_left_to_pytest",
+    "tests/ci/test_proof_names.py::test_only_named_tests_are_checked_and_a_directory_holds_none",
+    "tests/ci/test_proof_names.py::test_every_name_the_dev_round_splits_a_file_into_is_accepted",
+    "tests/ci/test_proof_names.py::test_the_check_is_red_and_names_every_missing_test",
+    "tests/ci/test_proof_names.py::test_the_check_passes_silently_when_every_named_test_exists",
+    "tests/ci/test_proof_names.py::test_existing_only_skips_a_missing_test_with_a_warning",
+    "tests/ci/test_proof_names.py::test_existing_only_is_red_when_no_requested_test_exists",
+    "tests/ci/test_proof_names.py::test_the_proof_checks_the_names_before_its_work_starts"
+  ]
+}

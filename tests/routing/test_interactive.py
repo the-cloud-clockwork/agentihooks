@@ -185,11 +185,11 @@ def test_init_agent_auth_option_accepts_interactive_and_explicit_native_modes() 
 
     parser = init_agent._parser()
     assert parser.parse_args([]).auth == ""
-    for value in ("interactive", "default", "named:alpha"):
+    for value in ("interactive", "default", "api", "named:alpha"):
         assert parser.parse_args(["--auth", value]).auth == value
     with pytest.raises(SystemExit):
         parser.parse_args(["--auth", "token"])
-    assert "interactive, default or named:reference authentication" in " ".join(parser.format_help().split())
+    assert "interactive, default, api or named:reference authentication" in " ".join(parser.format_help().split())
 
 
 @pytest.mark.parametrize("harness", ["claude", "codex"])

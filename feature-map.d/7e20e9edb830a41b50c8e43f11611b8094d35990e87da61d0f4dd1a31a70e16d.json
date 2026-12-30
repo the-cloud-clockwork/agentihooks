@@ -1,0 +1,15 @@
+{
+  "id": "lab-baseline-scan-timing",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3195",
+  "behaviour": "A lab baseline scan reports its preparation time, Semgrep configuration and core time, command CPU time and leased slots without changing scan arguments, streams, status, rules or findings. Retries and helper scans retain separate profiles; a missing profile stays unknown.",
+  "seam": "scripts.ci_lab.executors.static and the trusted scan_timing tool wrapper and report",
+  "tests": [
+    "tests/ci_lab/test_scan_timing.py::test_a_profiled_scan_keeps_its_arguments_streams_and_status",
+    "tests/ci_lab/test_scan_timing.py::test_scan_profiles_count_every_retry_and_helper_scan",
+    "tests/ci_lab/test_scan_timing.py::test_a_scan_without_a_time_report_is_unknown_instead_of_zero",
+    "tests/ci_lab/test_scan_timing.py::test_missing_or_malformed_attempt_profiles_make_the_unit_phases_unknown",
+    "tests/ci_lab/test_scan_timing.py::test_a_retry_that_writes_no_report_never_reuses_the_previous_profile",
+    "tests/ci_lab/test_executors.py::test_the_baseline_scan_reports_preparation_and_scanner_phases"
+  ]
+}

@@ -1,0 +1,58 @@
+rules:
+  - id: terminal-size-stub-refuses-fallback
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A test replaces shutil.get_terminal_size with a function that cannot be called like the real one. The pytest
+      reporter calls it with fallback=(80, 24) and argparse with no argument while the stub is active, so on
+      9 December a stub without the argument crashed a whole test run. Take the same argument with its default:
+      lambda fallback=(80, 24): os.terminal_size((80, 24)).
+    paths:
+      include:
+        - /tests/
+        - terminal-size-stub-refuses-fallback.py
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: $PATCH.setattr($TARGET, "get_terminal_size", $VALUE, ...)
+              - pattern: $PATCH.setattr("$TARGET", $VALUE, ...)
+              - pattern: setattr($TARGET, "get_terminal_size", $VALUE)
+              - pattern: unittest.mock.patch("$TARGET", $VALUE, ...)
+              - pattern: unittest.mock.patch("$TARGET", ..., new=$VALUE, ...)
+              - pattern: unittest.mock.patch.object($TARGET, "get_terminal_size", $VALUE, ...)
+              - pattern: unittest.mock.patch.object($TARGET, "get_terminal_size", ..., new=$VALUE, ...)
+              - pattern: $TARGET.get_terminal_size = $VALUE
+          - metavariable-regex:
+              metavariable: $TARGET
+              regex: ^(?:\w+\.)*shutil(?:\.get_terminal_size)?$
+          - metavariable-pattern:
+              metavariable: $VALUE
+              patterns:
+                - pattern: "lambda $...ARGS: $BODY"
+                - pattern-not: "lambda fallback=$DEFAULT: $BODY"
+                - pattern-not: "lambda *$ARGS, **$KWARGS: $BODY"
+      - patterns:
+          - pattern-inside: |
+              def $VALUE(...):
+                  ...
+              ...
+          - pattern-not-inside: |
+              def $VALUE(fallback: $TYPE = $DEFAULT):
+                  ...
+              ...
+          - pattern-not-inside: |
+              def $VALUE(*$ARGS, **$KWARGS):
+                  ...
+              ...
+          - pattern-either:
+              - pattern: $PATCH.setattr($TARGET, "get_terminal_size", $VALUE, ...)
+              - pattern: $PATCH.setattr("$TARGET", $VALUE, ...)
+              - pattern: setattr($TARGET, "get_terminal_size", $VALUE)
+              - pattern: unittest.mock.patch("$TARGET", $VALUE, ...)
+              - pattern: unittest.mock.patch("$TARGET", ..., new=$VALUE, ...)
+              - pattern: unittest.mock.patch.object($TARGET, "get_terminal_size", $VALUE, ...)
+              - pattern: unittest.mock.patch.object($TARGET, "get_terminal_size", ..., new=$VALUE, ...)
+              - pattern: $TARGET.get_terminal_size = $VALUE
+          - metavariable-regex:
+              metavariable: $TARGET
+              regex: ^(?:\w+\.)*shutil(?:\.get_terminal_size)?$

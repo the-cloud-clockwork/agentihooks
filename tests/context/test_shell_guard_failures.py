@@ -33,7 +33,6 @@ class FlushedStream(io.StringIO):
 def pipeline(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     for flag in (
         "QUOTA_POLICY_ENABLED",
-        "BROADCAST_ENABLED",
         "ENFORCEMENT_INJECTION_ENABLED",
         "RETRY_BREAKER_ENABLED",
         "BRAIN_ENABLED",

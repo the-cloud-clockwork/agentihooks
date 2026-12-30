@@ -2,7 +2,7 @@
   "id": "drill-work-ledger",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/drill-work-ledger",
-  "behaviour": "Read only live work snapshots follow authoritative records without Redis, fail by source name without partial output, compare every earlier work item as present, settled, reclaimed or lost and fail on lost work, duplicate starts or new dead letters without publishing work or changing any state or record.",
+  "behaviour": "Read only live work snapshots follow authoritative records without Redis, fail by source name without partial output, compare every earlier work item as present, settled, reclaimed or lost and fail on lost work, duplicate starts or new dead letters without publishing work or changing any state or record. A state bucket of many keys is read through one consumer at a rate the server keeps, by a login that may not confirm what a consumer sends too, claims are read many in one request, and each step says when it starts and how long it took. Named NATS reads retry only NATS timeouts at most three times within the five minute asynchronous capture budget, print retries immediately and time state listing, transfer and decoding separately.",
   "seam": "scripts.drills.work_ledger.snapshot, compare and main",
   "tests": [
     "tests/drills/test_work_records.py::test_live_capture_reads_nats_records_without_redis",
@@ -63,8 +63,6 @@
     "tests/drills/test_work_sources_contract.py::test_message_that_ended_after_the_listing_is_left_out",
     "tests/drills/test_work_sources_contract.py::test_bus_inventory_scope_counters_dead_letters_and_events_are_complete",
     "tests/drills/test_work_sources_contract.py::test_bus_capture_refuses_an_empty_scope",
-    "tests/drills/test_work_registry_contract.py::test_archive_replay_keeps_newest_values_live_overrides_and_removals",
-    "tests/drills/test_work_registry_contract.py::test_archive_cycles_and_missing_references_fail_closed",
     "tests/drills/test_work_registry_contract.py::test_legacy_registry_reads_only_execution_and_archive_hashes",
     "tests/drills/test_work_registry_contract.py::test_registry_record_identity_uses_execution_generation_and_terminal_state",
     "tests/drills/test_work_registry_contract.py::test_registry_sources_observe_each_backend_without_creating_state",
@@ -90,6 +88,24 @@
     "tests/drills/test_work_sources_reads.py::test_a_filtered_read_takes_each_message_once_and_none_that_came_after_the_listing",
     "tests/drills/test_work_sources_reads.py::test_a_filtered_read_takes_one_turn_of_the_reader_limit_for_each_span",
     "tests/drills/test_work_sources_reads.py::test_inbox_items_come_once_each_in_batches_outside_a_transaction",
-    "tests/swarm/test_fresh_checks.py::test_the_work_sources_check_fails_once_a_page_or_an_entry_is_lost_or_a_missing_total_passes"
+    "tests/swarm/test_fresh_checks.py::test_the_work_sources_check_fails_once_a_page_or_an_entry_is_lost_or_a_missing_total_passes",
+    "tests/drills/test_work_snapshot_requests.py::test_many_state_keys_take_few_requests_and_read_the_same",
+    "tests/drills/test_work_snapshot_requests.py::test_a_state_bucket_takes_one_consumer_however_many_keys_it_holds",
+    "tests/drills/test_work_snapshot_requests.py::test_a_key_deleted_during_a_read_of_many_is_left_out",
+    "tests/drills/test_work_snapshot_requests.py::test_a_listed_key_that_a_read_of_many_never_answers_fails_the_capture",
+    "tests/drills/test_work_snapshot_requests.py::test_claims_are_read_in_batches",
+    "tests/drills/test_work_snapshot_requests.py::test_a_step_says_when_it_starts_and_how_long_it_took_also_when_it_fails",
+    "tests/drills/test_work_snapshot_requests.py::test_the_session_check_passes_and_fails_once_a_read_asks_for_each_record",
+    "tests/drills/test_work_snapshot_requests.py::test_one_failed_run_of_many_fails_the_capture_with_its_own_error",
+    "tests/drills/test_work_snapshot_retries.py::test_snapshot_retries_a_late_server_answer_and_keeps_every_record",
+    "tests/drills/test_work_snapshot_retries.py::test_snapshot_timeout_retries_end_with_the_original_error_and_no_file",
+    "tests/drills/test_work_snapshot_retries.py::test_snapshot_read_does_not_retry_other_errors",
+    "tests/drills/test_work_snapshot_retries.py::test_snapshot_read_does_not_retry_cancellation",
+    "tests/drills/test_work_snapshot_retries.py::test_snapshot_budget_cancels_the_read_without_writing_a_file",
+    "tests/drills/test_work_snapshot_retry_check.py::test_the_session_check_passes_in_silence_and_fails_once_a_late_read_is_asked_once",
+    "tests/drills/test_work_snapshot_retry_check.py::test_the_session_check_fails_once_a_late_read_is_asked_past_the_third_time",
+    "tests/drills/test_work_snapshot_retry_check.py::test_the_session_check_fails_once_any_failure_is_asked_again",
+    "tests/drills/test_work_snapshot_retry_check.py::test_the_session_check_fails_once_a_plain_time_out_is_asked_again",
+    "tests/drills/test_work_snapshot_retry_check.py::test_the_session_check_fails_once_a_failure_comes_back_as_an_answer"
   ]
 }

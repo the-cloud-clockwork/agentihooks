@@ -2,7 +2,7 @@
   "id": "quick-handoff-without-redis",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
-  "behaviour": "A quick seat's handoff, the master's included, starts its successor in the same pane with the handoff in its opening prompt and never asks for Redis, whether one answers or not; only a quick swarm started inside a ledger swarm holds that swarm's agent caps. The handoff is refused with its reason, and the session stays open, when a dry run of the launch shows the successor cannot start. A start that fails after the session ended is tried again after 1, 2, 4 and 8 minutes and leaves in the pane the reason, the command that starts the seat and the way back to its last session; the same command works from the seat's own pane, and quick status names each seat's current session.",
+  "behaviour": "A quick seat's handoff, the master's included, starts its successor in the same pane with the handoff in its opening prompt and never asks for Redis, whether one answers or not; only a quick swarm started inside a ledger swarm holds that swarm's agent caps. The handoff is refused with its reason, and the session stays open, when a dry run of the launch shows the successor cannot start. A start that fails after the session ended is tried again after 1, 2, 4 and 8 minutes and leaves in the pane the reason, the command that starts the seat and the way back to its last session; the same command works from the seat's own pane, and quick status names each seat's current session. An adopt run from a pane that is not the seat's own prints, on stderr, that seat's own pane and the full adopt command to run there.",
   "seam": "scripts.quick.cli handoff, relaunch and status with hooks.lifecycle.handoff_close.close_and_relaunch over the real scripts.launch_admission.check and a dry run of scripts.init_agent; only herdr's panes are faked",
   "tests": [
     "tests/quick/test_no_redis.py::test_a_handoff_without_redis_starts_the_successor_in_the_same_pane",
@@ -18,6 +18,7 @@
     "tests/quick/test_no_redis.py::test_a_program_seat_has_no_agent_start_to_check",
     "tests/quick/test_no_redis.py::test_a_quick_seat_never_asks_a_redis_that_answers_and_leaves_no_admission_mark",
     "tests/quick/test_no_redis.py::test_a_launch_of_a_ledger_swarm_is_still_refused_without_redis",
-    "tests/quick/test_no_redis.py::test_the_notice_is_printed_by_the_panes_own_shell"
+    "tests/quick/test_no_redis.py::test_the_notice_is_printed_by_the_panes_own_shell",
+    "tests/quick/test_no_redis.py::test_adopt_from_the_wrong_pane_names_the_seats_own_pane_and_the_full_command"
   ]
 }

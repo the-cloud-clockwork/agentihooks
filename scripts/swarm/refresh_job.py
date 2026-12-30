@@ -7,6 +7,7 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
 from typing import TYPE_CHECKING
 
 from scripts.swarm import snapshot, snapshot_job
@@ -14,6 +15,7 @@ from scripts.swarm.store import RedisStore, connect
 
 if TYPE_CHECKING:
     from scripts.swarm.ledger_client import LedgerClient
+    from scripts.swarm.store import SwarmConfig
 
 LOCK_MS = 15 * 60_000
 LIMIT_S = LOCK_MS // 1000 - 60
@@ -66,22 +68,38 @@ def _logged_step(slug: str, name: str, refresh: Callable[[], list[str]]) -> Call
     return step
 
 
+def _located_step(
+    config: "SwarmConfig", name: str, refresh: Callable[["SwarmConfig"], list[str]]
+) -> Callable[[], list[str]]:
+    """The refresh with the repository's owner and name in place of the checkout folder, skipped when it has none."""
+
+    def step() -> list[str]:
+        from scripts.swarm import release_wait
+
+        try:
+            repo = release_wait.named_repository(config)
+        except ValueError as exc:
+            print(f"{config.slug}: step {name} skipped: {exc}", file=sys.stderr)
+            return []
+        return refresh(replace(config, repo=repo))
+
+    return step
+
+
 def refreshes(store: RedisStore, slug: str, ledger: "LedgerClient", now_ms: int) -> list[Callable[[], list[str]]]:
-    """Every refresh of the swarm in order. The GitHub steps get the repository by the owner and name its settings
-    hold, so they need no checkout folder, and by its checkout path only when the settings name none on GitHub."""
+    """Every refresh of the swarm in order. The GitHub steps get the repository by its owner and name, so they need no
+    checkout folder; each is skipped and says so for a swarm that names no GitHub repository."""
     from scripts.ci_budget import defects, flakes
     from scripts.doctor import cli as doctor
-    from scripts.swarm import ci_speed, grafana_alerts, langfuse, queue_priority, release_wait
+    from scripts.swarm import ci_speed, grafana_alerts, langfuse, queue_priority, timing
 
     config = store.config(slug)
-    located = replace(config, repo=release_wait.repository(config) or config.repo)
-    from scripts.swarm import timing
-
+    located = partial(_located_step, config)
     steps = [
         ("queue priority", lambda: queue_priority.refresh(store, slug, ledger.state(slug)["tasks"], ledger)),
-        ("ci speed", lambda: ci_speed.refresh(slug, located, store, now_ms)),
-        ("defects", lambda: defects.refresh(slug, located, store, now_ms)),
-        ("flakes", lambda: flakes.refresh(slug, located, store, ledger, now_ms)),
+        ("ci speed", located("ci speed", lambda named: ci_speed.refresh(slug, named, store, now_ms))),
+        ("defects", located("defects", lambda named: defects.refresh(slug, named, store, now_ms))),
+        ("flakes", located("flakes", lambda named: flakes.refresh(slug, named, store, ledger, now_ms))),
         ("langfuse", lambda: langfuse.refresh(store, slug, now_ms)),
         ("grafana alerts", lambda: grafana_alerts.refresh(store.redis, slug, now_ms)),
     ]

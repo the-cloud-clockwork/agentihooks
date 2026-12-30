@@ -14,8 +14,9 @@ from pathlib import Path
 from typing import cast
 
 from scripts import master_claude_login as login
-from scripts import master_login_browser, openbao_kv, operator_env
+from scripts import master_login_browser, master_login_history, openbao_kv, operator_env
 from scripts import master_login_renewal as renewal
+from scripts.routing import login_notices
 from scripts.swarm import typed_time
 
 RENEW_MS = 7 * 24 * 3600 * 1000
@@ -163,8 +164,19 @@ def main() -> int:
         try:
             print(renewal.renew(number, os.environ, renewal.by_browser))
         except (login.LoginRefused, openbao_kv.OpenBaoError) as exc:
+            why = (
+                "automatic renewal refused"
+                if isinstance(exc, login.LoginRefused)
+                else "automatic renewal store failure"
+            )
+            master_login_history.record(login.root(number), "renewal-failed", why)
             print(UNCHANGED.format(number=number, reason=exc), file=sys.stderr)
+            if renewal.needs_person(number):
+                login_notices.check()
             return 1
+        except Exception:
+            master_login_history.record(login.root(number), "renewal-failed", "automatic renewal interrupted")
+            raise
     return 0
 
 

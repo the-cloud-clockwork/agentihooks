@@ -122,6 +122,30 @@ def test_brief_words_do_not_exempt_other_commands(command: str) -> None:
 
 
 @pytest.mark.feature("first-read-gate")
+def test_quick_adopt_command_is_exempt() -> None:
+    command = "agentihooks quick relaunch eng-1 --folder /work/quick-1 --adopt"
+    assert first_read.is_quick_adopt(command)
+    call = Call(tool="Bash", tool_input={"command": command}, session="s")
+    assert first_read.FirstRead().decide(call, ME, None).allowed
+
+
+@pytest.mark.feature("first-read-gate")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "agentihooks quick relaunch eng-1 --adopt",
+        "agentihooks quick relaunch eng-1 --folder /work/quick-1 --adopt --extra",
+        "agentihooks quick relaunch eng-1 --folder /work/quick-1",
+        "agentihooks quick status eng-1 --folder /work/quick-1 --adopt",
+    ],
+)
+def test_quick_adopt_variants_missing_a_part_are_not_exempt(command: str) -> None:
+    assert not first_read.is_quick_adopt(command)
+    call = Call(tool="Bash", tool_input={"command": command}, session="s")
+    assert not first_read.FirstRead().decide(call, ME, None).allowed
+
+
+@pytest.mark.feature("first-read-gate")
 def test_canary_is_exempt() -> None:
     command = (
         "python -c 'import sys; from scripts.profiles.binding import main; sys.exit(main(sys.argv[2]))' --canary abc123"
@@ -580,7 +604,7 @@ def test_spaced_header_beyond_quick_seat_does_not_mark(header: str) -> None:
 
 @pytest.mark.feature("seat-brief-store-outage")
 @pytest.mark.parametrize("error", ["unreachable", "connection"])
-def test_only_a_delivered_store_outage_brief_clears_the_seat(
+def test_a_failed_store_outage_brief_keeps_the_seat_gated(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: str
 ) -> None:
     from scripts import seat_brief
@@ -593,15 +617,21 @@ def test_only_a_delivered_store_outage_brief_clears_the_seat(
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@323133-0001")
     monkeypatch.setattr(seat_brief.sources, "connect", down)
     assert _gated("waiting")
-    assert seat_brief.main(["brief"]) == 0
+    exit_code = seat_brief.main(["brief"])
+    assert exit_code == 1
     captured = capsys.readouterr()
     assert captured.out == seat_brief.UNREACHABLE + "\n"
     assert captured.err == "seat brief: store down\n"
-    _mark_brief("waiting", captured.err)
+    first_read.mark(
+        {
+            "session_id": "waiting",
+            "tool_name": "Bash",
+            "tool_input": {"command": "agentihooks seat brief"},
+            "tool_response": {"exit_code": exit_code, "stdout": captured.out, "stderr": captured.err},
+        }
+    )
+    assert not first_read.marker_path("waiting").is_file()
     assert _gated("waiting")
-    _mark_brief("waiting", captured.out + captured.err)
-    assert first_read.marker_path("waiting").is_file()
-    assert not _gated("waiting")
     assert _gated("never-read")
 
 

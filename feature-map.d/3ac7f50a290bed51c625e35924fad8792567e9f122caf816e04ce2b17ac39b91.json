@@ -2,7 +2,7 @@
   "id": "master-login-renew-beside-sessions",
   "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/lr-login-beside-sessions",
-  "behaviour": "A master login slot signs in again while sessions hold it. Native Claude signs in within a private folder beside the slot, and the new login is stored in OpenBao through the one writer only when it belongs to the account of the slot, the service answers on it and its sign in ends later than the login it replaces. Every other end removes the folder and leaves the slot, its holders and the record as they were, and no key, code or link reaches an output that is not a terminal.",
+  "behaviour": "A master login slot signs in again while sessions hold it. Native Claude signs in within a private folder beside the slot, and the new login is stored in OpenBao through the one writer only when it belongs to the account of the slot, the service answers on it and its sign in ends later than the login it replaces. The record is read back after the write: the last line says that the login is saved in OpenBao, and a record that does not hold it or cannot be read fails the command with the reason. Every other end removes the folder and leaves the slot, its holders and the record as they were, and no key, code or link reaches an output that is not a terminal.",
   "seam": "agentihooks claude login --master --renew, with a stand in native claude on the path, a live holder on the slot and the OpenBao record it leaves",
   "tests": [
     "tests/test_master_login_renewal.py::test_a_held_slot_signs_in_again_and_its_holder_stays",
@@ -14,6 +14,9 @@
     "tests/test_master_login_renewal.py::test_a_login_that_is_no_later_than_the_stored_one_changes_nothing",
     "tests/test_master_login_renewal.py::test_a_later_login_another_machine_stored_during_the_sign_in_stays",
     "tests/test_master_login_renewal.py::test_a_store_that_fails_changes_nothing",
+    "tests/test_master_login_renewal.py::test_a_record_that_does_not_hold_the_new_login_after_the_write_fails_the_renewal",
+    "tests/test_master_login_renewal.py::test_a_record_that_cannot_be_read_back_fails_the_renewal",
+    "tests/test_master_login_renewal.py::test_a_refresh_by_another_machine_before_the_read_back_is_still_the_saved_login",
     "tests/test_master_login_renewal.py::test_without_a_store_nobody_signs_in",
     "tests/test_master_login_renewal.py::test_a_missing_claude_binary_changes_nothing",
     "tests/test_master_login_renewal.py::test_a_slot_without_a_login_here_is_refused_before_the_sign_in",

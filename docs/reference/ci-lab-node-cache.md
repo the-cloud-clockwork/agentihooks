@@ -22,10 +22,11 @@ as the [metric contract](ci-lab.md#metrics) lists; the DaemonSet itself exposes 
 
 ## Placement and security
 
-The chart fixes two node selector values: `node-pool=oci-ci` and `workload=ci`, under the
-deployment's label domain. Both must match. It tolerates the deployment's `remote=oci` and
-`workload=ci` taints with `operator: Equal` and `effect: NoSchedule`. These selectors and
-tolerations are template settings, not Helm values. Inspect their exact keys in the
+The chart's `nodeCache.nodeSelector` selects the home lab CI pool through its `node-pool`
+and `workload=ci` labels, under the deployment's label domain. Both must match. It tolerates
+the deployment's `remote=oci` and `workload=ci` taints with `operator: Equal`, and `lab-seat`
+with `operator: Exists`, all with `effect: NoSchedule`. The selectors are Helm values;
+the tolerations are template settings. Inspect their exact keys and values in the
 rendered chart or running DaemonSet:
 
 ```bash
@@ -41,7 +42,7 @@ to the cache mount and an `emptyDir` at `/tmp`; its `HOME` is `/tmp`.
 The `prepare` init container overrides UID and GID to root and keeps only `CHOWN` so it can
 create `/cache/git` and `/cache/uv` and hand those directories to the configured UID. It
 also has a read only root filesystem and no privilege escalation. Both containers use the
-configured worker image with `imagePullPolicy: Always`, and both use the node cache resource
+same digest-pinned `worker.pinnedImage` with `imagePullPolicy: Always`, and both use the node cache resource
 settings. Pulling the image during init prepares the node's image cache; it does not make
 an independently scheduled worker wait for the image pull or for cache warming.
 
@@ -56,12 +57,12 @@ enable flag.
 | `mirror.intervalSeconds` | `60` | Sleep after each refresh attempt, including a failed attempt |
 | `nodeCache.path` | Deployment host cache root in `values.yaml` | `DirectoryOrCreate` hostPath mounted at `/cache`; discover the actual path below |
 | `nodeCache.uid` | `1001` | UID and GID of the warmer and owner assigned to `git` and `uv` by init |
-| `nodeCache.resources.requests.cpu` | `50m` | CPU request for each container |
-| `nodeCache.resources.requests.memory` | `128Mi` | Memory request for each container |
+| `nodeCache.nodeSelector` | Home lab CI pool, `workload=ci` | Both placement labels must match |
+| `nodeCache.resources.requests.cpu` | `100m` | CPU request for each container |
+| `nodeCache.resources.requests.memory` | `192Mi` | Memory request for each container |
 | `nodeCache.resources.limits.cpu` | `"1"` | CPU limit for each container |
 | `nodeCache.resources.limits.memory` | `1Gi` | Memory limit for each container |
-| `worker.image.repository` | `ghcr.io/the-cloud-clockwork/agentihooks-ci-lab-worker` | Image used by init and the warmer |
-| `worker.image.tag` | `dev` | Image tag for both containers |
+| `worker.pinnedImage` | `ghcr.io/the-cloud-clockwork/agentihooks-ci-lab-worker@sha256:341e6db5b9f74fadb40d39e32acf7b0d2abeb3fa9ef1c7e882335d2532609d0a` | One pinned image used by workers, init and the warmer; the chart owns the current digest |
 | `scheduler.repository` | `https://github.com/the-cloud-clockwork/agentihooks.git` | Git remote fetched by the warmer |
 
 Read the deployed host path without dumping container environment values:
@@ -72,7 +73,8 @@ kubectl -n ci-lab get ds ci-lab-node-cache \
 ```
 
 For example, save this override as `ci-lab-cache.example.yaml` in your deployment checkout.
-`/var/cache/ci-lab` is an example override, not the chart's default host path:
+`/var/cache/ci-lab` is an example override, not the chart's default host path. Placement and
+the worker image inherit the chart's home lab selector and current `worker.pinnedImage`:
 
 ```yaml
 mirror:
@@ -82,15 +84,11 @@ nodeCache:
   uid: 1001
   resources:
     requests:
-      cpu: 50m
-      memory: 128Mi
+      cpu: 100m
+      memory: 192Mi
     limits:
       cpu: "1"
       memory: 1Gi
-worker:
-  image:
-    repository: ghcr.io/the-cloud-clockwork/agentihooks-ci-lab-worker
-    tag: dev
 scheduler:
   repository: https://github.com/the-cloud-clockwork/agentihooks.git
 ```
@@ -272,7 +270,7 @@ the deployment repository's CI; a green fake-tool run does not establish live ca
 
 | Symptom | Check and action |
 |---|---|
-| Fewer desired pods than CI nodes | Compare both fixed selector keys and values with node labels; inspect the rendered chart for the exact label domain |
+| Fewer desired pods than CI nodes | Compare both `nodeCache.nodeSelector` keys and values with node labels; inspect the rendered chart for the exact label domain |
 | Pending or init failing | Read pod events, node taints, requests and limits, worker image pull status and hostPath permissions; `prepare` needs its restricted root/CHOWN operation to succeed |
 | `node cache refresh failed` and old or absent fetch stamp | Read the preceding git error; check repository access, DNS, egress and mirror ownership. Repair deployment configuration through its pull request process |
 | `mirror fetched` but no current `warmed-lock` | Read the uv error. For example, Python 3.12 cannot install a lock dependency requiring Python 3.13. Fix the worker image or dev lock through its owning repository and deploy it |

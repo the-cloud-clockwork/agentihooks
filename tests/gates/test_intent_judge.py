@@ -20,7 +20,8 @@ SLUG, ME, TASK = "demo", "engineer@a1b2c3-0001", "t-close"
 MASTER, SEAT, FRIEND = "master@a1b2c3-0002", "master@demo", "engineer@a1b2c3-0009"
 WORKSTATION, HIVE = "workstation", "hive"
 NOW = 1_000_000_000
-FIRST, SECOND, THIRD, FOURTH = (f"https://github.com/o/r/commit/{letter * 40}" for letter in "abcd")
+COMMITS = [f"https://github.com/o/r/commit/{letter * 40}" for letter in "abcde"]
+LANDING, FIRST, SECOND, THIRD, FOURTH = COMMITS
 PIECE = {"what": "Close it", "areas": ["close.py"], "why": "finished work closes", "kept": True}
 FINDING = "the planned work may weaken what the phase builds"
 WEAKENED = {"verdict": "fail", "reason": FINDING, "weakened": True}
@@ -35,7 +36,7 @@ class Rig:
         self.client = StoreDouble(StoreServer())
         self.answer: dict[str, Any] = WEAKENED
         self.judged = 0
-        self.messages: dict[str, str | None] = dict.fromkeys((FIRST, SECOND, THIRD, FOURTH), f"Fix it; task {TASK}")
+        self.messages: dict[str, str | None] = dict.fromkeys(COMMITS, f"Fix it; task {TASK}")
         self.sent: list[Any] = []
         self.ended: set[str] = set()
         self.comments: list[dict[str, Any]] = []
@@ -80,11 +81,15 @@ class Rig:
         passed = entry.main(["intent"], io.StringIO(given), env) == 0
         return passed, self.capture.readouterr().err
 
+    def repaired(self) -> None:
+        """A refused landing and two landed repairs."""
+        self.trace()
+        for commit in (LANDING, FIRST, SECOND):
+            self.done(commit)
+
     def asked(self) -> None:
         """Two landed rounds, the answer of the agent and the question to the judge."""
-        self.trace()
-        self.done(FIRST)
-        self.done(SECOND)
+        self.repaired()
         self.says(ME, "Answer: the check it replaces never ran", NOW + 10)
         self.trace(at=NOW + 11)
         assert len(self.sent) == 1
@@ -108,10 +113,52 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureF
 
 
 @pytest.mark.feature("direct-landing-intent-judge")
-def test_a_landed_commit_counts_one_round_and_the_same_one_counts_once(rig: Rig) -> None:
-    rig.check()
+def test_a_landing_without_a_repair_counts_no_round(rig: Rig) -> None:
+    rig.trace()
+    assert "Run fix round 1 of 2" in rig.done(LANDING)[1]
+    assert "Run fix round 1 of 2" in rig.done(LANDING)[1]
+    rig.says(ME, "Answer: done", NOW + 10)
+    assert "0 of 2" in rig.trace(at=NOW + 11)["next"]
+    assert rig.sent == []
+
+
+@pytest.mark.feature("direct-landing-intent-judge")
+@pytest.mark.parametrize("offered", [LANDING, FIRST])
+def test_a_repair_landed_before_the_first_refusal_is_explained(rig: Rig, offered: str) -> None:
+    assert rig.messages[FIRST] == f"Fix it; task {TASK}"
+    rig.trace()
+    passed, refusal = rig.done(offered)
+    assert not passed
+    assert f"Recorded commit links: {offered}." in refusal
+    assert f"The first recorded commit {offered} counts no fix round." in refusal
+    assert "0 of 2 recorded fix rounds" in refusal
+    assert (
+        "repairs already on dev, including those before the first refusal, are not discovered automatically" in refusal
+    )
+    assert "trace-plan to verify" in refusal
+    assert "Fix rounds alone do not clear this finding" in refusal
+    assert "0 of 2" in rig.trace()["next"]
+    assert not rig.done(SECOND)[0]
+    assert "1 of 2" in rig.trace()["next"]
+    assert rig.sent == []
+
+
+@pytest.mark.feature("direct-landing-intent-judge")
+def test_one_repair_counts_one_round_and_the_same_one_counts_once(rig: Rig) -> None:
+    rig.trace()
+    rig.done(LANDING)
     assert "Run fix round 2 of 2" in rig.done(FIRST)[1]
     assert "Run fix round 2 of 2" in rig.done(FIRST)[1]
+    rig.says(ME, "Answer: done", NOW + 10)
+    assert "1 of 2" in rig.trace(at=NOW + 11)["next"]
+    assert rig.sent == []
+
+
+@pytest.mark.feature("direct-landing-intent-judge")
+def test_two_repairs_use_both_rounds(rig: Rig) -> None:
+    rig.trace()
+    rig.done(LANDING)
+    rig.done(FIRST)
     passed, told = rig.done(SECOND)
     assert not passed
     assert "Both fix rounds are used" in told
@@ -121,15 +168,13 @@ def test_a_landed_commit_counts_one_round_and_the_same_one_counts_once(rig: Rig)
 @pytest.mark.feature("direct-landing-intent-judge")
 def test_rounds_never_pass_the_task_by_themselves(rig: Rig) -> None:
     rig.check()
-    assert not any(rig.done(commit)[0] for commit in (FIRST, SECOND, THIRD, FOURTH))
+    assert not any(rig.done(commit)[0] for commit in COMMITS)
     assert rig.trace(at=NOW + 1)["verdict"] == "fail"
 
 
 @pytest.mark.feature("direct-landing-intent-judge")
 def test_the_judge_gets_the_finding_and_the_answer_once_and_its_word_closes_the_task(rig: Rig) -> None:
-    rig.trace()
-    rig.done(FIRST)
-    rig.done(SECOND)
+    rig.repaired()
     assert "Answer:" in rig.trace(at=NOW + 1)["next"]
     assert rig.sent == []
     rig.says(ME, "Answer: the check it replaces never ran", NOW + 10)
@@ -154,7 +199,13 @@ def test_the_judge_sends_the_task_back_to_two_new_rounds(rig: Rig) -> None:
     settled = rig.trace(at=NOW + 21)
     assert settled["verdict"] == "fail"
     assert "the old check still has to run" in settled["reason"]
-    assert "Run fix round 2 of 2" in rig.done(THIRD)[1]
+    for shown in (LANDING, FIRST, SECOND):
+        assert "Run fix round 1 of 2" in rig.done(shown)[1]
+    refusal = rig.done(THIRD)[1]
+    assert "Run fix round 2 of 2" in refusal
+    assert f"Recorded commit links: {THIRD}." in refusal
+    assert "1 of 2 recorded fix rounds" in refusal
+    assert "counts no fix round" not in refusal
     rig.done(FOURTH)
     assert "Answer:" in rig.trace(at=NOW + 22)["next"]
     rig.says(ME, "Answer: it runs now", NOW + 30)
@@ -202,6 +253,7 @@ def test_a_changed_plan_has_nothing_judged_again_once_the_judge_was_asked(rig: R
 @pytest.mark.feature("direct-landing-intent-judge")
 def test_the_rounds_outlive_a_changed_plan_that_fails_again(rig: Rig) -> None:
     rig.trace()
+    rig.done(LANDING)
     rig.done(FIRST)
     assert rig.trace(at=NOW + 5, plan="h2")["verdict"] == "fail"
     assert "Both fix rounds are used" in rig.done(SECOND)[1]
@@ -216,11 +268,10 @@ def test_a_coverage_line_of_the_judge_still_lifts_the_finding(rig: Rig) -> None:
 
 @pytest.mark.feature("direct-landing-intent-judge")
 @pytest.mark.parametrize("message", ["", "Another change; task t-other"])
-def test_a_commit_off_dev_or_of_another_task_is_no_round(rig: Rig, message: str) -> None:
-    rig.messages[SECOND] = message
-    rig.trace()
-    rig.done(FIRST)
-    rig.done(SECOND)
+@pytest.mark.parametrize("commit", [LANDING, SECOND])
+def test_a_commit_off_dev_or_of_another_task_is_no_round(rig: Rig, commit: str, message: str) -> None:
+    rig.messages[commit] = message
+    rig.repaired()
     rig.says(ME, "Answer: done", NOW + 10)
     assert "1 of 2" in rig.trace(at=NOW + 11)["next"]
     assert rig.sent == []
@@ -228,9 +279,7 @@ def test_a_commit_off_dev_or_of_another_task_is_no_round(rig: Rig, message: str)
 
 @pytest.mark.feature("direct-landing-intent-judge")
 def test_a_github_that_does_not_answer_drops_no_round(rig: Rig) -> None:
-    rig.trace()
-    rig.done(FIRST)
-    rig.done(SECOND)
+    rig.repaired()
     rig.says(ME, "Answer: done", NOW + 10)
     rig.messages[SECOND] = None
     assert "GitHub" in rig.trace(at=NOW + 11)["next"]
@@ -290,7 +339,8 @@ def test_a_judge_that_ended_is_replaced_by_the_master_seat(rig: Rig) -> None:
 def test_rounds_question_and_word_count_on_the_other_machine(rig: Rig) -> None:
     rig.trace()
     rig.trace(HIVE)
-    rig.done(FIRST)
+    rig.done(LANDING)
+    rig.done(FIRST, HIVE)
     assert "Both fix rounds are used" in rig.done(SECOND, HIVE)[1]
     rig.says(ME, "Answer: done", NOW + 10)
     rig.trace(HIVE, NOW + 11)

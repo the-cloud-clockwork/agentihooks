@@ -1,0 +1,9 @@
+apiVersion: v2
+name: ci-runners
+description: One set of throwaway GitHub Actions runners, with a namespace quota, a network rule and a refusal of jobs from outside the repository.
+type: application
+version: 0.1.0
+dependencies:
+  - name: gha-runner-scale-set
+    version: 0.14.2
+    repository: oci://ghcr.io/actions/actions-runner-controller-charts

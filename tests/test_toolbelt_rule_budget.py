@@ -13,7 +13,7 @@ RULE = PACKAGE / "rules" / "agentihooks-toolbelt.md"
 SKILL = PACKAGE / "skills" / "agentihooks-toolbelt" / "SKILL.md"
 BUDGET = 2000
 ALWAYS_ON = (
-    "`ENFORCEMENT` and `BROADCAST` blocks are operative",
+    "`ENFORCEMENT` blocks are operative",
     "condition deny is a hard boundary",
     "root cause is proven with evidence",
     "Only a master changes conditions (`condition_set`, `condition_clear`).",

@@ -20,7 +20,7 @@ Warnings = Callable[[], list[str]]
 
 
 class GuardedOperations:
-    def __init__(self, payload: dict, budget: object, core: LedgerCore, fence=None, slug: str = "") -> None:
+    def __init__(self, payload: dict, budget: object, core: LedgerCore, fence: Any = None, slug: str = "") -> None:
         self.payload = payload
         self.budget = budget
         self.core = core
@@ -28,6 +28,7 @@ class GuardedOperations:
         self.slug = slug
         self.checked = False
         self.results = {}
+        self.reasons: dict[str, list[str]] = {}
         self.digest = resources.revision({"ops": payload["ops"], "changes": payload.get("changes", [])})
 
     def changes_for(self, op: dict) -> list:
@@ -39,6 +40,7 @@ class GuardedOperations:
             if known["digest"] != self.digest:
                 raise APIError(409, "operation_conflict", "Operation identifier was already used for different content")
             self.results = dict(known["results"])
+            self.reasons = dict(known.get("reasons", {}))
         pending = [op for op in self.payload["ops"] if op["id"] not in self.results]
         targets = {
             schemas.target(op)
@@ -68,7 +70,7 @@ class GuardedOperations:
             except SwarmError as exc:
                 raise APIError(409, "stale_controller", str(exc)) from None
 
-    def apply(self, doc: dict, op: dict, ctx: object, apply_op: object) -> bool:
+    def apply(self, doc: dict, op: dict, ctx: Any, apply_op: object) -> bool:
         self.check_controller(op)
         from . import worker_writes
 
@@ -76,15 +78,19 @@ class GuardedOperations:
         if not self.checked:
             self.check(doc, ctx)
         if op["id"] in self.results:
+            ctx.refused.extend(self.reasons.get(op["id"], []))
             return self.results[op["id"]]
         changes = self.changes_for(op)
+        told = len(ctx.refused)
         accepted = (
             not self.core.apply_changes(doc, changes, ctx) if changes else self.budget.apply(doc, op, ctx, apply_op)
         )
         self.check_controller(op)
         worker_writes.check(self.slug, doc, op)
         self.results[op["id"]] = bool(accepted)
-        receipts.store(ctx.meta, self.payload["operation_id"], self.digest, dict(self.results))
+        if not accepted and (reasons := [str(text)[:1000] for text in ctx.refused[told:]]):
+            self.reasons[op["id"]] = reasons
+        receipts.store(ctx.meta, self.payload["operation_id"], self.digest, dict(self.results), dict(self.reasons))
         ctx.dirty = True
         return accepted
 
@@ -119,12 +125,13 @@ def apply(services: Services, slug: str, principal: str, payload: Doc, worktree:
     )
     screen = ledger_task_duplicates.screen(doc, operations)
     with request_metrics.step("fresh_checks"):
-        ledger_tasks.ask_checks(doc, operations)
+        landings = ledger_tasks.ask_checks(slug, doc, operations)
     with request_metrics.step("write_gate"):
         fence, gate = gated(services, slug, payload, screen)
     state: Doc
     rejected: list[str]
-    state, rejected = services.repository.apply_ops(slug, ops=operations, gate=gate, copy_state=False)
+    with ports.swarm().fresh_proof.landings_kept(landings):
+        state, rejected = services.repository.apply_ops(slug, ops=operations, gate=gate, copy_state=False)
     with request_metrics.step("publish"):
         published(services, slug, (fence, rejected), state)
     tasks = {op["item"].split("/")[1] for op in operations if op["op"] == "task_update"}
@@ -221,10 +228,11 @@ def hook_state(services: Services, slug: str, state: Doc) -> Doc:
     since = min([meta["rev"], *(rev for slugs in held.values() for rev in slugs.get(slug, []))])
     events: list[Doc] = meta["events"]
     alerts: list[Doc] = state["alerts"]
+    relays: Callable[[Doc], bool] = ports.swarm().operator_mail.relays
     named = {
         "/".join(event["target"].split("/")[:2])
         for event in events
-        if since <= event["rev"] and event.get("by") == "operator" and event["target"].startswith("tasks/")
+        if since <= event["rev"] and event["target"].startswith("tasks/") and relays(event)
     } | {
         alert["item"]
         for alert in alerts

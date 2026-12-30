@@ -1,0 +1,25 @@
+rules:
+  - id: keeper-reads-a-list-whole
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The servers put the reader of a list on any copy of the stream, and a copy that has not taken the last writes
+      ends the list early and counts nothing left, so the keeper once took 1006 written records for lost. Read a list
+      through alone.whole, which asks the stream itself what it holds above the end of the list and reads again.
+    paths:
+      include:
+        - /scripts/stream_keeper/**
+        - keeper-reads-a-list-whole.test.py
+    patterns:
+      - pattern-either:
+          - pattern: listed(...)
+          - pattern: $MODULE.listed(...)
+          - pattern: scripts.stream_keeper.alone.listed(...)
+          - patterns:
+              - pattern-inside: |
+                  from $SOURCE import listed as $NAME
+                  ...
+              - pattern: $NAME(...)
+      - pattern-not-inside: |
+          async def whole(...):
+              ...

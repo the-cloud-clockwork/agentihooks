@@ -21,6 +21,8 @@ UNSUPPORTED = {
     ("copilot", "PostToolUseFailure"): "Copilot folds postToolUseFailure into PostToolUse",
     ("codex", "InstructionsLoaded"): "Codex hooks.json has no instruction load event",
     ("copilot", "InstructionsLoaded"): "Copilot has no instruction load event",
+    ("codex", "Elicitation"): "Codex hooks.json has no event for a question of an MCP server",
+    ("copilot", "Elicitation"): "Copilot has no event for a question of an MCP server",
 }
 
 UNHELD = {

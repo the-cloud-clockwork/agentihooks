@@ -10,17 +10,21 @@ import os
 import select
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import suppress
 from dataclasses import dataclass, field
+from email.message import Message
 from http.client import IncompleteRead
 from http.server import BaseHTTPRequestHandler
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
+from urllib.error import HTTPError
 from urllib.parse import parse_qs
 
 import pytest
@@ -29,6 +33,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from scripts import init_agent, openbao_kv
 from scripts.hive import master_google
 from scripts.hub import master_grants
+from scripts.scheduler.process_interval import Interval
 from tests.joined_server import JoinedServer
 
 pytestmark = pytest.mark.unit
@@ -345,6 +350,27 @@ def test_a_process_outside_the_session_is_refused(start: Start, world: tuple[Wor
     assert world[0].google == []
 
 
+@pytest.mark.feature("local-servers-ask-for-a-secret")
+def test_a_caller_of_the_other_container_is_refused_with_its_request_unparsed_and_no_token_used(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The kernel gives a peer of another process namespace the number 0."""
+    holder = master_google.Holder()
+    token, run = Mock(), Mock()
+    monkeypatch.setattr(master_google, "_peer", lambda conn: 0)
+    monkeypatch.setattr(master_google, "_run", run)
+    monkeypatch.setattr(holder, "_access_token", token)
+    ours, theirs = socket.socketpair()
+    with theirs:
+        socket.send_fds(theirs, [b"not even a request"], [0, 1, 2])
+        theirs.shutdown(socket.SHUT_WR)
+        holder.answer(ours, os.getpid())
+        reply = json.loads(theirs.recv(master_google.CHUNK))
+    assert reply == {"reason": "this process is not part of the master's session"}
+    token.assert_not_called()
+    run.assert_not_called()
+
+
 @pytest.mark.feature("master-google-launch")
 def test_no_other_process_of_the_user_opens_the_holder_or_the_gws_it_runs(start: Start, tmp_path: Path) -> None:
     pipe = tmp_path / "pipe"
@@ -394,7 +420,7 @@ def test_no_token_reaches_the_disk_an_argument_or_the_session(start: Start, tmp_
     ],
 )
 def test_a_refused_grant_still_starts_the_master_and_names_the_reason(
-    start: Start, world: tuple[World, str], refusal: str, url: str | None, reason: str
+    start: Start, world: tuple[World, str], refusal: str, url: str | None, reason: str, tmp_path: Path
 ) -> None:
     world[0].refusal = refusal
     master = start(calls=(("-c", f"{SHOW}; exit 4"),), **({} if url is None else {"OPENBAO_URL": url}))
@@ -402,19 +428,25 @@ def test_a_refused_grant_still_starts_the_master_and_names_the_reason(
     status, printed = master.end()
 
     assert status == 7
-    assert f"this master has no Google sign in: {reason}\n" in printed
+    assert "this master has no Google sign in:" not in printed
+    logs = list((tmp_path / "state" / "logs" / "master-google").glob("*.log"))
+    assert len(logs) == 1
+    assert json.loads(logs[0].read_text().splitlines()[0])["event"] == "grant"
     assert seen["calls"] == [[4, "", f"gws: no Google sign in: {reason}\n"]]
     assert world[0].bao == []
 
 
 @pytest.mark.feature("master-google-launch")
-def test_a_store_that_never_answers_does_not_hold_the_launch(start: Start) -> None:
+def test_a_store_that_never_answers_does_not_hold_the_launch(start: Start, tmp_path: Path) -> None:
     master = start(calls=(("-c", f"{SHOW}; exit 4"),), WORLD_STUCK="1")
     seen = master.seen()
     status, printed = master.end()
 
     assert status == 7
-    assert "this master has no Google sign in: the hub gave no answer within 10 seconds\n" in printed
+    assert printed == ""
+    logs = list((tmp_path / "state" / "logs" / "master-google").glob("*.log"))
+    assert len(logs) == 1
+    assert json.loads(logs[0].read_text().splitlines()[0])["error"] == "TimeoutError"
     assert seen["calls"] == [[4, "", "gws: no Google sign in: the hub gave no answer within 10 seconds\n"]]
 
 
@@ -427,6 +459,39 @@ def test_a_broken_answer_of_openbao_ends_neither_the_renewal_nor_the_session(err
     holder.renew()
     holder.revoke()
     assert opener.call_count == 2
+
+
+@pytest.mark.feature("master-google-launch")
+def test_a_renewal_that_failed_is_reported_without_its_message_and_the_next_one_runs(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    from hooks import config
+
+    class Cut(BytesIO):
+        def read(self, *_: object) -> bytes:
+            raise TimeoutError(GRANTED)
+
+    failures: list[Exception] = [HTTPError("http://bao", 502, "Bad Gateway", Message(), Cut())]
+    renewed = threading.Event()
+
+    def opener(request: object, timeout: float) -> BytesIO:
+        if failures:
+            raise failures.pop()
+        renewed.set()
+        return BytesIO(b"{}")
+
+    holder = master_google.Holder()
+    holder._bao = openbao_kv.OpenBao("http://bao", GRANTED, opener)
+    renewal = Interval(holder.renew, every=0.01)
+    renewal.start()
+    assert renewed.wait(10), "no renewal ran after the failed one"
+    renewal.close()
+    assert capfd.readouterr() == ("", "")
+    log = Path(config.AGENTIHOOKS_HOME) / "logs" / "master-google" / f"{os.getpid()}.log"
+    line = json.loads(log.read_text().splitlines()[-1])
+    assert line["event"] == "renew"
+    assert line["error"] == "TimeoutError"
+    assert GRANTED not in log.read_text()
 
 
 @pytest.mark.feature("master-google-accept-survives-errors")
@@ -451,9 +516,13 @@ def test_a_failed_accept_is_reported_and_the_next_caller_is_answered_until_the_s
     assert answered.wait(WAIT_S)
     assert calls == [(caller, 7)]
     assert pauses == [master_google.ACCEPT_RETRY_S]
-    printed = capfd.readouterr().err
-    assert printed.count("the Google sign in holder failed to take a caller") == 1
-    assert "Too many open files" in printed
+    from hooks import config
+
+    assert capfd.readouterr() == ("", "")
+    log = Path(config.AGENTIHOOKS_HOME) / "logs" / "master-google" / f"{os.getpid()}.log"
+    line = json.loads(log.read_text().splitlines()[-1])
+    assert line["event"] == "accept"
+    assert line["error"] == "OSError"
 
 
 @pytest.mark.feature("master-google-launch")

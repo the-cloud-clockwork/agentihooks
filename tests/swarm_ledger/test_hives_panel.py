@@ -154,6 +154,24 @@ def test_a_hive_names_its_pods_inside_its_row_only_when_it_wants_more_than_one(
         page.context.close()
 
 
+@pytest.mark.feature("hive-masters-part")
+@pytest.mark.browser
+def test_a_live_hive_names_a_lost_masters_member_in_its_state_and_a_live_one_not_at_all(browser: Any) -> None:
+    page = HivesPage(browser, status(), 1920)
+    page.hives[0]["parts"] = [{"id": "p1", "name": "hive-cd45", "live": False, "heartbeat_at": 1}]
+    page.hives[1]["parts"] = [
+        {"id": "replaced", "name": "hive-ef67", "live": False, "heartbeat_at": 1},
+        {"id": "p2", "name": "hive-ef67", "live": True, "heartbeat_at": 1},
+    ]
+    page.tab.reload()
+    page.tab.locator("#swarm-hives tr#hive-desk").wait_for(timeout=3000)
+
+    assert [row[1] for row in page.table("swarm-hives")] == ["LIVE MASTERS LOST", "LIVE", "QUIET"]
+    assert page.tab.locator('#hive-desk [title="hive-cd45 sends no heartbeat"]').count() == 1
+    assert page.errors == []
+    page.context.close()
+
+
 @pytest.mark.browser
 def test_a_failed_read_says_the_hives_could_not_be_read(browser):
     page = HivesPage(browser, status(), 1920, read_status=500)

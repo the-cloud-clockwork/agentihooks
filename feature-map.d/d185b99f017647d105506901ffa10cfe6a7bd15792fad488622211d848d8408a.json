@@ -1,0 +1,20 @@
+{
+  "id": "passes-beside-unreadable-swarm",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-unreadable-swarm-two-passes",
+  "behaviour": "One swarm in the store index with no readable settings stops neither the renewal of the front door leases of the other swarms, nor the warning of their front doors about a refused master login, nor the creation of a hive, nor the lane and master spokes of the others. Each of them leaves that swarm out and names it once in the log until its settings read again. A store that does not answer still fails each of them.",
+  "seam": "scripts.hive.front_beat.renew; scripts.routing.login_schedule.running, which scripts.hive.master_login_recovery.refresh asks for its swarms; scripts.hive.create over its placing swarms and their repositories; scripts.hive.lanes.spokes; scripts.hive.workstation.spokes",
+  "tests": [
+    "tests/hive/test_unreadable_swarm_passes.py::test_the_lease_of_the_other_front_door_is_renewed_and_the_unreadable_swarm_is_named_once",
+    "tests/hive/test_unreadable_swarm_passes.py::test_the_other_front_door_is_told_of_a_refused_login_and_the_unreadable_swarm_is_named_once",
+    "tests/hive/test_unreadable_swarm_passes.py::test_a_store_that_does_not_answer_still_fails_both_passes",
+    "tests/swarm/test_passes_beside_unreadable_swarm_check.py::test_the_registered_check_sees_both_passes_serve_the_other_swarm",
+    "tests/swarm/test_passes_beside_unreadable_swarm_check.py::test_the_registered_check_fails_once_one_swarm_without_settings_stops_a_pass",
+    "tests/swarm/test_passes_beside_unreadable_swarm_check.py::test_the_registered_check_fails_once_a_silent_store_reads_as_no_swarm",
+    "tests/hive/test_unreadable_swarm_passes.py::test_a_hive_is_created_for_a_placing_swarm_beside_an_unreadable_one",
+    "tests/hive/test_unreadable_swarm_passes.py::test_a_new_hive_lists_the_repositories_of_the_readable_swarms",
+    "tests/hive/test_unreadable_swarm_passes.py::test_the_master_spokes_serve_the_other_swarm_and_name_the_unreadable_one_once",
+    "tests/hive/test_unreadable_swarm_passes.py::test_the_lane_spokes_serve_the_other_swarm_once_settings_go_after_their_first_read",
+    "tests/hive/test_unreadable_swarm_passes.py::test_a_store_that_does_not_answer_still_fails_the_creation_and_the_spokes"
+  ]
+}

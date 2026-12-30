@@ -449,8 +449,6 @@ def test_block_under_panic_records_a_pushed_repository_and_saves_the_held_one(
     _, other, other_top = _second_repository(worktree, tmp_path)
     _panic(env, monkeypatch)
     _task_commit(other_top)
-    comments: list[tuple[str, str, str, str]] = []
-    monkeypatch.setattr(ledger, "comment", lambda slug, task_id, text, by: comments.append((slug, task_id, text, by)))
     capsys.readouterr()
     assert block() == 0
     row = ledger.rows["t1"]
@@ -458,7 +456,7 @@ def test_block_under_panic_records_a_pushed_repository_and_saves_the_held_one(
     held = json.loads(capsys.readouterr().out)["held_patch"]
     patch = ledger_workspace.folder("sw", "t1") / "antoncore.patch"
     assert [(saved["repository"], saved["patch"]) for saved in held] == [(str(other), str(patch))]
-    assert ("sw", "t1", HELD_NOTE.format(count=1), AGENT) in comments
+    assert ("t1", HELD_NOTE.format(count=1), AGENT) in ledger.comments
 
 
 @pytest.mark.parametrize(

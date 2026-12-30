@@ -5,6 +5,7 @@ from typing import Any, Protocol, runtime_checkable
 
 @runtime_checkable
 class Swarm(Protocol):
+    agent_lists: Any
     agent_reads: Any
     naming: Any
     store: Any
@@ -30,6 +31,7 @@ class Swarm(Protocol):
     stack_env: Any
     stack_init: Any
     front_door: Any
+    slave_seats: Any
     ledger_writer: Any
     master_fence: Any
     masters: Any
@@ -52,6 +54,7 @@ class Hive(Protocol):
     headroom: Any
     herdr_stats: Any
     hive_names: Any
+    fold: Any
 
 
 @runtime_checkable

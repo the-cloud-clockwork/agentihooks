@@ -1,0 +1,11 @@
+{
+  "id": "hive-create-rerun",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/loyal-create",
+  "behaviour": "A rerun of a finished hive create on the same node checks the hive it made and changes nothing, so one node never gets a second hive from it. Once that hive is no longer a member, or on another node, the run names a new hive.",
+  "seam": "scripts.hive.create.create",
+  "tests": [
+    "tests/hive/test_create.py::test_a_rerun_of_a_finished_create_changes_nothing",
+    "tests/hive/test_create.py::test_a_finished_create_whose_hive_is_gone_names_a_new_hive"
+  ]
+}

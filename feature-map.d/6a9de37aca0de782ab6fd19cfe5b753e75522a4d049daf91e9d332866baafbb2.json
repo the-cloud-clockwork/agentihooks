@@ -1,0 +1,12 @@
+{
+  "id": "seat-words-login-week",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-words-login-has-week",
+  "behaviour": "The seat words run skips logins at the shared master weekly limit before taking any slot lock and names every exhausted candidate when none can be lent.",
+  "seam": "scripts.swarm.seat_words_smoke.lent and command with fabricated stored logins and weekly quota readings",
+  "tests": [
+    "tests/swarm/test_seat_words_login_week.py::test_the_run_uses_the_same_week_boundary_as_master_start",
+    "tests/swarm/test_seat_words_login_week.py::test_the_run_names_every_exhausted_week_without_playing_or_taking_a_slot",
+    "tests/swarm/test_seat_words_login_week.py::test_a_held_or_unknown_master_login_keeps_its_refusal_before_any_slot_lock"
+  ]
+}

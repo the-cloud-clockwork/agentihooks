@@ -175,7 +175,7 @@ def _load_row(label: str, size: Size) -> str:
     return f"{label:<14}{size.bytes:>8} bytes {size.characters:>8} characters {size.lines:>6} lines"
 
 
-def _render_scratch(name: str, agent: str, scratch: Path) -> Path:
+def render_scratch(name: str, agent: str, scratch: Path, environ: Mapping[str, str] | None = None) -> Path:
     if not name or name in {".", ".."} or Path(name).name != name:
         raise MeasureError(f"invalid profile name: {name!r}")
     home = scratch / "profiles" / name / agent
@@ -192,7 +192,8 @@ def _render_scratch(name: str, agent: str, scratch: Path) -> Path:
         "--out",
         str(scratch),
     ]
-    result = subprocess.run(argv, cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True)
+    env = {**os.environ, **(environ or {})}
+    result = subprocess.run(argv, cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True, env=env)
     if result.returncode:
         raise MeasureError(f"render failed: {result.stderr.strip()[-500:]}")
     return home
@@ -265,7 +266,7 @@ def static(home: Path) -> list[str]:
 
 def static_load(name: str, agent: str) -> list[str]:
     with tempfile.TemporaryDirectory() as scratch:
-        return [f"{name} ({agent}) static start load", *static(_render_scratch(name, agent, Path(scratch)))]
+        return [f"{name} ({agent}) static start load", *static(render_scratch(name, agent, Path(scratch)))]
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:

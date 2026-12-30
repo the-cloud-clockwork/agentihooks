@@ -40,7 +40,7 @@ def findings(store: RedisStore, slug: str, limits: Limits, now_ms: int) -> list[
         if agent.lane == MASTER and account.get("reserved"):
             continue
         try:
-            warned_at = inbox.get(warned[agent.name]).created_at
+            warned_at = inbox.receiving(warned[agent.name]).created_at
         except InboxError:
             continue
         minutes = (now_ms - warned_at) // MINUTE_MS

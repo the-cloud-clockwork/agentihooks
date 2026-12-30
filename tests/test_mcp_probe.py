@@ -30,6 +30,7 @@ class Server(JoinedServer):
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True
 
     def do_POST(self) -> None:
         server = cast(Server, self.server)

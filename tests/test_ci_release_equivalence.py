@@ -1,5 +1,6 @@
 import os
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -138,6 +139,37 @@ def test_the_released_side_runs_in_an_environment_from_its_own_lock() -> None:
     installed = next(line for line in base.splitlines() if "./base[" in line)
     for word in ('--python "$BASE_PYTHON"', "base/.github/test-requirements.lock", "base/.github/test-excludes.txt"):
         assert word in installed
+
+
+@pytest.mark.feature("ledger-equivalence-holds-the-release")
+@pytest.mark.parametrize("released_has_it", [False, True], ids=["older-release", "release-through-the-package"])
+def test_only_the_head_environment_leads_the_bare_ledger_names_to_the_package(
+    tmp_path: Path, released_has_it: bool
+) -> None:
+    runs = [step.get("run", "") for step in _steps()]
+    [names] = [index for index, run in enumerate(runs) if "package_names" in run]
+    [installed] = [index for index, run in enumerate(runs) if "pip install --system" in run]
+    [planted] = [index for index, run in enumerate(runs) if run.endswith('equivalence.sh" plant')]
+    assert installed < names < planted
+    assert "BASE_PYTHON" not in runs[names] and "base/" not in runs[names]
+    for side in ("head-python", "base-python"):
+        subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(tmp_path / side)], check=True)
+    (tmp_path / "head").symlink_to(ROOT)
+    released = tmp_path / "base/tests/swarm_ledger/package_names.py"
+    if released_has_it:
+        released.parent.mkdir(parents=True)
+        released.touch()
+    env = {**os.environ, "PATH": f"{tmp_path / 'head-python/bin'}:{os.environ['PATH']}"}
+    env["GRADER"] = str(tmp_path / "base")
+    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", runs[names]], cwd=tmp_path, env=env, check=True)
+    look = "import sys; print('PackageNames' in [type(f).__name__ for f in sys.meta_path])"
+    found = {
+        side: subprocess.run(
+            [str(tmp_path / side / "bin/python"), "-I", "-c", look], check=True, capture_output=True, text=True
+        ).stdout.strip()
+        for side in ("head-python", "base-python")
+    }
+    assert found == {"head-python": str(not released_has_it), "base-python": "False"}
 
 
 STUB = """#!/usr/bin/env bash

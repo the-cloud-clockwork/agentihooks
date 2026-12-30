@@ -121,6 +121,96 @@ def test_hive_layer_only_links_files_onto_the_base_so_the_build_never_unpacks_it
     assert 'test "$(getent passwd worker | cut -d: -f7)" = /bin/bash' in PROOF.read_text()
 
 
+@pytest.mark.feature("hive-image-master-user")
+def test_the_base_adds_a_master_user_with_its_own_home_and_leaves_the_home_to_the_user_it_starts_as() -> None:
+    base = (ROOT / "docker/swarm-node/Dockerfile").read_text().split(" AS worker\n", 1)[1]
+    assert (
+        "    && groupadd --gid 10002 master \\\n"
+        "    && useradd --uid 10002 --gid master --no-create-home --home-dir /home/master --shell /bin/bash master \\\n"
+        "    && install -d -o master -g master -m 0700 /home/master \\\n"
+    ) in base
+    fixed = re.findall(r"^ENV (?:.+\\\n)*.+$", base, re.M)
+    assert fixed
+    assert not any(re.search(r"\bHOME=", names) for names in fixed)
+    assert base.index("ARG HOME=/home/worker\n") < base.index("RUN ")
+    assert re.findall(r"^USER (.+)$", base, re.M) == ["10001:10001"]
+
+
+@pytest.mark.feature("hive-image-master-user")
+def test_kind_proof_starts_the_image_as_the_master_user_beside_a_worker_home_it_must_leave_empty() -> None:
+    proof = PROOF.read_text()
+    [pod] = [
+        spec
+        for text in re.findall(r"^kubectl apply -f - <<EOF\n(.*?)^EOF$", proof, re.M | re.S)
+        for spec in yaml.safe_load_all(text)
+        if spec["metadata"]["name"] == "hive-masters"
+    ]
+    assert pod["spec"]["securityContext"] == {"runAsUser": 10002, "runAsGroup": 10002, "fsGroup": 10002}
+    masters, worker = pod["spec"]["containers"]
+    assert (masters["name"], worker["name"]) == ("masters", "worker")
+    assert worker["securityContext"] == {"runAsUser": 10001, "runAsGroup": 10001}
+    assert not {"env", "envFrom", "volumeMounts"} & set(worker), "a worker shares only the network of the pod"
+    settings = {entry["name"]: entry.get("value") for entry in masters["env"]}
+    assert masters["image"] == "$image" and "command" not in masters
+    assert settings["HIVE_RUNS"] == "masters"
+    assert not {"HOME", "PATH", "NPM_CONFIG_PREFIX", "HIVE_EXCLUDED"} & set(settings)
+    volumes = {volume["name"]: volume for volume in pod["spec"]["volumes"]}
+    mounts = {mount["mountPath"]: volumes[mount["name"]] for mount in masters["volumeMounts"]}
+    assert mounts["/home/worker"]["emptyDir"] == {}
+    assert mounts["/run/hive-join"]["secret"]["secretName"] == "hive-masters-member"
+    assert '  test -z "$(ls -A /home/worker)"\n' in proof
+    assert "  test ! -r /usr/local/libexec/gws\n" in proof
+    assert 'prove_worker "$masters_member" ci,dispatch,eng,expert,plan,review ' in proof
+
+
+@pytest.mark.feature("local-servers-ask-for-a-secret")
+def test_kind_proof_calls_every_port_and_the_holder_of_a_masters_container_from_a_worker_beside_it() -> None:
+    proof = PROOF.read_text()
+    steps = ("masters_use_their_servers hive-masters\n", "worker_is_refused hive-masters worker 2222 '8644 8645'\n")
+    charted = (
+        'masters_use_their_servers "$masters_pod"\n',
+        "worker_is_refused \"$masters_pod\" worker-hive '' '8644 8645'\n",
+    )
+    assert [proof.count(f"\n{step}") for step in (*steps, *charted)] == [1, 1, 1, 1]
+    assert proof.index('measure_masters_base "$masters_pod"') < proof.index(charted[0]) < proof.index(charted[1])
+    assert proof.index(steps[0]) < proof.index(steps[1]) < proof.index('kubectl logs "$pod" > "$out/worker.log"')
+    refused = proof.split("worker_is_refused() {\n", 1)[1].split("\nPY\n}\n", 1)[0]
+    assert 'kubectl exec -i "$1" -c "$2" -- ' in refused
+    assert "/proc/net/tcp" in refused and "/proc/net/unix" in refused
+    used = proof.split("masters_use_their_servers() {\n", 1)[1].split("\nSCRIPT\n}\n", 1)[0]
+    assert 'kubectl exec -i "$1" -c masters -- ' in used
+    assert "activate_project" in used and "connector_status" in used and "claude mcp list" in used
+
+
+@pytest.mark.feature("own-servers-port-owner")
+def test_kind_proof_starts_a_masters_container_beside_a_worker_that_took_its_port_first() -> None:
+    proof = PROOF.read_text()
+    [manifest] = [part for part in proof.split("<<EOF\n") if part.count("name: hive-masters-late\n")]
+    pod = yaml.safe_load(manifest.split("\nEOF\n", 1)[0])["spec"]
+    [masters], [worker] = pod["containers"], pod["initContainers"]
+    assert (pod["securityContext"]["runAsUser"], worker["securityContext"]["runAsUser"]) == (10002, 10001)
+    assert (pod["restartPolicy"], worker["restartPolicy"]) == ("Never", "Always")
+    assert worker["startupProbe"]["exec"]["command"] == ["test", "-e", "/tmp/taken"], "the worker comes first"
+    assert masters["env"] == [{"name": "HIVE_RUNS", "value": "masters"}] and "command" not in masters
+    assert "8644" in worker["command"][-1]
+    after = proof.split("name: hive-masters-late\n", 1)[1]
+    assert "worker-hive: port 8644 is held by user 10001 outside this container" in after
+    stops, silent = "\nmasters_stop_at_a_taken_port hive-masters-late\n", "-c worker)\" == 'took port 8644' ]]\n"
+    assert after.index(stops) < after.index(silent), "what the worker heard is read once the start has ended"
+
+
+@pytest.mark.feature("own-servers-port-owner")
+def test_kind_proof_asks_a_worker_for_the_port_of_a_masters_server_that_died() -> None:
+    proof = PROOF.read_text()
+    step = "\na_dead_server_leaves_no_port hive-masters worker\n"
+    assert proof.count(step) == 1
+    assert proof.index("\nworker_is_refused hive-masters ") < proof.index(step)
+    asked = proof.split("a_dead_server_leaves_no_port() {\n", 1)[1].split("\n}\n", 1)[0]
+    killed, again = "os.kill(pid, signal.SIGKILL)", "-c masters -- agentihooks mcp start < /dev/null"
+    assert asked.index(killed) < asked.index('kubectl exec -i "$1" -c "$2" -- python3 -') < asked.index(again)
+    assert "socket.SO_REUSEPORT" in asked and "errno.EADDRINUSE" in asked and "ConnectionRefusedError" in asked
+
+
 def test_hive_build_tools_install_in_a_layer_cached_apart_from_the_source() -> None:
     env = worker_stage("build-env")
     assert env.startswith("FROM mirror.gcr.io/library/python:3.12-slim-bookworm AS build-env\n")
@@ -206,7 +296,8 @@ def test_kind_proof_rebuilds_the_base_only_when_it_is_not_current():
     assert "docker/swarm-node/Dockerfile" in stale.split("\nfi\n")[0]
 
 
-def test_base_lock_satisfies_every_requirement_of_the_workstation_install():
+@pytest.mark.feature("mcp-doctrine-brief")
+def test_base_lock_satisfies_every_requirement_of_the_workstation_install() -> None:
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     wanted = [Requirement(spec) for spec in project["dependencies"] + project["optional-dependencies"]["all"]]
     lock = (ROOT / "docker/swarm-node/requirements.lock").read_text()

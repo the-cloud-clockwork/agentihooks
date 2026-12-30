@@ -1,5 +1,6 @@
 import json
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -981,7 +982,9 @@ def _runtime_probe(tmp_path, monkeypatch, observations, reason="priority"):
 @pytest.mark.parametrize("lane", ["eng", "ci", "plan"])
 @pytest.mark.parametrize("master_state", ["missing", "finished", "warned"])
 @pytest.mark.parametrize("master_config", [{}, {"master": {"agent": "claude"}}])
-def test_worker_capacity_leaves_a_claude_seat_for_the_master(tmp_path, monkeypatch, lane, master_state, master_config):
+def test_worker_capacity_leaves_a_claude_seat_for_the_master(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lane: str, master_state: str, master_config: dict[str, Any]
+) -> None:
     observed = [account("open"), account("warned", cap=6, left=5, sessions=1 if master_state == "warned" else 0)]
     runtime, config, seen = _runtime_probe(tmp_path, monkeypatch, observed)
     runtime.quota_accounts = lambda *args, **kwargs: observed
@@ -1015,7 +1018,11 @@ def test_worker_capacity_leaves_a_claude_seat_for_the_master(tmp_path, monkeypat
         runtime.spawn(config, lane, f"worker{index}", {"id": f"t{index}", "title": "Worker"})
     with pytest.raises(SpawnError) as error:
         runtime.spawn(config, lane, "extra", {"id": "extra", "title": "Worker"})
-    assert str(error.value) == "no claude account has placeable quota seats: claude warned is at its week quota warning"
+    assert str(error.value) == (
+        "no claude account has placeable quota seats: "
+        "claude open has no place available for this start (2/3 places taken); "
+        "claude warned is at its week quota warning"
+    )
     task = {"id": "master", "title": "Master", "seat": "master-2@sw"}
     placed = runtime.spawn(config, "master", "master@a1b2c3-0001", task)
     assert placed.harness == "claude"
@@ -1148,7 +1155,9 @@ def test_failed_launch_does_not_consume_account_or_reserved_slots(tmp_path, monk
 
 
 @pytest.mark.parametrize("fixed", ["profile", "lane"])
-def test_a_fixed_claude_task_never_falls_through_to_codex(tmp_path, monkeypatch, fixed):
+def test_a_fixed_claude_task_never_falls_through_to_codex(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fixed: str
+) -> None:
     from scripts.swarm.tick import SpawnError
 
     runtime, config, seen = _runtime_probe(tmp_path, monkeypatch, [account(cap=0), account("cx", harness="codex")])
@@ -1157,7 +1166,7 @@ def test_a_fixed_claude_task_never_falls_through_to_codex(tmp_path, monkeypatch,
         task["profile"] = "frontend"
     else:
         config = replace(config, lanes={"plan": {"agent": "claude"}})
-    with pytest.raises(SpawnError, match="^no claude account has placeable quota seats$") as error:
+    with pytest.raises(SpawnError, match="^no claude account has placeable quota seats: claude a is closed$") as error:
         runtime.spawn(config, "plan", "planner@a1b2c3-0001", task)
     assert error.value.status == "unavailable"
     assert seen == []
@@ -1262,7 +1271,7 @@ def test_the_capacity_comment_passes_the_ledger_schema(monkeypatch):
     from scripts.swarm import ledger_client
 
     ledger_client._ledger()
-    import ledger_core
+    from scripts.swarm_ledger import ledger_core
 
     sent = []
     monkeypatch.setattr(
@@ -1288,7 +1297,7 @@ def test_warned_capacity_comment_passes_the_ledger_schema(monkeypatch):
     from scripts.swarm import ledger_client
 
     ledger_client._ledger()
-    import ledger_core
+    from scripts.swarm_ledger import ledger_core
 
     sent = []
     monkeypatch.setattr(
@@ -1495,7 +1504,9 @@ def test_required_profile_keeps_its_forced_choice_when_reservation_agrees(tmp_pa
 
 
 @pytest.mark.parametrize("planned", [False, True])
-def test_master_affinity_cannot_fall_back_when_its_account_has_no_quota(tmp_path, monkeypatch, planned):
+def test_master_affinity_cannot_fall_back_when_its_account_has_no_quota(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, planned: bool
+) -> None:
     from scripts.swarm import runtime as module
     from scripts.swarm.tick import SpawnError
 
@@ -1503,7 +1514,7 @@ def test_master_affinity_cannot_fall_back_when_its_account_has_no_quota(tmp_path
     monkeypatch.setattr(module.affinity, "desired", lambda cfg: "codex")
     if planned:
         runtime._quota_tasks = {"p": "claude"}
-    with pytest.raises(SpawnError, match="^no codex account has placeable quota seats$") as error:
+    with pytest.raises(SpawnError, match="^no codex account has placeable quota seats: codex cx is closed$") as error:
         runtime.spawn(config, "master", "master@a1b2c3-0001", {"id": "p", "title": "Master", "profile": "master"})
     assert error.value.status == "unavailable"
     assert seen == []

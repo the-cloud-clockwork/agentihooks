@@ -3,7 +3,8 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from scripts.inbox import store as inbox_store
-from scripts.swarm import idle, outage
+from scripts.inbox.relay import RELAYED
+from scripts.swarm import idle, launch_check, outage
 
 if TYPE_CHECKING:
     from scripts.swarm.store import AgentRecord, RedisStore
@@ -65,7 +66,7 @@ def _lean(row: list[str | None]) -> inbox_store.Item:
 def _held(
     inbox: inbox_store.InboxStore, worlds: list[inbox_store.InboxStore], item_ids: list[str]
 ) -> dict[str, tuple[inbox_store.InboxStore, inbox_store.Item | None]]:
-    """Each of item_ids with the first of worlds that holds it, read by its ``_ITEM_FIELDS`` in one call per world;
+    """Each id with the first world holding its receiving copy, read in one call per world;
     an id no world holds is looked up with ``find``, which logs it as gone."""
     found: dict[str, tuple[inbox_store.InboxStore, inbox_store.Item | None]] = {}
     left = list(dict.fromkeys(item_ids))
@@ -76,7 +77,11 @@ def _held(
             for item_id in left:
                 pipe.hmget(world.key("item", item_id), *_ITEM_FIELDS)
             rows = pipe.execute()
-        found |= {item_id: (world, _lean(row)) for item_id, row in zip(left, rows, strict=True) if row[0] is not None}
+        found |= {
+            item_id: (world, _lean(row))
+            for item_id, row in zip(left, rows, strict=True)
+            if row[0] is not None and row[4] != RELAYED
+        }
         left = [item_id for item_id in left if item_id not in found]
     return found | {item_id: (inbox, inbox.find(item_id, "automated-gc")) for item_id in left}
 
@@ -210,7 +215,7 @@ def run(
     now_ms: int,
     release: Callable[["AgentRecord"], Any] | None = None,
 ) -> list[str]:
-    inbox, actions = inbox_store.InboxStore(store.redis), []
+    inbox, actions = inbox_store.InboxStore(store.redis), launch_check.cleanup(store, slug, now_ms)
     agents = [agent for agent in store.agents(slug) if owned(slug, agent)]
     if not agents:
         return actions

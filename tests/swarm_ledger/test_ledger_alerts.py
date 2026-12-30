@@ -1,24 +1,25 @@
 import json
-import sys
 import threading
-from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
-SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger_alerts  # noqa: E402
-import ledger_core as core  # noqa: E402
-import new_ledger  # noqa: E402
+from scripts.inbox.seats import seat_address
+from scripts.inbox.store import InboxStore
+from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm_ledger import (
+    api_service,
+    ledger,
+    ledger_server,
+    new_ledger,
+)
+from scripts.swarm_ledger import ledger_alerts as alerts_module
+from scripts.swarm_ledger import ledger_core as core
+from tests.swarm_ledger import legacy_page
+from tests.swarm_ledger.ledger_page import page_source
 
-from scripts.inbox.seats import seat_address  # noqa: E402
-from scripts.inbox.store import InboxStore  # noqa: E402
-from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig  # noqa: E402
-from scripts.swarm_ledger import api_service, ledger, ledger_server  # noqa: E402
-from tests.swarm_ledger import legacy_page  # noqa: E402
-from tests.swarm_ledger.ledger_page import page_source  # noqa: E402
-
+ledger_alerts: Any = alerts_module
 SLUG = "alerts-2026-01-01"
 LONG = " ".join(["word"] * 120)
 SIZE_TEXT = "phase {} description has 120 words, limit 100"

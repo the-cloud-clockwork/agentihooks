@@ -1,0 +1,19 @@
+{
+  "id": "github-webhook-delivery-audit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-webhook-log-survives-restart",
+  "behaviour": "A webhook delivery answer and time remain discoverable after receiver restart, with bounded retention and no payload or signature. A record that cannot be kept leaves the answer to GitHub as it was, check runs push no other answer out, and a request without a verified signature stores nothing.",
+  "seam": "The HTTP receiver and delivery lookup over the existing bus state store",
+  "tests": [
+    "tests/hub/test_github_webhook_deliveries.py::test_answer_and_time_survive_receiver_restart",
+    "tests/hub/test_github_webhook_deliveries.py::test_records_expire_and_the_collection_is_bounded",
+    "tests/hub/test_github_webhook_deliveries.py::test_rejected_answers_retain_only_safe_metadata",
+    "tests/hub/test_github_webhook_deliveries.py::test_a_request_without_a_verified_signature_is_answered_and_stores_nothing",
+    "tests/hub/test_github_webhook_deliveries.py::test_an_answer_is_kept_when_a_proxy_respells_the_header_names",
+    "tests/hub/test_github_webhook_deliveries.py::test_compare_and_swap_retries_without_losing_another_delivery",
+    "tests/hub/test_github_webhook_deliveries.py::test_a_store_outage_leaves_the_answer_as_it_was",
+    "tests/hub/test_github_webhook_deliveries.py::test_a_flood_of_check_runs_pushes_no_other_answer_out_and_each_write_stays_small",
+    "tests/hub/test_github_webhook_deliveries.py::test_delivery_lookup_does_not_start_a_receiver",
+    "tests/swarm/test_webhook_delivery_kept_check.py::test_the_registered_check_detects_a_lost_answer_and_a_kept_unsigned_request"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "hub-versions-store-history",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-versions-keep-newest",
+  "behaviour": "The store in which the hub marks handled events keeps the newest row of each key only. A hub opens the store of handled events whatever history another release gave it, and puts it on its own with one settings update, never reading it key by key, so a hub opens a store of a million keys and an earlier release can take over from a later one. The newest marks and the saved positions of stopped swarms' readers stay, and an event the other release handled is still skipped. The store has no byte cap, because a full one would refuse the mark of a handled event, and no age limit, because the events of a swarm never expire.",
+  "seam": "scripts.events.nats.provision_state and STATE_LIMITS, seen through the settings and rows of the provisioned store; scripts.hub.runner.HubRunner.run_once; fresh_proof.CHECKS[hub-versions-newest-only], which reads the shipped history setting without opening a store and rejects history 64 or a missing setting",
+  "tests": [
+    "tests/events/test_nats_limits.py::test_hub_versions_bucket_is_created_with_one_revision_and_neither_a_byte_cap_nor_an_age",
+    "tests/events/test_nats_limits.py::test_a_hub_takes_over_the_versions_bucket_of_a_release_with_another_history_and_skips_what_that_one_handled",
+    "tests/events/test_nats_limits.py::test_an_uncapped_bucket_changes_its_history_by_one_settings_update_and_is_never_read_key_by_key",
+    "tests/swarm/test_hub_versions_newest_check.py::test_hub_versions_check_passes_on_the_shipped_history",
+    "tests/swarm/test_hub_versions_newest_check.py::test_hub_versions_check_refuses_an_old_or_missing_history"
+  ]
+}

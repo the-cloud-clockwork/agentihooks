@@ -61,7 +61,7 @@ class TestClaude:
 class TestCodex:
     def test_legacy_table_is_replaced(self, monkeypatch):
         monkeypatch.delenv("CODEX_HOME", raising=False)
-        monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "stdio")
+        monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "http")
         monkeypatch.setattr(install, "_detect_venv", lambda: None)
         home = codex_home()
         home.mkdir(parents=True, exist_ok=True)
@@ -80,7 +80,7 @@ class TestCodex:
 class TestCopilot:
     def test_legacy_entry_and_settings_lists_are_renamed(self, monkeypatch):
         monkeypatch.delenv("COPILOT_HOME", raising=False)
-        monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "stdio")
+        monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "http")
         monkeypatch.setattr(install, "_detect_venv", lambda: None)
         home = copilot_home()
         home.mkdir(parents=True, exist_ok=True)

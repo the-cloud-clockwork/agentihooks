@@ -43,6 +43,7 @@ class Asked:
 def asked(monkeypatch: pytest.MonkeyPatch) -> Iterator[Asked]:
     opened = memory.open_bus(BusConfig())
     monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "bus")
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "memory")
     found = Asked(opened.state(name_state.BUCKET))
     monkeypatch.setattr(name_state, "_OPENED", {name_state.BUCKET: found})
     yield found

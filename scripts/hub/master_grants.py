@@ -10,8 +10,12 @@ import functools
 import json
 import os
 import sys
+import threading
+import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from time import monotonic
 from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
@@ -30,6 +34,7 @@ from scripts.swarm import naming, restore_parts
 from scripts.swarm.default_models import MASTER_LANE
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.store import AgentRecord, RedisStore, connect
+from scripts.updater import installed_version
 
 QUEUE = BUCKET = "hub-master-grants"
 INDEX = "grants"
@@ -40,6 +45,8 @@ MINTING, GRANTED, ENDING, ENDED = "minting", "granted", "ending", "ended"
 MALFORMED = "a grant request names an execution, its generation and a public key"
 EXPIRED = "invalid accessor"
 EDITS = 8
+LOOKUP_TIMEOUT_S = 1.0
+LOOKUP_WORKERS = threading.BoundedSemaphore(4)
 
 Row = dict[str, Any]
 
@@ -112,6 +119,54 @@ def _placed(store: RedisStore, ask: Ask, name: str) -> bool:
     return ask.hive in auth.masters(store.redis) if placed is None else placed == ask.hive
 
 
+def _lookup_claim(row: Row | None, field: str, stamp: Row, generation: int | None) -> Row | None:
+    if row is None or field in row or (field == "live_lookup" and row["state"] != GRANTED):
+        return row
+    return {**row, "generation": generation, field: stamp}
+
+
+def _lookup(bao: openbao_kv.OpenBao, accessor: str, report: Callable[[str], None]) -> None:
+    began = monotonic()
+    completed = threading.Event()
+    lock = threading.Lock()
+    slots = LOOKUP_WORKERS
+
+    def finish(state: str) -> None:
+        with lock:
+            if completed.is_set():
+                return
+            completed.set()
+        timer.cancel()
+        try:
+            report(state)
+        except Exception:
+            pass
+
+    def lookup() -> None:
+        state = "unknown"
+        try:
+            answer = openbao_kv.lookup_accessor(bao, accessor)
+            if monotonic() - began < LOOKUP_TIMEOUT_S and answer in ("valid", "invalid"):
+                state = answer
+        except Exception:
+            pass
+        finally:
+            slots.release()
+        finish(state)
+
+    timer = threading.Timer(LOOKUP_TIMEOUT_S, finish, args=("unknown",))
+    timer.daemon = True
+    if not slots.acquire(blocking=False):
+        finish("unknown")
+        return
+    try:
+        timer.start()
+        threading.Thread(target=lookup, daemon=True).start()
+    except Exception:
+        slots.release()
+        finish("unknown")
+
+
 class MasterGrants:
     def __init__(
         self,
@@ -125,6 +180,7 @@ class MasterGrants:
         self._store = functools.cache(store)
         self._clock = clock
         self._lost: dict[str, int] = {}
+        self._observer = uuid.uuid4().hex
 
     @property
     def configured(self) -> bool:
@@ -163,6 +219,8 @@ class MasterGrants:
             raise GrantRefused(f"{named} is not a master")
         if not _placed(store, ask, agent.name):
             raise GrantRefused(f"{named} does not run on hive {ask.hive!r}")
+        if not agent_hives.may_host_master(store.redis, ask.hive, ask.swarm, agent.name):
+            raise GrantRefused(f"{named} runs on hive {ask.hive!r}, which is not in masterMembers")
         if agent.generation != ask.generation:
             raise GrantRefused(f"{named} is not generation {ask.generation}")
         if ask.row in self._rows():
@@ -170,8 +228,14 @@ class MasterGrants:
         occupant = registry.occupants(ask.swarm).get(agent.seat)
         if agent.state != "launching" or occupant is None or occupant.execution_id != ask.execution:
             raise GrantRefused(f"{named} is not launching")
-        where = {"swarm": ask.swarm, "hive": ask.hive, "seat": agent.seat, "execution": ask.execution}
-        return {**where, "state": MINTING, "accessor": "", "reason": ""}
+        where = {
+            "swarm": ask.swarm,
+            "hive": ask.hive,
+            "seat": agent.seat,
+            "agent": agent.name,
+            "execution": ask.execution,
+        }
+        return {**where, "generation": ask.generation, "state": MINTING, "accessor": "", "reason": ""}
 
     def _second(self, ask: Ask) -> None:
         """Refuse a request after the first and journal it. Only the one that ends the grant calls OpenBao, so
@@ -209,6 +273,8 @@ class MasterGrants:
         if after is not None and after["state"] == ENDING:
             self._try_end(ask.row, after["reason"])
             raise GrantRefused(f"execution {ask.execution} lost its grant while the token was made")
+        if after is not None:
+            self._observe(ask.row, after, "live")
 
     def exited(self, event: Envelope) -> None:
         """End the token of an exited execution; a failed revoke is raised, so the exit is delivered again."""
@@ -228,7 +294,10 @@ class MasterGrants:
                 continue
             left = self._left(store, row)
             reason = left or self._silent(name, row) or (row["reason"] if row["state"] == ENDING else "")
-            if not reason or restore_parts.refusal(store, row["swarm"]):
+            if not reason:
+                self._observe(name, row, "live")
+                continue
+            if restore_parts.refusal(store, row["swarm"]):
                 continue
             if self._try_end(name, reason) and left:
                 self._change(name, lambda found: None if found and found["state"] == ENDED else found)
@@ -274,7 +343,91 @@ class MasterGrants:
         except openbao_kv.OpenBaoError as exc:
             if EXPIRED not in exc.message:
                 raise
-        self._change(name, lambda found: found and {**found, "state": ENDED, "accessor": ""})
+        before, after = self._change(name, lambda found: found and {**found, "state": ENDED, "accessor": ""})
+        if before != after:
+            print(
+                json.dumps(
+                    {
+                        "event": "master_grant_ended",
+                        "swarm": row["swarm"],
+                        "agent": row.get("agent"),
+                        "execution": row["execution"],
+                        "generation": row.get("generation"),
+                        "reason": row["reason"],
+                        "at": datetime.fromtimestamp(self._clock() / 1000, UTC).isoformat(),
+                    }
+                ),
+                file=sys.stderr,
+            )
+        self._observe(name, row, "live")
+        self._observe(name, row, "revoked")
+
+    def _observe(self, name: str, row: Row, phase: str) -> None:
+        bao = self._bao
+        if bao is None:
+            return
+        try:
+            generation = self._generation(row)
+            field = f"{phase}_lookup"
+            held = row.get(field)
+            if held is not None:
+                if not held.get("reported", True) and held["owner"] != self._observer:
+                    self._observed(name, row, phase, held, generation, "unknown")
+                return
+            if not row["accessor"]:
+                return
+            stamp = {
+                "state": "unknown",
+                "at": datetime.fromtimestamp(self._clock() / 1000, UTC).isoformat(),
+                "release": installed_version(),
+                "owner": self._observer,
+                "reported": False,
+            }
+            before, after = self._change(name, lambda found: _lookup_claim(found, field, stamp, generation))
+            if before == after:
+                return
+            _lookup(bao, row["accessor"], lambda state: self._observed(name, row, phase, stamp, generation, state))
+        except Exception:
+            return
+
+    def _generation(self, row: Row) -> int | None:
+        generation = row.get("generation")
+        if generation is None:
+            agent = self._store().execution_registry.find(row["swarm"], row["execution"])
+            return agent.generation if agent else None
+        return generation
+
+    def _observed(self, name: str, row: Row, phase: str, stamp: Row, generation: int | None, state: str) -> None:
+        field = f"{phase}_lookup"
+
+        def record(found: Row | None) -> Row | None:
+            nonlocal state
+            if phase == "live" and (found is None or found["state"] != GRANTED):
+                state = "unknown"
+            if found is None or found.get(field) != stamp:
+                return found
+            return {**found, field: {**stamp, "state": state, "reported": True}}
+
+        try:
+            before, after = self._change(name, record)
+            if before == after and after is not None:
+                return
+        except Exception:
+            state = "unknown"
+        print(
+            json.dumps(
+                {
+                    "event": "master_token_lookup",
+                    "execution": row["execution"],
+                    "generation": generation,
+                    "at": stamp["at"],
+                    "release": stamp["release"],
+                    "state": state,
+                    "phase": phase,
+                }
+            ),
+            file=sys.stderr,
+        )
 
     def _rows(self) -> dict[str, Row]:
         entry = self._bus.state(BUCKET).get(INDEX)

@@ -1,0 +1,11 @@
+{
+  "id": "hub-looks-when-a-hive-is-back",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "When a hive reports a pod that started after the hub's last pass over the executions, the hub runs its next pass at the first look, within fifteen seconds, instead of up to five minutes later. So after a power loss the agents of a hive that is back are resumed or replaced as soon as the hive reports again. Without such a report the pass keeps its five minutes.",
+  "seam": "scripts.hub.reconciler.Reconciler.poll and reconciler._back over the hive reports of scripts.hive.reports",
+  "semgrep_rule": "hub-looks-when-a-hive-is-back",
+  "tests": [
+    "tests/hub/test_dead_resume_hub.py::test_a_hive_back_on_a_new_pod_is_looked_at_within_one_look_not_one_pass"
+  ]
+}

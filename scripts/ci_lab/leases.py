@@ -112,16 +112,21 @@ class Leases:
         memory_bytes: int = requirements.UNBOUNDED,
     ) -> list[Grant]:
         """Grant fitting pending jobs, polling until some are granted, the wait ends or the wanted image changes, so a
-        worker found fresh before the change takes no unit keyed after it; the worker's offer is the free
-        slots its free memory can fill while it waits and what its grants leave once it returns, and a poll that grants
-        marks its pod busy. A worker that holds a solo unit is granted no other one, so its memory never holds two; the
-        test reads the unit when the lease is taken, whenever the job was enqueued."""
-        self.queue.offer(worker, requirements.slots_for(free_slots, free_memory_bytes), self.clock())
-        grants = self._poll(worker, free_slots, capabilities, wait_ms, free_memory_bytes, memory_bytes)
-        slots = free_slots - sum(grant.slots for grant in grants)
-        memory = free_memory_bytes - sum(grant.memory_bytes for grant in grants)
-        self.queue.offer(worker, requirements.slots_for(slots, memory), self.clock())
+        worker found fresh before the change takes no unit keyed after it. The wait counts from the call, and the walks
+        end as long before it as the offer took, for the last read of the store to end inside it, but get half of it
+        behind a slow offer. The worker's offer is the free slots its free memory can fill while it waits and what its
+        grants leave once it returns, and a poll that grants marks its pod busy. A worker that holds a solo unit is
+        granted no other one, so its memory never holds two; the test reads the unit when the lease is taken, whenever
+        the job was enqueued."""
+        began = self.clock()
+        self.queue.offer(worker, requirements.slots_for(free_slots, free_memory_bytes), began)
+        now = self.clock()
+        left_ms = max(wait_ms - 2 * (now - began), (wait_ms + 1) // 2)
+        grants = self._poll(worker, free_slots, capabilities, left_ms, free_memory_bytes, memory_bytes)
         if grants:
+            slots = free_slots - sum(grant.slots for grant in grants)
+            memory = free_memory_bytes - sum(grant.memory_bytes for grant in grants)
+            self.queue.offer(worker, requirements.slots_for(slots, memory), self.clock())
             with part("pod"):
                 self.pods(worker, True)
         return grants
@@ -137,15 +142,19 @@ class Leases:
     ) -> list[Grant]:
         deadline = self.clock() + wait_ms
         wanted = self.image()
+        began = self.clock()
         while not (
             grants := self._take(
                 worker, free_slots, capabilities, free_memory_bytes, memory_bytes, deadline if wait_ms > 0 else None
             )
         ):
-            left = deadline - self.clock()
-            if left <= 0:
+            now = self.clock()
+            left = deadline - now
+            pause = min(self.poll_ms, left)
+            if left <= 0 or left - pause < now - began:
                 return []
-            self.sleep(min(self.poll_ms, left))
+            self.sleep(pause)
+            began = self.clock()
             if self.image() != wanted:
                 lease_times.current().ended = "another image"
                 return []

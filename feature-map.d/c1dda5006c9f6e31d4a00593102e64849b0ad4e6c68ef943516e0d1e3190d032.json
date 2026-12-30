@@ -1,0 +1,20 @@
+{
+  "id": "master-login-holder-pid-and-start",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-holder-pid-start",
+  "behaviour": "A claim of a master login slot stores the start time of the holder's process beside its pid in the slot owner record, and a holder counts as live only while the running process has both that pid and that start time, so a reused pid never keeps a slot held. A holder stored without a start time, by an older version, counts by its pid until it claims again. Claims, releases and prunes keep only the start times of the holders they keep.",
+  "seam": "master_claude_login.claim, holders, prune_all and release over the slot owner record; the registered check login-holder-pid-and-start",
+  "tests": [
+    "tests/test_master_claude_login.py::test_a_claim_stores_the_start_time_of_each_live_holder",
+    "tests/test_master_claude_login.py::test_a_holder_whose_pid_was_reused_reads_dead_and_is_pruned",
+    "tests/test_master_claude_login.py::test_prune_leaves_no_start_times_when_every_holder_is_dead",
+    "tests/test_master_claude_login.py::test_a_claim_takes_the_name_of_a_holder_whose_pid_was_reused",
+    "tests/test_master_claude_login.py::test_a_claim_without_a_readable_start_time_keeps_no_former_one",
+    "tests/test_master_claude_login.py::test_a_record_without_a_start_time_counts_its_holder_by_pid",
+    "tests/test_master_claude_login.py::test_release_drops_only_the_start_time_of_its_own_holder",
+    "tests/test_login_holder_start_check.py::test_the_registered_check_passes_on_the_landed_rule",
+    "tests/test_login_holder_start_check.py::test_the_registered_check_fails_once_the_rule_is_gone",
+    "tests/test_login_holder_start_check.py::test_the_registered_check_fails_when_no_start_time_can_be_read"
+  ],
+  "semgrep_rule": "master-login-holder-pid-and-start"
+}

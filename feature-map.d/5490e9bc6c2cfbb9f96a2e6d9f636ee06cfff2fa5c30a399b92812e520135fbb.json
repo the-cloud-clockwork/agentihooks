@@ -1,0 +1,11 @@
+{
+  "id": "ci-pytest-timeout-parity",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3307",
+  "behaviour": "Development test legs and focused proofs derive the per-test timeout and stack dump method from the full gate command.",
+  "seam": "The focused test action and the full Tests unit invocation",
+  "tests": [
+    "tests/ci/test_pytest_plugins.py::test_reader_tracks_timeout_policy_changes",
+    "tests/ci/test_pytest_plugins.py::test_reader_refuses_missing_or_ambiguous_timeout"
+  ]
+}

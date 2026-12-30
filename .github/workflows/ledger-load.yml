@@ -121,6 +121,16 @@ jobs:
           "$HOME/venv/bin/python" -m tests.ledger_load.paired --base load-evidence/base.log --head load-evidence/head.log \
             --graded read_busiest_cores --same-code tests/ledger_load/compare_same_code_pairs.json
 
+      - name: Preserve ordinary load server logs on failure
+        if: ${{ failure() && !inputs.streams && !inputs.compare && steps.key.outputs.hit != 'true' }}
+        uses: ./.github/actions/retry-upload
+        with:
+          name: ledger-load-failure
+          path: |
+            load-evidence/**/server.log
+            load-evidence/**/server-read.log
+          retention-days: 7
+
       - name: Save the passed input key
         if: steps.key.outputs.hit == 'false' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: ./.github/actions/input-key/save

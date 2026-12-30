@@ -127,7 +127,8 @@ def test_the_pair_texts_name_the_finding_stem_evidence_and_earlier_pair_exactly(
     cause, _ = loop.fix_tasks(WATCHED, finding, judgment, "code", ())
     text = (
         f"Doctor finding {STALE.id}: {STALE.summary}. Threshold: {STALE.threshold}. "
-        "Evidence: task t1; task t2. Show the root cause with evidence, then fix it or file it."
+        "Evidence: task t1; task t2. Show the root cause with evidence, then fix it or file it. "
+        "A finding the evidence refutes closes with done --refuted; an unproven cause is not refuted, so file it."
     )
     assert (cause["task"], cause["description"]) == (f"{stem}-cause", text)
     done = [{"id": f"{stem}-cause", "done": True}, {"id": f"{stem}-code", "done": True}]

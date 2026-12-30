@@ -1,0 +1,228 @@
+import re
+import time
+from collections.abc import Callable, Collection, Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import replace
+from typing import Any, Protocol
+
+from scripts.ci_gate_dispatch import graded_head
+from scripts.ci_lab.delivery import authoritative_gates
+from scripts.ci_lab.grade_state import Flags, Plan, State
+from scripts.ci_lab.intake import GradeRequest
+from scripts.ci_lab.manifests import Actions, FetchRefused
+from scripts.ci_lab.units import Priority
+
+OUTPUT = "github-gate-results"
+RECOVERY = frozenset({"unit-lost", "unit-rerun"})
+RUNS = "actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&per_page=100"
+
+
+class API(Protocol):
+    def json(self, path: str) -> dict[str, Any]: ...
+
+
+def expected(workflows: Mapping[str, Any], authoritative: Collection[str]) -> tuple[str, ...]:
+    jobs = workflows.get("test.yml", {}).get("jobs", {})
+    needed = jobs.get("gate-required", {}).get("needs", ())
+    names = (needed,) if isinstance(needed, str) else needed
+    return tuple(sorted(set(names) - set(authoritative) - RECOVERY))
+
+
+def conclusion(results: Mapping[str, str]) -> str | None:
+    values = [value for name, value in results.items() if not name.startswith("_")]
+    if not values or "pending" in values:
+        return None
+    return "success" if all(value == "success" for value in values) else "failure"
+
+
+def concluded(
+    needs: Mapping[str, Mapping[str, Any]],
+    event: str,
+    flags: Flags,
+    fold: Callable[[str, Mapping[str, Mapping[str, Any]], Flags], bool],
+) -> str:
+    if fold(event, needs, flags):
+        return "success"
+    granted = {
+        gate: {**record, "result": "success"} if record["result"] == "neutral" else record
+        for gate, record in needs.items()
+    }
+    return "neutral" if fold(event, granted, flags) else "failure"
+
+
+def text(results: Mapping[str, str]) -> str:
+    if not results:
+        return ""
+    rows = [f"{name}: {result}" for name, result in sorted(results.items()) if not name.startswith("_")]
+    return "\nGitHub gate results " + results.get("_run", "(no matching run)") + ":\n" + "\n".join(rows)
+
+
+def target(state: State, status: str, result: str | None) -> tuple[str, str | None]:
+    external = state.outputs.get(OUTPUT)
+    if status == "completed" and external and not state.superseded:
+        read = conclusion(external)
+        if read is None:
+            return "in_progress", None
+        if read != "success":
+            return status, "failure"
+    return status, result
+
+
+def plan(original: Plan, workflows: Mapping[str, Any], block: Mapping[str, Any]) -> Plan:
+    names = expected(workflows, authoritative_gates(block, Priority.PULL_REQUEST))
+    if not names:
+        return original
+    return replace(original, outputs={**original.outputs, OUTPUT: dict.fromkeys(names, "pending")})
+
+
+def outputs(original: Plan, enabled: bool) -> dict[str, dict[str, str]]:
+    return {job: dict(values) for job, values in original.outputs.items() if job != OUTPUT or enabled}
+
+
+def refresh(state: State, reader: Callable[[str, str, tuple[str, ...]], dict[str, str] | None] | None) -> None:
+    external = state.outputs.get(OUTPUT)
+    if external and conclusion(external) is None and reader is not None:
+        names = tuple(name for name in external if not name.startswith("_"))
+        results = reader(state.repo.removeprefix("https://github.com/"), state.promotion or state.head, names)
+        if results is not None:
+            state.outputs[OUTPUT] = results
+
+
+def matching(
+    request: GradeRequest,
+    run: str,
+    latest: str | None,
+    required: tuple[str, ...],
+    grade: Callable[[str], State | None],
+    enabled: bool,
+) -> str | None:
+    for candidate in dict.fromkeys((run, latest)):
+        if candidate is None or not (candidate == run or candidate.startswith(f"{run}-")):
+            continue
+        state = grade(candidate)
+        if state is not None and not state.superseded and state.required == list(required):
+            if enabled and (request.gate or request.promotion):
+                if OUTPUT not in state.outputs or request.asked_ms > state.asked_ms:
+                    continue
+            return candidate
+    return None
+
+
+def _result(jobs: Sequence[Mapping[str, Any]], completed: bool) -> str:
+    if not jobs:
+        return "missing" if completed else "pending"
+    if any(job.get("status") != "completed" for job in jobs):
+        return "missing" if completed else "pending"
+    values = [job.get("conclusion") for job in jobs]
+    for bad in ("failure", "cancelled", "timed_out", "action_required", "neutral", None):
+        if bad in values:
+            return str(bad or "missing")
+    if all(value == "skipped" for value in values):
+        return "skipped"
+    if any(job.get("conclusion") == "skipped" and " / " not in job["name"] for job in jobs):
+        return "skipped"
+    return "success" if all(value in ("success", "skipped") for value in values) else "failure"
+
+
+def _logical(jobs: Sequence[Mapping[str, Any]], run: Mapping[str, Any]) -> Sequence[Mapping[str, Any]]:
+    executor = "the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main"
+    if not any(
+        row.get("path") == executor and row.get("ref") == "refs/heads/main"
+        for row in run.get("referenced_workflows", ())
+    ):
+        return jobs
+    calls: dict[str, dict[str, Mapping[str, Any]]] = {}
+    invalid: set[str] = set()
+    kept: list[Mapping[str, Any]] = []
+    for job in jobs:
+        parent, separator, part = job["name"].rpartition(" / ")
+        if not separator or re.fullmatch(r"admission|execute(?:_[a-z]+)*", part) is None:
+            kept.append(job)
+            continue
+        parts = calls.setdefault(parent, {})
+        if part in parts:
+            invalid.add(parent)
+        parts[part] = job
+    for parent, parts in calls.items():
+        admission = parts.get("admission")
+        executed = [job for part, job in parts.items() if part != "admission" and job.get("conclusion") != "skipped"]
+        if parent in invalid or admission is None or len(executed) > 1:
+            kept.append({"name": parent, "status": "completed", "conclusion": "failure"})
+        elif admission.get("conclusion") != "success":
+            kept.append({**admission, "name": parent})
+        elif executed:
+            kept.append({**executed[0], "name": parent})
+        else:
+            kept.append({"name": parent, "status": "queued", "conclusion": None})
+    return kept
+
+
+class Reader:
+    def __init__(self, api: Callable[[str], API] = Actions) -> None:
+        self.api = api
+
+    def __call__(self, repo: str, head: str, names: tuple[str, ...]) -> dict[str, str]:
+        api = self.api(repo)
+        runs: list[dict[str, Any]] = []
+        for page in range(1, 11):
+            listed = api.json(f"{RUNS}&page={page}")["workflow_runs"]
+            runs = [
+                run
+                for run in listed
+                if run.get("event") == "workflow_dispatch"
+                and run.get("head_branch") == "dev"
+                and graded_head(run) == head
+            ]
+            if runs or len(listed) < 100:
+                break
+        if not runs:
+            return dict.fromkeys(names, "missing")
+        run = max(runs, key=lambda row: row["id"])
+        jobs: list[dict[str, Any]] = []
+        page = 1
+        while True:
+            listed = api.json(f"actions/runs/{run['id']}/jobs?filter=latest&per_page=100&page={page}")["jobs"]
+            jobs.extend(listed)
+            if len(listed) < 100:
+                break
+            page += 1
+        logical = [{**job, "name": "sonar"} if job["name"] == "sonar hand off" else job for job in _logical(jobs, run)]
+        results = {
+            name: _result(
+                [job for job in logical if job["name"] == name or job["name"].startswith((name + " (", name + " / "))],
+                run["status"] == "completed",
+            )
+            for name in names
+        }
+        return {**results, "_run": str(run["html_url"])}
+
+
+class Background:
+    def __init__(self, reader: Reader | None = None, clock: Callable[[], float] = time.monotonic) -> None:
+        self.reader = reader or Reader()
+        self.clock = clock
+        self.pool = ThreadPoolExecutor(max_workers=2)
+        self.pending: dict[tuple[str, str, tuple[str, ...]], tuple[float, Future[dict[str, str]]]] = {}
+
+    def __call__(self, repo: str, head: str, names: tuple[str, ...]) -> dict[str, str] | None:
+        key = (repo, head, names)
+        now = self.clock()
+        self.pending = {
+            each: entry
+            for each, entry in self.pending.items()
+            if each == key or not entry[1].done() or now - entry[0] < 30
+        }
+        if key not in self.pending:
+            if len(self.pending) < 64:
+                self.pending[key] = (now, self.pool.submit(self.reader, repo, head, names))
+            return None
+        started, future = self.pending[key]
+        if not future.done():
+            return None
+        try:
+            results = future.result()
+        except (FetchRefused, OSError, ValueError, KeyError) as error:
+            results = {**dict.fromkeys(names, "unavailable"), "_error": type(error).__name__}
+        if conclusion(results) is not None or now - started >= 30:
+            del self.pending[key]
+        return results

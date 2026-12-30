@@ -1,0 +1,12 @@
+{
+  "id": "cut-unit-leg-named-by-its-time-limit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/promo-52210599196-3",
+  "behaviour": "The shard check of a full gate names each unit leg that the time limit of its test step cut, with the seconds it ran and the seconds it may take, as an error of the run of its own; a leg that ended with failed tests is not named that way. On 28 December eight legs of two gates were cut on a full machine while every test passed, and the gate called them failed like any other.",
+  "seam": "scripts.ci_gate_shards.watch, run by the Wait for every planned shard step of the Tests workflow shard-check job",
+  "tests": [
+    "tests/test_ci_gate_shards.py::test_a_leg_its_time_limit_cut_is_named_apart_from_a_leg_with_a_failed_test",
+    "tests/test_ci_gate_shards.py::test_the_limit_of_a_leg_is_the_one_its_test_step_has",
+    "tests/test_ci_gate_shards.py::test_the_registered_check_fails_once_a_cut_leg_goes_unnamed_or_a_failed_test_reads_as_a_cut"
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "id": "build-gate-shell-edits-at-landing",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-build-gate-shell-edits",
+  "behaviour": "Landing compares committed shell edits with the traced plan and task territory, names outside files in a default log only finding independent of the existing build gate mode, logs a landing without a passed trace the same way, preserves named work and authorized repairs, and excludes imported dev content while checking rename sources and deletions.",
+  "seam": "scripts.swarm.landing.judge with real shell writes and committed Git changes",
+  "tests": [
+    "tests/gates/test_build_landing.py::test_an_outside_shell_edit_is_named_and_observed_even_when_build_is_enforced",
+    "tests/gates/test_build_landing.py::test_a_shell_edit_landed_before_a_passed_trace_is_observed",
+    "tests/gates/test_build_landing.py::test_a_named_shell_edit_passes_even_if_the_landing_gate_is_later_enforced",
+    "tests/gates/test_build_landing.py::test_enforcement_can_only_be_enabled_for_the_new_gate_explicitly",
+    "tests/gates/test_build_landing.py::test_a_master_lift_allows_an_ordered_repair_and_keeps_its_observation",
+    "tests/gates/test_build_landing.py::test_a_retraced_repair_and_repository_named_area_pass",
+    "tests/gates/test_build_landing.py::test_dev_content_is_not_attributed_to_the_shell_edit",
+    "tests/gates/test_build_landing.py::test_a_rename_out_of_an_unplanned_area_names_the_source",
+    "tests/gates/test_build_landing.py::test_a_deleted_unplanned_file_is_named",
+    "tests/gates/test_build_landing.py::test_an_unreadable_dev_diff_is_visible_in_the_log",
+    "tests/swarm/test_build_land_scope_check.py::test_the_fresh_check_observes_outside_and_passes_inside_committed_edits",
+    "tests/swarm/test_build_land_scope_check.py::test_the_fresh_check_fails_if_landing_skips_its_gate",
+    "tests/swarm/test_build_land_scope_check.py::test_the_fresh_check_fails_if_an_inside_edit_is_reported_outside"
+  ]
+}

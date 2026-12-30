@@ -1,0 +1,17 @@
+{
+  "id": "handled-events-expire",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-handled-events-expire",
+  "behaviour": "Every swarm event stream, including ended swarms and older names, expires events at fourteen days while readers retain their position and duplicate suppression. The hub changes settings in place, logs isolated failures and accepts unlimited age rollback.",
+  "seam": "Hub startup reconciling JetStream stream settings and event delivery after an expired prefix",
+  "tests": [
+    "tests/events/test_nats_event_expiry.py::test_settings_walk_covers_ended_and_old_names_and_changes_only_age",
+    "tests/events/test_nats_event_expiry.py::test_one_failed_age_update_does_not_skip_the_next_stream_and_none_lifts_age",
+    "tests/events/test_nats_event_expiry.py::test_inventory_failure_and_empty_page_are_reported_without_raising",
+    "tests/events/test_nats_event_expiry.py::test_short_age_expires_running_and_ended_streams_and_preserves_a_reader",
+    "tests/events/test_nats_event_expiry.py::test_fresh_check_is_registered_and_rejects_an_unchanged_unlimited_stream",
+    "tests/hub/test_event_expiry_start.py::test_hub_names_a_failed_stream_and_becomes_ready",
+    "tests/hub/test_event_expiry_start.py::test_hub_inventory_failure_does_not_prevent_readiness",
+    "tests/hub/test_event_expiry_start.py::test_hub_outer_deadline_does_not_prevent_readiness"
+  ]
+}

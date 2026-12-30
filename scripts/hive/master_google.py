@@ -20,8 +20,9 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
+from hashlib import sha256
 from http.client import HTTPException
 from pathlib import Path
 from types import FrameType
@@ -61,6 +62,63 @@ def _reason(error: Exception) -> str:
     return str(error) or type(error).__name__
 
 
+def log_path() -> Path:
+    from hooks import config
+
+    return Path(config.AGENTIHOOKS_HOME) / "logs" / "master-google" / f"{os.getpid()}.log"
+
+
+def _state_path(slug: str, execution: str, generation: int) -> Path:
+    from hooks import config
+
+    name = sha256(f"{slug}/{execution}/{generation}".encode()).hexdigest()
+    return Path(config.AGENTIHOOKS_HOME) / "master-google" / f"{name}.json"
+
+
+def _alive(pid: int) -> bool:
+    handle = os.pidfd_open(pid)
+    try:
+        return not select.select([handle], [], [], 0)[0]
+    finally:
+        os.close(handle)
+
+
+def reported(report: dict[str, Any]) -> dict[str, Any]:
+    try:
+        path = _state_path(report["slug"], report["execution_id"], report["generation"])
+        state = json.loads(path.read_text(encoding="utf-8"))
+        if not 0 <= time.time() * 1000 - state["at"] < 3 * RENEW_S * 1000:
+            return {}
+        if not isinstance(state["pid"], int) or state["pid"] <= 0:
+            return {}
+        if not isinstance(state["count"], int) or state["count"] < 0:
+            return {}
+        error = state["error"]
+        if not isinstance(error, str) or (error and not error.isidentifier()):
+            return {}
+        if state["status"] is not None and not isinstance(state["status"], int):
+            return {}
+        if not _alive(state["pid"]):
+            return {}
+        return {key: state[key] for key in ("count", "error", "status")}
+    except (OSError, ValueError, TypeError, KeyError):
+        return {}
+
+
+def _log(event: str, error: Exception) -> None:
+    record = {"at": int(time.time() * 1000), "event": event, "error": type(error).__name__}
+    if isinstance(error, openbao_kv.OpenBaoError):
+        record["status"] = error.status
+    with contextlib.suppress(OSError):
+        path = log_path()
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if path.exists() and path.stat().st_size >= 1_048_576:
+            path.replace(path.with_suffix(".log.1"))
+        path.touch(mode=0o600, exist_ok=True)
+        with path.open("a", encoding="utf-8") as target:
+            target.write(json.dumps(record) + "\n")
+
+
 def _hide() -> None:
     """Close this process's memory and environment to every other process of the user."""
     if ctypes.CDLL(None).prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0:
@@ -75,7 +133,9 @@ def _opened(key: X25519PrivateKey, answer: Mapping[str, str], bound: str) -> str
     return ChaCha20Poly1305(secret).decrypt(bytes(12), sealed, bound.encode()).decode()
 
 
-def _granted(environ: Mapping[str, str]) -> openbao_kv.OpenBao:
+def _granted(
+    environ: Mapping[str, str], identified: Callable[[str, str, int], None] | None = None
+) -> openbao_kv.OpenBao:
     """Ask the hub for the token of this launch on the hive's own subject."""
     url = environ.get(openbao_kv.URL_ENV)
     if not url:
@@ -85,6 +145,8 @@ def _granted(environ: Mapping[str, str]) -> openbao_kv.OpenBao:
     if not launched:
         raise NoSignIn(f"the swarm records no execution of {name}")
     agent = launched[0]
+    if identified is not None:
+        identified(swarm, agent.execution_id, agent.generation)
     key = X25519PrivateKey.generate()
     public = base64.b64encode(key.public_key().public_bytes_raw()).decode()
     asked = {"execution": agent.execution_id, "generation": agent.generation, "public_key": public}
@@ -142,32 +204,74 @@ class Holder:
     def __init__(self) -> None:
         self.reason = f"the hub gave no answer within {ASK_S} seconds"
         self._bao: openbao_kv.OpenBao | None = None
+        self._identity: tuple[str, str, int] | None = None
+        self._count = 0
+
+    def _identify(self, slug: str, execution: str, generation: int) -> None:
+        self._identity = slug, execution, generation
+
+    def _keep(self, error: Exception | None) -> None:
+        self._count = self._count + 1 if error is not None else 0
+        if self._identity is None:
+            return
+        state = {
+            "count": self._count,
+            "error": type(error).__name__ if error is not None else "",
+            "status": error.status if isinstance(error, openbao_kv.OpenBaoError) else None,
+            "pid": os.getpid(),
+            "at": int(time.time() * 1000),
+        }
+        try:
+            path = _state_path(*self._identity)
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            pending = path.with_suffix(".tmp")
+            pending.touch(mode=0o600, exist_ok=True)
+            pending.write_text(json.dumps(state), encoding="utf-8")
+            pending.replace(path)
+        except OSError as exc:
+            _log("state", exc)
 
     def ask(self, environ: Mapping[str, str]) -> str:
         """Ask for the token and return why there is none; a late answer still counts, but no launch waits for it."""
         asking = threading.Thread(target=self._ask, args=(environ,), daemon=True)
         asking.start()
         asking.join(ASK_S)
+        if asking.is_alive():
+            _log("grant", TimeoutError())
         return self.reason
 
     def _ask(self, environ: Mapping[str, str]) -> None:
         try:
             _hide()
-            self._bao = _granted(environ)
+            self._bao = _granted(environ, self._identify)
             self.reason = ""
         except Exception as exc:
             self.reason = _reason(exc)
+            _log("grant", exc)
 
     def renew(self) -> None:
-        if self._bao is not None:
-            with contextlib.suppress(openbao_kv.OpenBaoError, HTTPException):
-                openbao_kv.renew_self(self._bao)
+        """Extend the token's life; a renewal that fails is reported by its error's type alone, whose message may hold
+        a value, and never raises, so the next one still runs."""
+        if self._bao is None:
+            return
+        try:
+            openbao_kv.renew_self(self._bao)
+        except Exception as exc:
+            _log("renew", exc)
+            self._keep(exc)
+        else:
+            self._keep(None)
 
     def revoke(self) -> None:
         """End the token; the hub ends it too when the session's exit reaches it, so a failure here is left to that."""
-        if self._bao is not None:
-            with contextlib.suppress(openbao_kv.OpenBaoError, HTTPException):
-                openbao_kv.revoke_self(self._bao)
+        try:
+            if self._bao is not None:
+                with contextlib.suppress(openbao_kv.OpenBaoError, HTTPException):
+                    openbao_kv.revoke_self(self._bao)
+        finally:
+            if self._identity is not None:
+                with contextlib.suppress(OSError):
+                    _state_path(*self._identity).unlink(missing_ok=True)
 
     def _access_token(self) -> str:
         if self._bao is None:
@@ -213,8 +317,7 @@ class Holder:
             except Exception as exc:
                 if server.fileno() < 0:
                     return
-                reason = _reason(exc)
-                print(f"the Google sign in holder failed to take a caller: {reason}", file=sys.stderr, flush=True)
+                _log("accept", exc)
                 time.sleep(ACCEPT_RETRY_S)
 
 
@@ -225,8 +328,7 @@ def _outlive(number: int, frame: FrameType | None) -> None:
 def session(command: list[str]) -> int:
     """Run the session's command beside its holder and return its exit status as a shell reports it."""
     holder = Holder()
-    if reason := holder.ask(os.environ):
-        print(f"agentihooks: this master has no Google sign in: {reason}", file=sys.stderr, flush=True)
+    holder.ask(os.environ)
     for number in GROUP_SIGNALS:
         signal.signal(number, _outlive)
     name = f"agentihooks-master-google-{secrets.token_hex(8)}"

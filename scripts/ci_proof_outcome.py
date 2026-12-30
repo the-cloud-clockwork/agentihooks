@@ -8,6 +8,7 @@ COMPLETED = ("passed", "failed", "xfailed", "xpassed")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 INTERNAL = re.compile(r"^(?:\[gw\d+\] )?INTERNALERROR>", re.M)
 COLLECTED = re.compile(r"\b\d+ workers? \[(\d+) items?\]")
+BROKEN = re.compile(r"^(?:FAILED|ERROR) (tests/[^\s:]+)", re.M)
 RECORD = "focused-leg-{}.json"
 
 
@@ -33,13 +34,22 @@ def verdict(log: str, reached: tuple[str, ...] = COMPLETED) -> str | None:
     return None
 
 
+def broke(log: str) -> list[str] | None:
+    """The test files whose cases failed or errored, from the short summary of a log without colour codes, or None when
+    it does not name as many cases as the outcome counts do."""
+    named, held = BROKEN.findall(log), counts(log)
+    whole = len(named) == sum(held.get(name, 0) for name in ("failed", "error", "errors"))
+    return sorted(set(named)) if whole else None
+
+
 def record(log: str, leg: str, paths: str, attempt: str) -> dict[str, object]:
-    """The case record of one focused proof leg: the run attempt, its paths, the items pytest collected and the
-    outcome counts."""
+    """The case record of one focused proof leg: the run attempt, its paths, the items pytest collected, the outcome
+    counts and the files of the cases that broke."""
     log = ANSI.sub("", log)
     found = COLLECTED.search(log)
     items = int(found[1]) if found else None
-    return {"leg": int(leg), "attempt": int(attempt), "paths": paths.split(), "items": items, "counts": counts(log)}
+    held = {"leg": int(leg), "attempt": int(attempt), "paths": paths.split(), "items": items, "counts": counts(log)}
+    return {**held, "broke": broke(log)}
 
 
 def main(argv: list[str]) -> int:

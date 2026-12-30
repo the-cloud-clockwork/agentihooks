@@ -90,6 +90,7 @@ With a remote ledger, `agentihooks hub run` first issues the replica its own ser
 | `reconciler` | A five minute poll; it also subscribes to `swarm.*.reconcile.requested`, which nothing publishes yet | Rebuilds missing starts and ends executions that are gone, then ends the Google sign in token of every master that left. |
 | `record-sweep` | A ten minute poll; it also subscribes to `swarm.*.record-sweep.requested`, which nothing publishes yet | Removes the parts of large values that no key uses any more from the `swarm-records` and `ci-lab-records` buckets, only on a NATS bus and while the gate says the keys live in NATS. It reads the names in pages and keeps its place in the bucket, so the next poll goes on from there, after a restart too. While no other hub is free of loops, a hub answers the claims itself; it then starts no sweep in the first two minutes after it took the loop. In the same poll it removes the parts of large values that no kept revision names from every state bucket and swarm state stream, once they are fifteen minutes old. No other program does this: where no hub runs, such parts stay until their key is written again. |
 | `readiness` | A poll; it also subscribes to `swarm.*.readiness.requested`, which nothing publishes yet | Offers the claimable tasks of every `events` swarm to the lane work queues. |
+| `handoff-ranking` | A thirty second poll; it also subscribes to `swarm.*.handoff-ranking.requested`, which nothing publishes yet | Keeps the oldest first ranking of waiting handoffs using bounded ledger reads. Admission reads this kept ranking for up to two minutes without making a ranking ledger request. |
 | `preemption` | A one minute poll; it also subscribes to `swarm.*.preemption.requested`, which nothing publishes yet | Asks the lowest ranked holder of a full lane to hand off when an urgent or focused task of a running `events` swarm still waits one poll later. Its passes wait after a roll as the sweeps of `record-sweep` do. A holder whose branch has commits since its claim that `dev` lacks is not asked until 45 minutes after the first of them was written; `AGENTIHOOKS_PREEMPT_PUSHED_MINUTES` sets that time in whole minutes, 0 turns the rule off, and a waiting task marked `critical` still moves such a holder. Nobody is asked for a task that every live hive refuses for its release, its draining state, an excluded lane, the task's placement or a held spawn refusal. Nor is anybody asked for a task whose last claim the ledger refused, until a claim of it lands, the task changes or an hour passes with no new refusal. |
 | `pulls` | `swarm.*.task.*` and a poll | Publishes pull request, merge queue and check events, also fed by `agentihooks github-webhook`. Keeps the list of swarms it has seen a task event of under the `known-swarms` key of the `hub-github` bucket; a completed GitHub Actions check suite is published to each of them as a `checks.completed` event with entity `suite`. A `merge.dequeued` event the lab's culprit library announced before its dequeue carries a `culprit` field naming the red group's culprit or interaction (see [Red merge group culprit](ci-lab.md#red-merge-group-culprit)); nothing calls that library yet, so no event carries `culprit` today. |
 | `launch-checks` | A ten second poll; it also subscribes to `swarm.*.launch-checks.requested`, which nothing publishes yet | Judges the launch check of each worker the hub admitted, from the launch time its execution started write records. A worker whose hive reports no launch fails 300 seconds after admission. A failed worker is stopped on its hive, and its task relaunches once. |
@@ -99,6 +100,7 @@ With a remote ledger, `agentihooks hub run` first issues the replica its own ser
 | `wait-ends-checks` | `swarm.*.checks.completed` | The same re-check when a check suite on the pull request completes. An event with entity `suite` instead re-checks each checks wait held on the Actions run of that suite, matched by the suite id stored on the wait, and reads nothing from GitHub when no wait matches; see [When a wait on Actions runs ends](../pillars/swarm.md#when-a-wait-on-actions-runs-ends). |
 | `task-wait-ends` | `swarm.*.task.*` | On a task changed event to done or blocked, re-reads that task and ends every task wait naming it through the same single wait end. When the task is done, it also sends the live holder of every claimed open task whose `depends_on` names it one inbox item naming the closed dependency, once per dependency and dependent. |
 | `reply-wait-ends` | `swarm.*.inbox-wake.requested` | When the woken inbox item is a reply, ends every reply wait on the item it answers through the same single wait end. A send that answers nothing ends no wait. |
+| `outages` | A poll; it also subscribes to `swarm.*.outages.requested`, which nothing publishes yet | Watches each hive's beat, and the hub's own machine, for a new boot of the same machine, told by the name the kernel gave the boot, or by a later boot second where a side names none; a further machine that boots within 900 seconds of the first joins the same outage. Sends one item to the master seat of every swarm the hub serves: for information once every hive on the outage's machines has beaten again, or as work naming the ones still silent once 600 seconds have passed since the outage's newest boot. A hive drained, removed or scaled away on purpose plays no part in it. |
 
 ### Hub readiness and rollouts
 
@@ -126,7 +128,9 @@ pod before the new one subscribes and leave the swarm with no slots responder.
    seconds, and logs `hub: opened the bus of every swarm in <n> seconds`. A swarm that did not open leaves one
    `hub: the bus of swarm '<slug>' is not open yet: <reason>` line, and `hub: swarms not open after <n> seconds: <count>`
    takes the place of the line above. The hub goes on, and its next read tries those swarms again.
-6. It creates the file, then starts its reactors and reads them again every 30 seconds.
+6. It creates the file and logs `hub: ready <n> seconds after its process began:` with the seconds of each step:
+   `load` the program, `login` its credential, `bus`, `buckets`, `copies` step 3, `answers` step 4, `swarms` step 5.
+   Then it starts its reactors and reads them again every 30 seconds.
 
 The hub never deletes the file while it runs or when it stops. With the variable unset or empty, the hub creates no
 file and runs the same way. A hosted hub that refuses to start for want of the shared database exits before step 2,
@@ -495,6 +499,7 @@ Each refusal prints `hive root-bus refused: <message>` and exits 1:
 | `the hub refused the root hive credential in <path> (<error type>: <error>)` | The connect check failed: NATS is unreachable at the record's `url`, or the server rejects the credential | Fix the address or the server's operator trust and rerun. The files stay written and the service is not restarted |
 | `agentihooks executable not found` | The hive unit needs the `agentihooks` command on `PATH` | Install agentihooks for the user, then rerun. The files stay written and the service is not restarted |
 | `wrote <path>, but the hive user service did not restart`, with or without `(<error>)` | `systemctl --user` failed or is missing | Read `systemctl --user status agentihooks-hive`, fix it, then `systemctl --user restart agentihooks-hive` |
+| The same line after `this run comes from the git worktree <path>, so it leaves the shared hive units in <folder> alone` | The command ran from a linked git worktree, which never changes the services of the machine | Rerun it from the main checkout or the installed package. The files stay written and the service is not restarted |
 
 ## Ticks started by swarm commands
 
@@ -910,6 +915,10 @@ python -c 'from scripts.swarm_ledger import ledger_link; print(ledger_link.remot
 stored on the ledger. It resolves the client mode with the rules above, without naming a ledger, so a `SWARM_URL`
 makes it remote whichever ledger `AGENTIHOOKS_SWARM` names.
 
+`--section C.1` prints the numbered section of the task's own plan. A task read lists the numbers and titles
+of sections cited by its text or slice. An unknown number lists the available sections. A section read cannot
+print the whole plan, combine with `--phase`, or select another task or swarm inside a task session.
+
 | Client | Tasks, phases and artifacts | Stored plan text |
 |---|---|---|
 | Local | The local ledger folder | The local artifact folder |
@@ -928,12 +937,13 @@ On a worker hive whose environment carries the hub address, inside a swarm task 
 # AGENTIHOOKS_DEPLOYMENT=compose, LEDGER_URL=https://swarm.example.internal:8765,
 # AGENTIHOOKS_SWARM and AGENTIHOOKS_SWARM_TASK set by the launch
 agentihooks plan read
+agentihooks plan read --section C.1
 agentihooks plan read --phase <phase id>
 agentihooks plan read --slug rig-grade-swarm --task <task id>
 ```
 
 A task without plan lines prints `This task has no plan lines; its description is the whole spec.` and the task
-description, in both modes.
+description, in both modes. If its text cites sections and its plan can be read, their names follow the description.
 
 | Output | Cause |
 |---|---|

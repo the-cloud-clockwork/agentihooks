@@ -116,6 +116,17 @@ them in. Every test that uses `recovery_deadline` gets the preload this way:
 | `tests/inbox/test_codex_pump.py` | Every case, through the autouse `watchdog` fixture |
 | `tests/inbox/test_realtime.py` | The waker wake pass on notify case |
 
+While any import runs, `recovery_deadline` pauses the alarm: it replaces
+`builtins.__import__` with a wrapper that counts the running imports and stops
+and restarts the timer under a lock. The lock is an `RLock`, because the thread
+that holds it can enter the wrapper again. Python may run a garbage collection
+inside the locked lines, and what it frees may import. A NATS client coroutine
+left on a closed event loop by an earlier test does: it raises as it is freed,
+pytest reports the ignored exception and `traceback` imports `ast`. With a plain
+`Lock` that thread waits for itself while the alarm is off, and nothing ends the
+test, as in run
+[52191985161](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52191985161).
+
 The reconnect module also names both fixtures in its marks:
 
 ```python
@@ -150,6 +161,7 @@ prints one JSON line with the pytest exit code and those records.
 | `test_the_channel_reconnect_alarm_is_armed_only_after_the_sdk_is_loaded` | None | `{"code": 0, "armed": [{"stdio": true, "message": true, "fakeredis": true}]}` |
 | `test_a_slow_cold_fakeredis_import_is_not_charged_to_the_reconnect_alarm` | `PLANTED_DELAY=6`: the first `fakeredis` import sleeps six seconds | The same report: the delay lands in the preload, before the alarm |
 | `test_the_subscriber_case_imports_nothing_while_its_reconnect_alarm_is_armed` | `ARMED_DELAY=6`: the first import started while the alarm is armed sleeps six seconds and is recorded | The same report with `"late": []`: no import starts under the alarm |
+| `test_an_object_collected_as_the_alarm_is_paused_or_restarted_may_import_and_leaves_the_alarm_as_it_was` | `COLLECT_UNDER_LOCK=1`: a garbage collection inside the locked lines, once as the timer stops and once as it restarts, frees an object that imports | The Codex pump case passes, both imports ran, and the timer is off after the first and running after the second |
 
 `PLANTED_DELAY` and `ARMED_DELAY` are read only by the probe subprocess. The probe
 strips `PYTEST_ADDOPTS` so CI options such as reruns do not reach the inner run.

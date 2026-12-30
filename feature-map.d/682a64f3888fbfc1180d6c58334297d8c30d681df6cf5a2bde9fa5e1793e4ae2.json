@@ -2,11 +2,15 @@
   "id": "lab-unit-limits",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-long-work-limit",
-  "behaviour": "The lab counts a leased unit as running too long past the limit of its kind, twice the slowest twentieth of that kind over one measured day, so a slow but healthy unit is never named and the gauge names the kind with its middle, its slowest twentieth and its limit. A unit that hangs is named while the alert's 15 minute hold still ends before the unit time limit stops it. The queue forecast keeps its own estimate.",
-  "seam": "scripts.ci_lab.unit_limits.overdue, read by scripts.ci_lab.scheduler.Scheduler.load and shown by scripts.ci_lab.metrics.observe_load through GET /metrics",
+  "behaviour": "The lab counts a leased unit as running too long past the limit of its kind, twice the slowest twentieth of that kind over one measured day, so a slow but healthy unit is never named and the gauge names the kind with its middle, its slowest twentieth and its limit. A unit that hangs is named while the alert's 15 minute hold still ends before the unit time limit stops it. The age of the oldest leased unit of each kind is told beside the count, so a chain of normal units reads young and one long unit reads its whole age. The queue forecast keeps its own estimate.",
+  "seam": "scripts.ci_lab.unit_limits.overdue and oldest, read by scripts.ci_lab.scheduler.Scheduler.load and shown by scripts.ci_lab.metrics.observe_load through GET /metrics",
   "tests": [
     "tests/ci_lab/test_unit_limits.py::test_a_unit_as_slow_as_the_slowest_twentieth_of_its_kind_is_healthy",
     "tests/ci_lab/test_unit_limits.py::test_a_unit_that_hangs_is_named_by_its_kind_before_its_time_limit_stops_it",
+    "tests/ci_lab/test_unit_limits.py::test_a_chain_of_units_keeps_a_kind_over_its_limit_and_its_oldest_unit_young",
+    "tests/ci_lab/test_unit_limits.py::test_one_long_unit_shows_its_whole_age_beside_younger_units",
+    "tests/ci_lab/test_unit_limits.py::test_a_lease_with_no_stored_start_has_no_age",
+    "tests/ci_lab/test_unit_limits.py::test_the_fresh_session_check_refuses_an_age_that_a_chain_adds_up",
     "tests/ci_lab/test_unit_limits.py::test_the_fresh_session_check_refuses_one_limit_for_every_kind_and_a_limit_past_the_hold"
   ]
 }

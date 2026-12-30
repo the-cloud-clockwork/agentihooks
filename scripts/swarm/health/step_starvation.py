@@ -2,7 +2,9 @@
 has not completed within three of its windows.
 
 A pass record row counts as a completed run when its outcome is ok, or late without being abandoned. A row resting on
-its interval or a closed gate is not a run. Every other row (abandoned, cut, held, failed or dropped) is a miss: the
+its interval or a closed gate is not a run. A cut row is written when the lane ends, before its run does: that run
+completes once its own timed row reads success, unless its step writes for the pass, which went on without it. Every
+other row (abandoned, cut with no such end, held, failed or dropped) is a miss: the
 first miss after a completed run starts the starvation clock and each miss counts one pass. A step whose clock passes
 three windows, its interval from budgets.FLOORS at the tick cadence, sends the master seat one urgent inbox item per
 starvation and is listed as a health finding in swarm status. The saved state marks each starvation once alarmed, so a
@@ -12,7 +14,7 @@ later pass sends nothing for it; a completion or a new first miss clears the mar
 import hashlib
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -28,7 +30,11 @@ SENDER = "swarm"
 MASTER = "master"
 WINDOWS = 3
 READ_LIMIT = 2000
+TIMED = "tick:steps"
+TIMED_LIMIT = 20_000
 COMPLETED = frozenset({"ok", "late"})
+CUT = "cut"
+SUCCESS = "success"
 SPOKEN = "%d %B %H:%M UTC"
 ENTRY_ID = re.compile(r"(?P<ms>\d+)-(?P<seq>\d+)")
 _PASS_READS: dict[tuple[str, str], dict[str, Any]] = {}
@@ -51,12 +57,12 @@ def completed(row: Mapping[str, Any]) -> bool:
 
 def note(steps: dict[str, dict[str, int]], row: Mapping[str, Any], at: int) -> None:
     """Fold one pass record ``row`` journaled at ``at`` into ``steps``: a completion resets its step, a run that did not
-    complete starts or extends its misses, a rested row leaves it."""
+    complete starts or extends its misses, a rested row or one older than the step's completion leaves it."""
     name = str(row["step"])
     if completed(row):
         steps[name] = {"done": at}
         return
-    if row.get("rested"):
+    if row.get("rested") or at < steps.get(name, {}).get("done", at):
         return
     entry = steps.setdefault(name, {})
     entry.setdefault("missed", at)
@@ -83,20 +89,65 @@ def _read_with_rows(store: Any, slug: str, at: int) -> tuple[dict[str, Any], str
     return state, cursor, rows
 
 
-def observe(store: Any, slug: str, at: int, windows: Mapping[str, float]) -> dict[str, Any]:
+def _ended(store: Any, slug: str, since: str, inside: Collection[str]) -> dict[tuple[str, str], int]:
+    """Return when each run of a step of ``inside`` whose own timed row since entry ``since`` reads success ended, by
+    its pass and step."""
+    newest = store.redis.xrevrange(store.key(slug, TIMED), min=since, count=TIMED_LIMIT)
+    rows = [(str(entry), dict[str, Any](json.loads(fields["record"]))) for entry, fields in newest]
+    return {
+        (str(row.get("pass_id")), str(row["step"])): _position(entry)[0]
+        for entry, row in rows
+        if row["step"] in inside and "budget_s" in row and row.get("outcome") == SUCCESS
+    }
+
+
+def _fold(
+    steps: dict[str, dict[str, int]],
+    cut: dict[str, str],
+    rows: list[tuple[str, dict[str, Any]]],
+    ended: Mapping[tuple[str, str], int],
+    inside: Collection[str],
+) -> dict[str, str]:
+    """Fold ``rows`` into ``steps``, each cut run that ``ended`` holds as a completion when it ended, and return the
+    pass of each cut run still open: those of ``cut`` and of ``rows`` whose step has not completed since."""
+    for name, run in cut.items():
+        if (run, name) in ended:
+            steps[name] = {"done": ended[run, name]}
+    for entry, row in rows:
+        name, run = str(row["step"]), str(row.get("pass_id"))
+        if row.get("outcome") == CUT and (run, name) in ended:
+            steps[name] = {"done": ended[run, name]}
+            continue
+        note(steps, row, _position(entry)[0])
+        if row.get("outcome") == CUT and name in inside:
+            cut = {**cut, name: run}
+    return {name: run for name, run in cut.items() if "missed" in steps.get(name, {}) and (run, name) not in ended}
+
+
+def observe(
+    store: Any, slug: str, at: int, windows: Mapping[str, float], inside: Collection[str] = frozenset()
+) -> dict[str, Any]:
     """Read the pass records journaled since the cursor into each step's last completion or misses, keep ``windows``
-    and each alarm mark whose step still has that first miss, and save the state; the first read starts at ``at``."""
+    and each alarm mark whose step still has that first miss, and save the state; the first read starts at ``at``.
+
+    A row reads cut when the lane ended before the run did. A cut run of a step of ``inside``, whose work is done
+    inside its run, completes once its own timed row reads success. Those rows are read only while such a run is open,
+    back to the cursor before the last one, since a slow lane row is journaled after the read of its pass.
+    """
     state, cursor, rows = _read_with_rows(store, slug, at)
     steps = dict[str, dict[str, int]](state.get("steps", {}))
-    for entry, row in rows:
-        note(steps, row, _position(entry)[0])
-        cursor = entry
+    cut = dict[str, str](state.get("cut", {}))
+    since = str(state.get("before") or cursor)
+    sought = cut or any(row.get("outcome") == CUT and row["step"] in inside for _, row in rows)
+    cut = _fold(steps, cut, rows, _ended(store, slug, since, inside) if sought else {}, inside)
     alarmed = {
         name: missed
         for name, missed in dict[str, int](state.get("alarmed", {})).items()
         if steps.get(name, {}).get("missed") == missed
     }
-    state = {"cursor": cursor, "steps": steps, "windows": dict(windows)} | ({"alarmed": alarmed} if alarmed else {})
+    newest = rows[-1][0] if rows else cursor
+    state = {"cursor": newest, "before": cursor, "steps": steps, "windows": dict(windows)}
+    state |= ({"alarmed": alarmed} if alarmed else {}) | ({"cut": cut} if cut else {})
     _save(store, slug, state)
     return state
 
@@ -180,6 +231,9 @@ def alarm(store: Any, slug: str, state: Mapping[str, Any], at: int) -> list[str]
     return lines
 
 
-def step(store: Any, slug: str, at: int, windows: Mapping[str, float]) -> list[str]:
-    """Record each step's last completed run from the pass records and alarm the master for each starved step."""
-    return alarm(store, slug, observe(store, slug, at, windows), at)
+def step(
+    store: Any, slug: str, at: int, windows: Mapping[str, float], inside: Collection[str] = frozenset()
+) -> list[str]:
+    """Record each step's last completed run from the pass records and alarm the master for each starved step; a cut
+    run of a step of ``inside`` completes when it ends."""
+    return alarm(store, slug, observe(store, slug, at, windows, inside), at)

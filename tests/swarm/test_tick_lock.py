@@ -1,5 +1,8 @@
 import json
 import multiprocessing
+from collections.abc import Callable
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -387,6 +390,96 @@ def test_a_released_lock_that_redis_brings_back_is_replaced_by_the_next_pass(loc
     assert replacement is not None and replacement != original
     assert store.redis.get(key) == replacement
     assert json.loads(capsys.readouterr().err)["outcome"] == "replaced a dead holder"
+
+
+def down_while_locked(store: RedisStore, patch: pytest.MonkeyPatch, *calls: str) -> None:
+    """Fail the named store calls for as long as the tick lock of ``sw`` is set."""
+    from scripts.storage.errors import StoreGone
+
+    def failing(name: str, working: Callable[..., Any]) -> Callable[..., Any]:
+        def call(*args: Any, **kwargs: Any) -> Any:
+            if store.redis.get(store.key("sw", "tick-lock")):
+                raise StoreGone(f"{name} is down")
+            return working(*args, **kwargs)
+
+        return call
+
+    for name in calls:
+        patch.setattr(store.redis, name, failing(name, getattr(store.redis, name)))
+
+
+@pytest.fixture
+def passes(locked_store: tuple[RedisStore, lease.Lease], monkeypatch: pytest.MonkeyPatch) -> RedisStore:
+    from scripts.hub import owned_leases
+
+    monkeypatch.setattr("scripts.swarm.commands.hive_id", lambda: "host")
+    monkeypatch.setattr(owned_leases, "start", lambda *_: SimpleNamespace(stop=lambda: None))
+    return locked_store[0]
+
+
+@pytest.mark.feature("swarm-tick-lock")
+def test_a_pass_whose_store_read_fails_right_after_the_lock_gives_it_back(passes: RedisStore) -> None:
+    from scripts.storage.errors import StoreGone
+
+    with pytest.MonkeyPatch.context() as patch:
+        down_while_locked(passes, patch, "exists")
+        with pytest.raises(StoreGone, match="exists is down"):
+            controller.begin_pass(passes, "sw", 600_000)
+    assert passes.redis.get(passes.key("sw", "tick-lock")) is None
+    assert not isinstance(controller.begin_pass(passes, "sw", 600_000), str)
+
+
+@pytest.mark.feature("swarm-tick-lock")
+def test_a_pass_that_cannot_give_the_lock_back_raises_the_first_error_and_the_next_pass_begins(
+    passes: RedisStore,
+) -> None:
+    from scripts.storage.errors import StoreGone
+
+    with pytest.MonkeyPatch.context() as patch:
+        down_while_locked(passes, patch, "exists", "pipeline")
+        with pytest.raises(StoreGone, match="exists is down") as raised:
+            controller.begin_pass(passes, "sw", 600_000)
+    assert raised.value.__notes__ == ["the tick lock was not released: StoreGone: pipeline is down"]
+    assert passes.redis.get(passes.key("sw", "tick-lock")) is not None
+    assert not isinstance(controller.begin_pass(passes, "sw", 600_000), str)
+
+
+@pytest.mark.feature("swarm-tick-lock")
+def test_a_pass_whose_lease_renewal_does_not_start_gives_the_lock_back(passes: RedisStore) -> None:
+    from scripts.hub import owned_leases
+
+    def refused(*_: object) -> None:
+        raise RuntimeError("can't start new thread")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(owned_leases, "start", refused)
+        with pytest.raises(RuntimeError, match="can't start new thread"):
+            controller.begin_pass(passes, "sw", 600_000)
+    assert passes.redis.get(passes.key("sw", "tick-lock")) is None
+    assert not isinstance(controller.begin_pass(passes, "sw", 600_000), str)
+
+
+@pytest.mark.feature("swarm-tick-lock")
+def test_a_failing_pass_leaves_the_lock_of_another_live_holder(passes: RedisStore) -> None:
+    from scripts.storage.errors import StoreGone
+
+    key = passes.key("sw", "tick-lock")
+    other = json.dumps({"epoch": 1, "token": "other"})
+    working = passes.redis.exists
+
+    def taken_over(*names: Any) -> Any:
+        if passes.redis.get(key):
+            passes.redis.set(key, other, px=600_000)
+            raise StoreGone("exists is down")
+        return working(*names)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(passes.redis, "exists", taken_over)
+        with pytest.raises(StoreGone, match="exists is down"):
+            controller.begin_pass(passes, "sw", 600_000)
+    assert passes.redis.get(key) == other
+    assert controller.begin_pass(passes, "sw", 600_000) == "another tick is running"
+    assert passes.redis.get(key) == other
 
 
 @pytest.mark.feature("swarm-tick-lock")

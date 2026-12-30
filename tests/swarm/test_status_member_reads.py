@@ -9,14 +9,18 @@ from typing import Any, cast
 
 import pytest
 
+from scripts.events import state
+from scripts.feature_checks import refused_links_once
 from scripts.gates import catalog, modes, progress
-from scripts.hive import auth, registry
+from scripts.hive import auth, fold, registry
 from scripts.routing import master_account
+from scripts.storage.errors import NotPermitted
 from scripts.swarm import (
     agent_reads,
     capacity,
     cli,
     commands,
+    fresh_proof,
     hash_pages,
     idle,
     ledger_events,
@@ -38,7 +42,7 @@ NOW_MS = NOW_S * 1000
 MINUTE_MS = 60_000
 LAB = "https://github.com/the-cloud-clockwork/agentihooks/runs/123"
 EXPECTED = """\
-swarm@a1b2c3  sw  running  eng 40  ci 0  plan 1  review 0  max agents 50  masters step 0  scaling auto  focus weight 50  lane weights 60,20,20  effort medium to high  master model MODEL  repo agentihooks
+swarm@a1b2c3  sw  running  eng 40  ci 0  plan 1  review 0  max agents 0  masters step 0  scaling auto  focus weight 50  lane weights 60,20,20  effort medium to high  master model MODEL  repo agentihooks
 gate modes  GATE MODES
 tasks  open 0  claimed 6  blocked 0  pr 0  done 0
 spawns last hour  none
@@ -127,6 +131,47 @@ def test_one_status_run_reads_the_hive_members_once_for_every_agent(
     assert len(member_reads) == 2
 
 
+@pytest.mark.feature("swarm-status-asks-refused-links-once")
+@pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
+def test_one_status_run_asks_a_store_that_refuses_the_member_links_once(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], as_json: bool
+) -> None:
+    store = swarm(monkeypatch, 3)
+    auth.link(store.redis, {"m2": "m1"})
+    asked: list[Any] = []
+
+    def refused(client: Any) -> dict[str, str]:
+        asked.append(client)
+        threading.Event().wait(0.2)
+        raise NotPermitted("no permission to read the links")
+
+    monkeypatch.setattr(auth, "parts", refused)
+    given = SimpleNamespace(slug="sw", json=as_json)
+    cli.cmd_status(store, given)
+    assert asked == [store.redis]
+    shown = capsys.readouterr().out
+    assert "hive-jr63" in shown
+    assert "hive-k7m2" in shown
+    cli.cmd_status(store, given)
+    assert asked == [store.redis] * 2
+
+
+@pytest.mark.feature("swarm-status-asks-refused-links-once")
+def test_the_registered_check_passes_and_fails_once_a_refusal_is_forgotten(monkeypatch: pytest.MonkeyPatch) -> None:
+    check = fresh_proof.CHECKS["status-asks-refused-links-once"]
+    assert check is refused_links_once.once
+    assert check()
+
+    def forgetful(client: Any, _hives: Any) -> dict[str, str]:
+        try:
+            return auth.parts(client)
+        except state.refused():
+            return {}
+
+    monkeypatch.setattr(fold, "owners", forgetful)
+    assert not check()
+
+
 @pytest.mark.feature("swarm-status-text-batched-agent-reads")
 def test_plain_status_over_forty_agents_makes_no_more_requests_than_over_ten() -> None:
     made: dict[int, int] = {}
@@ -180,20 +225,32 @@ def test_one_plain_status_run_reads_each_heavy_hash_once(
     store = swarm(monkeypatch, 3)
     missed = {"profile": {"expected": "frontend", "actual": "master", "reason": {}}}
     report = {"agent": "engineer@a1b2c3-0001", "task": "t0", "at": NOW_MS, "state": "failed", "elapsed_ms": 9}
-    store.redis.hset(store.key("sw", "launch-check-reports"), "t0", json.dumps({**report, "misses": missed}))
+    key = store.key("sw", "launch-check-reports")
+    store.redis.hset(key, "t0", json.dumps({**report, "misses": missed}))
+    store.redis.hset(key, "unrelated", json.dumps({**report, "agent": "gone", "task": "unrelated", "misses": missed}))
     scanned: list[str] = []
-    fields = hash_pages.fields
+    picked: list[list[str]] = []
+    fields, select = hash_pages.fields, hash_pages.picked
 
     def counted(client: Any, key: str, *given: Any) -> dict[Any, Any]:
         scanned.append(key)
         return fields(client, key, *given)
 
+    def wanted(client: Any, name: str, names: Any) -> dict[Any, Any]:
+        tasks = list(names)
+        if name == key:
+            picked.append(tasks)
+        return select(client, name, tasks)
+
     monkeypatch.setattr(hash_pages, "fields", counted)
+    monkeypatch.setattr(hash_pages, "picked", wanted)
     cli.cmd_status(store, SimpleNamespace(slug="sw", json=False))
-    assert scanned.count(store.key("sw", "launch-check-reports")) == 1
+    assert scanned.count(key) == 0
+    assert picked and all(set(tasks) == {"t0", "t1", "t2"} for tasks in picked)
     shown = capsys.readouterr().out
     assert "launch  engineer@a1b2c3-0001  failed  9ms\n  profile  enforced  expected frontend; observed master" in shown
     assert "launch check 1" in shown
+    assert "launch  gone" not in shown
 
 
 @pytest.mark.feature("swarm-status-first-reads-together")

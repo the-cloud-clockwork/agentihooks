@@ -4,6 +4,7 @@ import argparse
 import json
 import logging
 import os
+import secrets
 import select
 import signal
 import socket
@@ -18,11 +19,11 @@ from typing import Any
 
 from scripts.gates import talk
 from scripts.scheduler.service import ROOT, revision
-from scripts.swarm_ledger import ledger_server, ports
+from scripts.swarm_ledger import ledger_server, ledger_tasks, ports
 from scripts.swarm_ledger.api import routes
 from scripts.swarm_ledger.repository import host_entries, postgres
 from scripts.tick.adapters import database_ledger
-from scripts.tick.adapters.writer_client import NAMES, RAISED, connected, socket_path
+from scripts.tick.adapters.writer_client import LANDINGS, NAMES, RAISED, connected, socket_path
 
 CHECK_S = 5.0
 PROBE_S = 1.0
@@ -67,12 +68,23 @@ def watched(sock: socket.socket, path: str) -> Generator[None]:
         os.close(answered)
 
 
+def gather(slug: str, ops: list[dict[str, Any]]) -> None:
+    """Keep what GitHub says of the landings the writes ``ops`` close, for those writes to take."""
+    repository: Any = database_ledger.services().repository
+    if repository.exists(slug):
+        swarm: Any = ports.swarm()
+        swarm.fresh_proof.gather_landings(slug, ledger_tasks.closed_tasks(repository.current(slug).state, ops))
+
+
 def replied(asked: dict[str, Any]) -> tuple[int, bytes]:
-    """The status and body of one request: the name the swarm holds an asked name under now, else the in process
-    ledger API answer."""
+    """The status and body of one request: the name the swarm holds an asked name under now, an empty answer once the
+    landings a write is about to close were read on GitHub, else the in process ledger API answer."""
     if asked["path"] == NAMES:
         swarm: Any = ports.swarm()
         return 200, json.dumps({"name": swarm.naming.resolve_name(asked["payload"]["name"])}).encode()
+    if asked["path"] == LANDINGS:
+        gather(asked["slug"], asked["payload"]["ops"])
+        return 200, b"{}"
     _, status, body = database_ledger.replied(asked["slug"], asked["path"], asked["payload"], asked["headers"])
     return status, body
 
@@ -127,15 +139,21 @@ def bound(where: Path, taking: bool = False) -> WriterServer | None:
     unless ``taking`` its place."""
     if not taking and answered(where):
         return None
-    staged = where.with_name(f"{where.name}.{os.getpid()}")
-    staged.unlink(missing_ok=True)
-    previous = os.umask(0o177)
+    staged = where.with_name(f"{where.name}.{secrets.token_hex(4)}")
+    server = None
     try:
-        server = WriterServer(str(staged), Answering)
-    finally:
-        os.umask(previous)
-    server.inode = staged.stat().st_ino
-    staged.replace(where)
+        previous = os.umask(0o177)
+        try:
+            server = WriterServer(str(staged), Answering)
+        finally:
+            os.umask(previous)
+        server.inode = staged.stat().st_ino
+        staged.replace(where)
+    except BaseException:
+        if server is not None:
+            server.server_close()
+        staged.unlink(missing_ok=True)
+        raise
     return server
 
 

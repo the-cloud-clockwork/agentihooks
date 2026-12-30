@@ -105,7 +105,7 @@ A non-code task ends on a proof contract, not a `dev` commit.
 | `code`, `ci` | commit is on `dev`, type gate + touched tests green there (§4.2) | run id, SHA |
 | `ops` | system in verified target state | command + output on the task (CI §12.1) |
 | `tune` | measured number moved, same method before/after | measuring command + output, before/after |
-| `troubleshoot` | root cause shown by evidence, fixed or filed | root cause, evidence, fix or filed task |
+| `troubleshoot` | cause shown, fixed, filed or judged refuted | root cause, evidence, fix, task or judge |
 | `research` | artifact exists, judged by a reader who didn't write it | artifact link + reader's verdict |
 | `plan` | its phase holds the slice, ready to claim (§4.1) | tasks it added in its own phase |
 

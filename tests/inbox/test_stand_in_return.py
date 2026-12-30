@@ -295,8 +295,8 @@ def test_a_cron_due_during_the_change_fires_once_and_next_at_the_home_pair(
 @pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     at = SimpleNamespace(now=T0)
-    for module in (progress_email, stand_in):
-        monkeypatch.setattr(module, "time", SimpleNamespace(time=lambda: at.now), raising=False)
+    monkeypatch.setattr(stand_in, "time", SimpleNamespace(time=lambda: at.now))
+    monkeypatch.setattr(progress_email, "server_now", lambda _store: at.now)
     return at
 
 
@@ -328,8 +328,13 @@ def mail(
 
 
 def record_sent(swarm: RedisStore, clock: SimpleNamespace, home: Path) -> None:  # noqa: F811
-    report: dict[str, Any] = {"left": 3, "commits": []}
-    progress_email.change(swarm, "repo", home, lambda kept: progress_email.sent(kept, report, clock.now))
+    report: dict[str, Any] = {"left": 3, "commits": [], "digest": "d1", "message_id": "m1"}
+
+    def leave(kept: progress_email.Record) -> None:
+        kept["history"]["pending"] = {**report, "review": None}
+        progress_email.sent(kept, report, clock.now)
+
+    progress_email.change(swarm, "repo", home, leave)
 
 
 @pytest.mark.feature("stand-in-return-mail")

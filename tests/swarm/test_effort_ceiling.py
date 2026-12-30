@@ -1,5 +1,5 @@
-"""Nobody but an expert whose lineage asked for it runs at max: every swarm range, lane and crew stage stops at xhigh,
-and any other launch asking for max is held at xhigh."""
+"""Nobody runs at max, the expert lane included: every swarm range, lane and crew stage stops at xhigh, and any
+launch asking for max is held at xhigh."""
 
 import re
 from dataclasses import replace
@@ -42,8 +42,8 @@ def test_a_launch_asking_for_max_is_held_at_xhigh_in_every_lane(lane: str) -> No
 
 
 @pytest.mark.feature("effort-ceiling-xhigh")
-@pytest.mark.parametrize("lane", ["eng", "ci", "plan", "slave", "dispatch", "master", ""])
-def test_every_launch_step_holds_max_at_xhigh_or_under_outside_the_expert_lane(
+@pytest.mark.parametrize("lane", ["eng", "ci", "plan", "slave", "dispatch", "master", "expert", ""])
+def test_every_launch_step_holds_max_at_xhigh_or_under_in_every_lane(
     lane: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     environ = {"AGENTIHOOKS_SWARM_LANE": lane, effort_range.VARIABLE: "low:max"}
@@ -61,7 +61,7 @@ def test_every_launch_step_holds_max_at_xhigh_or_under_outside_the_expert_lane(
 
 
 @pytest.mark.feature("expert-kind-and-launch-pin")
-@pytest.mark.parametrize("effort", ["xhigh", "max"])
+@pytest.mark.parametrize("effort", ["high", "xhigh"])
 def test_every_launch_step_keeps_the_effort_an_expert_launch_names(
     effort: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

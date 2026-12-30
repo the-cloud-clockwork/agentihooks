@@ -1,0 +1,6 @@
+{
+  "tests/context/test_brain_feed_not_injected.py::test_no_count_of_tool_calls_brings_the_feed": {
+    "reader": "Standards reader",
+    "reason": "No tool call reads the brain feed or counts for it any more, so the dispatch, the count and the feed on a count are gone; tests/context/test_brain_feed_read_at_start.py holds the new behaviour."
+  }
+}

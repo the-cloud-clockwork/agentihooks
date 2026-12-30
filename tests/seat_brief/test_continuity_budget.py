@@ -14,8 +14,8 @@ def test_fitting_continuity_keeps_the_complete_brief_unchanged() -> None:
 
     assert seat_brief.render(brief, 512) == (
         "Seat eng-1@sw.\n"
-        "Culture:\nShared culture.\n"
         "Handoff:\nComplete handoff.\n"
+        "Culture:\nShared culture.\n"
         "Latest recap:\nLatest recap.\n"
         "Canon notes:\nnone\n"
         "Learned notes:\nnone\n"
@@ -33,7 +33,7 @@ def test_oversized_culture_prints_whole_beside_whole_handoff_and_latest_recap(ch
 
     out = seat_brief.render(brief, budget) + "\n"
 
-    assert out.startswith(f"Seat eng-1@sw.\nCulture:\n{character * 20000}\nHandoff:\n{handoff}\n")
+    assert out.startswith(f"Seat eng-1@sw.\nHandoff:\n{handoff}\nCulture:\n{character * 20000}\n")
     assert f"\nLatest recap:\n{recap}\nCanon notes:\n" in out
     assert "clipped" not in out
     assert out.endswith("0 notes omitted; read them with agentihooks seat notes.\n")

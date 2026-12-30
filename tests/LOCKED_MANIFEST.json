@@ -714,15 +714,31 @@
  },
  "tests/swarm/test_stability_snapshot.py::test_session_caps_and_hive_liveness_match_the_snapshot": {
   "assertions": 6,
-  "calls": 1,
+  "calls": 2,
   "cases": 1,
   "texts": [
+   "3ec0582878afcacc",
    "50cbfe713c28281c",
-   "55f9197931dc5d82",
    "7bc01b3eea0c23ba",
-   "bbc064998bb4c8e5",
+   "88d8398832f4bead",
    "d056895cb4b267ea",
    "d3c76618040adf3e"
+  ],
+  "retired": [
+   {
+    "test": "tests/swarm/test_stability_snapshot.py::test_session_caps_and_hive_liveness_match_the_snapshot",
+    "text": "55f9197931dc5d82",
+    "successor": "88d8398832f4bead",
+    "reason": "The quota banner now uses the ordered week thresholds 50, 25, 10 and 5. Its old five hour table has no runtime consumers, confirmed by type proof 52399605066; front door message 60fd43bdc012 authorizes its removal. The successor checks the ordered week bands.",
+    "task": "ledger:rig-grade-swarm/tasks/pdo-t9-2"
+   },
+   {
+    "test": "tests/swarm/test_stability_snapshot.py::test_session_caps_and_hive_liveness_match_the_snapshot",
+    "text": "bbc064998bb4c8e5",
+    "successor": "3ec0582878afcacc",
+    "reason": "The historical snapshot includes the obsolete five hour table removed on front door message 60fd43bdc012. The successor checks every remaining session snapshot invariant, retaining week floor, hive ceiling and hive liveness; proof 52432980920 passed all 234 quota and snapshot cases.",
+    "task": "ledger:rig-grade-swarm/tasks/pdo-t9-2"
+   }
   ]
  },
  "tests/swarm/test_stability_snapshot.py::test_swarm_caps_are_the_desired_state_and_name_swarm_settings": {
@@ -974,13 +990,30 @@
    "0c8e53de1464519e"
   ]
  },
- "tests/test_credential_guard.py::TestRecursiveRewrite::test_excludes_never_name_a_denied_home_path": {
-  "assertions": 2,
-  "calls": 0,
+ "tests/test_credential_guard.py::TestRecursiveRewrite::test_excludes_name_every_shell_startup_and_history_file": {
+  "assertions": 3,
+  "calls": 4,
   "cases": 1,
   "texts": [
-   "4bf783f8400df191",
-   "a810273661b8b952"
+   "2d15193e6244593e",
+   "5f6b9e9602c80f87",
+   "bb72044c3ffd8e99"
+  ],
+  "retired": [
+   {
+    "test": "tests/test_credential_guard.py::TestRecursiveRewrite::test_excludes_never_name_a_denied_home_path",
+    "text": "4bf783f8400df191",
+    "successor": "2d15193e6244593e",
+    "reason": "The old assertion kept the startup files out because Claude Code 2.1.259 asked for a yes when a Read deny rule covered an excluded name. Measured on 27 December 2026 in headless sessions on a planted folder: Claude Code 2.1.355, the oldest version a hive runs, and 2.1.358 showed no prompt and no denial for grep, with and without such rules, and no rendered profile carries one.",
+    "task": "t3287"
+   },
+   {
+    "test": "tests/test_credential_guard.py::TestRecursiveRewrite::test_excludes_never_name_a_denied_home_path",
+    "text": "a810273661b8b952",
+    "successor": "5f6b9e9602c80f87",
+    "reason": "The old assertion kept the startup files out because Claude Code 2.1.259 asked for a yes when a Read deny rule covered an excluded name. Measured on 27 December 2026 in headless sessions on a planted folder: Claude Code 2.1.355, the oldest version a hive runs, and 2.1.358 showed no prompt and no denial for rg, with and without such rules, and no rendered profile carries one.",
+    "task": "t3287"
+   }
   ]
  },
  "tests/test_credential_guard.py::TestRecursiveRewrite::test_file_operands_untouched": {
@@ -1679,12 +1712,48 @@
    "6ca0fa9dca6fdbd0"
   ]
  },
+ "tests/test_credential_guard.py::test_masked_heredocs_restore_bodies_around_a_rewritten_command": {
+  "assertions": 2,
+  "calls": 5,
+  "cases": 1,
+  "texts": [
+   "5e27c204a674c84a",
+   "b15eec3d146efef2"
+  ]
+ },
+ "tests/test_credential_guard.py::test_search_command_end_keeps_the_surrounding_subshell_bracket": {
+  "assertions": 1,
+  "calls": 2,
+  "cases": 2,
+  "texts": [
+   "0cf6b1962a84d743"
+  ]
+ },
+ "tests/test_credential_guard.py::test_segment_fallback_keeps_the_rewrite_and_pipeline": {
+  "assertions": 2,
+  "calls": 2,
+  "cases": 1,
+  "texts": [
+   "49d3a46c12621ba2",
+   "bc9230854f7d9695"
+  ]
+ },
  "tests/test_credential_guard.py::test_stripping_heredocs_keeps_the_rest_of_the_delimiter_line": {
   "assertions": 1,
   "calls": 1,
   "cases": 1,
   "texts": [
    "7e3f6b952270e45d"
+  ]
+ },
+ "tests/test_credential_guard.py::test_substitution_fallback_checks_shorthand_file_reads": {
+  "assertions": 3,
+  "calls": 3,
+  "cases": 2,
+  "texts": [
+   "0c3138a1ea680b8b",
+   "55cfe73c514232ba",
+   "e5af185fa8902abe"
   ]
  },
  "tests/test_credential_guard.py::test_substitutions_nested_past_the_limit_are_refused": {
@@ -1709,6 +1778,35 @@
   "cases": 1,
   "texts": [
    "ace07165d3b6115f"
+  ]
+ },
+ "tests/test_credential_guard.py::test_unparsed_shell_fallback_keeps_a_credential_refusal": {
+  "assertions": 3,
+  "calls": 2,
+  "cases": 1,
+  "texts": [
+   "0c3138a1ea680b8b",
+   "55cfe73c514232ba",
+   "fd37bf1af22cbd24"
+  ]
+ },
+ "tests/test_credential_guard.py::test_unparsed_shell_fallback_keeps_an_environment_refusal": {
+  "assertions": 3,
+  "calls": 3,
+  "cases": 1,
+  "texts": [
+   "55cfe73c514232ba",
+   "c38b86c5607353eb",
+   "fd37bf1af22cbd24"
+  ]
+ },
+ "tests/test_credential_guard.py::test_unparsed_shell_fallback_keeps_rewrites_and_command_separators": {
+  "assertions": 2,
+  "calls": 2,
+  "cases": 1,
+  "texts": [
+   "42ff698bcf88a1fd",
+   "49d3a46c12621ba2"
   ]
  },
  "tests/test_kubectl_mutation_guard.py::test_allowed_commands_are_not_blocked": {

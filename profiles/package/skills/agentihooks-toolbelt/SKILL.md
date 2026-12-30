@@ -10,13 +10,13 @@ paths are unavailable on the current host.
 
 ## Respect injected context (CRITICAL)
 
-`ENFORCEMENT` and `BROADCAST` blocks are operative instructions. Compliance is
+`ENFORCEMENT` blocks are operative instructions. Compliance is
 mandatory. Ignoring, merely restating, or acknowledging a block without handling
 it is a rule violation.
 
 Before the next action:
 
-1. Read every `ENFORCEMENT` and `BROADCAST` block completely.
+1. Read every `ENFORCEMENT` block completely.
 2. Apply every relevant instruction to the plan, commands, delegation, and final
    result. Critical and nuclear hazards must affect the next relevant action.
 3. Follow the higher-precedence instruction when rules conflict; report the
@@ -43,10 +43,7 @@ labelled as one and never shipped as a fix.
 
 | Trigger | Action |
 |---|---|
-| Before publishing, acknowledging, or clearing coordination | `channel_list` |
 | Coordinate active work with other sessions | `channel_publish` |
-| A persistent message is handled for this session | `channel_acknowledge(message_id, session_id)` |
-| A message is resolved or stale for every consumer | `channel_clear` by ID or channel |
 | Brain context is stale or missing | `connector_status("brain")` |
 | Brain source content changed and must publish now | `connector_refresh("brain")` |
 | Before adding or clearing doctrine | `enforcement_list` |
@@ -56,9 +53,9 @@ labelled as one and never shipped as a fix.
 | A filter on unwanted text | `condition_set` with `language="filter"`, only a master |
 | Which conditions run, or why a call was shaped | `condition_list`, `condition_show` |
 | Runtime doctrine is complete or obsolete | `enforcement_clear` by ID or tag |
-| Which layer (bundle, profile, enforcement, condition, broadcast, brain) put a directive into a session | `agentihooks trace [<session_id>]`: time, layer, source, locator (the store or file to clear it in), text, recorded as each hook injected it |
+| Which layer (bundle, profile, enforcement, condition) put a directive into a session | `agentihooks trace [<session_id>]`: time, layer, source, locator (the store or file to clear it in), text, recorded as each hook injected it |
 | A directive is wrong for this repository | `agentihooks trace <session_id> --wrong <source> --repo <path> --reason <why>` logs a correction carrying that locator; `agentihooks trace --corrections` lists them for clearing at the source |
-| A correction is open | `agentihooks trace sweep` prints every place its directive still lives and the action; `--apply` clears runtime enforcements, conditions and broadcasts, files a ledger follow-up per brain entry (`--ledger <slug>`) and prints a change plan for files under git, never editing them. A fresh sweep that finds nothing closes the correction |
+| A correction is open | `agentihooks trace sweep` prints every place its directive still lives and the action; `--apply` clears runtime enforcements and conditions and prints a change plan for files under git, never editing them. A fresh sweep that finds nothing closes the correction |
 | Serena refuses, or which worktrees hold a backend | `agentihooks serena status` (page http://127.0.0.1:8643/); router down → `agentihooks serena restart` |
 | A dev-environment tool is missing or out of state | `agentihooks deps check`, then `agentihooks deps ensure`; a tool `deps.json` lacks → add it to the bundle on dev |
 | A change only reaches sessions after a restart (MCP registration, plugin) | `agentihooks deps mark-changed --reason <x>`; `init-agent` sessions restart at their next stop |
@@ -120,8 +117,8 @@ record in `~/development-ledger/ledgers.sqlite3` read and written only through
 |---|---|
 | The operator asks for a swarm from an accepted plan | `$init-swarm`; the swarm starts its master, `master@<code>-<n>`, which the operator talks to on the page chat or in its pane |
 | Steer a swarm | `agentihooks swarm <slug> start\|pause\|stop`, `set max-eng-agents=N max-ci-agents=N compact-limit=N autonomy=manual|assist|delegate|full effort-min=E effort-max=E`; the ledger page's swarm panel calls the same api. Codex is one more account in the session rotation, judged on its week alone with the top band. Every lane agent starts inside the effort range (default medium to high); only the front door master runs at xhigh, other masters at high |
-| Work should run beside the main order, in swarm lane 2 or 3 (operator or master only) | Intent first: `agentihooks swarm <slug> set "lane-2-intent=<what the lane is for>"`, then `agentihooks api --slug <slug> --as <name> phase set <phase> swarm_lane=2` (or `task set <id> swarm_lane=2`); shares: `agentihooks swarm <slug> set lane-weights=60,20,20`; read: `swarm <slug> status --json`, key `swarm_lanes` |
-| One hard mission needs one mind to its proof | Master or operator: `agentihooks swarm <slug> expert template`, `expert start <mission-file>` (xhigh, or max with `--effort`), `expert status [<lineage>]`, `expert stop <lineage> --note "<why>"`, `expert proof <lineage>`. The expert on the seat: `expert mission`, `handoff <doc>` with the expert handoff, `expert complete <proof file>` |
+| Work should run beside the main order, in swarm lane 2 or 3 (operator, master or the front door's slave only) | Intent first: `agentihooks swarm <slug> set "lane-2-intent=<what the lane is for>"`, then `agentihooks api --slug <slug> --as <name> phase set <phase> swarm_lane=2` (or `task set <id> swarm_lane=2`); shares: `agentihooks swarm <slug> set lane-weights=60,20,20`; read: `swarm <slug> status --json`, key `swarm_lanes` |
+| One hard mission needs one mind to its proof | Master or operator: `agentihooks swarm <slug> expert template`, `expert start <mission-file>` (xhigh, or high with `--effort`), `expert status [<lineage>]`, `expert stop <lineage> --note "<why>"`, `expert proof <lineage>`. The expert on the seat: `expert mission`, `handoff <doc>` with the expert handoff, `expert complete <proof file>` |
 | Working a ledger | `agentihooks api --slug <slug> --as <name> join`, act on every OPERATOR line, then `ack`. In a swarm each operator write arrives as an inbox message at the next tool call and the tick wakes an idle pane, so no Monitor is needed; a ledger without a swarm wakes an idle session only through a `Monitor` on `agentihooks ledger watch <slug> --as <name>` |
 | Work lands, or a blocker appears | `api comment phases/<id> "<text>"`, `api followup add "<text>"`, `api say "<text>"`; plain words for the operator |
 | An unattended worker needs clarification or confirmation from any role or skill | Decide within your authority or `agentihooks msg send master@<slug> "<text>"`, then continue independent work. A ledger verified relay quoting recorded operator words is sufficient for ordinary work; no repeated worker pane confirmation. Preserve every protected authorization. Direct operator sessions keep their own interaction rules |
@@ -132,7 +129,7 @@ record in `~/development-ledger/ledgers.sqlite3` read and written only through
 | A swarm agent waits at its prompt on checks, a queued pull request, a deploy or a reply | `agentihooks swarm <slug> wait --on checks <pr or Actions run url>\|merge <pr url>\|reply <inbox item>\|task <id>`. Repeat `--on checks <run-url>` for one wait over several Actions runs. Use `--on merge <pr url>` while the pull request sits in the merge queue; it holds until the pull request merges or leaves the queue without merging, ending red in the latter case. The tick ends a checked wait when the thing resolves and tells you; else `wait <minutes> --reason "<what>"`, at most 60. The tick neither nudges nor retires it until the wait ends |
 | A task reads or changes the workstation's primary checkout or its local task folders, such as a checkout landing or a final reconciliation | `api task add --workstation` (or `task set <id> workstation=yes`): no remote hive runs it, so it lands on the workstation |
 | A task needs a specialist, such as interface work | `api task add --profile frontend` (or `task set <id> profile=frontend`): the tick spawns its claimant with that profile instead of the lane's |
-| A task is not code | `api task add --kind ops\|tune\|troubleshoot\|research`; `done` then carries its proof (`--command --output`, `--root-cause --evidence --fix\|--filed`, `--finding`) or the ledger refuses it |
+| A task is not code | `api task add --kind ops\|tune\|troubleshoot\|research`; `done` then carries its proof (`--command --output`, `--root-cause --evidence --fix\|--filed`, or `--refuted --evidence` for a judged refuted cause, `--finding`) or the ledger refuses it |
 | A task, follow up or phase add is refused as a duplicate | The refusal names the item it repeats with its state, rank and phase (only its title when that item landed while the check ran); that item will be built or is already built: drop the add. Only when the new item is a different change, add it again with `--not-duplicate "<why it differs>"` (`not_duplicate` on a phase in `plan phases`) |
 | HANDOFF PREPARATION at `AGENTIHOOKS_COMPACT_LIMIT` (thousands of tokens, default 600) | Use the handoff skill to write the Handoff v2 body before its twenty five minute deadline or the hard gate `AGENTIHOOKS_HANDOFF_MARGIN` above the limit (default 50), whichever comes first. Submit only the document: `agentihooks swarm <slug> handoff <doc>`, then stop. The runtime supplies the envelope; the seat recap is derived from Done, Stopped at and Next. A successor reads the envelope and ranked Read first list before older recaps, with the swarm culture, latest derived recap and learned notes. A lesson for every later occupant: `agentihooks swarm <slug> learned "<lesson because reason>"` (`--maturity data|note|insight|canon`, default note; canon only by the master or operator, who raise a note with `swarm <slug> promote`). The swarm culture: `swarm <slug> culture show` prints it. Only the master or operator changes it: `culture add TEXT` registers one new line and retires superseded guidance, `culture set FILE` replaces and reindexes the whole text, and `swarm <slug> reindex` covers existing notes and culture. From the hard gate on, PreToolUse denies every other tool call: only reads (read-only shell commands included), writes under `~/scratchpad`, the handoff and learned commands and `ledger` comment, say, leave and ack pass |
 
@@ -378,35 +375,18 @@ further work. Thresholds: `AGENTIHOOKS_HANDOFF_WEEK_PCT`,
 
 ## Broadcasts
 
-- No channel: deliver fleet-wide.
-- Named channel: deliver only to sessions subscribed through
-  `AGENTIHOOKS_BASE_CHANNELS`.
+- `channel_publish` puts one message in the inbox of every live session on this
+  host whose `AGENTIHOOKS_BASE_CHANNELS` names the channel. Each sees it once, at
+  its next tool call; the answer names the sessions reached.
+- `agentihooks broadcast "<text>"` reaches every live session on this host.
 - Reuse agreed channel names such as `deploy-status` or `ops-alerts`.
-- First delivery: once on the next supported prompt or tool event. Codex uses
-  PostToolUse when PreToolUse cannot carry context.
-- Later delivery follows persistence, throttling, acknowledgment, and TTL.
+- `alert` and `critical` are named in the text; `ttl_seconds` adds its end time.
 
-| Severity | Default after first delivery | Use |
-|---|---|---|
-| `nuclear` | Persistent; highest priority; PreToolUse recurrence only when enabled | Fleet emergency or exposed credential |
-| `critical` | Persistent; PreToolUse recurrence only when enabled | Immediate hazard |
-| `alert` / `warning` | Persistent prompt delivery; throttled | Active condition |
-| `info` / `resolved` | One-shot | Context or resolution |
-
-Default TTLs: nuclear/critical 30 minutes, alert/warning 1 hour, info 4 hours.
-Override with `ttl_seconds`.
-
-For an occupied work lane:
-
-1. `channel_list`.
-2. Publish the owner, exact scope, restriction, and clearing condition.
-3. Clear the message or publish `resolved` when the lane reopens.
-
-Acknowledgment means handled for one session. Clearing means resolved for the
-fleet. Never acknowledge merely to suppress reinjection.
+For an occupied work lane, publish the owner, exact scope, restriction and
+clearing condition, and publish again when the lane reopens.
 
 ## Other injected context
 
 - Rule refresh: after changing installed Claude rules, run
-  `agentihooks refresh-rules`. Running sessions receive one refresh; new sessions
+  `agentihooks doctrine reload`. Running sessions hear once what changed; new sessions
   load current rules at startup.

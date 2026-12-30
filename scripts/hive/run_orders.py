@@ -2,10 +2,14 @@
 
 import json
 from dataclasses import asdict, dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from scripts.hive import registry
-from scripts.hive.orders import RECEIPT_SECONDS, SENT, Ack
+from scripts.hive.orders import FAILED, RECEIPT_SECONDS, SENT, Ack
+from scripts.inbox.record_step import step
+
+if TYPE_CHECKING:
+    from scripts.inbox.record_store import Commands
 
 __all__ = ["RunOrder", "RunOrders"]
 
@@ -46,28 +50,34 @@ class RunOrders:
         return f"{registry.key(order.hive)}:run-order:{order.run_id}"
 
     def send(self, hive: str, order: RunOrder) -> str | None:
-        """Adds the order to the hive's stream once; a repeat or an order for another hive adds nothing."""
-        from scripts.storage.errors import Changed
-
+        """Adds the order to the hive's stream once and returns its entry id, the receipt every repeat gets back; an
+        order for another hive adds nothing."""
         if order.hive != hive:
             return None
-        receipt = self.receipt(order)
-        with self.redis.pipeline() as pipe:
-            try:
-                pipe.watch(receipt)
-                if pipe.hexists(receipt, "sent"):
-                    return None
-                pipe.multi()
-                pipe.hset(receipt, mapping=SENT)
-                pipe.expire(receipt, RECEIPT_SECONDS)
-                pipe.xadd(self.stream(hive), {"order": order.encode()})
-                return pipe.execute()[-1]
-            except Changed:
-                return None
+        receipt, stream = self.receipt(order), self.stream(hive)
+
+        def body(commands: "Commands") -> str | None:
+            if commands.hexists(receipt, "sent"):
+                return commands.hget(receipt, "item")
+            item: str = commands.xadd(stream, {"order": order.encode()})
+            commands.hset(receipt, mapping={**SENT, "item": item})
+            commands.expire(receipt, RECEIPT_SECONDS)
+            return item
+
+        return step(self.redis, body, (receipt, stream))
 
     def ack(self, order: RunOrder) -> Ack | None:
         """The ack the hive recorded for the order, if any."""
         raw = self.redis.hget(self.receipt(order), "ack")
+        return Ack(**json.loads(raw)) if raw else None
+
+    def refuse(self, hive: str, item: str, failure: str) -> None:
+        self.redis.set(
+            f"{self.stream(hive)}:refusal:{item}", Ack(FAILED, {}, failure).encode(), nx=True, ex=RECEIPT_SECONDS
+        )
+
+    def refusal(self, hive: str, item: str) -> Ack | None:
+        raw = self.redis.get(f"{self.stream(hive)}:refusal:{item}")
         return Ack(**json.loads(raw)) if raw else None
 
     def finish(self, hive: str, item: str, order: RunOrder, ack: Ack) -> None:

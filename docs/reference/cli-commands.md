@@ -189,7 +189,7 @@ agentihooks settings-profile --clear
 
 ## `agentihooks broadcast`
 
-Send a message to Claude Code and Codex sessions sharing the broadcast store.
+Send a message to the inbox of every live Claude Code and Codex session on this host.
 
 ```
 agentihooks broadcast [OPTIONS] MESSAGE
@@ -197,20 +197,12 @@ agentihooks broadcast [OPTIONS] MESSAGE
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `-s`, `--severity` | `alert` | `critical`, `alert`, or `info` |
-| `-t`, `--ttl` | per severity | Time-to-live: `5m`, `30m`, `1h`, `8h`, `24h` |
-| `--persistent` | per severity | Keep the message standing until its TTL: sent once and again after a compaction, or on every applicable event when it is critical |
-| `--source` | `operator` | Source tag: `operator`, `system`, `cron`, `api` |
-| `--list` | | Show all active broadcasts |
-| `--clear [ID]` | | Clear all broadcasts, or a specific one by ID |
+| `-s`, `--severity` | `info` | `critical`, `alert`, or `info`; the first two are named at the start of the text |
+| `-t`, `--ttl` | none | Adds the time the message ends to its text: `5m`, `30m`, `1h`, `8h`, `24h`, or seconds |
 
-### Severity behavior
+### Whom it reaches
 
-| Severity | Injection | Default TTL | Persistent |
-|----------|-----------|-------------|------------|
-| `critical` | Every turn + every tool call | 30 min | Yes |
-| `alert` | Every turn | 1 hour | Yes |
-| `info` | Once per session | 4 hours | No |
+The message lands in the inbox of every live session on this host: under the name of the session, or under its session id when it has no name. The session sees it once, at its next tool call, and it closes on receipt. The command prints whom it reached. Sessions on other hosts, sub agents, worker runs and the sender itself get nothing.
 
 ### `agentihooks broadcast emit`
 
@@ -220,7 +212,7 @@ AI-assisted broadcast composition. Describe the message in natural language and 
 agentihooks broadcast emit NATURAL_LANGUAGE_DESCRIPTION
 ```
 
-The subcommand sends the description to Claude Haiku, which returns a structured broadcast (severity, TTL, message text) and immediately posts it.
+The subcommand sends the description to Claude Haiku, which picks the severity, the TTL and the text and runs `agentihooks broadcast` with them.
 
 ```bash
 # Haiku picks severity=critical, TTL=30m
@@ -248,28 +240,23 @@ agentihooks broadcast -s info "SonarQube is down"
 # AI-assisted emit
 agentihooks broadcast emit "prod database is read-only until the migration completes"
 
-# List / clear
-agentihooks broadcast --list
-agentihooks broadcast --clear
 ```
 
 ---
 
 ## `agentihooks channel`
 
-Channel-scoped broadcast publishing and inspection. A session only receives a channel-tagged message if its subscription list (from `AGENTIHOOKS_BASE_CHANNELS`) includes that channel. Global broadcasts (no channel) reach everyone.
+Sends a message to the inbox of the live sessions on this host that listen to a channel: those whose `AGENTIHOOKS_BASE_CHANNELS` names it or holds `*`. When none does, the command fails and sends nothing.
 
 ### Subcommands
 
 ```bash
 agentihooks channel publish CHANNEL MESSAGE [-s SEVERITY] [-t TTL]
-agentihooks channel list
 ```
 
 | Subcommand | Purpose |
 |---|---|
 | `publish` | Publish a message to a named channel. Same severity tiers as `broadcast` (`info` / `alert` / `critical`). |
-| `list` | Show active channels in `~/.agentihooks/broadcast.json` with message counts per channel. |
 
 ### Subscriptions live in `settings.json`, not in CLI
 
@@ -281,11 +268,9 @@ There is intentionally no `channel subscribe` or `channel unsubscribe` subcomman
 # Tagged broadcast — only sessions subscribed to "deploy" see it
 agentihooks channel publish deploy "Image roll-out paused on cluster-west" -s alert -t 1h
 
-# Knowledge / brain content (the brain adapter publishes here automatically)
+# Knowledge for every session subscribed to "brain"
 agentihooks channel publish brain "Hot arcs updated: 3 active" -s info -t 4h
 
-# Inspect what's flowing
-agentihooks channel list
 ```
 
 ---
@@ -382,17 +367,21 @@ Pass `--home` explicitly or use the session's `CLAUDE_CONFIG_DIR`, `CODEX_HOME` 
 
 ```bash
 agentihooks doctrine index [--home <home>]
-agentihooks doctrine read <id> [--home <home>]
+agentihooks doctrine read <id> [--depth <n>] [--home <home>]
 agentihooks doctrine lookup <words> [--limit <n>] [--home <home>]
-agentihooks doctrine check [--home <home>]
+agentihooks doctrine check [--home <home> | --bundle [<path>] | --profile <name>] [--json]
+agentihooks doctrine canary --profile <name> --out <dir> [--agent claude|codex] [--disclosure on|off] [--case <name>] [--report <file>]
+agentihooks doctrine reload [--profile <name>] [--dry-run] [--clear]
 agentihooks profile measure --static <name> [--agent claude|codex|copilot]
 agentihooks profile injections <transcript>... [--max-repeated <n>]
 agentihooks profile certify <name> [--agent claude|codex|copilot] [--home <home>]
+agentihooks profile classes [<checkout>]
 ```
 
 `lookup` ranks the home's documents for the words and exits 1 when none matches. `check` prints each context
-size beside its budget and exits 1 when a document names something that does not exist. A size over budget does
-not change the exit code.
+size beside its budget and exits 1 when a size is over it or when the doctrine and its sources
+[no longer agree](progressive-disclosure.md#checking-a-home). `read --depth 1` prints a numbered section with its direct
+children; without `--depth` it prints the section alone.
 
 `measure --static` reports the rendered start load of a Claude, Codex or Copilot home in bytes, characters and lines without starting a harness.
 
@@ -400,6 +389,9 @@ not change the exit code.
 many repeated a text the session already had since its start or last compaction. It counts only the transcript rows that
 hold a hook's own output, so a banner quoted in a prompt or a tool result is not counted. It adds the instruction files
 the session loaded after its start. `--max-repeated` exits 1 when a session repeats more deliveries than that.
+
+`classes` lists the [agent class](agent-classes.md) of every profile and agent package in a checkout and exits 1 when one
+declares none.
 
 `certify` renders the profile into a scratch folder, or takes the rendered home in `--home`, and exits 1 on any fault:
 
@@ -411,6 +403,11 @@ the session loaded after its start. `--max-repeated` exits 1 when a session repe
 | Doctrine served | A server started for the check returns such a document whole over MCP |
 
 A harness that is not installed on the machine fails its floors, because its home then runs no hook.
+
+`canary` starts one live headless session for each case, through `agentihooks claude -p` or `agentihooks codex exec`, and
+exits 1 unless every case passed. It spends quota of the account the launcher picks. Leave out `--agent`,
+`--disclosure` or `--case` to play all of them; repeat an option for more than one value. It runs from a checkout, where
+the cases are; [the cases](progressive-disclosure.md#live-canaries) say what each session must leave behind.
 
 ---
 
@@ -503,14 +500,17 @@ no register the command fails and names what is missing.
 
 ## `agentihooks swarm <slug> set` for swarm lanes
 
-Set the shares and the intent lines of a swarm's numbered lanes, and move work between them. Only the operator and a
-master may; see [Swarm lanes](../pillars/swarm.md#swarm-lanes) for when to open one and
+Set the shares and the intent lines of a swarm's numbered lanes, and move work between them. The operator, a
+master and the slave of the front door may do both, [nobody else](../pillars/swarm.md#who-sets-a-lane); see
+[Swarm lanes](../pillars/swarm.md#swarm-lanes) for when to open one and
 [Swarm lane settings](configuration.md#swarm-lane-settings) for the values.
 
 ```bash
 agentihooks swarm my-swarm set lane-weights=60,20,20                    # shares of lanes 1, 2 and 3
 agentihooks swarm my-swarm set "lane-2-intent=Repair the CI runners"    # what the lane is for
 agentihooks swarm my-swarm set lane-2-intent=                           # clear it
+agentihooks swarm my-swarm set class.expert.login=slot:3 class.expert.remote=on   # experts on a claude ai login
+agentihooks swarm my-swarm classes                                      # what is set and what runs, per class
 agentihooks api --slug my-swarm --as master@my-swarm phase set p-runners swarm_lane=2
 agentihooks api --slug my-swarm --as master@my-swarm task set t42 swarm_lane=2
 agentihooks api --slug my-swarm --as master@my-swarm phase add p-docs "Docs" --swarm-lane 3
@@ -595,7 +595,7 @@ agentihooks init-agent --handoff --dir "$PWD" --name repo-handoff --prompt-file 
 |---|---|
 | `--dir`, `--name`, `--prompt` / `--prompt-file` | Directory, session/tab name, opening prompt |
 | `--dry-run` | Print the launch without opening a terminal |
-| `-- --effort E`, `AGENTIHOOKS_CLAUDE_EFFORT`, `AGENTIHOOKS_CODEX_EFFORT` | The launch effort (default `medium`). Nobody runs at `max` but an expert whose lineage was started at it: any other `max` from the harness arguments or the environment launches at `xhigh`, and stderr prints `agentihooks: effort max runs at xhigh; nobody runs at max` |
+| `-- --effort E`, `AGENTIHOOKS_CLAUDE_EFFORT`, `AGENTIHOOKS_CODEX_EFFORT` | The launch effort (default `medium`). Nobody runs at `max`, the expert lane included: any `max` from the harness arguments or the environment launches at `xhigh`, and stderr prints `agentihooks: effort max runs at xhigh; nobody runs at max` |
 | `--inbox-channel` | Claude: load the AgentiHooks [inbox channel](codex-inbox-transport.md#three-inbox-paths) and answer Claude's development channels warning in herdr. It first registers the `inbox` MCP server in the Claude config, also on `--dry-run`; see [Claude config lock](#claude-config-lock). A Claude launch in herdr loads the channel without the flag, so an inbox item reaches the session while it is idle; the flag asks for it on any other host. When herdr fails and the launch falls back to a native tab, the channel's warning waits there for the operator |
 | `--codex-transport legacy\|app_server`, `--seat` | Select the transport and admitted seat for a managed Codex swarm launch; see [Managed Codex terminals](codex-managed-terminal.md) for configuration and viewer behavior |
 | `--start-timeout` | Seconds to wait for the terminal to start (default 30) |
@@ -756,7 +756,7 @@ agentihooks select-profile engineer --home="$HOME/.agentihooks/profiles/.homes/e
 |---|---|
 | `name` | Profile to select |
 | `--agent claude\|codex\|copilot` | Harness (default `claude`); per-run profiles support `claude` and `codex` |
-| `--model`, `--effort minimal\|low\|medium\|high\|xhigh` | Model and effort; otherwise the profile's `profile.yml` defaults, then the harness defaults; `max` is refused, and a `max` from the profile, the environment or the harness arguments runs at `xhigh`, except the harness arguments of an expert launch |
+| `--model`, `--effort minimal\|low\|medium\|high\|xhigh` | Model and effort; otherwise the profile's `profile.yml` defaults, then the harness defaults; `max` is refused, and a `max` from the profile, the environment or the harness arguments runs at `xhigh`, the harness arguments of an expert launch included |
 | `--overlay <name>` | Wear this overlay; repeat for up to three |
 | `--bundle-revision <commit>` | Render only from this bundle commit; `<root commit>:<shared commit>:<user commit>` when a shared bundle is linked (`-` for a shared bundle with no commit), `<root commit>:<user commit>` when only a user bundle is |
 | `--home <dir>` | Mount this rendered home instead of rendering; refused unless its binding matches the profile and harness and its persona and sources are unchanged |
@@ -1176,7 +1176,7 @@ agentihooks quota --json
 Start and run a [quick swarm](../pillars/swarm.md#quick-swarm) in the current herdr tab.
 
 ```bash
-agentihooks quick up [--agents 4] [--harness claude|codex|program|list] [--auth routed|default|named:reference|list] [--command JSON] [--engineer-command N=JSON] [--names a,b,c] [--master-name NAME] [--dir PATH]
+agentihooks quick up [--agents 4] [--harness claude|codex|program|list] [--auth routed|default|api|named:reference|list] [--command JSON] [--engineer-command N=JSON] [--names a,b,c] [--master-name NAME] [--dir PATH]
 agentihooks quick status                  # one JSON line per seat, with its current session and the commands that bring it back
 agentihooks quick send <seat> "<text>"    # post to another seat through the room
 agentihooks quick room                    # the room lines sent to this seat since it last read
@@ -1193,12 +1193,25 @@ agentihooks quick stop [--now]            # remove the room, each seat's place i
 ```
 
 Authentication applies to native engineers; the calling session remains master
-with its current login. Omitted `--auth` keeps automatic routed selection.
-`--auth default` uses each harness's ordinary local login, and
-`--auth named:reference` selects an existing account suffix or token environment
-variable name. Default and named modes bypass automatic quota tiers and account
+with its current login. Omitted `--auth` keeps automatic routed selection,
+unless the master itself runs unrouted on an inherited API token with no
+account registered to route to, in which case it picks `api` by itself.
+`--auth default` uses each harness's ordinary local login, `--auth api` starts
+the plain harness on the caller's inherited `ANTHROPIC_*` environment with no
+account routing and no native login probe, and `--auth named:reference`
+selects an existing account suffix or token environment variable name.
+Default, api and named modes bypass automatic quota tiers and account
 switching. A missing or incompatible reference is refused before panes are
 created. Pass names, never credential values.
+
+An agent started with `--auth api` gets the `ANTHROPIC_*` endpoint, token or
+API key, custom headers and model names of the process that starts it, so they
+need to stand only in the master's own shell. They pass through a file only
+its owner can read, which the launcher removes before the harness starts; a
+failed launch removes it too. A pane whose shell has its own endpoint and
+credential keeps them. The automatic retry round holds no such values: it
+starts an api seat only when the pane's shell has them. Otherwise
+`quick status` shows `api_start`, the command to run in the master's pane.
 
 One choice applies to every engineer. A comma separated list must contain one
 choice per engineer, in pane order. For example:
@@ -1252,7 +1265,7 @@ manual or forced relaunch and automatic retry reuse the saved recipe.
 ## `agentihooks seat brief`, `seat notes`, `seat handoff`, `seat recap`, `seat show`
 
 `seat brief` prints the seat this session holds, read only, in this order: the
-swarm culture, its handoff, the latest recap, canon notes and its own newest notes,
+seat's handoff, the swarm culture, the latest recap, canon notes and its own newest notes,
 then a footer. A swarm seat reads the swarm Redis seat store (shared canon and the
 seat's own notes, data figures and corrected notes withheld); a quick seat reads its
 seat folder and the quick swarm's culture file, with the recap taken from the
@@ -1277,8 +1290,8 @@ out, a page at a time within the same budget; each page ends with `Page N of M` 
 the command for the next one. A note larger than a page prints alone on its page;
 only that page passes the budget. `seat handoff` and `seat recap` print those parts
 whole. A session with no seat prints one line saying so and exits 0. If the swarm store is unavailable,
-`seat brief` reports the outage, prints the error to stderr and exits 0. The first read guard accepts that
-notice for the session that ran the brief. Run the brief again when the store recovers to read the notes.
+`seat brief` reports the outage, prints the error to stderr and exits 1. The first read guard stays blocked.
+Run the brief again when the store recovers to read the notes.
 A missing page, a file read error or a store failure in the other seat commands still exits 1.
 
 ```bash
@@ -1356,6 +1369,7 @@ agentihooks progress-email due agentihooks
 | `unlock` | Ends the caller's own send lock |
 | `settings` | Merges the settings given as JSON on standard input |
 | `sent` | Records a sent email now with the seat and agent that sent it, takes `left` and `commits` as JSON on standard input, and ends the lock. A session without a seat is kept by its name alone |
+| `logins` | Prints one line on the master logins of every computer: how many are good, were signed in again by themselves since the last send and are stopped at a page only a person passes, with the command for each stopped one |
 | `save-doc` | Saves the Google doc given as JSON on standard input as the repository's only copy, with the time and who saved it. It prints `saved`, never the doc, and exits 1 with `refused` when it was given no document |
 | `doc` | Prints the copy as JSON with `saved_at`, `by` and `document`, or `null` while there is none |
 
@@ -1715,29 +1729,31 @@ Field types are not checked. These shapes raise out of the reader, which stops `
 
 ---
 
-## `agentihooks refresh-rules`
+## `agentihooks doctrine reload`
 
-Re-render every installed profile home from the bundle checkout and push the new rules into every running Claude Code session without a restart. Each target session consumes the refresh once on its next `UserPromptSubmit`.
+Re-render every installed profile home from the bundle checkout and tell every running Claude Code session once, on its next `UserPromptSubmit`, which documents changed. No session needs a restart.
 
 ```bash
-agentihooks refresh-rules [--profile <name>] [--dry-run] [--clear]
+agentihooks doctrine reload [--profile <name>] [--dry-run] [--clear]
 ```
 
-`agentihooks init` re-renders only the profile homes of its own install target. It refuses to run in a rendered profile home or with `AGENTIHOOKS_SWARM` or `AGENTIHOOKS_PROFILE` set. `refresh-rules` runs there and re-renders the homes of every harness, so a manifesto or rule merged into the bundle reaches every rendered profile and its running sessions with no operator step.
+`agentihooks init` re-renders only the profile homes of its own install target. It refuses to run in a rendered profile home or with `AGENTIHOOKS_SWARM` or `AGENTIHOOKS_PROFILE` set. `doctrine reload` runs there and re-renders the homes of every harness, so a manifesto or rule merged into the bundle reaches every rendered profile and its running sessions with no operator step.
 
 ### How it works
 
-1. Reads the installed rules: `~/.claude/CLAUDE.md` and every `~/.claude/rules/*.md`. In a rendered profile home (`CLAUDE_CONFIG_DIR`) it re-renders the profile first; that home has no `rules/` folder, its `CLAUDE.md` carries persona and rules together. In `~/.claude` it first copies the bundle rule files recorded at install into `~/.claude/rules`.
+1. Reads the installed rules: `~/.claude/CLAUDE.md` and every `~/.claude/rules/*.md`. In a rendered profile home (`CLAUDE_CONFIG_DIR`) it re-renders the profile first; that home has no `rules/` folder, its `CLAUDE.md` carries persona and rules together. A home with [disclosure on](progressive-disclosure.md#compiled-homes) keeps its path rules in `rules/` instead. In `~/.claude` it first copies the bundle rule files recorded at install into `~/.claude/rules`.
 2. Takes a snapshot of currently-alive session IDs from the broadcast registry.
-3. Writes `~/.agentihooks/force_refresh/rules-<profile>.json` containing the payload + pending session list.
-4. Re-renders every other installed profile home for each harness, `claude`, `codex` and `copilot`, from the bundle as the checkout holds it now, and prints `[OK] Re-rendered the <key> profile home` for each. It skips only the Claude home of the refreshed profile, the one `--profile` names or the one detected. Run without `--profile` from a rendered home, that is the home step 1 already rendered. Codex and Copilot homes get no marker; their sessions load the new rules at their next start.
-5. Writes a refresh marker for every re-rendered Claude home, `rules-<key>.json` with that home's new rules, and prints `[OK] Refresh marker written for profile '<key>' (<n> sessions).`
-6. On each targeted session's next `UserPromptSubmit`, the hook checks that the session runs from the profile home the marker names, injects the rules of that profile's current home and removes the session from pending. A session of another profile is removed from pending with nothing injected.
-7. When pending drains → marker deleted. Otherwise marker auto-GCs after 24h.
+3. Deletes `~/.agentihooks/mcp-catalog`, a folder no current version writes.
+4. Writes `~/.agentihooks/force_refresh/rules-<profile>.json` containing the payload + pending session list. For a home that keeps [its doctrine on demand](progressive-disclosure.md) the payload is a notice of at most 2,000 characters: the ids changed, added and removed, each with its `doctrine://` address, and a count of those that do not fit. It compares the new home with every older home of the profile still kept for a running session, so a session that missed a reload hears that change too. For any other home the payload is its whole rules.
+5. Re-renders every other installed profile home for each harness, `claude`, `codex` and `copilot`, from the bundle as the checkout holds it now, and prints `[OK] Re-rendered the <key> profile home` for each. It skips only the Claude home of the refreshed profile, the one `--profile` names or the one detected. Run without `--profile` from a rendered home, that is the home step 1 already rendered. Codex and Copilot homes get no marker; their sessions load the new rules at their next start.
+6. Writes a refresh marker for every re-rendered Claude home, `rules-<key>.json` with that home's own payload, and prints `[OK] Refresh marker written for profile '<key>' (<n> sessions).`
+7. Asks the running MCP server to read the changed homes at once. No server is no failure.
+8. On each targeted session's next `UserPromptSubmit`, the hook checks that the session runs from the profile home the marker names, injects the notice, or the whole rules of a home without doctrine on demand, and removes the session from pending. A session of another profile is removed from pending with nothing injected.
+9. When pending drains → marker deleted. Otherwise marker auto-GCs after 24h.
 
 Sessions started AFTER the push never see the marker — they get fresh rules at `SessionStart`, so re-injection would be redundant.
 
-A rendered Claude home lives at `~/.agentihooks/profiles/.homes/<key>/<render>/claude`, and `~/.agentihooks/profiles/.homes/<key>/current` points at the newest render. Each re-render moves `current`; a session started earlier keeps running from its older render folder. When it consumes the marker, the hook reads the rules from `current`, so it receives the merged doctrine.
+A rendered Claude home lives at `~/.agentihooks/profiles/.homes/<key>/<render>/claude`, and `~/.agentihooks/profiles/.homes/<key>/current` points at the newest render. Each re-render moves `current`; a session started earlier keeps running from its older render folder. When it consumes the marker, the notice names `current`, and a home without doctrine on demand has its rules read from there, so the session receives the merged doctrine.
 
 The render reads the bundle checkout linked with `agentihooks init --bundle <path>` as it stands, so pull the merged commit into that checkout first. In a Doctor swarm, `agentihooks doctor <slug> intervene refresh-rules`, where `<slug>` is the watched ledger or its Doctor ledger, runs this command and logs `The Doctor refreshed the installed rules for every running session.` on both ledgers.
 
@@ -1753,21 +1769,25 @@ The render reads the bundle checkout linked with `agentihooks init --bundle <pat
 
 ```bash
 # Preview which sessions would be hit
-agentihooks refresh-rules --dry-run
+agentihooks doctrine reload --dry-run
 
-# Push the current rules to all alive sessions
-agentihooks refresh-rules
+# Tell all alive sessions what changed
+agentihooks doctrine reload
 
 # Cancel a pending marker without waiting for TTL
-agentihooks refresh-rules --clear
+agentihooks doctrine reload --clear
 
-# After a bundle merge: pull it into the linked bundle checkout, then refresh
+# After a bundle merge: pull it into the linked bundle checkout, then reload
 git -C ~/dev/agentihooks-bundle pull --ff-only origin dev
-agentihooks refresh-rules
+agentihooks doctrine reload
 
 # The same refresh as a Doctor intervention on the watched swarm
 agentihooks doctor my-swarm intervene refresh-rules
 ```
+
+### The old name
+
+`agentihooks refresh-rules` prints the new command and runs it with the same flags and exit codes.
 
 ### Troubleshooting
 
@@ -1790,6 +1810,8 @@ agentihooks mcp restart
 agentihooks mcp stop
 agentihooks mcp probe                     # load the running daemon and read its memory
 agentihooks mcp export                    # print the server's entry for another MCP client
+agentihooks mcp config --format cursor    # the same entry in one client's own form
+agentihooks mcp tags                      # print the tags this session holds
 ```
 
 ### The daemon subcommands
@@ -1827,14 +1849,9 @@ MCP client on this machine and writes nothing:
 }
 ```
 
-The address follows the server's own settings. Put the entry in the client's configuration file; some clients name the
-keys differently:
-
-| Client | Change |
-|--------|--------|
-| Cursor, Windsurf, a FastMCP client | None |
-| VS Code, `mcp.json` | `servers` in place of `mcpServers` |
-| Gemini CLI | `httpUrl` in place of `url`; its `url` means SSE |
+The address follows the server's own settings. Put the entry in the client's configuration file. Cursor, Windsurf and a
+FastMCP client take it as it stands; VS Code's `mcp.json` wants `servers` in place of `mcpServers`. Claude Desktop, Cursor,
+Gemini CLI and Goose have their own form in [`config`](#config).
 
 The entry holds no token, because the server asks for none: whoever reaches its address can call every tool, so keep
 `MCP_HOST` on loopback, its default. The entry names no session, so a tool that depends on
@@ -1842,6 +1859,18 @@ the caller asks for an argument, such as `home` for `doctrine_read`. A client th
 its rendered home in the header `x-agentihooks-claude-config-dir`, `x-agentihooks-codex-home` for a Codex home or
 `x-agentihooks-copilot-home` for a Copilot home.
 [Caller identity](../hooks/mcp-transport.md#caller-identity) lists what the server reads.
+
+### `config`
+
+`agentihooks mcp config --format mcp-json|claude-desktop|cursor|gemini-cli|goose` prints that entry in the form one client
+reads and writes nothing. `mcp-json`, the default, is what `export` prints.
+[MCP server registration](mcp-server.md) says where each entry goes and what it leaves out.
+
+### `tags`
+
+`tags` prints the tags the calling session holds, one a line: `role:<name>`, `connector:<name>` for each connector of its
+home, `swarm` inside a swarm, and `master`, `ci` or `doctor` where its lane, role or swarm is one. The shared server shows a component that carries such a tag only to the sessions that
+hold it; see [Limits and visibility](../mcp-tools/index.md#limits-and-visibility).
 
 ### `status` and its exit codes
 
@@ -2059,6 +2088,8 @@ agentihooks link-profile unlink <name> [--no-init]
 agentihooks link-profile list
 ```
 
+With `--solo` the same commands work in one repo or agent folder and leave the global install alone; see [solo links](#solo-links-one-profile-for-one-folder).
+
 ### Subcommands
 
 | Subcommand | Description |
@@ -2114,6 +2145,60 @@ If a linked profile's directory is later deleted from disk, `agentihooks init` w
 [WARN] Linked profile 'brain' path is missing — run 'agentihooks link-profile unlink brain' to clean up. Skipping.
 ```
 
+### Solo links: one profile for one folder
+
+A solo link brings a profile to the agents that start in one folder and to no other agent. It works for Claude Code and Codex, writes nothing into a harness home, and changes neither the global chain nor `state.json`. It is made once, by the command; no session start repeats it. Agent sessions may run it.
+
+```bash
+agentihooks link-profile link <path-or-name> --solo [--into DIR] [--target claude|codex] [--name <alias>] [--force]
+agentihooks link-profile unlink <name> --solo [--into DIR]
+agentihooks link-profile list --solo [--into DIR]
+agentihooks init --here [--force]
+```
+
+| Command | Effect |
+|---|---|
+| `link --solo` | Adds the profile to `.agentihooks/config.yaml` of the folder and links it. Without `--into` the folder is the current one. |
+| `unlink --solo` | Takes the profile out of the config and removes what its link made. |
+| `list --solo` | Shows each file of each solo link and marks one that is missing, outdated or changed by hand. |
+| `init --here` | Applies the config of the current folder and of every folder below it, in parallel. Folders whose name starts with a dot, `node_modules`, `venv` and `__pycache__` are skipped. |
+
+Only the named profile comes, never the profiles it extends:
+
+| In the profile | In the folder | Kind |
+|---|---|---|
+| `.claude/skills/<name>/` | `.claude/skills/<name>` | link |
+| `.claude/agents/*.md`, `.claude/commands/*.md` | the same place | link |
+| `.claude/rules/*.md` | the same place | written file |
+| `CLAUDE.md` | `.claude/rules/<profile>.md` | written file |
+| `.claude/skills/<name>/`, `.codex/skills/<name>/` | `.agents/skills/<name>`, for Codex | link |
+| `.claude/settings.overrides.json`, hooks included | `.claude/settings.local.json` | added |
+| `.claude/.mcp.json` | `.mcp.json`, approved by name in `enabledMcpjsonServers` | added |
+| `CLAUDE.md` (or `.codex/AGENTS.md`) and `.claude/rules/*.md` | `developer_instructions` in `.codex/config.toml`, for Codex | added |
+| `.claude/agents/*.md` | `.codex/agents/*.toml`, for Codex | written file |
+| `.codex/config.overrides.toml` and the tool servers | `.codex/config.toml`, for Codex | added |
+
+Rules are written as files because Claude Code treats a rule link that leads out of the folder as an external import: it asks on screen, and never loads one with a `paths` header. After a rule or the text of the profile changes, run `agentihooks init --here` again; `list --solo` shows `[OUTDATED]` until then. Linked files follow the profile by themselves, but a skill, agent or command added later also needs that run.
+
+Settings, hooks and tool servers are added to the folder's own files. A value or a server the folder already has stays as it is, and the command names it (`keeps its own`). `unlink --solo` takes out only what was added; a file nobody changed since the link comes back byte for byte. A server with a credential in its text is not written. Codex reads `.codex/config.toml` of a folder only in a trusted project, and a profile brings no Codex hooks, as in a global install.
+
+Codex has no folder for rules, and an `AGENTS.override.md` would hide the `AGENTS.md` beside it. The text and the rules therefore go into `developer_instructions`, which Codex loads beside every `AGENTS.md` from the repository root down; what the folder already has there stays in front. A rule with a `paths` header becomes one line that names the files it is for and where to read it. A launch that passes its own `-c developer_instructions=...`, as the headless calls of agentihooks do, replaces this text for that run.
+
+The config is the truth and belongs in git:
+
+```yaml
+profiles:
+  - path: ../../../profiles/content
+  - name: brain
+    targets: [claude]
+```
+
+`path` counts from the folder of the config file, or is absolute; `name` alone is a profile agentihooks knows, built in, from a bundle or linked; beside `path` it renames the profile. `targets` is left out for both harnesses. The links, the files the command made and the record `.agentihooks/solo.json` belong to one machine, so the command lists them in the folder's `.gitignore`. A settings or server file that is in git already stays there and shows the additions as a change. On a fresh clone, `agentihooks init --here` at the top of the repository makes them all.
+
+A file of the folder that already has a needed name stops the command before anything changes, and every such file is named. `--force` moves each one into `.agentihooks/solo-backup` and links over it; `unlink --solo` brings it back. A written file that was changed by hand counts as the folder's own and is never removed.
+
+The home folder, a harness home and a folder that contains one are refused, and so is a `.claude/skills` or `.agents/skills` that leads out of the folder.
+
 ---
 
 ## `agentihooks --query`
@@ -2154,7 +2239,7 @@ agentihooks status
 | **Redis** | Pings Redis, categorizes all `agenticore:*` keys by type |
 | **OTEL** | Checks if OpenTelemetry hook telemetry is enabled |
 | **Guardrails** | Lists all 8 guardrails with descriptions and enabled/disabled state |
-| **Broadcast** | If `BROADCAST_ENABLED=true`, reports active session count and pending message count from `~/.agentihooks/broadcast.json`. Channel subscriptions aren't summarised here — they're visible per-session on statusline Line 3 (read from `AGENTIHOOKS_BASE_CHANNELS`). |
+| **Broadcast** | Reports the count of live sessions in the session list. Channel subscriptions aren't summarised here — they're visible per-session on statusline Line 3 (read from `AGENTIHOOKS_BASE_CHANNELS`). |
 | **MCP** | Reads `~/.claude.json` for all servers, resolves `${ENV_VAR}` auth, queries each HTTP server via MCP protocol for real tool counts, shows fleet total vs active in current project |
 
 ### MCP fleet introspection
@@ -2221,6 +2306,19 @@ agentihooks unread-keys order-acks --apply   # give one family its 7 day life
 A process still on an older release goes on writing `state-history`, `order-acks` and `reclaims`, so apply once every
 host runs the release that stopped writing them.
 
+## `agentihooks api fresh-checks --served`
+
+Lists the fresh session checks registered by the configured ledger service, sorted one per line. Use this to inspect
+the deployed registry without running Python in a service pod:
+
+```bash
+agentihooks api --slug SLUG --as NAME fresh-checks --served
+```
+
+It reads the service's `/api/v1/fresh-checks` endpoint through the existing ledger transport and TLS settings.
+A failed or invalid response fails the command; it never substitutes the local registry. Without `--served`,
+`fresh-checks` continues to list the checks registered by the local package.
+
 ## `agentihooks pod-code`
 
 Says for each running service container whether it carries a code file as of a commit, and changes nothing. Use it
@@ -2244,6 +2342,30 @@ The file must be one the images install: code under `scripts`, `hooks` or `profi
 
 It exits 0 when every container says `same`, 1 when one says `differs` or `absent`, and otherwise 2: a read failed,
 no container was found, or the commit, the file name or the cluster could not be used.
+
+## `agentihooks pod-read`
+
+Reads installed package versions or process and thread counters in the running service containers selected by
+`pod-code`. It uses fixed native reads and parses their answers locally, without running Python in the pod.
+
+```bash
+agentihooks pod-read versions --pod NAME
+agentihooks pod-read threads --pid 1 --pod NAME
+```
+
+Both modes accept `--namespace` (default `agentihooks-swarm`); without `--pod` they read every running container of
+an agentihooks image there. Each successful container prints one JSON object with its pod and container names.
+`versions` reads regular distribution metadata files, taking the first name and version headers from each. Each
+package maps to a list of the declared versions found, retaining stale metadata alongside newer versions without
+choosing one as the active distribution. Metadata links and description text are excluded. `threads` reads process CPU ticks,
+per-thread running and runnable-wait nanoseconds, and the cgroup CPU counters. It reports a snapshot in native units;
+repeat the command from outside the pod to compare snapshots. It accepts a positive numeric process id and reads
+at most 256 threads and requires cgroup v2 CPU files. It exposes no arbitrary program, file path, environment values or process command lines.
+
+Exit 0 means at least one container was read and every read succeeded. Exit 2 means no container matched, a cluster
+read failed, data was malformed, or a read exceeded its bound. A thread that disappears during the snapshot makes
+that container unread; a missing counter is never reported as zero. Captured output is bounded while reading the
+pipe, with a timeout that kills an unfinished native client. Remote error output is not printed.
 
 ## `agentihooks bus-backup`
 

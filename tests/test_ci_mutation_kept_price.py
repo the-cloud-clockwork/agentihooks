@@ -4,7 +4,6 @@ import json
 import os
 import re
 import time
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +12,7 @@ import pytest
 from scripts.ci_mutation import kept, killers, measured, merge, plan, probed, runner
 from scripts.ci_mutation.probe import probe_results
 from tests.test_ci_mutation_file_shards import early_plan
-from tests.test_ci_mutation_kept import ENTRY, REPOSITORY, Gate, Store, gate, packed, row, store, write
+from tests.test_ci_mutation_kept import REPOSITORY, Gate, Store, gate, packed, row, store, write
 
 pytestmark = pytest.mark.unit
 
@@ -141,6 +140,32 @@ def test_the_recorded_files_fill_the_same_room_with_more_files(
     assert sum(planned for _, planned, _ in RECORDED.values()) < price <= ROOM
 
 
+@pytest.mark.feature("mutation-gate-prices-from-kept-results")
+def test_files_without_earlier_rows_take_the_mean_of_all_kept_rows(
+    recorded: Gate, store: Store, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store.add(packed({name: {"path": f"scripts/gone_{name}.py", "rows": recorded_rows(name)} for name in RECORDED}))
+    files, price, earlier = batch(recorded, capsys)
+    charged = sum(planned for _, planned, _ in RECORDED.values())
+    assert (files, earlier) == (59, 0)
+    assert charged < price < 2 * charged
+
+
+@pytest.mark.feature("mutation-gate-prices-from-kept-results")
+def test_a_file_with_its_own_rows_keeps_its_price_beside_the_rows_of_others(
+    recorded: Gate, store: Store, capsys: pytest.CaptureFixture[str]
+) -> None:
+    own, new = "scripts/arrival.py", "scripts/hand_start_smoke.py"
+    recorded.changes = {own: {2}, new: {2}}
+    mine = {**row("scripts.arrival.x_f__mutmut_1"), "planned": 10.0}
+    others = [{**row("scripts.other.x_f__mutmut_1"), "planned": 40.0}, row("scripts.other.x_f__mutmut_2")]
+    store.add(packed({"own": {"path": own, "rows": [mine]}, "other": {"path": "scripts/other.py", "rows": others}}))
+    assert plan.main() == 0
+    said = capsys.readouterr().out
+    assert "Files of this gate: 2, 3 mutants priced at 45 seconds\n" in said
+    assert "Files of this gate priced from earlier results: 1\n" in said
+
+
 def by_file(plan_: dict[str, Any], budget: float) -> dict[str, Any]:
     return {**measured.files_together(plan_, budget), "by_file": True, "keys": ["key"], "head": "revision"}
 
@@ -200,15 +225,22 @@ def test_a_file_with_a_mutant_no_shard_holds_is_left_and_the_other_files_stay(mo
 def test_a_plan_the_early_stage_left_too_little_time_leaves_files_and_keeps_every_early_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from scripts.ci_mutation.continuation import REPORT_SECONDS
+
     monkeypatch.setenv("MUTATION_SHARD_CPU_QUOTA", "3")
     whole = {f"scripts.{name}.x_g__mutmut_{index}": 300.0 for name in "abc" for index in range(110)}
     settled = ["scripts.a.x_f__mutmut_1", "scripts.c.x_f__mutmut_1"]
     early = early_plan(whole, {"scripts.c.x_h__mutmut_1": [200.0, 100.0]}, settled, 360.0)
     found = probed.fitted_plan(early, plan.SHARD_BUDGET)
-    assert found["left"] == ["scripts.c"]
-    assert measured.budget_overrun(found, plan.SHARD_BUDGET - 360.0) == ""
+    assert "scripts.c" in found["left"]
+    assert set(found["left"]) == {
+        name.rpartition(".")[0] for name, owner in found["assignments"].items() if owner == []
+    }
+    assert any(found["assignments"][name] != [] for name in whole)
+    assert measured.budget_overrun(found, plan.SHARD_BUDGET - 360.0 - REPORT_SECONDS) == ""
     assert found["assignments"].keys() == early["assignments"].keys()
-    assert found["assignments"]["scripts.c.x_f__mutmut_1"] == found["assignments"]["scripts.c.x_h__mutmut_1"] == []
+    assert found["assignments"]["scripts.c.x_h__mutmut_1"] == []
+    assert found["assignments"]["scripts.c.x_f__mutmut_1"] != []
     assert probe_results(found) == (early["probe"]["results"], 360.0)
 
 
@@ -223,7 +255,12 @@ def test_a_file_the_measured_plan_left_is_named_for_the_next_gate_and_keeps_no_r
     assert report["not_mutated"] == [{"path": "scripts/b.py", "reason": kept.LEFT}]
     assert sorted(entry["path"] for entry in report["files"]) == ["scripts/a.py", "scripts/c.py"]
     record = json.loads((gate.root / "gate-1/kept.json").read_text())
-    assert sorted(entry["path"] for entry in record.values()) == ["scripts/a.py", "scripts/c.py"]
+    assert sorted(entry["path"] for entry in record.values() if kept.settled(entry["rows"])) == [
+        "scripts/a.py",
+        "scripts/c.py",
+    ]
+    pending = next(entry for entry in record.values() if entry["path"] == "scripts/b.py")
+    assert pending["partial"] and all(row["status"] == "not checked" for row in pending["rows"])
 
 
 @pytest.mark.parametrize(
@@ -265,15 +302,19 @@ def test_a_record_with_a_figure_that_is_no_time_keeps_nothing(store: Store, name
 
 
 @pytest.mark.feature("mutation-gate-prices-from-kept-results")
-def test_a_store_lost_between_two_records_prices_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    def torn(repository: str) -> Iterator[bytes]:
-        yield packed(ENTRY)
-        raise OSError("lost")
-
-    monkeypatch.setattr(kept, "records", torn)
-    earlier: dict[str, list[dict[str, Any]]] = {}
-    assert kept.load(REPOSITORY, {"scripts/a.py": "key"}, earlier) == {}
-    assert earlier == {}
+def test_a_lost_record_costs_only_its_own_files_their_price(
+    recorded: Gate, store: Store, capsys: pytest.CaptureFixture[str]
+) -> None:
+    own, gone = "scripts/arrival.py", "scripts/hand_start_smoke.py"
+    recorded.changes = {own: {2}, gone: {2}}
+    for path, planned in (("scripts/other.py", 40.0), (gone, 100.0), (own, 10.0)):
+        store.add(packed({path: {"path": path, "rows": [{**row("x_f__mutmut_1"), "planned": planned}]}}))
+    store.lost = ("artifacts/2/zip",)
+    assert plan.main() == 0
+    said = capsys.readouterr().out
+    assert "Files of this gate: 2, 3 mutants priced at 45 seconds\n" in said
+    assert "Files of this gate priced from earlier results: 1\n" in said
+    assert "::Record 2 of run 2 is lost, the others still count: TimeoutExpired: " in said
 
 
 @pytest.mark.feature("mutation-gate-prices-from-kept-results")

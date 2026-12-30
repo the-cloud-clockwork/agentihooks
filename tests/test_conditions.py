@@ -352,6 +352,125 @@ class TestScriptContract:
         assert conditions.run_step("pre", _bash("ls")) is None
 
 
+SILENT = {
+    "cut off": ("pre-bash-guard.py", "import time\ntime.sleep(30)\n", "timed out after 1s"),
+    "cannot start": ("pre-bash-guard.run", "", "no runner for the extension and the file is not executable"),
+    "crashed": ("pre-bash-guard.py", "import no_such_module_here\n", "No module named 'no_such_module_here'"),
+}
+
+
+class TestMustAnswer:
+    @pytest.fixture(params=SILENT)
+    def silent(self, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str, str]:
+        if request.param == "cut off":
+            monkeypatch.setattr("hooks.config.CONDITIONS_TIMEOUT_SEC", 1)
+        return SILENT[request.param]
+
+    @pytest.mark.feature("condition-must-answer")
+    def test_a_silent_guard_refuses_the_calls_it_names_and_no_other(
+        self, layers: tuple[Path, Path, Path], silent: tuple[str, str, str]
+    ) -> None:
+        name, body, reason = silent
+        _write(layers[1], name, f'MUST_ANSWER = "gh mirror"\n{body}')
+        refused = conditions.pre_effect(_bash("gh repo fork o/r"))
+        assert refused is not None and refused.block is not None
+        assert refused.block.startswith(f"[condition {name}] must answer before this call runs and gave no answer (")
+        assert reason in refused.block
+        assert refused.contexts == []
+        passed = conditions.pre_effect(_bash("ls through/right"))
+        assert passed is not None and passed.block is None
+        assert "— skipped" in passed.contexts[0]
+
+    @pytest.mark.feature("condition-must-answer")
+    def test_a_silent_guard_without_the_word_is_skipped(
+        self, layers: tuple[Path, Path, Path], silent: tuple[str, str, str]
+    ) -> None:
+        name, body, reason = silent
+        _write(layers[1], name, body)
+        passed = conditions.pre_effect(_bash("gh repo fork o/r"))
+        assert passed is not None and passed.block is None
+        assert reason in passed.contexts[0] and passed.contexts[0].endswith("— skipped")
+
+    @pytest.mark.feature("condition-must-answer")
+    @pytest.mark.parametrize("line", ['MUST_ANSWER=""', "MUST_ANSWER=''"])
+    def test_a_shell_guard_that_names_no_word_refuses_every_call_it_matches(
+        self, layers: tuple[Path, Path, Path], line: str
+    ) -> None:
+        _write(layers[1], "pre-bash-guard.sh", f"set -euo pipefail\n{line}\nexit 3\n")
+        refused = conditions.pre_effect(_bash("ls"))
+        assert refused is not None and refused.block is not None
+        assert "(exit 3: )" in refused.block
+        assert conditions.pre_effect({**_bash("ls"), "tool_name": "Read"}) is None
+
+    @pytest.mark.feature("condition-must-answer")
+    @pytest.mark.parametrize(
+        ("command", "blocked"),
+        [
+            ("cd /x\ngh repo fork o/r", True),
+            ("g\\h repo fork o/r", True),
+            ("'g'\"h\" repo fork o/r", True),
+            ("g\\\nh repo fork o/r", True),
+            ("GH repo fork o/r", True),
+            ("/usr/bin/gh repo fork o/r", True),
+            ("git push --mirror other", True),
+            ("git push origin dev", False),
+            ("echo ghost", False),
+        ],
+    )
+    def test_a_word_is_read_whole_and_without_its_quoting(
+        self, layers: tuple[Path, Path, Path], command: str, blocked: bool
+    ) -> None:
+        _write(layers[1], "pre-bash-guard.sh", 'MUST_ANSWER="gh mirror"\nexit 3\n')
+        effect = conditions.pre_effect(_bash(command))
+        assert effect is not None and (effect.block is not None) is blocked
+
+    @pytest.mark.feature("condition-must-answer")
+    def test_the_words_are_read_in_a_tool_name_and_in_nested_input(self, layers: tuple[Path, Path, Path]) -> None:
+        _write(layers[1], "pre-mcp-guard.sh", 'MUST_ANSWER="github mirror"\nexit 3\n')
+        named = {**_bash(""), "tool_name": "mcp__gateway-tools__github-fork_repository", "tool_input": {}}
+        nested = {**named, "tool_name": "mcp__x__y", "tool_input": {"a": [{"b": "to a mirror"}, 1]}}
+        other = {**nested, "tool_input": {"mirror": ["plain", None]}}
+        effects = [conditions.pre_effect(call) for call in (named, nested, other)]
+        assert [effect is not None and effect.block is not None for effect in effects] == [True, True, False]
+
+    @pytest.mark.feature("condition-must-answer")
+    def test_a_guard_that_answers_is_obeyed(self, layers: tuple[Path, Path, Path]) -> None:
+        _write(layers[1], "pre-bash-guard.sh", 'MUST_ANSWER="gh"\nexit 0\n')
+        passed = conditions.pre_effect(_bash("gh pr list"))
+        assert passed is not None and passed.block is None and passed.contexts == []
+
+    @pytest.mark.feature("condition-must-answer")
+    def test_output_that_is_no_text_leaves_the_other_guards_standing(self, layers: tuple[Path, Path, Path]) -> None:
+        _write(layers[1], "pre-bash-bytes.sh", "printf '\\377'")
+        _write(layers[1], "pre-bash-no.sh", "echo no >&2; exit 2")
+        refused = conditions.pre_effect(_bash("ls"))
+        assert refused is not None and refused.block == "[condition pre-bash-no.sh] no"
+
+    @pytest.mark.feature("condition-must-answer")
+    def test_a_post_condition_is_skipped_as_before(self, layers: tuple[Path, Path, Path]) -> None:
+        _write(layers[1], "post-bash-guard.sh", 'MUST_ANSWER=""\nexit 3\n')
+        result = conditions.run_step("post", {**_bash("ls"), "tool_response": {"stdout": ""}})
+        assert result is not None and result.decision is None
+        assert "— skipped" in result.contexts[0]
+
+    @pytest.mark.feature("condition-must-answer")
+    def test_the_refusal_leaves_the_hook_and_is_recorded_once(
+        self, isolated_hook: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from hooks.context import refusal_trace
+        from scripts.swarm import hook_process
+
+        monkeypatch.setattr(hook_process, "active", True)
+        call = _bash("gh repo fork o/r")
+        refusal_trace.begin(call)
+        _write(isolated_hook[1], "pre-bash-guard.sh", 'MUST_ANSWER="gh"\nexit 3\n')
+        with pytest.raises(BlockAction, match="must answer before this call runs") as caught:
+            hm.on_pre_tool_use(call)
+        refusal_trace.block("PreToolUse", caught.value)
+        [row] = (refusal_trace.folder() / "sid-conditions.jsonl").read_text().splitlines()
+        assert json.loads(row)["guard"] == "condition pre-bash-guard.sh"
+
+
 class TestMerge:
     def test_input_patches_merge_in_layer_order(self, layers, monkeypatch):
         _, global_dir, profile_dir = layers
@@ -402,9 +521,9 @@ def _single_json(out: str) -> dict:
 
 @pytest.fixture
 def isolated_hook(layers, monkeypatch, tmp_path):
-    for name in ("_counter_path", "_delivery_path", "_store_path"):
+    for name in ("_delivery_path", "_store_path"):
         monkeypatch.setattr(f"hooks.context.enforcement.{name}", lambda n=name: tmp_path / f"{n}.json")
-    for flag in ("BRAIN_ENABLED", "BROADCAST_ENABLED", "QUOTA_USAGE_INJECTION_ENABLED"):
+    for flag in ("BRAIN_ENABLED", "QUOTA_USAGE_INJECTION_ENABLED"):
         monkeypatch.setattr(f"hooks.config.{flag}", False)
     return layers
 
@@ -730,7 +849,6 @@ class TestHookProcess:
             "AGENTIHOOKS_DISABLE_BYPASS_LOOKUP": "1",
             "CONDITIONS_ENABLED": "true",
             "BRAIN_ENABLED": "false",
-            "BROADCAST_ENABLED": "false",
         }
         proc = subprocess.run(
             [sys.executable, "-m", "hooks"],
@@ -765,7 +883,6 @@ class TestHookProcess:
             "AGENTIHOOKS_DISABLE_BYPASS_LOOKUP": "1",
             "CONDITIONS_ENABLED": "true",
             "BRAIN_ENABLED": "false",
-            "BROADCAST_ENABLED": "false",
         }
         proc = subprocess.run(
             [sys.executable, "-m", "hooks"],

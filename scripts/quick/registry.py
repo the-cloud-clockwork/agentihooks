@@ -4,13 +4,13 @@ import contextlib
 import dataclasses
 import fcntl
 import json
-import os
 import time
 from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from scripts.aicode_tokens import atomic_write
 from scripts.quick import paths
 
 FILE = "seats.json"
@@ -82,9 +82,7 @@ def save(folder: Path, swarm: Swarm) -> None:
     """Write the registry atomically through a temporary file beside it."""
     target = path(folder)
     target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_name(f".{FILE}.{os.getpid()}.tmp")
-    temporary.write_text(json.dumps(dataclasses.asdict(swarm), indent=2))
-    os.replace(temporary, target)
+    atomic_write(target, json.dumps(dataclasses.asdict(swarm), indent=2).encode(), 0o600)
 
 
 @contextlib.contextmanager

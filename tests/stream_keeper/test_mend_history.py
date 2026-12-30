@@ -118,13 +118,23 @@ def test_what_a_stream_with_a_history_is_owed_is_every_record_of_the_newest_copy
 
 
 @pytest.mark.feature("keeper-mends-a-stream-that-keeps-a-history")
+@pytest.mark.parametrize("read_turns", range(20))
 def test_the_tail_above_the_floor_of_a_standing_copy_is_written_back_in_order_and_a_subject_keeps_its_older_records(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, read_turns: int
 ) -> None:
     async def scene(copy_url: str, live_url: str) -> None:
         early = [(K1, b"v1", None), (K2, b"w1", None)]
         copy = await written(copy_url, *early, (K1, b"v2", None), (K1, b"v3", None), (K2, b"w2", None))
         live = await written(live_url, *early)
+        at = mend.at
+
+        async def read(client: Client, stream: str, sequence: int) -> mend.Record:
+            if client is copy and sequence == 4:
+                for _ in range(read_turns):
+                    await asyncio.sleep(0)
+            return await at(client, stream, sequence)
+
+        monkeypatch.setattr(mend, "at", read)
         try:
             held = (await alone.held(live, STREAM)).subjects
             owed = mend.owed(await alone.rows(copy, STREAM), held, set(), True, frozenset())
@@ -133,6 +143,7 @@ def test_the_tail_above_the_floor_of_a_standing_copy_is_written_back_in_order_an
 
             done = await back(live, copy, owed, held, set())
 
+            assert await alone.rows(live, STREAM) == [(1, K1), (2, K2), (3, K1), (4, K1), (5, K2)]
             assert [(subject, sequence) for subject, sequence, _, _ in done] == [(K1, 3), (K1, 4), (K2, 5)]
             assert await every(live, K1) == [b"v1", b"v2", b"v3"]
             assert await every(live, K2) == [b"w1", b"w2"]
@@ -164,6 +175,44 @@ def test_a_record_below_the_floor_that_the_leading_copy_lost_is_written_back_as_
 
             assert await every(live, K1) == [b"v1", b"v2"] and await every(live, K2) == [b"w1", b"w2"]
             assert await mend.missing_history(live, STREAM, done) == []
+        finally:
+            await copy.close()
+            await live.close()
+
+    with running(tmp_path / "copy") as copy_url, running(tmp_path / "live") as live_url:
+        asyncio.run(scene(copy_url, live_url))
+
+
+@pytest.mark.feature("keeper-knows-where-its-own-log-parts-from-the-newest-copy")
+def test_a_record_of_the_newest_copy_is_owed_where_the_own_log_holds_another_at_its_sequence() -> None:
+    rows, shown = [(1, K1), (2, K1), (3, K2)], {K1: 3, K2: 2}
+
+    assert mend.owed(rows, shown, set(), True, frozenset()) == [(3, K2)]
+    assert mend.owed(rows, shown, set(), True, frozenset(), frozenset({2, 3})) == [(2, K1), (3, K2)]
+
+
+@pytest.mark.feature("keeper-knows-where-its-own-log-parts-from-the-newest-copy")
+def test_writes_only_the_leading_copy_took_do_not_stand_for_the_newest_copys_records_at_their_sequences(
+    tmp_path: Path,
+) -> None:
+    async def scene(copy_url: str, live_url: str) -> None:
+        copy = await written(copy_url, (K1, b"v1", None), (K1, b"v2", None), (K2, b"w1", None), (K2, b"w2", None))
+        live = await written(live_url, (K1, b"v1", None), (K2, b"stranded", None), (K1, b"stranded", None))
+        try:
+            held = (await alone.held(live, STREAM)).subjects
+            assert held == {K1: 3, K2: 2}
+            assert await mend.apart(live, copy, STREAM, range(1, 2)) == frozenset()
+            apart = await mend.apart(live, copy, STREAM, range(2, 4))
+            assert apart == frozenset({2, 3})
+            owed = mend.owed(await alone.rows(copy, STREAM), held, set(), True, frozenset(), apart)
+            assert owed == [(2, K1), (3, K2), (4, K2)]
+
+            done = await back(live, copy, owed, held, set())
+
+            assert await every(live, K1) == [b"v1", b"stranded", b"v2"]
+            assert await every(live, K2) == [b"stranded", b"w1", b"w2"]
+            assert await mend.missing_history(live, STREAM, done) == []
+            assert await mend.apart(live, copy, STREAM, range(5, 8)) == frozenset({5, 6})
         finally:
             await copy.close()
             await live.close()

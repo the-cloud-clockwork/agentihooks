@@ -19,6 +19,8 @@
     "tests/swarm/test_hold_registry.py::test_a_call_that_refuses_nothing_is_no_hold",
     "tests/swarm/test_hold_registry.py::test_each_shape_of_refusal_is_found_and_a_harmless_edit_is_not",
     "tests/swarm/test_hold_registry.py::test_every_registered_hold_asks_whether_it_was_retired_before_it_holds",
-    "tests/swarm/test_hold_registry.py::test_a_hold_that_never_asks_whether_it_was_retired_is_found"
+    "tests/swarm/test_hold_registry.py::test_a_hold_that_never_asks_whether_it_was_retired_is_found",
+    "tests/test_master_coding.py::test_retiring_unread_request_holds_keeps_explicit_protection_refusals",
+    "tests/swarm/test_long_wait.py::test_a_retired_long_wait_hold_keeps_the_workers_place"
   ]
 }

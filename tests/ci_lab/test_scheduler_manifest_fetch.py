@@ -267,7 +267,8 @@ def test_manifest_token_mint_failures_hold_only_transient_heads_and_grade_after_
     monkeypatch.setenv("GITHUB_APP_INSTALLATION_ID", "456")
     monkeypatch.setenv("GITHUB_APP_PRIVATE_KEY", "fixture")
     monkeypatch.setattr(github_app.jwt, "encode", Mock(return_value="signed"))
-    failed = requests.ReadTimeout("mint timed out") if status is None else Mock(status_code=status)
+    refused = Mock(status_code=status, headers={}, text="")
+    failed = requests.ReadTimeout("mint timed out") if status is None else refused
     granted = Mock(
         status_code=201,
         json=Mock(

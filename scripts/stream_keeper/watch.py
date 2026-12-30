@@ -9,8 +9,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from typing import Any
 
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -23,7 +24,7 @@ Reading = tuple[str, dict[tuple[str, str], Said], dict[str, Said]]
 @dataclass(frozen=True)
 class Copy:
     """What one server holds of a stream. A copy that is `waiting` paused its raft group to fetch records from a
-    leader: it never stands for election, though it still votes."""
+    leader: it never stands for election, though it still votes. `peers` are the other servers its group counts."""
 
     server: str
     messages: int
@@ -32,6 +33,7 @@ class Copy:
     paused: bool = False
     applied: int = 0
     committed: int = 0
+    peers: tuple[str, ...] = ()
 
     @property
     def waiting(self) -> bool:
@@ -47,6 +49,7 @@ class Stream:
     leader: str = ""
     late: tuple[str, ...] = ()
     history: bool = False
+    settings: Mapping[str, Any] = field(default_factory=dict[str, Any], compare=False, repr=False)
 
     @property
     def holders(self) -> tuple[str, ...]:
@@ -95,6 +98,7 @@ def of_server(monitor: str) -> Reading:
 def copy_of(server: str, held: Said, groups: Mapping[str, Said]) -> Copy:
     state: Said = held["state"]
     group = groups.get(str(group_of(held).get("raft_group", "")), {})
+    peers: Mapping[str, Said] = group.get("peers") or {}
     return Copy(
         server,
         int(state["messages"]),
@@ -103,6 +107,7 @@ def copy_of(server: str, held: Said, groups: Mapping[str, Said]) -> Copy:
         bool(group.get("paused")),
         int(group.get("applied", 0)),
         int(group.get("committed", 0)),
+        tuple(sorted(str(one.get("name", "")) for one in peers.values())),
     )
 
 
@@ -121,6 +126,7 @@ def stream_of(account: str, name: str, holders: list[Copy], said: Mapping[str, S
         leader,
         tuple(sorted(str(one["name"]) for one in others if not one.get("current") or one.get("offline"))),
         config.get("max_msgs_per_subject") != 1,
+        config,
     )
 
 
@@ -151,3 +157,16 @@ def read(monitors: Mapping[str, str]) -> View:
         except (OSError, ValueError, KeyError, urllib.error.URLError):
             silent.append(server)
     return replace(joined(readings), silent=tuple(silent))
+
+
+def clocks(monitors: Mapping[str, str], here: Callable[[], datetime] = lambda: datetime.now(UTC)) -> dict[str, float]:
+    """The seconds each server's clock stands ahead of this machine's, below zero when it is behind, read from the
+    hour the server names on its own page; a server that does not answer or names no hour is left out."""
+    found = dict[str, float]()
+    for server, monitor in monitors.items():
+        try:
+            said = datetime.fromisoformat(str(page(monitor, "/varz")["now"]))
+        except (OSError, ValueError, KeyError, urllib.error.URLError):
+            continue
+        found[server] = round((said - here()).total_seconds(), 1)
+    return found

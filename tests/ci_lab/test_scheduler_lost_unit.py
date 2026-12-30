@@ -191,7 +191,11 @@ def test_a_failed_unit_keeps_its_gate_failed_whatever_else_the_gate_lost(lab: Ca
     assert last(run, scheduler.REQUIRED) == ("completed", "failure")
     assert run.grade(HEAD_A).conclusion == "failure"
     assert shown(run, "lint").summary == f"2 units of lint on {HEAD_A} against {BASE}"
-    assert shown(run, scheduler.REQUIRED).summary == f"2 units of required on {HEAD_A} against {BASE}"
+    assert shown(run, scheduler.REQUIRED).summary == (
+        f"2 units of required on {HEAD_A} against {BASE}"
+        "\nStatic checks: 1 of 2 units graded; 0 passed, 1 failed, 1 ungraded, 0 pending"
+        "\nUnit tests: ungraded (no units)"
+    )
 
 
 @pytest.mark.feature("lab-lost-unit-leaves-gate-neutral")
@@ -214,7 +218,11 @@ def test_a_failed_gate_keeps_the_required_check_failed_beside_a_gate_that_only_l
     assert last(run, scheduler.REQUIRED) == ("completed", "failure")
     assert run.grade(HEAD_A).conclusion == "failure"
     assert shown(run, "lint").summary == f"1 units of lint on {HEAD_A} against {BASE}\n{note}"
-    assert shown(run, scheduler.REQUIRED).summary == f"2 units of required on {HEAD_A} against {BASE}"
+    assert shown(run, scheduler.REQUIRED).summary == (
+        f"2 units of required on {HEAD_A} against {BASE}"
+        "\nStatic checks: 1 of 2 units graded; 0 passed, 1 failed, 1 ungraded, 0 pending"
+        "\nUnit tests: ungraded (no units)"
+    )
 
 
 @pytest.mark.feature("lab-lost-unit-leaves-gate-neutral")
@@ -234,7 +242,11 @@ def test_the_checks_of_a_grade_that_lost_units_name_how_many_their_keys_and_the_
         "Run agentihooks ci lab rerequest on this check run url to grade them again."
     )
     assert shown(run, "lint").summary == f"3 units of lint on {HEAD_A} against {BASE}\n{note}"
-    assert shown(run, scheduler.REQUIRED).summary == f"4 units of required on {HEAD_A} against {BASE}\n{note}"
+    assert shown(run, scheduler.REQUIRED).summary == (
+        f"4 units of required on {HEAD_A} against {BASE}"
+        "\nStatic checks: 2 of 4 units graded; 2 passed, 0 failed, 2 ungraded, 0 pending"
+        f"\nUnit tests: ungraded (no units)\n{note}"
+    )
     assert shown(run, "semgrep").summary == f"1 units of semgrep on {HEAD_A} against {BASE}"
 
 

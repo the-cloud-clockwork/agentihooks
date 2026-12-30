@@ -2,6 +2,7 @@
 scheduler stored it."""
 
 import logging
+import math
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import MISSING, dataclass, field, fields
@@ -11,7 +12,7 @@ from typing import Any, Protocol, cast
 
 from scripts.ci_lab import gate_runs
 from scripts.ci_lab.beside import LOGGER_NAME, Beside
-from scripts.ci_lab.manifests import FetchRefused, FetchUnanswered
+from scripts.ci_lab.manifests import FetchLimited, FetchRefused, FetchUnanswered
 from scripts.ci_lab.pass_times import step
 from scripts.ci_lab.webhooks import CHECK_COMPLETED, HEAD_SUBJECT, RERUN, HeadEvent, gate_heads, names_gate
 from scripts.events.bus import Consumer, Delivery
@@ -23,6 +24,8 @@ CHECKS = f"{HEAD_SUBJECT}.{CHECK_COMPLETED}"
 BATCH = 50
 FETCH_MS = 100
 INTAKE_SECONDS = 10
+LIMIT_WAIT_S = 60
+LIMIT_GROWTH = 4
 
 
 @dataclass(frozen=True)
@@ -100,8 +103,14 @@ class BusInbox:
         self.unconfirmed = []
         self.runs.retry()
         deadline = time.monotonic() + INTAKE_SECONDS
-        while time.monotonic() < deadline and self.recording.room():
+        fetched = 0
+        reason = "intake deadline"
+        while time.monotonic() < deadline:
+            if not self.recording.room():
+                reason = "recording backlog full"
+                break
             deliveries = self.consumer.fetch(self.batch, self.timeout_ms)
+            fetched += len(deliveries)
             for delivery in deliveries:
                 data = cast(Mapping[str, Any], delivery.event.data)  # pragma: no mutate
                 if delivery.event.type == CHECKS:
@@ -124,7 +133,14 @@ class BusInbox:
                 heads.append(Head(event, lane, str(data.get("ref") or "")))
                 self.unconfirmed.append(delivery)
             if len(deliveries) < self.batch:
+                reason = "short fetch"
                 break
+        pending = sum(not task.done() for task in self.recording.waiting)
+        print(
+            f"intake fetched {fetched} events, returned {len(heads)} heads; "
+            f"{pending} finished checks waiting to be recorded; stopped: {reason}",
+            flush=True,
+        )
         return heads
 
     @step("inbox confirm")
@@ -136,19 +152,27 @@ class BusInbox:
     @step("inbox observe")
     def _observe(self, delivery: Delivery, check: Mapping[str, Any]) -> list[Head]:
         """Hand one completed check, on the commit its run graded, to the observer and return the gate heads it names,
-        acknowledging one that names none; one GitHub did not answer for is delivered again, an unreadable one ended."""
+        acknowledging one that names none; one GitHub did not answer for is delivered again, one it refused for a rate
+        limit once that is over, each time after a longer wait so its five deliveries outlast GitHub's hourly allowance,
+        an unreadable one ended."""
         try:
             check = self.runs.graded(check)
             asking = gate_heads(check, delivery.event.author)
             with self.observing:
                 self.observe(check)
             gates = [Head(event, f"{event.event}/{event.head}", "", delivery.event.time) for event in asking]
+        except FetchLimited as error:
+            wait_s = max(error.until - time.time(), LIMIT_WAIT_S * (LIMIT_GROWTH ** (delivery.attempt - 1) - 1))
+            until = time.strftime("%H:%M:%S UTC", time.gmtime(time.time() + wait_s))
+            logging.getLogger(LOGGER_NAME).warning("lab check %s waits until %s: %s", delivery.event.id, until, error)
+            delivery.nak(math.ceil(wait_s * 1000))
+            return []
         except FetchUnanswered as error:
             logging.getLogger(LOGGER_NAME).warning("lab check %s waits: %s", delivery.event.id, error)
             return []
         except (FetchRefused, KeyError, TypeError) as error:
             logging.getLogger(LOGGER_NAME).warning(
-                "terminated lab check %s unreadable: %s", delivery.event.id, type(error).__name__
+                "terminated lab check %s unreadable: %s: %s", delivery.event.id, type(error).__name__, error
             )
             delivery.term()
             return []

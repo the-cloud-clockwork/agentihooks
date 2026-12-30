@@ -66,6 +66,12 @@ release. A push to `dev` never starts it and waits for nothing. Each side runs i
 revision is installed from its own lock, so a package the head dropped is there for it and for nobody else. The released
 revision's own copy of the check grades, and a copy that cannot run turns the job red.
 
+A released copy can be older than the head's own way to load its modules. It then imports the ledger core, the server
+and the ledger maker by their bare names and freezes the clock there, while the head reads them through its package. The
+job puts `tests/swarm_ledger/package_names.py` into the environment of the head alone: those three names lead to the
+modules of the package, and a package from another tree than the replayed one is refused. Once the released
+revision has that file its replay uses the package itself, and the step does nothing.
+
 ### Declare a wanted ledger change
 
 Add one JSON file of your own to `scripts/swarm_ledger/expected_changes/`, named after the task, in the same landing as
@@ -313,9 +319,9 @@ until it passes does not repair it.
 
 ## Checks each event runs
 
-No pull request starts these jobs. `test-count` and `collect` run on the merged tree in the merge group. The job `if` of `lint`, `lint-actions` and `semgrep` in `.github/workflows/test.yml` excludes `merge_group`, so those three skip there. A push to `dev` no longer dispatches the Tests workflow at all; the gate's dispatched run on `dev` grades all five once `admission` succeeds. `Gate — Required` checks each event's set:
+No pull request starts these jobs. The table below compares selected gates; the complete configured queue roster follows it. The job `if` of `lint`, `lint-actions` and `semgrep` in `.github/workflows/test.yml` excludes `merge_group`, so those three skip there. The gate's dispatched run on `dev` grades the admitted set once `admission` succeeds. `Gate — Required` checks each event's set, including any trusted authoritative lab verdict:
 
-- **Merge group:** `test-count` and `collect` must succeed; `lint`, `lint-actions` and `semgrep` must be skipped, like every job outside the queue set.
+- **Merge group configuration:** collection, shard completeness, coverage and the other queue requirements must pass; a delegated gate needs its trusted lab verdict. `lint`, `lint-actions` and `semgrep` skip on Actions. This describes configured routing, not a currently active dev queue.
 - **Dispatched run (the gate, or any other admitted `workflow_dispatch`):** all five must succeed; a skip fails with `Every required gate must succeed.`
 
 | Job | `merge_group` | gate run (`workflow_dispatch`) |
@@ -328,6 +334,33 @@ No pull request starts these jobs. `test-count` and `collect` run on the merged 
 | `unit` and `shard-check` (3.12) | runs | runs |
 | `sonar`, shown as `sonar hand off` on the gate run | skipped | runs, scans nothing |
 | `sonar-after-unit`, shown as `sonar` on the gate run | skipped | runs the real analysis once every unit leg has finished |
+
+### Configured queue roster and original promise
+
+On 29 December 2026, the effective `dev` branch rules returned only `deletion`, `non_fast_forward` and `required_linear_history`, with no merge queue or pull request tier. The retained `merge_group` routing is dormant configuration. The newest run returned by the Actions API for that event was [41086990544, created on 30 October](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/41086990544); it does not prove execution of today's roster. Read the current rules with `gh api repos/the-cloud-clockwork/agentihooks/rules/branches/dev` and the latest event run with `gh api 'repos/the-cloud-clockwork/agentihooks/actions/runs?event=merge_group&per_page=1'`. Do not restore a queue to obtain evidence.
+
+The original model promised only `durations`, `split`, eighteen `unit` shards, `shard-check`, `test-count` and `Gate — Required` on the queue, within fifteen minutes. Its checker required every collected test to run exactly once and skipped the queue time budget step. The table records the difference against [Tests at development revision e44cb6b06c](https://github.com/the-cloud-clockwork/agentihooks/blob/e44cb6b06c346a1c577256d0a89867f7255849b5/.github/workflows/test.yml). The workflow contract `test_each_event_runs_only_its_tier_jobs` checks the configured successful graph; it establishes neither an active queue nor failure recovery execution.
+
+| Configured job or function | Relation to original roster | History and retained protection |
+|---|---|---|
+| `durations` | Original named job, now absent | [8695777b1d](https://github.com/the-cloud-clockwork/agentihooks/commit/8695777b1d) consolidated lookup into `select`; `split` consumes and adopts the durations. Shared behavior does not establish literal job identity. |
+| `split` | Original | Retains duration adoption and shard allocation. |
+| `unit` | Original, changed shard count | The current matrix excludes legs thirteen through twenty for `merge_group`, leaving twelve rather than the promised eighteen. That difference remains unresolved. |
+| `shard-check` | Original | Retains completeness and report checks and skips the queue time budget. Reused tests have a separate current-execution-count difference retained in the original model audit. |
+| `test-count` | Original | Retains collection count grading, with trusted lab grading where authority delegates it. |
+| `gate-required`, displayed as `Queue gate summary` | Original aggregator, renamed display | [77f063534c](https://github.com/the-cloud-clockwork/agentihooks/commit/77f063534c) introduced the aggregator; the current queue summary validates required results, expected skips and recovery combinations. |
+| `queue-order` | Added | [5410fb0400](https://github.com/the-cloud-clockwork/agentihooks/commit/5410fb0400) added predecessor shard allocation admission. |
+| `lab-authority` | Added | [899cb09b23](https://github.com/the-cloud-clockwork/agentihooks/commit/899cb09b23) separated quick protected authority discovery so shards can start before verdicts arrive. |
+| `lab-verdict` | Added | [763b57ac2c](https://github.com/the-cloud-clockwork/agentihooks/commit/763b57ac2c) introduced trusted lab verdict grading; missing, untrusted or unsuccessful required verdicts cannot substitute for successful Actions gates. |
+| `select` | Added | [94a82ec635](https://github.com/the-cloud-clockwork/agentihooks/commit/94a82ec635) introduced selection while retaining full queue scope. Current selection records tested-tree and duration provenance and authenticates reused evidence. |
+| `collect` | Added | [5e6e3bbbff](https://github.com/the-cloud-clockwork/agentihooks/commit/5e6e3bbbff) separated early collection and planning from test-count grading; current reports include canonical collection, reuse, deselection and head counts. |
+| `coverage-ratchet` | Added to queue; originally promotion only | [fcb4353ee4](https://github.com/the-cloud-clockwork/agentihooks/commit/fcb4353ee4) added queue grading. It preserves base executed lines and produces measured coverage reports. |
+| `unit-lost` | Added, conditional | [41e330bc1c](https://github.com/the-cloud-clockwork/agentihooks/commit/41e330bc1c) added lost-shard classification after failed or cancelled queue units, using jobs from the current attempt. |
+| `unit-rerun` | Added, conditional | The same [41e330bc1c](https://github.com/the-cloud-clockwork/agentihooks/commit/41e330bc1c) added recovery legs selected by `unit-lost`; `shard-check` waits for the recovery outcome. |
+| `queue-fail-fast`, displayed as `Gate — Required` | Added | [40fa12a591](https://github.com/the-cloud-clockwork/agentihooks/commit/40fa12a591) added early rejection and cancellation. The current verifier includes trusted lab verdicts and shard completeness. |
+| `test-summary` | Added reporting | [57fa1b25d1](https://github.com/the-cloud-clockwork/agentihooks/commit/57fa1b25d1) moved reporting outside the required gate. |
+
+These additions protect ordering, authority, selection, collection, coverage and recovery; this inventory authorizes no removal. The exact verified later operator words, dated 22 December 2026, are **“everything should go to dev as soon as possible with minimum checks”**. They direct fast landing on `dev` with minimum checks; they do not specify a replacement queue roster. The [original model audit](https://github.com/the-cloud-clockwork/agentihooks/issues/17700#issuecomment-8195823290) retains the unresolved roster promise. [The documentation correction](https://github.com/the-cloud-clockwork/agentihooks/issues/17787) delivers this inventory only. Reconciliation remains open until the original promise is fulfilled with applicable evidence or replaced by an exact verified quotation. Any workflow change first requires the recorded design disposition and must retain necessary protection; runners, execution and CI write locations remain unchanged.
 
 The size and complexity limits `lint` holds on the gate run are graded again on the merge group's combined tree by the unit test `test_the_checked_out_tree_holds_the_size_limits` in `tests/test_size_limits.py`. It measures the checked out tree with `scripts.size_limits` against that tree's own `tests/SIZE_ALLOWLIST.json` and fails on a unit over a limit without an allowance, a unit grown past its allowance, or an allowlist that differs from the measurement. Two pull requests can each keep a file under the cap and still merge it over: on 20 November pull request 12249 passed `lint` with `tests/ci_lab/test_scheduler.py` at 2943 lines, the merge group combined it with eight later merges into 3077 lines, and every branch cut from `dev` then failed its prepush size step. The test starts `git` and `ruff`, so its dependency record escapes, and the queue planner reruns it whenever a `tests/`, `hooks/`, `scripts/` or `.github/workflows/` path or a global input changed ([Slice 5 as delivered](ci-result-cache.md#slice-5-as-delivered)).
 
@@ -364,6 +397,8 @@ No event starts the Tests workflow for a pull request any more, so its selected 
 | `none` | Every changed file is documentation (`docs/` or a `.md` file) and no test was selected | no unit tests |
 
 A changed file under `docs/`, `evidence/` or `changelog.d/`, or the root `README.md`, always selects `tests/test_docs_sanity.py`, the check that keeps private names out of public pages. The dev round uses the same rule. It never replaces the whole suite or the fixed set of a dev round: a change that would run those still does.
+
+A changed Markdown file, and any added, removed or moved file, selects `tests/test_docs_module_groups.py`, which reports a [contributor page that names a Python file or module](module-groups.md#names-on-every-contributor-page) this repository does not hold.
 
 The merge queue always runs the whole suite. `tests/test_suite_speed.py` holds a whole suite check that reads every test module mentioning `store_double`: `test_modules_on_the_store_double_run_on_every_worker`. Each of those modules imports, and none carries an `xdist_group` mark, so they spread across every pytest worker.
 
@@ -645,7 +680,7 @@ python -m tests.queue_shards combine --from-output queue-plan.txt --root . --inp
 | Setting | Value | Where it comes from |
 |---|---|---|
 | `MAX_SHARDS` | 40 | The 48 `maxRunners` of the antoncore `anton-oss-queue` scale set, less `split`, `test-count` and `collect`, the other merge group jobs on that pool, with five runners spare for an overlapping group's planning jobs |
-| `STEP_SECONDS` | 720 | The `timeout-minutes` of the `unit` job's `Run tests` step, 16 minutes, read from `.github/workflows/test.yml` at import, less `SLOW_NODE_SECONDS`, 240 s that no plan may use and that stay free for a slow node; see [Step timeout limits](#step-timeout-limits) |
+| `STEP_SECONDS` | 720 | The `timeout-minutes` of the `unit` job's `Run tests` step, 20 minutes, read from `.github/workflows/test.yml` at import, less `SLOW_NODE_SECONDS`, 480 s that no plan may use and that stay free for a slow node; see [Step timeout limits](#step-timeout-limits) |
 | `TARGET_SECONDS` | 195 | The slowest shard the planner sizes for: 15 s under the 210 s acceptance, because merge group runs [40119907157](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/40119907157) and [40119162144](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/40119162144) after pull request [6707](https://github.com/the-cloud-clockwork/agentihooks/pull/6707) predicted 240 s and 264 s against a slowest `Run tests` step of 239 s and 242 s |
 | Half step timeout | 360 s | The most a plan may predict before `combine` refuses it; also the sizing target when lower than `TARGET_SECONDS` |
 | `SLOWDOWN` | 1.85 | The one margin: factor applied to the predicted slowest shard from median durations, calibrated so the prediction lands within 15 % of the slowest `Run tests` step of ten recorded merge groups |
@@ -823,8 +858,10 @@ The queue shard planner and the shard budget grade shards against the time their
 
 | Reader | Job | Step | Timeout today | Limit it sets |
 |---|---|---|---|---|
-| `tests.queue_shards` (`STEP_SECONDS`) | `unit` | `Run tests` | 16 minutes | 960 s, of which the planner leaves 240 s free (`SLOW_NODE_SECONDS`) and plans with 720 s; it grows shards toward `TARGET_SECONDS`, 195 s, and a queue plan must predict its slowest shard under half of it, 360 s |
-| `tests.shard_budget`, a unit shard | `unit` | `Run tests` | 16 minutes | 960 s of elapsed test step time |
+| `tests.queue_shards` (`STEP_SECONDS`) | `unit` | `Run tests` | 20 minutes | 1200 s, of which the planner leaves 480 s free (`SLOW_NODE_SECONDS`) and plans with 720 s; it grows shards toward `TARGET_SECONDS`, 195 s, and a queue plan must predict its slowest shard under half of it, 360 s |
+| `tests.shard_budget`, a unit shard | `unit` | `Run tests` | 20 minutes | 1200 s of elapsed test step time |
+
+The 20 minutes come from two gates of 28 December 2026 that cut eight legs at 16 minutes on a machine at full load. The longest green leg there took 15.9 minutes. The slowest cut leg had done 82 percent of its tests. Six green legs on that machine needed 95 to 122 s from there to their end, so it would have ended after 1055 to 1082 s; at its own average pace it would have ended after 1171 s, 960 s divided by 0.82. The limit of 1200 s stands 118 s over the measured end and 29 s over the end at its own pace. The other steps of a leg took up to 6.4 minutes. The job has 28 minutes, the limits of the browser install and the test step plus 2, which leaves the other steps 8.
 
 ### How a limit is read
 
@@ -836,7 +873,7 @@ The reader expects the plain form the workflow uses today:
   unit:
     steps:
       - name: Run tests
-        timeout-minutes: 16
+        timeout-minutes: 20
 ```
 
 A renamed job or step, a step without `timeout-minutes`, or a timeout written as an expression stops the read with a Python error: `IndexError: list index out of range` when the job or step name is not found, `TypeError: 'NoneType' object is not subscriptable` when the step holds no integer `timeout-minutes` line. For the planner that error happens at import, so the merge group `split` job fails before it plans. Rename the step and its entry in `STEPS` in the same pull request.
@@ -859,7 +896,7 @@ The budget grades each shard on its `elapsed.json` seconds and picks the step fr
 python -m tests.shard_budget $REPORT shard-durations/*/durations.json
 ```
 
-A unit leg that did not pass stops none of the job's checks: they grade the reports that exist, and the closing step `Require every planned shard to pass` ends the job red.
+A unit leg that did not pass stops none of the job's checks: they grade the reports that exist, and the closing step `Require every planned shard to pass` ends the job red. On a gate run the step `Wait for every planned shard` names each leg its time limit cut as an error of its own, `unit (3.12, 4) was cut by its time limit: Run tests ran 1207 s of the 1200 s it may take, and its tests had not ended`. GitHub reports such a step as failed, so the check goes by the time the step ran.
 
 | Event | `REPORT` | A shard over its limit |
 |---|---|---|
@@ -872,10 +909,10 @@ A shard folder that holds no `durations.json` fails the step in both modes: `::e
 The first line names the slowest shard and the limit of its own step; one line per shard follows, slowest first:
 
 ```text
-2 shards, slowest 971.0 s of test time against the 16 minute Run tests deadline of 960 s
-durations-3.12-1 971.0 s over budget
+2 shards, slowest 1211.0 s of test time against the 20 minute Run tests deadline of 1200 s
+durations-3.12-1 1211.0 s over budget
 durations-3.12-2 120.0 s
-::error::1 of 2 shards passed the 960 s budget.
+::error::1 of 2 shards passed the 1200 s budget.
 ```
 
 When shards over budget have different limits, the last line joins them with `or`. `--budget <seconds>` replaces every step limit with one number, and the first line then reads `against a budget of <seconds> s`.
@@ -884,7 +921,7 @@ When shards over budget have different limits, the last line joins them with `or
 
 | Test | Pins |
 |---|---|
-| `test_the_planner_keeps_four_minutes_of_the_unit_run_tests_step_free` in `tests/test_queue_shards.py` | `STEP_SECONDS` equals the `Run tests` timeout less 240 s |
+| `test_the_planner_keeps_eight_minutes_of_the_unit_run_tests_step_free` in `tests/test_queue_shards.py` | `STEP_SECONDS` equals the `Run tests` timeout less 480 s |
 | `test_the_default_budget_is_the_run_tests_step_deadline` in `tests/test_shard_budget.py` | A unit shard is graded against the `Run tests` timeout |
 | `test_unit_step_records_elapsed_time_and_preserves_pytest_status` in `tests/test_ci_workflow.py` | The unit step writes `elapsed.json` and keeps pytest's exit status |
 
@@ -894,7 +931,7 @@ When shards over budget have different limits, the last line joins them with `or
 |---|---|---|
 | `split` fails with `IndexError: list index out of range` from `step_seconds` | The `unit` job or its `Run tests` step was renamed | Update `STEPS` in `tests/shard_budget.py` with the new name |
 | `TypeError: 'NoneType' object is not subscriptable` from `step_seconds` | The step's `timeout-minutes` was removed or written as an expression | Keep a plain integer `timeout-minutes` on the step |
-| The queue plans more shards than the step timeout needs | An older planner with a fixed timeout; before pull request 5043 it assumed 420 s while the step allowed 720 s | Merge `origin/dev`; the `split` log prints `of 195s` while the timeout is 16 minutes |
+| The queue plans more shards than the step timeout needs | An older planner with a fixed timeout; before pull request 5043 it assumed 420 s while the step allowed 720 s | Merge `origin/dev`; the `split` log prints `of 195s` while the timeout is 20 minutes |
 | `KeyError` from `tests.shard_budget` | An `elapsed.json` names a job other than `unit` | Add the job and its step to `STEPS` |
 
 ### Delivery evidence
@@ -1538,14 +1575,14 @@ gh run view <run id> --log | grep -E '"requeue"|Log only'
 
 ### Stalled runs
 
-A job whose runner pod or node vanished can stay `in_progress` with no failure, so its Tests run never completes and Queue retry never sees it. The Lost runner workflow, `.github/workflows/lost-runner.yml`, is scheduled every ten minutes (GitHub can start scheduled runs late) on the light home runner set, queues on a shared hosted lane, and runs `python -m scripts.ci_lost_runner --repo <owner>/<repo>` with the TCC Main CI app token. It examines every unfinished Tests run (in progress, queued, pending, waiting or requested), whatever its event. A run is stalled when:
+A job whose runner pod or node vanished can stay `in_progress` with no failure, so its Tests run never completes and Queue retry never sees it. The Lost runner workflow, `.github/workflows/lost-runner.yml`, is scheduled every ten minutes (GitHub can start scheduled runs late) on the light home runner set, queues on a shared hosted lane, and runs `python -m scripts.ci_lost_runner --repo <owner>/<repo>` with the TCC Main CI app token. It examines every unfinished run (in progress, queued, pending, waiting or requested) of Tests, whatever its event, of the mutation proofs and of the Dev push rounds. A run is stalled when:
 
 - a job started at least ten minutes ago and runs on a self-hosted runner that is absent from or offline in the organization runner list,
 - no other job is running on a live runner,
 - every other unfinished job waits on a lost job, and
 - the same holds on the second read.
 
-A stalled run is cancelled, then force cancelled if a plain cancel does not end it. Its failed jobs are rerun once only when it is a first attempt and no job failed or timed out on its own; a run that failed on its own is never rerun, and a second loss ends cancelled. A gate run on `dev` is rerun at its second attempt too and ends cancelled at its third, because its first attempt may be a skipped one that only held its place. A gate run on `dev` is not rerun while a newer gate run is unfinished, because the rerun would take its waiting place. Every suspect run is confirmed on a second read at least two minutes after the first, and one tick waits only once. Each examined run prints one JSON line with its action, `none`, `cancel`, `rerun` or `error`, and the reason. A refused API call reports `error` for that run, the other runs are still examined, and the job fails. Like Queue retry, a scheduled workflow runs from `main`, so a change takes effect after promotion.
+A stalled run is cancelled, then force cancelled if a plain cancel does not end it. Its failed jobs are rerun once only when it is a first attempt and no job failed or timed out on its own; a run that failed on its own is never rerun, and a second loss ends cancelled. A gate run on `dev` is rerun at its second attempt too and ends cancelled at its third, because its first attempt may be a skipped one that only held its place. A gate run on `dev` is not rerun while a newer gate run is unfinished, because the rerun would take its waiting place. A Dev push round is not rerun when a newer round exists that was not cancelled, because the rerun would take that round's waiting place or move an image tag back. Every suspect run is confirmed on a second read at least two minutes after the first, and one tick waits only once. Each examined run prints one JSON line with its action, `none`, `cancel`, `rerun` or `error`, and the reason. A refused API call reports `error` for that run, the other runs are still examined, and the job fails. Like Queue retry, a scheduled workflow runs from `main`, so a change takes effect after promotion.
 
 GitHub can list a dead runner online for over a minute, and the scheduled workflow starts at most every ten minutes, so the swarm tick also runs the watchdog with `--cluster` on the tick host, where `kubectl` can read the cluster; CI runners cannot. The tick step `lost_runner.sweep` starts it at most once a minute per repository, only where `kubectl` exists and the repository has the Tests workflow, and a file lock under the AgentiHooks home keeps one watchdog acting at a time; a later tick finding it held exits and the next free minute looks again. The watchdog runs isolated (`python -I`), so it imports the installed AgentiHooks package, and a change to it reaches the tick when the installed checkout pulls `dev`. In cluster mode a runner is lost when its pod ended (phase Failed or Succeeded, or its `runner` container terminated), sits on a node NotReady for at least sixty seconds or on a node the cluster no longer lists, is in phase Unknown on a Ready node, or is missing from a scale set the cluster lists. There is no job age grace and the second read comes thirty seconds after the first. The only reads are `kubectl get autoscalingrunnersets --all-namespaces`, `kubectl get pods --all-namespaces -l actions.github.com/scale-set-name` and `kubectl get nodes`, so the tick host's kubeconfig needs list rights on those three. A refused cluster read reports `error` and never counts as a loss, and a runner whose scale set the cluster does not list is never counted lost. Its output goes to `lost-runner.log` under the AgentiHooks home.
 
@@ -1614,7 +1651,7 @@ python -m scripts.ci_lost_runner \
   --workflow test.yml --run-id 123456 --grace-minutes 10
 ```
 
-Replace the example run ID with the intended run. Repeat `--run-id` to select several runs; omit it to examine all unfinished runs of `--workflow` (default `test.yml`). The workflow file is read from the checkout to resolve job dependencies. `--grace-minutes` sets the minimum job age, default ten minutes, or zero with `--cluster`. Cluster mode also switches to the cluster evidence and thirty second confirmation described above. `--lock <path>` optionally holds a file lock for the invocation; a held lock prints `action: none` and exits successfully. Cancellation polling has no CLI override.
+Replace the example run ID with the intended run. Repeat `--run-id` to select several runs; omit it to examine all unfinished runs of `--workflow`, or of every watched workflow without that flag. With `--run-id` the workflow defaults to `test.yml`. The workflow file is read from the checkout to resolve job dependencies. `--grace-minutes` sets the minimum job age, default ten minutes, or zero with `--cluster`. Cluster mode also switches to the cluster evidence and thirty second confirmation described above. `--lock <path>` optionally holds a file lock for the invocation; a held lock prints `action: none` and exits successfully. Cancellation polling has no CLI override.
 
 | Observation | Interpretation and action |
 |---|---|

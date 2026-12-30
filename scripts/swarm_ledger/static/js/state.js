@@ -209,7 +209,7 @@ export function taskRank(item) {
 }
 
 export function swarmLane(item, phases) {
-  return item.swarm_lane || (phases.find((p) => p.id === item.phase) || {}).swarm_lane || 1;
+  return item.swarm_lane || (item.marks || {}).lane || (phases.find((p) => p.id === item.phase) || {}).swarm_lane || 1;
 }
 
 export function workOrder(items) {
@@ -237,6 +237,11 @@ export function taskBlockers(task, tasks) {
   let byId = indexes.get(tasks);
   if (!byId) indexes.set(tasks, (byId = new Map(tasks.map((t) => [t.id, t]))));
   const title = (id) => (byId.has(id) ? byId.get(id).title : `task ${id}`);
+  const refuted = ["code", "ci", "ops", "tune"].includes(task.kind || "code") ? (task.depends_on || []).filter((id) => {
+    const cause = byId.get(id);
+    return cause?.state === "done" && String(cause.proof?.refuted || "").trim();
+  }) : [];
+  if (refuted.length) return `Waiting on ${refuted.map(title).join(", and ")}, closed as refuted`;
   const unfinished = (ids) => (ids || []).filter((id) => (byId.get(id) || {}).state !== "done");
   const done = (ids) => ids.map((id) => `${title(id)} is done`).join(", and ");
   const parked = unfinished(task.parked_on);

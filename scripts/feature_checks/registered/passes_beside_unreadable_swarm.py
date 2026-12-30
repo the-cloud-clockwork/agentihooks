@@ -1,0 +1,3 @@
+from scripts.feature_checks import unreadable_swarm_passes
+
+check = unreadable_swarm_passes.serve_the_others

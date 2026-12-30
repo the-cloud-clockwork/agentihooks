@@ -213,7 +213,7 @@ generously (30s) rather than tightly.
 | Hooks | `~/.copilot/hooks/*.json` | repo scope `.github/hooks/*.json` |
 | Persona | `~/.copilot/copilot-instructions.md` | see the instruction list below |
 | Project doc | `<repo>/CLAUDE.md` | **native, no config needed** — unlike codex, which needs `project_doc_fallback_filenames` |
-| Project rules | — | no loader; agentihooks adds none |
+| Project rules | — | no loader; the [`project-rules` connector](connectors.md#the-examples) gives them at the start |
 | Instructions | `~/.copilot/instructions/**/*.instructions.md` | path-scoped; not used by agentihooks |
 | MCP | `~/.copilot/mcp-config.json` | key `mcpServers`; repo scope `.mcp.json` / `.github/mcp.json` |
 | Skills | `~/.copilot/skills/`, `~/.agents/skills/` | agentihooks uses the open standard dir, shared with codex. Repo scope: `.github/skills/`, `.agents/skills/`, **`.claude/skills/`** — so a Claude-shaped repo's skills load with no link, and `needs_repo_skills_link()` is False for copilot |
@@ -642,7 +642,7 @@ behaviour above is what fires.
 Claude carries `AGENTIHOOKS_BASE_CHANNELS` in its settings `env` block. Copilot's
 settings catalogue has no `env` key (only `envValueMode`, which is unrelated), so
 that mechanism does not port. Left alone, a Copilot session reads an unset
-variable, subscribes to nothing, and every channel-targeted broadcast passes it
+variable, listens to nothing, and every message published to a channel passes it
 by — visible as an empty `channels:` on the statusline:
 
 ```

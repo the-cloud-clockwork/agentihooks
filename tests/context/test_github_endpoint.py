@@ -1,6 +1,7 @@
 """The judge of a GitHub address with a part nobody can read, asked with the address text alone."""
 
 import time
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -148,11 +149,31 @@ def test_a_deep_nest_of_substitutions_is_folded_ten_times_at_most() -> None:
     assert time.perf_counter() - start < 1
 
 
+@pytest.mark.wall_clock
+@pytest.mark.feature("github-rule-hidden-forms")
+def test_a_token_filled_with_a_deep_nest_of_substitutions_is_judged_at_once() -> None:
+    start = time.perf_counter()
+    assert not github_endpoint.hides_token("AH_TOKEN", "$(" * 24 + "/")
+    assert github_endpoint.hides_token("AH_TOKEN", "$(" * 24)
+    assert time.perf_counter() - start < 1
+
+
 @pytest.mark.feature("github-rule-hidden-forms")
 def test_the_fresh_session_check_fails_once_a_hidden_form_passes_or_a_read_is_refused() -> None:
     check = github_rule_forms.refused
     assert fresh_proof.CHECKS["github-rule-hidden-forms"] is check
     assert check()
     for answer in (True, False):
-        with patch.object(github_endpoint, "hides_change", return_value=answer):
-            assert not check()
+        for judge in ("hides_change", "hides_in_settings"):
+            with patch.object(github_endpoint, judge, return_value=answer):
+                assert not check()
+
+
+@pytest.mark.feature("github-rule-hidden-forms")
+def test_a_curl_call_without_a_settings_file_opens_none_and_one_with_it_does() -> None:
+    folder = Path("/ah-no-folder")
+    with patch.object(github_endpoint, "_settings", return_value=[]) as opened:
+        assert not github_endpoint.hides_in_settings([f"https://{API}/repos/o/r"], folder, set(), False)
+        opened.assert_not_called()
+        assert not github_endpoint.hides_in_settings(["-K", "f", f"https://{API}/repos/o/r"], folder, set(), False)
+        opened.assert_called_once_with("f", folder)

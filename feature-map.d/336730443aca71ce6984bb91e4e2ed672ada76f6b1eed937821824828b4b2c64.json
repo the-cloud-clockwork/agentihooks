@@ -1,0 +1,14 @@
+{
+  "id": "ledger-page-preloads-modules",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-page-in-seconds",
+  "behaviour": "The served ledger page names every script module its entry script reaches in its head, so a first load asks for all of them at once and the swarm tables do not wait for five rounds of imports.",
+  "seam": "scripts.swarm_ledger.ledger_server.page_for and scripts.swarm_ledger.page_assets.preloaded",
+  "semgrep_rule": "ledger-page-preloads-modules",
+  "tests": [
+    "tests/swarm_ledger/test_page_module_preloads.py::test_the_page_names_every_module_its_entry_script_reaches_and_no_other",
+    "tests/swarm_ledger/test_page_module_preloads.py::test_the_module_links_stand_in_the_head_before_the_first_script",
+    "tests/swarm_ledger/test_page_module_preloads.py::test_every_module_link_is_a_file_the_server_serves",
+    "tests/swarm_ledger/test_page_module_preloads.py::test_the_served_ledger_page_carries_the_module_links"
+  ]
+}

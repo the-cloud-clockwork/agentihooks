@@ -15,7 +15,6 @@ from scripts.inbox.record_step import step
 from scripts.inbox.seats import SCAN_PAGE, SeatMemory, SeatRegistry, SwarmCulture
 from scripts.inbox.store import REOPENED_EXITS, InboxStore
 from scripts.swarm import default_models, effort_range, hook_process, lane_settings, restore_parts, timing
-from scripts.swarm.autoscale import MAX_AGENTS
 from scripts.swarm.execution import ExecutionRegistry, _finished_life, occupants_of, records_of, with_launch
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.naming import NameRegistry
@@ -145,13 +144,14 @@ class SwarmConfig:
     focus_push_minutes: int = DEFAULT_FOCUS_PUSH_MINUTES
     merge_groups: int = DEFAULT_MERGE_GROUPS
     master_hives: list[str] = field(default_factory=list)
-    max_agents: int = MAX_AGENTS
+    max_agents: int = 0
     slave_effort: str = effort_range.SLAVE[1]
     slave_harness: str = ""
     plan_cap_held: bool = False
     review_cap_held: bool = False
     lane_weights: list[int] = field(default_factory=lambda: [*lane_settings.DEFAULT_WEIGHTS])
     lane_intents: dict[int, str] = field(default_factory=dict[int, str])
+    classes: dict[str, dict[str, str]] = field(default_factory=dict[str, dict[str, str]])
 
     def __post_init__(self) -> None:
         if self.tick_mode not in TICK_MODES:
@@ -379,13 +379,14 @@ class RedisStore:
             int(raw.get("focus_push_minutes", DEFAULT_FOCUS_PUSH_MINUTES)),
             int(raw.get("merge_groups", DEFAULT_MERGE_GROUPS)),
             json.loads(raw.get("master_hives") or "[]"),
-            int(raw.get("max_agents") or MAX_AGENTS),
+            int(raw.get("max_agents") or 0),
             raw.get("slave_effort") or effort_range.SLAVE[1],
             raw.get("slave_harness", ""),
             raw.get("plan_cap_held") == "True",
             raw.get("review_cap_held") == "True",
             json.loads(raw.get("lane_weights") or "null") or [*lane_settings.DEFAULT_WEIGHTS],
             {int(lane): text for lane, text in json.loads(raw.get("lane_intents") or "{}").items()},
+            json.loads(raw.get("classes") or "{}"),
         )
 
     def update(self, slug: str, **changes: Any) -> SwarmConfig:
@@ -545,6 +546,10 @@ class RedisStore:
         values = self.redis.mget([self.key(slug, "handoff-envelope", task) for task in tasks])
         return {task: json.loads(raw) if raw else None for task, raw in zip(tasks, values, strict=True)}
 
+    def handoff_envelope_tasks(self, slug: str) -> list[str]:
+        prefix = self.key(slug, "handoff-envelope") + ":"
+        return sorted(name.removeprefix(prefix) for name in self.redis.key_names(f"{prefix}*"))
+
     def handoff(self, slug, task):
         return self.redis.get(self.key(slug, "handoff", task)) or ""
 
@@ -561,7 +566,7 @@ class RedisStore:
         """Save the seat a reclaimed task's mail moved to, so the task's next life takes that seat."""
         self.redis.set(self.key(slug, "handoff-seat", task), seat)
 
-    def clear_handoff(self, slug, task):
+    def clear_handoff(self, slug: str, task: str) -> None:
         self.redis.delete(
             self.key(slug, "handoff", task),
             self.key(slug, "handoff-seat", task),
@@ -998,7 +1003,7 @@ class RedisStore:
             keys = [
                 key
                 for pattern in (self.key(slug, "*"), ledger_workspace.task_files_key("*", slug, "*"))
-                for key in self.redis.scan_iter(match=pattern, count=SCAN_PAGE)
+                for key in self.redis.key_names(pattern)
                 if key not in last
             ]
             for page in batched([*keys, *self.seats.sweep_keys(slug)], restore_parts.KEYS_AT_ONCE):

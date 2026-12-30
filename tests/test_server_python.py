@@ -158,7 +158,7 @@ def test_every_hook_module_loads_with_no_mcp_package() -> None:
 
 
 @pytest.mark.feature("mcp-server-python")
-def test_a_repair_of_a_shared_environment_leaves_the_server_packages_out(
+def test_a_repair_of_a_shared_environment_brings_the_server_packages(
     command: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def absent(name: str) -> None:
@@ -166,14 +166,12 @@ def test_a_repair_of_a_shared_environment_leaves_the_server_packages_out(
 
     monkeypatch.setattr(tool_deps, "SOURCE", ROOT)
     monkeypatch.setattr(tool_deps.missing, "__defaults__", (absent,))
-    shared = {spec.split(">")[0] for spec in tool_deps.missing_here()}
-    monkeypatch.setattr(sys, "prefix", str(command.parents[1]))
-    own = {spec.split(">")[0] for spec in tool_deps.missing_here()}
-    assert own - shared == {"fastmcp", "mcp"}
+    assert tool_deps.servers_run_elsewhere()
+    assert {"fastmcp", "mcp"} <= {spec.split(">")[0] for spec in tool_deps.missing_here()}
 
 
 @pytest.mark.feature("mcp-server-python")
-def test_every_documented_install_leaves_the_server_packages_out() -> None:
+def test_no_documented_install_leaves_packages_out() -> None:
     pages = [ROOT / "CLAUDE.md", ROOT / "README.md", *(ROOT / "docs").rglob("*.md")]
     installs = [
         line
@@ -182,4 +180,4 @@ def test_every_documented_install_leaves_the_server_packages_out() -> None:
         if "uv pip install" in line and '-e ".[' in line
     ]
     assert len(installs) >= 6
-    assert [line for line in installs if f"--excludes {tool_deps.SERVER_PACKAGES}" not in line] == []
+    assert [line for line in installs if "--excludes" in line] == []

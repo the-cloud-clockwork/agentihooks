@@ -31,7 +31,6 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "_prompt_prod_bypass",
         "_prompt_signals",
         "_arm_gate_lifts",
-        "_prompt_amygdala",
         "_confirm_inbox",
         "_swarm_heartbeat",
         "_swarm_ledger",
@@ -43,7 +42,6 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "_prompt_rules_refresh",
         "_prompt_voice",
         "_prompt_controls",
-        "_prompt_broadcasts",
         "_inject_refocus",
         "_link_codex_rollout",
     ):

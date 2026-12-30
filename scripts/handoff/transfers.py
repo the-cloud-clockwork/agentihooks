@@ -255,12 +255,19 @@ def detach(store, slug: str, agent) -> None:
         _change(store, slug, row["id"], change)
 
 
+def _hosted(agent: AgentRecord, raw: str | bytes | None) -> bool:
+    if not raw:
+        return False
+    report = json.loads(raw)
+    execution = report["executions"].get(agent.execution_id, {})
+    return bool(execution) and execution.get("generation") == agent.generation and agent.name in report["names"]
+
+
 def observe(store: RedisStore, slug: str, live: set[str]) -> None:
     from scripts.hive import reports
 
     agents = {agent.name: agent for agent in store.agents(slug)}
     unlaunched = {name for name, agent in agents.items() if agent.state in ("starting", "launching")}
-    hives = reports.Reports(store.redis)
     rows = [row for row in _unbound(store, slug) if row["successor"] not in unlaunched]
     occupants = store.seats.occupants(row["seat"] for row in rows)
     past = [
@@ -270,16 +277,21 @@ def observe(store: RedisStore, slug: str, live: set[str]) -> None:
     ]
     if past:
         store.redis.srem(_index(store, slug, "unbound"), *past)
-    for row in rows:
-        occupancy = occupants[row["seat"]]
-        if occupancy.occupant != row["successor"] or occupancy.generation != row["generation"]:
-            continue
+    held = [
+        row
+        for row in rows
+        if occupants[row["seat"]].occupant == row["successor"]
+        and occupants[row["seat"]].generation == row["generation"]
+    ]
+    hosts = {row["successor"]: reports.host(agents[row["successor"]]) for row in held if row["successor"] in agents}
+    keys = sorted(set(hosts.values()))
+    found = dict(zip(keys, store.redis.mget([reports.key(host) for host in keys]), strict=True)) if keys else {}
+    for row in held:
         agent = agents.get(row["successor"])
-        report = hives.read(reports.host(agent)) if agent is not None else None
-        hosted = (
-            agent is not None and report is not None and bool(hives.execution(agent)) and agent.name in report["names"]
-        )
+        hosted = agent is not None and _hosted(agent, found[hosts[agent.name]])
         state = "live" if row["successor"] in live or hosted else "absent"
+        if row["binding"].get("state") == state and row["binding"].get("session") == row["successor"]:
+            continue
 
         def change(current: dict[str, Any], state: str = state) -> None:
             current["binding"] = {"state": state, "at": now_ms(), "session": current["successor"]}

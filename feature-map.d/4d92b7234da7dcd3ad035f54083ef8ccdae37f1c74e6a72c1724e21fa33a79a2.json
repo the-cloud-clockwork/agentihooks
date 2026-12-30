@@ -1,0 +1,17 @@
+{
+  "id": "hive-starts-beside-unreadable-swarm",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-start-skips-unreadable-swarm",
+  "behaviour": "A hive service starts and keeps beating while a swarm name in the store index has no readable settings. The configuration snapshot and the seat words check leave that swarm out, name it once on stderr until its settings read again, and serve the others. The index stays as it is. A store that does not answer still raises and is never read as a missing swarm.",
+  "seam": "hive daemon run loop, hive config publish and seat words after_update over the swarm index",
+  "tests": [
+    "tests/hive/test_unreadable_swarm.py::test_the_daemon_beats_on_beside_a_swarm_without_settings",
+    "tests/hive/test_unreadable_swarm.py::test_the_snapshot_names_an_unreadable_swarm_once_until_it_reads_again",
+    "tests/hive/test_unreadable_swarm.py::test_an_unreadable_swarm_that_left_the_index_is_named_again_when_it_is_back",
+    "tests/hive/test_unreadable_swarm.py::test_a_store_that_does_not_answer_is_no_missing_swarm",
+    "tests/acceptance/test_seat_words_smoke.py::test_a_swarm_without_settings_holds_no_run_of_the_others",
+    "tests/swarm/test_hive_beside_unreadable_swarm_check.py::test_the_registered_check_sees_the_others_served",
+    "tests/swarm/test_hive_beside_unreadable_swarm_check.py::test_the_registered_check_fails_once_one_swarm_without_settings_stops_the_read",
+    "tests/swarm/test_hive_beside_unreadable_swarm_check.py::test_the_registered_check_fails_once_a_silent_store_reads_as_no_swarm"
+  ]
+}

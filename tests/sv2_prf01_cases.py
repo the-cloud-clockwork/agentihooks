@@ -162,7 +162,7 @@ def _updated(measured: dict, update: dict) -> dict:
 
 def _interrupted(path: Path, candidate: dict) -> tuple[str, bool]:
     before = path.read_bytes()
-    with mock.patch.object(Path, "replace", side_effect=OSError("interrupted before install")):
+    with mock.patch("os.replace", side_effect=OSError("interrupted before install")):
         try:
             profiles.accept(
                 path, candidate, POLICY, REVIEWER, reviewer=profiles.Principal(REVIEWER, profiles.Role.OPERATOR)

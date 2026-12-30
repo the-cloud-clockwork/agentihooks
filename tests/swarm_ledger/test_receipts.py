@@ -1,5 +1,8 @@
 import json
 import sqlite3
+from typing import Any
+
+import pytest
 
 from scripts.swarm_ledger.api import mutations, receipts, resources, schemas
 from tests.swarm_ledger.test_sqlite import CONTENT, store
@@ -102,3 +105,12 @@ def test_slotted_receipts_read_back_in_sorted_key_order_keep_their_slots(monkeyp
     before = dict(meta["api_operations"])
     receipts.store(meta, "op-10", "d-10", {"again": True})
     assert meta["api_operations"] == {**before, "10": {**before["10"], "results": {"again": True}}}
+
+
+@pytest.mark.feature("unanswered-close-settled")
+def test_a_receipt_holds_the_reasons_of_refused_operations_only() -> None:
+    meta: dict[str, Any] = {}
+    receipts.store(meta, "a", "d", {"x": True}, {})
+    receipts.store(meta, "b", "d", {"y": False}, {"y": ["no proof"]})
+    assert "reasons" not in meta["api_operations"]["0"]
+    assert meta["api_operations"]["1"]["reasons"] == {"y": ["no proof"]}

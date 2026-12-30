@@ -24,6 +24,8 @@
     "tests/swarm/test_lane_offers.py::test_blocked_work_ahead_in_a_lane_does_not_push_its_ready_task_back",
     "tests/swarm/test_lane_offers.py::test_a_lane_with_only_blocked_work_leaves_the_claim_bands_as_they_were",
     "tests/swarm/test_lane_offers.py::test_an_urgent_follow_up_no_operator_lifts_stays_last_in_its_lane",
-    "tests/swarm/test_lane_offers.py::test_the_registered_check_passes_and_fails_once_the_order_ignores_the_shares"
+    "tests/swarm/test_lane_offers.py::test_the_registered_check_passes_and_fails_once_the_order_ignores_the_shares",
+    "tests/swarm/test_lane_claimable.py::test_held_features_ahead_in_a_lane_take_no_turn_in_the_claim_order",
+    "tests/swarm/test_lane_claimable.py::test_work_the_hub_does_not_offer_takes_no_turn_in_the_claim_order"
   ]
 }

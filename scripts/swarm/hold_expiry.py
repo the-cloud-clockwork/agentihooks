@@ -13,11 +13,11 @@ import argparse
 import json
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from scripts.swarm.store import ROOT
 
@@ -29,11 +29,14 @@ RETRY_MS = 3600_000
 DOWN = "down"
 UP = "up"
 GITHUB = "github"
+LEDGER = "ledger"
+UNCLOSED = ("open", "claimed", "pr", "blocked")
 WATCHING = "watching"
 KEPT = "kept"
 RETIRED = "retired"
 RED_PER_LANDING = "red_runs_per_landing"
-METRICS = ("merged", "median_hours_open", "median_runs_per_merge", RED_PER_LANDING)
+REFUTED_REOPENED = "refuted_reopened"
+METRICS = ("merged", "median_hours_open", "median_runs_per_merge", RED_PER_LANDING, REFUTED_REOPENED)
 MEDIANS = ("median_hours_open", "median_runs_per_merge")
 
 
@@ -46,13 +49,21 @@ class HoldSpec:
 
 
 HOLDS: dict[str, HoldSpec] = {
+    "_fresh_checks_step": HoldSpec("_fresh_checks_step", RED_PER_LANDING, DOWN, GITHUB),
     "_untested_step": HoldSpec("_untested_step", RED_PER_LANDING, DOWN, GITHUB),
     "_module_page_step": HoldSpec("_module_page_step", RED_PER_LANDING, DOWN, GITHUB),
     "_dead_names_step": HoldSpec("_dead_names_step", RED_PER_LANDING, DOWN, GITHUB),
+    "_patched_names_step": HoldSpec("_patched_names_step", RED_PER_LANDING, DOWN, GITHUB),
     "_released_map_step": HoldSpec("_released_map_step", RED_PER_LANDING, DOWN, GITHUB),
     "_docs_words_step": HoldSpec("_docs_words_step", RED_PER_LANDING, DOWN, GITHUB),
     "_wall_clock_step": HoldSpec("_wall_clock_step", RED_PER_LANDING, DOWN, GITHUB),
+    "_runner_classes_step": HoldSpec("_runner_classes_step", RED_PER_LANDING, DOWN, GITHUB),
+    "protection_refusal": HoldSpec("protection_refusal", RED_PER_LANDING, DOWN, GITHUB),
     "order-expert": HoldSpec("order-expert", RED_PER_LANDING, DOWN, GITHUB),
+    "build-land": HoldSpec("build-land", RED_PER_LANDING, DOWN, GITHUB),
+    "long-wait": HoldSpec("long-wait", "median_hours_open", DOWN, GITHUB),
+    "swarm_priority.hold": HoldSpec("swarm_priority.hold", "median_hours_open", DOWN, GITHUB),
+    "done_gate.refuted_landing": HoldSpec("done_gate.refuted_landing", REFUTED_REOPENED, DOWN, LEDGER),
 }
 Measure = Callable[[str, int, int], float | None]
 
@@ -152,7 +163,46 @@ def github_measure(repo_dir: str, run: Callable[..., Any] = subprocess.run) -> M
     return read
 
 
-READERS: dict[str, Callable[[str], Measure]] = {GITHUB: github_measure}
+def ledger_measure(repo_dir: str) -> Measure:
+    """A measure counting the refuted closes that were reopened, over every swarm of this store. A reopen clears the
+    claim and keeps the evidence, so one is a troubleshoot task not done again whose evidence is the link a judge
+    accepted, counted in the window of that judgement. None when a ledger does not answer."""
+    from scripts.swarm import store as stores
+    from scripts.swarm.ledger_client import LedgerClient, LedgerGone
+
+    def read(metric: str, since_ms: int, until_ms: int) -> float | None:
+        store: Any = cast(Any, stores).connect()
+        ledger: Any = cast(Any, LedgerClient)()
+        found = 0
+        for slug in store.slugs():
+            try:
+                found += sum(since_ms <= at < until_ms for at in _reopened(ledger, slug))
+            except LedgerGone:
+                continue
+            except (stores.SwarmError, OSError) as exc:
+                print(f"refuted closes of {slug} were not read: {exc}", file=sys.stderr)
+                return None
+        return float(found)
+
+    return read
+
+
+def _reopened(ledger: Any, slug: str) -> Iterator[int]:
+    """When the judge spoke, for each refuted close of the swarm that was reopened and not closed again."""
+    from scripts.swarm_ledger import ledger_kinds, ledger_refuted
+
+    for task in ledger.tasks_where(slug, states=UNCLOSED, fields=("id", "kind", "state", "proof")):
+        proof: dict[str, str] = task.get("proof") or {}
+        link = proof.get("evidence", "")
+        if ledger_kinds.kind(task) != "troubleshoot" or not ledger_kinds.LINK_RE.match(link.strip()):
+            continue
+        thread = ledger.thread_entries(slug, f"tasks/{task['id']}", "comments")
+        close = {"state": "done", "proof": {ledger_kinds.REFUTED: "reopened", "evidence": link}}
+        if not ledger_refuted.settled({**task, "comments": thread}, close)[1]:
+            yield max(row["at"] for row in thread if ledger_refuted.JUDGEMENT.match(row["text"]))
+
+
+READERS: dict[str, Callable[[str], Measure]] = {GITHUB: github_measure, LEDGER: ledger_measure}
 
 
 def evaluate_registered(redis: Any, now_ms: int, repo_dir: str) -> list[str]:

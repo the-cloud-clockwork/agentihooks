@@ -55,7 +55,7 @@ async def test_a_client_given_only_the_printed_text_is_served_by_the_real_server
             "http",
             "https://tools.example:9100/x",
         ),
-        ({"MCP_TRANSPORT": "sse"}, "sse", "http://localhost:8642/sse"),
+        ({"MCP_TRANSPORT": "sse"}, "http", "http://localhost:8642/mcp"),
     ],
 )
 def test_the_entry_follows_the_server_settings_and_names_no_caller(
@@ -64,3 +64,30 @@ def test_the_entry_follows_the_server_settings_and_names_no_caller(
     (tmp_path / ".env").write_text("".join(f"{name}={value}\n" for name, value in settings.items()))
     entry = {"type": kind, "url": url, "headers": {"x-agentihooks-target": "other"}}
     assert _exported(_env(tmp_path)) == {"mcpServers": {"agentihooks": entry}}
+
+
+@pytest.mark.feature("mcp-registration-export")
+def test_registered_export_check_proves_http_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import registration_export
+
+    assert registration_export.http_only()
+    monkeypatch.setattr(registration_export, "http_only", lambda: False)
+    assert registration_export.served() is False
+
+
+@pytest.mark.feature("mcp-registration-export")
+@pytest.mark.parametrize("transport", ["sse", "stdio"])
+def test_http_only_check_rejects_legacy_serving(monkeypatch: pytest.MonkeyPatch, transport: str) -> None:
+    from scripts.feature_checks import registration_export
+
+    planted = (
+        "from hooks.mcp import resolve_transport as original\n"
+        "def resolve_transport():\n"
+        f"    return {transport!r} if os.environ.get('MCP_TRANSPORT') == {transport!r} else original()\n"
+    )
+    monkeypatch.setattr(
+        registration_export,
+        "TRANSPORTS",
+        registration_export.TRANSPORTS.replace("from hooks.mcp import resolve_transport", planted),
+    )
+    assert registration_export.http_only() is False

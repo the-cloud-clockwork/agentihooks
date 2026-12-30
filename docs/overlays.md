@@ -80,6 +80,19 @@ kind: overlay
 wears: [engineer]
 ```
 
+A `kind: overlay` manifest declares no `otel.agent_class`: it keeps the class of
+the profile wearing it. Every ordinary profile instead requires its own class
+in `profile.yml`, even when it extends another; hub packages use `command.yml`:
+
+```yaml
+otel:
+  agent_class: engineer
+```
+
+Use lowercase words joined by dashes and preserve the declaration when
+changing, importing or reviewing profiles. `agentihooks profile classes CHECKOUT`
+checks both the required class and the overlay exemption.
+
 An overlay has no `extends`. Put the domain instructions in `CLAUDE.md`, reusable
 skills and rules in their directories, and MCP tools in the target's native
 configuration. Use environment variable references for credentials. The

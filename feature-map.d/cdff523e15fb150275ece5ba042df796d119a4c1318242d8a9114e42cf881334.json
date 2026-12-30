@@ -2,8 +2,8 @@
   "id": "mutation-gate-sets-failing-tests-aside",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-gate-few-files",
-  "behaviour": "A statistics part of a mutation gate whose tests fail on the code as it is runs again without them and records them. The measured plan assigns no mutant of a file one of those tests is selected for, the report names that file as not mutated with the test and stays red, and every other file is graded. A branch run and a gate with one part end as before, and so does a part that names no failing test once its one more run has ended.",
-  "seam": "scripts.ci_mutation.aside, scripts.ci_mutation.runner.mutate_files, scripts.ci_mutation.measured.refine_plan and scripts.ci_mutation.probed.fitted_plan",
+  "behaviour": "A statistics part of a mutation gate whose tests fail on the code as it is names all of them in one run, runs again without them and records them. The measured plan assigns no mutant of a file one of those tests is selected for, the report names that file as not mutated with the test and stays red, and every other file is graded. A branch run and a gate with one part end as before, and so does a part that names no failing test once its one more run has ended.",
+  "seam": "scripts.ci_mutation.aside, scripts.ci_mutation.selection.collect_shard_stats, scripts.ci_mutation.runner.mutate_files, scripts.ci_mutation.measured.refine_plan and scripts.ci_mutation.probed.fitted_plan",
   "tests": [
     "tests/test_ci_mutation_stats_failing.py::test_each_new_failing_test_is_left_out_of_the_next_run_and_recorded",
     "tests/test_ci_mutation_stats_failing.py::test_a_part_that_passes_or_names_no_new_test_keeps_its_status_and_records_nothing",
@@ -13,6 +13,7 @@
     "tests/test_ci_mutation_stats_failing.py::test_the_measured_plan_assigns_no_mutant_of_a_file_whose_selected_test_fails",
     "tests/test_ci_mutation_stats_failing.py::test_a_plan_whose_every_file_selects_a_failing_test_is_refused_by_name",
     "tests/test_ci_mutation_stats_failing.py::test_a_file_set_aside_stays_unassigned_after_the_early_stage_and_after_files_are_left",
-    "tests/test_ci_mutation_stats_failing.py::test_the_report_names_the_file_with_its_failing_test_and_grades_the_others"
+    "tests/test_ci_mutation_stats_failing.py::test_the_report_names_the_file_with_its_failing_test_and_grades_the_others",
+    "tests/test_ci_mutation_stats.py::test_a_stats_bucket_names_every_failing_test_in_one_run"
   ]
 }

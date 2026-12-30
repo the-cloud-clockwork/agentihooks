@@ -2,6 +2,7 @@
 
 import os
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 from scripts.gates import intent, progress, quiet
@@ -16,9 +17,11 @@ from scripts.swarm import (
     ledger_events,
     long_wait,
     metrics,
+    metrics_process,
     overrun,
     ready,
     reaper,
+    restart_check,
     stall_watch,
     tick_heartbeat,
     timing,
@@ -31,8 +34,8 @@ from scripts.tick.deadline import Deadline
 from scripts.tick.engine import SLOW, cadence_s, interval_s
 from scripts.tick.pool import CLOSING_LANE
 from scripts.tick.step import Lane
-from scripts.tick.steps import DEADLINE, CallStep, DeclaredBox, hook_domains, pass_domains
-from scripts.tick.steps.host import held, viewed
+from scripts.tick.steps import DEADLINE, CallStep, DeclaredBox, actions_of, hook_domains, pass_domains
+from scripts.tick.steps.host import held, listed, viewed
 
 Get = Callable[[str], Any]
 
@@ -96,6 +99,7 @@ def _merge_pass(cli: Any, get: Get) -> Any:
         ready.merge_pass,  # pyright: ignore[reportUnknownMemberType]
         ready.Pass(get("store"), get("slug"), get("ledger"), get("view"), _reread(get), cli.now_ms(), room=room),  # pyright: ignore[reportUnknownMemberType]
         get("rows"),
+        get(DEADLINE),
     )
 
 
@@ -227,15 +231,30 @@ def _findings_pass(cli: Any, get: Get) -> Any:
     )
 
 
-def _metrics(cli: Any, get: Get) -> Any:
-    return timing.call(  # pyright: ignore[reportUnknownMemberType]
+def _metrics(cli: Any, get: Get) -> list[str]:
+    box, view = get("box"), get("view")
+    findings = box.get("found")
+    unavailable: list[str] = []
+    if findings is None:
+        unavailable.append("metrics health findings unavailable: health findings step stored no result")
+    if view is None:
+        unavailable.append("metrics pull request view unavailable: pull request samples omitted")
+    recorded = timing.call(  # pyright: ignore[reportUnknownMemberType]
         metrics.record_pass,
         get("slug"),
         cli.now_ms(),
         get("count"),
         os.environ,
-        metrics.metrics_swarm.TickInput(get("store"), get("doc"), get("box")["found"], get("view"), get("ledger")),
+        metrics.metrics_swarm.TickInput(
+            get("store"),
+            get("doc"),
+            [] if findings is None else findings,
+            view,
+            get("ledger"),
+            partial(metrics_process.report, deadline=get(DEADLINE)),
+        ),
     )
+    return [*unavailable, *recorded]
 
 
 def _bottleneck_status(cli: Any, get: Get) -> Any:
@@ -372,10 +391,13 @@ STEPS = (
     CallStep(
         "metrics record",
         "wrapper metrics",
-        held(viewed("metrics record", _metrics)),
+        held(_metrics),
         FOUND,
         pass_domains("found", "view") | hook_domains("doc", "count"),
         lane=SLOW,
+        feature="metrics-report-process",
+        optional_needs=FOUND,
+        kept=True,
     ),
     CallStep("bottleneck status", "wrapper metrics", held(_bottleneck_status), lane=SLOW),
     CallStep(
@@ -426,10 +448,13 @@ def _step_starvation(cli: Any, get: Get) -> list[str]:
     Every step's window floors to the configured cadence, critical and wide lanes included, not only the slow lane
     `interval_s` stretches: a cadence raised above a step's declared interval must raise its starvation alarm too,
     so three windows at the production cadence always clears the golden pass duration (`engine.GOLDEN_PASS_S`).
+    A step that writes only its own actions does its work inside its run, so its cut run completes when it ends; any
+    other step writes for the pass, which goes on without it when it is cut.
     """
-    cadence = cadence_s()
-    windows = {step.name: max(interval_s(step, cadence), cadence) for step in registry.steps()}
-    return step_starvation.step(get("store"), get("slug"), cli.now_ms(), windows)
+    cadence, steps = cadence_s(), registry.steps()
+    windows = {step.name: max(interval_s(step, cadence), cadence) for step in steps}
+    inside = frozenset(step.name for step in steps if step.writes <= {actions_of(step.name)})
+    return step_starvation.step(get("store"), get("slug"), cli.now_ms(), windows, inside)
 
 
 registry.register(
@@ -477,9 +502,12 @@ registry.register(
 
 def _long_waits(cli: Any, get: Get) -> list[str]:
     """Return what the pass logged, handed over or closed of the waits that cannot end soon."""
-    slug = get("slug")
+    slug, agents = get("slug"), get("agents")
+    if agents is None:
+        agents = listed(get("store"), slug)
     reads = waits.Reads(get("rows"), get("inbox"), get("view"), _reread(get), Verdicts(slug, intent.NAME))
-    work = long_wait.Pass(get("store"), slug, get("ledger"), reads, cli.now_ms())
+    gates = get("config").gates
+    work = long_wait.Pass(get("store"), slug, get("ledger"), reads, cli.now_ms(), agents, gates)
     found: list[str] = cli.skip_refused(long_wait.run, work)
     return found
 
@@ -489,11 +517,34 @@ registry.register(
         "long waits",
         "wrapper events",
         held(viewed("long waits", _long_waits)),
-        needs=VIEWED,
-        reads=VIEW | ROWS,
+        needs=VIEWED | {"page relay"},
+        reads=VIEW | ROWS | hook_domains("config") | pass_domains("agents"),
         writes=frozenset(),
         lane=Lane("slow"),
         effects=frozenset({"inbox", "ledger"}),
         feature="tick-long-waits",
+    )
+)
+
+
+def _restart_check(cli: Any, get: Get) -> list[str]:
+    """Return what the pass read of the last restart of the front door's home machine."""
+    found: list[str] = cli.skip_refused(
+        restart_check.run, get("slug"), get("config"), get("store"), get("ledger"), cli.now_ms()
+    )
+    return found
+
+
+registry.register(
+    CallStep(
+        "restart check",
+        "wrapper events",
+        held(_restart_check),
+        needs=frozenset(),
+        reads=CONFIGURED,
+        writes=frozenset(),
+        lane=Lane("slow"),
+        effects=frozenset({"ledger"}),
+        feature="workstation-restart-check",
     )
 )

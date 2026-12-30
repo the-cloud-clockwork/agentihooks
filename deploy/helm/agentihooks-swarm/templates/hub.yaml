@@ -81,6 +81,10 @@ spec:
           env:
             {{- $env | nindent 12 }}
             {{- include "swarm.databaseEnv" (dict "root" . "env" $hub.env "secretEnv" $hub.secretEnv) | nindent 12 }}
+            - name: AGENTIHOOKS_MACHINE
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
             - name: AGENTIHOOKS_BUS
               value: {{ $hub.bus.backend | quote }}
             {{- if $hub.bus.scoped }}

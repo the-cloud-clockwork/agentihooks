@@ -1,0 +1,13 @@
+{
+  "id": "quota-stop-spoken-from-95-percent",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-short-start-reads-before-answering",
+  "behaviour": "The quota policy tells an agent to stop and to tell the operator only from 95 percent of the account's week used. Below that a stop decision says nothing: no line before a tool call and none at the prompt, so the agent works on. A handoff to another account that has room still reaches the agent at its own line, the worker line on a master's account included, so workers still leave a master's account when there is somewhere to go. On 29 December 2026 the test agent answered PONG and added a quota stop at 57 percent used with a limit of 30, and an expert stopped its mission at 81 percent, both on accounts where no other account had room. The operator's words of that day: they should not be asking to fucking saying anythigna bout stopping unless is 95% plus this is context rot.... fix it formt he bundle or where that fucing message is coming I dont ant my fucking agents complaingin about this never again.",
+  "seam": "hooks.context.quota_policy.pretool and hooks.context.quota_policy.prompt_context for a stop decision and for a handoff decision of hooks.context.quota_policy.evaluate",
+  "semgrep_rule": "feature-quota-stop-spoken-from-95-percent",
+  "tests": [
+    "tests/context/test_quota_stop_spoken.py::test_a_stop_below_95_percent_of_the_week_says_nothing_to_the_agent",
+    "tests/context/test_quota_stop_spoken.py::test_a_stop_from_95_percent_of_the_week_reaches_the_agent",
+    "tests/context/test_quota_stop_spoken.py::test_a_handoff_below_95_percent_of_the_week_still_reaches_the_agent"
+  ]
+}

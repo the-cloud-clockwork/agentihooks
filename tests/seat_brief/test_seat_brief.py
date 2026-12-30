@@ -67,8 +67,8 @@ def store(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
 
 def _part(out: str, label: str) -> str:
     following = {
-        "Culture": "Handoff",
-        "Handoff": "Latest recap",
+        "Handoff": "Culture",
+        "Culture": "Latest recap",
         "Latest recap": "Canon notes",
         "Canon notes": "Learned notes",
     }
@@ -102,8 +102,8 @@ def test_a_swarm_seat_brief_prints_its_culture_handoff_latest_recap_canon_and_ow
     assert seat_brief.main(["brief"], SEATED) == 0
 
     out = capsys.readouterr().out
-    assert out.startswith(f"Seat {SEAT}.\nCulture:\n")
-    assert out.index("\nCulture:\n") < out.index("\nHandoff:\n") < out.index("\nLatest recap:\n")
+    assert out.startswith(f"Seat {SEAT}.\nHandoff:\n")
+    assert out.index("\nHandoff:\n") < out.index("\nCulture:\n") < out.index("\nLatest recap:\n")
     assert out.index("\nLatest recap:\n") < out.index("\nLearned notes:\n")
     assert _part(out, "Handoff") == HANDOFF.strip()
     assert _part(out, "Culture") == "Merge on green."
@@ -136,7 +136,7 @@ def test_a_swarm_seat_with_nothing_kept_names_each_part_as_none(
     assert seat_brief.main(["brief"], SEATED) == 0
 
     assert capsys.readouterr().out == (
-        f"Seat {SEAT}.\nCulture:\nnone\nHandoff:\nnone\nLatest recap:\nnone\nCanon notes:\nnone\nLearned notes:\nnone\n"
+        f"Seat {SEAT}.\nHandoff:\nnone\nCulture:\nnone\nLatest recap:\nnone\nCanon notes:\nnone\nLearned notes:\nnone\n"
         "0 notes omitted; read them with agentihooks seat notes.\n"
     )
 
@@ -185,7 +185,7 @@ def test_a_quick_seat_brief_prints_its_culture_handoff_held_recap_and_notes_file
     assert seat_brief.main(["brief"], environ) == 0
 
     out = capsys.readouterr().out
-    assert out.startswith("Seat eng-1 of quick swarm quick-abc.\nCulture:\n")
+    assert out.startswith("Seat eng-1 of quick swarm quick-abc.\nHandoff:\n")
     assert _part(out, "Handoff") == HANDOFF.strip()
     assert _part(out, "Culture") == "Ship small."
     assert _part(out, "Latest recap") == seat_brief.HELD
@@ -204,7 +204,7 @@ def test_a_quick_seat_with_empty_files_names_each_part_as_none(
     assert seat_brief.main(["brief"], _quick(tmp_path)) == 0
 
     assert capsys.readouterr().out == (
-        "Seat eng-1 of quick swarm quick-abc.\nCulture:\nnone\nHandoff:\nnone\nLatest recap:\nnone\n"
+        "Seat eng-1 of quick swarm quick-abc.\nHandoff:\nnone\nCulture:\nnone\nLatest recap:\nnone\n"
         "Canon notes:\nnone\nLearned notes:\nnone\n"
         "0 notes omitted; read them with agentihooks seat notes.\n"
     )
@@ -275,6 +275,46 @@ def test_a_swarm_name_without_an_agent_record_or_a_seat_holds_no_seat(
     assert seat_brief.main(["brief"], SEATED) == 0
 
     assert capsys.readouterr().out == f"{seat_brief.NO_SEAT}\n{seat_brief.NO_SEAT}\n"
+
+
+@pytest.mark.feature("seat-brief")
+@pytest.mark.parametrize("quick", [False, True])
+def test_a_brief_keeps_the_original_section_order(
+    store: RedisStore, tmp_path: Path, capsys: pytest.CaptureFixture[str], quick: bool
+) -> None:
+    environ = _quick(tmp_path) if quick else SEATED
+
+    assert seat_brief.main(["brief"], environ) == 0
+
+    out = capsys.readouterr().out
+    labels = ["Handoff", "Culture", "Latest recap", "Canon notes", "Learned notes"]
+    positions = [out.index(f"\n{label}:\n") for label in labels]
+    assert positions == sorted(positions)
+
+
+@pytest.mark.feature("seat-brief")
+@pytest.mark.parametrize("failure", ["connect", "read"])
+def test_a_brief_store_failure_prints_the_error_and_exits_one(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failure: str
+) -> None:
+    from scripts.storage.errors import StoreGone
+
+    def connect() -> RedisStore:
+        raise Unreachable("store down")
+
+    def read(_slug: str) -> str:
+        raise StoreGone("store down")
+
+    if failure == "connect":
+        monkeypatch.setattr(sources, "connect", connect)
+    else:
+        monkeypatch.setattr(store.culture, "get", read)
+
+    assert seat_brief.main(["brief"], SEATED) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == f"{seat_brief.UNREACHABLE}\n"
+    assert captured.err == "seat brief: store down\n"
 
 
 @pytest.mark.feature("seat-brief")

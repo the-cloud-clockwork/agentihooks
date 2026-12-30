@@ -4,8 +4,10 @@ from typing import Any
 import pytest
 
 from scripts.doctor.priming import TEMPLATE
+from scripts.feature_checks import master_notice_once
+from scripts.hive import join_report, scope
 from scripts.inbox.store import InboxStore
-from scripts.swarm import master_alarm, master_start, tick_master
+from scripts.swarm import fresh_proof, idle, master_alarm, master_start, tick_master
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm.tick import tick
 from tests.helpers.seat import seat_owner
@@ -357,3 +359,96 @@ def test_a_real_outage_returns_once_only_to_its_down_recipients(store: RedisStor
     assert [text for _, text in mail(store, DOCTOR_MASTER)].count(back) == 1
     assert mail(store, late) == []
     assert master_alarm.read(store, "sw") == {}
+
+
+def remote_master(
+    store: RedisStore,  # noqa: F811
+    hive: str = "",
+    state: str = "working",
+    beat: int = DOWN,
+) -> AgentRecord:
+    record = AgentRecord(
+        store.next_name("sw", MASTER), MASTER, MASTER, state=state, seat="master-2@sw", hive=hive, started_at=10
+    )
+    store.start_execution("sw", record)
+    key = idle.key("sw", "heartbeat", record.name, f"{scope.root(hive)}:swarm")
+    store.redis.set(key, json.dumps({"at": beat, "state": "working"}))
+    return record
+
+
+@pytest.mark.feature("master-outage-notices")
+@pytest.mark.parametrize("hive", ["", "remote"])
+@pytest.mark.parametrize("state", ["working", "starting"])
+def test_a_remote_fresh_beat_keeps_three_refusals_quiet_without_runtime_visibility(
+    store: RedisStore,  # noqa: F811
+    hive: str,
+    state: str,
+) -> None:
+    runtime = FakeRuntime()
+    agent(store, runtime, ENGINEER)
+    remote_master(store, hive, state)
+    for at in (DOWN, DOWN + 1, DOWN + 2):
+        master_start.failed(store, "sw", BROKEN, at)
+        master_alarm.run("sw", store, runtime, "", {}, at)
+    assert notices(store, ENGINEER) == []
+    assert mail(store, ENGINEER) == []
+
+
+@pytest.mark.feature("master-outage-notices")
+@pytest.mark.parametrize(
+    ("state", "beat"),
+    [
+        ("working", DOWN - join_report.HEARTBEAT_MS),
+        ("starting", 9),
+        ("working", DOWN + 1),
+        ("working", 0),
+        ("finished", DOWN),
+        ("suspect", DOWN),
+    ],
+)
+def test_stale_future_prelaunch_or_ended_beats_do_not_hide_an_outage(
+    store: RedisStore,  # noqa: F811
+    state: str,
+    beat: int,
+) -> None:
+    runtime = FakeRuntime()
+    agent(store, runtime, ENGINEER)
+    remote_master(store, "remote", state, beat)
+    for at in (DOWN, DOWN + 1):
+        master_start.failed(store, "sw", BROKEN, at)
+        master_alarm.run("sw", store, runtime, "", {}, at)
+    assert len(notices(store, ENGINEER)) == 1
+
+
+@pytest.mark.feature("master-outage-notices")
+def test_a_remote_fresh_beat_returns_only_the_actual_outage_recipients_once(store: RedisStore) -> None:  # noqa: F811
+    runtime = FakeRuntime()
+    agent(store, runtime, ENGINEER)
+    master_start.failed(store, "sw", BROKEN, 1)
+    master_alarm.run("sw", store, runtime, "", {}, 1)
+    remote_master(store, "remote")
+    for at in (DOWN, DOWN + 1, DOWN + 2):
+        master_alarm.run("sw", store, runtime, "", {}, at)
+    back = master_alarm.BACK.format(slug="sw")
+    assert len(notices(store, ENGINEER)) == 1
+    assert [text for _, text in mail(store, ENGINEER)].count(back) == 1
+
+
+@pytest.mark.feature("master-outage-notices")
+def test_a_fresh_remote_beat_does_not_change_the_shared_forced_launch_decision(store: RedisStore) -> None:  # noqa: F811
+    runtime, ledger = FakeRuntime(), tasks()
+    remote_master(store, "remote")
+    assert tick_master._bound(store, "sw", runtime, {}, DOWN + 1) is None
+    tick_master._save(store, "sw", {"since": 1})
+    launches: list[bool] = []
+    actions = tick_master.run("sw", store, ledger, runtime, DOWN + 1, lambda: launches.append(True) or [], {})
+    assert launches == [True]
+    assert any("forced a master launch" in action for action in actions)
+
+
+@pytest.mark.feature("master-outage-notices")
+def test_the_master_notice_once_session_check_is_registered_and_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert fresh_proof.CHECKS["master-notice-once"] is master_notice_once.checked
+    assert master_notice_once.checked()
+    monkeypatch.setattr(master_alarm, "run", lambda *args: [])
+    assert fresh_proof.CHECKS["master-notice-once"]() is False

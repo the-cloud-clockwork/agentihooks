@@ -32,6 +32,7 @@ SERVICES = ("nats", "swarm", "api", "controller")
 HOST = "deploy/compose/host.yaml"
 ADOPTION = "deploy/compose/adopt.yaml"
 BUS_LOGIN = "deploy/compose/bus-login.yaml"
+TAILNET = "deploy/compose/tailnet.yaml"
 REDIS_URL = "AGENTIHOOKS_SWARM_REDIS_URL"
 ON_REDIS = "this {what} keeps its keys in Redis, which the stack no longer starts"
 MOVE = (
@@ -215,10 +216,21 @@ def ready(out: TextIO, paint: Paint, home: Path, base: str, name: str) -> None:
     print("Running agentihooks swarm init again is safe: it keeps the password, the ports and the data.", file=out)
 
 
+def apply(home: Path, timeout: int) -> list[str]:
+    """The command that leaves only declared services running. An adopted stack also reads the overlay of the tailnet
+    fronts, or Compose would remove them as undeclared. Compose fills in the overlay's address even though the inactive
+    profile starts neither front, so the command names a stand in."""
+    up = ("up", "--detach", "--no-build", "--remove-orphans", "--wait", "--wait-timeout", str(timeout))
+    if not read_env(home / ".env").get("SWARM_ADOPT_LEDGER_DIR"):
+        return compose(home, *up)
+    fronts = home / TAILNET
+    unstarted = ("SWARM_TAILNET_IP=not-started", f"SWARM_TAILNET_ASSETS={fronts.parent}")
+    return ["env", *unstarted, *compose(home, "--file", str(fronts), *up)]
+
+
 def start(run: Run, home: Path, timeout: int, out: TextIO) -> list[tuple[str, str]]:
     print("Starting the swarm stack; the first run pulls its images.", file=out)
-    up = compose(home, "up", "--detach", "--no-build", "--wait", "--wait-timeout", str(timeout))
-    result = run(up, capture_output=True, text=True)
+    result = run(apply(home, timeout), capture_output=True, text=True)
     found, failure = health(run, home)
     absent = "in an unknown state" if failure else "not created"
     sick = [(service, found.get(service, absent)) for service in SERVICES if found.get(service) != "healthy"]

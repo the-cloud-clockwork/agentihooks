@@ -14,8 +14,9 @@ from scripts.swarm import fresh_proof
         ("", None),
         ("scripts.master_claude_login.sync", login.CURRENT),
         ("scripts.master_claude_login.publish", False),
-        ("scripts.master_login_renewal._account", "probeatexample_com"),
+        ("scripts.master_login_profile_cli.verify", "probe@example.com"),
         ("scripts.master_login_renewal._ends", 0),
+        ("scripts.master_login_renewal._unsaved", ""),
         ("scripts.routing.native_login.answered", False),
     ],
 )

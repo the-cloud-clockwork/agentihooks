@@ -1,0 +1,28 @@
+{
+  "id": "emit-through-inbox",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-broadcast-emit-by-inbox",
+  "behaviour": "A broadcast or a channel message reaches the inbox of every live session that listens, and no hook gives a session a broadcast text: the delivery module, its message store, the fleet broadcast store with its claim route and the channel tools of the store are gone, a connector channel block is reconciled and sent through that same inbox route, and a text an older install stored reaches no session at its start, at a prompt or around a tool call.",
+  "seam": "Broadcast and channel commands, the channel tool, fleet timers, the session list, the hook dispatch of hooks.hook_manager and the session inbox hook",
+  "tests": [
+    "tests/inbox/test_channel_send.py::test_a_broadcast_is_read_in_the_inbox_of_every_live_session",
+    "tests/inbox/test_channel_send.py::test_a_broadcast_leaves_no_text_for_a_hook_to_inject",
+    "tests/inbox/test_channel_send.py::test_a_sub_agent_gets_no_item_since_it_reads_no_inbox",
+    "tests/inbox/test_channel_send.py::test_a_channel_message_reaches_only_the_sessions_that_listen",
+    "tests/inbox/test_channel_send.py::test_a_wildcard_session_hears_every_channel",
+    "tests/inbox/test_channel_send.py::test_the_channel_tool_puts_its_message_in_the_inbox_of_who_listens",
+    "tests/inbox/test_channel_send.py::test_a_fleet_timer_reaches_the_inbox_of_who_listens_its_owner_too",
+    "tests/test_no_deleted_injections.py::test_a_broadcast_an_older_install_stored_reaches_no_session",
+    "tests/test_swarm_v2_broadcast_bridge.py::test_the_claim_path_of_the_swarm_interface_is_an_unknown_path",
+    "tests/test_swarm_v2_broadcast_bridge.py::test_no_module_keeps_or_serves_a_fleet_broadcast",
+    "tests/test_mcp_registry.py::TestToolFilters::test_the_channels_keep_the_send_and_no_tool_of_the_message_store",
+    "tests/test_status_checker.py::test_the_status_counts_the_sessions_whatever_the_old_switch_says",
+    "tests/test_no_deleted_injections.py::test_no_setting_of_the_removed_delivery_is_left",
+    "tests/connectors/test_host.py::test_channel_brain_reconciles_and_is_delivered_via_inbox",
+    "tests/connectors/test_host.py::test_channel_reconciliation_is_separate_for_connectors_and_reaches_new_subscribers"
+  ],
+  "rules": [
+    "broadcast-text-delivery-imported",
+    "session-list-hands-text"
+  ]
+}

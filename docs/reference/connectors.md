@@ -9,7 +9,8 @@ A context connector is the part of a package that gives a session its context: t
 few tool calls, and tools on the shared MCP server. AgentiHooks runs connectors the same way under Claude Code, Codex
 and Copilot, so a package writes one and knows nothing of the harness.
 
-No profile that ships with AgentiHooks turns a connector on. This page is about context connectors only: the MCP servers
+`project-rules` is on by default through the setting `AGENTIHOOKS_CONNECTORS`; no profile that ships with AgentiHooks
+names a connector. This page is about context connectors only: the MCP servers
 a profile mounts are set as [bundles](../bundles.md) describe, and the old `agentihooks connector` command is
 [gone](../connectors.md).
 
@@ -17,6 +18,16 @@ a profile mounts are set as [bundles](../bundles.md) describe, and the old `agen
 
 Name it under `connectors` in `profile.yml`. The chain also needs the [`disclosure`](progressive-disclosure.md) key,
 because the rendered home keeps the names in its doctrine record; a chain without it is refused at render.
+
+Keep the profile's own mandatory `otel.agent_class` when editing this manifest:
+
+```yaml
+otel:
+  agent_class: engineer
+```
+
+Use lowercase words joined by dashes. Hub packages declare it in `command.yml`;
+`kind: overlay` declares none. Imports and reviews retain the same requirement.
 
 ```yaml
 disclosure: {}
@@ -53,7 +64,6 @@ image was built with.
 |---------|-------|
 | Which connectors are on, `every`, `max_bytes` | The profile, through AgentiHooks |
 | Addresses, tokens, paths and everything else the connector needs | The connector's package, under its own names. AgentiHooks never reads them, passes them on or prints them |
-| Which channels a session hears | `AGENTIHOOKS_BASE_CHANNELS`, as for every broadcast |
 
 ## Writing one
 
@@ -99,10 +109,10 @@ class Weather:
 An `Event` carries the session, its folder, its harness and `state`: JSON values the connector keeps for that session
 and may change. They are saved after the call and removed at the end of the session.
 
-A `Block` is text. Without a channel it goes to the session itself, before the brain in the order in which a full hook
-drops text; with the severity `alert` or `critical` it goes with the alerts. With a `channel` it is published to every
-session subscribed to that channel. The blocks one event returns for a channel replace what that channel held, so a
-channel belongs to one connector; an empty text clears it, and an event that returns none for it leaves it alone.
+A `Block` is text for the session itself. It goes before the brain in the order in which a full hook drops text; with
+the severity `alert` or `critical` it goes with the alerts. A block names no channel: a connector that builds one with
+a `channel` fails that call and loses its own text. To reach every session that listens to a channel, send with
+`agentihooks channel publish`.
 
 Each call runs with a deadline of five seconds. A connector that raises, hangs or answers something else loses its own
 text for that event, with the reason in the hooks log. The next event asks it again, except after a hang: then the
@@ -125,11 +135,12 @@ connector can list, read or call it.
 The brain still reaches a session through the adapter inside AgentiHooks. When a package offers a connector named
 `brain` and a home names it, that connector takes over the start, the refresh and the alert check for the sessions of
 that home. The adapter's own alert check stops with it, so a brain connector must look for alerts in `prompt`. When it
-is missing or does not load, the adapter goes on. `brain_status` and `brain_refresh` are older names
+is missing or does not load, the adapter goes on. The adapter reads the feed at a start and on no tool call, so
+`connector_status` names its pace as `every: 0`, which means never. `brain_status` and `brain_refresh` are older names
 for `connector_status` and `connector_refresh` with the name `brain`.
 [`agentihooks brain`](cli-commands.md#agentihooks-brain) asks the same source from a shell.
 
-What the connector tells a swarm task's session is counted in the consultation record as the adapter's text is: one
+What the connector tells a swarm task's session is counted in the consultation record: one
 record for each start and each refresh, without the text. It is `delivered` when the connector said something,
 `deduplicated` when it had nothing new for a session it already told, and `missing` when it failed or said nothing to a
 session that was told nothing. The fleet's feed age reads the file in which the connector keeps the feed it last read
@@ -174,14 +185,26 @@ login, and its profile names no connector. The adapter can go when all of these 
 - Copilot homes are certified with the connector;
 - the brain's own instructions call `connector_status` and `connector_refresh` in place of `brain_status` and
   `brain_refresh`;
-- the Stop hook that writes to the brain, the project memory and the project cache no longer import from the adapter's
+- the Stop hook that writes to the brain and the project cache no longer import from the adapter's
   file.
 
 ## The examples
 
-`project-rules` ships with AgentiHooks, turned off. Where the harness does not read `.claude/rules` itself, it gives a
-session the rules of its repository; in Claude Code it says nothing. Its tool `project_rules_read` reads one rule file by
-name.
+`project-rules` ships with AgentiHooks and is on unless `AGENTIHOOKS_CONNECTORS` or a profile leaves it out. Where the
+harness does not load the `.claude` tree itself, it gives a session the project banner: the rule files of the repository
+and Claude's memory of the project, once at the start and once after a compaction, never on a count of tool calls. In
+Claude Code it says nothing. For Codex a start also links the repository's skills where Codex looks for them; with the
+connector off there is no banner and no link.
+
+| Setting | Meaning |
+|---------|---------|
+| `PROJECT_BRIDGE_ENABLED` | `true` by default; `false` turns off the banner and the skills link |
+| `PROJECT_BRIDGE_MAX_BYTES` | Characters the connector may say at once; `0`, the default, means 12,000 |
+
+In every harness the shared MCP server lists the rule files of the caller's repository as the resource `project://rules`,
+served under the connector's name as `project://project_rules/rules`, and the tool `project_rules_read` reads one by
+name. `connector_status` names the repository's root, the number of rules, the memory file and both settings of the
+process that answers.
 
 [agentibrain-kernel](https://github.com/The-Cloud-Clockwork/agentibrain-kernel/tree/dev) is the second reference, on its
 `dev` branch. `agentibrain/connector` is a connector in a package of its own, with context, a refresh, an alert check

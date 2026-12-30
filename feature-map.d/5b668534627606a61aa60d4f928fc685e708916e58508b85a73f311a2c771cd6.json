@@ -1,0 +1,14 @@
+{
+  "id": "hive-daemon-survives-contention",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-beat-survives-contention",
+  "behaviour": "A hive daemon step that meets inbox contention is skipped with its line on stderr and in the failure report, without a reconnect, and the next beat runs and writes. Any other delivery error still ends the daemon.",
+  "seam": "scripts.hive.daemon_failures.WriteFailures.step through scripts.hive.daemon.run, and the fresh session check hive-beat-contention",
+  "tests": [
+    "tests/hive/test_daemon_write_failures.py::test_a_beat_that_meets_inbox_contention_is_skipped_and_the_next_one_writes",
+    "tests/hive/test_daemon_write_failures.py::test_another_delivery_error_still_leaves_the_loop",
+    "tests/swarm/test_hive_beat_contention_check.py::test_the_hive_beat_contention_check_passes_on_the_shipped_step",
+    "tests/swarm/test_hive_beat_contention_check.py::test_the_hive_beat_contention_check_refuses_a_reconnect_or_a_wider_catch",
+    "tests/swarm/test_hive_beat_contention_check.py::test_the_hive_beat_contention_check_refuses_a_step_that_lets_the_contention_out"
+  ]
+}

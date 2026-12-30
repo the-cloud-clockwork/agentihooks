@@ -1,0 +1,21 @@
+{
+  "id": "mutation-process-memory-limit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutant-memory-limit",
+  "behaviour": "Mutant memory measurements survive real process execution. A bounded mutant ends alone with its own incomplete memory limit verdict, including when pytest captures MemoryError wrapped in another exception or exception group. Exec children inherit the individual address space limit; descendant verdicts and aggregate memory are outside that guarantee. Memory outcomes override other slices, fail grading even on untouched lines and remain ineligible for kept results. The deployment allowance is chosen from ordinary complete gate measurements.",
+  "seam": "scripts.ci_mutation.memory.limit_process and MemoryFailures, selection.forked_children and run_stats_with_flake_ledger, report.collect_results and merge.combined_grade",
+  "tests": [
+    "tests/test_ci_mutation_memory_limit.py::test_each_mutant_records_its_own_peak_address_space_and_resident_memory",
+    "tests/test_ci_mutation_memory_limit.py::test_clean_statistics_record_the_same_memory_measurements",
+    "tests/test_ci_mutation_memory_limit.py::test_report_retains_each_mutants_measurements_beside_its_verdict",
+    "tests/test_ci_mutation_selection.py::test_gate_runs_one_collection_per_change",
+    "tests/test_ci_mutation_memory_limit.py::test_a_memory_limited_fork_leaves_both_sibling_results",
+    "tests/test_ci_mutation_memory_limit.py::test_a_memory_error_captured_by_pytest_is_never_killed",
+    "tests/test_ci_mutation_memory_limit.py::test_an_uncaught_wrapped_allocation_failure_is_never_killed",
+    "tests/test_ci_mutation_memory_limit.py::test_exec_children_inherit_the_individual_address_space_limit",
+    "tests/test_ci_mutation_memory_limit.py::test_memory_limit_is_preserved_when_another_slice_has_a_verdict",
+    "tests/test_ci_mutation_memory_limit.py::test_memory_limit_stays_incomplete_on_untouched_lines",
+    "tests/test_ci_mutation_memory_limit.py::test_clean_statistics_fail_at_the_same_individual_limit",
+    "tests/test_ci_mutation_memory_limit.py::test_clean_statistics_fail_when_an_exec_child_exceeds_the_inherited_limit"
+  ]
+}

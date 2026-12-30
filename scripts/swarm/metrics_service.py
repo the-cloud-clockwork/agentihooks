@@ -1,6 +1,7 @@
 from collections import Counter
+from typing import Any
 
-from scripts.hive import headroom, placement_waits, registry
+from scripts.hive import fold, headroom, placement_waits, registry
 from scripts.swarm import ledger_probe, metrics_outbox
 from scripts.swarm.store import RedisStore
 
@@ -59,17 +60,24 @@ def admission_rows(store: RedisStore, slug: str, now_ms: int) -> list[dict]:
     ]
 
 
-def headroom_rows(store, slug: str, now_ms: int) -> list[dict]:
-    rows = []
-    for hive in registry.hives(store.redis):
-        reading = headroom.read(store.redis, hive["id"], now_ms)
-        if reading is None:
+def headroom_rows(store: RedisStore, slug: str, now_ms: int) -> list[dict[str, Any]]:
+    """The rows of each hive with a fresh reading of its own; the pod limits of its masters member are added to its
+    own, the server's figures count once."""
+    hives = registry.hives(store.redis)
+    inside = fold.owners(store.redis, hives)
+    readings = {hive["id"]: headroom.read(store.redis, hive["id"], now_ms) for hive in hives}
+    rows: list[dict[str, Any]] = []
+    for hive in hives:
+        reading = readings[hive["id"]]
+        if reading is None or hive["id"] in inside:
             continue
+        parts = [held for part, own in inside.items() if own == hive["id"] and (held := readings.get(part))]
         for scope, resource, total_key, value_key in RESOURCE_FIELDS:
             if total_key not in reading or value_key not in reading:
                 continue
-            total = float(reading[total_key])
-            available = float(reading[value_key])
+            added = [part for part in parts if scope == "pod" and total_key in part and value_key in part]
+            total = sum(float(each[total_key]) for each in (reading, *added))
+            available = sum(float(each[value_key]) for each in (reading, *added))
             if resource == "cpu":
                 available = total - available
             rows.append(
@@ -110,7 +118,10 @@ def probe_rows(store, slug: str) -> list[dict]:
     ]
 
 
-def hive_rows(store, slug: str, now_ms: int) -> list[dict]:
+def hive_rows(store: RedisStore, slug: str, now_ms: int) -> list[dict[str, Any]]:
+    """One row per hive from its own record; its masters member has none."""
+    hives = registry.hives(store.redis)
+    inside = fold.owners(store.redis, hives)
     return [
         {
             "event_id": f"hive:{slug}:{hive['id']}:{now_ms}",
@@ -122,7 +133,8 @@ def hive_rows(store, slug: str, now_ms: int) -> list[dict]:
             "live": int(registry.live(hive, now_ms)),
             "heartbeat_age_s": max(now_ms - hive["heartbeat_at"], 0) / 1000 if hive["heartbeat_at"] > 0 else -1.0,
         }
-        for hive in registry.hives(store.redis)
+        for hive in hives
+        if hive["id"] not in inside
     ]
 
 

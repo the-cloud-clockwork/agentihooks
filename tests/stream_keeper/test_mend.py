@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from typing import cast
 
 import nats
+import nats.errors
 import pytest
 from nats.aio.client import Client
 
@@ -43,7 +44,9 @@ def test_what_the_copies_hold_newer_is_written_back_and_a_write_after_the_return
         live = await written(live_url, *early, (K2, b"after the return", None))
         try:
             floor = mend.Floor(2)
-            wanted = mend.newest({"old": alone.Held(1, 2, {K1: 1, K2: 2}), "new": await alone.held(copy, STREAM)})
+            wanted = dict[str, tuple[int, str]]()
+            mend.take(wanted, "new", (await alone.held(copy, STREAM)).subjects)
+            mend.take(wanted, "old", {K1: 1, K2: 2})
             assert wanted == {K1: (3, "new"), K2: (2, "new"), K3: (4, "new")}
 
             lack = mend.lacking(wanted, await alone.held(live, STREAM), floor, frozenset())
@@ -97,6 +100,43 @@ def test_a_stream_made_anew_holds_nothing_that_counts_below_the_hold() -> None:
     assert mend.lacking({K1: (5, "a"), K2: (6, "a"), K3: (7, "a")}, live, anew, frozenset({K3})) == {K1: (5, "a", 22)}
 
 
+@pytest.mark.feature("keeper-knows-the-end-of-its-leaders-own-log")
+def test_a_record_of_the_leaders_own_log_above_the_floor_is_no_write_after_the_return() -> None:
+    floor = mend.Floor(5, 0, frozenset({7}))
+    live = alone.Held(1, 9, {K1: 7, K2: 9, K3: 3}, 3)
+    wanted = {K1: (12, "nats-2"), K2: (11, "nats-2"), K3: (3, "nats-1")}
+
+    assert (floor.newer(7), floor.newer(9), floor.newer(5)) == (False, True, False)
+    assert mend.lacking(wanted, live, floor, frozenset()) == {K1: (12, "nats-2", 7)}
+
+
+@pytest.mark.feature("keeper-knows-where-its-own-log-parts-from-the-newest-copy")
+def test_a_key_that_shows_an_own_log_record_the_newest_copy_does_not_hold_is_written_back_at_the_same_sequence() -> (
+    None
+):
+    live = alone.Held(1, 9, {K1: 7, K2: 8}, 2)
+    wanted = {K1: (7, "nats-2"), K2: (8, "nats-2")}
+    own = frozenset({7, 8})
+
+    assert mend.lacking(wanted, live, mend.Floor(5, 0, own), frozenset()) == {}
+    assert mend.lacking(wanted, live, mend.Floor(5, 0, own, frozenset({7})), frozenset()) == {K1: (7, "nats-2", 7)}
+
+
+@pytest.mark.feature("keeper-knows-the-end-of-its-leaders-own-log")
+def test_the_time_the_servers_stored_a_record_and_the_last_record_of_a_stream_is_read(tmp_path: Path) -> None:
+    async def scene(url: str) -> None:
+        client = await written(url, (K1, b"one", None), (K2, b"two", None))
+        try:
+            first, second = await mend.stored(client, STREAM, 1), await mend.stored(client, STREAM, 2)
+            assert first <= second == await mend.ended(client, STREAM)
+            assert first.tzinfo is not None and second.year >= 2026
+        finally:
+            await client.close()
+
+    with running(tmp_path / "live") as url:
+        asyncio.run(scene(url))
+
+
 @pytest.mark.feature("keeper-writes-a-record-back-plain")
 def test_a_record_of_an_atomic_write_is_written_back_as_one_plain_write() -> None:
     """The swarm writes its records in atomic batches, and a stored record keeps the batch headers. Sent again they
@@ -113,6 +153,26 @@ def test_a_record_of_an_atomic_write_is_written_back_as_one_plain_write() -> Non
     assert asyncio.run(mend.put(cast(Client, Live()), held, 3)) == 7
     assert sent == {"KV-Operation": "DEL", mend.EXPECTED: "3"}
     assert held.digest == mend.Record(K1, {"KV-Operation": "DEL"}, b"body").digest
+
+
+def test_a_refusal_carries_the_number_the_servers_gave_it_and_none_when_no_answer_came() -> None:
+    class Says:
+        def __init__(self, answer: bytes) -> None:
+            self.answer = answer
+
+        async def request(self, subject: str, data: bytes, timeout: float) -> SimpleNamespace:
+            if not self.answer:
+                raise nats.errors.TimeoutError
+            return SimpleNamespace(data=self.answer)
+
+    no_place = b'{"error": {"code": 503, "err_code": 10075, "description": "peer remap failed"}}'
+
+    with pytest.raises(mend.Refused, match="peer remap failed") as refused:
+        asyncio.run(mend.ask(cast(Client, Says(no_place)), "STREAM.PEER.REMOVE.KV_kept", {"peer": "nats-0"}))
+    with pytest.raises(mend.Refused, match="TimeoutError") as unheard:
+        asyncio.run(mend.ask(cast(Client, Says(b"")), "STREAM.UPDATE.KV_kept"))
+
+    assert (refused.value.code, unheard.value.code) == (10075, 0)
 
 
 def test_a_record_written_back_with_a_lifetime_that_has_ended_since_is_not_missing() -> None:

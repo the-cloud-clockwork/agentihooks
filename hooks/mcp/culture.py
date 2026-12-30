@@ -5,9 +5,11 @@ from collections.abc import Mapping
 from importlib import import_module
 from typing import Any
 
+from hooks.mcp._tags import SWARM
 from hooks.mcp._tools import off_loop
 
 SERVER = "agentihooks"
+MARKDOWN = "text/markdown"
 CULTURE_URI = "swarm://{slug}/culture"
 SEAT_URI = "swarm://{slug}/seats/{seat}"
 
@@ -103,9 +105,10 @@ def priming(store: Any, engine: str, swarm: str, seat: str) -> str:
 
 def register(mcp: Any) -> None:
     """Register the culture and seat resource templates and the swarm_culture prompt."""
-    mcp.resource(CULTURE_URI, name="swarm_culture", mime_type="text/markdown")(off_loop(swarm_culture_resource))
-    mcp.resource(SEAT_URI, name="swarm_seat", mime_type="text/markdown")(off_loop(swarm_seat_resource))
-    mcp.prompt()(off_loop(swarm_culture))
+    tags = {SWARM}
+    mcp.resource(CULTURE_URI, name="swarm_culture", mime_type=MARKDOWN, tags=tags)(off_loop(swarm_culture_resource))
+    mcp.resource(SEAT_URI, name="swarm_seat", mime_type=MARKDOWN, tags=tags)(off_loop(swarm_seat_resource))
+    mcp.prompt(tags=tags)(off_loop(swarm_culture))
 
 
 def swarm_culture_resource(slug: str) -> str:

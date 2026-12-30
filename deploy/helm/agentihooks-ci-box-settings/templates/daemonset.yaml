@@ -22,10 +22,16 @@
 {{- if not (kindIs "bool" (dig "enabled" "" ($box | default dict))) }}
 {{- fail (printf "ci-box-settings: nodes.%s needs enabled: true or enabled: false" $node) }}
 {{- end }}
-{{- if omit $box "enabled" "sysctls" "rootMount" }}
-{{- fail (printf "ci-box-settings: nodes.%s takes enabled, sysctls and rootMount only" $node) }}
+{{- if omit $box "enabled" "sysctls" "rootMount" "podDisk" "keepFree" "saveRootEvery" }}
+{{- fail (printf "ci-box-settings: nodes.%s takes enabled, sysctls, rootMount, podDisk, keepFree and saveRootEvery only" $node) }}
 {{- end }}
-{{- $sysctls := merge (dict) ($box.sysctls | default dict) $.Values.sysctls $.Values.sysctlDefaults }}
+{{- /* merge would take a value of 0 for a missing one */}}
+{{- $sysctls := deepCopy $.Values.sysctlDefaults }}
+{{- range $layer := list $.Values.sysctls ($box.sysctls | default dict) }}
+{{- range $key, $value := $layer }}
+{{- $_ := set $sysctls $key $value }}
+{{- end }}
+{{- end }}
 {{- if ne (len $sysctls) (len $.Values.sysctlDefaults) }}
 {{- fail (printf "ci-box-settings: nodes.%s sets a kernel value that has no entry in sysctlDefaults" $node) }}
 {{- end }}
@@ -35,7 +41,22 @@
 {{- fail (printf "ci-box-settings: nodes.%s cannot set the mount option %q" $node $option) }}
 {{- end }}
 {{- end }}
-{{- $data := dict }}
+{{- $podDisk := $box.podDisk | default "" | toString }}
+{{- if not (regexMatch "^([1-9][0-9]*G)?$" $podDisk) }}
+{{- fail (printf "ci-box-settings: nodes.%s.podDisk must be a size like 300G" $node) }}
+{{- end }}
+{{- if and $podDisk (not (has "/var/lib/kubelet/pods" $throwaway)) }}
+{{- fail (printf "ci-box-settings: nodes.%s.podDisk needs /var/lib/kubelet/pods in throwaway" $node) }}
+{{- end }}
+{{- $keepFree := $box.keepFree | default "" | toString }}
+{{- if not (regexMatch "^(([1-9]|1[0-6])G)?$" $keepFree) }}
+{{- fail (printf "ci-box-settings: nodes.%s.keepFree must be 1G to 16G" $node) }}
+{{- end }}
+{{- $saveRootEvery := $box.saveRootEvery | default "" | toString }}
+{{- if not (regexMatch "^([1-9][0-9])?$" $saveRootEvery) }}
+{{- fail (printf "ci-box-settings: nodes.%s.saveRootEvery must be 10 to 99 seconds" $node) }}
+{{- end }}
+{{- $data := dict "pod-disk" (printf "%s\n" $podDisk) }}
 {{- range $file, $settings := dict "sysctls" $sysctls "sysctl-defaults" $.Values.sysctlDefaults }}
 {{- $lines := "" }}
 {{- range $key, $value := $settings }}
@@ -93,6 +114,10 @@ spec:
               value: {{ $box.enabled | quote }}
             - name: ROOT_MOUNT
               value: {{ $rootMount | quote }}
+            - name: KEEP_FREE
+              value: {{ $keepFree | quote }}
+            - name: SAVE_ROOT_EVERY
+              value: {{ $saveRootEvery | quote }}
           readinessProbe:
             exec:
               command: ["test", "-f", "/tmp/ready"]

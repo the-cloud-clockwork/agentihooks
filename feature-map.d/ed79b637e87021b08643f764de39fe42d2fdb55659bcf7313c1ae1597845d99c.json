@@ -1,0 +1,15 @@
+{
+  "id": "done-close-bounded",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-done-close-bounded",
+  "behaviour": "Task close announces each step, ends an unanswered check within its step or total deadline with retry guidance, preserves every proof and reconciles an unanswered write on a clean retry.",
+  "seam": "swarm done command and close deadline scope",
+  "tests": [
+    "tests/swarm/test_done_close_bounded.py::test_an_unanswered_check_stops_and_names_its_step",
+    "tests/swarm/test_done_close_bounded.py::test_slow_checks_answer_and_every_proof_precedes_the_save",
+    "tests/swarm/test_done_close_bounded.py::test_a_timed_out_write_keeps_its_operation_and_retry_checks_afresh",
+    "tests/swarm/test_done_close_bounded.py::test_a_refused_proof_still_prevents_the_write",
+    "tests/swarm/test_done_close_bounded.py::test_dispatcher_close_has_a_named_deadline",
+    "tests/swarm/test_done_close_bounded.py::test_steps_share_a_total_deadline_and_restore_the_previous_timer"
+  ]
+}

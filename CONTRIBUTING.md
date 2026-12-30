@@ -1,19 +1,19 @@
 # Contributing to agentihooks
 
-Thanks for your interest in contributing! agentihooks is a support repo designed to be forked and extended, so contributions that improve the core framework benefit everyone.
+Only maintainers and contributors added to this repository can open pull requests. Everyone else is welcome to report bugs and suggest features in an issue. The code is MIT licensed, so you may fork it for your own use.
 
 ## Getting Started
 
-1. Fork the repo
-2. Clone your fork
+1. Clone the repo
+2. Create a branch from `dev`
 3. Install dependencies: `pip install mcp[cli] PyJWT requests httpx psycopg2-binary`
 4. Make your changes
 5. Run syntax checks: `python -c "import py_compile; py_compile.compile('your_file.py', doraise=True)"`
-6. Submit a pull request
+6. Push your branch and open a pull request into `dev`
 
 ## What to Contribute
 
-- **New MCP tool categories** -- add a module to `hooks/mcp/`, register in `_registry.py`
+- **New MCP tool categories** -- add a module to `hooks/mcp/tools/`, register it in `CATEGORY_MODULES`
 - **New integrations** -- add a client to `hooks/integrations/`
 - **New hook handlers** -- extend `hooks/hook_manager.py`
 - **Bug fixes** -- always welcome
@@ -21,14 +21,14 @@ Thanks for your interest in contributing! agentihooks is a support repo designed
 
 ## Adding a New MCP Tool Category
 
-1. Create `hooks/mcp/yourcat.py` with a `register(mcp)` function
-2. Add the entry to `hooks/mcp/_registry.py`
+1. Create `hooks/mcp/tools/yourcat.py` with module-level async tools, a `TOOLS` tuple and a `register(mcp)` function
+2. Add the entry to `hooks/mcp/tools/__init__.py`
 3. Test with: `MCP_PORT=8700 MCP_CATEGORIES=yourcat python -m hooks.mcp`, which serves `http://localhost:8700/mcp`
 
 ## Code Style
 
-- Use type hints on all public function signatures
-- Use lazy imports inside `register()` closures to keep MCP startup fast
+- Use type hints on all new or changed function signatures
+- Use lazy imports inside tool bodies to keep MCP startup fast; offload blocking work through `anyio.to_thread.run_sync`
 - Follow the existing JSON response pattern: `{"success": True/False, ...}`
 - Log errors with `from hooks.common import log`
 
@@ -79,8 +79,11 @@ the execution state supplied without starting the swarm or spawning a session.
 ## Environment variables in tests
 
 Tests run in parallel xdist workers, and each worker keeps one process
-environment for every test it runs. A variable a test leaves behind changes
-every later test on that worker.
+environment for every test it runs. The shared setup in `tests/conftest.py`
+copies the environment before each test and puts back every variable that
+differs after it, also one the code under test wrote. A variable that a class,
+module or session fixture leaves behind still changes every later test on that
+worker.
 
 Set and remove variables through `monkeypatch.setenv` and
 `monkeypatch.delenv`. A fixture that also restores the whole environment wraps
@@ -99,7 +102,8 @@ Never pass values to `patch.dict(os.environ, {...})` in a fixture whose tests
 call `monkeypatch` on the same variable. The fixture's `patch.dict` exits
 first and restores the environment, then the test's `monkeypatch` undo runs
 and writes back the value it saw, which is the fixture's. The variable stays
-set for the rest of the worker.
+set until the shared setup puts the environment back, or, from a fixture of a
+wider scope, for the rest of the worker.
 
 Example: the TLS ledger fixture once set `LEDGER_CA_PEM` that way, and a hive
 join test removed it with `monkeypatch.delenv`. The certificate leaked, so later
@@ -124,8 +128,9 @@ Use clear, descriptive commit messages:
 ```
 Add Slack integration MCP tools
 
-New hooks/mcp/slack.py with 3 tools: slack_send_message,
-slack_list_channels, slack_upload_file. Registered in _registry.py.
+New hooks/mcp/tools/slack.py with 3 async tools: slack_send_message,
+slack_list_channels, slack_upload_file. Registered in
+CATEGORY_MODULES.
 ```
 
 ## Code of Conduct

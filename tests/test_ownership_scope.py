@@ -112,6 +112,14 @@ class TestRetiredStdioEntry:
         assert _read_claude_json()["agentihooks"] == mine
 
 
+@pytest.mark.feature("mcp-http-daemon-lifecycle")
+def test_our_legacy_sse_entry_migrates_without_a_managed_server_record(home: Path) -> None:
+    _write_claude_json({"agentihooks": {"type": "sse", "url": "http://localhost:8642/sse"}})
+    install._save_state({"managed_mcp_servers": []})
+    install._merge_mcp_to_user_scope({"agentihooks": TestRetiredStdioEntry.SHARED})
+    assert _read_claude_json()["agentihooks"] == TestRetiredStdioEntry.SHARED
+
+
 class TestCleanScope:
     def test_clean_keeps_foreign_symlinks(self, home):
         """`init --clean` must not flatten ~/.claude asset dirs wholesale."""

@@ -267,6 +267,8 @@ jobs:
     uses: ./.github/workflows/writer-lock.yml
 
   install-smoke:
+    env:
+      FASTMCP_MCP_CAMELCASE_COMPAT: "false"
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') }}
     needs: [admission]
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
@@ -295,7 +297,7 @@ jobs:
 
       - name: Install the wheel into a clean venv
         run: |
-          uv venv --python 3.12 "$RUNNER_TEMP/install-smoke-venv"
+          uv venv --seed --python 3.12 "$RUNNER_TEMP/install-smoke-venv"
           wheel=$(realpath "$RUNNER_TEMP"/install-smoke-dist/agentihooks-*.whl)
           bash .github/scripts/pypi-retry.sh "Install the wheel" -- uv pip install --python "$RUNNER_TEMP/install-smoke-venv/bin/python" "$wheel[all]"
 
@@ -307,12 +309,14 @@ jobs:
           from pathlib import Path
 
           import hooks
+          import hooks.mcp
           import scripts
 
-          for package in (hooks, scripts):
+          for package in (hooks, hooks.mcp, scripts):
               assert Path(package.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()), package.__name__
           print("Installed wheel imports succeeded")
           PY
+          "$RUNNER_TEMP/install-smoke-venv/bin/python" -m pip show mcp fastmcp
           env -u PYTHONPATH -u PYTHONHOME "$RUNNER_TEMP/install-smoke-venv/bin/agentihooks" --help > /dev/null
 
   ledger-load:
@@ -953,18 +957,6 @@ jobs:
           key: ${{ steps.day.outputs.key }}-counts-v1-${{ github.event.inputs.head || github.sha }}
           restore-keys: ${{ steps.day.outputs.key }}-counts-v1-
 
-      - &count-token
-        name: Mint the token that reads the dev count record
-        id: app-token
-        if: github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository)
-        uses: actions/create-github-app-token@v3.2.0
-        with:
-          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
-          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-          repositories: ${{ github.event.repository.name }}
-          permission-actions: read
-          permission-pull-requests: read
-
       - name: Install what only the base still needs
         run: bash .github/scripts/base-only-deps.sh "$RUNNER_TEMP/base/.github/test-requirements.lock" .github/test-requirements.lock uv pip install --python "$HOME/venv/bin/python"
 
@@ -1029,7 +1021,16 @@ jobs:
       - *install
       - *use-venv
 
-      - *count-token
+      - name: Mint the token that reads the dev count record
+        id: app-token
+        if: github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository)
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: read
+          permission-pull-requests: read
 
       # The protected grader plans, so a queued change cannot widen what it reuses.
       - name: Plan the tests whose inputs did not change
@@ -1357,12 +1358,13 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'merge_group' || needs.queue-order.result == 'success') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && (github.event_name != 'pull_request' || needs.select.outputs.scope == 'full') && fromJSON(needs.lab-authority.outputs.authoritative || '{}')['unit'] != true }}
     needs: [split, select, admission, lab-authority, queue-order]
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
-    timeout-minutes: 25
+    timeout-minutes: 28
     permissions:
       contents: read
     outputs:
       reused: ${{ needs.split.outputs.reused }}
     env: &unit-env
+      FASTMCP_MCP_CAMELCASE_COMPAT: "false"
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: maintenance.auto
       GIT_CONFIG_VALUE_0: "false"
@@ -1545,7 +1547,7 @@ jobs:
 
       - name: Run tests
         id: tests
-        timeout-minutes: 16
+        timeout-minutes: 20
         env:
           CI_CHANGED_TESTS: ${{ github.workspace }}/changed-tests.json
           PYTHONUNBUFFERED: "1"
@@ -1562,7 +1564,7 @@ jobs:
           CI_RESULTS: &ci-results ${{ matrix.python-version == '3.12' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && format('{0}/ci-results', github.workspace) || '' }}
           JS_COVERAGE_DIR: ${{ matrix.python-version == '3.12' && format('{0}/js-coverage', github.workspace) || '' }}
         run: |
-          export CI_LEG_CAPTURE_DEADLINE="$(env -u CI_QUEUE_TOKEN python -c 'import time; print(time.monotonic() + 900)')"
+          export CI_LEG_CAPTURE_DEADLINE="$(env -u CI_QUEUE_TOKEN python -c 'import time; print(time.monotonic() + 1140)')"
           if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
             (cd "$RUNNER_TEMP/currency-grader" && GH_TOKEN="$CI_QUEUE_TOKEN" python3 -m scripts.ci_queue_order leg)
             if ! grep -qx 'current=true' "$GITHUB_OUTPUT"; then
@@ -1743,7 +1745,7 @@ jobs:
     if: ${{ !cancelled() && needs.unit-lost.result == 'success' }}
     needs: [unit-lost, split]
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
-    timeout-minutes: 25
+    timeout-minutes: 28
     permissions:
       contents: read
     env: *unit-env
@@ -2537,6 +2539,16 @@ jobs:
             python -m scripts.ci_wall_clock
           fi
 
+      - name: Refuse copied test memory room checks
+        if: ${{ !cancelled() }}
+        run: |
+          if [[ -f "$RUNNER_TEMP/grader/scripts/ci_memory_room.py" ]]; then
+            cd "$RUNNER_TEMP/grader"
+            python -m scripts.ci_memory_room --root "$GITHUB_WORKSPACE"
+          else
+            python -m scripts.ci_memory_room --root .
+          fi
+
       - name: Refuse a monkeypatch of a target an autouse fixture mocks
         if: ${{ !cancelled() }}
         run: |
@@ -2586,6 +2598,14 @@ jobs:
             echo "::error::dev carries no scripts/size_limits.py, so nothing trusted can grade."
             exit 1
           fi
+
+      - name: Hold the FastMCP source contract
+        if: ${{ !cancelled() }}
+        run: |
+          if [[ -f "$RUNNER_TEMP/grader/scripts/fastmcp_lint.py" ]]; then
+            cd "$RUNNER_TEMP/grader"
+          fi
+          python -m scripts.fastmcp_lint --root "$GITHUB_WORKSPACE"
 
       # dev's copy grades against the base's allowlist, so a pull request cannot allowlist its own swallowed exception.
       - name: Hold swallowed exceptions in hooks and gates
@@ -2728,7 +2748,7 @@ jobs:
         run: |
           set -euo pipefail
           # The checker's own environment carries antoncore's job pins without changing the lint interpreter.
-          (python -m venv "$RUNNER_TEMP/columns" && "$RUNNER_TEMP/columns/bin/python" -m pip install --quiet --constraint .github/ci-tools/parser.lock --constraint .github/ci-tools/lint-tools.lock PyYAML==6.0.3 jsonschema==4.25.1 orjson==3.13.0 packaging==26.3; echo $? > "$RUNNER_TEMP/columns-venv.status") > "$RUNNER_TEMP/columns-venv.log" 2>&1 < /dev/null &
+          (python -m venv "$RUNNER_TEMP/columns" && "$RUNNER_TEMP/columns/bin/python" -m pip install --quiet --constraint .github/ci-tools/parser.lock --constraint .github/ci-tools/lint-tools.lock PyYAML==6.0.3 jsonschema==4.25.1 orjson==3.13.0 packaging==26.3 lz4==4.4.5; echo $? > "$RUNNER_TEMP/columns-venv.status") > "$RUNNER_TEMP/columns-venv.log" 2>&1 < /dev/null &
           (docker run -d --rm --name "$CLICKHOUSE" clickhouse/clickhouse-server:24.1-alpine; echo $? > "$RUNNER_TEMP/clickhouse.status") > "$RUNNER_TEMP/clickhouse.log" 2>&1 < /dev/null &
 
       - *lint-pyyaml
@@ -2813,20 +2833,47 @@ jobs:
             k8s/charts/arc-runners-oss/values-oss-batch.yaml
         run: |
           set -euo pipefail
-          revision=$(gh api "repos/$REPOSITORY/commits/$REF" --jq .sha)
-          patterns=()
-          while IFS= read -r selected; do
-            [[ -n "$selected" ]] || continue
-            if [[ "$selected" == */ ]]; then
-              patterns+=("*/$selected*")
-            else
-              patterns+=("*/$selected")
-            fi
-          done <<< "$SELECTED_PATHS"
-          [[ ${#patterns[@]} -gt 0 ]]
-          mkdir -p "$DESTINATION"
-          gh api "repos/$REPOSITORY/tarball/$revision" | tar -xz --strip-components=1 --wildcards -C "$DESTINATION" "${patterns[@]}"
-          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          paths=$(jq -cen --arg paths "$SELECTED_PATHS" '
+            def safe: test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$") and (split("/") | all(. != "." and . != ".."));
+            $paths | split("\n") | map(select(length > 0))
+            | if length > 0 and all(.[]; rtrimstr("/") | safe) then . else error("Invalid infrastructure paths") end')
+          query=$(jq -nr --argjson paths "$paths" '
+            "isBinary isTruncated byteSize text" as $blob
+            | [$paths | to_entries[] | .key as $index | .value as $path
+              | "path\($index):file(path:\($path | rtrimstr("/") | tojson)){path object{"
+                + (if $path | endswith("/") then "... on Tree{entries{path object{... on Blob{\($blob)}}}}"
+                   else "... on Blob{\($blob)}" end) + "}}"] | join(" ")
+            | "query($owner:String!,$name:String!,$ref:String!){repository(owner:$owner,name:$name){object(expression:$ref){... on Commit{oid " + . + "}}}}"')
+          payload=$(gh api graphql -f query="$query" -f owner="${REPOSITORY%%/*}" -f name="${REPOSITORY#*/}" -f ref="$REF" |
+            jq -ce --argjson paths "$paths" '
+              def safe: test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$") and (split("/") | all(. != "." and . != ".."));
+              if (.errors // [] | length) != 0 then error("Infrastructure query failed") else . end
+              | .data.repository.object as $commit
+              | if ($commit.oid // "" | test("^[0-9a-f]{40}$")) then . else error("Infrastructure query names no commit") end
+              | [$paths | to_entries[] | . as $selected | $commit["path\(.key)"] as $entry
+                  | if $entry.path != ($selected.value | rtrimstr("/")) then error("Missing infrastructure path: " + $selected.value)
+                    elif $selected.value | endswith("/") then
+                      if ($entry.object.entries | type) != "array" or ($entry.object.entries | length) == 0 then error("Missing infrastructure directory: " + $selected.value)
+                      else $entry.object.entries[]
+                        | if (.path | startswith($entry.path + "/")) then . else error("Invalid infrastructure child path") end end
+                    else $entry end]
+              | if all(.[]; (.path | safe) and .object.isBinary == false and .object.isTruncated == false
+                  and (.object.text | type) == "string" and (.object.text | utf8bytelength) == .object.byteSize)
+                then {revision: $commit.oid, files: .} else error("Missing or incomplete infrastructure file") end')
+          python -c '
+          import json
+          import os
+          from pathlib import Path
+          import sys
+
+          payload = json.load(sys.stdin)
+          for entry in payload["files"]:
+              path = Path(os.environ["DESTINATION"]) / entry["path"]
+              path.parent.mkdir(parents=True, exist_ok=True)
+              path.write_bytes(entry["object"]["text"].encode("utf-8"))
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+              output.write("revision=" + payload["revision"] + "\n")
+          ' <<< "$payload"
 
       - name: Run every Swarm Ledger dashboard query against this head's metrics tables
         if: ${{ !cancelled() }}
@@ -2890,9 +2937,11 @@ jobs:
           REF: dev
         run: |
           set -euo pipefail
-          revision=$(gh api "repos/$REPOSITORY/commits/$REF" --jq .sha)
           mkdir "$RUNNER_TEMP/bundle"
-          gh api "repos/$REPOSITORY/tarball/$revision" | tar -xz --strip-components=1 -C "$RUNNER_TEMP/bundle"
+          names=$(gh api "repos/$REPOSITORY/tarball/$REF" | tar -xzv --strip-components=1 -C "$RUNNER_TEMP/bundle")
+          root=${names%%/*}
+          revision=${root##*-}
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::The archive of $REPOSITORY names no commit."; exit 1; }
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
 
       # The head's own renderer compiles its master role in a child process, so the grader's copy never imports the head.

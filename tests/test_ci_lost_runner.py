@@ -446,6 +446,61 @@ def test_a_lost_gate_runs_again_only_while_no_newer_gate_is_unfinished(
     )
 
 
+DEV_ROUND = {
+    **RUN,
+    "event": "push",
+    "workflow_id": 6,
+    "head_branch": "dev",
+    "run_number": 70,
+    "path": ".github/workflows/dev-push.yml",
+}
+DEV_ROUNDS = "repos/o/r/actions/workflows/6/runs?event=push&branch=dev&per_page=100"
+
+
+def dev_round_watch(
+    monkeypatch: pytest.MonkeyPatch, newest: dict[str, Any], *jobs: dict[str, Any]
+) -> tuple[Api, dict[str, Any]]:
+    api = Api(
+        {
+            JOBS: lines(job("short / tests leg 3"), lost("short / tests leg 4"), *jobs),
+            RUNS: [json.dumps(DEV_ROUND), json.dumps({**DEV_ROUND, "status": "completed"})],
+            RUNNER_LIST: "anton-oss-light-live\n",
+            DEV_ROUNDS: json.dumps({"workflow_runs": [newest, DEV_ROUND]}),
+        }
+    )
+    monkeypatch.setattr(ci_lost_runner, "_api", api)
+    workflow = yaml.safe_load((ROOT / ".github/workflows/dev-push.yml").read_text())
+    return api, ci_lost_runner.watch("o/r", DEV_ROUND, workflow, GRACE)
+
+
+@pytest.mark.feature("lost-dev-round-ends-soon")
+@pytest.mark.parametrize(
+    ("number", "conclusion", "again"),
+    [(71, None, False), (71, "success", False), (71, "failure", False), (71, "cancelled", True), (69, None, True)],
+)
+def test_a_lost_dev_round_runs_again_only_while_no_newer_round_replaces_it(
+    monkeypatch: pytest.MonkeyPatch, no_sleep: list[float], number: int, conclusion: str | None, again: bool
+) -> None:
+    api, report = dev_round_watch(monkeypatch, {"run_number": number, "conclusion": conclusion})
+    reruns = [post(f"{RUNS}/rerun-failed-jobs")] if again else []
+    assert api.posts() == [post(f"{RUNS}/cancel"), *reruns]
+    why = "first attempt lost its runner" if again else "a newer dev round replaces it"
+    assert (report["action"], report["reason"]) == (
+        "rerun" if again else "cancel",
+        f"runner lost on short / tests leg 4; {why}",
+    )
+
+
+@pytest.mark.feature("lost-dev-round-ends-soon")
+def test_a_dev_round_with_a_job_on_a_live_runner_is_left_alone(
+    monkeypatch: pytest.MonkeyPatch, no_sleep: list[float]
+) -> None:
+    live = {**job("short / tests leg 5", "in_progress"), "conclusion": None}
+    api, report = dev_round_watch(monkeypatch, DEV_ROUND, live)
+    assert (report["action"], report["reason"]) == ("none", "short / tests leg 5 still runs on a live runner")
+    assert api.posts() == []
+
+
 @pytest.mark.feature("gate-readers-know-reservation")
 @pytest.mark.parametrize(
     ("changes", "decision"),
@@ -658,6 +713,7 @@ def test_main_watches_the_gate_and_the_mutation_runs_of_proofs_and_no_other_proo
     listed: dict[str, list[dict[str, Any]]] = {
         "test.yml": [{**GATE_RUN, "id": 5}],
         "proofs.yml": [{**MUTATION_RUN, "id": 6}, {**GATE_RUN, "id": 9, "display_title": "Proofs"}],
+        "dev-push.yml": [{**DEV_ROUND, "id": 4}],
     }
     seen: list[tuple[int, bool]] = []
 
@@ -672,8 +728,8 @@ def test_main_watches_the_gate_and_the_mutation_runs_of_proofs_and_no_other_proo
     monkeypatch.setattr(ci_lost_runner, "first_look", look)
     monkeypatch.chdir(ROOT)
     assert ci_lost_runner.main(["--repo", "o/r"]) == 0
-    assert seen == [(5, False), (6, True)]
-    assert len(capsys.readouterr().out.splitlines()) == 2
+    assert seen == [(5, False), (6, True), (4, False)]
+    assert len(capsys.readouterr().out.splitlines()) == 3
 
 
 @pytest.mark.feature("mutation-run-beside-the-next-gate")

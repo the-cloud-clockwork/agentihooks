@@ -43,7 +43,8 @@ from scripts.swarm.execution import TERMINAL_STATES
 KINDS = ("normal", "quick")
 KEY = "seat-words-smoke"
 SENDER = "swarm"
-CHECK_S, CLAIM_S = 600, 30 * 24 * 3600
+CHECK_S, CLAIM_S = 600, 2 * 3600
+RESULT_S = 30 * 24 * 3600
 CHAIN = (
     "hooks/context/context_recycle.py",
     "hooks/context/keep_going.py",
@@ -411,6 +412,9 @@ def lent(store: Any, environ: Mapping[str, str], now: float) -> Generator[dict[s
     for one in offered:
         if taken & {"", one.account}:
             whys.append(HELD.format(login=one.account))
+            continue
+        if login.drained(one.account, now):
+            whys.append(f"{one.account} has no week left for a master")
             continue
         if one.last:
             whys.append(LAST.format(login=one.account))
@@ -784,7 +788,11 @@ def report(store: Any, slug: str, record: dict[str, Any]) -> None:
     from scripts.inbox.store import InboxStore
     from scripts.swarm_v2 import front_door
 
-    store.redis.set(store.key(slug, KEY), json.dumps(record))
+    with store.redis.pipeline() as pipe:
+        pipe.set(store.key(slug, KEY), json.dumps(record))
+        if here := image():
+            pipe.set(claim(store, here), f"kept:{slug}", ex=RESULT_S)
+        pipe.execute()
     if record["passed"]:
         return
     red = [run for run in record["runs"] if not run["passed"]]
@@ -833,11 +841,11 @@ def after_update(redis: Any, now: float) -> bool:
     here = image()
     if not here or not all(shutil.which(program) for program in ("claude", "herdr")):
         return False
+    from scripts.swarm import readable_swarms
     from scripts.swarm.store import RedisStore
 
     store = RedisStore(redis)
-    slugs: list[str] = store.slugs()  # pyright: ignore[reportUnknownMemberType]
-    running = [slug for slug in slugs if store.config(slug).state == "running"]
+    running = [slug for slug, config in readable_swarms.configs(store).items() if config.state == "running"]
     if not running or not redis.set(claim(store, here), running[0], nx=True, ex=CLAIM_S):
         return False
     log = Path.home() / ".agentihooks" / "logs" / "seat-words-smoke.log"

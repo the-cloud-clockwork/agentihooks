@@ -126,10 +126,15 @@ class BroadcastSlot:
     def record(self) -> dict:
         return {"kind": "broadcast", **asdict(self)}
 
-    def deliver(self, event: dict, delivery_id: str, state: "StateStore") -> None:
-        from hooks.context.broadcast import create_broadcast
+    def deliver(self, event: dict[str, Any], delivery_id: str, state: "StateStore") -> None:
+        """One item to every live session that listens, the schedule's owner too; nobody listening is no failure."""
+        from scripts.inbox import channel_send
+        from scripts.inbox.store import InboxError
 
-        create_broadcast(event["payload"], source=event["owner"], channel=self.channel, delivery_id=delivery_id)
+        notice = channel_send.Notice(event["payload"], channel=self.channel or "", delivery=delivery_id)
+        reached = channel_send.send(notice, event["owner"], _inbox(state), to_sender=True)
+        if reached.failed:
+            raise InboxError(reached.fault(notice.channel))
 
 
 @dataclass(frozen=True)

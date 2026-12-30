@@ -1,15 +1,17 @@
 import json
 import urllib.error
 import urllib.request
+from typing import Any
 from unittest.mock import patch
 
 import pytest
 
-from scripts.swarm_ledger import ledger
-from scripts.swarm_ledger import ledger_artifacts as artifacts
+from scripts.swarm_ledger import ledger, ledger_artifacts
 from scripts.swarm_ledger import ledger_server as server
 from scripts.tick.adapters import database_ledger
 from tests.swarm_ledger.test_media import Endpoint, core, media, png
+
+artifacts: Any = ledger_artifacts
 
 MARKDOWN = b"# Handoff template\n\n| Field | Use |\n| --- | --- |\n| Done | what landed |\n\n```\nagentihooks swarm done\n```\n\n- Keep it short\n"
 JSON_DOC = b'{"proposal": {"sections": ["Done", "Stopped at"], "version": 2}}'

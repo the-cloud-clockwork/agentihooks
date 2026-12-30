@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from scripts.swarm_ledger.repository import postgres, sqlite
-from tests.swarm_ledger import narrow_write_cases
+from tests.swarm_ledger import alert_expiry_cases, narrow_write_cases
 from tests.swarm_ledger.test_hierarchy_reads import PLAN_A, STATE
 
 URL = os.environ.get("LEDGER_TEST_POSTGRES_URL", "")
@@ -188,6 +188,9 @@ def shared_store(name: str) -> postgres.PostgresLedgerRepository:
 @pytest.mark.parametrize("scenario", sorted(narrow_write_cases.SCENARIOS))
 def test_a_narrow_claim_on_postgres_stores_what_the_whole_write_stores(monkeypatch, scenario: str) -> None:
     narrow_write_cases.assert_same_write(shared_store, scenario, monkeypatch)
+    if scenario == "expired sync alert":
+        for case in alert_expiry_cases.CASES:
+            alert_expiry_cases.assert_same_expiry(shared_store, case, monkeypatch)
 
 
 @pytest.mark.parametrize("prepare", narrow_write_cases.FALLBACKS)

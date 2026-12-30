@@ -1,0 +1,11 @@
+{
+  "id": "mcp-component-tags",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t3-5",
+  "behaviour": "Enforcement and condition tools carry the tag operator, the doctrine tools doctrine, the swarm culture swarm, old tool names deprecated, what a connector offers its connector, and scheduler and channel tools none.",
+  "seam": "the component listings of hooks.mcp.build_server",
+  "tests": [
+    "tests/test_mcp_visibility.py::test_every_component_carries_the_tags_of_its_category",
+    "tests/connectors/test_mcp_connectors.py::test_what_a_connector_offers_carries_the_tag_of_the_connector"
+  ]
+}

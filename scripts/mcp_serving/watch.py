@@ -4,32 +4,71 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, suppress
+from contextvars import ContextVar
+from pathlib import Path
 from typing import Any, TypeVar
 
 import mcp.types as mt
 from fastmcp import FastMCP
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
+from mcp.server.subscriptions import InMemorySubscriptionBus, ListenHandler, ServerEvent
 
-from hooks.mcp._library import LIBRARY, UNREADABLE, caller_home
+from hooks.mcp._library import LIBRARY, UNREADABLE, caller_home, named_homes
 from scripts.profiles import sidecar
 from scripts.scheduler.process_timer import async_wait as scheduled_wait
 
 logger = logging.getLogger(__name__)
 SECONDS = 15.0
 INSTRUCTIONS_LIMIT = 2_000
+CHANGED: ContextVar[frozenset[Path] | None] = ContextVar("the homes a list change is about", default=None)
 Greeting = TypeVar("Greeting", mt.InitializeResult, mt.DiscoverResult)
 
 
+class HomeBus(InMemorySubscriptionBus):
+    """Hands the news of a changed home on to the sessions that name it, and any other news to every listener."""
+
+    def subscribe(self, listener: Callable[[ServerEvent], None]) -> Callable[[], None]:
+        homes = named_homes()
+
+        def told(event: ServerEvent) -> None:
+            changed = CHANGED.get()
+            if changed is None or homes & changed:
+                listener(event)
+
+        return super().subscribe(told)
+
+
+def tell_by_home(mcp: FastMCP[Any]) -> None:
+    """Serve the listening sessions of this server from a bus that knows their homes."""
+    from scripts.mcp_serving.limits import HttpListCache
+
+    server = mcp._mcp_server  # pyright: ignore[reportPrivateUsage]
+    server.middleware.append(HttpListCache(cache_ttl=30))
+    if server.subscriptions is not None:
+        server.subscriptions = bus = HomeBus()
+        server.add_request_handler("subscriptions/listen", mt.SubscriptionsListenRequestParams, ListenHandler(bus))
+
+
 async def refresh(mcp: FastMCP[Any]) -> bool:
-    """Reload what changed on disk and tell every listening client; whether anything changed."""
     changed = await asyncio.to_thread(LIBRARY.refresh)
     if changed:
+        await tell_changed(mcp, changed)
+    return bool(changed)
+
+
+async def tell_changed(mcp: FastMCP[Any], changed: frozenset[Path]) -> None:
+    from scripts.mcp_serving.lifespan import changes
+
+    changes(mcp).mark(changed)
+    news = CHANGED.set(changed)
+    try:
         await mcp.notify_resources_changed()
         await mcp.notify_prompts_changed()
         await mcp.notify_tools_changed()
-    return changed
+    finally:
+        CHANGED.reset(news)
 
 
 async def _watch(mcp: FastMCP[Any]) -> None:
@@ -47,14 +86,16 @@ async def _watch(mcp: FastMCP[Any]) -> None:
 
 @asynccontextmanager
 async def content_lifespan(mcp: FastMCP[Any]) -> AsyncGenerator[dict[str, Any]]:
-    """One watcher for as long as the server serves; a server that is only built has none."""
-    watcher = asyncio.create_task(_watch(mcp))
-    try:
-        yield {}
-    finally:
-        watcher.cancel()
-        with suppress(asyncio.CancelledError):
-            await watcher
+    from scripts.mcp_serving.lifespan import source_lifespan
+
+    async with source_lifespan(mcp):
+        watcher = asyncio.create_task(_watch(mcp))
+        try:
+            yield {}
+        finally:
+            watcher.cancel()
+            with suppress(asyncio.CancelledError):
+                await watcher
 
 
 def package_instructions() -> str:

@@ -26,7 +26,7 @@ GUARD = ".claude/conditions/pre-bash.rm+bash.rmdir+bash.bash+bash.sh+bash.zsh+ba
 
 @pytest.fixture
 def copy(tmp_path: Path) -> Path:
-    shutil.copytree(ROLES / "expert", tmp_path / "expert")
+    shutil.copytree(ROLES / "expert", tmp_path / "expert", ignore=shutil.ignore_patterns("__pycache__"))
     return tmp_path
 
 

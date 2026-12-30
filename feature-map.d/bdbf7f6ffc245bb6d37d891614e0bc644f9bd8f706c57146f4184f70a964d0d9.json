@@ -1,0 +1,11 @@
+{
+  "id": "memory-upload-survives-errors",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-interval-owners-go-on",
+  "behaviour": "A periodic flush of the transcript spool that fails, by a refused upload or by an error of the disk, is logged by the type of its error and never by its message, and the next turn runs and uploads the entries that were left.",
+  "seam": "hooks.memory.spool.start_flusher over a real scheduler Interval, with the hooks log read back; scripts.feature_checks.repaired_loops.owners_outlive, which the registered session check runs",
+  "tests": [
+    "tests/test_memory_spool.py::test_a_failed_flush_is_logged_without_its_message_and_a_later_one_uploads_the_same_entry",
+    "tests/swarm/test_repaired_loops_check.py::test_the_check_fails_once_an_error_ends_an_interval_nobody_asks"
+  ]
+}

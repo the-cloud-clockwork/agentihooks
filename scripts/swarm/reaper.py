@@ -156,6 +156,9 @@ def _signal(found: Targets, sig: int) -> str:
 
 
 def end(found: Targets) -> Outcome:
+    from scripts import master_claude_login
+
+    master_claude_login.await_renewal()
     members, refused = _members(found), ""
     for sig in (signal.SIGTERM, signal.SIGKILL):
         refused = _signal(found, sig) or refused

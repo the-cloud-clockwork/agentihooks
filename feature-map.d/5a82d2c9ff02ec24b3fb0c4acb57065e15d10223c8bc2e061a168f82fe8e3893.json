@@ -1,0 +1,14 @@
+{
+  "id": "ledger-modules-load-alone",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-modules-through-package",
+  "behaviour": "Every ledger module loads alone in a fresh Python, whatever loaded before it, and no module of the product names a ledger module without its package, so one process holds one copy of the ledger core with one lock and one ledger folder.",
+  "seam": "the import lines of scripts.swarm_ledger and of its callers in scripts and hooks",
+  "tests": [
+    "tests/swarm_ledger/test_modules_load_alone.py::test_a_ledger_module_loads_alone_in_a_fresh_python",
+    "tests/swarm_ledger/test_modules_load_alone.py::test_the_server_the_command_and_the_hook_together_hold_one_copy_of_each_ledger_module",
+    "tests/swarm_ledger/test_modules_load_alone.py::test_no_module_names_a_ledger_module_without_its_package",
+    "tests/swarm_ledger/test_modules_load_alone.py::test_a_bare_import_is_found_at_the_top_and_inside_a_function",
+    "tests/swarm_ledger/test_modules_load_alone.py::test_every_form_of_a_bare_import_is_found_and_a_source_without_one_is_not_parsed"
+  ]
+}

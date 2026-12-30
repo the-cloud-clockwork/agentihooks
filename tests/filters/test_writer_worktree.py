@@ -1,19 +1,16 @@
 import json
 import subprocess
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-
-import hooks.filters.check as filter_check  # noqa: E402
-import scripts.swarm_ledger.api.routes as api_routes  # noqa: E402
-import scripts.swarm_ledger.ledger_comments as ledger_comments  # noqa: E402
-from scripts.swarm_ledger import ledger_agent_ops, ledger_core, ledger_link  # noqa: E402
-from scripts.swarm_ledger.api import client, mutations, schemas  # noqa: E402
-from scripts.swarm_ledger.api.errors import APIError  # noqa: E402
+import hooks.filters.check as filter_check
+import scripts.swarm_ledger.api.routes as api_routes
+import scripts.swarm_ledger.ledger_comments as ledger_comments
+from scripts.swarm_ledger import ledger_agent_ops, ledger_core, ledger_link
+from scripts.swarm_ledger.api import client, mutations, schemas
+from scripts.swarm_ledger.api.errors import APIError
 
 FILTER = """mode: finders
 finders:

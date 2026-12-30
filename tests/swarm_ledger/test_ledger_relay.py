@@ -1,6 +1,5 @@
 import json
 import subprocess
-import sys
 import time
 import unittest
 from pathlib import Path
@@ -13,12 +12,12 @@ from scripts.swarm_ledger.api import schemas
 from tests.swarm_ledger.test_one_line_ids import FAKE_DOM, function_source
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger_core as core  # noqa: E402
-import ledger_relay  # noqa: E402
-import new_ledger  # noqa: E402
-
-from tests.swarm_ledger import legacy_page  # noqa: E402
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import (
+    ledger_relay,
+    new_ledger,
+)
+from tests.swarm_ledger import legacy_page
 
 SLUG = "relay-2026-01-01"
 WORDS = "Use the queue, and approve it"

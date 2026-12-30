@@ -705,6 +705,58 @@ def two_pods(tmp_path: Path, beat: int) -> tuple[Service, Client, RedisStore]:
     return service, client, store
 
 
+@pytest.mark.feature("herdr-hive-lifecycle")
+def test_a_renamed_hives_old_label_stays_unrestored_once_its_code_name_has_pods(tmp_path: Path) -> None:
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, 1 if argv[-1] == TARGET else 0, "", "refused")
+
+    record = {"id": "hive-three", "name": LABEL, "made_as": "swarm-hive-003"}
+    hives = {"swarm-hive-003": record, **{label: record for label in PODS}}
+    saved = {"swarm-hive-003": hive_lifecycle.SavedMachine(TARGET, (), None)}
+
+    lines = hive_lifecycle.restore(hives, PODS, {}, saved, tmp_path / "known_hosts", run, NOW)
+
+    assert lines == []
+
+
+@pytest.mark.feature("herdr-hive-lifecycle")
+@pytest.mark.parametrize(
+    ("old", "current", "port"),
+    [("swarm-hive-003", "hive-z54s", 2230), ("swarm-hive-005", "hive-8k2g", 2250)],
+)
+def test_a_saved_alias_is_replaced_by_pods_with_the_same_identity_after_both_names_change(
+    tmp_path: Path, old: str, current: str, port: int
+) -> None:
+    record = {"id": "stable-hive", "name": current, "made_as": current}
+    pods = {f"{current}-{index}": f"ssh://worker@10.10.30.207:{port + index}" for index in range(2)}
+    live = {old: record, **{label: record for label in pods}}
+    saved = {old: hive_lifecycle.SavedMachine(TARGET, (), None)}
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 1, "", "refused")
+
+    assert hive_lifecycle.restore(live, pods, {}, saved, tmp_path / "known_hosts", run, NOW) == []
+    assert calls == []
+    assert old in saved
+
+
+@pytest.mark.feature("herdr-hive-lifecycle")
+def test_a_renamed_hive_without_pods_is_still_restored_under_its_code_name(tmp_path: Path) -> None:
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    record = {"id": "hive-three", "name": LABEL, "made_as": "swarm-hive-003"}
+    hives = {"swarm-hive-003": record, LABEL: record}
+    moved_to = "ssh://worker@10.10.30.207:2230"
+    saved = {LABEL: hive_lifecycle.SavedMachine(moved_to, (), None)}
+
+    lines = hive_lifecycle.restore(hives, {"swarm-hive-003": TARGET}, {}, saved, tmp_path / "known_hosts", run, NOW)
+
+    assert lines == [f"restored herdr machine {LABEL} from {moved_to}"]
+
+
 def labels(client: Client) -> list[str]:
     return sorted(entry["label"] for entry in client.machines)
 

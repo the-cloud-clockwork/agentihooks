@@ -1,15 +1,10 @@
 import json
 import re
 import subprocess
-import sys
 import unittest
-from pathlib import Path
 
+from scripts.swarm_ledger import new_ledger
 from tests.swarm_ledger.ledger_page import page_source
-
-SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import new_ledger  # noqa: E402
 
 CONTENT = {
     "title": "Demo",

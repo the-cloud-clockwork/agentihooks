@@ -1,0 +1,12 @@
+{
+  "id": "shared-units-untouched-from-worktree",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3053",
+  "behaviour": "A run from a linked git worktree never changes the services of the machine: the hive install and the swarm timer install leave the shared user units as they are, start nothing and say why, while an install from the main checkout writes them.",
+  "seam": "scripts.hive.daemon.install and scripts.swarm.timer.ensure and reconcile",
+  "tests": [
+    "tests/hive/test_daemon.py::test_hive_install_from_a_linked_git_worktree_leaves_the_shared_units_alone",
+    "tests/swarm/test_timer_install.py::test_a_run_from_a_linked_git_worktree_leaves_the_shared_units_alone",
+    "tests/swarm/test_fresh_checks.py::test_the_hive_install_check_fails_once_a_worktree_writes_the_services_or_a_main_checkout_does_not"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "swarm-tables-asked-first",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-page-in-seconds",
+  "behaviour": "On the swarm tab the ledger page asks for its swarm tables first: the seed of the ledger, whoever starts it, the other swarm parts and the operator orders start once the table parts and the hives answered or failed, or 1500 milliseconds after they were asked, so the hive and quota tables do not wait among seventy ledger reads. Off the swarm tab every read starts at once.",
+  "seam": "seedOnce of the page's seed.js, the start function of its entry script main.js and loadOrders of orders.js, each waiting on afterTables of read_state.js, which tablesFirst arms",
+  "semgrep_rule": "swarm-tables-asked-first",
+  "tests": [
+    "tests/swarm_ledger/test_tables_first_page.py::test_on_the_swarm_tab_the_ledger_is_asked_for_only_once_the_tables_answered",
+    "tests/swarm_ledger/test_tables_first_page.py::test_tables_that_do_not_answer_hold_the_ledger_until_the_cap_and_no_longer",
+    "tests/swarm_ledger/test_tables_first_page.py::test_a_change_from_the_stream_starts_no_ledger_read_before_the_tables_answered",
+    "tests/swarm_ledger/test_tables_first_page.py::test_off_the_swarm_tab_the_ledger_is_asked_for_at_once"
+  ]
+}

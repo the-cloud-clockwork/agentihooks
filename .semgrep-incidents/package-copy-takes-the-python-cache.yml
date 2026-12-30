@@ -1,0 +1,21 @@
+rules:
+  - id: package-copy-takes-the-python-cache
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A test copies a live folder that holds Python together with its Python cache. Another test worker writes and
+      replaces files in that cache at the same moment, so a cache file can vanish between the listing and the copy:
+      on 28 December the docs lookup test failed that way by chance and turned a dev round red. Leave the cache out:
+      shutil.copytree(source, copy, ignore=shutil.ignore_patterns("__pycache__")).
+    paths:
+      include:
+        - /tests/
+        - package-copy-takes-the-python-cache.py
+    patterns:
+      - pattern-either:
+          - pattern: shutil.copytree($SOURCE, ...)
+          - pattern: shutil.copytree(src=$SOURCE, ...)
+      - pattern-not: shutil.copytree(..., ignore=shutil.ignore_patterns(..., "__pycache__", ...), ...)
+      - metavariable-regex:
+          metavariable: $SOURCE
+          regex: ^(?:(?:\w+\.)*(?:\w*PACKAGE|PROFILES|ROLES|SKILL)\w*|(?:\w*ROOT|\w*root|REPO|Path\(__file__\)[\w.()\[\]]*)\s*/\s*(?:"(?:hooks|scripts|profiles|tests|\.github/coverage)\b|[a-z_]\w*(?:\[.*\])?$))

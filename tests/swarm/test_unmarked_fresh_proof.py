@@ -55,6 +55,8 @@ class GitHub:
         if self.gone:
             raise SwarmError("gh: timed out")
         resource, _, query = path.partition("?")
+        if "/git/trees/" in resource:
+            return {"tree": [], "truncated": False}
         page = int(query.rpartition("page=")[2])
         if resource.endswith("/commits"):
             return self.history[(page - 1) * 100 : page * 100]
@@ -91,15 +93,14 @@ def prove(redis: Any, url: str) -> None:
 
 
 @pytest.mark.feature("swarm-unmarked-fresh-session-proof")
-@pytest.mark.parametrize(("flag", "url", "ref"), [("--commit", COMMIT, SHA), ("--pr", PULL, "9")])
 def test_done_refuses_an_unmarked_task_whose_landing_changed_what_a_session_shows(
-    seated: Any, github: GitHub, capsys: pytest.CaptureFixture[str], flag: str, url: str, ref: str
+    seated: Any, github: GitHub, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    github.landed(ref, *TEXT, CODE)
+    github.landed("9", *TEXT, CODE)
     capsys.readouterr()
-    assert run("sw", "done", flag, url) == 1
+    assert run("sw", "done", "--pr", PULL) == 1
     refusal = capsys.readouterr().err
-    assert NAMED in refusal and CODE in refusal and url in refusal
+    assert NAMED in refusal and CODE in refusal and PULL in refusal
     assert f"{fresh_proof.FIELD}= one of" in refusal and CHECK in refusal
     assert seated[1].rows["t1"]["state"] == "claimed"
 
@@ -117,12 +118,10 @@ def test_done_closes_an_unmarked_task_that_landed_only_text_and_tests(
 @pytest.mark.feature("swarm-unmarked-fresh-session-proof")
 @pytest.mark.parametrize("beside", [f"{CHART}/templates/controller.yaml", f"{CHART}/values.yaml", CODE])
 def test_done_closes_a_landing_of_only_a_chart_ci_script_and_refuses_one_mixed_with_what_runs(
-    seated: Any, github: GitHub, capsys: pytest.CaptureFixture[str], beside: str
+    seated: Any, github: GitHub, beside: str
 ) -> None:
     github.landed(SHA, *TEXT, CHART_CI, beside)
-    capsys.readouterr()
-    assert run("sw", "done", "--commit", COMMIT) == 1
-    refusal = capsys.readouterr().err
+    refusal = fresh_proof.unmarked({"id": "t1", "pr_url": COMMIT})
     assert beside in refusal and CHART_CI not in refusal
     github.landed(SHA, *TEXT, CHART_CI)
     assert run("sw", "done", "--commit", COMMIT) == 0
@@ -141,13 +140,11 @@ def test_done_closes_a_landing_of_only_a_chart_ci_script_and_refuses_one_mixed_w
     ],
 )
 def test_done_closes_a_landing_of_only_mutant_rulings_and_refuses_one_mixed_with_what_a_session_loads(
-    seated: Any, github: GitHub, capsys: pytest.CaptureFixture[str], beside: str
+    seated: Any, github: GitHub, beside: str
 ) -> None:
     ruling = "mutation-clearances/a.json"
     github.landed(SHA, ruling, beside)
-    capsys.readouterr()
-    assert run("sw", "done", "--commit", COMMIT) == 1
-    refusal = capsys.readouterr().err
+    refusal = fresh_proof.unmarked({"id": "t1", "pr_url": COMMIT})
     assert beside in refusal and ruling not in refusal
     github.landed(SHA, ruling)
     assert run("sw", "done", "--commit", COMMIT) == 0
@@ -155,9 +152,11 @@ def test_done_closes_a_landing_of_only_mutant_rulings_and_refuses_one_mixed_with
 
 
 @pytest.mark.feature("swarm-unmarked-fresh-session-proof")
-@pytest.mark.parametrize(("message", "code"), [("Repair the idle read; task t1", 1), ("Repair it; task t10", 0)])
+@pytest.mark.parametrize(
+    ("message", "state"), [("Repair the idle read; task t1", "open"), ("Repair it; task t10", "done")]
+)
 def test_done_judges_a_direct_landing_with_the_earlier_commits_that_name_the_task(
-    seated: Any, github: GitHub, message: str, code: int
+    seated: Any, github: GitHub, message: str, state: str
 ) -> None:
     github.landed(SHA, "tests/swarm/test_x.py")
     github.landed(EARLIER, CODE)
@@ -166,21 +165,22 @@ def test_done_judges_a_direct_landing_with_the_earlier_commits_that_name_the_tas
         *({"sha": f"{n:040x}", "commit": {"message": "Work of others; task t2"}} for n in range(150)),
         {"sha": EARLIER, "commit": {"message": message}},
     ]
-    assert run("sw", "done", "--commit", COMMIT) == code
+    assert run("sw", "done", "--commit", COMMIT) == 0
+    assert seated[1].rows["t1"]["state"] == state
 
 
 @pytest.mark.feature("swarm-unmarked-fresh-session-proof")
 @pytest.mark.parametrize(
-    ("message", "code"),
+    ("message", "state"),
     [
-        ("Type the server; task doc-fast-dev-checks, refs #42", 0),
-        ("Repair the idle read, refs #42", 1),
-        ("Repair the idle read; task t1, refs #42", 1),
-        ("Repair the idle read; task t2, task t1, refs #42", 1),
+        ("Type the server; task doc-fast-dev-checks, refs #42", "done"),
+        ("Repair the idle read, refs #42", "open"),
+        ("Repair the idle read; task t1, refs #42", "open"),
+        ("Repair the idle read; task t2, task t1, refs #42", "open"),
     ],
 )
 def test_done_leaves_out_an_earlier_commit_of_another_task_that_names_the_same_issue(
-    seated: Any, github: GitHub, message: str, code: int
+    seated: Any, github: GitHub, message: str, state: str
 ) -> None:
     seated[1].rows["t1"]["issue_url"] = "https://github.com/o/r/issues/42"
     github.landed(SHA, "tests/swarm/test_x.py")
@@ -191,7 +191,8 @@ def test_done_leaves_out_an_earlier_commit_of_another_task_that_names_the_same_i
         {"sha": "c" * 40, "commit": {"message": "Test it first; task t1, refs #42"}},
         {"sha": EARLIER, "commit": {"message": message}},
     ]
-    assert run("sw", "done", "--commit", COMMIT) == code
+    assert run("sw", "done", "--commit", COMMIT) == 0
+    assert seated[1].rows["t1"]["state"] == state
 
 
 @pytest.mark.feature("swarm-unmarked-fresh-session-proof")
@@ -255,6 +256,7 @@ def test_the_merge_pass_holds_an_unmarked_visible_landing_until_a_fresh_session_
     github.landed("9", CODE)
     assert NAMED in turn()[0]
     assert (row["state"], row["awaiting"]) == ("pr", fresh_proof.FRESH)
+    assert [action.startswith("told ") for action in turn()] == [True]
     assert turn() == []
     row[fresh_proof.FIELD] = CHECK
     prove(store.redis, PULL)

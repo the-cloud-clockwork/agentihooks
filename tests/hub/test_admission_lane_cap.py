@@ -134,6 +134,7 @@ def test_a_stored_plan_cap_of_zero_still_starts_the_one_planner_of_the_plan_floo
 def test_two_hubs_admitting_for_two_hives_never_both_claim_the_last_place_of_a_lane(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    rig.store.update(SLUG, max_agents=50)
     offered(rig, "t3")
     agent(rig, "ci", "a")
     monkeypatch.setattr(admission, "SWARM_WAIT_S", 0)

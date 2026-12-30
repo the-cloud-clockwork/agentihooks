@@ -1,0 +1,10 @@
+{
+  "id": "test-store-client-dropped",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/promo-52326041468-0",
+  "behaviour": "When a test ends, the one store client its process kept is dropped once the test's patches are undone, so a module scoped fixture of the next module, which pytest sets up before the function scoped fixtures of that module's first test, never waits on the stopped server of an earlier test.",
+  "seam": "tests.conftest monkeypatch fixture over scripts.swarm.store._pooled_client, observed by two ordered modules in one pytest process",
+  "tests": [
+    "tests/test_environment_isolation.py::test_a_module_fixture_never_gets_the_store_client_of_the_test_before_it"
+  ]
+}

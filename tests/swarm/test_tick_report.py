@@ -364,3 +364,137 @@ def test_tick_report_prints_each_kept_pass_error(capsys: pytest.CaptureFixture[s
     out = capsys.readouterr().out
     assert "Pass errors, newest first: 1\n" in out
     assert "abc  2026-11-11T06:08:15Z  LedgerUnreachable: refused\n" in out
+
+
+BEGAN = 1_798_434_300_000
+ROWS = 3
+
+
+def store_of(passes: range, apart_ms: int = 200_000, running: int | None = None) -> Any:
+    """A store that holds the numbered passes, each ``apart_ms`` after the one before, and one that never ended."""
+    from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
+
+    store = RedisStore(StoreDouble())
+    for number in [*passes, *([] if running is None else [running])]:
+        start = BEGAN + number * apart_ms
+        for at in range(ROWS):
+            stored(store, "tick:steps", start + at, step(f"p{number}", "launch", 1.0, 1.0, 0.0))
+            stored(store, "tick:records", start + at, outcome_of(f"p{number}"))
+        if number != running:
+            ended = {"pass_id": f"p{number}", "start_ms": start, "end_ms": start + 9000, "wall_s": 9.0}
+            stored(store, "tick:passes", start + 9000, ended)
+    return store
+
+
+def stored(store: Any, stream: str, at: int, row: dict[str, Any]) -> None:
+    store.redis.xadd(store.key("sw", stream), {"record": json.dumps(row)}, id=f"{at}-0")
+
+
+def outcome_of(pass_id: str) -> dict[str, Any]:
+    counts = {"abandoned": False, "held": False, "skipped": False, "dropped": 0}
+    return {"pass_id": pass_id, "step": "launch", "outcome": "ok", "start_s": 0.0, **counts}
+
+
+def printed(store: Any, passes: int, capsys: pytest.CaptureFixture[str]) -> str:
+    tick_report.command(store, argparse.Namespace(slug="sw", passes=passes))
+    return capsys.readouterr().out
+
+
+def counting_rows(store: Any, monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
+    read, rows = store.redis.xrevrange, dict[str, int]()
+
+    def counted(name: str, **bounds: Any) -> Any:
+        found = read(name, **bounds)
+        stream = name.rpartition("tick:")[2]
+        rows[stream] = rows.get(stream, 0) + len(found)
+        return found
+
+    monkeypatch.setattr(store.redis, "xrevrange", counted)
+    return rows
+
+
+@pytest.mark.feature("tick-report-reads-asked-passes")
+def test_the_report_reads_only_the_rows_of_the_passes_it_is_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = store_of(range(300))
+    rows = counting_rows(store, monkeypatch)
+    assert tick_report.read(store, "sw", 2)["steps"][0]["count"] == 2 * ROWS
+    assert rows == {"passes": 2, "steps": 2 * ROWS, "records": 2 * ROWS}
+
+
+@pytest.mark.feature("tick-report-reads-asked-passes")
+def test_a_report_with_no_recorded_pass_reads_no_step_or_record_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = store_of(range(0), running=0)
+    rows = counting_rows(store, monkeypatch)
+    assert tick_report.read(store, "sw", 2)["pass_count"] == 0
+    assert rows == {"passes": 0, "steps": 0, "records": 0}
+
+
+@pytest.mark.feature("tick-report-reads-asked-passes")
+def test_the_text_for_the_asked_passes_is_the_same_behind_any_history(capsys: pytest.CaptureFixture[str]) -> None:
+    texts = []
+    for passes in (range(300), range(298, 300)):
+        store = store_of(passes)
+        late = BEGAN + 299 * 200_000 + 60_000
+        stored(store, "tick:steps", late, step("p298", "left running", 70.0, 1.0, 0.0))
+        texts.append(printed(store, 2, capsys))
+    assert texts[0] == texts[1]
+    assert "launch  6  1.000s" in texts[0]
+    assert "left running  1  70.000s" in texts[0]
+
+
+@pytest.mark.feature("tick-report-reads-asked-passes")
+def test_a_step_the_store_clock_stamped_before_its_pass_began_still_counts() -> None:
+    store = store_of(range(0))
+    stored(store, "tick:steps", BEGAN - 30_000, step("a", "launch", 1.0, 1.0, 0.0))
+    stored(store, "tick:passes", BEGAN, {"pass_id": "a", "start_ms": BEGAN, "end_ms": BEGAN + 1, "wall_s": 1.0})
+    assert tick_report.read(store, "sw", 1)["passes_without_steps"] == 0
+
+
+@pytest.mark.feature("tick-report-reads-asked-passes")
+@pytest.mark.parametrize("held", [True, False])
+def test_the_report_names_the_pass_that_still_runs_and_does_not_count_it(
+    held: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm import controller
+
+    def ticking(*_: Any) -> bool:
+        return held
+
+    monkeypatch.setattr(controller, "ticking", ticking)
+    store = store_of(range(3), running=3)
+    refused = BEGAN + 3 * 200_000 + 50
+    stored(store, "tick:steps", refused, step("refused", "run_tick", 0.1, 0.1, 0.0))
+    stored(store, "tick:passes", refused, {"pass_id": "refused", "start_ms": refused, "end_ms": refused, "wall_s": 0.1})
+    text = printed(store, 2, capsys)
+    assert ("Pass still running, not counted: p3, 3 steps so far\n" in text) is held
+    assert "launch  3  1.000s" in text
+
+
+@pytest.mark.feature("tick-report-reads-asked-passes")
+def test_a_finished_pass_that_was_not_asked_for_is_never_named_as_running(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm import controller
+
+    def ticking(*_: Any) -> bool:
+        return True
+
+    monkeypatch.setattr(controller, "ticking", ticking)
+    assert "still running" not in printed(store_of(range(2), apart_ms=10_000), 1, capsys)
+
+
+@pytest.mark.feature("tick-report-reads-asked-passes")
+def test_the_registered_check_fails_once_the_report_reads_the_whole_history(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import tick_report_asked_passes
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["tick-report-reads-asked-passes"] is tick_report_asked_passes.bounded
+    assert tick_report_asked_passes.bounded() is True
+    history = tick_report.history
+
+    def whole(store: Any, slug: str, stream: str, limit: int, _since: str = "-") -> list[dict[str, Any]]:
+        return history(store, slug, stream, limit)
+
+    monkeypatch.setattr(tick_report, "history", whole)
+    assert tick_report_asked_passes.bounded() is False

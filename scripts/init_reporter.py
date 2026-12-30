@@ -14,7 +14,9 @@ from typing import TextIO
 
 from scripts.targets import DEFAULT_TARGETS, TargetAdapter
 
-_DIAGNOSTIC = re.compile(r"\[(?:WARN|!!)\]|\b(?:warning|error|failed|could not|not found)\b", re.IGNORECASE)
+_DIAGNOSTIC = re.compile(
+    r"\[(?:WARN|!!)\]|\[OK\] Updated \S+ \S+ -> |\b(?:warning|error|failed|could not|not found)\b", re.IGNORECASE
+)
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 

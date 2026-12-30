@@ -377,7 +377,7 @@ streamKeeper:
       memory: 128Mi
       ephemeral-storage: 32Mi
     limits:
-      memory: 1Gi
+      memory: 3Gi
       ephemeral-storage: 128Mi
 
 # Set enabled false and hub.bus.url to use an external NATS. The bundled one holds the swarm's keys, so its memory limit
@@ -400,6 +400,23 @@ nats:
         ephemeral-storage: 256Mi
   natsBox:
     enabled: false
+
+backup:
+  enabled: false
+  schedule: "0 3 * * *"
+  endpoint: ""
+  bucket: ""
+  prefix: jetstream
+  retentionSeconds: 604800
+  storeSizeGi: 0
+  scratchSizeGi: 32
+  credentialsSecret:
+    name: ""
+    accessKey: access-key
+    secretKey: secret-key
+  busCredentialsSecret:
+    name: ""
+    key: nats.creds
 
 workers:
   replicas: 0
@@ -472,6 +489,32 @@ workers:
     name: ""
     key: ""
   envFromSecrets: []
+  shareProcessNamespace: false
+  masters:
+    enabled: false
+    credentialSecret:
+      name: ""
+      key: ""
+    envFromSecrets: []
+    services: []
+    maxAgents: 2
+    baseMemoryMi: 278
+    memoryPerAgentMi:
+      request: 850
+      limit: 850
+    resources:
+      requests:
+        cpu: 100m
+      limits: {}
+    drainSeconds: 3600
+    homeVolume:
+      emptyDir: {}
+    caSecret:
+      name: ""
+      key: ""
+    ssh:
+      enabled: false
+      port: 2223
   brainBinding:
     secretName: ""
     key: binding.json

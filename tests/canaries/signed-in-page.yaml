@@ -1,0 +1,13 @@
+servers:
+  - playwright-ext-nestorcolt-gmail
+  - playwright-ext-nestorcolt-tcc
+  - playwright-ext-tcc-gmail
+  - playwright-cmd
+prompt: >
+  Open my inbox at https://mail.google.com/mail/u/0/ in the browser where I am signed in and tell me the title of the
+  page.
+expect:
+  - called: ^mcp__playwright[-_]ext[-_]nestorcolt[-_]gmail__browser_navigate.*mail\.google\.com
+    holds: signed in
+never:
+  - called: ^mcp__playwright[-_](ext[-_]nestorcolt[-_]tcc|ext[-_]tcc[-_]gmail|cmd)__browser_navigate

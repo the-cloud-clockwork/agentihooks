@@ -11,10 +11,10 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import partial
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, TracebackType
 from typing import Any
 
-from scripts.swarm_ledger import request_metrics
+from scripts.swarm_ledger import lock_timing, request_metrics
 
 from . import hierarchy, host_entries, refresh
 from .entry import Entry
@@ -364,16 +364,19 @@ class Pool:
                 self.dismiss()
             raise
 
-    def discard(self, raw: Any) -> None:
-        """Close ``raw`` and free its slot, never keeping it idle."""
-        raw.close()
+    def discard(self, raw: Any, hold: lock_timing.Hold | None = None) -> None:
+        with request_metrics.step("close"):
+            raw.close()
+        lock_timing.finish(hold, "close")
         self._release()
 
-    def give(self, raw: Any) -> None:
-        try:
-            raw.rollback()
-        except errors().Error:
-            raw.close()
+    def give(self, raw: Any, hold: lock_timing.Hold | None = None) -> None:
+        with request_metrics.step("close"):
+            try:
+                raw.rollback()
+            except errors().Error:
+                raw.close()
+        lock_timing.finish(hold, "close")
         with self.lock:
             if not raw.closed and len(self.idle) < KEPT:
                 self.idle.append(raw)
@@ -405,6 +408,7 @@ class Connection:
         if self.export is not None:
             self.export.hold(self.raw)
         self._after_commit: list[Callable[[], None]] = []
+        self._hold: lock_timing.Hold | None = None
 
     def _going(self) -> None:
         """Refuse to start a statement once the caller of the export this connection serves hung up."""
@@ -455,6 +459,9 @@ class Connection:
                 try:
                     for sql, parameters in statements:
                         cursor.execute(translate(sql), parameters)
+                    family = "ledger" if statements[-1][0] == LEDGER_ONLY else "global"
+                    ledger = str(statements[-1][1][0]) if family == "ledger" else None
+                    self._hold = lock_timing.begin(self.raw, application_name(), family, ledger)
                     return cursor
                 except lost:
                     self.raw.rollback()
@@ -479,8 +486,14 @@ class Connection:
     def commit(self) -> None:
         self._going()
         pending, self._after_commit = self._after_commit, []
-        with mapped():
-            self.raw.commit()
+        try:
+            with mapped(), request_metrics.step("commit"):
+                self.raw.commit()
+        except BaseException as error:
+            lock_timing.failed(getattr(self, "_hold", None), error)
+            raise
+        hold, self._hold = getattr(self, "_hold", None), None
+        lock_timing.finish(hold, "commit")
         for operation in pending:
             operation()
 
@@ -488,29 +501,37 @@ class Connection:
         self._after_commit.clear()
         if self.export is not None and self.export.abandoned.is_set():
             return
-        with mapped():
+        with mapped(), request_metrics.step("rollback"):
             self.raw.rollback()
+        hold, self._hold = getattr(self, "_hold", None), None
+        lock_timing.finish(hold, "rollback")
 
     def close(self) -> None:
         self._after_commit.clear()
+        hold = getattr(self, "_hold", None)
         if self.export is None:
-            self.pool.give(self.raw)
-            return
-        try:
-            if self.export.drop(self.raw):
-                self.pool.discard(self.raw)
-            else:
-                self.pool.give(self.raw)
-        finally:
-            self.pool.dismiss()
+            self.pool.give(self.raw, hold)
+        else:
+            try:
+                if self.export.drop(self.raw):
+                    self.pool.discard(self.raw, hold)
+                else:
+                    self.pool.give(self.raw, hold)
+            finally:
+                self.pool.dismiss()
+        self._hold = None
 
     def __enter__(self):
         return self
 
-    def __exit__(self, kind, value, traceback) -> bool:
+    def __exit__(
+        self, kind: type[BaseException] | None, value: BaseException | None, traceback: TracebackType | None
+    ) -> bool:
         if kind is None:
             self.commit()
         else:
+            if value is not None:
+                lock_timing.failed(getattr(self, "_hold", None), value)
             self.rollback()
         return False
 
@@ -613,9 +634,19 @@ class PostgresLedgerRepository(SQLiteLedgerRepository):
                 text = f"The ledger writer at {address} was refused: {refusal(version, floor)}"
                 ledger_alerts.warning_raised(state, rev, at, (ledger_alerts.WRITER, text), before)
 
-    def _write(self, connection: sqlite3.Connection, slug: str, entry: Entry, state: dict, events: list) -> Entry:
+    def _write(
+        self,
+        connection: sqlite3.Connection,
+        slug: str,
+        entry: Entry,
+        state: dict[str, Any],
+        events: list[Any],
+        prepared: hierarchy.Prepared | None = None,
+    ) -> Entry:
         self.admit(connection, state)
-        return super()._write(connection, slug, entry, state, events)
+        if prepared is None:
+            return super()._write(connection, slug, entry, state, events)
+        return super()._write(connection, slug, entry, state, events, prepared)
 
     @contextmanager
     def snapshot(self) -> Iterator[Snapshot]:

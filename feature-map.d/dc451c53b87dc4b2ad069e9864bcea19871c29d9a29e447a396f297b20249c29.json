@@ -2,10 +2,14 @@
   "id": "record-batch-waits-once",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-queue-write-second",
-  "behaviour": "A step of the record store that writes several records waits once for the message servers, for the answer of its commit, and not for an answer to the first message of its batch as well. When the server answers that the batch is incomplete, nothing was stored, and the batch is sent once more with the wait for its first answer, so a lost start is stored and a refusal is raised as the server names it.",
+  "behaviour": "A step of the record store that writes several records waits once for the message servers, for the answer of its commit, and not for an answer to the first message of its batch as well. When the server answers that the batch is incomplete, nothing was stored, and the batch is sent once more with the wait for its first answer, so a lost start is stored and a refusal is raised as the server names it. A step that stores one record goes out as a plain message and no batch, and is refused like one when another writer changed the record.",
   "seam": "scripts.inbox.records.Records._publish on a real NATS server, with messages of a batch dropped by the test",
   "tests": [
     "tests/inbox/test_records_nats.py::test_a_batch_waits_for_its_commit_and_is_sent_again_when_the_server_missed_its_start",
-    "tests/inbox/test_records_nats.py::test_a_batch_the_server_keeps_refusing_raises_its_refusal_and_stores_nothing"
+    "tests/inbox/test_records_nats.py::test_a_batch_the_server_keeps_refusing_raises_its_refusal_and_stores_nothing",
+    "tests/swarm/test_fresh_checks.py::test_the_batch_check_fails_once_a_batch_waits_for_its_first_answer_or_an_incomplete_one_is_given_up",
+    "tests/inbox/test_records_nats.py::test_a_step_of_one_record_is_stored_without_a_batch_and_one_of_two_as_a_batch",
+    "tests/inbox/test_records_nats.py::test_a_step_of_one_record_another_writer_changed_stores_nothing",
+    "tests/inbox/test_records_nats.py::test_a_batch_under_way_is_refused_once_a_step_of_one_record_wrote_the_same_record"
   ]
 }

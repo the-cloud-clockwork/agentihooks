@@ -1,5 +1,6 @@
 import json
 import sys
+import threading
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
@@ -29,6 +30,18 @@ def _ack(redis: Any, order: Any) -> dict[str, Any]:
     from scripts.hive.orders import Orders
 
     return json.loads(redis.hget(Orders(redis).command_receipt(HIVE, order.id), "ack"))
+
+
+def _run_as_process(consumer: Any, order: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run ``order`` on ``consumer`` the way its own process does."""
+    from scripts.hive import orders, resume_order
+    from scripts.swarm import store
+
+    redis = consumer.orders.redis
+    monkeypatch.setattr(store, "redis_client", lambda: redis)
+    monkeypatch.setattr(redis, "close", lambda: None)
+    monkeypatch.setattr(orders.Consumer, "local", classmethod(lambda *_: consumer))
+    resume_order.run(HIVE, order.encode())
 
 
 @pytest.mark.feature("hub-dead-resume")
@@ -149,6 +162,82 @@ def test_a_resume_that_raises_answers_failed_with_an_empty_target(redis: Any, mo
     order = _order()
     consumer.run_resume(order)
     assert _ack(redis, order) == {"status": "failed", "target": {}, "failure": "error: RuntimeError"}
+
+
+@pytest.mark.feature("hub-dead-resume")
+@pytest.mark.parametrize(
+    ("failure", "expected"),
+    [
+        (None, {"status": "done", "target": {"host_id": HIVE}, "failure": ""}),
+        (RuntimeError("herdr gone"), {"status": "failed", "target": {}, "failure": "error: RuntimeError"}),
+    ],
+)
+def test_a_renewal_that_meets_a_store_error_is_logged_and_the_resume_keeps_its_own_answer(
+    redis: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    failure: Exception | None,
+    expected: dict[str, Any],
+) -> None:
+    from scripts.hive import orders
+    from scripts.storage.errors import StoreGone
+
+    order, renewed, errors = _order(), threading.Event(), [StoreGone("login-in-the-message")]
+    expire = redis.expire
+
+    def flaky(key: str, seconds: int) -> Any:
+        if key.endswith(":running"):
+            if errors:
+                raise errors.pop()
+            renewed.set()
+        return expire(key, seconds)
+
+    def command(_order: Any) -> Any:
+        renewed.wait(10)
+        if failure is not None:
+            raise failure
+        return orders.Ack(orders.DONE, {"host_id": HIVE})
+
+    monkeypatch.setattr(redis, "expire", flaky)
+    monkeypatch.setattr(orders, "RESUME_RENEW_SECONDS", 0.01)
+    consumer = orders.Consumer(redis, HIVE, cast(Any, Mock()))
+    monkeypatch.setattr(consumer, "command", command)
+    _run_as_process(consumer, order, monkeypatch)
+    told = capsys.readouterr().err
+    assert _ack(redis, order) == expected
+    assert renewed.is_set()
+    assert told.count("StoreGone") == 1 and order.id in told
+    assert "login-in-the-message" not in told
+
+
+@pytest.mark.feature("hub-dead-resume")
+def test_a_renewal_that_hangs_leaves_the_answer_of_the_resume(redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import orders
+    from scripts.scheduler import process_interval
+
+    order, hanging, release = _order(), threading.Event(), threading.Event()
+    expire = redis.expire
+
+    def stuck(key: str, seconds: int) -> Any:
+        if key.endswith(":running"):
+            hanging.set()
+            release.wait(10)
+        return expire(key, seconds)
+
+    def command(_order: Any) -> Any:
+        assert hanging.wait(10)
+        return orders.Ack(orders.DONE, {"host_id": HIVE})
+
+    monkeypatch.setattr(redis, "expire", stuck)
+    monkeypatch.setattr(orders, "RESUME_RENEW_SECONDS", 0.01)
+    monkeypatch.setattr(process_interval, "STOP_SECONDS", 0.05)
+    consumer = orders.Consumer(redis, HIVE, cast(Any, Mock()))
+    monkeypatch.setattr(consumer, "command", command)
+    try:
+        _run_as_process(consumer, order, monkeypatch)
+    finally:
+        release.set()
+    assert _ack(redis, order)["status"] == "done"
 
 
 @pytest.mark.feature("hub-dead-resume")

@@ -1,0 +1,16 @@
+{
+  "id": "login-stop-drill-refuses-held-slot",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-full-day-proof",
+  "behaviour": "The live test that restarts the hive service in the middle of a login renewal refuses a slot a master or a slave of this machine holds or reads and the slot the masters use now, and asks again right before the restart. With no renewal in time it restarts nothing, and it says whether the login came out renewed.",
+  "seam": "scripts.routing.login_stop_drill.drill over refusal",
+  "tests": [
+    "tests/routing/test_login_stop_drill.py::test_a_slot_a_master_or_a_slave_runs_on_is_refused_and_nothing_is_restarted",
+    "tests/routing/test_login_stop_drill.py::test_a_slot_a_master_holds_by_its_claim_is_refused",
+    "tests/routing/test_login_stop_drill.py::test_the_slot_the_masters_use_now_is_refused_though_nobody_runs_on_it",
+    "tests/routing/test_login_stop_drill.py::test_a_master_that_takes_the_slot_during_the_wait_stops_the_test",
+    "tests/routing/test_login_stop_drill.py::test_a_slot_only_other_sessions_read_is_restarted_in_its_renewal",
+    "tests/routing/test_login_stop_drill.py::test_a_slot_that_does_not_renew_in_time_restarts_nothing",
+    "tests/routing/test_login_stop_drill.py::test_a_login_lost_in_the_restart_is_said"
+  ]
+}

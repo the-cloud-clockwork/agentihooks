@@ -1,5 +1,4 @@
 import json
-from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 from nats.js.errors import KeyNotFoundError
@@ -18,25 +17,6 @@ def legacy_registry(redis: Any, swarm: str) -> Record:
         for section, part in fencing.HASHES.items()
         if section in {"executions", "archive"}
     }
-
-
-async def archived_registry(document: Record, read: Callable[[str], Awaitable[Record | None]]) -> Record:
-    rows = dict(document.get("archive", {}))
-    seen = set(rows)
-    references: set[str] = set()
-    reference = document.get("archive_ref", "")
-    while reference:
-        if reference in references:
-            raise ValueError("cyclic execution archive reference")
-        references.add(reference)
-        chunk = await read(reference)
-        if chunk is None:
-            raise ValueError("referenced execution archive is unavailable")
-        rows.update({key: row for key, row in chunk["rows"].items() if key not in seen})
-        seen.update(chunk["rows"])
-        seen.update(chunk["removed"])
-        reference = chunk["parent"]
-    return {**rows, **document.get("executions", {})}
 
 
 def registry_work(swarm: str, rows: Record) -> list[Record]:
@@ -80,5 +60,5 @@ async def registry_sources(js: Any, redis: Any, swarms: list[str]) -> dict[str, 
             document = await read(swarm)
             if document is None:
                 document = legacy_registry(redis, swarm)
-        result[swarm] = registry_work(swarm, await archived_registry(document, read))
+        result[swarm] = registry_work(swarm, {**document.get("archive", {}), **document.get("executions", {})})
     return result

@@ -85,11 +85,8 @@ def test_session_start_injects_the_task_recall(monkeypatch: pytest.MonkeyPatch, 
     with (
         patch("hooks.context.brain_adapter.force_refresh", return_value=False),
         patch("hooks.context.brain_adapter.task_recall", return_value="TASK RECALL block"),
-        patch("hooks.context.project_cache.project_context", return_value=None),
         patch("hooks.context.project_identity.resolve_project", return_value=None),
         patch("hooks.context.project_sessions.record_session"),
-        patch("hooks.context.task_context.offer", return_value=None),
-        patch("hooks.context.task_context.restart"),
         patch(
             "hooks.common.inject_context",
             side_effect=lambda text, **kw: injected.append((text, kw["kind"], kw["skip_compression"])),
@@ -238,11 +235,8 @@ def test_session_start_recalls_for_the_project_it_resolved(monkeypatch: pytest.M
         patch("hooks.context.brain_adapter.force_refresh", return_value=False),
         patch("scripts.swarm_ledger.storage.read_ledger", return_value=_ledger()),
         patch("hooks._brain_http.get", side_effect=_brain),
-        patch("hooks.context.project_cache.project_context", return_value=None),
         patch("hooks.context.project_identity.resolve_project", return_value=ALPHA),
         patch("hooks.context.project_sessions.record_session"),
-        patch("hooks.context.task_context.offer", return_value=None),
-        patch("hooks.context.task_context.restart"),
         patch("hooks.common.inject_context") as inject,
     ):
         brain_adapter.inject_on_session_start("s1", "/repo")

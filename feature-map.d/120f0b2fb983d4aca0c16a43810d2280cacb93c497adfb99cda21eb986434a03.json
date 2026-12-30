@@ -1,0 +1,32 @@
+{
+  "id": "own-servers-port-owner",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-masters-port-owner-checked",
+  "behaviour": "A home that keeps a secret for its own servers starts none of them, sends nothing and launches no session while a listener outside its container holds the port; the start stops and names the port. A masters container keeps both ports bound for its whole life, so no other container can take one while a server is down, and it ends with that hold. A home without the secret goes on as before.",
+  "seam": "scripts.local_secret.refusal and carried over scripts.port_owner.foreign, asked by mcp_daemon, serena_router_daemon, mcp_probe, account_slots.execute, hive run and deploy/worker/start.sh, whose hold the sockets of hooks.mcp.serve and the router join",
+  "tests": [
+    "tests/test_port_owner.py::test_a_listener_is_named_only_when_no_process_of_this_container_holds_it",
+    "tests/test_port_owner.py::test_a_listener_that_closed_while_the_processes_were_read_is_not_named",
+    "tests/test_port_owner.py::test_a_start_on_a_port_taken_outside_the_container_stops_and_names_it",
+    "tests/test_port_owner.py::test_a_port_taken_while_the_server_comes_up_is_named_too",
+    "tests/test_port_owner.py::test_a_client_sends_nothing_to_a_listener_outside_the_container",
+    "tests/test_port_owner.py::test_a_session_does_not_launch_while_the_port_of_a_server_is_held_outside",
+    "tests/test_port_owner.py::test_the_hive_run_ends_with_the_name_of_the_port",
+    "tests/test_port_owner.py::test_a_home_without_a_secret_takes_an_open_port_as_its_running_server",
+    "tests/test_port_owner.py::test_a_home_with_a_secret_takes_its_own_listener_as_its_running_server",
+    "tests/test_port_owner.py::test_a_held_port_stays_closed_to_others_while_the_server_of_the_home_comes_and_goes",
+    "tests/test_port_owner.py::test_a_hold_ends_with_the_name_of_a_port_that_is_taken_already",
+    "tests/test_port_owner.py::test_the_mcp_server_listens_beside_the_hold_of_its_home_alone",
+    "tests/test_port_owner.py::test_the_serena_router_listens_beside_the_hold_of_its_home_alone",
+    "tests/deployment/test_hive_image_users.py::test_a_start_as_the_master_user_stops_before_a_server_whose_port_is_held_outside",
+    "tests/deployment/test_hive_image_users.py::test_a_start_as_the_master_user_asks_for_its_own_ports_and_not_for_those_of_an_earlier_start",
+    "tests/deployment/test_hive_image_users.py::test_a_masters_container_ends_when_the_hold_of_its_ports_ends",
+    "tests/deployment/test_hive_image_users.py::test_a_start_as_the_worker_user_asks_nobody_who_holds_a_port",
+    "tests/deployment/test_worker_hive_image.py::test_kind_proof_starts_a_masters_container_beside_a_worker_that_took_its_port_first",
+    "tests/deployment/test_worker_hive_image.py::test_kind_proof_asks_a_worker_for_the_port_of_a_masters_server_that_died",
+    "tests/test_own_ports_held_check.py::test_the_registered_check_passes_while_the_hold_keeps_the_ports",
+    "tests/test_own_ports_held_check.py::test_the_registered_check_fails_without_a_hold",
+    "tests/test_own_ports_held_check.py::test_the_registered_check_fails_when_a_listener_of_another_container_is_not_named",
+    "tests/test_own_ports_held_check.py::test_the_registered_check_fails_when_the_server_of_the_home_cannot_bind"
+  ]
+}

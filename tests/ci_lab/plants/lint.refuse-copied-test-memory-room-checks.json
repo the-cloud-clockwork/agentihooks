@@ -1,0 +1,11 @@
+{
+  "gate": "lint/refuse-copied-test-memory-room-checks",
+  "reason": "use tests.memory_room.free_bytes instead of copying the room check: a second folder room reader in the NATS storage context",
+  "edits": [
+    {
+      "path": "tests/events/nats_server.py",
+      "before": "    if free_bytes(MEMORY) < MEMORY_ROOM:",
+      "after": "    room = shutil.disk_usage(MEMORY) if MEMORY.is_dir() else None\n    if room is None or room.free < MEMORY_ROOM:"
+    }
+  ]
+}

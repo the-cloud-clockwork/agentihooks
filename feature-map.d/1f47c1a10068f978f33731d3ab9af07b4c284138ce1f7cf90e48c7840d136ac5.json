@@ -1,0 +1,23 @@
+{
+  "id": "landed-change-read-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-merge-pass-remembers-landings",
+  "behaviour": "The merge pass reads what a landed commit changed from GitHub once: the files of the task's own commits, the fresh session checks they registered and the message of a commit on dev are kept in the swarm store by repository, commit, task, issue, history start and version of the judge, so the next pass over the same waiting landing reads no commit. A failed read keeps nothing and is asked again, a changed link, issue or task is judged afresh, a landing not on dev yet is asked again, a store that fails changes no answer, and the runs that prove a landing are asked in every pass.",
+  "seam": "scripts.swarm.tests_only_proof.require and scripts.swarm.fresh_proof.registered_by and landed_checks",
+  "tests": [
+    "tests/swarm/test_landing_change_kept.py::test_a_second_pass_over_a_tests_only_landing_reads_no_commit_and_asks_its_runs",
+    "tests/swarm/test_landing_change_kept.py::test_a_second_pass_over_a_held_landing_asks_github_nothing",
+    "tests/swarm/test_landing_change_kept.py::test_a_read_that_failed_is_asked_again",
+    "tests/swarm/test_landing_change_kept.py::test_a_changed_task_link_is_judged_afresh",
+    "tests/swarm/test_landing_change_kept.py::test_an_answer_of_other_judging_code_is_not_taken",
+    "tests/swarm/test_landing_change_kept.py::test_a_landing_without_a_green_run_closes_once_the_run_shows_its_tests",
+    "tests/swarm/test_landing_change_kept.py::test_a_store_that_fails_changes_no_answer",
+    "tests/swarm/test_landing_change_kept.py::test_a_kept_answer_that_cannot_be_read_is_asked_again",
+    "tests/swarm/test_landing_change_kept.py::test_a_kept_landing_expires",
+    "tests/swarm/test_landing_change_kept.py::test_a_second_pass_over_a_check_no_release_holds_reads_no_commit",
+    "tests/swarm/test_landing_change_kept.py::test_a_landing_not_on_dev_yet_is_asked_again",
+    "tests/swarm/test_landing_change_kept.py::test_the_names_a_landing_registered_are_asked_again_after_a_failed_read",
+    "tests/feature_checks/test_landing_change_kept.py::test_the_registered_check_passes_and_asks_neither_github_nor_the_store",
+    "tests/feature_checks/test_landing_change_kept.py::test_the_check_fails_on_a_judge_that_keeps_the_wrong_answers"
+  ]
+}

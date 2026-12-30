@@ -2,8 +2,8 @@
   "id": "swarm-lane-property",
   "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/sl-field",
-  "behaviour": "A task and a phase of a swarm ledger carry swarm_lane, a whole number 1, 2 or 3, and no value means lane 1. Only the operator or a master sets it, and each set is stamped and recorded as a swarm lane set event; any other author is refused and told to propose a follow up. A task reads its own value, else that of the task it reviews, else its phase's, else 1. A fresh session check, swarm-lane-read, asks the installed ledger over one phase held in memory and fails once the phase, the review, the author rule or the three lanes break.",
-  "seam": "scripts.swarm_ledger.ledger_swarm_lane check, apply and effective; the task and phase writes of the ledger, its operation schemas and its command line; scripts.feature_checks.swarm_lane_read",
+  "behaviour": "A task and a phase of a swarm ledger carry swarm_lane, a whole number 1, 2 or 3, and no value means lane 1. Only the operator, a master or the slave on the front door's own seat sets it, and each set is stamped and recorded as a swarm lane set event; any other author is refused and told to propose a follow up. A task reads its own value, else that of the task it reviews, else its phase's, else 1. A fresh session check, swarm-lane-read, asks the installed ledger over one phase held in memory and fails once the phase, the review, the author rule or the three lanes break.",
+  "seam": "scripts.swarm_ledger.ledger_swarm_lane check, apply and effective; the task and phase writes of the ledger, its operation schemas and its command line; scripts.feature_checks.swarm_lane_read; scripts.swarm_v2.slave_seats sets_lanes",
   "tests": [
     "tests/swarm_ledger/test_swarm_lane.py::test_a_task_with_no_value_reads_lane_1",
     "tests/swarm_ledger/test_swarm_lane.py::test_the_operator_and_a_master_set_a_lane",
@@ -25,6 +25,8 @@
     "tests/swarm_ledger/test_swarm_lane.py::test_the_command_line_adds_and_sets_the_lane",
     "tests/swarm_ledger/test_swarm_lane.py::test_the_command_line_refuses_another_lane",
     "tests/swarm_ledger/test_swarm_lane.py::test_task_set_names_the_pair_for_the_add_flag",
-    "tests/swarm_ledger/test_swarm_lane.py::test_the_registered_check_passes_and_fails_once_the_lane_breaks"
+    "tests/swarm_ledger/test_swarm_lane.py::test_the_registered_check_passes_and_fails_once_the_lane_breaks",
+    "tests/swarm_ledger/test_swarm_lane_true.py::test_the_slave_of_the_front_door_moves_work_and_no_other_slave",
+    "tests/swarm_ledger/test_swarm_lane_true.py::test_the_slave_of_the_front_door_sets_a_lane_on_every_route"
   ]
 }

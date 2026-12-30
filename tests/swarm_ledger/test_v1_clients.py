@@ -5,11 +5,13 @@ import urllib.error
 import uuid
 from typing import Any
 
-import chat_ledger  # noqa: E402
-import ledger_hook  # noqa: E402
 import pytest
 
 from scripts.swarm.ledger_client import LedgerClient  # noqa: E402
+from scripts.swarm_ledger import (
+    chat_ledger,
+    ledger_hook,
+)
 from scripts.swarm_ledger import chat_ledger as chat_ledger_module  # noqa: E402, F401
 from scripts.swarm_ledger import ledger as ledger_module  # noqa: E402
 from scripts.swarm_ledger import ledger_hook as ledger_hook_module  # noqa: E402, F401

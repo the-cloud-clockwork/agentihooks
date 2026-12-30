@@ -1,15 +1,18 @@
 """A stopped NATS server leaves the group only when nothing speaks against it, and each reason is named."""
 
+import asyncio
+import json
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from scripts.events import nkey
-from scripts.hive import auth, cli, nats_grant, nats_trust, server_removal
+from scripts.hive import account_push, auth, cli, nats_grant, nats_trust, server_removal
 from scripts.hive.server_removal import Asked, Backup, Reading
 
 GONE = "swarm-nats-0"
@@ -329,3 +332,43 @@ def test_the_command_hands_on_what_was_asked_and_needs_a_signer(
 def test_another_name_given_the_second_time_asks_no_server() -> None:
     with pytest.raises(auth.HiveError, match="^--confirm names swarm-nats-1, not swarm-nats-0$"):
         server_removal.run(SIGNER, ASKED, "swarm-nats-1")
+
+
+@pytest.mark.feature("a-stopped-nats-server-leaves-the-group")
+@pytest.mark.parametrize("change", [_split, _leads])
+def test_a_group_that_no_staying_server_leads_for_all_is_shown_as_such(change: Callable[[Reading], None]) -> None:
+    reading = level()
+    change(reading)
+    nobody_leads = "the group: none of the servers that stay is named as its leader by all of them"
+    assert server_removal.shown(ASKED, reading) == nobody_leads
+
+
+@pytest.mark.feature("a-stopped-nats-server-leaves-the-group")
+@pytest.mark.parametrize(
+    ("answer", "why"),
+    [
+        (TimeoutError(), "TimeoutError"),
+        ({"error": {"code": 503, "description": "no leader"}}, "STREAM.NAMES is refused: no leader"),
+    ],
+)
+def test_names_that_cannot_be_read_are_missing_and_the_rest_is_read(
+    monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any] | TimeoutError, why: str
+) -> None:
+    held = level()
+
+    async def ask(client: Any, subject: str, payload: bytes, done: Callable[[Any], bool], until: float) -> None:
+        for name in KEPT:
+            data = held.status[name] if subject == server_removal.STATUS else {}
+            done({"server": {"name": name}, "data": data})
+
+    async def request(subject: str, payload: bytes, timeout: float) -> SimpleNamespace:
+        if isinstance(answer, TimeoutError):
+            raise answer
+        return SimpleNamespace(data=json.dumps(answer).encode())
+
+    monkeypatch.setattr(account_push, "ask", ask)
+    reader = server_removal.Reader(None, SimpleNamespace(request=request), SIGNER, ASKED)
+    reading = asyncio.run(reader.read(server_removal.FIRST_S))
+    assert reading.missing == [f"the names of the streams and consumers cannot be read ({why})"]
+    assert reading.status == held.status
+    assert reading.answered == {*KEPT}

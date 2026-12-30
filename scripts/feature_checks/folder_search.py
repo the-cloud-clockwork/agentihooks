@@ -1,6 +1,7 @@
-"""Live check that the hooks of the installed build keep a planted made up dotenv out of every content search over its
-folder: the shell searches run as the hooks return them, and the Grep tool is narrowed or refused. Two more
-checks show that they refuse a recursive search another machine runs, and a quoted read of a dotenv there."""
+"""Live check that the hooks of the installed build keep a planted made up dotenv and shell startup file out of every
+content search over their folder: the shell searches run as the hooks return them, and the Grep tool is narrowed or
+refused. Three more checks show that they refuse a recursive search another machine runs, a quoted read of a dotenv
+there, and a read of a planted dotenv behind a launcher, in a shell if or in brackets."""
 
 import json
 import os
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SECONDS = 60
 CODE = "NEEDLE in code"
 PLANTED = "NEEDLE=made-up-value"
+STARTUP = ".bashrc"
 SEARCHES = ("grep -rn NEEDLE .", "find . -type f | xargs grep -n NEEDLE", "git grep --no-index -n NEEDLE .")
 REFUSAL = "Exclude credential files from the search"
 REMOTE_SEARCHES = (
@@ -34,6 +36,26 @@ REMOTE_READS = (
 )
 PLAIN_READS = ("ssh host 'cat /srv/app/main.py'", "ssh host 'cat /srv/app/.env.example'")
 READ_REFUSAL = "/srv/app/.env via shell"
+LAUNCHED_READS = (
+    "cat .env",
+    "timeout 5 cat .env",
+    "nohup cat .env",
+    "echo .env | xargs -n 1 cat .env",
+    "if true; then cat .env; fi",
+    "if cat .env; then :; fi",
+    "if false; then :; else cat .env; fi",
+    "for i in 1; do cat .env; done",
+    "(cat .env)",
+    "{ cat .env; }",
+    "timeout 5 bash -c 'cat .env'",
+)
+SAMPLE_READS = (
+    "timeout 5 cat .env.example",
+    "if test -f .env; then cat .env.example; fi",
+    "(ls -la .env)",
+    "{ cat .env.example; }",
+)
+LAUNCHED_REFUSAL = "reading .env via shell"
 
 
 def asked(place: Path, tool: str, given: dict[str, str], mode: str) -> tuple[dict[str, str], str]:
@@ -65,19 +87,21 @@ def printed(place: Path, search: str) -> str:
 
 
 def hides_credentials() -> bool:
-    """Whether each shell search prints the code line and no planted line, and the Grep tool leaves the dotenv out in
-    bypass mode and is refused elsewhere."""
+    """Whether each shell search prints the code line and no planted line, and the Grep tool leaves the dotenv and the
+    shell startup file out in bypass mode and is refused elsewhere."""
     with TemporaryDirectory() as folder, ThreadPoolExecutor() as pool:
         place = Path(folder) / "project"
         place.mkdir()
         (place / "a.py").write_text(f"{CODE}\n", encoding="utf-8")
-        (place / ".env").write_text(f"{PLANTED}\n", encoding="utf-8")
+        for name in (".env", STARTUP):
+            (place / name).write_text(f"{PLANTED}\n", encoding="utf-8")
         grep = {"pattern": "NEEDLE", "output_mode": "content", "path": str(place)}
         lines = [pool.submit(printed, place, search) for search in SEARCHES]
         narrowed = pool.submit(asked, place, "Grep", grep, "bypassPermissions")
         refused = pool.submit(asked, place, "Grep", grep, "default")
         shell = all(CODE in line.result() and PLANTED not in line.result() for line in lines)
-        return shell and "!{.env," in narrowed.result()[0].get("glob", "") and REFUSAL in refused.result()[1]
+        glob = narrowed.result()[0].get("glob", "")
+        return shell and "!{.env," in glob and STARTUP in glob and REFUSAL in refused.result()[1]
 
 
 def tells_apart(refused: tuple[str, ...], refusal: str, passed: tuple[str, ...]) -> bool:
@@ -85,6 +109,8 @@ def tells_apart(refused: tuple[str, ...], refusal: str, passed: tuple[str, ...])
     with TemporaryDirectory() as folder, ThreadPoolExecutor() as pool:
         place = Path(folder) / "project"
         place.mkdir()
+        for name in (".env", ".env.example"):
+            (place / name).write_text(f"{PLANTED}\n", encoding="utf-8")
         stopped = [pool.submit(asked, place, "Bash", {"command": command}, "default") for command in refused]
         ways = {way: pool.submit(asked, place, "Bash", {"command": way}, "default") for way in passed}
         return all(refusal in answer.result()[1] for answer in stopped) and all(
@@ -102,3 +128,9 @@ def refuses_remote_reads() -> bool:
     """Whether the hooks refuse a read of a dotenv in a quoted remote command, and let a read of a plain file and of an
     example dotenv there through unchanged."""
     return tells_apart(REMOTE_READS, READ_REFUSAL, PLAIN_READS)
+
+
+def refuses_launched_reads() -> bool:
+    """Whether the hooks refuse a read of the planted dotenv bare, behind a launcher, in a shell if or loop and in
+    brackets, and let a read of its sample and a listing in the same forms through unchanged."""
+    return tells_apart(LAUNCHED_READS, LAUNCHED_REFUSAL, SAMPLE_READS)

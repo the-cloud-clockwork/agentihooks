@@ -1,15 +1,12 @@
 from importlib import import_module
-from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock
 
 from scripts.feature_checks import loaded_modules
 
 
 def kept() -> bool:
-    missing = {} if find_spec("pytest") else {"pytest": Mock()}
-    with TemporaryDirectory() as folder, loaded_modules.lent(missing):
+    with TemporaryDirectory() as folder, loaded_modules.lent(loaded_modules.absent()):
         run_tests = import_module("scripts.ci_lab.run_tests")
         tree = Path(folder)
         (tree / "real.txt").write_text("real")

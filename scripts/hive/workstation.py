@@ -6,6 +6,7 @@ from typing import Any
 from scripts.events.envelope import Envelope
 from scripts.hive.spoke import Spoke, SpokeConfig
 from scripts.scheduler.process_timer import wait as scheduled_wait
+from scripts.swarm import readable_swarms
 from scripts.swarm_v2.runtime.base import SpawnRequest
 
 DEPLOYMENT_ENV = "AGENTIHOOKS_DEPLOYMENT"
@@ -47,12 +48,12 @@ class MasterTasks:
 
 
 def spokes(store: Any, bus: Any, runtime: Any, hive: str, held: dict[str, Spoke]) -> list[Spoke]:
-    slugs = store.slugs()
-    for slug in slugs:
+    configs = readable_swarms.configs(store)
+    for slug, swarm in configs.items():
         if slug not in held:
-            config = SpokeConfig(store.config(slug), LANE, hive, room_at_launch=False)
+            config = SpokeConfig(swarm, LANE, hive, room_at_launch=False)
             held[slug] = Spoke(config, bus, runtime, MasterTasks(store.config))
-    return [held[slug] for slug in slugs]
+    return [held[slug] for slug in configs]
 
 
 def run_once(store, bus, runtime, hive: str, timeout_ms: int, held: dict[str, Spoke]) -> list[str]:

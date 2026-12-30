@@ -1,0 +1,11 @@
+{
+  "id": "ledger-hierarchy-read-before-lock",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-lock-long-holders",
+  "behaviour": "Operations writers prepare stored hierarchy rows before taking the writer lock and reuse them only at the same database generation. An intervening writer forces a locked reread, preserving its other changes and a relation that the next write reverses.",
+  "seam": "SQLiteLedgerRepository._prepare and _write, PostgresLedgerRepository._write and hierarchy.sync",
+  "tests": [
+    "tests/swarm_ledger/test_hierarchy_preparation.py::test_hierarchy_reads_finish_before_the_writer_lock",
+    "tests/swarm_ledger/test_hierarchy_preparation.py::test_an_intervening_writer_survives_when_its_relation_is_reversed"
+  ]
+}

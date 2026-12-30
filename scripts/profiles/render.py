@@ -23,19 +23,24 @@ if TYPE_CHECKING:
     from types import ModuleType
 
 from hooks.context import profile_chain, quarantine
+from hooks.doctrine.layers import Layer
 from hooks.mcp._library import OWN_HOME
 from hooks.mcp._session import header
+from scripts import local_secret
 from scripts.claude_config import claude_home, claude_json
+from scripts.doctrine.compile import Compiled
 from scripts.instruction_register import operator_rules
 from scripts.profiles import (
     binding,
     brain_server,
     browser,
     bundle_copy,
+    compiled,
     connectors,
     doctrine,
     homes,
     manifestos,
+    native,
     plugins,
     shipped,
     skill_folders,
@@ -57,6 +62,7 @@ STAMP = ".agentihooks-render.json"
 PLUGINS = ".agentihooks-plugins.json"
 KEY_SEPARATOR = "+"
 CEILING = 150_000
+START_CEILING = 16_000
 CHANNELS, BRAIN = "AGENTIHOOKS_BASE_CHANNELS", "brain"
 HEADER = "<!-- agentihooks rendered profile -->"
 FOOTER = "<!-- end agentihooks rendered profile -->"
@@ -187,16 +193,23 @@ def _overlays(dirs: list[tuple[str, Path]]) -> list[str]:
     return [n for n, path in dirs if n in declared_names or profile_chain.wears(path)]
 
 
-def _disclosed(dirs: list[tuple[str, Path]]) -> doctrine.Disclosure | None:
+def _origins(bundle: Path | None, dirs: list[tuple[str, Path]]) -> list[compiled.Origin]:
+    roots = [cast("ModuleType", _install_module()).PACKAGE_FEATURES_DIR, *_roots(bundle, dirs)]
+    return compiled.origins([Layer(str(root), root) for root in roots], _features("rules", _is_doc, bundle, dirs))
+
+
+def _disclosed(dirs: list[tuple[str, Path]], on: bool = False) -> doctrine.Disclosure | None:
     """The chain's disclosure with the skills its overlays ship among the front door ones: a profile that named one
-    would be refused whenever the overlay is not worn."""
-    found = doctrine.declared(dirs)
+    would be refused whenever the overlay is not worn. A home with the switch *on* always has one."""
+    found = doctrine.declared(dirs, on)
     if found is None:
         return None
+    doors = [origin.doctrine.front_door.skills for origin in _origins(_bundle(), dirs)] if on else []
     worn = _overlays(dirs)
     folders = [path / ".claude" / "skills" for name, path in dirs if name in worn]
     shipped = [manifest.parent.name for folder in folders for manifest in sorted(folder.glob("*/SKILL.md"))]
-    return replace(found, skills=tuple(dict.fromkeys([*found.skills, *shipped])))
+    named = [*found.skills, *(skill for door in doors for skill in door), *shipped]
+    return replace(found, skills=tuple(dict.fromkeys(named)))
 
 
 def _profiles_digest(dirs: list[tuple[str, Path]], disclosed: bool = False) -> str:
@@ -223,11 +236,14 @@ def _commit(root: Path | None) -> str:
 
 
 def _stamp(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Any]:
+    from hooks.connectors.settings import selected
+
     commit = _commit(bundle)
     user = _user()
     shared = _shared()
     chain = [n for n, _ in dirs]
-    disclosure = _disclosed(dirs)
+    switched = native.switched(dirs)
+    disclosure = _disclosed(dirs, switched)
     return {
         "bundle_commit": commit,
         **({doctrine.KEY: list(disclosure.skills)} if disclosure is not None else {}),
@@ -236,7 +252,9 @@ def _stamp(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Any]:
         "base": _base_digest(),
         "profiles": _profiles_digest(dirs, disclosure is not None),
         "chain": chain,
+        "connectors": sorted(selected(profile_chain.connectors(dirs), os.environ)),
         "overlays": _overlays(dirs),
+        **({compiled.KEY: True} if switched else {}),
         "mcp_urls": json.loads(os.environ.get("AGENTIHOOKS_MCP_URLS", "{}")),
         "mcp_bearer_env": json.loads(os.environ.get("AGENTIHOOKS_MCP_BEARER_ENV", "{}")),
         "hosted_ledger": os.environ.get("AGENTIHOOKS_HOSTED_LEDGER_URL", ""),
@@ -244,6 +262,7 @@ def _stamp(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Any]:
         "enabled_plugins": _plugins(chain, _settings("claude", bundle, dirs).get("enabledPlugins") or {}),
         **({"browser": cast(dict[str, object], browser.spec())} if browser.proxy_enabled(chain) else {}),
         "corrections": quarantine.digest(),
+        **local_secret.stamp(),
         **({"ended_rules": list(ended)} if (ended := operator_rules.lapsed(bundle).ids) else {}),
         **({brain_server.KEY: tools} if (tools := _proxied_brain(bundle, dirs)) else {}),
     }
@@ -381,7 +400,7 @@ def _mcp_servers(target: str, bundle: Path | None, dirs: list[tuple[str, Path]])
 
 def _proxied_brain(bundle: Path | None, dirs: list[tuple[str, Path]]) -> list[str]:
     """The brain tools the shared server serves a home of this chain in place of the direct brain server."""
-    if brain_server.NAME not in profile_chain.connectors(dirs):
+    if not isinstance(profile_chain.connectors(dirs).get(brain_server.NAME), dict):
         return []
     return brain_server.proxied(_mcp_servers("claude", bundle, dirs), os.environ, rendered_root().parent)
 
@@ -514,10 +533,10 @@ def _plan(
     return doctrine.plan(disclosure, layers, home)
 
 
-def native_plan(dirs: list[tuple[str, Path]], home: Path) -> doctrine.Plan | None:
+def native_plan(dirs: list[tuple[str, Path]], home: Path, *, on: bool = False) -> doctrine.Plan | None:
     """What a chain compiles to for a harness's own home, None when it declares no disclosure. A front door skill
     nobody ships is warned of and left out, as in a live render."""
-    disclosure = _disclosed(dirs)
+    disclosure = _disclosed(dirs, on)
     if disclosure is None:
         return None
     bundle = _bundle()
@@ -531,7 +550,13 @@ def native_plan(dirs: list[tuple[str, Path]], home: Path) -> doctrine.Plan | Non
     return replace(compiled, docs=[replace(doc, text=lapsed.drop(doc.text)) for doc in compiled.docs])
 
 
-def native_persona(compiled: doctrine.Plan, dirs: list[tuple[str, Path]], markers: tuple[str, str]) -> str:
+def native_start(dirs: list[tuple[str, Path]]) -> Compiled | None:
+    if not native.switched(dirs):
+        return None
+    return compiled.build(_origins(_bundle(), dirs), dirs)
+
+
+def native_persona(compiled: doctrine.Plan | Compiled, dirs: list[tuple[str, Path]], markers: tuple[str, str]) -> str:
     """The start persona of a compiled chain for a harness's own home, between that harness's markers."""
     bundle = _bundle()
     text = build_persona(dirs, [name for name, _ in dirs], bundle, compiled, markers)
@@ -549,27 +574,43 @@ def _persona(
     chain = [name for name, _ in dirs]
     items = _features("rules", _is_doc, bundle, dirs)
     user, shared = _user(), _shared()
-    sources.write(sources.path(root.name, target, root.parent), sources.rows(bundle, dirs, items, user, shared))
+    origins = _origins(bundle, dirs) if native.switched(dirs) else []
+    start = compiled.build(origins, dirs) if origins else None
+    found_rows = sources.rows(bundle, dirs, items, user, shared, compiled.rows(origins))
+    sources.write(sources.path(root.name, target, root.parent), found_rows)
     later = {"shared bundle": shared, "user bundle": user}
     rules: list[tuple[str, str, str]] | doctrine.Plan
     lapsed = operator_rules.lapsed(bundle)
-    disclosure = _disclosed(dirs)
+    disclosure = _disclosed(dirs, start is not None)
     if disclosure is None:
+        from hooks.connectors import metadata
+        from hooks.connectors.settings import selected
+
         rules = [("rule", n, quarantine.annotate(p.read_text(), sources.source(p))) for n, p in items.items()]
+        if preview_home is None:
+            metadata.write(root / target, list(selected(profile_chain.connectors(dirs), os.environ)))
     else:
         if skills is not None:
             disclosure = replace(disclosure, skills=tuple(skill for skill in disclosure.skills if skill in skills))
         found = skills if skills is not None else _disclosure_skills(bundle, dirs, _stamp(bundle, dirs))
         rules = _plan(disclosure, bundle, dirs, found, preview_home or root / target)
         if preview_home is None:
-            live = [replace(doc, text=lapsed.drop(doc.text)) for doc in rules.docs]
-            doctrine.write(root / target, replace(rules, docs=live))
-    text = lapsed.drop(quarantine.passages(build_persona(dirs, chain, bundle, rules, (HEADER, FOOTER), later)))
+            live = replace(rules, docs=[replace(doc, text=lapsed.drop(doc.text)) for doc in rules.docs])
+            doctrine.write(root / target, live if start is None else compiled.record(live, start))
+            if start is not None:
+                compiled.write(root / target, start, lapsed.drop)
+            elif name := doctrine.unswitched(dirs):
+                _warn(f"profile {name}: a list of start and skills does not compile the home; write disclosure: on")
+    markers = (HEADER, FOOTER)
+    whole = compiled.start_text(start, markers) if start else build_persona(dirs, chain, bundle, rules, markers, later)
+    text = lapsed.drop(quarantine.passages(whole))
     ending = f"\n\n{FOOTER}\n"
     text = binding.persona(text.removesuffix(ending)) + ending
-    if len(text) > CEILING:
+    ceiling = CEILING if start is None else START_CEILING
+    if len(text) > ceiling:
         raise ValueError(
-            f"Profile {root.parent.name} compiled to {len(text)} characters; Claude Code limit is {CEILING}"
+            f"Profile {root.parent.name} compiled to {len(text)} characters; "
+            f"{'Claude Code limit' if start is None else 'the limit of a compiled start text'} is {ceiling}"
         )
     return text
 
@@ -640,7 +681,11 @@ def _home_stamp(out: Path, stamp: dict[str, Any]) -> dict[str, Any]:
     if doctrine.KEY not in stamp:
         return stamp
     front = {name: skill_folders.digest(out / "skills" / name) for name in stamp[doctrine.KEY]}
-    return {**stamp, "doctrine_digest": skill_folders.digest(out / doctrine.DIR), "skill_digests": front}
+    kept = {**stamp, "doctrine_digest": skill_folders.digest(out / doctrine.DIR), "skill_digests": front}
+    if compiled.KEY not in stamp:
+        return kept
+    rules, triggers = skill_folders.digest(out / compiled.RULES), _file_digest(out / compiled.TRIGGERS)
+    return {**kept, "rules_digest": rules, "triggers_digest": triggers}
 
 
 def _target_doctrine_fresh(out: Path, stamp: dict[str, Any]) -> bool:
@@ -668,7 +713,8 @@ def _claude_fresh(root: Path, stamp: dict[str, Any], required: set[str], master:
         and _deferred_reachable(out)
         and all((out / item).is_symlink() for item in SHARED)
         and (out / LOGIN_CREDENTIALS).is_symlink() is master
-        and not (out / "rules").exists()
+        and (out / compiled.RULES).exists() is (compiled.KEY in stamp)
+        and (out / compiled.TRIGGERS).is_file() is (compiled.KEY in stamp)
         and sources.path(root.name, "claude", root.parent).is_file()
         and (out / binding.FILE).is_file()
         and mounts.is_file()
@@ -823,6 +869,10 @@ def _codex_agents(claude_agents: Path, out: Path) -> None:
 
 
 def _codex_persona(out: Path, claude: Path, master: bool, push: bool) -> None:
+    from hooks.connectors.metadata import FILE
+
+    if (claude / FILE).is_file():
+        _link(out / FILE, claude / FILE)
     if master:
         from scripts.profiles import codex_master
 
@@ -884,6 +934,7 @@ def render_codex(
         and connectors.path(root.name, "codex", root.parent).is_file()
         and _read_json(out / STAMP) == current
         and _target_doctrine_fresh(out, stamp)
+        and (out / compiled.TRIGGERS).is_file() is (compiled.KEY in stamp)
         and _commands_fresh(out / "skills", root / "claude" / "commands")
         and all((out / item).is_symlink() for item in (homes.CODEX_ROLLOUTS if isolate else ()))
         and (not master or ((out / "AGENTS.md").is_file() and not (out / "AGENTS.md").is_symlink()))
@@ -900,6 +951,8 @@ def render_codex(
     out.mkdir()
     _codex_persona(out, claude, master, push)
     _target_skills(out, claude, below, above, stamp)
+    if compiled.KEY in stamp:
+        _link(out / compiled.TRIGGERS, claude / compiled.TRIGGERS)
     _codex_agents(claude / "agents", out / "agents")
     _link_codex_state(
         out, operator, current["login"], homes.rollouts(rendered_root(), home_key(name, overlays)) if isolate else None
@@ -910,7 +963,7 @@ def render_codex(
         doc["sqlite_home"] = str(out)
     persona_path = out / "AGENTS.md" if doctrine.KEY in stamp else claude / "CLAUDE.md"
     size = persona_path.stat().st_size
-    if doctrine.KEY not in stamp or size > 32_768:
+    if compiled.KEY not in stamp and (doctrine.KEY not in stamp or size > 32_768):
         doc["project_doc_max_bytes"] = max(65536, int(size * 1.25))
     declared = brain_server.without_direct(_mcp_servers("codex", bundle, dirs), stamp.get(brain_server.KEY, ()))
     servers, mounts = connectors.codex(declared)
@@ -1159,12 +1212,18 @@ def main(argv: list[str] | None = None) -> int:
     render_cmd.add_argument(
         "--shared-bundle", type=Path, help="Shared bundle for --out (default: the linked shared bundle)"
     )
-    from scripts.profiles import certify, injections, measure
+    from scripts.profiles import agent_classes, certify, injections, loaded, measure
 
     measure.add_arguments(commands.add_parser("measure", help="Print a profile's first turn input tokens"))
+    classes = commands.add_parser("classes", help="List the agent class of every profile, failing on none")
+    agent_classes.add_arguments(classes)
+    classes.set_defaults(run=agent_classes.main)
     told = commands.add_parser("injections", help="Measure what hooks added to a session, from its transcript")
     injections.add_arguments(told)
     told.set_defaults(run=injections.main)
+    loads = commands.add_parser("loaded", help="Summarize a session's loaded instructions by reason and characters")
+    loads.add_argument("session")
+    loads.set_defaults(run=loaded.main)
     floors = commands.add_parser("certify", help="Prove a rendered home holds every floor and serves its doctrine")
     certify.add_arguments(floors)
     floors.set_defaults(run=certify.main)

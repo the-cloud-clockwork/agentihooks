@@ -3,6 +3,7 @@
 import json
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from threading import Event
 from typing import Any
 
 import pytest
@@ -80,19 +81,19 @@ def passes(steps: tuple[Counted, ...], clock: list[float], count: int, gap_s: fl
 
 
 @pytest.mark.feature("swarm-tick-step-isolation")
-def test_a_wide_step_runs_every_other_pass_and_a_critical_step_every_pass(recording: Any) -> None:
+def test_a_wide_step_rests_its_full_interval_and_a_critical_step_runs_every_pass(recording: Any) -> None:
     store, rows, clock = recording
     wide, critical = Counted("wide", budgets.WIDE_S), Counted("critical", budgets.CRITICAL_S)
     outcomes = passes((wide, critical), clock, 4)
     assert outcomes == [
         [engine.OK, engine.OK],
         [engine.SKIPPED, engine.OK],
-        [engine.OK, engine.OK],
         [engine.SKIPPED, engine.OK],
+        [engine.OK, engine.OK],
     ]
     assert (len(wide.runs), len(critical.runs)) == (2, 4)
     assert store.redis.hgetall(store.key("sw", timing.STEP_RAN)) == {
-        "wide": repr(BASE_S + 125.0),
+        "wide": repr(BASE_S + 185.0),
         "critical": repr(BASE_S + 185.0),
     }
     skipped = [row for row in rows if row["step"] == "wide" and row["outcome"] == engine.SKIPPED]
@@ -103,15 +104,15 @@ def test_a_wide_step_runs_every_other_pass_and_a_critical_step_every_pass(record
 
 
 @pytest.mark.feature("swarm-tick-step-isolation")
-def test_a_slow_lane_step_at_cadence_three_runs_once_in_three_passes(
+def test_a_slow_lane_step_at_cadence_three_rests_the_full_interval(
     recording: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, _, clock = recording
     monkeypatch.setenv(engine.CADENCE_ENV, "3")
     monkeypatch.setattr(engine, "cadence_breaches", lambda cadence: [])
     slow = Counted("slow", budgets.CRITICAL_S, lane=engine.SLOW)
-    outcomes = passes((slow,), clock, 4)
-    assert outcomes == [[engine.OK], [engine.SKIPPED], [engine.SKIPPED], [engine.OK]]
+    outcomes = passes((slow,), clock, 5)
+    assert outcomes == [[engine.OK], [engine.SKIPPED], [engine.SKIPPED], [engine.SKIPPED], [engine.OK]]
 
 
 @pytest.mark.feature("swarm-tick-step-isolation")
@@ -178,10 +179,36 @@ def test_a_failed_run_records_its_end_and_a_late_run_does_not(recording: Any) ->
             (engine.StepRecord("late", 9.0, 5.0), False),
             (engine.StepRecord("held", 0.0, 5.0, held=True), False),
         ):
-            engine._journal(Counted(record.name, budgets.WIDE_S), record, 0.0)
+            engine._ran(Counted(record.name, budgets.WIDE_S), record)
             assert (record.name in store.redis.hgetall(store.key("sw", timing.STEP_RAN))) is kept
     finally:
         timing.PASS.reset(token)
+
+
+@pytest.mark.feature("swarm-tick-step-isolation")
+@pytest.mark.parametrize("lane", [Lane("tick"), engine.SLOW])
+def test_a_run_stores_its_end_while_the_rest_of_its_lane_still_runs(
+    recording: Any, lane: Lane, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.tick import pool
+
+    stored = Event()
+    seen: list[bool] = []
+
+    class Long(Counted):
+        def run(self, ctx: Context) -> Result:
+            seen.append(stored.wait(10))
+            return Result()
+
+    monkeypatch.setattr(timing, "step_ended", lambda _store, _slug, name, _at: stored.set() if name == "wide" else None)
+    steps = (Counted("wide", budgets.WIDE_S, lane=lane), Long("long", budgets.CRITICAL_S, lane=lane, budget_s=20.0))
+    token = timing.PASS.set({"pass_id": "p0", "start_ms": BASE_S * 1000})
+    try:
+        with pool.running(workers=2, critical_s=30.0, slow_s=30.0):
+            engine.run_group("place", Context(View(), Deadline.after(60.0)), steps)
+    finally:
+        timing.PASS.reset(token)
+    assert seen == [True]
 
 
 @pytest.mark.feature("swarm-tick-step-isolation")
@@ -254,3 +281,60 @@ def test_every_registered_step_writing_the_pass_state_runs_every_pass() -> None:
         and step.interval_s > registry.PASS_BOX_INTERVAL_S
     )
     assert wide == []
+
+
+@pytest.mark.feature("swarm-tick-step-isolation")
+@pytest.mark.parametrize(
+    ("declared", "cadence", "lane"),
+    [(120.0, 60.0, Lane("tick")), (60.0, 180.0, engine.SLOW), (600.0, 60.0, engine.SLOW)],
+)
+@pytest.mark.parametrize("recorded_pass", [True, False])
+@pytest.mark.parametrize("offset", [-0.001, 0.0, 0.001])
+def test_resting_uses_the_whole_interval_and_runs_at_equality(
+    recording: Any, declared: float, cadence: float, lane: Lane, recorded_pass: bool, offset: float
+) -> None:
+    store, _, clock = recording
+    step = Counted("boundary", declared, lane=lane)
+    ended = BASE_S + 5.0
+    timing.step_ended(store, "sw", step.name, ended)
+    clock[0] = ended + engine.interval_s(step, cadence) + offset
+    token = timing.PASS.set({"pass_id": "boundary", "start_ms": clock[0] * 1000} if recorded_pass else None)
+    try:
+        assert engine.resting((step,), cadence) == (frozenset({step.name}) if offset < 0 else frozenset())
+    finally:
+        timing.PASS.reset(token)
+
+
+@pytest.mark.feature("swarm-tick-step-isolation")
+def test_sixty_passes_keep_full_rest_spacing_and_skipped_counts(recording: Any) -> None:
+    _, rows, clock = recording
+    wide, critical = Counted("night watch", budgets.WIDE_S), Counted("critical", budgets.CRITICAL_S)
+    outcomes = passes((wide, critical), clock, 60)
+    ran = [index * 60.0 for index, result in enumerate(outcomes) if result[0] == engine.OK]
+    assert len(ran) == 20
+    assert all(current - (previous + 5.0) >= budgets.WIDE_S for previous, current in zip(ran, ran[1:]))
+    assert len(critical.runs) == 60
+    assert sum(row["step"] == wide.name and row["rested"] for row in rows) == 40
+
+
+@pytest.mark.feature("swarm-tick-step-isolation")
+def test_the_original_wide_and_slow_steps_declare_their_full_intervals() -> None:
+    wide = {
+        "night watch",
+        "pane evidence",
+        "strays",
+        "failed panes",
+        "conversations",
+        "session models",
+        "host pressure",
+        "ledger watchdog",
+        "ledger probe",
+        "prompt backlog",
+        "hive ledger",
+        "ledger health",
+        "bottleneck status",
+    }
+    slow = {"metrics record", "doc report", "refresh job", "snapshot job"}
+    declared = {step.name: step.interval_s for step in registry.steps()}
+    assert {name: declared[name] for name in wide} == dict.fromkeys(wide, budgets.WIDE_S)
+    assert {name: declared[name] for name in slow} == dict.fromkeys(slow, budgets.SLOW_S)

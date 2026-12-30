@@ -1,0 +1,20 @@
+{
+  "id": "new-login-replaces-a-dead-one",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-new-login-replaces-a-dead-one",
+  "behaviour": "A refused or keyless stored login never defeats an answered same account sign in by its later expiry in renewal, atomic publication or folder synchronization; a living newer concurrent login and account boundaries stay protected.",
+  "seam": "master_login_renewal.renew; master_claude_login.publish and way with temporary folders and synthetic OpenBao records",
+  "tests": [
+    "tests/routing/test_dead_login_replacement.py::test_renew_replaces_a_dead_login_despite_its_later_end",
+    "tests/routing/test_dead_login_replacement.py::test_publish_compares_the_dead_current_record_inside_check_and_set",
+    "tests/routing/test_dead_login_replacement.py::test_way_never_takes_a_dead_later_login_over_a_new_folder_login",
+    "tests/routing/test_dead_login_replacement.py::test_a_living_newer_stored_login_stays",
+    "tests/routing/test_dead_login_replacement.py::test_a_hand_sign_in_replaces_its_original_same_account_login",
+    "tests/routing/test_dead_login_replacement.py::test_a_living_newer_login_published_during_hand_sign_in_stays",
+    "tests/routing/test_dead_login_replacement.py::test_a_dead_record_of_another_account_still_requires_explicit_sign_in",
+    "tests/routing/test_dead_login_replacement.py::test_the_fresh_check_detects_each_broken_replacement_seam",
+    "tests/routing/test_dead_login_replacement.py::test_a_refused_grant_cannot_publish_itself_and_clear_its_refusal",
+    "tests/routing/test_dead_login_replacement.py::test_a_keyless_record_cannot_take_the_only_complete_copy_of_its_login",
+    "tests/routing/test_dead_login_replacement.py::test_an_answered_hand_sign_in_can_clear_an_old_refusal_of_the_same_grant"
+  ]
+}

@@ -8,6 +8,7 @@ import sys
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -2073,7 +2074,7 @@ def test_stamp_redoes_render_when_agentihooks_base_settings_change(world, target
 
     install = world["install"]
     profiles = tmp_path / "agentihooks-profiles"
-    shutil.copytree(install.PROFILES_DIR / "_base", profiles / "_base")
+    shutil.copytree(install.PROFILES_DIR / "_base", profiles / "_base", ignore=shutil.ignore_patterns("__pycache__"))
     monkeypatch.setattr(install, "PROFILES_DIR", profiles)
     assert render.render(target, "rb-role") is not None
     assert render.render(target, "rb-role") is None
@@ -2089,7 +2090,7 @@ def test_stamp_redoes_render_when_a_package_rule_changes(world, target, tmp_path
 
     install = world["install"]
     package = tmp_path / "agentihooks-package"
-    shutil.copytree(install.PACKAGE_FEATURES_DIR, package)
+    shutil.copytree(install.PACKAGE_FEATURES_DIR, package, ignore=shutil.ignore_patterns("__pycache__"))
     monkeypatch.setattr(install, "PACKAGE_FEATURES_DIR", package)
     assert render.render(target, "rb-role") is not None
     assert render.render(target, "rb-role") is None
@@ -2132,7 +2133,7 @@ def test_a_running_agent_stays_valid_after_a_package_rule_rerenders_its_home(wor
 
     install = world["install"]
     package = tmp_path / "agentihooks-package"
-    shutil.copytree(install.PACKAGE_FEATURES_DIR, package)
+    shutil.copytree(install.PACKAGE_FEATURES_DIR, package, ignore=shutil.ignore_patterns("__pycache__"))
     monkeypatch.setattr(install, "PACKAGE_FEATURES_DIR", package)
     home = render.render(target, "rb-role")
     report = tmp_path / "report.json"
@@ -2253,18 +2254,16 @@ def test_running_profile_validates_its_launched_persona_after_other_profile_rend
     assert binding.validate(refreshed["canary"])["persona"] == refreshed["persona"]
 
 
-def test_stamp_names_bundle_commit_and_chain(world):
+def test_stamp_names_bundle_commit_and_chain(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.profiles import render
 
-    head = _git(world["bundle"], "rev-parse", "HEAD").strip()
-    chain = ["rb-base", "rb-kit", "rb-role"]
-    base = render._base_digest()
-    profiles = render._profiles_digest(render._chain("rb-role"))
+    monkeypatch.setenv("AGENTIHOOKS_CONNECTORS", "project-rules")
     assert render.stamp("rb-role") == {
-        "bundle_commit": head,
-        "base": base,
-        "profiles": profiles,
-        "chain": chain,
+        "bundle_commit": _git(world["bundle"], "rev-parse", "HEAD").strip(),
+        "base": render._base_digest(),
+        "profiles": render._profiles_digest(render._chain("rb-role")),
+        "chain": ["rb-base", "rb-kit", "rb-role"],
+        "connectors": ["project-rules"],
         "overlays": [],
         "enabled_plugins": {},
         "mcp_urls": {},
@@ -2275,9 +2274,10 @@ def test_stamp_names_bundle_commit_and_chain(world):
     }
     assert render._stamp(None, []) == {
         "bundle_commit": "",
-        "base": base,
+        "base": render._base_digest(),
         "profiles": render._profiles_digest([]),
         "chain": [],
+        "connectors": ["project-rules"],
         "overlays": [],
         "enabled_plugins": {},
         "mcp_urls": {},
@@ -2310,7 +2310,8 @@ def test_cli_renders_and_refuses(world, capsys):
     assert capsys.readouterr().err == "ERROR: Profile 'rb-missing' not found\n"
 
 
-def test_cli_usage(world, capsys):
+@pytest.mark.feature("instruction-load-logger")
+def test_cli_usage(world: object, capsys: pytest.CaptureFixture[str]) -> None:
     from scripts.profiles import render
 
     with pytest.raises(SystemExit):
@@ -2321,7 +2322,7 @@ def test_cli_usage(world, capsys):
     with pytest.raises(SystemExit):
         render.main([])
     assert " ".join(capsys.readouterr().err.split()).startswith(
-        "usage: agentihooks profile [-h] {render,measure,injections,certify,validate,binding,persona}"
+        "usage: agentihooks profile [-h] {render,measure,classes,injections,loaded,certify,validate,binding,persona}"
     )
     with pytest.raises(SystemExit):
         render.main(["--help"])

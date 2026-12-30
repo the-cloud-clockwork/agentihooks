@@ -116,16 +116,15 @@ class PromptBudget:
 
     def report(self) -> None:
         slow = {name: round(took, 2) for name, took in list(self.times.items()) if took >= SLOW_STEP_S}
-        if self.skipped or self.cut or slow:
-            log(
-                "prompt hook budget",
-                {
-                    "elapsed_s": round(self.hard - self.left(self.hard), 2),
-                    "cut": self.cut,
-                    "skipped": self.skipped,
-                    "slow": slow,
-                },
-            )
+        log(
+            "prompt hook budget",
+            {
+                "elapsed_s": round(self.hard - self.left(self.hard), 2),
+                "cut": self.cut,
+                "skipped": self.skipped,
+                "slow": slow,
+            },
+        )
 
     def _install(self) -> Any:
         try:

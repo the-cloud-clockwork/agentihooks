@@ -224,7 +224,6 @@
   "step track outages: no lane",
   "step track outages: no writes",
   "step verify: no effects",
-  "step verify: no feature",
   "step verify: no lane",
   "step verify: no writes"
  ],
@@ -283,7 +282,6 @@
   "step merge pass: no feature",
   "step merge pass: no writes",
   "step metrics record: no effects",
-  "step metrics record: no feature",
   "step metrics record: no writes",
   "step overrun pass: no effects",
   "step overrun pass: no feature",
@@ -341,7 +339,6 @@
   "step run window: no lane",
   "step run window: no writes",
   "step settle: no effects",
-  "step settle: no feature",
   "step settle: no lane",
   "step size pass: no effects",
   "step size pass: no feature",

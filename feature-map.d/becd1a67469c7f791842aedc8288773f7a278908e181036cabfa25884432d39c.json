@@ -1,0 +1,15 @@
+{
+  "id": "lab-scheduler-facts-adoption",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3252",
+  "behaviour": "A replacement CI lab scheduler Pod starts with the kept facts of source files of the healthy cache generation before it, so its first grade reads only the files whose text or reader differs. A broken copy is read again, and a half written one, anything else of the walks folder, a linked folder or file and the facts of an invalid generation are never taken. An interrupted takeover ends at the next start and keeps the file the new Pod already has.",
+  "seam": "scripts.ci_lab.cache.run over scripts.ci_lab.module_walk.KeptFacts and scripts.ci_lab.sources.Sources",
+  "tests": [
+    "tests/ci_lab/test_scheduler_cache.py::test_a_replacement_pod_reads_only_the_source_file_that_differs_from_what_the_pod_before_it_read",
+    "tests/ci_lab/test_scheduler_cache.py::test_a_replacement_pod_with_another_reader_reads_every_source_file_again",
+    "tests/ci_lab/test_scheduler_cache.py::test_a_replacement_pod_throws_a_broken_copy_of_the_facts_away_and_reads_again",
+    "tests/ci_lab/test_scheduler_cache.py::test_a_replacement_pod_takes_every_whole_fact_file_and_nothing_else_of_the_walks",
+    "tests/ci_lab/test_scheduler_cache.py::test_a_replacement_pod_never_takes_facts_of_an_invalid_generation_or_through_a_link",
+    "tests/ci_lab/test_scheduler_cache.py::test_an_interrupted_takeover_of_the_facts_keeps_the_new_file_and_ends_at_the_next_start"
+  ]
+}

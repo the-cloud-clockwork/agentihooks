@@ -1435,7 +1435,7 @@ class TestHooksUtilsTransport:
     def test_the_caller_headers_reach_codex_as_variables_it_reads_itself(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from scripts.targets.codex_target import codex_mcp_entry
 
-        entry, reason = codex_mcp_entry("agentihooks", self._entry(monkeypatch, AGENTIHOOKS_MCP_TRANSPORT="stdio"))
+        entry, reason = codex_mcp_entry("agentihooks", self._entry(monkeypatch, AGENTIHOOKS_MCP_TRANSPORT="http"))
         assert reason == ""
         assert entry is not None
         assert entry["url"] == "http://localhost:8642/mcp"
@@ -1459,6 +1459,39 @@ class TestHooksUtilsTransport:
             MCP_PORT="9443",
         )
         assert entry["url"] == "https://mcp.internal:9443/mcp"
+
+
+@pytest.mark.feature("mcp-composition-root")
+@pytest.mark.parametrize("transport", [None, "http", "sse", "streamable-http", "streamable_http"])
+def test_real_codex_registration_uses_http(
+    adapter: CodexAdapter, monkeypatch: pytest.MonkeyPatch, transport: str | None
+) -> None:
+    if transport is None:
+        monkeypatch.delenv("AGENTIHOOKS_MCP_TRANSPORT", raising=False)
+    else:
+        monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", transport)
+    monkeypatch.delenv("MCP_TRANSPORT", raising=False)
+    path = adapter.home() / "config.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('[mcp_servers.hooks-utils]\ncommand = "/venv/bin/python"\nargs = ["-m", "hooks.mcp"]\n')
+    adapter.register_hooks_utils("default")
+    entries = adapter._load_toml(path)["mcp_servers"]
+    assert "hooks-utils" not in entries
+    assert entries["agentihooks"]["url"] == "http://localhost:8642/mcp"
+    assert entries["agentihooks"]["env_http_headers"]["x-agentihooks-swarm"] == "AGENTIHOOKS_SWARM"
+    assert "command" not in entries["agentihooks"]
+
+
+@pytest.mark.feature("mcp-composition-root")
+def test_real_codex_refuses_stdio_before_writing(adapter: CodexAdapter, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "stdio")
+    path = adapter.home() / "config.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    before = '[mcp_servers.keep]\ncommand = "node"\n'
+    path.write_text(before)
+    with pytest.raises(SystemExit):
+        adapter.register_hooks_utils("default")
+    assert path.read_text() == before
 
 
 class TestTeardown:

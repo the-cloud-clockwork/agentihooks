@@ -83,7 +83,11 @@ made. A package, bundle or profile condition ends by its row in `condition-ends.
 }
 ```
 
-- `at` is the day the condition was written or renewed. Commit a new `at` to keep it for seven more days.
+- `at` is the day the condition was written. Commit `renewed_at` with the day of the renewal to keep it for seven more
+  days; it counts in place of `at`.
+- `ended` says in plain words why a condition of the package was left to end. It changes no day. The fresh session
+  check `shipped-guards-renewed` refuses a package row that was neither renewed past 31 December 2026 nor says why it
+  ended.
 - `ends_at` above seven days holds only beside `forced`, at least three of the operator's words. An earlier
   `ends_at` always holds.
 - An `at` before 24 December 2026 counts as that day.
@@ -281,7 +285,27 @@ the full object.
 |---|---|
 | `0` | stdout is applied |
 | `2` | pre: deny the call; post: block with a reason; stop: keep the agent working. stderr is the reason |
-| other, or timeout | the condition is skipped, logged, and named in a one-line context note |
+| other, or timeout | the condition is skipped, logged, and named in a one-line context note, unless it [must answer](#a-guard-that-must-answer) |
+
+### A guard that must answer
+
+A `pre` condition whose silence must not let a call through says so with one
+unindented line in its own file:
+
+```python
+MUST_ANSWER = "gh curl mirror"
+```
+
+In a shell script write it without spaces: `MUST_ANSWER="gh curl mirror"`.
+
+When such a condition gives no answer, because its timeout cut it off, it could not
+start, or it ended with a code other than 0 and 2, the call is refused with the
+reason. With words, only a call whose tool name or input values hold one of them is
+refused. The call is read without its quotes and backslashes and in any case, and a
+word ends at anything but a letter or a digit, so `mirror` stands in `a_mirror` and
+not in `mirrored`. With an empty text every call the matcher names is refused. The line is
+read only after a failure, so it adds no wait, and `post`, `stop`, `start` and
+`.async` conditions ignore it.
 
 ## Stop step
 
@@ -537,6 +561,6 @@ that event's handler. These tokens are reserved for that:
 | Variable | Default | Description |
 |---|---|---|
 | `CONDITIONS_ENABLED` | `true` | Run conditions on PreToolUse, PostToolUse, Stop and SessionStart |
-| `CONDITIONS_TIMEOUT_SEC` | `10` | Per-condition timeout; the process group is killed on expiry |
+| `CONDITIONS_TIMEOUT_SEC` | `10` | Per-condition timeout; the process group is killed on expiry, and the call proceeds unless the condition [must answer](#a-guard-that-must-answer) |
 | `CONDITIONS_MAX_PARALLEL` | `8` | Synchronous conditions run at once for one call |
 | `CONDITIONS_TRUSTED_OWNERS` | `""` | Extra git remote owners whose repositories' directory layer may run (`*` = all). The linked bundle's owner is always trusted |

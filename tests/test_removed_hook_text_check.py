@@ -1,6 +1,7 @@
 """The fresh session check that no hook of the installed build speaks the text of the removed modules."""
 
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -8,13 +9,51 @@ import pytest
 from scripts.feature_checks import removed_hook_text
 from scripts.swarm import fresh_proof
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("removed_hook_text")]
+
+
+def told_together(home: Path) -> dict[str, str]:
+    targets = removed_hook_text.TARGETS
+    with ThreadPoolExecutor(len(targets)) as pool:
+        texts = pool.map(removed_hook_text.told, [home / target for target in targets], targets)
+        return dict(zip(targets, texts, strict=True))
+
+
+@pytest.fixture(scope="module")
+def clean_sessions(tmp_path_factory: pytest.TempPathFactory) -> dict[str, tuple[str, Path]]:
+    home = tmp_path_factory.mktemp("removed-hook-clean")
+    return {target: (text, home / target) for target, text in told_together(home).items()}
+
+
+@pytest.fixture(scope="module")
+def removed_sessions(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
+    home = tmp_path_factory.mktemp("removed-hook-text")
+    with pytest.MonkeyPatch.context() as patch:
+        prints = "".join(f"\nprint({text!r})" for text in removed_hook_text.REMOVED)
+        patch.setattr(removed_hook_text, "SESSION", removed_hook_text.SESSION + prints)
+        return told_together(home)
+
+
+@pytest.fixture(scope="module")
+def planted_sessions(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
+    home = tmp_path_factory.mktemp("removed-hook-planted")
+    planted = "".join(SPEAKER.format(text=text, when=when) for text, when in SPEAKERS)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(removed_hook_text, "SESSION", planted + PUBLISHER + removed_hook_text.SESSION)
+        return told_together(home)
 
 
 @pytest.mark.feature("hook-modules-marked")
-def test_the_registered_check_passes_on_hooks_without_the_removed_text() -> None:
+def test_the_registered_check_passes_on_hooks_without_the_removed_text(
+    clean_sessions: dict[str, tuple[str, Path]], monkeypatch: pytest.MonkeyPatch
+) -> None:
     assert fresh_proof.CHECKS["removed-hook-text"] is removed_hook_text.silent
+    monkeypatch.setattr(removed_hook_text, "told", lambda home, target: clean_sessions[target][0])
     assert removed_hook_text.silent() is True
+
+
+def start_text(target: str) -> str:
+    return removed_hook_text.KEPT + removed_hook_text.RULE * removed_hook_text.BANNERS[target]
 
 
 @pytest.mark.feature("hook-modules-marked")
@@ -23,10 +62,22 @@ def test_the_sessions_are_played_side_by_side(monkeypatch: pytest.MonkeyPatch) -
 
     def told(home: Path, target: str) -> str:
         both.wait()
-        return removed_hook_text.KEPT
+        return start_text(target)
 
     monkeypatch.setattr(removed_hook_text, "told", told)
     assert removed_hook_text.silent() is True
+
+
+@pytest.mark.feature("hook-modules-marked")
+@pytest.mark.parametrize(("target", "starts"), [("claude", 1), ("codex", 0), ("codex", 1), ("codex", 3)])
+def test_the_registered_check_fails_once_the_project_banner_comes_to_claude_or_not_once_a_start(
+    target: str, starts: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def told(home: Path, played: str) -> str:
+        return removed_hook_text.KEPT + removed_hook_text.RULE * starts if played == target else start_text(played)
+
+    monkeypatch.setattr(removed_hook_text, "told", told)
+    assert removed_hook_text.silent() is False
 
 
 @pytest.mark.feature("hook-modules-marked")
@@ -35,7 +86,7 @@ def test_the_registered_check_fails_once_one_session_alone_is_told_a_removed_tex
     target: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def told(home: Path, played: str) -> str:
-        return removed_hook_text.KEPT + (removed_hook_text.REMOVED[0] if played == target else "")
+        return start_text(played) + (removed_hook_text.REMOVED[0] if played == target else "")
 
     monkeypatch.setattr(removed_hook_text, "told", told)
     assert removed_hook_text.silent() is False
@@ -44,9 +95,14 @@ def test_the_registered_check_fails_once_one_session_alone_is_told_a_removed_tex
 @pytest.mark.feature("hook-modules-marked")
 @pytest.mark.parametrize("text", removed_hook_text.REMOVED)
 def test_the_registered_check_fails_once_a_session_is_told_a_removed_text(
-    text: str, monkeypatch: pytest.MonkeyPatch
+    text: str,
+    clean_sessions: dict[str, tuple[str, Path]],
+    removed_sessions: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(removed_hook_text, "SESSION", f"{removed_hook_text.SESSION}\nprint({text!r})\n")
+    for output in removed_sessions.values():
+        assert text in output
+    monkeypatch.setattr(removed_hook_text, "told", lambda home, target: clean_sessions[target][0] + text)
     assert removed_hook_text.silent() is False
 
 
@@ -76,35 +132,73 @@ hook_manager.EVENT_HANDLERS.update({{name: speaker(name, act) for name, act in h
 """
 
 
+SPEAKERS = [
+    ("TOOL MEMORY", "event == 'PreToolUse' and 1 in failed"),
+    ("DEPENDENCY INSTALL", "event == 'PreToolUse' and 'pip install' in given.get('command', '')"),
+    ("SEAT NOTES:", "event == 'UserPromptSubmit' and os.environ.get('AGENTIHOOKS_SWARM')"),
+    ("Default effort:", "event == 'SessionStart'"),
+    ("Consider using sonnet for this agent type", "event == 'PostToolUse' and given.get('model') == 'opus'"),
+    ("TOKEN CONTROL ACTIVE", "event == 'SessionStart'"),
+    (
+        "[Project memory:",
+        "event == 'SessionStart' and os.environ.get('BRAIN_ENABLED') == 'true'"
+        " and (Path(payload['cwd']) / '.git').is_dir()",
+    ),
+    (
+        "MCP overhead",
+        "event == 'SessionStart' and servers.exists() and len(json.loads(servers.read_text())['mcpServers']) > 40",
+    ),
+    (
+        removed_hook_text.SIGNAL,
+        "event == 'UserPromptSubmit' and os.environ['AMYGDALA_ENABLED'] == 'true' "
+        "and Path(os.environ['AMYGDALA_SIGNAL_PATH']).read_text() and os.environ['AGENTIHOOKS_BASE_CHANNELS']",
+    ),
+]
+
+
 @pytest.mark.feature("hook-modules-marked")
-@pytest.mark.parametrize(
-    ("text", "when"),
-    [
-        ("TOOL MEMORY", "event == 'PreToolUse' and 1 in failed"),
-        ("DEPENDENCY INSTALL", "event == 'PreToolUse' and 'pip install' in given.get('command', '')"),
-        ("SEAT NOTES:", "event == 'UserPromptSubmit' and os.environ.get('AGENTIHOOKS_SWARM')"),
-        ("Default effort:", "event == 'SessionStart'"),
-        ("Consider using sonnet for this agent type", "event == 'PostToolUse' and given.get('model') == 'opus'"),
-        ("TOKEN CONTROL ACTIVE", "event == 'SessionStart'"),
-        (
-            "MCP overhead",
-            "event == 'SessionStart' and servers.exists() and len(json.loads(servers.read_text())['mcpServers']) > 40",
-        ),
-    ],
-)
+@pytest.mark.parametrize(("text", "when"), SPEAKERS)
 def test_the_session_reaches_what_made_each_deleted_module_speak(
-    text: str, when: str, monkeypatch: pytest.MonkeyPatch
+    text: str, when: str, planted_sessions: dict[str, str]
 ) -> None:
-    planted = SPEAKER.format(text=text, when=when) + removed_hook_text.SESSION
-    monkeypatch.setattr(removed_hook_text, "SESSION", planted)
-    assert removed_hook_text.silent() is False
+    for output in planted_sessions.values():
+        assert removed_hook_text.KEPT in output
+        assert text in output
+
+
+PUBLISHER = """
+from hooks.common import inject_context
+from hooks.context import brain_adapter
+
+read = brain_adapter._refresh
+
+
+def publish():
+    changed = read()
+    for entry in brain_adapter._get_source().fetch():
+        inject_context(entry.content)
+    return changed
+
+
+brain_adapter._refresh = publish
+"""
 
 
 @pytest.mark.feature("hook-modules-marked")
-def test_the_session_starts_no_cleanup_sweep_of_the_machine(tmp_path: Path) -> None:
-    assert removed_hook_text.KEPT in removed_hook_text.told(tmp_path / "home", "claude")
-    assert (tmp_path / "home/.agentihooks").is_dir()
-    assert not (tmp_path / "home/.agentihooks/gc.stamp").exists()
+@pytest.mark.parametrize("target", removed_hook_text.TARGETS)
+def test_the_session_is_told_the_feed_once_the_adapter_publishes_it_again(
+    target: str, planted_sessions: dict[str, str]
+) -> None:
+    assert removed_hook_text.FEED in removed_hook_text.REMOVED
+    assert removed_hook_text.FEED in planted_sessions[target]
+
+
+@pytest.mark.feature("hook-modules-marked")
+def test_the_session_starts_no_cleanup_sweep_of_the_machine(clean_sessions: dict[str, tuple[str, Path]]) -> None:
+    output, home = clean_sessions["claude"]
+    assert removed_hook_text.KEPT in output
+    assert (home / ".agentihooks").is_dir()
+    assert not (home / ".agentihooks/gc.stamp").exists()
 
 
 @pytest.mark.feature("hook-modules-marked")

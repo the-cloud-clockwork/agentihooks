@@ -9,10 +9,12 @@ reopen the task for the next engineer, who continues from the stored handoff.
 import json
 import os
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
+from time import monotonic
 from typing import Any, cast
 
 from scripts.gates import intent
@@ -25,6 +27,7 @@ from scripts.swarm import (
     landing_stop,
     linked_issues,
     merge_queue,
+    name_wait,
     outage,
     pull_head,
     queue_exit,
@@ -33,6 +36,7 @@ from scripts.swarm import (
     staged_compatibility,
     waits,
 )
+from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.store import ASSIST, MANUAL, AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_alerts, ledger_kinds
@@ -104,6 +108,14 @@ CLEARED = "its merge problem cleared on a fresh read"
 OWNED = "a live agent still owns it"
 UNRELEASED = "the ledger or its ready record changed before the swarm could release it"
 SPLIT = "the done gate refuses its split pull requests"
+PARTS_EVENT = "swarm_merge_pass_parts"
+NAMED = "named landed fixes"
+UNNAMED = "unnamed landed fixes"
+MERGED = "merged pull requests"
+UNMERGEABLE = "unmergeable pull requests"
+ADVANCES = "advances"
+DEPENDENTS = "dependents"
+PARTS = (NAMED, UNNAMED, MERGED, UNMERGEABLE, ADVANCES, DEPENDENTS)
 
 
 def awaiting(task):
@@ -295,36 +307,134 @@ class Pass:
     room: Room = field(default_factory=Room)
 
 
-def merge_pass(run: Pass, rows: Mapping[str, dict[str, Any]]) -> list[str]:
+@dataclass
+class _Parts:
+    """The count and seconds of each part of one merge pass."""
+
+    began: float = field(default_factory=lambda: monotonic())
+    counts: dict[str, int] = field(default_factory=lambda: dict.fromkeys(PARTS, 0))
+    seconds: dict[str, float] = field(default_factory=lambda: dict.fromkeys(PARTS, 0.0))
+    refusals: list[dict[str, str]] = field(default_factory=list)
+
+    @contextmanager
+    def timed(self, part: str) -> Iterator[None]:
+        """Count one task of ``part`` and add the seconds its work takes, also when it raises."""
+        began = monotonic()
+        try:
+            yield
+        finally:
+            self.counts[part] += 1
+            self.seconds[part] += monotonic() - began
+
+    def refused(self, task_id: str, reason: str) -> str:
+        self.refusals.append({"task": task_id, "reason": reason})
+        return f"task {task_id} write refused: {reason}"
+
+    def tell(self, slug: str) -> None:
+        """Log one line with every part and the seconds of the whole pass."""
+        parts = {part: {"count": self.counts[part], "seconds": round(self.seconds[part], 3)} for part in PARTS}
+        line = {"event": PARTS_EVENT, "slug": slug, "wall_s": round(monotonic() - self.began, 3), "parts": parts}
+        if self.refusals:
+            line["refusals"] = self.refusals
+        print(json.dumps(line), file=sys.stderr, flush=True)
+
+
+def merge_pass(run: Pass, rows: Mapping[str, dict[str, Any]], deadline: Deadline | None = None) -> list[str]:
+    """Run one merge pass, finishing each begun row and retaining the rest when its deadline expires."""
+    parts = _Parts()
+    try:
+        return _merge_rows(run, rows, parts) if deadline is None else _bounded_rows(run, rows, parts, deadline)
+    finally:
+        parts.tell(run.slug)
+
+
+def _merge_rows(run: Pass, rows: Mapping[str, dict[str, Any]], parts: _Parts) -> list[str]:
     actions: list[str] = []
     closed: set[str] = set()
     for task_id, row in _turns(run, rows):
-        row = dict(row)
-        if row.get("awaiting") == fresh_proof.FRESH:
-            if task_id not in closed:
-                actions += _close_fresh(run, rows, row, closed)
-            continue
-        if row.get("awaiting") != AWAITING:
-            if row.get("state") == "pr" and row.get("pr_url"):
-                pull = run.github(row["pr_url"])
-                if pull is not None and pull.state == "OPEN" and pull.merge_problem:
-                    found = {"url": row["pr_url"], "agent": row.get("claimed_by")}
+        try:
+            actions += _merge_row(run, rows, task_id, dict(row), closed, parts)
+        except LedgerRefused as exc:
+            actions.append(parts.refused(task_id, str(exc)))
+    return actions + _dependents(run, rows, closed, parts)
+
+
+def _bounded_rows(run: Pass, rows: Mapping[str, dict[str, Any]], parts: _Parts, deadline: Deadline) -> list[str]:
+    store = cast(RedisStore, run.store)
+    key = store.key(run.slug, "merge_remaining")
+    raw = store.redis.get(key)
+    state: dict[str, Any] = (
+        json.loads(raw)
+        if raw
+        else {"rows": [task_id for task_id, _ in _turns(run, rows)], "closed": [], "dependents": None}
+    )
+    closed: set[str] = set(state["closed"])
+    actions: list[str] = []
+    for stage in ("rows", "dependents"):
+        if stage == "dependents" and state[stage] is None:
+            state[stage] = list(rows) if closed else []
+        pending = cast(list[str], state[stage])
+        for index, task_id in enumerate(pending):
+            if task_id not in rows:
+                continue
+            if deadline.expired:
+                state[stage] = pending[index:]
+                state["closed"] = sorted(closed)
+                store.redis.set(key, json.dumps(state))
+                return actions
+            try:
+                if stage == "rows":
+                    actions += _merge_row(run, rows, task_id, dict(rows[task_id]), closed, parts)
+                else:
+                    actions += _dependents(run, {task_id: rows[task_id]}, closed, parts)
+            except LedgerRefused as exc:
+                actions.append(parts.refused(task_id, str(exc)))
+        state[stage] = []
+    store.redis.delete(key)
+    return actions
+
+
+def _merge_row(
+    run: Pass, rows: Mapping[str, dict[str, Any]], task_id: str, row: dict[str, Any], closed: set[str], parts: _Parts
+) -> list[str]:
+    from scripts.swarm import ledger_events, live_proof
+
+    if live_proof.reason(row):
+        live_proof.route(run.store, run.slug, row, ledger_events.SENDER)
+        return []
+    if row.get("awaiting") == fresh_proof.FRESH:
+        if task_id not in closed:
+            with parts.timed(NAMED if row.get(fresh_proof.FIELD) else UNNAMED):
+                return _close_fresh(run, rows, row, closed)
+        return []
+    if row.get("awaiting") != AWAITING:
+        actions: list[str] = []
+        if row.get("state") == "pr" and row.get("pr_url"):
+            pull = run.github(row["pr_url"])
+            if pull is not None and pull.state == "OPEN" and pull.merge_problem:
+                found = {"url": row["pr_url"], "agent": row.get("claimed_by")}
+                with parts.timed(UNMERGEABLE):
                     actions += _unmergeable(run, row, found, pull)
-                if pull is not None and pull.state == "MERGED" and task_id not in closed:
+            if pull is not None and pull.state == "MERGED" and task_id not in closed:
+                with parts.timed(MERGED):
                     actions += _close_merged(run, rows, row, closed)
-            continue
-        found = record(run.store, run.slug, task_id)
-        if not awaiting(row) or found is None or found["agent"] != row.get("claimed_by"):
-            actions += _leave(run, task_id, row)
-            continue
-        actions += _advance(run, rows, row, found, closed)
-    return actions + _dependents(run, rows, closed)
+        return actions
+    found = record(run.store, run.slug, task_id)
+    if not awaiting(row) or found is None or found["agent"] != row.get("claimed_by"):
+        return _leave(run, task_id, row)
+    with parts.timed(ADVANCES):
+        return _advance(run, rows, row, found, closed)
 
 
 def _close_fresh(run: Pass, rows: Mapping[str, dict[str, Any]], row: dict[str, Any], closed: set[str]) -> list[str]:
-    """Close a merged fix once a session started after its release has shown its check passing."""
-    if row.get("state") not in ("open", "pr") or fresh_proof.require(run.store.redis, run.slug, row):
+    """Close a merged fix once a session started after its release has shown its check passing. A landing that names no
+    check is judged until the slave seat was asked for the name, then left alone until the name is set."""
+    store = cast(RedisStore, run.store)
+    unnamed = not row.get(fresh_proof.FIELD)
+    if row.get("state") not in ("open", "pr") or (unnamed and name_wait.asked(store, run.slug, row)):
         return []
+    if refused := fresh_proof.require(store.redis, run.slug, row):
+        return name_wait.ask(store, run.slug, row) if unnamed and fresh_proof.NAMELESS in refused else []
     task_id, url = row["id"], row.get("pr_url", "")
     fields = {"state": "done", "pr_url": url, "awaiting": ""}
     live = run.ledger.update_task(
@@ -346,13 +456,19 @@ def _close_fresh(run: Pass, rows: Mapping[str, dict[str, Any]], row: dict[str, A
 def wait_fresh(
     ledger: Any, slug: str, row: dict[str, Any], fields: dict[str, Any], name: str, refused: SwarmError
 ) -> bool:
-    """Leave the marked fix ``row`` that landed to its fresh session check with no agent, as the merge pass leaves a merged
-    one. ``refused`` is the ledger's refusal of the close ``fields``, which registered the check as pending unless a hive
-    sent it, whose check the merge pass registers; any other refusal, a link that shows no landing, or a claim ``name``
-    no longer holds, leaves the task as it is."""
-    waits = fresh_proof.WAITS.format(check=row.get(fresh_proof.FIELD))
+    """Leave the fix ``row`` that landed to its fresh session check with no agent, as the merge pass leaves a merged one.
+    ``refused`` is the refusal of the close ``fields``: the ledger's, which registered the check as pending unless a hive
+    sent it, whose check the merge pass registers, or the one of a landing that names no check. Any other refusal, a link
+    that shows no landing, or a claim ``name`` no longer holds, leaves the task as it is."""
+    check = row.get(fresh_proof.FIELD)
+    waits = fresh_proof.WAITS.format(check=check) if check else fresh_proof.NAMELESS
     url = fields.get("pr_url") or row.get("pr_url") or ""
-    if waits not in str(refused) or not _landed(row, url):
+    if waits not in str(refused):
+        if not check or fresh_proof.NAMELESS not in str(refused):
+            return False
+        if check not in fresh_proof.landed_checks({**row, "pr_url": url}):
+            return False
+    if not _landed(row, url):
         return False
     waiting = {**fields, "pr_url": url, "state": "open", "claimed_by": "", "awaiting": fresh_proof.FRESH}
     live = ledger.update_task(
@@ -422,7 +538,7 @@ def _roomless(run: Pass, row: dict[str, Any], found: dict[str, Any]) -> bool:
     return True
 
 
-def _dependents(run: Pass, rows: Mapping[str, dict[str, Any]], closed: set[str]) -> list[str]:
+def _dependents(run: Pass, rows: Mapping[str, dict[str, Any]], closed: set[str], parts: _Parts) -> list[str]:
     """Read each open dependent pull request of a task this pass closed fresh and tell the live owners of one that
     no longer merges, so its restack starts before its queue turn."""
     actions: list[str] = []
@@ -430,13 +546,17 @@ def _dependents(run: Pass, rows: Mapping[str, dict[str, Any]], closed: set[str])
         merged = sorted(closed.intersection([*(row.get("depends_on") or []), *(row.get("parked_on") or [])]))
         if not merged or task_id in closed or row.get("state") not in ("claimed", "pr") or not row.get("pr_url"):
             continue
-        pull = _dependent_read(run, row["pr_url"])
-        if pull is None or pull.state != "OPEN" or not pull.merge_problem:
-            continue
-        if _working_owner(run, dict(row), pull):
-            actions.append(
-                f"task {task_id} {row['pr_url']} {pull.merge_problem} after task {merged[0]} merged, its owner was told"
-            )
+        try:
+            with parts.timed(DEPENDENTS):
+                pull = _dependent_read(run, row["pr_url"])
+                if pull is None or pull.state != "OPEN" or not pull.merge_problem:
+                    continue
+                if _working_owner(run, dict(row), pull):
+                    actions.append(
+                        f"task {task_id} {row['pr_url']} {pull.merge_problem} after task {merged[0]} merged, its owner was told"
+                    )
+        except LedgerRefused as exc:
+            actions.append(parts.refused(task_id, str(exc)))
     return actions
 
 

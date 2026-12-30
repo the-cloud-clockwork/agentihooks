@@ -1,0 +1,17 @@
+{
+  "id": "credential-guard-launched-read",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dotenv-read-behind-launcher",
+  "behaviour": "A plain read of a credential file is refused by the credential guard behind a launcher such as timeout, nohup, nice or xargs, in the condition or a branch of a shell if or loop, and in round or curly brackets, with the same refusal the bare read gets, also in the script of a shell such a form starts. Reads of sample files, commands that only name a credential file, command -v, and brackets that open no subshell run unchanged.",
+  "seam": "hooks.context.credential_guard.decide on a Bash tool input",
+  "tests": [
+    "tests/test_credential_guard_launched_read.py::test_a_read_of_a_dotenv_the_form_starts_gets_the_refusal_of_the_bare_read",
+    "tests/test_credential_guard_launched_read.py::test_every_kind_of_read_is_refused_in_the_forms",
+    "tests/test_credential_guard_launched_read.py::test_a_sample_file_or_a_command_that_only_names_a_dotenv_passes",
+    "tests/test_credential_guard_launched_read.py::test_a_form_that_starts_no_read_passes",
+    "tests/test_credential_guard_launched_read.py::test_xargs_still_reads_the_files_a_find_names",
+    "tests/test_launched_read_check.py::test_the_registered_check_sees_the_hooks_refuse_launched_reads",
+    "tests/test_launched_read_check.py::test_the_registered_check_fails_once_all_forms_pass_or_all_are_refused",
+    "tests/test_launched_read_check.py::test_the_check_plants_the_dotenv_it_asks_about"
+  ]
+}

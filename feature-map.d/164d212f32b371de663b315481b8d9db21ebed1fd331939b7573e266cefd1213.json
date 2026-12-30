@@ -1,0 +1,15 @@
+{
+  "id": "promotion-lost-split",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-promotion-lost-split",
+  "behaviour": "A lost split job and jobs missing its split or collected artifacts count as one infrastructure outage while independent test failures remain causes.",
+  "seam": "scripts.swarm.promotion_watch.outages",
+  "tests": [
+    "tests/swarm/test_promotion_lost_split.py::test_recorded_lost_split_run_has_one_outage_cause",
+    "tests/swarm/test_promotion_lost_split.py::test_real_test_failure_beside_lost_split_keeps_its_cause",
+    "tests/swarm/test_promotion_lost_split.py::test_missing_split_artifact_without_lost_split_keeps_its_cause",
+    "tests/swarm/test_promotion_lost_split.py::test_lost_split_does_not_hide_failures_without_its_missing_artifact",
+    "tests/swarm/test_promotion_lost_split.py::test_lost_unit_shard_still_starves_its_consumers",
+    "tests/swarm/test_promotion_lost_split.py::test_fresh_check_rejects_lost_split_followers_and_a_nonoutage"
+  ]
+}

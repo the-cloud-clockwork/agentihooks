@@ -1,0 +1,6 @@
+{
+  "tests/swarm/test_dev_push_watch.py::test_a_cancelled_round_alone_tells_nobody": {
+    "reader": "Standards reader",
+    "reason": "The lost runner watchdog now cancels dev rounds, so a cancelled round with no newer one is read and its own failures are told once, asserted by test_a_failure_of_the_newest_round_is_told_once_though_the_round_was_cancelled; test_a_cancelled_round_behind_a_newer_one_tells_nobody keeps the silence of a replaced round."
+  }
+}

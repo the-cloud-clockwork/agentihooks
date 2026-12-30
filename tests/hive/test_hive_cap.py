@@ -39,6 +39,8 @@ class Hives:
         rig.admitter.clock = lambda: self.wall
         self.reading: dict[str, Any] = {"cpus": 32, "load5": 0}
         _capped(rig, monkeypatch, caps)
+        for hive in caps:
+            registry.beat(rig.redis, hive, {"repos": ["/repo"]})
         monkeypatch.setattr(spoke.Spoke, "_measure", lambda _: self.reading)
         monkeypatch.setattr(serena_router_daemon, "ensure", lambda: True)
         self.bus = open_bus(BusConfig(scoped=True), clock=lambda: self.now)
@@ -242,7 +244,7 @@ def test_a_root_hive_with_no_record_gets_none_from_the_count(hives: Any, capsys:
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")
-def test_a_hive_keeps_its_last_slot_for_a_waiting_expert_while_the_hold_the_hub_began_runs(
+def test_a_hive_keeps_its_last_slot_for_a_waiting_expert_past_the_old_hold_limit(
     hives: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
     found = hives(hive_a=2, hive_b=5)
@@ -260,7 +262,8 @@ def test_a_hive_keeps_its_last_slot_for_a_waiting_expert_while_the_hold_the_hub_
     assert found.run("hive-a") == ["held"]
     assert refusals() == 0
     found.wall += 1
-    assert found.run("hive-a") == ["started"]
+    registry.beat(found.rig.redis, "hive-a", {"heartbeat_at": found.wall})
+    assert found.run("hive-a") == ["held"]
 
 
 def _expert_waits(found: Hives) -> str:
@@ -283,7 +286,7 @@ def _held_once(found: Hives, capsys: pytest.CaptureFixture[str], cap: str = "48"
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
 @pytest.mark.parametrize("cap", ["48", "auto"])
-def test_a_hive_whose_last_measured_room_is_kept_for_an_expert_leaves_the_offer_to_a_hive_with_room(
+def test_hives_leave_worker_offers_while_an_expert_waits_even_when_another_hive_has_room(
     hives: Any, capsys: pytest.CaptureFixture[str], cap: str
 ) -> None:
     found = hives(hive_a=48, hive_b=5)
@@ -296,7 +299,7 @@ def test_a_hive_whose_last_measured_room_is_kept_for_an_expert_leaves_the_offer_
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
-def test_a_hive_takes_offers_again_once_the_hub_counts_room_beside_the_waiting_expert(
+def test_a_hive_leaves_offers_while_the_hub_counts_room_beside_the_waiting_expert(
     hives: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
     found = hives(hive_a=48)
@@ -306,12 +309,12 @@ def test_a_hive_takes_offers_again_once_the_hub_counts_room_beside_the_waiting_e
 
     assert found.run("hive-a") == ["held"]
     found.rig.admitter.count_waiting()
-    assert found.run("hive-a") == ["started"]
+    assert found.run("hive-a") == ["held"]
     assert _refusals(capsys) == 0
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
-def test_the_hub_keeps_the_mark_of_the_expert_room_fresh_until_the_hold_ends(
+def test_the_hub_keeps_the_mark_of_the_expert_room_fresh_past_the_old_hold_limit(
     hives: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
     found = hives(hive_a=48)
@@ -320,13 +323,15 @@ def test_the_hub_keeps_the_mark_of_the_expert_room_fresh_until_the_hold_ends(
     _held_once(found, capsys)
     while found.wall + registry.KEPT_SLOTS_MS // 2 < ends:
         found.wall += registry.KEPT_SLOTS_MS // 2
+        registry.beat(found.rig.redis, "hive-a", {"heartbeat_at": found.wall})
         found.rig.admitter.count_waiting()
 
     assert found.run("hive-a") == ["held"]
     assert _refusals(capsys) == 0
     found.wall = ends
+    registry.beat(found.rig.redis, "hive-a", {"heartbeat_at": found.wall})
     found.rig.admitter.count_waiting()
-    assert found.run("hive-a") == ["started"]
+    assert found.run("hive-a") == ["held"]
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
@@ -337,7 +342,8 @@ def test_the_count_of_the_expert_room_starts_no_hold(hives: Any, capsys: pytest.
     found.rig.admitter.count_waiting()
 
     assert not expert_lineage.hold_runs(found.rig.store, SLUG, lineage, "hive-a", found.wall)
-    _held_once(found, capsys)
+    assert found.run("hive-a") == ["held"]
+    assert _refusals(capsys) == 0
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
@@ -352,6 +358,7 @@ def test_a_hive_asks_again_once_the_hub_stopped_counting_the_expert_room(
     assert found.run("hive-a") == ["held"]
     assert _refusals(capsys) == 0
     found.wall += 1
+    registry.beat(found.rig.redis, "hive-a", {"heartbeat_at": found.wall})
     assert found.run("hive-a") == ["held"]
     assert _refusals(capsys) == 1
 

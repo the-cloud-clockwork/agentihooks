@@ -6,11 +6,12 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from scripts import aicode_tokens, front_door_route, master_logins, openbao_kv
+from scripts import aicode_tokens, front_door_route, master_login_history, master_logins, openbao_kv
 from scripts import master_claude_login as login
 from scripts.claude_config import ROUTE_FOLDER, claude_home, claude_json, outside_login
 from scripts.profiles import binding
 from scripts.routing import launch_override, native_login, reservation, slot_links
+from scripts.swarm import seat_classes
 
 ROUTE = "claude-ai"
 STORE = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
@@ -27,7 +28,7 @@ def _candidates(bao: openbao_kv.OpenBao | None) -> list[tuple[int, str, Mapping[
     return [(number, login.login_account(number, copy), copy) for number, copy in offered.items()]
 
 
-def _restored(bao: openbao_kv.OpenBao | None, number: int, copy: Mapping[str, str], name: str) -> None:
+def _restored(number: int, copy: Mapping[str, str], name: str) -> None:
     with login._locked(login.root(number)) as folder:
         if login._inside(folder, name):  # pyright: ignore[reportPrivateUsage]
             return
@@ -35,7 +36,7 @@ def _restored(bao: openbao_kv.OpenBao | None, number: int, copy: Mapping[str, st
         target.mkdir(mode=login.PRIVATE_DIR, exist_ok=True)
         login._aside(folder, target)  # pyright: ignore[reportPrivateUsage]
         if not login.holders(folder):
-            login.restore(login.for_launch(bao, number, copy), target)
+            login.restore(copy, target)
 
 
 def _home(environ: Mapping[str, str], number: int) -> Path:
@@ -104,11 +105,12 @@ def prepare(environ: Mapping[str, str], cwd: Path, slot: int | None = None) -> t
         candidates.sort(key=lambda candidate: order.index(candidate[0]))
     spent = {number: "" if slot is not None else _spent(environ, found, now) for number, found, _ in candidates}
     for number, found, copy in sorted(candidates, key=lambda candidate: bool(spent[candidate[0]])):
-        _restored(bao, number, copy, environ.get("AGENTIHOOKS_AGENT_NAME", ""))
+        _restored(number, copy, environ.get("AGENTIHOOKS_AGENT_NAME", ""))
         child = session(environ, login.home(number), found)
         try:
             native_login.check(child, found)
         except native_login.LoginError as exc:
+            login.note(login.root(number), login.home(number), "refused", master_login_history.CHECK)
             reasons.append(f"{found}: {exc}")
             continue
         if spent[number]:
@@ -117,15 +119,19 @@ def prepare(environ: Mapping[str, str], cwd: Path, slot: int | None = None) -> t
     raise login.LoginRefused(NONE.format(reasons="; ".join(reasons)))
 
 
-def _front(environ: Mapping[str, str], cwd: Path) -> tuple[dict[str, str], str, int]:
-    target, found = login.prepare(environ, cwd)
+def _front(environ: Mapping[str, str], cwd: Path, first: int = 0) -> tuple[dict[str, str], str, int]:
+    start = {"first": first} if first else {}
+    target, found = login.prepare(environ, cwd, first=first) if first else login.prepare(environ, cwd)
     child = session(environ, target, found)
     try:
         native_login.check(child, found)
         if native_login.rejected(child, found):
             raise native_login.LoginError(native_login.EXPIRED)
     except native_login.LoginError as exc:
-        moved = login.move(environ, cwd, target) if str(exc) == native_login.EXPIRED else None
+        login.note(target.parent, target, "refused", master_login_history.CHECK)
+        expired = str(exc) == native_login.EXPIRED
+        kept = (target, found) if expired and login.healed(target, environ, found) else None
+        moved = kept or (login.move(environ, cwd, target, **start) if expired else None)
         if moved is None:
             login.release(target, environ)
             raise login.LoginRefused(str(exc)) from exc
@@ -142,11 +148,14 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
     from scripts.routing.model_route import settled
 
     chosen, args = _slot([arg for arg in args if arg != front_door_route.FORCED])
+    held, args = front_door_route.class_login(args)
+    carried = [front_door_route.CLASS_LOGIN, held] if held else []
+    first = [number] if (number := seat_classes.slot(held)) else []
     try:
         title = next((args[index + 1] for index, flag in enumerate(args[:-1]) if flag == "--name"), "")
-        front = front_door_route.check(environ.get("AGENTIHOOKS_PROFILE", ""), title, [])
+        front = front_door_route.check(environ.get("AGENTIHOOKS_PROFILE", ""), title, carried)
         if front and environ.get("AGENTIHOOKS_AGENT_NAME"):
-            child, found, number = _front(environ, Path.cwd())
+            child, found, number = _front(environ, Path.cwd(), *first)
         elif chosen is None:
             child, found, number = prepare(environ, Path.cwd())
         else:

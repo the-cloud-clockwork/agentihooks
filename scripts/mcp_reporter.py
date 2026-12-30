@@ -99,7 +99,7 @@ def count_tools_per_server(servers: dict[str, dict]) -> dict[str, int]:
             try:
                 import os
 
-                from hooks.mcp._registry import CATEGORY_MODULES
+                from hooks.mcp.tools import CATEGORY_MODULES
 
                 cats = os.getenv("MCP_CATEGORIES", "all")
                 if cats.lower() == "all":

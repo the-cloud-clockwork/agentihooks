@@ -339,17 +339,16 @@ holding only files with at least one read:
 
 ```json
 {
- "scripts/swarm/cli.py": 7,
+ "scripts/swarm/cli.py": 5,
  "scripts/swarm/ledger_client.py": 1,
  "scripts/swarm/readiness.py": 1,
- "scripts/swarm/refresh_job.py": 1,
- "scripts/swarm/trace_plan.py": 1
+ "scripts/swarm/refresh_job.py": 1
 }
 ```
 
 The remaining entries are command handlers outside the pass, the readiness
-export cache, the queue priority refresh job, the trace plan follow up check,
-and `pass_state`'s own fallback. No file under `scripts/tick/` is listed.
+export cache, the queue priority refresh job, and `pass_state`'s own fallback.
+A plan trace reads its rows through `trace_rows.document`. No file under `scripts/tick/` is listed.
 
 ### Grading
 

@@ -1,0 +1,12 @@
+{
+  "id": "master-google-renewal-health",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-google-holder-writes-in-pane",
+  "behaviour": "A current master's Google renewal failures appear in swarm health with their consecutive count and last safe class and HTTP status; recovery, an ended or replaced session and a dead holder clear the finding.",
+  "seam": "Holder renewal through the hive join heartbeat to health on another machine",
+  "tests": [
+    "tests/hive/test_master_google_health.py::test_heartbeat_carries_consecutive_failures_to_remote_health_and_clears_on_recovery",
+    "tests/hive/test_master_google_health.py::test_replaced_and_ended_sessions_raise_no_google_finding",
+    "tests/hive/test_master_google_health.py::test_a_dead_holder_leaves_no_current_failure_in_the_heartbeat"
+  ]
+}

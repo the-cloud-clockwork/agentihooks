@@ -53,7 +53,10 @@ def _landings(folder: Path, gained: str, text: str) -> tuple[list[str], bool]:
 
     def graphql(query: str, variables: dict[str, str], timeout: float) -> dict[str, Any]:
         jobs = {"nodes": [{"status": "COMPLETED", "conclusion": "SUCCESS"}]}
-        suites = [{"branch": None, "commit": {"tree": {"oid": tree}}, "checkRuns": jobs} for tree in proven]
+        suites = [
+            {"branch": None, "commit": {"tree": {"oid": tree}}, "checkRuns": jobs, "landingChecks": jobs}
+            for tree in proven
+        ]
         return {"resource": {"runs": {"nodes": [{"url": "probe", "checkSuite": suite} for suite in suites]}}}
 
     def refusal() -> str:

@@ -1,9 +1,9 @@
 import json
 
-import ledger
-import ledger_core as core
 import pytest
 
+from scripts.swarm_ledger import ledger
+from scripts.swarm_ledger import ledger_core as core
 from tests.swarm_ledger.test_priorities import SLUG, add, make_ledger
 
 

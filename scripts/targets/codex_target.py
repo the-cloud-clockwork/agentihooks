@@ -34,6 +34,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from scripts.aicode_tokens import atomic_write
+from scripts.local_secret import to_router
 from scripts.targets._common import (
     LEGACY_MCP_SERVER_NAMES,
     MCP_SERVER_NAME,
@@ -226,13 +228,7 @@ def refresh_wrapper() -> bool:
     text = wrapper_text(native["_agentihooks"]["env"], python_bin)
     if current == text:
         return False
-    staged = wrapper.with_name(f".{wrapper.name}.tmp-{os.getpid()}")
-    try:
-        staged.write_text(text)
-        staged.chmod(0o755)
-        os.replace(staged, wrapper)
-    finally:
-        staged.unlink(missing_ok=True)
+    atomic_write(wrapper, text.encode(), 0o755)
     return True
 
 
@@ -426,6 +422,13 @@ def _carry_oauth(entry: dict[str, Any], spec: dict[str, Any]) -> None:
 
 def codex_mcp_entry(name: str, spec: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
     """A declared (Claude-shaped) MCP server as its codex entry, or None and why it cannot mount."""
+    if name == "agentihooks" and (spec.get("type") == "sse" or "hooks.mcp" in spec.get("args", [])):
+        spec = {
+            key: value
+            for key, value in spec.items()
+            if key not in {"type", "url", "command", "args", "env", "headers", "headersHelper"}
+        } | _install_module()._build_mcp_config("codex")["mcpServers"][name]
+    spec = to_router(spec)
     if drop_if_credentialed(name, spec, "config.toml"):
         return None, "credential-shaped literal in url, command or args"
     if spec.get("type") == "sse":
@@ -824,13 +827,7 @@ class CodexAdapter:
         del doc[_LIMIT]
         return [_LIMIT]
 
-    def write_instructions(self, text: str, profile_chain: list[str]) -> None:
-        """
-        Codex applies project_doc_max_bytes (default 32 KiB) to the instruction files of a repository, added together,
-        and cuts what is over it. The global AGENTS.md written here does not count toward it and always loads whole.
-        The raised limit keeps repository files of up to 64 KiB whole.
-        It is written only where its line is missing or an install wrote it.
-        """
+    def write_instructions(self, text: str, profile_chain: list[str], *, disclosed: bool = False) -> None:
         _i = _install_module()
         home = self.home()
         dst = home / "AGENTS.md"
@@ -838,16 +835,20 @@ class CodexAdapter:
         doc = self._load_toml(config_path)
         managed = self._take_managed(home, doc)
         ours = _LIMIT not in doc or self._wrote_limit(doc, managed)
-        text = write_persona(dst, text, *self.markers)
-        if ours:
-            doc[_LIMIT] = self._limit_for(text)
-        managed[_LIMIT] = doc[_LIMIT] if ours else None
+        if disclosed:
+            self._withdraw_limit(doc, managed)
+            if _LIMIT in doc:
+                managed[_LIMIT] = None
+        text = write_persona(dst, text, *self.markers, max_bytes=32_768 if disclosed else None)
+        if not disclosed:
+            if ours:
+                doc[_LIMIT] = self._limit_for(text)
+            managed[_LIMIT] = doc[_LIMIT] if ours else None
         self._dump_toml(config_path, doc)
         _atomic_write(self._managed_sidecar(home), json.dumps(managed, indent=2) + "\n")
         _i._cprint(
             f"[OK] Wrote {dst} ({len(text.encode())} bytes; {len(profile_chain)} profile(s), "
-            f"{len(self._pending_rules)} rule(s)); {_LIMIT}={doc[_LIMIT]} for repository instruction files"
-            f"{'' if ours else ', set by hand and kept'}"
+            f"{len(self._pending_rules)} rule(s)); {_LIMIT}={doc.get(_LIMIT, 'default')} for repository instruction files"
         )
 
     def register_hooks_utils(self, profile_name: str) -> None:

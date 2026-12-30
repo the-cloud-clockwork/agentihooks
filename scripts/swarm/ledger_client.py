@@ -1,11 +1,12 @@
 """The swarm's view of a swarm ledger: read tasks, write task fields, comments and chat through the ledger API route
 code over the shared database."""
 
+import os
 import sys
 import urllib.error
 import uuid
-from collections.abc import Iterable, Sequence
-from contextlib import nullcontext
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -53,10 +54,21 @@ UNREACHABLE = (
 
 OFFLINE: ContextVar[bool] = ContextVar("tick_ledger_offline", default=False)
 SLOW: ContextVar[bool] = ContextVar("tick_ledger_slow", default=False)
+SENT_AS: ContextVar[str] = ContextVar("ledger_task_operation", default="")
 OFFLINE_READ = "the pass runs from its last good view while the server is slow or down, fresh reads wait"
 SNAPSHOT_TIMEOUT_S = 3.0
 EXPORT_TIMEOUT_S = 30.0
 OPS_LIMIT = 100
+
+
+@contextmanager
+def sent_as(operation: str) -> Generator[None]:
+    """Send the task update inside as ``operation``: one the ledger took already is answered with its saved outcome."""
+    token = SENT_AS.set(operation)
+    try:
+        yield
+    finally:
+        SENT_AS.reset(token)
 
 
 def offline() -> bool:
@@ -127,10 +139,8 @@ def _accepted(slug, state):
         raise LedgerUnreachable(f"ledger {slug}: the server is not answering, the post waits in the local outbox")
 
 
-def _ledger():
-    if str(LEDGER_DIR) not in sys.path:
-        sys.path.insert(0, str(LEDGER_DIR))
-    import ledger
+def _ledger() -> Any:
+    from scripts.swarm_ledger import ledger
 
     return ledger
 
@@ -272,14 +282,39 @@ class LedgerClient:
         pinned: bool = False,
         branches: Iterable[str] = (),
         fields: Iterable[str] = (),
+        phases: Iterable[str] = (),
     ) -> list[dict[str, Any]]:
         """The task rows matching every given filter, read by a narrow query instead of the whole ledger."""
-        query = where_query(ids, states, pinned, branches, fields)
+        query = where_query(ids, states, pinned, branches, fields, phases)
         rows: list[dict[str, Any]] = self._resource(slug, f"tasks?{urlencode(query)}")
         return rows
 
     def members(self, slug: str) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = self._resource(slug, "members", collection=True)
+        return rows
+
+    def thread_entries(self, slug: str, record: str, name: str) -> list[dict[str, Any]]:
+        """Every entry of one record's thread, such as a phase's comments, read page by page without the record."""
+        collection, _, item_id = record.partition("/")
+        entries: list[dict[str, Any]] = self._resource(
+            slug, f"{collection}/{quote(item_id, safe='')}/{name}", collection=True
+        )
+        return entries
+
+    def artifacts(self, slug: str) -> list[dict[str, Any]]:
+        """The ledger's artifact rows, read without the rest of the ledger."""
+        rows: list[dict[str, Any]] = self._resource(slug, "artifacts", collection=True)
+        return rows
+
+    def parts(self, slug: str, *keys: str) -> dict[str, Any]:
+        """The named parts of the ledger as its whole document holds them, such as ``overview`` or ``tasks/t1`` with
+        its comments, read in one transaction without the rest."""
+        return _stored(slug, lambda storage, folder: storage.read_ledger(folder, slug, *keys))
+
+    def listed(self, slug: str, collection: str, names: tuple[str, ...]) -> list[dict[str, Any]]:
+        """Every row of a collection in stored order, cut to the plain fields ``names``."""
+        found = _stored(slug, lambda storage, folder: storage.read_flags(folder, slug, (collection,), names))
+        rows: list[dict[str, Any]] = found[collection]
         return rows
 
     def freezes(self, slug: str) -> list[dict[str, Any]]:
@@ -362,11 +397,22 @@ class LedgerClient:
         rows: list[dict[str, Any]] = self._resource(slug, f"hierarchy/ancestors/{quote(node)}")
         return rows
 
-    def update_task(self, slug, task_id, fields, by="swarm", if_state=(), if_match=None):
-        guard = {"if_state": list(if_state)} if if_state else {}
+    def update_task(
+        self,
+        slug: str,
+        task_id: str,
+        fields: dict[str, Any],
+        by: str = "swarm",
+        if_state: Iterable[str] = (),
+        if_match: Mapping[str, object] | None = None,
+    ) -> dict[str, Any]:
+        guard: dict[str, Any] = {"if_state": list(if_state)} if if_state else {}
         if if_match is not None:
             guard["if_match"] = if_match
-        state = self._call(slug, [_op("task_update", by, item=f"tasks/{task_id}", fields=fields, **guard)])
+        op = _op("task_update", by, item=f"tasks/{task_id}", fields=fields, **guard)
+        if operation := SENT_AS.get():
+            op.update(id=operation, operation_id=operation)
+        state = self._call(slug, [op])
         return next((t for t in state.get("tasks", []) if t["id"] == task_id), {})
 
     def finish_tasks(
@@ -414,8 +460,26 @@ class LedgerClient:
         else:
             self._call(slug, [op])
 
+    def last_comment(self, slug: str, task_id: str, by: str) -> str:
+        """The text of the newest comment ``by`` wrote on the task, answers to the operator aside, or an empty text
+        when there is none or the ledger does not answer the read."""
+        try:
+            rows: list[dict[str, Any]] = self._resource(slug, f"tasks/{task_id}/comments", collection=True)
+        except (OSError, LedgerUnreachable) as exc:
+            print(f"ledger {slug}: the comments of {task_id} were not read: {exc}", file=sys.stderr)
+            return ""
+        own = (row for row in reversed(rows) if row.get("by") == by and not row.get("deleted") and "to" not in row)
+        return next((str(row["text"]) for row in own), "")
+
     def comment(self, slug, task_id, text, by):
         self._write(slug, _op("add", by, thread=f"tasks/{task_id}/comments", text=text))
+
+    def comment_beside(self, slug: str, task_id: str, text: str, by: str) -> None:
+        """Post ``text`` as an entry of its own, which replaces no comment of ``by`` and is replaced by none. The same
+        text again on the task adds nothing."""
+        entry = uuid.uuid5(uuid.NAMESPACE_URL, f"{task_id} {by} {text}").hex
+        op = _op("add", by, thread=f"tasks/{task_id}/comments", text=text, notice=True)
+        self._write(slug, {**op, "id": f"add-{entry}"})
 
     def comment_tasks(self, slug: str, texts: dict[str, str], by: str) -> None:
         """Comment each task of ``texts`` in plain words, ``OPS_LIMIT`` a write, going on after a refused write."""
@@ -497,6 +561,20 @@ class LedgerClient:
     def close_item_alerts(self, slug, item, outcome):
         self._call(slug, [_op("alert_close", "swarm", item=item, outcome=outcome)])
 
+    def close_items_alerts(self, slug: str, items: list[str], outcome: str) -> set[str]:
+        """Close the alerts of each item of ``items`` as the swarm, ``OPS_LIMIT`` closes per ledger write, going on
+        after a refused write; return the items whose close the ledger refused."""
+        ops: list[dict[str, Any]] = [_op("alert_close", "swarm", item=item, outcome=outcome) for item in items]
+        refused: set[str] = set()
+        for start in range(0, len(ops), OPS_LIMIT):
+            batch = ops[start : start + OPS_LIMIT]
+            try:
+                self._call(slug, batch)
+            except LedgerRefused as exc:
+                named = [op["item"] for op in batch if op["id"] in exc.rejected]
+                refused.update(named or [op["item"] for op in batch])
+        return refused
+
     def followup(self, slug, text, needs_operator=False, by="swarm"):
         flag = {"needs_operator": True} if needs_operator else {}
         return self._write(slug, _op("add_item", by, list="followups", text=text, **flag), "item")
@@ -550,6 +628,15 @@ class LedgerClient:
                 print(f"priority {', '.join(named)} not cleared, the ledger refused it: {exc}", file=sys.stderr)
                 refused.update(named)
         return refused
+
+    def comment_cleared(self, slug: str, item: str, text: str, reason: str) -> None:
+        """Comment as the swarm on a blocked task whose priority was cleared, and clear in the same write the ask that
+        comment becomes, so the priority does not come back."""
+        comment = _op("add", "swarm", thread=f"{item}/comments", text=notice_text.plain(text, "comment"))
+        try:
+            self._call(slug, [comment, _op("priority_clear", "swarm", target=item, reason=reason)])
+        except LedgerRefused as exc:
+            print(f"swarm notice on {item} not settled, the ledger refused it: {exc}", file=sys.stderr)
 
     def comment_item(self, slug, item, text):
         self._write(slug, _op("add", "swarm", thread=f"{item}/comments", text=text))
@@ -609,6 +696,21 @@ class LedgerClient:
         return self._lifecycle(slug, {"action": "binned"})
 
 
+def _stored(slug: str, read: Callable[[Any, Path], dict[str, Any] | None]) -> dict[str, Any]:
+    """What ``read`` finds in the ledger database; no answer or no such ledger raises, so neither is ever taken for an
+    empty ledger."""
+    from scripts.swarm_ledger import storage
+    from scripts.swarm_ledger.repository.folder import ledger_folder
+
+    try:
+        found = read(storage, ledger_folder(os.environ))
+    except storage.Error as exc:
+        raise LedgerUnreachable(f"ledger {slug}: {exc}") from exc
+    if not found:
+        raise LedgerUnreachable(f"ledger {slug}: the database gave no answer or holds no such ledger")
+    return found
+
+
 def pass_state(ledger: Any, slug: str, scope: "live_rows.Scope | None" = None) -> dict[str, Any]:
     """The tasks of ledger ``slug`` the tick reads, with its metadata and phases: the tick pass's held view patched
     with one delta read while the pass holds a view of that ledger, else the ledger's own whole read. ``scope``
@@ -632,6 +734,7 @@ def where_query(
     pinned: bool = False,
     branches: Iterable[str] = (),
     fields: Iterable[str] = (),
+    phases: Iterable[str] = (),
 ) -> dict[str, str]:
     """The tasks collection query naming only the filters given."""
     query = {
@@ -640,6 +743,7 @@ def where_query(
         "pinned": "1" if pinned else "",
         "branches": ",".join(branches),
         "fields": ",".join(fields),
+        "phases": ",".join(phases),
     }
     return {key: value for key, value in query.items() if value}
 

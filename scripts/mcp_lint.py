@@ -130,16 +130,21 @@ async def server_faults(build: Build) -> list[str]:
 
 
 def discovered() -> dict[str, Register]:
-    """Every category module of hooks/mcp by name, whether or not the registry names it."""
     from hooks import mcp
+    from hooks.mcp import tools
 
-    names = [found.name for found in pkgutil.iter_modules(mcp.__path__) if not found.name.startswith("_")]
-    modules = {name: importlib.import_module(f"hooks.mcp.{name}") for name in names}
+    names = {
+        f"{package.__name__}.{found.name}"
+        for package in (mcp, tools)
+        for found in pkgutil.iter_modules(package.__path__)
+        if not found.name.startswith("_") and not found.ispkg
+    }
+    modules = {name: importlib.import_module(name) for name in sorted(names)}
     return {name: module.register for name, module in modules.items() if hasattr(module, "register")}
 
 
 def _files(roots: Sequence[str]) -> list[Path]:
-    return [path for root in roots for path in sorted((ROOT / root).glob("*.py"))]
+    return [path for root in roots for path in sorted((ROOT / root).rglob("*.py"))]
 
 
 async def faults() -> list[str]:

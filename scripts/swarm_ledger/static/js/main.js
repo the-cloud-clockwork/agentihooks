@@ -14,7 +14,8 @@ import { openHash, startLayout, wireRail, wireStatsDrawer, wireTabs } from "./la
 import { showChat, wireChat, wireChatInput } from "./chat.js";
 import { refreshQuota, wireSwarm } from "./controls.js";
 import { SWARM_PARTS, TABLE_PARTS, connectEvents, loadSwarm } from "./events.js";
-import { renderHives } from "./hives.js";
+import { hivesAsked, renderHives } from "./hives.js";
+import { afterTables, tablesFirst } from "./read_state.js";
 import { keepSession, loadTips } from "./api.js";
 import { tips } from "./state.js";
 import { toggleFrozenView } from "./frozen_view.js";
@@ -93,10 +94,13 @@ function start() {
   wireRail();
   wireStatsDrawer();
   $("main-content").addEventListener("scroll", markOutline, { passive: true });
-  loadSwarm(SWARM_PARTS.slice(0, TABLE_PARTS)).catch(() => null);
-  if (!$("swarm").hidden) renderHives();
+  const parts = loadSwarm(SWARM_PARTS.slice(0, TABLE_PARTS));
+  if (!$("swarm").hidden) {
+    renderHives();
+    tablesFirst([parts, hivesAsked()]);
+  }
   seed().catch(() => null);
-  loadSwarm(SWARM_PARTS.slice(TABLE_PARTS)).catch(() => null);
+  afterTables().then(() => loadSwarm(SWARM_PARTS.slice(TABLE_PARTS)));
   loadTips().then((values) => { if (values) { Object.assign(tips, values); render(); } });
   connectEvents();
   loaded.then(() => {

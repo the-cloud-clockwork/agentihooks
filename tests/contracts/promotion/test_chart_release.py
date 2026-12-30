@@ -54,10 +54,12 @@ def test_the_hive_job_proves_and_pushes_the_release_chart_on_its_own_runner() ->
         "Install kind",
         "Install the packaged release chart in kind",
         "Publish the release chart that kind installed",
+        "Publish the CI platform charts of the release",
     ]
     assert steps[0]["with"] == {"version": "v3.18.6"}
     assert all(not step.get("continue-on-error") and "if" not in step for step in steps)
-    assert steps[-1]["env"] == {"GHCR_TOKEN": "${{ github.token }}"}
+    assert steps[-2]["env"] == {"GHCR_TOKEN": "${{ github.token }}"}
+    assert 'scripts.ci_chart_publish --commit "$GITHUB_SHA" --release "$RELEASE"' in steps[-1]["run"]
     github = ROOT / ".github"
     texts = {
         path.relative_to(github).as_posix(): path.read_text()
@@ -69,6 +71,10 @@ def test_the_hive_job_proves_and_pushes_the_release_chart_on_its_own_runner() ->
     assert [name for name, text in texts.items() if "scripts.swarm_dev_images publish" in text] == [
         "workflows/swarm-dev-images.yml"
     ]
+    assert {name for name, text in texts.items() if "-m scripts.ci_chart_publish" in text} == {
+        "jobs/swarm-node-image/hive/action.yml",
+        "workflows/ci-charts.yml",
+    }
     assert 'python3 -m scripts.swarm_dev_images release-tags "$version"' in steps[1]["run"]
     assert steps[1]["run"].index("release-tags") < steps[1]["run"].index("helm package")
     promote = yaml.safe_load((WORKFLOWS / "promote.yml").read_text())
@@ -78,7 +84,7 @@ def test_the_hive_job_proves_and_pushes_the_release_chart_on_its_own_runner() ->
 
 @pytest.mark.feature("release-chart-proven-and-pushed-by-the-hive-job")
 def test_the_chart_publishes_only_after_kind_installs_the_packaged_archive() -> None:
-    _, package, install, kind, publish = _chart_steps()
+    _, package, install, kind, publish, _ = _chart_steps()
     assert install["env"] == {"KIND_VERSION": KIND_VERSION}
     assert kind["env"] == {"KIND_NODE_IMAGE": KIND_NODE_IMAGE, "CHART_DIR": "${{ runner.temp }}/chart"}
     assert kind["run"] == 'bash deploy/helm/agentihooks-swarm/ci/kind-published.sh "$RELEASE"'
@@ -196,6 +202,19 @@ def _evaluated(value: str, expressions: dict[str, str]) -> str:
     return value
 
 
+def _committed(tree: Path) -> str:
+    """Commit the tree to a repository of its own and return the commit."""
+
+    def git(*args: str) -> str:
+        who = ("-c", "user.name=release", "-c", "user.email=release@example.invalid")
+        return subprocess.run(["git", *who, *args], cwd=tree, capture_output=True, text=True, check=True).stdout
+
+    git("init", "--quiet")
+    git("add", ".")
+    git("commit", "--quiet", "--message", "release")
+    return git("rev-parse", "HEAD").strip()
+
+
 def _publish(tmp_path: Path, version: str, fail: str = "") -> tuple[int, str, list[list[str]]]:
     tools = tmp_path / "bin"
     tools.mkdir()
@@ -216,10 +235,11 @@ def _publish(tmp_path: Path, version: str, fail: str = "") -> tuple[int, str, li
         "if os.environ['FAIL_COMMAND'] == (tool if tool in ('sha256sum', 'kind-published.sh') else args[0]):\n"
         "    sys.exit(23)\n"
         "if tool == 'helm' and args[0] == 'package':\n"
-        "    destination = Path(args[args.index('--destination') + 1])\n"
+        "    flag = '--destination' if '--destination' in args else '-d'\n"
+        "    destination = Path(args[args.index(flag) + 1])\n"
         "    destination.mkdir(parents=True, exist_ok=True)\n"
         "    version = args[args.index('--version') + 1]\n"
-        "    (destination / f'agentihooks-swarm-{version}.tgz').touch()\n"
+        "    (destination / f'{Path(args[1]).name}-{version}.tgz').touch()\n"
         "if tool == 'helm' and args[0] == 'push':\n"
         "    assert Path(args[1]).is_file()\n"
     )
@@ -231,6 +251,9 @@ def _publish(tmp_path: Path, version: str, fail: str = "") -> tuple[int, str, li
     source = ROOT / "deploy/helm/agentihooks-swarm"
     (chart / "values.yaml").write_text((source / "values.yaml").read_text())
     (chart / "ci/kind-published.sh").write_text(f'exec "{tools}/kind-published.sh" "$@"\n')
+    platform = tmp_path / "tree/deploy/helm/agentihooks-ci-one"
+    platform.mkdir()
+    (platform / "Chart.yaml").write_text("apiVersion: v2\nname: ci-one\nversion: 0.1.0\n")
     calls = tmp_path / "calls"
     env = {
         **{key: value for key, value in os.environ.items() if key != "GHCR_TOKEN"},
@@ -238,6 +261,7 @@ def _publish(tmp_path: Path, version: str, fail: str = "") -> tuple[int, str, li
         "CALLS": str(calls),
         "FAIL_COMMAND": fail,
         "RELEASE": f"v{version}",
+        "GITHUB_SHA": _committed(tmp_path / "tree"),
         "GITHUB_REPOSITORY_OWNER": "The-Cloud-Clockwork",
         "GITHUB_ACTOR": "release-bot",
         "RUNNER_TEMP": str(tmp_path / "runner temp"),
@@ -268,7 +292,14 @@ def test_the_published_chart_uses_the_release_version_and_a_separate_oci_namespa
     status, output, calls = _publish(tmp_path, version)
     assert status == 0, output
     packaged = str(tmp_path / "runner temp/chart")
-    assert calls == [
+    package, push = calls[-2:]
+    assert package[:2] == ["helm", "package"]
+    assert package[3:7] == ["--version", version, "--app-version", version]
+    assert Path(package[2]).name == "agentihooks-ci-one"
+    assert push[:2] == ["helm", "push"]
+    assert Path(push[2]).name == f"agentihooks-ci-one-{version}.tgz"
+    assert push[3] == "oci://ghcr.io/the-cloud-clockwork/charts"
+    assert calls[:-2] == [
         ["sha256sum", "-c", "deploy/helm/agentihooks-swarm-deps.sha256"],
         [
             "helm",

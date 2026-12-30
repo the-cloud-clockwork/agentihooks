@@ -214,6 +214,7 @@ const readSection = (name) => reply({ data: name === "meta" ? { title: "Seeded",
 const readOpen = (name) => reply({ data: OPEN_ROWS[name] || [], total: (OPEN_ROWS[name] || []).length });
 const readThread = readOpen;
 const resourceRead = (name, read, apply, redraw) => read().then(apply).finally(redraw);
+const afterTables = () => Promise.resolve();
 const clearReads = () => {}, retryReads = () => {}, readFailed = () => false, readPending = () => false;
 const closedRow = () => false, resume = () => {}, doc = {}, meta = {};
 const receiveLedger = (state) => renders.push(state);

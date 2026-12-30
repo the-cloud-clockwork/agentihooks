@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from hooks.context import blocker_window
+from hooks.lifecycle import landed
 from scripts import ci_prepush
 from scripts.ci_changelog_fragments import expected_name
 from scripts.ci_lab import head_notice
@@ -22,7 +23,7 @@ from scripts.gates import entry as gate_entry
 from scripts.swarm import continuation, git_https, lab_wait, naming, publish_queue, stack
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord, SwarmError
-from scripts.swarm_ledger import ledger_workspace
+from scripts.swarm_ledger import ledger_kinds, ledger_workspace
 
 
 class PublicationRefusal(SwarmError):
@@ -39,6 +40,7 @@ GREEN = "success"
 LAB_WAIT_S = 1800
 LAB_POLL_S = 15
 LAB_READ_TIMEOUT_S = 10
+SHOWN = 20
 
 
 @dataclass(frozen=True)
@@ -107,11 +109,58 @@ def through_lab(root: Path, route: LabRoute, fields: dict[str, str], head: str) 
         raise SwarmError(f"the lab grade {url} concluded {verdict}; origin was not pushed")
 
 
-def execute(argv: list[str], root: Path, env: Mapping[str, str] | None = None) -> str:
-    done = git_https.run(argv, cwd=root) if env is None else git_https.run(argv, cwd=root, env=env)
+def execute(
+    argv: list[str],
+    root: Path,
+    env: Mapping[str, str] | None = None,
+    *,
+    runner: git_https.Runner | None = None,
+    refusal: Callable[[str], str] | None = None,
+) -> str:
+    done = git_https.run(argv, runner=runner, cwd=root, env=env)
     if done.returncode:
-        raise SwarmError(f"{shlex.join(argv)} failed: {done.stderr.strip() or done.stdout.strip()}")
+        said = done.stderr.strip() or done.stdout.strip()
+        raise SwarmError(refusal(done.stdout) if refusal else f"{shlex.join(argv)} failed: {said}")
     return done.stdout
+
+
+def _streams_as_one(argv: list[str], *, capture_output: bool, **options: Any) -> subprocess.CompletedProcess[str]:
+    """Run argv with its error stream written into its output, so what a gate wrote to either stays with that gate."""
+    done = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **options)
+    done.stderr = done.stdout
+    return done
+
+
+def _shortened(part: str, command: str) -> str:
+    """The first and last SHOWN lines of what a gate wrote; a line between them counts the ones left out and names the
+    command that shows them."""
+    lines = part.splitlines()
+    if (left := len(lines) - 2 * SHOWN) <= 0:
+        return part
+    return "\n".join([*lines[:SHOWN], f"... {left} lines left out, shown by: {command}", *lines[-SHOWN:]])
+
+
+def failed_gates(output: str, command: str) -> str:
+    """The names of the failed gates of a red prepush check, then the part of its output each of them wrote, shortened;
+    the whole output when it names no failed gate."""
+    closing = re.search(r"^ci_prepush: (.+) failed; fix them, commit and run again", output, re.MULTILINE)
+    if closing is None:
+        return output.strip()
+    parts = []
+    for name in map(re.escape, closing[1].split(", ")):
+        part = re.search(rf"^ci_prepush: {name}\n.*?(?=ci_prepush: {name} took )", output, re.MULTILINE | re.DOTALL)
+        if part is None:
+            return output.strip()
+        parts.append(_shortened(part[0].strip(), command))
+    return "\n".join([closing[1], *parts])
+
+
+def prepush(argv: list[str], root: Path, red: str = "") -> str:
+    """Run the prepush check of a worktree and return its output, or refuse with its failed gates after the words of
+    red, the command by default."""
+    command = shlex.join(argv)
+    named = red or f"{command} failed: "
+    return execute(argv, root, runner=_streams_as_one, refusal=lambda output: f"{named}{failed_gates(output, command)}")
 
 
 def git(root: Path, *args: str) -> str:
@@ -242,13 +291,13 @@ def refusal_branch(repo: Path, task: dict) -> str:
     return task.get("branch", "") if branch is None else branch
 
 
-def recorded_branch(repo: Path, task: dict) -> str:
+def recorded_branch(repo: Path, task: dict[str, Any]) -> str:
     remote = task.get("branch_repo")
     if remote and stack.repo_key(remote) != stack.repo_key(git(repo, "remote", "get-url", "origin")):
         return ""
     if not remote and len(task.get("repositories", [])) > 1:
         return ""
-    return task.get("branch") or ""
+    return task.get("branch") or continuation.retained(task)
 
 
 def repository_task(repo: Path, task: dict) -> dict:
@@ -280,11 +329,21 @@ def prerequisite_task(root: Path, task: dict[str, Any], branch: str) -> dict[str
     return task
 
 
-def publishing_root(repo: str, task: dict[str, Any], agent: AgentRecord) -> tuple[Path | None, Path, dict[str, Any]]:
+def current_worktree() -> Path | None:
+    """The linked worktree of the current folder, or None in a primary checkout and outside git."""
     current = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
-    root = None
-    if current.returncode == 0 and (Path(current.stdout.strip()) / ".git").is_file():
-        root = Path(current.stdout.strip())
+    root = Path(current.stdout.strip())
+    return root if current.returncode == 0 and (root / ".git").is_file() else None
+
+
+def publishing_root(
+    repo: str, task: dict[str, Any], agent: AgentRecord, earlier: tuple[str, ...] = ()
+) -> tuple[Path | None, Path, dict[str, Any]]:
+    """The worktree to publish, its primary checkout and the task scoped to it. The current worktree passes on the
+    task's branch or on one named after the agent or an earlier agent whose work it carries on; a primary checkout
+    gives the agent's own worktree or none."""
+    root = current_worktree()
+    if root:
         primary = repository_root(root)
     else:
         repositories = task.get("repositories") or named_repositories(task, repo) or [repo]
@@ -301,7 +360,8 @@ def publishing_root(repo: str, task: dict[str, Any], agent: AgentRecord) -> tupl
         branch = require_branch(git(root, "branch", "--show-current"))
         scoped = prerequisite_task(root, scoped, branch)
         scoped = continuation_task(primary, task, scoped, branch)
-        own = re.fullmatch(rf"{re.escape(naming.plain(agent.name))}(?:-\d+)?", branch)
+        names = "|".join(re.escape(naming.plain(name)) for name in (agent.name, *earlier))
+        own = re.fullmatch(rf"(?:{names})(?:-\d+)?", branch)
         if not (own or branch == scoped.get("branch")):
             raise SwarmError(f"current worktree {root} does not belong to this task")
         return root, primary, scoped
@@ -309,9 +369,8 @@ def publishing_root(repo: str, task: dict[str, Any], agent: AgentRecord) -> tupl
         raise PublicationRefusal(primary, refusal_branch(primary, task), str(exc)) from exc
 
 
-def task_worktrees(repo: str, task: dict[str, Any], agent: AgentRecord) -> Iterator[tuple[Path, dict[str, Any], Path]]:
-    """Yield each task repository found here with its scoped task and the worktree that holds the task's work. A task
-    without a repositories list yields the swarm repository's first, so the checkout the task names is recorded last."""
+def task_repositories(repo: str, task: dict[str, Any]) -> list[Path]:
+    """The primary checkouts on this machine of the repositories a task works in."""
     resolved: list[Path] = []
     for value in task.get("repositories") or []:
         try:
@@ -320,8 +379,13 @@ def task_worktrees(repo: str, task: dict[str, Any], agent: AgentRecord) -> Itera
             continue
     default = [repository_root(Path(repo))] if Path(repo).is_dir() else []
     named = [] if task.get("repositories") else named_repositories(task, repo)
-    candidates = resolved or [path for path in default if path not in named] + named
-    for repository in dict.fromkeys(candidates):
+    return list(dict.fromkeys(resolved or [path for path in default if path not in named] + named))
+
+
+def task_worktrees(repo: str, task: dict[str, Any], agent: AgentRecord) -> Iterator[tuple[Path, dict[str, Any], Path]]:
+    """Yield each task repository found here with its scoped task and the worktree that holds the task's work. A task
+    without a repositories list yields the swarm repository's first, so the checkout the task names is recorded last."""
+    for repository in task_repositories(repo, task):
         scoped = repository_task(repository, task)
         root = existing(repository, scoped, agent)
         if root:
@@ -414,7 +478,26 @@ def continued(root: Path, task: dict[str, Any], delivery: str) -> str:
     return delivery if unsettled_head(remote, task) == delivery else ""
 
 
-def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> dict:
+def names_pull(task: dict[str, Any]) -> bool:
+    link = task.get("pr_url") or ""
+    return bool(link) and not ledger_kinds.COMMIT_LINK.fullmatch(link)
+
+
+def landed_on_dev(repository: Path, task: dict[str, Any]) -> bool:
+    """Whether dev holds the patch of each commit of the task's branch on origin. A branch the task's pull request may
+    deliver and one that cannot be judged count as work that is not on dev."""
+    branch = task.get("branch")
+    tip = remote_head(repository, branch) if branch and not names_pull(task) else ""
+    if not tip:
+        return False
+    try:
+        git(repository, "fetch", "--quiet", "origin", "dev", str(branch))
+        return landed.judge(repository, "refs/remotes/origin/dev", tip) == landed.LANDED
+    except (SwarmError, landed.Unread, OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
+def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> dict[str, Any]:
     task = task_row(slug, agent, ledger)
     fields, cleared = [], {}
     declared = task.get("repositories")
@@ -426,6 +509,9 @@ def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> d
             retired = merged_record(repository, scoped)
             if retired:
                 cleared = {"pr_url": ""}
+            root = None if retired else existing(repository, scoped, agent)
+            from_dev = retired or (root is None and landed_on_dev(repository, scoped))
+            if from_dev:
                 hints = {
                     key: {
                         name: value
@@ -435,16 +521,22 @@ def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> d
                     for key in ("handoff_envelope", "reclaim")
                 }
                 scoped = {**scoped, **cleared, **hints, "branch": ""}
-            root = None if retired else existing(repository, scoped, agent)
             if root is None:
                 command = ["bash", str(stack.WT_SCRIPT), "new", "--repo", str(repository)]
-                if scoped.get("branch") and (scoped.get("pr_url") or remote_head(repository, scoped["branch"])):
-                    command.extend(["--from", f"origin/{scoped['branch']}"])
-                output = execute(command, repository, env={**os.environ, "AGENTIHOOKS_AGENT_NAME": agent.name})
+                branch = scoped.get("branch")
+                if branch and (names_pull(scoped) or remote_head(repository, branch)):
+                    command.extend(["--from", f"origin/{branch}"])
+                elif branch:
+                    git(repository, "update-ref", "-d", f"refs/remotes/origin/{branch}")
+                env = {**os.environ, "AGENTIHOOKS_AGENT_NAME": agent.name}
+                launcher = Path(sys.argv[0]).absolute()
+                if launcher.name == "agentihooks":
+                    env["PATH"] = f"{launcher.parent}{os.pathsep}{env.get('PATH', os.defpath)}"
+                output = execute(command, repository, env=env)
                 root = Path(output.splitlines()[-1])
             checkout = checkout_fields(root)
             head = open_pull_head(root, scoped, checkout["branch"], checkout["branch_repo"])
-            delivery = head or target_branch(root, scoped, checkout["branch"], scoped if retired else task)
+            delivery = head or target_branch(root, scoped, checkout["branch"], scoped if from_dev else task)
             if delivery != checkout["branch"]:
                 git(root, "branch", f"--set-upstream-to=origin/{delivery}")
             checkout["branch"] = head or continued(root, scoped, delivery) or checkout["branch"]
@@ -582,7 +674,7 @@ def unsettled_head(remote: str, task: dict[str, object]) -> str | None:
     reports when the origin names no GitHub repository for the open head lookup and the head lives in the pull
     request's own repository, else an empty string."""
     url = str(task.get("pr_url") or "")
-    if not url:
+    if not names_pull(task):
         return None
     pull = stack.change(url, f"cannot read pull request {url}")
     if pull.state == "closed":
@@ -651,10 +743,10 @@ def grade_and_push(
     source = root / "scripts" / "ci_prepush"
     if (source / "__main__.py").is_file() or source.with_suffix(".py").is_file():
         fields["gate"] = str(source if source.is_dir() else source.with_suffix(".py"))
-        ci_prepush.show_warnings(execute(native_gate(python, root, fields["branch"]), root))
+        ci_prepush.show_warnings(prepush(native_gate(python, root, fields["branch"]), root))
     else:
         fields["gate"] = "AgentiHooks touched Python fallback"
-        execute([python, "-I", str(Path(__file__).with_name("publish_gate.py"))], root)
+        prepush([python, "-I", str(Path(__file__).with_name("publish_gate.py"))], root)
     if not ci_prepush.passed(root) or git(root, "rev-parse", "HEAD") != head:
         raise SwarmError("the committed HEAD has no passing prepush evidence")
     ref = f"refs/heads/{fields['branch']}"

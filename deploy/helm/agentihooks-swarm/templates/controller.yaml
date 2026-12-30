@@ -6,6 +6,31 @@
 {{- $ca := .Values.controller.terminalCa | default dict }}
 {{- $jump := .Values.controller.jump | default dict }}
 {{- $schedulerState := .Values.controller.schedulerState }}
+{{- $backup := .Values.backup }}
+{{- if $backup.enabled }}
+{{- $store := int $backup.storeSizeGi }}
+{{- if or (lt $store 1) (lt (int $backup.scratchSizeGi) (add (mul $store 3) 1)) }}
+{{- fail "backup needs storeSizeGi for the whole store and scratchSizeGi at least three times that size plus one Gi" }}
+{{- end }}
+{{- if or (not $backup.schedule) (not $backup.endpoint) (not $backup.bucket) (not $backup.prefix) (not $backup.credentialsSecret.name) (lt (int $backup.retentionSeconds) 1) }}
+{{- fail "backup needs schedule, endpoint, bucket, prefix, positive retentionSeconds and credentialsSecret.name" }}
+{{- end }}
+{{- if .Values.nats.enabled }}
+{{- $files := .Values.nats.config.jetstream.fileStore }}
+{{- $size := $files.maxSize | default $files.pvc.size | toString }}
+{{- $stored := int64 0 }}
+{{- if $files.enabled }}
+{{- $stored = include "swarm.backupStorageBytes" $size | int64 }}
+{{- end }}
+{{- if .Values.nats.config.jetstream.memoryStore.enabled }}
+{{- $stored = add $stored (include "swarm.backupStorageBytes" .Values.nats.config.jetstream.memoryStore.maxSize | int64) }}
+{{- end }}
+{{- $servers := ternary (int .Values.nats.config.cluster.replicas) 1 .Values.nats.config.cluster.enabled }}
+{{- if lt (mul $store 1073741824) (mul $servers $stored) }}
+{{- fail "backup.storeSizeGi is smaller than the complete NATS store across all servers" }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- $replicas := int .Values.controller.replicas }}
 {{- $oldVolume := include "swarm.oldVolumeClaim" . }}
 {{- if lt $replicas 1 }}
@@ -355,6 +380,36 @@ spec:
             {{- include "swarm.databaseEnv" (dict "root" . "env" .Values.controller.env "secretEnv" .Values.controller.secretEnv) | nindent 12 }}
             - name: AGENTIHOOKS_HOME
               value: /run/agentihooks
+            {{- if $backup.enabled }}
+            - name: AGENTIHOOKS_BACKUP_SCHEDULE
+              value: {{ $backup.schedule | quote }}
+            - name: AGENTIHOOKS_BACKUP_ENDPOINT
+              value: {{ $backup.endpoint | quote }}
+            - name: AGENTIHOOKS_BACKUP_BUCKET
+              value: {{ $backup.bucket | quote }}
+            - name: AGENTIHOOKS_BACKUP_PREFIX
+              value: {{ $backup.prefix | quote }}
+            - name: AGENTIHOOKS_BACKUP_RETENTION_SECONDS
+              value: {{ $backup.retentionSeconds | quote }}
+            - name: AGENTIHOOKS_BACKUP_SCRATCH
+              value: /var/lib/agentihooks-backup
+            - name: AGENTIHOOKS_BACKUP_SCRATCH_BYTES
+              value: {{ mul (int $backup.scratchSizeGi) 1073741824 | quote }}
+            - name: AGENTIHOOKS_BACKUP_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $backup.credentialsSecret.name | quote }}
+                  key: {{ $backup.credentialsSecret.accessKey | quote }}
+            - name: AGENTIHOOKS_BACKUP_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $backup.credentialsSecret.name | quote }}
+                  key: {{ $backup.credentialsSecret.secretKey | quote }}
+            {{- if $backup.busCredentialsSecret.name }}
+            - name: AGENTIHOOKS_BACKUP_CREDENTIALS
+              value: /run/secrets/backup-bus/{{ $backup.busCredentialsSecret.key }}
+            {{- end }}
+            {{- end }}
             {{- with $schedulerState }}
             - name: AGENTIHOOKS_SCHEDULER_STATE_BACKEND
               value: {{ . | quote }}
@@ -445,12 +500,32 @@ spec:
             {{- include "swarm.extraEnv" .Values.controller.env | nindent 12 }}
           {{- include "swarm.envFrom" . | nindent 10 }}
           resources:
-            {{- toYaml .Values.controller.resources | nindent 12 }}
+            {{- $resources := deepCopy .Values.controller.resources }}
+            {{- if $backup.enabled }}
+            {{- $requested := include "swarm.backupStorageBytes" (index $resources.requests "ephemeral-storage" | default "0") | int64 }}
+            {{- $limited := include "swarm.backupStorageBytes" (index $resources.limits "ephemeral-storage" | default "0") | int64 }}
+            {{- if lt $requested (mul (int $backup.scratchSizeGi) 1073741824) }}
+            {{- $_ := set $resources.requests "ephemeral-storage" (printf "%dGi" (int $backup.scratchSizeGi)) }}
+            {{- end }}
+            {{- if lt $limited (mul (add (int $backup.scratchSizeGi) 1) 1073741824) }}
+            {{- $_ := set $resources.limits "ephemeral-storage" (printf "%dGi" (int (add $backup.scratchSizeGi 1))) }}
+            {{- end }}
+            {{- end }}
+            {{- toYaml $resources | nindent 12 }}
           volumeMounts:
             - name: home
               mountPath: /run/agentihooks
             - name: cache
               mountPath: /home/swarm/.cache
+            {{- if $backup.enabled }}
+            - name: backup-scratch
+              mountPath: /var/lib/agentihooks-backup
+            {{- if $backup.busCredentialsSecret.name }}
+            - name: backup-bus
+              mountPath: /run/secrets/backup-bus
+              readOnly: true
+            {{- end }}
+            {{- end }}
             {{- if $api.enabled }}
             - name: launch-signing
               mountPath: /run/secrets/launch-signing
@@ -476,6 +551,17 @@ spec:
               mountPath: /run/jump
             {{- end }}
       volumes:
+        {{- if $backup.enabled }}
+        - name: backup-scratch
+          emptyDir:
+            sizeLimit: {{ printf "%dGi" (int $backup.scratchSizeGi) | quote }}
+        {{- if $backup.busCredentialsSecret.name }}
+        - name: backup-bus
+          secret:
+            secretName: {{ $backup.busCredentialsSecret.name | quote }}
+            defaultMode: 0400
+        {{- end }}
+        {{- end }}
         - name: home
           emptyDir:
             medium: Memory

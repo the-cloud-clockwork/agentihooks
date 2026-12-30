@@ -1,0 +1,12 @@
+{
+  "id": "brain-settings-handed-on",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-brain-leftover-settings",
+  "behaviour": "The process takes the connection and client settings of the brain from the brain's own settings file, which win over the hooks file, and no setting that nobody reads: a pace of tool calls an older file still names stays out of the environment, and a hive carries the brain's client settings but no alert setting to its ssh sessions.",
+  "seam": "hooks.config and the brain's own settings file",
+  "tests": [
+    "tests/test_brain_defaults.py::test_brain_owned_client_policy_is_loaded_from_agentibrain",
+    "tests/test_brain_defaults.py::test_a_pace_an_older_brain_file_still_names_is_not_handed_on",
+    "tests/deployment/test_worker_hive.py::test_the_container_env_carries_brain_clients_to_sshd_sessions"
+  ]
+}

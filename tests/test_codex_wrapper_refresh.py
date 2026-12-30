@@ -128,7 +128,7 @@ def test_a_session_in_a_rendered_home_refreshes_the_global_wrapper(installed, mo
     assert codex_target.refresh_wrapper() is True
     assert "http://new:4000" in (installed["home"] / "agentihooks-hook.sh").read_text()
     assert not (rendered / "agentihooks-hook.sh").exists()
-    assert [p.name for p in installed["home"].iterdir() if ".tmp-" in p.name] == []
+    assert [p.name for p in installed["home"].iterdir() if p.name.startswith(".agentihooks-hook.sh.")] == []
 
 
 def test_a_launch_from_another_python_keeps_the_wrapper_interpreter(installed, monkeypatch, tmp_path):

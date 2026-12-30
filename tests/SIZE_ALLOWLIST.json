@@ -14,8 +14,8 @@
   "PLR0912": 15
  },
  "hooks/context/credential_guard.py::stage_verdict": {
-  "C901": 20,
-  "PLR0912": 19
+  "C901": 19,
+  "PLR0912": 18
  },
  "hooks/context/enforcement.py::add_enforcement": {
   "PLR0913": 8
@@ -36,21 +36,21 @@
   "PLR0912": 15
  },
  "hooks/hook_manager.py::on_post_tool_use": {
-  "C901": 51,
-  "PLR0912": 51
+  "C901": 48,
+  "PLR0912": 48
  },
  "hooks/hook_manager.py::on_pre_tool_use": {
-  "C901": 70,
-  "PLR0912": 75,
-  "function-lines": 448
+  "C901": 64,
+  "PLR0912": 69,
+  "function-lines": 413
  },
  "hooks/hook_manager.py::on_session_end": {
   "C901": 18,
   "PLR0912": 17
  },
  "hooks/hook_manager.py::on_session_start": {
-  "C901": 17,
-  "PLR0912": 16
+  "C901": 14,
+  "PLR0912": 13
  },
  "hooks/hook_manager.py::on_stop": {
   "C901": 23,
@@ -90,9 +90,6 @@
   "C901": 24,
   "PLR0912": 26
  },
- "hooks/mcp/channels.py::register": {
-  "C901": 18
- },
  "hooks/mcp/conditions.py::register.condition_set": {
   "PLR0913": 10
  },
@@ -110,9 +107,6 @@
  "hooks/targets/normalizer.py::_normalize_copilot": {
   "C901": 18,
   "PLR0912": 17
- },
- "scripts/ci_mutation/runner.py::run_gate": {
-  "PLR0912": 14
  },
  "scripts/claude_quota_balancer.py::collect_results": {
   "PLR0913": 8
@@ -135,14 +129,11 @@
   "PLR0912": 24
  },
  "scripts/install.py": {
-  "file-lines": 5686
+  "file-lines": 5494
  },
  "scripts/install.py::_clean_state_dir": {
   "C901": 14,
   "PLR0912": 13
- },
- "scripts/install.py::_cmd_broadcast": {
-  "PLR0912": 14
  },
  "scripts/install.py::_collect_all_managed_mcp_servers": {
   "C901": 15,
@@ -183,8 +174,7 @@
  "scripts/install.py::main": {
   "C901": 67,
   "PLR0912": 70,
-  "PLR0915": 304,
-  "function-lines": 606
+  "function-lines": 590
  },
  "scripts/install.py::uninstall_global": {
   "C901": 34,
@@ -203,8 +193,8 @@
   "PLR0912": 16
  },
  "scripts/status_checker.py::format_cli": {
-  "C901": 21,
-  "PLR0912": 25
+  "C901": 20,
+  "PLR0912": 23
  },
  "scripts/swarm_ledger/api_service.py::control_argv": {
   "C901": 19,

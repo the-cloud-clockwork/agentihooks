@@ -1,18 +1,14 @@
 """The HOME Resource Monitor's Master Quota row, rendered by chromium from the monitor read."""
 
 import contextlib
-import sys
 from collections.abc import Iterator
-from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-
-from scripts.swarm_ledger import ledger_server as server  # noqa: E402
-from tests.swarm_ledger.ledger_page import chromium, served  # noqa: E402
+from scripts.swarm_ledger import ledger_server as server
+from tests.swarm_ledger.ledger_page import chromium, served
 
 LONG = "nestor_coltatthecloudclockwork_com"
 MONITOR = {

@@ -23,6 +23,7 @@ from typing import Any
 from urllib.parse import urlparse
 from urllib.request import url2pathname
 
+import scripts.updater as updater
 from scripts import balance_cli, conditions_cli, enforcement_cli, init_profiles, platform_compat, runtime_env, tool_deps
 from scripts.claude_config import claude_home
 from scripts.claude_config import claude_json as claude_json_path
@@ -1396,7 +1397,7 @@ def _clean_state_dir() -> None:
                 pass
 
     print(f"  {_GREEN}[OK] Clean install: reset {removed} items (install state + session caches){_RESET}")
-    print(f"  {_DIM}[--] Preserved: broadcasts, enforcements, brain data, logs, .env, .venv{_RESET}")
+    print(f"  {_DIM}[--] Preserved: enforcements, brain data, logs, .env, .venv{_RESET}")
     print(f"  {_DIM}[--] Untouched: settings.local.json and every asset agentihooks did not install{_RESET}")
 
 
@@ -1779,9 +1780,7 @@ def _discover_user_env_defaults() -> dict[str, str]:
             "CLAUDE_HOOK_LOG_FILE": str(AGENTIHOOKS_STATE_DIR / "logs" / "hooks.log"),
             "AGENT_LOG_FILE": str(AGENTIHOOKS_STATE_DIR / "logs" / "agent.log"),
             "BROADCAST_FILE": str(AGENTIHOOKS_STATE_DIR / "broadcast.json"),
-            "BROADCAST_DELIVERY_STATE_FILE": str(AGENTIHOOKS_STATE_DIR / "broadcast_delivery_state.json"),
             "ENFORCEMENT_FILE": str(AGENTIHOOKS_STATE_DIR / "enforcements.json"),
-            "ENFORCEMENT_COUNTER_FILE": str(AGENTIHOOKS_STATE_DIR / "enforcement_counters.json"),
             "ENFORCEMENT_DELIVERY_STATE_FILE": str(AGENTIHOOKS_STATE_DIR / "enforcement_delivery_state.json"),
         }
     )
@@ -2596,8 +2595,21 @@ def _state_claim_mcp(names: set[str]) -> None:
 
 
 def _is_legacy_mcp(name: str, config: object) -> bool:
-    """A stdio Serena registered by hand before the router replaced it, or our own server's retired stdio entry."""
-    if not isinstance(config, dict) or config.get("type", "stdio") != "stdio":
+    if not isinstance(config, dict):
+        return False
+    if name == MCP_SERVER_NAME and config.get("type") == "sse":
+        from urllib.parse import urlsplit
+
+        try:
+            url = urlsplit(str(config.get("url", "")))
+        except ValueError:
+            return False
+        return (
+            url.scheme in ("http", "https")
+            and url.hostname in {"localhost", "127.0.0.1", "::1", os.environ.get("MCP_HOST", "localhost")}
+            and url.path.rstrip("/") == os.environ.get("MCP_SSE_PATH", "/sse").rstrip("/")
+        )
+    if config.get("type", "stdio") != "stdio":
         return False
     args = config.get("args") or []
     if name == MCP_SERVER_NAME:
@@ -2683,11 +2695,11 @@ def _remove_mcp_from_user_scope(servers: dict) -> None:
         _cprint(f"  [--] Not found (already removed?)  : {', '.join(missing)}")
 
 
-VALID_MCP_TRANSPORTS = ("sse", "streamable-http")
+VALID_MCP_TRANSPORTS = ("http",)
 
 
 def _resolve_installer_mcp_transport() -> str:
-    """Transport of the agentihooks MCP server: streamable HTTP unless the operator names another.
+    """The HTTP transport of the agentihooks MCP server.
 
     Resolved from ``AGENTIHOOKS_MCP_TRANSPORT`` in the installer's environment,
     then from ``~/.agentihooks/.env`` — the same file the daemon reads at
@@ -2756,7 +2768,7 @@ def _resolve_hooks_python() -> Path:
             msg_parts.append(f"  - {p}")
         msg_parts.append(
             "Fix: install agentihooks editable into your venv, e.g.\n"
-            f'  uv pip install --python <path-to-python> --excludes {tool_deps.SERVER_PACKAGES} -e ".[all]"'
+            '  uv pip install --python <path-to-python> -e ".[all]"'
         )
         print("\n".join(msg_parts), file=sys.stderr)
         sys.exit(1)
@@ -2770,63 +2782,29 @@ def _resolve_server_python() -> Path:
 
 
 def _build_mcp_config(target: str = "claude") -> dict:
-    """The agentihooks MCP entry of a harness: the url of this machine's server and the headers that say who calls.
-
-    The server's own ``~/.agentihooks/.env`` decides its category set for every client pointing at it.
-    """
     from hooks.mcp._session import registration_headers
 
-    transport = _resolve_installer_mcp_transport()
-
-    if transport not in VALID_MCP_TRANSPORTS:
-        print(
-            f"ERROR: unknown transport {transport!r} (from AGENTIHOOKS_MCP_TRANSPORT "
-            "or ~/.agentihooks/.env MCP_TRANSPORT).\n"
-            "Valid values: sse, streamable-http.",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-
-    # `localhost`, not the dotted quad. Both name the loopback interface, so the
-    # security boundary is identical — but a Claude Code Enterprise policy was
-    # observed dropping a `127.0.0.1` MCP entry from the client's configured-server
-    # set entirely, while accepting the byte-identical entry spelled `localhost`.
-    # The rejected entry does not appear in `claude mcp list` at all and `claude
-    # mcp get` reports it as not configured, so the failure looks like the server
-    # was never installed rather than like a policy denial.
+    _validate_mcp_transport_or_exit()
     host = os.environ.get("MCP_HOST", "localhost")
     try:
         port = int(os.environ.get("MCP_PORT", "8642"))
     except ValueError:
         print("ERROR: MCP_PORT is not an integer.", file=sys.stderr)
         sys.exit(1)
-
-    if transport == "sse":
-        path = os.environ.get("MCP_SSE_PATH", "/sse")
-        # Claude Code's config schema names streamable-http "http" — it does not
-        # accept the SDK's own "streamable-http" literal. Mismatching these
-        # produces an entry that silently never connects.
-        client_type = "sse"
-    else:
-        path = os.environ.get("MCP_STREAMABLE_HTTP_PATH", "/mcp")
-        client_type = "http"
-
-    # The daemon itself serves plaintext, which is correct for the default
-    # loopback bind — the bind is the boundary and TLS to 127.0.0.1 buys
-    # nothing. An operator who fronts it with a TLS reverse proxy, or moves it
-    # off loopback, needs the client to address it as https, so the scheme is a
-    # knob rather than a literal.
     scheme = os.environ.get("MCP_SCHEME", "http").strip().lower()
     if scheme not in ("http", "https"):
         print(f"ERROR: MCP_SCHEME must be http or https, got {scheme!r}.", file=sys.stderr)
         sys.exit(1)
+    path = os.environ.get("MCP_STREAMABLE_HTTP_PATH", "/mcp")
+    entry = {
+        "type": "http",
+        "url": f"{scheme}://{host}:{port}{path}",
+        "headers": registration_headers(target),
+    }
+    if target == "claude":
+        import shlex
 
-    # No "not answering yet" hint here. This runs earlier in step 6 than
-    # _ensure_mcp_daemon, so the port is normally closed at this point and the
-    # message fired on every healthy network-mode install — and it named a
-    # systemctl command that cannot work under the pidfile backend. Whether the
-    # daemon came up is reported by _ensure_mcp_daemon, which actually knows.
-    entry = {"type": client_type, "url": f"{scheme}://{host}:{port}{path}", "headers": registration_headers(target)}
+        entry["headersHelper"] = f"{shlex.quote(sys.executable)} -m hooks.mcp --headers"
     return {"mcpServers": {MCP_SERVER_NAME: entry}}
 
 
@@ -2847,23 +2825,18 @@ def _mcp_daemon_module() -> ModuleType:
 
 
 def _ensure_mcp_daemon(transport: str) -> None:
-    """Bring the daemon onto the config this install just wrote. A restart cuts the calls of every session, so a server
-    that reports the launch, code, packages and settings of the disk keeps running; any other is restarted."""
     mcp_daemon = _mcp_daemon_module()
     launch = (transport, str(_resolve_server_python()), str(AGENTIHOOKS_ROOT))
-    if mcp_daemon.serves_current(*launch):
-        _cprint("  [OK] Daemon already runs the current code, packages and settings; not restarted")
-        return
-    state = mcp_daemon.ensure_running(*launch, restart=True)
+    state = mcp_daemon.ensure_running(*launch, restart=not mcp_daemon.serves_current(*launch))
+    state = mcp_daemon.await_start(state) if not state.running and state.starting else state
     if state.running:
         pid = f", pid {state.pid}" if state.pid else ""
         _cprint(f"  [OK] Daemon running ({state.backend}, {transport}{pid}) — {state.detail}")
-        return
-    if state.backend == "none":
+    elif state.backend == "none":
         _cprint(f"  [--] MCP daemon: {state.detail}")
-        return
-    _cprint(f"  [WARN] Daemon did not start ({state.backend}): {state.detail}")
-    _cprint("         Retry with: agentihooks mcp start")
+    else:
+        _cprint(f"  [ERROR] Daemon did not start ({state.backend}): {state.detail}\n Retry with: agentihooks mcp start")
+        raise SystemExit(1)
 
 
 def _systemd_user_unit_path() -> Path:
@@ -3103,24 +3076,23 @@ _CLI_NAME = "agentihooks"
 
 
 def _install_cli_tool() -> None:
-    """Install the agentihooks CLI globally via ``uv tool install --editable .[nats]``."""
-    import subprocess
-
+    """Install the agentihooks CLI globally via ``uv tool install --editable .[nats]``, unless it is current."""
     if not _is_source_checkout():
-        _link_cli_tool()
-        return
-
-    uv = shutil.which("uv")
-    if not uv:
+        return _link_cli_tool()
+    if not (uv := shutil.which("uv")):
         _cprint("  [!!] uv not found — install uv first: https://docs.astral.sh/uv/getting-started/installation/")
         print("       Then re-run: uv run agentihooks init")
         return
 
     cmd = [uv, "tool", "install", "--editable", "--force", ".[nats]", *tool_deps.connector_packages()]
+    if tool_deps.command_is_current(AGENTIHOOKS_ROOT):
+        return _cprint("  [OK] CLI already has every declared package of this commit; nothing installed")
+    before = tool_deps.command_packages()
     label = " ".join(["uv tool install --editable", *cmd[5:]])
-    result = subprocess.run(cmd, cwd=str(AGENTIHOOKS_ROOT), capture_output=True, text=True)
+    result = updater.install_uv_tool(cmd, cwd=str(AGENTIHOOKS_ROOT))
     if result.returncode == 0:
-        _cprint(f"  [OK] CLI installed via: {label}")
+        for line in (f"  [OK] CLI installed via: {label}", *tool_deps.updated(before)):
+            _cprint(line)
     else:
         _cprint(f"  [!!] uv tool install failed: {result.stderr.strip()}")
 
@@ -4509,7 +4481,7 @@ def cmd_claude(extra_args: list[str]) -> None:
         automatic, exc = model_route.refusal(automatic, exc, extra_args, os.environ)
         launch_preference.remember_if(automatic, "claude", "bare", os.environ)
         if automatic:
-            print(f"[agenti] router unavailable ({exc}); launching bare Claude", file=sys.stderr, flush=True)
+            print(bare.fallback_line(exc), file=sys.stderr, flush=True)
             extra_args, swap = model_route.settled(extra_args, "unrouted", os.environ)
             _write_route_report(report, status="bare", error=str(exc), **swap)
             bare.launch_claude(claude_bin, extra_args, os.environ)
@@ -4613,23 +4585,13 @@ _BROADCAST_EMIT_SYSTEM_PROMPT = """\
 You are a broadcast CLI agent. You MUST run an agentihooks broadcast command. \
 NEVER respond conversationally. NEVER skip the command. ALWAYS execute a Bash tool call.
 
-RULE: The user's ENTIRE input is ALWAYS a broadcast to send, unless it \
-explicitly says "clear", "delete", "remove", "list", or "show". \
-When in doubt, CREATE the broadcast. Do not interpret the message — just send it.
+RULE: The user's ENTIRE input is ALWAYS a broadcast to send. Do not interpret the message — just send it.
 
-ACTIONS:
-1. DEFAULT — CREATE a broadcast (this is what you do 95% of the time):
+ACTION — CREATE a broadcast:
    Parse for severity hints: "critical"/"urgent"/"emergency"/"stop" → -s critical; \
 "alert"/"warning"/"attention"/"heads up" → -s alert; otherwise omit -s (defaults to info).
    Parse for TTL: "2 hours" → -t 2h, "30 min" → -t 30m, "1 day" → -t 1d. Omit if absent.
    Command: agentihooks broadcast "the message" [-s severity] [-t ttl]
-
-2. CLEAR (only if user explicitly says clear/delete/remove/cancel):
-   agentihooks broadcast --clear
-   agentihooks broadcast --clear <id>
-
-3. LIST (only if user explicitly says list/show/check):
-   agentihooks broadcast --list
 
 Examples:
 - "deploy freeze for 2 hours, critical"
@@ -4638,8 +4600,6 @@ Examples:
   → agentihooks broadcast "this is a quick message, acknowledge it"
 - "sonarqube is down on anton"
   → agentihooks broadcast "sonarqube is down on anton"
-- "clear all broadcasts" → agentihooks broadcast --clear
-- "what broadcasts are active" → agentihooks broadcast --list
 
 You MUST call the Bash tool. Text-only responses are FORBIDDEN.\
 """
@@ -4678,7 +4638,10 @@ def _broadcast_emit(natural_input: str) -> None:
     ]
 
     print(f'Interpreting: "{natural_input}"')
-    result = sp.run(cmd, input=natural_input, stdout=sp.PIPE, stderr=sp.STDOUT, text=True, timeout=60)
+    from scripts.inbox.channel_send import sender
+
+    env = {**os.environ, "AGENTIHOOKS_AGENT_NAME": sender()}
+    result = sp.run(cmd, input=natural_input, stdout=sp.PIPE, stderr=sp.STDOUT, text=True, timeout=60, env=env)
 
     output = result.stdout.strip() if result.stdout else ""
     if result.returncode != 0:
@@ -4706,54 +4669,25 @@ def _parse_ttl_string(ttl_raw: str | None) -> int:
     sys.exit(1)
 
 
+def _send_to_channel(text: str, args: argparse.Namespace, channel: str = "") -> None:
+    from scripts.inbox import channel_send
+
+    if fault := channel_send.say(channel_send.Notice(text, args.severity, _parse_ttl_string(args.ttl), channel)):
+        print(f"Error: {fault}", file=sys.stderr)
+        sys.exit(1)
+
+
 def _cmd_channel(args: argparse.Namespace) -> None:
     """Handle the channel CLI command."""
     sys.path.insert(0, str(AGENTIHOOKS_ROOT))
-    action = args.action
-
-    if action == "list":
-        from hooks.context.broadcast import list_broadcasts
-
-        msgs = list_broadcasts()
-        channels: dict[str, int] = {}
-        global_count = 0
-        for m in msgs:
-            ch = m.get("channel")
-            if ch:
-                channels[ch] = channels.get(ch, 0) + 1
-            else:
-                global_count += 1
-        if not channels and global_count == 0:
-            print("No active messages.")
-            return
-        if global_count:
-            print(f"  global: {global_count} message(s)")
-        for ch, count in sorted(channels.items()):
-            print(f"  {ch}: {count} message(s)")
-
-    elif action == "publish":
-        if not args.channel_name:
-            print("Error: channel name required.", file=sys.stderr)
-            sys.exit(1)
-        msg_text = " ".join(args.chan_message) if args.chan_message else ""
-        if not msg_text:
-            print("Error: message required.", file=sys.stderr)
-            sys.exit(1)
-        from hooks.context.broadcast import create_broadcast
-
-        ttl = _parse_ttl_string(getattr(args, "ttl", None))
-        msg_id = create_broadcast(
-            message=msg_text,
-            severity=args.severity,
-            ttl_seconds=ttl,
-            source="cli-channel",
-            channel=args.channel_name,
-        )
-        if msg_id:
-            print(f"{_GREEN}[OK]{_RESET} Published to '{args.channel_name}' (id: {msg_id})")
-        else:
-            print("Error: empty message.", file=sys.stderr)
-            sys.exit(1)
+    if not args.channel_name:
+        print("Error: channel name required.", file=sys.stderr)
+        sys.exit(1)
+    msg_text = " ".join(args.chan_message) if args.chan_message else ""
+    if not msg_text:
+        print("Error: message required.", file=sys.stderr)
+        sys.exit(1)
+    _send_to_channel(msg_text, args, args.channel_name)
 
 
 def _cmd_brain(args: argparse.Namespace) -> None:
@@ -4782,105 +4716,21 @@ def _detect_active_profile() -> str:
 
 
 def _cmd_refresh_rules(args: argparse.Namespace) -> None:
-    """Handle the refresh-rules CLI command — push rules to running sessions."""
-    sys.path.insert(0, str(AGENTIHOOKS_ROOT))
-    from hooks.context.rules_refresh import _delete_marker, _load_marker, home_profile, write_refresh_marker
-    from scripts.targets.claude_target import refresh_every_home, refresh_rules
+    """The old name of `agentihooks doctrine reload`."""
+    from scripts.doctrine.reload import reload
 
-    profile = args.profile or home_profile(claude_home()) or _detect_active_profile()
-    rules_dir = claude_home() / "rules"
-    claude_md = claude_home() / "CLAUDE.md"
-    claude_local_md = claude_home() / "CLAUDE.local.md"
-
-    if args.clear:
-        existing = _load_marker(profile)
-        if existing:
-            _delete_marker(profile)
-            print(
-                f"{_GREEN}[OK]{_RESET} Cleared pending marker for profile '{profile}' "
-                f"(was targeting {len(existing.get('pending', []))} sessions)."
-            )
-        else:
-            print(f"No pending marker for profile '{profile}'.")
-        return
-
-    if not rules_dir.exists() and not claude_md.exists() and not claude_local_md.exists():
-        print(f"[ERROR] No rules found at {rules_dir} / {claude_md} / {claude_local_md}. Is agentihooks installed?")
-        sys.exit(1)
-
-    try:
-        payload = refresh_rules(rules_dir, claude_md, claude_local_md, args.dry_run)
-    except ValueError as exc:
-        print(f"[ERROR] {exc}")
-        sys.exit(1)
-
-    if args.dry_run:
-        import hashlib as _hash
-
-        content_hash = _hash.sha256(payload.encode("utf-8")).hexdigest()[:16]
-        from hooks.context.rules_refresh import _collect_pending_sessions
-
-        pending = _collect_pending_sessions()
-        print("=== DRY RUN — no marker written ===")
-        print(f"Profile:        {profile}")
-        print(f"Content hash:   {content_hash}")
-        print(f"Payload size:   {len(payload):,} chars")
-        print(f"Alive sessions: {len(pending)}")
-        for sid in pending:
-            print(f"  - {sid}")
-        print("=====================================")
-        return
-
-    result = write_refresh_marker(profile, payload)
-    marker_path = result["marker_path"]
-    pending_count = result["pending_count"]
-    content_hash = result["content_hash"]
-
-    print(f"{_GREEN}[OK]{_RESET} Refresh marker written for profile '{profile}'.")
-    print(f"  Marker:         {marker_path}")
-    print(f"  Content hash:   {content_hash}")
-    print(f"  Alive sessions: {pending_count}")
-    if pending_count == 0:
-        print("  No running sessions to notify — marker will GC in 24h.")
-    else:
-        print("  Each session will consume the refresh on its next UserPromptSubmit.")
-
-    refresh_every_home(profile)
+    print("refresh-rules is the old name; the command is now: agentihooks doctrine reload")
+    if code := reload(args):
+        sys.exit(code)
 
 
 def _cmd_broadcast(args: argparse.Namespace) -> None:
     """Handle the broadcast CLI command."""
     sys.path.insert(0, str(AGENTIHOOKS_ROOT))
-    from hooks.context.broadcast import clear_broadcasts, create_broadcast, list_broadcasts
-
-    if getattr(args, "bcast_list", False):
-        msgs = list_broadcasts()
-        if not msgs:
-            print("No active broadcasts.")
-            return
-        for m in msgs:
-            sev = m.get("severity", "?").upper()
-            mid = m.get("id", "?")
-            msg = m.get("message", "")
-            exp = m.get("expires_at", "")
-            pers = " [persistent]" if m.get("persistent") else ""
-            print(f"  [{sev}] {mid} — {msg}{pers}  (expires: {exp})")
-        return
-
-    bcast_clear = getattr(args, "bcast_clear", None)
-    if bcast_clear is not None:
-        if bcast_clear == "__ALL__":
-            clear_broadcasts()
-            print("All broadcasts cleared.")
-        else:
-            clear_broadcasts(message_id=bcast_clear)
-            print(f"Broadcast {bcast_clear} cleared.")
-        return
-
     # Join nargs="*" words into a single message
     words = getattr(args, "message", None) or []
     if not words:
-        print("Error: message is required (or use --list / --clear)", file=sys.stderr)
+        print("Error: message is required", file=sys.stderr)
         sys.exit(1)
 
     # AI-assisted emit mode
@@ -4889,33 +4739,7 @@ def _cmd_broadcast(args: argparse.Namespace) -> None:
         _broadcast_emit(natural_input)
         return
 
-    message = " ".join(words)
-
-    # Parse TTL string
-    ttl_seconds = 0
-    ttl_raw = getattr(args, "ttl", None)
-    if ttl_raw:
-        _ttl_map = {"m": 60, "h": 3600, "d": 86400}
-        if ttl_raw[-1] in _ttl_map and ttl_raw[:-1].isdigit():
-            ttl_seconds = int(ttl_raw[:-1]) * _ttl_map[ttl_raw[-1]]
-        elif ttl_raw.isdigit():
-            ttl_seconds = int(ttl_raw)
-        else:
-            print(f"Error: invalid TTL '{ttl_raw}'. Use: 5m, 30m, 1h, 8h, 24h, or seconds.", file=sys.stderr)
-            sys.exit(1)
-
-    msg_id = create_broadcast(
-        message,
-        severity=args.severity,
-        ttl_seconds=ttl_seconds,
-        source=args.source,
-        persistent=args.persistent or None,
-    )
-    if msg_id:
-        print(f"Broadcast created: {msg_id} [{args.severity}]")
-    else:
-        print("Error: failed to create broadcast.", file=sys.stderr)
-        sys.exit(1)
+    _send_to_channel(" ".join(words), args)
 
 
 def _cmd_conditions(args: argparse.Namespace) -> None:
@@ -5193,7 +5017,7 @@ def main() -> None:
     unsub = sub.add_parser("uninstall", help="Remove all agentihooks artifacts from the system")
     unsub.add_argument("--yes", "-y", action="store_true", help="Skip confirmation prompt")
 
-    init_p = sub.add_parser("init", help="Initialize agentihooks (global setup from bundle)")
+    init_p = sub.add_parser("init", help="Initialize agentihooks (global setup from bundle; --here: the solo links)")
     init_p.add_argument(
         "--bundle", default=None, help="Path to bundle directory (first-time setup: link bundle + global install)"
     )
@@ -5252,12 +5076,12 @@ def main() -> None:
 
     lp_p = sub.add_parser(
         "link-profile",
-        help="Link an external profile directory and append it to the chain (link | unlink | list)",
+        help="Link an external profile directory into the chain, or with --solo into one folder (link | unlink | list)",
     )
     lp_p.add_argument(
         "action",
         choices=["link", "unlink", "list"],
-        help="link <path> | unlink <name> | list",
+        help="link <path> | unlink <name> | list; agentihooks link-profile --solo --help shows the solo form",
     )
     lp_p.add_argument("target", nargs="?", default=None, help="Path to link, or name to unlink")
     lp_p.add_argument("--name", default=None, help="Alias for the linked profile (defaults to dir basename)")
@@ -5340,8 +5164,8 @@ def main() -> None:
     mcp_p = sub.add_parser("mcp", help="MCP surface area analysis and agentihooks MCP daemon lifecycle")
     mcp_p.add_argument(
         "mcp_action",
-        choices=["report", "export", "start", "stop", "restart", "status", "probe"],
-        help="report = surface-area analysis; export = the server's entry for other clients; the rest = the MCP daemon",
+        choices=["report", "export", "config", "tags", "start", "stop", "restart", "status", "probe"],
+        help="report = surface area; export, config --format = entry for other clients; tags = session's; rest = daemon",
     )
     mcp_p.add_argument("--project", default=None, help="Project path to include (report only, default: CWD)")
 
@@ -5404,18 +5228,14 @@ def main() -> None:
         help="Send a message to all active Claude Code sessions",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""\
-severity levels:
-  info      delivered once per session (default, TTL 4h)
-  alert     delivered once per session and again after a compaction, persistent (TTL 1h)
-  critical  delivered every turn + every tool call, persistent (TTL 30m)
+Every live session on this host gets the message once, in its inbox, at its next tool call.
+Sessions on other hosts are not reached. alert and critical are named in the text, and so is
+the time a TTL ends.
 
 examples:
   agentihooks broadcast "SonarQube is down"
   agentihooks broadcast "Deploy freeze until 3am" -s alert
   agentihooks broadcast "STOP ALL WRITES" -s critical -t 15m
-  agentihooks broadcast --list
-  agentihooks broadcast --clear
-  agentihooks broadcast --clear abc123  # clear specific message
 
 ai-assisted (emit):
   agentihooks broadcast emit "deploy freeze for the next 2 hours, critical"
@@ -5435,30 +5255,18 @@ ai-assisted (emit):
         help="Message severity (default: info)",
     )
     bcast_p.add_argument("-t", "--ttl", default=None, help="TTL: 5m, 30m, 1h, 8h, 24h, or seconds")
-    bcast_p.add_argument("--persistent", action="store_true", default=False, help="Force persistent delivery")
-    bcast_p.add_argument("--source", default="operator", help="Message source label")
-    bcast_p.add_argument("--list", action="store_true", dest="bcast_list", help="List active broadcasts")
-    bcast_p.add_argument(
-        "--clear",
-        nargs="?",
-        const="__ALL__",
-        default=None,
-        dest="bcast_clear",
-        help="Clear all broadcasts, or a specific ID",
-    )
 
     # --- Channel subcommand ---
     chan_p = sub.add_parser(
         "channel",
-        help="Manage broadcast channels (targeted messaging)",
+        help="Send to a broadcast channel (targeted messaging)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""\
 examples:
-  agentihooks channel list
   agentihooks channel publish brain "Hot arcs updated" -s info -t 1h
 """,
     )
-    chan_p.add_argument("action", choices=["list", "publish"], help="Channel action")
+    chan_p.add_argument("action", choices=["publish"], help="Channel action")
     chan_p.add_argument("channel_name", nargs="?", default=None, help="Channel name")
     chan_p.add_argument("chan_message", nargs="*", default=None, help="Message (for publish)")
     chan_p.add_argument("-s", "--severity", default="info", choices=["info", "alert", "critical"])
@@ -5480,7 +5288,7 @@ examples:
     # --- Rules refresh subcommand ---
     rr_p = sub.add_parser(
         "refresh-rules",
-        help="Push profile rule updates into all running Claude sessions (one-shot)",
+        help="Old name of: agentihooks doctrine reload",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""\
 examples:

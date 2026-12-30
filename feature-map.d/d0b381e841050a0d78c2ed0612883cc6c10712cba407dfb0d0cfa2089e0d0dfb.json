@@ -1,0 +1,12 @@
+{
+  "id": "test-count-mints-no-unread-token",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-count-job-token-step",
+  "behaviour": "The test count job mints no GitHub token, since none of its steps reads one, so a failed mint cannot turn it red. The collect job mints the token itself, on the same events as its planner and with read access to actions and pull requests only.",
+  "seam": "The token step in the collect job of the Tests workflow",
+  "tests": [
+    "tests/test_ci_workflow_collect.py::test_only_the_collect_job_mints_the_token_of_the_dev_count_record",
+    "tests/test_ci_test_count_token.py::test_the_live_check_is_registered_and_holds_here",
+    "tests/test_ci_test_count_token.py::test_the_live_check_fails_on_each_way_back"
+  ]
+}

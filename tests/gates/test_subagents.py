@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from hooks.targets.normalizer import normalize_payload
-from scripts.feature_checks import refused_launch_budget
+from scripts.feature_checks import reader_records, refused_launch_budget
 from scripts.gates import Call, Gate, Who, denied, entry, modes
 from scripts.gates.budget import Budget
 from scripts.gates.log import swarm_home
@@ -174,7 +174,9 @@ def test_recon_scouters_before_a_valid_recon_plan_leave_the_review_readers_their
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     recorded: list[str] = []
-    monkeypatch.setattr("scripts.gates.subagents.record_on_ledger", lambda who, readers: recorded.extend(readers))
+    monkeypatch.setattr(
+        "scripts.gates.subagents.record_on_ledger", lambda who, readers, *args: recorded.extend(readers)
+    )
     gate = SubagentBudget()
     assert all(gate.decide(launch("scouter"), ME, state(tmp_path)).allowed for _ in range(9))
     assert Budget("demo", "subagents", tmp_path).spent("t1", "launches") == 1
@@ -536,7 +538,14 @@ def hook_call(tool_use_id: str, tool: str = "Agent", **tool_input: str) -> dict[
 
 
 @pytest.fixture
-def pre_tool_use(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+def reader_ledger(monkeypatch: pytest.MonkeyPatch) -> ReviewLedger:
+    ledger = ReviewLedger(slug="demo")
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
+    return ledger
+
+
+@pytest.fixture
+def pre_tool_use(monkeypatch: pytest.MonkeyPatch, reader_ledger: ReviewLedger) -> Callable[..., None]:
     """Run the PreToolUse handler with the subagents gate among its conditions and a quota policy that refuses on request."""
     from hooks import hook_manager
     from hooks.context import conditions, quota_policy
@@ -544,7 +553,6 @@ def pre_tool_use(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
     for name, value in (("", ME.swarm), ("_TASK", ME.task), ("_LANE", ME.lane)):
         monkeypatch.setenv(f"AGENTIHOOKS_SWARM{name}", value)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", ME.name)
-    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ReviewLedger(slug="demo")))
     monkeypatch.setattr("hooks.config.QUOTA_POLICY_ENABLED", True)
     monkeypatch.setattr(conditions, "write_guard", lambda *args: None)
     monkeypatch.setattr(hook_manager, "_operator_question", lambda hook: "")
@@ -563,6 +571,92 @@ def pre_tool_use(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
             hook_manager.EVENT_HANDLERS["PreToolUse"](hook)
 
     return run
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+@pytest.mark.parametrize("reader", ["standards-reader", "spec-reader", "code-reviewer", "standards-reader-2"])
+def test_a_later_refusal_takes_back_the_reader_record_it_added(
+    pre_tool_use: Callable[..., None], reader_ledger: ReviewLedger, reader: str
+) -> None:
+    pre_tool_use(hook_call("toolu_refused_reader", name=reader), refused=True)
+    assert reader_ledger.rows["t1"].get("review_readers", []) == []
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_an_admitted_reader_keeps_its_ledger_record(
+    pre_tool_use: Callable[..., None], reader_ledger: ReviewLedger
+) -> None:
+    pre_tool_use(hook_call("toolu_ran_reader", name="spec-reader"), refused=False)
+    assert reader_ledger.rows["t1"]["review_readers"] == ["spec-reader"]
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_a_refused_relaunch_keeps_a_reader_recorded_on_another_machine(
+    pre_tool_use: Callable[..., None], reader_ledger: ReviewLedger
+) -> None:
+    reader_ledger.rows["t1"]["review_readers"] = ["spec-reader"]
+    pre_tool_use(hook_call("toolu_prior_reader", name="spec-reader"), refused=True)
+    assert reader_ledger.rows["t1"]["review_readers"] == ["spec-reader"]
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_a_refused_reader_keeps_other_readers_on_the_ledger(
+    pre_tool_use: Callable[..., None], reader_ledger: ReviewLedger
+) -> None:
+    pre_tool_use(hook_call("toolu_prior_reader", name="standards-reader"), refused=False)
+    pre_tool_use(hook_call("toolu_refused_reader", name="spec-reader"), refused=True)
+    assert reader_ledger.rows["t1"]["review_readers"] == ["standards-reader"]
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_repeated_denial_cleanup_keeps_a_subsequent_admitted_reader(
+    pre_tool_use: Callable[..., None], reader_ledger: ReviewLedger
+) -> None:
+    refused = hook_call("toolu_refused_reader", name="spec-reader")
+    pre_tool_use(refused, refused=True)
+    pre_tool_use(hook_call("toolu_ran_reader", name="spec-reader"), refused=False)
+    denied.released(refused)
+    assert reader_ledger.rows["t1"]["review_readers"] == ["spec-reader"]
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_a_refused_launch_keeps_the_same_reader_a_racing_launch_recorded(
+    pre_tool_use: Callable[..., None], reader_ledger: ReviewLedger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = reader_ledger.update_task
+
+    def update(
+        slug: str,
+        task_id: str,
+        fields: dict[str, Any],
+        by: str = "swarm",
+        if_state: tuple[str, ...] = (),
+        if_match: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if not reader_ledger.writes:
+            reader_ledger.rows["t1"].update(
+                review_readers=["spec-reader"], review_reader_launches={"spec-reader": ["toolu_racing_reader"]}
+            )
+        return original(slug, task_id, fields, by, if_state, if_match)
+
+    monkeypatch.setattr(reader_ledger, "update_task", update)
+    pre_tool_use(hook_call("toolu_refused_reader", name="spec-reader"), refused=True)
+    assert reader_ledger.rows["t1"]["review_readers"] == ["spec-reader"]
+    assert reader_ledger.rows["t1"]["review_reader_launches"] == {"spec-reader": ["toolu_racing_reader"]}
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+@pytest.mark.parametrize("reverse", [False, True])
+def test_two_overlapping_refused_readers_leave_no_record(
+    pre_tool_use: Callable[..., None], reader_ledger: ReviewLedger, reverse: bool
+) -> None:
+    calls = [hook_call(call, name="spec-reader") for call in ("toolu_first_reader", "toolu_second_reader")]
+    for call in calls:
+        assert entry.evaluate(SubagentBudget(), Call.from_payload(call)) == 0
+    for call in reversed(calls) if reverse else calls:
+        denied.released(call)
+    assert reader_ledger.rows["t1"]["review_readers"] == []
+    assert reader_ledger.rows["t1"]["review_reader_launches"] == {}
 
 
 @pytest.mark.feature("subagent-budget-counts-admitted-launches")
@@ -600,11 +694,14 @@ def test_a_refused_call_gives_back_every_counter_it_spent(
 
 
 @pytest.mark.feature("subagent-budget-counts-admitted-launches")
-def test_a_refused_relaunch_of_a_reader_keeps_the_count_of_its_first_launch(pre_tool_use: Callable[..., None]) -> None:
+def test_a_refused_relaunch_of_a_reader_keeps_the_count_of_its_first_launch(
+    pre_tool_use: Callable[..., None], reader_ledger: ReviewLedger
+) -> None:
     pre_tool_use(hook_call("toolu_a", name="spec-reader"), refused=False)
     pre_tool_use(hook_call("toolu_b", name="spec-reader"), refused=True)
     budget = Budget("demo", "subagents")
     assert [budget.spent("t1", counter) for counter in ("launches", "reviews", "spec-reader")] == [1, 1, 1]
+    assert reader_ledger.rows["t1"]["review_readers"] == ["spec-reader"]
 
 
 @pytest.mark.feature("subagent-budget-counts-admitted-launches")
@@ -628,3 +725,10 @@ def test_the_live_check_passes_here_and_fails_once_a_refused_launch_keeps_its_co
     assert refused_launch_budget.given_back()
     monkeypatch.setattr("scripts.gates.denied.released", lambda payload: None)
     assert not refused_launch_budget.given_back()
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_the_reader_record_check_detects_a_missing_rollback(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert reader_records.returned()
+    monkeypatch.setattr("scripts.gates.denied.release_readers", lambda *args: None)
+    assert not reader_records.returned()

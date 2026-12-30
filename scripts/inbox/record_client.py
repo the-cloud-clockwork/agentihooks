@@ -13,14 +13,15 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from functools import partial
 from importlib import import_module
-from typing import Any
+from typing import Any, cast
 
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET
 from scripts.inbox import record_bell, record_commands
 from scripts.inbox.record_buckets import Stores
+from scripts.inbox.record_layout import head_of
 from scripts.inbox.record_step import step as step
 from scripts.inbox.record_store import STEP, Answering, BucketRecords, Call, Commands, RecordStore, as_redis, joined
-from scripts.inbox.records import GATE, Moment, Step
+from scripts.inbox.records import GATE, Moment, Records, Step
 from scripts.storage.errors import (
     Changed,
     LockFailed,
@@ -43,6 +44,7 @@ MEMO_S = 1.0
 TRUSTED_S = 30.0
 LOCK_PAUSE_S = 0.1
 WAIT_S = 1.0
+LISTENED_S = 10.0
 SLICE = 400
 
 
@@ -102,10 +104,10 @@ class StoreClient:
                 self._stores[pid] = Stores(self.opens())
         return self._stores[pid]
 
-    def on_records(self) -> bool:
-        """True while the gate says the keys are here, a refusal once it does not. An answer is used for MEMO_S; one that
-        cannot be read again is trusted for TRUSTED_S. A host that slept meanwhile trusts neither."""
-        if self._open and self._read_at.within(MEMO_S):
+    def on_records(self, believed_s: float = MEMO_S) -> bool:
+        """True while the gate says the keys are here, a refusal once it does not. An answer is used for believed_s; one
+        that cannot be read again is trusted for TRUSTED_S. A host that slept meanwhile trusts neither."""
+        if self._open and self._read_at.within(believed_s):
             return True
         asked = Moment.now()
         try:
@@ -118,6 +120,20 @@ class StoreClient:
         if not self._open:
             raise StoreGone(NOT_OPEN.format(side=side))
         return True
+
+    @property
+    def tells_moves(self) -> bool:
+        """Whether moved can answer for this login."""
+        return cast(Records, self.store.records).tells_moves
+
+    def moved(self, keys: Iterable[str], after: int) -> tuple[bool, int]:
+        """Whether one of keys changed after the sequence after, in one question, and the sequence the next question
+        goes on from. The gate is one of the keys, so no change is an answer of the gate too."""
+        asked = Moment.now()
+        moved, upto = cast(Records, self.store.records).moved([head_of(key) for key in keys], after)
+        if not moved:
+            self._read_at = asked
+        return moved, upto
 
     def answers(self) -> bool:
         """Whether NATS answers for the keys now, whatever was read before."""
@@ -180,9 +196,20 @@ class StoreClient:
         found: dict[str, str] = self._one(("hgetall", (name,), {}))
         return 0, {field: value for field, value in found.items() if _matches(field, match)}
 
+    def hash_page(
+        self, name: str, cursor: int = 0, match: str | None = None, count: int = 100
+    ) -> tuple[int, dict[str, str]]:
+        self.on_records()
+        after, found = self.store.hash_page(name, int(cursor), max(count, 1))
+        return after, {field: value for field, value in found.items() if _matches(field, match)}
+
     def hscan_iter(self, name: str, match: str | None = None, count: int | None = None) -> Iterator[tuple[str, str]]:
-        found: dict[str, str] = self.hscan(name, match=match)[1]
-        return iter(found.items())
+        cursor = 0
+        while True:
+            cursor, found = self.hscan(name, cursor, match=match, count=count)
+            yield from found.items()
+            if not cursor:
+                return
 
     def zscan_iter(self, name: str, match: str | None = None, count: int | None = None) -> Iterator[tuple[str, float]]:
         rows: list[tuple[str, float]] = self._one(("zrange", (name, 0, -1), {"withscores": True}))
@@ -239,10 +266,11 @@ class Listener:
         return getattr(self._held, name)
 
     def get_message(self, ignore_subscribe_messages: bool = False, timeout: float | None = 0.0) -> Any:
-        """The next message. A long wait goes in turns of WAIT_S, so it ends soon after a cut or a move too."""
+        """The next message. A long wait goes in turns of WAIT_S, so it ends soon after a cut, and reads the gate each
+        LISTENED_S."""
         stop = float("inf") if timeout is None else time.monotonic() + timeout
         while True:
-            self._client.on_records()
+            self._client.on_records(LISTENED_S)
             wait_s = max(0.0, min(WAIT_S, stop - time.monotonic()))
             found = self._held.get_message(ignore_subscribe_messages=ignore_subscribe_messages, timeout=wait_s)
             if found is not None or time.monotonic() >= stop:

@@ -330,17 +330,27 @@ def test_the_report_names_slow_steps_and_elapsed_time(monkeypatch):
     )
 
 
-def test_the_report_names_skipped_steps_and_stays_quiet_otherwise(monkeypatch):
+def test_the_report_names_skipped_steps_and_stays_quiet_otherwise(monkeypatch: pytest.MonkeyPatch) -> None:
     log = Mock()
     monkeypatch.setattr("hooks.prompt_budget.log", log)
 
-    PromptBudget(soft=5, hard=5).report()
-    log.assert_not_called()
+    PromptBudget(start=0.0, soft=5, hard=5, clock=lambda: 0.25).report()
+    log.assert_called_once_with("prompt hook budget", {"elapsed_s": 0.25, "cut": "", "skipped": [], "slow": {}})
 
     late = PromptBudget(start=0.0, soft=10, hard=20, clock=lambda: 11.0)
     late.run("late", Mock())
     late.report()
     assert log.call_args.args[1]["skipped"] == ["late"]
+
+
+@pytest.mark.feature("ledger-hook-member-event-projection")
+def test_every_prompt_reports_one_metadata_only_completion_even_when_fast(monkeypatch: pytest.MonkeyPatch) -> None:
+    log = Mock()
+    monkeypatch.setattr("hooks.prompt_budget.log", log)
+    budget = PromptBudget(start=100.0, soft=10, hard=20, clock=lambda: 100.25)
+    budget.run("fast", lambda: None)
+    budget.report()
+    log.assert_called_once_with("prompt hook budget", {"elapsed_s": 0.25, "cut": "", "skipped": [], "slow": {}})
 
 
 def test_the_budget_reads_its_settings(monkeypatch):
@@ -406,11 +416,9 @@ class _Recorder:
 
 @pytest.mark.parametrize("typed", [False, True])
 def test_the_prompt_steps_run_in_order_under_their_names(monkeypatch: pytest.MonkeyPatch, typed: bool) -> None:
-    from hooks import config
     from hooks import hook_manager as hm
     from hooks.context import swarm_gates
 
-    monkeypatch.setattr(config, "BROADCAST_ENABLED", True)
     payload = {"session_id": "s", "prompt": "p", "cwd": "/w"}
     budget = _Recorder(typed)
     monkeypatch.setattr(hm, "_prompt_secrets", Mock())
@@ -426,20 +434,19 @@ def test_the_prompt_steps_run_in_order_under_their_names(monkeypatch: pytest.Mon
         ("signals", hm._prompt_signals, (payload, "s", typed)),
         *([("gate_lifts", hm._arm_gate_lifts, (payload,))] if typed else []),
         *([("front_lease", swarm_gates.tell, (payload,))] if typed else []),
-        ("amygdala", hm._prompt_amygdala, ("s",)),
         ("confirm_inbox", hm._confirm_inbox, ("s",)),
         ("swarm_heartbeat", hm._swarm_heartbeat, ("working", "p", None, "s", typed)),
         ("swarm_ledger", hm._swarm_ledger, (payload,)),
         ("trace_flush", hm._request_trace_flush, (payload, "prompt")),
         ("quota_refresh", hm._inject_quota_refresh, ("s",)),
-        ("quota_usage", hm._prompt_quota_usage, ("s",)),
         ("quota_policy", hm._prompt_quota_policy, (payload, "s", typed)),
+        ("quota_usage", hm._prompt_quota_usage, ("s",)),
         ("claude_md_cap", hm._prompt_claude_md_cap, (payload, "s", typed)),
         ("enforcements", hm._prompt_enforcements, (payload, "s")),
         ("rules_refresh", hm._prompt_rules_refresh, ("s",)),
+        ("connectors", hm.connectors.prompt, (payload, "s")),
         ("voice", hm._prompt_voice, (payload, "s", typed)),
         ("controls", hm._prompt_controls, (payload, "s", typed)),
-        ("broadcasts", hm._prompt_broadcasts, ("s",)),
         ("refocus", hm._inject_refocus, ("s", "prompt")),
     ]
 

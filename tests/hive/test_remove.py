@@ -1300,6 +1300,76 @@ def test_a_stopping_hive_writes_a_recovery_handoff_for_each_agent_still_running_
     ]
 
 
+@pytest.mark.parametrize("handed", [False, True])
+@pytest.mark.parametrize("identified", [False, True])
+@pytest.mark.feature("hive-drain-settle-releases-ghosts")
+def test_a_member_settle_releases_its_claim_after_handoff_and_keeps_its_sibling(
+    store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, handed: bool, identified: bool
+) -> None:
+    from scripts.handoff import envelope
+
+    hive = _member(store)
+    at = 1_793_500
+    monkeypatch.setattr(registry, "wall_ms", lambda: at)
+    monkeypatch.setattr(envelope, "build", lambda swarm, slug, agent, reason, rows, at, run: {"agent": agent.name})
+    registry.join(store.redis, hive, "old", at - 5_000)
+    registry.join(store.redis, hive, "new", at - 1_000)
+    own = _claimed(store, hive, "engineer@1", "t1")
+    sibling = _claimed(store, hive, "engineer@2", "t2")
+    for agent in store.agents(SLUG):
+        store.put_agent(
+            SLUG,
+            replace(
+                agent,
+                member=("old" if agent.task == "t1" else "new") if identified else "",
+                runtime_target={"process_namespace": "boot/old" if agent.task == "t1" else "boot/new"}
+                if identified
+                else {},
+            ),
+        )
+    if handed:
+        store.put_handoff(SLUG, "t1", "agent handoff", seat=SEAT, envelope={"agent": "engineer@1"})
+    ledger = Ledger([own, sibling])
+    clock = Clock(store, hive, 99)
+    host = replace(_host(clock, Run(), tmp_path, ledger), namespace=lambda: "boot/old", started=lambda: 0)
+    store.redis.set(remove.reports.key(hive), json.dumps({"started_at": at - 1_000, "names": ["engineer@2"]}))
+
+    remove.settle(store, hive, 0, host, "old")
+
+    assert [agent.name for agent in store.agents(SLUG)] == ["engineer@2"]
+    assert store.claimant(SLUG, "t1") is None
+    assert ledger.rows["t1"]["state"] == "open"
+    assert ledger.rows["t1"]["claimed_by"] == ""
+    assert store.handoff_envelope(SLUG, "t1")["agent"] == "engineer@1"
+    assert store.handoff(SLUG, "t1")
+    assert store.claimant(SLUG, "t2") == "engineer@2"
+    assert ledger.rows["t2"]["state"] == "claimed"
+    record = registry.show(store.redis, hive)
+    assert record is not None and record.get("draining") != "yes"
+
+
+@pytest.mark.feature("hive-drain-settle-releases-ghosts")
+def test_a_settle_whose_retirement_is_refused_names_the_hive_and_keeps_the_handoff(
+    store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hive = _member(store)
+    row = _claimed(store, hive, "engineer@1", "t1")
+    store.put_handoff(SLUG, "t1", "agent handoff", seat=SEAT, envelope={"agent": "engineer@1"})
+    monkeypatch.setattr(store, "drop_agent", lambda slug, name: False)
+    ledger = Ledger([row])
+    host = _host(Clock(store, hive, 99), Run(), tmp_path, ledger)
+
+    with pytest.raises(auth.HiveError) as refused:
+        remove.settle(store, hive, 0, host)
+
+    assert str(refused.value) == f"engineer@1 on hive {hive} kept its record; run remove again"
+    assert [agent.name for agent in store.agents(SLUG)] == ["engineer@1"]
+    assert store.handoff(SLUG, "t1") == "agent handoff"
+    assert store.handoff_envelope(SLUG, "t1") == {"agent": "engineer@1"}
+    assert store.claimant(SLUG, "t1") is None
+    assert ledger.rows["t1"]["state"] == "open"
+
+
 @pytest.mark.feature("hive-roll-loses-no-work")
 @pytest.mark.parametrize(("wait_s", "recovery_at"), [(30, 30), (180, 180), (300, 180), (375, 195), (1200, 1020)])
 def test_a_release_roll_starts_recovery_180_seconds_before_its_wait_ends_and_never_cuts_a_short_wait(
@@ -1565,12 +1635,12 @@ def test_the_remove_command_builds_its_plan_from_the_member_and_its_options(stor
 
     def removed(swarm, bao, plan, host):
         seen.append((swarm.redis is store.redis, bao, plan, type(host)))
-        return ["first", "second"]
+        return []
 
     monkeypatch.setattr(remove, "remove", removed)
 
     assert cli.main(["remove", member]) == 0
-    assert capsys.readouterr().out == "first\nsecond\n"
+    assert capsys.readouterr().out == "hive remove anton-9: every step ended\n"
     assert cli.main(["remove", "anton-9", "--dry-run"]) == 0
     given = ["--label", "l", "--path", "p", "--repo", "o/r", "--base", "main2", "--wait", "5"]
     assert cli.main(["remove", member, *given]) == 0

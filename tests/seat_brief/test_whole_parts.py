@@ -26,7 +26,7 @@ def test_a_large_handoff_culture_and_canon_print_whole_while_plain_notes_page() 
     out = seat_brief.render(brief)
 
     assert f"\nHandoff:\n{handoff}\n" in out
-    assert f"Culture:\n{culture}\nHandoff:\n" in out
+    assert f"Culture:\n{culture}\nLatest recap:\n" in out
     assert all(note in out for note in brief.learned.canon)
     assert "clipped" not in out
     assert "\nLearned notes:\nnone\n" in out

@@ -189,6 +189,47 @@ def test_a_unit_moved_to_another_file_keeps_its_allowance(tmp_path: Path, capsys
     assert code == 0, out
 
 
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_a_unit_lifted_out_of_register_keeps_only_its_existing_allowance(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], asynchronous: bool
+) -> None:
+    from textwrap import indent
+
+    nested = "def register():\n" + indent(EIGHT_PARAMETERS, "    ")
+    base = _recorded(tmp_path / "base", {"tools.py": nested})
+    lifted = ("async " if asynchronous else "") + EIGHT_PARAMETERS
+    head = _recorded(tmp_path / "head", {"tools.py": lifted})
+    code, out = _grade(base, head, capsys)
+    assert code == 0, out
+
+
+@pytest.mark.parametrize("case", ["kept", "renamed", "ambiguous", "copied", "grown"])
+def test_a_lift_cannot_create_or_grow_an_allowance(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], case: str
+) -> None:
+    from textwrap import indent
+
+    nested = "def register():\n" + indent(EIGHT_PARAMETERS, "    ")
+    sources = {"tools.py": nested}
+    if case == "ambiguous":
+        sources["other.py"] = nested
+    base = _recorded(tmp_path / "base", sources)
+    lifted = EIGHT_PARAMETERS
+    if case == "renamed":
+        lifted = lifted.replace("planted", "unrelated")
+    if case == "grown":
+        lifted = lifted.replace("h)", "h, i)")
+    files = {"tools.py": lifted}
+    if case == "kept":
+        files["tools.py"] += nested
+    if case == "copied":
+        files["copy.py"] = lifted
+    head = _recorded(tmp_path / "head", files)
+    code, out = _grade(base, head, capsys)
+    assert code == 1, out
+    assert "not on the base allowlist" in out or "grew on" in out
+
+
 def test_a_moved_unit_that_grows_is_red(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     def branching(count: int) -> str:
         checks = "".join(f"    if a == {n}:\n        return {n}\n" for n in range(count))

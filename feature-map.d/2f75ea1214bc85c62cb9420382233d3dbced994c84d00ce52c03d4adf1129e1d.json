@@ -1,0 +1,18 @@
+{
+  "id": "dev-push-lost-runner-blames-nobody",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lost-runner-names-no-landing",
+  "behaviour": "A failed job of a Dev push round with no failed step and GitHub's note that its runner lost communication asks no landing. Once the round ended, the slave seat of the front door master hears once for each attempt: runner lost, the jobs and the runner of each. The failed jobs of a first attempt start again once, unless a newer round that was not cancelled exists, and the second attempt is read like any round. A job with a failed step still asks its landings, in a mixed round only that one. An error the round before held is not told again because a job lost its runner.",
+  "seam": "scripts.swarm.dev_push_watch.refresh, called by the promotion refresh step of the tick",
+  "tests": [
+    "tests/swarm/test_dev_push_watch.py::test_a_round_that_lost_its_runner_asks_no_landing_and_starts_again_once",
+    "tests/swarm/test_dev_push_watch.py::test_only_the_failed_test_of_a_mixed_round_asks_its_landings",
+    "tests/swarm/test_dev_push_watch.py::test_a_lost_round_behind_a_newer_one_is_not_started_again",
+    "tests/swarm/test_dev_push_watch.py::test_the_second_attempt_of_a_lost_round_is_read_and_not_started_again",
+    "tests/swarm/test_dev_push_watch.py::test_a_refused_start_is_told_and_the_round_is_done",
+    "tests/swarm/test_dev_push_watch.py::test_a_job_whose_step_failed_or_whose_runner_is_not_known_lost_asks_its_landings",
+    "tests/swarm/test_dev_push_watch.py::test_an_error_held_before_a_lost_round_is_not_told_again_after_it",
+    "tests/swarm/test_lost_runner_round_check.py::test_the_registered_check_sees_the_lost_runner_ask_no_landing",
+    "tests/swarm/test_lost_runner_round_check.py::test_the_registered_check_fails_once_the_note_of_a_lost_runner_is_not_known"
+  ]
+}

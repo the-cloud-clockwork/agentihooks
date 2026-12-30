@@ -126,6 +126,7 @@ class TestCatalog:
         expected = {name: gate.default_mode for name, gate in entry.GATES.items()}
         expected |= {TRACE_PLAN.name: TRACE_PLAN.default_mode}
         expected |= {name: gate.default_mode for name, gate in ENFORCEMENTS.items()}
+        expected["long-wait"] = "enforce"
         assert catalog.defaults() == expected
         assert {intent.NAME, "trace-plan", "identity", "build"} <= set(catalog.defaults())
 

@@ -11,7 +11,8 @@ from scripts.swarm_ledger.api import resources
 
 
 class NarrowReads:
-    """The task, phase, metadata, selection and focus reads of the document ``document(slug)`` returns."""
+    """The task, phase, metadata, selection, thread, artifact and focus reads of the document ``document(slug)``
+    returns."""
 
     def __init__(self, document: Callable[[str], dict[str, Any]], fix: str = "") -> None:
         self.document, self.fix = document, fix
@@ -39,6 +40,15 @@ class NarrowReads:
         reply = task_list.selecting(self.document(slug)["tasks"], where_query(**filters))
         found: list[dict[str, Any]] = reply["data"]
         return found
+
+    def thread_entries(self, slug: str, record: str, name: str) -> list[dict[str, Any]]:
+        collection, _, item_id = record.partition("/")
+        rows: list[dict[str, Any]] = self.document(slug).get(collection) or []
+        found = next((row for row in rows if row.get("id") == item_id), {})
+        return [dict(entry) for entry in found.get(name, [])]
+
+    def artifacts(self, slug: str) -> list[dict[str, Any]]:
+        return [dict(row) for row in self.document(slug).get("artifacts") or []]
 
     def focus_verdicts(self, slug: str, target: str) -> dict[str, Any] | None:
         found = focus_check.read(self.document(slug), f"focus/{target}", self.fix, int(time.time() * 1000), slug)
@@ -79,7 +89,6 @@ def viewed(admitter: Any) -> Any:
     admitter.view = admission_view.Narrow(
         lambda: admitter.store,
         reads,
-        cast(Any, reads),
         claims=lambda _store, slug: admitter.source.snapshot(slug).claimed,
         admitting=lambda _store, slug, _config, _rows: admitter.source.snapshot(slug).admits,
     )
@@ -121,7 +130,8 @@ class DocLedger(NarrowReads):
         self.writes.append((slug, task_id, fields, tuple(if_state), if_match))
         row = next(row for row in self.doc["tasks"] if row["id"] == task_id)
         matched = all(
-            row.get(key, "" if key == "claimed_by" else 0) == value for key, value in (if_match or {}).items()
+            row.get(key, "" if key in ("claimed_by", "awaiting") else 0) == value
+            for key, value in (if_match or {}).items()
         )
         if row["state"] in if_state and matched:
             if fields.get("claimed_by", row.get("claimed_by", "")) != row.get("claimed_by", ""):

@@ -204,12 +204,27 @@ def _master_alarm(tick: Any, get: Get) -> Any:
 
 
 def _woken(slug: Any, config: Any, store: Any, ledger: Any) -> Any:
-    inbox = tick.InboxStore(store.redis)
-    waiting = inbox.pending_items(tick.seat_address(slug, tick.MASTER))
+    worlds, seat = tick.InboxStore(store.redis).worlds(), tick.seat_address(slug, tick.MASTER)
+    waiting = [item for world in worlds for item in world.pending_items(seat)]
     if waiting and config.template == tick.priming.TEMPLATE and ledger.closed(slug):
-        tick.priming.cancel_master_items(inbox, slug)
+        for world in worlds:
+            tick.priming.cancel_master_items(world, slug)
         return False
     return any(tick._operator_line(item) for item in waiting)
+
+
+def _returned_lines(store: Any, seat: str) -> list[tuple[Any, str]]:
+    """The operator lines still open at seat on any hive, each taken one returned to pending, as the inbox that holds
+    it now, since a return can move it to another hive, and its id."""
+    worlds = tick.InboxStore(store.redis).worlds()
+    lines = [(world, item) for world in worlds for item in world.inbox(seat)]
+    found = list[tuple[Any, str]]()
+    for world, item in lines:
+        if item.state in tick.CLOSED or not tick._operator_line(item):
+            continue
+        moved = item.state != "pending" and world.redirect(item.id, "swarm", seat, tick.REDELIVERED)
+        found.append((world.home_store(seat) if moved else world, item.id))
+    return found
 
 
 def _master_down(slug: Any, config: Any, store: Any, ledger: Any, runtime: Any, now_ms: Any) -> Any:
@@ -225,12 +240,8 @@ def _master_down(slug: Any, config: Any, store: Any, ledger: Any, runtime: Any, 
         return []
     if (record := stand_in.current(store.redis, slug)).state:
         return [STAND_IN_ACTS.format(seat=record.seat)]
-    inbox, seat = tick.InboxStore(store.redis), tick.seat_address(slug, tick.MASTER)
-    waiting = [item for item in inbox.inbox(seat) if item.state not in tick.CLOSED and tick._operator_line(item)]
-    for item in waiting:
-        if item.state != "pending":
-            inbox.redirect(item.id, "swarm", seat, tick.REDELIVERED)
-    told = [item for item in waiting if tick.DOWN_TOLD not in (e.get("event") for e in inbox.history(item.id))]
+    waiting = _returned_lines(store, tick.seat_address(slug, tick.MASTER))
+    told = [(world, i) for world, i in waiting if tick.DOWN_TOLD not in (e.get("event") for e in world.history(i))]
     if not told:
         return []
     text = master_refusals.notice(store, slug, tick.MASTER_DOWN, now_ms)
@@ -238,8 +249,8 @@ def _master_down(slug: Any, config: Any, store: Any, ledger: Any, runtime: Any, 
         ledger.notify(slug, text)
     except (SwarmError, OSError) as error:
         return [f"master down, the ledger did not take the notice, sending it again on the next pass: {error}"]
-    for item in told:
-        inbox.note(item.id, tick.DOWN_TOLD, "swarm", text, now_ms)
+    for world, item_id in told:
+        world.note(item_id, tick.DOWN_TOLD, "swarm", text, now_ms)
     return [f"master down, told the operator about {len(told)} waiting lines"]
 
 
@@ -538,6 +549,7 @@ def _launch_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any
         launched.update(task)  # pyright: ignore[reportUnknownMemberType]
         return task  # pyright: ignore[reportUnknownVariableType]
 
+    tick.master_move.supersede(store, slug, runtime.live_names(), now_ms)
     try:
         record, placed = tick.seat_spawn.place(slug, config, store, runtime, tick.MASTER, now_ms, prepare)
     except tick.seat_spawn.SeatFailed as failure:

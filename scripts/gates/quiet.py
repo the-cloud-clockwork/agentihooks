@@ -117,6 +117,12 @@ def _flagged(slug, home):
     return {path.name for path in folder.iterdir() if not path.name.startswith(".")} if folder.is_dir() else set()
 
 
+def lift(redis: Any, slug: str, name: str, home: Path | None = None) -> None:
+    """Take a standing flag off the agent's shared mark and off this machine, with no wait for a pass or a beat."""
+    Progress(redis, slug).unflag(name)
+    Verdicts(slug, NAME, home).clear(name)
+
+
 def deliver(redis: Any, slug: str, tasks: dict[str, str], now_ms: int, home: Path | None = None) -> None:
     """Bring the shared marks and this machine in line for the agents it runs, each named with its task: the time of
     its progress line goes to its mark, its flag and its intent verdicts come to the files its gates read. A copy with
@@ -144,15 +150,19 @@ def keep_line(store: Any, slug: str, name: str, row: log.Row) -> None:
     that ran the tick. A store that refuses costs only this line."""
     from scripts.storage.errors import StoreError
 
-    key = store.key(slug, name)
     try:
         with store.redis.pipeline() as pipe:
-            pipe.zadd(key, {json.dumps(asdict(row)): row.at})
-            pipe.zremrangebyscore(key, -math.inf, f"({row.at - RAISED_KEPT_MS}")
-            pipe.pexpire(key, RAISED_KEPT_MS)
+            queue_lines(pipe, store.key(slug, name), [row])
             pipe.execute()
     except StoreError as exc:
         print(f"{row.gate} flag line of {row.agent} not kept in the store of {slug} ({exc})", file=sys.stderr)
+
+
+def queue_lines(pipe: Any, key: str, rows: list[log.Row]) -> None:
+    """Queue the gate log lines ``rows``, at least one and the newest last, on ``pipe`` to be kept for seven days."""
+    pipe.zadd(key, {json.dumps(asdict(row)): row.at for row in rows})
+    pipe.zremrangebyscore(key, -math.inf, f"({rows[-1].at - RAISED_KEPT_MS}")
+    pipe.pexpire(key, RAISED_KEPT_MS)
 
 
 def kept_lines(store: Any, slug: str, name: str, since_ms: int) -> list[dict[str, Any]]:
@@ -173,15 +183,26 @@ def flags_command(store: Any, args: Any) -> None:
 
 def quiet_pass(store: Any, slug: str, rows: dict[str, Any], now_ms: int, home: Path | None = None) -> list[str]:
     """Raise the flag of each agent quiet for ``QUIET_MINUTES`` and clear the others, on the shared marks, then copy
-    those of the agents this machine runs."""
+    those of the agents this machine runs. Steady tool calls count here only: the health findings that read
+    ``quiet_minutes`` look for a claim with no outcome, busy or not. The waits are read again before a flag is raised,
+    so one declared since the pass began holds."""
     from scripts.hive import reports
+    from scripts.swarm import idle
 
     agents: dict[str, Any] = {agent.name: agent for agent in store.agents(slug)}
     marks, actions = Progress(store.redis, slug), list[str]()
-    quiet = quiet_minutes(store.redis, slug, agents.values(), rows, now_ms)
+    held = marks.read_each(sorted(agents))
+    quiet = {
+        name: min(minutes, (now_ms - held[name].worked_at) // MINUTE_MS)
+        for name, minutes in quiet_minutes(store.redis, slug, agents.values(), rows, now_ms).items()
+    }
     standing = {name for name, minutes in quiet.items() if minutes >= QUIET_MINUTES}
-    flagged = {name for name, mark in marks.read_each(sorted(agents)).items() if mark.quiet}
-    for name in sorted(standing - flagged):
+    flagged = {name for name, mark in held.items() if mark.quiet}
+    raising = sorted(standing - flagged)
+    waits = idle.waits(store.redis, slug, raising)
+    for name in raising:
+        if declared(waits[name], now_ms):
+            continue
         agent, minutes = agents[name], quiet[name]
         reason = refusal(slug, agent.task, minutes)
         marks.flag(name, reason, now_ms)
@@ -212,19 +233,17 @@ def report(
 ) -> str:
     """Put what the agent says it does on its task and in its progress file, as an outcome that clears its flag."""
     line = status.line
-    marks = Progress(store.redis, slug)
-    marks.outcome(agent.name, STATUS, now_ms)
-    marks.unflag(agent.name)
+    Progress(store.redis, slug).outcome(agent.name, STATUS, now_ms)
+    lift(store.redis, slug, agent.name, home)
     ledger.comment(slug, agent.task, line, agent.name)
     path = ledger_workspace.folder(slug, agent.task) / "progress.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("ab") as out:
         out.write(f"{datetime.fromtimestamp(now_ms / 1000, timezone.utc).isoformat()} {line}\n".encode())
-    Verdicts(slug, NAME, home).clear(agent.name)
     return line
 
 
-def allowed(call):
+def allowed(call: Call) -> bool:
     commands = simple_commands(call.command) if call.tool == "Bash" else []
     return bool(commands) and all(_pinned_args(words) is not None for words in commands)
 

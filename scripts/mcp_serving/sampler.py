@@ -5,18 +5,26 @@ The key of the gateway is read at the call from the variable the settings name, 
 
 from __future__ import annotations
 
-import asyncio
-import json
+import hashlib
 import os
 import sys
-import urllib.request
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Protocol, cast
+from typing import Protocol
 
 from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import get_context
-from mcp.types import ClientCapabilities, SamplingCapability, SamplingMessage, TextContent
+from mcp.types import (
+    ClientCapabilities,
+    CreateMessageRequest,
+    CreateMessageRequestParams,
+    CreateMessageResult,
+    InputRequiredResult,
+    SamplingCapability,
+    SamplingMessage,
+    TextContent,
+)
+from mcp.types.version import MODERN_PROTOCOL_VERSIONS
 
 PREFIX = "AGENTIHOOKS_DOCTRINE_SAMPLER"
 GATEWAY = "gateway"
@@ -24,86 +32,130 @@ BORROW = "borrow_caller_model"
 NAMED = ("URL", "MODEL", "KEY_VARIABLE")
 TOKENS = 200
 SECONDS = 30
-ANSWER_BYTES = 1 << 20
+INPUT_KEY = "doctrine_sampling"
 REFUSED = "this client lends no model: read the documents doctrine_lookup names instead"
 UNREACHED = "the model gateway gave no usable answer: read the documents doctrine_lookup names instead"
 
 
 class Sampler(Protocol):
-    async def sample(self, system: str, text: str) -> str: ...
+    async def complete(self, system: str, prompt: str, max_tokens: int) -> str: ...
 
 
 @dataclass(frozen=True)
 class NoSampler:
-    """The default: no model is configured, so nothing that needs one is served."""
+    async def complete(self, system: str, prompt: str, max_tokens: int) -> str:
+        raise ToolError(f"no model is configured: set {PREFIX}")
 
     async def sample(self, system: str, text: str) -> str:
-        raise ToolError(f"no model is configured: set {PREFIX}")
+        return await self.complete(system, text, TOKENS)
 
 
 @dataclass(frozen=True)
 class GatewaySampler:
-    """A chat completions endpoint reached with the key in the named variable."""
-
     url: str
     model: str
     key_variable: str
 
-    async def sample(self, system: str, text: str) -> str:
-        return await asyncio.to_thread(self._ask, system, text)
-
-    def _ask(self, system: str, text: str) -> str:
-        from hooks.memory.embedding_process import no_redirect_opener
+    async def complete(self, system: str, prompt: str, max_tokens: int) -> str:
         from scripts.instruction_register.gateway import access_headers, checked_gateway_url
 
-        messages = [{"role": "system", "content": system}, {"role": "user", "content": text}]
-        payload = {"model": self.model, "temperature": 0, "max_tokens": TOKENS, "messages": messages}
         try:
+            import httpx
+            from anthropic import AsyncAnthropic
+
             url = checked_gateway_url(self.url).rstrip("/")
-            headers = {
-                "Authorization": f"Bearer {os.environ[self.key_variable]}",
-                "Content-Type": "application/json",
-                "User-Agent": "agentihooks",
-                **access_headers(url),
-            }
-            request = urllib.request.Request(url + "/chat/completions", json.dumps(payload).encode(), headers)
-            with no_redirect_opener().open(request, timeout=SECONDS) as response:
-                body = cast(dict[str, Any], json.loads(response.read(ANSWER_BYTES)))
-            return str(body["choices"][0]["message"]["content"])
-        except (OSError, ValueError, LookupError, TypeError):
+            key = os.environ[self.key_variable]
+            async with (
+                httpx.AsyncClient(follow_redirects=False) as transport,
+                AsyncAnthropic(
+                    base_url=url,
+                    api_key=key,
+                    default_headers=access_headers(url),
+                    http_client=transport,
+                    timeout=SECONDS,
+                    max_retries=0,
+                ) as client,
+            ):
+                answer = await client.messages.create(
+                    model=self.model,
+                    system=system,
+                    max_tokens=max_tokens,
+                    temperature=0,
+                    messages=[{"role": "user", "content": prompt}],
+                )
+                text = "".join(block.text for block in answer.content if block.type == "text")
+                if not text or key in text:
+                    raise ToolError(UNREACHED)
+                return text
+        except Exception:
             raise ToolError(UNREACHED) from None
+
+    async def sample(self, system: str, text: str) -> str:
+        return await self.complete(system, text, TOKENS)
+
+
+class SamplingInputRequired(Exception):
+    def __init__(self, result: InputRequiredResult) -> None:
+        super().__init__("caller sampling input required")
+        self.result = result
+
+
+async def borrow_caller_model(prompt: str, system: str = "", max_tokens: int = TOKENS) -> str | InputRequiredResult:
+    ctx = get_context()
+    session = ctx.session
+    if not session.check_client_capability(ClientCapabilities(sampling=SamplingCapability())):
+        raise ToolError(REFUSED)
+    request = CreateMessageRequest(
+        params=CreateMessageRequestParams(
+            messages=[SamplingMessage(role="user", content=TextContent(type="text", text=prompt))],
+            max_tokens=max_tokens,
+            system_prompt=system,
+        )
+    )
+    context = ctx.request_context
+    if context is not None and context.protocol_version in MODERN_PROTOCOL_VERSIONS:
+        state = hashlib.sha256(request.model_dump_json(by_alias=True).encode()).hexdigest()
+        if ctx.input_responses is not None:
+            answer = ctx.input_responses.get(INPUT_KEY)
+            if (
+                ctx.request_state != state
+                or not isinstance(answer, CreateMessageResult)
+                or not isinstance(answer.content, TextContent)
+            ):
+                raise ToolError(REFUSED)
+            return answer.content.text
+        return InputRequiredResult(input_requests={INPUT_KEY: request}, request_state=state)
+    raise ToolError(REFUSED)
 
 
 @dataclass(frozen=True)
 class CallerSampler:
-    """The model of the calling client, refused unless that client offers it on a connection that can still ask."""
+    async def complete(self, system: str, prompt: str, max_tokens: int) -> str:
+        result = await borrow_caller_model(prompt, system, max_tokens)
+        if isinstance(result, InputRequiredResult):
+            raise SamplingInputRequired(result)
+        return result
 
     async def sample(self, system: str, text: str) -> str:
-        session = get_context().session
-        lends = session.check_client_capability(ClientCapabilities(sampling=SamplingCapability()))
-        if not lends or not session.can_send_request:
-            raise ToolError(REFUSED)
-        asked = [SamplingMessage(role="user", content=TextContent(type="text", text=text))]
-        answer = await session.create_message(  # pyright: ignore[reportDeprecated]
-            asked, max_tokens=TOKENS, system_prompt=system
-        )
-        if not isinstance(answer.content, TextContent):
-            raise ToolError(REFUSED)
-        return answer.content.text
+        return await self.complete(system, text, TOKENS)
 
 
 def configured(environ: Mapping[str, str]) -> Sampler:
-    """The sampler the settings name; an incomplete or unknown one is reported by name and serves none."""
+    from hooks.config import sampling_settings
+
     kind = environ.get(PREFIX, "").strip().lower()
     if kind == BORROW:
         return CallerSampler()
-    url, model, key_variable = (environ.get(f"{PREFIX}_{name}", "").strip() for name in NAMED)
-    if kind == GATEWAY and url and model and environ.get(key_variable):
+    keys = ("BASE_URL", "MODEL", "API_KEY_ENV")
+    values = sampling_settings(environ)
+    modern = any(values)
+    url, model, key_variable = values if modern else (environ.get(f"{PREFIX}_{name}", "").strip() for name in NAMED)
+    if (modern or kind == GATEWAY) and url and model and environ.get(key_variable):
         return GatewaySampler(url, model, key_variable)
-    if kind:
-        needs = ", ".join(f"{PREFIX}_{name}" for name in NAMED)
+    if kind or modern:
+        needs = ", ".join(f"AGENTIHOOKS_SAMPLING_{name}" for name in keys)
         print(
-            f"[agentihooks] WARNING: {PREFIX} serves no brief; it takes {BORROW}, or {GATEWAY} with {needs} "
+            f"[agentihooks] WARNING: {PREFIX} serves no brief; it takes {BORROW}, or a gateway with {needs} "
             "where the last one names a variable that is set.",
             file=sys.stderr,
         )

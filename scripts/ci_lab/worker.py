@@ -29,7 +29,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 from scripts import ci_cpu_quota
-from scripts.ci_lab import contract, requirements, worktrees
+from scripts.ci_lab import contract, requirements, worker_memory, worktrees
 from scripts.ci_lab.outcomes import COMPLETED, CRASH_CHARS, UNSERVED
 from scripts.ci_lab.sandbox import CannotRun
 from scripts.ci_lab.units import Unit
@@ -121,6 +121,10 @@ class Lost(RuntimeError):
     """The scheduler refused a heartbeat's lease token, so the lease is no longer this worker's."""
 
 
+class Malformed(ValueError, http.client.HTTPException):
+    """The scheduler answered a call with something other than what its route answers."""
+
+
 def crash_reason(error: BaseException) -> str:
     """Return the exception's type and message, then the end of its CRASH_FRAMES last frames, in at most CRASH_CHARS
     characters, half of them for the frames. A URL's query is left out, since a presigned URL or a lease token would be
@@ -162,10 +166,19 @@ class Client:
     timeout: float = TIMEOUT_SECONDS
 
     def _send(self, path: str, body: Mapping[str, object] | None) -> dict[str, Any]:
-        """POST a JSON body to the path, or GET it without one, and return the JSON reply."""
+        """POST a JSON body to the path, or GET it without one, and return the JSON reply; Malformed when the answer is
+        no JSON object. Its message names the route without the query, which holds the lease token."""
         data = None if body is None else json.dumps(body).encode()
         with urllib.request.urlopen(urllib.request.Request(self.url + path, data=data), timeout=self.timeout) as reply:
-            return json.loads(reply.read())
+            raw = reply.read()
+        malformed = Malformed(f"the answer to {path.partition('?')[0]} is no JSON object")
+        try:
+            answer: dict[str, Any] | None = json.loads(raw)
+        except ValueError:
+            raise malformed from None
+        if not isinstance(answer, dict):
+            raise malformed
+        return answer
 
     def _held(self, path: str, body: Mapping[str, object] | None) -> dict[str, Any] | None:
         """Send a call that needs the lease token; None when the scheduler refuses the token."""
@@ -194,17 +207,38 @@ class Client:
             "free_memory_bytes": capacity if free_memory_bytes is None else free_memory_bytes,
             "memory_bytes": capacity,
         }
-        return [_lease(grant) for grant in self._send("/lease", body)["leases"]]
+        reply = self._send("/lease", body)
+        try:
+            return [_lease(grant) for grant in reply["leases"]]
+        except (KeyError, TypeError) as error:
+            raise Malformed("the answer to /lease holds no readable units") from error
 
     def heartbeat(self, job: str, token: str) -> int | None:
-        """Extend the lease and return its new expiry, or None when the token no longer holds it."""
-        reply = self._held("/heartbeat", {"job": job, "token": token})
-        return None if reply is None else reply["expires_ms"]
+        """Extend the lease and return its new expiry, or None when the token no longer holds it; ValueError when the
+        answer is no JSON object with an expiry."""
+        try:
+            reply = self._send("/heartbeat", {"job": job, "token": token})
+        except urllib.error.HTTPError as error:
+            if error.code != REFUSED:
+                raise
+            return None
+        match reply:
+            case {"expires_ms": int(expires_ms)}:
+                return expires_ms
+            case _:
+                raise ValueError("a heartbeat answer without an expiry")
 
     def upload_url(self, job: str, token: str, name: str) -> str | None:
-        """Return the presigned URL of the job's report or log, or None when the token no longer holds the lease."""
+        """Return the presigned URL of the job's report or log, or None when the token no longer holds the lease;
+        Malformed when the answer holds no URL."""
         reply = self._held("/upload-url?" + urlencode({"job": job, "token": token, "name": name}), None)
-        return None if reply is None else reply["url"]
+        match reply:
+            case None:
+                return None
+            case {"url": str(url)} if "://" in url:
+                return url
+            case _:
+                raise Malformed("the answer to /upload-url holds no url")
 
     def record_urls(self, job: str, token: str, method: str, names: Sequence[str]) -> dict[str, str]:
         """Return the presigned URL to get or put each named stats record object, none when the token no longer holds
@@ -214,15 +248,14 @@ class Client:
         return {} if reply is None else reply["urls"]
 
     def bundle(self, job: str, token: str, sha: str) -> bytes | None:
-        """Return the git bundle of the lease's graded commit, or None when the token no longer holds the lease or
-        no served repository's store holds the commit."""
-        try:
-            reply = self._send("/bundle", {"job": job, "token": token, "sha": sha})
-        except urllib.error.HTTPError as error:
-            if error.code in (REFUSED, NOT_FOUND):
-                return None
-            raise
-        return base64.b64decode(reply["bundle"])
+        with worker_memory.stage("bundle"):
+            try:
+                reply = self._send("/bundle", {"job": job, "token": token, "sha": sha})
+            except urllib.error.HTTPError as error:
+                if error.code in (REFUSED, NOT_FOUND):
+                    return None
+                raise
+            return base64.b64decode(reply["bundle"])
 
     def complete(self, job: str, token: str, outcome: str) -> bool:
         """Record the job's outcome; False when the token no longer holds the lease."""
@@ -235,20 +268,18 @@ class Client:
         return self._held("/crash", body) is not None
 
     def put(self, url: str, path: Path) -> None:
-        """Upload a file's bytes to a presigned PUT URL. A refusal raises the storage's HTTPError again with its body
-        still readable and a message that adds the error code of the S3 body, and that the request expired when the
-        body says so, but never the URL or any other body field."""
-        request = urllib.request.Request(url, data=path.read_bytes(), method="PUT")
-        try:
-            urllib.request.urlopen(request, timeout=self.timeout).close()
-        except urllib.error.HTTPError as error:
-            body = error.read()
-            reason = error.reason
-            if code := STORAGE_CODE.search(body):
-                reason = f"{reason}, storage code {code[1].decode()}"
-            if EXPIRED in body:
-                reason = f"{reason}, request has expired"
-            raise urllib.error.HTTPError(error.url, error.code, reason, error.headers, io.BytesIO(body)) from None
+        with worker_memory.stage("upload"):
+            request = urllib.request.Request(url, data=path.read_bytes(), method="PUT")
+            try:
+                urllib.request.urlopen(request, timeout=self.timeout).close()
+            except urllib.error.HTTPError as error:
+                body = error.read()
+                reason = error.reason
+                if code := STORAGE_CODE.search(body):
+                    reason = f"{reason}, storage code {code[1].decode()}"
+                if EXPIRED in body:
+                    reason = f"{reason}, request has expired"
+                raise urllib.error.HTTPError(error.url, error.code, reason, error.headers, io.BytesIO(body)) from None
 
 
 @dataclass
@@ -291,8 +322,9 @@ class Worker:
         """Lease units into the free slots and start each on its executor, or wait for a running unit to end while
         every slot is busy; return the leases started. With memory left for not even the least charge it waits up to
         wait_ms for a running unit to end, and asks without being held when none did. A lease call the scheduler does
-        not answer, or answers with a server error, starts nothing and waits out its backoff; a restart answer stops
-        the worker without raising or backing off, since the lab wants another image; any other error answer raises."""
+        not answer, or answers with a server error or a malformed answer, starts nothing and waits out its backoff; a
+        restart answer stops the worker without raising or backing off, since the lab wants another image; any other
+        error answer raises."""
         free = self.free()
         memory = self.memory_bytes - sum(
             max(lease.memory_bytes, requirements.memory_for(lease.unit.kind, lease.unit.members))
@@ -361,16 +393,15 @@ class Worker:
         return list(self.running.values())
 
     def _reported(self, lease: Lease) -> None:
-        """Run one unit; when it raises, post its crash reason under the lease, with the packages the lab's cache lacks
-        when that is why, and raise on. A scheduler that does not take the reason changes nothing."""
-        try:
-            self._unit(lease)
-        except BaseException as error:
-            lacks = error.missing if isinstance(error, CannotRun) else ()
-            missing = [URL_QUERY.sub("", name) for name in lacks]
-            with contextlib.suppress(OSError, http.client.HTTPException, ValueError):
-                self.client.crash(lease.job, lease.token, crash_reason(error), missing)
-            raise
+        with worker_memory.unit(self.name, lease.job, lease.unit.kind):
+            try:
+                self._unit(lease)
+            except BaseException as error:
+                lacks = error.missing if isinstance(error, CannotRun) else ()
+                missing = [URL_QUERY.sub("", name) for name in lacks]
+                with contextlib.suppress(OSError, http.client.HTTPException, ValueError):
+                    self.client.crash(lease.job, lease.token, crash_reason(error), missing)
+                raise
 
     def _unit(self, lease: Lease) -> None:
         """Run one unit in its own fresh folder under runs, then deliver it unless its lease was lost or run abandoned
@@ -386,30 +417,37 @@ class Worker:
         beat.start()
         try:
             try:
-                finished = self.executors[lease.unit.kind](lease, root)
+                with worker_memory.stage("executor"):
+                    finished = self.executors[lease.unit.kind](lease, root)
             except worktrees.Unserved:
                 finished = None
-            with contextlib.suppress(Lost):
+            with contextlib.suppress(Lost), worker_memory.stage("delivery"):
                 self._deliver(lease, finished, lost)
         finally:
             try:
                 with contextlib.suppress(RuntimeError):
                     beat.close()
             finally:
-                with contextlib.suppress(OSError):
+                with contextlib.suppress(OSError), worker_memory.stage("cleanup"):
                     worktrees.empty(root)
                     root.rmdir()
 
     def _beat(self, lease: Lease, lost: threading.Event) -> None:
-        """Heartbeat the lease, skipping a beat that cannot reach the scheduler or whose reply is cut short; raise Lost
-        to end its heartbeats once run abandoned the unit, or mark the lease lost first when the scheduler refuses the
-        token."""
+        """Heartbeat the lease, skipping a beat that cannot reach the scheduler or whose reply is cut short, and one
+        whose answer is malformed with a line that says so; raise Lost to end its heartbeats once run abandoned the
+        unit, or mark the lease lost first when the scheduler refuses the token."""
         if self.abandoned.is_set():
             raise Lost
-        with contextlib.suppress(OSError, http.client.HTTPException):
-            if self.client.heartbeat(lease.job, lease.token) is None:
-                lost.set()
-                raise Lost
+        try:
+            expires_ms = self.client.heartbeat(lease.job, lease.token)
+        except ValueError:
+            print(f"ci-lab worker: heartbeat of {lease.job} skipped, its answer is malformed", file=sys.stderr)
+            return
+        except (OSError, http.client.HTTPException):
+            return
+        if expires_ms is None:
+            lost.set()
+            raise Lost
 
     def _deliver(self, lease: Lease, finished: Finished | None, lost: threading.Event) -> None:
         """Upload the unit's report and log through their presigned URLs and complete its lease, stopping at the
@@ -426,9 +464,9 @@ class Worker:
         self._answered(lost, until, functools.partial(self.client.complete, lease.job, lease.token, finished.outcome))
 
     def _answered[T](self, lost: threading.Event, until: float, call: Callable[[], T]) -> T:
-        """Return the delivery call's answer, trying again after a doubling backoff while it gets none or a server
-        error; raise Lost before any try once the lease is lost or run abandoned the unit, and the error itself when
-        it is another answer or its next try could still run at the monotonic time until."""
+        """Return the delivery call's answer, trying again after a doubling backoff while it gets none, a server error
+        or a malformed one; raise Lost before any try once the lease is lost or run abandoned the unit, and the error
+        itself when it is another answer or its next try could still run at the monotonic time until."""
         delay = BACKOFF_SECONDS
         while not (lost.is_set() or self.abandoned.is_set()):
             try:

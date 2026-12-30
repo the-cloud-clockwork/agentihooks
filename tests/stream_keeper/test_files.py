@@ -1,16 +1,21 @@
 import io
 import shutil
+import subprocess
+import sys
 import tarfile
 import threading
 import urllib.error
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from scripts.stream_keeper import files
 from tests.joined_server import joined
+
+REPO = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture
@@ -145,7 +150,9 @@ def test_the_streams_of_a_store_are_copied_whole_before_its_server_starts_and_a_
 
     assert files.keep(store(tmp_path), into, names, "20261227T040000Z") == whole and files.kept(into) == [whole]
     assert (whole / "jetstream" / "ACME" / "streams" / "KV_kept" / "msgs" / "1.blk").read_bytes() == b"records"
-    assert files.keep(tmp_path / "empty", into, names, "20261227T040100Z") is None and files.kept(into) == [whole]
+    with pytest.raises(files.NoCopy, match="none of the streams"):
+        files.keep(tmp_path / "empty", into, names, "20261227T040100Z")
+    assert files.kept(into) == [whole]
 
 
 def test_a_copy_before_the_start_is_left_out_when_its_folder_has_no_room_and_the_older_ones_stay(
@@ -155,7 +162,8 @@ def test_a_copy_before_the_start_is_left_out_when_its_folder_has_no_room_and_the
     first = files.keep(store(tmp_path), into, names, "20261227T040000Z")
     monkeypatch.setattr(shutil, "disk_usage", lambda folder: SimpleNamespace(free=7))
 
-    assert files.keep(tmp_path / "store", into, names, "20261227T040100Z") is None
+    with pytest.raises(files.NoCopy, match="no room"):
+        files.keep(tmp_path / "store", into, names, "20261227T040100Z")
 
     assert files.kept(into) == [first]
 
@@ -168,6 +176,123 @@ def test_only_the_newest_copy_from_before_a_start_stays_once_every_stream_leads(
     files.prune(into)
 
     assert files.kept(into) == [into / "20261227T040200Z"]
+
+
+def settled(root: Path, name: str, meta: bytes) -> None:
+    stream = root / "jetstream" / "ACME" / "streams" / name
+    (stream / "msgs").mkdir(parents=True)
+    (stream / "msgs" / "1.blk").write_bytes(b"records")
+    (stream / "meta.inf").write_bytes(meta)
+
+
+@pytest.mark.feature("copy-before-a-start-never-stops-the-server")
+def test_with_no_stream_named_every_stream_that_asks_for_more_than_one_copy_is_copied_and_an_unread_one_too(
+    tmp_path: Path,
+) -> None:
+    root, into = tmp_path / "store", tmp_path / "before"
+    settled(root, "KV_three", b'{"name":"KV_three","num_replicas":3}')
+    settled(root, "KV_one", b'{"name":"KV_one","num_replicas":1}')
+    settled(root, "KV_torn", b'{"name":"KV_to')
+    settled(root, "KV_endless", b'{"name":"KV_endless","num_replicas":Infinity}')
+    settled(root, "KV_nested", b"[" * 100_000)
+
+    whole = into / "20261228T080000Z"
+
+    assert files.keep(root, into, [], "20261228T080000Z") == whole
+    assert sorted(one.name for one in (whole / "jetstream" / "ACME" / "streams").iterdir()) == [
+        "KV_endless",
+        "KV_nested",
+        "KV_three",
+        "KV_torn",
+    ]
+
+
+@pytest.mark.feature("copy-before-a-start-never-stops-the-server")
+def test_a_start_that_finds_three_copies_from_before_makes_no_new_one_and_removes_none(tmp_path: Path) -> None:
+    into, names = tmp_path / "before", [("ACME", "KV_kept")]
+    root = store(tmp_path)
+    held = [files.keep(root, into, names, f"20261228T08000{second}Z") for second in range(3)]
+
+    with pytest.raises(files.NoCopy, match="3 copies"):
+        files.keep(root, into, names, "20261228T080100Z")
+
+    assert files.kept(into) == held
+
+
+@pytest.mark.feature("copy-before-a-start-never-stops-the-server")
+@pytest.mark.parametrize(
+    "fault", [OSError(28, "No space left on device"), KeyboardInterrupt()], ids=["full", "stopped"]
+)
+def test_a_copy_that_fails_in_its_middle_leaves_no_half_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: BaseException
+) -> None:
+    root, into, copy = tmp_path / "store", tmp_path / "before", shutil.copytree
+    settled(root, "KV_first", b'{"name":"KV_first","num_replicas":3}')
+    settled(root, "KV_second", b'{"name":"KV_second","num_replicas":3}')
+
+    def torn(source: Path, target: Path, *how: Any, **named: Any) -> None:
+        if Path(source).name == "KV_second":
+            Path(target).mkdir(parents=True)
+            raise fault
+        copy(source, target, *how, **named)
+
+    monkeypatch.setattr(shutil, "copytree", torn)
+
+    with pytest.raises(type(fault)):
+        files.keep(root, into, [], "20261228T080000Z")
+
+    assert list(into.iterdir()) == []
+
+
+@pytest.mark.feature("copy-before-a-start-never-stops-the-server")
+def test_a_copy_whose_name_is_taken_leaves_no_half_behind(tmp_path: Path) -> None:
+    into = tmp_path / "before"
+    (into / "20261228T080000Z" / "jetstream").mkdir(parents=True)
+
+    with pytest.raises(OSError):
+        files.keep(store(tmp_path), into, [("ACME", "KV_kept")], "20261228T080000Z")
+
+    assert [one.name for one in into.iterdir()] == ["20261228T080000Z"]
+
+
+@pytest.mark.feature("copy-before-a-start-never-stops-the-server")
+def test_a_link_inside_the_folder_of_a_stream_is_copied_as_a_link(tmp_path: Path) -> None:
+    root, into = store(tmp_path), tmp_path / "before"
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "outside" / "secret").write_text("not of the store")
+    (root / "jetstream" / "ACME" / "streams" / "KV_kept" / "away").symlink_to(tmp_path / "outside")
+
+    whole = files.keep(root, into, [("ACME", "KV_kept")], "20261228T080000Z")
+
+    assert (whole / "jetstream" / "ACME" / "streams" / "KV_kept" / "away").is_symlink()
+
+
+@pytest.mark.feature("copy-before-a-start-never-stops-the-server")
+def test_the_step_says_why_it_made_no_copy_and_ends_well_on_a_command_line_cut_short(tmp_path: Path) -> None:
+    step = [sys.executable, "-m", "scripts.stream_keeper.files", "keep", str(tmp_path / "empty")]
+
+    none = subprocess.run([*step, str(tmp_path / "before")], capture_output=True, text=True, cwd=REPO, timeout=60)
+    short = subprocess.run(step, capture_output=True, text=True, cwd=REPO, timeout=60)
+
+    assert (none.returncode, none.stdout.strip()) == (0, "no copy: NoCopy: the store holds none of the streams")
+    assert short.returncode == 0 and short.stdout.startswith("no copy: IndexError")
+
+
+@pytest.mark.feature("copy-before-a-start-never-stops-the-server")
+def test_the_step_before_a_server_s_start_ends_well_whether_it_copied_or_could_not(tmp_path: Path) -> None:
+    root, taken = tmp_path / "store", tmp_path / "taken"
+    settled(root, "KV_three", b'{"name":"KV_three","num_replicas":3}')
+    taken.write_text("a file where the folder of the copies should be")
+    step = [sys.executable, "-m", "scripts.stream_keeper.files", "keep", str(root)]
+
+    copied = subprocess.run([*step, str(tmp_path / "before")], capture_output=True, text=True, cwd=REPO, timeout=60)
+    refused = subprocess.run([*step, str(taken)], capture_output=True, text=True, cwd=REPO, timeout=60)
+
+    assert (copied.returncode, [one.name for one in files.kept(tmp_path / "before")]) == (
+        0,
+        [Path(copied.stdout.strip()).name],
+    )
+    assert refused.returncode == 0 and refused.stdout.startswith("no copy: ") and "taken" in refused.stdout
 
 
 @pytest.mark.parametrize(

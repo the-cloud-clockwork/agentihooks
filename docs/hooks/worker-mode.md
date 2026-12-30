@@ -74,9 +74,6 @@ AGENTIHOOKS_WORKER_RUN=1 claude -p "List the open TODOs in this repo"
 | Hook output | Pane session | Worker run |
 |---|---|---|
 | Inbox items for the session's address | Shown at the next tool call, then confirmed delivered | Not shown and not confirmed; each item stays pending for its addressee's next interactive session |
-| Local broadcasts at SessionStart, UserPromptSubmit, PreToolUse and PostToolUse | Injected by severity | Not injected |
-| Broadcasts the brain adapter publishes on a feed refresh | Injected into that tool call | Not injected |
-| Fleet broadcast claim from the swarm control API | Claimed into the local store each prompt | Not claimed, so the run consumes no fleet delivery |
 | `SWARM REFOCUS` block for a session bound to a swarm task | Once on the first prompt or tool call and once after each compaction | Never |
 | Swarm ledger hook (operator events, the stop block for unhandled events) | Runs on session start, prompt, tool and stop events | Skipped; a worker run is never held at Stop for ledger events |
 | `SWARM WAIT` nudge on a native `sleep` or `wait` in an `eng` or `ci` lane | Injected when no declared wait holds | Never |
@@ -84,11 +81,11 @@ AGENTIHOOKS_WORKER_RUN=1 claude -p "List the open TODOs in this repo"
 
 A worker run inherits `AGENTIHOOKS_SWARM`, `AGENTIHOOKS_SWARM_TASK` and the agent
 name from the process that launched it. Without worker mode it would read its
-parent's inbox, claim its parent's fleet broadcasts and receive its parent's
+parent's inbox and receive its parent's
 refocus block. Worker mode keeps those with the parent.
 
-The session still registers in the broadcast store, so `agentihooks broadcast`
-listings count it as a live session.
+The session still registers in the session list, so `agentihooks status`
+counts it as a live session; a broadcast sends it no inbox message.
 
 ## What worker mode keeps
 
@@ -115,7 +112,7 @@ AGENTIHOOKS_WORKER_RUN=1 python -c 'from hooks.context import worker_mode; print
 `True` means the hooks of a session with that environment run in worker mode.
 
 After a headless run, the transcript in the run folder holds no `SWARM REFOCUS`,
-`SWARM WAIT` or broadcast blocks, and an inbox item sent to
+`SWARM WAIT` blocks, and an inbox item sent to
 the parent's address before the run is still pending:
 
 ```bash
@@ -128,7 +125,7 @@ agentihooks msg inbox
 | Symptom | Cause | Fix |
 |---|---|---|
 | A headless run shows the parent's inbox items or refocus block | The flag is not `1` in the harness process, for example `true` or a launcher that rebuilt the environment | Launch through `agentihooks headless run`, or export `AGENTIHOOKS_WORKER_RUN=1` exactly |
-| An interactive pane gets no inbox items, broadcasts or refocus | `AGENTIHOOKS_WORKER_RUN=1` leaked into the pane's environment | Unset it and start a new session |
+| An interactive pane gets no inbox items or refocus | `AGENTIHOOKS_WORKER_RUN=1` leaked into the pane's environment | Unset it and start a new session |
 | A worker run is blocked on a tool call | A guardrail fired; worker mode does not lift guardrails | Read the block reason and change the call |
 | An inbox item stays pending after a worker run read it | Worker runs never show or confirm inbox items | Read it from the interactive session that owns the address |
 

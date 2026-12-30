@@ -1,0 +1,11 @@
+{
+  "id": "hive-empty-census-gone",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-dead-codex-alive",
+  "behaviour": "A successful empty names census observed at or after launch plus the existing startup grace proves absence through the hive gone and vanished decisions. Missing, malformed, prelaunch and earlier observations do not prove absence.",
+  "seam": "Reports.gone and Reports.vanished with empty census observation boundaries",
+  "tests": [
+    "tests/hive/test_reports.py::test_only_a_fresh_observed_empty_census_proves_absence"
+  ],
+  "semgrep_rule": "feature-hive-empty-census-gone"
+}

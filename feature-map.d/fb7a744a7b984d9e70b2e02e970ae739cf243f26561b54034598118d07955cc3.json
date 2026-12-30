@@ -1,0 +1,18 @@
+{
+  "id": "pages-only-fix-closes-on-dev",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-pages-only-fix-closes",
+  "behaviour": "A fix whose own landed commits contain only ordinary pages and delivery records closes on its commit on dev without a fresh session check or test run. Pages mixed with tests retain executed green test proof. Runtime files, agent instruction text, earlier own runtime changes and renames from runtime or instructions retain the registered fresh session requirement.",
+  "seam": "scripts.swarm.fresh_proof.require",
+  "tests": [
+    "tests/swarm/test_tests_only_proof.py::test_page_only_fixes_close_on_their_commit_without_test_runs",
+    "tests/swarm/test_tests_only_proof.py::test_pages_with_tests_keep_executed_green_proof",
+    "tests/swarm/test_tests_only_proof.py::test_pages_mixed_with_runtime_or_instruction_text_keep_the_check",
+    "tests/swarm/test_tests_only_proof.py::test_page_landing_keeps_earlier_own_runtime_changes_held",
+    "tests/swarm/test_tests_only_proof.py::test_page_rename_keeps_runtime_and_instruction_sources_held",
+    "tests/feature_checks/test_page_only_close.py::test_registered_page_check_uses_no_live_github_or_store",
+    "tests/feature_checks/test_page_only_close.py::test_page_check_rejects_a_uniform_landing_answer",
+    "tests/feature_checks/test_page_only_close.py::test_page_check_rejects_instruction_text_counted_as_a_page",
+    "tests/feature_checks/test_page_only_close.py::test_page_check_rejects_tests_that_did_not_execute"
+  ]
+}

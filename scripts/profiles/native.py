@@ -13,7 +13,7 @@ import tempfile
 import uuid
 from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, cast
 from scripts.profiles import skill_folders
 
 if TYPE_CHECKING:
+    from scripts.doctrine.compile import Compiled
     from scripts.profiles.doctrine import Plan
     from scripts.targets import TargetAdapter
 
@@ -203,8 +204,10 @@ def _inline_neighbour(target: str, folder: Path) -> bool:
 
 
 @contextmanager
-def _doctrine(home: Path, compiled: Plan, owner: str) -> Generator[None]:
+def _doctrine(home: Path, compiled: Plan, owner: str, start: Compiled | None = None) -> Generator[None]:
     """The compiled doctrine in the home for the time of the block, and for good once the block ends well."""
+    from urllib.parse import quote
+
     from scripts.profiles import doctrine
 
     path = home / doctrine.DIR
@@ -212,6 +215,11 @@ def _doctrine(home: Path, compiled: Plan, owner: str) -> Generator[None]:
     with _stage(home) as stage:
         staged, last = stage / "new", stage / "last"
         doctrine.write(staged, compiled, home)
+        if start is not None:
+            rules = staged / doctrine.DIR / "rules"
+            rules.mkdir()
+            for name, text in start.path_rules.items():
+                (rules / f"{quote(name.removeprefix('rule/'), safe='')}.md").write_text(text)
         _record([_row(path, home, doctrine.DIR, skill_folders.digest(staged / doctrine.DIR), {owner})])
         held = path.exists()
         if held:
@@ -251,6 +259,8 @@ class Disclosed(_Standing):
 
     dirs: Dirs
     compiled: Plan
+    start: Compiled | None = None
+    rule_layers: list[tuple[str, Path]] = field(default_factory=list)
 
     def _skills(self) -> dict[str, Wanted]:
         placed = self.compiled.placed
@@ -265,6 +275,7 @@ class Disclosed(_Standing):
         Where a command becomes a skill folder, one a skill shares its name with stays out. Rules that are files of
         their own leave in install_persona, once the persona that holds them is written."""
         if subdir == "rules" and self.adapter.name not in SHARING:
+            self.rule_layers.extend(layers)
             return
         taken = set(self._skills()) if subdir == "commands" and self.adapter.name in SHARING else set[str]()
         self.adapter.install_features(
@@ -281,6 +292,7 @@ class Disclosed(_Standing):
         user_dir: Path | None = None,
         shared_dir: Path | None = None,
     ) -> None:
+        from scripts.profiles import compiled as compiler
         from scripts.profiles import render
         from scripts.targets._common import reap_translated_commands
 
@@ -293,17 +305,64 @@ class Disclosed(_Standing):
         placed = self.adapter.placed_rules()
         rules = [f"<!-- rule: {name} ({label}) -->\n{text.strip()}" for label, name, text in placed]
         own = ["# Rules\n\n" + "\n\n---\n\n".join(rules)] if rules else []
-        compiled = replace(self.compiled, parts=[*self.compiled.parts, *own])
-        text = render.native_persona(compiled, self.dirs, self.adapter.markers)
-        with _published(target, folder, wanted), _doctrine(self.adapter.home(), self.compiled, target):
-            self.adapter.write_instructions(text, profile_chain)
+        parts = self.compiled.parts
         if target not in SHARING:
-            self.adapter.install_features("rules", [], Path.is_file)
+            parts = [part for part in parts if not part.startswith("# Rules for matching paths\n")]
+        compiled = replace(self.compiled, parts=[*parts, *own])
+        start = replace(self.start, role="\n\n".join([self.start.role, *own])) if self.start else None
+        text = render.native_persona(start or compiled, self.dirs, self.adapter.markers)
+        record = compiler.record(self.compiled, start) if start else self.compiled
+        writer = self.adapter.write_instructions
+        if target == "codex":
+            from functools import partial
+
+            from scripts.targets.codex_target import CodexAdapter
+
+            writer = partial(cast(CodexAdapter, self.adapter).write_instructions, disclosed=True)
+        with _published(target, folder, wanted), _doctrine(self.adapter.home(), record, target, start):
+            writer(text, profile_chain)
+        if target not in SHARING:
+            from scripts.profiles.doctrine import path_rule
+
+            layers = [("compiler", _doctrine_path(self.adapter) / "rules")] if start else self.rule_layers
+            if layers:
+                self.adapter.install_features(
+                    "rules",
+                    layers,
+                    lambda path: (
+                        path.is_file()
+                        and path.suffix == ".md"
+                        and path.name != "README.md"
+                        and path_rule(path.read_text())
+                    ),
+                )
+            else:
+                from scripts.targets.claude_target import refresh_rule_files
+
+                refresh_rule_files(self.adapter.home() / "rules", path_only=True)
         withdraw(target, {_doctrine_path(self.adapter), *(folder / name for name in wanted)})
 
 
 @dataclass(frozen=True)
-class Returned(_Standing):
+class Plain(_Standing):
+    def install_persona(
+        self,
+        profile_dirs: Dirs,
+        profile_chain: list[str],
+        bundle_dir: Path | None,
+        user_dir: Path | None = None,
+        shared_dir: Path | None = None,
+    ) -> None:
+        from hooks.connectors import metadata
+        from hooks.connectors.settings import selected
+        from hooks.context.profile_chain import connectors
+
+        self.adapter.install_persona(profile_dirs, profile_chain, bundle_dir, user_dir, shared_dir)
+        metadata.write(self.adapter.home(), list(selected(connectors(profile_dirs), os.environ)))
+
+
+@dataclass(frozen=True)
+class Returned(Plain):
     """Installs an inline chain where a compiled one was: each part of the compiled output leaves as it is replaced."""
 
     def install_features(self, subdir: str, layers: list[tuple[str, Path]], filter_fn: Callable[[Path], bool]) -> None:
@@ -320,25 +379,61 @@ class Returned(_Standing):
         user_dir: Path | None = None,
         shared_dir: Path | None = None,
     ) -> None:
-        self.adapter.install_persona(profile_dirs, profile_chain, bundle_dir, user_dir, shared_dir)
+        super().install_persona(profile_dirs, profile_chain, bundle_dir, user_dir, shared_dir)
         withdraw(self.adapter.name)
 
 
-def standing(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed | Returned:
+def standing(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed | Returned | Plain:
     """What installs a chain: the adapter itself for an inline one, else its compiled output. The chain is compiled
     here, before anything is written; a faulty chain or a doctrine folder nobody recorded raises ValueError."""
     from scripts.profiles import render
 
     path = _doctrine_path(adapter)
-    compiled = render.native_plan(dirs, adapter.home())
+    compiled = render.native_plan(dirs, adapter.home(), on=adapter.name != "copilot" and switched(dirs))
     if compiled is None:
-        return Returned(adapter) if _folders() else adapter
+        return Returned(adapter) if _folders() else Plain(adapter)
     if not _ours(path, _ledger().get(str(path))):
         raise ValueError(f"{path} exists and agentihooks did not write it; move it away and run init again")
-    return Disclosed(adapter, dirs, compiled)
+    return Disclosed(adapter, dirs, compiled, render.native_start(dirs) if adapter.name != "copilot" else None)
 
 
-def installer(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed | Returned:
+def _resolve_disclosure(dirs: Sequence[tuple[str, Path]] = ()) -> bool:
+    """Whether a chain starts with compiled doctrine: the last profile's own on or off, else the environment. A
+    mapping of names leaves the value as it is."""
+    import yaml
+
+    from hooks import config
+    from hooks.doctrine.schema import DoctrineError
+    from scripts.profiles import doctrine
+
+    enabled = config.AGENTIHOOKS_DISCLOSURE
+    for name, root in dirs:
+        path = root / "profile.yml"
+        if not path.is_file():
+            continue
+        try:
+            metadata: object = yaml.safe_load(path.read_text())
+        except yaml.YAMLError as exc:
+            raise DoctrineError(f"profile {name}: invalid disclosure metadata: {exc}") from exc
+        if metadata is None:
+            continue
+        if not isinstance(metadata, dict):
+            raise DoctrineError(f"profile {name}: disclosure metadata must be a mapping")
+        if doctrine.KEY not in metadata:
+            continue
+        value = cast("dict[str, object]", metadata)[doctrine.KEY]
+        found = doctrine.switch(value)
+        if found is None and not isinstance(value, dict):
+            fields = ", ".join(doctrine.FIELDS)
+            raise DoctrineError(f"profile {name}: {doctrine.KEY} must be a mapping of {fields}, or on or off")
+        enabled = enabled if found is None else found
+    return enabled
+
+
+switched = _resolve_disclosure
+
+
+def installer(adapter: TargetAdapter, dirs: Dirs) -> TargetAdapter | Disclosed | Returned | Plain:
     """``standing`` for the init command: it ends the command where the chain cannot be installed."""
     try:
         return standing(adapter, dirs)

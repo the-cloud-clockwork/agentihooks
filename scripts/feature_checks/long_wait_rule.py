@@ -1,21 +1,24 @@
-"""Live check that a wait for a time three hours away is long at once, and one on running checks only past an hour."""
+"""Live check that the rule is on: a wait for a time three hours away is long at once, one on a reply past an hour and
+one on running checks never."""
 
 HOUR_MS = 3_600_000
 CHECKS = {"kind": "checks", "target": "https://github.com/o/r/pull/7"}
 
 
 def judged() -> bool:
-    """Whether the installed rule frees the place of the first and keeps the place of the second for one hour."""
+    """Whether the installed rule is on, frees the place of the first two waits and never that of the third."""
     from scripts.swarm import long_wait, waits
 
     at = waits.time_ms("2026-12-27T05:00Z") or 0
     timed = {"at": at, "until": at + 4 * HOUR_MS, "reason": "", "on": {"kind": "time", "target": "2026-12-27T08:00Z"}}
-    running = {"at": at, "until": at + 12 * HOUR_MS, "reason": "", "on": CHECKS}
+    asked = {"at": at, "until": at + 12 * HOUR_MS, "reason": "", "on": {"kind": "reply", "target": "r1"}}
+    running = {**asked, "on": CHECKS}
     return (
         bool(at)
+        and long_wait.GATE.default_mode == "enforce"
         and long_wait.why(timed, at, at) == "it waits until 2026-12-27T08:00Z"
-        and not long_wait.why(running, at, at + HOUR_MS)
-        and bool(long_wait.why(running, at, at + HOUR_MS + 60_000))
+        and bool(long_wait.why(asked, at, at + HOUR_MS + 60_000))
+        and not long_wait.why(running, at, at + 11 * HOUR_MS)
     )
 
 

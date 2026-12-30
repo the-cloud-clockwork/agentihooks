@@ -235,7 +235,12 @@ def test_a_session_connects_once_to_its_server_with_its_credentials(
     monkeypatch.setattr(nats, "connect", refused)
     with pytest.raises(ConnectionRefusedError):
         backup_jetstream.capture(backup_jetstream.Server("nats://backup.invalid:4222", "drill-creds"), store, NOW)
-    assert seen == {"url": "nats://backup.invalid:4222", "allow_reconnect": False, "user_credentials": "drill-creds"}
+    assert seen == {
+        "url": "nats://backup.invalid:4222",
+        "allow_reconnect": False,
+        "name": backup_jetstream.connection_name(),
+        "user_credentials": "drill-creds",
+    }
 
 
 @pytest.mark.feature("jetstream-backup-restore")

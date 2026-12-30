@@ -1,0 +1,19 @@
+{
+  "id": "landed-fix-waits-for-name",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-landed-fix-waits-for-name",
+  "behaviour": "swarm done --commit on a landing that names no fresh session check, whether its task is marked as a fix or changed what an agent or the operator sees, records the landed commit and the proof, leaves the task open, unclaimed and awaiting its fresh check, and ends the agent. A block the blocker protocol refuses and a park with no open dependency do the same for a task whose landed commit is on dev and whose name is all its close lacks, and keep the note or the handoff. The merge pass asks the slave seat of the front door once for each landing, with the checks the task's own commits registered, and reads GitHub for it no more until a master, slave, planner or dispatcher names the check; then the task waits for that check and closes on its receipt. A named check, an open dependency, a proof still missing, a commit off dev, unfinished work in the task worktree and a GitHub that does not answer keep the agent.",
+  "seam": "scripts.swarm.cli.cmd_done, cmd_block and cmd_park through ready.wait_fresh, name_wait.landing, stack.landing_link, ready.merge_pass, name_wait.ask and done_gate.registered_checks, and the fresh session check landed-fix-waits-for-name",
+  "tests": [
+    "tests/swarm/test_name_wait.py::test_done_on_a_landing_with_no_check_name_ends_its_agent_and_waits",
+    "tests/swarm/test_name_wait.py::test_the_slave_seat_is_told_once_and_the_named_check_closes_the_task",
+    "tests/swarm/test_name_wait.py::test_the_message_says_when_the_landing_names_no_check",
+    "tests/swarm/test_name_wait.py::test_only_a_planning_seat_names_the_check_of_a_waiting_task",
+    "tests/swarm/test_name_wait.py::test_a_refused_block_of_a_landing_with_no_check_name_ends_its_agent_and_keeps_its_note",
+    "tests/swarm/test_name_wait.py::test_a_park_with_no_open_dependency_of_a_landing_with_no_check_name_ends_its_agent_and_keeps_its_handoff",
+    "tests/swarm/test_name_wait.py::test_a_refused_block_keeps_its_agent_when_more_than_the_name_is_missing",
+    "tests/swarm/test_name_wait.py::test_a_refused_block_keeps_its_agent_while_its_worktree_holds_work_dev_lacks",
+    "tests/swarm/test_name_wait.py::test_the_registered_check_fails_once_the_wait_or_its_message_is_gone",
+    "tests/swarm/test_name_wait.py::test_a_refused_block_keeps_its_agent_when_dev_cannot_be_fetched"
+  ]
+}

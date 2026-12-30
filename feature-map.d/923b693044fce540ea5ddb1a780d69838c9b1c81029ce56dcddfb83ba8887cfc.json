@@ -1,0 +1,19 @@
+{
+  "id": "mcp-middleware-observability",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t3-6",
+  "behaviour": "The shared MCP server bounds responses, pages resources by fifty, advertises private list cache lifetimes and reports safe server logs, client diagnostics and refresh progress; the opt in log names the tool and the doctrine document of a request and no other argument.",
+  "seam": "FastMCP Client resource lists, tool progress and log handlers, HTTP cache hints and the dedicated MCP log",
+  "tests": [
+    "tests/test_mcp_middleware.py::test_a_hundred_thousand_character_answer_is_cut_with_the_notice",
+    "tests/test_mcp_middleware.py::test_resource_pages_have_fifty_items_and_the_client_collects_every_page",
+    "tests/test_mcp_middleware.py::test_logging_and_timing_are_enabled_only_by_one",
+    "tests/test_mcp_middleware.py::test_server_failures_use_the_mcp_log_without_argument_or_exception_values",
+    "tests/test_mcp_middleware.py::test_refresh_tools_report_progress_and_context_diagnostics",
+    "tests/test_mcp_middleware.py::test_http_list_answers_advertise_private_cache_lifetimes",
+    "tests/test_collection_imports.py::test_no_test_module_loads_the_mcp_sdk_while_collecting",
+    "tests/feature_checks/test_mcp_middleware_http.py::test_the_registered_check_proves_http_listing_masking_and_request_logging",
+    "tests/feature_checks/test_mcp_middleware_http.py::test_the_check_refuses_each_missing_observation",
+    "tests/test_mcp_middleware.py::test_the_log_names_the_tool_and_the_document_read_and_no_other_argument"
+  ]
+}

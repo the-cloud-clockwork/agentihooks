@@ -1,0 +1,25 @@
+{
+  "id": "hive-count-past-unreadable-report",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-launch-list-skips-unreadable-report",
+  "behaviour": "A hive whose report of running processes cannot be read, torn or of a wrong shape, counts as full in the launch listing with or without a cap, one log line names the hive, and the listing goes on with the other hives. The accounts of a launch count such a hive by its launch slot records, which the tick keeps alive. A refusal hold on it stays, and the hives page shows no slot count for it. A mended report counts again, the master seats of the root hive stay open, and a store that is down still ends the count.",
+  "seam": "scripts.swarm.agent_lists.processes, read by launch.loaded_hives, agent_lists.unlisted, the account counts of aggregate, LaunchSlots, the refusal hold of Admission and the hives page",
+  "tests": [
+    "tests/hive/test_unreadable_agent_list.py::test_a_torn_process_report_fills_its_own_hive_and_the_launch_takes_the_next",
+    "tests/hive/test_unreadable_agent_list.py::test_a_hive_with_a_torn_process_report_takes_no_launch_with_or_without_a_cap",
+    "tests/hive/test_unreadable_agent_list.py::test_a_mended_process_report_counts_again_and_a_later_break_is_named_again",
+    "tests/hive/test_unreadable_agent_list.py::test_a_store_that_is_down_at_the_process_report_still_ends_the_count",
+    "tests/hive/test_unreadable_agent_list.py::test_a_torn_process_report_leaves_the_master_seats_of_the_root_hive_open",
+    "tests/hive/test_unreadable_agent_list.py::test_a_torn_process_report_beside_an_unreadable_list_leaves_no_slot",
+    "tests/hive/test_unreadable_agent_list.py::test_the_hub_holds_an_offer_for_a_hive_with_neither_a_list_nor_a_process_report_to_read",
+    "tests/hive/test_unreadable_agent_list.py::test_an_account_counts_the_launch_slots_of_a_hive_with_a_torn_process_report",
+    "tests/hive/test_unreadable_agent_list.py::test_a_launch_reserves_its_account_below_the_cap_beside_a_torn_process_report",
+    "tests/hive/test_unreadable_agent_list.py::test_a_local_launch_counts_the_launch_slots_of_a_hive_with_a_torn_process_report",
+    "tests/hive/test_unreadable_agent_list.py::test_the_tick_keeps_the_launch_slots_of_the_agents_on_a_hive_with_a_torn_process_report",
+    "tests/hive/test_unreadable_agent_list.py::test_a_refusal_hold_stays_while_the_process_report_of_its_hive_is_torn",
+    "tests/hive/test_unreadable_agent_list.py::test_a_refusal_beside_a_torn_process_report_holds_the_task_until_the_report_is_mended",
+    "tests/hive/test_unreadable_agent_list.py::test_the_hives_page_shows_no_slot_count_for_a_torn_process_report_and_lists_the_others",
+    "tests/feature_checks/test_hive_count_unreadable.py::test_the_check_of_a_torn_process_report_needs_the_full_hive_and_the_line",
+    "tests/feature_checks/test_hive_count_unreadable.py::test_the_check_ends_in_the_error_of_a_listing_that_stops_on_the_torn_process_report"
+  ]
+}

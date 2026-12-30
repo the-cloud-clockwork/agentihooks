@@ -10,17 +10,18 @@ from __future__ import annotations
 
 from itertools import accumulate
 
-KINDS = ("inbox", "alert", "enforcement", "condition", "refocus", "other", "connector", "brain")
+KINDS = ("inbox", "alert", "enforcement", "condition", "doctrine", "refocus", "other", "brain", "connector")
 _WHOLE = frozenset({"inbox"})
 _LABELS = {
     "inbox": "inbox messages",
     "alert": "alerts",
     "enforcement": "enforcements",
     "condition": "conditions",
+    "doctrine": "doctrine",
     "refocus": "swarm refocus",
     "other": "notices",
     "connector": "connectors",
-    "brain": "brain feed and broadcasts",
+    "brain": "task recall",
 }
 _NOTICE_ROOM = 200
 _MIN_SHORTENED = 300
@@ -55,6 +56,12 @@ def _shorten(text: str, room: int) -> str:
     return head if newline else text[:end]
 
 
+def _part(kind: str, text: str, room: int) -> str:
+    if kind == "doctrine" and units(text) > room:
+        return ""
+    return text if units(text) <= room or kind in _WHOLE else _shorten(text, room)
+
+
 def fit(blocks: list[tuple[str, str]], budget: int | None, sep: str = "\n") -> str:
     """Join *blocks* (kind, text) highest priority first within *budget* characters; no budget keeps arrival order."""
     blocks = [b for b in blocks if b[1]]
@@ -70,7 +77,7 @@ def fit(blocks: list[tuple[str, str]], budget: int | None, sep: str = "\n") -> s
     shortened: list[str] = []
     for kind, text in ordered:
         avail = room - units(sep) * bool(kept)
-        part = text if units(text) <= avail or kind in _WHOLE else _shorten(text, avail)
+        part = _part(kind, text, avail)
         if units(part) < min(_MIN_SHORTENED, units(text) // 2):
             dropped.append(_label(kind))
             continue

@@ -18,10 +18,6 @@ terminal=""
 drain_proof=""
 old_volume=""
 
-if [[ -n ${KIND_LAYER_CACHE:-} ]]; then
-  mkdir -p "$KIND_LAYER_CACHE"
-  rm -f "$KIND_LAYER_CACHE/complete"
-fi
 python3 tests/kind_request.py
 sha256sum -c deploy/helm/agentihooks-swarm-deps.sha256
 python3 tests/chart_examples.py "$chart"
@@ -37,6 +33,7 @@ python3 tests/chart_controller_rollout.py "$chart"
 python3 tests/chart_scheduler_state.py "$chart"
 python3 tests/chart_nats.py "$chart"
 python3 tests/chart_records.py "$chart"
+python3 "$chart/ci/jetstream-backup-proof.py" "$chart"
 python3 tests/chart_scratch_swarms.py "$chart"
 python3 tests/chart_hive_capabilities.py "$chart"
 python3 tests/chart_hive_pinned.py "$chart"
@@ -82,43 +79,17 @@ finish() {
   exit "$status"
 }
 
-layers() {
-  if [[ -z ${KIND_LAYER_CACHE:-} ]]; then
-    return
-  fi
-  if [[ -d $KIND_LAYER_CACHE/$1 ]]; then
-    printf '%s\n' --cache-from "type=local,src=$KIND_LAYER_CACHE/$1"
-  fi
-  if [[ ${KIND_LAYER_CACHE_HIT:-} != true ]]; then
-    printf '%s\n' --cache-to "type=local,dest=$KIND_LAYER_CACHE/$1.next,mode=max"
-  fi
-}
-keep_layers() {
-  if [[ -z ${KIND_LAYER_CACHE:-} ]]; then
-    return
-  fi
-  for name in "$@"; do
-    if [[ -d $KIND_LAYER_CACHE/$name.next ]]; then
-      rm -rf "${KIND_LAYER_CACHE:?}/$name"
-      mv "$KIND_LAYER_CACHE/$name.next" "$KIND_LAYER_CACHE/$name"
-    fi
-  done
-  touch "$KIND_LAYER_CACHE/complete"
-}
 (
   bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/python:3.12.12-slim-bookworm >/dev/null
-  mapfile -t terminal_layers < <(layers terminal)
-  docker build -q "${terminal_layers[@]}" --build-arg IMAGE="$image" --target packages \
+  docker build -q --build-arg IMAGE="$image" --target packages \
     -f "$chart/ci/terminal-worker.Dockerfile" . >/dev/null &
   packages=$!
   trap 'status=$?; wait "$packages" || true; exit "$status"' EXIT
-  mapfile -t swarm_layers < <(layers swarm)
-  docker build -q -t "$image" "${swarm_layers[@]}" . >/dev/null
+  docker build -q -t "$image" . >/dev/null
   printf 'main fixture image built\n'
   printf 'FROM %s\nCOPY . /\n' "$image" \
     | docker build -q -t "$bundle_image" -f - tests/fixtures/swarm_v2/worker-bundle >/dev/null
   wait "$packages"
-  keep_layers swarm terminal
 ) &
 build=$!
 { node="$(bash "$chart/ci/pull-kind-node.sh")" && bash "$chart/ci/create-kind-cluster.sh" "$cluster" "$node"; } &
@@ -497,7 +468,7 @@ prep=$!
 
 kubectl rollout status deployment swarm-ledger-postgres --timeout 2m
 kubectl exec "$ledger_pod" -- env AGENTIHOOKS_DEPLOYMENT=local python -c "import os; from scripts.swarm.store import SwarmConfig, connect; from scripts.swarm_ledger.new_ledger import create; from scripts.swarm_ledger.repository import postgres; postgres.PostgresLedgerRepository(postgres.url(os.environ)).migrate(); create('$slug', {'title': 'Kind proof', 'phases': [{'title': 'Prove the Helm chart'}]}, 'swarm'); connect().create(SwarmConfig('$slug', '/data', 0, 0, state='paused', load_high=10.0, memory_per_agent_mb=1)); print('ledger and swarm $slug registered, no lease bound')"
-bash "$chart/ci/hive-drain-proof.sh" "$image" "$release" &
+bash "$chart/ci/hive-drain-proof.sh" "$image" "$release" 2>&1 | tee "$ca_dir/drain-proof.log" &
 drain_proof=$!
 kubectl rollout restart deployment "$release-controller"
 kubectl rollout status deployment "$release-controller" --timeout 2m
@@ -662,7 +633,7 @@ if ! wait "$prep"; then
   exit 1
 fi
 if ! wait "$drain_proof"; then
-  printf 'a rolled hive did not wait for its agent to hand off under the roll lease\n' >&2
+  tail -n 50 "$ca_dir/drain-proof.log" >&2
   exit 1
 fi
 helm upgrade "$release" "$chart" -f "$chart/ci/kind-values.yaml" "${database[@]}" "${workers[@]}" "${policy_map[@]}" "${api[@]}" \

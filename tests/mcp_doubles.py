@@ -23,7 +23,18 @@ def served(server: FastMCP[Any]) -> dict[str, Callable[..., str]]:
     from fastmcp.tools import FunctionTool
 
     tools = asyncio.run(server.list_tools())
-    return {tool.name: inspect.unwrap(tool.fn) for tool in tools if isinstance(tool, FunctionTool)}
+    return {tool.name: sync_tool(tool.fn) for tool in tools if isinstance(tool, FunctionTool)}
+
+
+def sync_tool(function: Callable[..., Any]) -> Callable[..., Any]:
+    function = inspect.unwrap(function)
+    if not inspect.iscoroutinefunction(function):
+        return function
+
+    def call(*args: Any, **kwargs: Any) -> Any:
+        return asyncio.run(function(*args, **kwargs))
+
+    return call
 
 
 @contextmanager

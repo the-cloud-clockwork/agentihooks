@@ -27,7 +27,6 @@ def _status(caller: Caller) -> None:
     print(f"  channel:    {status.get('channel')}")
     print(f"  entries:    {status.get('entry_count')}")
     print(f"  hash:       {status.get('content_hash') or '(none)'}")
-    print(f"  refresh:    every {status.get('refresh_tool_calls')} tool calls")
 
 
 def run(args: argparse.Namespace) -> None:
@@ -45,6 +44,6 @@ def run(args: argparse.Namespace) -> None:
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)
     if published:
-        print(f"{OK} Brain content refreshed and published.")
+        print(f"{OK} Brain content refreshed.")
     else:
         print("No changes (content unchanged or source empty).")

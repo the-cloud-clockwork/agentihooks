@@ -31,9 +31,17 @@ base already used by the bundle's other role profiles:
 name: reviewer
 extends: ["<fleet-base>", package:reviewer]
 description: "Swarm reviewer: independent strict review of every pull request, merge group and release"
+otel:
+  agent_class: reviewer
 allowedOverlays:
   - swarm-brain
 ```
+
+Every profile requires its own `otel.agent_class` in `profile.yml`, using
+lowercase words joined by dashes; a parent declaration does not supply it.
+Agentihub packages use `command.yml`. Only `kind: overlay` declares none: this
+thin extension is an ordinary profile. Check the declaration on every creation,
+change, import and review with `agentihooks profile classes CHECKOUT`.
 
 The order combines the fleet persona and operations rules, the package role's
 skill and guards, and the bundle reviewer doctrine. `package:reviewer` selects
@@ -55,6 +63,7 @@ receiving a fleet base does not mean every role receives every manifesto.
 | Tests | Run tests and mutation in CI and the lab. A local run requires the user's explicit `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true` opt in. |
 | Size and code style | Treat a changed unit beyond the Development manifesto's size limits, a prohibited comment or a missing signature annotation as a finding. |
 | Feature map | Read `feature-map.json` first. Report touched behavior without a test and mapped tests that were deleted, skipped or lost their `@pytest.mark.feature` marker. |
+| Profile authoring | Require each profile or hub package's own `otel.agent_class` in `profile.yml` or `command.yml`, with lowercase dashed words; `kind: overlay` declares none. |
 | Recurring defects | An upheld finding about a recurring pattern closes with a lint rule, a Semgrep rule with red and clean fixtures, or a test in the same pull request. Semgrep rules belong in `.semgrep-incidents` or `.semgrep/features`. |
 | Platform changes | Require code and CI to carry the change to running systems using the fleet's floating image tags. Read service evidence through the configured tools. |
 

@@ -1107,7 +1107,9 @@ def test_every_consumer_uses_the_same_measured_assignment(tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize("reason", ["", "over budget"])
-def test_reports_distinguish_complete_survivor_grades_from_budget_exhaustion(tmp_path, monkeypatch, reason):
+def test_reports_distinguish_complete_survivor_grades_from_budget_exhaustion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
     from scripts.ci_mutation.runner import run_gate
     from scripts.ci_mutation.stats import SharedStats
 
@@ -1125,7 +1127,7 @@ def test_reports_distinguish_complete_survivor_grades_from_budget_exhaustion(tmp
     assert report["failed"] is True
     assert report["shard"]["budget_seconds"] == 1080
     assert report["shard"]["expected"] == 1
-    assert report["shard"]["graded"] == (0 if reason else 1)
+    assert report["shard"]["graded"] == 1
     assert report["shard"]["complete"] is (not bool(reason))
     assert report["shard"]["budget_exhausted"] is bool(reason)
     assert report["shard"]["estimated_worker_seconds"] == 10
@@ -1339,6 +1341,52 @@ def test_stats_parts_stop_at_two_waves_of_runners(tmp_path: Path, monkeypatch: p
     assert plan.stats_part_count(tmp_path, tests, 60, 10) == (24, plan.slowest_bucket(tmp_path, tests, 24))
 
 
+@pytest.mark.feature("mutation-stats-parts-fit-their-budget")
+def test_a_test_without_a_stored_time_weighs_as_much_as_the_mean_of_the_timed_ones(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MUTATION_SHARD_CPU_QUOTA", "3")
+    names = [f"n{index:03}" for index in range(60)]
+    tests = _timed_tests(tmp_path, dict.fromkeys(names, 64))
+    known = plan.stats_part_count(tmp_path, tests, 60, 10)
+    timed = {f"tests/test_{name}.py::test_x": 64 for name in names[::2]}
+    (tmp_path / ".test_durations").write_text(json.dumps(timed))
+    parts, wall = plan.stats_part_count(tmp_path, tests, 60, 10)
+    assert (parts, wall) == (known[0], pytest.approx(known[1], abs=0.1))
+
+
+@pytest.mark.feature("mutation-stats-parts-fit-their-budget")
+@pytest.mark.parametrize(
+    ("bucket", "measured"),
+    [
+        (57, 136),
+        (60, 145),
+        (60, 148),
+        (64, 97),
+        (79, 197),
+        (103, 203),
+        (108, 276),
+        (113, 164),
+        (114, 181),
+        (127, 234),
+        (129, 238),
+        (132, 256),
+        (182, 306),
+        (224, 426),
+        (224, 435),
+        (229, 437),
+        (378, 998),
+    ],
+)
+def test_a_measured_statistics_part_stays_within_twice_its_estimate(bucket: float, measured: float) -> None:
+    assert measured / 2 <= plan.stats_part_seconds(bucket) <= measured * 2
+
+
+@pytest.mark.feature("mutation-stats-parts-fit-their-budget")
+def test_a_plan_without_a_statistics_test_expects_no_part_time() -> None:
+    assert plan.stats_part_seconds(0) == 0
+
+
 @pytest.mark.feature("mutation-stats-count-fixed-job-time")
 @pytest.mark.parametrize(
     ("files", "each", "expected"),
@@ -1387,6 +1435,27 @@ def test_the_planner_knows_how_many_stats_parts_share_the_plan_job() -> None:
     workflow = yaml.safe_load(Path(".github/workflows/proofs.yml").read_text())
     collect = next(step for step in workflow["jobs"]["mutation-plan"]["steps"] if step.get("id") == "collect")
     assert f'(( $(jq length <<< "$PARTS") <= {plan.SHARED_STATS_PARTS} ))' in collect["run"]
+
+
+@pytest.mark.feature("mutation-stats-parts-fit-their-budget")
+@pytest.mark.parametrize(
+    ("wall", "fewest", "expected"),
+    [(703, 3, 5), (240, 1, 1), (241, 1, 5), (80, 3, 3), (81, 3, 5)],
+    ids=["run-52254501532", "one-at-the-bound", "one-over-it", "three-at-the-bound", "three-over-it"],
+)
+def test_stats_parts_share_the_plan_job_only_while_its_runner_holds_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wall: int, fewest: int, expected: int
+) -> None:
+    walls = [wall * 2] * (fewest - 1) + [wall] * (25 - fewest)
+    monkeypatch.setattr(plan, "slowest_bucket", lambda root, tests, parts, seconds: walls[parts - 1])
+    tests = _timed_tests(tmp_path, {"a": 1})
+    assert plan.stats_part_count(tmp_path, tests, 60, 10) == (expected, wall)
+
+
+@pytest.mark.feature("mutation-stats-parts-fit-their-budget")
+@pytest.mark.parametrize(("parts", "load"), [(1, 70), (3, 210), (4, 280), (5, 70), (24, 70)])
+def test_parts_on_the_runner_of_the_plan_job_add_their_buckets(parts: int, load: int) -> None:
+    assert plan.runner_bucket(parts, 70) == load
 
 
 def test_stats_parts_split_a_shared_group_across_parts_but_never_inside_one(tmp_path):
@@ -1602,6 +1671,7 @@ def test_main_writes_one_matrix_entry_per_shard(tmp_path, monkeypatch, capsys):
         "Changed line mutants: 40\n"
     )
     assert "Estimated mutation seconds: 1601, slowest stats bucket: 121\n" in text
+    assert "Estimated seconds of a statistics part: 660\n" in text
     assert "Mutation shards: 4\nStats parts: 3\n" in text
     assert re.search(r"^Mutation plan CPU seconds: \d+\.\d$", text, re.MULTILINE)
     assert plan.scope.HELD == {}

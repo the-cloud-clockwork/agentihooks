@@ -1,8 +1,41 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ ! "${HIVE_RUNS:=workers}" =~ ^(workers|masters)$ ]]; then
+  echo "worker-hive: HIVE_RUNS is workers or masters, not '$HIVE_RUNS'" >&2
+  exit 1
+fi
+export NPM_CONFIG_PREFIX="$HOME/.local" PATH="${PATH//\/home\/worker\/.local\/bin/$HOME/.local/bin}"
+read -ra master_services <<< "${HIVE_MASTER_SERVICES-}"
+masterless=
+if [[ -n "${KUBERNETES_SERVICE_HOST:-}" ]]; then
+  export AGENTIHOOKS_HIVE_CLUSTER_POD=true
+  (( ${#master_services[@]} )) || masterless=yes
+fi
+if [[ -n "$masterless" && -n "${OPENBAO_URL+set}${OPENBAO_TOKEN+set}" ]]; then
+  exec env -u OPENBAO_URL -u OPENBAO_TOKEN bash "$0" "$@"
+fi
+if [[ "$HIVE_RUNS" == masters ]]; then
+  cd "$HOME"
+  HIVE_EXCLUDED="$(python3 -c 'from scripts.swarm_v2.runtime.base import HIVE_LANES; print(",".join(sorted(HIVE_LANES)))')"
+  export HIVE_EXCLUDED
+fi
+drop_master_inputs() {
+  [[ -z "$masterless" ]] || python3 -m scripts.hive.master_services
+}
+
 if [[ -n "${HIVE_READY_FILE:-}" ]]; then
   rm -f -- "$HIVE_READY_FILE"
+fi
+umask 077
+export AGENTIHOOKS_HOME="${AGENTIHOOKS_HOME:-$HOME/.agentihooks}"
+drop_master_inputs
+if [[ "$HIVE_RUNS" == masters ]]; then
+  mkdir -p "$AGENTIHOOKS_HOME"
+  python3 -m scripts.local_secret
+  set -a
+  . "$AGENTIHOOKS_HOME/local-servers.env"
+  set +a
 fi
 
 if [[ -z "${HIVE_GITHUB_AUTH_MODE:-}" ]]; then
@@ -18,8 +51,11 @@ if [[ -n "${HIVE_GITHUB_AUTH_MODE:-}" ]]; then
     exec python3 -m scripts.github_app_cli exec bash "$0" "$@"
   fi
 fi
-umask 077
-export AGENTIHOOKS_HOME="${AGENTIHOOKS_HOME:-$HOME/.agentihooks}"
+if [[ "$HIVE_RUNS" == masters ]]; then
+  coproc HOLD { exec python3 -m scripts.local_secret hold; }
+  exec {hold_out}<&"${HOLD[0]}"
+  read -r -u "$hold_out" || { echo 'worker-hive: the ports of the masters servers are not held' >&2; exit 1; }
+fi
 export HIVE_REPO_ROOT="${HIVE_REPO_ROOT:-$HOME/dev}"
 mkdir -p "$AGENTIHOOKS_HOME" "$HIVE_REPO_ROOT" "$HOME/dev/tcc-ecosystem"
 if [[ -n "${HIVE_BRAIN_BINDING_FILE:-}" ]]; then
@@ -67,14 +103,11 @@ elif [[ -n "${HIVE_BUNDLE_URL:-}" ]]; then
     || echo "worker-hive: bundle fast forward failed; init runs on the kept clone" >&2
 fi
 
-if [[ -n "${KUBERNETES_SERVICE_HOST:-}" ]]; then
-  export AGENTIHOOKS_HIVE_CLUSTER_POD=true
-fi
 python3 - <<'PY'
 import os, re, shlex, sys
 from pathlib import Path
 
-keep = re.compile(r'^(AH_|AGENTIHOOKS_|HIVE_|SWARM_|LANGFUSE_|BRAIN_|AMYGDALA_|MCP_KEY_|KB_ROUTER_TOKEN|SSL_CERT_FILE)')
+keep = re.compile(r'^(AH_|AGENTIHOOKS_|HIVE_|SWARM_|LANGFUSE_|BRAIN_|MCP_KEY_|KB_ROUTER_TOKEN|SSL_CERT_FILE)')
 tick_only = {'SWARM_SECRET', 'AGENTIHOOKS_LEDGER_AGENT_TOKEN'}
 kept = {k: v for k, v in sorted(os.environ.items()) if keep.match(k) and k not in tick_only and '\n' not in v}
 for k in [k for k, v in kept.items() if "'" in v or '\\' in v]:
@@ -118,6 +151,7 @@ SetEnv PATH=/opt/venv/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin NPM_CONF
 LogLevel VERBOSE
 EOF
   "$sshd" -t -f "$ssh_state/sshd_config"
+  [[ "$HIVE_RUNS" != masters ]] || python3 -m scripts.local_secret "${HIVE_SSH_PORT:-2222}"
   "$sshd" -D -e -f "$ssh_state/sshd_config" &
   sshd_pid=$!
   sleep 1
@@ -142,6 +176,7 @@ elif [[ ! -f "$AGENTIHOOKS_HOME/hive.env" ]]; then
     sleep 2
   done
 fi
+drop_master_inputs
 if [[ -n "${AGENTIHOOKS_HIVE_URL:-}" ]]; then
   # hive refresh from an ssh shell has no pod environment, so it reads the endpoint from hive.env.
   python3 - <<'PY'
@@ -213,9 +248,8 @@ place_ledger_ca
 unset LEDGER_CA_PEM
 agentihooks deps ensure \
   || echo "worker-hive: agentihooks deps ensure failed; each launch retries the bundle dependencies" >&2
-read -ra master_services <<< "${HIVE_MASTER_SERVICES-}"
 services_retry=()
-if ! python3 -m scripts.hive.master_services "${master_services[@]}"; then
+if [[ -z "$masterless" ]] && ! python3 -m scripts.hive.master_services "${master_services[@]}"; then
   echo "worker-hive: a declared master service is not restored; the hive is not ready until a retry restores it" >&2
   python3 -m scripts.hive.master_services --retry "${master_services[@]}" &
   services_retry=("$!")
@@ -229,8 +263,10 @@ set_args+=("excluded=${HIVE_EXCLUDED-master}" "master-swarms=${HIVE_MASTER_SWARM
 [[ -n "${HIVE_CAPABILITIES+set}" ]] && set_args+=("capabilities=${HIVE_CAPABILITIES}")
 [[ -n "${HIVE_PINNED:-}" ]] && set_args+=("pinned=${HIVE_PINNED}")
 [[ -n "${HIVE_NAME:-}" ]] && set_args+=("made-as=${HIVE_NAME}")
-agentihooks hive set "${start_flags[@]}" --reason "the worker started" "$member" "${set_args[@]}"
-agentihooks hive set --reason "the chart sets the agent cap" "$member" "max-agents=${HIVE_MAX_AGENTS:-auto}"
+agentihooks hive set --wait "${start_flags[@]}" --reason "the worker started" "$member" "${set_args[@]}"
+cap_args=("max-agents=${HIVE_MAX_AGENTS:-auto}")
+[[ "$HIVE_RUNS" != masters ]] || cap_args+=("excluded=$HIVE_EXCLUDED")
+agentihooks hive set --wait --reason "the chart sets the agent cap" "$member" "${cap_args[@]}"
 supervise_writer() {
   trap 'kill "$(jobs -pr)" 2>/dev/null || true; wait 2>/dev/null || true' EXIT
   trap 'exit 0' TERM INT
@@ -245,11 +281,16 @@ supervise_writer &
 writer_supervisor=$!
 agentihooks hive run &
 hive_pid=$!
+hold_watch=()
 stop_children() {
-  kill "$writer_supervisor" "$hive_pid" "${services_retry[@]}" 2>/dev/null || true
-  wait "$writer_supervisor" "$hive_pid" "${services_retry[@]}" 2>/dev/null || true
+  kill "$writer_supervisor" "$hive_pid" "${services_retry[@]}" "${hold_watch[@]}" 2>/dev/null || true
+  wait "$writer_supervisor" "$hive_pid" "${services_retry[@]}" "${hold_watch[@]}" 2>/dev/null || true
 }
 trap stop_children EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
+if [[ "$HIVE_RUNS" == masters ]]; then
+  { read -r -u "$hold_out" || true; echo 'worker-hive: the hold of the masters ports ended; the container ends with it' >&2; kill -TERM "$$"; } &
+  hold_watch=("$!")
+fi
 wait "$hive_pid"

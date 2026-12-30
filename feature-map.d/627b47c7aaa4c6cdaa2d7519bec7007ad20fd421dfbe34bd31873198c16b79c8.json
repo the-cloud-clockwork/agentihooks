@@ -1,0 +1,10 @@
+{
+  "id": "lab-commands-load-without-lz4",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lz4-landing-two-reds",
+  "behaviour": "The lab verdict reader, the check poster, the lab command line and the modules that declare the lab's dashboard tables load in an environment without lz4, because the lab takes lz4 only at the moment it packs or unpacks a batch text.",
+  "seam": "scripts.ci_lab.units imported through scripts.ci_lab_verdict, scripts.ci_lab.checks, scripts.ci_lab.__main__, scripts.ci_lab.metrics and scripts.ci_lab.shadow",
+  "tests": [
+    "tests/ci_lab/test_units.py::test_a_command_whose_environment_has_no_lz4_still_loads"
+  ]
+}

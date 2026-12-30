@@ -680,14 +680,19 @@ def test_unit_matrix_runs_one_shard_per_split() -> None:
     assert "--splits" not in command
 
 
-def test_a_hung_unit_shard_fails_near_twice_the_slowest_shard():
-    slowest_shard_minutes = 336 / 60
+def test_the_unit_step_limit_holds_a_leg_on_a_full_machine_and_leaves_its_job_room() -> None:
+    """Legs of gates 52210599196 and 52213191831 were cut at 960 s, the slowest at 82 percent of its tests. Six green
+    legs on the same full machine took 95 to 122 s from there to their end; at the cut leg's own pace the rest takes
+    211 s. The limit holds the later end. The other steps of a leg took up to 384 s, in gate 52174425748."""
+    cut_leg_seconds = max(960 + 122, 960 / 0.82)
+    other_steps_seconds = 384
     unit = _workflow()["jobs"]["unit"]
     steps = {step.get("name"): step for step in unit["steps"]}
     timeout = steps["Run tests"]["timeout-minutes"]
-    assert 2 * slowest_shard_minutes <= timeout <= 3 * slowest_shard_minutes
+    assert cut_leg_seconds <= timeout * 60 <= unit["timeout-minutes"] * 60 - other_steps_seconds
     browser = steps["Install the browser that page tests drive"]["timeout-minutes"]
     assert unit["timeout-minutes"] >= browser + timeout + 2
+    assert _workflow()["jobs"]["unit-rerun"]["timeout-minutes"] == unit["timeout-minutes"]
 
 
 def test_a_hung_unit_test_ends_within_a_minute() -> None:
@@ -2607,10 +2612,11 @@ def test_a_head_that_predates_the_local_actions_gets_them_from_the_workflow_revi
     assert git("status", "--porcelain", "--", ".github") == ""
 
 
-@pytest.mark.parametrize("failure", ["", "revision", "archive"])
-def test_antoncore_app_rest_retains_all_checker_inputs_when_git_is_refused(tmp_path, failure):
+@pytest.mark.feature("shared-checkout-one-request")
+def test_antoncore_app_rest_retains_all_checker_inputs_when_git_is_refused(tmp_path: Path) -> None:
+    import sys
+
     step = next(s for s in _workflow()["jobs"]["lint-actions"]["steps"] if s.get("id") == "antoncore-checkout")
-    source = tmp_path / "source"
     inputs = {
         "scripts/swarm_dashboard_columns.py": "checker",
         "stacks/observability/provisioning/dashboards/Swarm/dashboard.json": "dashboard",
@@ -2619,30 +2625,50 @@ def test_antoncore_app_rest_retains_all_checker_inputs_when_git_is_refused(tmp_p
         "k8s/values-overlays/agentihooks-swarm-nats/trust.yaml": "trust",
         "k8s/charts/arc-runners-oss/values-oss-batch.yaml": "batch",
     }
-    for path, value in {**inputs, "unselected.txt": "excluded"}.items():
-        target = source / path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(value)
-    archive = tmp_path / "source.tar.gz"
-    with tarfile.open(archive, "w:gz") as tar:
-        tar.add(source, arcname="antoncore-revision")
+    selected = [path for line in step["env"]["SELECTED_PATHS"].splitlines() if (path := line.strip())]
+    assert all(
+        any(path == selected_path or path.startswith(selected_path) for selected_path in selected) for path in inputs
+    )
+    revision = "0123456789abcdef0123456789abcdef01234567"
+
+    def blob(text: str) -> dict[str, object]:
+        return {"isBinary": False, "isTruncated": False, "byteSize": len(text.encode()), "text": text}
+
+    commit = {"oid": revision}
+    for index, path in enumerate(selected):
+        if path.endswith("/"):
+            value = {
+                "entries": [
+                    {"path": name, "object": blob(text)} for name, text in inputs.items() if name.startswith(path)
+                ]
+            }
+        else:
+            assert path in inputs
+            value = blob(inputs[path])
+        commit[f"path{index}"] = {"path": path.rstrip("/"), "object": value}
+    fixture = tmp_path / "response.json"
+    fixture.write_text(json.dumps({"data": {"repository": {"object": commit}}}))
     tools = tmp_path / "bin"
     tools.mkdir()
-    for name, body in {
-        "git": 'echo "git refused" >> "$CALLS"; exit 128\n',
-        "gh": (
-            '[[ "$GH_TOKEN" == fixture-app ]]\n'
-            'echo "$*" >> "$CALLS"\n'
-            'case "$*" in\n'
-            '  *commits/dev*) [[ "$FAILURE" != revision ]]; echo trusted-revision ;;\n'
-            '  *tarball/trusted-revision*) [[ "$FAILURE" != archive ]]; cat "$ARCHIVE" ;;\n'
-            "  *) exit 1 ;;\n"
-            "esac\n"
-        ),
-    }.items():
-        tool = tools / name
-        tool.write_text("#!/usr/bin/env bash\nset -euo pipefail\n" + body)
-        tool.chmod(0o755)
+    (tools / "git").write_text("#!/usr/bin/env bash\nexit 128\n")
+    (tools / "git").chmod(0o755)
+    gh = tools / "gh"
+    gh.write_text(
+        f"#!{sys.executable}\n"
+        "import os, re, sys\n"
+        "from pathlib import Path\n"
+        'assert os.environ["GH_TOKEN"] == "fixture-app"\n'
+        'with Path(os.environ["CALLS"]).open("a") as calls: calls.write("request\\n")\n'
+        'assert sys.argv[1:3] == ["api", "graphql"], sys.argv\n'
+        'fields = dict(arg.split("=", 1) for arg in sys.argv[3:] if "=" in arg)\n'
+        'assert fields["owner"] == "the-cloud-clockwork" and fields["name"] == "antoncore" and fields["ref"] == "dev"\n'
+        'query = re.sub(r"\\s+", "", fields["query"])\n'
+        'assert "object(expression:$ref)" in query and query.count("...onCommit{") == 1\n'
+        'for index, path in enumerate(filter(None, map(str.strip, os.environ["SELECTED_PATHS"].splitlines()))):\n'
+        "    assert f'path{index}:file(path:\"{path.rstrip(chr(47))}\")' in query or f'path{index}:file(path:\"{path}\")' in query\n"
+        'sys.stdout.write(Path(os.environ["RESPONSE"]).read_text())\n'
+    )
+    gh.chmod(0o755)
     calls = tmp_path / "calls"
     output = tmp_path / "output"
     result = subprocess.run(
@@ -2655,6 +2681,52 @@ def test_antoncore_app_rest_retains_all_checker_inputs_when_git_is_refused(tmp_p
             "GH_TOKEN": "fixture-app",
             "GITHUB_OUTPUT": str(output),
             "CALLS": str(calls),
+            "RESPONSE": str(fixture),
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    for path, value in inputs.items():
+        assert (tmp_path / ".antoncore" / path).read_text() == value
+    assert not (tmp_path / ".antoncore/unselected.txt").exists()
+    assert output.read_text() == f"revision={revision}\n"
+    assert calls.read_text().splitlines() == ["request"]
+
+
+@pytest.mark.feature("shared-checkout-one-request")
+@pytest.mark.parametrize("failure", ["", "revision", "archive"])
+def test_the_bundle_is_read_whole_with_one_request(tmp_path: Path, failure: str) -> None:
+    step = next(s for s in _workflow()["jobs"]["lint-actions"]["steps"] if s.get("id") == "bundle-checkout")
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "CLAUDE.md").write_text("rules")
+    revision = "0123456789abcdef0123456789abcdef01234567"
+    root = "bundle-dev" if failure == "revision" else f"the-cloud-clockwork-agentihooks-bundle-{revision}"
+    archive = tmp_path / "source.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.add(source, arcname=root)
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    gh = tools / "gh"
+    gh.write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\n"
+        'echo "$*" >> "$CALLS"\n'
+        '[[ "$*" == *tarball/dev && "$FAILURE" != archive ]]\n'
+        'cat "$ARCHIVE"\n'
+    )
+    gh.chmod(0o755)
+    calls = tmp_path / "calls"
+    output = tmp_path / "output"
+    result = subprocess.run(
+        ["bash", "-c", step["run"]],
+        env={
+            **os.environ,
+            **step["env"],
+            "PATH": f"{tools}:{os.environ['PATH']}",
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_OUTPUT": str(output),
+            "CALLS": str(calls),
             "ARCHIVE": str(archive),
             "FAILURE": failure,
         },
@@ -2665,14 +2737,9 @@ def test_antoncore_app_rest_retains_all_checker_inputs_when_git_is_refused(tmp_p
     if failure:
         assert not output.exists()
     else:
-        for path, value in inputs.items():
-            assert (tmp_path / ".antoncore" / path).read_text() == value
-        assert not (tmp_path / ".antoncore/unselected.txt").exists()
-        assert output.read_text() == "revision=trusted-revision\n"
-    assert calls.read_text().splitlines() == (
-        ["api repos/the-cloud-clockwork/antoncore/commits/dev --jq .sha"]
-        + ([] if failure == "revision" else ["api repos/the-cloud-clockwork/antoncore/tarball/trusted-revision"])
-    )
+        assert (tmp_path / "bundle/CLAUDE.md").read_text() == "rules"
+        assert output.read_text() == f"revision={revision}\n"
+    assert calls.read_text().splitlines() == ["api repos/the-cloud-clockwork/agentihooks-bundle/tarball/dev"]
 
 
 def test_lint_keeps_the_pinned_archive_on_the_same_antoncore_app():

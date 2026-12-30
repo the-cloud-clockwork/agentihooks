@@ -228,6 +228,39 @@ def test_deployed_host_room_is_zero_when_no_live_hive_takes_a_scaled_lane(no_nod
 
 
 @pytest.mark.feature("swarm-deployed-autoscale-hive-room")
+def test_a_hive_that_excludes_the_lanes_or_only_their_profiles_gives_no_deployed_host_room(
+    no_node: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _store()
+    store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=0))
+    hives = [
+        _hive("hive-lanes", 4, excluded=["eng", "ci", "plan"]),
+        _hive("hive-profiles", 3, excluded=["engineer", "cicd", "planner"]),
+    ]
+    monkeypatch.setattr(deployed, "readable_hives", lambda _store: (hives, {}))
+    room = deployed.worker_host(DEPLOYED, "sw", store)()
+    assert room == Room(0, "hive admission room: no live hive takes eng, ci or plan", "hive admission")
+
+
+@pytest.mark.feature("swarm-deployed-autoscale-hive-room")
+def test_the_deployed_host_room_names_each_hive_it_read_from_the_swarms_store(
+    no_node: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _store()
+    store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=0))
+    read: list[RedisStore] = []
+
+    def readable(asked: RedisStore) -> tuple[list[dict[str, Any]], dict[str, str]]:
+        read.append(asked)
+        return [_hive("hive-a", 4), _hive("hive-b", 3)], {}
+
+    monkeypatch.setattr(deployed, "readable_hives", readable)
+    room = deployed.worker_host(DEPLOYED, "sw", store)()
+    assert room == Room(7, "hive admission room across hive-a, hive-b", "hive admission")
+    assert read == [store]
+
+
+@pytest.mark.feature("swarm-deployed-autoscale-hive-room")
 def test_deployed_host_room_falls_back_to_the_worker_pool_on_a_hive_read_failure(no_node, tmp_path, monkeypatch):
     store = _store()
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=0))

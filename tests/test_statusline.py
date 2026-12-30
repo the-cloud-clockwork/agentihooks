@@ -331,3 +331,60 @@ def test_statusline_branch_display_ignores_working_directory(monkeypatch, tmp_pa
         assert f"{statusline._MAGENTA}{branch}{statusline._RESET}\n" in output
     else:
         assert "coverage-branch" not in output
+
+
+_FIRST_PONG_WINDOW = {
+    "used_percentage": 8,
+    "context_window_size": 1000000,
+    "current_usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 48916,
+        "cache_read_input_tokens": 21846,
+        "output_tokens": 5,
+    },
+}
+
+
+@pytest.mark.feature("context-tokens-as-counted")
+@pytest.mark.parametrize(
+    "window,shown",
+    [
+        (_FIRST_PONG_WINDOW, "70K/1.0M"),
+        ({**_FIRST_PONG_WINDOW, "current_usage": None}, "80K/1.0M"),
+        ({"used_percentage": 8, "context_window_size": 1000000}, "80K/1.0M"),
+    ],
+)
+def test_the_status_line_shows_the_tokens_the_harness_counted_not_its_rounded_percent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], window: dict, shown: str
+) -> None:
+    from hooks import statusline
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(statusline, "_git_branch", lambda: "")
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"context_window": window})))
+    statusline.main()
+
+    output = capsys.readouterr().out
+    assert f"ctx:{statusline._RESET} {shown}" in output
+    assert f"{statusline._BOLD}8%{statusline._RESET}" in output
+
+
+@pytest.mark.feature("context-tokens-as-counted")
+def test_the_context_gauge_gets_the_tokens_the_harness_counted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import hooks.config
+    import hooks.context.context_usage as context_usage
+    from hooks import statusline
+    from hooks.observability import token_monitor
+
+    sent: list[dict] = []
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(context_usage, "AGENTIHOOKS_HOME", tmp_path)
+    monkeypatch.setattr(hooks.config, "TOKEN_MONITOR_ENABLED", True)
+    monkeypatch.setattr(token_monitor, "update_context_metrics", lambda payload: sent.append(payload["context_window"]))
+    monkeypatch.setattr(statusline, "_git_branch", lambda: "")
+    monkeypatch.setattr(statusline, "_report_session_model", lambda *args: None)
+    payload = {"session_id": "gauge-session", "context_window": _FIRST_PONG_WINDOW}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    statusline.main()
+
+    assert sent == [{"used": 70764, "remaining": 929236}]

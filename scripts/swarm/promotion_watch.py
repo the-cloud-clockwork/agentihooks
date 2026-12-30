@@ -204,7 +204,17 @@ def outages(
     if not gone:
         return causes
     shards_lost = any(job.split(" (")[0] == SHARD_JOB for job, _ in gone)
-    starved = [c for c in causes if c not in gone and starves(c, shards_lost)]
+    split_lost = any(job.split(" (")[0] == "split" for job, _ in gone)
+    starved = [
+        c
+        for c in causes
+        if c not in gone
+        and (
+            starves(c, shards_lost)
+            or split_lost
+            and any(f"Artifact not found for name: {artifact}-" in c[1] for artifact in ("split", "collected"))
+        )
+    ]
     signs = [sign for sign in OUTAGE_SIGNS if any(sign in why for _, why in gone)]
     because = "; ".join(signs) or f"{SETUP_STEP} failed or {TEST_STEP} never ran"
     names = ", ".join(job for job, _ in gone)
@@ -289,6 +299,23 @@ def test_causes(
     return [*grouped, *[cause for cause in remaining if cause not in consequences]]
 
 
+def fixer_causes(
+    causes: list[tuple[str, str]], named: dict[str, dict[str, Any]], read: dict[str, set[str] | None]
+) -> list[tuple[str, str]]:
+    independent = {job for job, _ in outages(causes, named, read)}
+    found = []
+    for job, why in causes:
+        tests = read.get(job, set())
+        if tests:
+            why += "; failing tests: " + ", ".join(sorted(tests))
+        elif tests is None:
+            why += f"; {UNREAD}"
+        if job not in independent:
+            why += f"; {OUTAGE}"
+        found.append((job, why))
+    return found
+
+
 def coverage_consequence(job: str, why: str, jobs: list[str]) -> bool:
     name = job.split(" (")[0]
     shards = {match[1] for unit in jobs if (match := re.fullmatch(r"unit \(3\.12, (\d+)\)", unit))}
@@ -317,7 +344,8 @@ def coverage_consequence(job: str, why: str, jobs: list[str]) -> bool:
 def normal(job: str, why: str) -> str:
     if job.startswith("unit test "):
         return job
-    return job + NUMBER.sub("#", HASH.sub("#", why.removeprefix(job)))
+    detail, marker, tests = why.removeprefix(job).partition("; failing tests: ")
+    return job + NUMBER.sub("#", HASH.sub("#", detail)) + marker + tests
 
 
 def failed_jobs(found: list[dict]) -> list[str]:
@@ -361,15 +389,21 @@ def _held_causes(redis: StoreClient, slug: str, doc: dict[str, Any]) -> set[str]
     return {why for task_id, why in filed.items() if task_id in live} | covering
 
 
+class FailureCauses(NamedTuple):
+    jobs: list[tuple[str, str]]
+    diagnostics: list[tuple[str, str]] | None = None
+
+
 def _red(
     slug: str,
     store: RedisStore,
     ledger: LedgerClient,
     doc: dict[str, Any],
     last: dict[str, Any],
-    causes: list[tuple[str, str]],
+    failures: FailureCauses,
     repo: str,
 ) -> list[str]:
+    causes, diagnostics = failures
     redis, run_id, sha, url = store.redis, last["id"], last["head_sha"], last["html_url"]
     held, present = _held_causes(redis, slug, doc), {t["id"] for t in doc.get("tasks", [])}
     alerted, ids = _alerted(doc, run_id), last.get(UNTAKEN_IDS)
@@ -378,11 +412,10 @@ def _red(
         held.update(_held_causes(redis, previous, state))
         alerted = alerted or _alerted(state, run_id)
     lane, actions, new = "", [], []
-    outage = [(OUTAGE, why) for job, why in causes if job == OUTAGE]
-    covered = [job != OUTAGE and (normal(job, why) in held or job in held) for job, why in causes]
+    covered = [normal(job, why) in held or job in held for job, why in causes]
     for n, (job, why) in enumerate(causes):
         task_id = f"{TASK_PREFIX}{run_id}-{ids[n] if ids else n}"
-        if job == OUTAGE or covered[n] or task_id in present:
+        if covered[n] or task_id in present:
             continue
         detail = why.removeprefix(job).removeprefix(": ").removesuffix(".")
         description = (
@@ -405,7 +438,9 @@ def _red(
         actions.append(f"filed {task_id} for the failed dev job {job}")
         new.append((task_id, why))
     if new or not (alerted or (covered and all(covered))):
-        named = [why.removesuffix(": ").removesuffix(".") for _, why in outage + new] or [job for job, _ in causes]
+        named = [why.removesuffix(": ").removesuffix(".") for _, why in new] or [job for job, _ in causes]
+        if diagnostics is not None:
+            named = [why.removesuffix(": ").removesuffix(".") for _, why in diagnostics]
         actions += _alert(slug, ledger, doc, last, named)
     if new:
         actions += _tell_master(slug, store, last, [task_id for task_id, _ in new], lane)
@@ -533,8 +568,8 @@ def _refresh(
     if naming.PROOF_RE.fullmatch(slug) or now_ms - int(redis.get(key(slug, "checked")) or 0) < REFRESH_MS:
         return []
     redis.set(key(slug, "checked"), now_ms)
-    repo = release_wait.repository(config) or config.repo
     try:
+        repo = release_wait.named_repository(config)
         last = dev_red.latest(repo, run)
         if last is None or int(redis.get(key(slug, "seen")) or 0) >= last["id"]:
             return []
@@ -548,7 +583,8 @@ def _refresh(
         failed = [job for job in failed if job not in held]
         causes = [(job, cause(repo, named[job], run)) for job in failed]
         read = read_tests(redis, slug, last["id"], [named[job] for job, _ in causes], repo, run)
-        causes = test_causes(outages(causes, named, read), named, read)
+        diagnostics = test_causes(outages(causes, named, read), named, read)
+        causes = fixer_causes(causes, named, read)
     except dev_red.READ_ERRORS as exc:
         error = getattr(exc, "stderr", None) or str(exc)
         print(f"promotion watch skipped, reading dev gate runs failed: {error}", file=sys.stderr)
@@ -556,7 +592,7 @@ def _refresh(
     if held and not failed:
         actions = [REPAIRED.format(run_id=last["id"])]
     elif last["conclusion"] == "failure" and not (released or dev_red.only_beside(red_names)):
-        actions = _red(slug, store, ledger, doc, last, causes, config.repo)
+        actions = _red(slug, store, ledger, doc, last, FailureCauses(causes, diagnostics), config.repo)
     elif not promoted(found):
         actions = [HELD.format(run_id=last["id"])]
     else:
@@ -598,9 +634,9 @@ def _untaken(
     if now_ms - int(redis.get(key(slug, "untaken-checked")) or 0) < UNTAKEN_CHECK_MS:
         return []
     redis.set(key(slug, "untaken-checked"), now_ms)
-    repo = release_wait.repository(config) or config.repo
     read = key(slug, "untaken-read")
     with contextlib.suppress(*dev_red.READ_ERRORS):
+        repo = release_wait.named_repository(config)
         listed = _read(repo, GATE_RUNS, UNTAKEN_RUNS_JQ, run, pages=())
         if stale := redis.smembers(read) - {str(r["id"]) for r in listed}:
             redis.srem(read, *stale)
@@ -624,7 +660,9 @@ def _untaken(
                     for job, waited in idle
                 ]
                 ids = [int(job["id"]) for job, _ in idle]
-                if actions := _red(slug, store, ledger, doc, {**last, UNTAKEN_IDS: ids}, causes, config.repo):
+                if actions := _red(
+                    slug, store, ledger, doc, {**last, UNTAKEN_IDS: ids}, FailureCauses(causes), config.repo
+                ):
                     return actions
     return []
 

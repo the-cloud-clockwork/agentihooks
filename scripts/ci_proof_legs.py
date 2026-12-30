@@ -1,14 +1,17 @@
 """Split a focused tests proof into legs by recorded durations, and grade the legs' case records as one verdict."""
 
+import ast
 import json
 import math
 import os
+import shlex
 import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from scripts.ci_mutation.browser import has_docker_mark
 from scripts.ci_proof_outcome import COMPLETED, RECORD
 
 DURATIONS = ".test_durations"
@@ -128,8 +131,64 @@ def grade(reports: Path, environ: Mapping[str, str]) -> int:
     return 1 if problems else 0
 
 
+def marked_selection(tree: ast.Module, selectors: list[str]) -> bool:
+    node: ast.AST = tree
+    marked = has_docker_mark(node)
+    for selector in selectors:
+        name = selector.partition("[")[0]
+        selected = next((child for child in ast.iter_child_nodes(node) if getattr(child, "name", None) == name), None)
+        if selected is None:
+            return False
+        node = selected
+        marked = marked or has_docker_mark(node)
+    return marked or any(has_docker_mark(child) for child in ast.walk(node))
+
+
+def docker_tests(root: Path, requested: Sequence[str]) -> list[str]:
+    docker: list[str] = []
+    for selection in requested:
+        file, *selectors = selection.split("::")
+        path = root / file
+        files = sorted(path.rglob("test_*.py")) if path.is_dir() else [path]
+        for test in files:
+            if marked_selection(ast.parse(test.read_text()), selectors):
+                name = test.relative_to(root).as_posix() if path.is_dir() else selection
+                if name not in docker:
+                    docker.append(name)
+    return docker
+
+
+def refuse_docker(environ: Mapping[str, str]) -> int:
+    docker = docker_tests(Path.cwd(), environ["TEST_PATHS"].split())
+    if not docker:
+        return 0
+    for test in docker:
+        print(f"::error::{test} needs Docker; use proof=tests-docker.")
+    print(
+        shlex.join(
+            [
+                "gh",
+                "workflow",
+                "run",
+                "proofs.yml",
+                "--ref",
+                environ.get("GITHUB_REF_NAME", "dev"),
+                "-f",
+                "proof=tests-docker",
+                "-f",
+                f"tests={' '.join(docker)}",
+            ]
+        )
+    )
+    return 1
+
+
 def main(argv: Sequence[str]) -> int:
+    if argv[0] == "docker":
+        return refuse_docker(os.environ)
     if argv[0] == "plan":
+        if os.environ.get("PROOF_KIND") == "tests" and refuse_docker(os.environ):
+            return 1
         write_plan(os.environ)
         return 0
     return grade(Path(argv[1]), os.environ)

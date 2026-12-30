@@ -90,6 +90,9 @@ class FakeLedger(LedgerItems):
             row.update(fields)
         return dict(row)
 
+    def last_comment(self, slug: str, task_id: str, by: str) -> str:
+        return next((text for task, text, author in reversed(self.comments) if (task, author) == (task_id, by)), "")
+
     def _call(self, slug: str, ops: list[dict[str, object]] | None = None) -> dict[str, object]:
         """Refuse an operation batch from the ledger port's mutate, as a ledger refuses a write this fake does not
         model, so a step that writes through mutate reports the refusal and the pass goes on."""
@@ -126,6 +129,10 @@ class FakeLedger(LedgerItems):
 
     def notice(self, slug, task_id, text):
         self.comments.append((task_id, text, "swarm"))
+
+    def comment_beside(self, slug: str, task_id: str, text: str, by: str) -> None:
+        if (task_id, text, by) not in self.comments:
+            self.comments.append((task_id, text, by))
 
 
 class FakeRuntime:

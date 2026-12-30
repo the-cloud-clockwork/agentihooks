@@ -1,0 +1,21 @@
+rules:
+  - id: feature-tick-view-asks-pull-requests-only
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The batched pull request read of scripts/swarm/ledger_events.py asks GitHub, and the merged views the swarm
+      keeps, only about addresses that name a pull request. A task that landed straight on dev carries the address
+      of its commit, which never has a view, and a day of such landings made every tick view and every status
+      command ask GitHub about more than a hundred of them. Build the list that is read from the pull request
+      addresses, never from every address given.
+    patterns:
+      - pattern-inside: |
+          def views(...):
+              ...
+      - pattern-either:
+          - pattern: _kept_merged($CACHE, urls)
+          - pattern: "[$URL for $URL in urls if $URL not in $KEPT]"
+    paths:
+      include:
+        - /scripts/swarm/ledger_events.py
+        - '*.test.py'

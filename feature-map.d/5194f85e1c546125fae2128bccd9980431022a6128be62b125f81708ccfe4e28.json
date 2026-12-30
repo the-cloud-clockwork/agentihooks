@@ -1,0 +1,10 @@
+{
+  "id": "hub-admission-serving-identity",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
+  "behaviour": "Each timely or late successful admission names its serving process and native thread so its synchronous local database write can be distinguished from another thread's transaction.",
+  "seam": "Admission completion timing lines and the identity recorded by the local ledger writer",
+  "tests": [
+    "tests/hub/test_admission_waits.py::test_a_completed_claim_names_the_process_and_native_thread_of_its_local_writer"
+  ]
+}

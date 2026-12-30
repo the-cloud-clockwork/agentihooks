@@ -1,3 +1,6 @@
+from dataclasses import dataclass
+from typing import Any
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS work_nodes (ledger_slug TEXT NOT NULL REFERENCES ledgers(slug) ON DELETE CASCADE, node_id TEXT NOT NULL, kind TEXT NOT NULL, parent_id TEXT, position INTEGER NOT NULL, PRIMARY KEY(ledger_slug,node_id));
 CREATE INDEX IF NOT EXISTS work_nodes_parent ON work_nodes(ledger_slug,parent_id,position);
@@ -15,6 +18,15 @@ UPSERT_NODE = (
 )
 DELETE_DEPENDENCY = "DELETE FROM work_dependencies WHERE ledger_slug=? AND node_id=? AND requires_id=?"
 INSERT_DEPENDENCY = "INSERT OR IGNORE INTO work_dependencies VALUES (?, ?, ?)"
+
+
+Relations = tuple[dict[str, tuple[str, str | None, int]], set[tuple[str, str]]]
+
+
+@dataclass(frozen=True)
+class Prepared:
+    generation: int
+    rows: Relations
 
 
 def text(value) -> bool:
@@ -62,8 +74,8 @@ def apply(connection, slug: str, old: tuple, new: tuple) -> None:
     connection.executemany(INSERT_DEPENDENCY, [(slug, *edge) for edge in new_dependencies - old_dependencies])
 
 
-def sync(connection, slug: str, state: dict) -> None:
-    apply(connection, slug, stored(connection, slug), project(state))
+def sync(connection: Any, slug: str, state: dict[str, Any], before: Relations | None = None) -> None:
+    apply(connection, slug, stored(connection, slug) if before is None else before, project(state))
 
 
 def drift(have: tuple, want: tuple) -> dict:

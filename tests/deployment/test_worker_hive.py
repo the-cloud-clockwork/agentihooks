@@ -252,8 +252,8 @@ RUN = [
     "herdr configure",
     "herdr check",
     "deps ensure",
-    "hive set --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no excluded=master master-swarms= prefer=",
-    "hive set --reason the chart sets the agent cap worker-member max-agents=auto",
+    "hive set --wait --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no excluded=master master-swarms= prefer=",
+    "hive set --wait --reason the chart sets the agent cap worker-member max-agents=auto",
     "hive run",
 ]
 
@@ -263,7 +263,7 @@ def test_the_charted_placement_rank_is_registered_on_every_start(tmp_path, monke
     result, commands, _, _ = startup(tmp_path)
     assert result.returncode == 0, result.stderr
     assert (
-        "hive set --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no excluded=master master-swarms= "
+        "hive set --wait --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no excluded=master master-swarms= "
         "prefer=eng:1,ci:1,plan:1"
     ) in commands.splitlines()
 
@@ -276,7 +276,7 @@ def test_the_charted_capabilities_are_registered_on_every_start(
     result, commands, _, _ = startup(tmp_path)
     assert result.returncode == 0, result.stderr
     assert (
-        "hive set --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no excluded=master master-swarms= "
+        "hive set --wait --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no excluded=master master-swarms= "
         "prefer= capabilities=anton,gpu"
     ) in commands.splitlines()
 
@@ -289,7 +289,7 @@ def test_an_empty_charted_capability_list_clears_the_stored_ones(
     result, commands, _, _ = startup(tmp_path)
     assert result.returncode == 0, result.stderr
     assert (
-        "hive set --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no excluded=master master-swarms= "
+        "hive set --wait --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no excluded=master master-swarms= "
         "prefer= capabilities="
     ) in commands.splitlines()
 
@@ -313,7 +313,7 @@ def test_the_charted_pin_is_registered_on_every_start(
     result, commands, _, _ = startup(tmp_path)
     assert result.returncode == 0, result.stderr
     assert (
-        "hive set --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no excluded=master master-swarms= "
+        "hive set --wait --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no excluded=master master-swarms= "
         f"prefer= pinned={pinned}"
     ) in commands.splitlines()
 
@@ -336,7 +336,7 @@ def test_the_charted_release_is_registered_as_what_the_hive_was_made_under(
     result, commands, _, _ = startup(tmp_path)
     assert result.returncode == 0, result.stderr
     assert (
-        "hive set --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no excluded=master master-swarms= "
+        "hive set --wait --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no excluded=master master-swarms= "
         "prefer= made-as=swarm-hive-002"
     ) in commands.splitlines()
 
@@ -345,8 +345,8 @@ def test_the_charted_release_is_registered_as_what_the_hive_was_made_under(
 @pytest.mark.parametrize(
     ("switch", "call"),
     [
-        ("true", "hive set --keep --started --reason the worker started worker-member ui=no ephemeral=yes "),
-        ("false", "hive set --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no "),
+        ("true", "hive set --wait --keep --started --reason the worker started worker-member ui=no ephemeral=yes "),
+        ("false", "hive set --wait --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no "),
     ],
 )
 def test_a_start_asks_for_no_plain_undrain_only_while_the_hive_names_its_pods(
@@ -355,8 +355,21 @@ def test_a_start_asks_for_no_plain_undrain_only_while_the_hive_names_its_pods(
     monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", switch)
     result, commands, _, _ = startup(tmp_path)
     assert result.returncode == 0, result.stderr
-    [started] = [line for line in commands.splitlines() if line.startswith("hive set --keep")]
+    [started] = [line for line in commands.splitlines() if line.startswith("hive set --wait --keep")]
     assert started == f"{call}excluded=master master-swarms= prefer="
+
+
+@pytest.mark.feature("worker-start-waits-to-register")
+@pytest.mark.parametrize("switch", ["true", "false"])
+def test_every_registry_write_of_a_start_is_told_to_wait_for_the_records(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, switch: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", switch)
+    result, commands, _, _ = startup(tmp_path)
+    assert result.returncode == 0, result.stderr
+    written = [line for line in commands.splitlines() if line.startswith("hive set")]
+    assert len(written) == 2
+    assert [line for line in written if not line.startswith("hive set --wait ")] == []
 
 
 def test_the_charted_agent_cap_replaces_the_stored_cap_on_every_start(tmp_path, monkeypatch):
@@ -364,8 +377,8 @@ def test_the_charted_agent_cap_replaces_the_stored_cap_on_every_start(tmp_path, 
     result, commands, _, _ = startup(tmp_path)
     assert result.returncode == 0, result.stderr
     lines = commands.splitlines()
-    assert "hive set --reason the chart sets the agent cap worker-member max-agents=12" in lines
-    assert not any(line.startswith("hive set --keep") and "max-agents" in line for line in lines)
+    assert "hive set --wait --reason the chart sets the agent cap worker-member max-agents=12" in lines
+    assert not any(line.startswith("hive set --wait --keep") and "max-agents" in line for line in lines)
 
 
 def test_mounted_member_clones_repo_and_configures_before_run(tmp_path):
@@ -427,6 +440,7 @@ def test_the_container_env_carries_the_langfuse_settings_to_sshd_sessions(tmp_pa
     assert sourced.stdout == "fixture-langfuse-public|fixture-langfuse-private|https://langfuse.example.test"
 
 
+@pytest.mark.feature("brain-settings-handed-on")
 def test_the_container_env_carries_brain_clients_to_sshd_sessions(tmp_path, monkeypatch):
     from dotenv import dotenv_values
 
@@ -434,15 +448,16 @@ def test_the_container_env_carries_brain_clients_to_sshd_sessions(tmp_path, monk
         "BRAIN_URL": "http://brain.example.test:8080",
         "BRAIN_ENABLED": "true",
         "KB_ROUTER_TOKEN": "fixture-brain-client",
-        "AMYGDALA_ENABLED": "true",
         "SWARM_BRAIN_MCP_KEY": "fixture-brain-mcp",
     }
+    monkeypatch.setenv("AMYGDALA_ENABLED", "true")
     for name, value in brain.items():
         monkeypatch.setenv(name, value)
     result, _, home, _ = startup(tmp_path)
     assert result.returncode == 0, result.stderr
     saved = dotenv_values(home / "hive-container.env")
     assert {name: saved.get(name) for name in brain} == brain
+    assert "AMYGDALA_ENABLED" not in saved
 
 
 @pytest.mark.feature("master-login-one-store")

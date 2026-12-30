@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t9-1",
   "behaviour": "The lint of the shared MCP server names a blocking registration, a reach into a private manager, an import of the old server, instructions or a docstring opening over their limit, a reading tool without the read only hint, and a server that takes duplicate names or shows error details; the shipped server has none.",
-  "seam": "python -m scripts.mcp_lint over the modules under hooks/mcp and the built server",
+  "seam": "python -m scripts.mcp_lint over the built server; python -m scripts.fastmcp_lint AST gate over MCP, memory, Serena router and inbox sources in prepush and CI lint, or over an explicit service directory with test trees excluded",
   "tests": [
     "tests/test_mcp_lint.py::test_an_import_of_the_old_server_is_a_fault",
     "tests/test_mcp_lint.py::test_a_reach_into_a_private_manager_is_a_fault",
@@ -16,6 +16,26 @@
     "tests/test_mcp_lint.py::test_a_reader_without_the_read_only_hint_is_a_fault",
     "tests/test_mcp_lint.py::test_a_server_that_replaces_tools_and_shows_errors_has_both_faults",
     "tests/test_mcp_lint.py::test_the_shipped_server_has_no_fault",
-    "tests/test_mcp_lint.py::test_a_registered_tool_runs_off_the_event_loop"
+    "tests/test_mcp_lint.py::test_a_registered_tool_runs_off_the_event_loop",
+    "tests/test_fastmcp_lint.py::test_private_attributes_are_rejected",
+    "tests/test_fastmcp_lint.py::test_every_source_root_is_scanned",
+    "tests/test_fastmcp_lint.py::test_sync_registrations_are_rejected",
+    "tests/test_fastmcp_lint.py::test_async_registrations_pass",
+    "tests/test_fastmcp_lint.py::test_reader_names_require_a_hint",
+    "tests/test_fastmcp_lint.py::test_reader_annotations_resolve_named_constants",
+    "tests/test_fastmcp_lint.py::test_middle_reader_words_do_not_require_a_hint",
+    "tests/test_fastmcp_lint.py::test_docstring_boundary",
+    "tests/test_fastmcp_lint.py::test_composition_policy_is_explicit",
+    "tests/test_fastmcp_lint.py::test_composition_policy_passes",
+    "tests/test_fastmcp_lint.py::test_old_import_is_rejected",
+    "tests/test_fastmcp_lint.py::test_instruction_plants_are_rejected",
+    "tests/test_fastmcp_lint.py::test_instruction_boundaries_pass",
+    "tests/test_fastmcp_lint.py::test_current_tree_is_clean",
+    "tests/test_fastmcp_lint.py::test_prepush_runs_ast_gate",
+    "tests/test_fastmcp_lint.py::test_ci_lint_runs_ast_gate_beside_size_limits",
+    "tests/test_fastmcp_lint.py::test_a_service_directory_reports_a_private_manager_through_the_cli",
+    "tests/test_fastmcp_lint.py::test_a_service_directory_checks_its_instructions",
+    "tests/test_fastmcp_lint.py::test_a_service_directory_ignores_test_trees",
+    "tests/test_fastmcp_lint.py::test_a_repository_root_keeps_its_source_allowlist"
   ]
 }

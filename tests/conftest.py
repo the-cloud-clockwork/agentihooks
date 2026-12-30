@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 import zlib
-from collections.abc import Iterator, MutableMapping
+from collections.abc import Generator, Iterator, MutableMapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -28,6 +28,7 @@ database_guard.drop_session_settings()
 database_guard.install()
 
 from scripts.ci_cpu_quota import request_workers, requested_cpus
+from scripts.ci_test_ids import plain, refuse
 from scripts.shard_sizing import FIRST_SHARD_FILES, SECONDS_PER_SOURCE_BYTE, source_sizes
 from tests import installer_isolation, ledger_guard, mutation_trace, redis_key_guard
 from tests.browser_marker import pytest_runtest_makereport as pytest_runtest_makereport
@@ -43,7 +44,7 @@ from tests.shards import (
     slowest_first,
     warm_imports,
 )
-from tests.workflow_commands import refuse_commands
+from tests.workflow_commands import short_id
 
 sys.path.append(str(Path(__file__).parent.parent / "scripts"))
 
@@ -89,6 +90,7 @@ def _refuse_redis_connect_ex(sock, address):
 
 
 COLLECTED_NODEIDS = pytest.StashKey[list[str]]()
+REFUSED_ID = pytest.StashKey[bool]()
 SHARD_FILES = pytest.StashKey[frozenset[str]]()
 NODE_SHARDS = pytest.StashKey[dict[str, int]]()
 FILE_SHARDS = pytest.StashKey[dict[str, list[int]]]()
@@ -128,13 +130,25 @@ def pytest_configure_node(node: Any) -> None:
         }
 
 
+def pytest_make_parametrize_id(val: object, argname: str) -> str | None:
+    return short_id(val, argname)
+
+
 def pytest_itemcollected(item: pytest.Item) -> None:
     if on_records(item.path) and item.get_closest_marker("timeout") is None:
         item.add_marker(pytest.mark.timeout(RECORDS_LIMIT_S))
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_collection(session: pytest.Session) -> Generator[None, object, object]:
+    try:
+        return (yield)
+    except pytest.UsageError as error:
+        session.shouldfail = plain("\n".join(map(str, error.args)))
+        raise pytest.UsageError(session.shouldfail) from error
+
+
 def pytest_collection_modifyitems(config, items):
-    refuse_commands([item.nodeid for item in items])
     reused = _reused(config)[0]
     if reused:
         kept = [item for item in items if re.sub(r"@[^\[\]]*$", "", item.nodeid) not in reused]
@@ -157,7 +171,15 @@ def pytest_collection_modifyitems(config, items):
         durations = json.loads((config.rootpath / ".test_durations").read_text())
         order = {nodeid: i for i, nodeid in enumerate(slowest_first([item.nodeid for item in items], durations, 0.1))}
         items.sort(key=lambda item: order[item.nodeid])
+    for item in refuse(items):
+        item.stash[REFUSED_ID] = True
     config.stash[COLLECTED_NODEIDS] = [item.nodeid for item in items]
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_call(item: pytest.Item) -> None:
+    if REFUSED_ID in item.stash:
+        pytest.fail("this test id carries a GitHub workflow command; give it a plain parametrize id", pytrace=False)
 
 
 def pytest_addoption(parser):
@@ -258,6 +280,33 @@ def pytest_ignore_collect(collection_path, config):
     return None
 
 
+@pytest.fixture
+def _environment_put_back() -> Iterator[None]:
+    """Put back every setting that differs after the test, except the one pytest rewrites itself in each phase."""
+    before = dict(os.environ)
+    yield
+    for name in {name for name, _ in before.items() ^ dict(os.environ).items()} - {"PYTEST_CURRENT_TEST"}:
+        if name in before:
+            os.environ[name] = before[name]
+        else:
+            del os.environ[name]
+
+
+@pytest.fixture
+def _store_client_dropped() -> Iterator[None]:
+    """Drop the kept store client when the test ends too: a module scoped fixture is set up before the next test's."""
+    yield
+    forget_store_client()
+
+
+@pytest.fixture
+def monkeypatch(
+    _environment_put_back: None, _store_client_dropped: None, monkeypatch: pytest.MonkeyPatch
+) -> pytest.MonkeyPatch:
+    """pytest's own, set up after the copy: its undo writes back what setenv found, so the copy is restored last."""
+    return monkeypatch
+
+
 @pytest.fixture(autouse=True)
 def _isolate_real_user_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
@@ -303,6 +352,7 @@ def _isolate_real_user_paths(
     monkeypatch.setattr("scripts.herdr_host.binary", lambda: None)
     monkeypatch.setattr("scripts.herdr_setup.binary", lambda: None)
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+    monkeypatch.setattr("scripts.scheduler.service.real_home", lambda: fake_home)
     # CODEX_HOME is read BEFORE Path.home() by targets.codex_target.codex_home,
     # so patching Path.home does not cover it. Unset today on the developer's
     # machine, which is luck, not isolation — an operator who exports it (the
@@ -405,12 +455,6 @@ def _isolate_real_user_paths(
     monkeypatch.setattr("hooks.context.documentation_session.HOME", fake_state_dir)
     monkeypatch.setattr("hooks.config.BROADCAST_FILE", str(fake_state_dir / "broadcast.json"))
     monkeypatch.setattr("hooks.context.broadcast.BROADCAST_FILE", str(fake_state_dir / "broadcast.json"))
-    monkeypatch.setattr(
-        "hooks.config.BROADCAST_DELIVERY_STATE_FILE", str(fake_state_dir / "broadcast_delivery_state.json")
-    )
-    monkeypatch.setattr(
-        "hooks.context.broadcast.BROADCAST_DELIVERY_STATE_FILE", str(fake_state_dir / "broadcast_delivery_state.json")
-    )
     monkeypatch.setattr("hooks.context.context_recycle.AGENTIHOOKS_HOME", fake_state_dir)
     monkeypatch.setattr("hooks.context.quota_policy.AGENTIHOOKS_HOME", fake_state_dir)
     monkeypatch.setattr("hooks.context.quota_usage.AGENTIHOOKS_HOME", fake_state_dir)
@@ -429,7 +473,6 @@ def _isolate_real_user_paths(
     monkeypatch.setattr("hooks.context.conditions._cache_path", lambda *a: fake_state_dir / "cache" / "conditions.json")
     monkeypatch.setattr("hooks.context.conditions.runtime_dir", lambda: fake_state_dir / "conditions")
     for _name, _file in (
-        ("_counter_path", "enforcement_counters.json"),
         ("_delivery_path", "enforcement_delivery_state.json"),
         ("_store_path", "enforcements.json"),
     ):
@@ -510,6 +553,14 @@ def _isolate_real_user_paths(
     delta = swarm_v2_isolation.REJECTIONS - before
     if delta:
         request.node.user_properties.append((swarm_v2_isolation.METRIC, json.dumps(dict(sorted(delta.items())))))
+
+
+@pytest.fixture(autouse=True)
+def _beats_name_no_machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A hive's beat names no machine unless a test asks for it: the name and the boot differ on every runner."""
+    from scripts.hive import presence
+
+    monkeypatch.setattr(presence, "machine_fields", lambda: {})
 
 
 @pytest.fixture(autouse=True)

@@ -1,0 +1,20 @@
+{
+  "id": "staging-files-own-name",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-staging-files-atomic",
+  "behaviour": "Every file saved through a staging copy is staged under a name no other thread shares, so two threads that save one file at once never move each other's body, the move stays atomic, and a failed save leaves no staging copy behind.",
+  "seam": "scripts.aicode_tokens.atomic_write, scripts.swarm_ledger.ledger_files.atomic_write and every writer in scripts and hooks that moves a staged file into place",
+  "semgrep_rule": "feature-staging-files-own-name",
+  "tests": [
+    "tests/test_staging_names.py::test_a_promotion_that_cannot_move_its_link_leaves_none",
+    "tests/test_staging_names.py::test_a_save_that_cannot_move_its_file_leaves_no_staging_copy",
+    "tests/test_staging_names.py::test_a_writer_socket_that_cannot_be_moved_is_removed",
+    "tests/test_staging_names.py::test_a_writer_socket_that_cannot_listen_is_removed",
+    "tests/test_staging_names.py::test_files_other_programs_read_keep_their_open_mode",
+    "tests/test_staging_names.py::test_the_registered_check_fails_once_a_staging_file_is_shared_or_left",
+    "tests/test_staging_names.py::test_two_status_lines_that_save_one_reading_at_once_each_move_their_own",
+    "tests/test_staging_names.py::test_two_threads_that_bind_the_writer_socket_each_move_their_own",
+    "tests/test_staging_names.py::test_two_threads_that_promote_a_profile_home_each_move_their_own_link",
+    "tests/test_staging_names.py::test_two_threads_that_save_one_file_at_once_each_move_their_own_text"
+  ]
+}

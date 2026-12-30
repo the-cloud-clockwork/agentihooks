@@ -1,19 +1,18 @@
-"""Personal and swarm sessions on one host: each sees only its own brain's feed and drains only its own markers."""
+"""Personal and swarm sessions on one host: each sees only its own brain's alert and drains only its own markers."""
 
 from __future__ import annotations
 
 import json
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
 
 import pytest
 
 import hooks._brain_http as brain_http
-from hooks.context import amygdala_hook, brain_adapter, broadcast
+from hooks.context import brain_adapter, broadcast
 from hooks.context import brain_writer_hook as writer
-from hooks.context.brain_adapter import BrainEntry
 from scripts.swarm import brain_binding
+from scripts.swarm_v2.keyspace import brain_identity
 
 PERSONAL = "https://brain.personal.example"
 SWARM = "https://brain.swarm.example"
@@ -25,7 +24,6 @@ class Brains:
     def __init__(self):
         self.received: dict[str, list[tuple[str, str]]] = {PERSONAL: [], SWARM: []}
         self.down: set[str] = set()
-        self.feeds: dict[str, list[BrainEntry]] = {}
 
     def post(self, path, body=None, idempotency_key=None, **kw):
         from hooks.config import BRAIN_URL
@@ -35,11 +33,6 @@ class Brains:
         self.received[BRAIN_URL].append((body["content"], idempotency_key))
         return {"ok": True}
 
-    def fetch(self):
-        from hooks.config import BRAIN_URL
-
-        return [BrainEntry(e.id, e.title, e.content) for e in self.feeds[BRAIN_URL]]
-
 
 @pytest.fixture
 def brains(monkeypatch, tmp_path):
@@ -47,7 +40,6 @@ def brains(monkeypatch, tmp_path):
     monkeypatch.setattr(brain_http, "post", found.post)
     monkeypatch.setattr("hooks.config.reload_brain_env", lambda force=False: {})
     monkeypatch.setattr(broadcast, "BASE_CHANNELS", ("brain", "amygdala"))
-    monkeypatch.setattr(brain_adapter, "_get_source", lambda: type("Source", (), {"fetch": lambda s: found.fetch()})())
     found.outbox = tmp_path / "brain-outbox"
     return found
 
@@ -67,125 +59,6 @@ def client(monkeypatch, url, *, swarm=False, reference="SWARM_BRAIN_API_TOKEN", 
         monkeypatch.setenv(brain_binding.VARIABLE, json.dumps(binding))
     else:
         monkeypatch.delenv(brain_binding.VARIABLE, raising=False)
-
-
-def feed_seen(session: str) -> list[str]:
-    return [
-        m["channel"] + "|" + m["message"]
-        for m in broadcast.get_pending_broadcasts(session)
-        if m.get("source") == "brain-adapter"
-    ]
-
-
-def publish(brains, monkeypatch, url, *, swarm=False):
-    client(monkeypatch, url, swarm=swarm)
-    brain_adapter.force_refresh()
-
-
-def two_feeds(brains):
-    brains.feeds[PERSONAL] = [BrainEntry("lessons", "Lessons", LESSON), BrainEntry("mine", "Mine", "personal only")]
-    brains.feeds[SWARM] = [BrainEntry("lessons", "Lessons", LESSON), BrainEntry("ours", "Ours", "swarm only")]
-
-
-def test_each_client_receives_only_its_own_brain_feed(brains, monkeypatch):
-    two_feeds(brains)
-    publish(brains, monkeypatch, PERSONAL)
-    publish(brains, monkeypatch, SWARM, swarm=True)
-
-    client(monkeypatch, PERSONAL)
-    personal = feed_seen("personal-session")
-    client(monkeypatch, SWARM, swarm=True)
-    swarm = feed_seen("swarm-session")
-
-    assert len(personal) == len(swarm) == 2
-    assert any("personal only" in m for m in personal) and not any("swarm only" in m for m in personal)
-    assert any("swarm only" in m for m in swarm) and not any("personal only" in m for m in swarm)
-    assert {m.split("|")[0] for m in personal}.isdisjoint({m.split("|")[0] for m in swarm})
-
-
-def test_a_source_change_reconciles_only_its_own_brain(brains, monkeypatch):
-    two_feeds(brains)
-    publish(brains, monkeypatch, PERSONAL)
-    publish(brains, monkeypatch, SWARM, swarm=True)
-    client(monkeypatch, SWARM, swarm=True)
-    before = feed_seen("swarm-session")
-
-    brains.feeds[PERSONAL] = [BrainEntry("mine", "Mine", "personal changed")]
-    publish(brains, monkeypatch, PERSONAL)
-
-    client(monkeypatch, SWARM, swarm=True)
-    assert feed_seen("swarm-session") == before
-    client(monkeypatch, PERSONAL)
-    assert [m for m in feed_seen("personal-session") if "personal changed" in m]
-    assert not [m for m in feed_seen("personal-session") if LESSON in m]
-
-
-def test_a_route_change_never_republishes_the_old_brain_feed(brains, monkeypatch):
-    two_feeds(brains)
-    publish(brains, monkeypatch, PERSONAL)
-    publish(brains, monkeypatch, SWARM, swarm=True)
-
-    publish(brains, monkeypatch, SWARM)
-
-    client(monkeypatch, SWARM, swarm=True)
-    assert not any("personal only" in m for m in feed_seen("swarm-session"))
-    client(monkeypatch, PERSONAL)
-    assert any("personal only" in m for m in feed_seen("personal-session"))
-
-
-def test_a_publish_retires_unscoped_feed_entries_left_by_an_older_install(brains, monkeypatch):
-    two_feeds(brains)
-    broadcast.reconcile_channel_broadcasts(
-        "brain", [{"message": "[Mine]\nlegacy personal", "source": "brain-adapter", "persistent": True}]
-    )
-    broadcast.create_broadcast("coordination", channel="brain")
-
-    publish(brains, monkeypatch, SWARM, swarm=True)
-
-    assert not any("legacy personal" in m for m in feed_seen("swarm-session"))
-    assert [m["message"] for m in broadcast._load_broadcasts() if m.get("channel") == "brain"] == ["coordination"]
-    assert broadcast.retire_channel_source("brain", "brain-adapter") == 0
-
-
-def test_retiring_unscoped_entries_locks_the_shared_broadcast_file(brains, monkeypatch):
-    import contextlib
-
-    locked = []
-    real_lock = broadcast._file_lock
-
-    @contextlib.contextmanager
-    def recording_lock(path):
-        locked.append(path)
-        with real_lock(path):
-            yield
-
-    monkeypatch.setattr(broadcast, "_file_lock", recording_lock)
-    assert broadcast.retire_channel_source("brain", "brain-adapter") == 0
-    assert locked == [broadcast._broadcast_path()]
-
-
-def test_a_wildcard_subscriber_never_reads_another_brain_feed(brains, monkeypatch):
-    two_feeds(brains)
-    publish(brains, monkeypatch, PERSONAL)
-    publish(brains, monkeypatch, SWARM, swarm=True)
-    monkeypatch.setattr(broadcast, "BASE_CHANNELS", ("*",))
-
-    client(monkeypatch, SWARM, swarm=True)
-
-    assert not any("personal only" in m for m in feed_seen("swarm-session"))
-    assert any("swarm only" in m for m in feed_seen("swarm-session"))
-
-
-def test_fleet_emergency_channels_reach_every_brain_audience(brains, monkeypatch):
-    two_feeds(brains)
-    publish(brains, monkeypatch, PERSONAL)
-    broadcast.create_broadcast("fleet halt", severity="critical", channel="amygdala")
-    broadcast.create_broadcast("fleet notice", severity="info")
-
-    for url, swarm in ((PERSONAL, False), (SWARM, True), ("", True)):
-        client(monkeypatch, url, swarm=swarm)
-        messages = [m["message"] for m in broadcast.get_pending_broadcasts(f"session-{url}-{swarm}")]
-        assert "fleet halt" in messages and "fleet notice" in messages
 
 
 def test_overlapping_outbox_files_drain_only_into_their_own_brain(brains, same_names, monkeypatch):
@@ -336,7 +209,6 @@ def test_a_swarm_drain_holds_while_the_ambient_brain_differs_from_the_binding(br
 
 
 def test_a_bound_marker_records_the_binding_brain_and_reference(brains, monkeypatch):
-    from scripts.swarm_v2.keyspace import brain_identity
 
     client(monkeypatch, SWARM, swarm=True)
     writer._write_to_outbox([MARKER], "swarm-session", str(brains.outbox))
@@ -391,131 +263,3 @@ def test_the_publish_hash_survives_a_missing_state_folder(brains, monkeypatch, t
     client(monkeypatch, SWARM, swarm=True)
     brain_adapter._save_persisted_hash("swarm-hash")
     assert brain_adapter._load_persisted_hash() == "swarm-hash"
-
-
-def test_the_publish_span_names_the_scoped_feed_channel(brains, monkeypatch):
-    import contextlib
-
-    seen = []
-
-    @contextlib.contextmanager
-    def span_ctx(name, attrs):
-        seen.append((name, attrs.get("channel")))
-        yield type("Span", (), {"set_attrs": lambda self, attrs: None})()
-
-    monkeypatch.setattr("hooks.telemetry.span_ctx", span_ctx)
-    two_feeds(brains)
-    publish(brains, monkeypatch, SWARM, swarm=True)
-    assert [entry for entry in seen if entry[0] == "brain.inject"] == [("brain.inject", brain_adapter.feed_channel())]
-    assert brain_adapter.feed_channel() == f"brain@{brain_adapter.brain_id()}"
-
-
-ALERT: dict[str, object] = {
-    "active": True,
-    "severity": "critical",
-    "title": "Disk full",
-    "content": "vault disk full",
-}
-QUIET: dict[str, object] = {"active": False}
-Signals = dict[str, dict[str, object] | None]
-
-
-@pytest.fixture
-def signals(brains: Brains, monkeypatch: pytest.MonkeyPatch) -> Signals:
-    found: Signals = {PERSONAL: QUIET, SWARM: QUIET}
-
-    def get(path: str, **kw: object) -> dict[str, object] | None:
-        from hooks.config import BRAIN_URL
-
-        assert path == "/signal"
-        return found[BRAIN_URL]
-
-    monkeypatch.setattr(brain_http, "get", get)
-    return found
-
-
-def prompt(monkeypatch: pytest.MonkeyPatch, url: str) -> list[str]:
-    client(monkeypatch, url, swarm=url == SWARM)
-    amygdala_hook.check_amygdala(f"session-{url}")
-    return [m["message"] for m in broadcast.get_pending_broadcasts(f"session-{url}")]
-
-
-@pytest.mark.feature("brain-alert-scope")
-@pytest.mark.parametrize("subscribed", [("brain", "amygdala"), ("*",)])
-def test_an_alert_reaches_only_the_sessions_of_the_brain_that_raised_it(
-    signals: Signals, monkeypatch: pytest.MonkeyPatch, subscribed: tuple[str, ...]
-) -> None:
-    monkeypatch.setattr(broadcast, "BASE_CHANNELS", subscribed)
-    signals[PERSONAL] = ALERT
-    signals[SWARM] = None
-
-    assert prompt(monkeypatch, PERSONAL) == ["[Disk full]\n\nvault disk full"]
-    assert prompt(monkeypatch, SWARM) == []
-
-
-@pytest.mark.feature("brain-alert-scope")
-@pytest.mark.parametrize("url, subscribed", [("", ("*",)), (PERSONAL, ("brain",))])
-def test_a_session_without_a_brain_or_an_alert_subscription_sees_no_alert(
-    signals: Signals, monkeypatch: pytest.MonkeyPatch, url: str, subscribed: tuple[str, ...]
-) -> None:
-    monkeypatch.setattr(amygdala_hook, "_SIGNAL_PATH", "")
-    signals[PERSONAL] = ALERT
-    assert prompt(monkeypatch, PERSONAL) != []
-
-    monkeypatch.setattr(broadcast, "BASE_CHANNELS", subscribed)
-    assert prompt(monkeypatch, url) == []
-
-
-@pytest.mark.feature("brain-alert-scope")
-def test_only_the_brain_that_raised_an_alert_clears_it(signals: Signals, monkeypatch: pytest.MonkeyPatch) -> None:
-    signals[PERSONAL] = ALERT
-    raised = prompt(monkeypatch, PERSONAL)
-
-    prompt(monkeypatch, SWARM)
-    signals[PERSONAL] = None
-    assert prompt(monkeypatch, PERSONAL) == raised != []
-
-    signals[PERSONAL] = QUIET
-    assert prompt(monkeypatch, PERSONAL) == []
-
-
-@pytest.mark.feature("brain-alert-scope")
-@pytest.mark.parametrize("answer", [ALERT, QUIET])
-def test_no_brain_clears_an_alert_sent_to_the_whole_fleet(
-    signals: Signals, monkeypatch: pytest.MonkeyPatch, answer: dict[str, object]
-) -> None:
-    broadcast.create_broadcast("fleet halt", severity="critical", channel="amygdala")
-    broadcast.create_broadcast("no master for thirty minutes", severity="critical", source="swarm")
-    signals[PERSONAL] = answer
-
-    prompt(monkeypatch, PERSONAL)
-
-    assert prompt(monkeypatch, SWARM) == ["fleet halt", "no master for thirty minutes"]
-
-
-@pytest.mark.feature("brain-alert-scope")
-def test_two_signal_files_are_two_brains(signals: Signals, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    raised, quiet = tmp_path / "raised.md", tmp_path / "quiet.md"
-    raised.write_text("---\ntitle: Disk full\n---\nvault disk full")
-
-    monkeypatch.setattr(amygdala_hook, "_SIGNAL_PATH", str(raised))
-    assert prompt(monkeypatch, "") == ["[Disk full]\n\nvault disk full"]
-    monkeypatch.setattr(amygdala_hook, "_SIGNAL_PATH", str(quiet))
-    assert prompt(monkeypatch, "") == []
-
-    monkeypatch.setattr(amygdala_hook, "_SIGNAL_PATH", str(raised))
-    client(monkeypatch, "")
-    assert [m["message"] for m in broadcast.get_pending_broadcasts("reader")] == ["[Disk full]\n\nvault disk full"]
-
-
-@pytest.mark.feature("brain-alert-scope")
-def test_an_unscoped_alert_of_an_older_install_goes_once_a_brain_answers(
-    signals: Signals, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    older = {"message": "older alert", "severity": "critical", "persistent": True, "source": "amygdala-hook"}
-    broadcast.reconcile_channel_broadcasts("amygdala", [older])
-
-    signals[SWARM] = None
-    assert prompt(monkeypatch, SWARM) == ["older alert"]
-    signals[SWARM] = ALERT
-    assert prompt(monkeypatch, SWARM) == ["[Disk full]\n\nvault disk full"]

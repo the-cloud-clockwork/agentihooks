@@ -1,0 +1,15 @@
+{
+  "id": "ci-charts-published-from-green-dev-and-releases",
+  "origin": "inventory",
+  "behaviour": "A push to dev that changes a CI platform chart publishes every one of them under a dev version from the newest commit that holds the push and has a green short set, a release publishes them under its number, and a chart that does not pack or render, or brings along an archive that is not the recorded one, stops every push.",
+  "seam": "scripts.ci_chart_publish, started by ci-charts.yml on dev and by the hive job of a release",
+  "tests": [
+    "tests/contracts/promotion/test_ci_chart_publish.py::test_a_release_publishes_every_ci_chart_of_its_commit_under_its_number",
+    "tests/contracts/promotion/test_ci_chart_publish.py::test_a_push_publishes_a_dev_version_from_the_newest_green_commit_that_holds_it",
+    "tests/contracts/promotion/test_ci_chart_publish.py::test_a_chart_whose_example_does_not_render_stops_every_push",
+    "tests/contracts/promotion/test_ci_chart_publish.py::test_a_chart_that_brings_a_changed_archive_along_stops_every_push",
+    "tests/contracts/promotion/test_ci_chart_publish.py::test_a_push_waits_for_a_green_commit_and_gives_up_at_the_limit",
+    "tests/contracts/promotion/test_ci_chart_publish.py::test_the_workflow_starts_on_a_chart_change_on_dev_only",
+    "tests/contracts/promotion/test_ci_chart_publish.py::test_every_ci_chart_ships_a_readme_and_an_example_to_render"
+  ]
+}
