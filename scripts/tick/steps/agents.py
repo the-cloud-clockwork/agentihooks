@@ -922,7 +922,9 @@ def _session_models_step(tick: Any, get: Get) -> Any:
 
 
 def _transfers(tick: Any, get: Get) -> list[str]:
-    actions: list[str] = tick.skip_refused(tick.transfers.observe, get("store"), get("slug"), get("runtime").live_names()) or []
+    actions: list[str] = (
+        tick.skip_refused(tick.transfers.observe, get("store"), get("slug"), get("runtime").live_names()) or []
+    )
     actions.extend(tick.skip_refused(tick.transfers.prune, get("store"), get("slug"), tick.transfers.now_ms()) or [])
     return actions
 
