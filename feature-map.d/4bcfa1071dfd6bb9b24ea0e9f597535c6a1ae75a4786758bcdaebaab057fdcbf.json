@@ -7,7 +7,7 @@
   "behaviour": "One install constructs each changed profile home once, not again for its live document notice. Unchanged relevant source and renderer inputs reuse the existing home; changed profile, global, overlay, kernel and renderer inputs rebuild while older live homes stay intact. Equivalent brain discovery answers are shared within one install, with distinct endpoint, headers and bound origin kept separate and later installs asking again. Pulls confined to tests, docs, feature maps or GitHub workflows advance the checkout without installation or service restarts. Runtime changes and pending failed installs still install. A checkout moving during an install is not recorded as installed and is handled on the next hourly sweep; failed installation records no new installed head.",
   "seam": "hooks.lifecycle.reinstall.run_sweep and reinstall_once, scripts.install.cmd_init_unified, scripts.profiles.render.rerender and render_claude, scripts.profiles.brain_server.proxied and scripts.doctrine.reload.reload; registered fresh check install-profiles-once via scripts.feature_checks.install_profiles.holds",
   "semgrep_rule": "feature-fleet-reinstall-sweep",
-  "live_check": ["python", "-c", "from scripts.feature_checks.registered.install_profiles_once import check; raise SystemExit(0 if check() else 1)"],
+  "live_check": ["python", "-m", "scripts.feature_checks.install_profiles"],
   "tests": [
     "tests/swarm/test_install_profiles_check.py::test_install_profiles_once_is_registered_and_passes",
     "tests/swarm/test_install_profiles_check.py::test_install_profiles_check_rejects_lost_behavior",
