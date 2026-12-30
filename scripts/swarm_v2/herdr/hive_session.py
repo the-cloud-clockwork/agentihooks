@@ -87,7 +87,7 @@ class Runtime:
             timeout=TIMEOUT_S,
             check=False,
         )
-        status = json.loads(done.stdout) if done.returncode == 0 else {}
+        status = cast(dict[str, Any], json.loads(done.stdout) if done.returncode == 0 else {})
         if status.get("running"):
             if status.get("compatible") is False:
                 raise HiveError("the dedicated Herdr server is incompatible")

@@ -73,6 +73,7 @@ def collect(
         if agent.conversation_id and session.get("kind") == "id" and session.get("value") != agent.conversation_id:
             continue
         state = "waiting" if agent.state == "waiting" else pane.get("agent_status", "unknown")
-        kind = {"cx": "codex", "cc": "claude"}.get(pane["agent"], pane["agent"])
+        observed_kind = str(pane["agent"])
+        kind = {"cx": "codex", "cc": "claude"}.get(observed_kind, observed_kind)
         result.append(Agent(key, agent.name, member, endpoints[member], pane["terminal_id"], kind, state))
     return result, held
