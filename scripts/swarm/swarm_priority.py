@@ -55,7 +55,7 @@ def hold(
     if request.rank < seat_priority.Request("worker", "eng").rank:
         return ""
     raw = store.redis.get(store.key(slug, READY))
-    waiting = json.loads(raw) if raw else {}
+    waiting: dict[str, Any] = json.loads(raw) if raw else {}
     if now_ms - waiting.get("at", 0) >= FRESH_MS:
         return ""
     agents = store.agents(slug)
