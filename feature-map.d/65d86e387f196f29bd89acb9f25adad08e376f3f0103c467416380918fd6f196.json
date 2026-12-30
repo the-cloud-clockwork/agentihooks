@@ -1,0 +1,10 @@
+{
+  "id": "transfers-observe-batch-occupants",
+  "origin": "regression",
+  "behaviour": "Transfer observation updates real successor bindings after reading occupants in one batch.",
+  "seam": "scripts.handoff.transfers.observe",
+  "tests": [
+    "tests/swarm/test_landed_repair_checks.py::test_transfers_observe_batch_occupants_rejects_predecessor"
+  ],
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-transfers-batch-occupants"
+}

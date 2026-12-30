@@ -1,0 +1,10 @@
+{
+  "id": "metrics-collect-after-health-unavailable",
+  "origin": "regression",
+  "behaviour": "The registered metrics step persists an independent tick sample after a failed or dropped health prerequisite.",
+  "seam": "scripts.tick.registry.site_edges and scripts.tick.engine.run_graph; metrics record",
+  "tests": [
+    "tests/swarm/test_landed_repair_checks.py::test_metrics_collect_after_health_unavailable_rejects_required_health"
+  ],
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3334"
+}

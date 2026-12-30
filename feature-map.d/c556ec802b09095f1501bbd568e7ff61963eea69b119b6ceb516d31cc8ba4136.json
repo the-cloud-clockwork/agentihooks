@@ -1,0 +1,10 @@
+{
+  "id": "job-log-without-login",
+  "origin": "regression",
+  "behaviour": "Job logs are fetched without a stored login and never shared through an unidentified cache.",
+  "seam": "scripts.swarm.github_reads.job_log",
+  "tests": [
+    "tests/swarm/test_landed_repair_checks.py::test_job_log_without_login_rejects_predecessor"
+  ],
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-job-log-without-stored-login"
+}

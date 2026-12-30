@@ -1,0 +1,10 @@
+{
+  "id": "sweep-heads-individually",
+  "origin": "regression",
+  "behaviour": "A sweep completes against a store whose grouped head reads time out by reading each head individually.",
+  "seam": "scripts.inbox.record_sweep.Sweeper.sweep",
+  "tests": [
+    "tests/swarm/test_landed_repair_checks.py::test_sweep_heads_individually_rejects_predecessor"
+  ],
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-record-sweep-silent"
+}
