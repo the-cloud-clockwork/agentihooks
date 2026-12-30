@@ -127,17 +127,27 @@ def _scan_marker_stream(
     return markers, stable
 
 
-def _parse_transcript_for_markers(transcript_path: str, max_markers: int) -> list[dict]:
+def _scan_marker_checkpoint(state: dict[str, Any], spool: Any, maximum: int) -> list[dict]:
     from bisect import bisect_right
 
+    kept = state.setdefault("markers", [])
+    starts, stamps = state.get("starts", []), state.get("stamps", [])
+    scanned, stable = _scan_marker_stream(spool, state.get("start", 0), maximum - len(kept), starts, stamps)
+    result = kept + [marker for marker, _ in scanned]
+    state["markers"] = kept + [marker for marker, at in scanned if at < stable]
+    state["start"] = stable
+    index = max(0, bisect_right(starts, stable) - 1)
+    state["starts"], state["stamps"] = starts[index:], stamps[index:]
+    return result
+
+
+def _parse_transcript_for_markers(transcript_path: str, max_markers: int) -> list[dict]:
     from hooks.memory.transcript_checkpoint import conversation_checkpoint
 
     if not transcript_path or not Path(transcript_path).exists():
         return []
     with conversation_checkpoint(transcript_path, f"brain-markers:{max_markers}") as checkpoint:
         state = checkpoint.state
-        kept = state.setdefault("markers", [])
-        starts, stamps = state.get("starts", []), state.get("stamps", [])
         spool_path = checkpoint.storage.with_suffix(".text")
         with spool_path.open("r+b" if spool_path.exists() else "w+b") as spool:
             size = state.get("size", 0)
@@ -145,24 +155,23 @@ def _parse_transcript_for_markers(transcript_path: str, max_markers: int) -> lis
             spool.seek(size)
             for rec in checkpoint.records():
                 if (
-                    len(kept) >= max_markers
+                    len(state.get("markers", [])) >= max_markers
                     or rec.get("kind") not in ("assistant_text", "turn_complete")
                     or not rec.get("text")
                 ):
                     continue
+                pending = state.get("start", 0) < spool.tell()
+                if not pending and "<!--" not in rec["text"]:
+                    continue
                 if spool.tell():
                     spool.write(b"\n")
-                starts.append(spool.tell())
-                stamps.append((rec.get("raw") or {}).get("timestamp"))
+                state.setdefault("starts", []).append(spool.tell())
+                state.setdefault("stamps", []).append((rec.get("raw") or {}).get("timestamp"))
                 spool.write(rec["text"].encode("utf-8"))
+                if not pending:
+                    _scan_marker_checkpoint(state, spool, max_markers)
             state["size"] = spool.tell()
-            scanned, stable = _scan_marker_stream(spool, state.get("start", 0), max_markers - len(kept), starts, stamps)
-            result = kept + [marker for marker, _ in scanned]
-            state["markers"] = kept + [marker for marker, at in scanned if at < stable]
-            state["start"] = stable
-            index = max(0, bisect_right(starts, stable) - 1)
-            state["starts"], state["stamps"] = starts[index:], stamps[index:]
-            return result
+            return _scan_marker_checkpoint(state, spool, max_markers)
 
 
 def _destination() -> dict | None:

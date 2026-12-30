@@ -327,5 +327,7 @@ def test_large_conversation_peak_and_output(
     )
     observed = json.loads(process.stdout.splitlines()[-1])
     assert observed["output"] == expected
+    if job == "brain_writer" and not unclosed:
+        assert sum(file.stat().st_size for file in (tmp_path / "child").rglob("*.text")) < 1024
     request.node.user_properties.append(("peak_bytes", observed["peak"]))
     assert observed["peak"] < 150_000_000, observed
