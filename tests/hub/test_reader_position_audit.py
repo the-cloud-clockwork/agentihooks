@@ -11,9 +11,10 @@ from scripts.events import nats, nats_readers
 from scripts.events.config import BusConfig
 from scripts.hub.runner import report_ready
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("handled-reader-position-audit")]
+pytestmark = pytest.mark.unit
 
 
+@pytest.mark.feature("handled-reader-position-audit")
 def test_reader_position_counts_use_prefix_snapshots_and_stop_watchers() -> None:
     lasting = SimpleNamespace(
         updates=AsyncMock(side_effect=[SimpleNamespace(key="reader-position.same", value=b"4"), None]),
@@ -44,6 +45,7 @@ def test_reader_position_counts_use_prefix_snapshots_and_stop_watchers() -> None
 
 
 @pytest.mark.parametrize("failed", [0, 1])
+@pytest.mark.feature("handled-reader-position-audit")
 def test_reader_position_snapshot_failure_stops_every_opened_watcher(failed: int) -> None:
     watchers = [SimpleNamespace(updates=AsyncMock(return_value=None), stop=AsyncMock()) for _ in range(2)]
     watchers[failed].updates.side_effect = TimeoutError("reader snapshot unavailable")
@@ -56,6 +58,7 @@ def test_reader_position_snapshot_failure_stops_every_opened_watcher(failed: int
         watcher.stop.assert_awaited_once_with()
 
 
+@pytest.mark.feature("handled-reader-position-audit")
 def test_live_reader_position_audit_ignores_marks_and_deletions_without_key_reads(
     url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -88,6 +91,7 @@ def test_live_reader_position_audit_ignores_marks_and_deletions_without_key_read
         assert previous is not None and previous.value == b"8"
 
 
+@pytest.mark.feature("handled-reader-position-audit")
 def test_hub_start_reports_both_position_counts_and_differences(capsys: pytest.CaptureFixture[str]) -> None:
     bus = Mock(spec=nats.NatsBus)
     bus.reader_position_counts = Mock(return_value={"lasting": 3, "legacy": 3, "differing": 0})
@@ -97,6 +101,7 @@ def test_hub_start_reports_both_position_counts_and_differences(capsys: pytest.C
     bus.reader_position_counts.assert_called_once_with()
 
 
+@pytest.mark.feature("handled-reader-position-audit")
 def test_failed_position_audit_names_failure_and_keeps_hub_starting(capsys: pytest.CaptureFixture[str]) -> None:
     bus = Mock(spec=nats.NatsBus)
     bus.reader_position_counts = Mock(side_effect=TimeoutError("reader snapshot unavailable"))
