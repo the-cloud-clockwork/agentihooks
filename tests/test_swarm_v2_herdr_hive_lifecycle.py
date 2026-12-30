@@ -990,8 +990,9 @@ def test_a_pod_heartbeat_carries_its_explicit_terminal_target(tmp_path: Path) ->
 
     registry.join(store.redis, "hive-three", "worker-0", NOW, target=PODS[f"{LABEL}-0"])
 
-    entry = registry.show(store.redis, "hive-three")["members"]["worker-0"]
-    assert entry["terminal_target"] == PODS[f"{LABEL}-0"]
+    record = registry.show(store.redis, "hive-three")
+    assert record is not None
+    assert record["members"]["worker-0"]["terminal_target"] == PODS[f"{LABEL}-0"]
 
 
 @pytest.mark.feature("herdr-follows-hive-pods")
