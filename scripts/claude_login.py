@@ -348,13 +348,14 @@ def listing(environ: Mapping[str, str] | None = None, slot: int | None = None) -
 
     from scripts import master_claude_login as login
     from scripts import master_login_renewal, master_logins
-    from scripts.routing import login_clock, login_expiry
+    from scripts.routing import login_clock, login_clock_holders, login_expiry
 
     environ = os.environ if environ is None else environ
     if slot is not None and slot not in login.numbers():
         _fail(login.SLOT_RANGE.format(number=slot, cap=login.MAX_SLOTS))
         return 2
-    found, read, waits = login.logins(), login.readers(), login_clock.held_back(time.time())
+    observed = login_clock_holders.snapshot()
+    found, read, waits = login.logins(), login.readers(), login_clock.held_back(time.time(), observed)
     if slot is not None:
         found = {number: account for number, account in found.items() if number == slot}
     if not found:
@@ -362,6 +363,8 @@ def listing(environ: Mapping[str, str] | None = None, slot: int | None = None) -
     for number, account in found.items():
         used = [_used(read[number])] if number in read else []
         held = ", ".join([*sorted(login.holders(login.root(number))), *used]) or "free"
+        if number in observed.protected:
+            held += f", protected: {observed.protected[number]}"
         five, week, _ = master_logins.usage(account, time.time())
         model = master_logins.fable_usage(account, time.time())
         ends = login_expiry.date(login.refresh_expires(number))

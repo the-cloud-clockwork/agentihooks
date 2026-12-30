@@ -9,6 +9,15 @@ from scripts.swarm import naming
 pytestmark = [pytest.mark.unit, pytest.mark.feature("login-clock-leaves-used-slots")]
 
 
+@pytest.fixture(autouse=True)
+def isolated(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.routing import login_clock_holders as holders
+
+    monkeypatch.setattr(holders.machine, "recorded", lambda redis: set())
+    monkeypatch.setattr(holders.machine, "removed", lambda redis: {})
+    monkeypatch.setattr(holders.terminate_agent, "sessions", lambda: [])
+
+
 @pytest.mark.parametrize("kind", ["master", "slave"])
 @pytest.mark.feature("login-clock-leaves-used-slots")
 def test_remote_protected_accounts_are_matched_independently_of_slot_number(
@@ -33,7 +42,7 @@ def test_remote_protected_accounts_are_matched_independently_of_slot_number(
     store.agents.return_value = [agent]
     monkeypatch.setattr(holders.swarm_store, "connect", lambda: store)
     monkeypatch.setattr(holders.registry, "hives", lambda redis: [{"id": "remote"}])
-    monkeypatch.setattr(holders.registry, "live", lambda hive: True)
+    monkeypatch.setattr(holders.registry, "live", lambda hive, now: True)
     monkeypatch.setattr(holders.agent_lists, "processes", lambda redis, hive: ({}, True))
     observed = holders.snapshot()
     assert 2 in observed.protected
@@ -54,7 +63,7 @@ def test_an_unreadable_or_stale_machine_protects_every_slot(
     store.slugs.return_value = []
     monkeypatch.setattr(holders.swarm_store, "connect", lambda: store)
     monkeypatch.setattr(holders.registry, "hives", lambda redis: [{"id": "remote"}])
-    monkeypatch.setattr(holders.registry, "live", lambda hive: live)
+    monkeypatch.setattr(holders.registry, "live", lambda hive, now: live)
     monkeypatch.setattr(holders.agent_lists, "processes", lambda redis, hive: (report, readable))
     assert set(holders.snapshot().protected) == {2, 3}
 

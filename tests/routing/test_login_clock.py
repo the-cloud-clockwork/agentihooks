@@ -30,6 +30,13 @@ def held(monkeypatch: pytest.MonkeyPatch) -> set[str]:
         environ["FILLED"] = "yes"
         return ["FILLED"]
 
+    from scripts.routing import login_clock_holders as holders
+
+    monkeypatch.setattr(holders.swarm_store, "connect", lambda environ: SimpleNamespace(redis=None, slugs=list))
+    monkeypatch.setattr(holders.registry, "hives", lambda redis: [])
+    monkeypatch.setattr(holders.machine, "recorded", lambda redis: set())
+    monkeypatch.setattr(holders.machine, "removed", lambda redis: {})
+    monkeypatch.setattr(holders.terminate_agent, "sessions", lambda: [])
     Path(login.hooks_config.AGENTIHOOKS_HOME).mkdir(parents=True, exist_ok=True)
     accounts = {f"n{number}atexample_com" for number in login.numbers()}
     monkeypatch.setattr(login_clock.time, "time", lambda: NOW)
@@ -163,6 +170,7 @@ def test_a_slot_sessions_read_starts_only_in_the_quiet_hours_once_a_sign_in_succ
 ) -> None:
     at = _at(clock)
     _stored(2, days + (at - NOW) / DAY_S)
+    monkeypatch.setattr(login_clock.state, "proven", lambda: succeeded)
     _tried(1, 24, renewal.SIGNED_IN if succeeded else CAPTCHA)
     _read_by_sessions(monkeypatch, 2)
     assert login_clock.due(at) == due
@@ -223,13 +231,13 @@ def test_a_slot_that_waits_says_so_once_with_its_latest_start_and_lets_a_free_sl
     said = capsys.readouterr().err.splitlines()
     assert len(said) == 1
     assert "slot 1 " in said[0]
-    assert "2026-12-28 02:21 UTC" in said[0]
+    assert "2026-12-26 02:21 UTC" in said[0]
     _stored(2, 6)
     assert login_clock.start()
     assert capsys.readouterr().err == ""
     _stored(1, 6)
     login_clock.start()
-    assert "2026-12-27 02:21 UTC" in capsys.readouterr().err
+    assert "2026-12-26 02:21 UTC" in capsys.readouterr().err
 
 
 @pytest.mark.feature("master-login-renewal-clock")
@@ -396,7 +404,7 @@ def test_a_row_shows_the_sessions_that_read_a_slot_and_until_when_its_renewal_wa
     _stored(1, 7)
     _stored(2, 20)
     _read_by_sessions(monkeypatch, 1, 2)
-    waits = int((_at("02:21") + 3 * DAY_S) * 1000)
+    waits = int((_at("02:21") + DAY_S) * 1000)
     assert login_clock.shown(1, {1: 3, 2: 0}) == {"ends": int((NOW + 7 * DAY_S) * 1000), "sessions": 3, "waits": waits}
     assert login_clock.shown(2, {1: 3, 2: 0}) == {"ends": int((NOW + 20 * DAY_S) * 1000), "sessions": 0}
 

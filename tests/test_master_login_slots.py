@@ -13,7 +13,10 @@ WORKER = "AH_CC_TOKEN_workeratexample_com"
 
 
 @pytest.fixture(autouse=True)
-def ah(tmp_path, monkeypatch):
+def ah(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    from scripts.routing import login_clock_holders as holders
+
+    monkeypatch.setattr(holders, "snapshot", lambda: holders.Snapshot({}, {}, ()))
     monkeypatch.setattr(login, "MANAGED", tmp_path / "no-managed-settings.json")
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
     monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", tmp_path / "ah")
@@ -190,6 +193,23 @@ def test_listing_shows_the_end_the_last_try_and_its_result_of_each_login(
     out = capsys.readouterr().out
     assert out.endswith(f", ends 2027-01-01 12:00 UTC, last try 2026-12-25 12:00 UTC: {result}\n")
     assert "made-up" not in out
+
+
+@pytest.mark.feature("login-clock-leaves-used-slots")
+def test_listing_names_protection_and_the_expiry_day(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.routing import login_clock_holders as holders
+
+    _stored(2, "two@example.com")
+    monkeypatch.setattr(holders, "snapshot", lambda: holders.Snapshot({2: "master on remote"}, {}, ()))
+    monkeypatch.setattr(login, "refresh_expires", lambda number: 1_798_804_800_000)
+    monkeypatch.setattr(master_logins, "usage", lambda account, now: (0.0, 0.0, now))
+    assert claude_login.main(["--list"], {}) == 0
+    out = capsys.readouterr().out
+    assert "protected: master on remote" in out
+    assert "ends 2027-01-01" in out
+    assert "waits until" not in out
 
 
 @pytest.mark.feature("master-login-clock-waits-in-use")

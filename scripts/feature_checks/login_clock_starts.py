@@ -68,7 +68,7 @@ def started() -> bool:
     from hooks.context import profile_chain
     from scripts import master_claude_login as login
     from scripts import master_login_browser, master_login_profiles, master_login_renewal, openbao_kv
-    from scripts.routing import login_clock, login_schedule
+    from scripts.routing import login_clock, login_clock_holders, login_schedule
 
     clock, signed = [NOW - 60], list[int]()
     ends = {NEAR: NOW + 7 * DAY_S, FAR: NOW + 25 * DAY_S}
@@ -110,6 +110,7 @@ def started() -> bool:
             patch.object(master_login_renewal, "by_browser", sign_in),
             patch.object(master_login_renewal, "time", time),
             patch.object(login_clock, "time", time),
+            patch.object(login_clock_holders, "snapshot", return_value=login_clock_holders.Snapshot({}, {}, ())),
             patch.object(login_clock, "subprocess", SimpleNamespace(Popen=run, DEVNULL=None)),
         ):
             _logins(login.home, ends)

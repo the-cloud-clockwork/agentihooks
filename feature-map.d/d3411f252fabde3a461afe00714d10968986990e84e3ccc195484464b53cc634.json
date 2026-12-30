@@ -5,6 +5,9 @@
   "behaviour": "The login clock preserves free-slot scheduling, typed-word protection and ordinary-reader emergency thresholds while protecting master and slave slots across machines, accepting only its own answered-reader proof and requiring master clearance after an interrupted try.",
   "seam": "scripts.routing.login_clock.due, start, main and shown; fleet holder observations; clock attempt state; claude login list",
   "tests": [
+    "tests/routing/test_login_clock_guard_check.py::test_the_fresh_check_uses_only_stand_in_readers",
+    "tests/routing/test_login_clock_guard_check.py::test_the_fresh_check_rejects_broken_guards",
+    "tests/test_master_login_slots.py::test_listing_names_protection_and_the_expiry_day",
     "tests/routing/test_login_clock.py::test_a_free_slot_keeps_its_seven_day_renewal_boundary",
     "tests/routing/test_login_clock.py::test_a_protected_holder_blocks_the_clock_even_after_expiry",
     "tests/routing/test_login_clock.py::test_a_hand_sign_in_cannot_unlock_another_occupied_slot",

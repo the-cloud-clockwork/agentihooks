@@ -1,0 +1,132 @@
+import fcntl
+import json
+import os
+import tempfile
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+from typing import TypedDict, cast
+
+from scripts import master_claude_login as login
+from scripts import master_login_history
+from scripts.swarm import naming
+
+
+class Attempt(TypedDict):
+    account: str
+    at: float
+    completed: float
+    readers: list[str]
+    blocked: bool
+
+
+class State(TypedDict):
+    attempts: dict[str, Attempt]
+    notices: list[str]
+
+
+@contextmanager
+def _locked() -> Iterator[tuple[Path, State]]:
+    home = Path(login.hooks_config.AGENTIHOOKS_HOME)
+    home.mkdir(parents=True, exist_ok=True)
+    path = home / "login-clock-state.json"
+    with (home / "login-clock-state.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = cast(State, json.loads(path.read_text())) if path.exists() else State(attempts={}, notices=[])
+        yield path, state
+
+
+def _save(path: Path, state: State) -> None:
+    handle, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    staged = Path(name)
+    try:
+        with os.fdopen(handle, "w") as stream:
+            json.dump(state, stream)
+        staged.replace(path)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
+def begin(number: int, readers: Sequence[str], at: float) -> None:
+    with _locked() as (path, state):
+        state["attempts"][str(number)] = Attempt(
+            account=login.logins()[number], at=at, completed=0, readers=list(readers), blocked=True
+        )
+        _save(path, state)
+
+
+def completed(number: int, at: float) -> None:
+    with _locked() as (path, state):
+        attempt = state["attempts"][str(number)]
+        attempt["completed"], attempt["blocked"] = at, False
+        _save(path, state)
+
+
+def blocked(number: int) -> bool:
+    with _locked() as (_, state):
+        attempt = state["attempts"].get(str(number))
+        return bool(attempt and attempt["account"] == login.logins().get(number) and attempt["blocked"])
+
+
+def clear(number: int, actor: str) -> None:
+    parsed = naming.parse(actor)
+    if actor != "master" and (parsed is None or parsed.kind != "master"):
+        raise PermissionError("a master must clear a stopped clock attempt")
+    with _locked() as (path, state):
+        if attempt := state["attempts"].get(str(number)):
+            attempt["blocked"] = False
+            _save(path, state)
+
+
+def refused_since(number: int, at: float) -> bool:
+    return any(
+        row["event"] == "refused" and row["at"] >= at for row in master_login_history.rows(login.root(number), number)
+    )
+
+
+def _answered(reader: str, after: float) -> bool:
+    if not reader:
+        return False
+    try:
+        with Path(reader).open() as stream:
+            for line in stream:
+                try:
+                    row = json.loads(line)
+                    if row.get("type") != "assistant" or row.get("isApiErrorMessage"):
+                        continue
+                    at = datetime.fromisoformat(row["timestamp"].replace("Z", "+00:00")).timestamp()
+                    if at > after and row.get("message", {}).get("role") == "assistant":
+                        return True
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+    except OSError:
+        return False
+    return False
+
+
+def proven() -> bool:
+    with _locked() as (_, state):
+        attempts = dict(state["attempts"])
+    named = login.logins()
+    return any(
+        attempt["account"] == named.get(int(number))
+        and attempt["completed"] > 0
+        and not attempt["blocked"]
+        and bool(attempt["readers"])
+        and all(_answered(reader, attempt["completed"]) for reader in attempt["readers"])
+        and not refused_since(int(number), attempt["at"])
+        for number, attempt in attempts.items()
+    )
+
+
+def told(key: str) -> bool:
+    with _locked() as (_, state):
+        return key in state["notices"]
+
+
+def tell(key: str) -> None:
+    with _locked() as (path, state):
+        if key not in state["notices"]:
+            state["notices"].append(key)
+            _save(path, state)
