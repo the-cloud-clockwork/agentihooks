@@ -1,6 +1,7 @@
 """agentihooks hive add: a UI hive saves a machine in herdr and delivers its member credential over SSH."""
 
 import json
+import os
 import re
 import subprocess
 from collections.abc import Callable, Collection, Iterable, Mapping
@@ -102,6 +103,38 @@ def endpoint(target: str) -> str | None:
         return None
     name = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
     return f"{name}:{port}" if port not in (None, 22) else parsed.hostname
+
+
+def terminal_target(value: object) -> str:
+    if not isinstance(value, str):
+        return ""
+    try:
+        parts = urlsplit(value)
+        valid = (
+            parts.scheme == "ssh"
+            and parts.hostname
+            and parts.username
+            and parts.password is None
+            and not (parts.path or parts.query or parts.fragment)
+            and (parts.port or 22) > 0
+        )
+    except ValueError:
+        return ""
+    return value if valid else ""
+
+
+def pod_ordinal(member: str) -> str:
+    found = re.fullmatch(r".+-([01])", member)
+    return found[1] if found else ""
+
+
+def pod_target(member: str) -> str:
+    try:
+        targets = json.loads(os.environ.get("HIVE_TERMINAL_TARGETS", "{}"))
+    except ValueError:
+        return ""
+    ordinal = pod_ordinal(member)
+    return terminal_target(targets.get(ordinal)) if ordinal and isinstance(targets, dict) else ""
 
 
 def add(

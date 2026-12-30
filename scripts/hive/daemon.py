@@ -65,7 +65,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def beat(redis: "StoreClient", local_id: str) -> None:
-    from scripts.hive import parts, reports, starts
+    from scripts.hive import machine, parts, reports, starts
     from scripts.hive.orders import Consumer, alive
     from scripts.hive.run_consumer import RunConsumer
 
@@ -110,7 +110,10 @@ def beat(redis: "StoreClient", local_id: str) -> None:
     elif RESTORE[local_id]["name"] == local_id:
         _name_hive(redis, local_id)
     release = fields["version"] if pod_identity.enabled() else ""
-    registry.join(redis, local_id, registry.member_name(), beat_ms, started=local_id not in JOINED, version=release)
+    pod = registry.member_name()
+    registry.join(
+        redis, local_id, pod, beat_ms, started=local_id not in JOINED, version=release, target=machine.pod_target(pod)
+    )
     JOINED.add(local_id)
     sessions = parts.joined(redis, local_id, f"{key}:sessions", report["sessions"], parts.summed)
     with redis.pipeline() as pipe:
