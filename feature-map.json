@@ -3,7 +3,7 @@
   "features": [
     {
       "id": "compiled-only-role-digests",
-      "origin": "feature",
+      "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t2-6",
       "behaviour": "A strict boolean section mark keeps role level and digest in the doctrine record while uncompiled homes expose its index without a role digest; compiled homes place it and unmarked starts remain byte identical.",
       "seam": "Doctrine schema, legacy home plan and persisted home record, compiled output and actual role measurement",
