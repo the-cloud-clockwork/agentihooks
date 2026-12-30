@@ -51,6 +51,7 @@ def _notice(profile: str) -> bool:
         for kind in ("Changed", "Added", "Removed")
         for part in (f"{kind}: 18", f"rule/{kind.lower()}-000 → doctrine://rule/{kind.lower()}-000")
     ]
+    print(f"notice {profile}: {len(payload)} chars; pending {marker['pending']}; parts {[part in payload for part in expected]}")
     return (
         len(payload) <= 2_000
         and units(payload) <= 2_000
@@ -91,6 +92,8 @@ def _reload(root: Path, rendered: list[str], requests: list[tuple[str, str]]) ->
         if cli.main(["reload"]) != 0:
             return False
         install._cmd_refresh_rules(argparse.Namespace(profile=PROFILES[0], dry_run=True, clear=False))
+    print(output.getvalue())
+    print(f"rendered {rendered}; requests {requests}")
     if "agentihooks doctrine reload" not in output.getvalue():
         return False
     if rendered != list(PROFILES) or requests != [("POST", mcp_daemon.RELOAD_PATH)]:
