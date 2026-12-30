@@ -1,0 +1,16 @@
+{
+  "id": "seat-priority-work-safety",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-priority-in-code",
+  "behaviour": "A cooperative handover request requires a fresh affirmative work safety answer from the worker's own hive for the exact execution and generation. The hive inspects its locally owned Git worktrees and reports dirty and unpushed state without accepting a remote path or exposing file contents. Missing, stale, future, malformed or replaced answers protect the worker, including for critical tasks and a zero configured preemption delay. A fresh clean answer permits the existing cooperative request without terminating a process.",
+  "seam": "Own hive command consumer, worker Git state and hub cooperative preemption eligibility",
+  "tests": [
+    "tests/hive/test_work_state.py::test_the_own_hive_reads_actual_worker_work_instead_of_the_requested_path",
+    "tests/hive/test_work_state.py::test_a_missing_worker_worktree_is_an_unknown_answer",
+    "tests/hive/test_work_state.py::test_a_work_probe_cannot_read_another_worker_or_a_replaced_execution",
+    "tests/hive/test_work_state.py::test_a_queued_work_probe_past_its_live_window_reads_no_work",
+    "tests/hub/test_preemption_work_state.py::test_urgency_and_a_zero_delay_never_bypass_unknown_or_unpublished_work",
+    "tests/hub/test_preemption_work_state.py::test_the_hub_protects_work_until_its_own_hive_answers_for_this_execution",
+    "tests/hub/test_preemption_work_state.py::test_a_fresh_clean_own_hive_reply_allows_the_existing_cooperative_request"
+  ]
+}
