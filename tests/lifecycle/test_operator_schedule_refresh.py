@@ -11,9 +11,7 @@ from scripts.scheduler import Scheduler
 from scripts.swarm_v2.herdr import operator_setup
 from tests.store_double import StoreDouble
 
-pytestmark = pytest.mark.feature("operator-watch-schedule-upgrades")
-
-
+@pytest.mark.feature("operator-watch-schedule-upgrades")
 def test_successful_reinstall_reconciles_existing_operator_jobs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -28,6 +26,7 @@ def test_successful_reinstall_reconciles_existing_operator_jobs(
     ]
 
 
+@pytest.mark.feature("operator-watch-schedule-upgrades")
 def test_failed_watch_registration_is_retried(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pending = tmp_path / "pending"
     monkeypatch.setattr(reinstall, "_pending_path", lambda: pending)
@@ -41,6 +40,7 @@ def test_failed_watch_registration_is_retried(tmp_path: Path, monkeypatch: pytes
     assert not pending.exists()
 
 
+@pytest.mark.feature("operator-watch-schedule-upgrades")
 def test_unconfigured_home_does_not_install_operator_jobs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     installed = Mock()
     monkeypatch.setattr(operator_setup, "install", installed)
@@ -48,6 +48,7 @@ def test_unconfigured_home_does_not_install_operator_jobs(tmp_path: Path, monkey
     installed.assert_not_called()
 
 
+@pytest.mark.feature("operator-watch-schedule-upgrades")
 def test_reinstall_upgrades_the_recorded_schedule_with_the_watch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
