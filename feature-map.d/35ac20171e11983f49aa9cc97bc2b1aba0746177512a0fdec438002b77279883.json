@@ -1,0 +1,10 @@
+{
+  "id": "duration-newest-test-sample",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-durations-window-loses-tests",
+  "behaviour": "Duration refresh preserves the newest sample of each collected test across cached runs independently per Python version and discards removed tests.",
+  "seam": "tests.refresh_durations.keep_newest",
+  "tests": [
+    "tests/test_refresh_durations_errors.py::test_a_refresh_keeps_the_newest_sample_of_each_test_beyond_five_runs"
+  ]
+}
