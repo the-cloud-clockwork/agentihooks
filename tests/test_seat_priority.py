@@ -94,7 +94,7 @@ def test_the_canonical_classifier_receives_only_lane_and_profile(monkeypatch: py
     wait = seat_priority.Wait(seat_priority.Request("first", "plan", "evaluation"), 1, "full")
     result = seat_priority.decide(
         seat_priority.Request("expert in task text", "eng", "engineer"),
-        seat_priority.Room("hive:one", 2, 0, waits=(wait,)),
+        seat_priority.Room("hive:one", 2, 1, waits=(wait,)),
     )
     assert not result.allowed
     assert ("plan", "evaluation") in calls
