@@ -19,11 +19,8 @@ REFUTED = ", closed as refuted: a master drops the dependency, cancels the task 
 def hold(
     task: dict[str, Any], rows: dict[str, Any], doc: dict[str, Any], graph: dict[str, Any], fix: str, slug: str = ""
 ) -> str:
-    from scripts.swarm import live_proof
-
     return (
-        live_proof.reason(task)
-        or fresh_proof.reason(task)
+        fresh_proof.reason(task)
         or scoped(task, doc)
         or focused(task, doc, graph, fix)
         or waits(task, rows, slug)
@@ -41,10 +38,8 @@ def holds(
     slug: str = "",
 ) -> bool:
     """Whether ``hold`` names a reason, over a focus queue the caller already read."""
-    from scripts.swarm import live_proof
-
     return (
-        bool(live_proof.reason(task) or fresh_proof.reason(task) or scoped(task, doc))
+        bool(fresh_proof.reason(task) or scoped(task, doc))
         or freeze.claim_gate(task, doc, graph, fix, admitted_queue)
         or bool(waits(task, rows, slug) or change_class.reason(task, doc))
     )

@@ -1435,4 +1435,8 @@ def record(
 
 def reason(task: dict[str, Any]) -> str:
     """The claim hold text for a fix waiting on its fresh session receipt."""
-    return WAITS.format(check=task.get(FIELD) or "unnamed") if task.get("awaiting") == FRESH else ""
+    from scripts.swarm import live_proof
+
+    return live_proof.reason(task) or (
+        WAITS.format(check=task.get(FIELD) or "unnamed") if task.get("awaiting") == FRESH else ""
+    )
