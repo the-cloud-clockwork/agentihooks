@@ -52,7 +52,7 @@ def test_start_saves_the_mission_and_records_a_running_lineage(store: RedisStore
         "expert-1": {
             key: value
             for key, value in asdict(lineage).items()
-            if key not in {"ended_by", "ended_at", "note", "workstation"}
+            if key not in {"ended_by", "ended_at", "note", "workstation", "hive"}
         }
     }
     assert indexed(store) == {"expert-1"}
