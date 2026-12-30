@@ -45,3 +45,11 @@ def test_the_registered_fresh_check_plays_all_three_paths() -> None:
 def test_the_fresh_check_detects_ignoring_the_own_hook_beat() -> None:
     with patch.object(master_start, "beat_at", return_value=0):
         assert not probe.check()
+
+
+@pytest.mark.feature("seat-take-reads-hook-beat")
+def test_the_fresh_check_detects_retiring_an_unreported_dead_master_before_recovery() -> None:
+    from scripts.swarm import dead_resume
+
+    with patch.object(dead_resume, "skip_binding", return_value=False):
+        assert not probe.check()

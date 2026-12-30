@@ -46,7 +46,7 @@ def play(path: str, age: int | None, state: str = "suspect", hive: str = "", rep
     def bindings(agents: list[AgentRecord]) -> dict[str, dict[str, bool]]:
         return {name: {"process": False}} if reported else {}
 
-    runtime = SimpleNamespace(live_names=lambda: set[str](), bindings=bindings)
+    runtime = SimpleNamespace(live_names=lambda: {name} if reported else set[str](), bindings=bindings)
     with patch.dict(os.environ, {"AGENTIHOOKS_MASTER_FALLBACK_MINUTES": "2"}):
         if path == "supersede":
             actions = master_move.supersede(store, SLUG, set(), NOW)
@@ -100,7 +100,7 @@ def check() -> bool:
         and play("finish_dead", 1, state="starting").kept
         and all(
             play("verify", 1, state="working", hive=hive, reported=reported).kept
-            and not play("verify", None, state="working", hive=hive, reported=reported).kept
+            and play("verify", None, state="working", hive=hive, reported=reported).kept is not reported
             for hive in ("", "home")
             for reported in (False, True)
         )

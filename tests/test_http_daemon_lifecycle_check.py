@@ -133,7 +133,7 @@ def test_unavailable_identity_is_kept_without_an_unbounded_context_wait(
     popen = subprocess.Popen
 
     def observed(*args: Any, **kwargs: Any) -> subprocess.Popen[bytes]:
-        child = cast(subprocess.Popen[bytes], popen(*args, **kwargs))
+        child = cast("subprocess.Popen[bytes]", popen(*args, **kwargs))
         children.append(child)
         return child
 

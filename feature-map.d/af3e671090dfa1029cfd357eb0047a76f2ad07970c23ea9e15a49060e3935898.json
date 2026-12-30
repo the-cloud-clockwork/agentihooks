@@ -10,6 +10,7 @@
     "tests/swarm/test_seat_take_reads_hook_beat.py::test_a_starting_master_past_its_launch_deadline_keeps_a_recent_hook_beat",
     "tests/swarm/test_seat_take_reads_hook_beat.py::test_the_registered_fresh_check_plays_all_three_paths",
     "tests/swarm/test_seat_take_reads_hook_beat.py::test_the_fresh_check_detects_ignoring_the_own_hook_beat",
-    "tests/tick/steps/test_verify.py::test_verify_never_stops_a_master_with_a_fresh_own_beat"
+    "tests/tick/steps/test_verify.py::test_verify_never_stops_a_master_with_a_fresh_own_beat",
+    "tests/swarm/test_seat_take_reads_hook_beat.py::test_the_fresh_check_detects_retiring_an_unreported_dead_master_before_recovery"
   ]
 }
