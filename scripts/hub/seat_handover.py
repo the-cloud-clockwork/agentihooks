@@ -12,6 +12,8 @@ from scripts.swarm import idle, preempt
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.store import AgentRecord, RedisStore
 
+REF = "seat-priority-handover"
+
 
 @dataclass(frozen=True)
 class Candidate:
@@ -109,13 +111,38 @@ def _ask(store: RedisStore, slug: str, wait: p.Wait, candidate: Candidate) -> No
             "swarm",
             agent.name,
             text,
-            ref=f"seat-priority-handover:{wait.request.identity}",
+            ref=f"{REF}:{wait.request.identity}",
             task=agent.task,
             item_id=identity,
         )
     except DuplicateItem:
         pass
     store.redis.hset(store.key(slug, "seat-priority-handover"), wait.request.identity, agent.execution_id)
+
+
+def _choose(
+    store: RedisStore,
+    resource: str,
+    wait: p.Wait,
+    candidates: list[Candidate],
+    rows: dict[str, list[AgentRecord]],
+    bucket: Callable[[], Any],
+    now: int,
+    safe: Callable[[str, AgentRecord], bool],
+    guard: Callable[[], bool],
+    used: set[str],
+) -> Candidate | None:
+    for candidate in candidates:
+        if candidate.rank <= wait.request.rank or candidate.agent.execution_id in used:
+            continue
+        if not _matches(resource, wait, candidate) or not _full(store, resource, wait, candidate, rows, bucket, now):
+            continue
+        if not safe(candidate.slug, candidate.agent) or not guard():
+            continue
+        current = next((agent for agent in store.agents(candidate.slug) if agent.name == candidate.agent.name), None)
+        if current == candidate.agent:
+            return candidate
+    return None
 
 
 def recover(
@@ -156,21 +183,8 @@ def recover(
             continue
         if {wait.request.identity, wait.request.member} & occupied or asked[slug].get(wait.request.identity) in active:
             continue
-        for candidate in candidates:
-            if candidate.rank <= wait.request.rank or candidate.agent.execution_id in used:
-                continue
-            if not _matches(resource, wait, candidate) or not _full(
-                store, resource, wait, candidate, rows, bucket, now
-            ):
-                continue
-            if not safe(candidate.slug, candidate.agent) or not guard():
-                continue
-            current = next(
-                (agent for agent in store.agents(candidate.slug) if agent.name == candidate.agent.name), None
-            )
-            if current != candidate.agent:
-                continue
+        candidate = _choose(store, resource, wait, candidates, rows, bucket, now, safe, guard, used)
+        if candidate is not None:
             _ask(store, slug, wait, candidate)
             asked[slug][wait.request.identity] = candidate.agent.execution_id
             used.add(candidate.agent.execution_id)
-            break
