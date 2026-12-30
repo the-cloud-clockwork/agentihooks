@@ -1,1 +1,2 @@
-Fix the launch deadline regression fixture to acknowledge successful account seating through the remote slot protocol.
+### Fixed
+- Acknowledged successful account seating in the launch deadline regression fixture.
