@@ -87,7 +87,7 @@ def position_key(swarm: str) -> str:
 
 
 @pytest.mark.feature("handled-reader-positions")
-def test_retired_positions_remain_readable_by_earlier_builds_and_are_saved_in_both_stores(signer: Any) -> None:
+def test_retired_positions_are_saved_only_in_leases(signer: Any) -> None:
     states = {"ending": "running"}
     with closing(started(signer)) as hub:
         publish(hub, "ending", "acknowledged")
@@ -98,55 +98,64 @@ def test_retired_positions_remain_readable_by_earlier_builds_and_are_saved_in_bo
         states["ending"] = "stopped"
         assert reader.fetch(10, 2000) == []
         retired()
-        old = hub.state("hub-versions").get(position_key("ending"))
-        assert old is not None
-        assert int(old.value) + 1 == 2
+        assert hub.state("hub-versions").get(position_key("ending")) is None
         saved = hub.state("hub-leases").get(position_key("ending"))
-        assert saved is not None and saved.value == old.value
+        assert saved is not None and saved.value == b"1"
 
 
 @pytest.mark.feature("handled-reader-positions")
-def test_start_copies_legacy_positions_even_when_the_ended_reader_is_gone(signer: Any) -> None:
+def test_start_leaves_legacy_positions_unchanged_when_the_ended_reader_is_gone(signer: Any) -> None:
     states = {"ending": "stopped"}
     with closing(started(signer)) as old:
         publish(old, "ending", "acknowledged")
-        old.state("hub-versions").create(position_key("ending"), b"1")
+        legacy = old.state("hub-versions")
+        revision = legacy.create(position_key("ending"), b"1")
         with closing(started(signer)) as hub:
             selected(hub, states)
             assert hub.open_swarms(20) == {}
             retired()
             assert information(hub, "ending") is None
-            for bucket in ("hub-versions", "hub-leases"):
-                saved = hub.state(bucket).get(position_key("ending"))
-                assert saved is not None and saved.value == b"1"
+            saved = hub.state("hub-versions").get(position_key("ending"))
+            assert saved is not None and saved.value == b"1" and saved.revision == revision
+            assert hub.state("hub-leases").get(position_key("ending")) is None
 
 
 @pytest.mark.feature("handled-reader-positions")
-def test_reopen_keeps_the_floor_when_the_legacy_position_row_is_gone(signer: Any) -> None:
+def test_reopen_keeps_the_floor_without_a_legacy_position(signer: Any) -> None:
+    states = {"ending": "running"}
     with closing(started(signer)) as old:
         publish(old, "ending", "acknowledged")
         publish(old, "ending", "pending")
-        old.state("hub-leases").create(position_key("ending"), b"1")
-        legacy = old.state("hub-versions")
-        entry = legacy.get(position_key("ending"))
-        if entry is not None:
-            legacy.delete(entry.key, entry.revision)
+        selected(old, states)
+        reader = old.events.consumer(DURABLE, TOPIC, POLICY)
+        assert received(reader) == ["acknowledged"]
+        counted(old, "ending", 1)
+        states["ending"] = "stopped"
+        assert reader.fetch(10, 2000) == []
+        retired()
+        assert old.state("hub-versions").get(position_key("ending")) is None
         with closing(started(signer)) as hub:
             selected(hub, {"ending": "running"})
-            assert received(hub.events.consumer(DURABLE, TOPIC, POLICY)) == ["pending"]
+            reopened = hub.events.consumer(DURABLE, TOPIC, POLICY)
+            assert received(reopened) == ["pending"]
+            counted(hub, "ending", 2)
+            assert reopened.fetch(1, 150) == []
 
 
 @pytest.mark.parametrize(("legacy", "lasting"), [(1, 2), (2, 1)])
 @pytest.mark.feature("handled-reader-positions")
-def test_resume_uses_the_higher_position_in_either_store(signer: Any, legacy: int, lasting: int) -> None:
+def test_resume_uses_only_the_lasting_position(signer: Any, legacy: int, lasting: int) -> None:
     with closing(started(signer)) as old:
-        for identity in ("first", "second", "pending"):
+        identities = ["first", "second", "pending"]
+        for identity in identities:
             publish(old, "ending", identity)
         old.state("hub-versions").create(position_key("ending"), str(legacy).encode())
         old.state("hub-leases").create(position_key("ending"), str(lasting).encode())
         with closing(started(signer)) as hub:
             selected(hub, {"ending": "running"})
-            assert received(hub.events.consumer(DURABLE, TOPIC, POLICY)) == ["pending"]
+            reader = hub.events.consumer(DURABLE, TOPIC, POLICY)
+            for identity in identities[lasting:]:
+                assert received(reader) == [identity]
 
 
 @pytest.mark.feature("handled-reader-positions")
@@ -180,31 +189,32 @@ def test_reader_positions_fresh_check_rejects_lost_copy_or_resume(monkeypatch: p
 
 
 @pytest.mark.feature("handled-reader-positions")
-def test_a_concurrent_earlier_writer_cannot_leave_the_lasting_position_behind(
+def test_a_concurrent_lasting_writer_keeps_the_higher_floor_without_legacy_access(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from scripts.events import memory
-    from scripts.events.config import BusConfig
+    from scripts.events.bus import StateConflict
 
     with closing(memory.open_bus(BusConfig())) as bus:
         old, lasting = bus.state("hub-versions"), bus.state("hub-leases")
         key = position_key("ending")
-        old.create(key, b"5")
         create = lasting.create
 
         def raced(name: str, value: bytes) -> int:
-            revision = create(name, value)
-            entry = old.get(name)
-            assert entry is not None
-            old.update(name, b"7", entry.revision)
-            return revision
+            create(name, b"7")
+            raise StateConflict("another hub saved first")
+
+        def refused(*args: Any, **kwargs: Any) -> Any:
+            raise AssertionError("legacy position accessed")
 
         monkeypatch.setattr(lasting, "create", raced)
+        for method in ("get", "create", "update", "delete"):
+            monkeypatch.setattr(old, method, refused)
         readers: Any = nats_readers.Readers(asyncio.run, cast(Any, None), old, lambda swarms: {}, (DURABLE,), lasting)
-        readers._save_position(key)
-        for store in (old, lasting):
-            saved = store.get(key)
-            assert saved is not None and saved.value == b"7"
+        readers._save_position(key, 5)
+        saved = lasting.get(key)
+        assert saved is not None and saved.value == b"7"
+        assert readers.resume(stream_name("ending", "EVENTS"), DURABLE) == 8
 
 
 @pytest.mark.feature("handled-reader-positions")
