@@ -181,6 +181,7 @@ def test_a_play_that_ends_early_still_writes_its_report_and_keeps_it_as_evidence
     assert (kept / power.SERVERS[0] / "server.log").is_file()
 
 
+@pytest.mark.feature("power-cut-gate")
 def test_power_cut_resource_identity_contains_only_folders_and_ports(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
