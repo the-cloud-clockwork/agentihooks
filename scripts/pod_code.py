@@ -7,8 +7,8 @@ import hashlib
 import json
 import re
 import subprocess
-import threading
 import sys
+import threading
 from collections.abc import Callable
 
 PACKAGES = "/opt/venv/lib/python3.12/site-packages"
