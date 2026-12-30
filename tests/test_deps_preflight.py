@@ -735,3 +735,114 @@ def test_a_failed_install_report_names_the_action_and_the_dependency(
     env["write"]([_failing_tool(env)])
     deps_preflight.ensure()
     assert "[agentihooks] deps: installing flaky-tool failed (argv=" in capsys.readouterr().err
+
+
+@pytest.fixture
+def cached_deps(env: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    tool = env["manifest"].parent / "cache-tool"
+    tool.write_text("first tool")
+    tool.chmod(0o755)
+    env["write"]([{"id": f"dep-{i}", "kind": "system", "check": [str(tool)], "required": False} for i in range(25)])
+    now = [100_000.0]
+    calls: list[str] = []
+    failed = {"dep-24"}
+
+    def check(dep: deps_preflight.Dep) -> bool:
+        calls.append(dep.id)
+        return dep.id not in failed
+
+    monkeypatch.setattr(deps_preflight.time, "time", lambda: now[0])
+    monkeypatch.setattr(deps_preflight, "satisfied", check)
+    monkeypatch.setattr(deps_preflight, "manifest_paths", lambda: [env["manifest"]])
+    monkeypatch.delenv("AGENTIHOOKS_HIVE_ID", raising=False)
+    return {**env, "tool": tool, "now": now, "checked": calls, "failed": failed}
+
+
+@pytest.mark.feature("hive-deps-check-reuse")
+def test_hive_many_passes_with_one_failure_run_the_full_checks_once(cached_deps: dict[str, Any]) -> None:
+    from scripts.hive import config
+
+    expected = sorted(f"dep-{i}" for i in range(24))
+    for minute in range(60):
+        cached_deps["now"][0] = 100_000.0 + minute * 60
+        assert config._deps() == expected
+        assert deps_preflight.ensure(quiet=True) == 0
+    assert cached_deps["checked"].count("dep-0") == 1
+    assert cached_deps["checked"].count("dep-24") == 2
+    assert len(cached_deps["checked"]) == 26
+    stamp = json.loads(deps_preflight._stamp().read_text())
+    assert stamp["ok_at"] == 100_000.0
+    assert deps_preflight.stamp_fresh(cached_deps["manifest"])
+
+
+@pytest.mark.feature("hive-deps-check-reuse")
+def test_hive_failed_only_retry_recovers_and_preserves_full_run_age(cached_deps: dict[str, Any]) -> None:
+    from scripts.hive import config
+
+    assert len(config._deps()) == 24
+    cached_deps["failed"].clear()
+    cached_deps["now"][0] += 1799
+    assert len(config._deps()) == 24
+    assert len(cached_deps["checked"]) == 25
+    cached_deps["now"][0] += 1
+    assert len(config._deps()) == 25
+    assert cached_deps["checked"][-1] == "dep-24"
+    assert len(cached_deps["checked"]) == 26
+    stamp = json.loads(deps_preflight._stamp().read_text())
+    assert stamp["ok_at"] == 100_000.0
+    assert stamp["failed"] == []
+    cached_deps["now"][0] = 100_000.0 + deps_preflight.STAMP_TTL_SECONDS
+    assert len(config._deps()) == 25
+    assert len(cached_deps["checked"]) == 51
+
+
+@pytest.mark.feature("hive-deps-check-reuse")
+@pytest.mark.parametrize("changed", ["manifest", "tool", "hostname", "corrupt"])
+def test_hive_dependency_change_starts_a_full_run_at_once(
+    cached_deps: dict[str, Any], monkeypatch: pytest.MonkeyPatch, changed: str
+) -> None:
+    from scripts.hive import config
+
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "cache-proof")
+    monkeypatch.setattr(deps_preflight.socket, "gethostname", lambda: "first-pod")
+    config._deps()
+    if changed == "manifest":
+        cached_deps["manifest"].write_text(cached_deps["manifest"].read_text() + "\n")
+    elif changed == "tool":
+        cached_deps["tool"].write_text("newer tool")
+    elif changed == "hostname":
+        monkeypatch.setattr(deps_preflight.socket, "gethostname", lambda: "second-pod")
+    else:
+        deps_preflight._stamp().write_text("{")
+    config._deps()
+    assert len(cached_deps["checked"]) == 50
+
+
+@pytest.mark.feature("hive-deps-check-reuse")
+def test_required_missing_system_result_is_cached_but_ensure_still_fails(cached_deps: dict[str, Any]) -> None:
+    cached_deps["write"]([{"id": "dep-24", "kind": "system", "check": [str(cached_deps["tool"])], "required": True}])
+    for _ in range(5):
+        assert deps_preflight.ensure(quiet=True) == deps_preflight.EXIT_MISSING_SYSTEM
+    assert cached_deps["checked"] == ["dep-24"]
+
+
+@pytest.mark.feature("hive-deps-check-reuse")
+@pytest.mark.parametrize("failure", ["timeout", "exit", "exec"])
+def test_dependency_check_records_the_observed_failure_without_child_output(
+    env: dict[str, Any], monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    def run(*args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        if failure == "timeout":
+            raise subprocess.TimeoutExpired(("proof-tool",), 10, stderr=b"private child output")
+        if failure == "exec":
+            raise FileNotFoundError("private child output")
+        return subprocess.CompletedProcess(("proof-tool",), 7, stderr=b"private child output")
+
+    monkeypatch.setattr(deps_preflight.subprocess, "run", run)
+    assert deps_preflight._run(("proof-tool",), 10) is False
+    record = json.loads(deps_preflight.checks_log().read_text().splitlines()[-1])
+    assert record["reason"] == failure
+    assert record["command"] == "proof-tool"
+    if failure == "exit":
+        assert record["exit_code"] == 7
+    assert "private child output" not in deps_preflight.checks_log().read_text()
