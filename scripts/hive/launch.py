@@ -568,7 +568,7 @@ class HiveLaunch:
                 available.append(hive)
             else:
                 refused.append(result.reason)
-        waiting = placement.Wait("; ".join(refused), profile) if refused and not available else None
+        waiting = placement.Wait("; ".join(dict.fromkeys(refused)), profile) if refused and not available else None
         return available, waiting
 
     def _select(
