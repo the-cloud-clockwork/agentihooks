@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,6 +25,19 @@ CONFIG = {"name": STREAM, "subjects": ["$KV.kept.>"], "max_msgs_per_subject": 1,
 RECORDS, HELD_BACK = 60, 60_000
 
 
+async def written(js: JetStreamContext, subject: str, body: bytes, deadline_s: float = 30) -> PubAck:
+    """Write one record. A stream of several copies can stand a moment without a leader; a write no server took
+    then was not stored, so it is written again."""
+    stop = time.monotonic() + deadline_s
+    while True:
+        try:
+            return await js.publish(subject, body)
+        except NoStreamResponseError:
+            if time.monotonic() >= stop:
+                raise
+            await asyncio.sleep(0.1)
+
+
 async def filled(url: str, replicas: int) -> dict[str, int]:
     """Make the stream and write keys, one of them three times; the sequence each key ends on."""
     client = await nats.connect(url)
@@ -32,7 +46,7 @@ async def filled(url: str, replicas: int) -> dict[str, int]:
         await js.add_stream(config=None, **CONFIG, num_replicas=replicas)
         last = dict[str, int]()
         for key in ("a", "b", "a", "c", "a"):
-            last[f"$KV.kept.{key}"] = (await js.publish(f"$KV.kept.{key}", key.encode())).seq
+            last[f"$KV.kept.{key}"] = (await written(js, f"$KV.kept.{key}", key.encode())).seq
         return last
     finally:
         await client.close()
