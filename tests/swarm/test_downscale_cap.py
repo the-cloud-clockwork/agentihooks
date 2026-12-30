@@ -184,7 +184,7 @@ def test_an_expired_swarm_turn_rolls_back_the_successor_reservation(
 
     rig.store.update(SLUG, max_agents=1)
     monkeypatch.setattr(launch_admission, "sessions", lambda: [])
-    monkeypatch.setattr(launch_admission.admission, "reserve_successor", lambda *args: object())
+    monkeypatch.setattr(launch_admission.admission, "reserve_successor", lambda *args, remember_wait=True: object())
     monkeypatch.setattr(launch_admission.admission, "restore", lambda *args: None)
     original = local_slots.claim_successor
 
