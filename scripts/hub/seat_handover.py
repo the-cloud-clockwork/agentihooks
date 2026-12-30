@@ -59,8 +59,8 @@ def _full(
             agents = [agent for agent in agents if p.of_agent(agent.lane, agent.profile) not in ("master", "slave")]
         return wait.limit is not None and len(agents) >= wait.limit
     if kind == "swarm":
-        cap = store.config(target).max_agents or wait.limit
-        return cap is not None and len([agent for agent in rows[target] if agent.state not in TERMINAL_STATES]) >= cap
+        cap = store.config(target).max_agents
+        return bool(cap) and len([agent for agent in rows[target] if agent.state not in TERMINAL_STATES]) >= cap
     if kind == "account":
         entry = bucket().get(target)
         if entry is None:
@@ -120,29 +120,31 @@ def _ask(store: RedisStore, slug: str, wait: p.Wait, candidate: Candidate) -> No
     store.redis.hset(store.key(slug, "seat-priority-handover"), wait.request.identity, agent.execution_id)
 
 
-def _choose(
-    store: RedisStore,
-    resource: str,
-    wait: p.Wait,
-    candidates: list[Candidate],
-    rows: dict[str, list[AgentRecord]],
-    bucket: Callable[[], Any],
-    now: int,
-    safe: Callable[[str, AgentRecord], bool],
-    guard: Callable[[], bool],
-    used: set[str],
-) -> Candidate | None:
-    for candidate in candidates:
-        if candidate.rank <= wait.request.rank or candidate.agent.execution_id in used:
-            continue
-        if not _matches(resource, wait, candidate) or not _full(store, resource, wait, candidate, rows, bucket, now):
-            continue
-        if not safe(candidate.slug, candidate.agent) or not guard():
-            continue
-        current = next((agent for agent in store.agents(candidate.slug) if agent.name == candidate.agent.name), None)
-        if current == candidate.agent:
-            return candidate
-    return None
+@dataclass(frozen=True)
+class Selection:
+    store: RedisStore
+    rows: dict[str, list[AgentRecord]]
+    bucket: Callable[[], Any]
+    now: int
+    safe: Callable[[str, AgentRecord], bool]
+    guard: Callable[[], bool]
+
+    def choose(self, resource: str, wait: p.Wait, candidates: list[Candidate], used: set[str]) -> Candidate | None:
+        for candidate in candidates:
+            if candidate.rank <= wait.request.rank or candidate.agent.execution_id in used:
+                continue
+            if not _matches(resource, wait, candidate) or not _full(
+                self.store, resource, wait, candidate, self.rows, self.bucket, self.now
+            ):
+                continue
+            if not self.safe(candidate.slug, candidate.agent) or not self.guard():
+                continue
+            current = next(
+                (agent for agent in self.store.agents(candidate.slug) if agent.name == candidate.agent.name), None
+            )
+            if current == candidate.agent:
+                return candidate
+        return None
 
 
 def recover(
@@ -176,6 +178,7 @@ def recover(
         wanted = {wait.request.identity for _, wait in high if wait.request.member.startswith(f"{slug}/")}
         for owner in set(asked[slug]) - wanted:
             store.redis.hdel(store.key(slug, "seat-priority-handover"), owner)
+    selection = Selection(store, rows, bucket, now, safe, guard)
     used: set[str] = set()
     for resource, wait in sorted(high, key=lambda row: (row[1].request.rank, row[1].since, row[0])):
         slug = wait.request.member.split("/", 1)[0]
@@ -183,7 +186,7 @@ def recover(
             continue
         if {wait.request.identity, wait.request.member} & occupied or asked[slug].get(wait.request.identity) in active:
             continue
-        candidate = _choose(store, resource, wait, candidates, rows, bucket, now, safe, guard, used)
+        candidate = selection.choose(resource, wait, candidates, used)
         if candidate is not None:
             _ask(store, slug, wait, candidate)
             asked[slug][wait.request.identity] = candidate.agent.execution_id

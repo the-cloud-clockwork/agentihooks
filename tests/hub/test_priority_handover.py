@@ -104,6 +104,8 @@ def waiting(rig: SimpleNamespace, resource: str, *, lane: str = "expert", hive: 
         slots.heartbeat(report, {})
         slots.wait("next", "codex", "account", request, "account has no room")
     else:
+        if resource.startswith("swarm:"):
+            rig.store.update(SLUG, max_agents=1)
         answer = seat_priority.check(rig.store.redis, request, seat_priority.Room(resource, 1, 1))
         assert not answer.allowed
 
