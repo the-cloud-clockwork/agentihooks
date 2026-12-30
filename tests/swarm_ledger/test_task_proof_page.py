@@ -2,6 +2,7 @@ import json
 import re
 import subprocess
 import unittest
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -352,9 +353,7 @@ class TestRefutedTasksOnThePage(unittest.TestCase):
 @pytest.mark.browser
 @pytest.mark.feature("refuted-on-page")
 @pytest.mark.parametrize(("width", "height"), [(1920, 1080), (390, 844)])
-def test_refuted_close_and_held_fix_on_the_page(width: int, height: int) -> None:
-    from pathlib import Path
-
+def test_refuted_close_and_held_fix_on_the_page(width: int, height: int, tmp_path: Path) -> None:
     from playwright.sync_api import expect
 
     from tests.swarm_ledger.ledger_page import chromium, ledger_state, shell_html, show
@@ -397,7 +396,7 @@ def test_refuted_close_and_held_fix_on_the_page(width: int, height: int) -> None
         head.click()
         expect(proof).to_be_visible()
         section.scroll_into_view_if_needed()
-        output = Path("test-results") / f"refuted-on-page-{width}.png"
+        output = tmp_path / f"refuted-on-page-{width}.png"
         output.parent.mkdir(exist_ok=True)
         section.screenshot(path=str(output))
         expect(cause_row.locator(".task-meta")).to_contain_text("cause refuted")

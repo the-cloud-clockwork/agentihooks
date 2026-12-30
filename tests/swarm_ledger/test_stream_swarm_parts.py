@@ -450,7 +450,7 @@ def test_a_stream_deletion_invalidates_a_pending_part_reply(browser: Any, live: 
 @pytest.mark.feature("ledger-stream-swarm-parts")
 @pytest.mark.browser
 def test_one_failed_source_keeps_the_other_parts_on_the_scratch_page(
-    browser: Any, sources: dict[str, Mock], live: Any, monkeypatch: pytest.MonkeyPatch
+    browser: Any, sources: dict[str, Mock], live: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     base, _ = live
     published = {
@@ -477,7 +477,7 @@ def test_one_failed_source_keeps_the_other_parts_on_the_scratch_page(
         assert page.locator("#swarm-state").text_content() == "running"
         assert sources["top_bottleneck"].called
     finally:
-        output = Path("test-results")
+        output = tmp_path
         output.mkdir(exist_ok=True)
         page.screenshot(path=str(output / "stream-one-source-failing-1920.png"))
         context.close()
