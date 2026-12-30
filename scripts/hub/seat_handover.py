@@ -2,7 +2,7 @@ import hashlib
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from scripts import seat_priority as p
 from scripts.hive import account_slots, headroom
@@ -50,7 +50,8 @@ def _full(
     kind, target = resource.split(":", 1)
     agents = [agent for group in rows.values() for agent in group if agent.state not in TERMINAL_STATES]
     if kind == "hive":
-        room = hive_admission.physical_room(store.redis, target, rows, headroom.read(store.redis, target, now))
+        reading = cast(Any, headroom).read(store.redis, target, now)
+        room = hive_admission.physical_room(store.redis, target, rows, reading)
         if room is not None:
             return room < 1
     if kind in ("hive", "slots"):
