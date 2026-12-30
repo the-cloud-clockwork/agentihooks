@@ -96,7 +96,12 @@ def holder(
 def waiting(rig: SimpleNamespace, resource: str, *, lane: str = "expert", hive: str = "") -> None:
     request = seat_priority.Request(f"{SLUG}/empty-seat", lane, hive=hive)
     if resource == "account":
-        slots = account_slots.Slots(rig.bus, "one", lambda: {"slots": []}, clock=lambda: rig.now.ms)
+        report = {
+            "slots": [{"harness": "codex", "account": "account", "cap": 1}],
+            "sessions": {"codex:account": 1},
+        }
+        slots = account_slots.Slots(rig.bus, "one", lambda: report, clock=lambda: rig.now.ms)
+        slots.heartbeat(report, {})
         slots.wait("next", "codex", "account", request, "account has no room")
     else:
         answer = seat_priority.check(rig.store.redis, request, seat_priority.Room(resource, 1, 1))
@@ -208,5 +213,21 @@ def test_lower_class_and_finished_waiters_do_not_displace_a_worker(rig: SimpleNa
     rig.store.put_agent(SLUG, replace(agent, state="finished"))
     waiting(rig, "hive:one")
     rig.now.ms += 10_000
+    rig.reactor.poll()
+    assert requests(rig, agent) == []
+
+
+@pytest.mark.feature("seat-priority-cooperative-recovery")
+def test_a_capacity_wait_keeps_its_numeric_limit_for_recovery(rig: SimpleNamespace) -> None:
+    waiting(rig, "slots:one")
+    [wait] = seat_priority.waiting(rig.store.redis, "slots:one")
+    assert wait.limit == 1
+
+
+@pytest.mark.feature("seat-priority-cooperative-recovery")
+def test_a_refreshed_hive_cap_with_free_room_never_requests_a_handover(rig: SimpleNamespace) -> None:
+    agent = holder(rig, "kept")
+    waiting(rig, "hive:one")
+    registry.beat(rig.store.redis, "one", {"max_agents": 2})
     rig.reactor.poll()
     assert requests(rig, agent) == []
