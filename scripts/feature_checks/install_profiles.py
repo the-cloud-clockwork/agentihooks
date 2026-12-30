@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+from argparse import Namespace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -54,7 +55,9 @@ def _commit(bundle: Path) -> str:
 
 
 def _homes(home: Path) -> bool:
+    from hooks.context import rules_refresh
     from hooks.lifecycle import reinstall
+    from scripts import deps_preflight, mcp_daemon
     from scripts.profiles import render
     from scripts.targets._common import install_module
 
@@ -70,13 +73,27 @@ def _homes(home: Path) -> bool:
     install._save_state({"bundle": {"path": str(bundle)}})
 
     def command(python: str, root: Path, name: str, *args: str) -> bool:
-        if name == "refresh-rules" or (name == "init" and "--defer-profile-render" not in args):
-            render.rerender("claude")
+        if name == "init":
+            install.cmd_init_unified(
+                Namespace(
+                    profile="install-check",
+                    install_target="claude",
+                    defer_profile_render="--defer-profile-render" in args,
+                )
+            )
+        elif name == "refresh-rules":
+            install._cmd_refresh_rules(Namespace(profile=None, clear=False, dry_run=False))
         return True
 
     with (
         patch.object(install, "_detect_venv", return_value=Path(sys.executable)),
         patch.object(install, "_python_can_import_hooks", return_value=True),
+        patch.object(install, "_refuse_inside_rendered_home"),
+        patch.object(install, "install_global"),
+        patch.object(install, "_update_bashrc_block"),
+        patch.object(deps_preflight, "ensure"),
+        patch.object(rules_refresh, "_collect_pending_sessions", return_value=[]),
+        patch.object(mcp_daemon, "reload", return_value=False),
     ):
         before = render.render_claude("install-check")
         if before is None:
@@ -88,7 +105,10 @@ def _homes(home: Path) -> bool:
                 return False
             _write(source, "INSTALL CHECK AFTER\n")
             _commit(bundle)
-            with patch.object(reinstall, "_install", command):
+            with (
+                patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(before), "AGENTIHOOKS_TARGET": "claude"}),
+                patch.object(reinstall, "_install", command),
+            ):
                 if not reinstall.reinstall_once(sys.executable, ROOT, True):
                     return False
             latest = render.profile_dir("install-check")
@@ -102,11 +122,11 @@ def _homes(home: Path) -> bool:
     for name in ("tests/check.py", "docs/check.md", "feature-map.d/check.json", ".github/workflows/check.yml"):
         old = _git(bundle, "rev-parse", "HEAD")
         _write(bundle / name, "check\n")
-        if reinstall._acts_on(bundle, old, _commit(bundle)):
+        if reinstall.runtime_moved([bundle], {str(bundle): old}, {str(bundle): _commit(bundle)}):
             return False
     old = _git(bundle, "rev-parse", "HEAD")
     _write(source, "INSTALL CHECK RUNTIME\n")
-    return reinstall._acts_on(bundle, old, _commit(bundle))
+    return reinstall.runtime_moved([bundle], {str(bundle): old}, {str(bundle): _commit(bundle)})
 
 
 def _brain(home: Path) -> bool:
@@ -120,6 +140,14 @@ def _brain(home: Path) -> bool:
         },
         "agentibrain": {"type": "http", "url": "https://brain.example.invalid/mcp"},
     }
+    other_url = {**entry, "agentihooks": {**entry["agentihooks"], "url": "https://second.example.invalid/mcp"}}
+    other_headers = {
+        **entry,
+        "agentihooks": {
+            **entry["agentihooks"],
+            "headers": {brain_server.HOME: "/home/check", "X-Check-Mode": "second"},
+        },
+    }
     expected = ["brain_feed"]
     with patch.object(brain_server, "_answer", return_value=expected) as asked:
         with brain_server.install_answers():
@@ -127,11 +155,14 @@ def _brain(home: Path) -> bool:
                 return False
             if int(asked.call_count) != 1:
                 return False
+            for count, different in enumerate((other_url, other_headers), start=2):
+                if brain_server.proxied(different, {}, home) != expected or int(asked.call_count) != count:
+                    return False
             with patch.object(brain_server.brain_binding, "current", return_value={"mcp": "https://other.invalid/mcp"}):
-                if brain_server.proxied(entry, {}, home) != expected or int(asked.call_count) != 2:
+                if brain_server.proxied(entry, {}, home) != expected or int(asked.call_count) != 4:
                     return False
         with brain_server.install_answers():
-            return brain_server.proxied(entry, {}, home) == expected and int(asked.call_count) == 3
+            return brain_server.proxied(entry, {}, home) == expected and int(asked.call_count) == 5
 
 
 def played(home: Path) -> bool:
