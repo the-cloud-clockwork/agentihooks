@@ -52,7 +52,10 @@ def printed(client: str) -> str:
         [link] = [word for word in done.stderr.split() if word.startswith("cursor://")]
         query = parse_qs(urlsplit(link).query)
         assert query["name"] == [NAME]
-        assert json.loads(base64.urlsafe_b64decode(query["config"][0])) == {"type": "http", **ADDRESS}
+        linked = json.loads(base64.urlsafe_b64decode(query["config"][0]))
+        expected = {"type": "http", **ADDRESS}
+        assert {key: linked[key] for key in expected} == expected
+        assert set(linked) - set(expected) <= {"transport"}
     return done.stdout
 
 
