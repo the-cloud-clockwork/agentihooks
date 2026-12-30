@@ -2,7 +2,7 @@ import argparse
 import json
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 REPO = "the-cloud-clockwork/agentihooks-bundle"
 CORE = "the-cloud-clockwork/antoncore"
@@ -15,15 +15,13 @@ def needed(remote: str, landing: bool) -> bool:
 
 def matches(receipt: dict[str, Any], tree: str, core: str) -> bool:
     hives = receipt.get("hives")
-    return (
-        receipt.get("tree") == tree
-        and receipt.get("antoncore") == core
-        and isinstance(hives, dict)
-        and bool(hives)
-        and all(
-            isinstance(images, list) and images and all(isinstance(image, str) and image for image in images)
-            for images in hives.values()
-        )
+    if receipt.get("tree") != tree or receipt.get("antoncore") != core or not isinstance(hives, dict) or not hives:
+        return False
+    return all(
+        isinstance(images, list)
+        and bool(images)
+        and all(isinstance(image, str) and bool(image) for image in cast(list[object], images))
+        for images in cast(dict[str, object], hives).values()
     )
 
 
@@ -68,8 +66,9 @@ def verify(root: Path) -> bool:
                     receipt = json.loads(line.split(MARKER, 1)[1])
                 except json.JSONDecodeError:
                     continue
-                if isinstance(receipt, dict) and matches(receipt, tree, core):
-                    print(f"Pinned hive profiles passed: {', '.join(sorted(receipt['hives']))}")
+                if isinstance(receipt, dict) and matches(cast(dict[str, Any], receipt), tree, core):
+                    names = cast(dict[str, object], receipt["hives"])
+                    print(f"Pinned hive profiles passed: {', '.join(sorted(names))}")
                     return True
     print(
         f"Bundle landing refused: no successful hive-profiles receipt for this tree and current hive pins. Run gh workflow run tests.yml --repo {REPO} --ref {branch}; read the named hive refusal and roll that hive first."
