@@ -52,6 +52,7 @@ class Drill:
         self.network, self.image, self.case, self.fault = network, image, case, fault
         self.containers: list[str] = []
         self.steps: list[str] = []
+        self.dispatches: list[dict[str, Any]] = []
 
     def command(self, host: str, action: str) -> list[str]:
         return [
@@ -90,7 +91,10 @@ class Drill:
         self.steps.append(f"{host} {action} {time.monotonic() - start:.1f}s")
         if result.returncode:
             raise RuntimeError(f"{host} {action}: {result.stderr[-3000:]}")
-        return json.loads(result.stdout)
+        reading = json.loads(result.stdout)
+        if action in ("dispatch", "recover", "resume"):
+            self.dispatches.append({"host": host, "action": action, "result": reading})
+        return reading
 
     def start(self, host: str, action: str = "heartbeat") -> str:
         command = self.command(host, action)
@@ -278,6 +282,9 @@ class Drill:
                     f"{error}; phases {phases}; steps {', '.join(self.steps)}; "
                     f"waited for a due minute {waits}; counted {record['elapsed']:.1f}s"
                 ) from error
+        except Exception as error:
+            error.add_note(json.dumps({"steps": self.steps, "dispatches": self.dispatches}))
+            raise
         finally:
             for container in self.containers:
                 docker("rm", "-f", "-v", container, check=False)
@@ -485,6 +492,8 @@ def suite(name: str, image: str, output: Path) -> None:
                 result: dict[str, Any] = future.result()
             except Exception as error:
                 result = {"error": str(error)}
+                if hasattr(error, "__notes__"):
+                    result["diagnostics"] = error.__notes__
                 errors.append(f"{scenario}: {error}")
             (output / f"{scenario}.json").write_text(json.dumps(result, indent=2) + "\n")
             print(json.dumps({"case": scenario, "result": result.get("grade", result)}, sort_keys=True))
