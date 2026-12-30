@@ -343,6 +343,16 @@ def test_the_report_names_skipped_steps_and_stays_quiet_otherwise(monkeypatch):
     assert log.call_args.args[1]["skipped"] == ["late"]
 
 
+@pytest.mark.feature("ledger-hook-member-event-projection")
+def test_every_prompt_reports_one_metadata_only_completion_even_when_fast(monkeypatch: pytest.MonkeyPatch) -> None:
+    log = Mock()
+    monkeypatch.setattr("hooks.prompt_budget.log", log)
+    budget = PromptBudget(start=100.0, soft=10, hard=20, clock=lambda: 100.25)
+    budget.run("fast", lambda: None)
+    budget.report()
+    log.assert_called_once_with("prompt hook budget", {"elapsed_s": 0.25, "cut": "", "skipped": [], "slow": {}})
+
+
 def test_the_budget_reads_its_settings(monkeypatch):
     monkeypatch.setenv("AGENTIHOOKS_PROMPT_BUDGET_S", "7")
     monkeypatch.setenv("AGENTIHOOKS_PROMPT_HARD_BUDGET_S", "9")

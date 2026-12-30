@@ -6,8 +6,9 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/bug-prompt-hook-slow",
       "behaviour": "Prompt and tool ledger gates read current member progress, ownership roles and claims, policy and only newer operator events in one snapshot. Handled event payloads and unrelated member progress stay in the database; new typed orders and acknowledgements remain immediately visible with identical routing and stop decisions.",
-      "seam": "ledger_hook.gate_state through storage.read_gate and the shared SQLite/Postgres snapshot reader",
+      "seam": "ledger_hook.gate_state through storage.read_gate and the shared SQLite/Postgres snapshot reader; PromptBudget.report metadata only completion log",
       "tests": [
+        "tests/test_prompt_budget.py::test_every_prompt_reports_one_metadata_only_completion_even_when_fast",
         "tests/swarm_ledger/test_gate_read.py::test_gate_does_not_decode_handled_events_or_other_members_progress",
         "tests/swarm_ledger/test_gate_read.py::test_gate_projection_matches_routing_for_every_member",
         "tests/swarm_ledger/test_gate_read.py::test_gate_projection_reads_new_orders_and_acknowledgements_without_a_cache"
