@@ -22,7 +22,7 @@ class Played:
     actions: list[str]
 
 
-def play(path: str, age: int | None, state: str = "suspect", hive: str = "") -> Played:
+def play(path: str, age: int | None, state: str = "suspect", hive: str = "", reported: bool = False) -> Played:
     from scripts.swarm import fresh_proof
 
     lab = cast(Any, fresh_proof)
@@ -43,7 +43,10 @@ def play(path: str, age: int | None, state: str = "suspect", hive: str = "") -> 
     def drop(gone: str) -> None:
         store.drop_agent(SLUG, gone)
 
-    runtime = SimpleNamespace(live_names=lambda: set[str]())
+    def bindings(agents: list[AgentRecord]) -> dict[str, dict[str, bool]]:
+        return {name: {"process": False}} if reported else {}
+
+    runtime = SimpleNamespace(live_names=lambda: set[str](), bindings=bindings)
     with patch.dict(os.environ, {"AGENTIHOOKS_MASTER_FALLBACK_MINUTES": "2"}):
         if path == "supersede":
             actions = master_move.supersede(store, SLUG, set(), NOW)
@@ -56,6 +59,17 @@ def play(path: str, age: int | None, state: str = "suspect", hive: str = "") -> 
             ):
                 actions = cast(Any, masters)._respawn_front(SLUG, config, store, runtime, NOW, drop)
             changed = adopt.called or launch.called
+        elif path == "verify":
+            from scripts.tick.steps import observe
+
+            with (
+                scope.one_pass(),
+                patch.object(tick, "_retire_or_stop", return_value=True) as retire,
+                patch.object(tick, "_stop_hive", return_value="") as stop,
+                patch.object(tick, "_drop", return_value=""),
+            ):
+                actions = cast(Any, observe)._verify(SLUG, store, SimpleNamespace(), runtime, {}, NOW)
+            changed = retire.called or stop.called
         else:
             actions = cast(Any, tick_master)._finish_dead(store, SLUG, runtime, NOW)
             changed = bool(actions)
@@ -82,4 +96,10 @@ def check() -> bool:
             for path in PATHS
         )
         and play("finish_dead", 1, state="starting").kept
+        and all(
+            play("verify", 1, state="working", hive=hive, reported=reported).kept
+            and not play("verify", None, state="working", hive=hive, reported=reported).kept
+            for hive in ("", "home")
+            for reported in (False, True)
+        )
     )

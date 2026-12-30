@@ -201,6 +201,9 @@ def _moved(front: Front, patch: pytest.MonkeyPatch) -> None:
 
 
 def _superseded(front: Front, _patch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import idle
+
+    idle.beat(front.store.redis, SLUG, front.name, idle.WORKING, 1)
     assert master_move.supersede(front.store, SLUG, set(), front.now_ms) == [front.name]
 
 

@@ -3,7 +3,7 @@ import pytest
 from scripts.swarm import tick_master
 
 
-def test_a_forced_launch_finishes_a_dead_suspect_lead_and_launches_its_replacement():
+def test_a_forced_launch_finishes_a_dead_suspect_lead_and_launches_its_replacement() -> None:
     from dataclasses import replace
 
     from scripts.swarm.store import MASTER, AgentRecord
@@ -23,13 +23,13 @@ def test_a_forced_launch_finishes_a_dead_suspect_lead_and_launches_its_replaceme
     name = runtime.masters[0][0]
     assert actions == [
         "master down 5 minutes, forced a master launch",
-        "finished dead lead master@a1b2c3-0002 (suspect)",
+        "finished dead lead master@a1b2c3-0002 (suspect) rule=finish_dead beat_age_ms=never",
         f"spawned master {name}",
     ]
     assert replace(lead, state="finished") in swarm.agents("sw")
 
 
-def test_a_forced_launch_lists_each_unfinished_lead_with_its_state():
+def test_a_forced_launch_lists_each_unfinished_lead_with_its_state() -> None:
     from scripts.swarm.store import MASTER, AgentRecord
     from scripts.swarm.tick import _master
     from tests.swarm.test_tick import tasks
@@ -48,7 +48,7 @@ def test_a_forced_launch_lists_each_unfinished_lead_with_its_state():
 
     assert actions == [
         "master down 5 minutes, forced a master launch",
-        "finished dead lead master@a1b2c3-0002 (suspect)",
+        "finished dead lead master@a1b2c3-0002 (suspect) rule=finish_dead beat_age_ms=never",
         "master launch refused: unfinished lead master@a1b2c3-0003 (retiring), master@a1b2c3-0004 (starting)",
     ]
     assert [a.state for a in swarm.agents("sw")] == ["finished", "retiring", "starting"]
@@ -119,7 +119,7 @@ def test_a_successful_forced_launch_reports_placement_without_a_refusal():
     assert tick_master.read(swarm, "sw") == {}
 
 
-def test_a_forced_launch_finishes_a_dead_starting_lead_past_its_deadline_and_launches_its_replacement():
+def test_a_forced_launch_finishes_a_dead_starting_lead_past_its_deadline_and_launches_its_replacement() -> None:
     from dataclasses import replace
 
     from scripts.swarm.store import MASTER, AgentRecord
@@ -138,7 +138,7 @@ def test_a_forced_launch_finishes_a_dead_starting_lead_past_its_deadline_and_lau
     name = runtime.masters[0][0]
     assert actions == [
         "master down 5 minutes, forced a master launch",
-        "finished dead lead master@a1b2c3-0002 (starting)",
+        "finished dead lead master@a1b2c3-0002 (starting) rule=finish_dead beat_age_ms=never",
         f"spawned master {name}",
     ]
     assert replace(lead, state="finished") in swarm.agents("sw")

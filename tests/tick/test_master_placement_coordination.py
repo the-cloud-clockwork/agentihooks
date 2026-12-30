@@ -113,11 +113,13 @@ def test_the_master_placement_waits_when_the_port_refuses_the_tick_lock(monkeypa
 
 @pytest.mark.feature("tick-master-placement-coordination")
 def test_respawn_master_drops_a_gone_master_through_the_coordination_port(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
     gone = AgentRecord("master@abc123-0001", MASTER, MASTER, seat=SEAT, state="working")
     store = SimpleNamespace(
         agents=lambda slug: [gone],
         drop_agent=lambda *args: pytest.fail("dropped off the port"),
-        redis=SimpleNamespace(get=lambda key: None),
+        redis=SimpleNamespace(get=lambda key: None, mget=Mock(return_value=[None, None])),
     )
     tools = fake_tools()
     cast(FakeRuntime, tools.runtime).answers["fence"] = SimpleNamespace(live_names=lambda: set())
@@ -125,6 +127,9 @@ def test_respawn_master_drops_a_gone_master_through_the_coordination_port(monkey
     monkeypatch.setattr(tick, "_under_tick_lock", lambda slug, store, act, caller, port: act("config", "held"))
     monkeypatch.setattr(tick, "_recover_master", lambda *args: [])
     monkeypatch.setattr(tick, "_master", lambda *args: ["spawned"])
-    assert masters.respawn_master("sw", store, "runtime", 1_000) == [f"dropped the gone master {gone.name}", "spawned"]
+    assert masters.respawn_master("sw", store, "runtime", 1_000) == [
+        f"dropped the gone master {gone.name} rule=respawn_front beat_age_ms=never",
+        "spawned",
+    ]
     writes = [c.args for c in cast(FakeCoordination, tools.coordination).calls if c.operation == "store_write"]
     assert writes == [("drop_agent", ("sw", gone.name), {})]

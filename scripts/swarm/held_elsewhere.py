@@ -1,5 +1,6 @@
 """Keep a master or lane agent another hive runs live in a tick that cannot see that hive's panes or processes."""
 
+import os
 from dataclasses import replace
 from typing import Any
 
@@ -36,11 +37,16 @@ def keep(slug: str, store: Any, agent: AgentRecord, listed: dict[str, set[str]],
 
 def placed(slug: str, store: Any, agent: AgentRecord, now_ms: int) -> bool:
     """True for a lane agent placed on another hive whose own heartbeat is no older than the hive lost window."""
+    from scripts.swarm import master_fallback, master_start
     from scripts.swarm.commands import hive_id
+
+    if agent.lane == MASTER:
+        beat = master_start.beat_at(store, slug, agent)
+        return beat > 0 and now_ms - beat < master_fallback.minutes(os.environ) * 60_000
 
     target: dict[str, Any] = agent.runtime_target  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     other = reports.host(agent) or (not target and agent.hive and agent.hive != hive_id())
-    if agent.lane == MASTER or not other:
+    if not other:
         return False
     beat: dict[str, Any] | None = idle.heartbeat(store.redis, slug, agent.name)  # pyright: ignore[reportUnknownMemberType]
     return beat is not None and now_ms - beat["at"] <= reports.LOST_MS
@@ -48,7 +54,8 @@ def placed(slug: str, store: Any, agent: AgentRecord, now_ms: int) -> bool:
 
 def unseen(slug: str, store: Any, agent: AgentRecord, fact: dict[str, Any], now_ms: int) -> bool:
     """Keep a placed lane agent live, back from retiring, when this tick reads no process for it."""
-    if fact.get("process") is not False or not placed(slug, store, agent, now_ms):
+    missing = agent.lane == MASTER and not fact
+    if (not missing and fact.get("process") is not False) or not placed(slug, store, agent, now_ms):
         return False
     if agent.state == "retiring":
         store.put_agent(slug, replace(agent, state="working"))

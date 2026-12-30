@@ -2,7 +2,7 @@
   "id": "seat-take-reads-hook-beat",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-take-reads-hook-beat",
-  "behaviour": "A master omitted from live names retains its seat while its own root or hive hook beat is younger than the configured fallback grace. Supersede, front respawn and dead master finish still replace masters with expired or missing beats and log the ending rule and beat age.",
+  "behaviour": "A master omitted from live names retains its seat while its own root or hive hook beat is younger than the configured fallback grace. Supersede, front respawn and dead master finish still replace masters with expired or missing beats and log the ending rule and beat age. Verification sends no stop and performs no retirement when a master with a fresh own beat is absent from bindings or its process differs; absent or expired beats still permit retirement.",
   "seam": "scripts.swarm.master_start.beat_at, scripts.swarm.master_move.supersede, scripts.tick.steps.masters._respawn_front, scripts.swarm.tick_master._finish_dead, scripts.swarm.held_elsewhere.unseen, scripts.tick.steps.observe._verify",
   "tests": [
     "tests/swarm/test_seat_take_reads_hook_beat.py::test_a_master_missing_from_live_names_keeps_its_seat_while_its_hooks_beat",

@@ -244,7 +244,9 @@ def _verify_pass(judging: _Verifying) -> list[str]:
         if tick._ended(agent, judging.rows):
             continue
         fact = facts.get(agent.name, {})
-        if _held(judging, agent, holders, fact) or dead_resume.skip_binding(agent, facts, live_names):
+        if _held(judging, agent, holders, fact) or (
+            agent.lane != MASTER and dead_resume.skip_binding(agent, facts, live_names)
+        ):
             continue
         agent, followed = tick._follow(slug, store, runtime, agent, fact.get("rebound"))
         actions.extend(followed)
