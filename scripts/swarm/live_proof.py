@@ -12,6 +12,36 @@ AWAITING = "live"
 SEAT = "proof_seat"
 
 
+def hand_off(
+    store: RedisStore, slug: str, agent: AgentRecord, text: str, handoff_reason: str, ledger: Any, proof_seat: str = ""
+) -> tuple[dict, dict]:
+    from scripts.swarm import cli
+
+    recap = "\n\n".join(
+        f"## {heading}\n{cli.handoff_check.section(text, heading)}" for heading in ("Done", "Stopped at", "Next")
+    )
+    rows = cli.tasks_read.own_rows(ledger, slug, agent.task)
+    row = declare(ledger, slug, agent, (rows or [{}])[0], proof_seat)
+    if rows:
+        rows = [row]
+    cli.waits.settle_notices(InboxStore(store.redis), agent, "a handoff")
+    envelope = cli.handoff_envelope.build(store, slug, agent, handoff_reason, rows, cli.now_ms())
+    envelope = cli.handoff_envelope.with_orders(envelope, store, ledger, agent)
+    if reason_for := reason(row):
+        envelope["live_proof"] = {"awaiting": AWAITING, "seat": row["contract"][SEAT]}
+    store.memory.add_recap(cli._seat(agent), agent.name, agent.task, recap, cli.now_ms())
+    store.put_handoff(slug, agent.task, text, seat=agent.seat, envelope=envelope)
+    if reason_for or proof_seat:
+        store.release(slug, agent.task, agent.name)
+        if reason_for:
+            route(store, slug, row, agent.name)
+    elif cli.hive_release.release(ledger, slug, row, agent.name):
+        store.release(slug, agent.task, agent.name)
+    transfer = cli.transfers.record(store, slug, agent, handoff_reason, text, cli.now_ms())
+    cli.operator_grace.hand_off(store, slug, agent, cli.now_ms())
+    return envelope, transfer
+
+
 def reason(task: dict[str, Any]) -> str:
     seat = (task.get("contract") or {}).get(SEAT, "")
     return f"Live proof belongs to {seat}; no code remains" if task.get("awaiting") == AWAITING else ""
