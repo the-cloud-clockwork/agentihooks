@@ -1675,8 +1675,7 @@ def cmd_status(store: Any, args: Any) -> None:
     decision = capacity.shown(capacity.read(store, args.slug), config, plan_cap_floor.open_plans(tasks))
     quota = quota_view.lines(decision, now_ms(), quota_view.live(agents), config.scaling)
     held = hive_names.worded_lines(spawn_holds(store, args.slug), named) + failed_panes.status_lines(store, args.slug)
-    held += incidents.status_lines(store, args.slug) + stand_in.status_lines(store, args.slug)
-    held += downscale.status_lines(store, args.slug)
+    held += [line for source in (incidents, stand_in, downscale) for line in source.status_lines(store, args.slug)]
     from scripts.hive import admission, join_report, placement_waits
     from scripts.hub import exit_holds
 
