@@ -2,12 +2,13 @@ import json
 from collections.abc import Iterator
 from dataclasses import asdict, replace
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from scripts import launch_admission
 from scripts import seat_priority as p
+from scripts.events.bus import Bus
 from scripts.events.config import BusConfig
 from scripts.events.memory import open_bus
 from scripts.hive import account_priority
@@ -19,7 +20,7 @@ from scripts.swarm import runtime
 @pytest.fixture
 def rig() -> Iterator[SimpleNamespace]:
     now = [1_000]
-    bus = open_bus(BusConfig(), clock=lambda: now[0])
+    bus = cast(Bus, open_bus(BusConfig(), clock=lambda: now[0]))
     report = {"slots": [{"harness": "claude", "account": "a", "cap": 1}], "sessions": {}}
     first = a.Slots(bus, "one", lambda: report, lambda: now[0])
     second = a.Slots(bus, "two", lambda: report, lambda: now[0])
