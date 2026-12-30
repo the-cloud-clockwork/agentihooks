@@ -4,6 +4,7 @@ import argparse
 import json
 import subprocess
 import time
+from pathlib import Path
 from typing import Any, cast
 
 from scripts.hive import lanes
@@ -141,22 +142,16 @@ def preserve(store: RedisStore, slug: str, agent: AgentRecord) -> dict[str, Any]
     if agent.lane == "expert":
         return {}
     root = str(cast(Any, snapshot).worktrees(store.config(slug).repo, [agent.name]).get(agent.name, ""))
-    if not root:
+    if not root or not Path(root).is_dir():
         return {}
-    head = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=30)
-    branch = subprocess.run(["git", "-C", root, "branch", "--show-current"], capture_output=True, text=True, timeout=30)
-    if head.returncode or branch.returncode:
-        return {}
-    name = branch.stdout.strip()
-    pushed = False
-    if name and name not in {"main", "master", "v1", "dev"}:
-        pushed = (
-            subprocess.run(
-                ["git", "-C", root, "push", "origin", f"HEAD:refs/heads/{name}"], capture_output=True, timeout=30
-            ).returncode
-            == 0
-        )
-    return {"worktree": root, "head": head.stdout.strip(), "pushed": pushed}
+    kept = {"worktree": root, "head": "unknown", "pushed": False}
+    try:
+        head = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5)
+    except subprocess.TimeoutExpired:
+        return kept
+    if head.returncode == 0:
+        kept["head"] = head.stdout.strip()
+    return kept
 
 
 def recover(
