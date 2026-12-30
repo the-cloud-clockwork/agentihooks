@@ -483,17 +483,24 @@ class Consumer:
         if agent.generation != order.generation or not self._hosts(order, agent):
             return FOREIGN
         if order.action == "work_state":
-            from scripts.hive import work_state
-
-            if order.name != agent.name:
-                return FOREIGN
-            return Ack(DONE, {}, work_state=work_state.read(agent, lease.now_ms(self.store)))
+            return self._work_state(order, agent)
         if order.action == "name":
             return _done(self.runtime.herdr.name_pane(agent))
         if order.action == "retire":
             return self._retire(order, agent, sent_at)
         if order.action != "nudge":
             return UNKNOWN_ACTION
+        return self._nudge(order, agent)
+
+
+    def _work_state(self, order: CommandOrder, agent: AgentRecord) -> Ack:
+        from scripts.hive import work_state
+
+        if order.name != agent.name:
+            return FOREIGN
+        return Ack(DONE, {}, work_state=work_state.read(agent, lease.now_ms(self.store)))
+
+    def _nudge(self, order: CommandOrder, agent: AgentRecord) -> Ack:
         outcome = self.runtime.command(agent, order.text)
         if outcome.ok:
             return Ack(DONE, agent.runtime_target)
