@@ -14,7 +14,12 @@ def probe_wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
     built = subprocess.run(
         ["uv", "build", "--wheel", "--out-dir", str(output)],
         cwd=root,
-        env={**os.environ, "SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS": "0.0.0"},
+        env={
+            **os.environ,
+            "SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS": "0.0.0",
+            "UV_OFFLINE": "true",
+            "UV_CACHE_DIR": str(output / "uv-cache"),
+        },
         capture_output=True,
         text=True,
         timeout=180,
