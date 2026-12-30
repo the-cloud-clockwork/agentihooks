@@ -2526,29 +2526,7 @@ def _hand_off(
 ) -> tuple[dict, dict]:
     from scripts.swarm import live_proof
 
-    recap = "\n\n".join(
-        f"## {heading}\n{handoff_check.section(text, heading)}" for heading in ("Done", "Stopped at", "Next")
-    )
-    rows = tasks_read.own_rows(ledger, slug, agent.task)
-    row = live_proof.declare(ledger, slug, agent, (rows or [{}])[0], proof_seat)
-    if rows:
-        rows = [row]
-    waits.settle_notices(InboxStore(store.redis), agent, "a handoff")
-    envelope = handoff_envelope.build(store, slug, agent, reason, rows, now_ms())
-    envelope = handoff_envelope.with_orders(envelope, store, ledger, agent)
-    if live_proof.reason(row):
-        envelope["live_proof"] = {"awaiting": live_proof.AWAITING, "seat": row["contract"][live_proof.SEAT]}
-    store.memory.add_recap(_seat(agent), agent.name, agent.task, recap, now_ms())
-    store.put_handoff(slug, agent.task, text, seat=agent.seat, envelope=envelope)
-    if live_proof.reason(row) or proof_seat:
-        store.release(slug, agent.task, agent.name)
-        if live_proof.reason(row):
-            live_proof.route(store, slug, row, agent.name)
-    elif hive_release.release(ledger, slug, row, agent.name):
-        store.release(slug, agent.task, agent.name)
-    transfer = transfers.record(store, slug, agent, reason, text, now_ms())
-    operator_grace.hand_off(store, slug, agent, now_ms())
-    return envelope, transfer
+    return live_proof.hand_off(store, slug, agent, text, reason, ledger, proof_seat)
 
 
 def cmd_park(store: RedisStore, args: argparse.Namespace) -> None:

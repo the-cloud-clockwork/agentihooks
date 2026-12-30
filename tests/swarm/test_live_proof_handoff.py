@@ -4,7 +4,7 @@ from typing import Any
 import pytest
 
 from scripts.inbox.store import InboxStore
-from scripts.swarm import claim_hold, readiness, ready
+from scripts.swarm import claim_hold, live_proof, readiness, ready
 from tests.helpers.seat import seat
 from tests.swarm.profile_fixture import validated
 from tests.swarm.test_cli import _handoff_doc, env, run, started
@@ -60,7 +60,7 @@ def test_declared_live_proof_goes_to_its_closing_seat_but_failed_repairs_go_to_b
         assert not items
         assert readiness.ready(row, ledger.rows, ledger.state("sw"), {}, "", slug="sw")
     else:
-        assert row["awaiting"] == "live"
+        assert row["awaiting"] == live_proof.AWAITING
         assert row["contract"]["proof_seat"] == "slave-2@sw"
         assert len(items) == 1 and not items[0].fyi
         assert "t1" in items[0].text and "Live observation" in items[0].text
