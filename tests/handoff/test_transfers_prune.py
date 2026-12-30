@@ -9,7 +9,6 @@ from scripts.swarm.store import AgentRecord, RedisStore
 from scripts.tick.steps.agents import _transfers
 from tests.store_double import StoreDouble
 
-pytestmark = pytest.mark.feature("swarm-handoff-transfer-prune")
 WINDOW = 7 * 86400 * 1000
 NOW = 2 * WINDOW
 OLD = NOW - WINDOW - 1
@@ -50,6 +49,7 @@ def wrapper(store: RedisStore) -> list[str] | None:
     return _transfers(tick, values.__getitem__)
 
 
+@pytest.mark.feature("swarm-handoff-transfer-prune")
 def test_wrapper_keeps_pending_recent_agent_and_restore_rows(store: RedisStore) -> None:
     put(store, "pending", "pending")
     put(store, "recent", stamp=NOW)
@@ -64,6 +64,7 @@ def test_wrapper_keeps_pending_recent_agent_and_restore_rows(store: RedisStore) 
 
 
 @pytest.mark.parametrize("state", ["live", "absent"])
+@pytest.mark.feature("swarm-handoff-transfer-prune")
 def test_prune_removes_only_old_ended_rows(store: RedisStore, state: str) -> None:
     put(store, "ended", state)
     put(store, "boundary", state, NOW - WINDOW)
@@ -81,6 +82,7 @@ def test_prune_removes_only_old_ended_rows(store: RedisStore, state: str) -> Non
     assert ids(store) == before - {"ended"}
 
 
+@pytest.mark.feature("swarm-handoff-transfer-prune")
 def test_rank_pages_bound_reads_and_deletions_and_finish_the_sweep(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -110,6 +112,7 @@ def test_rank_pages_bound_reads_and_deletions_and_finish_the_sweep(
     assert reads and max(reads) <= 5
 
 
+@pytest.mark.feature("swarm-handoff-transfer-prune")
 def test_prune_cleans_indexes_and_keeps_indexed_readers_consistent(store: RedisStore) -> None:
     put(store, "ended", "absent", successor="gone", seat="shared@sw", at=1)
     put(store, "kept", "pending", seat="shared@sw", at=2)
@@ -126,6 +129,7 @@ def test_prune_cleans_indexes_and_keeps_indexed_readers_consistent(store: RedisS
     assert transfers._unbound(store, "sw") == []
 
 
+@pytest.mark.feature("swarm-handoff-transfer-prune")
 def test_a_concurrent_transfer_change_defers_the_prune(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
     row = put(store, "ended")
     pipeline = store.redis.pipeline
@@ -153,6 +157,7 @@ def test_a_concurrent_transfer_change_defers_the_prune(store: RedisStore, monkey
     assert store.redis.zrange(transfers._index(store, "sw", "at"), 0, -1) == ["ended"]
 
 
+@pytest.mark.feature("swarm-handoff-transfer-prune")
 def test_wrapper_observes_then_prunes_and_returns_the_removal(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
