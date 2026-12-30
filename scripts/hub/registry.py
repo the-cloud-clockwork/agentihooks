@@ -75,6 +75,7 @@ REACTORS = Registry()
 
 def configured(bus: Bus, clock: lease.Clock = lease.wall_ms, source: "readiness.Source | None" = None) -> Registry:
     from scripts.hub.claims import Claims
+    from scripts.hub.handoff_ranking import HandoffRanking
     from scripts.hub.hive_loss import HiveLoss
     from scripts.hub.inbox_wake import InboxWake
     from scripts.hub.launch_checks import LaunchChecks
@@ -102,6 +103,7 @@ def configured(bus: Bus, clock: lease.Clock = lease.wall_ms, source: "readiness.
             HiveLoss(bus, clock).reactor(),
             Lifecycle(bus).reactor(),
             Readiness(bus, source=source, clock=clock).reactor(),
+            HandoffRanking(source=source, clock=clock).reactor(),
             Preemption(clock=clock, source=source).reactor(),
             Pulls(bus, clock=clock).reactor(),
             LaunchChecks(bus, clock=clock).reactor(),

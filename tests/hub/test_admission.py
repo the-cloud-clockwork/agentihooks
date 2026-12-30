@@ -1400,7 +1400,7 @@ def test_a_late_admission_prints_one_line_naming_the_member_the_task_and_the_wai
     assert [line.partition(" process_id=")[0] for line in timed_lines(capsys.readouterr().err)] == [
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a late: finished after {admission.ANSWER_MS + 5} ms, "
         f"past the {admission.ANSWER_MS} ms answer budget, claim kept release={admission.ANSWER_MS + 5} held=0 "
-        f"row=0 rows=0 parts=0 withdrawal=0 placement=0 cap=0 turn=0 full=0 claim=0 seat=0 execution=0 ledger=0 "
+        f"row=0 rows=0 parts=0 withdrawal=0 placement=0 cap=0 turn=0 full=0 ranking=0 claim=0 seat=0 execution=0 ledger=0 "
         f"heads=0 copied=0 notes=0 placed=0 continuation=0 seeds=0 primed=0 transfer=0 cpu=0 runqueue=0"
     ]
 
@@ -1421,7 +1421,7 @@ def test_a_late_admission_counts_the_time_its_request_waited_in_the_hub_serve_qu
     assert [line.partition(" process_id=")[0] for line in timed_lines(capsys.readouterr().err)] == [
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a late: finished after {admission.ANSWER_MS} ms, "
         f"past the {admission.ANSWER_MS} ms answer budget, claim kept release=0 held=0 "
-        f"row=0 rows=0 parts=0 withdrawal=0 placement=0 cap=0 turn=0 full=0 claim=0 seat=0 execution=0 ledger=0 "
+        f"row=0 rows=0 parts=0 withdrawal=0 placement=0 cap=0 turn=0 full=0 ranking=0 claim=0 seat=0 execution=0 ledger=0 "
         f"heads=0 copied=0 notes=0 placed=0 continuation=0 seeds=0 primed=0 transfer=0 cpu=0 runqueue=0"
     ]
 
@@ -1471,7 +1471,7 @@ def test_a_late_admission_line_names_the_elapsed_milliseconds_of_each_step(
     assert [line.partition(" process_id=")[0] for line in timed_lines(capsys.readouterr().err)] == [
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a late: finished after 8100 ms, "
         f"past the {admission.ANSWER_MS} ms answer budget, claim kept release=100 held=200 row=400 rows=0 "
-        f"parts=0 withdrawal=500 placement=600 cap=0 turn=800 full=900 claim=1000 seat=1100 execution=1200 "
+        f"parts=0 withdrawal=500 placement=600 cap=0 turn=800 full=900 ranking=0 claim=1000 seat=1100 execution=1200 "
         f"ledger=1300 heads=0 copied=0 notes=0 placed=0 continuation=0 seeds=0 primed=0 transfer=0 cpu=0 runqueue=0"
     ]
 

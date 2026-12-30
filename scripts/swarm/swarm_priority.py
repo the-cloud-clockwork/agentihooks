@@ -1,4 +1,5 @@
 import json
+import sys
 from datetime import datetime
 from typing import Any
 
@@ -8,7 +9,7 @@ from scripts.swarm import preempt, readiness
 from scripts.swarm.execution import TERMINAL_STATES
 
 READY = "ready-handoffs"
-FRESH_MS = 60_000
+FRESH_MS = 120_000
 
 
 def handoffs(
@@ -80,8 +81,16 @@ def hold(
     if request.rank < seat_priority.Request("worker", "eng").rank:
         return ""
     raw = store.redis.get(store.key(slug, READY))
-    waiting: dict[str, Any] = json.loads(raw) if raw else {}
-    if now_ms - waiting.get("at", 0) >= FRESH_MS:
+    waiting: dict[str, Any] = {}
+    try:
+        waiting = json.loads(raw) if raw else {}
+        usable = (
+            isinstance(waiting, dict) and isinstance(waiting.get("tasks"), list) and now_ms - waiting["at"] <= FRESH_MS
+        )
+    except (ValueError, KeyError, TypeError):
+        usable = False
+    if not usable:
+        print(f"hub: handoff ranking not read swarm={slug}: kept ranking missing, old or unreadable", file=sys.stderr)
         return ""
     agents = store.agents(slug)
     for candidate in waiting.get("tasks", []):

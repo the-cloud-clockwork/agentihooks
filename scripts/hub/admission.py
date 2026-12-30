@@ -392,19 +392,9 @@ class Admission:
         return seat_priority.Request(f"{slug}/{request['task']}", request["lane"], profile)
 
     def _waiting_priority(self, slug: str) -> Future[dict[str, list[tuple[str, str]]]] | None:
-        from scripts.swarm import swarm_priority
-
         if not self.store.config(slug).max_agents:
             return None
-        handoffs = self._aside(partial(self.view.handoffs, slug, self.clock()))
-        experts = self._aside(self._expert_waiting)
-        try:
-            waiting = handoffs.result()
-        except (Exception, SystemExit) as exc:
-            print(f"hub: handoff ranking not read swarm={slug}: {type(exc).__name__}: {exc}", file=sys.stderr)
-            waiting = []
-        swarm_priority.publish(self.store, slug, waiting, self.clock())
-        return experts
+        return self._aside(self._expert_waiting)
 
     def _swarm_priority(
         self,
@@ -514,7 +504,9 @@ class Admission:
                     self._record_expert_room(self._expert_rooms_kept)
                 return {hive_admission.HELD: full}
             timer.mark("full")
-            if held := self._swarm_priority(slug, identity, experts, request["task"]):
+            held = self._swarm_priority(slug, identity, experts, request["task"])
+            timer.mark("ranking")
+            if held:
                 refused(slug, request, held)
                 return {hive_admission.HELD: held}
             view.rows[request["task"]] = {**row, **view.lane_line(request["task"])}

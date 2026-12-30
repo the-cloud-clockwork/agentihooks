@@ -202,6 +202,9 @@ def test_waiting_handoffs_are_ranked_when_no_ledger_reply_can_hold_every_open_ta
     rig.store.update(SLUG, max_agents=4)
     waiting_handoffs(rig, 320)
     refuse_long_replies(rig, monkeypatch, REPLY_ROWS)
+    from tests.hub.test_handoff_ranking import ranker
+
+    ranker(rig).poll()
 
     assert rig.admitter.admit(SLUG, ask()) == {"held": "place kept for waiting handoff h000"}
     assert len(json.loads(rig.store.redis.get(f"{PREFIX}:{SLUG}:ready-handoffs"))["tasks"]) == 320
@@ -225,11 +228,16 @@ def test_an_unreadable_handoff_ranking_is_logged_once_and_the_cap_still_holds(
 
     monkeypatch.setattr(rig.ledger, "tasks_where", refused)
 
+    from tests.hub.test_handoff_ranking import ranker
+
+    ranker(rig).poll()
     answer = rig.admitter.admit(SLUG, ask())
 
     if live:
         assert answer == {"held": "2 of 2 agents in the swarm"}
     else:
         assert answer["hive"] == "hive-a"
-    logged = [line for line in capsys.readouterr().err.splitlines() if "handoff ranking not read" in line]
-    assert logged == [f"hub: handoff ranking not read swarm={SLUG}: HTTPError: HTTP Error 413: ledger refused"]
+    logged = capsys.readouterr().err
+    assert logged.count("handoff ranking refresh failed") == 1
+    assert "HTTPError: HTTP Error 413: ledger refused" in logged
+    assert logged.count("handoff ranking not read") == (0 if live else 1)

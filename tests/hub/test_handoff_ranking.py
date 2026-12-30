@@ -42,7 +42,7 @@ def test_admission_with_two_thousand_tasks_and_eighteen_hundred_handoffs_reads_o
 
     assert rig.admitter.admit(SLUG, ask()) == {"held": "place kept for waiting handoff h000"}
 
-    select.assert_not_called()
+    assert all(call.kwargs.get("states") == ("claimed", "pr") for call in select.call_args_list)
     judge.assert_not_called()
     assert "handoff ranking not read" not in capsys.readouterr().err
 
@@ -88,12 +88,12 @@ def test_background_ranking_is_bounded_and_admissions_do_not_refresh_it(
     refresh.poll()
     saved = rig.store.redis.get(rig.store.key(SLUG, swarm_priority.READY))
     assert len(json.loads(saved)["tasks"]) == 1_800
-    select = Mock(side_effect=AssertionError("ranking read after refresh"))
+    select = Mock(wraps=rig.ledger.tasks_where)
     monkeypatch.setattr(rig.ledger, "tasks_where", select)
 
     assert rig.admitter.admit(SLUG, ask()) == {"held": "place kept for waiting handoff h000"}
     refresh.poll()
-    select.assert_not_called()
+    assert all(call.kwargs.get("states") == ("claimed", "pr") for call in select.call_args_list)
 
 
 @pytest.mark.feature("hub-admission-swarm-max-agents")
@@ -135,10 +135,15 @@ def test_a_failed_background_read_keeps_the_last_successful_ranking(
 
 @pytest.mark.feature("hub-admission-swarm-max-agents")
 def test_the_ranking_reactor_has_singleton_ownership() -> None:
-    from scripts.hub.handoff_ranking import HandoffRanking
+    from scripts.events.config import BusConfig
+    from scripts.events.memory import open_bus
 
-    reactor = HandoffRanking().reactor()
-    assert reactor.singleton
-    assert reactor.poll is not None
-    assert reactor.name == "handoff-ranking"
-    assert "HandoffRanking" in registry.configured.__code__.co_names
+    bus = open_bus(BusConfig())
+    try:
+        configured = registry.configured(bus)
+        reactor = next(reactor for reactor in configured if reactor.name == "handoff-ranking")
+        assert reactor.singleton
+        assert reactor.poll is not None
+        assert reactor.name in configured.detached
+    finally:
+        bus.close()

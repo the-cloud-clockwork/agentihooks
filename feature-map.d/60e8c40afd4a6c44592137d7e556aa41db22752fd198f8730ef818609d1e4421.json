@@ -1,7 +1,7 @@
 {
   "id": "hub-admission-swarm-max-agents",
   "origin": "inventory",
-  "behaviour": "Hub admission holds an offer before the claim, naming the count and the cap, when the swarm's live agents across every hive, including starting agents, masters, slaves and pending successors, reach its max agents. One lock per swarm, shared by every hub pod, covers the count until the claimed agent is recorded as starting, so two hives never take the last slot together; a busy lock holds the offer and a lock that lapsed before the agent was recorded undoes the claim. A cap of zero skips the count and the lock. The waiting handoff ranking is read in bounded groups, so no ledger reply has to hold every open task, and an unreadable ranking leaves one log line while the offer goes on without it.",
+  "behaviour": "Hub admission counts all live swarm agents and pending successors under a shared lock until the new agent is recorded, so two hubs never take the last place together. A cap of zero skips that lock. One singleton hub loop ranks claimable waiting handoffs oldest first using bounded ledger reads and keeps the result. Admission makes no ranking ledger request, reads the kept list for up to two minutes, logs one line and proceeds when it is missing, old or unreadable, and names ranking milliseconds in the admission log. Confirmed finished tasks lose their stored handoffs on close events; a bounded legacy pass clears old finished handoffs once while preserving unfinished continuations.",
   "seam": "Admission.admit",
   "tests": [
     "tests/hub/test_admission_swarm_cap.py::test_an_offer_at_the_swarm_cap_is_held_before_the_claim_with_agents_of_every_hive_counted",

@@ -92,6 +92,9 @@ def test_oldest_claimable_handoff_gets_the_first_cross_lane_place(rig: SimpleNam
     offered(rig, "younger", "plan")
     leave_handoff(rig, "t1", 1)
     leave_handoff(rig, "younger", 2)
+    from tests.hub.test_handoff_ranking import ranker
+
+    ranker(rig).poll()
     assert "waiting handoff t1" in rig.admitter.admit(SLUG, ask(task="t2", lane="ci"))["held"]
     assert "waiting handoff t1" in rig.admitter.admit(SLUG, ask(task="younger", lane="plan"))["held"]
     admitted = rig.admitter.admit(SLUG, ask())
@@ -106,6 +109,9 @@ def test_unclaimable_handoffs_do_not_hold_a_place(rig: SimpleNamespace, state: s
     rig.store.update(SLUG, max_agents=1)
     leave_handoff(rig, "t1", 1)
     rig.rows["t1"].update(state=state)
+    from tests.hub.test_handoff_ranking import ranker
+
+    ranker(rig).poll()
     assert rig.admitter.admit(SLUG, ask(task="t2", lane="ci"))["task"]["id"] == "t2"
 
 
@@ -201,6 +207,9 @@ def test_a_handoff_without_a_lane_place_does_not_hold_another_lane(rig: SimpleNa
     leave_handoff(rig, "t1", 1)
     execution(rig, "eng", "working", "hive-b")
     execution(rig, "eng", "working", "hive-b")
+    from tests.hub.test_handoff_ranking import ranker
+
+    ranker(rig).poll()
     assert rig.admitter.admit(SLUG, ask(task="t2", lane="ci"))["task"]["id"] == "t2"
 
 
