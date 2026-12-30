@@ -1,0 +1,18 @@
+{
+  "id": "intent-standing-holder",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-carried-verdict-current-holder",
+  "behaviour": "A standing failed plan judgement ceases refusing completion when its judged holder differs from the caller or an authorized scope or coverage ruling is newer. A subsequent trace requests a fresh judgement, including during classifier outages. The same holder without a newer ruling still refuses, and unauthorized, old or deleted comments clear nothing. Gate modes and copied pull observations remain unchanged.",
+  "seam": "scripts.gates.intent plan_check, _standing and IntentGate._judge",
+  "tests": [
+    "tests/gates/test_intent_standing_holder.py::test_a_successor_is_not_refused_by_the_previous_holders_plan",
+    "tests/gates/test_intent_standing_holder.py::test_a_new_authorized_ruling_stops_the_old_plan_refusal",
+    "tests/gates/test_intent_standing_holder.py::test_the_same_holder_without_a_new_ruling_is_still_refused",
+    "tests/gates/test_intent_standing_holder.py::test_a_comment_that_is_not_a_later_ruling_clears_nothing",
+    "tests/gates/test_intent_standing_holder.py::test_an_amended_ruling_invalidates_the_verdict_it_postdates",
+    "tests/gates/test_intent_standing_holder.py::test_a_successors_trace_asks_for_a_new_judgement_during_an_outage",
+    "tests/gates/test_intent_standing_holder.py::test_a_ruling_does_not_restore_the_old_refusal_during_an_outage",
+    "tests/gates/test_intent_standing_holder.py::test_an_unreadable_task_keeps_the_same_holders_refusal",
+    "tests/gates/test_intent_standing_holder.py::test_a_new_judgement_for_the_current_holder_can_refuse_again"
+  ]
+}
