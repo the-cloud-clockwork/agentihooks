@@ -114,7 +114,6 @@ class Weather:
 ## Protocol and host rules
 
 The public Protocol is `hooks.connectors.contract.Connector`; `Block`, `Event` and `Cadence` live in that module too.
-The original plan called it `hooks.connectors.protocol`; use the implemented module when importing the contract.
 The five lifecycle methods are required. Context methods return a sequence of `Block`, `compact` returns `None`,
 and `status` returns a mapping.
 
