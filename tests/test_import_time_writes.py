@@ -21,6 +21,7 @@ def tracked_tests(folder: Path) -> Path:
 
 TESTS = tracked_tests(Path(__file__).resolve().parent)
 ALLOWED = {"ledger_guard.py": [50, 51, 53, 55], "redis_key_guard.py": [12], "swarm_ledger/legacy_page.py": [10]}
+PARTS = 4
 MUTATORS = frozenset({"update", "append", "extend", "insert", "add", "setdefault", "__setitem__"})
 
 
@@ -156,10 +157,10 @@ def writes(source: str) -> list[int]:
     return sorted(stores | calls)
 
 
-def _offenders() -> dict[str, list[int]]:
-    """Every test tree file with an import time write, keyed by its path relative to the tests folder."""
+def _offenders(paths: list[Path]) -> dict[str, list[int]]:
+    """Every given file with an import time write, keyed by its path relative to the tests folder."""
     found: dict[str, list[int]] = {}
-    for path in sorted(TESTS.rglob("*.py")):
+    for path in paths:
         lines = writes(path.read_text(encoding="utf-8"))
         if lines:
             found[path.relative_to(TESTS).as_posix()] = lines
@@ -247,6 +248,10 @@ def test_writes_ignores_test_time_and_local_stores(source: str) -> None:
     assert writes(source) == []
 
 
-def test_no_test_module_writes_into_an_imported_name_at_import() -> None:
-    offenders = _offenders()
-    assert offenders == ALLOWED
+@pytest.mark.parametrize("part", range(PARTS))
+def test_no_test_module_writes_into_an_imported_name_at_import(part: int) -> None:
+    paths = sorted(TESTS.rglob("*.py"))
+    others = {path.relative_to(TESTS).as_posix() for path in paths} - {
+        path.relative_to(TESTS).as_posix() for path in paths[part::PARTS]
+    }
+    assert _offenders(paths[part::PARTS]) == {name: lines for name, lines in ALLOWED.items() if name not in others}
