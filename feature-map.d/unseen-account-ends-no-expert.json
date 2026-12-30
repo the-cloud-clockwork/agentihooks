@@ -1,0 +1,12 @@
+{
+  "id": "unseen-account-ends-no-expert",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-unseen-account-ends-no-expert",
+  "behaviour": "Live binding verification keeps an expert whose account was unobserved while its own root or assigned hive hook beat is strictly inside the existing fallback grace. An observed different account still retires it, and an expired or absent beat keeps the existing recovery. Missing environment and absent process failures remain failures.",
+  "seam": "scripts.swarm.live_binding.record, scripts.tick.steps.observe._verify",
+  "tests": [
+    "tests/tick/steps/test_unseen_account_ends_no_expert.py",
+    "tests/swarm/test_live_binding.py::test_absent_live_environment_fields_are_named",
+    "tests/swarm/test_live_binding.py::test_tick_reclaims_each_mismatched_agent_on_its_task"
+  ]
+}
