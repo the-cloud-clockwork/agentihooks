@@ -188,7 +188,11 @@ class Narrow:
             return []
         judged = self._ledger.focus_verdicts(slug, f"{focus_check.IDS}:{','.join(row['id'] for row in candidates)}")
         ready = {row["id"]: row for row in candidates if not verdict(judged, row["id"])}
-        return swarm_priority.handoffs(store, replace(view, admits=lambda task: task["id"] in ready), now_ms)
+
+        def admitted(task: dict[str, Any]) -> bool:
+            return task["id"] in ready
+
+        return swarm_priority.handoffs(store, replace(view, admits=admitted), now_ms)
 
     def branched(self, slug: str, names: Iterable[str]) -> dict[str, dict[str, Any]]:
         """The tasks on any of the branches a continuation may take, cut to the fields its forbidden set reads."""
