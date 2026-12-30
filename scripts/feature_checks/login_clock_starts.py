@@ -68,8 +68,6 @@ def started() -> bool:
     from hooks.context import profile_chain
     from scripts import master_claude_login as login
     from scripts import master_login_browser, master_login_profiles, master_login_renewal, openbao_kv
-    from scripts.events import memory
-    from scripts.events.config import BusConfig
     from scripts.routing import login_clock, login_clock_holders, login_schedule
 
     clock, signed = [NOW - 60], list[int]()
@@ -112,11 +110,10 @@ def started() -> bool:
             patch.object(master_login_renewal, "by_browser", sign_in),
             patch.object(master_login_renewal, "time", time),
             patch.object(login_clock, "time", time),
-            patch.object(
-                login_clock.state.hive_state,
-                "records",
-                return_value=memory.open_bus(BusConfig(backend="memory")).state("clock"),
-            ),
+            patch.object(login_clock.state, "blocked", return_value=False),
+            patch.object(login_clock.state, "begin", return_value=None),
+            patch.object(login_clock.state, "completed", return_value=None),
+            patch.object(login_clock.state, "proven", return_value=False),
             patch.object(login_clock_holders, "snapshot", return_value=login_clock_holders.Snapshot({}, {}, ())),
             patch.object(login_clock, "subprocess", SimpleNamespace(Popen=run, DEVNULL=None)),
         ):
@@ -132,5 +129,4 @@ def started() -> bool:
     lacking = [line for line in said.splitlines() if line.endswith(f"{NEEDED}, {COMMAND}")]
     named = [number for number in ends if any(f"slot {number} " in line for line in lacking)]
     started = (early, due, again, refused, gone) == ([], [NEAR], [], [FAR], [])
-    print(f"clock probe stages: {(early, due, again, refused, gone)}, quiet: {quiet}, missing: {named}")
     return started and quiet and named == [NEAR, FAR] and len(lacking) == len(ends) and VALUE not in said
