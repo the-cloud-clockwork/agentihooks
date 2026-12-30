@@ -35,11 +35,14 @@ PUSHED_MINUTES = "AGENTIHOOKS_PREEMPT_PUSHED_MINUTES"
 DEFAULT_PUSHED_MINUTES = 45
 URGENT = "urgent"
 YIELDED = 0.5
-_TEXT = (
-    "Operator priority on swarm {slug}: task {waiting} is urgent or focused and waits for a seat while [held], and "
-    "your task {task} ranks lower. Push your branch now, write a Handoff v2 with the handoff skill "
+HANDOFF = (
+    "Push your branch now, write a Handoff v2 with the handoff skill "
     "naming where you stopped, run agentihooks swarm {slug} handoff <doc> --reason operator, and stop. Your task "
     "reopens for a later seat and nothing is frozen. Close this message with agentihooks msg close and its id, done."
+)
+_TEXT = (
+    "Operator priority on swarm {slug}: task {waiting} is urgent or focused and waits for a seat while [held], and "
+    "your task {task} ranks lower. " + HANDOFF
 )
 TEXT = _TEXT.replace("[held]", "every {lane} seat is busy")
 ROOM_TEXT = _TEXT.replace("[held]", "no hive that takes {lane} work has room for one more agent")
