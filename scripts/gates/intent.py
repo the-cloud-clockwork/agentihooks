@@ -976,8 +976,9 @@ def _pull_judged(task: dict[str, Any]) -> bool:
     return bool(url) and not ledger_kinds.COMMIT_LINK.fullmatch(url)
 
 
-def _same_holder(record: dict[str, Any], holder: str) -> bool:
-    return not record.get("holder") or record["holder"] == holder
+def _same_holder(record: dict[str, Any], holder: str, task: dict[str, Any]) -> bool:
+    judged_holder = record.get("holder")
+    return judged_holder == holder if judged_holder else not task.get("claimed_by")
 
 
 def _standing_task(slug: str, task_id: str) -> dict[str, Any]:
@@ -991,18 +992,33 @@ def _standing_task(slug: str, task_id: str) -> dict[str, Any]:
     return next((task for task in doc.get("tasks", []) if task.get("id") == task_id), {})
 
 
+def _renew_standing(state: Verdicts, who: Who, record: dict[str, Any], task: dict[str, Any]) -> None:
+    from scripts.inbox import outbox
+
+    reason = f"Standing intent verdict is stale. Run agentihooks swarm {state.slug} trace-plan for a new judgement."
+    covered = _covered(task, record)
+    settled = f"{_ruled(task)}:{covered['at'] if covered else ''}"
+    item = outbox.stable_id("intent-standing", state.slug, who.task, who.name, str(record["at"]), settled)
+    outbox.post(None, outbox.Post("swarm", who.name, reason, ref=f"tasks/{who.task}", task=who.task, item=item))
+    log.append(state.slug, log.Row.of(NAME, "count", who, reason=reason), state.home)
+
+
 def _standing(state: Verdicts, who: Who) -> dict[str, Any] | None:
     record: dict[str, Any] | None = state.read(who.task)
     if not record or record["verdict"] != FAIL or not record.get("planned"):
         return record
-    record = plan_verdicts.newest(state, who.task, record)
-    if not record or record["verdict"] != FAIL:
-        return record
     task = _standing_task(state.slug, who.task)
+    own = record if _same_holder(record, who.name, task) else None
+    record = plan_verdicts.newest(state, who.task, own) or record
+    if record["verdict"] != FAIL:
+        return record
     covered = _covered(task, record)
-    if not _same_holder(record, who.name) or _ruling_moved(record, task) or (covered and covered["at"] > record["at"]):
-        reason = f"standing intent verdict is stale; run agentihooks swarm {state.slug} trace-plan for a new judgement"
-        log.append(state.slug, log.Row.of(NAME, "count", who, reason=reason), state.home)
+    if (
+        not _same_holder(record, who.name, task)
+        or _ruling_moved(record, task)
+        or (covered and covered != record.get("covered") and covered["at"] > record["at"])
+    ):
+        _renew_standing(state, who, record, task)
         return None
     return record
 
@@ -1028,7 +1044,7 @@ def plan_check(
     if previous and (
         previous.get("inputs") != inputs
         or not _same_phase(previous, task)
-        or not _same_holder(previous, task.get("claimed_by", ""))
+        or (previous["verdict"] == FAIL and not _same_holder(previous, task.get("claimed_by", ""), task))
     ):
         previous = None
     rounds = intent_judge.carried(previous or {}, task)
@@ -1052,7 +1068,7 @@ def plan_check(
     fields = {
         "phase": task.get("phase"),
         "planned": traced["plan_hash"],
-        "holder": task.get("claimed_by", ""),
+        **({"holder": task["claimed_by"]} if verdict == FAIL and task.get("claimed_by") else {}),
         "inputs": inputs,
         **_detail(answer),
         **({"ruled": ruled} if ruled is not None else {}),

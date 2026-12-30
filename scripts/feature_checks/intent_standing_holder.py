@@ -6,6 +6,7 @@ from unittest.mock import patch
 from scripts.gates import intent
 from scripts.gates.base import Call, Who
 from scripts.gates.verdicts import Verdicts
+from scripts.inbox import outbox
 from scripts.swarm import naming
 from scripts.swarm_ledger import storage
 
@@ -30,9 +31,10 @@ def reached() -> bool:
         tempfile.TemporaryDirectory() as root,
         patch.object(intent, "judged", return_value=answer),
         patch.object(storage, "read_ledger", return_value=doc),
+        patch.object(outbox, "post") as messages,
     ):
         home = Path(root)
-        state = Verdicts(slug, intent.NAME, home)
+        state: Any = Verdicts(slug, intent.NAME, home)
 
         def trace(now: int) -> str | None:
             found = intent.plan_check(slug, doc, task, traced, "enforce", now, home)
@@ -44,7 +46,7 @@ def reached() -> bool:
         if trace(at) != intent.FAIL or closes(holder):
             return False
         row["claimed_by"] = successor
-        if not closes(successor):
+        if not closes(successor) or not messages.called or "trace-plan" not in messages.call_args.args[1].text:
             return False
         answer["verdict"] = intent.UNCHECKED
         if trace(at + 1) != intent.UNCHECKED or not closes(successor):

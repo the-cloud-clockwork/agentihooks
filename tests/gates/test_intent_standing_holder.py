@@ -1,12 +1,14 @@
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from scripts.gates import intent, log
+from scripts.gates import intent, plan_verdicts
 from scripts.gates.base import Call, Who
 from scripts.gates.verdicts import Verdicts
+from scripts.inbox import outbox
 from scripts.swarm import naming
 from scripts.swarm_ledger import storage
 
@@ -26,7 +28,9 @@ DONE = Call("Bash", {"command": f"agentihooks swarm {SLUG} done --commit https:/
 def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     row: dict[str, Any] = {"id": TASK, "title": "Deliver the task", "description": "Deliver it", "claimed_by": HOLDER}
     doc = {"overview": "Delivery", "phases": [], "tasks": [row]}
-    found = SimpleNamespace(row=row, doc=doc, state=Verdicts(SLUG, intent.NAME, tmp_path), calls=0, down=False)
+    found = SimpleNamespace(
+        row=row, doc=doc, state=Verdicts(SLUG, intent.NAME, tmp_path), calls=0, down=False, messages=[]
+    )
 
     def judged(state: dict[str, Any]) -> dict[str, str]:
         found.calls += 1
@@ -46,6 +50,7 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
     monkeypatch.setattr(intent, "judged", judged)
     monkeypatch.setattr(storage, "read_ledger", lambda *args: doc)
+    monkeypatch.setattr(outbox, "post", lambda store, message: found.messages.append(message))
     found.trace, found.closes = trace, closes
     assert trace() == intent.FAIL
     return found
@@ -59,8 +64,10 @@ def ruling(text: str, *, by: str = MASTER, at: int = NOW + 1, **fields: Any) -> 
 def test_a_successor_is_not_refused_by_the_previous_holders_plan(rig: SimpleNamespace) -> None:
     rig.row["claimed_by"] = SUCCESSOR
     assert rig.closes(SUCCESSOR)
-    rows = log.recent(SLUG, home=rig.state.home)
-    assert "trace-plan" in rows[-1]["reason"]
+    message = rig.messages[-1]
+    assert message.address == SUCCESSOR
+    assert message.task == TASK
+    assert "trace-plan" in message.text
 
 
 @pytest.mark.parametrize("text", ["Covered: the delivery meets the task", "In scope: the delivery belongs here"])
@@ -130,3 +137,38 @@ def test_a_new_judgement_for_the_current_holder_can_refuse_again(rig: SimpleName
     assert rig.calls == 2
     assert rig.state.read(TASK)["holder"] == SUCCESSOR
     assert not rig.closes(SUCCESSOR)
+
+
+@pytest.mark.feature("intent-standing-holder")
+def test_a_legacy_failure_requests_a_fresh_judgement_for_the_live_holder(rig: SimpleNamespace) -> None:
+    record = rig.state.read(TASK)
+    record.pop("holder")
+    rig.state.write(TASK, **record)
+    rig.row["claimed_by"] = SUCCESSOR
+    assert rig.closes(SUCCESSOR)
+    assert rig.messages[-1].address == SUCCESSOR
+    assert "trace-plan" in rig.messages[-1].text
+    assert rig.trace(NOW + 1) == intent.FAIL
+    assert rig.calls == 2
+    assert not rig.closes(SUCCESSOR)
+
+
+@pytest.mark.feature("intent-standing-holder")
+@pytest.mark.parametrize("at", [NOW - 1, NOW])
+def test_the_current_holders_shared_refusal_survives_tied_or_skewed_clocks(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, at: int
+) -> None:
+    old = rig.state.read(TASK)
+    shared = {**old, "holder": SUCCESSOR, "at": at}
+    store = SimpleNamespace(
+        key=lambda *parts: ":".join(parts), redis=SimpleNamespace(get=lambda key: json.dumps(shared))
+    )
+    monkeypatch.setattr(plan_verdicts, "_store", lambda: store)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "other-machine")
+    state: Any = Verdicts(SLUG, intent.NAME)
+    state.write(TASK, **old)
+    rig.row["claimed_by"] = SUCCESSOR
+    who = Who(name=SUCCESSOR, swarm=SLUG, task=TASK)
+    assert not intent.IntentGate().decide(DONE, who, state).allowed
+    assert state.read(TASK)["holder"] == SUCCESSOR
+    assert not rig.messages
