@@ -231,8 +231,15 @@ def _findings_pass(cli: Any, get: Get) -> Any:
     )
 
 
-def _metrics(cli: Any, get: Get) -> Any:
-    return timing.call(  # pyright: ignore[reportUnknownMemberType]
+def _metrics(cli: Any, get: Get) -> list[str]:
+    box, view = get("box"), get("view")
+    findings = box.get("found")
+    unavailable = []
+    if findings is None:
+        unavailable.append("metrics health findings unavailable: health findings step stored no result")
+    if view is None:
+        unavailable.append("metrics pull request view unavailable: pull request samples omitted")
+    recorded = timing.call(  # pyright: ignore[reportUnknownMemberType]
         metrics.record_pass,
         get("slug"),
         cli.now_ms(),
@@ -241,12 +248,13 @@ def _metrics(cli: Any, get: Get) -> Any:
         metrics.metrics_swarm.TickInput(
             get("store"),
             get("doc"),
-            get("box")["found"],
-            get("view"),
+            [] if findings is None else findings,
+            view,
             get("ledger"),
             partial(metrics_process.report, deadline=get(DEADLINE)),
         ),
     )
+    return [*unavailable, *recorded]
 
 
 def _bottleneck_status(cli: Any, get: Get) -> Any:
@@ -383,7 +391,7 @@ STEPS = (
     CallStep(
         "metrics record",
         "wrapper metrics",
-        held(viewed("metrics record", _metrics)),
+        held(_metrics),
         FOUND,
         pass_domains("found", "view") | hook_domains("doc", "count"),
         lane=SLOW,

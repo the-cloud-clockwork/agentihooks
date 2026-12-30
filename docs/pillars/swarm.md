@@ -3924,6 +3924,13 @@ The same pass writes the ledger probe's latest pass to `ledger_probes` and one
 `hive_samples` row per registered hive. See
 [Ledger response time and hive recovery](#ledger-response-time-and-hive-recovery).
 
+Agent, ledger and hive collection continues when the health findings step stored
+no result or the pull request view is unavailable. The metrics step names each
+unavailable input in its output. Missing pull data produces no merge, queue or
+claim-to-merge duration sample. A gap in tick coverage remains missing even if
+a later pass recovers individual historical events; never fill its hours with
+zero.
+
 ### Ledger response time and hive recovery
 
 Each metrics collector pass writes two tables to the outbox, both with the

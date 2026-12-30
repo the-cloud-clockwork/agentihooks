@@ -80,7 +80,7 @@ class TickInput:
     store: RedisStore
     doc: dict
     findings: list
-    view: Callable[[str], object]
+    view: Callable[[str], object] | None
     ledger: object
     stage_report: Callable[..., dict] | None = None
 
@@ -454,8 +454,11 @@ def pull_targets(doc: dict, now_ms: int, recent: Sequence[dict] = ()) -> list[tu
 
 
 def pull_rows(box: metrics_outbox.Outbox, now_ms: int, swarm: TickInput) -> dict:
+    view = swarm.view
+    if view is None:
+        return {}
     recent = box.recent("delivery_events", now_ms)
-    return {url: swarm.view(url) for url, _ in pull_targets(swarm.doc, now_ms, recent)}
+    return {url: view(url) for url, _ in pull_targets(swarm.doc, now_ms, recent)}
 
 
 def read_review_events(slug: str, box: metrics_outbox.Outbox) -> LogBatch:
