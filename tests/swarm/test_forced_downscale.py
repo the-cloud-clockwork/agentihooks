@@ -109,7 +109,7 @@ def test_pending_successor_counts_but_is_never_selected(monkeypatch: pytest.Monk
     downscale.reconcile(store, SLUG, ledger.state(SLUG), NOW)
     assert downscale.report(store, SLUG)["remaining"] == 4
     assert len(asks(store)) == 4
-    assert all(item.recipient != "future" for item in asks(store))
+    assert all(item.address != "future" for item in asks(store))
 
 
 def test_two_ticks_ask_once_and_a_raised_cap_cancels_the_requests() -> None:
