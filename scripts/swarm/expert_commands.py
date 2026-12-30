@@ -106,7 +106,10 @@ def cmd_start(store: Any, args: argparse.Namespace) -> None:
     if handed:
         author = AgentRecord(args.source or by, "", lineage.id, seat=lineage.seat)
         expert_seat.keep_handoff(store, args.slug, lineage, author, handoff_expert.SEED, handed, at)
-    print(json.dumps(asdict(lineage)))
+    row = asdict(lineage)
+    if not lineage.hive:
+        row.pop("hive")
+    print(json.dumps(row))
     try:
         name_limits(store, args.slug)
     except (OSError, *store_errors()) as exc:

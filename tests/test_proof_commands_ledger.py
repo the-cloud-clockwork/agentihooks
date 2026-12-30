@@ -315,11 +315,16 @@ def _lines(parser: argparse.ArgumentParser) -> Iterator[list[str]]:
     """Every command line of a parser with only what it demands, its subcommands spelled out."""
     said: list[str] = []
     nested: dict[str, argparse.ArgumentParser] = {}
+    required = {
+        vars(group)["_group_actions"][0]
+        for group in vars(parser)["_mutually_exclusive_groups"]
+        if group.required
+    }
     for action in vars(parser)["_actions"]:
         if isinstance(action.choices, dict):
             nested = action.choices
         elif action.option_strings:
-            if action.required:
+            if action.required or action in required:
                 said.append(action.option_strings[0])
                 if action.nargs != 0:
                     said.append(_asked(action))

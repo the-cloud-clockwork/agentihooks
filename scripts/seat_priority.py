@@ -58,7 +58,7 @@ class Decision:
 
 def decide(request: Request, room: Room) -> Decision:
     if not request.applies_to(room.resource):
-        return Decision(False, f"lineage belongs to hive {request.hive}")
+        return Decision(False, f"request belongs to hive {request.hive}")
     taken = max(0, room.taken - room.own)
     workstation_slave = of_agent(request.lane, request.profile) == "slave" and room.resource == "hive:root"
     if taken >= room.limit and not workstation_slave:

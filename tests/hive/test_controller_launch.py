@@ -482,7 +482,7 @@ def test_a_master_pinned_to_a_hive_is_placed_there_through_the_hive_runtime(setu
     assert setup.launcher.select(setup.config, "master", {"id": "master"}).hive == "first"
     assert setup.launcher.select(setup.config, "master", pinned).hive == "second"
     assert setup.launcher.select(setup.config, "master", {"id": "master", "hive": "gone"}) == Wait(
-        "lineage belongs to hive gone"
+        "request belongs to hive gone"
     )
 
     fenced = FencedRuntime(
@@ -490,7 +490,7 @@ def test_a_master_pinned_to_a_hive_is_placed_there_through_the_hive_runtime(setu
     )
     assert fenced.placement_refusal("master", pinned) == ""
     gone = fenced.placement_refusal("master", {"id": "master", "hive": "gone"})
-    assert gone == "the workstation hive spawns master work: lineage belongs to hive gone"
+    assert gone == "the workstation hive spawns master work: request belongs to hive gone"
     fenced.runtime.spawn = Mock(return_value="placed on the hive")
     fenced.runtime.original_runtime = Mock()
     assert fenced.spawn(setup.config, "master", "name", pinned) == "placed on the hive"

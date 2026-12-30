@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 
 from scripts.hive.placement import NO_MASTER_LOGIN, Choice, Wait, choose, place
@@ -239,7 +241,9 @@ def test_only_master_work_moves_to_the_workstation_herdr_server(setup, monkeypat
     setup.herdr.spawn.assert_not_called()
 
 
-def test_a_refused_hive_lane_stays_refused_when_the_workstation_herdr_answers(setup, monkeypatch):
+def test_a_refused_hive_lane_stays_refused_when_the_workstation_herdr_answers(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.swarm import controller
     from scripts.swarm.profile_choice import ProfileDecision
 
@@ -248,8 +252,8 @@ def test_a_refused_hive_lane_stays_refused_when_the_workstation_herdr_answers(se
     fenced = hive_controller(setup)
     monkeypatch.setattr(controller, "_workstation_herdr", lambda memo=None: True)
     task = {"id": "task", "hive": "anton"}
-    assert fenced.placement_refusal("eng", task) == "no live hive takes qa"
-    with pytest.raises(controller.SwarmError, match="no live hive takes qa"):
+    assert fenced.placement_refusal("eng", task) == "request belongs to hive anton"
+    with pytest.raises(controller.SwarmError, match="request belongs to hive anton"):
         fenced.spawn(setup.config, "eng", "eng name", task)
     setup.herdr.spawn.assert_not_called()
 
