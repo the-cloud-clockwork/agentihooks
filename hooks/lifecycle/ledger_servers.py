@@ -161,7 +161,7 @@ def retire_hosted(
             )
             removed.append(f"Retired {len(containers)} local ledger containers; volumes preserved.")
     except FileNotFoundError:
-        pass
+        removed.append("Docker is unavailable; no local ledger containers were removed.")
     stopgap = home / ".agentihooks" / "ledger-local.env"
     if stopgap.exists():
         stopgap.unlink()
