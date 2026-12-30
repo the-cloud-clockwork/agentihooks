@@ -22,7 +22,7 @@ def test_status_exposes_declared_classes_and_keeps_slave_seat_identity(
     store, names = saved
     cases = (("claude", "eng", "specialist"), ("push", "slave", "specialist"), ("legacy", "expert", ""))
     for key, lane, profile in cases:
-        agent = store.agent("sw", names[key])
+        agent = next(agent for agent in store.agents("sw") if agent.name == names[key])
         assert agent is not None
         store.put_agent("sw", replace(agent, lane=lane, profile=profile))
 
