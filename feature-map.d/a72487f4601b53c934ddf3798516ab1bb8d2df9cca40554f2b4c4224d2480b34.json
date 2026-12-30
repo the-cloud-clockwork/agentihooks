@@ -1,0 +1,11 @@
+{
+  "id": "dead-pane-watch-installed-interpreter",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/bug-dead-screens-no-agent",
+  "behaviour": "Remote pane inspection and recovery use the installed agentihooks interpreter even when the host system Python cannot import the package.",
+  "seam": "Hosts remote command and the installed pane probe console entry point",
+  "tests": [
+    "tests/codex_session/test_pane_watch_adapters.py::test_remote_watch_uses_the_installed_package_command",
+    "tests/codex_session/test_pane_watch_adapters.py::test_pane_probe_runs_from_its_installed_command_without_system_python"
+  ]
+}
