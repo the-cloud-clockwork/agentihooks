@@ -28,7 +28,9 @@ WORKFLOWS = {
     "release_dance": Workflow(
         "Release this repository following its release instructions.", ("ci.4.1",), ("dev-cycle",)
     ),
-    "audit_ci": Workflow("Audit the repository CI against the Delivery manifesto.", ("delivery.0",), ("audit-ci",)),
+    "audit_ci": Workflow(
+        "Audit the repository CI against the Delivery manifesto.", ("DELIVERY-REQUIREMENTS-MANIFESTO#0",), ("audit-ci",)
+    ),
     "handoff": Workflow(
         "Write the handoff of the work in this session.", ("rule/handoffs",), ("handoff",), ("handoff/handoff-v2",)
     ),
