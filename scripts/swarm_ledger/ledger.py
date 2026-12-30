@@ -158,10 +158,11 @@ TASK_COMMENTS = re.compile(f"tasks/{ITEM_ID}/comments")
 LEDGER_ITEM = re.compile(
     f"tasks|freezes|focus|orders|(?:tasks|phases|followups|priorities)/{ITEM_ID}|{TASK_COMMENTS.pattern}"
     f"|focus/{FOCUS_TARGET}(?:/tasks)?"
+    r"|diagnostics/store/(?:execution-starts|hive-presence|hub-outages)/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,255}"
 )
 ITEM_FORMS = (
     "tasks/<id>, tasks/<id>/comments, phases/<id>, followups/<id>, priorities/<id>, focus/<target>, "
-    "focus/<target>/tasks, tasks, freezes, focus or orders"
+    "focus/<target>/tasks, tasks, freezes, focus, orders or diagnostics/store/<bucket>/<key>"
 )
 COMMENTS_SHOWN = 20
 COMMENT_TIMES = ("at", "edited_at")

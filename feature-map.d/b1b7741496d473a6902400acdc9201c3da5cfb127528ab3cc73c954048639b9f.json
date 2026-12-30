@@ -1,7 +1,7 @@
 {
   "id": "service-store-diagnostics",
   "origin": "inventory",
-  "behaviour": "An authenticated exact ledger GET reads one approved service store entry without provisioning, enumeration or remote programs. Scope is explicit, only approved diagnostic fields remain visible, other values are set or unset, and absent fields stay absent. Dedicated state decoding bounds wire bytes, expanded bytes and chunk reads before JSON parsing. Missing, invalid, oversized and unavailable reads have distinct sanitized outcomes and owned connections close.",
+  "behaviour": "The documented ledger command reads one approved service store entry through authenticated exact GET without provisioning, enumeration or remote programs. It preserves configured storage mode and read time, exposes approved diagnostic fields, counts redacted set or unset fields without their names, and leaves absent fields absent. Dedicated state decoding accepts real writer page tokens and bounds wire bytes, expanded bytes and chunk reads before JSON parsing. Missing, invalid, oversized and unavailable reads have distinct sanitized outcomes and owned connections close.",
   "seam": "scripts.swarm_ledger.api.routes.dispatch; scripts.swarm_ledger.api.diagnostics.read; bounded NATS state reads and payload decoding",
   "tests": [
     "tests/swarm_ledger/test_store_diagnostics.py::test_one_key_uses_explicit_scope_without_provisioning",
