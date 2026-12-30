@@ -1,7 +1,7 @@
 {
   "id": "hub-admission-swarm-max-agents",
   "origin": "inventory",
-  "behaviour": "Hub admission counts all live swarm agents and pending successors under a shared lock until the new agent is recorded, so two hubs never take the last place together. A cap of zero skips that lock. One singleton hub loop ranks claimable waiting handoffs oldest first using bounded ledger reads and keeps the result. Admission makes no ranking ledger request, reads the kept list for up to two minutes, logs one line and proceeds when it is missing, old or unreadable, and names ranking milliseconds in the admission log. Confirmed finished tasks lose their stored handoffs on close events; a bounded legacy pass clears old finished handoffs once while preserving unfinished continuations.",
+  "behaviour": "Hub admission counts all live swarm agents and pending successors under a shared lock until the new agent is recorded, so two hubs never take the last place together. A cap of zero skips that lock. One singleton hub loop ranks claimable waiting handoffs oldest first using bounded ledger reads and keeps the result. Admission makes no ranking ledger request, reads the kept list for up to two minutes, logs one line and proceeds when it is missing, old or unreadable, and names ranking milliseconds in the admission log. Confirmed finished tasks lose their stored handoffs on close events; a bounded legacy pass clears old finished handoffs once while preserving unfinished continuations. Within workers, operator ordered focused tasks precede waiting handoffs, which remain oldest first; the ranking uses actual focus membership and preserves the canonical class decision and one kept place per waiting master or expert.",
   "seam": "Admission.admit",
   "tests": [
     "tests/hub/test_handoff_ranking.py::test_a_ranking_decision_reuses_its_agents_and_the_next_decision_reads_again",
@@ -24,7 +24,11 @@
     "tests/hub/test_handoff_ranking.py::test_the_ranking_reactor_has_singleton_ownership",
     "tests/hub/test_handoff_ranking.py::test_retiring_kept_handoff_ordering_preserves_capacity_and_class_priority",
     "tests/hub/test_handoff_ranking.py::test_ranking_import_accepts_an_injected_readiness_source",
-    "tests/hub/test_task_reply_wait_ends.py::test_only_a_confirmed_finished_task_loses_its_stored_handoff"
+    "tests/hub/test_task_reply_wait_ends.py::test_only_a_confirmed_finished_task_loses_its_stored_handoff",
+    "tests/hub/test_handoff_ranking.py::test_an_ordered_focused_worker_precedes_older_handoffs",
+    "tests/hub/test_handoff_ranking.py::test_a_handoff_waits_for_ordered_focused_work_after_the_class_decision",
+    "tests/hub/test_handoff_ranking.py::test_a_worker_needs_both_an_order_and_focus_to_precede_handoffs",
+    "tests/hub/test_handoff_ranking.py::test_unavailable_ordered_focused_work_does_not_displace_a_waiting_handoff"
   ],
   "rules": [
     "admission-skips-swarm-max-agents"
