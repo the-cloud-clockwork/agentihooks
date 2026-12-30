@@ -274,7 +274,8 @@ class _SiteStep:
 def failure_needs(step: Step) -> frozenset[str]:
     if isinstance(step, _SiteStep):
         return failure_needs(step.step)
-    return step.needs
+    optional: frozenset[str] = getattr(step, "optional_needs", frozenset())
+    return step.needs - optional
 
 
 def _needing(step: Step, needs: frozenset[str]) -> Step:

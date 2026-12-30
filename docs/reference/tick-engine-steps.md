@@ -531,20 +531,29 @@ waits for it, then runs or is dropped by how it ended.
 
 The tick's own example: `metrics record`, in group `wrapper metrics`, needs
 `health findings`, a slow lane step of group `wrapper events`. It starts only
-after `health findings` ended or was held:
+after `health findings` ended or was held. Its findings result is optional, so
+health failure or a dropped health step does not suppress independent collection:
 
 ```python
 CallStep(
     "metrics record",
     "wrapper metrics",
-    held(viewed("metrics record", _metrics)),
+    held(_metrics),
     FOUND,
     pass_domains("found", "view") | hook_domains("doc", "count"),
     lane=SLOW,
+    optional_needs=FOUND,
+    kept=True,
 )
 ```
 
 `FOUND` in `scripts.tick.steps.report` is `frozenset({"health findings"})`.
+
+`optional_needs` names members of `needs` whose results may be unavailable. They
+still order and validate the graph, while `registry.failure_needs` excludes them
+when propagating failures or dropped prerequisites. Other declared needs keep
+their existing failure behavior. An optional result does not extend a lane;
+`kept=True` lets this metrics step use its own budget within the pass deadline.
 
 Turn parallel mode on, or back off, per swarm:
 

@@ -3925,8 +3925,9 @@ The same pass writes the ledger probe's latest pass to `ledger_probes` and one
 [Ledger response time and hive recovery](#ledger-response-time-and-hive-recovery).
 
 Agent, ledger and hive collection continues when the health findings step stored
-no result or the pull request view is unavailable. The metrics step names each
-unavailable input in its output. Missing pull data produces no merge, queue or
+no result or the pull request view is unavailable. It stays ordered after health
+work, including a failure or a dropped step, and keeps its own budget within the
+pass deadline. The metrics step names each unavailable input in its output. Missing pull data produces no merge, queue or
 claim-to-merge duration sample. A gap in tick coverage remains missing even if
 a later pass recovers individual historical events; never fill its hours with
 zero.
