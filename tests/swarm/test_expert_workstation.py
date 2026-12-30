@@ -185,3 +185,116 @@ def test_a_workstation_filling_during_spawn_is_named_in_the_wait(
     assert len(actions) == 1 and "workstation" in actions[0].lower()
     assert "workstation" in expert_lineage.launch_waits(store, "sw")[lineage.id]["reason"].lower()
     assert experts(store) == []
+
+
+def pin(found: RedisStore, slug: str, name: str, hive: str) -> expert_lineage.Lineage:
+    key = found.key(slug, expert_lineage.LINEAGES)
+    row = json.loads(found.redis.hget(key, name) or "{}")
+    row["hive"] = hive
+    found.redis.hset(key, name, json.dumps(row))
+    return expert_lineage.get(found, slug, name)
+
+
+@pytest.mark.feature("expert-workstation-lineage")
+def test_start_keeps_the_named_hive_with_the_mission(
+    store: RedisStore, mission_file: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    acting(monkeypatch, MASTER)
+    assert run("sw", "expert", "start", str(mission_file), "--hive", "target") == 0
+    row = json.loads(capsys.readouterr().out)
+    assert row["hive"] == "target"
+    lineage = expert_lineage.get(store, "sw", row["id"])
+    assert expert_lineage.placement_task(lineage) == {"id": lineage.id, "hive": "target"}
+    assert expert_lineage.mission(store, "sw", lineage) == GOOD
+
+
+@pytest.mark.feature("expert-workstation-lineage")
+def test_set_replaces_named_affinity_without_starting_a_second_session(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lineage, runtime = started(store), Placing()
+    first = launched(store, runtime)
+    acting(monkeypatch, MASTER)
+    assert run("sw", "expert", "set", lineage.id, "--hive", "target") == 0
+    named = expert_lineage.get(store, "sw", lineage.id)
+    assert expert_lineage.placement_task(named) == {"id": lineage.id, "hive": "target"}
+    assert go(store, runtime) == []
+    assert experts(store) == [first]
+    assert run("sw", "expert", "set", lineage.id, "--workstation") == 0
+    local = expert_lineage.get(store, "sw", lineage.id)
+    assert expert_lineage.placement_task(local) == {"id": lineage.id, "workstation": True}
+    assert getattr(local, "hive", None) == ""
+
+
+@pytest.mark.feature("expert-workstation-lineage")
+def test_the_first_session_and_handoff_successor_keep_the_named_hive(store: RedisStore) -> None:
+    lineage, runtime = started(store), Placing()
+    pin(store, "sw", lineage.id, "target")
+    first = launched(store, runtime)
+    assert runtime.tasks[0]["hive"] == "target"
+    handed_off(store, first)
+    second = launched(store, runtime, NOW + 60_000)
+    assert second.seat == first.seat and second.name != first.name
+    assert runtime.tasks[-1]["hive"] == "target"
+    assert runtime.tasks[-1]["generation"] == 2
+
+
+@pytest.mark.parametrize("hive", ["target", "other"])
+@pytest.mark.feature("expert-workstation-lineage")
+def test_a_named_lineage_is_counted_only_on_its_hive(store: RedisStore, hive: str) -> None:
+    lineage = started(store)
+    named = pin(store, "sw", lineage.id, "target")
+    assert expert_lineage.on_hive(store, [named], hive) == ([named] if hive == "target" else [])
+
+
+@pytest.mark.parametrize("target", ["hive-a", "other"])
+@pytest.mark.feature("expert-workstation-lineage")
+def test_a_named_wait_holds_no_other_hives_worker_room(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    lineage = _lineage_running(rig, monkeypatch, SLUG, "")
+    pin(rig.store, SLUG, lineage, target)
+    _measured(rig, "48", 1)
+    answer = rig.admitter.admit(SLUG, ask())
+    assert answer is not None
+    assert ("held" in answer) is (target == "hive-a")
+    assert expert_lineage.hold_runs(rig.store, SLUG, lineage, "hive-a", rig.admitter.clock()) is (target == "hive-a")
+
+
+@pytest.mark.parametrize("target", ["remote", "other"])
+@pytest.mark.feature("expert-workstation-lineage")
+def test_named_affinity_controls_actual_hive_selection(setup: Any, target: str) -> None:
+    from scripts.hive import placement
+
+    setup.herdr._profile_decision.return_value = ProfileDecision("expert", "task", "expert")
+    lineage = expert_lineage.start(setup.store, "fixture", GOOD, "mission", "xhigh", MASTER, 1_000)
+    named = pin(setup.store, "fixture", lineage.id, target)
+    selected = setup.launcher.select(setup.config, "expert", expert_lineage.placement_task(named))
+    if target == "remote":
+        assert not isinstance(selected, placement.Wait)
+        assert selected.hive == target
+    else:
+        assert isinstance(selected, placement.Wait)
+        assert "belongs to hive other" in selected.reason
+
+
+@pytest.mark.feature("expert-workstation-lineage")
+def test_named_affinity_is_rechecked_before_the_final_reservation(setup: Any) -> None:
+    from scripts.hive import admission
+
+    lineage = expert_lineage.start(setup.store, "fixture", GOOD, "mission", "xhigh", MASTER, 1_000)
+    named = pin(setup.store, "fixture", lineage.id, "other")
+    selected = SimpleNamespace(
+        hive="remote", master_placement=None, first=False, profile=ProfileDecision("expert", "task", "expert")
+    )
+    request = SimpleNamespace(name="next-expert", lane="expert", task=expert_lineage.placement_task(named))
+    assert "belongs to hive other" in setup.launcher.reserve_room(request, selected)
+    assert admission.pending(setup.store.redis, "remote") == 0
+
+
+@pytest.mark.feature("expert-workstation-lineage")
+def test_legacy_lineages_have_no_named_hive_affinity(store: RedisStore) -> None:
+    lineage = started(store)
+    assert getattr(expert_lineage.get(store, "sw", lineage.id), "hive", None) == ""
+    assert "hive" not in json.loads(store.redis.hget(store.key("sw", expert_lineage.LINEAGES), lineage.id))
+    assert expert_lineage.placement_task(lineage) == {"id": lineage.id}
