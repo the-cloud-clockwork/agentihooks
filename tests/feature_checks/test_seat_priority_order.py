@@ -13,11 +13,13 @@ pytestmark = pytest.mark.feature("seat-priority-hive-order")
 CHECK = "seat-priority-one-order"
 
 
+@pytest.mark.feature("seat-priority-hive-order")
 def test_the_registered_check_exercises_actual_priority_resources() -> None:
     assert fresh_proof.CHECKS[CHECK] is seat_priority_order.check
     assert fresh_proof.CHECKS[CHECK]() is True
 
 
+@pytest.mark.feature("seat-priority-hive-order")
 def test_the_check_refuses_an_ignored_priority_decision(monkeypatch: pytest.MonkeyPatch) -> None:
     def allow(_request: p.Request, _room: p.Room) -> p.Decision:
         return p.Decision(True)
@@ -26,6 +28,7 @@ def test_the_check_refuses_an_ignored_priority_decision(monkeypatch: pytest.Monk
     assert seat_priority_order.check() is False
 
 
+@pytest.mark.feature("seat-priority-hive-order")
 def test_the_check_refuses_own_reservation_double_counting(monkeypatch: pytest.MonkeyPatch) -> None:
     decide = p.decide
 
@@ -36,6 +39,7 @@ def test_the_check_refuses_own_reservation_double_counting(monkeypatch: pytest.M
     assert seat_priority_order.check() is False
 
 
+@pytest.mark.feature("seat-priority-hive-order")
 def test_the_check_refuses_a_finished_record_holding_room(monkeypatch: pytest.MonkeyPatch) -> None:
     def occupied(*args: Any, **kwargs: Any) -> int:
         return 0
@@ -44,6 +48,7 @@ def test_the_check_refuses_a_finished_record_holding_room(monkeypatch: pytest.Mo
     assert seat_priority_order.check() is False
 
 
+@pytest.mark.feature("seat-priority-hive-order")
 def test_the_check_refuses_a_named_hive_losing_affinity(monkeypatch: pytest.MonkeyPatch) -> None:
     decide = p.decide
 
@@ -54,6 +59,7 @@ def test_the_check_refuses_a_named_hive_losing_affinity(monkeypatch: pytest.Monk
     assert seat_priority_order.check() is False
 
 
+@pytest.mark.feature("seat-priority-hive-order")
 def test_the_check_refuses_an_account_grant_without_priority(monkeypatch: pytest.MonkeyPatch) -> None:
     def admitted(*args: Any, **kwargs: Any) -> str:
         return "unexpected"
@@ -62,6 +68,7 @@ def test_the_check_refuses_an_account_grant_without_priority(monkeypatch: pytest
     assert seat_priority_order.check() is False
 
 
+@pytest.mark.feature("seat-priority-hive-order")
 def test_the_check_refuses_a_local_slot_without_priority(monkeypatch: pytest.MonkeyPatch) -> None:
     def admitted(*args: Any, **kwargs: Any) -> int:
         return 0
@@ -70,6 +77,7 @@ def test_the_check_refuses_a_local_slot_without_priority(monkeypatch: pytest.Mon
     assert seat_priority_order.check() is False
 
 
+@pytest.mark.feature("seat-priority-hive-order")
 def test_the_check_refuses_a_missing_overdue_notice(monkeypatch: pytest.MonkeyPatch) -> None:
     def silent(*args: Any, **kwargs: Any) -> int:
         return 0
@@ -78,6 +86,7 @@ def test_the_check_refuses_a_missing_overdue_notice(monkeypatch: pytest.MonkeyPa
     assert seat_priority_order.check() is False
 
 
+@pytest.mark.feature("seat-priority-hive-order")
 def test_the_check_refuses_unpushed_work_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(preempt_spares_pushed_work, "spared", lambda: False)
     assert seat_priority_order.check() is False
