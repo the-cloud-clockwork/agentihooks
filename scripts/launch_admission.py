@@ -328,7 +328,7 @@ def _claim(store: RedisStore, request: local_slots.Successor, resource: Limit, *
                 fresh = replace(request, budgets=_budgets(store, scope, records))
                 task = next((row.task for row in agents if row.name in (request.name, request.predecessor)), "")
                 if why := swarm_priority.hold(
-                    store, request.slug, request.identity, lease.now_ms(store), task, request.name
+                    store, request.slug, request.identity, lease.now_ms(store), task, request.name, dry_run=dry_run
                 ):
                     raise RuntimeError(why)
                 taken = local_slots.claim_successor(store, fresh, dry_run=dry_run)

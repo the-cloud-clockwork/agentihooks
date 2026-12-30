@@ -39,17 +39,40 @@ def publish(store: Any, slug: str, waiting: list[dict[str, Any]], now_ms: int) -
 
 
 def refresh(store: Any, view: readiness.Snapshot, now_ms: int) -> None:
-    if store.config(view.slug).max_agents:
-        publish(store, view.slug, handoffs(store, view, now_ms), now_ms)
+    from scripts.swarm import expert_lineage
+    from scripts.swarm.store import SwarmError
+
+    if not store.config(view.slug).max_agents:
+        return
+    publish(store, view.slug, handoffs(store, view, now_ms), now_ms)
+    for raw in store.redis.hgetall(seat_priority.key(f"swarm:{view.slug}")).values():
+        request = seat_priority.Request(**json.loads(raw)["request"])
+        if request.lane != "expert":
+            continue
+        try:
+            lineage = expert_lineage.get(store, view.slug, request.member.split("/", 1)[-1])
+        except SwarmError:
+            continue
+        if lineage.state != expert_lineage.RUNNING:
+            started(store, view.slug, request)
 
 
 def hold(
-    store: Any, slug: str, request: seat_priority.Request, now_ms: int, task: str = "", launching: str = ""
+    store: Any,
+    slug: str,
+    request: seat_priority.Request,
+    now_ms: int,
+    task: str = "",
+    launching: str = "",
+    *,
+    dry_run: bool = False,
 ) -> str:
     live, cap = lanes.swarm_room(store, slug, launching)
     if not cap or request.lane in ("master", "slave"):
         return ""
-    decision = seat_priority.check(store.redis, request, seat_priority.Room(f"swarm:{slug}", cap, live))
+    decision = seat_priority.check(
+        store.redis, request, seat_priority.Room(f"swarm:{slug}", cap, live), dry_run=dry_run
+    )
     if not decision.allowed:
         return f"{live} of {cap} agents in the swarm" if live >= cap else decision.reason
     if request.rank < seat_priority.Request("worker", "eng").rank:
