@@ -5,11 +5,11 @@
       "id": "compiled-only-role-digests",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t2-6",
-      "behaviour": "A strict boolean section mark keeps role level and digest in the doctrine record while uncompiled homes expose its index without a role digest; compiled homes place it and unmarked starts remain byte identical.",
+      "behaviour": "A strict boolean section mark keeps role level and digest in the doctrine record while uncompiled homes retain source or index placement without a role digest; compiled homes place it and unmarked starts remain byte identical.",
       "seam": "Doctrine schema, legacy home plan and persisted home record, compiled output and actual role measurement",
       "tests": [
         "tests/profiles/test_compiled_role_placement.py::test_uncompiled_mark_keeps_index_and_record_without_a_role_digest",
-        "tests/profiles/test_compiled_role_placement.py::test_false_mark_preserves_the_unmarked_start_byte_for_byte",
+        "tests/profiles/test_compiled_role_placement.py::test_marks_preserve_the_unmarked_start_byte_for_byte",
         "tests/profiles/test_compiled_role_placement.py::test_compiled_mark_places_the_digest_at_its_original_role_level",
         "tests/profiles/test_compiled_role_placement.py::test_compiled_only_rejects_nonboolean_values"
       ]

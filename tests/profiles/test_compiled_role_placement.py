@@ -41,7 +41,9 @@ def test_uncompiled_mark_keeps_index_and_record_without_a_role_digest(tmp_path: 
     root, home = tmp_path / "source", tmp_path / "home"
     _source(root, True)
     planned = _plan(root, home, inline)
-    assert any(line.startswith(f"- {IDENTIFIER} —") for part in planned.parts for line in part.splitlines())
+    indexed = any(line.startswith(f"- {IDENTIFIER} —") for part in planned.parts for line in part.splitlines())
+    assert indexed == (not inline)
+    assert ("Full branch model source." in "\n".join(planned.parts)) == inline
     assert DIGEST not in "\n".join(planned.parts)
     home.mkdir()
     (home / "CLAUDE.md").write_text("\n\n".join(planned.parts))
@@ -56,14 +58,16 @@ def test_uncompiled_mark_keeps_index_and_record_without_a_role_digest(tmp_path: 
 
 
 @pytest.mark.feature("compiled-only-role-digests")
-def test_false_mark_preserves_the_unmarked_start_byte_for_byte(tmp_path: Path) -> None:
+@pytest.mark.parametrize("inline", [False, True])
+def test_marks_preserve_the_unmarked_start_byte_for_byte(tmp_path: Path, inline: bool) -> None:
     root, home = tmp_path / "source", tmp_path / "home"
     _source(root)
-    before = _plan(root, home)
-    _source(root, False)
-    after = _plan(root, home)
-    assert "\n\n".join(before.parts).encode() == "\n\n".join(after.parts).encode()
-    assert before.load == after.load
+    before = _plan(root, home, inline)
+    for mark in (False, True):
+        _source(root, mark)
+        after = _plan(root, home, inline)
+        assert "\n\n".join(before.parts).encode() == "\n\n".join(after.parts).encode()
+        assert before.load == after.load
 
 
 @pytest.mark.feature("compiled-only-role-digests")
