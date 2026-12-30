@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+import subprocess
+from datetime import datetime
+from pathlib import Path
+from typing import Any, cast
+
+from scripts.handoff import envelope, transfers
+from scripts.hive import reports
+from scripts.swarm import master_retire, snapshot
+from scripts.swarm.naming import plain
+from scripts.swarm.store import AgentRecord, RedisStore
+
+
+def local(store: RedisStore, slug: str, agent: AgentRecord) -> dict[str, Any]:
+    request = master_retire.request(store, slug, agent)
+    names = [agent.name, *([request["branch"]] if request.get("branch") else [])]
+    trees = cast(Any, snapshot).worktrees(store.config(slug).repo, names)
+    root = next((trees.get(name) for name in names if trees.get(name)), "")
+    if not root or not Path(root).is_dir():
+        return {}
+    branch = next(plain(name) for name in names if trees.get(name) == root)
+    kept = {"worktree": root, "branch": branch, "head": "unknown", "pushed": False}
+    try:
+        head = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return kept
+    if head.returncode == 0:
+        kept["head"] = head.stdout.strip()
+    return kept
+
+
+def remote(store: RedisStore, slug: str, agent: AgentRecord, host: str, at: int) -> dict[str, Any]:
+    report = reports.Reports(store.redis).read(host) or {}
+    if not 0 <= at - report.get("observed_at", 0) <= 60_000:
+        return {}
+    row = report.get("executions", {}).get(agent.execution_id) or report.get("admitted", {}).get(agent.execution_id, {})
+    if (row.get("slug"), row.get("name"), row.get("generation")) != (slug, agent.name, agent.generation):
+        return {}
+    kept = row.get("work", {})
+    return {**kept, "host": host} if kept.get("worktree") else {}
+
+
+def reported(redis: Any, slug: str, agent: AgentRecord) -> dict[str, Any]:
+    store = RedisStore(redis)
+    if master_retire.request(store, slug, agent).get("reason") != "forced-downscale":
+        return {}
+    kept = local(store, slug, agent)
+    return {"work": kept, "slug": slug, "name": agent.name} if kept else {}
+
+
+def save(store: RedisStore, slug: str, agent: AgentRecord, row: dict[str, Any], kept: dict[str, Any], at: int) -> None:
+    identity = {"started_at": agent.started_at, "execution_id": agent.execution_id, "generation": agent.generation}
+    previous: dict[str, Any] = cast(Any, store).handoff_envelope(slug, agent.task) or {}
+    existing = cast(Any, store).handoff(slug, agent.task)
+    marker = previous.get("recovery", {})
+    if existing and previous.get("agent") == agent.name and all(marker.get(k) == v for k, v in identity.items()):
+        return
+    text = recovery_text(slug, agent, kept)
+    request = master_retire.request(store, slug, agent)
+    try:
+        written = int(datetime.fromisoformat(previous.get("time", "")).timestamp() * 1000)
+    except ValueError:
+        written = 0
+    if (
+        existing
+        and previous.get("agent") == agent.name
+        and previous.get("task") == agent.task
+        and written >= max(agent.started_at, request.get("at", at))
+    ):
+        text = existing
+    if agent.lane == "expert":
+        from scripts.swarm import expert_lineage, expert_seat
+
+        lineage = expert_lineage.get(store, slug, agent.task)
+        text = cast(Any, expert_seat)._recovery(slug, store, lineage, agent.name)
+    built: dict[str, Any] = cast(Any, envelope).build(store, slug, agent, "operator", [row], at)
+    built.update({key: kept[key] for key in ("worktree", "branch") if kept.get(key)})
+    if kept.get("host"):
+        built.update(remote_branch="unknown", remote_head="unknown", continue_from="unknown")
+    built["recovery"] = {"kind": "forced-downscale", **kept, **identity}
+    cast(Any, store).put_handoff(slug, agent.task, text, seat=agent.seat, envelope=built)
+    cast(Any, transfers).record(store, slug, agent, "operator", text, at)
+
+
+def recovery_text(slug: str, agent: AgentRecord, kept: dict[str, Any]) -> str:
+    return (
+        "# Handoff v2\n## Intent\nContinue the assigned task after forced downscale.\n"
+        f"## Done\n- Observed: runtime kept the worktree and recorded commit {kept.get('head', 'unknown')}.\n"
+        "## Stopped at\nThe runtime wrote this recovery handoff after the twenty five minute departure deadline. "
+        "Uncommitted work and pending promises are unknown; inspect the retained worktree and task proof.\n"
+        "## Decisions and promises\nKeep all retained changes until inspected because the agent did not hand over.\n"
+        "## Next\nInspect the retained work and task proof; complete when its state is reconciled.\n"
+        f"## Read first\n- ledger:{slug}/tasks/{agent.task} - What work remains assigned?\n"
+        "<!-- handoff complete -->"
+    )
