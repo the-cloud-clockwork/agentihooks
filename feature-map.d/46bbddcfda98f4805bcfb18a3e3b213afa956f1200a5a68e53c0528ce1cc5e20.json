@@ -6,6 +6,7 @@
   "seam": "bundle compatibility receipt at prepush landing",
   "tests": [
     "tests/profiles/test_hive_compatibility_receipt.py::test_landing_requires_the_candidate_tree_and_current_hive_pins",
-    "tests/profiles/test_hive_compatibility_receipt.py::test_publication_stays_open_but_bundle_landing_requires_compatibility"
+    "tests/profiles/test_hive_compatibility_receipt.py::test_publication_stays_open_but_bundle_landing_requires_compatibility",
+    "tests/profiles/test_hive_compatibility_receipt.py::test_a_reusable_publication_stamp_cannot_skip_hive_verification"
   ]
 }
