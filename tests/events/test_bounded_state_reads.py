@@ -41,3 +41,29 @@ def test_bounded_decoder_rejects_bad_manifests_before_fetching(manifest: list[ob
     with pytest.raises((PayloadTooLarge, ValueError)):
         asyncio.run(decode(read, nats_payload.PAGED + json.dumps(manifest).encode(), 65536))
     read.assert_not_awaited()
+
+
+@pytest.mark.feature("service-store-diagnostics")
+@pytest.mark.parametrize("scoped", [False, True])
+def test_each_real_store_uses_bounded_decoding(scoped: bool) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from scripts.events.nats import NatsStateStore
+    from scripts.events.nats_state import ScopedStateStore
+
+    store = object.__new__(ScopedStateStore if scoped else NatsStateStore)
+    wire = nats_payload.COMPRESSED + zlib.compress(b"x" * 10000)
+    message = SimpleNamespace(data=wire, value=wire, revision=3)
+    loop = SimpleNamespace(run=asyncio.run)
+    if scoped:
+        store._root = SimpleNamespace(_loop=loop)
+        store._last = AsyncMock(return_value=message)
+        store._revision = Mock(return_value=3)
+    else:
+        store._loop = loop
+        store._kv = SimpleNamespace(get=AsyncMock(return_value=message))
+        store._refusals = None
+        store._chunked = False
+    with pytest.raises(PayloadTooLarge):
+        getattr(store, "get_bounded")("known", 64)
