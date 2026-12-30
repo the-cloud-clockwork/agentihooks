@@ -839,7 +839,11 @@ def master_start_keeps_session() -> bool:
     gone: set[str] = set()
 
     def kept(answer: Any) -> bool:
-        names: dict[str, Any] = {"next_name.return_value": name, "agents.return_value": []}
+        names: dict[str, Any] = {
+            "next_name.return_value": name,
+            "agents.return_value": [],
+            "redis.hgetall.return_value": {},
+        }
         calls: dict[str, Any] = {"spawn.side_effect": SpawnError("probe"), "live_names.side_effect": [answer]}
         store: Any = Mock(**names)
         runtime: Any = Mock(**calls)
@@ -884,7 +888,11 @@ def tick_master_start_keeps_session() -> bool:
         raise seat_spawn.SeatFailed(record, SpawnError("probe"))
 
     def kept(answer: Any) -> bool:
-        listed: dict[str, Any] = {"agents.return_value": [], "redis.get.return_value": None}
+        listed: dict[str, Any] = {
+            "agents.return_value": [],
+            "redis.get.return_value": None,
+            "redis.hgetall.return_value": {},
+        }
         calls: dict[str, Any] = {"live_names.side_effect": [gone, answer]}
         store: Any = Mock(**listed)
         runtime: Any = Mock(**calls)
@@ -2163,7 +2171,7 @@ def expert_room_hold() -> bool:
             patch.object(Admission, "_expert_waiting", side_effect=waiting),
             patch.object(Admission, "_expert_room", return_value=room),
         ):
-            return admission._full("probe", 0)
+            return admission._full("probe", 47)
 
     waiting = [SimpleNamespace(id="expert-1")]
     kept = all("kept for expert lineages waiting for an expert" in refusal(room, waiting) for room in (1, 13, 26, 1))
