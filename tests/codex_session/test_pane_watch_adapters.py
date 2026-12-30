@@ -99,6 +99,7 @@ def test_remote_probe_resolves_its_saved_session_socket(monkeypatch: pytest.Monk
     assert called.call_args.args[0][-4:] == ["--session", "swarm", "status", "server"]
 
 
+@pytest.mark.feature("dead-pane-watch-installed-interpreter")
 @pytest.mark.parametrize("action", ["probe", "reopen", "close"])
 def test_remote_watch_uses_the_installed_package_command(monkeypatch: pytest.MonkeyPatch, action: str) -> None:
     called = Mock(return_value="[]")
@@ -111,6 +112,7 @@ def test_remote_watch_uses_the_installed_package_command(monkeypatch: pytest.Mon
     assert called.call_args.args[2] == incoming
 
 
+@pytest.mark.feature("dead-pane-watch-installed-interpreter")
 def test_pane_probe_runs_from_its_installed_command_without_system_python(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
