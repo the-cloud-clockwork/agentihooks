@@ -73,10 +73,12 @@ def connector_refresh(name: str, session_id: str = "", cwd: str = "") -> str:
 
 
 def brain_status(session_id: str = "", cwd: str = "") -> str:
+    """Deprecated alias for connector_status with the agentibrain connector."""
     return connector_status("agentibrain", session_id, cwd)
 
 
 def brain_refresh(session_id: str = "", cwd: str = "") -> str:
+    """Deprecated alias for connector_refresh with the agentibrain connector."""
     return connector_refresh("agentibrain", session_id, cwd)
 
 
