@@ -23,6 +23,7 @@ from scripts.swarm import fresh_proof, lab_start_check, ledger_events
 from scripts.swarm_ledger import ledger_tasks
 from scripts.tick import registry as tick_registry
 from tests.swarm.hold_discovery import tracked
+from tests.swarm.test_hive_image_commit import clone as clone
 
 READ_PULL = ledger_events.view
 SEAT_LAUNCH_SPAWN = True
@@ -353,8 +354,10 @@ def test_only_the_copy_a_mutation_run_tests_keeps_the_package_its_changed_files_
 @pytest.mark.usefixtures("registering_code")
 @pytest.mark.parametrize("name", sorted(fresh_proof.CHECKS))
 def test_every_registered_check_passes_on_the_code_that_registers_it(
-    name: str, capfd: pytest.CaptureFixture[str]
+    name: str, capfd: pytest.CaptureFixture[str], request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if name == "hive-image-names-commit":
+        monkeypatch.setattr(fresh_proof, "SOURCE", request.getfixturevalue("clone"))
     started = time.monotonic()
     with nullcontext() if name in ASK_FOR_COVERAGE else without_test_packages():
         found = failing({name: lambda: fresh_proof.CHECKS[name]()})

@@ -1,10 +1,11 @@
+from collections.abc import Iterator
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pytest
 
 
 @pytest.fixture
-def socket_home(tmp_path: Path) -> Path:
-    home = tmp_path / "lab-attempt"
-    home.mkdir()
-    return home
+def socket_home() -> Iterator[Path]:
+    with TemporaryDirectory() as folder:
+        yield Path(folder)
