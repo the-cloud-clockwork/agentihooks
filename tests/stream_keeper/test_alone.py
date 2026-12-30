@@ -13,7 +13,8 @@ from nats.aio.msg import Msg
 from nats.errors import Error as NatsError
 from nats.errors import TimeoutError as NatsTimeout
 from nats.js import JetStreamContext
-from nats.js.errors import NotFoundError
+from nats.js.api import PubAck
+from nats.js.errors import NoStreamResponseError, NotFoundError
 
 from scripts.stream_keeper import alone
 from tests.events.nats_server import binary, cluster, running
@@ -51,6 +52,26 @@ def test_the_checksum_is_the_one_a_server_writes_beside_its_metadata(tmp_path: P
 
     meta = tmp_path / "store" / "jetstream" / "$G" / "streams" / STREAM / "meta.inf"
     assert alone.checksum(STREAM, meta.read_bytes()) == meta.with_name("meta.sum").read_text()
+
+
+def test_a_write_no_server_took_is_written_again_and_every_key_ends_on_its_sequence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publish, refused = JetStreamContext.publish, list[str]()
+
+    async def without_a_leader_once(js: JetStreamContext, subject: str, *args: Any, **options: Any) -> PubAck:
+        if not refused:
+            refused.append(subject)
+            raise NoStreamResponseError
+        return await publish(js, subject, *args, **options)
+
+    monkeypatch.setattr(JetStreamContext, "publish", without_a_leader_once)
+
+    with running(tmp_path / "store", on_disk=True) as url:
+        last = asyncio.run(filled(url, 1))
+
+    assert refused == ["$KV.kept.a"]
+    assert last == {"$KV.kept.a": 5, "$KV.kept.b": 2, "$KV.kept.c": 4}
 
 
 async def leads(url: str) -> int:
