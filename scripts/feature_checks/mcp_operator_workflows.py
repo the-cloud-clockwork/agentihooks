@@ -33,7 +33,7 @@ def prepare(root: Path) -> None:
     home(root, "package:engineer")
     docs = root / doctrine.DIR / "docs"
     docs.mkdir()
-    rows = []
+    rows: list[dict[str, str]] = []
     sections = {}
     for position, source in enumerate(dict.fromkeys(source for sources in SOURCES.values() for source in sources)):
         text = f"workflow source {source}"
@@ -98,7 +98,6 @@ async def verify(client: Client[Any], name: str, sources: tuple[str, ...]) -> bo
 
 
 async def inspect(root: Path) -> bool:
-    from fastmcp import Client
     from fastmcp.utilities.tests import asgi_client
 
     from hooks.mcp import build_server
@@ -113,7 +112,7 @@ async def inspect(root: Path) -> bool:
     )
     set_env_fallback_allowed(False)
     connection = cast(
-        AbstractAsyncContextManager[Client[Any]],
+        "AbstractAsyncContextManager[Client[Any]]",
         asgi_client(
             build_server(["doctrine", "disclosure"]),
             headers={header("CLAUDE_CONFIG_DIR"): str(root), header("PWD"): str(repo)},

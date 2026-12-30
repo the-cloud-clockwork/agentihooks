@@ -50,4 +50,4 @@ def test_workflow_check_refuses_removed_behavior(tmp_path: Path, removed: str) -
         timeout=30,
     )
     assert done.returncode == 1, done.stderr
-    assert "Traceback" not in done.stderr, done.stderr
+    assert "Traceback (most recent call last):" not in done.stderr, done.stderr
