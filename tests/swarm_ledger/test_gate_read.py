@@ -27,6 +27,7 @@ def stored(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[object, str
         directory = tmp_path
     slug = f"gate-{uuid.uuid4().hex[:12]}"
     state = routed_ledger()
+    state["_meta"]["rev"] = 11
     state["policy"] = {"require_handled_to_stop": True}
     state["_meta"]["members"][NAME]["tools_since_progress"] = 7
     state["_meta"]["members"][PEER]["progress"] = FORBIDDEN * 100
@@ -89,6 +90,7 @@ def test_gate_projection_reads_new_orders_and_acknowledgements_without_a_cache(
     state = storage.read_gate(directory, slug, NAME)
     assert state is not None
     source = routed_ledger()
+    source["_meta"]["rev"] = 12
     source["_meta"]["members"][NAME]["handled_rev"] = 11
     source["_meta"]["events"].append({"rev": 12, "by": "operator", "kind": "sync requested", "target": "chat"})
     if isinstance(directory, Path):
