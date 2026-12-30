@@ -2172,8 +2172,13 @@ Only the named profile comes, never the profiles it extends:
 | `.claude/rules/*.md` | the same place | written file |
 | `CLAUDE.md` | `.claude/rules/<profile>.md` | written file |
 | `.claude/skills/<name>/`, `.codex/skills/<name>/` | `.agents/skills/<name>`, for Codex | link |
+| `.claude/settings.overrides.json`, hooks included | `.claude/settings.local.json` | added |
+| `.claude/.mcp.json` | `.mcp.json`, approved by name in `enabledMcpjsonServers` | added |
+| `.codex/config.overrides.toml` and the tool servers | `.codex/config.toml`, for Codex | added |
 
 Rules are written as files because Claude Code treats a rule link that leads out of the folder as an external import: it asks on screen, and never loads one with a `paths` header. After a rule or the text of the profile changes, run `agentihooks init --here` again; `list --solo` shows `[OUTDATED]` until then. Linked files follow the profile by themselves, but a skill, agent or command added later also needs that run.
+
+Settings, hooks and tool servers are added to the folder's own files. A value or a server the folder already has stays as it is, and the command names it (`keeps its own`). `unlink --solo` takes out only what was added; a file nobody changed since the link comes back byte for byte. A server with a credential in its text is not written. Codex reads `.codex/config.toml` of a folder only in a trusted project, and a profile brings no Codex hooks, as in a global install.
 
 The config is the truth and belongs in git:
 
@@ -2184,7 +2189,7 @@ profiles:
     targets: [claude]
 ```
 
-`path` counts from the folder of the config file, or is absolute; `name` alone is a profile agentihooks knows, built in, from a bundle or linked; beside `path` it renames the profile. `targets` is left out for both harnesses. The links, the written files and the record `.agentihooks/solo.json` belong to one machine, so the command lists them in the folder's `.gitignore`. On a fresh clone, `agentihooks init --here` at the top of the repository makes them all.
+`path` counts from the folder of the config file, or is absolute; `name` alone is a profile agentihooks knows, built in, from a bundle or linked; beside `path` it renames the profile. `targets` is left out for both harnesses. The links, the files the command made and the record `.agentihooks/solo.json` belong to one machine, so the command lists them in the folder's `.gitignore`. A settings or server file that is in git already stays there and shows the additions as a change. On a fresh clone, `agentihooks init --here` at the top of the repository makes them all.
 
 A file of the folder that already has a needed name stops the command before anything changes, and every such file is named. `--force` moves each one into `.agentihooks/solo-backup` and links over it; `unlink --solo` brings it back. A written file that was changed by hand counts as the folder's own and is never removed.
 

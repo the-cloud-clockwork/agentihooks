@@ -11,8 +11,9 @@ from typing import Any, cast
 import yaml
 
 from scripts.profiles import solo_links
-from scripts.profiles.solo_links import FOLDER, RECORD, TARGETS, Link, Plan, Profile, Report, SoloError
-from scripts.targets._common import _atomic_write
+from scripts.profiles.solo_documents import Document
+from scripts.profiles.solo_links import RECORD, Link, Plan, Report
+from scripts.profiles.solo_types import FOLDER, TARGETS, Profile, SoloError, write
 
 CONFIG = f"{FOLDER}/config.yaml"
 KEYS = {"path", "name", "targets"}
@@ -72,7 +73,7 @@ def _write_config(into: Path, data: dict[str, Any], entries: list[Entry]) -> Non
     if new == data:
         return
     if new:
-        _atomic_write(path, yaml.safe_dump(new, sort_keys=False))
+        write(path, yaml.safe_dump(new, sort_keys=False).encode())
     else:
         path.unlink(missing_ok=True)
 
@@ -151,7 +152,8 @@ def unlink(into: Path, name: str) -> Report:
     data, entries = read_config(into)
     kept = [entry for entry in entries if _name(into, entry) != name]
     plan = solo_links.plan_without(into, name)
-    if len(kept) == len(entries) and not plan.drop:
+    recorded = any(name in document.added for document in plan.record.documents.values())
+    if len(kept) == len(entries) and not plan.drop and not recorded:
         raise SoloError(f"no solo link of a profile named {name} in {into}")
     _write_config(into, data, kept)
     return solo_links.apply(plan)
@@ -200,14 +202,25 @@ def _state(into: Path, link: Link) -> str:
     return " [OUTDATED]" if link.sha and solo_links.sha_of(Path(link.to)) != link.sha else ""
 
 
+def _keys(document: Document, profile: str = "") -> str:
+    rows = [row for name, found in document.added.items() if not profile or name == profile for row in found]
+    return ", ".join(dict.fromkeys(".".join(row["at"]) for row in rows))
+
+
 def _show(report: Report) -> None:
-    names = ", ".join(sorted({link.profile for link in report.links})) or "no profile"
+    worn = {link.profile for link in report.links} | {n for change in report.documents for n in change.after.added}
+    names = ", ".join(sorted(worn)) or "no profile"
     kept = len(report.links) - len(report.made)
     print(f"[OK] {report.into}: {names}; {len(report.made)} linked, {kept} kept, {len(report.dropped)} removed")
     for made in report.made:
         print(f"  + {made.at} {_sign(made)} {made.to}")
     for gone in report.dropped:
         print(f"  - {gone.at}")
+    for change in report.documents:
+        if change.changed:
+            print(f"  ~ {change.at}: {_keys(change.after) or 'taken out'}")
+        for key in change.kept:
+            print(f"  = {change.at} keeps its own {key}")
     for left in report.left:
         print(f"  ! {left.at} was changed by hand and stays")
     for backup in report.backups:
@@ -216,14 +229,24 @@ def _show(report: Report) -> None:
 
 def _list(into: Path) -> None:
     entries = read_config(into)[1]
-    links = solo_links.read_record(into).links.values()
-    if not entries and not links:
+    record = solo_links.read_record(into)
+    links = record.links.values()
+    worn = {link.profile for link in links} | {n for document in record.documents.values() for n in document.added}
+    if not entries and not worn:
         print(f"No solo links in {into}")
-    for name in sorted({_name(into, entry) for entry in entries} | {link.profile for link in links}):
-        print(f"{name}{'' if any(link.profile == name for link in links) else ' [run agentihooks init --here]'}")
+    for name in sorted({_name(into, entry) for entry in entries} | worn):
+        print(name)
         for link in links:
             if link.profile == name:
                 print(f"  {link.at} {_sign(link)} {link.to}{_state(into, link)}")
+        for at, document in record.documents.items():
+            if name in document.added:
+                print(f"  {at} holds {_keys(document, name)}")
+    current = _try_plan(into)
+    if isinstance(current, str):
+        print(f"[!!] {current}")
+    elif current.make or current.drop or any(change.changed for change in current.documents.values()):
+        print("Not up to date: run agentihooks init --here")
 
 
 def takes(argv: Sequence[str]) -> bool:
