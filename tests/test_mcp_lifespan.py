@@ -197,6 +197,16 @@ async def test_changed_source_rule_or_skill_is_served_within_ten_seconds(
         await asyncio.Event().wait()
 
     monkeypatch.setattr(content_watch, "_watch", idle)
+    watching = asyncio.Event()
+    awatch = _lifespan.awatch
+
+    async def watch(*paths: Path, **options: Any) -> AsyncIterator[set[tuple[Any, str]]]:
+        async for batch in awatch(*paths, **options):
+            if any(source.is_relative_to(path) for path in paths):
+                watching.set()
+            yield batch
+
+    monkeypatch.setattr(_lifespan, "awatch", watch)
 
     class Dynamic(Provider):
         def invalidate(self) -> None:
@@ -209,7 +219,7 @@ async def test_changed_source_rule_or_skill_is_served_within_ten_seconds(
         initial = await client.read_resource(uri)
         assert isinstance(initial[0], TextResourceContents)
         assert initial[0].text == before
-        await asyncio.wait_for(_lifespan.changes(instance).watching.wait(), 10)
+        await asyncio.wait_for(watching.wait(), 10)
         changed.clear()
         source.write_text(after)
         async with asyncio.timeout(10):
@@ -415,6 +425,7 @@ async def test_sidecar_edit_exposes_a_new_uri_and_notifies_on_the_next_request(
         before = {str(resource.uri) for resource in await client.list_resources()}
         assert "doctrine://rule/new" not in before
         await asyncio.wait_for(watching.wait(), 10)
+        invalidated.clear()
         sidecar.write_text("version: 1\nsections:\n  rule/one:\n    text: ONE\n  rule/new:\n    text: NEW\n")
         await asyncio.wait_for(invalidated.wait(), 10)
         assert not heard.methods
