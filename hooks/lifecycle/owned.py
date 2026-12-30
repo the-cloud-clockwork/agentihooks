@@ -163,6 +163,76 @@ def send_signal(record: dict[str, Any], sig: int, proc: Path, *, home: Path, sna
         os.close(handle)
 
 
+def update_observation(record: dict[str, Any], why: str, snap: Snapshot, home: Path) -> None:
+    changed = False
+    if why == "owner gone, confirmation grace remains" and "orphaned_at" not in record:
+        record["orphaned_at"] = snap.uptime
+        changed = True
+    elif (
+        why in {"owner alive", "owner uncertain", "client connected", "client state uncertain"}
+        and "orphaned_at" in record
+    ):
+        record.pop("orphaned_at")
+        record.update(phase="running", term_sent=False)
+        changed = True
+    if changed:
+        atomic(record_path(home, record["id"]), record)
+
+
+def stage(record: dict[str, Any], snap: Snapshot, home: Path) -> str:
+    if record.get("phase") == "terminating" and record.get("term_sent") is True:
+        return "kill" if snap.uptime >= record["deadline"] else "would terminate"
+    policy = POLICIES[record["kind"]]
+    record.update(phase="terminating", term_sent=False, deadline=snap.uptime + policy.force_after_seconds)
+    atomic(record_path(home, record["id"]), record)
+    return "term"
+
+
+def plan_record(record: dict[str, Any], snap: Snapshot, home: Path, act: bool, proc: Path) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "id": record["id"],
+        "fingerprint": fingerprint(record),
+        "action": "keep",
+        "kind": record.get("kind"),
+        "identity": record.get("identity"),
+        "owner": record.get("owner"),
+    }
+    try:
+        candidate, row["reason"] = reason(record, snap, home, proc)
+        update_observation(record, row["reason"], snap, home)
+        if candidate:
+            row["action"] = (
+                stage(record, snap, home) if act and reviewed(home, record, snap.boot_id) else "would terminate"
+            )
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        row.update(action="keep", reason=f"uncertain record: {type(exc).__name__}")
+    return row
+
+
+def retire_record(record: dict[str, Any], home: Path, proc: Path, audit_id: str) -> None:
+    try:
+        if observation(record["identity"], proc) == "gone":
+            record_path(home, record["id"]).unlink(missing_ok=True)
+            (home / "owned-clients" / f"{record['id']}.json").unlink(missing_ok=True)
+    except OSError as exc:
+        audit(
+            home, {"audit_id": audit_id, "id": record["id"], "action": "record retained", "reason": type(exc).__name__}
+        )
+
+
+def act_record(record: dict[str, Any], row: dict[str, Any], snap: Snapshot, home: Path, proc: Path) -> None:
+    try:
+        send_signal(record, signal.SIGTERM if row["action"] == "term" else signal.SIGKILL, proc, home=home, snap=snap)
+        if row["action"] == "term":
+            record["term_sent"] = True
+            atomic(record_path(home, record["id"]), record)
+        outcome = f"{row['action']} sent"
+    except (OSError, ValueError, AttributeError) as exc:
+        row.update(action="keep", reason=f"signal refused: {type(exc).__name__}")
+        outcome = "kept after refusal"
+    audit(home, {"id": record["id"], "action": outcome, "reason": row["reason"]})
+
+
 def sweep_owned(
     snap: Snapshot,
     home: Path,
@@ -183,85 +253,24 @@ def sweep_owned(
     pending: list[tuple[dict[str, Any], dict[str, Any]]] = []
     retired: list[dict[str, Any]] = []
     for record in read_records(home):
-        row: dict[str, Any] = {
-            "id": record["id"],
-            "fingerprint": fingerprint(record),
-            "action": "keep",
-            "kind": record.get("kind"),
-            "identity": record.get("identity"),
-            "owner": record.get("owner"),
-        }
-        try:
-            if scope and (not record.get("scope") or not Path(record["scope"]).is_relative_to(scope)):
-                continue
-            candidate, row["reason"] = reason(record, snap, home, proc)
-            if row["reason"] == "owner gone, confirmation grace remains" and "orphaned_at" not in record:
-                record["orphaned_at"] = snap.uptime
-                atomic(record_path(home, record["id"]), record)
-            elif (
-                row["reason"] in {"owner alive", "owner uncertain", "client connected", "client state uncertain"}
-                and "orphaned_at" in record
-            ):
-                record.pop("orphaned_at")
-                record.update(phase="running", term_sent=False)
-                atomic(record_path(home, record["id"]), record)
-            if row["reason"] == "resource gone":
-                retired.append(record)
-            if candidate:
-                row["action"] = "would terminate"
-                if act and reviewed(home, record, snap.boot_id):
-                    if record.get("phase") == "terminating" and record.get("term_sent") is True:
-                        if snap.uptime >= record["deadline"]:
-                            row["action"] = "kill"
-                    else:
-                        policy = POLICIES[record["kind"]]
-                        record.update(
-                            phase="terminating", term_sent=False, deadline=snap.uptime + policy.force_after_seconds
-                        )
-                        atomic(record_path(home, record["id"]), record)
-                        row["action"] = "term"
-                    if row["action"] in {"term", "kill"}:
-                        pending.append((record, row))
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            row.update(action="keep", reason=f"uncertain record: {type(exc).__name__}")
+        if scope and (
+            not isinstance(record.get("scope"), str)
+            or not record["scope"]
+            or not Path(record["scope"]).is_relative_to(scope)
+        ):
+            continue
+        row = plan_record(record, snap, home, act, proc)
         report["records"].append(row)
+        if row["action"] in {"term", "kill"}:
+            pending.append((record, row))
+        if row["reason"] == "resource gone":
+            retired.append(record)
     report["cpu_ns"] = time.process_time_ns() - started
     audit(home, report)
     for record in retired:
-        try:
-            if observation(record["identity"], proc) == "gone":
-                record_path(home, record["id"]).unlink(missing_ok=True)
-                (home / "owned-clients" / f"{record['id']}.json").unlink(missing_ok=True)
-        except OSError:
-            pass
+        retire_record(record, home, proc, report["audit_id"])
     for record, row in pending:
-        try:
-            send_signal(
-                record, signal.SIGTERM if row["action"] == "term" else signal.SIGKILL, proc, home=home, snap=snap
-            )
-            if row["action"] == "term":
-                record["term_sent"] = True
-                atomic(record_path(home, record["id"]), record)
-            audit(
-                home,
-                {
-                    "audit_id": report["audit_id"],
-                    "id": record["id"],
-                    "action": f"{row['action']} sent",
-                    "reason": row["reason"],
-                },
-            )
-        except (OSError, ValueError, AttributeError) as exc:
-            row.update(action="keep", reason=f"signal refused: {type(exc).__name__}")
-            audit(
-                home,
-                {
-                    "audit_id": report["audit_id"],
-                    "id": record["id"],
-                    "action": "kept after refusal",
-                    "reason": row["reason"],
-                },
-            )
+        act_record(record, row, snap, home, proc)
     current_children = os.times()
     report["child_cpu_ns"] = int(
         (

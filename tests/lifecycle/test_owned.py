@@ -86,7 +86,9 @@ def test_policy_table_names_every_started_kind() -> None:
 def test_registration_persists_both_exact_identities(machine: tuple[Path, Path]) -> None:
     proc, home = machine
     record_id = register(machine)
-    record = owned().read_records(home)[0]
+    from hooks.lifecycle.owned_records import read_records
+
+    record = read_records(home)[0]
     assert record["id"] == record_id
     assert record["identity"] == {"boot_id": "boot-one", "pid": 101, "start_time": 1001}
     assert record["owner"] == {"boot_id": "boot-one", "pid": 102, "start_time": 1002}
@@ -274,7 +276,9 @@ def test_client_absence_requires_fresh_server_evidence(machine: tuple[Path, Path
     proc, home = machine
     record_id = register(machine, "tool-server")
     record = owned().read_records(home)[0]
-    assert owned().clients(record, snapshot(proc), home, proc) is None
+    from hooks.lifecycle.owned_clients import clients
+
+    assert clients(record, snapshot(proc), home, proc) is None
     owned().publish_clients(record_id, 101, 0, home=home, proc=proc, now=999)
     assert owned().clients(record, snapshot(proc), home, proc) is False
     assert owned().clients(record, snapshot(proc, 2000), home, proc) is None

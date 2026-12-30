@@ -23,6 +23,12 @@ class Policy:
     server: bool = False
 
 
+@dataclass(frozen=True)
+class LaunchContext:
+    scope: str = ""
+    protected: bool = False
+
+
 POLICIES = {
     "tool-server": Policy(
         "process", "service or probe", "owner identity and active clients", 60, 30, "TERM", "KILL", True
@@ -134,8 +140,7 @@ def record_process(
     home: Path | None = None,
     proc: Path = Path("/proc"),
     now: float | None = None,
-    scope: str = "",
-    protected: bool = False,
+    context: LaunchContext = LaunchContext(),
 ) -> str:
     if kind not in POLICIES or POLICIES[kind].resource != "process":
         raise ValueError(f"unregistered process kind: {kind}")
@@ -146,8 +151,8 @@ def record_process(
         "identity": identity(pid, proc),
         "owner": identity(owner_pid, proc),
         "created_at": time.time() if now is None else now,
-        "scope": scope,
-        "protected": protected,
+        "scope": context.scope,
+        "protected": context.protected,
         "phase": "running",
     }
     atomic(record_path(state_home(home), record_id), record)
