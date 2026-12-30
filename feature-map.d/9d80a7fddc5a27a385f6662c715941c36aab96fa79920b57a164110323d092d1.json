@@ -1,0 +1,12 @@
+{
+  "id": "http-daemon-proof-cleanup",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-owned-process-collector",
+  "behaviour": "The HTTP lifecycle proof ends every server it starts on success, failed replacement, interrupted readiness and runner timeout while preserving processes without a matching launch identity.",
+  "seam": "HTTP lifecycle probe and its isolated runner",
+  "tests": [
+    "tests/test_http_daemon_lifecycle_check.py::test_probe_ends_every_server_it_started",
+    "tests/test_http_daemon_lifecycle_check.py::test_cleanup_preserves_processes_without_matching_launch_identity",
+    "tests/test_http_daemon_lifecycle_check.py::test_runner_timeout_ends_the_server_before_removing_its_launch_record"
+  ]
+}
