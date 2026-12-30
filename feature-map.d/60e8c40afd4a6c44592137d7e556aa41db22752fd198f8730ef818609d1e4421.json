@@ -1,7 +1,7 @@
 {
   "id": "hub-admission-swarm-max-agents",
   "origin": "inventory",
-  "behaviour": "Hub admission holds an offer before the claim, naming the count and the cap, when the swarm's live agents across every hive, including starting agents, masters, slaves and pending successors, reach its max agents. One lock per swarm, shared by every hub pod, covers the count until the claimed agent is recorded as starting, so two hives never take the last slot together; a busy lock holds the offer and a lock that lapsed before the agent was recorded undoes the claim. A cap of zero skips the count and the lock.",
+  "behaviour": "Hub admission holds an offer before the claim, naming the count and the cap, when the swarm's live agents across every hive, including starting agents, masters, slaves and pending successors, reach its max agents. One lock per swarm, shared by every hub pod, covers the count until the claimed agent is recorded as starting, so two hives never take the last slot together; a busy lock holds the offer and a lock that lapsed before the agent was recorded undoes the claim. A cap of zero skips the count and the lock. The waiting handoff ranking is read in bounded groups, so no ledger reply has to hold every open task, and an unreadable ranking leaves one log line while the offer goes on without it.",
   "seam": "Admission.admit",
   "tests": [
     "tests/hub/test_admission_swarm_cap.py::test_an_offer_at_the_swarm_cap_is_held_before_the_claim_with_agents_of_every_hive_counted",
@@ -10,7 +10,9 @@
     "tests/hub/test_admission_swarm_cap.py::test_two_hubs_admitting_for_two_hives_never_both_claim_the_last_swarm_slot",
     "tests/hub/test_admission_swarm_cap.py::test_the_swarm_lock_is_let_go_once_the_claimed_agent_is_recorded_and_counted",
     "tests/hub/test_admission_swarm_cap.py::test_a_failed_start_lets_the_swarm_lock_go_and_a_lapsed_lock_undoes_the_claim",
-    "tests/hub/test_admission_swarm_cap.py::test_an_offer_is_held_once_the_wait_for_a_busy_swarm_turn_ends"
+    "tests/hub/test_admission_swarm_cap.py::test_an_offer_is_held_once_the_wait_for_a_busy_swarm_turn_ends",
+    "tests/hub/test_admission_swarm_cap.py::test_waiting_handoffs_are_ranked_when_no_ledger_reply_can_hold_every_open_task",
+    "tests/hub/test_admission_swarm_cap.py::test_an_unreadable_handoff_ranking_is_logged_once_and_the_cap_still_holds"
   ],
   "rules": [
     "admission-skips-swarm-max-agents"
