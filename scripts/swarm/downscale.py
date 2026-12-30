@@ -12,7 +12,7 @@ from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmErr
 from scripts.swarm_ledger import ledger_rank
 from scripts.swarm_v2 import slave_seats
 
-REASON = "forced downscale"
+REASON = downscale_work.REASON
 WAIT_MS = 25 * 60_000
 REFUSED = "downscale requires the operator, a master or the front door's slave"
 

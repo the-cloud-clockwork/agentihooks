@@ -11,6 +11,8 @@ from scripts.swarm import master_retire, snapshot
 from scripts.swarm.naming import plain
 from scripts.swarm.store import AgentRecord, RedisStore
 
+REASON = "forced downscale"
+
 
 def local(store: RedisStore, slug: str, agent: AgentRecord) -> dict[str, Any]:
     request = master_retire.request(store, slug, agent)
@@ -78,7 +80,7 @@ def remote(store: RedisStore, slug: str, agent: AgentRecord, host: str, at: int)
 
 def reported(redis: Any, slug: str, agent: AgentRecord) -> dict[str, Any]:
     store = RedisStore(redis)
-    if master_retire.request(store, slug, agent).get("reason") != "forced-downscale":
+    if master_retire.request(store, slug, agent).get("reason") != REASON:
         return {}
     kept = local(store, slug, agent)
     return {"work": kept, "slug": slug, "name": agent.name} if kept else {}
@@ -117,7 +119,7 @@ def save(store: RedisStore, slug: str, agent: AgentRecord, row: dict[str, Any], 
     if kept.get("host") or kept.get("source") == "none":
         built.update(remote_branch="unknown", remote_head="unknown", continue_from="unknown")
     built["recovery"] = {
-        "kind": "forced-downscale",
+        "kind": REASON,
         "claim_generation": store.claim_generation(slug, agent.task),
         **kept,
         **identity,
