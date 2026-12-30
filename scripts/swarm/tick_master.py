@@ -177,7 +177,22 @@ def _forced(store, slug, state, now_ms, launched):
 def _finish_dead(store: RedisStore, slug: str, runtime: Any, now_ms: int) -> list[str]:
     """A suspect lead has not answered through the whole down window, and a dead starting lead never will, so the
     forced launch may replace either."""
-    return _finish(store, slug, runtime, now_ms, (SUSPECT, STARTING))
+    from scripts.swarm import master_fallback
+
+    actions, live = [], runtime.live_names()
+    for lead in _masters(store, slug):
+        if lead.state not in (SUSPECT, STARTING) or not (
+            lead.state == SUSPECT or master_start.dead(lead, live, now_ms)
+        ):
+            continue
+        beat = master_start.beat_at(store, slug, lead)
+        if beat > 0 and now_ms - beat < master_fallback.minutes(os.environ) * 60_000:
+            continue
+        operator_grace.end(store, slug, lead)
+        actions.append(
+            f"finished dead lead {lead.name} ({lead.state}) rule=finish_dead beat_age_ms={now_ms - beat if beat else 'never'}"
+        )
+    return actions
 
 
 def finish_dead_starting(store: RedisStore, slug: str, runtime: Any, now_ms: int) -> list[str]:

@@ -631,7 +631,7 @@ def _respawn_front(
 ) -> Any:
     """Drop the front door's gone lead masters, then adopt a live one or launch the next. While a stand in holds the
     seat the gone record stays, because its session may still run on the silent home hive."""
-    from scripts.swarm import master_tick_launch
+    from scripts.swarm import master_fallback, master_start, master_tick_launch
 
     if refused := stand_in.refusal(store, slug, now_ms):
         return [refused]
@@ -640,8 +640,13 @@ def _respawn_front(
     for agent in store.agents(slug):
         gone = agent.state not in ("finished", "starting") and agent.name not in live
         if agent.lane == tick.MASTER and gone and tick.master_seats.is_lead(slug, agent):
+            beat = master_start.beat_at(store, slug, agent)
+            if beat > 0 and now_ms - beat < master_fallback.minutes(os.environ) * 60_000:
+                return actions
             drop(agent.name)
-            actions.append(f"dropped the gone master {agent.name}")  # pyright: ignore[reportUnknownMemberType]
+            actions.append(
+                f"dropped the gone master {agent.name} rule=respawn_front beat_age_ms={now_ms - beat if beat else 'never'}"
+            )
     launch: Any = partial(master_tick_launch.start, forced=True) if forced else tick._master
     return actions + (
         tick._recover_master(slug, config, store, runtime, now_ms) or launch(slug, config, store, runtime, now_ms)
