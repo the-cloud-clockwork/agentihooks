@@ -72,7 +72,7 @@ def test_missing_task_still_requires_a_valid_old_time(changed: Any, verdict: str
 
 
 @pytest.mark.feature("drill-task-presence-before-time")
-@pytest.mark.parametrize("fields", [{"generation": 1}, {"state": "open"}])
+@pytest.mark.parametrize("fields", [{"generation": 1}, {"state": "open"}, {"owner": "other"}, {"owner": ""}])
 @pytest.mark.parametrize(("changed", "verdict"), [(None, "unproven"), (50, "lost"), (250, "unproven")])
 def test_backwards_task_is_never_present(fields: dict[str, Any], changed: Any, verdict: str) -> None:
     before = task_copy(changed)

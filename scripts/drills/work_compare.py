@@ -162,9 +162,18 @@ def classification(old: Record, current: Record | None, after: Record, index: _I
         states = ("open", "claimed", "pr", "done")
         if (following < previous and (following or current.get("state") not in TERMINAL)) or (
             following == previous
-            and old.get("state") in states
-            and current.get("state") in states
-            and states.index(current["state"]) < states.index(old["state"])
+            and (
+                (
+                    old.get("state") in states
+                    and current.get("state") in states
+                    and states.index(current["state"]) < states.index(old["state"])
+                )
+                or (
+                    old.get("owner")
+                    and current.get("owner") != old["owner"]
+                    and (following or current.get("state") not in TERMINAL)
+                )
+            )
         ):
             return "lost"
     if old["kind"] == "inbox" and old.get("source") == "redis" and (not current or current.get("source") != "redis"):
