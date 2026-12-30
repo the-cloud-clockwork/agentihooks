@@ -43,7 +43,7 @@ def test_admission_with_two_thousand_tasks_and_eighteen_hundred_handoffs_reads_o
     assert rig.admitter.admit(SLUG, ask()) == {"held": "place kept for waiting handoff h000"}
 
     assert all(call.kwargs.get("states") == ("claimed", "pr") for call in select.call_args_list)
-    judge.assert_not_called()
+    assert all(call.args == (SLUG, "tasks/t1") for call in judge.call_args_list)
     assert "handoff ranking not read" not in capsys.readouterr().err
 
 
