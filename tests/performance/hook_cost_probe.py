@@ -31,59 +31,65 @@ EVENTS = (
 )
 
 
-def probe(output: Path, profiled: bool) -> None:
-    started = time.perf_counter()
-    rows: dict[str, list[float]] = defaultdict(lambda: [0.0] * 6)
-    local = threading.local()
-    prefix = str(ROOT) + "/"
+class FunctionCosts:
+    def __init__(self) -> None:
+        self.rows: dict[str, list[float]] = defaultdict(lambda: [0.0] * 6)
+        self.local = threading.local()
+        self.prefix = str(ROOT) + "/"
 
-    def trace(frame: FrameType, event: str, arg: Any) -> None:
-        if event not in ("call", "return"):
+    def close(self) -> None:
+        stack = self.local.stack
+        name, cpu_start, wall_start, child_cpu, child_wall = stack.pop()
+        cpu = time.thread_time() - cpu_start
+        wall = time.perf_counter() - wall_start
+        row = self.rows[name]
+        for index, value in enumerate((1, cpu, max(0.0, cpu - child_cpu), wall, max(0.0, wall - child_wall))):
+            row[index] += value
+        if stack:
+            stack[-1][3] += cpu
+            stack[-1][4] += wall
+
+    def trace(self, frame: FrameType, event: str, arg: Any) -> None:
+        if event not in ("call", "return") or not frame.f_code.co_filename.startswith(self.prefix):
             return
-        filename = frame.f_code.co_filename
-        if not filename.startswith(prefix):
-            return
-        relative = filename[len(prefix) :]
+        relative = frame.f_code.co_filename[len(self.prefix) :]
         if not relative.startswith(("hooks/", "scripts/")):
             return
-        stack = getattr(local, "stack", None)
-        if stack is None:
-            stack = local.stack = []
+        if not hasattr(self.local, "stack"):
+            self.local.stack = []
         if event == "call":
             name = f"{relative}:{frame.f_code.co_qualname}"
             if relative == "hooks/context/conditions.py" and frame.f_code.co_name == "execute":
                 entry = frame.f_locals.get("entry", {})
                 name += f"[{entry.get('id', Path(entry.get('path', 'unknown')).name)}]"
-            stack.append([name, time.thread_time(), time.perf_counter(), 0.0, 0.0])
-        elif stack:
-            name, cpu_start, wall_start, child_cpu, child_wall = stack.pop()
-            cpu = time.thread_time() - cpu_start
-            wall = time.perf_counter() - wall_start
-            row = rows[name]
-            row[0] += 1
-            row[1] += cpu
-            row[2] += max(0.0, cpu - child_cpu)
-            row[3] += wall
-            row[4] += max(0.0, wall - child_wall)
-            if stack:
-                stack[-1][3] += cpu
-                stack[-1][4] += wall
+            self.local.stack.append([name, time.thread_time(), time.perf_counter(), 0.0, 0.0])
+        elif self.local.stack:
+            self.close()
 
-    original_waitpid = os.waitpid
-
-    def waitpid(pid: int, options: int) -> tuple[int, int]:
+    def waitpid(self, pid: int, options: int) -> tuple[int, int]:
         waited, status, usage = os.wait4(pid, options)
         if waited:
-            stack = getattr(local, "stack", [])
+            stack = getattr(self.local, "stack", [])
             owner = next((item[0] for item in reversed(stack) if "conditions.py:execute[" in item[0]), None)
             owner = owner or (stack[-1][0] if stack else "unattributed-child")
-            rows[owner][5] += usage.ru_utime + usage.ru_stime
+            self.rows[owner][5] += usage.ru_utime + usage.ru_stime
         return waited, status
 
+    def snapshot(self) -> dict[str, dict[str, float]]:
+        while getattr(self.local, "stack", []):
+            self.close()
+        names = ("calls", "inclusive_cpu", "self_cpu", "inclusive_wall", "self_wall", "child_cpu")
+        return {name: dict(zip(names, values)) for name, values in self.rows.items()}
+
+
+def probe(output: Path, profiled: bool) -> None:
+    started = time.perf_counter()
+    costs = FunctionCosts()
+    original_waitpid = os.waitpid
     if profiled:
-        sys.setprofile(trace)
-        threading.setprofile(trace)
-        os.waitpid = waitpid
+        sys.setprofile(costs.trace)
+        threading.setprofile(costs.trace)
+        os.waitpid = costs.waitpid
 
     from hooks import hook_manager
 
@@ -93,6 +99,7 @@ def probe(output: Path, profiled: bool) -> None:
         sys.setprofile(None)
         threading.setprofile(None)
         os.waitpid = original_waitpid
+        functions = costs.snapshot()
         own = resource.getrusage(resource.RUSAGE_SELF)
         children = resource.getrusage(resource.RUSAGE_CHILDREN)
         report = {
@@ -101,12 +108,7 @@ def probe(output: Path, profiled: bool) -> None:
             "cpu_seconds": own.ru_utime + own.ru_stime + children.ru_utime + children.ru_stime,
             "parent_cpu_seconds": own.ru_utime + own.ru_stime,
             "child_cpu_seconds": children.ru_utime + children.ru_stime,
-            "functions": {
-                name: dict(
-                    zip(("calls", "inclusive_cpu", "self_cpu", "inclusive_wall", "self_wall", "child_cpu"), values)
-                )
-                for name, values in rows.items()
-            },
+            "functions": functions,
         }
         output.write_text(json.dumps(report, sort_keys=True))
         original_leave(code)
