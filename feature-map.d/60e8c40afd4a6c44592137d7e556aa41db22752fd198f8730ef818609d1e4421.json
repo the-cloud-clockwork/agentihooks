@@ -28,7 +28,9 @@
     "tests/hub/test_handoff_ranking.py::test_an_ordered_focused_worker_precedes_older_handoffs",
     "tests/hub/test_handoff_ranking.py::test_a_handoff_waits_for_ordered_focused_work_after_the_class_decision",
     "tests/hub/test_handoff_ranking.py::test_a_worker_needs_both_an_order_and_focus_to_precede_handoffs",
-    "tests/hub/test_handoff_ranking.py::test_unavailable_ordered_focused_work_does_not_displace_a_waiting_handoff"
+    "tests/hub/test_handoff_ranking.py::test_unavailable_ordered_focused_work_does_not_displace_a_waiting_handoff",
+    "tests/hub/test_handoff_ranking.py::test_focused_worker_ranking_reads_the_paged_focus_collection",
+    "tests/hub/test_handoff_ranking.py::test_focused_worker_ranking_batches_task_reads_and_keeps_each_worker_once"
   ],
   "rules": [
     "admission-skips-swarm-max-agents"

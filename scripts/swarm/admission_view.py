@@ -182,10 +182,15 @@ class Narrow:
         from scripts.swarm import offer_quota, swarm_priority
 
         store = self._store()
-        fields = (*WAITING_FIELDS, "requires_harness", "profile")
+        fields = (*WAITING_FIELDS, "requires_harness", "profile", "ordered")
+        focused = self._focused(slug, fields)
         opened = self._rows(slug, store.handoff_envelope_tasks(slug), HANDOFF_ROWS, states=("open",), fields=fields)
         envelopes = store.handoff_envelopes(slug, [row["id"] for row in opened])
-        candidates = [row for row in opened if (envelopes.get(row["id"]) or {"reason": "exit"}).get("reason") != "exit"]
+        selected = {
+            row["id"]: row for row in opened if (envelopes.get(row["id"]) or {"reason": "exit"}).get("reason") != "exit"
+        }
+        selected.update({row["id"]: row for row in focused})
+        candidates = list(selected.values())
         if not candidates:
             return []
         rows = self._related(slug, candidates) | {row["id"]: row for row in candidates}
@@ -212,7 +217,24 @@ class Narrow:
         def admitted(task: dict[str, Any]) -> bool:
             return task["id"] in ready
 
-        return swarm_priority.handoffs(store, replace(view, admits=admitted), now_ms, envelopes)
+        return swarm_priority.handoffs(
+            store, replace(view, admits=admitted), now_ms, envelopes, focused=frozenset(row["id"] for row in focused)
+        )
+
+    def _focused(self, slug: str, fields: Sequence[str]) -> list[dict[str, Any]]:
+        from scripts.swarm import orders
+
+        records: list[dict[str, Any]] = self._ledger.freezes(slug)
+        targets = dict.fromkeys(row["target"] for row in records if row.get("verb") == "focus")
+        ids: set[str] = set()
+        for target in targets:
+            rows: list[dict[str, Any]] = self._ledger.focus_tasks(slug, target)
+            ids.update(row["id"] for row in rows if row.get("state") == "open")
+        return [
+            row
+            for row in self._rows(slug, sorted(ids), HANDOFF_ROWS, states=("open",), fields=fields)
+            if orders.marked(row) is not None
+        ]
 
     def branched(self, slug: str, names: Iterable[str]) -> dict[str, dict[str, Any]]:
         """The tasks on any of the branches a continuation may take, cut to the fields its forbidden set reads."""

@@ -54,6 +54,12 @@ class NarrowReads:
         found = focus_check.read(self.document(slug), f"focus/{target}", self.fix, int(time.time() * 1000), slug)
         return found if isinstance(found, dict) else None
 
+    def freezes(self, slug: str) -> list[dict[str, Any]]:
+        return [dict(row) for row in self.document(slug).get("freezes") or []]
+
+    def focus_tasks(self, slug: str, target: str) -> list[dict[str, Any]]:
+        return focus_check.task_rows(self.document(slug), f"focus/{target}/tasks", self.fix, slug) or []
+
 
 class Reads(NarrowReads):
     """The narrow reads of a fake ledger answered from its own export; every other call reaches the fake."""

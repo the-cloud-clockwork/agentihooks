@@ -304,3 +304,38 @@ def test_unavailable_ordered_focused_work_does_not_displace_a_waiting_handoff(ri
 
     kept = json.loads(rig.store.redis.get(rig.store.key(SLUG, swarm_priority.READY)))["tasks"]
     assert [row["task"] for row in kept] == ["h000"]
+
+
+@pytest.mark.feature("hub-admission-swarm-max-agents")
+def test_focused_worker_ranking_reads_the_paged_focus_collection(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import ledger_client
+    from tests.swarm.test_ledger_client_task import served
+
+    rows = [{"id": "t1", "lane": "eng", "state": "open", "verdict": "claimable"}]
+    reads = served(monkeypatch, rows)
+    assert ledger_client.LedgerClient().focus_tasks(SLUG, "lane:eng") == rows
+    assert reads == [(SLUG, "focus/lane:eng/tasks", True)]
+
+
+@pytest.mark.feature("hub-admission-swarm-max-agents")
+def test_focused_worker_ranking_batches_task_reads_and_keeps_each_worker_once(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.store.update(SLUG, max_agents=4)
+    waiting_handoffs(rig, 180)
+    for row in rig.found["tasks"]:
+        if row["id"] in {"t1", "h001"}:
+            row["ordered"] = {"at": 6_000}
+    rig.found["freezes"] = [
+        {"verb": "focus", "target": "lane:eng", "by": "operator", "at": 1},
+        {"verb": "focus", "target": "tasks/h001", "by": "operator", "at": 2},
+    ]
+    refuse_long_replies(rig, monkeypatch, 100)
+    select = Mock(wraps=rig.ledger.tasks_where)
+    monkeypatch.setattr(rig.ledger, "tasks_where", select)
+    ranker(rig).poll()
+
+    kept = json.loads(rig.store.redis.get(rig.store.key(SLUG, swarm_priority.READY)))["tasks"]
+    assert [row["task"] for row in kept[:3]] == ["h001", "t1", "h000"]
+    assert len(kept) == 181
+    assert all(len(call.kwargs.get("ids", [])) <= 100 for call in select.call_args_list)
