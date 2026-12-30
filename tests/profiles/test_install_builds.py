@@ -13,6 +13,7 @@ from tests.test_profile_render import world as world
 pytestmark = pytest.mark.feature("install-profiles-once")
 
 
+@pytest.mark.feature("install-profiles-once")
 def test_unchanged_install_constructs_no_home(world: dict[str, Any]) -> None:
     render.render_claude("rb-role")
     before = render.profile_dir("rb-role")
@@ -22,6 +23,7 @@ def test_unchanged_install_constructs_no_home(world: dict[str, Any]) -> None:
     assert render.profile_dir("rb-role") == before
 
 
+@pytest.mark.feature("install-profiles-once")
 def test_changed_home_is_built_once_before_its_live_notice(
     world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -68,6 +70,7 @@ def test_changed_home_is_built_once_before_its_live_notice(
     assert "CHANGED PROFILE DOCUMENT" in marker["payload"]
 
 
+@pytest.mark.feature("install-profiles-once")
 def test_unrelated_bundle_document_commit_keeps_home(world: dict[str, Any]) -> None:
     render.render_claude("rb-role")
     before = render.profile_dir("rb-role")
@@ -79,6 +82,7 @@ def test_unrelated_bundle_document_commit_keeps_home(world: dict[str, Any]) -> N
     assert render.profile_dir("rb-role") == before
 
 
+@pytest.mark.feature("install-profiles-once")
 def test_renderer_code_change_rebuilds_home(
     world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -95,6 +99,7 @@ def test_renderer_code_change_rebuilds_home(
 
 
 @pytest.mark.parametrize("relative", ["profiles/rb-role/CLAUDE.md", ".claude/rules/bundle-rule.md"])
+@pytest.mark.feature("install-profiles-once")
 def test_changed_profile_source_rebuilds_home(world: dict[str, Any], relative: str) -> None:
     render.render_claude("rb-role")
     before = render.profile_dir("rb-role")

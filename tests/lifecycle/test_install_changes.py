@@ -13,6 +13,7 @@ pytestmark = pytest.mark.feature("install-profiles-once")
 @pytest.mark.parametrize(
     "name", ["tests/test_new.py", "docs/new.md", "feature-map.d/new.json", ".github/workflows/new.yml"]
 )
+@pytest.mark.feature("install-profiles-once")
 def test_non_runtime_pull_moves_checkout_without_install(
     tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
@@ -31,6 +32,7 @@ def test_non_runtime_pull_moves_checkout_without_install(
     refresh.assert_not_called()
 
 
+@pytest.mark.feature("install-profiles-once")
 def test_mixed_runtime_pull_still_installs(tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     origin, clone = _origin_and_clone(tmp_path)
     (origin / "docs").mkdir()
@@ -45,6 +47,7 @@ def test_mixed_runtime_pull_still_installs(tmp_path: Path, home: Path, monkeypat
     init.assert_called_once()
 
 
+@pytest.mark.feature("install-profiles-once")
 def test_non_runtime_pull_retries_a_pending_failed_install(
     tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -63,6 +66,7 @@ def test_non_runtime_pull_retries_a_pending_failed_install(
     assert not reinstall._pending_path().exists()
 
 
+@pytest.mark.feature("install-profiles-once")
 def test_checkout_moving_during_install_is_installed_next_sweep(
     tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -87,6 +91,7 @@ def test_checkout_moving_during_install_is_installed_next_sweep(
     assert calls == ["two\n", "three\n"]
 
 
+@pytest.mark.feature("install-profiles-once")
 def test_failed_refresh_remains_pending(tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(reinstall, "run_init", Mock(return_value=True))
     refresh = Mock(side_effect=[False, True])
