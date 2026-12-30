@@ -1653,8 +1653,7 @@ def cmd_init_unified(args: argparse.Namespace) -> None:
         install_target=install_target,
     )
     install_global(global_args)
-    if not getattr(args, "defer_profile_render", False):
-        _rerender_profile_homes(install_target)
+    init_profiles.render_homes(args, _rerender_profile_homes, install_target)
 
     from scripts import deps_preflight
 
@@ -5071,12 +5070,6 @@ def main() -> None:
         action="store_true",
         default=False,
         help="Skip bundle auto-discovery hint when state has no bundle linked.",
-    )
-    init_p.add_argument(
-        "--defer-profile-render",
-        action="store_true",
-        default=False,
-        help="Leave the profile homes to the refresh-rules run that follows, which builds each changed one once.",
     )
 
     bundles.add_parser(sub)

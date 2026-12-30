@@ -2964,11 +2964,9 @@ def test_init_and_rule_refresh_rerender_an_overlay_home_with_its_overlays(world,
     from scripts.profiles import render
     from scripts.targets.claude_target import refresh_rules
 
-    home = render.render_claude("rb-eng", overlays=["ov-a"])
-    pair = render.render_claude("rb-eng", overlays=["ov-b", "ov-a"])
+    home, pair = (render.render_claude("rb-eng", overlays=worn) for worn in (["ov-a"], ["ov-b", "ov-a"]))
     for stale in (home, pair):
         (stale / "projects").unlink()
-
     world["install"]._rerender_profile_homes("claude")
 
     rerendered = render.profile_dir("rb-eng", ["ov-a"]) / "claude"
