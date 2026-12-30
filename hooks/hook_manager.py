@@ -453,12 +453,6 @@ def on_session_start(payload: dict[str, Any]) -> None:
         log("auto_dev_switch session_start failed", {"error": str(e)})
 
     connectors.start(session_id, payload.get("cwd", ""))
-    try:
-        from hooks.context.brain_adapter import inject_on_session_start
-
-        inject_on_session_start(session_id, payload.get("cwd", ""))
-    except Exception as e:
-        log("brain_adapter session_start failed", {"error": str(e)})
 
     if sys.platform != "win32":
         _register_broadcast_session(payload, session_id)
@@ -524,12 +518,6 @@ def on_session_end(payload: dict[str, Any]) -> None:
             pass
 
     connectors.end(session_id)
-    try:
-        from hooks.context.brain_adapter import clear_session_state as _clear_brain
-
-        _clear_brain(session_id)
-    except Exception:
-        pass
 
     try:
         from hooks.context.enforcement import reset_session_delivery
@@ -664,7 +652,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     run("enforcements", _prompt_enforcements, payload, session_id)
     run("rules_refresh", _prompt_rules_refresh, session_id)
     if connectors.active():
-        run("connectors", connectors.prompt, payload, session_id)
+        run("connectors_prompt", connectors.prompt, payload, session_id)
     run("voice", _prompt_voice, payload, session_id, typed)
     run("controls", _prompt_controls, payload, session_id, typed)
     run("refocus", _inject_refocus, session_id, "prompt")
@@ -2454,17 +2442,6 @@ def on_stop(payload: dict) -> None:
 
 
 def on_subagent_start(payload: dict[str, Any]) -> None:
-    """Handle SubagentStart event — wire the brain through to subagents.
-
-    Mirrors on_session_start brain logic so dispatched subagents get:
-      - task recall injected via brain_adapter
-      - brain.delivery spans visible in ClickHouse/Langfuse
-
-    This is the fix for the "subagents have no brain" gap (BRAIN-MVP item #21).
-
-    Each subagent session id is recorded in _KNOWN_SUBAGENT_IDS, so a subagent prompt never arms a
-    release, hotfix, push or PR signal for itself.
-    """
     agent_id = payload.get("agent_id") or payload.get("session_id", "")
     agent_type = payload.get("agent_type", "unknown")
     _KNOWN_SUBAGENT_IDS.add(agent_id)
@@ -2487,15 +2464,6 @@ def on_subagent_start(payload: dict[str, Any]) -> None:
     inject_at_start(payload)
     connectors.start(agent_id, payload.get("cwd", ""))
 
-    try:
-        from hooks.config import BRAIN_ENABLED
-
-        if BRAIN_ENABLED:
-            from hooks.context.brain_adapter import inject_on_session_start
-
-            inject_on_session_start(agent_id, payload.get("cwd", ""))
-    except Exception as e:
-        log("brain_adapter subagent_start failed", {"error": str(e)})
 
     if agent_id:
         _register_broadcast_session(payload, agent_id, subagent=True)
