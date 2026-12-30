@@ -415,6 +415,7 @@ def test_retained_legacy_tools_keep_json_errors(monkeypatch: pytest.MonkeyPatch)
         "scripts.scheduler.commands.connect",
     ):
         monkeypatch.setattr(name, failure)
+    server = build_server(["channels", "connectors", "conditions", "enforcement", "scheduler"])
     for name in ("connector_refresh", "connector_status"):
         monkeypatch.setattr(
             f"hooks.mcp.connectors.{name}",
@@ -443,7 +444,7 @@ def test_retained_legacy_tools_keep_json_errors(monkeypatch: pytest.MonkeyPatch)
     }
 
     async def answered() -> None:
-        async with Client(build_server(["channels", "connectors", "conditions", "enforcement", "scheduler"])) as client:
+        async with Client(server) as client:
             advertised = {tool.name: tool for tool in await client.list_tools()}
             for name, arguments in calls.items():
                 assert advertised[name].output_schema is None, name
