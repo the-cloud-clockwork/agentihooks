@@ -16,16 +16,18 @@ cleanup() {
     kubectl -n hive-proof get pods -o wide || true
     kubectl -n hive-proof logs deployment/proof-agentihooks-swarm-hive-herdr --tail=80 || true
   fi
-  "$k3d" cluster delete "$cluster" || true
+  if [[ -x "$k3d" ]]; then
+    "$k3d" cluster delete "$cluster" || true
+  fi
   exit "$status"
 }
 trap cleanup EXIT
 docker info > /dev/null
-for artifact in k3d-linux-amd64 k3d-linux-amd64.sha256sum; do
+for artifact in k3d-linux-amd64 checksums.txt; do
   curl --fail --silent --show-error --location --retry 2 \
     "https://github.com/k3d-io/k3d/releases/download/v5.8.3/$artifact" -o "$proof/$artifact"
 done
-(cd "$proof" && sha256sum -c k3d-linux-amd64.sha256sum)
+(cd "$proof" && awk '$2 == "k3d-linux-amd64"' checksums.txt | sha256sum -c -)
 chmod 0755 "$k3d"
 test -f "$root/scripts/swarm_v2/herdr/hive_session.py"
 cp -a "$root/scripts" "$root/hooks" "$proof/build/"
