@@ -21,7 +21,7 @@ def policy() -> SimpleNamespace:
 def test_a_waiting_higher_class_keeps_the_hive_place(higher: str, lower: str) -> None:
     p = policy()
     waiting = p.Wait(p.Request("first", higher), 10, "no free place")
-    room = p.Room("hive:one", 3, 0, waits=(waiting,))
+    room = p.Room("hive:one", 3, 2, waits=(waiting,))
     found = p.decide(p.Request("second", lower), room)
     assert not found.allowed
     assert higher in found.reason
@@ -116,7 +116,7 @@ def test_resource_waits_are_durable_isolated_and_explicitly_released() -> None:
     request = p.Request("first", "expert")
     p.remember(redis, "hive:one", request, "full")
     worker = p.Request("second", "eng")
-    assert not p.check(redis, worker, p.Room("hive:one", 2, 0)).allowed
+    assert not p.check(redis, worker, p.Room("hive:one", 2, 1)).allowed
     assert p.check(redis, worker, p.Room("hive:two", 2, 0)).allowed
     p.forget(redis, "hive:one", request.member)
     assert p.check(redis, worker, p.Room("hive:one", 2, 0)).allowed
@@ -129,4 +129,4 @@ def test_successful_selection_does_not_clear_a_wait_before_a_launch_is_seated() 
     request = p.Request("first", "expert")
     p.remember(redis, "hive:one", request, "full")
     assert p.check(redis, request, p.Room("hive:one", 2, 0)).allowed
-    assert not p.check(redis, p.Request("second", "eng"), p.Room("hive:one", 2, 0)).allowed
+    assert not p.check(redis, p.Request("second", "eng"), p.Room("hive:one", 2, 1)).allowed
