@@ -1,7 +1,7 @@
 import hashlib
 import json
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Protocol
 
 from scripts import seat_priority
 from scripts.hive import account_priority
@@ -14,7 +14,13 @@ OVERDUE_MS = 120_000
 POLL_MS = 10_000
 
 
-def _accounts(bucket: Callable[[], Any]) -> list[tuple[str, seat_priority.Wait]]:
+class AccountBuckets(Protocol):
+    def __call__(self) -> Any: ...
+
+    def accounts(self, hives: list[str]) -> list[str]: ...
+
+
+def _accounts(bucket: AccountBuckets) -> list[tuple[str, seat_priority.Wait]]:
     state = bucket()
     return [
         ("account", wait)
@@ -85,7 +91,7 @@ def run(
     store: RedisStore,
     slugs: list[str],
     now: int,
-    bucket: Callable[[], Any],
+    bucket: AccountBuckets,
     guard: Callable[[], bool],
 ) -> int:
     pending = [*seat_priority.pending(store.redis), *_accounts(bucket)]

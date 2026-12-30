@@ -1,5 +1,6 @@
 """Operator priority preemption for swarms on the events engine, which the legacy tick skips."""
 
+import json
 import os
 import sys
 import traceback
@@ -11,7 +12,7 @@ from typing import Any
 from scripts.events import factory
 from scripts.events.config import BusConfig
 from scripts.hive import admission as hive_admission
-from scripts.hive import placement, registry
+from scripts.hive import account_slots, placement, registry
 from scripts.hub import admission, admission_seats, lease, seat_recovery
 from scripts.hub.registry import Reactor
 from scripts.swarm import (
@@ -48,6 +49,18 @@ class _Slots:
             self._bus = factory.open_bus(BusConfig.from_environ())
             self._bucket = self._bus.state("account-slots")
         return self._bucket
+
+    def accounts(self, hives: list[str]) -> list[str]:
+        self()
+        entries = self._bus.state("hive-slot-accounts").get_many([account_slots.key("hive", hive) for hive in hives])
+        return sorted(
+            {
+                account_slots.key(harness, account)
+                for entry in entries
+                if entry is not None
+                for harness, account in json.loads(entry.value).get("accounts", [])
+            }
+        )
 
     def close(self) -> None:
         if self._bus is not None:
