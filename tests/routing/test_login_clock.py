@@ -399,3 +399,11 @@ def test_a_row_shows_the_sessions_that_read_a_slot_and_until_when_its_renewal_wa
     waits = int((_at("02:21") + 3 * DAY_S) * 1000)
     assert login_clock.shown(1, {1: 3, 2: 0}) == {"ends": int((NOW + 7 * DAY_S) * 1000), "sessions": 3, "waits": waits}
     assert login_clock.shown(2, {1: 3, 2: 0}) == {"ends": int((NOW + 20 * DAY_S) * 1000), "sessions": 0}
+
+
+@pytest.mark.feature("login-clock-leaves-used-slots")
+def test_a_free_slot_keeps_its_seven_day_renewal_boundary() -> None:
+    _stored(2, 7)
+    assert login_clock.due(NOW) == [2]
+    _stored(2, 7.01)
+    assert login_clock.due(NOW) == []

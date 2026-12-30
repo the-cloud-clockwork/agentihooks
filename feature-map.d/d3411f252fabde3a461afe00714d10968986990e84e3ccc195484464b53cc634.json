@@ -1,10 +1,10 @@
 {
   "id": "login-clock-leaves-used-slots",
-  "origin": "operator",
+  "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-clock-leaves-used-slots",
   "behaviour": "The login clock preserves free-slot scheduling, typed-word protection and ordinary-reader emergency thresholds while protecting master and slave slots across machines, accepting only its own answered-reader proof and requiring master clearance after an interrupted try.",
   "seam": "scripts.routing.login_clock.due, start, main and shown; fleet holder observations; clock attempt state; claude login list",
   "tests": [
-    "tests/routing/test_login_clock.py"
+    "tests/routing/test_login_clock.py::test_a_free_slot_keeps_its_seven_day_renewal_boundary"
   ]
 }
