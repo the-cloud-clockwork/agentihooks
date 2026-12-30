@@ -132,8 +132,6 @@ def remote(environ: Mapping[str, str] = os.environ, slug: str = "") -> bool:
 
 
 def local_mode(environ: Mapping[str, str] = os.environ) -> bool:
-    if hosted_probe.address(environ):
-        return False
     mode = environ.get("AGENTIHOOKS_DEPLOYMENT")
     return not environ.get("LEDGER_URL") if mode is None else mode == "local"
 
