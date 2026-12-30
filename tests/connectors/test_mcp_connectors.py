@@ -309,20 +309,48 @@ def test_inside_its_own_process_the_caller_is_the_session_of_the_environment(
 
 
 @pytest.mark.feature("connector-tools")
-async def test_the_two_brain_tools_ask_the_adapter_until_a_brain_connector_serves_the_caller(
-    home: Homes, install: Install, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    status, refresh = Mock(return_value={"enabled": True}), Mock(return_value=True)
-    monkeypatch.setattr("hooks.context.brain_adapter.get_status", status)
-    monkeypatch.setattr("hooks.context.brain_adapter.force_refresh", refresh)
-    install(brain=Fake(says={"refresh": [Block("feed")]}))
+async def test_the_two_brain_tools_are_agentibrain_aliases(home: Homes, install: Install) -> None:
+    install(agentibrain=Fake(says={"refresh": [Block("feed")]}))
     server = _server()
+    async with caller(server, home({"agentibrain": {}})) as client:
+        direct = await reply(client, "connector_status", name="agentibrain")
+        alias = await reply(client, "brain_status")
+        assert alias["success"] is True
+        assert alias["installed"] == direct["installed"]
+        assert set(alias["connectors"]) == {"agentibrain"}
+        assert await reply(client, "brain_refresh") == await reply(client, "connector_refresh", name="agentibrain")
     async with caller(server, home()) as client:
-        assert await reply(client, "brain_status") == {"success": True, "enabled": True}
-        assert await reply(client, "brain_refresh") == {"success": True, "published": True}
-        assert (await reply(client, "connector_refresh", name="brain"))["published"] == 1
-    assert (status.call_count, refresh.call_count) == (1, 2)
-    async with caller(server, home({"brain": {}})) as client:
-        assert (await reply(client, "brain_status"))["status"] == {"asked": 1}
-        assert await reply(client, "brain_refresh") == {"success": True, "published": True}
-    assert (status.call_count, refresh.call_count) == (1, 2)
+        assert await reply(client, "brain_status") == await reply(client, "connector_status", name="agentibrain")
+        assert await reply(client, "brain_refresh") == await reply(client, "connector_refresh", name="agentibrain")
+
+
+@pytest.mark.feature("connector-mounts")
+async def test_brain_feed_is_namespaced_and_hidden_without_the_overlay(home: Homes, install: Install) -> None:
+    from fastmcp import FastMCP
+
+    from scripts.mcp_serving import connectors as providers
+
+    feed = FastMCP("brain-feed")
+
+    @feed.resource("brain://feed")
+    def read_feed() -> str:
+        return "feed"
+
+    class BrainFeed(Fake):
+        def provider(self) -> object:
+            return feed
+
+    pairs = providers.connector_providers({"agentibrain": BrainFeed()})
+    assert len(pairs) == 1
+    assert pairs[0][1] == "agentibrain"
+    install(agentibrain=BrainFeed())
+    server = _server()
+    async with caller(server, home({"agentibrain": {}})) as client:
+        assert {str(resource.uri) for resource in await client.list_resources()} == {"brain://agentibrain/feed"}
+        assert [
+            getattr(content, "text", None) for content in await client.read_resource("brain://agentibrain/feed")
+        ] == ["feed"]
+    async with caller(server, home()) as client:
+        assert await client.list_resources() == []
+        with pytest.raises(Exception, match="(?i)not found|unknown"):
+            await client.read_resource("brain://agentibrain/feed")
