@@ -458,6 +458,7 @@ def _parser() -> argparse.ArgumentParser:
     installed.add_argument(
         "--check", action="store_true", help="exit 0 only when both jobs are scheduled and no old systemd unit remains"
     )
+    installed.add_argument("--if-configured", action="store_true", help="update only a previously installed schedule")
     sub.add_parser("sync", help="Run one sync of every hive's published workers into the operator's herdr")
     sub.add_parser("watch", help="Inspect owned swarm panes and recover missing viewers")
     sub.add_parser("pane-history", help="Print the last day of retained pane incident evidence")
@@ -488,6 +489,8 @@ def main(
             return sync_once(environ, root)
         if args.check:
             return 0 if installed(root) else 1
+        if args.if_configured and not Placement(root / FOLDER).schedule.is_file():
+            return 0
         install(root)
         return 0
     except SwarmError as refused:

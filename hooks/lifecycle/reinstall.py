@@ -143,13 +143,13 @@ def fast_forward(cwd: Path) -> bool:
 
 def run_init(python: str, cwd: Path) -> bool:
     """`agentihooks init`, with none of the five session-override variables set in its own environment."""
-    return _install(python, cwd, "init")
+    return _install(python, cwd, "init") and _install(python, cwd, "swarm-terminal", "install", "--if-configured")
 
 
-def _install(python: str, cwd: Path, command: str) -> bool:
+def _install(python: str, cwd: Path, command: str, *args: str) -> bool:
     """An env file of the machine fills in a removed variable again, so the two session variables go in empty."""
     env = {key: value for key, value in os.environ.items() if key not in STRIPPED_ENV} | dict.fromkeys(BLANKED_ENV, "")
-    argv = [python, "-m", "scripts.install", command]
+    argv = [python, "-m", "scripts.install", command, *args]
     try:
         result = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=600)
     except subprocess.TimeoutExpired:

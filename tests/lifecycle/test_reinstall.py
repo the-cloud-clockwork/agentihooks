@@ -471,7 +471,9 @@ def test_run_sweep_logs_one_utc_timestamped_line_per_run(tmp_path, home):
 
 
 @pytest.mark.feature("fleet-reinstall-sweep")
-def test_run_init_starts_with_the_five_session_override_variables_unset(tmp_path, monkeypatch):
+def test_run_init_starts_with_the_five_session_override_variables_unset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from hooks.lifecycle import reinstall
 
     for name in FIVE:
@@ -481,13 +483,21 @@ def test_run_init_starts_with_the_five_session_override_variables_unset(tmp_path
     monkeypatch.setattr(reinstall.subprocess, "run", ran)
     assert reinstall.run_init("/venv/bin/python", tmp_path) is True
     assert reinstall.refresh_rules("/venv/bin/python", tmp_path) is True
-    [init_call, refresh_call] = ran.call_args_list
-    for call in (init_call, refresh_call):
+    [init_call, schedule_call, refresh_call] = ran.call_args_list
+    for call in (init_call, schedule_call, refresh_call):
         env = call.kwargs["env"]
         assert not any(env.get(name) for name in FIVE)
         assert env["AGENTIHOOKS_KEPT_PROBE"] == "kept"
         assert call.kwargs["cwd"] == tmp_path
     assert init_call.args[0] == ["/venv/bin/python", "-m", "scripts.install", "init"]
+    assert schedule_call.args[0] == [
+        "/venv/bin/python",
+        "-m",
+        "scripts.install",
+        "swarm-terminal",
+        "install",
+        "--if-configured",
+    ]
     assert refresh_call.args[0] == ["/venv/bin/python", "-m", "scripts.install", "refresh-rules"]
 
 
