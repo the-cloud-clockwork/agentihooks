@@ -1,4 +1,9 @@
 hiveOnly: true
+nats:
+  enabled: false
+hub:
+  bus:
+    url: nats://proof-records.hive-proof.svc:4222
 workers:
   replicas: 1
   members: 1
@@ -10,7 +15,7 @@ workers:
     enabled: true
   herdr:
     enabled: true
-    hiveCode: proof-hive
+    hiveCode: p7q9
     serverSecret:
       name: herdr-server
     clientSecret:
