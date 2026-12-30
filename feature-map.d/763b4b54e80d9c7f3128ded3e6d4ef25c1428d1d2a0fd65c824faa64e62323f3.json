@@ -29,7 +29,9 @@
     "tests/swarm/test_downscale_work.py::test_forced_departures_refund_the_started_claim",
     "tests/swarm/test_downscale_work.py::test_a_reserved_but_unsent_departure_is_delivered_once_on_retry",
     "tests/swarm/test_downscale_work.py::test_same_cap_cancellation_during_selection_sends_no_departure",
-    "tests/swarm/test_downscale_work.py::test_expert_recovery_retains_the_mission_and_transfer"
+    "tests/swarm/test_downscale_work.py::test_expert_recovery_retains_the_mission_and_transfer",
+    "tests/swarm/test_forced_downscale.py::test_a_wait_declared_after_the_last_work_heartbeat_is_prioritized",
+    "tests/swarm/test_store.py::test_expected_retirement_accepts_a_legacy_record_and_rejects_another_generation"
   ],
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-downscale-forced"
 }
