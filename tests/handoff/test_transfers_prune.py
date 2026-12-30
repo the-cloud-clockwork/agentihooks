@@ -201,7 +201,7 @@ def test_pending_attached_transfer_is_pruned_only_after_its_seat_moves(
 
     transfers.prune(store, "sw", NOW)
 
-    assert (transfers.get(store, "sw", row["id"]) is None) is moved
+    assert (row["id"] not in _ids(store)) is moved
     if not moved:
         assert transfers.last_handoff(store, "sw", "t9") == DOC
 
@@ -215,7 +215,7 @@ def test_pending_unattached_transfer_requires_proven_later_occupancy(store: Redi
 
     transfers.prune(store, "sw", NOW)
 
-    assert (transfers.get(store, "sw", row["id"]) is None) is (occupied_at > row["at"])
+    assert (row["id"] not in _ids(store)) is (occupied_at > row["at"])
 
 
 @pytest.mark.feature("swarm-handoff-pending-superseded")
