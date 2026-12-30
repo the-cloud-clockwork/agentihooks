@@ -1,4 +1,4 @@
-# 1. Plans
+## 1. Plans
 
 ## Plans versus standalone tasks
 
@@ -15,7 +15,7 @@
 - Small self explanatory changes, such as a style tweak or a loose layout
   change, stay standalone and never get a plan.
 
-# 2. Delivery scope
+## 2. Delivery scope
 
 ## Related delivery scope
 

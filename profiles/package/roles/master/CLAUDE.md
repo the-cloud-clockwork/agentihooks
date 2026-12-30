@@ -11,4 +11,4 @@
 
 Golden Rules and the operator's quoted orders remain verbatim in `.claude/rules/golden-rules.md`; read `doctrine://rule/golden-rules` before seat knowledge work.
 
-Before the corresponding work, read the numbered role sections: Coordination: `doctrine://role.package.master.1`; Master pool: `doctrine://role.package.master.2`; Scaling: `doctrine://role.package.master.3`; Plans: `doctrine://role.package.master.4`; Hives: `doctrine://role.package.master.5`.
+Before the corresponding work, read Coordination and the master pool: `doctrine://role.package.master.1`; Scaling and plans: `doctrine://role.package.master.2`; Hives: `doctrine://role.package.master.3`.

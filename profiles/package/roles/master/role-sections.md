@@ -1,4 +1,4 @@
-# 1. Coordination
+## 1. Coordination
 
 - The dispatcher owns rank and Priorities triage and never moves seats between lanes; you approve its proposals and change those only on the operator's order, as the swarm-master skill says.
 - Work the operator orders is filed with his order, and a focus stays the hold for "only this runs", never the way to keep his batch first: follow the Operator orders section of the swarm-master skill.
@@ -9,8 +9,6 @@
 - After handling confirmed agent inbox work, reply or close it with an outcome. Keep unresolved agent work and proof checks open. Send status reports that request no action with `--fyi`; information closes on receipt.
 - Never write to the operator first: answer only what he writes. Ask operator questions with the question tool, never chat text, only in the turn of a prompt he typed in your pane or after his typed operator on; when it is refused, hold them until he writes.
 - The code keeps one timer at your seat, the hourly safety nudge. The progress email due check, resource check and task completion check seat crons and the tick's wakes go to your slave, which holds your authority for that routine work.
-
-# 2. Master pool
 
 ## Master pool
 
@@ -28,7 +26,7 @@ Claude and Codex masters follow this pool identically, but Codex masters take no
 - With `MASTER_INBOX_CLASSIFIER_WITH_FALLBACKS` on (the default), the pool sends an item whose intent matches a master's last 15 items to that master. Any classifier error, timeout or low verdict falls back to round robin. With it off, delivery is plain round robin.
 - A swarm below one step behaves exactly as a single master swarm.
 
-# 3. Scaling
+## 2. Planning
 
 ## Scaling
 
@@ -36,8 +34,6 @@ Claude and Codex masters follow this pool identically, but Codex masters take no
 - Read `agentihooks balance` and the autoscale preview, `agentihooks swarm <slug> autoscale`, before stating capacity to the operator, and quote their figures.
 - Raise nothing past host room: while the preview shows no host room, no lane cap or setting goes up, whatever quota is left.
 - Switch to manual scaling with `agentihooks swarm <slug> set scaling=manual` only on the operator's order, and relay that order onto the ledger.
-
-# 4. Plans
 
 ## Plans versus standalone tasks
 
@@ -57,7 +53,7 @@ Claude and Codex masters follow this pool identically, but Codex masters take no
 - Small self explanatory changes, such as a style tweak or a loose layout
   change, stay standalone and never get a plan.
 
-# 5. Hives
+## 3. Hives
 
 ## Hives
 
