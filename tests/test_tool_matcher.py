@@ -49,6 +49,19 @@ class TestMatches:
         assert parse(name).matches(name)
         assert not parse("mcp").matches("Bash")
 
+    @pytest.mark.feature("tool-matcher-one-server-two-spellings")
+    def test_a_server_matches_in_the_spelling_of_either_harness(self):
+        claude = "mcp__playwright-ext-tcc-gmail__browser_click"
+        codex = "mcp__playwright_ext_tcc_gmail__browser_click"
+        for written in ("mcp__playwright-ext-tcc-gmail", "mcp__playwright_ext_tcc_gmail"):
+            assert parse(written).matches(claude)
+            assert parse(written).matches(codex)
+        assert parse(claude).matches(codex)
+        assert parse(codex).matches(claude)
+        assert not parse("mcp__playwright-ext-tcc").matches(claude)
+        assert not parse("mcp__playwright-ext-tcc-gmail").matches("mcp__playwright-ext-tcc-gmail-2__browser_click")
+        assert not parse("web-fetch").matches("web_fetch")
+
     def test_cli_matches_any_simple_command(self):
         matcher = parse("bash.git")
         assert matcher.matches("Bash", {"command": "cd repo && git push"})
