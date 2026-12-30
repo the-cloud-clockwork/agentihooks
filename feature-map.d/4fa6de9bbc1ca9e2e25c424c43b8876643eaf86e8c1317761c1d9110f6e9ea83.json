@@ -5,6 +5,7 @@
   "behaviour": "An optional separate small herdr pod reaches only its hive workers by strict SSH, keeps a stable host identity and an isolated home without accounts, and leaves disabled chart output, worker availability and reservations unchanged.",
   "seam": "Swarm Helm render and isolated k3s launch with ordinary public key SSH",
   "tests": [
+    "tests/deployment/test_worker_hive_herdr.py::test_herdr_configures_the_records_connector_without_saved_hive_settings",
     "tests/deployment/test_worker_hive_herdr.py::test_herdr_off_preserves_the_whole_original_render",
     "tests/deployment/test_worker_hive_herdr.py::test_herdr_has_one_small_account_free_pod_and_a_stable_ssh_identity",
     "tests/deployment/test_worker_hive_herdr.py::test_workers_keep_their_readiness_rollout_and_reservations_without_waiting_for_herdr",
