@@ -783,6 +783,8 @@ A remote client sends to `SWARM_URL`, else `LEDGER_URL`, with any trailing slash
 ### Hosted ledger first
 
 `AGENTIHOOKS_HOSTED_LEDGER_URL` identifies the machine's ledger independently of credentials and health checks.
+When a shell has no value, the installed Claude profile's environment supplies the hosted address. Automation uses
+`agentihooks ledger mode` to load the machine settings and resolve the same ownership before selecting services.
 An unavailable endpoint or missing credential reports a hosted failure and retains that address. Session hooks,
 explicit ensure, watchdog and Doctor repair start no local ledger on this machine. `agentihooks swarm <slug> url`
 uses the hosted page. Port 8765 belongs only to installations whose own ledger runs locally.

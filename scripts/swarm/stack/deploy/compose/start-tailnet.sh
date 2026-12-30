@@ -13,11 +13,14 @@ fi
 export SWARM_TAILNET_IP="$address"
 export SWARM_TAILNET_ASSETS="$assets"
 ledger_profiles=()
-if [[ -z "${AGENTIHOOKS_HOSTED_LEDGER_URL:-}" ]]; then
-  ledger_profiles=(--profile standalone-ledger --profile standalone-ledger-tailnet)
-fi
+ledger_mode="$(agentihooks ledger mode)"
+case "$ledger_mode" in
+  standalone) ledger_profiles=(--profile standalone-ledger --profile standalone-ledger-tailnet) ;;
+  hosted) ;;
+  *) echo 'The configured ledger mode could not be resolved.' >&2; exit 1 ;;
+esac
 if [[ "$#" == 0 ]]; then
-  if [[ -n "${AGENTIHOOKS_HOSTED_LEDGER_URL:-}" ]]; then
+  if [[ "$ledger_mode" == hosted ]]; then
     set -- up --detach --no-deps --force-recreate --remove-orphans nats-tailnet
   else
     set -- up --detach --no-deps --force-recreate --remove-orphans swarm-tailnet nats-tailnet

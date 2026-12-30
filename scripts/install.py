@@ -2346,11 +2346,10 @@ def _install_global_inner(args: argparse.Namespace) -> None:
     _ensure_mcp_daemon(_mcp_transport)
 
     # --- 11. Seed ~/.agentihooks/.env from .env.example (first run only) ---
-    print()
     runtime_env.seed(_seed_user_env_file, _ENV_FILE_DST, rendered)
-    from hooks.lifecycle.ledger_servers import retire_hosted
+    from hooks.lifecycle.ledger_servers import reconcile_install
 
-    _cprint("\n".join(retire_hosted(Path.home(), {**rendered.get("env", {}), **os.environ})))
+    reconcile_install(rendered)
     _register_target_global(persisted_profile, settings_profile=settings_profile_name, target=install_target)
     # --- 12b. Target-specific ledger reconcile + snapshot ---
     adapter.post_install_reconcile(profile_chain, persisted_profile)

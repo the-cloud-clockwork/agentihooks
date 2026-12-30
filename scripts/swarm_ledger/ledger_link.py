@@ -241,3 +241,7 @@ def hosted_line(slug, line):
     except OSError:
         return silent
     return line
+
+
+def main() -> None:
+    print("hosted" if hosted_probe.address() else "standalone")

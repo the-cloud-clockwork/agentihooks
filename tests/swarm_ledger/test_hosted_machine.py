@@ -1,5 +1,7 @@
+import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -134,3 +136,77 @@ def test_a_hosted_init_never_starts_a_local_stack(machine: Path, monkeypatch: py
     assert stack_init.init([], os.environ, run, Mock(), out, "my-swarm") == 0
     assert f"{HOSTED}/my-swarm" in out.getvalue()
     run.assert_not_called()
+
+
+@pytest.mark.feature("hosted-machines-have-no-local-ledger")
+def test_retirement_uses_the_adopted_project_and_leaves_other_stacks_alone(
+    machine: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(hosted_probe.HOSTED_ENV, HOSTED)
+    settings = machine / ".agentihooks"
+    stack = settings / "swarm-stack"
+    stack.mkdir(parents=True)
+    (stack / "compose.yaml").write_text("preserved stack")
+    (stack / ".env").write_text("SWARM_COMPOSE_PROJECT=hosted-owned\n")
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(settings))
+    monkeypatch.setenv("SWARM_COMPOSE_PROJECT", "separate-standalone")
+    run = Mock(return_value=subprocess.CompletedProcess([], 0, "swarm owned\n", ""))
+    ledger_servers.retire_hosted(machine, os.environ, run)
+    assert "label=com.docker.compose.project=hosted-owned" in run.call_args_list[0].args[0]
+    assert run.call_args_list[1].args[0] == ["docker", "container", "rm", "--force", "owned"]
+    assert (stack / "compose.yaml").read_text() == "preserved stack"
+    assert (stack / ".env").read_text() == "SWARM_COMPOSE_PROJECT=hosted-owned\n"
+    assert "profiles: [standalone-ledger]" in (stack / "deploy/compose/adopt.yaml").read_text()
+
+
+@pytest.mark.feature("hosted-machines-have-no-local-ledger")
+@pytest.mark.parametrize("configuration", ["environment-file", "profile-settings"])
+@pytest.mark.parametrize("copy", ["deploy/compose", "scripts/swarm/stack/deploy/compose"])
+def test_tailnet_reads_persisted_hosted_ownership_before_selecting_services(
+    machine: Path, configuration: str, copy: str
+) -> None:
+    root = Path(__file__).resolve().parents[2]
+    settings = machine / ".agentihooks"
+    settings.mkdir()
+    claude = machine / ".claude"
+    claude.mkdir()
+    if configuration == "environment-file":
+        (settings / ".env").write_text(f"{hosted_probe.HOSTED_ENV}={HOSTED}\n")
+    else:
+        (claude / "settings.json").write_text(json.dumps({"env": {hosted_probe.HOSTED_ENV: HOSTED}}))
+    binaries = machine / "bin"
+    binaries.mkdir()
+    scripts = {
+        "agentihooks": f"#!{sys.executable}\nfrom scripts.entry import main\nmain()\n",
+        "tailscale": "#!/usr/bin/env bash\nset -euo pipefail\nprintf '%s\\n' 100.64.1.1\n",
+        "docker": f"#!{sys.executable}\nimport os, sys\nfrom pathlib import Path\n"
+        "Path(os.environ['DOCKER_ARGS_FILE']).write_text('\\n'.join(sys.argv[1:]))\n",
+    }
+    for name, body in scripts.items():
+        executable = binaries / name
+        executable.write_text(body)
+        executable.chmod(0o755)
+    argv = machine / "docker-args"
+    environ = {
+        **os.environ,
+        "HOME": str(machine),
+        "AGENTIHOOKS_HOME": str(settings),
+        "CLAUDE_CONFIG_DIR": str(claude),
+        "PYTHONPATH": str(root),
+        "PATH": f"{binaries}:{os.environ['PATH']}",
+        "DOCKER_ARGS_FILE": str(argv),
+    }
+    environ.pop(hosted_probe.HOSTED_ENV, None)
+    result = subprocess.run(
+        ["bash", str(root / copy / "start-tailnet.sh")],
+        cwd=root,
+        env=environ,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    selected = argv.read_text().splitlines()
+    assert "nats-tailnet" in selected
+    assert "swarm-tailnet" not in selected
+    assert "standalone-ledger" not in selected

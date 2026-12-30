@@ -129,7 +129,9 @@ def retire_hosted(
         overlays.mkdir(parents=True, exist_ok=True)
         for name in ("adopt.yaml", "tailnet.yaml", "start-tailnet.sh"):
             shutil.copyfile(BUNDLED / "deploy" / "compose" / name, overlays / name)
-    project = environ.get("SWARM_COMPOSE_PROJECT", "agentihooks-swarm")
+    from scripts.swarm.stack_init import project as stack_project
+
+    project = stack_project(stack)
     services = {"swarm", "api", "front", "swarm-tailnet"}
     removed = []
     try:
@@ -167,3 +169,9 @@ def retire_hosted(
         stopgap.unlink()
         removed.append("Removed obsolete local ledger settings.")
     return removed
+
+
+def reconcile_install(settings: dict) -> None:
+    environ = {**settings.get("_agentihooks", {}).get("env", {}), **settings.get("env", {}), **os.environ}
+    for message in retire_hosted(Path.home(), environ):
+        print(message)

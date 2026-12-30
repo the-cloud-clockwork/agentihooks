@@ -6,6 +6,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TOOLS = {
+    "mode": ("scripts.swarm_ledger.ledger_link", []),
     "new": ("scripts.swarm_ledger.new_ledger", []),
     "storage": ("scripts.swarm_ledger.storage_migration.__main__", []),
     "serve": ("scripts.swarm_ledger.ledger_server", []),
