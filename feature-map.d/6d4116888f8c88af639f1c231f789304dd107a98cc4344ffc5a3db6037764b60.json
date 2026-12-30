@@ -1,0 +1,10 @@
+{
+  "id": "seat-priority-standing-order",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-priority-in-code",
+  "behaviour": "The operator ordered on 29 December 2026 that masters and experts always receive priority by agent class. The canonical swarm priority refusal is registered as that direct standing order, preserving automatic expiry evaluation for other holds and lifecycle cleanup of each waiting intent.",
+  "seam": "tests.swarm.test_hold_registry.STANDING_ORDERS and Admission._swarm_priority",
+  "tests": [
+    "tests/swarm/test_hold_registry.py::test_every_hold_of_a_path_is_registered_or_on_the_list_that_only_shrinks"
+  ]
+}
