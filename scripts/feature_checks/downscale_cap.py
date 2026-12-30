@@ -17,8 +17,8 @@ def _seat_guards(store: Any, slug: str, now_ms: int) -> bool:
         patch.object(seat_spawn, "no_slot", return_value=""),
         patch.object(seat_launch, "start", return_value=["would launch"]) as launch,
     ):
-        dispatch = dispatch_seat._settle(slug, config, store, runtime, {}, triggers, now_ms)
-        expert = expert_seat._hold(slug, config, store, runtime, cast(Any, lineage), now_ms)
+        dispatch = cast(Any, dispatch_seat)._settle(slug, config, store, runtime, {}, triggers, now_ms)
+        expert = cast(Any, expert_seat)._hold(slug, config, store, runtime, lineage, now_ms)
     for member in (dispatch_seat.SEAT, lineage.id):
         seat_priority.forget(store.redis, f"swarm:{slug}", f"{slug}/{member}")
     return (
@@ -40,7 +40,7 @@ def holds() -> bool:
     slug: str = cast(Any, naming).proof_slug(
         {"AGENTIHOOKS_AGENT_NAME": owner, "AGENTIHOOKS_SWARM_TASK": "downscale-cap"}
     )
-    store = RedisStore(fresh_proof.memory_client())
+    store: Any = RedisStore(fresh_proof.memory_client())
     store.create(SwarmConfig(slug, "/repo", 3, 3, max_plan=3, max_agents=2))
     for kind in ("master", "slave"):
         name = naming.build(kind, store.config(slug).code, 1)
