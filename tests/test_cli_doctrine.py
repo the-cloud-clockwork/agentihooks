@@ -105,12 +105,21 @@ def test_check_exits_1_on_a_planted_violation(
 def test_check_exits_1_on_a_size_over_budget(
     doctrine_world: dict[str, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    from scripts.profiles import measure, render
+
     monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", True)
+    monkeypatch.setattr(measure, "render_scratch", lambda name, agent, scratch: render.render_claude(name))
+    bundle = doctrine_world["bundle"]
+    _write(bundle / "doctrine.yaml", SIDECAR)
+    _write(bundle / "templates" / "change.md", "CHANGE TEMPLATE\n")
+    _write(bundle / "enforcements.json", json.dumps({"enforcements": [{"id": "no-live-patches"}]}))
+    disclose(doctrine_world["profiles"])
     _write(doctrine_world["profiles"] / "engineer" / "CLAUDE.md", "r" * 4001)
+    _commit(bundle, "a role over its budget")
 
-    assert cli.main(["check", "--home", str(_render(doctrine_world, SIDECAR))]) == 1
+    assert cli.main(["check", "--profile", "engineer"]) == 1
 
-    assert "FAULT: the role output holds" in capsys.readouterr().out
+    assert "role budget exceeded" in capsys.readouterr().err
 
 
 @pytest.mark.feature("doctrine-command")

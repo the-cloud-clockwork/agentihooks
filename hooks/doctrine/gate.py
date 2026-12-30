@@ -39,11 +39,13 @@ class Finding:
 
 @dataclass(frozen=True)
 class Compiled:
-    """What a session loads at start by output, ``role:<name>`` for one role of many, and the sections on demand."""
+    """What a session loads at start by output, ``role:<name>`` for one role of many, and the sections on demand;
+    ``uncompiled`` where the outputs are the start text of a home that is not compiled."""
 
     outputs: Mapping[str, str]
     requests: Mapping[str, str]
     skills: frozenset[str] = frozenset()
+    uncompiled: bool = False
 
 
 @dataclass(frozen=True)
@@ -193,7 +195,9 @@ def _budgets(doctrine: Doctrine, compiled: Compiled, front: Iterable[str], held:
     for key, section in _entries(doctrine).items():
         yield from _over("digest", key, f"the digest of {key}", section.digest, "digest")
     for name, text in compiled.outputs.items():
-        yield from _over(name.partition(":")[0], name, f"the {name} output", text)
+        kind = name.partition(":")[0]
+        note = compiled.uncompiled and kind in ("kernel", "role")
+        yield from (replace(found, soft=note) for found in _over(kind, name, f"the {name} output", text))
     yield from _over("instructions", "instructions", "the instructions text", doctrine.instructions)
     head = doctrine.instructions.split("\n\n", 1)[0]
     yield from _over("instructions_head", "instructions", "the opening of the instructions text", head)

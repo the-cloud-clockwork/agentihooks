@@ -59,9 +59,8 @@ def test_a_clean_home_passes_and_reports_every_budget(
 
 @pytest.mark.feature("profile-doctrine-check")
 def test_a_home_over_its_budgets_is_reported_and_fails(
-    doctrine_world: dict[str, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    doctrine_world: dict[str, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(config, "AGENTIHOOKS_DISCLOSURE", True)
     long = SIDECAR.replace("Fix in a worktree, never on the target.", "d" * 401)
     long = long.replace("Read a doctrine section before the first change it covers.", "i" * 2001)
     claude = doctrine_world["profiles"] / "engineer" / "CLAUDE.md"
@@ -72,7 +71,7 @@ def test_a_home_over_its_budgets_is_reported_and_fails(
     assert code == 1
     over = [line.split()[0] for line in out.splitlines() if line.endswith("over budget")]
     assert over == ["role", "digest", "instructions", "opening"]
-    assert out.splitlines()[-1] == "4 faults"
+    assert out.splitlines()[-1] == "3 faults"
 
 
 @pytest.mark.feature("profile-doctrine-check")

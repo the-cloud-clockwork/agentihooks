@@ -247,7 +247,9 @@ the one the home was rendered for, or the installed one for a home `agentihooks 
 
 A write that would leave one file over its [budget](doctrine.md#budgets) is refused before it runs.
 
-A size over budget is a fault, and so are these; one fault makes the exit code 1:
+A size over budget is a fault, and so are these; one fault makes the exit code 1. The kernel and role budgets are the
+compiler's: for a home that is not compiled, with disclosure off or with a list of start and skills, a kernel or role
+over its budget is printed as a note and leaves the exit code alone:
 
 - a guard named in inline code, such as `branch_guard.py`, that no hook module, role guard or condition of the
   home's layers has;

@@ -151,6 +151,20 @@ def test_each_compiled_output_is_held_to_its_budget(layers: list[Layer]) -> None
 
 
 @pytest.mark.feature("doctrine-drift-gate")
+def test_a_home_that_is_not_compiled_gets_a_kernel_or_role_over_budget_as_a_note(layers: list[Layer]) -> None:
+    sizes = {"kernel": budget.KERNEL, "role": budget.ROLE, "trigger": budget.TRIGGER}
+    over = {name: "x" * (size + 1) for name, size in sizes.items()}
+
+    found = gate.check(load(layers), layers, gate.Compiled(over, {}, uncompiled=True))
+
+    assert [(row.kind, row.where, row.soft) for row in found] == [
+        ("budget", "kernel", True),
+        ("budget", "role", True),
+        ("budget", "trigger", False),
+    ]
+
+
+@pytest.mark.feature("doctrine-drift-gate")
 def test_a_long_section_is_a_soft_finding(layers: list[Layer]) -> None:
     compiled = gate.Compiled({}, {"ci.2": "x " * (budget.SECTION_SOFT // 2 + 1)})
 
