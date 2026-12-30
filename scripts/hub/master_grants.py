@@ -228,7 +228,13 @@ class MasterGrants:
         occupant = registry.occupants(ask.swarm).get(agent.seat)
         if agent.state != "launching" or occupant is None or occupant.execution_id != ask.execution:
             raise GrantRefused(f"{named} is not launching")
-        where = {"swarm": ask.swarm, "hive": ask.hive, "seat": agent.seat, "agent": agent.name, "execution": ask.execution}
+        where = {
+            "swarm": ask.swarm,
+            "hive": ask.hive,
+            "seat": agent.seat,
+            "agent": agent.name,
+            "execution": ask.execution,
+        }
         return {**where, "generation": ask.generation, "state": MINTING, "accessor": "", "reason": ""}
 
     def _second(self, ask: Ask) -> None:
