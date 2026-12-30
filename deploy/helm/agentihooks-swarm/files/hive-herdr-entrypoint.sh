@@ -32,7 +32,7 @@ EOF
 /usr/sbin/sshd -t -f "$state/sshd_config"
 pids=()
 stop() {
-  trap - EXIT TERM INT
+  trap - EXIT TERM INT || true
   if [[ ${#pids[@]} -gt 0 ]]; then
     kill "${pids[@]}" 2>/dev/null || true
     wait "${pids[@]}" 2>/dev/null || true
