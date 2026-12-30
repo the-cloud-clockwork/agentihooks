@@ -615,7 +615,13 @@ def on_user_prompt_submit(payload: dict[str, Any]) -> None:
     session_id = payload.get("session_id", "")
     log("User prompt submitted", {"session_id": session_id})
     budget = PromptBudget(start=_EVENT_STARTED, keep=(BlockAction,))
-    with budget.guarded(_prompt_overrun if _EVENT_STARTED is not None else None):
+    from hooks.context.swarm_refocus import pending_read
+    from scripts.swarm_ledger.prompt_read import one_prompt
+
+    with (
+        budget.guarded(_prompt_overrun if _EVENT_STARTED is not None else None),
+        one_prompt(lambda: pending_read(session_id, "prompt")),
+    ):
         _prompt_steps(budget, payload, session_id)
 
 

@@ -1,0 +1,87 @@
+import json
+import sqlite3
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from scripts.swarm_ledger import ledger_gate
+from scripts.swarm_ledger.repository import gate_read, sqlite
+from scripts.swarm_ledger.storage import store
+
+Focus = tuple[Path, str, tuple[str, ...]]
+
+
+def _named(connection: Any, slug: str, keys: tuple[str, ...]) -> dict[str, Any]:
+    rows, events = sqlite.fetched(connection, slug, tuple(sqlite.key_parts(key) for key in keys))
+    return sqlite.assembled(slug, rows, events)
+
+
+def _gate(connection: Any, slug: str, name: str) -> dict[str, Any] | None:
+    found = gate_read.snapshot(connection, slug, name)
+    if found is None:
+        return None
+    state, values = found
+    state["_meta"]["events"] = [event for value in values if (event := json.loads(value)).get("by") == "operator"]
+    flags = {
+        collection: sqlite.item_fields(connection, slug, collection, ledger_gate.CLOSED_FLAGS)
+        for collection in ledger_gate.CLOSING
+    }
+    if ledger_gate.closed(flags):
+        return None
+    targets = ledger_gate.task_targets(state["_meta"], name)
+    if targets:
+        collection = targets[0].partition("/")[0]
+        state[collection] = _named(connection, slug, tuple(targets)).get(collection, [])
+    return state
+
+
+def read_prompt(
+    directory: Path, slug: str, name: str, focus: tuple[str, ...]
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    with sqlite.read_only(store(directory)) as connection:
+        if connection is None:
+            return None, None
+        try:
+            with connection:
+                connection.execute(sqlite.BEGIN)
+                gate = _gate(connection, slug, name)
+                intent = _named(connection, slug, focus) if focus else None
+        except (sqlite3.OperationalError, sqlite.Missing):
+            return None, None
+    return gate, intent
+
+
+@dataclass
+class PromptRead:
+    pending: Callable[[], Focus | None]
+    binding: tuple[Path, str, str] | None = None
+    focus: Focus | None = None
+    state: dict[str, Any] | None = None
+    intent: dict[str, Any] | None = None
+
+    def gate(self, directory: Path, slug: str, name: str) -> dict[str, Any] | None:
+        binding = directory, slug, name
+        if self.binding != binding:
+            focus = self.pending()
+            self.focus = focus if focus and focus[:2] == (directory, slug) else None
+            self.state, self.intent = read_prompt(directory, slug, name, self.focus[2] if self.focus else ())
+            self.binding = binding
+        return self.state
+
+    def refocus(self, directory: Path, slug: str, keys: tuple[str, ...]) -> tuple[bool, dict[str, Any] | None]:
+        return self.focus == (directory, slug, keys), self.intent
+
+
+CURRENT: ContextVar[PromptRead | None] = ContextVar("prompt_ledger_read", default=None)
+
+
+@contextmanager
+def one_prompt(pending: Callable[[], Focus | None]) -> Iterator[None]:
+    token = CURRENT.set(PromptRead(pending))
+    try:
+        yield
+    finally:
+        CURRENT.reset(token)
