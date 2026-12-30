@@ -9,7 +9,7 @@ from typing import Any, cast
 
 import nats
 
-from scripts.drills.work_backups import RecordsSet, select_set, set_interval
+from scripts.drills.work_backups import RecordsSet, milliseconds, select_set, set_interval
 from scripts.drills.work_compare import compare_snapshots, summary
 from scripts.drills.work_registry import registry_sources
 from scripts.drills.work_sources import (
@@ -29,6 +29,26 @@ from scripts.swarm import store
 from scripts.swarm_ledger import ledger
 
 SNAPSHOT_S = 300
+
+
+def task_rows(swarm: str) -> list[dict[str, Any]]:
+    if not TIMESTAMPS.get():
+        return cast(list[dict[str, Any]], ledger.resource(swarm, "tasks", collection=True))
+    data = ledger.retried(
+        lambda: ledger.client(swarm).request(swarm, "export", {"since": 0, "parts": ["tasks", "_meta"]})
+    )["data"]
+    meta = data.get("_meta", {})
+    changes: dict[str, int] = {}
+    entries = (
+        *((path, stamp.get("at")) for path, stamp in meta.get("stamps", {}).items()),
+        *((event.get("target", ""), event.get("at")) for event in meta.get("events", [])),
+    )
+    for path, at in entries:
+        parts = path.split("/", 2)
+        changed = milliseconds(at)
+        if len(parts) >= 2 and parts[0] == "tasks" and changed is not None:
+            changes[parts[1]] = max(changes.get(parts[1], 0), changed)
+    return [{**row, "changed_ms": changes.get(row["id"])} for row in data["tasks"]]
 
 
 async def snapshot(
@@ -56,11 +76,7 @@ async def snapshot(
         for swarm in sources["swarms"]:
             began = time_ns() // 1_000_000
             with reading(f"ledger tasks of {swarm}"):
-                rows = (
-                    tasks[swarm]
-                    if tasks is not None
-                    else cast(list[dict[str, Any]], ledger.resource(swarm, "tasks", collection=True))
-                )
+                rows = tasks[swarm] if tasks is not None else task_rows(swarm)
             observations[f"ledger:{swarm}"] = {"started_ms": began, "ended_ms": time_ns() // 1_000_000}
             with reading(f"claims and reclaims of {swarm}"):
                 claims, reclaimed = redis_tasks(redis, swarm, rows)

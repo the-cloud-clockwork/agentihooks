@@ -157,6 +157,16 @@ def remaining_evidence(old: Record, after: Record, index: _Index | None = None) 
 
 
 def classification(old: Record, current: Record | None, after: Record, index: _Index | None = None) -> str:
+    if old["kind"] == "task" and current is not None:
+        previous, following = old.get("generation", 0), current.get("generation", 0)
+        states = ("open", "claimed", "pr", "done")
+        if following < previous or (
+            following == previous
+            and old.get("state") in states
+            and current.get("state") in states
+            and states.index(current["state"]) < states.index(old["state"])
+        ):
+            return "lost"
     if old["kind"] == "inbox" and old.get("source") == "redis" and (not current or current.get("source") != "redis"):
         return "lost"
     if (
@@ -295,15 +305,20 @@ def compare_snapshots(before: Record, after: Record) -> Record:
     indexed = {row["id"]: row for row in after["work"]}
     index = _index(after)
     for row in before["work"]:
-        reason = unproven_reason([row], before_cut)
         if row.get("state") in TERMINAL and not row.get("prior_state"):
             continue
         current = indexed.get(row["id"])
-        reason = reason or unproven_reason(_work_evidence(row, current, after, index), after_cut)
+        verdict = classification(row, current, after, index)
+        if row["kind"] == "task" and current is not None and verdict != "lost":
+            result[verdict].append(row)
+            continue
+        reason = unproven_reason([row], before_cut) or unproven_reason(
+            _work_evidence(row, current, after, index), after_cut
+        )
         if reason:
             result["unproven"].append({**row, "reason": reason})
         elif row.get("state") not in TERMINAL:
-            result[classification(row, current, after, index)].append(row)
+            result[verdict].append(row)
     _compare_starts(before, after, result, cutoffs)
     _compare_dead(before, after, result, cutoffs)
     return result

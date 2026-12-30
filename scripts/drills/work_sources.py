@@ -453,7 +453,9 @@ def redis_tasks(redis: Any, swarm: str, tasks: list[Record]) -> tuple[list[Recor
         if state != "done":
             fields.update(claims.get(key, {}))
         if TIMESTAMPS.get():
-            changes = [milliseconds(task.get("updated_at", task.get("updated_ms")))] if task else []
+            changes = (
+                [milliseconds(task.get("changed_ms", task.get("updated_at", task.get("updated_ms"))))] if task else []
+            )
             if state != "done" and key in claims:
                 changes.extend((redis.changed_ms(prefix + key), redis.changed_ms(prefix + key + ":generation")))
             fields["changed_ms"] = change_bound(*changes)
