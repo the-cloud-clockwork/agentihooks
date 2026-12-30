@@ -285,25 +285,26 @@ def _entry_context(entry: dict) -> tuple[str, object]:
 
 
 def observe_transcript(session_id: str, transcript_path: str, environ: Mapping[str, str] | None = None) -> int:
-    from hooks.memory.transcript_reader import _load_entries
+    from hooks.memory.transcript_checkpoint import conversation_checkpoint
 
     env = os.environ if environ is None else environ
-    if not enabled(env):
+    if not enabled(env) or not Path(transcript_path).is_file():
         return 0
     rows = transitions(session_id)
     after = _instant(rows[-1].get("at")) if rows else None
     seen = (rows[-1].get("cwd"), rows[-1].get("branch")) if rows else None
     recorded = 0
-    for entry in _load_entries(Path(transcript_path)):
-        if not isinstance(entry, dict):
-            continue
-        cwd, at = _entry_context(entry)
-        moment = _instant(at)
-        if not cwd or moment is None or (after and moment < after):
-            continue
-        branch = str(entry.get("gitBranch") or (seen[1] if seen and seen[0] == cwd else ""))
-        if (cwd, branch) == seen:
-            continue
-        seen = (cwd, branch)
-        recorded += _observe(session_id, _scope(resolve_project(cwd, env), cwd, branch, env), at) is not None
+    with conversation_checkpoint(transcript_path, f"project-scope:{session_id}") as checkpoint:
+        for entry in checkpoint.entries():
+            if not isinstance(entry, dict):
+                continue
+            cwd, at = _entry_context(entry)
+            moment = _instant(at)
+            if not cwd or moment is None or (after and moment < after):
+                continue
+            branch = str(entry.get("gitBranch") or (seen[1] if seen and seen[0] == cwd else ""))
+            if (cwd, branch) == seen:
+                continue
+            seen = (cwd, branch)
+            recorded += _observe(session_id, _scope(resolve_project(cwd, env), cwd, branch, env), at) is not None
     return recorded

@@ -175,6 +175,36 @@ ERROR_PATTERNS = [
 ]
 
 
+def _transcript_errors(path: Path) -> tuple[list[str], list[str]]:
+    from hooks.memory.transcript_checkpoint import conversation_checkpoint
+
+    with conversation_checkpoint(path, "error-notification") as checkpoint:
+        state = checkpoint.state
+        found = set(state.get("patterns", []))
+        errors = state.setdefault("errors", [])
+        for line in checkpoint.lines():
+            matching = [pattern for pattern in ERROR_PATTERNS if pattern in line.lower()]
+            found.update(matching)
+            if not matching or len(errors) >= 5:
+                continue
+            try:
+                entry = json.loads(line)
+                msg = entry.get("message", {})
+                if isinstance(msg, dict):
+                    for block in msg.get("content", []):
+                        if block.get("type") == "text":
+                            text = block.get("text", "")
+                            if any(pattern in text.lower() for pattern in ERROR_PATTERNS):
+                                errors.append(text[:500])
+                elif isinstance(msg, str):
+                    errors.append(msg[:500])
+            except json.JSONDecodeError:
+                errors.append(line.rstrip("\n")[:500])
+            del errors[5:]
+        state["patterns"] = [pattern for pattern in ERROR_PATTERNS if pattern in found]
+        return state["patterns"], list(errors)
+
+
 def notify_on_error(transcript_path: str) -> None:
     """
     Check transcript for errors and send email notification if found.
@@ -193,30 +223,9 @@ def notify_on_error(transcript_path: str) -> None:
         if not path.exists():
             return
 
-        content = path.read_text(encoding="utf-8")
-        content_lower = content.lower()
-
-        detected_patterns = [p for p in ERROR_PATTERNS if p in content_lower]
+        detected_patterns, error_lines = _transcript_errors(path)
         if not detected_patterns:
-            return  # No errors found
-
-        error_lines = []
-        for line in content.split("\n"):
-            line_lower = line.lower()
-            if any(p in line_lower for p in ERROR_PATTERNS):
-                try:
-                    entry = json.loads(line)
-                    msg = entry.get("message", {})
-                    if isinstance(msg, dict):
-                        for block in msg.get("content", []):
-                            if block.get("type") == "text":
-                                text = block.get("text", "")
-                                if any(p in text.lower() for p in ERROR_PATTERNS):
-                                    error_lines.append(text[:500])
-                    elif isinstance(msg, str):
-                        error_lines.append(msg[:500])
-                except json.JSONDecodeError:
-                    error_lines.append(line[:500])
+            return
 
         error_context = "\n\n---\n\n".join(error_lines[:5])  # Max 5 errors
         patterns_found = ", ".join(detected_patterns)

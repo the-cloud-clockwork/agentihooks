@@ -1,6 +1,6 @@
 """Brain writer hook — scans session transcript for brain markers, routes them.
 
-Called from on_stop() in hook_manager.py. Reads the full session transcript,
+Called from on_stop() in hook_manager.py. Reads appended transcript records,
 extracts assistant response text, parses HTML comment markers, then POSTs
 each marker to brain-api (``{BRAIN_URL}/marker``). Markers that cannot be
 POSTed (brain-api down, BRAIN_URL unset) buffer in the local outbox and are
@@ -67,33 +67,64 @@ def _markers_at(text: str) -> list[tuple[dict[str, Any], int]]:
     return results
 
 
-def _parse_transcript_for_markers(transcript_path: str, max_markers: int) -> list[dict]:
-    """Extract markers from assistant text in a transcript (claude or codex)."""
+def _append_markers(state: dict[str, Any], text: str, stamp: Any, maximum: int) -> None:
     from bisect import bisect_right
 
-    from hooks.memory.transcript_reader import iter_transcript_records
+    markers = state.setdefault("markers", [])
+    if len(markers) >= maximum:
+        return
+    pending = state.get("pending", "")
+    starts = state.get("starts", [])
+    stamps = state.get("stamps", [])
+    starts.append(len(pending) + (1 if pending else 0))
+    stamps.append(stamp)
+    combined = pending + ("\n" if pending else "") + text
+    consumed = 0
+    for match in _BLOCK_RE.finditer(combined):
+        consumed = match.end()
+        if match.group(1).lower() in _WRITER_TYPES and match.group(3).strip():
+            marker = {
+                "type": match.group(1).lower(),
+                "attrs": _parse_attrs(match.group(2)),
+                "content": match.group(3).strip(),
+            }
+            at = stamps[bisect_right(starts, match.start()) - 1]
+            if at:
+                marker["at"] = at
+            markers.append(marker)
+            if len(markers) >= maximum:
+                state.update(pending="", starts=[], stamps=[])
+                return
+    opening = re.search(_BLOCK_RE.pattern.partition("(.*?)")[0], combined[consumed:], re.DOTALL)
+    keep = consumed + opening.start() if opening else len(combined)
+    if not opening:
+        candidate = combined.rfind("<!--", consumed)
+        if candidate >= 0:
+            suffix = combined[candidate:]
+            prefix = r'<!--\s*(?:@\w+(?:\s+\w+=(?:[^\s>]+|"[^"]*"))*\s*(?:\w+="[^"]*)?)?'
+            if re.fullmatch(prefix, suffix, re.DOTALL):
+                keep = candidate
+    if keep == len(combined):
+        state.update(pending="", starts=[], stamps=[])
+        return
+    index = max(0, bisect_right(starts, keep) - 1)
+    state.update(
+        pending=combined[keep:],
+        starts=[0] + [start - keep for start in starts[index + 1 :]],
+        stamps=stamps[index:],
+    )
 
-    all_text: list[str] = []
-    starts: list[int] = []
-    stamps: list[object] = []
-    offset = 0
-    for rec in iter_transcript_records(transcript_path):
-        if rec.get("kind") in ("assistant_text", "turn_complete") and rec.get("text"):
-            all_text.append(rec["text"])
-            starts.append(offset)
-            stamps.append((rec.get("raw") or {}).get("timestamp"))
-            offset += len(rec["text"]) + 1
 
-    if not all_text:
+def _parse_transcript_for_markers(transcript_path: str, max_markers: int) -> list[dict]:
+    from hooks.memory.transcript_checkpoint import conversation_checkpoint
+
+    if not transcript_path or not Path(transcript_path).exists():
         return []
-
-    markers = []
-    for marker, start in _markers_at("\n".join(all_text))[:max_markers]:
-        stamp = stamps[bisect_right(starts, start) - 1]
-        if stamp:
-            marker["at"] = stamp
-        markers.append(marker)
-    return markers
+    with conversation_checkpoint(transcript_path, f"brain-markers:{max_markers}") as checkpoint:
+        for rec in checkpoint.records():
+            if rec.get("kind") in ("assistant_text", "turn_complete") and rec.get("text"):
+                _append_markers(checkpoint.state, rec["text"], (rec.get("raw") or {}).get("timestamp"), max_markers)
+        return list(checkpoint.state.get("markers", []))
 
 
 def _destination() -> dict | None:
