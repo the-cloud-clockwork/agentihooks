@@ -20,7 +20,11 @@
     "tests/swarm/test_downscale_cap.py::test_native_admission_keys_are_granted_and_the_ready_index_is_read_only",
     "tests/swarm/test_downscale_cap.py::test_a_dry_successor_check_does_not_create_a_wait",
     "tests/swarm/test_downscale_cap.py::test_an_ended_expert_wait_is_removed_from_global_priority",
-    "tests/swarm/test_downscale_cap.py::test_a_denied_priority_change_declares_both_records"
+    "tests/swarm/test_downscale_cap.py::test_a_denied_priority_change_declares_both_records",
+    "tests/swarm/test_downscale_cap_check.py::test_the_fresh_check_is_registered_and_passes",
+    "tests/swarm/test_downscale_cap_check.py::test_the_fresh_check_rejects_excluding_masters_and_slaves",
+    "tests/swarm/test_downscale_cap_check.py::test_the_fresh_check_rejects_a_missing_seat_guard",
+    "tests/swarm/test_downscale_cap_check.py::test_the_fresh_check_rejects_lost_priority_or_cap_exceptions"
   ],
   "operator_words": "a downscale means if we have 60 agents these finish but no new agents pick anything if we donwslaed to 20",
   "ordered_at": "2026-12-29",
