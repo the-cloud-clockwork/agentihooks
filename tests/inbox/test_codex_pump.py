@@ -1311,7 +1311,9 @@ def test_a_ninety_second_freeze_reclaims_only_the_current_pumps_expired_lease(
 
     assert Dispatcher(rig.store).owner(ME) == OWNER
     assert rig.store.redis.ttl(owner_key(ME)) == 2 * rig.pump.timing.reconcile_s
-    assert rig.record().state == CONNECTED
+    record = rig.record()
+    assert record is not None
+    assert record.state == CONNECTED
 
 
 @pytest.mark.feature("codex-survives-workstation-freeze")
