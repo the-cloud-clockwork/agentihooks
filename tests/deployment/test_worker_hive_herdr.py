@@ -80,6 +80,7 @@ def resource(docs: list[dict[str, Any]], kind: str, suffix: str) -> dict[str, An
 
 @pytest.mark.parametrize("members", [1, 2])
 @pytest.mark.parametrize("explicit", [False, True])
+@pytest.mark.feature("hive-herdr-pod")
 def test_herdr_off_preserves_the_whole_original_render(tmp_path: Path, members: int, explicit: bool) -> None:
     config = values(members, enabled=False)
     if not explicit:
@@ -94,6 +95,7 @@ def test_herdr_off_preserves_the_whole_original_render(tmp_path: Path, members: 
     assert current.stdout == original.stdout
 
 
+@pytest.mark.feature("hive-herdr-pod")
 def test_herdr_has_one_small_account_free_pod_and_a_stable_ssh_identity() -> None:
     docs = documents(values())
     helper = resource(docs, "Deployment", "-hive-herdr")
@@ -150,6 +152,7 @@ def test_herdr_has_one_small_account_free_pod_and_a_stable_ssh_identity() -> Non
 
 
 @pytest.mark.parametrize("members", [1, 2])
+@pytest.mark.feature("hive-herdr-pod")
 def test_workers_keep_their_readiness_rollout_and_reservations_without_waiting_for_herdr(members: int) -> None:
     original, enabled = documents(values(members, enabled=False)), documents(values(members))
     kind = "StatefulSet" if members == 2 else "Deployment"
@@ -175,6 +178,7 @@ def test_workers_keep_their_readiness_rollout_and_reservations_without_waiting_f
         assert after["spec"]["updateStrategy"] == {"type": "RollingUpdate"}
 
 
+@pytest.mark.feature("hive-herdr-pod")
 def test_herdr_network_opens_only_the_computer_its_workers_dns_and_one_store() -> None:
     docs = documents(values())
     helper = resource(docs, "Deployment", "-hive-herdr")
@@ -231,6 +235,7 @@ def test_herdr_network_opens_only_the_computer_its_workers_dns_and_one_store() -
         ("clientSecret.name", "herdr-server"),
     ],
 )
+@pytest.mark.feature("hive-herdr-pod")
 def test_herdr_refuses_missing_identity_shared_credentials_or_broad_network(field: str, replacement: Any) -> None:
     config = values()
     target = config["workers"]["herdr"]
@@ -243,6 +248,7 @@ def test_herdr_refuses_missing_identity_shared_credentials_or_broad_network(fiel
     assert "herdr" in result.stderr.lower()
 
 
+@pytest.mark.feature("hive-herdr-pod")
 def test_each_additional_hive_has_its_own_helper_targets_and_keys() -> None:
     config = values()
     extra = copy.deepcopy(config["workers"])
