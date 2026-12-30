@@ -37,7 +37,6 @@ from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import agent_lists, expert_launch, expert_lineage, readable_swarms, readiness, seat_classes
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.probe import ROOT
-from scripts.swarm.store import MASTER, SLAVE
 from scripts.swarm_v2.runtime.base import SpawnRequest
 
 LANES = ("eng", "ci", "review", "plan")
@@ -158,15 +157,27 @@ def scoped(store: Any, credentials: str | None) -> Any:
 def swarm_room(
     store: Any, slug: str, launching: str | None, agents: Callable[[str], list[Any]] | None = None
 ) -> tuple[int, int]:
-    """The swarm's live workers across every hive, without the agent being launched, and its max agents."""
     ceiling = store.config(slug).max_agents
     if not ceiling:
         return 0, 0
-    return sum(_works(agent) and agent.name != launching for agent in (agents or store.agents)(slug)), ceiling
+    return len(swarm_members(store, slug, agents) - {launching}), ceiling
 
 
 def _works(agent: Any) -> bool:
-    return agent.lane not in (MASTER, SLAVE) and agent.state not in TERMINAL_STATES
+    return agent.state not in TERMINAL_STATES
+
+
+def swarm_members(store: Any, slug: str, agents: Callable[[str], list[Any]] | None = None) -> frozenset[str]:
+    from scripts.swarm import hash_pages
+    from scripts.swarm.local_slots import PENDING_MS
+
+    members = {agent.name for agent in (agents or store.agents)(slug) if _works(agent)}
+    redis = getattr(store, "redis", None)
+    if redis is not None:
+        pending = hash_pages.fields(redis, store.key(slug, "successor-admission:total"))
+        now = int(time.time() * 1000)
+        members.update(name for name, at in pending.items() if now - int(at) < PENDING_MS)
+    return frozenset(members)
 
 
 class HiveCount:

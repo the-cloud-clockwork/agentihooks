@@ -1,6 +1,6 @@
 from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import wraps
 from pathlib import Path
 from typing import Any, ParamSpec, cast
@@ -89,7 +89,7 @@ def _records(store: RedisStore, live: Sequence[Session]) -> list[tuple[str, Agen
         if row.name in known:
             continue
         slug, lane = agent_environ(row.process.pid, (SWARM, LANE))
-        if slug and lane in ("eng", "ci", "plan", "review"):
+        if slug and lane in ("eng", "ci", "plan", "review", "master", "slave", "dispatch", "expert"):
             records.append((slug, AgentRecord(row.name, lane, "", harness=row.target, hive=hive_id())))
             known.add(row.name)
     return records
@@ -107,24 +107,26 @@ def _lane_cap(store: RedisStore, scope: Scope, config: SwarmConfig) -> int:
 
 
 def _lane_limits(store: RedisStore, scope: Scope, records: list[tuple[str, AgentRecord]]) -> list[Limit]:
+    from scripts.hive import lanes
+
     if not scope.slug or scope.lane in ("master", "slave"):
         return []
     config = store.config(scope.slug)
-    agents = [record for slug, record in records if slug == scope.slug and record.lane not in ("master", "slave")]
+    agents = [record for slug, record in records if slug == scope.slug]
     lane = [record for record in agents if record.lane == scope.lane]
-    result = [
-        Limit(
-            f"{scope.lane} lane",
-            len(lane),
-            _lane_cap(store, scope, config),
-            int(any(record.name == scope.predecessor for record in lane)),
-        )
-    ]
-    total = int(getattr(config, "max_agents", 0))
-    if total:
+    result = []
+    if scope.lane in ("eng", "ci", "plan", "review"):
         result.append(
-            Limit("swarm max agents", len(agents), total, int(any(row.name == scope.predecessor for row in agents)))
+            Limit(
+                f"{scope.lane} lane",
+                len(lane),
+                _lane_cap(store, scope, config),
+                int(any(record.name == scope.predecessor for record in lane)),
+            )
         )
+    live, total = lanes.swarm_room(store, scope.slug, scope.name, lambda _: agents)
+    if total:
+        result.append(Limit("swarm max agents", live, total))
     return result
 
 
@@ -216,24 +218,26 @@ def _scope(environ: Mapping[str, str], name: str, live: Sequence[Session]) -> Sc
 
 
 def _budgets(store: RedisStore, scope: Scope, records: list[tuple[str, AgentRecord]]) -> tuple[local_slots.Budget, ...]:
+    from scripts.hive import lanes
+
     if not scope.slug:
         return ()
     config = store.config(scope.slug)
-    workers = [row for slug, row in records if slug == scope.slug and row.lane not in ("master", "slave")]
+    agents = [row for slug, row in records if slug == scope.slug]
     prefix = store.key(scope.slug, "successor-admission")
-    budgets = [
-        local_slots.Budget(
-            f"{prefix}:{scope.lane}",
-            f"{scope.lane} lane",
-            _lane_cap(store, scope, config),
-            frozenset(row.name for row in workers if row.lane == scope.lane),
-        )
-    ]
-    total = int(getattr(config, "max_agents", 0))
-    if total:
+    budgets = []
+    if scope.lane in ("eng", "ci", "plan", "review"):
         budgets.append(
-            local_slots.Budget(f"{prefix}:total", "swarm max agents", total, frozenset(row.name for row in workers))
+            local_slots.Budget(
+                f"{prefix}:{scope.lane}",
+                f"{scope.lane} lane",
+                _lane_cap(store, scope, config),
+                frozenset(row.name for row in agents if row.lane == scope.lane),
+            )
         )
+    if config.max_agents:
+        members = lanes.swarm_members(store, scope.slug, lambda _: agents) - {scope.name}
+        budgets.append(local_slots.Budget(f"{prefix}:total", "swarm max agents", config.max_agents, members))
     return tuple(budgets)
 
 
@@ -305,7 +309,23 @@ def _claim(store: RedisStore, request: local_slots.Successor, resource: Limit, *
         if held is None:
             raise RuntimeError("hive room cap: pending launches filled the resource room")
     try:
-        taken = local_slots.claim_successor(store, request, dry_run=dry_run)
+        if request.slug:
+            from scripts.hive import lanes
+            from scripts.hub.admission import SwarmTurn
+
+            with SwarmTurn(store, request.slug) as swarm:
+                if held_reason := swarm.busy():
+                    raise RuntimeError(held_reason)
+                records = _records(store, sessions())
+                agents = [row for slug, row in records if slug == request.slug]
+                live, cap = lanes.swarm_room(store, request.slug, request.name, lambda _: agents)
+                if cap:
+                    require_room((Limit("swarm max agents", live, cap),))
+                scope = Scope(request.machine, request.slug, request.identity.lane, request.name, request.predecessor)
+                fresh = replace(request, budgets=_budgets(store, scope, records))
+                taken = local_slots.claim_successor(store, fresh, dry_run=dry_run)
+        else:
+            taken = local_slots.claim_successor(store, request, dry_run=dry_run)
         require_room((Limit("local slots", taken, request.maximum),))
     except BaseException:
         if held is not None:

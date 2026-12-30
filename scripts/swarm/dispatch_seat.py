@@ -223,7 +223,8 @@ def _settle(
     if config.state == PAUSED or all(trigger["id"] in held for trigger in found):
         return []
     if refused := (
-        seat_spawn.placed_elsewhere(runtime, LANE, {"id": SEAT})
+        seat_spawn.swarm_hold(slug, store, SEAT)
+        or seat_spawn.placed_elsewhere(runtime, LANE, {"id": SEAT})
         or seat_spawn.no_slot(config, runtime, SEAT)
         or ("" if getattr(runtime, "hive_launch", None) is not None else seat_spawn.host_hold(slug, store, now, SEAT))
     ):
