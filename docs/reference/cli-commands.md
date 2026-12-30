@@ -2343,6 +2343,27 @@ The file must be one the images install: code under `scripts`, `hooks` or `profi
 It exits 0 when every container says `same`, 1 when one says `differs` or `absent`, and otherwise 2: a read failed,
 no container was found, or the commit, the file name or the cluster could not be used.
 
+## `agentihooks pod-read`
+
+Reads installed package versions or process and thread counters in the running service containers selected by
+`pod-code`. It uses fixed native reads and parses their answers locally, without running Python in the pod.
+
+```bash
+agentihooks pod-read versions --pod NAME
+agentihooks pod-read threads --pid 1 --pod NAME
+```
+
+Both modes accept `--namespace` (default `agentihooks-swarm`); without `--pod` they read every running container of
+an agentihooks image there. Each successful container prints one JSON object with its pod and container names.
+`versions` reads distribution metadata from the installed package directory. `threads` reads process CPU ticks,
+per-thread running and runnable-wait nanoseconds, and the cgroup CPU counters. It reports a snapshot in native units;
+repeat the command from outside the pod to compare snapshots. It accepts a positive numeric process id and reads
+at most 256 threads. It exposes no arbitrary program, file path, environment values or process command lines.
+
+Exit 0 means at least one container was read and every read succeeded. Exit 2 means no container matched, a cluster
+read failed, data was malformed, or a read exceeded its bound. A thread that disappears during the snapshot makes
+that container unread; a missing counter is never reported as zero. Remote error output is not printed.
+
 ## `agentihooks bus-backup`
 
 Copies streams of the message server into an object store and proves the copy: it reads the copy back from the store,
