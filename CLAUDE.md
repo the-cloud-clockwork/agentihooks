@@ -134,7 +134,7 @@ A broadcast is one inbox message to every live session of this host, found in th
 
 ### Brain adapter
 
-`hooks/context/brain_adapter.py` reads brain-api `/feed` or the legacy file source and keeps it on disk, where the fleet panel reads its age; no session gets the feed or its project's memory, agents read both with the brain's tools. SessionStart and SubagentStart read it and give a swarm task its recall; no tool call reads it. Source failures leave the kept feed as it is.
+The kernel's `brain` connector, enabled by the brain overlay, delivers the feed, project memory and hot arcs once at a session or subagent start and once at the start after compaction, within its payload cap. Prompts deliver nothing; counted refresh is off by default, and explicit refresh delivers changes. `hooks/context/brain_adapter.py` remains the fallback when the connector is unavailable. The fleet panel reads the age of the kept feed; source failures leave that snapshot unchanged.
 
 ### Claude account load balancing
 
