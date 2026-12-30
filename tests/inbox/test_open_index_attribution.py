@@ -1,4 +1,5 @@
 import json
+from contextlib import nullcontext
 
 import pytest
 
@@ -8,10 +9,11 @@ from scripts.swarm import timing
 from tests.inbox.test_exits_together import fleet_of
 from tests.inbox.test_row_batches import seeded_history, young_connections
 
-pytestmark = [pytest.mark.integration, pytest.mark.feature("exits-open-index-attribution")]
+pytestmark = pytest.mark.integration
 
 
 @pytest.mark.parametrize("conflicts", [0, 1, 3])
+@pytest.mark.feature("exits-open-index-attribution")
 def test_stale_mail_records_each_rebuild_outcome_and_fallback(monkeypatch: pytest.MonkeyPatch, conflicts: int) -> None:
     redis, _, inbox = fleet_of()
     address = "eng-1@sw"
@@ -49,6 +51,7 @@ def test_stale_mail_records_each_rebuild_outcome_and_fallback(monkeypatch: pytes
     assert store_calls.CURRENT.get() is None
 
 
+@pytest.mark.feature("exits-open-index-attribution")
 def test_warm_mail_has_no_rebuild_and_observation_keeps_request_totals() -> None:
     totals = []
     for observe in (False, True):
@@ -57,13 +60,14 @@ def test_warm_mail_has_no_rebuild_and_observation_keeps_request_totals() -> None
         assert inbox.open_items("receiver") == [sent]
         before = redis.server.requests
         count = store_calls.Count()
-        with store_calls.into(count if observe else None):
+        with store_calls.into(count) if observe else nullcontext():
             assert inbox.open_items("receiver") == [sent]
         totals.append(redis.server.requests - before)
         assert not any("open_index" in part or "open_fallback" in part for part in count.parts)
     assert totals[0] == totals[1]
 
 
+@pytest.mark.feature("exits-open-index-attribution")
 def test_transport_ramping_is_separate_from_index_contention(monkeypatch: pytest.MonkeyPatch) -> None:
     _, _, inbox = fleet_of()
     seeded_history(inbox, "receiver", 1201)
@@ -77,6 +81,7 @@ def test_transport_ramping_is_separate_from_index_contention(monkeypatch: pytest
 
 
 @pytest.mark.parametrize("exiting", [False, True])
+@pytest.mark.feature("exits-open-index-attribution")
 def test_finished_records_show_open_read_details_only_for_exits(
     capsys: pytest.CaptureFixture[str], exiting: bool
 ) -> None:
@@ -85,7 +90,9 @@ def test_finished_records_show_open_read_details_only_for_exits(
     with timing.tick("sw"), timing.step("scripts.inbox.exits.sweep" if exiting else "ordinary"):
         inbox.open_items("receiver")
         if exiting:
-            store_calls.CURRENT.get().named("exits:probe:controller:receiver", 0, 0)
+            count = store_calls.CURRENT.get()
+            assert count is not None
+            count.named("exits:probe:controller:receiver", 0, 0)
     output = capsys.readouterr().err
     row = next(json.loads(line) for line in output.splitlines() if json.loads(line).get("phase") == "finished")
     if exiting:
