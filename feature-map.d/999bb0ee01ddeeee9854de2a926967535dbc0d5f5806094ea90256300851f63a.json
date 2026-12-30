@@ -3,10 +3,15 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-event-fetch-visits-every-log",
   "behaviour": "A ready bound event log is visited in the same round even when an earlier empty pull spends the round deadline. Empty logs share the round wait budget, and each log preserves delivery order, acknowledgement and the caller batch limit.",
-  "seam": "scripts.events.scope.MergedConsumer.fetch observed by its caller",
+  "seam": "scripts.events.scope.MergedConsumer.fetch observed by its caller and Consumer.ready on the NATS adapter",
+  "live_check": "event-fetch-visits-every-log",
   "tests": [
     "tests/events/test_merged_round.py::test_a_ready_bound_log_is_read_after_an_empty_pull_spends_the_round",
     "tests/events/test_merged_round.py::test_empty_logs_share_the_round_wait_budget",
-    "tests/events/test_merged_round.py::test_log_order_and_acknowledgements_survive_batch_rotation"
+    "tests/events/test_merged_round.py::test_log_order_and_acknowledgements_survive_batch_rotation",
+    "tests/events/test_merged_round.py::test_fresh_check_is_registered_and_refuses_a_lost_ready_visit",
+    "tests/events/test_nats_nowait.py::test_ready_pull_omits_expiry_and_returns_before_a_lingering_pull",
+    "tests/events/test_nats_nowait.py::test_ready_pull_keeps_partial_messages_when_its_reply_guard_ends",
+    "tests/events/test_nats_nowait.py::test_ready_nats_deliveries_preserve_order_acknowledgement_and_empty_round_bound"
   ]
 }

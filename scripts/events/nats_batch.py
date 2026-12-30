@@ -39,6 +39,38 @@ _ROOMS: WeakKeyDictionary[Any, dict[str, asyncio.Semaphore]] = WeakKeyDictionary
 _REMOVES: WeakKeyDictionary[Any, dict[str, bool]] = WeakKeyDictionary()
 
 
+async def available(subscription: JetStreamContext.PullSubscription, batch: int, timeout: float) -> list[Msg]:
+    bound = cast(Any, subscription)
+    messages: list[Msg] = []
+    while bound.pending_msgs and len(messages) < batch:
+        msg = await bound._sub.next_msg(timeout=timeout)
+        if not JetStreamContext.is_status_msg(msg):
+            messages.append(msg)
+    if len(messages) == batch:
+        return messages
+    await bound._nc.publish(
+        bound._nms, json.dumps({"batch": batch - len(messages), "no_wait": True}).encode(), bound._deliver
+    )
+    deadline = asyncio.get_running_loop().time() + timeout
+    while len(messages) < batch:
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            return messages
+        try:
+            msg = await bound._sub.next_msg(timeout=remaining)
+        except BusTimeout:
+            return messages
+        status = JetStreamContext.is_status_msg(msg)
+        if status == CONTROL:
+            continue
+        if status in {"404", "408", "409"}:
+            return messages
+        if status:
+            raise APIError.from_msg(msg)
+        messages.append(msg)
+    return messages
+
+
 def room(connection: Any, name: str, size: int) -> asyncio.Semaphore:
     """The places a connection has for one kind of large read, whoever asks for it. The server closes a connection for
     which more than 64 MiB wait, and everything else that uses the connection fails with it."""

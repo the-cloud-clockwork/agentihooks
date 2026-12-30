@@ -204,6 +204,9 @@ class MemoryConsumer:
     def fetch(self, batch: int, timeout_ms: int) -> list[MemoryDelivery]:
         return self._pending.take(batch, timeout_ms)
 
+    def ready(self, batch: int, timeout_ms: int) -> list[MemoryDelivery]:
+        return self._pending.take(batch, 0)
+
     def _pull(self) -> list[Envelope]:
         entries = self._log.entries[self._cursor :]
         self._cursor += len(entries)

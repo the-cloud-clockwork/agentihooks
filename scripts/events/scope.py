@@ -119,15 +119,20 @@ class MergedConsumer:
         deadline = monotonic() + timeout_ms / 1000
         for _ in logs:
             remaining = deadline - monotonic()
-            if remaining <= 0 or len(deliveries) >= batch:
+            if len(deliveries) >= batch:
                 break
             log = logs[self._cursor % len(logs)]
             if deliveries and id(log) not in self._consumers:
                 break
             self._cursor = (self._cursor + 1) % len(logs)
             consumer = self._bind(log)
-            deliveries.extend(consumer.fetch(batch - len(deliveries), max(1, int(remaining * 1000 / len(logs)))))
+            wait_ms = max(1, int(remaining * 1000 / len(logs))) if remaining > 0 else 0
+            pull = consumer.fetch if remaining > 0 else consumer.ready
+            deliveries.extend(pull(batch - len(deliveries), wait_ms))
         return deliveries
+
+    def ready(self, batch: int, timeout_ms: int) -> list[Delivery]:
+        return self.fetch(batch, 0)
 
 
 class RoutedLog:

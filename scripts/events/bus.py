@@ -84,6 +84,8 @@ class Consumer(Protocol):
 
     def fetch(self, batch: int, timeout_ms: int) -> list[Delivery]: ...
 
+    def ready(self, batch: int, timeout_ms: int) -> list[Delivery]: ...
+
 
 @runtime_checkable
 class EventLog(Protocol):

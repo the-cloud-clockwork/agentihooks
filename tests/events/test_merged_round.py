@@ -16,7 +16,7 @@ class Log:
         self.pull = pull
 
     def consumer(self, *_: object) -> Consumer:
-        return cast(Consumer, SimpleNamespace(fetch=self.pull))
+        return cast(Consumer, SimpleNamespace(fetch=self.pull, ready=self.pull))
 
 
 def reader(logs: list[Log]) -> scope.MergedConsumer:
@@ -88,3 +88,14 @@ def test_log_order_and_acknowledgements_survive_batch_rotation() -> None:
     for ack in acknowledgements:
         ack.assert_called_once_with()
     assert consumer.fetch(2, 20) == []
+
+
+@pytest.mark.feature("event-fetch-visits-every-log")
+def test_fresh_check_is_registered_and_refuses_a_lost_ready_visit(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import event_fetch_visits_every_log
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["event-fetch-visits-every-log"] is event_fetch_visits_every_log.holds
+    assert event_fetch_visits_every_log.holds()
+    monkeypatch.setattr(scope.MergedConsumer, "fetch", lambda *_: [])
+    assert not event_fetch_visits_every_log.holds()

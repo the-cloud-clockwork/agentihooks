@@ -465,12 +465,21 @@ class NatsConsumer:
             self.recover()
             return self._loop.run(self._fetch(batch, timeout_ms))
 
+    def ready(self, batch: int, timeout_ms: int) -> list[NatsDelivery]:
+        try:
+            return self._loop.run(self._fetch(batch, timeout_ms, nowait=True))
+        except (NotFoundError, ServiceUnavailableError):
+            if self.recover is None:
+                raise
+            self.recover()
+            return self._loop.run(self._fetch(batch, timeout_ms, nowait=True))
+
     def delivered(self) -> int:
         """The last stream sequence the consumer delivered; every message still stored up to it was taken once."""
         info: api.ConsumerInfo = self._loop.run(self._subscription.consumer_info())
         return info.delivered.stream_seq if info.delivered else 0
 
-    async def _fetch(self, batch: int, timeout_ms: int) -> list[NatsDelivery]:
+    async def _fetch(self, batch: int, timeout_ms: int, nowait: bool = False) -> list[NatsDelivery]:
         loop = asyncio.get_running_loop()
         timeout = _seconds(max(timeout_ms, MIN_FETCH_MS))
         deadline = loop.time() + timeout
@@ -479,7 +488,11 @@ class NatsConsumer:
             dead_streams.update((stream_name(self._swarm, "DEAD"), legacy_stream_name(self._swarm, "DEAD")))
         while loop.time() < deadline:
             try:
-                messages = await self._subscription.fetch(batch, timeout=timeout)
+                messages = (
+                    await nats_batch.available(self._subscription, batch, timeout)
+                    if nowait
+                    else await self._subscription.fetch(batch, timeout=timeout)
+                )
             except asyncio.TimeoutError:
                 return []
             deliveries = list[NatsDelivery]()
@@ -507,7 +520,7 @@ class NatsConsumer:
                     attempts = self._policy.max_deliver
                 await _publish_dead(self._js, event, self._identity, attempts, self._swarm, self._credentials)
                 await _term(msg)
-            if deliveries or not parts:
+            if deliveries or not parts or nowait:
                 return deliveries
             timeout = max(deadline - loop.time(), 0.001)
         return []

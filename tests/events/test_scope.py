@@ -70,15 +70,15 @@ def test_routed_log_preserves_the_configured_default_policy():
         bus.close()
 
 
-def test_aggregate_fetch_honors_the_budget_and_rotates_empty_sources(monkeypatch):
+def test_aggregate_fetch_honors_the_budget_and_rotates_empty_sources(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = SimpleNamespace(now=0.0)
     monkeypatch.setattr(scope, "monotonic", lambda: clock.now, raising=False)
-    calls = []
+    calls: list[int] = []
 
-    def log(index):
-        def fetch(batch, timeout_ms):
+    def log(index: int) -> SimpleNamespace:
+        def fetch(batch: int, timeout_ms: int) -> list[object]:
             calls.append(index)
-            clock.now += 0.01
+            clock.now += min(0.01, timeout_ms / 1000)
             return []
 
         return SimpleNamespace(consumer=lambda *_: SimpleNamespace(fetch=fetch))
@@ -86,9 +86,11 @@ def test_aggregate_fetch_honors_the_budget_and_rotates_empty_sources(monkeypatch
     logs = [log(index) for index in range(5)]
     consumer = scope.MergedConsumer(lambda: logs, "durable", "swarm.>", None)
     assert consumer.fetch(10, 20) == []
-    assert calls == [0, 1]
+    assert calls == [0, 1, 2, 3, 4]
+    assert clock.now <= 0.02
     assert consumer.fetch(10, 20) == []
-    assert calls == [0, 1, 2, 3]
+    assert calls == [0, 1, 2, 3, 4] * 2
+    assert clock.now <= 0.04
 
 
 def test_aggregate_fetch_rotates_sources_with_sustained_backlog():
