@@ -1,6 +1,7 @@
 import asyncio
 import json
 import zlib
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -52,7 +53,7 @@ def test_each_real_store_uses_bounded_decoding(scoped: bool) -> None:
     from scripts.events.nats import NatsStateStore
     from scripts.events.nats_state import ScopedStateStore
 
-    store = object.__new__(ScopedStateStore if scoped else NatsStateStore)
+    store: Any = object.__new__(ScopedStateStore if scoped else NatsStateStore)
     wire = nats_payload.COMPRESSED + zlib.compress(b"x" * 10000)
     message = SimpleNamespace(data=wire, value=wire, revision=3)
     loop = SimpleNamespace(run=asyncio.run)
