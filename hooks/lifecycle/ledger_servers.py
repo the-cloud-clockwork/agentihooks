@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable, Mapping
 from contextlib import suppress
 from pathlib import Path
+from typing import Any
 
 from hooks.proc import Process, _process
 from scripts.swarm_ledger.ledger_link import address
@@ -171,7 +172,7 @@ def retire_hosted(
     return removed
 
 
-def _reconcile_install(settings: dict) -> None:
+def _reconcile_install(settings: Mapping[str, Any]) -> None:
     environ = {**settings.get("_agentihooks", {}).get("env", {}), **settings.get("env", {}), **os.environ}
     for message in retire_hosted(Path.home(), environ):
         print(message)

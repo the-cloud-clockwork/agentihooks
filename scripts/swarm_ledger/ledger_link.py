@@ -33,16 +33,19 @@ class Cleartext(SystemExit):
     pass
 
 
-def base(environ: Mapping[str, str] = os.environ, slug: str = "") -> str:
-    if selected := hosted_probe.address(environ):
+def base(environ: Mapping[str, str | None] = os.environ, slug: str = "") -> str:
+    settings: Mapping[str, str] = (
+        os.environ if environ is os.environ else {key: value for key, value in environ.items() if value is not None}
+    )
+    if selected := hosted_probe.address(settings):
         return selected
-    if remote(environ, slug):
-        url = environ.get("SWARM_URL") or environ.get("LEDGER_URL")
+    if remote(settings, slug):
+        url = settings.get("SWARM_URL") or settings.get("LEDGER_URL")
         if not url:
             raise SystemExit("a remote ledger client needs SWARM_URL, the address of the hosted ledger server")
         return url.rstrip("/")
-    host, port = address(environ)
-    return f"{scheme(environ)}://{host}:{port}"
+    host, port = address(settings)
+    return f"{scheme(settings)}://{host}:{port}"
 
 
 def scheme(environ=os.environ) -> str:

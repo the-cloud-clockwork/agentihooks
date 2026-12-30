@@ -5,6 +5,7 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 from scripts.swarm_ledger import ledger_link, ports
 
@@ -92,7 +93,7 @@ def start(folder: Path, environ: dict = os.environ, run: Run = subprocess.run) -
     start."""
     from scripts.swarm_ledger import ledger_link
 
-    if ledger_link.remote(environ):
+    if ledger_link.remote(cast(dict[str, str], environ)):
         return ""
     _compose(["pull"], folder, environ, run, IMAGE_SERVICES)
     if error := _compose(["up", "-d"], folder, environ, run):
