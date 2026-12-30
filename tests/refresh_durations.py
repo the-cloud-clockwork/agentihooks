@@ -54,11 +54,33 @@ def ci_download(run_ids: list[str], folder: Path) -> None:
 
 def keep_newest(folder: Path, limit: int, keep: str | None = None) -> None:
     runs = sorted(
-        (path for path in folder.iterdir() if path.is_dir() and path.name.isdecimal() and path.name != keep),
-        key=lambda path: int(path.name),
+        (path for path in folder.iterdir() if path.is_dir() and path.name.isdecimal()),
+        key=lambda path: (path.name == keep, int(path.name)),
+        reverse=True,
     )
-    for path in runs[: max(len(runs) - limit + (keep is not None), 0)]:
-        shutil.rmtree(path)
+    newer: dict[str, set[str]] = {}
+    for index, run in enumerate(runs):
+        measured: dict[str, set[str]] = {}
+        retained = False
+        for path in sorted(run.glob("durations-*/durations.json")):
+            version = path.parent.name.rsplit("-", 1)[0]
+            try:
+                durations = dict(json.loads(path.read_text()).items())
+            except (ValueError, AttributeError) as error:
+                raise ValueError(f"malformed sample file {path}: {error}") from error
+            kept = {
+                nodeid: seconds
+                for nodeid, seconds in durations.items()
+                if re.sub(r"@[^\[\]]*$", "", nodeid) not in newer.get(version, set())
+            }
+            measured.setdefault(version, set()).update(re.sub(r"@[^\[\]]*$", "", nodeid) for nodeid in kept)
+            retained |= bool(kept)
+            if kept != durations:
+                path.write_text(json.dumps(kept))
+        for version, nodes in measured.items():
+            newer.setdefault(version, set()).update(nodes)
+        if index >= limit and not retained and run.name != keep:
+            shutil.rmtree(run)
 
 
 def ci_samples(folder: Path, version: str = "*", run: str = "*") -> list[dict[str, float]]:
