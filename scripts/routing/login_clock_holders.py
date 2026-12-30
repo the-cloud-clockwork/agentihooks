@@ -28,6 +28,8 @@ def _local(named: dict[int, str]) -> tuple[dict[int, str], dict[int, tuple[str, 
     used = login.readers()
     homes = {str(login.home(number)): number for number in named}
     for session in terminate_agent.sessions():
+        if session.target != "claude":
+            continue
         home, actor, profile = terminate_agent.agent_environ(
             session.process.pid, ("CLAUDE_CONFIG_DIR", "AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_PROFILE")
         )

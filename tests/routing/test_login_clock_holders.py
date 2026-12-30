@@ -107,11 +107,25 @@ def test_an_unreadable_local_session_protects_every_login(monkeypatch: pytest.Mo
     monkeypatch.setattr(login, "logins", lambda: {2: "used", 3: "free"})
     monkeypatch.setattr(login, "holders", lambda folder: {})
     monkeypatch.setattr(login, "readers", lambda: {})
-    session = SimpleNamespace(process=SimpleNamespace(pid=123))
+    session = SimpleNamespace(target="claude", process=SimpleNamespace(pid=123))
     monkeypatch.setattr(holders.terminate_agent, "sessions", lambda: [session])
     monkeypatch.setattr(holders.terminate_agent, "agent_environ", lambda pid, keys: ("", "", ""))
     protected, _ = holders._local(login.logins())
     assert set(protected) == {2, 3}
+
+
+@pytest.mark.feature("login-clock-leaves-used-slots")
+def test_a_codex_session_does_not_read_a_claude_login(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.routing import login_clock_holders as holders
+
+    monkeypatch.setattr(login, "logins", lambda: {2: "used", 3: "free"})
+    monkeypatch.setattr(login, "holders", lambda folder: {})
+    monkeypatch.setattr(login, "readers", lambda: {})
+    session = SimpleNamespace(target="codex")
+    monkeypatch.setattr(holders.terminate_agent, "sessions", lambda: [session])
+    protected, readers = holders._local(login.logins())
+    assert protected == {}
+    assert readers == {}
 
 
 @pytest.mark.feature("login-clock-leaves-used-slots")
