@@ -274,13 +274,24 @@ def room(
     first: bool = False,
     swarm_running: int = 0,
     swarm_max_agents: int = 0,
-    *,
-    front_door: bool = False,
 ) -> Room:
-    """``max_agents`` is the hive's cap, which lifts the swarm share limits; ``swarm_max_agents`` is the swarm's own cap
-    on ``swarm_running``, its live workers across every hive, and zero leaves the swarm unlimited."""
     if swarm_max_agents and swarm_running >= swarm_max_agents:
         return Room(0, MAX_AGENTS, f"{swarm_running} of {swarm_max_agents} agents in the swarm")
+    return _room(measured, pending, first, False, swarm_agents, max_agents)
+
+
+def front_door_room(measured: dict[str, Any] | None, pending: int = 0, first: bool = False) -> Room:
+    return _room(measured, pending, first, True)
+
+
+def _room(
+    measured: dict[str, Any] | None,
+    pending: int,
+    first: bool,
+    front_door: bool,
+    swarm_agents: int | None = None,
+    max_agents: int | None = None,
+) -> Room:
     if measured is None or any(field not in measured for field in CORE_FIELDS):
         return Room(0, MISSING, NO_READING)
     free, floor = measured.get("disk_free_gb"), measured.get("disk_floor_gb")
