@@ -87,7 +87,7 @@ def claimed(store: Any, slug: str, task: str, offer: str) -> list[str]:
     """What a claim with its execution and launch check reads, and so what must not move before it is stored."""
     claim = store.key(slug, "claim", task)
     fenced = [fence_key(slug, part) for part in (*fencing.LOADED, "revision", "log")]
-    own = [store.key(slug, part) for part in (*AGENTS, *CLAIMED)]
+    own = [store.key(slug, part) for part in (*AGENTS, *CLAIMED, "successor-admission:total")]
     seat = store.key(slug, "handoff-seat", task)
     lane = [store.key(slug, part) for part in LANE_PLACES]
     states = [*_state(store, fencing.BUCKET), *_state(store, name_state.BUCKET)]
