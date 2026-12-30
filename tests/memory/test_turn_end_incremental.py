@@ -289,6 +289,7 @@ def _probe(job: str, path: str, home: str) -> None:
     print(json.dumps({"output": output, "peak": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024}))
 
 
+@pytest.mark.feature("turn-end-incremental-transcripts")
 def test_probe_peak_excludes_parent_memory(tmp_path: Path, request: pytest.FixtureRequest) -> None:
     path = tmp_path / "conversation.jsonl"
     _append(path, _entry("user", "Task"), _entry("assistant", MARKER))
