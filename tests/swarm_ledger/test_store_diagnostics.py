@@ -20,11 +20,8 @@ def reader() -> Any:
 
 @pytest.fixture
 def connection(reader: Any, monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, Mock]:
-    state = Mock()
-    state.get_bounded.return_value = StateEntry("known", b"null", 7)
-    bus = Mock()
-    bus.swarm_state.return_value = state
-    bus.state.return_value = state
+    state = Mock(get_bounded=Mock(return_value=StateEntry("known", b"null", 7)))
+    bus = Mock(swarm_state=Mock(return_value=state), state=Mock(return_value=state))
     opener = Mock(return_value=bus)
     monkeypatch.setattr(reader, "open_bus", opener)
     monkeypatch.setattr(reader.BusConfig, "from_environ", lambda: BusConfig(backend="nats", scoped=True))
