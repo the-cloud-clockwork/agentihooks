@@ -46,7 +46,10 @@ def cluster(monkeypatch: pytest.MonkeyPatch) -> tuple[list[list[str]], dict[str,
         program = command[command.index("--") + 1]
         key = {"find": "versions", "ls": "threads", "cat": "counters"}[program]
         return subprocess.CompletedProcess(
-            command, int(replies.get("failed", 0)), cast(bytes, replies[key]), b"private failure detail"
+            command,
+            int(replies.get("failed", 0) or (key == "counters" and replies.get("failed_counters", 0))),
+            cast(bytes, replies[key]),
+            b"private failure detail",
         )
 
     monkeypatch.setattr(pod_code, "run", run)
@@ -67,10 +70,10 @@ def test_versions_come_from_service_metadata_and_use_only_native_reads(
     assert json.loads(capsys.readouterr().out) == {
         "pod": POD,
         "container": "hub",
-        "versions": {"agentihooks": "2.17.9999", "redis": "7.1.0"},
+        "versions": {"agentihooks": ["2.17.9999"], "redis": ["7.1.0"]},
     }
     assert all(not _service_pod_programs(shlex.join(command)) for command in calls)
-    assert calls[-1][-7:] == ["-exec", "grep", "-h", "-E", "^(Name|Version):", "{}", "+"]
+    assert calls[-1][-8:] == ["-exec", "grep", "-m2", "-h", "-E", "^(Name|Version):", "{}", "+"]
 
 
 @pytest.mark.feature("service-pod-native-reads")
@@ -303,6 +306,6 @@ def test_failed_thread_read_names_the_cgroup_requirement(
     reader: ModuleType, cluster: tuple[list[list[str]], dict[str, bytes | int]], capsys: pytest.CaptureFixture[str]
 ) -> None:
     _, replies = cluster
-    replies["failed"] = 1
+    replies["failed_counters"] = 1
     assert reader.main(["threads"]) == 2
     assert "cgroup v2" in capsys.readouterr().err

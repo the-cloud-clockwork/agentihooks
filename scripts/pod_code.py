@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import subprocess
+import threading
 import sys
 from collections.abc import Callable
 
@@ -29,9 +30,25 @@ def matching(pattern: str) -> Callable[[str], str]:
     return value
 
 
-def run(command: list[str]) -> subprocess.CompletedProcess[bytes]:
+def run(command: list[str], *, max_bytes: int | None = None) -> subprocess.CompletedProcess[bytes]:
     try:
-        return subprocess.run(command, capture_output=True, timeout=TIMEOUT_SECONDS, check=False)
+        if max_bytes is None:
+            return subprocess.run(command, capture_output=True, timeout=TIMEOUT_SECONDS, check=False)
+        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
+            timer = threading.Timer(TIMEOUT_SECONDS, process.kill)
+            timer.daemon = True
+            timer.start()
+            try:
+                assert process.stdout is not None
+                content = process.stdout.read(max_bytes + 1)
+                if len(content) > max_bytes:
+                    process.kill()
+                    process.wait()
+                    return subprocess.CompletedProcess(command, 1, b"", b"native output exceeds the read limit")
+                return subprocess.CompletedProcess(command, process.wait(), content, b"")
+            finally:
+                timer.cancel()
+                timer.join()
     except (OSError, subprocess.TimeoutExpired) as error:
         return subprocess.CompletedProcess(command, 1, b"", str(error).encode())
 

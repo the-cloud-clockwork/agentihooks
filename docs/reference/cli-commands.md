@@ -2355,14 +2355,17 @@ agentihooks pod-read threads --pid 1 --pod NAME
 
 Both modes accept `--namespace` (default `agentihooks-swarm`); without `--pod` they read every running container of
 an agentihooks image there. Each successful container prints one JSON object with its pod and container names.
-`versions` reads distribution metadata from the installed package directory. `threads` reads process CPU ticks,
+`versions` reads regular distribution metadata files, taking the first name and version headers from each. Each
+package maps to a list of the declared versions found, retaining stale metadata alongside newer versions without
+choosing one as the active distribution. Metadata links and description text are excluded. `threads` reads process CPU ticks,
 per-thread running and runnable-wait nanoseconds, and the cgroup CPU counters. It reports a snapshot in native units;
 repeat the command from outside the pod to compare snapshots. It accepts a positive numeric process id and reads
-at most 256 threads. It exposes no arbitrary program, file path, environment values or process command lines.
+at most 256 threads and requires cgroup v2 CPU files. It exposes no arbitrary program, file path, environment values or process command lines.
 
 Exit 0 means at least one container was read and every read succeeded. Exit 2 means no container matched, a cluster
 read failed, data was malformed, or a read exceeded its bound. A thread that disappears during the snapshot makes
-that container unread; a missing counter is never reported as zero. Remote error output is not printed.
+that container unread; a missing counter is never reported as zero. Captured output is bounded while reading the
+pipe, with a timeout that kills an unfinished native client. Remote error output is not printed.
 
 ## `agentihooks bus-backup`
 

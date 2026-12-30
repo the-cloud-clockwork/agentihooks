@@ -14,26 +14,29 @@ MAX_BYTES = 262144
 
 
 def _read(namespace: str, pod: str, container: str, command: list[str]) -> str:
-    done = pod_code.run(["kubectl", "exec", pod, "-n", namespace, "-c", container, "--", *command])
+    done = pod_code.run(["kubectl", "exec", pod, "-n", namespace, "-c", container, "--", *command], max_bytes=MAX_BYTES)
     if done.returncode:
-        raise ValueError("native read failed; a file may have disappeared or access was refused")
+        requirement = "; cgroup v2 CPU files are required" if "/sys/fs/cgroup/cpu.max" in command else ""
+        raise ValueError(f"native read failed; a file may have disappeared or access was refused{requirement}")
     if len(done.stdout) > MAX_BYTES:
         raise ValueError("native answer exceeds the read limit")
     return done.stdout.decode("utf-8")
 
 
-def _versions(read: str) -> dict[str, str]:
-    rows = read.splitlines()
-    if not rows or len(rows) % 2:
+def _versions(read: str) -> dict[str, list[str]]:
+    rows = read.rstrip("\n").split("\n")
+    if not read or len(rows) % 2:
         raise ValueError("invalid distribution metadata")
-    versions: dict[str, str] = {}
+    versions: dict[str, list[str]] = {}
     for name_row, version_row in zip(rows[::2], rows[1::2], strict=True):
         name = name_row.removeprefix("Name: ")
         version = version_row.removeprefix("Version: ")
-        if not PACKAGE.fullmatch(name) or not VERSION.fullmatch(version) or name in versions:
+        if not PACKAGE.fullmatch(name) or not VERSION.fullmatch(version):
             raise ValueError("invalid distribution metadata")
-        versions[name] = version
-    return versions
+        held = versions.setdefault(name, [])
+        if version not in held:
+            held.append(version)
+    return {name: sorted(values) for name, values in versions.items()}
 
 
 def _numbers(row: str, count: int) -> list[int]:
@@ -44,7 +47,7 @@ def _numbers(row: str, count: int) -> list[int]:
 
 
 def _threads(read: str, tids: list[str], pid: str) -> dict[str, Any]:
-    rows = read.splitlines()
+    rows = read.rstrip("\n").split("\n")
     if len(rows) < len(tids) + 3:
         raise ValueError("incomplete process counters")
     process, closed, counters = rows[0].rpartition(")")
@@ -57,12 +60,16 @@ def _threads(read: str, tids: list[str], pid: str) -> dict[str, Any]:
         ran, wait, slices = _numbers(row, 3)
         threads[tid] = {"ran_ns": ran, "runnable_wait_ns": wait, "timeslices": slices}
     maximum = rows[len(tids) + 1].split()
-    if len(maximum) != 2 or (maximum[0] != "max" and not maximum[0].isdigit()) or not maximum[1].isdigit():
+    if (
+        len(maximum) != 2
+        or (maximum[0] != "max" and not re.fullmatch(r"[0-9]{1,30}", maximum[0]))
+        or not re.fullmatch(r"[0-9]{1,30}", maximum[1])
+    ):
         raise ValueError("invalid cgroup CPU limit")
     stats: dict[str, int] = {}
     for row in rows[len(tids) + 2 :]:
         key, separator, value = row.partition(" ")
-        if not separator or not re.fullmatch(r"[a-z_]{1,50}", key) or key in stats:
+        if not separator or not re.fullmatch(r"[a-z_.]{1,50}", key) or key in stats:
             raise ValueError("invalid cgroup CPU counters")
         stats[key] = _numbers(value, 1)[0]
     if not stats:
@@ -82,10 +89,13 @@ def _snapshot(namespace: str, pod: str, container: str, mode: str, pid: str) -> 
             pod_code.PACKAGES,
             "-maxdepth",
             "2",
+            "-type",
+            "f",
             "-path",
             "*.dist-info/METADATA",
             "-exec",
             "grep",
+            "-m2",
             "-h",
             "-E",
             "^(Name|Version):",
@@ -93,7 +103,7 @@ def _snapshot(namespace: str, pod: str, container: str, mode: str, pid: str) -> 
             "+",
         ]
         return {"versions": _versions(_read(namespace, pod, container, command))}
-    tids = _read(namespace, pod, container, ["ls", "-1", f"/proc/{pid}/task"]).split()
+    tids = _read(namespace, pod, container, ["ls", "-1", f"/proc/{pid}/task"]).rstrip("\n").split("\n")
     if (
         not tids
         or len(tids) > MAX_THREADS
