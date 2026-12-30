@@ -1,0 +1,16 @@
+{
+  "id": "service-store-diagnostics",
+  "origin": "inventory",
+  "behaviour": "An authenticated exact ledger GET reads one approved service store entry without provisioning, enumeration or remote programs. Scope is explicit, only approved diagnostic fields remain visible, other values are set or unset, and absent fields stay absent. Dedicated state decoding bounds wire bytes, expanded bytes and chunk reads before JSON parsing. Missing, invalid, oversized and unavailable reads have distinct sanitized outcomes and owned connections close.",
+  "seam": "scripts.swarm_ledger.api.routes.dispatch; scripts.swarm_ledger.api.diagnostics.read; bounded NATS state reads and payload decoding",
+  "tests": [
+    "tests/swarm_ledger/test_store_diagnostics.py::test_one_key_uses_explicit_scope_without_provisioning",
+    "tests/swarm_ledger/test_store_diagnostics.py::test_only_approved_fields_survive_the_projection",
+    "tests/swarm_ledger/test_store_diagnostics.py::test_unknown_stores_and_unsafe_keys_fail_before_connecting",
+    "tests/swarm_ledger/test_store_diagnostics.py::test_absent_failed_malformed_and_oversized_reads_close_the_connection",
+    "tests/swarm_ledger/test_store_diagnostics.py::test_authenticated_exact_get_is_the_only_route_to_the_reader",
+    "tests/events/test_bounded_state_reads.py::test_bounded_decoder_keeps_small_plain_compressed_and_paged_values",
+    "tests/events/test_bounded_state_reads.py::test_bounded_decoder_refuses_wire_and_expansion_limits",
+    "tests/events/test_bounded_state_reads.py::test_bounded_decoder_rejects_bad_manifests_before_fetching"
+  ]
+}
