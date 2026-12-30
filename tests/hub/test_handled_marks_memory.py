@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import os
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -59,4 +60,4 @@ def test_three_servers_measure_one_and_three_million_handled_marks(
         samples = asyncio.run(_measure(servers))
     encoded = json.dumps(samples, sort_keys=True)
     request.node.user_properties.append(("handled_marks_memory", encoded))
-    print("HANDLED_MARKS_MEMORY_ALL " + encoded, flush=True)
+    warnings.warn("HANDLED_MARKS_MEMORY_ALL " + encoded, RuntimeWarning, stacklevel=1)
