@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Any, Protocol
 
 from scripts import seat_priority
-from scripts.hive import account_priority
+from scripts.hive import account_priority, hive_state
 from scripts.inbox.store import DuplicateItem, InboxStore
 from scripts.swarm import expert_lineage
 from scripts.swarm.execution import TERMINAL_STATES
@@ -20,12 +20,13 @@ class AccountBuckets(Protocol):
     def accounts(self, hives: list[str]) -> list[str]: ...
 
 
-def _accounts(bucket: AccountBuckets) -> list[tuple[str, seat_priority.Wait]]:
+def _accounts(bucket: AccountBuckets, hives: list[str]) -> list[tuple[str, seat_priority.Wait]]:
+    keys = bucket.accounts(hives)
     state = bucket()
     return [
         ("account", wait)
-        for key in state.keys()
-        if (entry := state.get(key)) is not None
+        for entry in state.get_many(keys)
+        if entry is not None
         for wait in account_priority.waits(json.loads(entry.value))
     ]
 
@@ -94,7 +95,7 @@ def run(
     bucket: AccountBuckets,
     guard: Callable[[], bool],
 ) -> int:
-    pending = [*seat_priority.pending(store.redis), *_accounts(bucket)]
+    pending = [*seat_priority.pending(store.redis), *_accounts(bucket, hive_state.index(store.redis))]
     due = now + POLL_MS
     for slug in slugs:
         if store.config(slug).state != "running":
