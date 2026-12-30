@@ -1,0 +1,17 @@
+{
+  "id": "seat-priority-cooperative-recovery",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-priority-in-code",
+  "behaviour": "A qualified master or expert waiting for hive, launch, swarm or account room asks one lower class idle or waiting holder to push and hand over. Lowest class and then oldest wait decides; verified clean pushed work, exact resource affinity, one request per episode, running processes and unchanged caps are preserved.",
+  "seam": "Hub polling of canonical resource waits and account slot waits with the holder hive work safety reply",
+  "tests": [
+    "tests/hub/test_priority_handover.py::test_a_qualified_high_class_wait_asks_a_safe_idle_holder_on_its_resource",
+    "tests/hub/test_priority_handover.py::test_the_lowest_class_gives_room_before_a_longer_waiting_higher_class",
+    "tests/hub/test_priority_handover.py::test_the_longest_waiting_safe_worker_gives_room_first",
+    "tests/hub/test_priority_handover.py::test_unpushed_work_and_a_working_holder_are_spared",
+    "tests/hub/test_priority_handover.py::test_unknown_work_protects_the_holder_until_its_own_hive_replies",
+    "tests/hub/test_priority_handover.py::test_one_wait_episode_asks_one_holder_once_across_refreshes_and_resources",
+    "tests/hub/test_priority_handover.py::test_hive_affinity_and_unrelated_accounts_never_take_a_holders_place",
+    "tests/hub/test_priority_handover.py::test_lower_class_and_finished_waiters_do_not_displace_a_worker"
+  ]
+}
