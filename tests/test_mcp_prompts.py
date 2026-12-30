@@ -256,7 +256,11 @@ async def test_slot_helper_keeps_the_launch_repository_after_changing_directory(
         if operation == "prompt":
             assert "publish caller repository" in prompt_text(await client.get_prompt("release_dance"))
         elif operation == "project_rules_read":
-            assert await reply(client, operation) == {"success": True, "rules": ["workflow.md"]}
+            result = await client.call_tool(operation)
+            listed = next(
+                json.loads(text) for row in result.content if (text := getattr(row, "text", "")).startswith("{")
+            )
+            assert listed == {"success": True, "rules": ["workflow.md"]}
             assert (await reply(client, operation, name="workflow.md"))["text"] == "Use this repository's workflow.\n"
         else:
             assert "publish caller repository" in str(await client.call_tool(operation, {"name": "release_dance"}))
