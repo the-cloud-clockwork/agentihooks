@@ -2,6 +2,16 @@
   "fragments": true,
   "features": [
     {
+      "id": "prompt-heartbeat-attribution",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/bug-prompt-hook-slow",
+      "behaviour": "A claimed root or hive prompt heartbeat can be measured against an isolated real store with canonical names, aliases and joined peers while retaining the heartbeat, turn, typed time and pending operator word.",
+      "seam": "The complete prompt heartbeat over isolated NATS records and state buckets",
+      "tests": [
+        "tests/swarm/test_prompt_heartbeat_cost.py::test_claimed_prompt_heartbeat_records_its_cost_and_keeps_the_guard_values"
+      ]
+    },
+    {
       "id": "lab-private-test-fixtures",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-test-grade-fifteen-units",
