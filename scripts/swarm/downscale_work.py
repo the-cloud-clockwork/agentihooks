@@ -15,9 +15,14 @@ from scripts.swarm.store import AgentRecord, RedisStore
 def local(store: RedisStore, slug: str, agent: AgentRecord) -> dict[str, Any]:
     request = master_retire.request(store, slug, agent)
     names = [agent.name, *([request["branch"]] if request.get("branch") else [])]
-    trees = cast(Any, snapshot).worktrees(store.config(slug).repo, names)
+    try:
+        trees = cast(Any, snapshot).worktrees(store.config(slug).repo, names)
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
     root = next((trees.get(name) for name in names if trees.get(name)), "")
-    if not root or not Path(root).is_dir():
+    if not root:
+        return no_source(store, slug, agent, names)
+    if not Path(root).is_dir():
         return {}
     branch = next(plain(name) for name in names if trees.get(name) == root)
     kept = {"worktree": root, "branch": branch, "head": "unknown", "pushed": False}
@@ -28,6 +33,36 @@ def local(store: RedisStore, slug: str, agent: AgentRecord) -> dict[str, Any]:
     if head.returncode == 0:
         kept["head"] = head.stdout.strip()
     return kept
+
+
+def no_source(store: RedisStore, slug: str, agent: AgentRecord, names: list[str]) -> dict[str, Any]:
+    from scripts.swarm_ledger.ledger_workspace import folder
+
+    try:
+        scan = subprocess.run(
+            ["git", "-C", store.config(slug).repo, "worktree", "list", "--porcelain"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    branches = {
+        line.removeprefix("branch refs/heads/")
+        for line in scan.stdout.splitlines()
+        if line.startswith("branch refs/heads/")
+    }
+    if scan.returncode or not scan.stdout.startswith("worktree ") or branches.intersection(map(plain, names)):
+        return {}
+    workspace = folder(slug, agent.task)
+    return {
+        "source": "none",
+        "scan": "complete",
+        "worktree": "none",
+        "head": "none",
+        "branch": "none",
+        "workspace": str(workspace) if workspace.is_dir() else "none",
+    }
 
 
 def remote(store: RedisStore, slug: str, agent: AgentRecord, host: str, at: int) -> dict[str, Any]:
@@ -77,9 +112,14 @@ def save(store: RedisStore, slug: str, agent: AgentRecord, row: dict[str, Any], 
         text = cast(Any, expert_seat)._recovery(slug, store, lineage, agent.name)
     built: dict[str, Any] = cast(Any, envelope).build(store, slug, agent, "operator", [row], at)
     built.update({key: kept[key] for key in ("worktree", "branch") if kept.get(key)})
-    if kept.get("host"):
+    if kept.get("host") or kept.get("source") == "none":
         built.update(remote_branch="unknown", remote_head="unknown", continue_from="unknown")
-    built["recovery"] = {"kind": "forced-downscale", **kept, **identity}
+    built["recovery"] = {
+        "kind": "forced-downscale",
+        "claim_generation": store.claim_generation(slug, agent.task),
+        **kept,
+        **identity,
+    }
     cast(Any, store).put_handoff(slug, agent.task, text, seat=agent.seat, envelope=built)
     record_transfer(store, slug, agent, text, at)
 
@@ -96,9 +136,14 @@ def record_transfer(store: RedisStore, slug: str, agent: AgentRecord, text: str,
 
 
 def recovery_text(slug: str, agent: AgentRecord, kept: dict[str, Any]) -> str:
+    observed = (
+        "a complete source scan found no assigned worktree; the task workspace is retained if present"
+        if kept.get("source") == "none"
+        else f"runtime kept the worktree and recorded commit {kept.get('head', 'unknown')}"
+    )
     return (
         "# Handoff v2\n## Intent\nContinue the assigned task after forced downscale.\n"
-        f"## Done\n- Observed: runtime kept the worktree and recorded commit {kept.get('head', 'unknown')}.\n"
+        f"## Done\n- Observed: {observed}.\n"
         "## Stopped at\nThe runtime wrote this recovery handoff after the twenty five minute departure deadline. "
         "Uncommitted work and pending promises are unknown; inspect the retained worktree and task proof.\n"
         "## Decisions and promises\nKeep all retained changes until inspected because the agent did not hand over.\n"

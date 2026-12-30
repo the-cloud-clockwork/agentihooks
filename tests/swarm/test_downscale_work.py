@@ -15,7 +15,7 @@ from tests.swarm.test_forced_downscale import NOW, SLUG, seeded
 def test_retention_keeps_the_commit_and_uncommitted_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     store, _, _ = seeded()
     agent = store.agents_named(SLUG, ["engineer-4"])[0]
-    subprocess.run(["git", "init", str(tmp_path)], check=True, capture_output=True)
+    subprocess.run(["git", "init", "--initial-branch=proof-base", str(tmp_path)], check=True, capture_output=True)
     source = tmp_path / "work.txt"
     source.write_text("committed\n")
     subprocess.run(["git", "-C", str(tmp_path), "add", "work.txt"], check=True)
@@ -64,6 +64,112 @@ def test_recovery_retries_an_interrupted_transfer_without_losing_the_document(mo
     monkeypatch.setattr(transfers, "record", record)
     downscale_work.save(store, SLUG, agent, ledger.rows["t4"], kept, NOW)
     found = transfers.latest_for_seat(store, SLUG, agent.task, agent.seat)
+    assert found is not None
     assert found["handoff"] == text
     downscale_work.save(store, SLUG, agent, ledger.rows["t4"], kept, NOW)
-    assert transfers.latest_for_seat(store, SLUG, agent.task, agent.seat)["id"] == found["id"]
+    repeated = transfers.latest_for_seat(store, SLUG, agent.task, agent.seat)
+    assert repeated is not None
+    assert repeated["id"] == found["id"]
+
+
+@pytest.mark.feature("forced-downscale")
+def test_a_successful_empty_source_scan_differs_from_an_unreadable_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, _, _ = seeded()
+    agent = store.agents_named(SLUG, ["engineer-4"])[0]
+    subprocess.run(["git", "init", "--initial-branch=proof-base", str(tmp_path)], check=True, capture_output=True)
+    store.update(SLUG, repo=str(tmp_path))
+    monkeypatch.setattr(downscale_work.snapshot, "worktrees", lambda *a: {})
+    kept = downscale_work.local(store, SLUG, agent)
+    assert kept["source"] == "none"
+    assert kept["scan"] == "complete"
+    store.update(SLUG, repo=str(tmp_path / "unreadable"))
+    assert not downscale_work.local(store, SLUG, agent)
+
+
+@pytest.mark.feature("forced-downscale")
+def test_failed_registry_retirement_keeps_the_claim_and_replacement(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import downscale
+
+    store, ledger, runtime = seeded()
+    agent = store.agents_named(SLUG, ["engineer-4"])[0]
+    assert store.claim(SLUG, agent.task, agent.name, 60_000)
+    store.redis.hset(store.key(SLUG, "started-lives"), agent.task, 1)
+    expected: list[Any] = []
+
+    def replaced(*args: Any, **kwargs: Any) -> bool:
+        expected.append(kwargs.get("expected"))
+        return False
+
+    monkeypatch.setattr(store, "drop_agent", replaced)
+    downscale.retire(store, SLUG, agent, ledger.rows, NOW, ledger, runtime)
+    assert expected == [agent]
+    assert store.claimant(SLUG, agent.task) == agent.name
+    assert store.redis.hget(store.key(SLUG, "started-lives"), agent.task) == "1"
+
+
+@pytest.mark.feature("forced-downscale")
+@pytest.mark.parametrize("deadline", [False, True])
+def test_forced_departures_refund_the_started_claim(deadline: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import downscale
+
+    store, ledger, runtime = seeded()
+    agent = store.agents_named(SLUG, ["engineer-4"])[0]
+    assert store.claim(SLUG, agent.task, agent.name, 60_000)
+    store.redis.hset(store.key(SLUG, "started-lives"), agent.task, 1)
+    store.update(SLUG, max_agents=4)
+    downscale.start(store, SLUG, 4, NOW)
+    downscale.reconcile(store, SLUG, ledger.state(SLUG), NOW)
+    if deadline:
+        monkeypatch.setattr(downscale, "preserve", lambda *a: {"worktree": "/kept", "head": "abc"})
+        downscale.run(store, SLUG, ledger.state(SLUG), NOW + 25 * 60_000, ledger, runtime)
+    else:
+        store.put_handoff(SLUG, agent.task, "cooperative handoff", envelope={"reason": "operator"})
+        downscale.retire(store, SLUG, agent, ledger.rows, NOW, ledger, runtime)
+    assert store.redis.hget(store.key(SLUG, "started-lives"), agent.task) == "0"
+    assert not store.claimant(SLUG, agent.task)
+    assert ledger.rows[agent.task]["state"] == "open"
+
+
+@pytest.mark.feature("forced-downscale")
+def test_a_reserved_but_unsent_departure_is_delivered_once_on_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.inbox.store import InboxStore
+    from scripts.swarm import downscale
+    from tests.swarm.test_forced_downscale import asks
+
+    store, ledger, _ = seeded()
+    store.update(SLUG, max_agents=4)
+    downscale.start(store, SLUG, 4, NOW)
+    send = InboxStore.send
+
+    def interrupted(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("interrupted before inbox write")
+
+    monkeypatch.setattr(InboxStore, "send", interrupted)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        downscale.reconcile(store, SLUG, ledger.state(SLUG), NOW)
+    request = downscale.requests(store, SLUG)["engineer-4"]
+    monkeypatch.setattr(InboxStore, "send", send)
+    downscale.reconcile(store, SLUG, ledger.state(SLUG), NOW + 1)
+    downscale.reconcile(store, SLUG, ledger.state(SLUG), NOW + 2)
+    assert [item.id for item in asks(store)] == [request["item"]]
+
+
+@pytest.mark.feature("forced-downscale")
+def test_same_cap_cancellation_during_selection_sends_no_departure(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import downscale
+    from tests.swarm.test_forced_downscale import asks
+
+    store, ledger, _ = seeded()
+    store.update(SLUG, max_agents=4)
+    downscale.start(store, SLUG, 4, NOW)
+    select = downscale.select
+
+    def cancelled(*args: Any) -> Any:
+        downscale.cancel(store, SLUG)
+        return select(*args)
+
+    monkeypatch.setattr(downscale, "select", cancelled)
+    downscale.reconcile(store, SLUG, ledger.state(SLUG), NOW)
+    assert not asks(store)
