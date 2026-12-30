@@ -9,6 +9,7 @@ from scripts.swarm.store import RedisStore
 from tests.swarm.test_status_capabilities import saved
 
 __all__ = ["saved"]
+pytestmark = pytest.mark.feature("capacity-expert-slave-classes")
 
 
 def test_status_exposes_declared_classes_and_keeps_slave_seat_identity(

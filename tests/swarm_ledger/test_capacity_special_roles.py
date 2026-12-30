@@ -7,7 +7,7 @@ from tests.swarm_ledger.ledger_page import fulfill_events
 from tests.swarm_ledger.test_tabs import SWARM, browser, tab
 
 __all__ = ["browser", "tab"]
-pytestmark = pytest.mark.browser
+pytestmark = [pytest.mark.browser, pytest.mark.feature("capacity-expert-slave-classes")]
 
 
 def show(tab: Page, agents: list[dict[str, Any]]) -> None:
