@@ -9,7 +9,7 @@ from typing import Any, cast
 
 import nats
 
-from scripts.drills.work_backups import RecordsSet, select_set
+from scripts.drills.work_backups import RecordsSet, select_set, set_interval
 from scripts.drills.work_compare import compare_snapshots
 from scripts.drills.work_registry import registry_sources
 from scripts.drills.work_sources import (
@@ -65,15 +65,11 @@ async def snapshot(
             with reading(f"claims and reclaims of {swarm}"):
                 claims, reclaimed = redis_tasks(redis, swarm, rows)
             records.extend(claims)
+            claims_by_owner = {}
+            for claim in claims:
+                claims_by_owner.setdefault((claim["key"], claim.get("owner")), claim)
             for row in registry[swarm]:
-                claim = next(
-                    (
-                        claim
-                        for claim in claims
-                        if claim["key"] == row.get("task") and claim.get("owner") == row.get("name")
-                    ),
-                    None,
-                )
+                claim = claims_by_owner.get((row.get("task"), row.get("name")))
                 if claim is not None:
                     row["task_generation"] = claim["generation"]
             records.extend(registry[swarm])
@@ -133,6 +129,7 @@ async def capture_backup(path: Path, swarms: list[str] | None, index: Path) -> d
     importlib.import_module("hooks.config")
     config = BusConfig.from_environ()
     with reading("records set"):
+        print(f"records set {path.name} ended_ms {set_interval(path)['ended_ms']}", file=sys.stderr, flush=True)
         backup = RecordsSet(path, index=index)
     try:
         with reading("NATS bus"):
