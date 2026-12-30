@@ -14,7 +14,7 @@ LEDGER = (
     "For a message from ledger chat or a ledger comment, answer first on that same message with "
     'agentihooks msg reply <id> "<text>", so the answer shows under his line.'
 )
-PANE = "Answer a message typed in the master pane in the pane only; never post it or its answer to the ledger."
+PANE = "Answer a message typed in the master pane in the pane only; never post it or its answer anywhere else."
 CONFLICTS = (
     "first tool call: say",
     "say what you will do through",

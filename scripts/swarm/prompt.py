@@ -166,7 +166,7 @@ def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
         "- For a message from ledger chat or a ledger comment, answer first on that same message with "
         'agentihooks msg reply <id> "<text>", so the answer shows under his line.'
         " A reply appears under the source comment or chat line.",
-        "- Answer a message typed in the master pane in the pane only; never post it or its answer to the ledger.",
+        "- Answer a message typed in the master pane in the pane only; never post it or its answer anywhere else.",
         "- A message that needs no work, such as a thanks, a confirmation or a reply that asks for nothing, carries "
         '--fyi: agentihooks msg send <address> --fyi "<text>", agentihooks msg reply <id> --fyi "<text>". '
         "Information closes on read or confirmed receipt. "

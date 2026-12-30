@@ -53,14 +53,9 @@ def test_role_renders_with_its_role_file_and_no_bundle(world, role):
 
 
 QUESTIONS_RULE = (
-    "Never write to the operator first: answer only what he writes. Ask operator questions with the question tool "
-    "only in the turn of a prompt he typed in your pane or after his typed operator on; when it is refused, hold them "
-    "until he writes."
-)
-QUESTIONS_COMMAND = (
-    "- Operator questions: the question tool in the turn of a prompt he typed or after his typed operator on, never "
-    "chat text; refused, hold them until he writes. The ledger refuses every agent chat line that does not answer his "
-    "line by its id, and every agent question, priority and needs operator follow up."
+    "Never write to the operator first: answer only what he writes. Ask operator questions with the question tool, "
+    "never chat text, only in the turn of a prompt he typed in your pane or after his typed operator on; when it is "
+    "refused, hold them until he writes."
 )
 
 
@@ -72,7 +67,7 @@ def test_only_the_rendered_master_home_carries_the_operator_questions_rule(world
     persona = (render.render_claude(role) / "CLAUDE.md").read_text()
 
     found = [line for line in persona.splitlines() if "typed operator on" in line]
-    assert found == ([f"- {QUESTIONS_RULE}", QUESTIONS_COMMAND] if role == "master" else [])
+    assert found == ([f"- {QUESTIONS_RULE}"] if role == "master" else [])
 
 
 @pytest.mark.parametrize("role", ALL_ROLES)

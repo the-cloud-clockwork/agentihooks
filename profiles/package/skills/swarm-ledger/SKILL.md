@@ -164,7 +164,7 @@ the member who `claim`ed it, else the orchestrator; chat starting `@name` belong
 In a swarm, use these reply routes:
 
 - For a message from ledger chat or a ledger comment, answer first on that same message with `agentihooks msg reply <id> "<text>"`, so the answer shows under his line.
-- Answer a message typed in the master pane in the pane only; never post it or its answer to the ledger.
+- Answer a message typed in the master pane in the pane only; never post it or its answer anywhere else.
 - Keep acknowledgements and completion replies on the originating message or pane.
 - An automated delivery alone never authorizes an operator reply; answer its sender and record operational proof.
 - `message added on chat` — follow its `| REPLY RULES: …`, the ledger's
