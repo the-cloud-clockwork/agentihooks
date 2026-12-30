@@ -24,7 +24,7 @@ def ownership(connection: Any, slug: str) -> dict[str, dict[str, Any]]:
     found = dict[str, dict[str, Any]]()
     nested = set[str]()
     parameters = (',"role"]', ',"claims"]', slug, MEMBERS)
-    for key, role_kind, role, kind, value, position, child_kind, child_value in connection.execute(OWNERS, parameters):
+    for key, role_kind, role, kind, value, _position, child_kind, child_value in connection.execute(OWNERS, parameters):
         name = json.loads(key)
         if name not in found:
             member = dict[str, Any]()
