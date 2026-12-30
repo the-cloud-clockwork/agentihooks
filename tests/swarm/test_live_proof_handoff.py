@@ -111,7 +111,12 @@ def test_a_later_handoff_keeps_the_live_declaration_and_its_single_message(env: 
 def test_the_merge_pass_does_not_close_a_manual_live_proof(env: Any) -> None:
     store, ledger, _ = env
     row = ledger.rows["t1"]
-    row.update(state="pr", awaiting="live", pr_url="https://github.com/o/r/pull/7")
+    row.update(
+        state="pr",
+        awaiting="live",
+        pr_url="https://github.com/o/r/pull/7",
+        contract={"proof_seat": "slave-2@sw", "proof_landing": "https://github.com/o/r/pull/7"},
+    )
 
     def unexpected(*args: object) -> None:
         pytest.fail("A manual live proof must stay with its closing seat")
@@ -159,8 +164,7 @@ def test_a_failed_seat_delivery_is_recovered_once_by_the_merge_pass(
 
     with monkeypatch.context() as patch:
         patch.setattr(InboxStore, "send", unavailable)
-        with pytest.raises(InboxError):
-            run("sw", "--as", agent.name, "handoff", str(_handoff_doc(tmp_path)), "--proof-seat", "slave-2@sw")
+        assert run("sw", "--as", agent.name, "handoff", str(_handoff_doc(tmp_path)), "--proof-seat", "slave-2@sw") == 1
 
     assert ledger.rows["t1"]["awaiting"] == "live"
     assert store.handoff("sw", "t1")

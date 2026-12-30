@@ -13,6 +13,7 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 
 AWAITING = "live"
 SEAT = "proof_seat"
+LANDING = "proof_landing"
 
 
 def hand_off(
@@ -60,7 +61,7 @@ def _seat(slug: str, requested: str) -> str:
 
 def _landing(task: dict[str, Any]) -> str:
     proof = task.get("proof") or {}
-    for link in (proof.get("fix", ""), task.get("pr_url", "")):
+    for link in (proof.get("fix", ""), task.get("pr_url", ""), proof.get("evidence", "")):
         if fresh_proof.COMMIT_RE.fullmatch(link):
             return link
         if fresh_proof.PULL_RE.fullmatch(link):
@@ -78,13 +79,12 @@ def declare(ledger: Any, slug: str, agent: AgentRecord, task: dict[str, Any], re
     contract = dict(task.get("contract") or {})
     fields: dict[str, Any] = {"state": "open", "claimed_by": ""}
     if task.get("awaiting") != "fix":
-        contract[SEAT] = _seat(slug, requested or contract.get(SEAT, ""))
-        _landing(task)
-        fields.update(awaiting=AWAITING, contract=contract)
+        closing = {SEAT: _seat(slug, requested or contract.get(SEAT, "")), LANDING: _landing(task)}
+        fields.update(awaiting=AWAITING, contract=closing)
     expected = {key: task.get(key, "") for key in ("claimed_by", "awaiting", "pr_url")}
     expected["claim_generation"] = task.get("claim_generation", 0)
     live = ledger.update_task(slug, task["id"], fields, by=agent.name, if_state=(task["state"],), if_match=expected)
-    generation = expected["claim_generation"] + bool(task.get("claimed_by"))
+    generation = expected["claim_generation"] + bool(expected["claimed_by"])
     if (
         live.get("state") != "open"
         or live.get("claimed_by")
@@ -97,8 +97,8 @@ def declare(ledger: Any, slug: str, agent: AgentRecord, task: dict[str, Any], re
 
 def route(store: RedisStore, slug: str, task: dict[str, Any], sender: str) -> None:
     seat = _seat(slug, task["contract"][SEAT])
-    link = _landing(task)
     contract = task["contract"]
+    link = contract[LANDING]
     text = (
         f"Task {task['id']} has no code left. Its landed work is {link}. "
         f"You own its remaining live proof: {contract.get('must', '')}. "
