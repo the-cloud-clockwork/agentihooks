@@ -398,7 +398,12 @@ class Admission:
             return None
         handoffs = self._aside(partial(self.view.handoffs, slug, self.clock()))
         experts = self._aside(self._expert_waiting)
-        swarm_priority.publish(self.store, slug, handoffs.result(), self.clock())
+        try:
+            waiting = handoffs.result()
+        except (Exception, SystemExit) as exc:
+            print(f"hub: handoff ranking not read swarm={slug}: {type(exc).__name__}: {exc}", file=sys.stderr)
+            waiting = []
+        swarm_priority.publish(self.store, slug, waiting, self.clock())
         return experts
 
     def _swarm_priority(

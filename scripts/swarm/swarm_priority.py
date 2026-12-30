@@ -11,9 +11,11 @@ READY = "ready-handoffs"
 FRESH_MS = 60_000
 
 
-def handoffs(store: Any, view: readiness.Snapshot, now_ms: int) -> list[dict[str, Any]]:
+def handoffs(
+    store: Any, view: readiness.Snapshot, now_ms: int, read: dict[str, dict[str, Any] | None] | None = None
+) -> list[dict[str, Any]]:
     candidates = [row for row in view.rows.values() if readiness.offerable(row, view)]
-    envelopes = store.handoff_envelopes(view.slug, [row["id"] for row in candidates])
+    envelopes = store.handoff_envelopes(view.slug, [row["id"] for row in candidates]) if read is None else read
     agents = store.agents(view.slug)
     yielded = preempt.gave_way(store, view.slug, [row["id"] for row in candidates], now_ms)
     result: list[dict[str, Any]] = []

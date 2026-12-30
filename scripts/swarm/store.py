@@ -546,6 +546,10 @@ class RedisStore:
         values = self.redis.mget([self.key(slug, "handoff-envelope", task) for task in tasks])
         return {task: json.loads(raw) if raw else None for task, raw in zip(tasks, values, strict=True)}
 
+    def handoff_envelope_tasks(self, slug: str) -> list[str]:
+        prefix = self.key(slug, "handoff-envelope") + ":"
+        return sorted(name.removeprefix(prefix) for name in self.redis.key_names(f"{prefix}*"))
+
     def handoff(self, slug, task):
         return self.redis.get(self.key(slug, "handoff", task)) or ""
 
