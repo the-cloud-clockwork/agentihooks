@@ -69,28 +69,27 @@ def kept() -> bool:
     def readers() -> Any:
         return nats_readers.Readers(asyncio.run, server, old, lambda swarms: states, (READER,), lasting)
 
-    def equal(floor: int) -> bool:
-        entries = [store.get(key) for store in (old, lasting)]
-        return all(entry is not None and int(entry.value) == floor for entry in entries)
+    def saved(floor: int) -> bool:
+        entry = lasting.get(key)
+        return entry is not None and int(entry.value) == floor
 
     try:
-        old.create(key, b"5")
-        if not retire(readers(), [swarm, missing]) or not equal(5):
-            return False
-        replace(lasting, key, b"7")
-        if readers().resume(stream, READER) != 8 or not retire(readers(), [swarm, missing]) or not equal(7):
-            return False
-        replace(old, key, b"8")
-        if readers().resume(stream, READER) != 9 or not retire(readers(), [swarm, missing]) or not equal(8):
-            return False
-        legacy = nats_readers.Readers(asyncio.run, server, old, lambda swarms: states, (READER,))
-        if legacy.resume(stream, READER) != 9:
-            return False
-        replace(old, key, None)
-        if readers().resume(stream, READER) != 9:
-            return False
         server.gone = False
-        if not retire(readers(), [swarm, missing]) or not server.gone or not equal(FLOOR):
+        if not retire(readers(), [swarm, missing]) or not server.gone or not saved(FLOOR):
+            return False
+        if old.get(key) is not None or readers().resume(stream, READER) != FLOOR + 1:
+            return False
+        revision = old.create(key, str(FLOOR + 2).encode())
+        if readers().resume(stream, READER) != FLOOR + 1 or not retire(readers(), [swarm, missing]):
+            return False
+        legacy = old.get(key)
+        if legacy is None or legacy.revision != revision or not saved(FLOOR):
+            return False
+        replace(lasting, key, str(FLOOR + 3).encode())
+        if readers().resume(stream, READER) != FLOOR + 4 or not retire(readers(), [swarm, missing]):
+            return False
+        legacy = old.get(key)
+        if legacy is None or legacy.revision != revision or not saved(FLOOR + 3):
             return False
         marker = f"reader-missing.{missing.encode().hex()}"
         return old.get(marker) is not None and lasting.get(marker) is None
