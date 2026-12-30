@@ -152,10 +152,15 @@ async def test_a_connector_that_fails_to_offer_or_to_start_leaves_the_server_who
 
 
 @pytest.mark.feature("connector-mounts")
-async def test_a_proxy_sends_no_header_of_the_caller() -> None:
+async def test_a_proxy_sends_no_header_of_the_caller(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastmcp.server import create_proxy
+
     from scripts.mcp_serving import connectors
 
-    client: Any = connectors._proxy("http://127.0.0.1:1/mcp").client_factory()
+    factory = Mock(wraps=create_proxy)
+    monkeypatch.setattr("fastmcp.server.create_proxy", factory)
+    connectors._proxy("http://127.0.0.1:1/mcp")
+    client: Any = factory.call_args.args[0]
     assert client._transport_options.forward_incoming_headers is False
 
 
