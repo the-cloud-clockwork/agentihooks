@@ -575,6 +575,24 @@ def test_a_failed_run_still_removes_its_containers(docker: Docker, clock: Clock)
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
+def test_a_failed_receive_keeps_dispatch_state_and_step_times(docker: Docker, clock: Clock) -> None:
+    world = World(docker, clock)
+    docker.answer = lambda args: (
+        (1, "", "missing payload receipt: observed 1 of 4") if args[-1] == "receive" else world.answer(args)
+    )
+    with pytest.raises(RuntimeError, match="missing payload receipt: observed 1 of 4") as failed:
+        drill.Drill("net", "image", 3).run("silence")
+    kept = json.loads(failed.value.__notes__[0])
+    assert kept["dispatches"] == [{"host": "vm", "action": "recover", "result": world.host("vm", "recover")}]
+    assert kept["steps"] == [
+        "workstation seed 1.0s",
+        "vm ready 1.0s",
+        "vm recover 1.0s",
+        "vm receive 1.0s",
+    ]
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_a_recovery_over_its_budget_names_its_time_and_every_step(docker: Docker, clock: Clock) -> None:
     world = World(docker, clock)
 
@@ -1123,6 +1141,22 @@ def test_the_suite_reports_every_failed_case_after_all_have_run(
     assert str(failed.value) == "\n".join(f"{case}: broken" for case in CLEAN)
     assert json.loads((tmp_path / "silence.json").read_text()) == {"error": "broken"}
     assert len(list(tmp_path.glob("*.json"))) == 10
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_the_suite_retains_failure_diagnostics_in_its_artifact(
+    subject: type[Subject], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    error = RuntimeError("missing payload receipt: observed 1 of 4")
+    note = json.dumps({"steps": ["fallback receive 1.0s"], "dispatches": [{"fired": 1}]})
+    error.add_note(note)
+    monkeypatch.setattr(subject, "failure", error)
+    monkeypatch.setattr(drill, "ThreadPoolExecutor", Pool)
+    monkeypatch.setattr(drill, "fault_run", lambda *args: {"result": "red"})
+    with pytest.raises(RuntimeError, match="missing payload receipt: observed 1 of 4"):
+        drill.suite("net", "image", tmp_path)
+    kept = json.loads((tmp_path / "fallback.json").read_text())
+    assert kept == {"error": str(error), "diagnostics": [note]}
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
