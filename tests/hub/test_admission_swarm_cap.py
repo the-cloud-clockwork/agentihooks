@@ -1,6 +1,9 @@
+import json
 from dataclasses import replace
+from email.message import Message
 from types import SimpleNamespace
 from typing import Any
+from urllib.error import HTTPError
 
 import pytest
 
@@ -8,6 +11,7 @@ from scripts.hub import admission
 from scripts.swarm.store import PREFIX, AgentRecord, SwarmConfig, SwarmError
 from tests.hub.test_admission import SLUG, ask
 from tests.hub.test_admission import rig as rig
+from tests.swarm.test_readiness import task
 
 KEY = f"{PREFIX}:{SLUG}:admitting"
 
@@ -157,3 +161,75 @@ def test_a_failed_start_lets_the_swarm_lock_go_and_a_lapsed_lock_undoes_the_clai
     assert rig.store.claimant(SLUG, "t1") is None
     assert rig.store.agents(SLUG) == []
     assert rig.rows["t1"]["state"] == "open"
+
+
+REPLY_ROWS = 150
+
+
+def refuse_long_replies(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, limit: int) -> None:
+    select, judge = rig.ledger.tasks_where, rig.ledger.focus_verdicts
+
+    def bounded(rows: list[Any]) -> None:
+        if len(rows) > limit:
+            raise HTTPError("tasks", 413, "ledger refused", Message(), None)
+
+    def selected(slug: str, **filters: Any) -> list[dict[str, Any]]:
+        rows = select(slug, **filters)
+        bounded(rows)
+        return rows
+
+    def judged(slug: str, target: str) -> dict[str, Any] | None:
+        found = judge(slug, target)
+        bounded(found["tasks"] if found else [])
+        return found
+
+    monkeypatch.setattr(rig.ledger, "tasks_where", selected)
+    monkeypatch.setattr(rig.ledger, "focus_verdicts", judged)
+
+
+def waiting_handoffs(rig: SimpleNamespace, count: int) -> None:
+    for number in range(count):
+        row = task(f"h{number:03}")
+        rig.found["tasks"].append(row)
+        envelope = {"reason": "quota", "time": "1970-01-01T00:00:05+00:00"}
+        rig.store.put_handoff(SLUG, row["id"], "handoff", envelope=envelope)
+
+
+@pytest.mark.feature("hub-admission-swarm-max-agents")
+def test_waiting_handoffs_are_ranked_when_no_ledger_reply_can_hold_every_open_task(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.store.update(SLUG, max_agents=4)
+    waiting_handoffs(rig, 320)
+    refuse_long_replies(rig, monkeypatch, REPLY_ROWS)
+
+    assert rig.admitter.admit(SLUG, ask()) == {"held": "place kept for waiting handoff h000"}
+    assert len(json.loads(rig.store.redis.get(f"{PREFIX}:{SLUG}:ready-handoffs"))["tasks"]) == 320
+
+
+@pytest.mark.feature("hub-admission-swarm-max-agents")
+@pytest.mark.parametrize("live", [0, 2])
+def test_an_unreadable_handoff_ranking_is_logged_once_and_the_cap_still_holds(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], live: int
+) -> None:
+    rig.store.update(SLUG, max_agents=2)
+    for _ in range(live):
+        execution(rig, "eng", "working", "hive-b")
+    waiting_handoffs(rig, 1)
+    select = rig.ledger.tasks_where
+
+    def refused(slug: str, **filters: Any) -> list[dict[str, Any]]:
+        if "open" in filters.get("states", ()):
+            raise HTTPError("tasks", 413, "ledger refused", Message(), None)
+        return select(slug, **filters)
+
+    monkeypatch.setattr(rig.ledger, "tasks_where", refused)
+
+    answer = rig.admitter.admit(SLUG, ask())
+
+    if live:
+        assert answer == {"held": "2 of 2 agents in the swarm"}
+    else:
+        assert answer["hive"] == "hive-a"
+    logged = [line for line in capsys.readouterr().err.splitlines() if "handoff ranking not read" in line]
+    assert logged == [f"hub: handoff ranking not read swarm={SLUG}: HTTPError: HTTP Error 413: ledger refused"]
