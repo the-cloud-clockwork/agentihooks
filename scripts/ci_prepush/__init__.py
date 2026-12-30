@@ -656,6 +656,8 @@ def _standing(root: Path, base: str, merge_base: str, branch: str, own: set[str]
 def launch_inventory_step(root: Path) -> list[tuple[str, list[str]]]:
     if not (root / "scripts" / "process_launch_inventory.py").is_file():
         return []
+    if not hold_expiry.live(_redis(), "launch_inventory_step"):
+        return []
     return [
         ("process launch inventory", [sys.executable, "-m", "scripts.process_launch_inventory", "--root", str(root)])
     ]

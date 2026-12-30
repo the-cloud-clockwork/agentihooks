@@ -7,6 +7,7 @@ from typing import cast
 __all__ = [
     "Path",
     "commands",
+    "background_count",
     "located",
     "re",
     "shlex",
@@ -501,6 +502,48 @@ def located(command: str, depth: int = 0, folders: list[str] | None = None) -> l
     for script in _substitutions(command) + scripts:
         result.extend(located(script, depth + 1, base))
     return result
+
+
+def _background_operators(token: str, arithmetic: int) -> tuple[int, int]:
+    count = 0
+    while token:
+        if token.startswith("(("):
+            arithmetic += 1
+            token = token[2:]
+        elif arithmetic and token.startswith("))"):
+            arithmetic -= 1
+            token = token[2:]
+        else:
+            operator = next(operator for operator in _OPERATORS if token.startswith(operator))
+            token = token[len(operator) :]
+            count += int(operator == "&" and not arithmetic)
+    return count, arithmetic
+
+
+def background_count(command: str, depth: int = 0) -> int:
+    if depth > 10:
+        raise ValueError("Shell wrapper nesting exceeds ten levels")
+    command, scripts = _filled(command)
+    command, _ = _heredocs(command, depth, [])
+    lexer = shlex.shlex(_QUOTED.sub(_masked, command), posix=True, punctuation_chars=_SEPARATORS)
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    tokens = list(lexer)
+    count = arithmetic = 0
+    for position, token in enumerate(tokens):
+        if not token or token.strip(_SEPARATORS):
+            continue
+        redirect = token == "&" and (
+            (position > 0 and tokens[position - 1].endswith((">", "<")))
+            or any(word.startswith(">") for word in tokens[position + 1 : position + 2])
+        )
+        if not redirect:
+            found, arithmetic = _background_operators(token, arithmetic)
+            count += found
+    for script in _substitutions(command) + scripts:
+        count += background_count(script, depth + 1)
+    return count
 
 
 def commands(command: str, depth: int = 0) -> list[list[str]]:

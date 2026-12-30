@@ -3,14 +3,13 @@ from __future__ import annotations
 import argparse
 import ast
 import json
-import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from hooks.context._strip import shell_texts, strip_non_command_content
-from hooks.context.shell_commands import commands
+from hooks.context._strip import shell_texts
+from hooks.context.shell_commands import background_count, commands
 from hooks.lifecycle.owned_records import POLICIES
 
 INVENTORY = "scripts/process_launches.json"
@@ -130,7 +129,7 @@ def shell_starts(path: Path, name: str) -> list[Launch]:
             counts[operation] += 1
             sites.append(Launch(f"{name}:<shell>:{operation}:{counts[operation]}", False))
     for text in [original, *shell_texts(original)]:
-        for _ in re.finditer(r"(?<![&<>|])&(?![&>])", strip_non_command_content(text)):
+        for _ in range(background_count(text)):
             counts["background"] += 1
             sites.append(Launch(f"{name}:<shell>:background:{counts['background']}", False))
     return sites
@@ -165,7 +164,7 @@ def load(root: Path) -> dict[str, str]:
     if not isinstance(raw, dict):
         raise ValueError("process launch inventory must be an object")
     entries = cast(dict[str, Any], raw)
-    if not all(isinstance(key, str) and isinstance(value, str) for key, value in entries.items()):
+    if not all(isinstance(value, str) for value in entries.values()):
         raise ValueError("process launch inventory maps sites to policy kinds")
     return cast(dict[str, str], entries)
 

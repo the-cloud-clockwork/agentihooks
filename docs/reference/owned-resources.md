@@ -10,7 +10,9 @@ The first confirmed owner loss starts a persisted grace clock based on uptime. E
 
 Reports include process CPU nanoseconds and child CPU nanoseconds. The audit log rotates at eight MiB with one previous log. Reviewed evidence occupies fixed files. Confirmed completed process registrations are removed only after their final reason is durable.
 
-The launch inventory check scans Python process creation, forks, import and constructor aliases, injected constructors, MCP transport connections, declared pane and viewer boundaries and shell command texts. Every discovered asynchronous start needs an entry in `process_launches.json` naming a policy kind. Synchronous subprocess calls use the bounded-child policy. Removed starts and unknown kinds also fail the check. The prepush plan runs this check. New delegated or third-party launch APIs need a matching scanner boundary and regression.
+The launch inventory check scans Python process creation, forks, import and constructor aliases, injected constructors, MCP transport connections, declared pane and viewer boundaries and shell command texts. Every discovered asynchronous start needs an entry in `process_launches.json` naming a policy kind. Synchronous subprocess calls use the bounded-child policy. Removed starts and unknown kinds also fail the check. New delegated or third-party launch APIs need a matching scanner boundary and regression.
+
+CI's repository inventory test always runs the check. The local prepush step also runs it while its registered hold remains live. That step uses the existing red development runs per landing metric and its forty-eight-hour review; retiring that local step leaves the CI contract in place.
 
 Agent and operator session kinds are protected automatically. Their launch metadata can be retired after the exact recorded process ends; collection never signals their live process.
 
