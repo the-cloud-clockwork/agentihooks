@@ -54,9 +54,18 @@ def test_slow_claim_requests_name_the_operation_and_wait_without_changing_the_an
     bus = SimpleNamespace(_config=SimpleNamespace(credentials=None), _js=SimpleNamespace(get_msg=get_msg))
     records = Records(bus, "private-bucket-name", run)
     original = rig.store.claim
+    requests: list[tuple[int, int]] = []
+
+    def read_record() -> None:
+        reading = store_calls.Count(store_calls.CURRENT.get())
+        try:
+            with store_calls.into(reading):
+                assert records.get("private-record-name").value == b"private-record-value"
+        finally:
+            requests.append((reading.calls, reading.in_row))
 
     def claim(*args: Any, **kwargs: Any) -> Any:
-        assert records.get("private-record-name").value == b"private-record-value"
+        read_record()
         return original(*args, **kwargs)
 
     monkeypatch.setattr(time, "perf_counter", lambda: now[0])
@@ -66,7 +75,7 @@ def test_slow_claim_requests_name_the_operation_and_wait_without_changing_the_an
     count = store_calls.Count()
     with store_calls.into(count):
         if case == "unscoped":
-            assert records.get("private-record-name").value == b"private-record-value"
+            read_record()
         if case in ("failed", "rejected"):
             with pytest.raises(RuntimeError) as raised:
                 rig.admitter.admit(SLUG, ask())
@@ -79,7 +88,7 @@ def test_slow_claim_requests_name_the_operation_and_wait_without_changing_the_an
 
     gc.collect()
     assert not [warning for warning in recwarn if "was never awaited" in str(warning.message)]
-    assert count.calls == count.in_row == 1
+    assert requests == [(1, 1)]
     assert backend_calls == ([] if case == "rejected" else ["$KV.private-bucket-name.private-record-name"])
     lines = [record.message for record in caplog.records if record.message.startswith("claim-record-request ")]
     if case in ("short", "threshold", "unscoped"):
