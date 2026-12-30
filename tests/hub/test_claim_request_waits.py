@@ -84,23 +84,22 @@ def test_slow_claim_requests_name_the_operation_and_wait_without_changing_the_an
     lines = [record.message for record in caplog.records if record.message.startswith("claim-record-request ")]
     if case in ("short", "threshold", "unscoped"):
         assert lines == []
-        return
-
-    [line] = lines
-    report = json.loads(line.removeprefix("claim-record-request "))
-    assert report["operation"] == "Records._last_all"
-    assert report["claim_process_id"] == report["process_id"] == os.getpid()
-    assert report["claim_native_thread_id"] == report["native_thread_id"] == get_native_id()
-    assert report["wall_ms"] == 1625
-    assert report["outcome"] == ("RuntimeError" if case in ("failed", "rejected") else "returned")
-    if case == "rejected":
-        assert report["queue_ms"] is None
-        assert report["coroutine_ms"] is None
-        assert report["resume_ms"] is None
-        assert report["waits"] == {}
     else:
-        assert report["queue_ms"] == 250
-        assert report["coroutine_ms"] == 1250
-        assert report["resume_ms"] == 125
-        assert report["waits"]["leader_reply"] == {"wall_ms": 1250, "calls": 1}
-    assert "private-" not in line
+        [line] = lines
+        report = json.loads(line.removeprefix("claim-record-request "))
+        assert report["operation"] == "Records._last_all"
+        assert report["claim_process_id"] == report["process_id"] == os.getpid()
+        assert report["claim_native_thread_id"] == report["native_thread_id"] == get_native_id()
+        assert report["wall_ms"] == 1625
+        assert report["outcome"] == ("RuntimeError" if case in ("failed", "rejected") else "returned")
+        if case == "rejected":
+            assert report["queue_ms"] is None
+            assert report["coroutine_ms"] is None
+            assert report["resume_ms"] is None
+            assert report["waits"] == {}
+        else:
+            assert report["queue_ms"] == 250
+            assert report["coroutine_ms"] == 1250
+            assert report["resume_ms"] == 125
+            assert report["waits"]["leader_reply"] == {"wall_ms": 1250, "calls": 1}
+        assert "private-" not in line
