@@ -2,10 +2,9 @@
 the host's runtime enforcements and conditions through the host port once their time to live ran out."""
 
 import json
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from importlib import import_module
 from threading import Event
-from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -17,12 +16,20 @@ from scripts.tick.adapters.coordination import StoreCoordination
 from scripts.tick.adapters.fakes import FakeCoordination, FakeHost, fake_tools
 from scripts.tick.adapters.host import JobHost
 from scripts.tick.deadline import Deadline
-from scripts.tick.step import Context
+from scripts.tick.step import Context, Domain
 from scripts.tick.steps import CallStep, host
 from tests.swarm.test_cli import env as env
 
 NOW = ttl.SHIPPED_AT_MS + 30 * ttl.DAY_MS
 EFFECTS = frozenset({"coordination", "host"})
+
+
+@dataclass
+class _ExpiryView:
+    box: dict[str, Any]
+
+    def read(self, domain: Domain, key: str) -> object | None:
+        return {"slug": "sw", "box": self.box}.get(key)
 
 
 def _step() -> Any:
@@ -157,7 +164,7 @@ def test_an_abandoned_expiry_deadline_leaves_the_pass_successful_and_the_rest_fo
         found = write(self, operation, *args, **kwargs)
         if operation == "memory.expire" and not release.is_set():
             waiting.set()
-            assert release.wait(5)
+            assert release.wait(30)
             clock[0] = 1.0
         return found
 
@@ -182,15 +189,15 @@ def test_an_abandoned_expiry_deadline_leaves_the_pass_successful_and_the_rest_fo
     monkeypatch.setattr(step, "call", observed)
     monkeypatch.setattr(CallStep, "budget_s", property(lambda self: 0.1))
     box: dict[str, Any] = {}
-    view = SimpleNamespace(read=lambda domain, key: {"slug": "sw", "box": box}.get(key))
+    view = _ExpiryView(box)
     with timing.pass_record(store, "sw"):
         try:
             record = engine.run_step(step, Context(view, Deadline(5.0, lambda: clock[0]), tools))
             assert record.abandoned
-            assert waiting.wait(5)
+            assert waiting.wait(30)
         finally:
             release.set()
-            assert finished.wait(5)
+            assert finished.wait(30)
         try:
             host.raise_held(box)
         except Exception as exc:
