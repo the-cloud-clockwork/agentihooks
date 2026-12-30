@@ -10,7 +10,7 @@ from scripts.inbox.seats import seat_address
 from scripts.swarm import idle, live_binding, naming, tick
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
-SLUG = naming.swarm_name("a1b2c3")
+SLUG: str = cast(Any, naming).swarm_name("a1b2c3")
 NOW = 1_800_000_000_000
 
 
@@ -57,13 +57,17 @@ def play(
     if age is not None:
         key = idle.key(SLUG, "heartbeat", name, f"{scope.root(beat_hive)}:swarm")
         store.redis.set(key, json.dumps({"state": idle.WORKING, "at": NOW - age}))
-    facts = {**live_binding.assignment(agent), "hooks": True}
+    facts: dict[str, Any] = {**cast(Any, live_binding).assignment(agent), "hooks": True}
     if account is None:
         del facts["account"]
     else:
         facts["account"] = account
     facts.update(changes or {})
-    runtime = SimpleNamespace(live_names=lambda: {name}, bindings=lambda agents: {name: facts})
+
+    def bindings(agents: list[AgentRecord]) -> dict[str, dict[str, Any]]:
+        return {name: facts}
+
+    runtime = SimpleNamespace(live_names=lambda: {name}, bindings=bindings)
     with (
         patch.dict(os.environ, {"AGENTIHOOKS_MASTER_FALLBACK_MINUTES": "2"}),
         scope.one_pass(),
