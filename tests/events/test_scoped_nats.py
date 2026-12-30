@@ -1,5 +1,6 @@
 import importlib
 from dataclasses import replace
+from time import monotonic
 from typing import Any, cast
 
 import pytest
@@ -193,10 +194,14 @@ def test_hub_fans_in_scoped_stop_streams_and_the_legacy_events_stream(hub: Any) 
     assert hub.stops.publish(subject("rig", "execution", "stop", "h1"), event())
     assert hub.stops.publish(subject("other", "execution", "stop", "h2"), event("other", "second"))
     assert hub._legacy_stops.publish(subject("old", "execution", "stop", "h3"), event("old", "third"))
-    deliveries = consumer.fetch(10, 1000)
+    deadline = monotonic() + 1
+    deliveries = []
+    while len(deliveries) < 3 and (remaining := int((deadline - monotonic()) * 1000)) > 0:
+        batch = consumer.fetch(10, remaining)
+        deliveries.extend(batch)
+        for delivery in batch:
+            delivery.ack()
     assert {delivery.event.swarm for delivery in deliveries} == {"rig", "other", "old"}
-    for delivery in deliveries:
-        delivery.ack()
 
 
 def test_member_state_exists_before_its_first_event(hub, signer):
