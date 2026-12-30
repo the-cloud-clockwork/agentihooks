@@ -174,6 +174,7 @@ def test_log_is_persisted_before_server_exit_and_retention_is_bounded(monkeypatc
     assert store.redis.hget(receipt, "supervisor_log") == "a" * (launch_logs.LOG_LIMIT - 8) + "\nfailed\n"
 
 
+@pytest.mark.feature("codex-survives-workstation-freeze")
 @pytest.mark.parametrize("failed_write", [0, 1])
 def test_silent_log_publication_keeps_the_child_output_and_exit(
     monkeypatch: pytest.MonkeyPatch, failed_write: int
