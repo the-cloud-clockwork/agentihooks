@@ -60,7 +60,10 @@ def test_pane_probe_is_carried_by_tool_and_image_installations(
         ]
         command = prefix / "bin" / "agentihooks-pane-probe"
         environ["PYTHONPATH"] = sysconfig.get_path("purelib", vars={"base": str(prefix), "platbase": str(prefix)})
-    subprocess.run(argv, cwd=tmp_path, env=environ, capture_output=True, text=True, timeout=180, check=True)
+    installed = subprocess.run(
+        argv, cwd=tmp_path, env=environ, capture_output=True, text=True, timeout=180, check=False
+    )
+    assert installed.returncode == 0, installed.stderr
     completed = subprocess.run(
         [str(command), "--help"],
         cwd=tmp_path,
