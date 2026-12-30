@@ -174,6 +174,42 @@ def test_log_is_persisted_before_server_exit_and_retention_is_bounded(monkeypatc
     assert store.redis.hget(receipt, "supervisor_log") == "a" * (launch_logs.LOG_LIMIT - 8) + "\nfailed\n"
 
 
+@pytest.mark.parametrize("failed_write", [0, 1])
+def test_silent_log_publication_keeps_the_child_output_and_exit(
+    monkeypatch: pytest.MonkeyPatch, failed_write: int
+) -> None:
+    from scripts.hive import launch_logs
+    from scripts.hive.orders import Orders
+    from scripts.storage.errors import StoreSilent
+    from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
+
+    store = RedisStore(StoreDouble())
+    agent = SimpleNamespace(execution_id="execution", generation=2, hive="hive")
+    monkeypatch.setattr(store.execution_registry, "get", lambda slug, execution: agent)
+    monkeypatch.setattr(launch_logs, "connect", lambda: store)
+    receipt = Orders(store.redis).launch_receipt("hive", "fixture", "execution", 2)
+    original = store.redis.hset
+    writes = 0
+
+    def publish(*args: object, **kwargs: object) -> object:
+        nonlocal writes
+        writes += 1
+        if writes - 1 == failed_write:
+            raise StoreSilent("store silent across a workstation freeze")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(store.redis, "hset", publish)
+    output = io.StringIO()
+    monkeypatch.setattr(launch_logs.sys, "stdout", output)
+    process = SimpleNamespace(stdout=iter(["still running\n", "recovered\n"]), wait=lambda: 9)
+    monkeypatch.setattr(launch_logs.subprocess, "Popen", lambda *args, **kwargs: nullcontext(process))
+
+    assert launch_logs.main(["--slug", "fixture", "--execution", "execution", "--", "server"]) == 9
+    assert output.getvalue() == "still running\nrecovered\n"
+    assert store.redis.hget(receipt, "supervisor_log") == "still running\nrecovered\n"
+
+
 @pytest.mark.parametrize("missing", ["--slug", "--execution"])
 def test_capture_requires_both_receipt_identity_fields(missing):
     from scripts.hive.launch_logs import main

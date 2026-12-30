@@ -7518,7 +7518,8 @@
         "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_restore_moves_past_skipped_and_failed_hives_within_the_herdr_timeout",
         "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_live_hive_is_restored_only_from_its_own_unclaimed_saved_machine",
         "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_renamed_hives_old_label_stays_unrestored_once_its_code_name_has_pods",
-        "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_renamed_hive_without_pods_is_still_restored_under_its_code_name"
+        "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_renamed_hive_without_pods_is_still_restored_under_its_code_name",
+        "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_saved_alias_is_replaced_by_pods_with_the_same_identity_after_both_names_change"
       ]
     },
     {
@@ -11266,7 +11267,9 @@
       "ledger_item": "ledger:rig-grade-swarm/phases/p-doc-22-december",
       "behaviour": "A worker proof case that must checkpoint gets ten seconds or more, inside the time the proof waits for the container, so a slow runner does not end it incomplete; the late, missing and forced cases keep their short budgets and end incomplete.",
       "seam": "checkpoint_seconds of the swarm node proof's container case against SHUTDOWN_WAIT_SECONDS of the supervision proof",
-      "rules": ["test-wait-bound-under-ten-seconds"],
+      "rules": [
+        "test-wait-bound-under-ten-seconds"
+      ],
       "tests": [
         "tests/test_worker_supervision_proof.py::test_a_case_that_must_checkpoint_has_ten_seconds_inside_the_proof_wait",
         "tests/test_worker_supervision_proof.py::test_a_case_that_must_end_incomplete_keeps_its_short_budget"
@@ -11278,7 +11281,9 @@
       "ledger_item": "ledger:rig-grade-swarm/phases/p-doc-22-december",
       "behaviour": "A throwaway kind cluster of the chart proofs or the startup stages measurement that does not start is deleted and started once more; a second failure fails the job. Its nodes mount container layers volatile, so a container that ends does not save the runner's whole Docker disk.",
       "seam": "deploy/helm/agentihooks-swarm/ci/create-kind-cluster.sh against the kind command, and its callers kind-smoke.sh, kind-published.sh and the measure job of startup-stages.yml",
-      "rules": ["kind-cluster-start-without-second-attempt"],
+      "rules": [
+        "kind-cluster-start-without-second-attempt"
+      ],
       "tests": [
         "tests/test_ci_runtime_pulls.py::test_kind_cluster_that_does_not_start_is_deleted_and_started_once_more",
         "tests/test_ci_runtime_pulls.py::test_kind_smoke_creates_the_cluster_from_the_retried_node_pull",
@@ -18921,6 +18926,19 @@
       "tests": [
         "tests/swarm/test_quota_refusal.py::test_a_refused_start_names_each_requested_account_and_its_reason",
         "tests/swarm/test_quota_refusal_check.py::test_the_refusal_check_rejects_missing_or_wrong_account_reasons"
+      ]
+    },
+    {
+      "id": "codex-survives-workstation-freeze",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/bug-hives-all-reconnect",
+      "behaviour": "Codex supervision keeps its running server and sanitized child output through silent optional log publication, and a current inbox pump reclaims its expired unowned lease after a ninety second workstation freeze while refusing actual successor ownership and retired executions.",
+      "seam": "launch_logs.main output capture and codex.Pump._renew execution ownership",
+      "tests": [
+        "tests/hive/test_launch_logs.py::test_silent_log_publication_keeps_the_child_output_and_exit",
+        "tests/inbox/test_codex_pump.py::test_a_ninety_second_freeze_reclaims_only_the_current_pumps_expired_lease",
+        "tests/inbox/test_codex_pump.py::test_a_successor_after_a_freeze_still_refuses_the_expired_pump",
+        "tests/inbox/test_codex_pump.py::test_an_expired_pump_cannot_reclaim_a_retired_executions_inbox"
       ]
     }
   ],
