@@ -134,7 +134,7 @@ from hooks.proc import _process
 from scripts import mcp_daemon
 from scripts.feature_checks import http_daemon_lifecycle as check
 def spawn(*args, **kwargs):
-    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=kwargs.get('start_new_session', True))
+    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=kwargs.get('start_new_session', True), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     row = _process(child.pid, Path('/proc'))
     Path({str(observed)!r}).write_text(json.dumps({{'pid': child.pid, 'start_time': row.start_time}}))
     if {stage!r} == 'before_record':
@@ -159,17 +159,19 @@ check.probe(Path(sys.argv[1]))
     assert check.read() is False
     identity = json.loads(observed.read_text())
     pid = identity["pid"]
+    handle: int | None = None
     try:
         handle = os.pidfd_open(pid)
     except ProcessLookupError:
-        return
+        pass
     try:
         assert dead(pid), "timed out proof discarded its only launch record while leaving the server alive"
     finally:
         row = _process(pid, Path("/proc"))
-        if row is not None and row.start_time == identity["start_time"]:
+        if handle is not None and row is not None and row.start_time == identity["start_time"]:
             try:
                 signal.pidfd_send_signal(handle, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-        os.close(handle)
+        if handle is not None:
+            os.close(handle)
