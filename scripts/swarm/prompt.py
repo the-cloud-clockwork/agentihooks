@@ -62,7 +62,9 @@ RECON_FIRST = (
     "before you modify it. A successor reads the recon.md its predecessor left.",
     "- Traced plan: a planner sub agent writes plan.md in your task work folder, one piece per line "
     "(- what | area, area | why); with no sub agent tool, write it yourself. Then run {me} trace-plan: the build "
-    "gate refuses an edit or commit before a passing verdict and outside the kept areas and your task's territory.",
+    "gate requires a trace and refuses work outside the kept areas and your task's territory. "
+    "An unchecked result means the classifier did not answer: unchecked is no verdict; edits are allowed and counted; "
+    "run trace-plan again before landing. A refusing verdict stops an edit or commit.",
 )
 CONTRACT_LABELS = (("must", "Must be true"), ("check", "Checked by"), ("judge", "Judged by"))
 OLDER_RECAPS = 3

@@ -1432,7 +1432,7 @@ def test_launch_and_report_say_unchecked_is_no_verdict_and_require_retry_before_
     assert "unchecked is no verdict" in launch
     assert "edits are allowed and counted" in launch
     assert "run trace-plan again before landing" in launch
-    assert "a refusing verdict stops an edit or commit" in launch
+    assert "A refusing verdict stops an edit or commit" in launch
     assert "before a passing verdict" not in launch
     record = {"verdict": "unchecked", "pieces": [], "reasons": [trace_plan.NO_ANSWER]}
     assert "unchecked is no verdict" in trace_plan.report("t1", record, False)["next"]
