@@ -166,6 +166,54 @@ def test_registered_heading_slices_are_checked_for_revision_and_closure(
 
 
 @pytest.mark.feature("plan-revision-keeps-slices")
+@pytest.mark.parametrize("missing", [False, True])
+def test_phase_checks_only_its_own_registered_slices(
+    prior: dict[str, Any], monkeypatch: pytest.MonkeyPatch, missing: bool
+) -> None:
+    from scripts.plans import retention
+
+    text = "# Original\n## first\nKeep first.\n## second\nKeep second.\n"
+    prior["phases"] = [
+        {"id": "p1", "plan": "plans/old", "plan_ref": {"lines": "2-3"}},
+        {"id": "p2", "plan": "plans/old", "plan_ref": {"lines": "4-5"}},
+    ]
+    prior["slices"] = [
+        {"id": "old.first", "phase": "phases/p1", "anchor": "first"},
+        {"id": "old.second", "phase": "phases/p2", "anchor": "second"},
+    ]
+    prior["tasks"] = [{"phase": "p2", "slice": "slices/old.second"}]
+    if not missing:
+        prior["tasks"].append({"phase": "p1", "slice": "slices/old.first"})
+    monkeypatch.setattr(plan_ranges, "stored_text", lambda *args, **kwargs: text)
+    expected = "phase p1 has uncovered plan slices: first" if missing else ""
+    assert retention.phase_refusal(prior, prior["phases"][0], "planner") == expected
+    assert retention.phase_refusal(prior, prior["phases"][1], "planner") == ""
+    assert "old#second" in retention.revision_refusal(
+        prior, "# Revision\n## first\nKeep first.\n", "Revision", ["p1"], "planner"
+    )
+    assert "old#first" in retention.revision_refusal(
+        prior, "# Revision\n## second\nKeep second.\n", "Revision", ["p2"], "planner"
+    )
+
+
+@pytest.mark.feature("plan-revision-keeps-slices")
+@pytest.mark.parametrize("phase", [None, ""])
+def test_phase_keeps_registered_slices_without_a_phase(
+    prior: dict[str, Any], monkeypatch: pytest.MonkeyPatch, phase: str | None
+) -> None:
+    from scripts.plans import retention
+
+    text = "# Original\n## legacy\nKeep this requirement whole.\n"
+    prior["slices"] = [{"id": "old.legacy", "anchor": "legacy"}]
+    if phase is not None:
+        prior["slices"][0]["phase"] = phase
+    monkeypatch.setattr(plan_ranges, "stored_text", lambda *args, **kwargs: text)
+    assert retention.phase_refusal(prior, prior["phases"][0], "planner") == "phase p1 has uncovered plan slices: legacy"
+    prior["tasks"] = [{"phase": "p1", "slice": "slices/old.legacy"}]
+    assert retention.phase_refusal(prior, prior["phases"][0], "planner") == ""
+
+
+@pytest.mark.feature("plan-revision-keeps-slices")
 def test_a_task_linked_to_another_plan_cannot_cover_the_phase_slice(prior: dict[str, Any]) -> None:
     from scripts.plans import retention
 

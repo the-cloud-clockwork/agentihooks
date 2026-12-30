@@ -3,8 +3,10 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-plan-revision-keeps-slices",
   "behaviour": "A revised plan retains each earlier slice in full, explicitly folds it with its full text or records its cut with verified operator words. Publication and ingest name missing slices before side effects. A phase cannot close while a plan slice has no task or valid disposition. First publication and identical reruns preserve existing behavior and historical plans are unchanged.",
-  "seam": "plan publication, ingestion and phase done writes",
+  "seam": "plan publication, ingestion and phase done writes; each phase checks its own registered slices and unphased rows while revisions retain every phase",
   "tests": [
+    "tests/swarm_ledger/test_plan_retention.py::test_phase_checks_only_its_own_registered_slices",
+    "tests/swarm_ledger/test_plan_retention.py::test_phase_keeps_registered_slices_without_a_phase",
     "tests/swarm_ledger/test_plan_retention.py::test_revision_names_every_dropped_slice_and_preserves_history",
     "tests/swarm_ledger/test_plan_retention.py::test_revision_finds_its_predecessor",
     "tests/swarm_ledger/test_plan_retention.py::test_same_anchor_cannot_hide_a_shortened_requirement",
