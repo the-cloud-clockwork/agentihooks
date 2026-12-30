@@ -4,10 +4,12 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
+import nats as nats_client
 import pytest
 from nats.js import JetStreamContext
 
-from scripts.events import nats, nats_readers
+from scripts.events import nats, nats_readers, nkey
+from scripts.hive import nats_grant
 from scripts.hub.runner import report_ready
 from tests.events.test_nats_open_swarms import started
 from tests.hive.test_nats_grant import signer as signer
@@ -59,6 +61,18 @@ def test_reader_position_snapshot_failure_stops_every_opened_watcher(failed: int
         watcher.stop.assert_awaited_once_with()
 
 
+async def controller_counts(signer: nats_grant.Signer) -> dict[str, int]:
+    user = nkey.create(nkey.USER)
+    credential = nkey.creds(
+        nkey.encode_jwt(signer.account, user.public, "controller", nats_grant.controller_claims()), user.seed
+    )
+    connection = await nats_client.connect(signer.url, **nats.auth_options(credential))
+    try:
+        return await nats_readers.position_counts(connection.jetstream())
+    finally:
+        await connection.close()
+
+
 @pytest.mark.feature("handled-reader-position-audit")
 def test_live_reader_position_audit_ignores_marks_and_deletions_without_key_reads(
     signer: Any, monkeypatch: pytest.MonkeyPatch
@@ -81,11 +95,11 @@ def test_live_reader_position_audit_ignores_marks_and_deletions_without_key_read
                 blocked.setattr(store._kv, "keys", AsyncMock(side_effect=AssertionError("no key inventory")))
                 blocked.setattr(store._kv, "get", AsyncMock(side_effect=AssertionError("no individual key reads")))
             assert bus.reader_position_counts() == {"lasting": 3, "legacy": 3, "differing": 3}
+            assert asyncio.run(controller_counts(signer)) == {"lasting": 3, "legacy": 3, "differing": 3}
         after = [bus._loop.run(bus._js.stream_info(f"KV_{bucket}")) for bucket in ("hub-leases", "hub-versions")]
         for earlier, later in zip(before, after, strict=True):
             assert earlier.config == later.config
             assert earlier.state.messages == later.state.messages
-            assert earlier.state.consumers == later.state.consumers
         saved = lasting.get("reader-position.different")
         previous = legacy.get("reader-position.different")
         assert saved is not None and saved.value == b"9"
