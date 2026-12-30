@@ -55,13 +55,16 @@ def test_render_keeps_starting_with_a_new_bundle_key(
     assert version("agentihooks") in lines[0]
 
 
+@pytest.mark.parametrize("location", ["profile.yml", "profiles/checked-profile/profile.yml"])
 def test_doctrine_check_reports_unknown_profile_keys_as_faults(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], location: str
 ) -> None:
     from hooks.doctrine.layers import Layer
     from scripts.profiles import doctrine_check
 
-    (tmp_path / "profile.yml").write_text("disclosure:\n  strat: []\n")
+    manifest = tmp_path / location
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text("disclosure:\n  strat: []\n")
     assert doctrine_check.check(None, [Layer("checked-profile", tmp_path)]) == 1
     assert "profile checked-profile: disclosure key strat is unknown" in capsys.readouterr().out
 
