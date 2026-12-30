@@ -578,6 +578,7 @@ def plan(disclosure: Disclosure, layers: Layers, home: Path) -> Plan:
         index[0] += "\n\nAvailable skills: " + ", ".join(f"/{name}" for name in disclosure.skills)
     index[0] += _command_lines(layers)
     load = dict[str, list[int]](zip(CLASSES, map(measure, (start, role, path, index))))
+    merged = _sidecars(layers, docs, aliases)
     rows = [(doc_id, item.triggers, item.digest) for doc_id, item in merged.sections.items()] if merged else []
     trigger = list(filter(None, [trigger_text(rows)]))
     if trigger:
