@@ -820,16 +820,16 @@ class RedisStore:
                 matches = any(
                     (a.execution_id, a.generation, a.started_at, a.task)
                     == (expected.execution_id, expected.generation, expected.started_at, expected.task)
-                    for a in observed
+                    for a in observed or [a for a in lives if a.name == name]
                 )
-                if not current and previous:
+                if not expected.execution_id and not current and previous:
                     row: dict[str, Any] = json.loads(previous)
                     matches = (
                         row.get("execution_id", ""),
                         row.get("generation", 0),
                         row.get("started_at", 0),
                         row.get("task", ""),
-                    ) == (expected.execution_id, expected.generation, expected.started_at, expected.task)
+                    ) == ("", expected.generation, expected.started_at, expected.task)
                 if not matches:
                     return False
             for execution_id in live & set(doc["executions"]):

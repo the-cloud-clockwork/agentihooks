@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import stack, tick
+from scripts.swarm import downscale, stack, tick
 from scripts.swarm.store import AgentRecord
 from scripts.tick.steps import territory
 
@@ -103,12 +103,8 @@ class _RefundStore:
 
     def __init__(self, envelope: dict[str, str] | None) -> None:
         self.envelope = envelope
-        self.redis = SimpleNamespace(hget=lambda key, name: None)
         self.asked: list[tuple[str, str]] = []
         self.refunded: list[tuple[str, str, str, int]] = []
-
-    def key(self, slug: str, *parts: str) -> str:
-        return "/".join((slug, *parts))
 
     def handoff_envelope(self, slug: str, task_id: str) -> dict[str, str] | None:
         self.asked.append((slug, task_id))
@@ -147,6 +143,7 @@ def test_refund_parked_returns_the_claim_of_a_parked_quota_or_preempted_handoff(
         return victim
 
     monkeypatch.setattr(tick.preempt, "take_victim", take_victim)
+    monkeypatch.setattr(downscale, "refund_due", lambda store, slug, agent: False)
     store = _RefundStore(envelope)
     rows = {"t0": {"state": "claimed"}, "t1": {"parked_on": parked_on}}
     agent = AgentRecord("engineer@1-1", "eng", "t1")
