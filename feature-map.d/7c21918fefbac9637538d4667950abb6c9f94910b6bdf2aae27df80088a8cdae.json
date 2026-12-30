@@ -8,6 +8,7 @@
     "tests/doctrine/test_gate.py::test_a_clean_set_of_layers_gives_no_finding",
     "tests/doctrine/test_gate.py::test_the_package_manifestos_are_those_the_render_reads",
     "tests/doctrine/test_gate.py::test_a_planted_violation_gives_its_own_kind",
+    "tests/doctrine/test_gate.py::test_a_bare_paragraph_in_a_profile_reads_as_the_development_manifesto",
     "tests/doctrine/test_gate.py::test_a_template_gone_after_the_load_is_a_finding",
     "tests/doctrine/test_gate.py::test_each_compiled_output_is_held_to_its_budget",
     "tests/doctrine/test_gate.py::test_a_kernel_or_role_over_budget_is_a_note_only_where_the_home_is_not_compiled",

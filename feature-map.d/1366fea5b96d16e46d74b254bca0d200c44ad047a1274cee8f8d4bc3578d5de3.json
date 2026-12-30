@@ -7,6 +7,7 @@
   "tests": [
     "tests/test_cli_doctrine.py::test_the_delegate_names_the_command_module",
     "tests/test_cli_doctrine.py::test_check_exits_1_on_a_planted_violation",
+    "tests/test_cli_doctrine.py::test_check_reads_a_bare_paragraph_as_the_development_manifesto",
     "tests/test_cli_doctrine.py::test_check_exits_1_on_a_size_over_budget",
     "tests/test_cli_doctrine.py::test_check_prints_json",
     "tests/test_cli_doctrine.py::test_check_of_the_linked_bundle_needs_no_home",

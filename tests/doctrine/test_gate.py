@@ -32,6 +32,7 @@ templates:
 front_door: {skills: [ship], templates: [change]}
 """
 MANIFESTO = "# CI Manifesto\n\n## 2. Code Only\n\nTWO\n\n### 2.1 Fast Lane\n\nTWO ONE\n"
+DEVELOPMENT = "# Development Manifesto\n\n## 4. The Cycle\n\nFOUR\n\n### 4.4 Review\n\nFOUR FOUR\n"
 LONG = " ".join(f"word{number}" for number in range(60))
 SKILL = "---\nname: ship\ndescription: Ships a change\n---\n"
 
@@ -128,6 +129,19 @@ def test_a_planted_violation_gives_its_own_kind(
 
     assert (kind, where) in found
     assert {name for name, _ in found} <= {kind, "budget"}
+
+
+@pytest.mark.feature("doctrine-drift-gate")
+def test_a_bare_paragraph_in_a_profile_reads_as_the_development_manifesto(layers: list[Layer], tmp_path: Path) -> None:
+    _file("bundle/manifestos/DEVELOPMENT-MANIFESTO.md", DEVELOPMENT)(tmp_path)
+    _file("engineer/CLAUDE.md", "The cycle is §4. Review follows §4.4.\n")(tmp_path)
+
+    assert gate.check(load(layers), layers) == []
+
+    _file("engineer/CLAUDE.md", "Review follows §4.4 and §4.9.\n")(tmp_path)
+
+    message = "the profile engineer cites §4.9, which the Development Manifesto does not hold"
+    assert gate.check(load(layers), layers) == [gate.Finding("citation", "engineer/CLAUDE.md", message)]
 
 
 @pytest.mark.feature("doctrine-drift-gate")
