@@ -5,7 +5,7 @@ import json
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import nullcontext, suppress
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, cast
 from weakref import WeakKeyDictionary
 
@@ -88,6 +88,7 @@ class Last:
     data: bytes
     headers: dict[str, str]
     seq: int
+    changed_ms: int | None = field(default=None, compare=False)
 
 
 def _body(
@@ -247,7 +248,9 @@ async def _end(js: JetStreamContext, stream: str, sub: Subscription, info: dict[
 
 
 def _read(msg: Msg) -> Last:
-    return Last(msg.data or b"", dict(msg.headers or {}), msg.metadata.sequence.stream)
+    stamp = getattr(msg.metadata, "timestamp", None)
+    changed = int(stamp.timestamp() * 1000) if stamp is not None else None
+    return Last(msg.data or b"", dict(msg.headers or {}), msg.metadata.sequence.stream, changed)
 
 
 async def _numbered(js: JetStreamContext, sub: Subscription, number: int, after: int | None = None) -> Msg | None:
@@ -451,7 +454,9 @@ async def one_by_one(js: JetStreamContext, stream: str, subjects: list[str]) -> 
                 if error.err_code != NO_MESSAGE:
                     raise
                 return None
-            return Last(found.data or b"", dict(found.headers or {}), found.seq or 0)
+            stamp = getattr(found, "time", None)
+            changed = int(stamp.timestamp() * 1000) if stamp is not None else None
+            return Last(found.data or b"", dict(found.headers or {}), found.seq or 0, changed)
 
     reads = [asyncio.ensure_future(last(subject)) for subject in subjects]
     try:

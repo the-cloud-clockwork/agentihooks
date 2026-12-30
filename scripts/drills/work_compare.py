@@ -155,17 +155,74 @@ def classification(old: Record, current: Record | None, after: Record) -> str:
     return "present"
 
 
+def observation_cutoff(before: Record, after: Record) -> int | None:
+    if "observations" not in before and "observations" not in after:
+        return None
+    starts = []
+    for snapshot in (before, after):
+        observations = snapshot.get("observations")
+        required = {"records", "bus", *(f"ledger:{swarm}" for swarm in snapshot["swarms"])}
+        if not isinstance(observations, dict) or not required <= observations.keys():
+            raise ValueError("mixed snapshot observation times are missing")
+        for interval in observations.values():
+            if not isinstance(interval, dict):
+                raise ValueError("invalid observation time interval")
+            start, end = interval.get("started_ms"), interval.get("ended_ms")
+            if type(start) is not int or type(end) is not int or start <= 0 or end < start:
+                raise ValueError("invalid observation time interval")
+            starts.append(start)
+    return min(starts)
+
+
+def unproven_reason(rows: list[Record], cutoff: int | None) -> str:
+    if cutoff is None:
+        return ""
+    changes = [row.get("changed_ms") for row in rows]
+    if not changes or any(type(value) is not int or value <= 0 for value in changes):
+        return "source keeps no valid last change time"
+    if max(changes) >= cutoff:
+        return "last change is between source readings"
+    return ""
+
+
 def compare_snapshots(before: Record, after: Record) -> Record:
     validate(before)
     validate(after)
     if before["swarms"] != after["swarms"]:
         raise ValueError("snapshot swarm scopes differ")
+    cutoff = observation_cutoff(before, after)
     result: Record = {name: [] for name in ("present", "settled", "reclaimed", "lost", "duplicates", "dead_grew")}
+    if cutoff is not None:
+        result["unproven"] = []
     indexed = {row["id"]: row for row in after["work"]}
     for row in before["work"]:
-        if row.get("state") not in TERMINAL:
-            result[classification(row, indexed.get(row["id"]), after)].append(row)
-    result["duplicates"] = duplicates({"starts": before["starts"] + after["starts"]})
+        if row.get("state") in TERMINAL:
+            continue
+        current = indexed.get(row["id"])
+        evidence = [row, *([current] if current else [])]
+        if row.get("execution"):
+            evidence.extend(
+                event
+                for event in after["events"]
+                if event["swarm"] == row["swarm"] and event["key"] == row["execution"]
+            )
+        if reason := unproven_reason(evidence, cutoff):
+            result["unproven"].append({**row, "reason": reason})
+        else:
+            result[classification(row, current, after)].append(row)
+    starts = before["starts"] + after["starts"]
+    for group in duplicates({"starts": starts}):
+        evidence = [
+            event
+            for event in starts
+            if event["swarm"] == group["swarm"]
+            and event["data"]["name"] == group["name"]
+            and event["version"] == group["generation"]
+        ]
+        if reason := unproven_reason(evidence, cutoff):
+            result["unproven"].append({**group, "kind": "duplicate", "reason": reason})
+        else:
+            result["duplicates"].append(group)
     for stream in sorted(before["dead"].keys() | after["dead"].keys()):
         old = before["dead"].get(stream, {"count": 0, "ids": []})
         current = after["dead"].get(stream)
@@ -173,7 +230,10 @@ def compare_snapshots(before: Record, after: Record) -> Record:
             raise ValueError(f"dead letter source missing: {stream}")
         added = sorted(set(current["ids"]) - set(old["ids"]))
         if current["count"] > old["count"] or added:
-            result["dead_grew"].append(
-                {"stream": stream, "before": old["count"], "after": current["count"], "new": added}
-            )
+            report = {"stream": stream, "before": old["count"], "after": current["count"], "new": added}
+            evidence = [{"changed_ms": current.get("changed_ms", {}).get(key)} for key in added]
+            if reason := unproven_reason(evidence, cutoff):
+                result["unproven"].append({**report, "kind": "dead-letter", "reason": reason})
+            else:
+                result["dead_grew"].append(report)
     return result
