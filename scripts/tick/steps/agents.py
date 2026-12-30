@@ -258,7 +258,9 @@ def _hive_lost(slug: Any, store: Any, agent: Any, now_ms: Any) -> bool:
 
 
 def _retire_ended(slug: Any, store: Any, ledger: Any, runtime: Any, rows: Any, agent: Any, now_ms: Any) -> list[str]:
-    if tick.master_retire.reason(store, slug, agent.name) != "forced-downscale":
+    from scripts.swarm.downscale_work import REASON
+
+    if tick.master_retire.reason(store, slug, agent.name) != REASON:
         tick.master_retire.forget(store, slug, agent.name)
     retired = store.key(slug, "retired-process")
     removed = (
