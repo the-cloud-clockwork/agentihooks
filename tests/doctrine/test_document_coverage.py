@@ -44,8 +44,16 @@ def test_an_absent_document_does_not_create_coverage_findings(tmp_path: Path) ->
 
 @pytest.mark.feature("doctrine-document-coverage")
 def test_a_legacy_document_without_explicit_sections_keeps_its_behavior(tmp_path: Path) -> None:
-    layers = _world(tmp_path, "ci", ())
+    _world(tmp_path, "ci", ())
+    layers = [Layer("package", tmp_path)]
     assert gate.check(load(layers), layers) == []
+
+
+@pytest.mark.feature("doctrine-document-coverage")
+def test_a_bundle_without_any_ci_sections_has_hard_coverage_findings(tmp_path: Path) -> None:
+    layers = _world(tmp_path, "ci", ())
+    findings = [finding for finding in gate.check(load(layers), layers) if finding.kind == "coverage"]
+    assert [(finding.where, finding.soft) for finding in findings] == [("ci.2", False), ("ci.2.1", False)]
 
 
 @pytest.mark.feature("doctrine-document-coverage")
