@@ -23,6 +23,7 @@ ADMITTED_HIVE = "AGENTIHOOKS_ADMITTED_HIVE"
 ADMITTED_EXECUTION = "AGENTIHOOKS_ADMITTED_EXECUTION"
 PREVIOUS_ENV = "AGENTIHOOKS_SLOT_PREVIOUS"
 OWNER_ENV = "AGENTIHOOKS_SLOT_OWNER"
+MEMBER_ENV = "AGENTIHOOKS_SLOT_MEMBER"
 UNTIL_ENV = "AGENTIHOOKS_LAUNCH_UNTIL"
 UNBOUND = "hive"
 REQUEST_TIMEOUT_MS = 10_000
@@ -242,12 +243,12 @@ class Slots:
 
         _change(self.bus.state("account-slots"), key(harness, account), remember)
 
-    def seated(self, execution: str, priority: seat_priority.Request | None = None) -> None:
+    def seated(self, execution: str, priority: seat_priority.Request | None = None, *, previous: str = "") -> None:
         request = priority or seat_priority.Request(execution)
         for harness, account in self._accounts([]):
 
             def forget(value: dict[str, Any]) -> None:
-                account_priority.forget(value, self.hive, execution, request)
+                account_priority.forget(value, self.hive, execution, request, previous=previous)
 
             _change(self.bus.state("account-slots"), key(harness, account), forget)
 
@@ -299,7 +300,7 @@ class Slots:
             if getattr(exc, "status", "") != "ambiguous":
                 self.release(execution, harness, account, keep_wait=True, **options)
             raise
-        self.seated(execution, priority)
+        self.seated(execution, priority, previous=previous)
         return result
 
 
@@ -388,13 +389,14 @@ class Remote(Slots):
             }
         )
 
-    def seated(self, execution: str, priority: seat_priority.Request | None = None) -> None:
+    def seated(self, execution: str, priority: seat_priority.Request | None = None, *, previous: str = "") -> None:
         self._answered(
             {
                 "op": "seated",
                 "hive": self.hive,
                 "execution": execution,
                 "priority": asdict(priority or seat_priority.Request(execution)),
+                **({"previous": previous} if previous else {}),
                 **pod_identity.own(),
             }
         )
@@ -464,7 +466,12 @@ def execute(
 
     if held := local_secret.refusal():
         raise Unavailable(held)
-    consumed = (UNTIL_ENV, OWNER_ENV, *(EXPORTS if environ.get(MARK) else (HIVE_ENV, EXECUTION_ENV, PREVIOUS_ENV)))
+    consumed = (
+        UNTIL_ENV,
+        OWNER_ENV,
+        MEMBER_ENV,
+        *(EXPORTS if environ.get(MARK) else (HIVE_ENV, EXECUTION_ENV, PREVIOUS_ENV)),
+    )
     child = {name: value for name, value in environ.items() if name not in consumed}
     hive = environ.get(HIVE_ENV)
     if not hive:
