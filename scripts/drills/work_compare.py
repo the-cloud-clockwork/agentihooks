@@ -1,4 +1,5 @@
 from collections import defaultdict
+from dataclasses import dataclass
 from typing import Any, cast
 
 from scripts.events.config import SCOPED_STATE_BUCKETS
@@ -71,12 +72,47 @@ def duplicates(snapshot: Record) -> list[Record]:
     ]
 
 
-def reclaimed_execution(old: Record, after: Record) -> bool:
+@dataclass(frozen=True)
+class _Index:
+    tasks: dict[tuple[Any, ...], list[Record]]
+    keyed: dict[tuple[Any, ...], list[tuple[int, Record]]]
+    caused: dict[tuple[Any, ...], list[tuple[int, Record]]]
+    offers: dict[tuple[Any, ...], list[Record]]
+    exited: set[tuple[Any, ...]]
+    started: set[tuple[Any, ...]]
+
+
+def _index(after: Record) -> _Index:
+    """The records of the second copy under the keys a work row asks for, each list in the order of its source."""
+    tasks = defaultdict[tuple[Any, ...], list[Record]](list)
+    keyed = defaultdict[tuple[Any, ...], list[tuple[int, Record]]](list)
+    caused = defaultdict[tuple[Any, ...], list[tuple[int, Record]]](list)
+    offers = defaultdict[tuple[Any, ...], list[Record]](list)
+    for row in after["work"]:
+        if row["kind"] == "task":
+            tasks[(row["swarm"], row["key"])].append(row)
+    events: list[Record] = after.get("events", [])
+    for position, event in enumerate(events + after["starts"]):
+        data: Record = event.get("data") or {}
+        offer = (event["swarm"], event.get("cause"), data.get("task"), data.get("task_generation"))
+        keyed[(event["swarm"], event["key"])].append((position, event))
+        caused[offer].append((position, event))
+        if position >= len(events):
+            offers[offer].append(event)
+    return _Index(
+        tasks,
+        keyed,
+        caused,
+        offers,
+        {(e["swarm"], e["key"], e["version"]) for e in events if e.get("type") == "execution.exited"},
+        {(e["swarm"], e["key"], e["version"]) for e in after["starts"]},
+    )
+
+
+def reclaimed_execution(old: Record, after: Record, index: _Index | None = None) -> bool:
     if old.get("task_generation") is None:
         return False
-    for row in after["work"]:
-        if row["swarm"] != old["swarm"] or row["kind"] != "task" or row["key"] != old.get("task"):
-            continue
+    for row in (index or _index(after)).tasks.get((old["swarm"], old.get("task")), ()):
         if row.get("generation", 0) <= old["task_generation"] or row.get("owner") == old.get("name"):
             continue
         reclaim = after["reclaims"][old["swarm"]].get(row.get("owner"), {})
@@ -85,32 +121,27 @@ def reclaimed_execution(old: Record, after: Record) -> bool:
     return False
 
 
-def offered_execution(old: Record, after: Record) -> str | None:
+def offered_execution(old: Record, after: Record, index: _Index | None = None) -> str | None:
     if old["kind"] != "spoke-pending":
         return None
-    for event in after["starts"]:
-        if (
-            event["swarm"] == old["swarm"]
-            and event.get("cause") == old.get("event")
-            and event["data"].get("task") == old.get("task")
-            and event["data"].get("task_generation") == old.get("task_generation", old.get("generation"))
-        ):
-            execution = {**old, "kind": "execution", "execution": event["key"], "generation": event["version"]}
-            return remaining_evidence(execution, after)
-    return None
+    index = index or _index(after)
+    generation = old.get("task_generation", old.get("generation"))
+    found = index.offers.get((old["swarm"], old.get("event"), old.get("task"), generation))
+    if not found:
+        return None
+    execution = {**old, "kind": "execution", "execution": found[0]["key"], "generation": found[0]["version"]}
+    return remaining_evidence(execution, after, index)
 
 
-def remaining_evidence(old: Record, after: Record) -> str:
-    if offered := offered_execution(old, after):
+def remaining_evidence(old: Record, after: Record, index: _Index | None = None) -> str:
+    index = index or _index(after)
+    if offered := offered_execution(old, after, index):
         return offered
-    if reclaimed_execution(old, after):
+    if reclaimed_execution(old, after, index):
         return "reclaimed"
-    for row in after["work"]:
+    for row in index.tasks.get((old["swarm"], old.get("task")), ()):
         if (
-            row["swarm"] == old["swarm"]
-            and row["kind"] == "task"
-            and row["key"] == old.get("task")
-            and row.get("state") in TERMINAL
+            row.get("state") in TERMINAL
             and old.get("task_generation") is not None
             and row.get("generation") == old["task_generation"]
             and old.get("name")
@@ -118,16 +149,14 @@ def remaining_evidence(old: Record, after: Record) -> str:
         ):
             return "settled"
     identity = (old["swarm"], old.get("execution"), old.get("generation"))
-    for event in after.get("events", []):
-        if (event["swarm"], event["key"], event["version"]) == identity and event["type"] == "execution.exited":
-            return "settled"
-    for event in after["starts"]:
-        if old["kind"] != "live-execution" and (event["swarm"], event["key"], event["version"]) == identity:
-            return "present"
+    if identity in index.exited:
+        return "settled"
+    if old["kind"] != "live-execution" and identity in index.started:
+        return "present"
     return "lost"
 
 
-def classification(old: Record, current: Record | None, after: Record) -> str:
+def classification(old: Record, current: Record | None, after: Record, index: _Index | None = None) -> str:
     if old["kind"] == "inbox" and old.get("source") == "redis" and (not current or current.get("source") != "redis"):
         return "lost"
     if (
@@ -136,14 +165,14 @@ def classification(old: Record, current: Record | None, after: Record) -> str:
         and (not old.get("execution") or current.get("execution") == old["execution"])
     ):
         if old["kind"] == "spoke-pending" and current.get("revision", 0) <= old.get("revision", 0):
-            return remaining_evidence(old, after)
+            return remaining_evidence(old, after, index)
         return "settled"
     if (
         current is None
         or (old["kind"] == "spoke-pending" and old.get("event") != current.get("event"))
         or (old.get("execution") and old["execution"] != current.get("execution"))
     ):
-        return remaining_evidence(old, after)
+        return remaining_evidence(old, after, index)
     if old.get("generation") and current.get("generation", 0) > old["generation"]:
         return "reclaimed"
     if (
@@ -198,14 +227,11 @@ def _compare_starts(before: Record, after: Record, result: Record, cutoffs: tupl
         for event in snapshot["starts"]:
             identity = (event["swarm"], event["key"], event["version"], event["data"].get("hive", event["author"]))
             chosen[identity] = event, cutoff
+    grouped = defaultdict[tuple[Any, ...], list[tuple[Record, int | None]]](list)
+    for event, cutoff in chosen.values():
+        grouped[(event["swarm"], event["data"]["name"], event["version"])].append((event, cutoff))
     for group in duplicates({"starts": before["starts"] + after["starts"]}):
-        matching = [
-            (event, cutoff)
-            for event, cutoff in chosen.values()
-            if event["swarm"] == group["swarm"]
-            and event["data"]["name"] == group["name"]
-            and event["version"] == group["generation"]
-        ]
+        matching = grouped[(group["swarm"], group["name"], group["generation"])]
         reason = next((why for event, cutoff in matching if (why := unproven_reason([event], cutoff))), "")
         if reason:
             result["unproven"].append({**group, "kind": "duplicate", "reason": reason})
@@ -235,28 +261,19 @@ def _compare_dead(before: Record, after: Record, result: Record, cutoffs: tuple[
                 result["dead_grew"].append(report)
 
 
-def _work_evidence(row: Record, current: Record | None, after: Record) -> list[Record]:
+def _work_evidence(row: Record, current: Record | None, after: Record, index: _Index) -> list[Record]:
     evidence = list[Record]()
     if current is not None:
         evidence.append(current)
-    for event in after["events"] + after["starts"]:
-        if event["swarm"] != row["swarm"]:
-            continue
-        execution = row.get("execution") and event["key"] == row["execution"]
-        offered = (
-            row.get("event")
-            and event.get("cause") == row["event"]
-            and event["data"].get("task") == row.get("task")
-            and event["data"].get("task_generation") == row.get("task_generation", row.get("generation"))
-        )
-        if execution or offered:
-            evidence.append(event)
+    found = dict[int, Record]()
+    if row.get("execution"):
+        found.update(index.keyed.get((row["swarm"], row["execution"]), ()))
+    if row.get("event"):
+        generation = row.get("task_generation", row.get("generation"))
+        found.update(index.caused.get((row["swarm"], row["event"], row.get("task"), generation), ()))
+    evidence.extend(found[position] for position in sorted(found))
     if current is None and row.get("task"):
-        tasks = [
-            task
-            for task in after["work"]
-            if task["swarm"] == row["swarm"] and task["kind"] == "task" and task["key"] == row["task"]
-        ]
+        tasks = index.tasks.get((row["swarm"], row["task"]), [])
         evidence.extend(tasks)
         for task in tasks:
             reclaim = after["reclaims"][row["swarm"]].get(task.get("owner"))
@@ -276,16 +293,17 @@ def compare_snapshots(before: Record, after: Record) -> Record:
     if cutoffs is not None:
         result["unproven"] = list[Record]()
     indexed = {row["id"]: row for row in after["work"]}
+    index = _index(after)
     for row in before["work"]:
         reason = unproven_reason([row], before_cut)
         if row.get("state") in TERMINAL and not row.get("prior_state"):
             continue
         current = indexed.get(row["id"])
-        reason = reason or unproven_reason(_work_evidence(row, current, after), after_cut)
+        reason = reason or unproven_reason(_work_evidence(row, current, after, index), after_cut)
         if reason:
             result["unproven"].append({**row, "reason": reason})
         elif row.get("state") not in TERMINAL:
-            result[classification(row, current, after)].append(row)
+            result[classification(row, current, after, index)].append(row)
     _compare_starts(before, after, result, cutoffs)
     _compare_dead(before, after, result, cutoffs)
     return result
