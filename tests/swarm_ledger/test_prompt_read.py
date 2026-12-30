@@ -68,6 +68,7 @@ def submit() -> None:
     )
 
 
+@pytest.mark.feature("prompt-ledger-one-read")
 @pytest.mark.parametrize("due", [False, True])
 def test_one_prompt_reads_one_selective_snapshot(prompt: dict[str, Any], due: bool) -> None:
     if not due:
@@ -82,6 +83,7 @@ def test_one_prompt_reads_one_selective_snapshot(prompt: dict[str, Any], due: bo
     assert any("Current swarm intent" in context for context in prompt["contexts"]) == due
 
 
+@pytest.mark.feature("prompt-ledger-one-read")
 @pytest.mark.parametrize("change", ["member", "closed", "task", "order"])
 def test_the_next_prompt_reads_current_ledger_state(prompt: dict[str, Any], change: str) -> None:
     submit()
@@ -106,6 +108,7 @@ def test_the_next_prompt_reads_current_ledger_state(prompt: dict[str, Any], chan
     assert not prompt["contexts"] if change != "order" else prompt["contexts"]
 
 
+@pytest.mark.feature("prompt-ledger-one-read")
 @pytest.mark.parametrize("failure", [hook_manager.BlockAction, RuntimeError])
 def test_a_failed_prompt_releases_its_snapshot(
     prompt: dict[str, Any], monkeypatch: pytest.MonkeyPatch, failure: type[Exception]
