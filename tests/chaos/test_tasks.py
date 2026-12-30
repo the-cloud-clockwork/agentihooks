@@ -5,10 +5,10 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
-import fakeredis
 import pytest
 
 from tests.chaos import gate, tasks
+from tests.store_double import StoreDouble
 
 pytestmark = pytest.mark.unit
 
@@ -170,7 +170,7 @@ def test_the_tasks_report_proves_its_own_agents_gone_after_the_cut(
         monkeypatch.setenv(pod_identity.SETTING, identity)
     monkeypatch.setenv("HOSTNAME", "chaos-pod")
     monkeypatch.setattr(tasks, "now_ms", lambda: CUT + 2_000)
-    store = SimpleNamespace(redis=fakeredis.FakeRedis(decode_responses=True))
+    store = SimpleNamespace(redis=StoreDouble())
     runtime = Mock(spec=tasks.StandIn)
     runtime.names.return_value = ["original"]
     runtime.panes.return_value = ["original-pane"]
