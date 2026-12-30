@@ -7,6 +7,7 @@
   "tests": [
     "tests/swarm/test_ci_script_close.py::test_the_two_proof_scripts_of_the_image_close_on_the_job_that_ran_them",
     "tests/swarm/test_ci_script_close.py::test_the_failover_drill_closes_on_the_smoke_job_of_a_gate_red_for_another_job",
+    "tests/swarm/test_ci_script_close.py::test_the_launch_inventory_names_another_ci_script_without_starting_it",
     "tests/swarm/test_ci_script_close.py::test_a_script_a_session_check_also_loads_is_refused_by_name_and_it_alone",
     "tests/swarm/test_ci_script_close.py::test_a_script_nobody_starts_is_refused_by_name_and_holds_no_other",
     "tests/swarm/test_ci_script_close.py::test_a_file_an_agent_a_hive_or_a_session_also_runs_needs_its_check",
