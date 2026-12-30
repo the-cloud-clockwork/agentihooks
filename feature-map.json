@@ -18982,7 +18982,8 @@
       "behaviour": "Browser screenshot tests retain the default GitHub archive folder and honor the writable CI_RESULTS folder when the lab binds source read only.",
       "seam": "Screenshot directory selection shared by browser proof tests",
       "tests": [
-        "tests/swarm_ledger/test_screenshot_output.py::test_screenshots_keep_the_default_archive_or_use_the_writable_attempt_folder"
+        "tests/swarm_ledger/test_screenshot_output.py::test_screenshots_keep_the_default_archive_or_use_the_writable_attempt_folder",
+        "tests/swarm_ledger/test_screenshot_output.py::test_screenshots_use_the_destination_retained_by_the_pass_recorder"
       ]
     }
   ],
