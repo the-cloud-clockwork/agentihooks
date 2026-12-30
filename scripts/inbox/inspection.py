@@ -9,7 +9,7 @@ from scripts.events.config import BusConfig, store_config
 from scripts.events.nats import open_bus
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET
 from scripts.events.redis_state import AtomicStateStore
-from scripts.inbox.bus import _durable
+from scripts.inbox.bus import durable_name
 from scripts.inbox.record_client import StoreClient
 from scripts.inbox.record_store import Answering
 from scripts.inbox.seats import SeatRegistry, is_seat
@@ -56,7 +56,7 @@ def read(address: str, environ: Mapping[str, str] | None = None) -> dict[str, An
             records = Answering(stored_bus, BUCKET, LOGIN_BUCKET)
             client = StoreClient(lambda: records)
             swarm = address.rpartition("@")[2]
-            info = bus.consumer_info(_durable(swarm, address), swarm if config.scoped else None)
+            info = bus.consumer_info(durable_name(swarm, address), swarm if config.scoped else None)
             consumer = None
             if info is not None:
                 if info.created is None or info.delivered is None or info.ack_floor is None:

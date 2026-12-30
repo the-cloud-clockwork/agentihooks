@@ -2,11 +2,12 @@ import json
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from nats.js.client import JetStreamContext
 
+from scripts.events.bus import Bus
 from scripts.events.config import BACKEND_ENV, SCOPED_ENV, URL_ENV, BusConfig, QueuePolicy
 from scripts.events.nats import NatsBus, open_bus
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET
@@ -82,14 +83,14 @@ def test_existing_consumer_and_raw_timer_reads_preserve_state(
     server: tuple[NatsBus, StoreClient, dict[str, str]],
 ) -> None:
     bus, client, environ = server
-    consumer = SeatInbox(bus, "inspection").consumer(SEAT, "old-session")
+    consumer = SeatInbox(cast(Bus, bus), "inspection").consumer(SEAT, "old-session")
     before = snapshot(bus)
     reader = open_bus(replace(BusConfig.from_environ(environ), provision=False))
     try:
         assert SeatRegistry(client).occupant(SEAT).occupant == "old-session"
         shared = seat_crons.document(RedisStore(client), "inspection")
         assert shared.state.get(shared.name("entries")) is not None
-        assert consumer.durable == SeatInbox(bus, "inspection").consumer(SEAT, "successor").durable
+        assert consumer.durable == SeatInbox(cast(Bus, bus), "inspection").consumer(SEAT, "successor").durable
     finally:
         reader.close()
     assert snapshot(bus) == before
@@ -104,7 +105,7 @@ def test_status_reads_leave_real_consumers_and_records_unchanged(
     from scripts.inbox import cli, inspection
 
     bus, _, environ = server
-    mail = SeatInbox(bus, "inspection")
+    mail = SeatInbox(cast(Bus, bus), "inspection")
     consumer = mail.consumer(SEAT, "old-session")
     mail.send(SEAT, Message("private-item", "sender", PRIVATE))
     assert len(consumer.fetch(1, 1000)) == 1
@@ -156,10 +157,10 @@ def test_successor_changes_only_the_bound_session_in_status(
     from scripts.inbox import inspection
 
     bus, client, environ = server
-    consumer = SeatInbox(bus, "inspection").consumer(SEAT, "old-session")
+    consumer = SeatInbox(cast(Bus, bus), "inspection").consumer(SEAT, "old-session")
     first = inspection.read(SEAT, environ)
     SeatRegistry(client).occupy(SEAT, "new-session", 2)
-    assert SeatInbox(bus, "inspection").consumer(SEAT, "new-session").durable == consumer.durable
+    assert SeatInbox(cast(Bus, bus), "inspection").consumer(SEAT, "new-session").durable == consumer.durable
     before = snapshot(bus)
     second = inspection.read(SEAT, environ)
     assert first.pop("session") == "old-session"

@@ -124,7 +124,7 @@ class SeatRegistry:
             return ""
         return held.occupant
 
-    def occupant(self, address):
+    def occupant(self, address: str) -> Occupancy:
         return _occupancy(self.redis.hgetall(self.key(address)))
 
     def occupants(self, addresses: Iterable[str]) -> dict[str, Occupancy]:
