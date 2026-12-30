@@ -8,11 +8,9 @@ from scripts.swarm import preempt
 from tests.hub.test_preemption_placement import asks
 from tests.hub.test_preemption_placement import rig as rig
 
-pytestmark = pytest.mark.feature("seat-priority-work-safety")
-
-
 @pytest.mark.parametrize("critical", [False, True])
 @pytest.mark.parametrize("safe", [None, False])
+@pytest.mark.feature("seat-priority-work-safety")
 def test_urgency_and_a_zero_delay_never_bypass_unknown_or_unpublished_work(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, critical: bool, safe: bool | None
 ) -> None:
@@ -29,6 +27,7 @@ def test_urgency_and_a_zero_delay_never_bypass_unknown_or_unpublished_work(
     "reply",
     ["pending", "unknown", "dirty", "unpushed", "stale", "future", "execution", "generation", "malformed"],
 )
+@pytest.mark.feature("seat-priority-work-safety")
 def test_the_hub_protects_work_until_its_own_hive_answers_for_this_execution(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, reply: str
 ) -> None:
@@ -69,6 +68,7 @@ def test_the_hub_protects_work_until_its_own_hive_answers_for_this_execution(
     assert all(order.execution_id == rig.holder.execution_id for _, order in calls)
 
 
+@pytest.mark.feature("seat-priority-work-safety")
 def test_a_fresh_clean_own_hive_reply_allows_the_existing_cooperative_request(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:

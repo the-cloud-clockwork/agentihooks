@@ -10,9 +10,6 @@ from scripts.hive.orders import Ack, CommandOrder
 from scripts.swarm import lease
 from tests.hive.test_orders import setup as setup
 
-pytestmark = pytest.mark.feature("seat-priority-work-safety")
-
-
 def git(path: Path, *args: str) -> str:
     result = subprocess.run(
         [
@@ -66,6 +63,7 @@ def ask(setup: SimpleNamespace, **changes: Any) -> Ack:
 
 
 @pytest.mark.parametrize("state", ["clean", "dirty", "unpushed"])
+@pytest.mark.feature("seat-priority-work-safety")
 def test_the_own_hive_reads_actual_worker_work_instead_of_the_requested_path(
     setup: SimpleNamespace, tree: Path, state: str
 ) -> None:
@@ -92,6 +90,7 @@ def test_the_own_hive_reads_actual_worker_work_instead_of_the_requested_path(
     assert "private work" not in answer.encode()
 
 
+@pytest.mark.feature("seat-priority-work-safety")
 def test_a_missing_worker_worktree_is_an_unknown_answer(
     setup: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -104,6 +103,7 @@ def test_a_missing_worker_worktree_is_an_unknown_answer(
 
 
 @pytest.mark.parametrize("changed", ["name", "generation", "hive"])
+@pytest.mark.feature("seat-priority-work-safety")
 def test_a_work_probe_cannot_read_another_worker_or_a_replaced_execution(
     setup: SimpleNamespace, tree: Path, changed: str
 ) -> None:
@@ -123,6 +123,7 @@ def test_a_work_probe_cannot_read_another_worker_or_a_replaced_execution(
     setup.runtime.terminate.assert_not_called()
 
 
+@pytest.mark.feature("seat-priority-work-safety")
 def test_a_queued_work_probe_past_its_live_window_reads_no_work(setup: SimpleNamespace, tree: Path) -> None:
     from scripts.hive.orders import COMMAND_LIVE_MS
 
