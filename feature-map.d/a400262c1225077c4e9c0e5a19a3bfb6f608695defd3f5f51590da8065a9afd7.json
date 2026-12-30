@@ -1,0 +1,11 @@
+{
+  "id": "master-google-grant-end-log",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-google-holder-writes-in-pane",
+  "behaviour": "When the hub ends a holder grant it logs one structured event with agent identity, execution, ending reason and UTC time. Duplicate exit deliveries or sweeps produce no duplicate completion. A failed revoke logs no completion until its retry succeeds. No token, accessor or exception value enters the event.",
+  "seam": "MasterGrants.exited and sweep after a real grant request over the memory bus and production swarm store with an injected OpenBao transport",
+  "tests": [
+    "tests/hub/test_master_grants.py::test_ending_a_grant_logs_its_agent_reason_and_time_once",
+    "tests/hub/test_master_grants.py::test_a_failed_grant_revoke_logs_no_completion_until_the_retry_succeeds"
+  ]
+}

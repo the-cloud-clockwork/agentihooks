@@ -447,6 +447,69 @@ def test_an_exit_revokes_its_masters_token_once(rig: Rig) -> None:
     assert rig.api.revoked == ["accessor-1"]
 
 
+@pytest.mark.feature("master-google-grant-end-log")
+@pytest.mark.parametrize("reason", ["exited", "ended", "replaced", "dropped"])
+def test_ending_a_grant_logs_its_agent_reason_and_time_once(
+    rig: Rig, capsys: pytest.CaptureFixture[str], reason: str
+) -> None:
+    master = rig.launch()
+    assert rig.ask(master)["ok"]
+    rig.clock.return_value = T0 + 1000
+    if reason == "replaced":
+        rig.launch(previous=master.execution_id)
+    elif reason == "dropped":
+        assert rig.store.drop_agent(RIG, master.name)
+    elif reason == "ended":
+        rig.settle(master, "ended")
+    capsys.readouterr()
+
+    for _ in range(2):
+        if reason == "exited":
+            rig.grants.exited(rig.exited(master))
+        else:
+            rig.grants.sweep(rig.store)
+
+    output = capsys.readouterr()
+    events = [json.loads(line) for line in output.err.splitlines() if line.startswith("{")]
+    ended = [event for event in events if event.get("event") == "master_grant_ended"]
+    assert ended == [
+        {
+            "event": "master_grant_ended",
+            "swarm": RIG,
+            "agent": master.name,
+            "execution": master.execution_id,
+            "generation": master.generation,
+            "reason": reason,
+            "at": "2027-01-15T08:00:01+00:00",
+        }
+    ]
+    assert output.out == ""
+    assert all(value not in output.err for value in ("token-in-clear", "minter-secret", "accessor-1"))
+
+
+@pytest.mark.feature("master-google-grant-end-log")
+def test_a_failed_grant_revoke_logs_no_completion_until_the_retry_succeeds(
+    rig: Rig, capsys: pytest.CaptureFixture[str]
+) -> None:
+    master = rig.launch()
+    assert rig.ask(master)["ok"]
+    capsys.readouterr()
+    rig.api.refusing = "sealed"
+
+    with pytest.raises(master_grants.openbao_kv.OpenBaoError):
+        rig.grants.exited(rig.exited(master))
+    assert "master_grant_ended" not in capsys.readouterr().err
+
+    rig.api.refusing = ""
+    for _ in range(2):
+        rig.grants.exited(rig.exited(master))
+    events = [json.loads(line) for line in capsys.readouterr().err.splitlines() if line.startswith("{")]
+    ended = [event for event in events if event.get("event") == "master_grant_ended"]
+    assert len(ended) == 1
+    assert ended[0]["agent"] == master.name
+    assert ended[0]["reason"] == "exited"
+
+
 @pytest.mark.feature("master-google-grant")
 def test_a_failed_revoke_on_exit_is_raised_for_a_new_delivery_and_ends_the_token_then(rig: Rig) -> None:
     master = rig.launch()
