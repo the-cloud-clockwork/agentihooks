@@ -27,7 +27,11 @@ def plan_fingerprint(plan: dict[str, Any]) -> str:
 def probe_plan(plan: dict[str, Any], shard: tuple[int, int]) -> dict[str, Any]:
     if shard[1] != plan.get("probe_shards", plan["shards"]) or not 0 <= shard[0] < shard[1]:
         raise ValueError("early mutation shard does not match the measured plan")
-    names = sorted(name for name in plan["assignments"] if function_name(name) in plan["splits"])
+    names = sorted(
+        name
+        for name, owner in plan["assignments"].items()
+        if function_name(name) in plan["splits"] and (owner != [] or not plan.get("by_file"))
+    )
     assignments = {name: [] for name in plan["assignments"]}
     assignments.update({name: index % shard[1] for index, name in enumerate(names)})
     return {
@@ -46,7 +50,8 @@ def probe_results(plan: dict) -> tuple[dict[str, str], float]:
     seconds = probe["seconds"]
     if (
         probe["plan"] != plan_fingerprint(plan)
-        or set(probe["results"]) != expected
+        or set(probe["results"]) - expected
+        or (set(probe["results"]) != expected and not plan.get("by_file"))
         or set(probe["results"].values()) - GRADED
         or not math.isfinite(seconds)
         or seconds < 0
@@ -105,7 +110,12 @@ def refusals(owned: set[str], rows: dict[str, str], seconds: float, budget: floa
 
 def merge_probes(plan: dict[str, Any], records: list[dict[str, Any]]) -> dict[str, Any]:
     total = plan.get("probe_shards", plan["shards"])
-    if len(records) != total or {record["index"] for record in records} != set(range(total)):
+    indices = {record["index"] for record in records}
+    if (
+        len(records) != len(indices)
+        or indices - set(range(total))
+        or (len(records) != total and not plan.get("by_file"))
+    ):
         raise ValueError("early mutation results are missing or duplicated")
     results = {}
     for record in records:
@@ -114,7 +124,8 @@ def merge_probes(plan: dict[str, Any], records: list[dict[str, Any]]) -> dict[st
         if (
             record["plan"] != plan_fingerprint(plan)
             or record["total"] != total
-            or set(record["results"]) != expected
+            or set(record["results"]) - expected
+            or (set(record["results"]) != expected and not plan.get("by_file"))
             or not math.isfinite(record["seconds"])
             or record["seconds"] < 0
         ):
@@ -124,7 +135,7 @@ def merge_probes(plan: dict[str, Any], records: list[dict[str, Any]]) -> dict[st
         **plan,
         "probe": {
             "plan": plan_fingerprint(plan),
-            "seconds": max(record["seconds"] for record in records),
+            "seconds": max((record["seconds"] for record in records), default=0.0),
             "results": results,
         },
     }
@@ -140,6 +151,7 @@ def run_probe(root: Path, selected: dict, stats: SharedStats, shard: tuple[int, 
     early = probe_plan(plan, shard)
     owned = {name for name, assignment in early["assignments"].items() if holds(assignment, shard[0])}
     rows: dict[str, str] = {}
+    reasons: list[str] = []
     if owned:
         output = root / ".mutation-probe" / str(shard[0])
         output.mkdir(parents=True, exist_ok=True)
@@ -160,11 +172,23 @@ def run_probe(root: Path, selected: dict, stats: SharedStats, shard: tuple[int, 
             results, reason = mutate_files(
                 root, work, {path: selected[path] for path in group}, started + budget, shard, shared.group(index)
             )
-            if reason:
+            if reason and not plan.get("by_file"):
                 raise worker_failure(work, reason)
+            reasons.extend([reason] if reason else [])
             rows.update({row["name"]: row["status"] for values in results.values() for row in values})
     seconds = time.monotonic() - started
     refused = refusals(owned, rows, seconds, budget)
+    if plan.get("by_file"):
+        finished = {name: status for name, status in rows.items() if name in owned and status in GRADED}
+        return {
+            "plan": plan_fingerprint(plan),
+            "index": shard[0],
+            "total": shard[1],
+            "seconds": seconds,
+            "results": finished,
+            "unfinished": sorted(owned - finished.keys()),
+            "refusal": refused or "; ".join(reasons),
+        }
     if refused:
         for name, status in sorted(rows.items()):
             if status not in GRADED:
@@ -213,7 +237,7 @@ def main() -> int:
     record = run_probe(root, selected, SharedStats(args.stats, head), (args.shard, args.shards), args.budget)
     (args.stats / f"probe-{args.shard}.json").write_text(json.dumps(record))
     print(json.dumps(record))
-    return 0
+    return int(bool(record.get("refusal")))
 
 
 if __name__ == "__main__":

@@ -193,7 +193,6 @@ def test_brain_reader_session_start_dispatch(enabled, brain_dispatch, monkeypatc
         "MCP_SESSION_ID_BANNER_ENABLED",
         "AGENTIHOOKS_FORCE_DEV_BRANCH",
         "CI_MANIFESTO_ENABLED",
-        "BROADCAST_ENABLED",
     ):
         monkeypatch.setattr(config, flag, False)
     monkeypatch.setattr("hooks.lifecycle.guard.session_event", Mock())
@@ -242,7 +241,6 @@ def quiet_session_start(monkeypatch):
         "MCP_SESSION_ID_BANNER_ENABLED",
         "AGENTIHOOKS_FORCE_DEV_BRANCH",
         "CI_MANIFESTO_ENABLED",
-        "BROADCAST_ENABLED",
         "BRAIN_ENABLED",
     ):
         monkeypatch.setattr(config, flag, False)
@@ -256,6 +254,31 @@ def quiet_session_start(monkeypatch):
     monkeypatch.setattr("hooks.context.voice_output.cleanup_stale_flags", Mock(return_value=0))
     monkeypatch.setattr(hook_manager.otel, "flush", Mock())
     monkeypatch.setattr(hook_manager.os, "_exit", Mock())
+
+
+@pytest.mark.feature("codex-repo-skills-link")
+@pytest.mark.parametrize(("selected", "reached"), [("project-rules", True), ("off", False)])
+def test_a_codex_start_reaches_the_project_rules_and_the_skills_link_through_the_connector_host_only(
+    selected, reached, quiet_session_start, monkeypatch, tmp_path
+):
+    from hooks import config
+    from hooks.hook_manager import EVENT_HANDLERS
+    from hooks.targets import emitter
+
+    monkeypatch.setattr(config, "PROJECT_BRIDGE_ENABLED", True)
+    monkeypatch.setenv("AGENTIHOOKS_CONNECTORS", selected)
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
+    repo = tmp_path / "repo"
+    (repo / ".claude/skills/demo").mkdir(parents=True)
+    (repo / ".claude/rules").mkdir()
+    (repo / ".claude/rules/one.md").write_text("a rule of this repository")
+    emitter.drain_blocks()
+
+    EVENT_HANDLERS["SessionStart"]({**_START_PAYLOADS["codex"], "cwd": str(repo)})
+
+    told = "\n".join(text for _, text in emitter.drain_blocks())
+    assert told.count("a rule of this repository") == int(reached)
+    assert (repo / ".agents/skills").is_symlink() is reached
 
 
 @pytest.fixture
@@ -362,21 +385,18 @@ def test_windows_session_start_registers_no_broadcast_session(
     """Windows keeps no session registry, so its session start registers nothing for broadcasts."""
     from unittest.mock import Mock
 
-    from hooks import config
     from hooks.hook_manager import EVENT_HANDLERS
 
-    register, deliver = Mock(), Mock()
-    monkeypatch.setattr(config, "BROADCAST_ENABLED", True)
+    register = Mock()
     monkeypatch.setattr("hooks.context.account_sessions.agent_pid", Mock(return_value=1))
     monkeypatch.setattr("hooks.context.account_sessions.session_account", Mock(return_value=""))
     monkeypatch.setattr("hooks.context.broadcast.register_session", register)
-    monkeypatch.setattr("hooks.context.broadcast.check_and_inject_broadcasts", deliver)
+    monkeypatch.setattr("hooks._async.fork_and_call", Mock())
     monkeypatch.setattr(sys, "platform", "win32")
 
     EVENT_HANDLERS["SessionStart"]({"session_id": "windows", "cwd": str(tmp_path)})
 
     register.assert_not_called()
-    deliver.assert_not_called()
 
 
 @pytest.mark.parametrize(("platform", "calls"), [("win32", 0), ("linux", 1)])
@@ -386,11 +406,9 @@ def test_session_end_closes_the_broadcast_session_only_off_windows(
     """Windows registers no broadcast session, so its session end closes none and never reaches the session registry."""
     from unittest.mock import Mock
 
-    from hooks import config
     from hooks.hook_manager import EVENT_HANDLERS
 
     close, heartbeat = Mock(), Mock()
-    monkeypatch.setattr(config, "BROADCAST_ENABLED", True)
     monkeypatch.setattr("hooks.context.account_sessions.agent_pid", Mock(return_value=7))
     monkeypatch.setattr("hooks.context.broadcast.mark_session_closed", close)
     monkeypatch.setattr("hooks.context.broadcast.heartbeat_sessions", heartbeat)
@@ -427,86 +445,6 @@ def test_pretool_blocks_handed_off_session(monkeypatch, tmp_path):
 
     assert str(exc.value) == reason
     policy.assert_called_once_with("handed-off-session", "Read", str(tmp_path))
-
-
-@pytest.mark.parametrize(
-    "enabled, count, claim", [(True, 7, True), (True, 7, False), (True, 0, True), (False, 7, True)]
-)
-def test_brain_reader_pretool_dispatch(enabled, count, claim, monkeypatch):
-    from unittest.mock import Mock
-
-    from hooks import config, hook_manager
-    from hooks.targets import emitter
-
-    monkeypatch.setattr(config, "BRAIN_ENABLED", enabled)
-    monkeypatch.setattr(config, "SECRETS_MODE", "off")
-    for flag in (
-        "QUOTA_POLICY_ENABLED",
-        "QUOTA_USAGE_INJECTION_ENABLED",
-        "BROADCAST_ENABLED",
-        "ENFORCEMENT_INJECTION_ENABLED",
-        "RETRY_BREAKER_ENABLED",
-    ):
-        monkeypatch.setattr(config, flag, False)
-    monkeypatch.setattr("hooks.context.enforcement.increment_and_get_count", Mock(return_value=count))
-    monkeypatch.setattr("hooks.targets.capabilities.can_inject_context", Mock(return_value=claim))
-    monkeypatch.setattr("hooks.context.context_recycle.directive", Mock(return_value=None))
-    monkeypatch.setattr("hooks.lifecycle.guard.pretool", Mock(return_value=None))
-    for name in ("_inbox_blocks", "_refocus_blocks", "_wait_nudge_blocks"):
-        monkeypatch.setattr(hook_manager, name, Mock(return_value=[]))
-    refresh = Mock(return_value="brain refresh")
-    monkeypatch.setattr("hooks.context.brain_adapter.maybe_refresh_on_tool_call", refresh)
-    buffer = Mock()
-    monkeypatch.setattr(emitter, "buffer_context", buffer)
-
-    hook_manager.on_pre_tool_use({"session_id": "session", "tool_name": "Unknown", "tool_input": {}})
-
-    if enabled and count:
-        refresh.assert_called_once_with("session", count, claim_delivery=claim)
-    else:
-        refresh.assert_not_called()
-    if enabled and count and claim:
-        buffer.assert_called_once_with("brain refresh")
-    else:
-        buffer.assert_not_called()
-
-
-@pytest.mark.parametrize("enabled", [True, False])
-def test_amygdala_user_prompt_dispatch(enabled, monkeypatch):
-    from unittest.mock import Mock
-
-    from hooks import config, hook_manager
-
-    monkeypatch.setattr(config, "AMYGDALA_ENABLED", enabled)
-    monkeypatch.setattr(config, "SECRETS_MODE", "off")
-    for flag in (
-        "QUOTA_POLICY_ENABLED",
-        "QUOTA_USAGE_INJECTION_ENABLED",
-        "CI_MANIFESTO_ENABLED",
-        "VOICE_ENABLED",
-        "CONTROLS_BYPASS_ENABLED",
-        "BROADCAST_ENABLED",
-    ):
-        monkeypatch.setattr(config, flag, False)
-    for name in (
-        "_confirm_inbox",
-        "_swarm_heartbeat",
-        "_operator_mode",
-        "_request_trace_flush",
-        "_inject_refocus",
-    ):
-        monkeypatch.setattr(hook_manager, name, Mock())
-    monkeypatch.setattr("hooks.context.rules_refresh.maybe_inject", Mock())
-    monkeypatch.setattr("hooks.context.enforcement.get_user_prompt_enforcements", Mock(return_value=""))
-    check = Mock()
-    monkeypatch.setattr("hooks.context.amygdala_hook.check_amygdala", check)
-
-    hook_manager.on_user_prompt_submit({"session_id": "session", "prompt": "", "cwd": ""})
-
-    if enabled:
-        check.assert_called_once_with("session")
-    else:
-        check.assert_not_called()
 
 
 @pytest.mark.feature("guard-refusal-record")

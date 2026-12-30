@@ -9,13 +9,11 @@ within seconds. Env: LEDGER_DIR, LEDGER_HOST (127.0.0.1), LEDGER_PORT (8765).
 
 import argparse
 import json
-import os
 import sys
 import urllib.error
 import uuid
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import ledger  # noqa: E402
+from scripts.swarm_ledger import ledger
 
 
 def main():

@@ -1,0 +1,10 @@
+rules:
+  - id: feature-semgrep-guarded-waits
+    languages: [generic]
+    severity: ERROR
+    message: A guarded scan wait must propagate child failure after both scans finish.
+    paths:
+      include:
+        - /.github/scripts/semgrep-guarded.sh
+        - semgrep-guarded-waits.test.sh
+    pattern-regex: 'wait[ \t]+"?\$[A-Za-z_][A-Za-z_0-9]*"?[ \t]*\|\|[ \t]*(?:true|:)'

@@ -53,10 +53,6 @@ def buffer_context(content: str, kind: str = "other") -> None:
     _buffer.append((kind, content))
 
 
-def has_buffered() -> bool:
-    return bool(_buffer)
-
-
 def set_fields(hook_specific: dict | None = None, top_level: dict | None = None) -> None:
     """Queue extra envelope keys (``updatedToolOutput``, ``decision``) for ``flush()``."""
     _hook_fields.update(hook_specific or {})

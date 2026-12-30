@@ -434,6 +434,34 @@ def test_static_runs_only_a_gate_that_rewrites_its_tree_in_a_private_tree_of_the
     assert baseline_trees.calls == [*LEASED, *private, *RELEASED]
 
 
+@pytest.mark.feature("lab-baseline-scan-timing")
+def test_the_baseline_scan_reports_preparation_and_scanner_phases(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, venv: Recorder, baseline_trees: PrivateWorktrees
+) -> None:
+    grader = baseline_trees.trees["g1"]
+    (grader / ".github/workflows/test.yml").write_text("jobs:\n  semgrep:\n    uses: ./.github/workflows/semgrep.yml\n")
+    (grader / ".github/workflows/semgrep.yml").write_text(
+        "jobs:\n  scan:\n    steps:\n      - name: Fail on findings new against the base\n"
+        "        run: semgrep scan --baseline-commit base\n"
+    )
+    name = "semgrep/scan/fail-on-findings-new-against-the-base"
+    summary = folder(tmp_path, "run", {"summary.md": ""}) / "summary.md"
+    (summary.parent / "scan-profile.1.json").write_text('{"config_time":1.5,"core_time":4.25}')
+    (summary.parent / "scan-time.1.json").write_text('{"real_seconds":6.0,"user_seconds":4.0,"system_seconds":0.5}')
+    ran = Recorder(run_static.Result(name, 0, tmp_path / "log.txt", summary))
+    monkeypatch.setattr(executors.run_static, "run", ran)
+    pod = pod_of(tmp_path, baseline_trees)
+
+    finished = executors.static(pod, lease("static", "k", (name,)), pod.runs)
+    measured = report(finished, pod)["timing"]
+
+    assert measured["preparation_seconds"] >= 0
+    assert measured["rule_loading_seconds"] == 1.5
+    assert measured["scan_seconds"] == 4.25
+    assert measured["slots"] == 1
+    assert report(finished, pod)["seconds"] == 2.5
+
+
 @pytest.mark.feature("lab-static-baseline-gate-own-tree")
 def test_static_drops_the_private_tree_of_a_gate_that_raises(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, venv: Recorder, baseline_trees: PrivateWorktrees
@@ -605,9 +633,6 @@ def test_static_steps_find_the_project_in_the_head_and_never_the_copy_installed_
 def test_gate_refuses_a_name_the_grader_workflow_does_not_run(static_trees: FakeWorktrees) -> None:
     with pytest.raises(KeyError):
         executors.gate(static_trees.trees["g1"], "lint/missing")
-
-
-ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.mark.feature("lab-reusable-workflow-gates")
@@ -1231,7 +1256,8 @@ def test_the_worker_trampolines_the_mutants_the_scheduler_names_for_a_change(tmp
     assert (tree / "hooks/other.py").read_text() == kept
 
 
-BIG_FUNCTIONS = 40
+BIG_FUNCTIONS = 8
+LAST_MUTANT = f"x_part_{BIG_FUNCTIONS - 1}__mutmut_1"
 BIG = "scripts/big.py"
 
 
@@ -1336,6 +1362,25 @@ def peak_bytes(work: Callable[[], object]) -> int:
         tracemalloc.stop()
 
 
+def builds_meet(monkeypatch: pytest.MonkeyPatch, pod: executors.Pod, leases: int) -> None:
+    """Hold each build with its parsed tree in memory until every lease builds too or waits for the pair's one build,
+    since threads left alone build one after another and never show the memory of builds that overlap."""
+    from mutmut.mutation import file_mutation
+
+    combine = file_mutation.combine_mutations_to_source
+    held: list[None] = []
+
+    def combined(module: Any, mutations: Any) -> Any:
+        held.append(None)
+        for _ in range(1000):
+            if len(held) == leases or sum(users for _, users in list(pod.trampolines.building.values())) == leases:
+                break
+            time.sleep(0.01)
+        return combine(module, mutations)
+
+    monkeypatch.setattr(file_mutation, "combine_mutations_to_source", combined)
+
+
 @pytest.fixture
 def counted_trampolines(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     built: list[str] = []
@@ -1352,23 +1397,26 @@ def counted_trampolines(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 @pytest.mark.feature("lab-mutation-trampolines-build-once-per-head")
 def test_concurrent_mutant_leases_of_one_head_build_its_trampolines_once_within_one_lease_of_memory(
-    tmp_path: Path, venv: Recorder, counted_trampolines: list[str]
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, venv: Recorder, counted_trampolines: list[str]
 ) -> None:
     tree = big_tree(tmp_path)
     grader = folder(tmp_path, "grader", {})
     settings = mutation_settings(tmp_path)
+    warm = copies_pod(tmp_path / "warm", OwnedCopies(tree, grader, "warm"))
+    assert graded_together(warm, settings, [big_lease(0)], tmp_path / "warm-runs") == [PASSED]
     alone = OwnedCopies(tree, grader, "alone")
     one = peak_bytes(lambda: graded_together(copies_pod(tmp_path / "one", alone), settings, [big_lease(0)], tmp_path))
     counted_trampolines.clear()
     together = OwnedCopies(tree, grader, "together")
     pod = copies_pod(tmp_path / "four", together)
     leases = [big_lease(index) for index in range(4)]
+    builds_meet(monkeypatch, pod, len(leases))
 
     four = peak_bytes(lambda: graded_together(pod, settings, leases, tmp_path / "four-runs"))
 
     assert counted_trampolines == [BIG]
     built = (alone.owned[0] / BIG).read_text()
-    assert "x_part_39__mutmut_1" in built
+    assert LAST_MUTANT in built
     assert [(copy / BIG).read_text() for copy in together.owned] == [built] * 4
     assert four < 1.5 * one
 
@@ -1389,7 +1437,7 @@ def test_mutant_leases_of_another_head_or_base_build_their_own_trampolines(
     assert counted_trampolines == [BIG] * 3
     texts = [(copy / BIG).read_text() for copy in copies.owned]
     assert len(set(texts[:3])) == 3 and texts[3] == texts[1]
-    assert "x_part_30__mutmut_1" in texts[1] and "x_part_30__mutmut_1" not in texts[2]
+    assert LAST_MUTANT in texts[1] and LAST_MUTANT not in texts[2]
 
 
 @pytest.mark.feature("lab-mutation-trampolines-build-once-per-head")

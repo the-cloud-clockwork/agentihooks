@@ -281,8 +281,8 @@ def test_an_ordered_resume_holds_as_unanswered_until_its_deadline_then_releases(
     from scripts.hive.orders import RESUME_DEADLINE_MS
 
     rig.react.poll()
-    _at(rig, NOW + 5 * MINUTE)
-    rig.life.handle(_ended(rig, NOW + 5 * MINUTE))
+    _at(rig, NOW + RESUME_DEADLINE_MS - 1)
+    rig.life.handle(_ended(rig, NOW + RESUME_DEADLINE_MS - 1))
     assert _holds(rig) == [_span("resume order unanswered", NOW)]
     _at(rig, NOW + RESUME_DEADLINE_MS)
     rig.life.handle(_ended(rig, NOW + RESUME_DEADLINE_MS))
@@ -796,8 +796,12 @@ def test_an_outage_hold_releases_on_a_live_pane_and_the_next_exit_opens_it_again
 @pytest.mark.feature("hub-exit-hold-release-on-live-pane")
 def test_a_pass_that_hands_an_exit_to_the_lifecycle_keeps_the_hold_it_opens(rig: SimpleNamespace) -> None:
     from scripts.hive import presence
+    from scripts.hub import reconciler
 
     _open_outage(rig, "provider")
-    presence.beat(rig.bus, HIVE, LAUNCHED)
+    presence.beat(rig.bus, HIVE, NOW - presence.HIVE_LOST_MS)
+    rig.report("working")
+    for at in range(NOW, NOW + reconciler.INTERVAL_MS, reconciler.LOOK_MS):
+        _pass_at(rig, at)
     _next_pass(rig, "working", NOW + 2 * MINUTE)
     assert _holds(rig) == [_span("open provider outage", NOW)]

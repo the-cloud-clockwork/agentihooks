@@ -12,7 +12,7 @@ import pytest
 from hooks import config
 from hooks.connectors import discovery, lifecycle
 from hooks.connectors.contract import Block, Event
-from hooks.context import project_cache, task_context
+from hooks.context import project_cache
 from hooks.memory.api.ingest import Grant
 from hooks.observability import consultation
 from scripts.gates import brain as gate
@@ -43,7 +43,7 @@ def rows(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Rows:
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "fixture-swarm")
     monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "fixture-task")
     bound = gate.bind("fixture-task", {"title": "Fixture", "claim_generation": 1}, SCOPE.brain)
-    monkeypatch.setattr(task_context, "binding", lambda *_: bound)
+    monkeypatch.setattr(consultation, "binding", lambda *_: bound)
 
     def read() -> list[dict[str, Any]]:
         grant = Grant("one", SCOPE.brain, frozenset({SCOPE.project}))
@@ -72,7 +72,7 @@ def test_a_start_and_a_refresh_through_the_connector_are_one_record_each(served:
     fake = served(Fake(every=1))
     fake.says = {"start": [Block(MEMORY), Block(SIGNAL, title="Signals")], "refresh": [Block(SIGNAL)]}
     lifecycle.start("one", "/w")
-    assert lifecycle.tool_call({}, "one") == [("connector", SIGNAL)]
+    assert lifecycle.tool_call({}, "one") == [("connector", f"=== CONNECTOR: brain ===\n{SIGNAL}")]
     found = rows()
     assert _outcomes(found) == [("task_transition", "delivered", "delivered"), ("refresh", "delivered", "delivered")]
     assert set(found[0]) == consultation.FIELDS["delivery"] | {"id"}
@@ -81,7 +81,6 @@ def test_a_start_and_a_refresh_through_the_connector_are_one_record_each(served:
     assert 0 <= found[0]["receipt_age_seconds"] < 60
     assert found[0]["context"] != found[1]["context"]
     assert "private" not in json.dumps(found)
-    assert task_context.outcomes() == {"claude": {"delivered": 2}}
 
 
 @pytest.mark.feature("connector-brain-counted")
@@ -119,7 +118,7 @@ def test_a_connector_that_fails_is_missing_until_the_session_was_told(served: Se
 @pytest.mark.feature("connector-brain-counted")
 @pytest.mark.parametrize(
     ("text", "retrieval"),
-    [("No project memory yet.", "empty"), (f"{project_cache.UNREACHABLE}; last refreshed today.", "failed")],
+    [("No project memory yet.", "empty"), (f"{consultation.UNREACHABLE}; last refreshed today.", "failed")],
 )
 def test_the_text_of_the_connector_is_classified_as_the_adapters_is(
     served: Served, rows: Rows, text: str, retrieval: str
@@ -134,7 +133,6 @@ def test_codex_adds_no_second_record_after_a_tool(served: Served, rows: Rows) ->
     served(Fake(every=2), target="codex")
     lifecycle.start("one", "/w")
     for _ in range(3):
-        assert task_context.deliver_pending("one", "PostToolUse") is None
         lifecycle.after_tool({}, "one")
     assert _outcomes(rows()) == MISSING
 
@@ -160,16 +158,16 @@ def test_only_a_brain_connector_that_is_on_and_loads_is_counted(
 
 
 @pytest.mark.feature("connector-brain-counted")
-@pytest.mark.parametrize("failing", ["binding", "_record"])
+@pytest.mark.parametrize("failing", ["binding", "_consult"])
 def test_a_count_that_fails_costs_neither_the_text_nor_the_hook(
     served: Served, rows: Rows, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, failing: str
 ) -> None:
     def fail(*_: object) -> None:
         raise OSError("private path")
 
-    monkeypatch.setattr(task_context, failing, fail)
+    monkeypatch.setattr(consultation, failing, fail)
     served(Fake(every=1, says={"refresh": [Block(MEMORY)]}))
-    assert lifecycle.tool_call({}, "one") == [("connector", MEMORY)]
+    assert lifecycle.tool_call({}, "one") == [("connector", f"=== CONNECTOR: brain ===\n{MEMORY}")]
     assert rows() == []
     assert "consultation metrics unavailable" in caplog.text
     assert "private path" not in caplog.text

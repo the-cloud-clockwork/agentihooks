@@ -43,6 +43,7 @@ import yaml
 from hooks.secrets import redact
 from scripts import ci_select, dep_manifest
 from scripts.ci_lab import (
+    admission,
     caches,
     contract,
     control,
@@ -52,6 +53,8 @@ from scripts.ci_lab import (
     flakes,
     gate_times,
     git_auth,
+    github_gate,
+    grade_coverage,
     grade_expiry,
     head_bases,
     head_index,
@@ -106,7 +109,6 @@ from scripts.ci_lab.manifests import (
     Background,
     Fetcher,
     FetchPending,
-    FetchRefused,
     FetchUnanswered,
     Nearest,
     Search,
@@ -127,7 +129,7 @@ from scripts.ci_lab.outcomes import (
     unmerged,
 )
 from scripts.ci_lab.pods import OwnImage, Pods, pod_images, unmanaged, worker_pods
-from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Places, Queue, charged
+from scripts.ci_lab.queue import RETENTION_MS, Job, Places, Queue, charged
 from scripts.ci_lab.queue_steps import place
 from scripts.ci_lab.remote.post_receive import GRADE_REFS
 from scripts.ci_lab.requirements import job_of
@@ -136,7 +138,7 @@ from scripts.ci_lab.sources import kept_in
 from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commit_ids, within
 from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
-from scripts.ci_lab.waiting_heads import WAITING, YIELDING_TIERS, let_go, unhold_notice
+from scripts.ci_lab.waiting_heads import WAITING, YIELDING_TIERS, let_go, limit_end, limit_of, unanswered, unhold_notice
 from scripts.ci_lab.webhooks import CLOSED, DEV_REF, HeadEvent
 from scripts.ci_lab.worker_image import IMAGE, keyed, shared
 from scripts.ci_lab.worktrees import START_FETCH_TIMEOUT_S, Lab, Mirror, answered, lab
@@ -473,6 +475,7 @@ class Ports:
     ahead: Callable[[str, int, str], None] = unasked
     open_pulls: reconciliation.Reader | None = None
     packages: Callable[[str, str, str, Sequence[str]], loads.Caches] | None = None
+    gate_results: Callable[[str, str, tuple[str, ...]], dict[str, str] | None] | None = None
 
 
 @dataclass(frozen=True)
@@ -718,16 +721,7 @@ def _scope(state: State) -> str:
 
 
 def _concluded(state: State) -> str:
-    """Return the required check's conclusion over the grade's gates by its tier's rules: success when they pass,
-    neutral when they would pass had each neutral gate passed, and failure otherwise."""
-    event, needs = EVENTS[state.tier], _needs(state)
-    if fold(event, needs, state.flags):
-        return "success"
-    granted = {
-        gate: {**record, "result": "success"} if record["result"] == NEUTRAL else record
-        for gate, record in needs.items()
-    }
-    return NEUTRAL if fold(event, granted, state.flags) else "failure"
+    return github_gate.concluded(_needs(state), EVENTS[state.tier], state.flags, fold)
 
 
 def _checks(state: State) -> dict[str, tuple[str, str | None]]:
@@ -740,7 +734,7 @@ def _checks(state: State) -> dict[str, tuple[str, str | None]]:
     status, conclusion = _target(state, list(state.units))
     if status == "completed" and not state.superseded:
         conclusion = _concluded(state)
-    targets[REQUIRED] = (status, conclusion)
+    targets[REQUIRED] = github_gate.target(state, status, conclusion)
     return targets
 
 
@@ -822,7 +816,7 @@ def _slug(repo: str) -> str:
 repository_slug = _slug
 
 
-def summary(state: State) -> dict[str, Any]:
+def summary(state: State, objects: Objects | None = None) -> dict[str, Any]:
     """Return a grade as GET /grades/<sha> shows it: what it grades, its class and lane, how many of its units are
     final, its conclusion once it closed, each check run's last post, and, for a pull request grade that resolved
     the test merge GitHub built for it or gave up waiting for one, the graded commit or the fallback flag; every
@@ -855,6 +849,7 @@ def summary(state: State) -> dict[str, Any]:
         **({"refusal": state.refusal} if state.refusal else {}),
         **({"refused_checks": refused} if refused else {}),
         **({"timing": state.timing} if state.timing else {}),
+        **(grade_coverage.fields(state, objects) if objects is not None else {}),
     }
 
 
@@ -877,10 +872,10 @@ class Scheduler:
         self.objects = objects
         self.store = Store(client, objects)
         self.times = MeasuredTimes(objects)
-        self.queue = Queue(client)
         self.ports = ports
         self.settings = settings
-        self.registry = metrics.Registry()
+        self.registry = metrics.Registry(REAPED.values())
+        self.queue = Queue(client, observed_wait=partial(metrics.observe_wait, self.registry))
         self.held: defaultdict[str, int] = defaultdict(int)
         self._demand_cache: dict[str, tuple[str, _Demand]] = {}
         self._quiets: dict[str, _Quiet] = {}
@@ -963,12 +958,11 @@ class Scheduler:
         raw = stored_grade(self.client, GRADES + run)
         return None if raw is None else _parse(raw)
 
-    def load(self, now_ms: int) -> Load:
+    def load(self, now_ms: int, *, prune_offers: bool = True) -> Load:
         """Return the queue and slots now: each pending job's estimate and slots and each leased job and its slots per
         the most urgent class of the live grades holding it, verdict cache use per class of those grades, the slots
-        leased jobs take, the leased jobs of each kind that run too long since their stored lease start, and the
-        workers that offered free slots on a lease poll within the ready window with those slots; a leased job frees
-        its slots in one estimate."""
+        leased jobs take, the leased jobs of each kind past its limit and the age of its oldest, and the workers with the
+        free slots they offered within the ready window; a leased job frees its slots in one estimate."""
         classes, hits, misses = self._demand()
         pending: dict[str, list[float]] = {}
         pending_slots: Counter[str] = Counter()
@@ -993,7 +987,8 @@ class Scheduler:
                 running_slots[name] += slots
         ready = now_ms - READY_MS
         with pass_times.part("offers"):
-            self.queue.prune(ready)
+            if prune_offers:
+                self.queue.prune(ready)
             offers = self.queue.offers(ready)
         return Load(
             pending,
@@ -1007,6 +1002,7 @@ class Scheduler:
             pending_slots=dict(pending_slots),
             workers_ready=len(offers),
             overdue=dict(+overdue),
+            oldest=unit_limits.oldest(leased, now_ms),
             image=pass_times.step("own image")(self.image)(),
         )
 
@@ -1057,7 +1053,7 @@ class Scheduler:
         prefix = evidence.head_prefix(head)
         marked = {key.removeprefix(prefix) for key in self.objects.keys(prefix)}
         live, waiting = self._heads.runs(head), self.client.hvals(WAITING)
-        found = grade_expiry.answer(head, marked, live, self.grade, summary, waiting)
+        found = grade_expiry.answer(head, marked, live, self.grade, lambda state: summary(state, self.objects), waiting)
         return unexpanded.shown(head, found, waiting)
 
     def index_heads(self) -> None:
@@ -1139,7 +1135,7 @@ class Scheduler:
             if request is None:
                 actions.append(f"untrusted {head.event.actor} head {head.event.head}")
                 continue
-            request = head_bases.resolved(request, self.ports.expander, actions)
+            request, limit = head_bases.waiting(request, self.ports.expander, actions, now_ms)
             if request is None:
                 reconciled = [taken for taken in reconciled if taken is not head]
                 continue
@@ -1148,7 +1144,7 @@ class Scheduler:
             if stale_heads.branchless(request.tier, head.lane, request.head, head.ref):
                 actions.append(f"ignored {request.head}: a push that named no branch asks for no grade")
                 continue
-            actions.append(self._hold(request, head.lane, DEV_REF if request.gate else head.ref, now_ms))
+            actions.append(self._hold(request, head.lane, DEV_REF if request.gate else head.ref, now_ms, limit))
             head_order.taken(self.client, head.event, head.lane)
         self.ports.inbox.confirm()
         self._reconciled(reconciled, now_ms)
@@ -1189,14 +1185,15 @@ class Scheduler:
         return any(not grade.get("error") if head == name else grade.get("lane") == name for grade in grades)
 
     @pass_times.step("hold")
-    def _hold(self, request: GradeRequest, lane: str, ref: str, now_ms: int) -> str:
+    def _hold(
+        self, request: GradeRequest, lane: str, ref: str, now_ms: int, limit: dict[str, int] | None = None
+    ) -> str:
         """Hold a head and its grade ref in its lane's quiet window; a new head of the lane restarts the window, but a
         newer push to dev keeps the start of the window of the push it replaces, so pushes that come in at every pass
         do not hold dev ungraded. The held head arriving again with a grade ref keeps its window and takes that ref,
         while a gate of the held head that names another base, or none, replaces it, unless it is the scheduler's own
         regrade. A request that names a pull request first drops the waiting notice of its head, and a request that
-        names none, as a signed notice does, is not held while a pull request of its head waits or a grade of its head
-        on a resolved merge is live: the pull request grades that head on its merge."""
+        names none, as a signed notice does, is not held while its pull request waits or its resolved merge grade is live."""
         unhold_notice(self.client, request)
         if covered := self._covered(request, ref):
             return f"left {request.head} to {covered}"
@@ -1207,11 +1204,11 @@ class Scheduler:
         same_base = request.bypass_negative or request.named_base == held_base
         if waiting is not None and waiting["request"]["head"] == request.head and same_base:
             if ref:
-                self.client.hset(WAITING, name, json.dumps({**waiting, "ref": ref}))
+                self.client.hset(WAITING, name, json.dumps({**waiting, "ref": ref, **(limit or {})}))
             return f"holding {request.head}"
         dev_push = lane == DEV and request.tier == Priority.PROMOTION
         since = waiting["since"] if waiting is not None and dev_push else now_ms
-        waiting = {"request": asdict(request), "lane": lane, "ref": ref, "since": since}
+        waiting = {"request": asdict(request), "lane": lane, "ref": ref, "since": since, **(limit or {})}
         self.client.hset(WAITING, name, json.dumps(waiting))
         return f"received {request.head} on {lane}"
 
@@ -1339,12 +1336,10 @@ class Scheduler:
     def _waiting(
         self, now_ms: int
     ) -> tuple[list[GradeRequest], list[tuple[str, str, dict[str, Any], GradeRequest]], list[GradeRequest]]:
-        """Return the waiting heads no pause of their class holds, the most urgent class first and the longest
-        waiting first within a class, in lists: the requests of the heads still in their quiet window, which a
-        hotfix head has none of, and the heads a pass may look at, each with its field name, its stored entry, that
-        entry read and its request. A push to dev is in neither while the lab grades an earlier one, whose
-        pending mutation units, and all pending units once it is old, `merged_retirement.overtake` ends. The third
-        list holds every head that waits, that push too, for the manifest read ahead."""
+        """Return the waiting heads no pause and no rate limit holds by urgency and age: quiet requests, due entries and
+        all requests for manifest read-ahead. Hotfix heads and gate heads with a resolved base have no quiet window. A
+        push to dev is only in the third list while the lab grades an earlier one, whose pending mutation units, and all
+        pending units once it is old, `merged_retirement.overtake` ends."""
         pauses = control.paused(self.client)
         windowed: list[GradeRequest] = []
         ahead: list[GradeRequest] = []
@@ -1354,9 +1349,10 @@ class Scheduler:
             request = _request(held["request"])
             lane, tier = held["lane"], request.tier
             waits = lane == DEV and tier == Priority.PROMOTION and self._grades_another(request, lane)
-            if control.holds(pauses, CLASSES[tier], request.head, lane):
+            if control.holds(pauses, CLASSES[tier], request.head, lane) or now_ms < held.get("limited_ms", 0):
                 continue
-            quiet = 0 if request.tier == Priority.HOTFIX else self.settings.quiet_ms
+            ready_gate = request.gate and bool(request.base)
+            quiet = 0 if ready_gate or request.tier == Priority.HOTFIX else self.settings.quiet_ms
             if waits or now_ms - held["since"] < quiet:
                 ahead.append(request)
                 if not waits:
@@ -1367,7 +1363,7 @@ class Scheduler:
 
     def _grades_another(self, request: GradeRequest, lane: str) -> bool:
         """Whether the grade a request's lane names is live and grades another head."""
-        origin = self._origins().get(self.client.get(f"{LANES}{request.repo}|{lane}|{int(request.tier)}") or "")
+        origin = self._origins().get(self.client.get(f"{LANES}{request.repo}|{lane}|{int(request.tier)}"))
         return origin is not None and origin["head"] != request.head
 
     @pass_times.step("release")
@@ -1381,12 +1377,12 @@ class Scheduler:
         read at the end of its window finds the answer waiting.
         A head whose manifest fetch still runs off the pass keeps its place and its window for the next pass; one
         whose fetch GitHub never answered or answered with a server error waits out the window again, its count of
-        such fetches in a row kept in its waiting entry, until the `UNANSWERED_FETCHES`th one. A pull request or
-        hotfix head whose merge resolution still runs off the pass is held the same way; one GitHub answered with no
-        merge yet, or never answered or answered with a server error, waits out the window again, its count of such
-        tries kept in its waiting entry; at the `UNMERGED_TRIES`th the lab gives up on a merge of the head and keeps
-        its waiting entry's window unrestarted, so the next pass starts it bare with the fallback at once, with no
-        further call of the merges port.
+        such fetches in a row kept in its waiting entry, until the `UNANSWERED_FETCHES`th one; one GitHub refused for a
+        rate limit waits until that is over, uncounted. A pull request or hotfix head whose merge resolution still runs
+        off the pass is held as a running fetch is; one GitHub answered with no merge yet, or never answered or
+        answered with a server error, waits out the window again, its count of such tries kept in its waiting entry; at
+        the `UNMERGED_TRIES`th the lab gives up on a merge of the head and keeps its window unrestarted, so the next
+        pass starts it bare with the fallback at once, with no further call of the merges port.
         Neither takes one of the `STARTS_PER_PASS` places, only one of the `LOOKED_AT_PER_PASS` looked at, so the
         pass moves on to the next waiting head instead of stalling on it. A head keeps its waiting entry while it is
         checked and expanded, with the count of starts begun and not finished in it, so a pass stopped inside a
@@ -1421,17 +1417,17 @@ class Scheduler:
                     if isinstance(error, verdict_bus.VerdictsUnreachable):
                         break
                 except HOLD_ERRORS as error:
-                    fetches = held.get("unanswered", 0) + 1
+                    limit = limit_of(error, now_ms)
+                    fetches = held.get("unanswered", 0) + (0 if limit else 1)
                     if fetches < UNANSWERED_FETCHES:
-                        self.client.hset(WAITING, name, json.dumps({**held, "since": now_ms, "unanswered": fetches}))
-                        actions.append(f"holding {request.head}: {error}")
+                        self.client.hset(
+                            WAITING, name, json.dumps({**held, "since": now_ms, "unanswered": fetches, **limit})
+                        )
+                        actions.append(f"holding {request.head}: {error}{limit_end(limit)}")
                     else:
                         started += 1
                         self.client.hdel(WAITING, name)
-                        refusal = FetchRefused(
-                            f"{fetches} fetches in a row got no answer or a server error, the last: {error}"
-                        )
-                        actions.extend(self._refuse(request, held["lane"], ref, refusal, now_ms))
+                        actions.extend(self._refuse(request, held["lane"], ref, unanswered(fetches, error), now_ms))
                 except (Unmerged, merges.MergeRefused) as error:
                     actions.append(self._hold_unmerged(name, held, now_ms, unmerged, request.head, error))
                 except (
@@ -1655,7 +1651,7 @@ class Scheduler:
             tree=plan.tree,
             grader=plan.grader,
             flags=plan.flags,
-            outputs={job: dict(values) for job, values in plan.outputs.items()},
+            outputs=github_gate.outputs(plan, self.ports.gate_results is not None),
             skipped=sorted(plan.skipped),
             ref=ref,
             manifest=plan.manifest,
@@ -1700,13 +1696,7 @@ class Scheduler:
 
     def _matching(self, request: GradeRequest, lane: str, run: str, required: tuple[str, ...]) -> str | None:
         latest = self.client.get(f"{LANES}{request.repo}|{lane}|{int(request.tier)}")
-        for candidate in dict.fromkeys((run, latest)):
-            if candidate is None or not (candidate == run or candidate.startswith(f"{run}-")):
-                continue
-            state = self.grade(candidate)
-            if state is not None and not state.superseded and state.required == list(required):
-                return candidate
-        return None
+        return github_gate.matching(request, run, latest, required, self.grade, self.ports.gate_results is not None)
 
     def _replace_frame(self, state: State) -> dict[str, str]:
         state.superseded = True
@@ -1819,18 +1809,19 @@ class Scheduler:
         held = sorted((quiet.tier, run) for run, quiet in self._quiets.items() if quiet.held)
         if not held:
             return actions
-        load = self.load(now_ms)
-        room = load.slots_free - sum(load.pending_slots.values())
-        admissible = (run for tier, run in held if CLASSES[tier] != "backfill" or room >= DEFAULT.slots)
+        with pass_times.part("offers"):
+            self.queue.prune(now_ms - READY_MS)
+        room = admission.Slots(self, now_ms)
+        admissible = (run for tier, run in held if room.allows(tier))
         for state in filter(None, map(pass_times.step("held grades")(self.grade), admissible)):
             admitted: list[Unit] = []
             for slot in _solo_first(state.units.values()):
-                if slot.held and (CLASSES[state.tier] != "backfill" or room >= DEFAULT.slots):
+                if slot.held and room.allows(state.tier):
                     slot.held = False
                     admitted.append(
                         Unit(slot.kind, slot.key, tuple(slot.members), manifest_digest=slot.manifest_digest)
                     )
-                    room -= DEFAULT.slots
+                    room.take()
             if admitted:
                 base = state.merge_base or state.base
                 spare = [unit for unit in admitted if _spare(state.tier, unit.kind)]
@@ -1871,7 +1862,11 @@ class Scheduler:
             self._keep(state)
             return self._regrade(state, loads.request(state, again=False), now_ms)
         actions = [*unbuilt.end(self, state), *self._post(state, now_ms)]
-        if all(slot.outcome for slot in state.units.values()) and not _moved(state):
+        if (
+            all(slot.outcome for slot in state.units.values())
+            and not _moved(state)
+            and _checks(state)[REQUIRED][0] == "completed"
+        ):
             told = gate_times.told(self.queue, self.store, state, now_ms)
             self._drop(run)
             state.conclusion = refused_posts.conclusion(state, REQUIRED)
@@ -1977,6 +1972,7 @@ class Scheduler:
 
     @pass_times.step("post")
     def _post(self, state: State, now_ms: int) -> list[str]:
+        github_gate.refresh(state, self.ports.gate_results)
         moved = _moved(state)
         if not moved:
             return []
@@ -2038,18 +2034,16 @@ class Scheduler:
         return actions
 
     def _output(self, state: State, check: str, status: str) -> Output:
-        """Return a check run's output: its units, none for a skipped authoritative gate, the units a check that
-        concludes neutral lost without a verdict, those missing their stored manifest, the grade run, the grader
-        revision, the head's commit page, the jobs a required check names as not graded and the line it adds for a
-        fallback grade, on a gate's
-        check run the stored log of each failed static or test unit or why it shows none and, once completed, the
-        report of its units."""
+        """Render the check units, coverage and grade link, preserving ungraded reasons and completed reports."""
         refs = list(state.units) if check == REQUIRED else state.gates.get(check, [])
         slots = [state.units[ref] for ref in refs]
         units = tuple(Unit(slot.kind, slot.key, tuple(slot.members)) for slot in slots)
         counted, named = release_gate.not_graded(state.ungraded if check == REQUIRED else {})
         title = f"{CLASSES[state.tier]} grade {status}{counted}"
         summary = f"{len(units)} units of {check} on {state.head} against {state.base}"
+        if check == REQUIRED:
+            summary += grade_coverage.text(state.units.values())
+            summary += github_gate.text(state.outputs.get(github_gate.OUTPUT, {}))
         summary += unbuilt.lines(state.refusal, _checks(state)[check][1] == NEUTRAL, slots, state.loading)
         summary += missing_manifests([slot.key for slot in slots if slot.outcome == MISSING_MANIFEST])
         summary += removed_steps.line(state.left_out, "" if check == REQUIRED else check)
@@ -2061,7 +2055,8 @@ class Scheduler:
             summary += unmerged(state.head, UNMERGED_TRIES)
         logs, unread = ((), "") if check == REQUIRED else failure_logs.read(self.objects, state.run, slots)
         summary += unread
-        page, base = f"{state.repo}/commit/{state.head}", self.settings.reports
+        base = self.settings.reports
+        page = f"{base}/grades/{state.head}" if base else f"{state.repo}/commit/{state.head}"
         report = unit_reports.report(self.objects, state, check, slots, base) if status == "completed" else None
         return Output(title, summary, units, state.run, state.grader, page, logs, report)
 
@@ -2415,9 +2410,10 @@ class MirrorExpander:
     @pass_times.step("expand")
     def expand(self, request: GradeRequest) -> Plan:
         """Return one unit per supported static gate outside the protected exclusion catalog, with Actions retaining
-        authority for jobs with exclusions, keyed by the files each gate reads at head and at the merge base of head
-        and base, the unit job's test units of a plant pull request, merge group, promotion or backfill head and the
-        mutation stats and mutant units of a hotfix, ordinary or plant pull request, promotion or backfill head,
+        authority for jobs with exclusions, keyed by the grader's tree and the files each gate reads at head and at the
+        merge base of head and base, the unit job's test units of a plant pull request, merge group, promotion or
+        backfill head and the mutation stats and mutant units of a hotfix, ordinary or plant pull request, promotion or
+        backfill head,
         framed by the request's tier with the authoritative gates of the grader's delivery.yaml for a hotfix or pull
         request head, with the dev commit of the manifest its test units are keyed on. The wanted worker image is read
         once. The plan names the merge base when it is not the base itself. A request with a resolved test merge reads
@@ -2455,11 +2451,11 @@ class MirrorExpander:
             listed = frozenset(static_exclusions.authority(listed, excluded))
         own = head_steps.Commit(reading, head, partial(self._git, mirror), partial(self._workflows, mirror, reading))
         steps = head_steps.plan(request, discovered, (excluded, left_out), listed, own)
+        tree, grader_tree = (self._git(mirror, "rev-parse", f"{sha}^{{tree}}").strip() for sha in (reading, grader))
         for gate in steps.graded:
             ids = gate_commit_ids(gate, request.graded_commit, request.head, request.base)
-            inputs = StaticInputs(
-                gate.name, within(head, gate.paths), within(diffed, gate.base_paths), grader, toolchain, ids
-            )
+            files = within(head, gate.paths), within(diffed, gate.base_paths)
+            inputs = StaticInputs(gate.name, *files, grader_tree, toolchain, ids)
             gates.setdefault(gate.job, []).append(Unit(STATIC, static_key(inputs), (gate.name,)))
         commit, times, unlisted = "", "", 0
         if has_tests:
@@ -2490,7 +2486,6 @@ class MirrorExpander:
             lambda: (workflows, self._workflows(mirror, request.head)),
         )
         gates, elsewhere = release_gate.share(steps.held, gates, steps.left, listed if posts else None)
-        tree = self._git(mirror, "rev-parse", f"{reading}^{{tree}}").strip()
         plan = frame(
             request.tier,
             tree,
@@ -2502,6 +2497,8 @@ class MirrorExpander:
         ungraded = release_gate.ungraded(workflows, plan.gates)
         plan = replace(plan, left_out=left_out, elsewhere=elsewhere, posts_gate=posts, ungraded=ungraded)
         plan = replace(plan, manifest=commit, unlisted=unlisted, times=times)
+        if request.gate or request.promotion:
+            plan = github_gate.plan(plan, workflows, lab_block(self._git(mirror, "show", f"{grader}:{DELIVERY}")))
         return replace(plan, merge_base=merge_base, graded_commit=request.graded_commit)
 
     def _graded_base(self, mirror: Mirror, graded_commit: str) -> tuple[str, dict[str, str]]:
@@ -2800,6 +2797,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
         ahead=resolve_merges.ask,
         open_pulls=open_pulls.OpenPulls(),
         packages=loads.Packages(expander.mirror),
+        gate_results=github_gate.Background(),
     )
     repository = environ[REPOSITORY]
     listing = environ.get(contract.SERVED_REPOSITORIES, "")

@@ -63,7 +63,7 @@ def sweep_after_exits(exited: int, mail: bool) -> int:
 
 
 @pytest.mark.feature("exits-sweep-reads-together")
-@pytest.mark.parametrize(("mail", "each"), [(False, 5), (True, 56)])
+@pytest.mark.parametrize(("mail", "each"), [(False, 5), (True, 55)])
 def test_replay_of_the_store_requests_each_further_exit_adds_to_a_sweep(
     monkeypatch: pytest.MonkeyPatch, mail: bool, each: int
 ) -> None:

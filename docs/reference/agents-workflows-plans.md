@@ -21,6 +21,15 @@ through one normalizer.
 
 A card is two fields of `profile.yml`:
 
+The profile must also declare its own `otel.agent_class`; preserve it when
+editing, importing or reviewing the card. Use lowercase words joined by dashes.
+Hub packages put it in `command.yml`; only `kind: overlay` declares none:
+
+```yaml
+otel:
+  agent_class: engineer
+```
+
 ```yaml
 description: Answers one question with an evidence set gathered from the web and local files
 capabilities:

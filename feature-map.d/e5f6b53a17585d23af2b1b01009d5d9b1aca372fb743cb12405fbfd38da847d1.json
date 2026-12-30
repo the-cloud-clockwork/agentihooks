@@ -1,0 +1,12 @@
+{
+  "id": "load-gate-failure-evidence",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/promo-52263737414-5",
+  "behaviour": "A refused load join reports its request method, server address and HTTP status without values, preserves the response and sends no extra request. An ordinary failed load job retains only its small server logs for diagnosis.",
+  "seam": "tests.ledger_load.gate.Front.request, Ledger server load workflow load job",
+  "tests": [
+    "tests/ledger_load/test_gate.py::test_a_failed_join_names_its_server_and_status_without_retrying_or_exposing_values",
+    "tests/ledger_load/test_gate.py::test_a_failed_request_omits_query_values_from_its_diagnostic",
+    "tests/ledger_load/test_gate.py::test_the_ordinary_load_failure_keeps_only_the_small_server_logs"
+  ]
+}

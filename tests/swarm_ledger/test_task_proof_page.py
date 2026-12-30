@@ -2,11 +2,11 @@ import json
 import re
 import subprocess
 import unittest
-from pathlib import Path
+from typing import Any
+
+import pytest
 
 from tests.swarm_ledger.ledger_page import page_source
-
-SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
 
 
 def page():
@@ -250,6 +250,161 @@ class TaskBlockersMirrorTheClaimRule(unittest.TestCase):
         running = {**INBOX, "territory": ["scripts/swarm"]}
         task = {"id": "t2", "title": "Deliver messages", "state": "open", "territory": ["scripts/swarm/tick.py"]}
         self.assertEqual(blockers([running, task]), ["", ""])
+
+
+def refuted_task() -> dict[str, Any]:
+    return {
+        **PLAIN,
+        "state": "done",
+        "done": True,
+        "kind": "troubleshoot",
+        "proof": {
+            "refuted": "The suspected inbox fault does not reproduce",
+            "evidence": "https://example.com/refuted",
+            "judged_by": "master",
+        },
+    }
+
+
+class TestRefutedTasksOnThePage(unittest.TestCase):
+    @pytest.mark.feature("refuted-on-page")
+    def test_refutation_uses_the_existing_proof_list(self) -> None:
+        tree = render(refuted_task())["tree"]
+        shown = texts(tree)
+        self.assertEqual(len(nodes(tree, "task-proof")), 1)
+        for text in (
+            "Contract and proof",
+            "Refuted",
+            "The suspected inbox fault does not reproduce",
+            "Evidence",
+            "https://example.com/refuted",
+            "Judged by",
+            "master",
+        ):
+            self.assertIn(text, shown)
+
+    @pytest.mark.feature("refuted-on-page")
+    def test_an_ordinary_done_task_and_blank_refutation_keep_done(self) -> None:
+        for proof in ({}, {"refuted": "   "}, {"evidence": "https://example.com/fix"}):
+            with self.subTest(proof=proof):
+                task = {**PLAIN, "state": "done", "done": True, "proof": proof}
+                meta = nodes(render(task)["tree"], "task-meta")[0]
+                self.assertIn("done", texts(meta))
+                self.assertNotIn("cause refuted", texts(meta))
+
+    @pytest.mark.feature("refuted-on-page")
+    def test_only_a_closed_refutation_changes_the_state_word(self) -> None:
+        for state in ("open", "claimed", "blocked", "pr"):
+            with self.subTest(state=state):
+                task = {**refuted_task(), "state": state, "done": False}
+                meta = nodes(render(task)["tree"], "task-meta")[0]
+                self.assertIn(state, texts(meta))
+                self.assertNotIn("cause refuted", texts(meta))
+
+    @pytest.mark.feature("refuted-on-page")
+    def test_a_done_refutation_reads_cause_refuted_in_the_row(self) -> None:
+        task = refuted_task()
+        meta = nodes(render(task)["tree"], "task-meta")[0]
+        self.assertIn("cause refuted", texts(meta))
+        self.assertNotIn("done", texts(meta))
+        self.assertEqual(task["state"], "done")
+        self.assertTrue(task["done"])
+
+    @pytest.mark.feature("refuted-on-page")
+    def test_a_repair_names_its_refuted_cause(self) -> None:
+        cause = {**refuted_task(), "title": "Investigate the inbox"}
+        for kind in (None, "", "code", "ci", "ops", "tune"):
+            with self.subTest(kind=kind):
+                fix = {**PLAIN, "id": "t2", "kind": kind, "depends_on": ["t1"]}
+                self.assertEqual(
+                    blockers([cause, fix])[1],
+                    "Waiting on Investigate the inbox, closed as refuted",
+                )
+
+    @pytest.mark.feature("refuted-on-page")
+    def test_refutation_holds_take_precedence_over_branches_and_other_dependencies(self) -> None:
+        cause = {**refuted_task(), "title": "Investigate the inbox"}
+        fix = {**PLAIN, "id": "t3", "depends_on": ["t1", "t2"], "parked_on": ["t2"], "branch": "engineer-fix"}
+        self.assertIn("closed as refuted", blockers([cause, {**TICK, "branch": ""}, fix])[2])
+        self.assertEqual(blockers([cause, {**fix, "depends_on": [], "parked_on": []}])[1], "")
+
+    @pytest.mark.feature("refuted-on-page")
+    def test_refutation_does_not_hold_research_or_a_claimed_fix(self) -> None:
+        for kind in ("research", "troubleshoot", "plan", "review"):
+            with self.subTest(kind=kind):
+                fix = {**PLAIN, "id": "t2", "kind": kind, "depends_on": ["t1"]}
+                self.assertEqual(blockers([refuted_task(), fix])[1], "")
+        fix = {**PLAIN, "id": "t2", "state": "claimed", "depends_on": ["t1"]}
+        self.assertEqual(blockers([refuted_task(), fix])[1], "")
+
+    @pytest.mark.feature("refuted-on-page")
+    def test_an_unclosed_or_blank_refutation_uses_the_normal_wait(self) -> None:
+        fix = {**PLAIN, "id": "t2", "depends_on": ["t1"]}
+        for state in ("open", "claimed"):
+            cause = {**refuted_task(), "state": state, "branch": ""}
+            shown = blockers([cause, fix])[1]
+            self.assertIn("is done", shown)
+            self.assertNotIn("refuted", shown)
+        cause = {**refuted_task(), "proof": {"refuted": "  "}}
+        self.assertEqual(blockers([cause, fix])[1], "")
+
+
+@pytest.mark.browser
+@pytest.mark.feature("refuted-on-page")
+@pytest.mark.parametrize(("width", "height"), [(1920, 1080), (390, 844)])
+def test_refuted_close_and_held_fix_on_the_page(width: int, height: int) -> None:
+    from pathlib import Path
+
+    from playwright.sync_api import expect
+
+    from tests.swarm_ledger.ledger_page import chromium, ledger_state, shell_html, show
+
+    cause = {**refuted_task(), "title": "Investigate the inbox"}
+    fixed = {**PLAIN, "id": "t2", "title": "Repair the tick", "state": "done", "done": True}
+    fix = {**PLAIN, "id": "t3", "title": "Repair the inbox", "kind": "code", "depends_on": ["t1"]}
+    ledger = ledger_state(
+        {
+            "title": "Task proof",
+            "phases": [{"id": "p1", "title": "Inbox reliability", "done": False}],
+            "tasks": [cause, fixed, fix],
+        }
+    )
+    with chromium() as browser:
+        context = browser.new_context(viewport={"width": width, "height": height})
+        tab = context.new_page()
+        show(tab, shell_html("Task proof"), ledger=ledger)
+        section = tab.locator("#sec-tasks")
+        box = tab.locator("#tasks-box")
+        head = box.locator(":scope > summary")
+        if not box.evaluate("(el) => el.open"):
+            head.click()
+        cause_row = tab.locator("#tasks-done #item-tasks-t1")
+        expect(cause_row).to_be_visible()
+        expect(tab.locator("#tasks-count")).to_contain_text("2 done")
+        expect(tab.locator("#tasks-done > .done-head")).to_have_text("2 done")
+        proof = cause_row.locator(".task-proof")
+        expect(proof).to_have_count(1)
+        expect(proof.locator("dt")).to_have_text(["Refuted", "Evidence", "Judged by"])
+        expect(proof.locator("a")).to_have_attribute("href", "https://example.com/refuted")
+        expect(proof.locator("a")).to_have_attribute("rel", "noopener")
+        expect(proof).to_contain_text("master")
+        if width == 1920:
+            tab.select_option("#outline-state", "done")
+            expect(tab.locator("#ol-sec-tasks .ol-items a")).to_have_count(2)
+            tab.select_option("#outline-state", "")
+        head.click()
+        expect(cause_row).not_to_be_visible()
+        head.click()
+        expect(proof).to_be_visible()
+        section.scroll_into_view_if_needed()
+        output = Path("test-results") / f"refuted-on-page-{width}.png"
+        output.parent.mkdir(exist_ok=True)
+        section.screenshot(path=str(output))
+        expect(cause_row.locator(".task-meta")).to_contain_text("cause refuted")
+        expect(tab.locator("#item-tasks-t2 .task-meta")).to_contain_text("done")
+        expect(tab.locator("#item-tasks-t2 .task-meta")).not_to_contain_text("cause refuted")
+        expect(tab.locator("#item-tasks-t3")).to_contain_text("Investigate the inbox, closed as refuted")
+        context.close()
 
 
 if __name__ == "__main__":

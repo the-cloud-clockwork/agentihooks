@@ -1,5 +1,7 @@
 name: Proofs
-run-name: ${{ inputs.proof == 'mutation-gate' && format('Mutation of {0} since {1}', inputs.head || github.sha, inputs.base) || '' }}
+env:
+  FASTMCP_MCP_CAMELCASE_COMPAT: "false"
+run-name: ${{ inputs.proof == 'mutation-gate' && format('Mutation of {0} since {1}', inputs.head || github.sha, inputs.base) || inputs.proof == 'landing' && format('Landing proof of {0}', github.sha) || '' }}
 
 on:
   workflow_dispatch:
@@ -9,13 +11,18 @@ on:
         type: choice
         required: true
         default: tests
-        options: [tests, tests-docker, coverage-loss, mutation, queue-evidence, semgrep, type-gate, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes, lab-plants, planner-sandbox, mutation-gate]
+        options: [tests, tests-docker, coverage-loss, mutation, queue-evidence, semgrep, type-gate, landing, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes, lab-plants, planner-sandbox, mutation-gate, lab-memory-replay, disclosure-baseline]
+      archive:
+        description: Existing packed manifest artifact id for the manual lab memory replay
+        type: string
+        required: false
+        default: '18005540220'
       base:
         description: Base for mutation, Semgrep or lab plants; for coverage-loss, the commit before the landing (default is its parent)
         required: true
         default: origin/dev
       tests:
-        description: Space separated test paths or node ids under tests for the tests and tests-docker proofs, or the files, directories or modules the mutation proof mutates
+        description: Test paths or mutation modules; memory replay accepts two note counts or retention followed by backfill and promotion counts
         required: false
         default: ''
       plants:
@@ -60,6 +67,112 @@ permissions:
   actions: read
 
 jobs:
+  disclosure-baseline:
+    if: inputs.proof == 'disclosure-baseline' && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor)
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Read the two source repositories
+        id: source-token
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          owner: the-cloud-clockwork
+          repositories: |
+            agentihooks
+            agentihooks-bundle
+          permission-contents: read
+      - uses: actions/checkout@v4
+        with:
+          repository: the-cloud-clockwork/agentihooks
+          ref: ${{ github.sha }}
+          path: current-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: the-cloud-clockwork/agentihooks
+          ref: 85ea3953a1441b832a4f404614ffe92079e760d9
+          path: historical-source
+          persist-credentials: false
+      - name: Read pinned private source archives through the API
+        env:
+          GH_TOKEN: ${{ steps.source-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/the-cloud-clockwork/agentihooks-bundle/tarball/c9c385e03ce9cc08f773d18a9f199ff7304cd9de > "$RUNNER_TEMP/current-bundle.tar.gz"
+          gh api repos/the-cloud-clockwork/agentihooks-bundle/tarball/094912246c7310891d1b3f745024b1d373678d9a > "$RUNNER_TEMP/historical-bundle.tar.gz"
+          mkdir current-bundle historical-bundle
+          tar -xzf "$RUNNER_TEMP/current-bundle.tar.gz" --strip-components=1 -C current-bundle
+          tar -xzf "$RUNNER_TEMP/historical-bundle.tar.gz" --strip-components=1 -C historical-bundle
+      - name: Reconstruct static source sizes with isolated homes
+        env:
+          CURRENT_SOURCE_REF: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          interpreter=/opt/agentihooks-venv/bin/python
+          tool=current-source/evidence/disclosure/tools/measure_snapshot.py
+          "$interpreter" "$tool" --profiles anton engineer master cicd --source historical-source --bundle historical-bundle --label historical-2026-10-19 --code-ref 85ea3953a1441b832a4f404614ffe92079e760d9 --bundle-ref 094912246c7310891d1b3f745024b1d373678d9a --output "$RUNNER_TEMP/disclosure-baseline/historical.json"
+          "$interpreter" "$tool" --profiles anton engineer master cicd --source current-source --bundle current-bundle --label current-dev --code-ref "$CURRENT_SOURCE_REF" --bundle-ref c9c385e03ce9cc08f773d18a9f199ff7304cd9de --output "$RUNNER_TEMP/disclosure-baseline/current.json"
+      - name: Retain aggregate sizes only
+        uses: actions/upload-artifact@v4
+        with:
+          name: disclosure-baseline
+          path: ${{ runner.temp }}/disclosure-baseline/*.json
+          if-no-files-found: error
+          retention-days: 7
+
+  lab-memory-replay:
+    if: inputs.proof == 'lab-memory-replay'
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download the retained archive and replay its complete batch payloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LAB_ARTIFACT: ${{ inputs.archive }}
+          LAB_HEAD: ${{ inputs.head }}
+          LAB_NOTE_PLANT: ${{ inputs.tests }}
+        run: |
+          set -euo pipefail
+          [[ "$LAB_ARTIFACT" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$LAB_ARTIFACT/zip" > "$RUNNER_TEMP/lab-manifest.zip"
+          interpreter=/opt/agentihooks-venv/bin/python
+          source=$("$interpreter" -m scripts.ci_lab.memory_replay "$RUNNER_TEMP/lab-manifest.zip" --source-commit)
+          head=${LAB_HEAD:-$source}
+          [[ "$source" =~ ^[a-f0-9]{40}$ && "$head" =~ ^[a-f0-9]{40}$ ]]
+          git fetch --no-tags --depth=1 origin "$source" "$head"
+          if [[ "$LAB_NOTE_PLANT" == retention* ]]; then
+            read -r mode backfill promotion plant_tests plant_paths plant_notes extra <<< "$LAB_NOTE_PLANT"
+            plant_tests=${plant_tests:-0}
+            plant_paths=${plant_paths:-0}
+            plant_notes=${plant_notes:-0}
+            [[ ( "$mode" == retention || "$mode" == retention-child ) && "$backfill" =~ ^[0-9]+$ && "$promotion" =~ ^[0-9]+$ && "$plant_tests" =~ ^[0-9]+$ && "$plant_paths" =~ ^[0-9]+$ && "$plant_notes" =~ ^[0-9]+$ && -z "$extra" ]]
+            child=()
+            [[ "$mode" != retention-child ]] || child=(--child --store "$GITHUB_WORKSPACE" --commit "$head")
+            "$interpreter" -m scripts.ci_lab.memory_replay "$RUNNER_TEMP/lab-manifest.zip" --retention --backfill "$backfill" --promotion "$promotion" --plant-tests "$plant_tests" --plant-paths "$plant_paths" --plant-notes "$plant_notes" "${child[@]}" --limit-mib 3072 | tee "$RUNNER_TEMP/lab-memory-replay.jsonl"
+          else
+            read -r plant_tests plant_paths extra <<< "${LAB_NOTE_PLANT:-0 0}"
+            [[ "$plant_tests" =~ ^[0-9]+$ && "$plant_paths" =~ ^[0-9]+$ && -z "$extra" ]]
+            "$interpreter" -m scripts.ci_lab.memory_replay "$RUNNER_TEMP/lab-manifest.zip" --store "$GITHUB_WORKSPACE" --commit "$head" --join --plant-tests "$plant_tests" --plant-paths "$plant_paths" --limit-mib 3072 | tee "$RUNNER_TEMP/lab-memory-replay.jsonl"
+          fi
+      - name: Retain every completed memory stage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-memory-replay
+          path: ${{ runner.temp }}/lab-memory-replay.jsonl
+          if-no-files-found: warn
+          retention-days: 7
+
   mutation:
     if: inputs.proof == 'mutation'
     uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
@@ -312,7 +425,7 @@ jobs:
           fi
 
   branch-type-gate:
-    if: inputs.proof == 'type-gate'
+    if: inputs.proof == 'type-gate' || inputs.proof == 'landing'
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: 15
     env:
@@ -368,7 +481,7 @@ jobs:
           python -m scripts.kept_steps --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE"
 
   branch-dead-code:
-    if: inputs.proof == 'type-gate'
+    if: inputs.proof == 'type-gate' || inputs.proof == 'landing'
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 5
     env:
@@ -421,7 +534,7 @@ jobs:
         run: exit 1
 
   branch-own-rules:
-    if: inputs.proof == 'type-gate'
+    if: inputs.proof == 'type-gate' || inputs.proof == 'landing'
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 5
     env:
@@ -460,15 +573,56 @@ jobs:
         env:
           CONFIGS: ${{ runner.temp }}/grader/.semgrep
           EXCLUDE_RULES: hive-thread-mock-alive-leaks
-          TEST_RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml .semgrep-incidents/test-clock-read-at-load.yml .semgrep-incidents/captured-log-lines-name-their-logger.yml .semgrep-incidents/test-declared-wait-under-a-third-of-a-second.yml .semgrep-incidents/test-server-close-leaves-request-threads.yml .semgrep-incidents/test-wait-bound-under-ten-seconds.yml
+          TEST_RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml .semgrep-incidents/test-clock-read-at-load.yml .semgrep-incidents/captured-log-lines-name-their-logger.yml .semgrep-incidents/test-declared-wait-under-a-third-of-a-second.yml .semgrep-incidents/test-server-close-leaves-request-threads.yml .semgrep-incidents/package-copy-takes-the-python-cache.yml .semgrep-incidents/module-constant-assigned-twice.yml .semgrep-incidents/terminal-size-stub-refuses-fallback.yml .semgrep-incidents/test-wait-bound-under-ten-seconds.yml
           TIMEOUT: "30"
         run: |
-          code=0
+          unreadable=0
+          scan() {
+            local name="$1" report="$2" code=0 log cause reports=("$2")
+            shift 2
+            log="$(mktemp -p "$RUNNER_TEMP")"
+            "$@" > "$log" 2>&1 || code=$?
+            cat "$log" >&2
+            if [[ "$report" == - && "$code" == 0 ]]; then return; fi
+            if [[ "$report" == "$RUNNER_TEMP/semgrep.json" && -e "$RUNNER_TEMP/semgrep-helpers.json" ]]; then
+              reports+=("$RUNNER_TEMP/semgrep-helpers.json")
+            fi
+            if [[ "$report" != - && ( "$code" == 0 || "$code" == 1 ) ]] &&
+              jq -s -e --arg code "$code" 'all(.[]; (.results | type) == "array" and (.errors | type) == "array" and (.errors | length) == 0) and ($code == "0" or any(.[]; (.results | length) > 0))' "${reports[@]}" > /dev/null 2>&1; then
+              return
+            fi
+            unreadable=1
+            echo "held=true" >> "$GITHUB_OUTPUT"
+            cause="$(
+              if [[ "$report" != - ]]; then
+                jq -r '.errors[]? | "\(.type) in \(.path // "no file"): \(.message // "no message")"' "$report" 2>/dev/null || true
+              fi
+              tail -20 "$log"
+            )"
+            [[ -n "$cause" ]] || cause="Missing, invalid or incomplete report: $report"
+            cause="${cause//%/%25}"
+            cause="${cause//$'\r'/%0D}"
+            cause="${cause//$'\n'/%0A}"
+            echo "::error title=own-rules::The scan did not grade this head: $name exited $code: $cause" >&2
+            tail -20 "$log" >&2
+            {
+              echo "The scan did not grade this head: $name exited $code."
+              echo '```text'
+              if [[ "$report" != - ]]; then
+                jq -r '.errors[]? | "\(.type) in \(.path // "no file"): \(.message // "no message")"' "$report" 2>/dev/null || true
+              fi
+              tail -20 "$log"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          }
           BASE="$(git -C "$RUNNER_TEMP/base" rev-parse HEAD)"
           export BASE
-          bash "$RUNNER_TEMP/grader/.github/scripts/semgrep-parallel.sh" baseline || code=$?
+          scan "own rules scan" "$RUNNER_TEMP/semgrep.json" bash "$RUNNER_TEMP/grader/.github/scripts/semgrep-parallel.sh" baseline
+          if [[ -e "$RUNNER_TEMP/semgrep-helpers.json" ]]; then
+            scan "helper scan report" "$RUNNER_TEMP/semgrep-helpers.json" true
+          fi
           tests=()
-          changed="$(git diff --name-only --no-renames --diff-filter=d "$BASE" -- 'tests/*.py')" || code=$?
+          changed="$(git diff --name-only --no-renames --diff-filter=d "$BASE" -- 'tests/*.py')"
           [[ -z "$changed" ]] || mapfile -t tests <<< "$changed"
           if ((${#tests[@]})); then
             args=()
@@ -476,14 +630,17 @@ jobs:
               if [[ -e "$rule" ]]; then args+=(--config "$rule"); fi
               if [[ -e "$RUNNER_TEMP/grader/$rule" ]]; then args+=(--config "$RUNNER_TEMP/grader/$rule"); fi
             done
-            semgrep scan --error --strict --timeout "$TIMEOUT" --metrics off --x-ignore-semgrepignore-files "${args[@]}" --baseline-commit "$BASE" --json-output="$RUNNER_TEMP/semgrep-tests.json" "${tests[@]}" || code=$?
+            scan "changed tests scan" "$RUNNER_TEMP/semgrep-tests.json" semgrep scan --error --strict --timeout "$TIMEOUT" --metrics off --x-ignore-semgrepignore-files "${args[@]}" --baseline-commit "$BASE" --json-output="$RUNNER_TEMP/semgrep-tests.json" "${tests[@]}"
           fi
           sonar="$RUNNER_TEMP/sonar-findings.jsonl"
-          (cd "$RUNNER_TEMP/grader" && python -m scripts.sonar_findings --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE") > "$sonar" || code=$?
+          sonar_scan() {
+            (cd "$RUNNER_TEMP/grader" && python -m scripts.sonar_findings --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE") > "$sonar"
+          }
+          scan "Sonar reader" - sonar_scan
           found="$RUNNER_TEMP/own-rules.jsonl"
           for report in "$RUNNER_TEMP/semgrep.json" "$RUNNER_TEMP/semgrep-helpers.json" "$RUNNER_TEMP/semgrep-tests.json"; do
             if [[ -s "$report" ]]; then
-              jq -c '.results[] | {path, line: .start.line, rule: (.check_id | split(".") | last), text: (.extra.message | gsub("\\s+"; " "))}' "$report"
+              jq -c '.results[]? | {path, line: .start.line, rule: (.check_id | split(".") | last), text: (.extra.message | gsub("\\s+"; " "))}' "$report"
             fi
           done | cat - "$sonar" | sort -u > "$found"
           jq -r '"::error file=\(.path),line=\(.line),title=\(.rule)::\(.path):\(.line): \(.rule): \(.text)"' "$found"
@@ -492,15 +649,12 @@ jobs:
             if [[ -s "$found" ]]; then
               jq -r '"- \(.path):\(.line): \(.rule): \(.text)"' "$found"
               echo "held=true" >> "$GITHUB_OUTPUT"
-            elif [[ "$code" == 0 ]]; then
+            elif [[ "$unreadable" == 0 ]]; then
               echo "No new finding."
-            else
-              echo "The scan did not grade this head."
-              echo "::warning title=own-rules::The scan of our own rules did not grade this head" >&2
             fi
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Hold the landing on a new finding
-        if: steps.static.outputs.held == 'true'
+        if: always() && (steps.static.outputs.held == 'true' || steps.static.outcome == 'failure')
         run: exit 1
 
   worker-image:
@@ -518,6 +672,35 @@ jobs:
   helm-kind:
     if: inputs.proof == 'helm-kind'
     uses: ./.github/workflows/helm-kind.yml
+
+  landing-tests:
+    if: inputs.proof == 'landing'
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: batch
+      recipe: job
+      command: '{"job": "proofs/focused-tests", "minutes": 15, "paths": "", "leg": 1, "existing": false, "history": true, "browser": false, "landing": true}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
+  landing:
+    if: always() && inputs.proof == 'landing'
+    needs: [branch-type-gate, branch-dead-code, branch-own-rules, landing-tests]
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    timeout-minutes: 1
+    permissions:
+      contents: read
+    steps:
+      - name: Require both halves and every static check to pass
+        env:
+          TYPE: ${{ needs.branch-type-gate.result }}
+          DEAD: ${{ needs.branch-dead-code.result }}
+          RULES: ${{ needs.branch-own-rules.result }}
+          TESTS: ${{ needs.landing-tests.result }}
+          ADMITTED: ${{ needs.landing-tests.outputs.authoritative }}
+        run: |
+          [[ "$TYPE" == success && "$DEAD" == success && "$RULES" == success && "$TESTS" == success && "$ADMITTED" == true ]]
 
   tests-one:
     if: inputs.proof == 'tests' && !contains(inputs.tests, ' ')
@@ -1609,6 +1792,7 @@ jobs:
         run: python -m scripts.ci_mutation.probe --bases "$BASES" --budget 1080 --shard "$SHARD" --shards "$SHARDS" --stats .mutation-stats
 
       - name: Upload the early mutation results
+        if: always()
         uses: ./.workflow-revision/.github/actions/retry-upload
         with:
           name: mutation-probe-${{ matrix.shard }}
@@ -2253,3 +2437,98 @@ jobs:
         run: |
           echo "::error::Not graded: the mutation statistics ended $STATS, refinement $REFINE and the mutation shards $RESULT; the merged report is incomplete."
           exit 1
+
+  outage-patterns:
+    if: inputs.proof == 'semgrep' && inputs.tests == 'outage-patterns'
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    env:
+      EIO_BACKEND: posix
+      BASE: ${{ inputs.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the pinned Semgrep
+        run: python -m pip install --constraint .github/ci-tools/semgrep.lock semgrep==1.177.0
+      - name: Compare every finding and matching seconds on one runner
+        run: |
+          python - <<'PY'
+          import collections
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import time
+
+          names = ['module-constant-assigned-twice', 'test-clock-read-at-load', 'ledger-client-swapped-for-a-function', 'terminal-size-stub-refuses-fallback']
+          evidence = Path(os.environ['RUNNER_TEMP']) / 'outage-patterns'
+          evidence.mkdir()
+          configs = {}
+          for mode in ('before', 'after'):
+              folder = evidence / mode
+              folder.mkdir()
+              configs[mode] = []
+              for name in names:
+                  source = f'.semgrep-incidents/{name}.yml'
+                  content = subprocess.check_output(['git', 'show', f'{os.environ["BASE"]}:{source}']) if mode == 'before' else Path(source).read_bytes()
+                  target = folder / f'{name}.yml'
+                  target.write_bytes(content)
+                  configs[mode].extend(['--config', str(target)])
+          tracked = subprocess.check_output(['git', 'ls-files', 'tests/**/*.py', 'tests/*.py'], text=True).splitlines()
+          print('SOURCE', subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(), 'BASE', os.environ['BASE'], 'TESTS', len(tracked), 'RUNNER', os.environ['RUNNER_NAME'], flush=True)
+          command = ['semgrep', 'scan', '--strict', '--timeout', '30', '--metrics', 'off', '--x-ignore-semgrepignore-files', '--no-rewrite-rule-ids', '--json', '--time']
+          results = {}
+          for index, mode in enumerate(('before', 'after', 'after', 'before')):
+              report = evidence / f'{index}-{mode}.json'
+              started = time.monotonic()
+              with report.open('w') as output:
+                  subprocess.run(command + configs[mode] + ['tests', '.semgrep-incidents'], stdout=output, check=True)
+              data = json.loads(report.read_text())
+              assert not data['errors'], data['errors']
+              assert set(tracked) <= set(data['paths']['scanned']), set(tracked) - set(data['paths']['scanned'])
+              rows = sorted(json.dumps({'rule': r['check_id'], 'path': r['path'], 'start': r['start'], 'end': r['end'], 'message': r['extra']['message'], 'lines': '\n'.join(Path(r['path']).read_text().splitlines()[r['start']['line'] - 1:r['end']['line']])}, sort_keys=True) for r in data['results'])
+              (evidence / f'{mode}.findings').write_text('\n'.join(rows) + '\n')
+              if mode in results:
+                  assert results[mode] == rows, 'findings changed between repeated scans'
+              results[mode] = rows
+              totals = collections.Counter()
+              rules = [r['id'] if isinstance(r, dict) else r for r in data['time']['rules']]
+              for target in data['time']['targets']:
+                  for rule, seconds in zip(rules, target['match_times']):
+                      totals[rule] += seconds
+              print('TIMING', mode, 'wall', round(time.monotonic() - started, 3), 'files', len(data['paths']['scanned']), 'findings', len(rows), 'matching', json.dumps(totals, sort_keys=True), flush=True)
+          assert results['before'] == results['after'], 'findings differ; compare retained findings files'
+          print('EXACT FINDINGS EQUAL', len(results['after']), flush=True)
+          for name in names:
+              subprocess.run(['semgrep', 'test', '--strict', '--config', f'.semgrep-incidents/{name}.yml', f'.semgrep-incidents/{name}.py'], check=True)
+          plants = {
+              names[0]: 'LIMIT = 1\nLIMIT = 2\n',
+              names[1]: 'import time\nNOW = time.time()\n',
+              names[2]: 'def client():\n    return None\n\ndef test_swap(monkeypatch):\n    monkeypatch.setattr("scripts.swarm.ledger_" r"client.Ledger" r"Client", client)\n',
+              names[3]: 'def test_terminal(monkeypatch):\n    monkeypatch.setattr("sh" r"util.get_terminal_size", lambda: (80, 24))\n',
+          }
+          folder = Path('tests') / 'outage_pattern_plants'
+          folder.mkdir()
+          for name, content in plants.items():
+              plant = folder / f'test_{name.replace("-", "_")}.py'
+              plant.write_text(content)
+              for mode in ('before', 'after'):
+                  output = evidence / f'{mode}-{name}-plant.json'
+                  with output.open('w') as stream:
+                      result = subprocess.run(command + ['--error', '--config', str(evidence / mode / f'{name}.yml'), str(plant)], stdout=stream)
+                  data = json.loads(output.read_text())
+                  assert result.returncode == 1 and not data['errors'] and len(data['results']) == 1 and data['results'][0]['check_id'] == name, (mode, name, result.returncode, data)
+                  print('PLANT RED', mode, name, 'exit', result.returncode, flush=True)
+          PY
+      - name: Retain the complete comparison reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: outage-patterns
+          path: ${{ runner.temp }}/outage-patterns
+          retention-days: 7

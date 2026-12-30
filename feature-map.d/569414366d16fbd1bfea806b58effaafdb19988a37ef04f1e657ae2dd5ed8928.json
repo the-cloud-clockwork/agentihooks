@@ -1,0 +1,14 @@
+{
+  "id": "keeper-leaves-each-look-on-its-disk",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "Each look of the stream keeper that read the servers' pages leaves its hour on the rescue disk: the first and the last look of the running keeper and how many it made, put in place whole. The line of the next start names them as looked_before and takes the file away, so the journal alone shows every stretch in which no keeper looked, also across pods whose logs are gone, and a keeper that never looked is followed by a start that names no look. A look that fails leaves none, a file that was cut off reads as no look, and a look whose hour can not be kept goes on and says so once.",
+  "seam": "scripts.stream_keeper.service.Keeper.tick, Keeper.look_kept, Keeper.before and run; the file LOOKS in the rescue folder; the journal line started",
+  "semgrep_rule": "keeper-leaves-each-look-on-its-disk",
+  "tests": [
+    "tests/stream_keeper/test_looks_kept.py::test_a_start_names_the_first_and_the_last_look_of_the_keeper_before_it_and_how_many_it_made",
+    "tests/stream_keeper/test_looks_kept.py::test_a_look_that_fails_leaves_no_hour_and_a_file_that_was_cut_off_reads_as_no_look",
+    "tests/stream_keeper/test_looks_kept.py::test_a_keeper_that_never_looked_leaves_nothing_so_the_start_after_it_names_no_look",
+    "tests/stream_keeper/test_looks_kept.py::test_a_look_goes_on_when_its_hour_can_not_be_kept_and_the_hour_kept_before_stays_whole"
+  ]
+}

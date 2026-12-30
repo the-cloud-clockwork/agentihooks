@@ -873,6 +873,39 @@ def test_workspace_preserves_git_reads_without_copying_repository_configuration(
         assert directory_trust(stage, {}) == directory_trust(root, {})
 
 
+@pytest.mark.feature("mutation-workspace-holds-fresh-check-files")
+@pytest.mark.parametrize("linked", [False, True])
+def test_workspace_answers_the_running_revision_and_when_it_went_live_as_its_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, linked: bool
+) -> None:
+    from scripts.swarm import fresh_proof
+
+    root, work = tmp_path / "repo", tmp_path / "work"
+    work.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "dev", str(root)], check=True)
+    (root / "pyproject.toml").write_text("[tool.pytest.ini_options]\n")
+    identity = ["-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid"]
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "1700000000 +0000")
+    for command in (
+        ["remote", "add", "origin", "https://github.com/fixture-owner/repository.git"],
+        ["add", "pyproject.toml"],
+        ["commit", "-qm", "fixture"],
+    ):
+        subprocess.run(["git", *identity, *command], cwd=root, check=True)
+    if linked:
+        monkeypatch.setenv("GIT_COMMITTER_DATE", "1700000500 +0000")
+        subprocess.run(["git", *identity, "worktree", "add", "-q", "--detach", "../linked"], cwd=root, check=True)
+        root = tmp_path / "linked"
+    running = fresh_proof.runtime(root)
+    assert running is not None
+    assert running.published_ms == (1_700_000_500_000 if linked else 1_700_000_000_000)
+    runner.prepare_workspace(root, work, ["hooks/sample.py"], [])
+    copied = fresh_proof.runtime(work)
+    assert copied is not None
+    assert (copied.revision, copied.published_ms) == (running.revision, running.published_ms)
+    assert fresh_proof.contains(work, copied, f"https://github.com/{copied.repo}/commit/{copied.revision}")
+
+
 @pytest.mark.parametrize("operation", ["init", "config"])
 def test_workspace_reports_a_failed_git_metadata_command(tmp_path, monkeypatch, operation):
     import shlex

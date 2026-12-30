@@ -1,0 +1,13 @@
+{
+  "id": "command-ends-with-its-error",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-network-warning-hides-cause",
+  "behaviour": "A command that fails on a store reached over TLS ends with its own error line. The one asyncio line about eof_received, which the NATS client's TLS upgrade causes at the end of every connection, is not printed; every other asyncio warning and error is.",
+  "seam": "The asyncio logger filter of scripts.events.nats, registered as the command-ends-with-its-error session check, with the real upgraded TLS EOF callback exercised before filtering",
+  "tests": [
+    "tests/events/test_command_error_last.py::test_the_check_refuses_a_filter_that_drops_too_little_or_too_much",
+    "tests/events/test_command_error_last.py::test_the_end_of_an_upgraded_connection_prints_nothing_and_other_lines_stay",
+    "tests/inbox/test_hook_connections_nats.py::test_a_failed_command_on_a_tls_store_ends_with_its_own_error",
+    "tests/swarm/test_command_error_tls.py::test_upgraded_connection_emits_the_exact_warning_before_filtering"
+  ]
+}

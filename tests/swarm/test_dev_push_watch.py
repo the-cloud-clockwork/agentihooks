@@ -1,15 +1,20 @@
 """The agents whose landings are in a red Dev push round hear once of each error the round added."""
 
+import contextlib
+import dataclasses
+import io
 import json
 import subprocess
 import time
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from scripts.inbox.store import InboxStore
+from scripts.swarm import cli
 from scripts.swarm import dev_push_watch as watch
-from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, SwarmError
 
 SLUG = "sw"
 URL = "https://github.com/o/r/actions/runs/{}"
@@ -19,6 +24,14 @@ TEST_LOG = "2026-12-24T12:00:00Z FAILED tests/test_two.py::test_it[a] - Assertio
 SELECT_JOB = 100_000
 SELECT_LOG = "2026-12-24T12:00:00Z files_1=tests/test_one.py tests/test_two.py\n"
 TYPE_ERROR, TEST_ERROR = "type errors in scripts/one.py", "tests/test_two.py::test_it"
+LOST_ROUNDS = Path(__file__).parents[1] / "fixtures" / "dev_push" / "lost_runner_rounds.json"
+EQUAL_ROUND = LOST_ROUNDS.with_name("equal_errors_round.json")
+MEMORY_TEXT = "RuntimeError: test message servers need a memory mount of at most 256 MiB with at least 32 MiB free"
+FAILED_LEG = 161043975611
+LEG_ERROR = (
+    "tests/swarm/test_close_silent_store.py::test_a_step_the_server_missed_once_is_tried_again_and_nothing_is_left"
+)
+LEG_LOG = f"2026-12-27T08:44:51Z FAILED {LEG_ERROR}[waiting-miss5] - AssertionError: assert (2 >= 2 and 507 == 1)\n"
 
 
 class GitHub:
@@ -36,6 +49,31 @@ class GitHub:
         self.ranged = False
         self.landed: dict[str, int] = {}
         self.selected: dict[int, str | None] = {}
+        self.notes: dict[str, list[dict[str, str]]] = {}
+        self.started: list[str] = []
+        self.refused = False
+
+    def saved(self, at: int) -> dict[str, Any]:
+        """Add one of the two rounds of 27 December that lost runners, as GitHub listed its failed jobs."""
+        found = json.loads(LOST_ROUNDS.read_text())[at]
+        self.failed[found["id"]] = found.pop("jobs")
+        self.notes.update(found.pop("notes"))
+        self.logs.update({job["id"]: None for job in self.failed[found["id"]]})
+        self.runs.append(found)
+        return found
+
+    def replayed(self) -> None:
+        """Add the round of 27 December whose failed tests held one error text, with its landings and seven legs."""
+        found = json.loads(EQUAL_ROUND.read_text())
+        self.round(found["id"], {})
+        self.runs[-1].update(conclusion="failure", head_sha=found["head_sha"], html_url=found["html_url"])
+        self.failed[found["id"]] = [{"id": job["id"], "name": job["name"]} for job in found["jobs"]]
+        for job in found["jobs"]:
+            self.logs[job["id"]] = "".join(f"2026-12-27T01:48:00.1234567Z {line}\n" for line in job["log"])
+        self.commits = [{"sha": landing["sha"], "message": landing["message"]} for landing in found["landings"]]
+        for landing in found["landings"]:
+            for name in landing["files"]:
+                self.touching.setdefault(name, []).append(landing["sha"])
 
     def round(self, run_id: int, jobs: dict[int, str], status: str = "completed", conclusion: str = "") -> None:
         ended = conclusion or ("failure" if jobs else "success")
@@ -47,6 +85,7 @@ class GitHub:
                 "conclusion": ended if status == "completed" else None,
                 "head_sha": f"head{run_id}",
                 "html_url": URL.format(run_id),
+                "run_attempt": 1,
             }
         )
         self.failed[run_id] = [{"id": 1, "name": "Short set"}] + [
@@ -65,7 +104,15 @@ class GitHub:
             if log is None:
                 raise subprocess.CalledProcessError(1, argv, stderr="HTTP 404")
             return subprocess.CompletedProcess(argv, 0, log, "")
-        if "/actions/runs?event=" in path:
+        if path.endswith("/rerun-failed-jobs"):
+            self.started += [path] if "POST" in argv else []
+            if self.refused:
+                raise subprocess.CalledProcessError(1, argv, stderr="HTTP 403")
+        elif path.endswith("/annotations"):
+            rows = self.notes.get(path.split("/")[-2], [])
+        elif "/workflows/" in path and "select" not in jq:
+            rows = self.runs
+        elif "/actions/runs?event=" in path:
             if self.scheduled is None:
                 raise subprocess.CalledProcessError(1, argv, stderr="HTTP 502")
             runs = self.scheduled if "/antoncore/" in path else self.own_scheduled
@@ -116,14 +163,27 @@ class Swarm:
         return [item.text for item in InboxStore(self.store.redis).inbox(address)]
 
 
-def _no_repository(_: SwarmConfig) -> str:
-    return ""
+def _repository(_: SwarmConfig) -> str:
+    return "o/r"
 
 
 @pytest.fixture
 def swarm(monkeypatch: pytest.MonkeyPatch) -> Swarm:
-    monkeypatch.setattr(watch.release_wait, "repository", _no_repository)
+    monkeypatch.setattr(watch.release_wait, "repository", _repository)
     return Swarm()
+
+
+@pytest.mark.feature("repository-name-one-place")
+def test_a_swarm_that_names_no_github_repository_is_said_so_and_never_read_by_its_folder(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    unnamed = Swarm()
+    unnamed.lander("a", "t-one")
+    unnamed.github.round(900, {7: TYPE_LOG})
+    assert unnamed.refresh() == []
+    assert unnamed.github.asked == []
+    said = "dev push watch skipped, reading Dev push runs failed: /repo names no GitHub repository\n"
+    assert capsys.readouterr().err == said
 
 
 @pytest.mark.feature("dev-push-red-round-tells-its-landers")
@@ -161,6 +221,14 @@ def _pytest_log(**failures: str) -> str:
     return "".join(f"2026-12-24T12:00:00.1234567Z {line}\n" for line in lines)
 
 
+def _failed(test: str, said: str, frame: str = "") -> str:
+    """The log of a job with one failed test, its summary line and the frame its report names beside the test."""
+    path, name = test.split("::")
+    report = [f"{f' {name} ':_^80}", f"tests/{path}:7: in {name}", *([frame] if frame else []), f"E   {said}"]
+    lines = ["= FAILURES =", *report, "= short test summary info =", f"FAILED tests/{test} - {said}"]
+    return "".join(f"2026-12-24T12:00:00.1234567Z {line}\n" for line in lines)
+
+
 @pytest.mark.feature("dev-push-red-round-tells-its-landers")
 @pytest.mark.parametrize(
     "named",
@@ -194,6 +262,41 @@ def test_a_long_test_name_and_an_unclosed_heading_are_read_in_linear_time(swarm:
     assert watch.FILE.findall(f"tests/test_two.py::{'a' * 40_000}") == ["tests/test_two.py"]
     assert time.perf_counter() - started < 1
     assert len(swarm.mail(mine)) == 1 and swarm.mail(other) == []
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("'/home/runner/_work/r/r/scripts/one.py'", ["scripts/one.py"]),
+        ('"/root/a/a/scripts/one.py" /root/b/b/scripts/two.py', ["scripts/one.py", "scripts/two.py"]),
+        ("prefix/root/a/a/scripts/one.py", []),
+        ("/root/a/a/scripts/one.py/b/b/scripts/two.py", ["scripts/two.py"]),
+        ("//r/r/scripts/one.py", ["scripts/one.py"]),
+        ("/r/r/scripts/one.py", []),
+        ("/root/r/s/scripts/one.py", []),
+        ("/root/a/a/ignored scripts/two.py", ["scripts/two.py"]),
+        ("/root/a/A/scripts/one.py", []),
+    ],
+)
+def test_checkout_paths_keep_the_same_named_files(text: str, expected: list[str]) -> None:
+    assert watch._named(text, ["scripts/one.py", "scripts/two.py"]) == expected
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_forty_thousand_slashes_are_read_in_linear_time(swarm: Swarm) -> None:
+    mine, other = swarm.lander("a", "t-one"), swarm.lander("b", "t-two")
+    swarm.github.touching = {"scripts/one.py": ["a"], "scripts/two.py": ["b"]}
+    failure = f"{'/' * 40_000}\n'/home/runner/_work/r/r/scripts/one.py:3: in find'"
+    swarm.github.round(900, {7: _pytest_log(test_it=failure)})
+    started = time.perf_counter()
+    swarm.refresh()
+    elapsed = time.perf_counter() - started
+    (text,) = swarm.mail(mine)
+    assert TEST_ERROR in text and "Your landing of t-one" in text
+    assert swarm.mail(other) == []
+    assert elapsed < 1
 
 
 @pytest.mark.feature("dev-push-red-round-tells-its-landers")
@@ -330,11 +433,49 @@ def test_a_test_no_green_round_ran_is_looked_for_in_a_few_rounds_only(ranged: Sw
 
 
 @pytest.mark.feature("dev-push-red-round-tells-its-landers")
-def test_a_cancelled_round_alone_tells_nobody(ranged: Swarm) -> None:
+@pytest.mark.parametrize("status", ["queued", "in_progress"])
+def test_a_cancelled_round_behind_a_newer_one_tells_nobody(ranged: Swarm, status: str) -> None:
     ranged.github.round(900, {})
     seat = ranged.lander("a", "t-one")
     ranged.github.round(901, {7: PAGE_LOG}, conclusion="cancelled")
-    assert ranged.refresh() == [] and ranged.mail(seat) == []
+    ranged.github.round(902, {}, status=status)
+    assert _passes(ranged) == [] and ranged.mail(seat) == []
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_a_failure_of_the_newest_round_is_told_once_though_the_round_was_cancelled(ranged: Swarm) -> None:
+    ranged.github.round(900, {})
+    seat = ranged.lander("a", "t-one")
+    ranged.github.round(901, {7: PAGE_LOG}, conclusion="cancelled")
+    _passes(ranged)
+    (text,) = ranged.mail(seat)
+    assert TEST_ERROR in text and URL.format(901) in text and ranged.github.started == []
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_a_cancelled_round_that_starts_again_is_read_to_its_end(swarm: Swarm) -> None:
+    seat = swarm.lander("a", "t-one")
+    swarm.github.round(901, {}, conclusion="cancelled")
+    assert _passes(swarm) == []
+    swarm.github.runs[-1] |= {"conclusion": "failure", "run_attempt": 2}
+    swarm.github.failed[901] = [{"id": 8, "name": "short / job 8 / execute_job"}]
+    swarm.github.logs[8] = TEST_LOG
+    _passes(swarm)
+    (text,) = swarm.mail(seat)
+    assert TEST_ERROR in text
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_a_cancelled_round_repairs_no_error_the_round_before_held(swarm: Swarm) -> None:
+    seat = swarm.lander("a", "t-one")
+    swarm.github.round(900, {7: TYPE_LOG})
+    _passes(swarm)
+    swarm.github.round(901, {8: TEST_LOG}, conclusion="cancelled")
+    _passes(swarm)
+    swarm.github.round(902, {9: TYPE_LOG})
+    _passes(swarm)
+    texts = swarm.mail(seat)
+    assert len(texts) == 2 and sum(TYPE_ERROR in text for text in texts) == 1
 
 
 @pytest.mark.feature("dev-push-red-round-tells-its-landers")
@@ -381,7 +522,7 @@ def test_the_master_hears_of_an_error_beside_the_landers_when_a_landing_names_no
     (address,) = [told for action in actions if (told := action.split()[1].rstrip(":")) != seat]
     assert address.startswith("master")
     (text,) = swarm.mail(address)
-    assert watch.UNNAMED in text and TEST_ERROR in text
+    assert watch.UNNAMED.format(sha="b") in text and TEST_ERROR in text
     assert "one of the 2" in swarm.mail(seat)[0]
 
 
@@ -413,7 +554,7 @@ def test_a_log_unreadable_three_times_is_told_by_job_name(swarm: Swarm) -> None:
 @pytest.mark.feature("dev-push-red-round-tells-its-landers")
 def test_a_round_with_many_failed_jobs_is_read_over_several_passes(swarm: Swarm) -> None:
     seat = swarm.lander("a", "t-one")
-    logs = {n: TEST_LOG.replace("test_it", f"test_{n}") for n in range(10, 11 + watch.LOGS_A_PASS)}
+    logs = {n: _failed(f"test_two.py::test_{n}", f"KeyError: 'name {n}'") for n in range(10, 11 + watch.LOGS_A_PASS)}
     swarm.github.round(900, logs)
     swarm.refresh()
     assert sum(path.endswith("/logs") for path in swarm.github.asked) == watch.LOGS_A_PASS
@@ -421,6 +562,293 @@ def test_a_round_with_many_failed_jobs_is_read_over_several_passes(swarm: Swarm)
     swarm.refresh()
     assert sum(path.endswith("/logs") for path in swarm.github.asked) == len(logs)
     assert all(f"::test_{n}" in "".join(swarm.mail(seat)) for n in logs)
+
+
+def _heard(swarm: Swarm, actions: list[str], *seats: str) -> str:
+    """The one address told beside the given seats."""
+    (address,) = {told for action in actions if (told := action.split()[1].rstrip(":")) not in seats}
+    return address
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_a_round_of_equal_errors_sends_one_notice_with_the_landing_that_broke_it_first(swarm: Swarm) -> None:
+    landings = json.loads(EQUAL_ROUND.read_text())["landings"]
+    broke = "t-test-servers-memory"
+    owners = sorted({landing["task"] for landing in landings} - {broke, ""})
+    seats = [swarm.lander("", task) for task in owners]
+    swarm.lander("", broke, live=False)
+    swarm.github.replayed()
+    told = _passes(swarm)
+    assert len(told) == 1 and [swarm.mail(seat) for seat in seats] == [[]] * len(seats)
+    (text,) = swarm.mail(_heard(swarm, told))
+    assert text.count(MEMORY_TEXT) == 1 and f"No live agent holds {broke}," in text
+    unnamed = [watch.UNNAMED.format(sha=landing["sha"][:10]) for landing in landings if not landing["task"]]
+    assert _landed_first(text, broke, *owners, *unnamed)
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_only_a_new_error_text_tells_a_round_again(swarm: Swarm) -> None:
+    seat = swarm.lander("a", "t-one")
+    logs = {n: _failed(f"test_two.py::test_{n}", "KeyError: 'one name'") for n in range(10, 15)}
+    swarm.github.round(900, {**logs, 15: _failed("test_two.py::test_15", "KeyError: 'other name'")}, "in_progress")
+    swarm.refresh()
+    (first,) = swarm.mail(seat)
+    assert first.count("KeyError: 'one name'") == 1 and "4 failed tests" in first
+    _passes(swarm)
+    (again,) = [text for text in swarm.mail(seat) if text != first]
+    assert "KeyError: 'other name'" in again and "one name" not in again and "::test_14" not in again
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_an_error_text_the_last_round_held_is_not_told_again_for_another_test(swarm: Swarm) -> None:
+    seat = swarm.lander("a", "t-one")
+    swarm.github.round(900, {7: _failed("test_two.py::test_it", "KeyError: 'one name'")})
+    swarm.refresh()
+    swarm.github.round(901, {8: _failed("test_three.py::test_other", "KeyError: 'one name'")})
+    _passes(swarm)
+    assert len(swarm.mail(seat)) == 1
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_a_round_red_on_two_causes_tells_both_landers_and_one_receiver_once(swarm: Swarm) -> None:
+    mine, other = swarm.lander("a", "t-one"), swarm.lander("b", "t-two")
+    swarm.lander("a", "t-gone", live=False)
+    swarm.github.commits[-1]["sha"] = "c"
+    swarm.github.touching = {"scripts/one.py": ["a", "c"], "scripts/two.py": ["b", "c"]}
+    one = _failed("test_one.py::test_a", "KeyError: 'one'", "scripts/one.py:3: in find")
+    two = _failed("test_two.py::test_b", "KeyError: 'two'", "scripts/two.py:3: in find")
+    swarm.github.round(900, {7: one, 8: two})
+    told = swarm.refresh()
+    (first,), (second,) = swarm.mail(mine), swarm.mail(other)
+    assert "KeyError: 'one'" in first and "KeyError: 'two'" not in first
+    assert "KeyError: 'two'" in second and "KeyError: 'one'" not in second
+    (both,) = swarm.mail(_heard(swarm, told, mine, other))
+    assert "KeyError: 'one'" in both and "KeyError: 'two'" in both
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+@pytest.mark.parametrize("said", ["AssertionError: assert 0 == 1", "assert 0 == 1", "AssertionError:", "assert"])
+def test_two_causes_behind_one_text_that_says_no_reason_are_both_told(swarm: Swarm, said: str) -> None:
+    mine, other = swarm.lander("a", "t-one"), swarm.lander("b", "t-two")
+    swarm.github.touching = {"scripts/one.py": ["a"], "scripts/two.py": ["b"]}
+    logs = {n: _failed("test_one.py::test_a", said, "scripts/one.py:3: in find") for n in range(10, 14)}
+    swarm.github.round(900, {**logs, 14: _failed("test_two.py::test_b", said, "scripts/two.py:3: in find")})
+    _passes(swarm)
+    assert [len(swarm.mail(seat)) for seat in (mine, other)] == [1, 1]
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_one_text_in_two_files_is_shown_once_to_the_lander_of_both(swarm: Swarm) -> None:
+    seat = swarm.lander("a", "t-one")
+    logs = {n: _failed(f"test_{n}.py::test_it", "AssertionError: assert 0 == 1") for n in (7, 8)}
+    swarm.github.round(900, logs)
+    swarm.refresh()
+    (text,) = swarm.mail(seat)
+    assert text.count("assert 0 == 1") == 1 and "2 failed tests" in text
+    assert "tests/test_7.py::test_it" in text and "tests/test_8.py::test_it" in text
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_errors_whose_own_file_landed_leave_the_reads_to_the_error_that_needs_them(swarm: Swarm) -> None:
+    swarm.lander("a", "t-one")
+    needs, unrelated = swarm.lander("b", "t-two"), swarm.lander("c", "t-three")
+    swarm.github.touching = {"tests/test_1.py": ["a"], "scripts/two.py": ["b"], "scripts/three.py": ["c"]}
+    named = [f"scripts/m{n}.py" for n in range(watch.PATHS_A_PASS)]
+    swarm.github.touching |= dict.fromkeys(named, ["a"])
+    many = _failed("test_1.py::test_a", "KeyError: 'one'", " ".join(named))
+    swarm.github.round(900, {7: many, 8: _failed("test_2.py::test_b", "KeyError: 'two'", "scripts/two.py:3: in find")})
+    swarm.refresh()
+    assert len(swarm.mail(needs)) == 1 and swarm.mail(unrelated) == []
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_the_landers_of_the_test_and_of_the_module_its_report_names_both_hear(swarm: Swarm) -> None:
+    seats = [swarm.lander("a", "t-one"), swarm.lander("b", "t-two")]
+    unrelated = swarm.lander("c", "t-three")
+    swarm.github.touching = {"tests/test_two.py": ["a"], "scripts/two.py": ["b"], "scripts/three.py": ["c"]}
+    swarm.github.round(900, {7: _failed("test_two.py::test_b", "KeyError: 'two'", "scripts/two.py:3: in find")})
+    swarm.refresh()
+    assert [len(swarm.mail(seat)) for seat in [*seats, unrelated]] == [1, 1, 0]
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+@pytest.mark.parametrize("task", ["t-one-more", "t3265", "sl-focus-scope", "sl-words", "doc-01186efd562dfcd0"])
+def test_the_lander_hears_when_its_message_names_the_task_without_the_word(swarm: Swarm, task: str) -> None:
+    seat = swarm.lander("a", task)
+    swarm.github.commits = [{"sha": "a", "message": f"Keep it for {task}; refs #1, see docs/t-other-page/x"}]
+    swarm.github.round(900, {7: TEST_LOG})
+    assert len(swarm.refresh()) == 1
+    (text,) = swarm.mail(seat)
+    assert _landed_first(text, task)
+
+
+def _repair(swarm: Swarm, seat: str, url: str = URL.format(900)) -> dict[str, Any]:
+    """What the repair command answers the agent of a seat."""
+    name = next(agent.name for agent in swarm.store.agents(SLUG) if agent.seat == seat)
+    args = cli.build_parser().parse_args([SLUG, "--as", name, "repair", url])
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        args.handler(swarm.store, args)
+    return json.loads(printed.getvalue())
+
+
+@pytest.mark.feature("dev-push-repair-one-holder")
+def test_the_first_taker_holds_the_repair_and_later_notices_of_the_round_name_it(swarm: Swarm) -> None:
+    mine, other = swarm.lander("a", "t-one"), swarm.lander("b", "t-two")
+    logs = {n: _failed(f"test_two.py::test_{n}", "KeyError: 'one name'") for n in range(10, 14)}
+    swarm.github.round(900, {**logs, 14: _failed("test_two.py::test_14", "KeyError: 'other name'")})
+    swarm.refresh()
+    assert all(f"swarm {SLUG} repair {URL.format(900)}" in swarm.mail(seat)[0] for seat in (mine, other))
+    taken = _repair(swarm, mine)
+    assert taken["yours"] and not _repair(swarm, other)["yours"]
+    assert _repair(swarm, other)["holder"] == taken["holder"] and _repair(swarm, mine)["yours"]
+    _passes(swarm)
+    (named,) = [text for text in swarm.mail(other) if "other name" in text]
+    assert f"{taken['holder']} holds the repair of this round" in named and "Repair yours" not in named
+    (own,) = [text for text in swarm.mail(mine) if "other name" in text]
+    assert "You hold the repair of this round" in own
+
+
+@pytest.mark.feature("dev-push-repair-one-holder")
+def test_a_holder_that_left_is_not_named_and_its_repair_can_be_taken(swarm: Swarm) -> None:
+    mine, other = swarm.lander("a", "t-one"), swarm.lander("b", "t-two")
+    swarm.github.round(900, {7: TEST_LOG})
+    left = _repair(swarm, mine)["holder"]
+    (agent,) = [agent for agent in swarm.store.agents(SLUG) if agent.name == left]
+    swarm.store.put_agent(SLUG, dataclasses.replace(agent, state="finished"))
+    swarm.refresh()
+    assert left not in swarm.mail(other)[0] and "Repair yours" in swarm.mail(other)[0]
+    assert _repair(swarm, other)["yours"]
+
+
+@pytest.mark.feature("dev-push-repair-one-holder")
+def test_the_repair_of_something_that_is_no_run_is_refused(swarm: Swarm) -> None:
+    seat = swarm.lander("a", "t-one")
+    with pytest.raises(SwarmError, match="no link of a GitHub Actions run"):
+        _repair(swarm, seat, "https://github.com/o/r/pull/900")
+
+
+SLAVE = f"slave@{SLUG}"
+AGAIN = "repos/{{owner}}/{{repo}}/actions/runs/{}/rerun-failed-jobs"
+
+
+@pytest.fixture
+def slave(swarm: Swarm) -> None:
+    name = "slave@abcdef-0003"
+    swarm.store.put_agent(SLUG, AgentRecord(name, "slave", "slave", seat=SLAVE, state="working"))
+    swarm.store.seats.occupy(SLAVE, name, at=2)
+
+
+def _passes(swarm: Swarm, count: int = 4) -> list[str]:
+    return [action for _ in range(count) for action in swarm.refresh()]
+
+
+@pytest.mark.usefixtures("slave")
+@pytest.mark.feature("dev-push-lost-runner-blames-nobody")
+@pytest.mark.parametrize("begun", [True, False], ids=["as-saved", "no-step-listed"])
+def test_a_round_that_lost_its_runner_asks_no_landing_and_starts_again_once(swarm: Swarm, begun: bool) -> None:
+    seat = swarm.lander("a", "t-one")
+    lost = swarm.github.saved(0)
+    if not begun:
+        swarm.github.failed[lost["id"]][0]["steps"] = []
+    told = _passes(swarm)
+    assert swarm.mail(seat) == [] and len(told) == 1
+    (text,) = swarm.mail(SLAVE)
+    assert text.startswith("Runner lost") and lost["html_url"] in text
+    assert "worker-image on anton-oss-rsw6s-runner-lfvgj" in text and "started again" in text
+    assert swarm.github.started == [AGAIN.format(lost["id"])]
+
+
+@pytest.mark.usefixtures("slave")
+@pytest.mark.feature("dev-push-lost-runner-blames-nobody")
+def test_only_the_failed_test_of_a_mixed_round_asks_its_landings(swarm: Swarm) -> None:
+    seat = swarm.lander("a", "t-one")
+    lost = swarm.github.saved(1)
+    swarm.github.logs[FAILED_LEG] = LEG_LOG
+    _passes(swarm)
+    (asked,) = swarm.mail(seat)
+    assert LEG_ERROR in asked and "the job" not in asked
+    (text,) = swarm.mail(SLAVE)
+    legs = [f"short / tests leg {leg} on anton-oss-rsw6s-runner-" for leg in (7, 12, 14, 15, 17, 18)]
+    assert all(name in text for name in [*legs, "short / type-gate-tree on anton-oss-rsw6s-runner-z6vxs"])
+    assert "7 in all" in text and "leg 16" not in text and "Short set" not in text
+    assert swarm.github.started == [AGAIN.format(lost["id"])]
+
+
+@pytest.mark.usefixtures("slave")
+@pytest.mark.feature("dev-push-lost-runner-blames-nobody")
+@pytest.mark.parametrize(
+    ("status", "conclusion", "starts"),
+    [("queued", None, 0), ("completed", "success", 0), ("completed", "cancelled", 1)],
+)
+def test_a_lost_round_behind_a_newer_one_is_not_started_again(
+    swarm: Swarm, status: str, conclusion: str | None, starts: int
+) -> None:
+    lost = swarm.github.saved(0)
+    swarm.github.runs.append({**lost, "id": lost["id"] + 1, "status": status, "conclusion": conclusion})
+    swarm.github.failed[lost["id"] + 1] = []
+    swarm.store.redis.set(watch.key(SLUG, "done"), 1)
+    _passes(swarm)
+    (text,) = swarm.mail(SLAVE)
+    assert len(swarm.github.started) == starts and ("newer round" in text) == (not starts)
+
+
+@pytest.mark.usefixtures("slave")
+@pytest.mark.feature("dev-push-lost-runner-blames-nobody")
+def test_the_second_attempt_of_a_lost_round_is_read_and_not_started_again(swarm: Swarm) -> None:
+    seat = swarm.lander("a", "t-one")
+    lost = swarm.github.saved(0)
+    _passes(swarm)
+    again = {**swarm.github.failed[lost["id"]][0], "id": 5}
+    failed = {"id": 6, "name": "short / job 6 / execute_job"}
+    swarm.github.failed[lost["id"]] = [again, failed]
+    swarm.github.notes["5"] = [{"message": "The self-hosted runner lost communication with the server."}]
+    swarm.github.logs[6] = TEST_LOG
+    lost["run_attempt"] = 2
+    _passes(swarm)
+    (asked,) = swarm.mail(seat)
+    assert TEST_ERROR in asked and len(swarm.github.started) == 1
+    assert ["before" in text for text in sorted(swarm.mail(SLAVE), key=lambda text: "before" in text)] == [False, True]
+
+
+@pytest.mark.usefixtures("slave")
+@pytest.mark.feature("dev-push-lost-runner-blames-nobody")
+def test_a_refused_start_is_told_and_the_round_is_done(swarm: Swarm) -> None:
+    swarm.github.refused = True
+    lost = swarm.github.saved(0)
+    _passes(swarm)
+    (text,) = swarm.mail(SLAVE)
+    assert "by hand" in text and len(swarm.github.started) == 1
+    assert int(swarm.store.redis.get(watch.key(SLUG, "done")) or 0) == lost["id"]
+
+
+@pytest.mark.usefixtures("slave")
+@pytest.mark.feature("dev-push-lost-runner-blames-nobody")
+@pytest.mark.parametrize("told", ["failed step", "other note"])
+def test_a_job_whose_step_failed_or_whose_runner_is_not_known_lost_asks_its_landings(swarm: Swarm, told: str) -> None:
+    seat = swarm.lander("a", "t-one")
+    lost = swarm.github.saved(0)
+    (job,) = swarm.github.failed[lost["id"]]
+    if told == "failed step":
+        job["steps"][0]["conclusion"] = "failure"
+    else:
+        swarm.github.notes[str(job["id"])] = [{"message": "Process completed with exit code 1."}]
+    swarm.github.logs[job["id"]] = TEST_LOG
+    _passes(swarm)
+    (asked,) = swarm.mail(seat)
+    assert TEST_ERROR in asked and swarm.mail(SLAVE) == [] and swarm.github.started == []
+
+
+@pytest.mark.usefixtures("slave")
+@pytest.mark.feature("dev-push-lost-runner-blames-nobody")
+def test_an_error_held_before_a_lost_round_is_not_told_again_after_it(swarm: Swarm) -> None:
+    seat = swarm.lander("a", "t-one")
+    swarm.github.round(900, {7: TEST_LOG})
+    swarm.refresh()
+    lost = swarm.github.saved(0)
+    swarm.github.round(lost["id"] + 1, {8: TEST_LOG})
+    _passes(swarm)
+    assert len(swarm.mail(seat)) == 1 and len(swarm.mail(SLAVE)) == 1
 
 
 def _agentihooks(_: SwarmConfig) -> str:

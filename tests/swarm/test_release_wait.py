@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -87,6 +88,42 @@ def test_the_repository_falls_back_to_the_origin_in_the_checkout_git_config(tmp_
     assert release_wait.repository(config(str(tmp_path), "")) == "owner/project"
     assert release_wait.repository(config(str(tmp_path))) == "owner/project"
     assert release_wait.repository(config(str(tmp_path), "gitlab.com/owner/project")) == ""
+
+
+@pytest.mark.feature("repository-name-one-place")
+@pytest.mark.parametrize(
+    "stored",
+    [
+        "github.com/owner/project",
+        "ssh.github.com/owner/project",
+        "ssh.github.com/443/owner/project",
+    ],
+)
+def test_a_stored_github_origin_names_the_repository_with_no_checkout(stored: str) -> None:
+    assert release_wait.named_repository(config("/gone", stored)) == "owner/project"
+
+
+@pytest.mark.feature("repository-name-one-place")
+@pytest.mark.parametrize("stored", ["", "gh/owner/project"])
+@pytest.mark.parametrize("folder", ["", "docs"])
+def test_git_names_the_repository_of_a_short_form_remote_or_a_subfolder(
+    tmp_path: Path, stored: str, folder: str
+) -> None:
+    for command in (
+        ["init", "-q"],
+        ["remote", "add", "origin", "gh:Owner/Project.git"],
+        ["config", "url.https://github.com/.insteadOf", "gh:"],
+    ):
+        subprocess.run(["git", "-C", str(tmp_path), *command], check=True, capture_output=True)
+    (tmp_path / "docs").mkdir()
+    assert release_wait.named_repository(config(str(tmp_path / folder), stored)) == "owner/project"
+
+
+@pytest.mark.feature("repository-name-one-place")
+@pytest.mark.parametrize("origin", ["", "gitlab.com/owner/project"])
+def test_a_swarm_no_place_names_is_said_so_and_not_named_after_its_folder(tmp_path: Path, origin: str) -> None:
+    with pytest.raises(ValueError, match=f"^{re.escape(str(tmp_path))} names no GitHub repository$"):
+        release_wait.named_repository(config(str(tmp_path), origin))
 
 
 def test_a_swarm_without_a_github_repository_fails_the_lookup_without_a_read(

@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-TIMERS = 5
+TIMERS = 6
 
 
 def written_at_once() -> bool:

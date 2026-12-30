@@ -126,14 +126,16 @@ def test_scoped_logs_receive_the_root_credential_context(monkeypatch):
 
 
 @pytest.mark.parametrize("scoped", [False, True])
-def test_root_binding_discovers_global_streams_only_for_unscoped_clients(monkeypatch, scoped):
+def test_root_binding_discovers_global_streams_only_for_unscoped_clients(
+    monkeypatch: pytest.MonkeyPatch, scoped: bool
+) -> None:
     owned_loop = loop()
     js = object()
-    client = SimpleNamespace(jetstream=Mock(return_value=js), options={})
+    client = SimpleNamespace(connect=AsyncMock(), jetstream=Mock(return_value=js), options={})
     config = BusConfig(provision=False, scoped=scoped, credentials="member-creds")
     selector = AsyncMock(side_effect=["old-events", "old-dead"])
     monkeypatch.setattr(nats, "_Loop", lambda: owned_loop)
-    monkeypatch.setattr(nats.nats_client, "connect", AsyncMock(return_value=client))
+    monkeypatch.setattr(nats, "Client", Mock(return_value=client))
     logs = Mock()
     monkeypatch.setattr(nats, "NatsEventLog", logs)
     monkeypatch.setattr(nats, "auth_options", Mock(return_value={}))

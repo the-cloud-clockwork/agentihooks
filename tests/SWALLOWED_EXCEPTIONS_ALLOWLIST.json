@@ -21,8 +21,8 @@
   "BLE001": 2
  },
  "hooks/context/brain_adapter.py": {
-  "BLE001": 8,
-  "S110": 5
+  "BLE001": 7,
+  "S110": 4
  },
  "hooks/context/brain_writer_hook.py": {
   "S110": 3
@@ -32,8 +32,7 @@
   "S110": 4
  },
  "hooks/context/broadcast.py": {
-  "BLE001": 2,
-  "S110": 2
+  "S110": 1
  },
  "hooks/context/ci_manifesto.py": {
   "BLE001": 1
@@ -95,9 +94,6 @@
  "hooks/context/project_sessions.py": {
   "S112": 3
  },
- "hooks/context/quota_usage.py": {
-  "S112": 1
- },
  "hooks/context/rules_refresh.py": {
   "BLE001": 1,
   "S110": 1
@@ -123,7 +119,7 @@
   "BLE001": 1
  },
  "hooks/hook_manager.py": {
-  "BLE001": 105,
+  "BLE001": 98,
   "S110": 18,
   "S112": 1
  },
@@ -197,7 +193,7 @@
   "S110": 1
  },
  "hooks/mcp/channels.py": {
-  "BLE001": 6
+  "BLE001": 3
  },
  "hooks/mcp/conditions.py": {
   "BLE001": 4
@@ -280,8 +276,8 @@
   "S110": 1
  },
  "hooks/telemetry.py": {
-  "BLE001": 10,
-  "S110": 6
+  "BLE001": 9,
+  "S110": 5
  },
  "scripts/gates/entry.py": {
   "BLE001": 1

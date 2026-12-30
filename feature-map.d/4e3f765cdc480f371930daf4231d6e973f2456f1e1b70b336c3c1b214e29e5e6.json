@@ -1,0 +1,11 @@
+{
+  "id": "worktree-prepare-without-name",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-worktree-prepare-without-name",
+  "behaviour": "Preparing a task creates its generated worktree without a typed name and reports a failed naming command with its reason and exit status.",
+  "seam": "scripts.swarm.publish.prepare through the real packaged worktree helper",
+  "tests": [
+    "tests/swarm/test_publish_repositories.py::test_prepare_reports_the_failed_name_command",
+    "tests/swarm/test_publish_repositories.py::test_prepare_keeps_the_absolute_cli_available_to_the_helper"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "id": "merge-pass-stops-at-budget",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-merge-pass-stops-at-budget",
+  "behaviour": "The merge step gives its deadline to the merge pass. No row starts after it expires; each begun row finishes. Remaining rows and dependent notifications resume before a new round, even when rows disappear or new rows arrive. The merge pass alone has a sixty second adaptive budget top, so seven hundred second timing samples cannot raise it; other budgets and floors are unchanged.",
+  "seam": "scripts.swarm.ready.merge_pass; scripts.tick.steps.report._merge_pass; scripts.tick.steps.budgets.Timing and live_budget",
+  "tests": [
+    "tests/swarm/test_merge_pass_parts.py::test_a_spent_deadline_starts_no_row_and_each_next_pass_resumes_the_remaining_rows",
+    "tests/swarm/test_merge_pass_parts.py::test_resumption_skips_removed_rows_and_keeps_omitted_rows_ahead_of_new_rows",
+    "tests/swarm/test_merge_pass_parts.py::test_dependent_notifications_left_by_a_spent_deadline_are_finished_next_pass",
+    "tests/tick/steps/test_merge_pass.py::test_the_merge_step_passes_its_deadline_to_the_row_loop",
+    "tests/tick/test_budgets.py::test_seven_hundred_second_merge_walls_reach_the_top_without_raising_it",
+    "tests/tick/test_budgets.py::test_the_optional_top_leaves_every_other_step_budget_unchanged",
+    "tests/tick/steps/test_merge_pass.py::test_the_registered_budget_check_detects_missing_resumption_or_top"
+  ]
+}

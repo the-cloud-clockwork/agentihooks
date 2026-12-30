@@ -53,7 +53,8 @@ def check() -> bool:
 
     source = fresh_proof.SOURCE
     try:
-        expected = ci_test_plugins.plugin_args(source / ".github/workflows/test.yml")[1::2]
+        options = ci_test_plugins.plugin_args(source / ".github/workflows/test.yml")
+        expected = [value for flag, value in zip(options, options[1:]) if flag == "-p" and value.startswith("no:")]
         for name in ("proofs", "dev-short"):
             workflow = yaml.safe_load((source / f".github/workflows/{name}.yml").read_text())
             if name == "proofs":
@@ -70,6 +71,11 @@ def check() -> bool:
         command = next(step["run"] for step in action["runs"]["steps"] if step.get("name") == "Run selected tests")
         args = _arguments(source, command)
         actual = [value for flag, value in zip(args, args[1:]) if flag == "-p" and value.startswith("no:")]
-        return actual == expected
+        return (
+            actual == expected
+            and [value for value in args if value.startswith("--timeout")]
+            == ["--timeout=60", "--timeout-method=thread"]
+            and any(flag == "-p" and value == "tests.ci_leg_evidence" for flag, value in zip(args, args[1:]))
+        )
     except (OSError, ValueError, KeyError, TypeError, StopIteration, subprocess.SubprocessError, yaml.YAMLError):
         return False

@@ -173,7 +173,7 @@ jobs:
 
       - name: Outage rules for tests hold on every test file
         env:
-          RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml .semgrep-incidents/test-clock-read-at-load.yml .semgrep-incidents/captured-log-lines-name-their-logger.yml .semgrep-incidents/test-declared-wait-under-a-third-of-a-second.yml .semgrep-incidents/test-server-close-leaves-request-threads.yml
+          RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml .semgrep-incidents/test-clock-read-at-load.yml .semgrep-incidents/captured-log-lines-name-their-logger.yml .semgrep-incidents/test-declared-wait-under-a-third-of-a-second.yml .semgrep-incidents/test-server-close-leaves-request-threads.yml .semgrep-incidents/package-copy-takes-the-python-cache.yml .semgrep-incidents/module-constant-assigned-twice.yml .semgrep-incidents/terminal-size-stub-refuses-fallback.yml
         run: |
           args=()
           for rule in $RULES; do
@@ -315,6 +315,11 @@ jobs:
       - name: Install PyYAML
         run: python -m pip install --constraint .github/ci-tools/semgrep.lock pyyaml==6.0.2
 
+      - name: Front door token rule reports every token of the seat
+        run: |
+          python -c "import pytest" 2>/dev/null || python -m pip install --constraint .github/test-requirements.lock pytest==9.1.1
+          python -m pytest -q --noconftest tests/features/front_door_token_rule.py
+
       - name: Operator feature regressions and passing fixtures
         env:
           BASH_ENV: .github/scripts/semgrep-concurrency.sh
@@ -446,6 +451,9 @@ jobs:
 
       - name: CI box settings reach the named machines only
         run: python -m pytest -q --confcutdir=tests/ci_charts tests/ci_charts/box_settings.py
+
+      - name: CI runner sets reach the public web only and refuse outside jobs
+        run: python -m pytest -q --confcutdir=tests/ci_charts tests/ci_charts/runners.py
 
       - name: Hive rollout hooks render their window, budget and refusals
         run: python tests/chart_hive_rollout.py

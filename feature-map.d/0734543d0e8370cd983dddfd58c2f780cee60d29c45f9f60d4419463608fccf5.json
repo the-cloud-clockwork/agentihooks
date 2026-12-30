@@ -5,7 +5,7 @@
   "rules": [
     "endless-loop-catches-nothing"
   ],
-  "behaviour": "The Google sign in holder of a master session reports a caller it failed to take and still answers the next one, so one error no longer leaves the session without its sign in, and a closed socket ends it.",
+  "behaviour": "The Google sign in holder of a master session logs a caller it failed to take in its own file, leaves its terminal silent and still answers the next one, so one error no longer leaves the session without its sign in, and a closed socket ends it.",
   "seam": "scripts.hive.master_google.Holder.serve",
   "tests": [
     "tests/hive/test_master_google.py::test_a_failed_accept_is_reported_and_the_next_caller_is_answered_until_the_server_closes",

@@ -19,6 +19,7 @@ from nats.errors import Error as NatsError
 from nats.js.errors import APIError
 
 from scripts.events import nats
+from tests.memory_room import free_bytes
 
 REQUIRED_ENV = "NATS_SERVER_REQUIRED"
 UNMATCHED_MSG_ID = "never-a-last-msg-id"
@@ -144,8 +145,7 @@ def wait_forgotten(bus, subject: str, stream: str, event_id: str, deadline_s: fl
 @contextmanager
 def storage(store: Path) -> Iterator[Path]:
     """Keep a server store on memory and copy it back after shutdown for a later restart."""
-    room = shutil.disk_usage(MEMORY) if MEMORY.is_dir() else None
-    if room is None or room.free < MEMORY_ROOM:
+    if free_bytes(MEMORY) < MEMORY_ROOM:
         yield store
         return
     with tempfile.TemporaryDirectory(dir=MEMORY, prefix="nats-", ignore_cleanup_errors=True) as folder:
@@ -275,13 +275,19 @@ def _relay(listen: str, late: str) -> Iterator[str]:
 
 @contextmanager
 def cluster(
-    root: Path, size: int = 3, late: str = "", *, authorization: dict[str, Any] | None = None
+    root: Path,
+    size: int = 3,
+    late: str = "",
+    *,
+    authorization: dict[str, Any] | None = None,
+    on_disk: bool = False,
 ) -> Iterator[Servers]:
     """Run `size` routed JetStream servers and yield their client urls once a stream can hold a replica on each.
 
     A clustered JetStream server refuses to start without configured routes, so each server listens for routes on a
     held port and every server is given the route to all of them. With `late` the routes pass a relay, and a server
-    hears LATE_S later that another one listens for a subject that starts with it.
+    hears LATE_S later that another one listens for a subject that starts with it. A test that stores more than
+    MEMORY_ROOM asks for `on_disk`.
     """
     executable = binary()
     ports = root / "ports"
@@ -289,7 +295,8 @@ def cluster(
     holds = [_held_port() for _ in range(size)]
     listens = [f"127.0.0.1:{hold.getsockname()[1]}" for hold in holds]
     processes: list[subprocess.Popen] = []
-    with storage(root / "stores") as stores, ExitStack() as relays:
+    held = nullcontext(root / "stores") if on_disk else storage(root / "stores")
+    with held as stores, ExitStack() as relays:
         try:
             doors = [relays.enter_context(_relay(listen, late)) for listen in listens] if late else listens
             routes = [f"nats://{door}" for door in doors]

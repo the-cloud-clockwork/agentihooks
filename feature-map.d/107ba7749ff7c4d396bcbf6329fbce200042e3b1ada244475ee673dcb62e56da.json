@@ -1,0 +1,13 @@
+{
+  "id": "panic-block-keeps-reason",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-block-reason-kept-in-panic",
+  "behaviour": "A block whose push panic holds leaves two entries of the agent on the task: the note that its unpushed commits are saved as a patch, and the reason, which stays whole and is the newest comment. A block that is run again posts neither twice. A ledger that does not take one of them is asked again until the one deadline of the steps after the saved task; what it never took is named in the answer with the words to run the block again, the patch is still named and the command ends well. A block whose task was not saved is still an error and posts nothing.",
+  "seam": "agentihooks swarm SLUG block with a held push over the store double and the ledger's own comment rules",
+  "tests": [
+    "tests/swarm/test_block_held_note.py::test_a_block_under_panic_keeps_its_reason_as_the_newest_comment",
+    "tests/swarm/test_block_held_note.py::test_a_block_under_panic_run_again_posts_neither_note_twice",
+    "tests/swarm/test_block_held_note.py::test_a_note_the_ledger_missed_is_named_and_the_block_ends_well",
+    "tests/swarm/test_block_held_note.py::test_a_block_under_panic_whose_task_was_not_saved_is_an_error"
+  ]
+}

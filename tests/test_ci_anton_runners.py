@@ -32,10 +32,16 @@ def pool(label):
 
 
 MOVED = {
+    ("proofs.yml", "landing"): LIGHT,
+    ("proofs.yml", "landing-tests"): BATCH,
+    ("proofs.yml", "disclosure-baseline"): LIGHT,
+    ("proofs.yml", "lab-memory-replay"): LIGHT,
     (EXECUTOR_FILE, "admission"): LIGHT,
     ("pages.yml", "build"): STANDARD,
     ("pages.yml", "deploy"): LIGHT,
     ("publish-pypi.yml", "verify"): LIGHT,
+    ("ci-charts.yml", "publish"): LIGHT,
+    ("ci-docker-image.yml", "image"): STANDARD,
     ("ci-templates.yml", "actionlint"): LIGHT,
     ("dev-push.yml", "gate"): LIGHT,
     ("dev-push.yml", "reserve"): LIGHT,
@@ -103,6 +109,7 @@ MOVED = {
     ("proofs.yml", "branch-type-gate"): STANDARD,
     ("proofs.yml", "branch-dead-code"): LIGHT,
     ("proofs.yml", "branch-own-rules"): LIGHT,
+    ("proofs.yml", "outage-patterns"): STANDARD,
     ("semgrep.yml", "charts"): LIGHT,
     ("semgrep.yml", "feature-tests"): LIGHT,
     ("semgrep.yml", "gates"): STANDARD,
@@ -325,10 +332,15 @@ UNTRUSTED_EVENTS = [
 ]
 
 
-@pytest.mark.parametrize(("workflow", "job"), sorted(MOVED))
-def test_each_job_runs_on_its_isolated_anton_pool_only_for_trusted_actors(workflow, job):
-    if (workflow, job) in CONSOLIDATED and job not in workflows()[workflow]["jobs"]:
-        pytest.skip("consolidated into its workflow's remaining smoke job")
+@pytest.mark.parametrize(
+    ("workflow", "job"),
+    sorted(
+        (workflow, job)
+        for workflow, job in MOVED
+        if (workflow, job) not in CONSOLIDATED or job in workflows()[workflow]["jobs"]
+    ),
+)
+def test_each_job_runs_on_its_isolated_anton_pool_only_for_trusted_actors(workflow: str, job: str) -> None:
     spec = workflows()[workflow]["jobs"][job]
     if spec.get("uses") == EXECUTOR_CALL:
         assert CLASS_POOLS[spec["with"]["pool"]] == MOVED[(workflow, job)]
@@ -354,7 +366,8 @@ def test_no_job_resolves_a_hosted_runner_for_a_trusted_actor():
 
 @pytest.mark.parametrize("triggering", ["nestorcolt", "agenticore-app[bot]", "tcc-main-ci[bot]"])
 @pytest.mark.parametrize("name", ["push", "merge_group"])
-def test_trusted_reruns_of_queue_runs_keep_the_classified_anton_pool(name, triggering):
+@pytest.mark.feature("landing-proof")
+def test_trusted_reruns_of_queue_runs_keep_the_classified_anton_pool(name: str, triggering: str) -> None:
     github = event(name, actor="github-merge-queue[bot]", triggering=triggering, ref="refs/heads/dev")
     hosted = sorted(
         f"{workflow}:{job}"
@@ -390,7 +403,10 @@ def test_only_a_job_with_a_recorded_reason_names_a_hosted_machine() -> None:
 
 
 @pytest.mark.feature("own-jobs-run-at-home")
-@pytest.mark.parametrize("workflow", ["dev-push.yml", "dev-short.yml", "pages.yml", "swarm-dev-images.yml"])
+@pytest.mark.parametrize(
+    "workflow",
+    ["ci-charts.yml", "ci-docker-image.yml", "dev-push.yml", "dev-short.yml", "pages.yml", "swarm-dev-images.yml"],
+)
 def test_a_push_to_dev_by_the_operator_names_no_hosted_machine(workflow: str) -> None:
     pushed = event("push", ref="refs/heads/dev")
     jobs = {job: spec for (name, job), spec in runner_jobs().items() if name == workflow}

@@ -295,6 +295,8 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/dead_code.py",
         "scripts/design_rules.py",
         "scripts/docs_sanity.py",
+        "scripts/fastmcp_lint.py",
+        "scripts/inbox/channel.py",
         "scripts/kept_steps.py",
         "scripts/locked_tests.py",
         "scripts/no_comments.py",
@@ -331,6 +333,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/ci_charts/box_settings.py",
         "tests/ci_charts/chart_pod_templates.py",
         "tests/ci_charts/chart_timers.py",
+        "tests/ci_charts/runners.py",
         "tests/count_floor.py",
         "scripts/coverage_check.py",
         "tests/coverage_grade.py",
@@ -341,6 +344,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/dep_child.py",
         "tests/dep_git.py",
         "tests/dev_durations.py",
+        "tests/features/front_door_token_rule.py",
         "tests/fixtures/ci_for_substitution/red.sh",
         "tests/flake_budget.py",
         "tests/integration/herdr_remote/run_in_worker_image.sh",
@@ -402,6 +406,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
     if (ROOT / "scripts/ci_wall_clock.py").exists():
         expected.append("scripts/ci_wall_clock.py")
     expected.append("scripts/ci_double_patch.py")
+    expected.append("scripts/ci_memory_room.py")
     routing_contracts = [
         "tests/test_ci_anton_runners.py",
         "tests/test_ci_runner_classes.py",

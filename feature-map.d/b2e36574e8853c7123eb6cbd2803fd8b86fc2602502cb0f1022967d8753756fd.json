@@ -1,0 +1,10 @@
+{
+  "id": "lab-run-memory-limit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "The CI lab ends one sandboxed run whose processes hold more memory together than a run may, writes that into the run's log and answers with an exit code, so the unit ends red with its reason while the worker and the units beside it go on.",
+  "seam": "scripts.ci_lab.sandbox.Sandbox.run over real processes",
+  "tests": [
+    "tests/ci_lab/test_sandbox.py::test_a_run_whose_processes_hold_too_much_memory_is_ended_and_its_log_says_so"
+  ]
+}

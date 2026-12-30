@@ -315,6 +315,73 @@ def test_two_minutes_without_an_answer_order_a_worker_away(seat: Seat, answered_
     assert seat.ordered(after=600)
 
 
+@pytest.mark.feature("worker-goes-on-with-its-hosts-answer")
+def test_a_fresh_answer_of_a_neighbour_keeps_a_worker_through_two_failed_look_ups(seat: Seat) -> None:
+    seat.silent()
+    assert not seat.ordered()
+    seat.master_on("second")
+    assert not seat.ordered(after=150, session="neighbour")
+    seat.silent()
+    assert not seat.ordered(after=24)
+    assert not seat.ordered(after=95)
+    assert seat.ordered(after=2)
+
+
+@pytest.mark.feature("worker-goes-on-with-its-hosts-answer")
+@pytest.mark.parametrize("neighbour_asks", [True, False])
+def test_two_failed_look_ups_order_a_worker_away_when_nobody_on_its_host_had_an_answer(
+    seat: Seat, neighbour_asks: bool
+) -> None:
+    seat.silent()
+    assert not seat.ordered()
+    if neighbour_asks:
+        assert not seat.ordered(after=150, session="neighbour")
+    assert seat.ordered(after=24 if neighbour_asks else 174)
+
+
+@pytest.mark.feature("worker-goes-on-with-its-hosts-answer")
+def test_a_neighbours_answer_that_names_the_workers_account_orders_it_away_at_once(
+    seat: Seat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import quota_policy
+
+    seat.master_on("second")
+    assert not seat.ordered()
+    seat.master_on("first")
+    assert seat.ordered(after=10, session="neighbour")
+    seat.silent()
+    assert seat.ordered(after=1)
+    monkeypatch.setattr(quota_policy, "_session_windows", lambda session_id: (29.9, None))
+    assert not seat.ordered(after=1)
+
+
+@pytest.mark.feature("worker-goes-on-with-its-hosts-answer")
+@pytest.mark.parametrize(("age", "ordered"), [(119, False), (121, True)])
+def test_a_neighbours_answer_counts_for_two_minutes(seat: Seat, age: int, ordered: bool) -> None:
+    seat.silent()
+    assert not seat.ordered()
+    seat.master_on("second")
+    assert not seat.ordered(after=1, session="neighbour")
+    seat.silent()
+    assert seat.ordered(after=age) is ordered
+
+
+@pytest.mark.feature("worker-goes-on-with-its-hosts-answer")
+def test_each_failed_look_up_of_a_session_leaves_one_log_line(seat: Seat, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context import quota_policy
+
+    lines: list[tuple[str, dict[str, str]]] = []
+    monkeypatch.setattr(quota_policy, "log", lambda message, payload: lines.append((message, payload)), raising=False)
+    seat.master_on("second")
+    assert not seat.ordered()
+    assert lines == []
+    seat.silent()
+    seat.ordered()
+    seat.ordered(after=1)
+    failed = ("live masters look up failed", {"session_id": "worker", "error": "nats did not answer"})
+    assert lines == [failed, failed]
+
+
 @pytest.mark.feature("worker-keeps-its-seat-on-a-late-look-up")
 def test_a_masters_account_orders_a_worker_away_at_once_and_still_after_a_failed_look_up(seat: Seat) -> None:
     seat.master_on("first")

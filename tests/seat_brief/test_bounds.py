@@ -89,7 +89,7 @@ def test_a_budget_smaller_than_the_whole_parts_still_prints_them_whole(
     store.memory.learn(SEAT, "earlier", "an own note", 1)
     budget = len((seat_brief.body(SEAT, [seat_brief.NONE] * 5) + seat_brief.footer(0) + "\n").encode()) + 10
     out = run(capsys, ["brief"], {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": str(budget)})
-    assert f"Culture:\n{'c' * 600}\nHandoff:\n" in out
+    assert f"Culture:\n{'c' * 600}\nLatest recap:\n" in out
     assert "clipped" not in out
     assert out.endswith("\n1 notes omitted; read them with agentihooks seat notes.\n")
 

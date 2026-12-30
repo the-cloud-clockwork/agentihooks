@@ -8,6 +8,7 @@ from typing import Any, TypedDict
 from scripts.events import state
 from scripts.events.bus import StateConflict
 from scripts.hive import hive_state, registry
+from scripts.inbox.receipts import InboxContention
 from scripts.storage.errors import StoreGone, StoreRefused, StoreSilent
 from scripts.swarm import name_state
 
@@ -66,7 +67,7 @@ class WriteFailures:
         self.transport = None
         try:
             action()
-        except (StoreRefused, StateConflict, *lost()) as exc:
+        except (StoreRefused, StateConflict, InboxContention, *lost()) as exc:
             self.settle(name, exc)
             if isinstance(exc, lost()):
                 self.transport = exc

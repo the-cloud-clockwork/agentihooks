@@ -109,7 +109,7 @@ def post_status(
             thread[-1]["attachments"] = attachments
         ctx.record(by, "comment added", target, id=entry_id, text=text)
     elif mine["text"] != text or (attachments is not None and mine.get("attachments") != attachments):
-        from ledger_core import text_diff
+        from scripts.swarm_ledger.ledger_core import text_diff
 
         ctx.record(by, "comment edited", target, id=mine["id"], diff=text_diff(mine["text"], text))
         mine.update(text=text, edited_at=ctx.at)
@@ -194,7 +194,7 @@ def agent_thread_op(thread: list[dict[str, Any]], op: dict[str, Any], ctx: OpCon
             ctx.refused.append(f"{by} message refused: {UNADDRESSED}")
             return False
         if not any(e["id"] == op["id"] for e in thread):
-            from ledger_core import new_entry
+            from scripts.swarm_ledger.ledger_core import new_entry
 
             thread.append(new_entry(op, by, ctx.at, text))
             if op.get("attachments"):
@@ -204,7 +204,7 @@ def agent_thread_op(thread: list[dict[str, Any]], op: dict[str, Any], ctx: OpCon
     entry = next((e for e in thread if e["id"] == op["id"]), None)
     if entry is None or not can_change(entry, by, ctx.meta.get("members", {})):
         return False
-    from ledger_core import text_diff
+    from scripts.swarm_ledger.ledger_core import text_diff
 
     if op["op"] == "edit" and text != entry["text"]:
         ctx.record(by, f"{noun} edited", target, id=entry["id"], diff=text_diff(entry["text"], text))

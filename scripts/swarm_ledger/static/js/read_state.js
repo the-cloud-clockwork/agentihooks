@@ -1,10 +1,22 @@
-import { RETRY_MS } from "./config.js";
+import { RETRY_MS, TABLES_FIRST_MS } from "./config.js";
 import { $, h } from "./dom.js";
 
 const reads = new Map();
 export const READS_AT_ONCE = 6;
 const queued = [];
 let reading = 0;
+let tables = Promise.resolve();
+
+export function tablesFirst(asked) {
+  tables = new Promise((done) => {
+    const cap = setTimeout(done, TABLES_FIRST_MS);
+    Promise.allSettled(asked).then(() => { clearTimeout(cap); done(); });
+  });
+}
+
+export function afterTables() {
+  return tables;
+}
 
 function acquire() {
   if (reading < READS_AT_ONCE) {

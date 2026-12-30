@@ -1,0 +1,16 @@
+{
+  "id": "tick-report-reads-asked-passes",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-controller-report-reads-asked-passes",
+  "behaviour": "The tick report reads the step and record rows from the newest back and stops at the start of the oldest pass it is asked for, less one minute for the store's clock, so its cost follows the asked passes and not the kept history. Its text for the same finished passes does not change, and a row written after its pass ended still counts. The pass that holds the tick lock and has not ended is named as still running with its steps so far and is not counted.",
+  "seam": "scripts.swarm.tick_report.read and history, printed by swarm tick-report",
+  "tests": [
+    "tests/swarm/test_tick_report.py::test_the_report_reads_only_the_rows_of_the_passes_it_is_asked_for",
+    "tests/swarm/test_tick_report.py::test_a_report_with_no_recorded_pass_reads_no_step_or_record_row",
+    "tests/swarm/test_tick_report.py::test_the_text_for_the_asked_passes_is_the_same_behind_any_history",
+    "tests/swarm/test_tick_report.py::test_a_step_the_store_clock_stamped_before_its_pass_began_still_counts",
+    "tests/swarm/test_tick_report.py::test_the_report_names_the_pass_that_still_runs_and_does_not_count_it",
+    "tests/swarm/test_tick_report.py::test_a_finished_pass_that_was_not_asked_for_is_never_named_as_running",
+    "tests/swarm/test_tick_report.py::test_the_registered_check_fails_once_the_report_reads_the_whole_history"
+  ]
+}

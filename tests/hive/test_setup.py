@@ -34,7 +34,6 @@ LIVE_KEYS = (
     "BRAIN_HOT_ARCS_TOP_N",
     "BRAIN_HTTP_TIMEOUT",
     "BRAIN_PAYLOAD_MAX_BYTES",
-    "BRAIN_REFRESH_TOOL_CALLS",
     "BRAIN_SOURCE_TYPE",
     "BRAIN_WRITER_ENABLED",
     "BRAIN_WRITER_MAX_MARKERS",
@@ -131,6 +130,14 @@ def workstation(tmp_path, linked=True):
 def printed_values(report):
     values = [*(live_value(name) for name in LIVE_KEYS), *(value for _, value, _ in LEFT_OUT), BAO_TOKEN, MEMBER]
     return [value for value in values if value in report]
+
+
+@pytest.mark.feature("local-servers-ask-for-a-secret")
+def test_the_own_servers_of_a_masters_home_never_reach_the_shared_settings(tmp_path: Path) -> None:
+    own = ("AGENTIHOOKS_LOCAL_SECRET", "AGENTIHOOKS_SERENA_ROUTER_PORT", "MCP_PORT")
+    (tmp_path / "local-servers.env").write_text("".join(f"{name}=1\n" for name in own))
+    (tmp_path / "companion.env").write_text("AGENTIHOOKS_BUS=nats\n")
+    assert setup.names(tmp_path) == ["AGENTIHOOKS_BUS"]
 
 
 def left_out_text():

@@ -26,6 +26,18 @@ def test_the_check_fails_when_a_long_wait_keeps_its_place(monkeypatch: pytest.Mo
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
+def test_the_check_fails_when_the_rule_only_logs(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(long_wait, "GATE", long_wait.LongWaitGate(default_mode="observe"))
+    assert long_wait_rule.judged() is False
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_the_check_fails_when_a_wait_on_checks_frees_the_place(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(long_wait, "KEPT", ())
+    assert long_wait_rule.judged() is False
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
 def test_the_check_of_the_reads_passes_on_one_batch() -> None:
     assert fresh_proof.CHECKS["long-waits-read-together"] is long_wait_rule.read_together
     assert long_wait_rule.read_together() is True

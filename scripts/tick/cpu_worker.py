@@ -150,6 +150,10 @@ class Worker:
             raise error from exc
         finally:
             timer.cancel()
+            timer.join()
+        if fired.is_set():
+            self._replace()
+            raise WorkerTimeout(f"job {name} gave no reply before its deadline")
         if status != "ok":
             raise WorkerError(f"job {name} failed in the worker: {value}")
         return Reply(value, pid, cpu_s)

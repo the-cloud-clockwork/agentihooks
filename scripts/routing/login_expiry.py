@@ -25,6 +25,11 @@ REFUSAL = (
     "it any more and it ends with its access. Sign it in again with agentihooks claude login --master --renew --slot "
     "{number}."
 )
+LEFT = (
+    "Master login slot {number} ({account}): the keeper found a login with a renewal key it could not place in the "
+    "record and kept it in {path}. The slot goes on with the login of its record. When that login fails, the kept "
+    "one may be the good one; removing the slot removes the file."
+)
 
 
 def _slot(environ: Mapping[str, str]) -> int | None:
@@ -110,6 +115,15 @@ def warn_refused(slug: str, number: int, account: str, marked: str) -> bool:
     item = "login-refused-" + hashlib.sha256(repr((slug, number, marked)).encode()).hexdigest()
     text = REFUSAL.format(number=number, account=account, marked=marked)
     return _deliver(slug, item, f"inbox-escalation:login-refused:{number}:{marked}", text, "refusal")
+
+
+def warn_unplaced(slug: str, number: int, account: str, path: Path) -> bool:
+    """Leave one item at the front door seat of ``slug`` for the login kept in ``path``. Its id is fixed by swarm,
+    machine and file, so every pass sends the same one."""
+    host = socket.gethostname()
+    item = "login-unplaced-" + hashlib.sha256(repr((host, slug, str(path))).encode()).hexdigest()
+    text = LEFT.format(number=number, account=account, path=path)
+    return _deliver(slug, item, f"inbox-escalation:login-unplaced:{host}:{number}:{path.name}", text, "file")
 
 
 def screen_item(slug: str, name: str, since: float) -> str:

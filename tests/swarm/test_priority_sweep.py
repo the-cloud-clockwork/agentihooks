@@ -595,7 +595,7 @@ def test_a_cleared_priority_is_not_judged_again_in_the_same_pass():
     events = [write(1, "tasks/t1", "Ship it."), write(2, "tasks/t1", "Really, ship it.")]
     _, calls = dict_pass([row("tasks/t1")], events, judge, tasks=tasks)
     assert asked_texts(judge) == [("Ship", "Ship it.")]
-    assert [c[0] for c in calls] == ["comment_item", "clear_priority"]
+    assert [c[0] for c in calls] == ["clear_priority", "comment_item"]
 
 
 def test_an_even_answer_counts_as_a_yes():
@@ -793,6 +793,81 @@ def test_a_refused_judged_entry_is_not_told_as_cleared_and_the_next_one_is_judge
     assert told.startswith("cleared the priority on followups/f2: ")
     assert [path for path in ledger.other if path.endswith("/done")] == ["followups/f2/done"]
     assert capsys.readouterr().err.count("p-followups/f1") == 1
+
+
+class StubbornLedger(FileLedger):
+    """The real ledger ops behind a server that refuses every write that clears a priority while ``refusing`` is set."""
+
+    refusing = True
+
+    def _call(self, slug: str, ops: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        clears = [op["id"] for op in ops or [] if op["op"] == "priority_clear"]
+        if self.refusing and clears:
+            error = ledger_client.LedgerRefused(f"ledger {slug} refused: the clear is held")
+            error.rejected = clears
+            raise error
+        return super()._call(slug, ops)
+
+
+def notices(path: str) -> list[str]:
+    name, item_id = path.split("/")
+    comments = next(i for i in state(SLUG)[name] if i["id"] == item_id)["comments"]
+    return [c["text"] for c in comments if c["text"].startswith("Priority cleared by the swarm")]
+
+
+@pytest.mark.feature("priority-clear-before-comment")
+@pytest.mark.parametrize("blocked", [False, True])
+def test_a_refused_clear_leaves_no_comment_and_a_later_pass_clears_and_comments_once(
+    env: tuple[RedisStore, FileLedger], blocked: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store, ledger = env[0], StubbornLedger()
+    path = "tasks/t1" if blocked else item("followups")
+    if blocked:
+        env[1].update_task(SLUG, "t1", {"state": "blocked"})
+    else:
+        raise_priority(env, path)
+    run(env)
+    agent_comment(path, "The port is set to nine thousand, nothing waits now.")
+    assert run((store, ledger)) == []
+    silent = Judge(error=ClassifierUnavailable("down"))
+    assert run((store, ledger), silent) == []
+    log = capsys.readouterr().err
+    assert log.count(f"{priorities()[path]['id']} not cleared, the ledger refused it") == 2
+    assert log.count("the clear is held") == 2
+    assert notices(path) == []
+    assert blocked or not state(SLUG)["followups"][0].get("done")
+    ledger.refusing = False
+    reason = "the classifier judged that the comment from an agent resolves it, at probability 0.90"
+    assert run((store, ledger), silent) == [f"cleared the priority on {path}: {reason}"]
+    assert run((store, ledger), silent) == []
+    assert silent.asked == []
+    assert notices(path) == [f"Priority cleared by the swarm: {reason}."]
+    assert path not in priorities()
+    assert blocked or state(SLUG)["followups"][0]["done"] is True
+
+
+@pytest.mark.feature("priority-clear-before-comment")
+@pytest.mark.parametrize("change", ["his decision", "raised again"])
+def test_a_refused_clear_is_forgotten_once_its_write_no_longer_counts(
+    env: tuple[RedisStore, FileLedger], change: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, ledger, path = env[0], StubbornLedger(), item("followups")
+    raise_priority(env, path)
+    run(env)
+    agent_comment(path, "The port is set to nine thousand, nothing waits now.")
+    assert run((store, ledger)) == []
+    if change == "his decision":
+        core.sync(SLUG, ops=[{"op": "set", "id": "s", "by": "boss", "path": f"{path}/needs_operator", "value": True}])
+    else:
+        raise_priority(env, path, "Pick another port, that one is taken.")
+    ledger.refusing = False
+    silent = Judge(error=ClassifierUnavailable("down"))
+    assert run((store, ledger), silent) == []
+    if change == "his decision":
+        core.sync(SLUG, ops=[{"op": "set", "id": "u", "by": "boss", "path": f"{path}/needs_operator", "value": False}])
+    assert run((store, ledger), silent) == []
+    assert path in priorities()
+    assert notices(path) == [] and cleared(path) == []
 
 
 @pytest.mark.feature("priorities-sweep-past-refusal")

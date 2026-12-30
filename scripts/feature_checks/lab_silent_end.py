@@ -3,11 +3,9 @@ with no network, bubblewrap, pytest or chart tool, which a session's machine may
 
 import importlib
 import sys
-from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from scripts.feature_checks import loaded_modules
 
@@ -24,8 +22,7 @@ EXPECTED = {
 def told() -> bool:
     """Whether a step that installs only what is missing passes, a red step with output keeps its log and a red step
     without output names its exit code."""
-    missing: dict[str, Any] = {} if find_spec("pytest") else {"pytest": Mock()}
-    with TemporaryDirectory() as folder, loaded_modules.lent(missing):
+    with TemporaryDirectory() as folder, loaded_modules.lent(loaded_modules.absent()):
         run_static = importlib.import_module("scripts.ci_lab.run_static")
         sandbox = importlib.import_module("scripts.ci_lab.sandbox")
         static_gate = importlib.import_module("scripts.ci_lab.static_gates").StaticGate

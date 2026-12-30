@@ -1,0 +1,26 @@
+{
+  "id": "front-seat-empty-passes-duties",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-front-seat-empty-passes-duties",
+  "behaviour": "An empty front seat on a beating home hive passes its duties once to the lowest live master on another hive after the configured master move grace, or after a launch misses its first hook deadline, whichever comes first. The acting master repairs the front door first on the next usable login slot, then handles all duties. A timely hook or normal handoff keeps the front door; its first returning hook returns all duties. Without a second live master the automation fallback starts the front door after the same configured grace. Silent hive failover and the thirty minute critical threshold stay unchanged, and no extra mail or alert reaches the operator. A bound front launch keeps its start deadline before its first hook, so an older empty clock cannot launch a second front while it is starting.",
+  "seam": "scripts.swarm_v2.takeover.settle, scripts.swarm_v2.stand_in.give_back, scripts.swarm.master_fallback.check",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.front_seat_empty_passes_duties"
+  ],
+  "tests": [
+    "tests/swarm/test_front_seat_empty.py::test_an_empty_front_on_a_beating_hive_passes_duties_once_after_the_configured_grace",
+    "tests/swarm/test_front_seat_empty.py::test_one_launch_without_a_hook_passes_the_duties_at_its_deadline",
+    "tests/swarm/test_front_seat_empty.py::test_a_first_hook_before_or_at_the_takeover_keeps_the_front_duties",
+    "tests/swarm/test_front_seat_empty.py::test_the_first_returning_hook_returns_the_duties_without_waiting_for_a_second_hive_beat",
+    "tests/swarm/test_front_seat_empty.py::test_a_handoff_inside_the_grace_resets_the_next_empty_interval",
+    "tests/swarm/test_front_seat_empty.py::test_with_no_second_live_master_the_automation_fallback_starts_after_the_same_grace",
+    "tests/swarm/test_front_seat_empty.py::test_a_master_report_without_its_first_hook_does_not_hide_the_failed_launch",
+    "tests/swarm/test_front_seat_empty.py::test_the_fresh_check_detects_an_empty_front_that_never_passes_duties",
+    "tests/swarm/test_front_seat_empty.py::test_a_failed_launch_revokes_the_still_valid_cached_front_lease",
+    "tests/swarm/test_front_seat_empty.py::test_no_qualified_stand_in_starts_automation_after_the_grace",
+    "tests/swarm/test_front_seat_empty.py::test_a_missed_front_hook_does_not_shorten_the_automation_grace",
+    "tests/swarm/test_front_seat_empty.py::test_a_front_launch_inside_its_deadline_prevents_a_second_fallback"
+  ]
+}

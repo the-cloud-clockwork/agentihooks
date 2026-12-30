@@ -1,0 +1,44 @@
+rules:
+  - id: hive-settle-without-release
+    languages: [python]
+    severity: ERROR
+    message: A completed hive settle must release the selected member agents after preserving recovery handoffs.
+    paths:
+      include:
+        - /scripts/hive/remove.py
+        - ghost-claims.py
+    patterns:
+      - pattern: |
+          def settle(...):
+              ...
+      - pattern-not: |
+          def settle(...):
+              ...
+              <... release(..., settled=$SELECTED) ...>
+              ...
+  - id: dead-hosted-pane-kept
+    languages: [python]
+    severity: ERROR
+    message: A hosted dead pane is terminal alongside exited and must release its agent claim.
+    patterns:
+      - pattern-inside: |
+          def _remote_gone_reason(...):
+              ...
+      - pattern: $RUNTIME.observe($AGENT).state == "exited"
+  - id: dead-pane-verdict-working
+    languages: [python]
+    severity: ERROR
+    message: A dead pane needs its terminal verdict before the unknown pane fallback returns working.
+    patterns:
+      - pattern-inside: |
+          def verdict($PANE, ...):
+              ...
+      - pattern-not-inside: |
+          def verdict($PANE, ...):
+              ...
+              if $PANE == "dead":
+                  ...
+              ...
+      - pattern: |
+          if $PANE not in READY:
+              return WORKING

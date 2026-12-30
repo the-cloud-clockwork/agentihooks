@@ -74,7 +74,7 @@ def route(handler: object, services: Services, parts: list, read_body: BodyReade
 
 
 def create(services: Services, payload: dict) -> dict:
-    import new_ledger
+    from scripts.swarm_ledger import new_ledger
 
     schemas.validate(CREATE, payload)
     taken = {row["slug"] for row in services.repository.list_summaries() if row["slug"].startswith("proof-")}

@@ -9,12 +9,14 @@ import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from scripts import seat_priority
 from scripts.inbox.record_step import step
 from scripts.swarm.keyspace import ROOT
 
 if TYPE_CHECKING:
     from scripts.inbox.record_client import StoreClient
     from scripts.inbox.record_store import Commands
+    from scripts.swarm.store import AgentRecord
 
 CPU, RAM, QUOTA, PLACEMENT, NODE_CAP, MISSING = "cpu", "ram", "quota", "placement", "node cap", "missing telemetry"
 MAX_AGENTS, DISK = "max agents", "disk"
@@ -48,6 +50,16 @@ class Room:
     room: int
     reason: str
     detail: str
+
+
+@dataclass(frozen=True)
+class Reservation:
+    machine: str
+    member: str
+    expires: int
+    predecessor: str = ""
+    previous: float | None = None
+    own_previous: float | None = None
 
 
 @dataclass(frozen=True)
@@ -294,23 +306,83 @@ def key(machine: str) -> str:
     return f"{ROOT}:admission:{machine}"
 
 
-def reserve(redis: "StoreClient", machine: str, member: str, limit: int, ttl_ms: int = PENDING_MS) -> tuple[bool, int]:
+def reserve(
+    redis: "StoreClient",
+    machine: str,
+    member: str | seat_priority.Request,
+    limit: int,
+    ttl_ms: int = PENDING_MS,
+    waits: tuple[seat_priority.Wait, ...] = (),
+) -> tuple[bool, int]:
     name = key(machine)
+    request = member if isinstance(member, seat_priority.Request) else seat_priority.Request(member)
+    resource = f"hive:{machine}"
 
     def body(commands: "Commands") -> list[int]:
         now = commands.now_ms()
         commands.zremrangebyscore(name, "-inf", now)
         held = commands.zcard(name)
-        if commands.zscore(name, member) is not None:
-            return [1, held]
-        if held >= limit:
+        own = int(commands.zscore(name, request.member) is not None)
+        if not seat_priority.judge(commands, request, seat_priority.Room(resource, limit, held, own, waits)).allowed:
             return [0, held]
-        commands.zadd(name, {member: now + ttl_ms})
+        if own:
+            return [1, held]
+        commands.zadd(name, {request.member: now + ttl_ms})
         commands.pexpire(name, ttl_ms)
         return [1, held]
 
-    admitted, held = step(redis, body, (name,))
+    admitted, held = step(redis, body, (name, *seat_priority.wait_keys(request, resource)))
     return bool(admitted), int(held)
+
+
+def reserve_successor(
+    redis: "StoreClient", machine: str, member: str | seat_priority.Request, limit: int, predecessor: str = ""
+) -> Reservation | None:
+    name = key(machine)
+    request = member if isinstance(member, seat_priority.Request) else seat_priority.Request(member)
+    resource = f"hive:{machine}"
+
+    def body(commands: "Commands") -> tuple[int, float | None, float | None] | None:
+        now = commands.now_ms()
+        commands.zremrangebyscore(name, "-inf", now)
+        previous = commands.zscore(name, predecessor) if predecessor else None
+        own = commands.zscore(name, request.member)
+        credit = int(own is not None) + int(previous is not None and predecessor != request.member)
+        room = seat_priority.Room(resource, limit, commands.zcard(name), credit)
+        if not seat_priority.judge(commands, request, room).allowed:
+            return None
+        if previous is not None:
+            commands.zrem(name, predecessor)
+        expires = max(now + PENDING_MS, int(own or 0) + 1)
+        commands.zadd(name, {request.member: expires})
+        commands.pexpire(name, PENDING_MS)
+        return expires, previous, own
+
+    taken = step(redis, body, (name, *seat_priority.wait_keys(request, resource)))
+    return (
+        Reservation(machine, request.member, taken[0], predecessor, taken[1], taken[2]) if taken is not None else None
+    )
+
+
+def restore(redis: "StoreClient", reservation: Reservation) -> None:
+    name = key(reservation.machine)
+
+    def body(commands: "Commands") -> None:
+        if commands.zscore(name, reservation.member) != reservation.expires:
+            return
+        commands.zrem(name, reservation.member)
+        if reservation.own_previous is not None and reservation.own_previous > commands.now_ms():
+            commands.zadd(name, {reservation.member: reservation.own_previous})
+            commands.pexpire(name, PENDING_MS)
+        if (
+            reservation.previous is not None
+            and reservation.previous > commands.now_ms()
+            and commands.zscore(name, reservation.predecessor) is None
+        ):
+            commands.zadd(name, {reservation.predecessor: reservation.previous})
+            commands.pexpire(name, PENDING_MS)
+
+    step(redis, body, (name,))
 
 
 def record(redis: "StoreClient", machine: str, member: str, totals: str = "") -> None:
@@ -333,8 +405,43 @@ def pending(redis: "StoreClient", machine: str) -> int:
     return int(redis.zcount(key(machine), f"({seconds * 1000 + micros // 1000}", _UNBOUNDED))
 
 
+def physical_room(
+    redis: "StoreClient",
+    machine: str,
+    rows: dict[str, list["AgentRecord"]],
+    reading: dict[str, Any] | None,
+    own: tuple[str, ...] = (),
+) -> int | None:
+    from scripts.hive import registry, reports
+    from scripts.swarm.execution import TERMINAL_STATES
+
+    cap = (registry.show(redis, machine) or {}).get("max_agents")
+    if cap is None:
+        return None
+    agents = [agent for group in rows.values() for agent in group]
+    taken = reports.sessions_among(agents, machine, reading)
+    seconds, micros = redis.time()
+    now = seconds * 1000 + micros // 1000
+    pending = {"/".join(member.split("/")[:2]) for member in redis.zrangebyscore(key(machine), f"({now}", _UNBOUNDED)}
+    live = {
+        f"{slug}/{agent.name}"
+        for slug, group in rows.items()
+        for agent in group
+        if (agent.hive or reports.host(agent) or machine) == machine and agent.state not in TERMINAL_STATES
+    }
+    reported = {name for names in (reading or {}).get("sessions", {}).values() for name in names}
+    represented = {member for member in pending if member in live or member.split("/", 1)[-1] in reported}
+    credit = any(
+        member not in represented and (member in live or member.split("/", 1)[-1] in reported)
+        for member in own
+        if member
+    )
+    return max(0, cap - taken + len(represented) + int(credit))
+
+
 def release(redis: "StoreClient", machine: str, member: str) -> None:
     redis.zrem(key(machine), member)
+    seat_priority.forget(redis, f"hive:{machine}", member)
 
 
 def category(reason: str) -> str:

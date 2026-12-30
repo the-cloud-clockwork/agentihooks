@@ -1,0 +1,17 @@
+{
+  "id": "copy-before-a-start-never-stops-the-server",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "The step that runs before a message server's start copies the folders of its streams as the power cut left them, so the stream keeper can secure a waiting copy that its server emptied at the start. With no stream named it copies every stream of the store whose own settings ask for more than one copy, the streams the keeper keeps, and one whose settings can not be read for any reason as well, so no list of names and no account name in a deployment goes stale. The folder holds at most three whole copies: a start that finds three makes no new one and removes none, since only the keeper's word that every stream leads removes copies, and the node's disk is never filled by restarts. A copy that ends in its middle for any reason, or whose name is taken, leaves no half behind, and a link inside a stream's folder is copied as a link. The command ends well whatever happens inside it and says the copy it made or no copy and why, so the message server always starts.",
+  "seam": "scripts.stream_keeper.files.keep, files.step, files.copied, files.NoCopy and files.MOST_KEPT; the command line python -m scripts.stream_keeper.files keep ROOT INTO by its exit code and what it prints",
+  "semgrep_rule": "copy-before-a-start-never-stops-the-server",
+  "tests": [
+    "tests/stream_keeper/test_files.py::test_with_no_stream_named_every_stream_that_asks_for_more_than_one_copy_is_copied_and_an_unread_one_too",
+    "tests/stream_keeper/test_files.py::test_a_start_that_finds_three_copies_from_before_makes_no_new_one_and_removes_none",
+    "tests/stream_keeper/test_files.py::test_a_copy_that_fails_in_its_middle_leaves_no_half_behind",
+    "tests/stream_keeper/test_files.py::test_the_step_before_a_server_s_start_ends_well_whether_it_copied_or_could_not",
+    "tests/stream_keeper/test_files.py::test_a_copy_whose_name_is_taken_leaves_no_half_behind",
+    "tests/stream_keeper/test_files.py::test_a_link_inside_the_folder_of_a_stream_is_copied_as_a_link",
+    "tests/stream_keeper/test_files.py::test_the_step_says_why_it_made_no_copy_and_ends_well_on_a_command_line_cut_short"
+  ]
+}

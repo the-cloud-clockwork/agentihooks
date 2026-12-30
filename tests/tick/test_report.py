@@ -190,13 +190,21 @@ def test_the_event_steps_run_their_passes_with_the_pass_state(monkeypatch: pytes
     box: dict[str, Any] = {"live": {"a", "b"}}
     monkeypatch.setattr(progress, "origin", lambda path: ("origin", path))
     found = _run("wrapper events", calls, _pass(box), monkeypatch)
+    deadline = calls[4][-1]
+    assert isinstance(deadline, Deadline)
     assert found == [f"ran {n}" for n in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 15)]
     assert calls[:5] == [
         ("skip", ledger_events.event_pass, "inbox", STORE, "sw", DOC, "ledger", 7, "view"),
         ("skip", done_gate.recheck_pass, STORE, "sw", DOC, "ledger", 7, "view"),
         ("skip", progress.checks_pass, "redis", "sw", ["t"], "view", 7),
         ("skip", waits.end_pass, STORE, "sw", "rows", "inbox", "view", 7, REREAD),
-        ("skip", ready.merge_pass, ("pass", STORE, "sw", "ledger", "view", REREAD, 7, {"room": ready.Room(2)}), "rows"),
+        (
+            "skip",
+            ready.merge_pass,
+            ("pass", STORE, "sw", "ledger", "view", REREAD, 7, {"room": ready.Room(2)}),
+            "rows",
+            deadline,
+        ),
     ]
     assert calls[7:] == [
         ("skip", quiet.quiet_pass, STORE, "sw", "rows", 7),
@@ -283,8 +291,11 @@ def test_the_metrics_steps_record_wake_and_start_the_snapshot(monkeypatch: pytes
     store = SimpleNamespace(redis=redis, key=lambda slug, mark: f"{slug}/{mark}")
     found = _run("wrapper metrics", calls, _pass(box, store=store, count=5), monkeypatch)
     assert found == ["ran 1", "ran 2", "ran 3", "started automatic snapshot"]
+    callback = calls[0][-1][-1]
+    assert callback.func is report.metrics_process.report
+    assert isinstance(callback.keywords["deadline"], Deadline)
     assert calls == [
-        ("call", metrics.record_pass, "sw", 7, 5, os.environ, ("input", store, DOC, ["f"], "view", "ledger")),
+        ("call", metrics.record_pass, "sw", 7, 5, os.environ, ("input", store, DOC, ["f"], "view", "ledger", callback)),
         ("skip", bottleneck_status.refresh, "sw", store, 7),
         ("skip", wake.maintenance, "inbox", "sw", AGENTS, 7, ("window", True)),
         ("call", snapshot_job.start, store, "sw", 7, os.environ),
@@ -323,7 +334,8 @@ def test_the_watches_and_findings_declare_the_steps_they_need() -> None:
         "status publish": frozenset({"health findings"}),
     }
     assert {step.name: step.needs for step in host.STEPS if step.needs} == {
-        "ledger watchdog": frozenset({"ledger health"}),
+        "ledger stop": frozenset({"ledger health"}),
+        "ledger watchdog": frozenset({"ledger stop"}),
         "ledger probe": frozenset({"ledger watchdog"}),
         "planning after phase": frozenset({"planning and phase pass"}),
         "tick view": frozenset({"view wait"}),

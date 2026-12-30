@@ -7,8 +7,9 @@ nav_order: 96
 # Expert lineage
 
 An expert is a swarm agent built for one mission. It always runs Claude Code
-on the Fable model, at effort `xhigh` unless its lineage was started at `max`.
-No other agent of a swarm runs at `max`.
+on the Fable model, at effort `xhigh` unless its lineage was explicitly started
+at `high`.
+No agent of a swarm, expert lineages included, ever runs at `max`.
 It holds a seat, hands off at the context limit and keeps seat notes like
 every swarm agent, and it claims no ledger task.
 
@@ -48,7 +49,7 @@ Starting and stopping belong to the master of the swarm and the operator.
 
 | Command | What it does |
 |---|---|
-| `agentihooks swarm <id> expert start <mission file> [--effort xhigh\|max] [--handoff <doc>] [--from <session>]` | Saves the mission and opens a running lineage. Its id, `expert-<n>`, is also its seat label. The effort, `xhigh` unless you name `max`, is saved with the lineage: its first expert, every successor and every resume launch at it, whatever the session last reported. Any other effort is refused. The swarm launches its first expert on the next pass. With `--handoff`, the first expert continues a session that was not an expert: see Starting from a handoff. |
+| `agentihooks swarm <id> expert start <mission file> [--effort high\|xhigh] [--handoff <doc>] [--from <session>]` | Saves the mission and opens a running lineage. Its id, `expert-<n>`, is also its seat label. The effort, `xhigh` unless you name `high`, is saved with the lineage: its first expert, every successor and every resume launch at it, whatever the session last reported. Each launch holds its range at that saved effort. Any other effort, `max` included, is refused. The swarm launches its first expert on the next pass. With `--handoff`, the first expert continues a session that was not an expert: see Starting from a handoff. |
 | `agentihooks swarm <id> expert status [<lineage>] [--json]` | One line per running lineage, or the one named: state, effort, the expert on its seat while it runs, mission title, who started it and who ended it. While a running lineage has no expert on its seat, the line also names its last failed launch and why it failed, and what its launch waits for. With `--json` every lineage carries `launch_failure`: the time, the expert that did not start and the reason, or an empty object when its last launch did not fail or the lineage ended. It also carries `launch_wait`: the time a pass last found the launch waiting and the reason, or an empty object when nothing holds it. |
 | `agentihooks swarm <id> expert mission [<lineage>]` | Prints the mission line and the saved text. An expert reads its own mission and no other. |
 | `agentihooks swarm <id> expert stop <lineage> --note "<why>"` | Ends a running lineage by order. The note is kept, and a handoff that waited on its seat is cleared. |
@@ -60,7 +61,9 @@ An expert does the work inside its mission. The swarm command refuses it every
 worker verb (`issue`, `pr`, `done`, `block`, `park`, `ready` and the others),
 and the ledger refuses it a task add, any task change, a follow up, a task
 group and a split. It lands its own worktree with `agentihooks swarm <id> land`
-from its own session, while it holds the seat of its running lineage. It still queues and dequeues its own pull requests with
+from its own session, while it holds the seat of its running lineage. Run inside
+a worktree an earlier expert of the same lineage left, the command lands that
+one; the history of the lineage's seat names those experts. It still queues and dequeues its own pull requests with
 `agentihooks swarm <id> merge queue|dequeue <url>`, asks the master through the
 inbox and declares its waits with `agentihooks swarm <id> wait`.
 
@@ -136,8 +139,11 @@ running lineage and keeps its seat:
 | An expert of a lineage the swarm does not hold | Finishes it and goes on with the other seats. |
 | A lineage whose part of the pass is refused by the swarm store or the inbox | Says so in one line that names the lineage and goes on with the others; a completed lineage keeps owing its closing steps until they finish. |
 
-A launch waits, and says why, while the swarm has no session slot, the host is
-full, no hive has room or the lineage is placed elsewhere. The reason is kept
+A launch waits, and says why, while the swarm has no session slot, no hive has
+room or the lineage is placed elsewhere. In a swarm that places agents on hives,
+the room is read live, so an old stored quota decision never holds a launch a
+hive has a place for. Only a swarm that starts its agents without hives also
+waits while the host room of the last quota decision is spent. The reason is kept
 beside the lineage for `expert status` until a launch succeeds or fails.
 
 An expert is never moved to another model. When its account has no recent
@@ -187,7 +193,7 @@ Each part has a live check the Doctor runs on its timer:
 
 | Check | Passes when |
 |---|---|
-| `python -m scripts.feature_checks.expert_launch_pin` | Every live expert runs Claude Code on Fable at its lineage's effort. The fresh session check `expert-effort-kept` asks the same and shows that every launch step and a resume keep `max` for an expert and for no other lane. |
+| `python -m scripts.feature_checks.expert_launch_pin` | Every live expert runs Claude Code on Fable at its lineage's effort. The fresh session check `expert-effort-kept` asks the same and shows that every launch step and a resume keep an explicitly selected `high`, coerce a requested `max` to `xhigh` the same as every other lane, and fail a live expert still found at `max`. |
 | `python -m scripts.feature_checks.expert_missions` | Every running lineage's saved mission matches its address. |
 | `python -m scripts.feature_checks.expert_handoffs` | Every handoff a running lineage holds conforms to the expert handoff, and the one a lineage was started from to Handoff v2. |
 | `python -m scripts.feature_checks.expert_seats` | No lineage seat is held by two experts, and every expert on a seat belongs to a lineage the swarm started. |
@@ -208,4 +214,4 @@ Each part has a live check the Doctor runs on its timer:
 | `expert status` shows `last launch as <name> failed: <reason>` | The last launch of the lineage failed for that reason; the swarm tries again on its next pass | Fix what the reason names when it keeps failing. `expert status --json` holds the time under `launch_failure`. |
 | `handoff refused` on start | The document given with `--handoff` breaks Handoff v2 | Fix each fault the command lists and start again. |
 | `<name> is an expert; an expert works its mission and claims no task` | An expert ran a worker verb | Do the work inside the mission, or ask the master. |
-| `<name> lands only from its own session, while it holds the seat of its running lineage` | `land` ran from another session, or the expert lost its seat or its lineage ended | Run `land` as the expert that holds the seat, in its own worktree. |
+| `<name> lands only from its own session, while it holds the seat of its running lineage` | `land` ran from another session, or the expert lost its seat or its lineage ended | Run `land` as the expert that holds the seat, in its own worktree or in one an earlier expert of the lineage left. |

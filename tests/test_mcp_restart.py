@@ -14,13 +14,13 @@ import pytest
 
 from hooks.mcp import _current
 from scripts import install, mcp_daemon
-from tests.test_mcp_http import state, url
+from tests.test_mcp_http import loaded_file, state, url
 
-__all__ = ["state", "url"]
+__all__ = ["loaded_file", "state", "url"]
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
-CURRENT: dict[str, Any] = {"python": "/tool/python", "transport": "streamable-http", "root": "/", "changed": []}
+CURRENT: dict[str, Any] = {"python": "/tool/python", "transport": "http", "root": "/", "changed": []}
 
 
 @pytest.fixture
@@ -94,7 +94,7 @@ def test_init_restarts_the_server_only_when_it_is_not_current(
     monkeypatch.setattr(mcp_daemon, "serves_current", lambda *_a: current)
     monkeypatch.setattr(mcp_daemon, "ensure_running", ensure_running)
     install._ensure_mcp_daemon("streamable-http")  # pyright: ignore[reportPrivateUsage]
-    assert asked == [True] * restarts
+    assert asked == [bool(restarts)]
 
 
 @pytest.mark.feature("mcp-server-restarts-on-change")
@@ -104,7 +104,7 @@ def test_the_running_server_reports_its_launch_and_a_changed_setting(url: str, s
             return json.load(reply)
 
     root = str(Path(__file__).resolve().parents[1])
-    launch = {"python": sys.executable, "transport": "streamable-http", "root": root}
+    launch = {"python": sys.executable, "transport": "http", "root": root}
     assert ask() == {**launch, "changed": []}
     (state / "extra.env").write_text("MCP_CATEGORIES=channels\n")
     assert ask() == {**launch, "changed": ["settings"]}

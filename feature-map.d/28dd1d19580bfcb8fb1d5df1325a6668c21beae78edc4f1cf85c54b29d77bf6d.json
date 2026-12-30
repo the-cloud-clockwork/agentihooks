@@ -1,0 +1,18 @@
+{
+  "id": "seat-priority-wait-cleanup",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-priority-in-code",
+  "behaviour": "A logical admission intent releases every resource wait after verified seating or terminal expert lineage state. Cleanup is isolated by owner, preserves a newer successor when an old member ends, retries a new resource race and retains all waits on a failed launch or refused lineage end.",
+  "seam": "seat_priority.forget_owner, launch_admission.finish, HiveLaunch.complete and expert_lineage._end",
+  "tests": [
+    "tests/hive/test_priority_wait_cleanup.py::test_cancelling_one_intent_frees_every_resource_and_preserves_other_waiters",
+    "tests/hive/test_priority_wait_cleanup.py::test_an_old_member_cannot_clear_the_successor_of_its_logical_intent",
+    "tests/hive/test_priority_wait_cleanup.py::test_releasing_one_resource_preserves_the_intents_other_waits",
+    "tests/hive/test_priority_wait_cleanup.py::test_native_completion_clears_all_resources_only_after_success",
+    "tests/hive/test_priority_wait_cleanup.py::test_verified_hive_seating_clears_the_intents_account_wait_too",
+    "tests/hive/test_priority_wait_cleanup.py::test_successful_seating_still_clears_waits_written_before_the_owner_index",
+    "tests/hive/test_priority_wait_cleanup.py::test_stopping_an_expert_lineage_releases_all_its_waiting_resources",
+    "tests/hive/test_priority_wait_cleanup.py::test_a_refused_lineage_end_preserves_the_waiting_intent",
+    "tests/hive/test_priority_wait_cleanup.py::test_cleanup_retries_when_the_same_intent_starts_waiting_for_another_resource"
+  ]
+}

@@ -2,8 +2,8 @@
   "id": "lab-reference-elasticity-values",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-docs-worker-ceiling",
-  "behaviour": "The lab reference page states the values the deployment chart gives the lab workers: a ceiling of 8 inside a bound of 12, a scheduler scrape every 3 minutes, a KEDA fallback that starts at the fourth failed read, the home lab placement, a priority of -100 that never preempts, 250m CPU and 512Mi requests, one pinned image digest and a dashboard cap of 4 nodes. A page that loses one of them or keeps an old value is named.",
-  "seam": "docs/reference/ci-lab.md sections on the dashboard, worker placement, packing, configuration, rollout, priority, redelivery and worker floor",
+  "behaviour": "The lab reference page states the values the deployment chart gives the lab workers: a ceiling of 8 inside a bound of 12, a scheduler scrape every 3 minutes, a KEDA fallback that starts at the fourth failed read, the home lab placement that spreads the workers, a priority of -100 that never preempts, 250m CPU and 512Mi requests under 5 CPU and 16Gi, the CI memory resource, the Localhost node profiles, one pinned image digest, nodes no autoscaler removes and no dashboard node cap. A page that loses one of them or keeps an old value is named.",
+  "seam": "docs/reference/ci-lab.md sections on the dashboard, worker placement, packing, configuration, isolation, rollout, priority, redelivery and worker floor",
   "tests": [
     "tests/ci_lab/test_elasticity_docs.py::test_the_lab_reference_states_the_chart_elasticity_values",
     "tests/ci_lab/test_elasticity_docs.py::test_a_page_that_loses_a_value_is_named",

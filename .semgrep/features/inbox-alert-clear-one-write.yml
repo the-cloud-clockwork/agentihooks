@@ -1,0 +1,18 @@
+rules:
+  - id: feature-inbox-alert-clear-one-write
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Agents start in time, a line of the operator's doc ordered finished on 2026-12-24: the inbox wake closes
+      the stale alerts of one pass in one ledger write through close_items_alerts. A single close_item_alerts
+      call stands only in _closed, for what that one write left open; anywhere else it holds the ledger writer
+      lock once for each alert while claims wait behind it.
+    patterns:
+      - pattern: $LEDGER.close_item_alerts(...)
+      - pattern-not-inside: |
+          def _closed(...):
+              ...
+    paths:
+      include:
+        - /scripts/inbox/wake.py
+        - '*.test.py'

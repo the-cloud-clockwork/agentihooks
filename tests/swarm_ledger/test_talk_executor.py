@@ -15,11 +15,9 @@ from tests.inbox.records_process import answered, child_environ, served
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger_core as core  # noqa: E402
-import new_ledger  # noqa: E402
-
-from tests.swarm_ledger import legacy_page  # noqa: E402
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import new_ledger
+from tests.swarm_ledger import legacy_page
 
 SLUG, ENG, SID = "talkexec-2026-01-01", "engineer@abcdef-0001", "sid-talk"
 BUDGET = 10
@@ -101,25 +99,29 @@ def _rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ledger_port: int, clie
         stop_scheduler(scheduler, client)
 
 
-def say_budget(rig):
+def spend_budget(rig: Any) -> None:
     from scripts.gates.progress import Progress
 
-    Progress(rig.redis, SLUG).outcome(ENG, "pushed", 1)
-    for n in range(BUDGET):
-        said = rig.cli("followup", "add", f"step {n} landed")
-        assert said.returncode == 0, said.stderr
+    marks = Progress(rig.redis, SLUG)
+    marks.outcome(ENG, "pull request opened", 1)
+    marks.wrote(ENG, 1)
+    for _ in range(BUDGET):
+        marks.talk(ENG)
 
 
 @pytest.mark.feature("log-only-gates-removed")
 def test_a_write_past_the_budget_lands_and_is_counted_until_a_push_lands(rig: Any) -> None:
     rig.mode("enforce")
-    say_budget(rig)
+    spend_budget(rig)
     passed = rig.cli("followup", "add", "one more line")
     assert passed.returncode == 0, passed.stderr
     assert json.loads(passed.stdout) == {"followup": "add"}
     assert rig.rows() == []
     key = f"{KEY_ROOT}:swarm:{SLUG}:progress:{ENG}"
-    assert rig.redis.hgetall(key).get("talk") == str(BUDGET + 1)
+    counted = rig.redis.hgetall(key)
+    assert counted.get("talk") == str(BUDGET + 1)
     pushed = rig.hook("git push -u origin feature")
     assert pushed.returncode == 0, pushed.stderr
-    assert rig.redis.hgetall(key).get("outcome") == "pushed"
+    after = rig.redis.hgetall(key)
+    assert int(after.pop("outcome_at")) > int(counted.pop("outcome_at"))
+    assert after == {**counted, "outcome": "pushed", "talk": "0"}

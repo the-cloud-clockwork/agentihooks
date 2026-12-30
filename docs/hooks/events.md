@@ -43,7 +43,7 @@ AgentiHooks registers shared lifecycle handlers for Claude Code and Codex. The e
 1. Creates `/tmp/<session_id>/` as the session working directory
 2. Injects a context message into Claude's context window with session awareness
 3. Logs output token limit awareness if `CLAUDE_CODE_MAX_OUTPUT_TOKENS` is set
-4. If `BROADCAST_ENABLED=true`: registers session in active-sessions.json and delivers any pending one-shot broadcasts
+4. Registers the session in active-sessions.json
 5. If `ENFORCEMENT_INJECTION_ENABLED=true`: injects every effective bundle, profile, runtime, and project-local enforcement once, marks those IDs seen for the session, and leaves the tool call counter unchanged; a compact start first clears the session's told IDs, so every enforcement is told once more even when no PreCompact fired. SubagentStart tells a sub agent every enforcement once, its told IDs keyed by the parent session and the agent id
 
 ---
@@ -64,7 +64,7 @@ AgentiHooks registers shared lifecycle handlers for Claude Code and Codex. The e
 1. Parses the transcript to extract metrics (`num_turns`, `duration_ms`)
 2. Logs all transcript entries to the hooks log
 3. If `FILE_READ_CACHE_ENABLED=true`: clears the file read cache of this session and of its sub agents
-4. If `BROADCAST_ENABLED=true`: deregisters session from active-sessions.json
+4. Marks the session closed in active-sessions.json
 5. Cleans up the `/tmp/<session_id>/` directory
 
 ---
@@ -84,11 +84,9 @@ AgentiHooks registers shared lifecycle handlers for Claude Code and Codex. The e
 
 1. Scans the prompt for secrets and credentials using regex patterns
 2. If secrets are detected: injects a warning into the context (does **not** block -- warnings only at this stage)
-3. If `BRAIN_ENABLED=true`: counter-gated refresh of brain content (hot arcs, signals, operator intent) into the recent window, deduped by content hash
-4. If `BROADCAST_ENABLED=true`: checks for undelivered [broadcasts](broadcast.md) and injects them as banners. Delivery is channel-filtered against the session's `AGENTIHOOKS_BASE_CHANNELS` env list — global broadcasts (no `channel` field) reach everyone; channel-tagged broadcasts only reach subscribed sessions. Critical+persistent broadcasts are injected on every turn; info broadcasts are delivered once per session.
-5. Injects any enforcement ID this running session has not seen, then marks it seen so the next tool call cannot duplicate the first delivery
+4. Injects any enforcement ID this running session has not seen, then marks it seen so the next tool call cannot duplicate the first delivery
 
-> **Removed 2026-07-20:** periodic re-injection of `rules/*.md` and `CLAUDE.md` every N turns. Claude Code already loads both at position 0 for the whole session, so re-emitting them verbatim was duplicate token spend. Live re-emphasis now comes from the brain drumbeat (above) and the [enforcements](../pillars/guardrails.md), told once at start and once after each compaction; the one-shot `agentihooks refresh-rules` path still pushes edited rules to running sessions on demand.
+> **Removed 2026-07-20:** periodic re-injection of `rules/*.md` and `CLAUDE.md` every N turns. Claude Code already loads both at position 0 for the whole session, so re-emitting them verbatim was duplicate token spend. Live re-emphasis now comes from the [enforcements](../pillars/guardrails.md), told once at start and once after each compaction; the one-shot `agentihooks refresh-rules` path still pushes edited rules to running sessions on demand.
 
 ---
 
@@ -114,8 +112,7 @@ AgentiHooks registers shared lifecycle handlers for Claude Code and Codex. The e
 3. **File read deduplication** -- if `FILE_READ_CACHE_ENABLED=true` and `tool_name == "Read"`: checks whether the requested lines were already read by the same reader and the file is unmodified (by mtime). If so, exits with code `2` and tells Claude to use the content already in context. The cache keeps one record per reader: under `session_id` in the main session and under `session_id/agent_id` when the payload carries `agent_id`. Sibling subagents of one session and their parent therefore never refuse each other's reads, while a subagent re-reading lines it already read itself is still refused
 4. **CLAUDE.md sanity check** -- if `AGENTIHOOKS_CLAUDE_MD_SANITY_CHECK=true` (default) and `tool_name` is `Write` or `Edit` targeting a `CLAUDE.md` or `CLAUDE.local.md` file: simulates the resulting file and exits with code `2` if it would exceed `AGENTIHOOKS_CLAUDE_MD_MAXLINES` (default `200`). Prevents agents from bloating critical config files
 5. **Version guard** -- if `tool_name` is `Write` or `Edit` targeting a version-managed manifest (`pyproject.toml`, `package.json`, etc.): blocks version field modifications (in agentihooks, CI tags and versions the release when it promotes `dev` to `main`)
-6. If `BROADCAST_ENABLED=true` and `BROADCAST_CRITICAL_ON_PRETOOL=true`: checks for critical+persistent [broadcasts](broadcast.md) and injects them via `additionalContext` JSON. Same channel-filter as UserPromptSubmit — channel-tagged broadcasts only reach sessions whose `AGENTIHOOKS_BASE_CHANNELS` includes that channel. This ensures the agent sees critical messages before every tool call, not just at the start of each turn.
-7. Injects every newly discovered broadcast and enforcement once regardless of normal cadence or severity, then applies normal critical-broadcast rules. An enforcement never repeats on a tool call count: after its first delivery it returns only once after a compaction, and a matcher enforcement only on its first matching call since the session start or the last compaction. Inside a sub agent the told IDs are keyed by session and agent id. An ID is marked told only when its whole banner is in the context that went out, so a banner the context budget shortened or left out is told on the next call. Codex claims these on PostToolUse because its PreToolUse protocol has no context channel.
+6. Injects every newly discovered enforcement once regardless of normal cadence. An enforcement never repeats on a tool call count: after its first delivery it returns only once after a compaction, and a matcher enforcement only on its first matching call since the session start or the last compaction. Inside a sub agent the told IDs are keyed by session and agent id. An ID is marked told only when its whole banner is in the context that went out, so a banner the context budget shortened or left out is told on the next call. Codex claims these on PostToolUse because its PreToolUse protocol has no context channel.
 
 **Exit codes used:**
 
@@ -146,7 +143,7 @@ AgentiHooks registers shared lifecycle handlers for Claude Code and Codex. The e
 2. If `BASH_FILTER_ENABLED=true` and `tool_name == "Bash"`: detects verbose output categories (docker logs, kubectl, git log, test runners, build tools) and truncates to configured limits before it accumulates in the context window. Filtered output is re-emitted via `additionalContext` so Claude still sees the relevant portion
 3. If `FILE_READ_CACHE_ENABLED=true` and `tool_name == "Read"`: records the file path, the lines delivered and its current mtime in the session's cache file so future re-reads can be detected. The record lands under the same reader scope the PreToolUse check reads: `session_id` in the main session, `session_id/agent_id` inside a subagent
 4. On targets without PreToolUse context injection, emits any enforcement due for the completed tool call
-5. On Codex, emits and claims newly discovered broadcasts and enforcements that could not be injected before the tool call
+5. On Codex, emits newly discovered enforcements that could not be injected before the tool call
 
 ---
 
@@ -293,10 +290,10 @@ event.
 
 **Handler actions:**
 
-1. Adds one `instructions` row to the session's injection trace: the file, the reason and its characters
+1. Appends `{session, reason, path, chars, at}` to `~/.agentihooks/logs/instructions.jsonl`, using the configured state home when overridden. `chars` counts Unicode characters and is null when the file cannot be read; `at` is a UTC timestamp. Instruction text is omitted.
+2. Adds one `instructions` row to the session's injection trace: the file, the reason and its characters
 
-The base settings match every reason but `session_start`, because each file starts one hook process;
-`agentihooks profile measure --static` measures the start. `agentihooks profile injections` prints the counts.
+The base settings match every reason, including `session_start`. `agentihooks profile loaded SESSION` reads the instruction log and prints files and characters grouped by reason for that session. `agentihooks profile injections` also includes the instruction counts from its trace.
 
 ---
 
@@ -317,6 +314,26 @@ The base settings match every reason but `session_start`, because each file star
 2. Answers a planner's plan exit, and the question and plan prompts by [operator presence](../reference/operator-presence.md)
 3. Denies any other request of a swarm session, which cannot wait for a prompt
 4. Denies a request of a session outside a swarm that runs with permissions skipped, unless `operator on` was typed in it; a session in a mode that asks keeps its prompt
+
+---
+
+## Elicitation
+
+**When:** An MCP server asks the user a question in the middle of a tool call. Claude Code only.
+
+**Payload fields:**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `mcp_server_name` | string | Server that asks |
+| `message` | string | The question |
+| _(other fields)_ | varies | Mode, url and requested schema |
+
+**Handler actions:**
+
+1. Logs the server that asks
+2. Declines the question in every swarm pane, including the master seat, unless `operator on` was typed in it
+3. Leaves the question to the user in every other session
 
 ---
 

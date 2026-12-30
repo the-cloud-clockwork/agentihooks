@@ -19,6 +19,7 @@ from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError
 from scripts.tick.steps import agents as agents_step
 from tests.helpers import store_seed
 from tests.helpers.narrow_ledger import DocLedger
+from tests.store_double import StoreDouble
 from tests.swarm.test_readiness import doc, snapshot, task
 from tests.swarm_ledger.test_stacked_branch_readiness import Branches, branches
 
@@ -28,9 +29,8 @@ SLUG = "sw"
 
 
 @pytest.fixture
-def rig():
-    from tests.store_double import StoreDouble
-
+def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
+    monkeypatch.setattr(admission, "_thread_ns", lambda: (0, 0))
     store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", 2, 2))
     found = doc([task("t1"), task("t2", lane="ci", pr_url="https://example.invalid/pull/1")])
@@ -41,7 +41,7 @@ def rig():
         snapshot=lambda slug: snapshot(found, claimed=[t for t in rows if store.claimant(slug, t)]),
     )
     admitter = admission.Admission(store, ledger, source, clock=lambda: 7_000)
-    admitter.view = admission_view.Narrow(lambda: store, ledger, cast(Any, source), claims=claimant_only)
+    admitter.view = admission_view.Narrow(lambda: store, ledger, claims=claimant_only)
     yield SimpleNamespace(store=store, ledger=ledger, rows=rows, admitter=admitter, found=found)
     store.redis.close()
 
@@ -79,7 +79,7 @@ def test_events_admission_admits_every_life_whatever_claims_mode_is_stored(
 
 
 @pytest.mark.feature("swarm-spawn-claim-before-launch")
-def test_the_hub_admits_an_offer_by_claiming_starting_seating_and_marking_it_claimed(rig):
+def test_the_hub_admits_an_offer_by_claiming_starting_seating_and_marking_it_claimed(rig: SimpleNamespace) -> None:
     admitted = rig.admitter.admit(SLUG, ask())
 
     name = admitted["name"]
@@ -101,7 +101,8 @@ def test_the_hub_admits_an_offer_by_claiming_starting_seating_and_marking_it_cla
     from scripts.swarm_ledger import ledger_workspace
 
     claimed = {"state": "claimed", "claimed_by": name, "workspace": ledger_workspace.portable(SLUG, "t1")}
-    assert rig.ledger.writes == [(SLUG, "t1", claimed, ("open",), {"claimed_by": "", "claim_generation": 0})]
+    expected = {"claimed_by": "", "claim_generation": 0, "awaiting": ""}
+    assert rig.ledger.writes == [(SLUG, "t1", claimed, ("open",), expected)]
     assert admitted["hive"] == "hive-a"
     spawned = admitted["task"]
     assert (spawned["id"], spawned["seat"], spawned["claimed_by"]) == ("t1", "eng-1@sw", name)
@@ -559,10 +560,10 @@ def test_a_swarm_without_a_stored_origin_compares_with_its_checkout_origin(
     assert rig.admitter.admit(SLUG, ask())["task"]["stack_base"] == [{"task": "t2", "branch": "feat-two"}]
 
 
-def test_the_claim_is_guarded_on_the_claimant_the_offer_saw(rig):
+def test_the_claim_is_guarded_on_the_claimant_the_offer_saw(rig: SimpleNamespace) -> None:
     rig.rows["t1"]["claimed_by"] = "earlier"
     name = rig.admitter.admit(SLUG, ask())["name"]
-    assert rig.ledger.writes[0][4] == {"claimed_by": "earlier", "claim_generation": 0}
+    assert rig.ledger.writes[0][4] == {"claimed_by": "earlier", "claim_generation": 0, "awaiting": ""}
     assert rig.rows["t1"]["claimed_by"] == name
 
 
@@ -1396,11 +1397,11 @@ def test_a_late_admission_prints_one_line_naming_the_member_the_task_and_the_wai
 
     rig.admitter.admit(SLUG, ask())
 
-    assert timed_lines(capsys.readouterr().err) == [
+    assert [line.partition(" process_id=")[0] for line in timed_lines(capsys.readouterr().err)] == [
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a late: finished after {admission.ANSWER_MS + 5} ms, "
         f"past the {admission.ANSWER_MS} ms answer budget, claim kept release={admission.ANSWER_MS + 5} held=0 "
-        f"row=0 rows=0 parts=0 withdrawal=0 placement=0 cap=0 turn=0 full=0 claim=0 seat=0 execution=0 ledger=0 "
-        f"continuation=0 seeds=0 primed=0 transfer=0"
+        f"row=0 rows=0 parts=0 withdrawal=0 placement=0 cap=0 turn=0 full=0 ranking=0 claim=0 seat=0 execution=0 ledger=0 "
+        f"heads=0 copied=0 notes=0 placed=0 continuation=0 seeds=0 primed=0 transfer=0 cpu=0 runqueue=0"
     ]
 
 
@@ -1417,11 +1418,11 @@ def test_a_late_admission_counts_the_time_its_request_waited_in_the_hub_serve_qu
     finally:
         SERVE_WAITED_MS.reset(waited)
 
-    assert timed_lines(capsys.readouterr().err) == [
+    assert [line.partition(" process_id=")[0] for line in timed_lines(capsys.readouterr().err)] == [
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a late: finished after {admission.ANSWER_MS} ms, "
         f"past the {admission.ANSWER_MS} ms answer budget, claim kept release=0 held=0 "
-        f"row=0 rows=0 parts=0 withdrawal=0 placement=0 cap=0 turn=0 full=0 claim=0 seat=0 execution=0 ledger=0 "
-        f"continuation=0 seeds=0 primed=0 transfer=0"
+        f"row=0 rows=0 parts=0 withdrawal=0 placement=0 cap=0 turn=0 full=0 ranking=0 claim=0 seat=0 execution=0 ledger=0 "
+        f"heads=0 copied=0 notes=0 placed=0 continuation=0 seeds=0 primed=0 transfer=0 cpu=0 runqueue=0"
     ]
 
 
@@ -1467,11 +1468,11 @@ def test_a_late_admission_line_names_the_elapsed_milliseconds_of_each_step(
 
     rig.admitter.admit(SLUG, ask())
 
-    assert timed_lines(capsys.readouterr().err) == [
+    assert [line.partition(" process_id=")[0] for line in timed_lines(capsys.readouterr().err)] == [
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a late: finished after 8100 ms, "
         f"past the {admission.ANSWER_MS} ms answer budget, claim kept release=100 held=200 row=400 rows=0 "
-        f"parts=0 withdrawal=500 placement=600 cap=0 turn=800 full=900 claim=1000 seat=1100 execution=1200 "
-        f"ledger=1300 continuation=0 seeds=0 primed=0 transfer=0"
+        f"parts=0 withdrawal=500 placement=600 cap=0 turn=800 full=900 ranking=0 claim=1000 seat=1100 execution=1200 "
+        f"ledger=1300 heads=0 copied=0 notes=0 placed=0 continuation=0 seeds=0 primed=0 transfer=0 cpu=0 runqueue=0"
     ]
 
 
@@ -1641,8 +1642,8 @@ def test_a_failure_report_without_its_admission_records_nothing(rig, fields):
     assert rig.admitter.admit(SLUG, ask()) == first
 
 
-def test_the_slot_service_routes_failure_reports_to_admission():
-    assert admission.OPERATIONS == ("admit", "reopen", "failed", "launched")
+def test_the_slot_service_routes_failure_reports_to_admission() -> None:
+    assert admission.OPERATIONS == ("admit", "reopen", "failed", "launched", "priority_wait")
 
 
 def test_the_slot_service_answers_admission_for_the_swarm_and_hive_of_its_subject():
@@ -1865,7 +1866,7 @@ def _hive_holding(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, cap: st
     from scripts.swarm.store import AgentRecord
 
     monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
-    registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": 6_000})
+    registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": 6_000, "repos": ["/repo"]})
     if cap:
         registry.update(rig.store.redis, "hive-a", [f"max-agents={cap}"])
     rig.store.create(SwarmConfig("other", "/repo", 2, 2))
@@ -1873,7 +1874,7 @@ def _hive_holding(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, cap: st
     ignored = [
         ("other", "eng", "eng-2", "finished", "hive-a"),
         ("other", "ci", "ci-1", "ended", "hive-a"),
-        (SLUG, "master", "master", "working", "hive-a"),
+        (SLUG, "master", "master", "working", "hive-b"),
         ("other", "ci", "ci-2", "working", "hive-b"),
     ]
     for slug, lane, seat, state, hive in [*held, *ignored]:
@@ -2028,27 +2029,22 @@ def test_the_hub_admits_a_launch_for_a_hive_below_its_max_agents(
     assert capsys.readouterr().err == ""
 
 
-@pytest.mark.feature("hive-worker-count-excludes-slave-seat")
-def test_the_hub_admits_an_eng_launch_for_a_hive_at_two_holding_one_ci_agent_and_one_slave(
-    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.feature("seat-priority-hive-order")
+@pytest.mark.parametrize("lane", ["master", "expert", "slave", "eng"])
+def test_the_hub_physical_cap_counts_every_class(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, lane: str
 ) -> None:
     from dataclasses import replace
 
     from scripts.swarm.store import AgentRecord
 
-    _hive_holding(rig, monkeypatch, "2", 0)
-    for lane, seat in (("ci", "ci-1"), ("slave", "slave")):
-        record = AgentRecord(
-            rig.store.next_name(SLUG, lane), lane, "", seat=f"{seat}@{SLUG}", started_at=1, hive="hive-a"
-        )
-        rig.store.put_agent(SLUG, replace(rig.store.start_execution(SLUG, record), state="working"))
-
-    admitted = rig.admitter.admit(SLUG, ask())
-
-    assert admitted is not None
-    assert admitted["hive"] == "hive-a"
-    assert rig.store.claimant(SLUG, "t1") == admitted["name"]
-    assert capsys.readouterr().err == ""
+    _hive_holding(rig, monkeypatch, "1", 0)
+    record = AgentRecord(
+        rig.store.next_name(SLUG, lane), lane, "", seat=f"{lane}-1@{SLUG}", started_at=1, hive="hive-a"
+    )
+    rig.store.put_agent(SLUG, replace(rig.store.start_execution(SLUG, record), state="working"))
+    assert rig.admitter.admit(SLUG, ask()) == {"held": "1 of 1 agents on the hive"}
+    assert rig.store.claimant(SLUG, "t1") is None
 
 
 def _lineage_running(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, slug: str, expert: str) -> str:

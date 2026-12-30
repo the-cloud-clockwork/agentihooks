@@ -1,0 +1,13 @@
+{
+  "id": "slave-owner-by-receiver-lane",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-name-collision",
+  "behaviour": "Only a message to an agent of the slave lane resolves to the master seat that slave is paired with. An engineer whose task id reads like a slave seat, such as slave-docs or slave-2, is judged by the seat that owns the task's phase, for a master and for a slave that writes to it, by seat and by name.",
+  "seam": "scripts.swarm_v2.master_fence.check_send as called by scripts.inbox.cli.apply",
+  "tests": [
+    "tests/swarm_v2/test_master_crossing.py::test_an_engineer_task_named_like_a_slave_belongs_to_the_seat_of_its_phase",
+    "tests/swarm_v2/test_master_crossing.py::test_a_slave_to_an_engineer_task_named_like_a_slave_is_recorded_as_its_master",
+    "tests/swarm_v2/test_master_crossing.py::test_a_real_slave_seat_still_resolves_to_its_master",
+    "tests/swarm_v2/test_master_crossing.py::test_the_registered_check_fails_once_a_task_name_makes_an_engineer_a_slave"
+  ]
+}

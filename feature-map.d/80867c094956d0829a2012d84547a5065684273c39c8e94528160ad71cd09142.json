@@ -1,8 +1,8 @@
 {
   "id": "quota-banner-by-band",
   "origin": "regression",
-  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t9-1",
-  "behaviour": "The quota usage banner reaches a session with the week line alone when its week enters another band of 60, 40, 10 and 5 percent left, on a prompt or a tool call, and once more after a compaction; a five hour figure in the reading has no line and tells nothing; inside one band it stays silent, a sub agent's call leaves it for the parent, and a quota policy directive goes out whatever the band.",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t9-2",
+  "behaviour": "The quota usage banner reaches a session with the week line alone when its week enters another band of 50, 25, 10 and 5 percent left, on a prompt or a tool call, and once more after a compaction; a five hour figure in the reading has no line and tells nothing; inside one band it stays silent, a sub agent's call leaves it for the parent, and a quota policy directive forces its banner. Per-session band state lives beside its snapshot; QUOTA_USAGE_TOOL_CALLS is a minimum spacing, default zero, without periodic repeats or cadence text.",
   "seam": "hooks.hook_manager on UserPromptSubmit, PreToolUse and PreCompact over the recorded quota reading",
   "tests": [
     "tests/context/test_quota_band.py::test_the_same_band_stays_silent_after_the_first_banner",
@@ -21,6 +21,14 @@
     "tests/context/test_quota_band.py::test_a_tool_call_tells_only_a_new_band",
     "tests/context/test_quota_band.py::test_a_sub_agent_call_does_not_use_up_the_banner_of_its_parent",
     "tests/context/test_quota_band.py::test_a_policy_directive_goes_out_in_the_same_band",
-    "tests/context/test_quota_band.py::test_a_prompt_in_the_same_band_is_silent"
+    "tests/context/test_quota_band.py::test_a_prompt_in_the_same_band_is_silent",
+    "tests/context/test_quota_band.py::test_a_prompt_quota_directive_forces_one_banner",
+    "tests/test_quota_usage.py::test_quota_band_uses_the_four_ordered_thresholds",
+    "tests/test_quota_usage.py::test_same_quota_band_returns_none",
+    "tests/test_quota_usage.py::test_52_to_48_percent_emits_one_banner",
+    "tests/test_quota_usage.py::test_1210_tool_calls_with_four_band_changes_emit_four_banners",
+    "tests/test_quota_usage.py::test_quota_spacing_defers_a_change_without_periodic_repeats",
+    "tests/test_quota_usage.py::test_a_forced_quota_banner_bypasses_band_and_spacing",
+    "tests/test_quota_usage.py::test_quota_band_state_lives_beside_its_snapshot"
   ]
 }

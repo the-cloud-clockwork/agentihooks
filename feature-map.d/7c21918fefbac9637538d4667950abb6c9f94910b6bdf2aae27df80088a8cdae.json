@@ -1,0 +1,26 @@
+{
+  "id": "doctrine-drift-gate",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t2-4",
+  "behaviour": "The drift gate answers no finding for clean layers and one finding of its own kind for a section id or title no heading holds, a trigger, path glob or content pattern that does not compile, a guard no layer has, a digest, output or instructions text over its budget, a missing front door skill or template, 240 or more characters that stand both in a start output and in a section on demand, digests exempt, and a citation in a profile that names no document or two.",
+  "seam": "hooks.doctrine.gate.check over hooks.doctrine.loader.load, and hooks.context.guards_registry",
+  "tests": [
+    "tests/doctrine/test_gate.py::test_a_clean_set_of_layers_gives_no_finding",
+    "tests/doctrine/test_gate.py::test_the_package_manifestos_are_those_the_render_reads",
+    "tests/doctrine/test_gate.py::test_a_planted_violation_gives_its_own_kind",
+    "tests/doctrine/test_gate.py::test_a_template_gone_after_the_load_is_a_finding",
+    "tests/doctrine/test_gate.py::test_each_compiled_output_is_held_to_its_budget",
+    "tests/doctrine/test_gate.py::test_a_kernel_or_role_over_budget_is_a_note_only_where_the_home_is_not_compiled",
+    "tests/doctrine/test_gate.py::test_a_long_section_is_a_soft_finding",
+    "tests/doctrine/test_gate.py::test_long_text_that_stands_twice_is_a_finding",
+    "tests/doctrine/test_gate.py::test_a_skill_that_repeats_the_role_is_a_soft_finding",
+    "tests/doctrine/test_gate.py::test_the_shared_run_counts_from_240_characters",
+    "tests/doctrine/test_gate.py::test_a_run_inside_a_longer_one_is_found_in_its_own_output",
+    "tests/doctrine/test_gate.py::test_a_glob_must_name_paths_inside_a_repository",
+    "tests/doctrine/test_gate.py::test_a_digest_may_repeat_its_section",
+    "tests/doctrine/test_gate.py::test_text_of_the_sidecar_itself_is_compared_without_a_compiled_home",
+    "tests/doctrine/test_gate.py::test_the_registry_names_every_guard_module_that_exists",
+    "tests/feature_checks/test_doctrine_drift_gate.py::test_the_registered_check_runs_the_doctrine_command_in_a_new_process",
+    "tests/feature_checks/test_doctrine_drift_gate.py::test_the_check_fails_once_a_clean_folder_is_refused_or_a_planted_fault_passes"
+  ]
+}

@@ -72,8 +72,31 @@ def needs_browser(root: Path, tests: list[str]) -> bool:
     return any(drives_browser(node) for node in reached_nodes(root, tests))
 
 
+def has_docker_mark(node: ast.AST) -> bool:
+    marks = list(node.decorator_list) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else []
+    if isinstance(node, (ast.Module, ast.ClassDef)):
+        marks.extend(
+            child.value
+            for child in node.body
+            if isinstance(child, (ast.Assign, ast.AnnAssign))
+            and child.value is not None
+            and any(
+                isinstance(target, ast.Name) and target.id == "pytestmark"
+                for target in (child.targets if isinstance(child, ast.Assign) else [child.target])
+            )
+        )
+    return any(
+        isinstance(mark, ast.Attribute)
+        and mark.attr == "docker"
+        and isinstance(mark.value, ast.Attribute)
+        and mark.value.attr == "mark"
+        for expression in marks
+        for mark in ast.walk(expression)
+    )
+
+
 def needs_docker(root: Path, tests: list[str]) -> bool:
-    return any(runs_docker(node) for node in reached_nodes(root, tests))
+    return any(runs_docker(node) or has_docker_mark(node) for node in reached_nodes(root, tests))
 
 
 def main() -> int:

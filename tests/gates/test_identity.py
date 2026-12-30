@@ -237,7 +237,7 @@ class TestEntry:
         assert code == 1
         assert (
             err
-            == "agentihooks gate: name one gate of: build, claim-stop, expert-stop, first-read, front-lease, identity, intent, one-push, placement, prompts, push-stop, quiet, recon, reruns, subagents, watch\n"
+            == "agentihooks gate: name one gate of: build, build-land, claim-stop, expert-stop, first-read, front-lease, identity, intent, one-push, placement, prompts, push-stop, quiet, recon, reruns, subagents, watch\n"
         )
 
     @pytest.mark.feature("host-log-only-gates-removed")
@@ -269,6 +269,7 @@ class TestEntry:
     def test_registry_names_each_gate(self) -> None:
         assert sorted(entry.GATES) == [
             "build",
+            "build-land",
             "claim-stop",
             "expert-stop",
             "first-read",

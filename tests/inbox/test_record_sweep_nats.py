@@ -115,6 +115,27 @@ def test_a_gate_that_is_held_during_a_sweep_stops_it(
 
 
 @pytest.mark.feature("swarm-record-sweep")
+def test_a_sweep_finishes_when_grouped_head_reads_do_not_answer(
+    records: Answering, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    leave_parts(records, "first", "second")
+    client = StoreClient(lambda: records)
+    live = {f"f{number}": "now" for number in range(500)}
+    client.hset("live", mapping=live)
+    answer = records._answer
+
+    async def grouped(subjects: list[str], **start: int) -> tuple[dict[str, nats_batch.Last], int, int]:
+        if sum(subject.startswith(f"{records._prefix}{record_sweep.HEADS}.") for subject in subjects) > 1:
+            raise StoreSilent("grouped head read did not answer")
+        return await answer(subjects, **start)
+
+    monkeypatch.setattr(records, "_answer", grouped)
+    sweep_from_the_start(records)
+    assert client.hgetall("live") == live
+    assert len(records.under(PARTS)) == len(live)
+
+
+@pytest.mark.feature("swarm-record-sweep")
 def test_a_part_in_use_stays_while_its_value_is_written_anew(records: Answering) -> None:
     client, done = StoreClient(lambda: records), threading.Event()
     value: dict[str, str] = {}

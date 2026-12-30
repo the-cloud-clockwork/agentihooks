@@ -35,6 +35,19 @@ def capacity(measured: dict) -> tuple[float, float, int, int]:
     return used, cores, max(total - available, 0), total
 
 
+def added(measured: dict[str, Any]) -> tuple[float, float, int, int]:
+    """What a masters member adds to its hive's machine: only what limits of its own hold, since the machine counts once
+    already."""
+    used, cores, used_mb, total_mb = capacity(measured)
+    own_cpus, own_memory = "pod_cpus" in measured, "pod_total_mb" in measured
+    return (
+        used if own_cpus else 0,
+        cores if own_cpus else 0,
+        used_mb if own_memory else 0,
+        total_mb if own_memory else 0,
+    )
+
+
 def labels(live: list[dict[str, Any]]) -> dict[str, str]:
     """Each live hive's row name by hive id: the name the hive registry holds, the one hive list prints, and its
     member names instead when another live hive shares that name and it has members. Hives with no name yet all stay
@@ -55,7 +68,8 @@ def seats(
 ) -> list[tuple[str, str, dict[str, int]]]:
     """The agents of each hive by harness, as the hive reports count them from its headroom reading and the records of
     every swarm, masters included: one entry per live hive, empty where no agent runs, then one per other hive that
-    has agents, under its registered name or, when the registry does not know it, as an unnamed hive."""
+    has agents, under its registered name or, when the registry does not know it, as an unnamed hive. A hive's masters
+    member has no entry of its own: its agents are its hive's, which is shown while either of the two is live."""
     names = {hive["id"]: hive["name"] for hive in hives} | labels(live)
     # Important operator order. Do not change. A hive always shows the total of its agents. An agent counts as
     # running from the moment it is triggered and its new Claude or Codex session starts, even while it still
@@ -64,7 +78,9 @@ def seats(
         {hive["id"]: (readings or {}).get(hive["id"]) for hive in (*live, *hives)},
         (agent for slug in store.slugs() for agent in store.agents(slug)),
     )
-    unnamed, shown = ports.hive().hive_names.UNNAMED, {hive["id"] for hive in live}
+    inside = ports.hive().fold.owners(store.redis, hives)
+    counted = ports.hive().fold.summed(counted, inside)
+    unnamed, shown = ports.hive().hive_names.UNNAMED, {inside.get(hive["id"], hive["id"]) for hive in live}
     return [
         (hive, names.get(hive, unnamed), counts)
         for hive, counts in counted.items()
@@ -104,11 +120,16 @@ def view(store: object, now_ms: int) -> dict:
     hives = [{**hive, "name": called(store.redis, hive)} for hive in registry.hives(store.redis)]
     live = [hive for hive in hives if registry.live(hive, now_ms)]
     readings = {hive["id"]: headroom.read(store.redis, hive["id"], now_ms) for hive in hives}
-    measured = [reading for hive in live if (reading := readings[hive["id"]]) is not None]
+    inside = ports.hive().fold.owners(store.redis, hives)
+    unread = {inside.get(hive["id"], hive["id"]) for hive in live if readings[hive["id"]] is None}
+    measured = {inside.get(hive["id"], hive["id"]) for hive in live} - unread
+    loads = [
+        added(reading) if hive["id"] in inside else capacity(reading)
+        for hive in live
+        if (reading := readings[hive["id"]]) is not None
+    ]
     agents, rows = tally(seats(store, hives, live, readings), headed(hives))
-    used, cores, used_mb, total_mb = (
-        (sum(column) for column in zip(*map(capacity, measured))) if measured else (0, 0, 0, 0)
-    )
+    used, cores, used_mb, total_mb = (sum(column) for column in zip(*loads)) if loads else (0, 0, 0, 0)
     return {
         "agents": agents,
         "swarms": {"running": running},

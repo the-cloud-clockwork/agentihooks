@@ -1,27 +1,22 @@
-import sys
 import threading
 import time
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 import pytest
 
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import ledger_layout as layout
+from scripts.swarm_ledger import ledger_server as packaged_server
+from scripts.swarm_ledger import ledger_server as server
+from scripts.swarm_ledger import new_ledger
+from scripts.swarm_ledger.events import Hub
 from tests.joined_server import JoinedServer
+from tests.swarm_ledger import legacy_page
+from tests.swarm_ledger.ledger_front import Front
 from tests.swarm_ledger.ledger_page import loaded
 from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
 from tests.swarm_ledger.test_swarm_layout import NOW_MS, status
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-import ledger_core as core  # noqa: E402
-import ledger_layout as layout  # noqa: E402
-import ledger_server as server  # noqa: E402
-import new_ledger  # noqa: E402
-
-from scripts.swarm_ledger import ledger_server as packaged_server  # noqa: E402
-from scripts.swarm_ledger.events import Hub  # noqa: E402
-from tests.swarm_ledger import legacy_page  # noqa: E402
-from tests.swarm_ledger.ledger_front import Front  # noqa: E402
 
 browser = chromium_browser
 SLUGS = ("resize-one-2026-10-06", "resize-two-2026-10-06")

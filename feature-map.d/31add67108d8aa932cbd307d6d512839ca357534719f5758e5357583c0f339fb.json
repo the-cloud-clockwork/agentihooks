@@ -1,0 +1,12 @@
+{
+  "id": "shared-checkout-one-request",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-shared-checkout-rate-limit",
+  "behaviour": "The lint actions job reads only the named antoncore files with one GraphQL request and reads the whole bundle with one archive request. Each response names its commit. A refused request, missing file, invalid commit, binary or truncated file, mismatched byte size or unsafe path fails the step before it records a revision.",
+  "seam": "the antoncore-checkout and bundle-checkout steps of the lint-actions job of Tests",
+  "tests": [
+    "tests/test_ci_workflow.py::test_antoncore_app_rest_retains_all_checker_inputs_when_git_is_refused",
+    "tests/test_ci_gate_workflow.py::test_rest_checkout_reads_selected_files_from_one_revision_and_fails_closed",
+    "tests/test_ci_workflow.py::test_the_bundle_is_read_whole_with_one_request"
+  ]
+}

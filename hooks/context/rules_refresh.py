@@ -1,12 +1,13 @@
 """Rule refresh — one-shot re-injection of profile rules into running sessions.
 
-When an operator runs `agentihooks refresh-rules`, a marker file is written
-containing the current rule content and a snapshot of session IDs that were
-alive at the time. On each session's next UserPromptSubmit, the hook checks
-the marker; if that session is in the pending list and runs from the profile
-home the marker was rendered from, it receives the rules collected from its
-own config home as additionalContext, or a short reload notice when that home
-keeps its doctrine on demand. Either way it is removed from the list.
+When an operator runs `agentihooks doctrine reload`, a marker file is written
+containing a snapshot of the session IDs alive at the time and, for a home
+that keeps its doctrine on demand, a notice with the ids of the documents
+changed, added and removed and their addresses. On each session's next
+UserPromptSubmit, the hook checks the marker; if that session is in the
+pending list and runs from the profile home the marker was rendered from, it
+receives that notice, or the rules collected from its own config home when
+that home keeps no doctrine on demand. Either way it is removed from the list.
 
 Properties:
 - Running sessions get the one-shot on their next prompt
@@ -21,18 +22,27 @@ Properties:
 import hashlib
 import json
 import shlex
+from collections.abc import Sequence
 from datetime import UTC, datetime
+from itertools import zip_longest
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from hooks import state_file
 from hooks.common import inject_context, log
+from hooks.context.injection_budget import units
 from scripts.claude_config import claude_home
 
 MAX_AGE_SECONDS = 24 * 3600
+NOTICE_LIMIT = 2_000
 CANARY = "Profile binding canary:"
 TOLD = "rules-told"
 TOLD_SECONDS = 7 * 24 * 3600
+
+
+class DoctrineIndex(TypedDict):
+    home: str
+    docs: dict[str, tuple[str, str]]
 
 
 def home_profile(home: Path) -> str | None:
@@ -65,19 +75,90 @@ def disclosed(home: Path) -> bool:
     return (home / INDEX).is_file()
 
 
-def reload_notice(home: Path) -> str:
-    where = shlex.quote(str(home))
+def reload_notice(home: Path, changes: Sequence[str] = ()) -> str:
+    address = shlex.quote(str(home))
+    if units(address) > NOTICE_LIMIT // 2:
+        address = "the current profile home shown by agentihooks doctrine index"
     return "\n".join(
         [
             "=== PROFILE RELOADED ===",
             f"Refreshed at: {_iso_now()}",
-            f"The rules and skills of this profile changed on disk. The newest are in {home}.",
-            f"Read {home / 'CLAUDE.md'} again before the next change: it supersedes the instructions loaded at the start.",
-            f"Read one document again when a step needs it: agentihooks doctrine read <id> --home {where}",
-            f"List them: agentihooks doctrine index --home {where}",
+            f"The rules and skills of this profile changed on disk. The newest are in this home: {address}",
+            *changes,
+            "Read CLAUDE.md of that home again before the next change: it supersedes the instructions loaded at the start.",
+            "Read one document again when a step needs it: agentihooks doctrine read <id> --home <that home>",
+            "List them: agentihooks doctrine index --home <that home>",
             "=== END PROFILE RELOADED ===",
         ]
     )
+
+
+def doctrine_index(home: Path) -> DoctrineIndex | None:
+    """The served id of each document a home keeps, with its address and the digest of its text; None for a home that
+    keeps none or cannot be read."""
+    if not disclosed(home):
+        return None
+    from hooks.doctrine.index import served
+    from scripts.profiles import doctrine
+
+    docs: dict[str, tuple[str, str]] = {}
+    try:
+        texts = doctrine.texts(home)
+        for row in doctrine.record(home)["docs"]:
+            name, address = served(row["group"], row["id"])
+            docs[name] = (address, hashlib.sha256(texts[row["id"]].encode()).hexdigest())
+    except (OSError, ValueError, KeyError) as e:
+        log("rules_refresh: index read failed", {"home": str(home), "error": str(e)})
+        return None
+    return {"home": str(home), "docs": docs}
+
+
+def kept_indexes(home: Path) -> list[DoctrineIndex]:
+    """The index of the newest home of this home's profile and of each older one still kept for its sessions."""
+    latest = current_home(home)
+    older = sorted(latest.resolve().parent.parent.glob("*/claude")) if home_profile(latest) else []
+    homes = dict.fromkeys(path.resolve() for path in (latest, *older))
+    return [index for path in homes if (index := doctrine_index(path)) is not None]
+
+
+def _heard(known: Sequence[DoctrineIndex], after: DoctrineIndex) -> DoctrineIndex:
+    """One index to compare *after* with: of each document the version some session may know that differs from it."""
+    docs: dict[str, tuple[str, str]] = {}
+    for name in dict.fromkeys(name for index in (after, *known) for name in index["docs"]):
+        now = after["docs"].get(name)
+        version = next((old for index in known if (old := index["docs"].get(name)) != now), now)
+        if version is not None:
+            docs[name] = version
+    return {"home": known[0]["home"], "docs": docs}
+
+
+def doctrine_change_notice(before_index: DoctrineIndex, after_index: DoctrineIndex) -> str:
+    """The reload notice with the ids changed, added and removed and their addresses, within NOTICE_LIMIT."""
+    old, new = before_index["docs"], after_index["docs"]
+    kinds = {
+        "Changed": [name for name in new if name in old and old[name] != new[name]],
+        "Added": [name for name in new if name not in old],
+        "Removed": [name for name in old if name not in new],
+    }
+    told: dict[str, list[str]] = {kind: [] for kind in kinds}
+
+    def notice() -> str:
+        lines: list[str] = []
+        for kind, names in kinds.items():
+            if names:
+                left = len(names) - len(told[kind])
+                lines += [f"{kind}: {len(names)}", *told[kind], *([f"  and {left} more"] if left else [])]
+        return reload_notice(Path(after_index["home"]), lines)
+
+    text = notice()
+    for row in zip_longest(*([(kind, name) for name in names] for kind, names in kinds.items())):
+        for kind, name in filter(None, row):
+            told[kind].append(f"  {name} → {(new.get(name) or old[name])[0]}")
+            longer = notice()
+            if units(longer) > NOTICE_LIMIT:
+                return text
+            text = longer
+    return text
 
 
 def home_rules(home: Path) -> str:
@@ -201,13 +282,42 @@ def _collect_pending_sessions() -> list[str]:
     return pending
 
 
-def write_refresh_marker(profile: str, payload: str, home: str | None = None) -> dict:
-    """Write a one-shot refresh marker. Called by `agentihooks refresh-rules` CLI.
+def preview(payload: str) -> tuple[str, list[str]]:
+    """The digest of a payload and the live sessions a marker written now would wait for."""
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16], _collect_pending_sessions()
 
+
+def clear_marker(profile: str) -> int | None:
+    """Take a pending marker back: how many sessions it waited for, None when there was none."""
+    marker = _load_marker(profile)
+    if marker is None:
+        return None
+    _delete_marker(profile)
+    return len(marker.get("pending", []))
+
+
+def write_change_marker(
+    profile: str, known: Sequence[DoctrineIndex], latest: Path, home: str | None = None
+) -> dict[str, Any] | None:
+    """A marker whose payload names what changed from the known indexes to the newest home; None, with nothing written,
+    when either side keeps no index to compare."""
+    after = doctrine_index(latest)
+    if after is None or not known:
+        return None
+    return write_refresh_marker(
+        profile, doctrine_change_notice(_heard(known, after), after), home, content=_content(latest)
+    )
+
+
+def write_refresh_marker(
+    profile: str, payload: str, home: str | None = None, content: str | None = None
+) -> dict[str, Any]:
+    """Write a one-shot refresh marker. Called by `agentihooks doctrine reload`.
+
+    A marker with a content digest, the one of the text its payload is about, has its payload delivered as it is.
     Returns a summary dict with the written marker info.
     """
-    pending = _collect_pending_sessions()
-    content_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+    content_hash, pending = preview(payload)
     marker = {
         "ts": _iso_now(),
         "profile": profile,
@@ -216,6 +326,8 @@ def write_refresh_marker(profile: str, payload: str, home: str | None = None) ->
         "payload": payload,
         "pending": pending,
     }
+    if content is not None:
+        marker["content"] = content
     _save_marker(profile, marker)
     log(
         "rules_refresh: marker written",
@@ -242,7 +354,8 @@ def maybe_inject(session_id: str) -> None:
     - If session_id not in pending → no-op
     - If the session's profile home differs from the marker's → consume without delivery
     - If the session started on this content of its home or was last told of it → consume without delivery
-    - Otherwise: inject its own home's rules, remove session from pending, save (or delete if last one)
+    - Otherwise: inject the marker's notice or its own home's rules, remove session from pending, save (or delete if
+      last one)
     """
     if not session_id:
         return
@@ -273,9 +386,10 @@ def maybe_inject(session_id: str) -> None:
         elif _knows(session_id, content):
             log("rules_refresh: known content skipped", {"profile": profile, "session_id": session_id})
         else:
-            rules = home_rules(latest)
+            named = "content" in marker and disclosed(latest)
+            rules = marker["payload"] if named else home_rules(latest)
             inject_context(rules)
-            _told(session_id, content)
+            _told(session_id, marker["content"] if named else content)
             log(
                 "rules_refresh: delivered",
                 {

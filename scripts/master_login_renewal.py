@@ -6,7 +6,6 @@ other end removes the folder, and the slot, its holders and the record stay as t
 """
 
 import fcntl
-import json
 import shlex
 import shutil
 import subprocess
@@ -14,7 +13,7 @@ import time
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import NotRequired, TypedDict, cast
 
 from scripts import aicode_tokens, master_login_browser, openbao_kv
 from scripts import master_claude_login as login
@@ -41,27 +40,46 @@ OTHER = "claude auth login signed in to {found} and not to {account}"
 NO_ANSWER = "the service gave no answer on the new login"
 NOT_LATER = "the new login ends no later than the login it replaces"
 NOT_STORED = "OpenBao did not take the new login"
-RENEWED = "master login slot {number} ({account}) signed in again, it ends {ends}; {taken}"
+NOT_SAVED = "the new login is not saved in OpenBao: its record does not hold it after the write"
+NOT_READ = "OpenBao took the new login, but its record could not be read back: {error}"
+RENEWED = (
+    "master login slot {number} ({account}) signed in again, it ends {ends}; saved in OpenBao, read back from its "
+    "record; {taken}"
+)
 TAKEN = "this slot runs on it"
-WAITING = "stored in OpenBao; this slot takes it at its next sync"
+WAITING = "this slot takes it at its next sync"
 DATE = "%Y-%m-%d %H:%M UTC"
 SIGNED_IN = "signed in again"
 BROKE = "the renewal broke off with {error}"
-PERSON = tuple(CLICK.format(outcome=outcome) for outcome in (Outcome.CAPTCHA, Outcome.SIGNED_OUT))
+PERSON = tuple(
+    CLICK.format(outcome=outcome) for outcome in (Outcome.CAPTCHA, Outcome.SIGNED_OUT, Outcome.WRONG_ACCOUNT)
+)
 
 SignIn = Callable[[Mapping[str, str], Path, str], str]
 
 
 class Try(TypedDict):
+    """``hand`` stands only in a try by the person at a terminal."""
+
     at: float
     account: str
     result: str
+    hand: NotRequired[bool]
 
 
 def by_hand(environ: Mapping[str, str], target: Path, account: str) -> str:
-    """Sign in on this terminal, where native Claude shows its link to the person at it; why it failed, if it did."""
+    from scripts import master_login_profile_cli as profile_cli
+    from scripts import master_login_profiles as profiles
+
+    number = int(environ.get(profiles.SLOT) or login.slot())
+    expected = profile_cli.returned(login.home(number)) or account
+    try:
+        selected = profiles.select(number, expected, environ, environ.get("AGENTIHOOKS_CHROME_PROFILE"))
+    except profiles.ProfileRefused as exc:
+        return str(exc)
     argv = [shutil.which("claude") or "claude", *login.SETTINGS, *login.LOGIN]
-    code = subprocess.run(argv, env=login.child(environ, target), stderr=subprocess.STDOUT).returncode
+    child = {**login.child(environ, target), "BROWSER": profiles.opener(selected, target.parent)}
+    code = subprocess.run(argv, env=child, stderr=subprocess.STDOUT).returncode
     return EXITED.format(code=code) if code else ""
 
 
@@ -75,6 +93,13 @@ def _link(path: Path, process: "subprocess.Popen[str]") -> str | None:
 def by_browser(environ: Mapping[str, str], target: Path, account: str) -> str:
     """Sign in through the browser that holds the account, with nobody at the keyboard; why it failed, if it did.
     The link native Claude opens stands only in the private folder that is removed with the try."""
+    from scripts import master_login_profile_cli as profile_cli
+    from scripts import master_login_profiles as profiles
+
+    number = int(environ.get(profiles.SLOT) or login.slot())
+    expected = profile_cli.returned(login.home(number)) or account
+    if profiles.for_account(expected, environ) is None:
+        return f"{account}: no valid Chrome profile map; run agentihooks claude login --master --slot N --set-browser --chrome-profile DIRECTORY"
     path, opener = target.parent / "link", target.parent / "open"
     opener.write_text(OPENER.format(link=shlex.quote(str(path))))
     opener.chmod(login.PRIVATE_DIR)
@@ -157,13 +182,16 @@ def _tries() -> dict[str, Try]:
 
 
 @contextmanager
-def _recorded(number: int, account: str) -> Generator[None]:
+def _recorded(number: int, account: str, hand: bool) -> Generator[None]:
     """Keep this try of slot ``number`` as its last one, from before the sign in, so a killed one counts as well."""
     write = cast("Callable[[Path, dict[str, Try]], None]", login._write)  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]
     at, path = time.time(), Path(login.hooks_config.AGENTIHOOKS_HOME) / TRIES
 
     def keep(result: str) -> None:
-        write(path, {**_tries(), str(number): {"at": at, "account": account, "result": result}})
+        found = Try(at=at, account=account, result=result)
+        if hand:
+            found["hand"] = True
+        write(path, {**_tries(), str(number): found})
 
     keep(STARTED)
     try:
@@ -202,24 +230,53 @@ def needs_person(number: int) -> bool:
     return found is not None and found["result"] in PERSON
 
 
+def _unsaved(bao: openbao_kv.OpenBao, number: int, target: Path) -> str:
+    """Why the record of slot ``number``, read after the write, does not show the login in ``target`` as saved. A
+    refresh keeps the end of a sign in, so a login another machine refreshed meanwhile is still the saved one."""
+    try:
+        found = login.stored_grant(openbao_kv.read(bao, login.creds(number))[0])
+    except openbao_kv.OpenBaoError as exc:
+        return NOT_READ.format(error=exc)
+    return "" if found.get(login.RENEWAL) and login.order(found)[0] == _ends(target) else NOT_SAVED
+
+
 def renew(number: int, environ: Mapping[str, str], sign_in: SignIn) -> str:
-    """Sign slot ``number`` in again, store the new login and say so. LoginRefused or OpenBaoError when it was not
-    stored, and then nothing changed."""
+    from scripts import master_login_profile_cli as profile_cli
+    from scripts import master_login_profiles as profiles
+
     account = login.logins().get(number)
     if not account:
         raise login.LoginRefused(login.EMPTY.format(number=number))
     bao = openbao_kv.from_env(environ)
     if bao is None:
         raise login.LoginRefused(NO_STORE)
-    with _alone(), _recorded(number, account), _private(number) as target:
+    native_sign_in = sign_in in (by_hand, by_browser)
+    selected = profile_cli.renewal_profile(number, account, environ, sign_in is by_hand) if native_sign_in else None
+    with _alone(), _recorded(number, account, sign_in is by_hand), _private(number) as target:
         record = openbao_kv.read(bao, login.creds(number))[0]
-        refused = _signed_in(environ, target, account, sign_in)
-        stored = login.order(cast("dict[str, object]", json.loads(record.get("grant") or "{}")))[0]
-        refused = refused or _refusal(environ, target, account, max(_ends(login.home(number)), stored))
+        refused = _signed_in({**environ, profiles.SLOT: str(number)}, target, account, sign_in)
+        stored = login.stored_grant(record)
+        local = login.slot_grant(number)
+        dead = login.stored_dead(record)
+        previous = max(
+            0 if dead else login.order(stored)[0],
+            0 if dead and login.digest(local) == login.digest(stored) else _ends(login.home(number)),
+        )
+        hand = sign_in is by_hand
+        refused = refused or _refusal(environ, target, account, 0 if hand else previous)
         if refused:
             raise login.LoginRefused(refused)
-        if not login.publish(bao, target, 0, number=number):
+        try:
+            profile_cli.verify(target, profile_cli.returned(login.home(number)), selected)
+        except profiles.ProfileRefused as exc:
+            raise login.LoginRefused(str(exc)) from exc
+        if not login.publish(bao, target, 0, number=number, replaces=stored if hand else None):
             raise login.LoginRefused(NOT_STORED)
+        if unsaved := _unsaved(bao, number, target):
+            raise login.LoginRefused(unsaved)
+        if native_sign_in:
+            profile_cli.remembered(number, selected, target, environ)
+        login.note(login.root(number), target, "login")
         ends = time.strftime(DATE, time.gmtime(_ends(target) / 1000))
     taken = TAKEN if login.sync(environ, number) == login.TAKE else WAITING
     return RENEWED.format(number=number, account=account, ends=ends, taken=taken)

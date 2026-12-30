@@ -1,0 +1,22 @@
+{
+  "id": "instruction-load-logger",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t10-3",
+  "behaviour": "Every instruction load, including startup, appends session, reason, path, chars and at to the instruction log while preserving injection traces. Shipped settings deliver startup loads, and profile loaded SESSION summarizes only that session by reason and character count.",
+  "seam": "InstructionsLoaded event through the hook dispatcher, instruction log and profile loaded command",
+  "tests": [
+    "tests/test_hook_instructions_loaded.py::test_later_loads_keep_the_existing_trace_and_character_totals",
+    "tests/test_hook_instructions_loaded.py::test_registered_event_uses_the_hook_dispatcher",
+    "tests/test_hook_instructions_loaded.py::test_loaded_files_append_exact_metadata_for_every_reason",
+    "tests/test_hook_instructions_loaded.py::test_unreadable_instruction_still_has_a_load_record",
+    "tests/test_hook_instructions_loaded.py::test_base_settings_deliver_startup_loads",
+    "tests/test_hook_instructions_loaded.py::test_profile_loaded_summarizes_only_the_requested_session",
+    "tests/test_hook_instructions_loaded.py::test_profile_loaded_without_records_reports_an_empty_summary",
+    "tests/test_profile_render.py::test_cli_usage",
+    "tests/test_instruction_start_log_check.py::test_instruction_start_log_check_is_registered_and_passes",
+    "tests/test_instruction_start_log_check.py::test_instruction_start_log_check_rejects_missing_start_rows",
+    "tests/test_instruction_start_log_check.py::test_instruction_start_log_check_rejects_wrong_recorded_characters",
+    "tests/test_instruction_start_log_check.py::test_instruction_start_log_check_rejects_wrong_command_sum",
+    "tests/test_instruction_start_log_check.py::test_instruction_start_log_check_rejects_a_missing_startup_matcher"
+  ]
+}

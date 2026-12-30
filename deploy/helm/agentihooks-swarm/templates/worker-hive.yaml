@@ -1,6 +1,10 @@
 {{- define "swarm.workerHive" }}
 {{- $root := .root }}
 {{- $workers := deepCopy .workers }}
+{{- $masters := $workers.masters | default dict }}
+{{- if $masters.enabled }}
+{{- include "swarm.mastersValidate" (dict "workers" $workers) }}
+{{- end }}
 {{- $security := include "swarm.podSecurity" $root | fromYaml }}
 {{- $sandbox := $workers.sandboxProfiles | default dict }}
 {{- if or $sandbox.seccomp $sandbox.apparmor }}
@@ -202,12 +206,12 @@ spec:
       hostAliases:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      terminationGracePeriodSeconds: {{ add $drain 30 }}
+      terminationGracePeriodSeconds: {{ add (max $drain (ternary (int ($masters.drainSeconds | default 0)) 0 ($masters.enabled | default false))) 30 }}
       containers:
         - name: worker-hive
           image: {{ include "swarm.hiveImage" (dict "root" $root "image" $workers.image) }}
           imagePullPolicy: {{ $workers.image.pullPolicy }}
-          {{- if or $pair $root.Values.workers.rollout.enabled }}
+          {{- if or $pair $root.Values.workers.rollout.enabled $masters.enabled }}
           readinessProbe:
             exec:
               command: ["python3", "-m", "scripts.hive.rollout", "ready"]
@@ -235,7 +239,7 @@ spec:
                   key: {{ required "each workers.brainBinding credential key is required" $reference.key }}
             {{- end }}
             {{- end }}
-            {{- if or $pair $root.Values.workers.rollout.enabled }}
+            {{- if or $pair $root.Values.workers.rollout.enabled $masters.enabled }}
             - name: HIVE_READY_FILE
               value: /tmp/hive-ready
             {{- end }}
@@ -262,6 +266,10 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            - name: AGENTIHOOKS_MACHINE
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
             - name: HIVE_CPU_REQUEST_MILLICPU
               valueFrom:
                 resourceFieldRef:
@@ -349,7 +357,13 @@ spec:
             {{- end }}
           resources:
             {{- toYaml $resources | nindent 12 }}
+        {{- if $masters.enabled }}
+        {{- include "swarm.mastersContainer" (dict "root" $root "workers" $workers "suffix" $suffix "pair" $pair "share" $share "storage" $storage) | nindent 8 }}
+        {{- end }}
       volumes:
+        {{- if $masters.enabled }}
+        {{- include "swarm.mastersVolumes" (dict "workers" $workers "pair" $pair "storage" $storage "folder" $folder) | nindent 8 }}
+        {{- end }}
         {{- if $brain.secretName }}
         - name: swarm-brain
           secret:
@@ -475,6 +489,9 @@ spec:
                 chown 10001:10001 "$folder"
                 chmod 0750 "$folder"
               done
+              {{- if $masters.enabled }}
+              {{- include "swarm.mastersStorage" $folders | nindent 14 }}
+              {{- end }}
           securityContext:
             runAsUser: 0
             allowPrivilegeEscalation: false

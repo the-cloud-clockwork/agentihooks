@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-}" == api ]]; then
+  exit 0
+fi
+echo "the stand in gh of the cycle hive answers only its sign in check" >&2
+exit 1

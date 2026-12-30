@@ -1,0 +1,13 @@
+{
+  "id": "master-fence-before-tick",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tick-fences-silent-master",
+  "behaviour": "When the main tick replaces a silent front door master whose machine still reports, it marks that master as replaced through the same shared helper as the fallback, under the master launch lock after launch refusals and predecessor retirement and before its successor starts. The old master's ledger writes, inbox reads and swarm launch commands are refused. A master whose own hooks still beat keeps its seat and is not marked as replaced.",
+  "seam": "scripts.swarm.tick_master.run through scripts.tick.steps.masters._master and _launch_master, with scripts.swarm.master_move.supersede; successor runtime spawn, ledger Fence.apply, inbox command and swarm command",
+  "tests": [
+    "tests/swarm/test_master_seat_fence.py::test_the_tick_fences_the_silent_master_before_its_successor_starts",
+    "tests/swarm/test_master_seat_fence.py::test_the_tick_keeps_a_master_whose_own_hooks_still_beat",
+    "tests/swarm/test_master_seat_fence.py::test_an_unreadable_holder_list_waits_without_fencing_and_the_next_pass_retries",
+    "tests/swarm/test_fresh_checks.py::test_the_tick_fence_check_fails_once_the_supersede_call_is_omitted"
+  ]
+}

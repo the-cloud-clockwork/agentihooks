@@ -30,7 +30,7 @@ Start = Callable[[list[str], dict[str, str]], int]
 def argv(swarm: registry.Swarm, seat: registry.Seat, prompt_file: Path, base: Mapping[str, str]) -> list[str]:
     """The init-agent arguments of a seat; a routed Claude seat starts on the ordinary login where no account is
     registered, as the Codex router does by itself."""
-    selection = seat.auth if seat.auth == "default" else f"named:{seat.account}"
+    selection = seat.auth if seat.auth in ("default", "api") else f"named:{seat.account}"
     insists = seat.harness != "claude" or authentication.claude_registered(base)
     routed = ["--routed-only"] if insists else []
     policy = routed if seat.auth == "routed" else ["--auth", selection]

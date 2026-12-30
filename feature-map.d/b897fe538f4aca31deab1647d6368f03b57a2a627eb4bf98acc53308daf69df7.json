@@ -9,6 +9,9 @@
     "tests/connectors/test_host.py::test_a_helper_counts_apart_from_its_session",
     "tests/connectors/test_host.py::test_a_profile_sets_the_cadence_and_zero_means_never",
     "tests/connectors/test_host.py::test_a_compaction_makes_the_next_tool_call_a_refresh_for_that_session_alone",
-    "tests/connectors/test_host.py::test_the_end_of_a_session_removes_what_it_kept"
+    "tests/connectors/test_host.py::test_the_end_of_a_session_removes_what_it_kept",
+    "tests/connectors/test_host.py::test_every_twenty_refreshes_at_twenty_and_forty_then_forty_one_after_compact",
+    "tests/connectors/test_host.py::test_cadence_can_refresh_only_after_compaction",
+    "tests/connectors/test_host.py::test_a_failing_cadence_does_not_remove_a_healthy_connector"
   ]
 }

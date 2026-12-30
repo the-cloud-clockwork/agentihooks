@@ -18,36 +18,36 @@ from collections.abc import Collection
 from pathlib import Path
 from typing import Any, Optional
 
-import ledger_alerts
-import ledger_answer
-import ledger_close
-import ledger_comments
-import ledger_events_ack
-import ledger_names
-import ledger_notifications
-import ledger_priorities
-import ledger_relay
-import ledger_size
-import ledger_sources
-import ledger_tasks
-import ledger_time_left
-import ledger_title
-import ledger_verdict
-import ledger_watchdog_copy
 import orjson
 
 from scripts.swarm_ledger import (
+    ledger_alerts,
+    ledger_answer,
     ledger_blockers,
+    ledger_close,
+    ledger_comments,
     ledger_crossings,
+    ledger_events_ack,
     ledger_freezes,
     ledger_groups,
     ledger_locks,
+    ledger_names,
+    ledger_notifications,
     ledger_orders,
     ledger_phases,
     ledger_plans,
+    ledger_priorities,
     ledger_rank,
+    ledger_relay,
+    ledger_size,
+    ledger_sources,
     ledger_splits,
     ledger_swarm_lane,
+    ledger_tasks,
+    ledger_time_left,
+    ledger_title,
+    ledger_verdict,
+    ledger_watchdog_copy,
     models,
     ports,
 )
@@ -391,6 +391,13 @@ def apply_changes(doc: dict[str, Any], changes: list[dict[str, Any]], ctx: OpCon
         if "base" in change and change["base"] != current:
             rejected.append(change["path"])
             continue
+        if parts[0] == "phases" and parts[2] == "done" and value and not current:
+            from scripts.plans import retention
+
+            if refusal := retention.phase_refusal(doc, item, f"master@{ctx.slug}" if ctx.slug else "operator"):
+                ctx.refused.append(refusal)
+                rejected.append(change["path"])
+                continue
         if value != current:
             set_state(item, parts[2], value)
             ctx.stamp(change["path"], "operator")
@@ -424,8 +431,7 @@ def new_entry(op, by, at, text):
 
 def record_sync(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     """An operator sync order; each kind rests SYNC_COOLDOWN_MS after it was last sent."""
-    import ledger_gate
-    import ledger_stats
+    from scripts.swarm_ledger import ledger_gate, ledger_stats
 
     kind = SYNC_KINDS[op["op"]]
     last = max((e.get("at", 0) for e in ctx.meta["events"] if e.get("kind") == kind), default=0)
@@ -444,7 +450,7 @@ def apply_op(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if "by" in op:
         op = {**op, "by": ctx.author(op["by"])}
     if op["op"] in AGENT_OPS:
-        import ledger_agent_ops
+        from scripts.swarm_ledger import ledger_agent_ops
 
         return ledger_agent_ops.apply(doc, op, ctx)
     if op["op"] in SYNC_KINDS:
@@ -452,7 +458,7 @@ def apply_op(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if op["op"] in EXTENSION_OPS:
         return EXTENSION_OPS[op["op"]].apply(doc, op, ctx)
     if op["op"] in ARTIFACT_OPS:
-        import ledger_artifacts
+        from scripts.swarm_ledger import ledger_artifacts
 
         return ledger_artifacts.apply(doc, op, ctx)
     return _apply_thread_op(doc, op, ctx)
@@ -551,11 +557,11 @@ def check_op(op: Any, task_ids: Collection[str] = ()) -> Any:
     if op["op"] in EXTENSION_OPS:
         return EXTENSION_OPS[op["op"]].check(op)
     if op["op"] in ARTIFACT_OPS:
-        import ledger_artifacts
+        from scripts.swarm_ledger import ledger_artifacts
 
         return ledger_artifacts.check(op)
     if op["op"] in AGENT_OPS:
-        import ledger_agent_ops
+        from scripts.swarm_ledger import ledger_agent_ops
 
         return ledger_agent_ops.check(op, task_ids)
     if not isinstance(op.get("thread"), str) or not op["thread"]:
@@ -571,7 +577,7 @@ def check_op(op: Any, task_ids: Collection[str] = ()) -> Any:
         op, op["op"] in ("add", "edit") and "by" in op and op["thread"].endswith("/comments")
     )
     if "attachments" in op:
-        import ledger_media
+        from scripts.swarm_ledger import ledger_media
 
         talks = op["thread"] == "chat" or op["thread"].endswith("/comments")
         if op["op"] != "add" or not talks:

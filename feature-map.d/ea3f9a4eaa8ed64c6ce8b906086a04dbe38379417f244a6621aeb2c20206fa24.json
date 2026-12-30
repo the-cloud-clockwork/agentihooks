@@ -1,0 +1,14 @@
+{
+  "id": "worker-start-waits-to-register",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "A worker hive that starts while the swarm's records are away does not end at the steps that write its registry settings: a hive set told to wait asks again for as long as the records do not answer, their gate is held or they do not take the write, at a pause of at most five seconds, and writes the settings once they are back. The start script of a worker hive tells both of its hive set steps to wait, so its container is not started again after a growing pause. A refused login still ends the step at once, and a hive set not told to wait ends when the records are away, as before.",
+  "seam": "scripts.hive.cli.main over the set command with its wait flag, through scripts.swarm.gate_wait.reached, and deploy/worker/start.sh run with a stand in for the agentihooks command",
+  "semgrep_rule": "worker-start-waits-to-register",
+  "tests": [
+    "tests/hive/test_set_waits.py::test_a_set_told_to_wait_asks_again_while_the_records_are_away_and_then_writes_the_settings",
+    "tests/hive/test_set_waits.py::test_a_set_told_to_wait_asks_again_when_the_records_do_not_take_the_write",
+    "tests/hive/test_set_waits_drain.py::test_a_set_told_to_wait_that_is_asked_again_after_its_write_records_one_drain_and_names_it_both_times",
+    "tests/deployment/test_worker_hive.py::test_every_registry_write_of_a_start_is_told_to_wait_for_the_records"
+  ]
+}

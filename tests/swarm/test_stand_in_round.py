@@ -124,6 +124,7 @@ def play(store: RedisStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr("scripts.swarm.commands.hive_id", lambda: "spare")
+    monkeypatch.setattr("scripts.swarm.hook_redis.client", lambda: store.redis)
     return Round(store, now)
 
 
@@ -249,6 +250,8 @@ def test_a_front_door_whose_hive_is_back_before_the_next_one_is_seated_stays_ref
     play.after(SECOND_MS)
     assert "End this session now" in seat_fence.refusal(play.store.redis, play.front.name, "sw")
     assert play.front.execution_id in play.store.redis.hkeys(master_move.fenced("root"))
+    assert stand_in.leased_by(play.store.redis, "sw") == ""
+    assert not stand_in.may_act_here("sw").may
 
 
 @pytest.mark.feature("stand-in-takeover")

@@ -136,7 +136,7 @@ def test_a_sweep_returns_the_mail_of_several_gone_takers_once_their_exits_are_kn
         inbox.seats.record_exit(gone, SLAVE, "stopped")
     live = seated(store, SLAVE, "slave")
     items.append(take(inbox, SLAVE, live))
-    exits._settle_seat_notices(inbox, {SLAVE}, {live})
+    exits._settle_seat_notices(inbox, inbox.open_items_of([SLAVE]), {live})
     assert [inbox.get(item).state for item in items] == ["pending", "pending", "confirmed"]
 
 
@@ -148,7 +148,7 @@ def test_a_sweep_leaves_the_mail_a_gone_master_took_to_the_master_seat(swarm: Sw
     inbox.seats.record_exit(gone, MASTER, "stopped")
     store.drop_agent("sw", gone)
     before = inbox.history(item)
-    exits._settle_seat_notices(inbox, {inbox.get(item).address}, set())
+    exits._settle_seat_notices(inbox, inbox.open_items_of([inbox.get(item).address]), set())
     assert inbox.get(item).state == "confirmed"
     assert inbox.history(item) == before
 
@@ -160,10 +160,10 @@ def test_a_sweep_does_not_return_again_the_mail_of_a_gone_taker_that_waits(swarm
     item = take(inbox, SLAVE, gone)
     inbox.seats.record_exit(gone, SLAVE, "stopped")
     store.drop_agent("sw", gone)
-    exits._settle_seat_notices(inbox, {SLAVE}, set())
+    exits._settle_seat_notices(inbox, inbox.open_items_of([SLAVE]), set())
     returned = inbox.history(item)
     assert inbox.get(item).state == "pending"
-    exits._settle_seat_notices(inbox, {SLAVE}, set())
+    exits._settle_seat_notices(inbox, inbox.open_items_of([SLAVE]), set())
     assert inbox.history(item) == returned
 
 

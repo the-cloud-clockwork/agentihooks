@@ -1,2 +1,4 @@
 name: cicd
 description: "Swarm CI engineer: red pipelines, build speed and rollout watching"
+otel:
+  agent_class: ci

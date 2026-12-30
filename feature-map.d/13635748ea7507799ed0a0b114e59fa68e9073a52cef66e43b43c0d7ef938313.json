@@ -1,0 +1,17 @@
+{
+  "id": "login-renewal-outlives-stop",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-full-day-proof",
+  "behaviour": "A stop of the hive service ends the process only after a running pass of its login keeper, eighty seconds later at most, and systemd signals the service alone, not the renewal it started. So a stop in the middle of a renewal leaves the new login in the slot and in its record, and the one time key is sent once.",
+  "seam": "scripts.hive.master_login_recovery.outlive_stop, set by the hive run command, and the KillMode of scripts.hive.daemon.unit; the registered check login-renewal-kept",
+  "tests": [
+    "tests/integration/test_login_renewal_stop.py::test_a_stop_of_the_hive_service_in_the_middle_of_a_renewal_keeps_the_login",
+    "tests/integration/test_login_renewal_stop.py::test_a_renewal_that_is_killed_loses_the_login_and_its_key_is_sent_once_more_only",
+    "tests/test_login_renewal_waits.py::test_a_stop_ends_the_service_only_after_the_running_pass",
+    "tests/test_login_renewal_waits.py::test_a_stop_waits_for_a_pass_that_hangs_less_than_systemd_does",
+    "tests/test_login_renewal_waits.py::test_a_stop_with_no_pass_ends_the_service_at_once",
+    "tests/test_login_renewal_waits.py::test_the_stop_waits_for_the_pass_the_keeper_started_last",
+    "tests/test_login_renewal_waits.py::test_the_registered_check_fails_once_a_wait_is_gone",
+    "tests/test_login_renewal_waits.py::test_the_renewal_check_marks_its_end_before_releasing_the_waiter"
+  ]
+}

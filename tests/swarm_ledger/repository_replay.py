@@ -69,13 +69,11 @@ def record(root: Path, folder: Path) -> list:
     from tests.store_double import StoreDouble
 
     sys.path.insert(0, str(root / "scripts/swarm_ledger"))
-    import ledger_core as core
-
     ledger_server, handler = served()
-    import new_ledger
-
+    core = ledger_server.core
     from scripts.inbox.store import InboxStore
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from scripts.swarm_ledger import new_ledger
 
     clock = [1700000000000]
     box = InboxStore(StoreDouble())

@@ -187,8 +187,10 @@ from a commit on dev whose message names the task or its issue:
 `agentihooks swarm <slug> done --commit https://github.com/<owner>/<repo>/commit/<full-sha>`.
 A task marked as a fix also needs its registered fresh session
 check: `done` leaves it waiting for that check and ends your session, and the
-swarm closes it once a session started after the release passes the check. When
-`done` refuses for it, no check is registered: send that link with
+swarm closes it once a session started after the release passes the check. A
+landing that names no check waits the same way: `done` ends your session and the
+swarm asks the slave seat for the name. When `done` refuses because the named
+check is not registered, send that link with
 `agentihooks msg send master@<slug> "<text>"`, then
 `agentihooks swarm <slug> wait --on reply <id>`.
 
@@ -225,6 +227,7 @@ your task kind needs. The ledger refuses `done` without it.
 | code | `agentihooks swarm <slug> done --commit <commit-url>` after a direct landing, else `agentihooks swarm <slug> done --pr <url>` |
 | ops, tune | `agentihooks swarm <slug> done --command "<command run>" --output "<its output>"`; add `--commit <commit-url>` when the work landed by a commit on dev |
 | troubleshoot | `agentihooks swarm <slug> done --root-cause "<cause>" --evidence "<what shows it>" --fix <url>`, or `--filed "<follow up>"` instead of `--fix`; add `--commit <commit-url>` when it landed by a commit on dev |
+| troubleshoot, cause refuted | `agentihooks swarm <slug> done --refuted "<claim>" --evidence <link>` with nothing landed. It names the judge to message until one agrees. Unproven is not refuted: file a follow up or block |
 | research | `agentihooks swarm <slug> done --finding <url>` |
 
 Stop after `done`; the swarm closes the session.

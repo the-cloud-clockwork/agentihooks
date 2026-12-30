@@ -1,0 +1,17 @@
+rules:
+  - id: ledger-page-preloads-modules
+    languages: [python]
+    severity: ERROR
+    message: Return the ledger page through preloaded, or a first load fetches its script modules one round of imports after another and the swarm tables fill a second late.
+    patterns:
+      - pattern: |
+          def page_for(...):
+              ...
+      - pattern-not: |
+          def page_for(...):
+              ...
+              return $ASSETS.preloaded(...)
+    paths:
+      include:
+        - /scripts/swarm_ledger/ledger_server.py
+        - '*.test.py'

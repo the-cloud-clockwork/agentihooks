@@ -770,7 +770,7 @@ def stats_bucket(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str) -
 
         def run_stats(self, *, tests: list[str]) -> int:
             done = subprocess.run(
-                [sys.executable, "-m", "pytest", "-q", *self._pytest_add_cli_args, *tests],
+                [sys.executable, "-m", "pytest", "-x", "-q", *self._pytest_add_cli_args, *tests],
                 cwd=root,
                 env=dict(os.environ),
                 capture_output=True,
@@ -810,6 +810,21 @@ def test_a_stats_bucket_records_a_test_that_fails_once_then_passes_its_rerun_in_
     assert len(rows[0]["errors"]) == 1 and "first attempt fails" in rows[0]["errors"][0]
     assert "first attempt fails" in rows[0]["tracebacks"][0]
     assert "Retry failure reports: " in outputs[0], outputs
+
+
+@pytest.mark.feature("mutation-gate-sets-failing-tests-aside")
+def test_a_stats_bucket_names_every_failing_test_in_one_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.ci_mutation.runner import failing_tests
+
+    source = (
+        "import pytest\n\n\n@pytest.mark.parametrize('case', range(4))\ndef test_case(case):\n    assert case % 2\n"
+    )
+    output, outputs = stats_bucket(tmp_path, monkeypatch, source)
+    log = tmp_path / "run.log"
+    log.write_text(outputs[0])
+    named = [told.partition(" - ")[0].partition("::")[2] for told in failing_tests(log)]
+    assert named == ["test_case[0]", "test_case[2]"], outputs
+    assert json.loads(output.read_text())["status"] == 1
 
 
 @pytest.mark.feature("mutation-stats-flake-ledger")

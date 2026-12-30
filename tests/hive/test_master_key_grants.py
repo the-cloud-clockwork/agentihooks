@@ -6,8 +6,9 @@ import pytest
 
 from scripts.events import record_names
 from scripts.events.memory import subject_matches
-from scripts.hive import auth, bus_revocations, cli, hive_state, nats_grant, registry, server
+from scripts.hive import agent_hives, auth, bus_revocations, cli, hive_state, nats_grant, registry, server
 from scripts.swarm.keyspace import ROOT
+from scripts.swarm.store import RedisStore
 
 MASTER_SUFFIXES = (
     "swarm:proof:masters-channel",
@@ -219,3 +220,21 @@ def test_settings_a_worker_writes_about_itself_grant_no_master_key(admin: Any) -
 
     assert auth.masters(admin) == frozenset()
     assert not _writes(admin, minted["id"], "swarm:proof:masters-channel")
+
+
+@pytest.mark.feature("hive-master-hosts")
+def test_settings_a_worker_writes_about_itself_never_let_it_host_a_master(
+    admin: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_MASTER_HOSTS", "enforce")
+    worker, listed = (auth.mint(admin, name)["id"] for name in ("worker", "candidate"))
+    _settle(admin, listed)
+    registry.update(admin, worker, ["excluded=", "master-swarms=proof", "capabilities=master"])
+
+    store, names = RedisStore(admin), {worker: "master@a1b2c3-0001", listed: "master@a1b2c3-0002"}
+    placements = {name: member for member, name in names.items()}
+    hive_state.amend(hive_state.credentials(admin, auth.PREFIX), "placements.proof", lambda _: placements)
+
+    held = {member: agent_hives.holds(store, member, "proof", name) for member, name in names.items()}
+
+    assert held == {worker: False, listed: True}

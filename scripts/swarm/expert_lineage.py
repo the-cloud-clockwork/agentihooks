@@ -7,7 +7,7 @@ ends; this module is the only writer of the lineage records and of the saved mis
 
 import json
 from collections.abc import Callable, Iterable
-from dataclasses import asdict, dataclass, replace
+from dataclasses import MISSING, dataclass, fields, replace
 from typing import Any
 
 from scripts.inbox.seats import seat_address  # pyright: ignore[reportUnknownVariableType]
@@ -39,6 +39,12 @@ UNFINISHED = (
 
 
 @dataclass(frozen=True)
+class Affinity:
+    workstation: bool = False
+    hive: str = ""
+
+
+@dataclass(frozen=True)
 class Lineage:
     """One lineage: its id is its seat label, its mission is the address of the saved text."""
 
@@ -54,9 +60,34 @@ class Lineage:
     ended_by: str = ""
     ended_at: int = 0
     note: str = ""
+    workstation: bool = False
+    hive: str = ""
 
 
-def start(store: Any, slug: str, text: str, source: str, effort: str, by: str, at: int) -> Lineage:
+def _read(raw: str) -> Lineage:
+    row = json.loads(raw)
+    lineage = Lineage(**{field.name: row[field.name] for field in fields(Lineage) if field.name in row})
+    return replace(lineage, effort=expert_launch.held(lineage.effort))
+
+
+def _dump(lineage: Lineage, previous: str | None = None) -> str:
+    row: dict[str, Any] = json.loads(previous) if previous is not None else {}
+    for field in fields(lineage):
+        value = getattr(lineage, field.name)
+        if previous is not None or field.default is MISSING or value != field.default:
+            row[field.name] = value
+    return json.dumps(row)
+
+
+def _start(
+    store: Any,
+    slug: str,
+    text: str,
+    source: str,
+    effort: str,
+    starter: tuple[str, int],
+    affinity: Affinity,
+) -> Lineage:
     """Save the mission text and open a running lineage for it; a malformed mission or another effort is refused."""
     found = expert_mission.problems(text)
     if found:
@@ -64,6 +95,7 @@ def start(store: Any, slug: str, text: str, source: str, effort: str, by: str, a
     if effort not in expert_launch.EFFORTS:
         raise SwarmError(f"an expert runs at effort {' or '.join(expert_launch.EFFORTS)}, not {effort}")
     name = naming.seat_label(expert_launch.LANE, int(store.redis.incr(store.key(slug, SEQUENCE))))
+    by, at = starter
     lineage = Lineage(
         id=name,
         seat=seat_address(slug, name),
@@ -74,13 +106,31 @@ def start(store: Any, slug: str, text: str, source: str, effort: str, by: str, a
         state=RUNNING,
         started_by=by,
         started_at=at,
+        workstation=affinity.workstation,
+        hive=affinity.hive,
     )
     with store.redis.pipeline() as pipe:
         pipe.hset(store.key(slug, MISSIONS), expert_mission.digest(text), text)
-        pipe.hset(store.key(slug, LINEAGES), name, json.dumps(asdict(lineage)))
+        pipe.hset(store.key(slug, LINEAGES), name, _dump(lineage))
         pipe.sadd(store.key(slug, ACTIVE), name)
         pipe.execute()
     return lineage
+
+
+def start(store: Any, slug: str, text: str, source: str, effort: str, by: str, at: int) -> Lineage:
+    return _start(store, slug, text, source, effort, (by, at), Affinity())
+
+
+def start_workstation(store: Any, slug: str, text: str, source: str, effort: str, by: str, at: int) -> Lineage:
+    return _start(store, slug, text, source, effort, (by, at), Affinity(workstation=True))
+
+
+def start_hive(
+    store: Any, slug: str, text: str, source: str, effort: str, starter: tuple[str, int], hive: str
+) -> Lineage:
+    if not hive:
+        raise SwarmError("an expert lineage hive must be named")
+    return _start(store, slug, text, source, effort, starter, Affinity(hive=hive))
 
 
 def get(store: Any, slug: str, name: str) -> Lineage:
@@ -88,7 +138,54 @@ def get(store: Any, slug: str, name: str) -> Lineage:
     raw = store.redis.hget(store.key(slug, LINEAGES), name)
     if not raw:
         raise SwarmError(f"swarm {slug} has no expert lineage {name}")
-    return Lineage(**json.loads(raw))
+    return _read(raw)
+
+
+def _mark_placement(store: Any, slug: str, name: str, workstation: bool, hive: str) -> Lineage:
+    key = store.key(slug, LINEAGES)
+
+    def write(pipe: Any) -> Lineage:
+        raw = pipe.hget(key, name)
+        if not raw:
+            raise SwarmError(f"swarm {slug} has no expert lineage {name}")
+        found = _read(raw)
+        if found.state != RUNNING:
+            raise SwarmError(f"expert lineage {name} is {found.state}, not {RUNNING}")
+        changed = replace(found, workstation=workstation, hive=hive)
+        pipe.multi()
+        pipe.hset(key, name, _dump(changed, raw))
+        return changed
+
+    return store.redis.transaction(write, key, value_from_callable=True)
+
+
+def mark_workstation(store: Any, slug: str, name: str) -> Lineage:
+    return _mark_placement(store, slug, name, True, "")
+
+
+def mark_hive(store: Any, slug: str, name: str, hive: str) -> Lineage:
+    if not hive:
+        raise SwarmError("an expert lineage hive must be named")
+    return _mark_placement(store, slug, name, False, hive)
+
+
+def placement_task(lineage: Lineage) -> dict[str, Any]:
+    return {
+        "id": lineage.id,
+        **({"workstation": True} if getattr(lineage, "workstation", False) else {}),
+        **({"hive": lineage.hive} if getattr(lineage, "hive", "") else {}),
+    }
+
+
+def on_hive(store: Any, lineages: list[Lineage], hive: str) -> list[Lineage]:
+    matching = [lineage for lineage in lineages if not getattr(lineage, "hive", "") or lineage.hive == hive]
+    if not any(getattr(lineage, "workstation", False) for lineage in matching):
+        return matching
+    from scripts.hive import placement, registry
+    from scripts.swarm.commands import hive_id
+
+    workstations = {each["id"] for each in placement.workstation_hives(registry.hives(store.redis), hive_id())}
+    return [lineage for lineage in matching if not getattr(lineage, "workstation", False) or hive in workstations]
 
 
 def runs(store: Any, slug: str, name: str) -> bool:
@@ -100,6 +197,12 @@ def runs(store: Any, slug: str, name: str) -> bool:
 def goes_on(store: Any, slug: str, agent: Any) -> bool:
     """Whether the agent is an expert whose lineage still runs: its seat is kept for it or gets a successor."""
     return agent.lane == expert_launch.LANE and runs(store, slug, agent.task)
+
+
+def experts(store: Any, slug: str, name: str) -> tuple[str, ...]:
+    """Every expert that held the seat of the lineage, first to last, read from the seat's history."""
+    held: list[dict[str, Any]] = store.seats.history(get(store, slug, name).seat)
+    return tuple(dict.fromkeys(row["occupant"] for row in held))
 
 
 def resumed(store: Any, slug: str, agent: Any) -> Any:
@@ -151,7 +254,7 @@ def _indexed(store: Any, slug: str, index: str) -> list[Lineage]:
     """The lineages an index set names, read by its ids; an id whose record is gone is left out."""
     names: list[str] = list(store.redis.smembers(store.key(slug, index)))
     raws: list[str | None] = store.redis.hmget(store.key(slug, LINEAGES), names) if names else []
-    return [Lineage(**json.loads(raw)) for raw in raws if raw]
+    return [_read(raw) for raw in raws if raw]
 
 
 def mission(store: Any, slug: str, lineage: Lineage) -> str:
@@ -213,7 +316,7 @@ def launch_failed(store: Any, slug: str, name: str, agent: str, reason: str, at:
     def write(pipe: Any) -> None:
         raw = pipe.hget(key, name)
         pipe.multi()
-        if raw and Lineage(**json.loads(raw)).state == RUNNING:
+        if raw and _read(raw).state == RUNNING:
             pipe.hset(store.key(slug, FAILURES), name, json.dumps({"at": at, "agent": agent, "reason": reason}))
             pipe.hdel(store.key(slug, WAITS), name)
 
@@ -266,26 +369,30 @@ def every(store: Any, slug: str) -> list[Lineage]:
     count = int(store.redis.get(store.key(slug, SEQUENCE)) or "0")
     names = [naming.seat_label(expert_launch.LANE, number + 1) for number in range(count)]
     raws: list[str | None] = store.redis.hmget(store.key(slug, LINEAGES), names) if names else []
-    return [Lineage(**json.loads(raw)) for raw in raws if raw]
+    return [_read(raw) for raw in raws if raw]
 
 
 def _end(store: Any, slug: str, name: str, change: Callable[[Lineage], Lineage], proof: str) -> Lineage:
+    from scripts import seat_priority
+
     key = store.key(slug, LINEAGES)
 
     def write(pipe: Any) -> Lineage:
         raw = pipe.hget(key, name)
         if not raw:
             raise SwarmError(f"swarm {slug} has no expert lineage {name}")
-        found = Lineage(**json.loads(raw))
+        found = _read(raw)
         if found.state != RUNNING:
             raise SwarmError(f"expert lineage {name} is {found.state}, not {RUNNING}")
         ended = change(found)
         pipe.multi()
-        pipe.hset(key, name, json.dumps(asdict(ended)))
+        pipe.hset(key, name, _dump(ended, raw))
         pipe.srem(store.key(slug, ACTIVE), name)
         if proof:
             pipe.hset(store.key(slug, PROOFS), name, proof)
             pipe.sadd(store.key(slug, CLOSING), name)
         return ended
 
-    return store.redis.transaction(write, key, value_from_callable=True)
+    ended = store.redis.transaction(write, key, value_from_callable=True)
+    seat_priority.forget_owner(store.redis, f"{slug}/{name}")
+    return ended

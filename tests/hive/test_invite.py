@@ -167,7 +167,7 @@ def test_an_invite_carries_the_shared_openbao_address_and_the_scoped_hive_token(
     fake = TokenBao({LIKE: _sample(), "k8s/agentihooks-hive-openbao": {"token": SHARED_HIVE_TOKEN}})
     shared = f"literals:\n  BRAIN_ENABLED: 'true'\n  {openbao_kv.URL_ENV}: {SHARED_BAO_URL}\nreferences: {{}}\n"
 
-    invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), _definition(shared))
+    invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE, masters=True), _definition(shared))
 
     record = fake.records[RECORD]
     env = _env(record["credential"])
@@ -177,6 +177,20 @@ def test_an_invite_carries_the_shared_openbao_address_and_the_scoped_hive_token(
     assert BAO_URL not in json.dumps(record)
     assert BAO_TOKEN not in json.dumps(record)
     assert sorted(record) == ["ca_pem", "credential", "swarm_url"]
+
+
+@pytest.mark.feature("hive-no-master-inputs")
+def test_an_invite_that_asks_for_no_masters_member_mints_and_carries_no_openbao_token(admin: "StoreClient") -> None:
+    fake = TokenBao({LIKE: _sample(), "k8s/agentihooks-hive-openbao": {"token": SHARED_HIVE_TOKEN}})
+
+    invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), _unread)
+
+    env = _env(fake.records[RECORD]["credential"])
+    assert openbao_kv.URL_ENV not in env
+    assert openbao_kv.TOKEN_ENV not in env
+    assert fake.created == []
+    [member] = _members(admin)
+    assert "openbao_accessor" not in (auth.member(admin, member) or {})
 
 
 @pytest.mark.feature("hive-invite-openbao-access")
@@ -195,7 +209,9 @@ def test_a_shared_definition_without_an_openbao_address_refuses_the_invite_befor
     fake = Bao({LIKE: _sample(), invite.HIVE_TOKEN_PATH: {invite.HIVE_TOKEN_FIELD: "scoped-hive-token"}})
 
     with pytest.raises(auth.HiveError, match=f"the shared hive definition {invite.DEFINITION_PATH} {refusal}"):
-        invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), _definition(definition))
+        invite.invite(
+            admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE, masters=True), _definition(definition)
+        )
 
     assert _members(admin) == []
     assert RECORD not in fake.records
@@ -209,7 +225,7 @@ def test_an_unreadable_shared_definition_refuses_the_invite_before_any_member_is
         return subprocess.CompletedProcess(argv, 1, "", "HTTP 404: Not Found")
 
     with pytest.raises(auth.HiveError, match="HTTP 404"):
-        invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), unreachable)
+        invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE, masters=True), unreachable)
 
     assert _members(admin) == []
     assert RECORD not in fake.records
@@ -219,7 +235,7 @@ def test_an_unreadable_shared_definition_refuses_the_invite_before_any_member_is
 def test_an_invite_without_a_scoped_hive_token_carries_no_openbao_access(admin: "StoreClient") -> None:
     fake = Bao({LIKE: _sample(), invite.HIVE_TOKEN_PATH: {"other": "value"}})
 
-    invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), _unread)
+    invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE, masters=True), _unread)
 
     record = fake.records[RECORD]
     env = _env(record["credential"])
@@ -240,7 +256,9 @@ def test_an_unreadable_scoped_hive_token_refuses_the_invite_before_any_member_is
 
     with pytest.raises(auth.HiveError, match="sealed"):
         invite.invite(
-            admin, openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, sealed), invite.Request("hive-ab23", RECORD, like=LIKE)
+            admin,
+            openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, sealed),
+            invite.Request("hive-ab23", RECORD, like=LIKE, masters=True),
         )
 
     assert _members(admin) == []
@@ -418,6 +436,12 @@ def test_the_invite_parser_names_its_record_and_addresses():
         (["--url"], "url", "this hive's endpoint as the new hive reaches it, for hive refresh"),
         (["--swarm-url"], "swarm_url", "ledger address the new hive reaches"),
         (
+            ["--masters"],
+            "masters",
+            "make the masters member of the named hive: a second member with a code, a record and an OpenBao token "
+            "of its own, shown inside that hive",
+        ),
+        (
             ["--lan"],
             "lan",
             "the new hive is on the cluster LAN: take the hive endpoint and ledger address from "
@@ -539,7 +563,9 @@ def test_each_invite_carries_its_own_member_token_and_never_the_shared_hive_toke
     fake = _hive_token_bao()
 
     for label, path in (("hive-ab23", RECORD), ("hive-cd45", OTHER_RECORD)):
-        invite.invite(admin, _bao(fake), invite.Request(label, path, like=LIKE), _definition(SHARED_DEFINITION))
+        invite.invite(
+            admin, _bao(fake), invite.Request(label, path, like=LIKE, masters=True), _definition(SHARED_DEFINITION)
+        )
 
     held = {path: _env(fake.records[path]["credential"])[openbao_kv.TOKEN_ENV] for path in (RECORD, OTHER_RECORD)}
     assert SHARED_HIVE_TOKEN not in held.values()
@@ -563,7 +589,7 @@ def test_each_invite_carries_its_own_member_token_and_never_the_shared_hive_toke
 @pytest.mark.feature("hive-member-openbao-token")
 def test_a_rerun_revokes_the_previous_member_token_and_keeps_the_new_one(admin: "StoreClient") -> None:
     fake = _hive_token_bao()
-    request = invite.Request("hive-ab23", RECORD, like=LIKE)
+    request = invite.Request("hive-ab23", RECORD, like=LIKE, masters=True)
     invite.invite(admin, _bao(fake), request, _definition(SHARED_DEFINITION))
     [first] = _members(admin)
     previous = _accessor(admin, first)
@@ -581,7 +607,12 @@ def test_a_failed_write_revokes_the_new_member_token(admin: "StoreClient") -> No
     fake = _hive_token_bao(fail_writes=True)
 
     with pytest.raises(auth.HiveError, match="sealed"):
-        invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), _definition(SHARED_DEFINITION))
+        invite.invite(
+            admin,
+            _bao(fake),
+            invite.Request("hive-ab23", RECORD, like=LIKE, masters=True),
+            _definition(SHARED_DEFINITION),
+        )
 
     assert _members(admin) == []
     assert fake.revoked == ["accessor-1"]
@@ -602,7 +633,7 @@ def test_a_refused_member_token_refuses_the_invite_before_any_member_is_minted(a
         invite.invite(
             admin,
             openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, denied),
-            invite.Request("hive-ab23", RECORD, like=LIKE),
+            invite.Request("hive-ab23", RECORD, like=LIKE, masters=True),
             _definition(SHARED_DEFINITION),
         )
 
@@ -621,7 +652,12 @@ def test_a_refused_member_mint_revokes_the_new_member_token(
 
     monkeypatch.setattr(auth, "mint", refused)
     with pytest.raises(auth.HiveError, match="^the hive state store refused the new member$"):
-        invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), _definition(SHARED_DEFINITION))
+        invite.invite(
+            admin,
+            _bao(fake),
+            invite.Request("hive-ab23", RECORD, like=LIKE, masters=True),
+            _definition(SHARED_DEFINITION),
+        )
 
     assert fake.revoked == ["accessor-1"]
     assert fake.tokens == {}
@@ -651,7 +687,7 @@ def test_a_refused_member_mint_whose_token_revoke_fails_reports_both(
         invite.invite(
             admin,
             openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, unrevokable),
-            invite.Request("hive-ab23", RECORD, like=LIKE),
+            invite.Request("hive-ab23", RECORD, like=LIKE, masters=True),
             _definition(SHARED_DEFINITION),
         )
 
@@ -669,7 +705,7 @@ def test_a_refused_mint_without_openbao_access_calls_no_token_api(
 
     monkeypatch.setattr(auth, "mint", refused)
     with pytest.raises(auth.HiveError, match="^the hive state store refused the new member$"):
-        invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), _unread)
+        invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE, masters=True), _unread)
 
     assert fake.created == []
     assert fake.revoked == []

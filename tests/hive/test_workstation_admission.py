@@ -217,8 +217,8 @@ def test_a_local_spawn_reserves_its_own_machine_and_task_once(setup, monkeypatch
 @pytest.mark.parametrize("route", ["subscription", "api"])
 @pytest.mark.parametrize("hive_limit", [1, 8])
 def test_an_explicit_route_codex_master_ignores_worker_caps_but_reserves_resources(
-    setup, monkeypatch, route, hive_limit
-):
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, route: str, hive_limit: int
+) -> None:
     from scripts.hive import admission
     from scripts.hive.launch import Selection
     from scripts.swarm import local_slots
@@ -236,9 +236,12 @@ def test_an_explicit_route_codex_master_ignores_worker_caps_but_reserves_resourc
     selected = setup.launcher.select(config, "master", task)
     assert isinstance(selected, Selection)
     assert selected.master_placement is None
-    assert setup.launcher.reserve_room(SimpleNamespace(name="master", lane="master", task=task), selected) == ""
+    refusal = setup.launcher.reserve_room(SimpleNamespace(name="master", lane="master", task=task), selected)
+    assert bool(refusal) is (hive_limit == 1)
+    if refusal:
+        assert "places on hive:workstation" in refusal
     assert setup.store.redis.hgetall(local_slots.key("workstation")) == {}
-    assert admission.pending(setup.store.redis, "workstation") == 1
+    assert admission.pending(setup.store.redis, "workstation") == int(hive_limit > 1)
 
 
 def local_fenced(setup, monkeypatch, cpus, load5=0.0):

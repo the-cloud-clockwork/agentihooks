@@ -2,8 +2,8 @@
   "id": "swarm-inbox-reads-every-world",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-one-world-inbox-reads",
-  "behaviour": "Affinity orders, the master backstop, master move and drain orders, doc item reports and dispatcher mail are judged by the inbox of every joined hive. A message open on another hive stays open for each of them, and an order that ended is closed on the hive that holds it.",
-  "seam": "affinity, master_wake, master_move, doc_report and dispatch_seat of scripts.swarm over the inbox of the controller and of every joined hive",
+  "behaviour": "Affinity orders, the master backstop, master move and drain orders, doc item reports and dispatcher mail are judged by the inbox of every joined hive. A message open on another hive stays open for each of them, and an order that ended is closed on the hive that holds it. A quota warning, the operator line an answer belongs to, red and task notices, and the mail that keeps an idle master, wakes a retired or stopped swarm or waits for a dead master are read the same way, and a notice that ended is closed on the hive that holds it.",
+  "seam": "affinity, master_wake, master_move, doc_report, dispatch_seat, drain_watch, delivery, ledger_events and lifetime of scripts.swarm and the tick master step over the inbox of the controller and of every joined hive",
   "tests": [
     "tests/swarm/test_inbox_reads_every_world.py::test_an_affinity_order_ends_when_its_master_hands_off",
     "tests/swarm/test_inbox_reads_every_world.py::test_an_affinity_set_back_withdraws_its_order",
@@ -16,6 +16,15 @@
     "tests/swarm/test_inbox_reads_every_world.py::test_a_doc_item_report_is_sent_once_and_its_reply_recorded",
     "tests/swarm/test_inbox_reads_every_world.py::test_a_dispatcher_with_open_mail_keeps_its_seat_until_the_mail_closes",
     "tests/swarm/test_inbox_reads_every_world.py::test_an_order_its_reader_already_closed_is_withdrawn_without_a_refusal",
-    "tests/swarm/test_inbox_reads_every_world.py::test_the_fresh_session_check_fails_once_a_read_or_a_close_stays_in_one_world"
+    "tests/swarm/test_inbox_reads_every_world.py::test_the_fresh_session_check_fails_once_a_read_or_a_close_stays_in_one_world",
+    "tests/swarm/test_inbox_reads_every_world.py::test_an_agent_past_its_quota_warning_on_a_closed_account_is_a_finding",
+    "tests/swarm/test_inbox_reads_every_world.py::test_an_answer_reaches_the_page_with_the_operator_line_it_answers",
+    "tests/swarm/test_inbox_reads_every_world.py::test_a_red_notice_stays_indexed_while_red_and_closes_once_its_pull_request_merges",
+    "tests/swarm/test_inbox_reads_every_world.py::test_an_open_red_notice_outside_the_index_is_found_where_it_lies",
+    "tests/swarm/test_inbox_reads_every_world.py::test_a_task_notice_moves_onto_its_task_once_its_seat_holds_another",
+    "tests/swarm/test_inbox_reads_every_world.py::test_an_idle_master_retires_only_once_its_mail_closed",
+    "tests/swarm/test_inbox_reads_every_world.py::test_waiting_seat_mail_wakes_a_sleeping_swarm",
+    "tests/swarm/test_inbox_reads_every_world.py::test_an_operator_line_wakes_a_stopped_swarm_and_a_closed_doctor_cancels_it",
+    "tests/swarm/test_inbox_reads_every_world.py::test_a_line_a_dead_master_took_is_told_once_and_waits_for_the_next"
   ]
 }

@@ -36,7 +36,7 @@ def test_the_type_gate_proof_grades_a_branch_as_the_pull_request_job_does() -> N
     job = proofs["jobs"]["branch-type-gate"]
     assert "type-gate" not in proofs["jobs"]
     assert "type-gate" in proofs[True]["workflow_dispatch"]["inputs"]["proof"]["options"]
-    assert job["if"] == "inputs.proof == 'type-gate'"
+    assert job["if"] == "inputs.proof == 'type-gate' || inputs.proof == 'landing'"
     steps = {step.get("name"): step for step in job["steps"]}
     required = {step.get("name"): step for step in _jobs()["type-gate"]["steps"]}
     assert steps[GRADING_STEP]["env"] == required[GRADING_STEP]["env"]

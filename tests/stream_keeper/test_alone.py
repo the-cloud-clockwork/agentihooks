@@ -1,5 +1,7 @@
 import asyncio
 import json
+import time
+from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -9,8 +11,11 @@ import nats
 import pytest
 from nats.aio.client import Client
 from nats.aio.msg import Msg
+from nats.errors import Error as NatsError
 from nats.errors import TimeoutError as NatsTimeout
 from nats.js import JetStreamContext
+from nats.js.api import PubAck
+from nats.js.errors import NoStreamResponseError, NotFoundError
 
 from scripts.stream_keeper import alone
 from tests.events.nats_server import binary, cluster, running
@@ -18,6 +23,19 @@ from tests.events.nats_server import binary, cluster, running
 STREAM = "KV_kept"
 CONFIG = {"name": STREAM, "subjects": ["$KV.kept.>"], "max_msgs_per_subject": 1, "storage": "file"}
 RECORDS, HELD_BACK = 60, 60_000
+
+
+async def written(js: JetStreamContext, subject: str, body: bytes, deadline_s: float = 30) -> PubAck:
+    """Write one record. A stream of several copies can stand a moment without a leader; a write no server took
+    then was not stored, so it is written again."""
+    stop = time.monotonic() + deadline_s
+    while True:
+        try:
+            return await js.publish(subject, body)
+        except NoStreamResponseError:
+            if time.monotonic() >= stop:
+                raise
+            await asyncio.sleep(0.1)
 
 
 async def filled(url: str, replicas: int) -> dict[str, int]:
@@ -28,7 +46,7 @@ async def filled(url: str, replicas: int) -> dict[str, int]:
         await js.add_stream(config=None, **CONFIG, num_replicas=replicas)
         last = dict[str, int]()
         for key in ("a", "b", "a", "c", "a"):
-            last[f"$KV.kept.{key}"] = (await js.publish(f"$KV.kept.{key}", key.encode())).seq
+            last[f"$KV.kept.{key}"] = (await written(js, f"$KV.kept.{key}", key.encode())).seq
         return last
     finally:
         await client.close()
@@ -48,6 +66,27 @@ def test_the_checksum_is_the_one_a_server_writes_beside_its_metadata(tmp_path: P
 
     meta = tmp_path / "store" / "jetstream" / "$G" / "streams" / STREAM / "meta.inf"
     assert alone.checksum(STREAM, meta.read_bytes()) == meta.with_name("meta.sum").read_text()
+
+
+@pytest.mark.feature("keeper-test-setup-writes-again-what-no-server-took")
+def test_a_write_no_server_took_is_written_again_and_every_key_ends_on_its_sequence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publish, refused = JetStreamContext.publish, list[str]()
+
+    async def without_a_leader_once(js: JetStreamContext, subject: str, *args: Any, **options: Any) -> PubAck:
+        if not refused:
+            refused.append(subject)
+            raise NoStreamResponseError
+        return await publish(js, subject, *args, **options)
+
+    monkeypatch.setattr(JetStreamContext, "publish", without_a_leader_once)
+
+    with running(tmp_path / "store", on_disk=True) as url:
+        last = asyncio.run(filled(url, 1))
+
+    assert refused == ["$KV.kept.a"]
+    assert last == {"$KV.kept.a": 5, "$KV.kept.b": 2, "$KV.kept.c": 4}
 
 
 async def leads(url: str) -> int:
@@ -176,6 +215,229 @@ def test_a_list_of_a_copy_that_ends_early_is_an_error_and_never_a_shorter_list(
 
     with pytest.raises(NatsTimeout):
         asyncio.run(alone.held(cast(Client, None), STREAM))
+
+
+class Behind:
+    """Stands in for servers whose readers end early: each reader sends the records up to its own end and counts
+    nothing left there, as one on a copy that has not taken the last writes does. The stream itself counts `last`
+    as its last record and holds the records `holds`. Each look at the stream after its count finds as many copies
+    in sight behind as `lagging` says next, none once it is used up, beside one copy out of sight that is behind."""
+
+    def __init__(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        ends: list[int],
+        last: int,
+        holds: set[int],
+        lagging: Sequence[int] = (),
+        backwards: bool = False,
+    ) -> None:
+        self.ends, self.asked, self.did = ends, list[int](), list[tuple[str, int]]()
+        servers, left = self, list(lagging)
+
+        class Reader:
+            def __init__(self, end: int) -> None:
+                self.end, self.sent = end, 0
+
+            async def next_msg(self, timeout: float) -> SimpleNamespace:
+                if self.sent == self.end:
+                    raise NatsTimeout
+                self.sent += 1
+                at = self.end - self.sent + 1 if backwards else self.sent
+                place = SimpleNamespace(sequence=SimpleNamespace(stream=at), num_pending=self.end - self.sent)
+                return SimpleNamespace(subject=f"$KV.kept.{at}", metadata=place)
+
+            async def unsubscribe(self) -> None:
+                return None
+
+            async def consumer_info(self) -> SimpleNamespace:
+                return SimpleNamespace(num_pending=0, delivered=SimpleNamespace(consumer_seq=self.sent))
+
+        class Context:
+            def __init__(self, client: object, timeout: float) -> None:
+                return None
+
+            async def stream_info(self, stream: str) -> SimpleNamespace:
+                counted = not servers.did
+                behind = 0 if counted else left.pop(0) if left else 0
+                servers.did.append(("counted" if counted else "looked", behind))
+                copies = [SimpleNamespace(current=number >= behind, offline=False) for number in range(2)]
+                copies.append(SimpleNamespace(current=False, offline=True))
+                return SimpleNamespace(
+                    state=SimpleNamespace(messages=len(holds), first_seq=1, last_seq=last),
+                    cluster=SimpleNamespace(replicas=copies),
+                )
+
+            async def subscribe(self, subject: str, **options: object) -> Reader:
+                end = servers.ends.pop(0) if len(servers.ends) > 1 else servers.ends[0]
+                servers.did.append(("listed", end))
+                return Reader(end)
+
+            async def get_msg(self, stream: str, seq: int, subject: str, next: bool) -> SimpleNamespace:
+                servers.asked.append(seq)
+                above = sorted(one for one in holds if one >= seq)
+                if not (above and next and subject == ">"):
+                    raise NotFoundError(code=404, err_code=alone.NO_MESSAGE, description="no message found")
+                return SimpleNamespace(seq=above[0])
+
+        monkeypatch.setattr(alone, "JetStreamContext", Context)
+        monkeypatch.setattr(alone, "LIST_AGAIN_S", 0.0, raising=False)
+
+
+def records(upto: int) -> dict[str, int]:
+    return {f"$KV.kept.{number}": number for number in range(1, upto + 1)}
+
+
+@pytest.mark.feature("keeper-lists-a-stream-whole")
+@pytest.mark.parametrize("ends", [[3, 5], [0, 4, 5]])
+def test_a_list_that_ends_before_a_record_the_stream_holds_is_read_again_until_it_is_whole(
+    monkeypatch: pytest.MonkeyPatch, ends: list[int]
+) -> None:
+    servers = Behind(monkeypatch, list(ends), last=5, holds={1, 2, 3, 4, 5})
+
+    found = asyncio.run(alone.held(cast(Client, None), STREAM))
+
+    assert found == alone.Held(1, 5, records(5), 5)
+    assert servers.asked == [end + 1 for end in ends[:-1]]
+
+
+@pytest.mark.feature("keeper-lists-a-stream-whole")
+def test_every_record_of_a_stream_with_a_history_is_read_again_too_when_its_list_ends_early(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    Behind(monkeypatch, [2, 5], last=5, holds={1, 2, 3, 4, 5})
+
+    found = asyncio.run(alone.rows(cast(Client, None), STREAM))
+
+    assert found == [(number, f"$KV.kept.{number}") for number in range(1, 6)]
+
+
+@pytest.mark.feature("keeper-lists-a-stream-whole")
+def test_a_list_that_stays_short_of_the_stream_is_an_error_and_never_a_shorter_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    servers = Behind(monkeypatch, [3], last=5, holds={1, 2, 3, 4, 5})
+
+    with pytest.raises(NatsError, match="ends at record 3 and the stream holds record 4"):
+        asyncio.run(alone.held(cast(Client, None), STREAM))
+
+    assert servers.asked == [4] * alone.LIST_TRIES
+
+
+@pytest.mark.feature("keeper-lists-a-stream-whole")
+def test_a_short_list_is_read_again_once_no_copy_in_sight_is_behind_its_leader(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A reader the servers put on a copy still behind would end short again; a copy out of sight gets no reader."""
+    servers = Behind(monkeypatch, [3, 5], last=5, holds={1, 2, 3, 4, 5}, lagging=[2, 1, 0])
+
+    found = asyncio.run(alone.held(cast(Client, None), STREAM))
+
+    assert found == alone.Held(1, 5, records(5), 5)
+    assert servers.did == [("counted", 0), ("listed", 3), ("looked", 2), ("looked", 1), ("looked", 0), ("listed", 5)]
+
+
+@pytest.mark.feature("keeper-lists-a-stream-whole")
+def test_a_copy_that_stays_behind_holds_a_short_list_up_no_longer_than_the_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    servers = Behind(monkeypatch, [3, 5], last=5, holds={1, 2, 3, 4, 5}, lagging=[1] * 9)
+    monkeypatch.setattr(alone, "LEVEL_S", 0.0, raising=False)
+
+    found = asyncio.run(alone.held(cast(Client, None), STREAM))
+
+    assert found == alone.Held(1, 5, records(5), 5)
+    assert servers.did == [("counted", 0), ("listed", 3), ("looked", 1), ("listed", 5)]
+
+
+@pytest.mark.feature("keeper-lists-a-stream-whole")
+def test_a_list_read_again_is_said_with_the_record_it_ended_at_and_the_record_the_stream_holds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    Behind(monkeypatch, [3, 4, 5], last=5, holds={1, 2, 3, 4, 5})
+    said = list[tuple[str, dict[str, Any]]]()
+
+    def told(step: str, what: Any) -> None:
+        said.append((step, dict(what)))
+
+    found = asyncio.run(alone.held(cast(Client, None), STREAM, said=told))
+    rows = asyncio.run(alone.rows(cast(Client, None), STREAM, said=told))
+
+    assert found == alone.Held(1, 5, records(5), 5) and len(rows) == 5
+    assert said == [(alone.AGAIN, {"ends": 3, "holds": 4}), (alone.AGAIN, {"ends": 4, "holds": 5})]
+
+
+@pytest.mark.feature("keeper-lists-a-stream-whole")
+def test_a_stream_that_is_gone_is_not_taken_for_a_stream_with_no_record_above_the_list() -> None:
+    class Answers:
+        def __init__(self, code: int, words: str) -> None:
+            self.code, self.words = code, words
+
+        async def get_msg(self, stream: str, seq: int, subject: str, next: bool) -> SimpleNamespace:
+            raise NotFoundError(code=404, err_code=self.code, description=self.words)
+
+    none_above = cast(JetStreamContext, Answers(alone.NO_MESSAGE, "no message found"))
+    gone = cast(JetStreamContext, Answers(10059, "stream not found"))
+
+    assert asyncio.run(alone.beyond(none_above, STREAM, 3)) == 0
+    with pytest.raises(NotFoundError, match="stream not found"):
+        asyncio.run(alone.beyond(gone, STREAM, 3))
+
+
+@pytest.mark.feature("keeper-lists-a-stream-whole")
+def test_a_list_reaches_its_highest_record_wherever_in_the_list_that_record_came(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    servers = Behind(monkeypatch, [5], last=5, holds={1, 2, 3, 4, 5}, backwards=True)
+
+    found = asyncio.run(alone.held(cast(Client, None), STREAM))
+
+    assert found == alone.Held(1, 5, records(5), 5)
+    assert servers.asked == []
+
+
+@pytest.mark.feature("keeper-lists-a-stream-whole")
+@pytest.mark.parametrize("holds", [{1, 2, 3}, {1, 2, 3, 6}])
+def test_a_list_is_whole_when_the_stream_holds_nothing_more_that_it_counted(
+    monkeypatch: pytest.MonkeyPatch, holds: set[int]
+) -> None:
+    """The last records ended in the stream after it counted them, or the next one was written after the count."""
+    servers = Behind(monkeypatch, [3], last=5, holds=holds)
+
+    found = asyncio.run(alone.held(cast(Client, None), STREAM))
+
+    assert found == alone.Held(1, 5, records(3), len(holds))
+    assert servers.asked == [4]
+
+
+@pytest.mark.feature("keeper-lists-a-stream-whole")
+def test_a_reader_cut_short_on_a_stream_of_three_copies_is_read_again_by_what_the_servers_say_it_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Real servers say what the stream holds; the first reader is ended after one record as a copy behind ends."""
+    subscribe, readers = JetStreamContext.subscribe, list[int]()
+
+    async def subscribed(js: JetStreamContext, subject: str, **options: Any) -> JetStreamContext.PushSubscription:
+        reader = await subscribe(js, subject, **options)
+        readers.append(len(readers))
+        took = reader.next_msg
+
+        async def next_msg(timeout: float | None = 1.0) -> Any:
+            one = await took(timeout=timeout)
+            place = SimpleNamespace(sequence=one.metadata.sequence, num_pending=0)
+            return SimpleNamespace(subject=one.subject, metadata=place)
+
+        if len(readers) == 1:
+            monkeypatch.setattr(reader, "next_msg", next_msg)
+        return reader
+
+    monkeypatch.setattr(JetStreamContext, "subscribe", subscribed)
+    monkeypatch.setattr(alone, "LIST_AGAIN_S", 0.0, raising=False)
+
+    with cluster(tmp_path / "three") as urls:
+        last = asyncio.run(filled(urls[0], 3))
+        found = asyncio.run(listed(urls[0]))
+
+    assert found == alone.Held(2, 5, last, 3)
+    assert readers == [0, 1]
 
 
 def lapse(monkeypatch: pytest.MonkeyPatch, records: int, read: int) -> list[int]:

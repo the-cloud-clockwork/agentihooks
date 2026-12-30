@@ -61,6 +61,9 @@
   "lab capacity": [
    "running"
   ],
+  "ledger stop": [
+   "running"
+  ],
   "live agents": [
    "running"
   ],
@@ -98,6 +101,9 @@
    "hive-roll",
    "running"
   ],
+  "restart check": [
+   "running"
+  ],
   "review pass": [
    "running"
   ],
@@ -120,6 +126,9 @@
    "running"
   ],
   "tick master": [
+   "running"
+  ],
+  "verify": [
    "running"
   ],
   "view wait": [
@@ -206,7 +215,6 @@
   "time left",
   "track outages",
   "urgent hold",
-  "verify",
   "waits end"
  ]
 }

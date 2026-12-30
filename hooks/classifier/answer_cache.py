@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 from hooks import config
+from scripts.aicode_tokens import atomic_write
 
 DEFAULT_TTL_S = 7 * 24 * 3600
 
@@ -55,6 +56,4 @@ def store(answers: dict[str, bool]) -> None:
     entries.update({name: {"answer": answer, "at": now} for name, answer in answers.items()})
     path = cache_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    temporary.write_text(json.dumps(entries))
-    os.replace(temporary, path)
+    atomic_write(path, json.dumps(entries).encode(), 0o600)

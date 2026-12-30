@@ -1,0 +1,14 @@
+rules:
+  - id: worker-start-waits-to-register
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      The start script of a worker hive writes its registry settings with agentihooks hive set --wait, which asks again
+      for as long as the swarm's records are away. Without it the script ends under set -e while the records have no
+      leader after a power loss, the container is started again after a pause that grows to five minutes, and the hive
+      stays away that long after the records are back.
+    paths:
+      include:
+        - /deploy/worker/start.sh
+        - worker-start-waits-to-register.test.sh
+    pattern-regex: '(?m)^(?![ \t]*(?:#|echo\b|printf\b))[^\n]*\bagentihooks[ \t]+hive[ \t]+set\b(?![^\n]*[ \t]--wait(?:[ \t;]|$))[^\n]*'

@@ -27,6 +27,21 @@ class ConnectorError(ValueError):
 
 
 @dataclass(frozen=True)
+class Cadence:
+    every: int | None = None
+    on_compact: bool = True
+    max_chars: int = 4096
+
+    def __post_init__(self) -> None:
+        if self.every is not None and (type(self.every) is not int or self.every < 0):
+            raise ConnectorError("every is a nonnegative integer or None")
+        if type(self.on_compact) is not bool:
+            raise ConnectorError("on_compact is a boolean")
+        if type(self.max_chars) is not int or self.max_chars < 0:
+            raise ConnectorError("max_chars is a nonnegative integer")
+
+
+@dataclass(frozen=True)
 class Event:
     """One moment of one session.
 
@@ -43,25 +58,20 @@ class Event:
 
 @dataclass(frozen=True)
 class Block:
-    """Text for the session itself, or, with a channel, for every session subscribed to that channel.
-
-    The blocks one event returns for a channel replace what the connector published there before, and an empty text
-    clears it. An event that returns none for a channel leaves it as it is.
-    """
+    """Text for the session itself."""
 
     text: str
     title: str = ""
     severity: str = "info"
     channel: str = ""
-    ttl: int = 0
 
     def __post_init__(self) -> None:
-        for part in (self.text, self.title, self.channel):
+        for part in (self.text, self.title):
             if not isinstance(part, str):  # pyright: ignore[reportUnnecessaryIsInstance]
-                raise ConnectorError("text, title and channel of a block are strings")
+                raise ConnectorError("text and title of a block are strings")
             part.encode()
-        if type(self.ttl) is not int or self.ttl < 0:
-            raise ConnectorError("ttl of a block is a number of seconds")
+        if self.channel and (not NAME.fullmatch(self.channel)):
+            raise ConnectorError("channel is lower case words joined by a dash")
         if self.severity not in SEVERITIES:
             raise ConnectorError(f"severity {self.severity!r} is not one of {', '.join(SEVERITIES)}")
 
@@ -84,6 +94,19 @@ class Connector(Protocol):
     def status(self, event: Event) -> Mapping[str, Any]: ...
 
 
+def cadence(connector: object) -> Cadence:
+    from hooks.connectors.attempt import attempt
+
+    offered = getattr(connector, "cadence", None)
+    if offered is None:
+        every = cast(int, getattr(connector, "every", 0))
+        return Cadence(every=every, on_compact=every > 0)
+    outcome = attempt(offered)
+    if outcome.fault or not isinstance(outcome.answer, Cadence):
+        raise ConnectorError(f"cadence does not return Cadence: {outcome.fault or 'wrong value'}")
+    return outcome.answer
+
+
 def _takes(method: object, *given: object) -> bool:
     if not callable(method) or inspect.iscoroutinefunction(method):
         return False
@@ -98,7 +121,9 @@ def faults(name: str, connector: object) -> list[str]:
     """Every way the object breaks the contract, none when it is a connector."""
     found = [] if NAME.fullmatch(name) else [f"name {name!r} is not lower case words joined by a dash"]
     every: object = getattr(connector, "every", None)
-    if not isinstance(every, int) or isinstance(every, bool) or every < 0:
+    if getattr(connector, "cadence", None) is None and (
+        not isinstance(every, int) or isinstance(every, bool) or every < 0
+    ):
         found.append("every is not a number of tool calls, 0 for never")
     event = Event(START, "", "", "")
     found += [
@@ -106,10 +131,16 @@ def faults(name: str, connector: object) -> list[str]:
         for method in METHODS
         if not _takes(getattr(connector, method, None), event)
     ]
-    offered = [facet for facet in FACETS if getattr(connector, facet, None) is not None]
-    return found + [
+    offered = [facet for facet in (*FACETS, "cadence") if getattr(connector, facet, None) is not None]
+    found += [
         f"{facet} is not a method without arguments" for facet in offered if not _takes(getattr(connector, facet))
     ]
+    if "cadence" in offered and _takes(getattr(connector, "cadence")):
+        try:
+            cadence(connector)
+        except ConnectorError as exc:
+            found.append(str(exc))
+    return found
 
 
 def blocks(answer: object) -> list[Block]:

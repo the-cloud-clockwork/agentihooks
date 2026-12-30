@@ -19,4 +19,4 @@ exec docker compose --project-name "${SWARM_COMPOSE_PROJECT:-agentihooks-swarm}"
   --project-directory "$stack" --env-file "$stack/.env" \
   --file "$stack/compose.yaml" --file "$stack/deploy/compose/host.yaml" \
   --file "$stack/deploy/compose/adopt.yaml" \
-  --file "$assets/tailnet.yaml" "$@"
+  --file "$assets/tailnet.yaml" --profile tailnet "$@"

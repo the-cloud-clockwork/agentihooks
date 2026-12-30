@@ -38,6 +38,7 @@ profiles/
 ├── _base/
 │   └── settings.base.json          # Canonical settings (hooks, permissions, MCP servers)
 ├── default/
+│   ├── profile.yml                   # Required agent class and profile metadata
 │   ├── CLAUDE.md                    # Agent system prompt (at profile ROOT)
 │   └── .claude/
 │       ├── settings.overrides.json  # Per-profile settings overrides
@@ -85,10 +86,21 @@ The `env` block is significant — values land in `~/.claude/settings.json` afte
 
 Layering for the `env` block follows Claude Code's native settings hierarchy: profile default (this file) → repo `.claude/settings.json` → repo `.claude/settings.local.json` → container launch ENV (highest). See [Broadcast System → Channel Subscriptions](../hooks/broadcast.md#channel-subscriptions) for a worked example with `AGENTIHOOKS_BASE_CHANNELS`.
 
-> `profile.yml` was removed 2026-05-07. A profile is now its directory plus
-> `CLAUDE.md` and `.claude/`. The launcher `agentihooks claude` passes only
-> `--dangerously-skip-permissions`; everything else is set in
-> `.claude/settings.overrides.json`.
+### `profile.yml`
+
+Creating, changing, importing or reviewing a profile requires its own
+`otel.agent_class`, even when it extends another profile:
+
+```yaml
+otel:
+  agent_class: engineer
+```
+
+Use lowercase words joined by dashes, such as `video-director`. Agentihub
+packages put the same declaration in `command.yml`; imports preserve it.
+An overlay with `kind: overlay` declares no class. Run `agentihooks profile classes CHECKOUT`
+to validate declarations. Missing classes become `unclassified` at runtime and
+never refuse a start; only the check rejects them. See [Agent classes](../reference/agent-classes.md).
 
 ---
 
@@ -270,11 +282,12 @@ Model, effort, and other Claude Code defaults come from `~/.claude/settings.json
    cp -r profiles/default profiles/myprofile
    ```
 
-2. Edit `profiles/myprofile/CLAUDE.md` with your custom system prompt.
+2. Set the profile's own mandatory `otel.agent_class` in `profiles/myprofile/profile.yml`
+   using the declaration above, then edit `profiles/myprofile/CLAUDE.md` with your custom system prompt.
 
 3. Optionally add profile-specific assets in `profiles/myprofile/.claude/` (skills, agents, commands, rules, `.mcp.json`, `settings.overrides.json`).
 
-4. Install the new profile:
+4. Validate the checkout with `agentihooks profile classes .`, then install the new profile:
    ```bash
    agentihooks init --profile myprofile
    ```
@@ -371,6 +384,9 @@ This gives you:
 
 Profiles outside the agentihooks repo and the linked bundle can be added to the chain via `link-profile`:
 
+Before linking an external profile, check that its `profile.yml` declares its own
+`otel.agent_class` as above; only `kind: overlay` omits it.
+
 ```bash
 # One-shot: register an external dir, append to chain, re-install
 agentihooks link-profile link ~/dev/brain-profile
@@ -386,3 +402,5 @@ agentihooks link-profile unlink brain-profile
 ```
 
 By default `link` auto-appends the new name to the active chain and re-runs `agentihooks init`, so a single command takes a chain from `anton` to `anton,brain-profile` end-to-end. Use `--no-append` to register the path without modifying the chain, or `--no-init` to skip the immediate re-install. Built-in/bundle names always win on collision — the link is rejected unless you pass `--name <alias>`. Linked dirs whose path is later deleted from disk are warn-skipped from the chain on the next `agentihooks init`, with a hint pointing at `link-profile unlink`. See `agentihooks link-profile` in the [CLI reference](../reference/cli-commands.md#agentihooks-link-profile) for full flag and state details.
+
+To give a profile to one agent and no other, link it into that agent's folder instead of the chain: `agentihooks link-profile link <path> --solo`. See [solo links](../reference/cli-commands.md#solo-links-one-profile-for-one-folder).

@@ -18,6 +18,8 @@ RUN = "https://github.com/team/repo/actions/runs/7"
 HELPER = "def gone() -> None: ...\n" + "\n" * 8 + "def kept() -> None: ...\n"
 REMOVED = HELPER.replace("gone", "other")
 CALLER = "from helper import gone\n\ngone()\n"
+PACKAGE = "class Declared:\n    kept: bool\n\n\ndef step() -> Declared: ...\n"
+CHANGED = PACKAGE.replace("    kept: bool\n", "    kept: bool\n    late: bool\n")
 Proofs = dict[str, str | None]
 
 
@@ -42,6 +44,8 @@ def _github(monkeypatch: pytest.MonkeyPatch, proofs: Proofs | None) -> None:
             }
             for tree, ended in (proofs or {}).items()
         ]
+        for run in runs:
+            run["checkSuite"]["landingChecks"] = run["checkSuite"]["checkRuns"]
         return {"resource": None if proofs is None else {"runs": {"nodes": runs}}}
 
     monkeypatch.setattr(landing.publish_queue, "github", lambda remote: ("team", "repo"))
@@ -80,7 +84,7 @@ def test_a_landing_that_calls_a_function_dev_removed_is_refused_with_the_command
     ref = f"engineer-test-{git(bench.root, 'rev-parse', '--short=12', 'HEAD')}"
     assert "helper.py touches caller.py" in refused
     assert f"git push origin HEAD:refs/heads/{ref}\n" in refused
-    assert f"gh workflow run proofs.yml --ref {ref} -f proof=type-gate" in refused
+    assert f"gh workflow run proofs.yml --ref {ref} -f proof={landing.type_proof.landing_kind()}" in refused
     assert _refusal(bench) == refused
 
 
@@ -181,6 +185,87 @@ def test_a_landing_whose_code_nothing_touched_lands_at_once(
     bench.move(*gained)
 
     assert bench.land()["head"] == bench.dev()
+
+
+def _package(bench: Bench, initializer: str = PACKAGE) -> None:
+    """Have dev hold a package with one module of its own."""
+    for root in (bench.root, bench.other):
+        (root / "steps").mkdir()
+    bench.move("steps/__init__.py", initializer)
+    bench.move("steps/agents.py", "REAP = 1\n")
+
+
+@pytest.mark.feature("landing-asks-new-type-proof")
+@pytest.mark.parametrize(
+    "reader",
+    ["from steps import agents\n", "from steps.agents import REAP\n", "import steps.agents as agents\n"],
+    ids=["from-the-package", "from-the-module", "under-another-name"],
+)
+@pytest.mark.parametrize("initializer_lands", [True, False], ids=["it-lands", "dev-gained-it"])
+def test_a_file_that_only_passes_through_a_changed_package_initializer_asks_for_no_proof(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, reader: str, initializer_lands: bool
+) -> None:
+    _package(bench)
+    changed, passing = ("steps/__init__.py", CHANGED), ("reader.py", reader)
+    mine, gained = (changed, passing) if initializer_lands else (passing, changed)
+    _written(bench, monkeypatch, *mine)
+    bench.move(*gained)
+
+    assert bench.land()["head"] == bench.dev()
+
+
+@pytest.mark.feature("landing-asks-new-type-proof")
+@pytest.mark.parametrize(
+    "reader",
+    [
+        "from steps import Declared\n",
+        "from steps import agents, step\n",
+        "from steps import agents\nfrom steps import step\n",
+        "from steps import *\n",
+        "import steps\n",
+        "import steps as other\n",
+        "import steps.agents\n\nsteps.step()\n",
+    ],
+    ids=["a-name", "a-name-beside-a-module", "in-two-lines", "every-name", "whole", "renamed", "dotted"],
+)
+@pytest.mark.parametrize("initializer_lands", [True, False], ids=["it-lands", "dev-gained-it"])
+def test_a_file_that_can_take_a_name_of_a_changed_package_initializer_still_asks_for_a_proof(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, reader: str, initializer_lands: bool
+) -> None:
+    _package(bench)
+    changed, taking = ("steps/__init__.py", CHANGED), ("reader.py", reader)
+    mine, gained = (changed, taking) if initializer_lands else (taking, changed)
+    _written(bench, monkeypatch, *mine)
+    bench.move(*gained)
+
+    assert f"{gained[0]} touches {mine[0]}" in _refusal(bench)
+
+
+@pytest.mark.feature("landing-asks-new-type-proof")
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [(PACKAGE, f"{PACKAGE}\nagents = 1\n"), (f"{PACKAGE}\nagents = 1\n", PACKAGE)],
+    ids=["binds-it-now", "bound-it-before"],
+)
+def test_a_module_whose_name_the_changed_initializer_binds_itself_still_asks_for_a_proof(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, before: str, after: str
+) -> None:
+    _package(bench, before)
+    _written(bench, monkeypatch, "caller.py", "from steps import agents\n")
+    bench.move("steps/__init__.py", after)
+
+    assert "steps/__init__.py touches caller.py" in _refusal(bench)
+
+
+@pytest.mark.feature("landing-asks-new-type-proof")
+def test_a_file_that_passes_through_a_package_still_asks_once_the_module_it_reads_changed(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _package(bench)
+    _written(bench, monkeypatch, "caller.py", "from steps import agents\n")
+    bench.move("steps/agents.py", "KEPT = 1\n")
+
+    assert "steps/agents.py touches caller.py" in _refusal(bench)
 
 
 @pytest.mark.feature("fresh-checks-own-files")

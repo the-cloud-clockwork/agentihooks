@@ -1,0 +1,18 @@
+rules:
+  - id: keeper-floor-knows-its-leaders-own-log
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A copy that becomes the leader commits the entries of its own log that it had taken and not yet counted when
+      it was secured. A floor that does not know them takes these records for writes after the return, so the keeper
+      once left their keys alone and 76 records of the newest copy were not written back. Give the floor of a repair
+      the records Keeper.tail found.
+    paths:
+      include:
+        - /scripts/stream_keeper/service.py
+        - keeper-floor-knows-its-leaders-own-log.test.py
+    patterns:
+      - pattern: mend.Floor($LAST, $VOID)
+      - pattern-inside: |
+          async def repair(...):
+              ...

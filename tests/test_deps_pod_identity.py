@@ -109,7 +109,7 @@ def test_replacement_ensure_rebuilds_both_terminal_jobs_under_current_hostname(
     record = json.loads((root / operator_setup.FOLDER / "schedule.json").read_text())
     assert checks == installed == ["old-pod", "new-pod"]
     assert record["payload"] == old["payload"]
-    for name, delay in (("refresh", 900), ("sync", 15)):
+    for name, delay in (("refresh", 900), ("sync", 15), ("watch", 120)):
         assert record[name] != old[name]
         entry = current.get(record[name])
         assert entry is not None
@@ -117,7 +117,7 @@ def test_replacement_ensure_rebuilds_both_terminal_jobs_under_current_hostname(
         assert entry.record["owner"] == operator_setup.OWNER
         assert entry.record["delay"] == delay
         assert entry.record["slots"][0]["reference"] == f"scripts.swarm_v2.herdr.operator_setup:{name}"
-    assert len(current.document()["entries"]) == 2
+    assert len(current.document()["entries"]) == 3
     assert operator_setup.installed(root, units, current)
     assert json.loads(stamp.read_text()) == {**old_stamp, "hostname": "new-pod"}
     assert deps_preflight.stamp_fresh(manifest)

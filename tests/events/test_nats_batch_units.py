@@ -276,6 +276,10 @@ def test_last_per_subject_pages_subjects_over_the_payload_limit_into_consumers_t
     roomy = _Client({"num_pending": 0, "delivered": {"consumer_seq": 0}}, [], max_payload=limit + 4)
     asyncio.run(nats_batch.last_per_subject(_js(roomy), "S", ["s.a", "s.b", "s.c", "s.d"]))
     assert [request[1]["config"]["filter_subjects"] for request in roomy.requests] == [["s.a", "s.b", "s.c"], ["s.d"]]
+    rated = _Client({"num_pending": 0, "delivered": {"consumer_seq": 0}}, [], max_payload=limit + 20)
+    asyncio.run(nats_batch.last_per_subject(_js(rated), "S", ["s.a", "s.b", "s.c", "s.d"], rate=1 << 20))
+    assert [request[1]["config"]["filter_subjects"] for request in rated.requests] == [["s.a", "s.b"], ["s.c", "s.d"]]
+    assert {request[1]["config"]["rate_limit_bps"] for request in rated.requests} == {8 << 20}
     assert client.sub.unsubscribed
 
 

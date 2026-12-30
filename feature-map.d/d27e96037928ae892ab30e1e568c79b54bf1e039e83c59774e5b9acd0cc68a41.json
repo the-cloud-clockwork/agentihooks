@@ -18,7 +18,6 @@
     "tests/gates/test_mode_names.py::test_status_uses_new_names_in_modes_and_decisions",
     "tests/review/test_queue_protection.py::test_intent_refusal_stops_freshness_and_queue_mutation",
     "tests/review/test_queue_protection.py::test_nonqueue_operations_do_not_run_admission",
-    "tests/context/test_task_consultation.py::test_a_first_write_needs_a_receipt_and_repeated_calls_search_nothing_more",
     "tests/gates/test_identity.py::TestEntry::test_registry_names_each_gate",
     "tests/gates/test_identity.py::TestEntry::test_unknown_gate_exits_one",
     "tests/observability/test_consultation_effectiveness.py::test_a_fixture_separates_delivery_reference_and_reviewed_usefulness",

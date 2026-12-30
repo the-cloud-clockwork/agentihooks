@@ -1,0 +1,28 @@
+{
+  "id": "master-login-history",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-login-history",
+  "behaviour": "Every login, token refresh, restored copy and refused check of a master login adds one row with its time, machine and account to a history of at most 100 rows an event, never with a key of the login or a digest of one. The keeper of a hive carries the rows of its machine into one record for each login, and the list of the logins shows them.",
+  "seam": "master_claude_login publish, restore, note and share_history, and claude_login.listing over master_login_history.rows; the registered check login-history-shown",
+  "tests": [
+    "tests/test_master_login_history.py::test_a_login_adds_one_row_without_a_key",
+    "tests/test_master_login_history.py::test_a_login_signed_in_again_under_its_sessions_adds_one_login_row",
+    "tests/test_master_login_history.py::test_the_browser_sign_in_of_a_launch_adds_one_login_row",
+    "tests/test_master_login_history.py::test_a_refresh_adds_one_row_without_a_key",
+    "tests/test_master_login_history.py::test_a_new_sign_in_that_is_published_is_no_refresh",
+    "tests/test_master_login_history.py::test_a_restored_copy_adds_one_row_without_a_key",
+    "tests/test_master_login_history.py::test_a_refused_check_adds_one_row_without_a_key",
+    "tests/test_master_login_history.py::test_a_launch_on_a_login_that_is_refused_adds_one_row",
+    "tests/test_master_login_history.py::test_a_refused_renewal_key_adds_one_row_that_names_the_login_it_ended",
+    "tests/test_master_login_history.py::test_the_history_stays_within_its_bound_and_one_event_never_pushes_out_another",
+    "tests/test_master_login_history.py::test_a_history_that_cannot_be_written_stops_nothing",
+    "tests/test_master_login_history.py::test_an_account_that_has_no_name_here_stops_no_launch",
+    "tests/test_master_login_history.py::test_a_damaged_file_or_record_is_read_as_empty_and_takes_new_rows",
+    "tests/test_master_login_history.py::test_a_row_that_is_written_late_is_shared_though_a_newer_one_was_shared_before",
+    "tests/test_master_login_history.py::test_the_keeper_carries_the_rows_of_each_machine_into_one_bounded_record",
+    "tests/test_master_login_history.py::test_rows_a_store_that_is_down_did_not_take_go_with_the_next_pass",
+    "tests/test_master_login_history.py::test_the_list_shows_the_newest_events_of_every_machine_and_one_slot_shows_all",
+    "tests/test_master_login_history.py::test_the_list_shows_the_events_of_this_machine_when_the_store_is_down_and_of_a_slot_that_lost_its_login",
+    "tests/test_login_history_check.py::test_the_registered_check_fails_once_a_part_of_the_history_is_gone"
+  ]
+}

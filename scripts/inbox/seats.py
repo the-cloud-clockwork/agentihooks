@@ -124,7 +124,7 @@ class SeatRegistry:
             return ""
         return held.occupant
 
-    def occupant(self, address):
+    def occupant(self, address: str) -> Occupancy:
         return _occupancy(self.redis.hgetall(self.key(address)))
 
     def occupants(self, addresses: Iterable[str]) -> dict[str, Occupancy]:
@@ -291,8 +291,22 @@ class SeatRegistry:
             for name, seat in known.items()
         }
 
+    def keys_of(self, name: str, seat: str) -> list[str]:
+        """The keys that say which seat name holds and whether it left it; seat is the one it holds now, '' for none."""
+        return [f"{PREFIX}-of:{name}", f"{PREFIX}-of:{name}:exit", *([self.key(seat)] if seat else [])]
+
     def history(self, address):
         return [json.loads(entry) for entry in self.redis.lrange(f"{self.key(address)}:history", 0, -1)]
+
+    def histories(self, addresses: list[str]) -> dict[str, list[dict[str, Any]]]:
+        """``history`` of each of ``addresses``, read together."""
+        if not addresses:
+            return {}
+        with self.redis.pipeline(transaction=False) as pipe:
+            for address in addresses:
+                pipe.lrange(f"{self.key(address)}:history", 0, -1)
+            rows = pipe.execute()
+        return {address: [json.loads(entry) for entry in row] for address, row in zip(addresses, rows, strict=True)}
 
     def note(self, address, event, detail, at):
         """An event on the seat's history that leaves its occupant and generation unchanged."""

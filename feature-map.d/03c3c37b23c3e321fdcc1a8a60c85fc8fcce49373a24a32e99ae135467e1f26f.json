@@ -1,0 +1,25 @@
+{
+  "id": "local-servers-ask-for-a-secret",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-masters-local-servers",
+  "behaviour": "The MCP server and the Serena router of a home that keeps a secret answer only a request that carries it, on every route, and the entries, the command line and the rendered homes of that home send it. A masters container makes the secret and its own ports at its start, its Google sign in holder refuses a caller of the other container, and a home without a secret is served as before.",
+  "seam": "scripts.local_secret in front of hooks.mcp.serve and hooks.serena_router.app.build_app, and local-servers.env written by deploy/worker/start.sh",
+  "tests": [
+    "tests/test_local_secret.py::test_the_mcp_server_answers_only_a_caller_with_the_secret",
+    "tests/test_local_secret.py::test_the_serena_router_answers_only_a_caller_with_the_secret",
+    "tests/test_local_secret.py::test_the_command_line_sends_the_secret_its_home_keeps",
+    "tests/test_local_secret.py::test_the_entries_of_a_home_with_a_secret_send_it_to_its_own_servers_alone",
+    "tests/test_local_secret.py::test_the_entries_of_a_home_without_a_secret_stay_as_they_were",
+    "tests/test_local_secret.py::test_the_exported_entry_prints_neither_the_secret_nor_its_name",
+    "tests/test_local_secret.py::test_a_home_is_rendered_again_when_its_own_servers_change",
+    "tests/hive/test_master_google.py::test_a_caller_of_the_other_container_is_refused_with_its_request_unparsed_and_no_token_used",
+    "tests/hive/test_setup.py::test_the_own_servers_of_a_masters_home_never_reach_the_shared_settings",
+    "tests/deployment/test_hive_image_users.py::test_a_start_as_the_master_user_keeps_the_ports_and_the_secret_of_its_servers_in_its_home",
+    "tests/deployment/test_hive_image_users.py::test_the_next_start_as_the_master_user_keeps_the_secret",
+    "tests/deployment/test_hive_image_users.py::test_a_start_as_the_worker_user_asks_for_no_secret",
+    "tests/deployment/test_worker_hive_image.py::test_kind_proof_calls_every_port_and_the_holder_of_a_masters_container_from_a_worker_beside_it",
+    "tests/test_local_server_secret_check.py::test_the_registered_check_passes_once_the_server_refuses_a_caller_without_the_secret",
+    "tests/test_local_server_secret_check.py::test_the_registered_check_fails_on_a_server_that_asks_for_none",
+    "tests/test_local_server_secret_check.py::test_the_registered_check_fails_once_the_server_does_not_start"
+  ]
+}

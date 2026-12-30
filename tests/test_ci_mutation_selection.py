@@ -138,7 +138,7 @@ def test_gate_imports_store_from_scratch_directory(
     git("add", "scripts/swarm/store.py")
     git("commit", "-m", "changed store")
     output = tmp_path / "evidence"
-    command = [sys.executable, "-m", "scripts.ci_mutation", "--base", base, "--output", str(output), "--budget", "30"]
+    command = [sys.executable, "-m", "scripts.ci_mutation", "--base", base, "--output", str(output), "--budget", "90"]
     result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
     report = json.loads((output / "report.json").read_text())
     assert result.returncode == int(fault), result.stdout + result.stderr
@@ -257,6 +257,7 @@ def test_selection_passes_exact_lines_before_generation_and_reloads_source_packa
 
     mutants = [(data, f"scripts.sample.x_f__mutmut_{n}", None) for n in range(1, 8)]
     runner = SimpleNamespace(
+        status_by_exit_code={},
         collect_or_load_stats=None,
         collect_source_file_mutation_data=lambda *, mutant_names: (mutants, mutant_names),
         SourceFileMutationData=mutation_data,
@@ -382,7 +383,9 @@ def test_selection_passes_exact_lines_before_generation_and_reloads_source_packa
 
 
 @pytest.mark.parametrize("mode", ["collect", "reuse", "empty"])
-def test_selection_collects_one_stats_part_or_reuses_the_shared_stats(tmp_path, monkeypatch, mode):
+def test_selection_collects_one_stats_part_or_reuses_the_shared_stats(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
     from collections import defaultdict
 
     from scripts.ci_mutation.selection import run_selected, split_files
@@ -432,6 +435,7 @@ def test_selection_collects_one_stats_part_or_reuses_the_shared_stats(tmp_path, 
 
     saved = []
     runner = SimpleNamespace(
+        status_by_exit_code={},
         SourceFileMutationData=lambda *, path: data,
         Config=SimpleNamespace(get=lambda: config),
         PytestRunner=PytestRunner,
@@ -1405,6 +1409,7 @@ def test_shard_stats_run_in_stats_mode_with_their_own_basetemp_and_record_everyt
                 "1",
                 "-m",
                 "not wall_clock",
+                "--maxfail=0",
                 "--basetemp=/scratch/base",
                 "-p",
                 "xdist",
@@ -1604,7 +1609,8 @@ def test_gate_kills_initializer_mutants_through_ordinary_package_imports(tmp_pat
     assert report["files"][0]["counts"] == {"killed": 2}
 
 
-def test_gate_runs_one_collection_per_change(tmp_path, monkeypatch):
+@pytest.mark.feature("mutation-process-memory-limit")
+def test_gate_runs_one_collection_per_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _gate_tree(tmp_path, monkeypatch)
     (tmp_path / "scripts/first.py").write_text("def one(value):\n    return value + 1\n")
     (tmp_path / "scripts/second.py").write_text("def two(value):\n    return value + 2\n")
@@ -1618,6 +1624,9 @@ def test_gate_runs_one_collection_per_change(tmp_path, monkeypatch):
     assert report["not_mutated"] == []
     assert [result["path"] for result in report["files"]] == ["scripts/first.py", "scripts/second.py"]
     assert all(result["counts"] == {"killed": 2} for result in report["files"])
+    measured = [row["memory"] for part in report["graded"] for row in part["rows"]]
+    assert len(measured) == 4
+    assert all(row["virtual_bytes"] >= row["resident_bytes"] > 0 for row in measured)
     assert len([path for path in (tmp_path / "evidence").iterdir() if path.is_dir()]) == 1
 
 
@@ -1774,7 +1783,15 @@ def test_clean_and_fault_controls_skip_tests_that_reach_no_selected_mutant(tmp_p
         ("true", 16, 0.5, 1),
     ],
 )
-def test_local_selection_caps_mutation_and_stats_workers(tmp_path, monkeypatch, ci, requested, quota, expected, capsys):
+def test_local_selection_caps_mutation_and_stats_workers(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    ci: str | None,
+    requested: int,
+    quota: float | None,
+    expected: int,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     from scripts.ci_mutation.selection import run_selected
 
     monkeypatch.setattr("scripts.ci_mutation.selection.quota_cpus", lambda: quota)
@@ -1791,6 +1808,7 @@ def test_local_selection_caps_mutation_and_stats_workers(tmp_path, monkeypatch, 
     data = SimpleNamespace(exit_code_by_key={"selected": None}, load=lambda: None)
     engine = SimpleNamespace(tests_by_mangled_function_name={})
     runner = SimpleNamespace(
+        status_by_exit_code={},
         collect_source_file_mutation_data=None,
         SourceFileMutationData=lambda **kwargs: data,
         Config=SimpleNamespace(get=lambda: config),

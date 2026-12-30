@@ -69,8 +69,8 @@ def test_default_budget_keeps_culture_canon_and_newest_own_notes_from_1100(
     assert seat_brief.main(["brief"], ENVIRON) == 0
     out = capsys.readouterr().out
     assert len(out.encode("utf-8")) <= 16000
-    assert out.startswith(f"Seat {SEAT}.\nCulture:\nCulture takes priority.\nHandoff:\n")
-    labels = ["Culture", "Handoff", "Latest recap", "Canon notes", "Learned notes"]
+    assert out.startswith(f"Seat {SEAT}.\nHandoff:\nThe current handoff.\nCulture:\nCulture takes priority.\n")
+    labels = ["Handoff", "Culture", "Latest recap", "Canon notes", "Learned notes"]
     assert [out.index(f"\n{label}:\n") for label in labels] == sorted(out.index(f"\n{label}:\n") for label in labels)
     assert "- canon, 0 days old: The shared canon." in out
     assert "Another seat insight." not in out
@@ -145,7 +145,7 @@ def test_quick_seats_apply_the_same_budget_to_newest_multiline_notes(
     assert seat_brief.main(["brief"], environ) == 0
     out = capsys.readouterr().out
     assert len(out.encode("utf-8")) <= 1024
-    assert out.startswith("Seat eng-1 of quick swarm quick-abc.\nCulture:\nQuick culture.\n")
+    assert out.startswith("Seat eng-1 of quick swarm quick-abc.\nHandoff:\nnone\nCulture:\nQuick culture.\n")
     assert "- quick-1099 漢字\n  continuation-1099" in out
     assert "quick-0000" not in out
     shown = re.findall(r"(?m)^- quick-\d{4} 漢字\n  continuation-\d{4}$", out)
@@ -172,7 +172,7 @@ def test_oversized_culture_prints_whole_and_own_notes_page(
     store.culture.set("sw", "漢" * 1100, by="operator")
     assert seat_brief.main(["brief"], {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": str(budget)}) == 0
     out = capsys.readouterr().out
-    assert f"\nCulture:\n{'漢' * 1100}\nHandoff:\nnone\n" in out
+    assert f"\nHandoff:\nnone\nCulture:\n{'漢' * 1100}\n" in out
     assert "clipped" not in out
     assert out.endswith("2 notes omitted; read them with agentihooks seat notes.\n")
 
@@ -180,7 +180,7 @@ def test_oversized_culture_prints_whole_and_own_notes_page(
 @pytest.mark.feature("seat-brief-budget")
 def test_empty_brief_fits_its_exact_minimum_budget(store: RedisStore, capsys: pytest.CaptureFixture[str]) -> None:
     expected = (
-        "Seat eng-1@sw.\nCulture:\nnone\nHandoff:\nnone\nLatest recap:\nnone\nCanon notes:\nnone\nLearned notes:\nnone\n"
+        "Seat eng-1@sw.\nHandoff:\nnone\nCulture:\nnone\nLatest recap:\nnone\nCanon notes:\nnone\nLearned notes:\nnone\n"
         "0 notes omitted; read them with agentihooks seat notes.\n"
     )
     environ = {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": str(len(expected.encode()))}
@@ -196,7 +196,7 @@ def test_all_complete_notes_that_exactly_fit_are_shown(store: RedisStore, capsys
     store.memory.learn(SEAT, "earlier", "one", 1)
     store.memory.learn(SEAT, "earlier", "two", 2)
     expected = (
-        "Seat eng-1@sw.\nCulture:\nnone\nHandoff:\nnone\nLatest recap:\nnone\nCanon notes:\nnone\n"
+        "Seat eng-1@sw.\nHandoff:\nnone\nCulture:\nnone\nLatest recap:\nnone\nCanon notes:\nnone\n"
         "Learned notes:\n- note, 0 days old: two\n- note, 0 days old: one\n"
         "0 notes omitted; read them with agentihooks seat notes.\n"
     )
@@ -209,7 +209,7 @@ def test_ascii_culture_past_the_budget_prints_whole(store: RedisStore, capsys: p
     store.culture.set("sw", "x" * 1000, by="operator")
     assert seat_brief.main(["brief"], {**ENVIRON, "AGENTIHOOKS_SEAT_BRIEF_MAX_BYTES": "400"}) == 0
     assert capsys.readouterr().out == (
-        f"Seat eng-1@sw.\nCulture:\n{'x' * 1000}\nHandoff:\nnone\nLatest recap:\nnone\nCanon notes:\nnone\n"
+        f"Seat eng-1@sw.\nHandoff:\nnone\nCulture:\n{'x' * 1000}\nLatest recap:\nnone\nCanon notes:\nnone\n"
         "Learned notes:\nnone\n0 notes omitted; read them with agentihooks seat notes.\n"
     )
 

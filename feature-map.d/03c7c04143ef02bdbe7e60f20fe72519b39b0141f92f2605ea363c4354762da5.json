@@ -1,0 +1,11 @@
+{
+  "id": "mcp-systemd-self-restart-start-time",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tool-server-restart-systemd-time",
+  "behaviour": "A session start gives a systemd tool server its normal startup allowance from the newer usable unit activation or recorded self restart, and repairs a silent server once both starts are old.",
+  "seam": "scripts.mcp_daemon.ensure_running with unit properties, its PID record and independent monotonic and UTC clocks",
+  "tests": [
+    "tests/test_mcp_systemd_restart_start.py::test_a_systemd_self_restart_gets_the_full_session_start_allowance",
+    "tests/test_mcp_systemd_restart_start.py::test_session_start_uses_the_newer_usable_systemd_or_record_start"
+  ]
+}

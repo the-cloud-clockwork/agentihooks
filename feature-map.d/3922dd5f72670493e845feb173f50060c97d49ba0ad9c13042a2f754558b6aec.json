@@ -1,0 +1,32 @@
+{
+  "id": "downscale-cap-counts-everyone",
+  "origin": "inventory",
+  "behaviour": "A lowered swarm cap counts every live agent including masters and slaves and pending successors, while master and slave starts stay exempt and zero stays unlimited. Dispatcher and expert successors wait at the cap without losing mail or handoffs. Experts retain priority, then the oldest claimable waiting task handoff takes the next worker place across lanes. Running agents are never stopped by downscale, and the final seat admission shares the hub lock.",
+  "seam": "lanes.swarm_room, Admission.admit, dispatch_seat._settle, expert_seat._hold, seat_spawn.place_seat, launch_admission.check",
+  "tests": [
+    "tests/swarm/test_downscale_cap.py::test_dispatcher_waits_below_live_total_without_changing_running_agents",
+    "tests/swarm/test_downscale_cap.py::test_expert_successor_keeps_its_transfer_until_total_room_opens",
+    "tests/swarm/test_downscale_cap.py::test_successor_limits_count_masters_and_slaves_and_zero",
+    "tests/swarm/test_downscale_cap.py::test_nonterminal_agents_count_and_predecessor_is_excluded",
+    "tests/swarm/test_downscale_cap.py::test_oldest_claimable_handoff_gets_the_first_cross_lane_place",
+    "tests/swarm/test_downscale_cap.py::test_unclaimable_handoffs_do_not_hold_a_place",
+    "tests/swarm/test_downscale_cap.py::test_hub_counts_a_pending_successor_before_claiming_the_last_place",
+    "tests/swarm/test_downscale_cap.py::test_final_seat_launch_rechecks_total_before_recording_or_spawning",
+    "tests/swarm/test_downscale_cap.py::test_hub_counts_master_and_slave_against_lowered_cap",
+    "tests/swarm/test_downscale_cap.py::test_pending_successors_survive_later_successor_admissions",
+    "tests/swarm/test_downscale_cap.py::test_an_expired_swarm_turn_rolls_back_the_successor_reservation",
+    "tests/swarm/test_downscale_cap.py::test_a_handoff_without_a_lane_place_does_not_hold_another_lane",
+    "tests/swarm/test_downscale_cap.py::test_a_dispatcher_cannot_take_the_place_of_waiting_higher_priority_work",
+    "tests/swarm/test_downscale_cap.py::test_native_admission_keys_are_granted_and_the_ready_index_is_read_only",
+    "tests/swarm/test_downscale_cap.py::test_a_dry_successor_check_does_not_create_a_wait",
+    "tests/swarm/test_downscale_cap.py::test_an_ended_expert_wait_is_removed_from_global_priority",
+    "tests/swarm/test_downscale_cap.py::test_a_denied_priority_change_declares_both_records",
+    "tests/swarm/test_downscale_cap_check.py::test_the_fresh_check_is_registered_and_passes",
+    "tests/swarm/test_downscale_cap_check.py::test_the_fresh_check_rejects_excluding_masters_and_slaves",
+    "tests/swarm/test_downscale_cap_check.py::test_the_fresh_check_rejects_a_missing_seat_guard",
+    "tests/swarm/test_downscale_cap_check.py::test_the_fresh_check_rejects_lost_priority_or_cap_exceptions"
+  ],
+  "operator_words": "a downscale means if we have 60 agents these finish but no new agents pick anything if we donwslaed to 20",
+  "ordered_at": "2026-12-29",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-downscale-cap-counts-everyone"
+}

@@ -1,14 +1,17 @@
 import re
 import threading
-from typing import TYPE_CHECKING
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
+from typing import TYPE_CHECKING, cast
 
 from nats.js import JetStreamContext
-from nats.js.api import StreamConfig
+from nats.js.api import StreamConfig, StreamInfo, StreamsListIterator
 
 from . import nats_replicas
 from .bus import StateStore, WorkQueue
 from .config import SCOPED_STATE_BUCKETS, QueuePolicy
 from .nats import NatsEventLog, NatsWorkQueue, _seconds
+from .nats_legacy import EVENTS_MAX_AGE_S
 from .nats_names import existing_stream
 from .nats_state import ScopedStateStore
 from .resource_names import legacy_stream_name
@@ -17,6 +20,7 @@ from .subjects import PREFIX, STOPS, in_swarm, stream_name, subject
 
 if TYPE_CHECKING:
     from .nats import NatsBus
+    from .nats_readers import Readers
 
 
 async def discover_swarms(js: JetStreamContext) -> list[str]:
@@ -33,6 +37,33 @@ async def discover_swarms(js: JetStreamContext) -> list[str]:
             return swarms
         if not page.streams:
             raise RuntimeError("NATS stream inventory did not advance")
+
+
+async def reconcile_event_age(js: JetStreamContext, age: float | None) -> dict[str, str]:
+    offset = 0
+    failed: dict[str, str] = {}
+    update = cast(Callable[..., Awaitable[StreamInfo]], js.update_stream)
+    try:
+        while True:
+            page = cast(StreamsListIterator, await js.streams_info_iterator(offset=offset))
+            for info in page:
+                name = info.config.name
+                if name is None or not re.fullmatch(r"AGENTIHOOKS[-_](?:[0-9a-f]+[-_])?EVENTS", name):
+                    continue
+                if info.config.max_age == age or not info.config.max_age and not age:
+                    continue
+                try:
+                    await update(config=replace(info.config, max_age=age))
+                except Exception as error:
+                    failed[name] = f"{type(error).__name__}: {error}"
+            offset += len(page.streams)
+            if offset >= page.total:
+                return failed
+            if not page.streams:
+                raise RuntimeError("NATS stream inventory did not advance")
+    except Exception as error:
+        failed["inventory"] = f"{type(error).__name__}: {error}"
+        return failed
 
 
 class NatsScopedBus:
@@ -57,7 +88,9 @@ class NatsScopedBus:
                         StreamConfig(
                             subjects=[f"{subject(swarm, family)}.>"],
                             duplicate_window=_seconds(root._config.dedupe_window_ms),
+                            max_age=EVENTS_MAX_AGE_S if resource == "EVENTS" else None,
                         ),
+                        keep_age=resource == "EVENTS",
                     )
                 )
             root._loop.run(
@@ -86,19 +119,17 @@ class NatsScopedBus:
             swarm,
             STOPS.lower(),
         )
-        self.events = ScopedLog(
-            NatsEventLog(
-                root._loop,
-                root._js,
-                root._config.queue,
-                streams["EVENTS"],
-                root._config.provision,
-                swarm,
-                root._config.credentials,
-            ),
+        events = NatsEventLog(
+            root._loop,
+            root._js,
+            root._config.queue,
+            streams["EVENTS"],
+            root._config.provision,
             swarm,
-            "events",
+            root._config.credentials,
         )
+        self._event_log = events
+        self.events = ScopedLog(events, swarm, "events")
         self.dead = ScopedLog(
             NatsEventLog(
                 root._loop,
@@ -113,6 +144,9 @@ class NatsScopedBus:
             "dead",
         )
         self.lab_heads = root.lab_heads
+
+    def select_readers(self, readers: "Readers") -> None:
+        self._event_log.select_readers(readers)
 
     def for_swarm(self, swarm: str) -> "NatsScopedBus":
         if swarm != self._swarm:

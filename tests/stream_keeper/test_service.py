@@ -9,8 +9,8 @@ import pytest
 from nats.aio.client import Client
 
 from scripts.events import nkey
-from scripts.stream_keeper import alone, lead, mend, service, watch
-from scripts.stream_keeper.service import STOPPED, Keeper, Settings
+from scripts.stream_keeper import alone, lead, mend, rights, service, watch
+from scripts.stream_keeper.service import REPAIR_STEPS, STOPPED, Keeper, Settings
 
 
 def settings(tmp_path: Path) -> Settings:
@@ -22,6 +22,7 @@ def settings(tmp_path: Path) -> Settings:
         "rescue": str(tmp_path / "rescue"),
         "binary": "nats-server",
         "leaderless_s": 3,
+        "memory": 0,
     }
     (tmp_path / "settings.json").write_text(json.dumps(held))
     return Settings.load(tmp_path / "settings.json")
@@ -57,7 +58,8 @@ class Ended(Exception):
     """Ends the keeper's run from inside a wait."""
 
 
-def test_the_keeper_looks_again_after_each_wait_of_the_scheduler_whatever_fails_in_between(
+@pytest.mark.feature("keeper-waits-without-scheduler")
+def test_the_keeper_looks_again_after_each_wait_whatever_fails_in_between(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     looks, waits, asked, closed = list[float](), list[float](), list[str](), list[bool]()
@@ -78,10 +80,9 @@ def test_the_keeper_looks_again_after_each_wait_of_the_scheduler_whatever_fails_
             raise ValueError("a page that is no page")
         return []
 
-    async def wait(delay: float) -> None:
+    async def wait(delay: float, *, start_scheduler: bool) -> None:
+        assert not start_scheduler
         waits.append(delay)
-        if len(waits) == 1:
-            raise OSError("the scheduler can not be looked at")
         if len(waits) == 3:
             raise Ended
 
@@ -103,6 +104,42 @@ def test_the_keeper_looks_again_after_each_wait_of_the_scheduler_whatever_fails_
     assert journal(tmp_path) == [("", "started"), refused, ("", "look failed")]
 
 
+@pytest.mark.feature("keeper-waits-without-scheduler")
+def test_the_keeper_waits_between_looks_without_starting_a_scheduler(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    looks, starts, closed = list[float](), list[bool](), list[bool]()
+    held = replace(settings(tmp_path), tick_s=0.01)
+
+    class Connection:
+        async def connect(self, url: str, **options: object) -> None:
+            pass
+
+        async def close(self) -> None:
+            closed.append(True)
+
+    async def look(self: Keeper, client: Connection, now: float) -> list[object]:
+        looks.append(now)
+        if len(looks) == 3:
+            raise asyncio.CancelledError
+        return []
+
+    def start() -> bool:
+        starts.append(True)
+        return True
+
+    monkeypatch.setattr(service, "Client", Connection)
+    monkeypatch.setattr(Keeper, "tick", look)
+    monkeypatch.setattr("scripts.scheduler.service.ensure_running", start)
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(service.run(held, lambda line: None))
+
+    assert len(looks) == 3 and closed == [True]
+    assert all(later - earlier >= held.tick_s for earlier, later in zip(looks, looks[1:]))
+    assert starts == []
+
+
 GATE_WAS = mend.Record("$KV.swarm-records._gate", {}, b"records since the start")
 
 
@@ -114,6 +151,8 @@ class Answers:
         self.headers = list[object]()
 
     async def request(self, subject: str, data: bytes, **options: object) -> SimpleNamespace:
+        if subject == rights.OWN:
+            return SimpleNamespace(data=b"{}")
         self.written.append((subject, data))
         self.headers.append(options.get("headers"))
         return SimpleNamespace(data=b'{"seq": 9}')
@@ -216,6 +255,20 @@ def test_a_repair_the_keeper_ended_in_the_middle_of_is_stopped_when_it_starts_ag
     assert Keeper(both).unfinished() == {}
 
 
+@pytest.mark.parametrize("last", ["lowered", "raised"])
+def test_a_repair_the_keeper_ended_in_with_its_stream_set_to_one_copy_names_that_step_when_it_starts_again(
+    tmp_path: Path, last: str
+) -> None:
+    first = Keeper(settings(tmp_path))
+    for step in REPAIR_STEPS[: REPAIR_STEPS.index(last) + 1]:
+        first.note("KV_kept", step)
+
+    again = Keeper(settings(tmp_path))
+
+    assert again.stopped("KV_kept")
+    assert f"after the step {last}" in json.loads((tmp_path / "rescue" / "KV_kept" / STOPPED).read_text())["why"]
+
+
 def test_a_gate_held_before_the_keeper_ended_is_opened_as_it_stood_once_every_stream_leads(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -233,7 +286,8 @@ def test_a_gate_held_before_the_keeper_ended_is_opened_as_it_stood_once_every_st
     asyncio.run(keeper.tick(cast(Client, client), 0.0))
     asyncio.run(keeper.tick(cast(Client, client), 5.0))
 
-    assert client.written == [(GATE_WAS.subject, GATE_WAS.data)] and client.headers == [{"KV-Operation": "PUT"}]
+    assert client.written[0] == (GATE_WAS.subject, GATE_WAS.data) and client.headers[0] == {"KV-Operation": "PUT"}
+    assert [subject for subject, _ in client.written] == [GATE_WAS.subject, keeper.settings.record_subject]
     assert journal(tmp_path) == [("KV_swarm-records", "opened")]
     assert not (tmp_path / "rescue" / service.GATE).exists() and keeper.held_gate is None
 
@@ -248,38 +302,8 @@ def test_a_line_of_the_journal_starts_on_its_own_line_after_one_that_was_cut_off
     assert len(lines) == 2 and json.loads(lines[1])["step"] == "seen"
 
 
-def test_servers_that_refuse_while_records_are_written_back_are_asked_again_and_a_missing_record_stops_the_repair(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    keeper, asked, lost = Keeper(settings(tmp_path)), list[int](), list[str]()
-
-    async def held(client: Answers, stream: str) -> alone.Held:
-        return alone.Held(1, 9, {})
-
-    async def write_back(live: Answers, readers: dict[str, Answers], stream: str, lack: object) -> mend.Mended:
-        asked.append(len(asked))
-        if len(asked) < 3:
-            raise mend.Refused("STREAM.MSG.GET.KV_kept: TimeoutError")
-        return mend.Mended()
-
-    async def missing(*given: object) -> list[str]:
-        return lost
-
-    monkeypatch.setattr(alone, "held", held)
-    monkeypatch.setattr(mend, "write_back", write_back)
-    monkeypatch.setattr(mend, "missing", missing)
-    monkeypatch.setattr(service, "MEND_PAUSE_S", 0.0)
-    again = keeper.written_back(cast(Client, Answers()), {}, "KV_kept", {}, mend.Floor(9))
-
-    assert asyncio.run(again) == mend.Mended() and asked == [0, 1, 2]
-    assert journal(tmp_path) == [("KV_kept", "mending again")] * 2
-    lost.append("$KV.kept.a")
-    with pytest.raises(service.CannotFinish, match="1 records of the copies are not in the stream"):
-        asyncio.run(keeper.written_back(cast(Client, Answers()), {}, "KV_kept", {}, mend.Floor(9)))
-
-
 def test_the_floor_is_the_last_record_of_the_copy_that_leads_and_a_leader_without_a_copy_stops_the_repair() -> None:
-    helds = {"nats-1": alone.Held(1, 100, {}), "nats-2": alone.Held(1, 90, {})}
+    helds = {"nats-1": 100, "nats-2": 90}
 
     assert service.floor_of(lead.Led("nats-1", ("nats-0",), True), helds) == 100
     assert service.floor_of(lead.Led("nats-3", ("nats-0", "nats-1", "nats-2"), False), helds) == 0
@@ -368,7 +392,7 @@ def test_once_every_stream_leads_each_file_server_is_told_once_and_one_that_give
     assert asked == ["http://files-0", "http://files-1", "http://files-2", "http://files-2"]
     leaderless = watch.View({"KV_kept": watch.Stream("KV_kept", "$G", 3, ())}, "nats-0")
     monkeypatch.setattr(watch, "read", lambda monitors: leaderless)
-    asyncio.run(keeper.tick(cast(Client, None), 0.0))
+    asyncio.run(keeper.tick(cast(Client, Answers()), 0.0))
     asked.clear()
 
     keeper.settled()
@@ -419,7 +443,7 @@ def test_a_keeper_that_only_looks_writes_down_once_what_it_would_repair_and_asks
     first = json.loads((tmp_path / "rescue" / "journal.jsonl").read_text().splitlines()[0])
     assert [one["server"] for one in first["copies"]] == ["nats-0", "nats-1", "nats-2"]
     assert told[0] == {"step": "first look", "leaders": {"KV_kept": ""}, "silent": [], "history": []}
-    assert [line["step"] for line in told] == ["first look", "would repair", "would repair"]
+    assert [line["step"] for line in told] == ["first look", "rights read", "would repair", "would repair"]
 
 
 def test_settings_that_name_no_address_take_the_address_and_the_login_of_the_swarm_from_the_environment(

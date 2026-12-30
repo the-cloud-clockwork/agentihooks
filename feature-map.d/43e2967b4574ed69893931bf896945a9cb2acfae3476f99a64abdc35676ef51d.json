@@ -1,0 +1,11 @@
+{
+  "id": "doctrine-search-order-fresh-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t2-3",
+  "behaviour": "A registered fresh session search check requires literal ci.3.1 first, no result for an empty query and identical repeated ordering, and rejects broken behavior.",
+  "seam": "scripts.feature_checks.register.Register doctrine-search-order and scripts.feature_checks.doctrine_search_order.read",
+  "tests": [
+    "tests/feature_checks/test_doctrine_search_order.py::test_registered_check_passes_in_a_fresh_process",
+    "tests/feature_checks/test_doctrine_search_order.py::test_check_refuses_broken_search"
+  ]
+}

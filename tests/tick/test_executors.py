@@ -124,10 +124,16 @@ def test_a_group_whose_needs_never_end_is_refused_on_the_first_idle_round(monkey
     checks: list[str] = []
     waiting = engine._waiting
 
-    def bounded(step: Step, names: set[str], found: pool.Pass, awaited: frozenset[str] = frozenset()) -> bool:
+    def bounded(
+        step: Step,
+        names: set[str],
+        found: pool.Pass,
+        awaited: frozenset[str] = frozenset(),
+        deadline: Deadline | None = None,
+    ) -> bool:
         checks.append(step.name)
         assert len(checks) <= 2, "the group kept looping on needs that never end"
-        return waiting(step, names, found, awaited)
+        return waiting(step, names, found, awaited, deadline)
 
     def action(ctx: Context) -> Result:
         return Result()

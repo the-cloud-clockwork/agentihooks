@@ -1,0 +1,18 @@
+{
+  "id": "lab-scheduler-retention-replay",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-scheduler-killed-again",
+  "behaviour": "An offline scheduler retention replay measures two independent cached manifests and every synthetic queued unit at the reported backfill and promotion cardinalities, reporting allocation and release stages before applying its result budget.",
+  "seam": "scripts.ci_lab.memory_replay.retention over an existing packed manifest archive and real scheduler grade representations",
+  "tests": [
+    "tests/ci_lab/test_memory_replay.py::test_retention_replay_counts_every_queued_unit_beside_two_independent_cached_manifests",
+    "tests/ci_lab/test_memory_replay.py::test_retention_cli_reports_complete_work_before_its_memory_budget_fails",
+    "tests/ci_lab/test_memory_replay.py::test_retention_replay_labels_planted_notes_and_releases_both_concurrent_merge_results",
+    "tests/ci_lab/test_memory_replay.py::test_retention_replay_measures_the_real_mutant_child_beside_every_parent_record",
+    "tests/ci_lab/test_memory_replay.py::test_many_note_replay_reads_each_independent_object_in_cached_and_packed_paths",
+    "tests/ci_lab/test_memory_replay.py::test_many_note_cli_reports_the_complete_raw_cardinality",
+    "tests/ci_lab/test_manifest_cache.py::test_folded_notes_preserve_original_merge_and_share_equal_outside_lists",
+    "tests/ci_lab/test_manifest_cache.py::test_cached_note_fold_keeps_raw_stats_and_rebuilds_after_removal",
+    "tests/ci_lab/test_manifest_cache.py::test_folded_notes_preserve_every_expanded_unit_and_payload"
+  ]
+}

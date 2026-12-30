@@ -1,0 +1,15 @@
+{
+  "id": "hive-create-max-agents",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/loyal-create",
+  "behaviour": "Hive create takes the most agents of the new hive with --max-agents, 28 when left out, and renders it into the values overlay with a CPU limit and a memory limit that hold that many agents by the admission rule of the hive, and a CPU request of 8 or the CPU limit where that is lower. A resumed create keeps the number of its first run, a number below 1 is refused before anything is read, and a template with no place for the number is refused before anything is written.",
+  "seam": "scripts.hive.create.create and scripts.hive.create_render.render",
+  "tests": [
+    "tests/hive/test_create_render.py::test_the_most_agents_set_the_cpu_and_memory_of_the_hive",
+    "tests/hive/test_create_render.py::test_the_hive_has_room_for_its_last_agent_by_its_own_admission_rule",
+    "tests/hive/test_create.py::test_a_template_with_no_place_for_the_most_agents_is_refused_before_anything_is_written",
+    "tests/hive/test_create.py::test_the_dry_run_renders_the_most_agents_it_was_given",
+    "tests/hive/test_create.py::test_a_resumed_create_keeps_the_most_agents_of_its_first_run",
+    "tests/hive/test_create.py::test_a_hive_of_no_agents_is_refused_before_anything_is_read"
+  ]
+}

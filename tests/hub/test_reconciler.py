@@ -494,10 +494,11 @@ def restored(rig):
     from scripts.hive import presence
     from scripts.hub import lifecycle, reconciler
 
-    bus = memory.open_bus(BusConfig())
-    presence.beat(bus, "hive", rig.clock())
+    bus = memory.open_bus(BusConfig(scoped=True))
+    own = bus.for_swarm("rig")
+    presence.beat(own, "hive", rig.clock())
     life = lifecycle.Lifecycle(bus, rig.store, rig.ledger, release=lambda *args: rig.returned.append(args))
-    yield SimpleNamespace(bus=bus, react=reconciler.Reconciler(bus, store=rig.store, lifecycle=life, clock=rig.clock))
+    yield SimpleNamespace(bus=own, react=reconciler.Reconciler(bus, store=rig.store, lifecycle=life, clock=rig.clock))
     bus.close()
 
 
@@ -901,24 +902,90 @@ def _stop_reporting(rig, lost_ms):
     presence.beat(rig.bus, "hive", lost_ms - presence.HIVE_LOST_MS)
 
 
+def _watched(rig, react) -> None:
+    """Look every LOOK_MS until the next pass, as the hub does while it watches without a gap."""
+    from scripts.hub import reconciler
+
+    for _ in range(reconciler.INTERVAL_MS // reconciler.LOOK_MS):
+        rig.clock.return_value += reconciler.LOOK_MS
+        react.poll()
+
+
 def test_an_execution_on_a_hive_whose_presence_expired_is_settled_once_as_lost(rig):
     _stop_reporting(rig, 1_000_000)
     handled = Mock(wraps=rig.life.handle)
     rig.life.handle = handled
     rig.react.poll()
-    rig.clock.return_value += 300_000
-    rig.react.poll()
+    assert rig.returned == []
+    _watched(rig, rig.react)
+    _watched(rig, rig.react)
     assert len(rig.returned) == len(rig.ledger.writes) == 1
     assert rig.row["state"] == "open"
     lost = handled.call_args_list[0].args[0]
-    assert (lost.id, lost.type, lost.time, lost.cause) == ("lost:started", "execution.exited", 1_000_000, "started")
+    assert (lost.id, lost.type, lost.time, lost.cause) == ("lost:started", "execution.exited", 1_300_000, "started")
     assert lost.data == {**rig.event.data, "reason": "lost"}
     assert rig.store.agents("rig") == []
 
 
-def test_an_execution_on_a_hive_quiet_for_less_than_the_lost_wait_is_kept(rig):
-    _stop_reporting(rig, rig.clock() + 1)
+def test_an_execution_on_a_hive_whose_beat_expired_in_its_swarms_scope_is_settled_as_lost(rig, restored):
+    from scripts.hive import reports
+
+    rig.report["executions"]["execution"]["pane"]["state"] = "running"
+    rig.save()
+    restored.react.poll()
+    assert rig.row["state"] == "claimed"
+    rig.store.redis.delete(reports.key("hive"))
+    _watched(rig, restored.react)
+    assert rig.row["state"] == "claimed"
+    _watched(rig, restored.react)
+    assert rig.row["state"] == "open"
+    assert len(rig.returned) == 1
+
+
+def test_a_hub_back_from_a_gap_ends_nothing_on_a_hive_that_has_not_beaten_yet(rig):
+    _stop_reporting(rig, 1_000_000)
     rig.react.poll()
+    rig.clock.return_value += 300_000
+    rig.react.poll()
+    assert rig.returned == []
+    assert rig.row["state"] == "claimed"
+
+
+def test_a_living_hive_that_could_not_beat_at_every_other_pass_loses_nothing(rig):
+    from scripts.hive import presence, reports
+
+    rig.store.redis.delete(reports.key("hive"))
+    for _ in range(3):
+        presence.beat(rig.bus, "hive", rig.clock())
+        rig.react.poll()
+        _watched(rig, rig.react)
+        assert presence.lost(rig.bus, "hive", rig.clock() - presence.ROLL_MS)
+        presence.beat(rig.bus, "hive", rig.clock() + 300_000)
+        _watched(rig, rig.react)
+    assert rig.returned == []
+    assert rig.row["state"] == "claimed"
+
+
+def test_a_pass_that_failed_starts_the_watch_over(rig, monkeypatch):
+    from scripts.hub import reconciler
+
+    _stop_reporting(rig, 1_000_000)
+    rig.react.poll()
+    rig.clock.return_value += reconciler.LOOK_MS
+    with monkeypatch.context() as silent:
+        silent.setattr(reconciler.presence, "lost", Mock(side_effect=TimeoutError("no answer in time")))
+        with pytest.raises(TimeoutError, match="no answer in time"):
+            _watched(rig, rig.react)
+    rig.clock.return_value += reconciler.LOOK_MS
+    rig.react.poll()
+    assert rig.returned == []
+    assert rig.row["state"] == "claimed"
+
+
+def test_an_execution_on_a_hive_quiet_for_less_than_the_lost_wait_is_kept(rig):
+    _stop_reporting(rig, rig.clock() + 300_001)
+    rig.react.poll()
+    _watched(rig, rig.react)
     assert rig.returned == []
     assert rig.row["state"] == "claimed"
 
@@ -943,6 +1010,7 @@ def test_another_hive_losing_presence_cannot_settle_this_execution(rig):
     rig.store.redis.hset(rig.store.key("rig", "executions"), agent.execution_id, json.dumps(asdict(agent)))
     presence.beat(rig.bus, "other", 0)
     rig.react.poll()
+    _watched(rig, rig.react)
     assert rig.returned == []
 
 
@@ -965,11 +1033,19 @@ def _hub_admitted(
 
 
 @pytest.mark.feature("hub-reap-unlisted-agent")
-@pytest.mark.parametrize(("names", "pod_started"), [([], 900_001), (["engineer@other"], 800_000)])
+@pytest.mark.parametrize(
+    ("names", "pod_started", "fields"),
+    [
+        ([], 900_001, {}),
+        ([], 900_000, {}),
+        ([], 850_000, {"started_at": 800_000, "launched_at": 0}),
+        (["engineer@other"], 800_000, {}),
+    ],
+)
 def test_a_hub_admitted_agent_its_beating_hive_no_longer_lists_is_settled_once(
-    rig: SimpleNamespace, names: list[str], pod_started: int
+    rig: SimpleNamespace, names: list[str], pod_started: int, fields: dict[str, int]
 ) -> None:
-    _hub_admitted(rig, names, pod_started, 0)
+    _hub_admitted(rig, names, pod_started, 0, **fields)
     rig.react.poll()
     assert len(rig.returned) == 1
     rig.clock.return_value += 300_000
@@ -987,11 +1063,9 @@ def test_a_hub_admitted_agent_its_beating_hive_no_longer_lists_is_settled_once(
     ("names", "pod_started", "age", "lag", "fields"),
     [
         (["engineer"], 900_001, 0, 0, {}),
-        ([], 900_000, 0, 0, {}),
         (None, 900_001, 0, 0, {}),
         ([], 900_001, -1, 0, {}),
         ([], 900_001, -1, 2, {}),
-        ([], 850_000, 0, 0, {"started_at": 800_000, "launched_at": 0}),
         ([], 920_000, 0, 0, {"launched_at": 950_000}),
         ([], 920_000, 0, 0, {"started_at": 950_000, "launched_at": 0}),
         (["engineer@other"], 800_000, -1, 0, {}),

@@ -721,7 +721,7 @@ def test_a_seat_notice_whose_close_races_is_moved_once_and_left_to_its_reader(st
     (item,) = InboxStore(store.redis).inbox(ENG_SEAT)
     reassign_seat(store)
 
-    def changed_meanwhile(self, item_id, closer, kind, detail=""):
+    def changed_meanwhile(self, item_id, closer, kind, detail="", only_from=None):
         raise ledger_events.InboxError(f"message {item_id} changed meanwhile")
 
     with monkeypatch.context() as patched:

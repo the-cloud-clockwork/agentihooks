@@ -1,0 +1,14 @@
+{
+  "id": "swarm-remove-reads-own-keys",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-remove-full-scan",
+  "behaviour": "Removing a swarm enumerates only its matching subject names without reading foreign records and a removal interrupted after a deletion batch finishes on retry while preserving other swarms.",
+  "seam": "RedisStore.remove through StoreClient and isolated NATS records, with interrupted leased deletion over the record store double",
+  "tests": [
+    "tests/swarm/test_swarm_remove.py::test_removal_reads_no_foreign_records",
+    "tests/swarm/test_swarm_remove.py::test_removal_interrupted_after_a_delete_batch_finishes_on_retry",
+    "tests/swarm/test_swarm_remove.py::test_fresh_removal_check_is_registered_and_passes",
+    "tests/swarm/test_swarm_remove.py::test_fresh_removal_check_rejects_record_scans",
+    "tests/swarm/test_swarm_remove.py::test_fresh_removal_check_rejects_leftover_keys_on_retry"
+  ]
+}

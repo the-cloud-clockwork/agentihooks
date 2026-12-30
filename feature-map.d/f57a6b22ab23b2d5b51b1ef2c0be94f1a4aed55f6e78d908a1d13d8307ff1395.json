@@ -1,0 +1,13 @@
+{
+  "id": "operator-watch-schedule-upgrades",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/bug-dead-screens-no-agent",
+  "behaviour": "A successful code refresh registers current pane watch jobs on configured operator homes, leaves unconfigured homes untouched and retries failed registration.",
+  "seam": "Reinstall command sequence and operator scheduler upgrade from an earlier recorded job set",
+  "tests": [
+    "tests/lifecycle/test_operator_schedule_refresh.py::test_successful_reinstall_reconciles_existing_operator_jobs",
+    "tests/lifecycle/test_operator_schedule_refresh.py::test_failed_watch_registration_is_retried",
+    "tests/lifecycle/test_operator_schedule_refresh.py::test_unconfigured_home_does_not_install_operator_jobs",
+    "tests/lifecycle/test_operator_schedule_refresh.py::test_reinstall_upgrades_the_recorded_schedule_with_the_watch"
+  ]
+}

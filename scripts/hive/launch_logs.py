@@ -6,6 +6,7 @@ from collections.abc import Iterable, Iterator
 
 from hooks.secrets import redact
 from scripts.hive.orders import Orders
+from scripts.storage.errors import StoreError
 from scripts.swarm.store import connect
 
 LOG_LIMIT = 1024 * 1024
@@ -37,14 +38,21 @@ def main(argv: list[str] | None = None) -> int:
     agent = store.execution_registry.get(args.slug, args.execution)
     receipt = Orders(store.redis).launch_receipt(agent.hive, args.slug, agent.execution_id, agent.generation)
     retained = ""
-    store.redis.hset(receipt, "supervisor_log", retained)
+
+    def publish() -> None:
+        try:
+            store.redis.hset(receipt, "supervisor_log", retained)
+        except StoreError as failed:
+            print(f"supervisor log publication skipped ({type(failed).__name__})", file=sys.stderr, flush=True)
+
+    publish()
     with subprocess.Popen(
         arguments[split + 1 :], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
     ) as process:
         for clean in redacted_lines(process.stdout):
             retained = (retained + clean)[-LOG_LIMIT:]
-            store.redis.hset(receipt, "supervisor_log", retained)
             print(clean, end="", flush=True)
+            publish()
         return process.wait()
 
 

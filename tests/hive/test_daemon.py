@@ -1118,6 +1118,40 @@ def test_hive_install_reloads_a_changed_writer_unit(tmp_path: Path) -> None:
     assert "ledger writer serve\n" in writer.read_text()
 
 
+@pytest.mark.feature("shared-units-untouched-from-worktree")
+def test_hive_install_from_a_linked_git_worktree_leaves_the_shared_units_alone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm import timer
+    from scripts.targets._common import _install_module
+
+    checkout = tmp_path / "worktrees" / "agentihooks" / "engineer-1"
+    checkout.mkdir(parents=True)
+    (checkout / ".git").write_text("gitdir: /home/dev/agentihooks/.git/worktrees/engineer-1\n")
+    monkeypatch.setattr(_install_module(), "AGENTIHOOKS_ROOT", checkout)
+    shared = Path.home() / ".config" / "systemd" / "user"
+    monkeypatch.setattr(timer, "UNIT_DIR", shared)
+    shared.mkdir(parents=True)
+    before = {name: f"installed {name}\n" for name in (daemon.UNIT, "agentihooks-ledger-writer.service")}
+    for name, text in before.items():
+        (shared / name).write_text(text)
+    run = Mock(return_value=Mock(returncode=0))
+
+    assert daemon.install("/worktree/bin/agentihooks", run=run) is False
+    assert {path.name: path.read_text() for path in shared.iterdir()} == before
+    run.assert_not_called()
+    assert capsys.readouterr().err == (
+        f"this run comes from the git worktree {checkout}, so it leaves the shared hive units in {shared} alone\n"
+    )
+
+    (checkout / ".git").unlink()
+    (checkout / ".git").mkdir()
+    assert daemon.install("/installed/bin/agentihooks", run=run)
+    assert (shared / daemon.UNIT).read_text() == daemon.unit("/installed/bin/agentihooks")
+    writer = "agentihooks-ledger-writer.service"
+    assert (shared / writer).read_text() == timer.units("/installed/bin/agentihooks")[writer]
+
+
 def test_install_reports_enable_failure(tmp_path):
     assert daemon.install("/bin/agentihooks", tmp_path, Mock(return_value=Mock(returncode=1))) is False
 
@@ -1293,6 +1327,7 @@ def test_missing_claude_binary_is_not_an_interactive_login(monkeypatch):
     assert daemon.claude_signed_in() is False
 
 
+@pytest.mark.feature("hive-agents-outlive-service")
 def test_service_contract(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(daemon.dependency_environment, "executable_path", lambda: "/managed/bin:/usr/bin")
     assert daemon.unit("/bin/agentihooks") == (
@@ -1303,7 +1338,7 @@ def test_service_contract(monkeypatch: pytest.MonkeyPatch) -> None:
         "EnvironmentFile=-%h/.agentihooks/hive.env\n"
         "EnvironmentFile=-%h/.agentihooks/root-bus/bus.env\n"
         'ExecStart="/bin/agentihooks" hive run\n'
-        "Restart=always\nRestartSec=5\n\n"
+        "KillMode=process\nTimeoutStopSec=90\nRestart=always\nRestartSec=5\n\n"
         "[Install]\nWantedBy=default.target\n"
     )
 
@@ -1368,6 +1403,7 @@ def test_initial_beat_creates_a_complete_registry_record(redis: Any, monkeypatch
         "link_rtt_ms": 150,
         "link_slow_beats": 1,
         "version": "1.4.2",
+        "class_logins": "since 1.4.2",
         "members": {registry.member_name(): {"heartbeat_at": record["heartbeat_at"], "draining": "no"}},
     }
     assert redis.smembers(registry.INDEX) == {"machine"}

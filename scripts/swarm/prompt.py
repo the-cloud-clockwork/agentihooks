@@ -166,7 +166,7 @@ def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
         "- For a message from ledger chat or a ledger comment, answer first on that same message with "
         'agentihooks msg reply <id> "<text>", so the answer shows under his line.'
         " A reply appears under the source comment or chat line.",
-        "- Answer a message typed in the master pane in the pane only; never post it or its answer to the ledger.",
+        "- Answer a message typed in the master pane in the pane only; never post it or its answer anywhere else.",
         "- A message that needs no work, such as a thanks, a confirmation or a reply that asks for nothing, carries "
         '--fyi: agentihooks msg send <address> --fyi "<text>", agentihooks msg reply <id> --fyi "<text>". '
         "Information closes on read or confirmed receipt. "
@@ -570,13 +570,18 @@ def _continue_from(task):
     return ref if ref and ref.startswith("origin/") else ""
 
 
-def continuation_lines(task):
+def continuation_lines(task: dict[str, Any]) -> list[str]:
     envelope = _verdict(task)
     ref = _continue_from(task)
     if task.get("parked_on"):
         return []
     if ref:
         branch = ref.removeprefix("origin/")
+        if ledger_kinds.kind(task) in STACKED_KINDS and not task.get("stack_base"):
+            return [
+                f"Your predecessor's branch {branch} is on the remote at {envelope['remote_head']}. The worktree "
+                "preparation command below starts from dev if its work has landed and continues the branch otherwise."
+            ]
         return [
             f"Your predecessor's branch {branch} is on the remote at {envelope['remote_head']}: continue it. The "
             f"worktree step below cuts your worktree from it; push with git push -u origin HEAD:{branch} so its "
@@ -667,7 +672,8 @@ def close_landed(me: str, led: str) -> str:
     return (
         f"leave the crew with {led} leave and close the task: {me} done --commit <full GitHub link of the commit on "
         "dev>, whose message names the task or its issue; a task marked as a fix also needs its registered fresh "
-        "session check: done leaves it waiting for that check and ends your session, and only when done refuses for it "
+        "session check: done leaves it waiting for that check, or for its name when the task names none, and ends your "
+        "session, and only when done refuses for it "
         f"send the front door master that link with the msg send command above and {me} wait --on reply <id>"
     )
 
@@ -788,7 +794,9 @@ def stacked_kind_steps(task: dict[str, Any], steps: list[str], me: str, led: str
         ]
     if task.get("stack_base"):
         return stacked_steps(me, led, naming.plain(name), task)
-    return continued(steps, name, task)
+    if _continue_from(task) and ledger_kinds.kind(task) == "code":
+        steps[2] = f"2. Prepare your task worktree: {me} prepare (never edit the primary checkout), then call {SERENA}"
+    return steps
 
 
 def ci_steps(me, led, name, phase):
@@ -825,7 +833,7 @@ def tune_steps(me: str, led: str, name: str, phase: str) -> list[str]:
     ]
 
 
-def troubleshoot_steps(me, led, name, phase):
+def troubleshoot_steps(me: str, led: str, name: str, phase: str) -> list[str]:
     return [
         "Work it end to end, then stop:",
         issue_step(me, "the symptom"),
@@ -836,7 +844,10 @@ def troubleshoot_steps(me, led, name, phase):
         f'propose the fix as a follow up for the master: {led} followup add "<plain words>"',
         f'5. Leave the crew with {led} leave, then close the task with the proof: {me} done --root-cause "<cause>" '
         '--evidence "<what shows it>" --fix <pr or commit url>, or --filed "<the follow up you proposed>" instead of --fix. '
-        f"The ledger refuses done without the cause, the evidence and the fix or the filed follow up. {CLOSES}",
+        f"The ledger refuses that close without the cause, the evidence and the fix or the filed follow up. {CLOSES}\n"
+        "When the evidence refutes the cause the task names, land nothing and close with this in place of step 5: "
+        f'{me} done --refuted "<claim>" --evidence <link>. It names the judge to ask until one agrees. Unproven is not '
+        "refuted: a cause you could not prove is a filed follow up or a block.",
     ]
 
 

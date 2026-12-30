@@ -384,7 +384,9 @@ def test_install_names_a_refused_disable_and_keeps_the_old_units(tmp_path):
     assert operator_setup.scheduled(tmp_path / "home", machine)
 
 
-def test_install_defaults_to_the_user_units_the_machine_scheduler_and_its_supervisor(tmp_path, monkeypatch):
+def test_install_defaults_to_the_user_units_the_machine_scheduler_and_its_supervisor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from tests.store_double import StoreDouble
 
     redis, started = StoreDouble(), []
@@ -403,13 +405,13 @@ def test_install_defaults_to_the_user_units_the_machine_scheduler_and_its_superv
     assert started == [True]
     machine = operator_setup.Scheduler(RedisStateStore(redis, "scheduler"))
     record = recorded(tmp_path / "home")
-    assert sorted(machine.document()["entries"]) == sorted([record["refresh"], record["sync"]])
+    assert sorted(machine.document()["entries"]) == sorted([record["refresh"], record["sync"], record["watch"]])
     assert operator_setup.installed(tmp_path / "home")
     (units / "agentihooks-swarm-terminal.timer").write_text("old\n")
     assert not operator_setup.installed(tmp_path / "home")
 
 
-def test_parser_names_the_command_and_its_subcommands():
+def test_parser_names_the_command_and_its_subcommands() -> None:
     parser = operator_setup._parser()
     sub = next(action for action in parser._actions if isinstance(action, argparse._SubParsersAction))
     setup = sub.choices["setup"]
@@ -421,6 +423,8 @@ def test_parser_names_the_command_and_its_subcommands():
         ("setup", "Place the terminal user CA key and the Pod policy from their sources"),
         ("install", "Schedule setup and the herdr sync on the agentihooks scheduler, removing the old systemd units"),
         ("sync", "Run one sync of every hive's published workers into the operator's herdr"),
+        ("watch", "Inspect owned swarm panes and recover missing viewers"),
+        ("pane-history", "Print the last day of retained pane incident evidence"),
     ]
     assert (antoncore.option_strings, antoncore.help) == (
         ["--antoncore"],
@@ -1124,32 +1128,30 @@ def test_a_refused_setup_without_a_transport_only_reaches_the_journal(tmp_path, 
     assert err.startswith("operator terminal setup refused: it needs ")
 
 
-def test_install_schedules_both_jobs_once_and_records_them(tmp_path):
+def test_install_schedules_both_jobs_once_and_records_them(tmp_path: Path) -> None:
     machine, started, root = scheduler(), [], tmp_path / "home"
-
     operator_setup.install(root, tmp_path, Systemctl(), machine, lambda: started.append(True))
-
     record = recorded(root)
-    assert sorted(record) == ["payload", "refresh", "sync"]
+    assert sorted(record) == ["payload", "refresh", "sync", "watch"]
     assert record["payload"] == payload(root)
-    jobs = {name: machine.get(record[name]).record for name in ("refresh", "sync")}
+    jobs = {name: machine.get(record[name]).record for name in ("refresh", "sync", "watch")}
     assert {
         name: (job["kind"], job["owner"], job["payload"], job["delay"], job["state"]) for name, job in jobs.items()
     } == {
         "refresh": ("interval", "swarm-terminal", payload(root), 900, "active"),
         "sync": ("interval", "swarm-terminal", payload(root), 15, "active"),
+        "watch": ("interval", "swarm-terminal", payload(root), 120, "active"),
     }
     assert {name: [(slot["signal"], slot["reference"]) for slot in job["slots"]] for name, job in jobs.items()} == {
         "refresh": [("timeout", "scripts.swarm_v2.herdr.operator_setup:refresh")],
         "sync": [("timeout", "scripts.swarm_v2.herdr.operator_setup:sync")],
+        "watch": [("timeout", "scripts.swarm_v2.herdr.operator_setup:watch")],
     }
     assert stat.S_IMODE((root / "swarm-terminal" / "schedule.json").stat().st_mode) == 0o600
     assert started == [True]
-
     operator_setup.install(root, tmp_path, Systemctl(), machine, lambda: started.append(True))
-
     assert recorded(root) == record
-    assert len(machine.document()["entries"]) == 2
+    assert len(machine.document()["entries"]) == 3
     assert started == [True, True]
 
 
@@ -1194,20 +1196,26 @@ def test_a_lost_job_or_record_is_scheduled_again_and_the_orphans_cancelled(tmp_p
     assert operator_setup.installed(root, tmp_path, machine)
 
 
-def test_scheduled_jobs_fire_their_slots_on_the_machine_scheduler(tmp_path, monkeypatch):
+def test_scheduled_jobs_fire_their_slots_on_the_machine_scheduler(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import time
+
+    from scripts.scheduler import pane_hosts
 
     machine, root, fired = scheduler(), tmp_path / "home", []
     shell_files(monkeypatch, {})
     monkeypatch.setattr(operator_setup, "sync_once", lambda environ, home: fired.append(("sync", home)) or 0)
     monkeypatch.setattr(operator_setup, "setup", lambda home, environ: fired.append(("refresh", home)) or 0)
+    monkeypatch.setattr(
+        pane_hosts, "once", lambda environ: fired.append(("watch", Path(environ["AGENTIHOOKS_HOME"]))) or 0
+    )
     operator_setup.install(root, tmp_path, Systemctl(), machine, lambda: None)
     now = time.time()
-
     assert machine.run_due(now=now + 16) == 1
     assert fired == [("sync", root)]
-    assert machine.run_due(now=now + 901) == 2
-    assert sorted(fired) == [("refresh", root), ("sync", root), ("sync", root)]
+    assert machine.run_due(now=now + 901) == 3
+    assert sorted(fired) == [("refresh", root), ("sync", root), ("sync", root), ("watch", root)]
 
 
 def test_installed_holds_only_for_live_jobs_of_the_home_and_no_old_unit(tmp_path):
@@ -1333,7 +1341,9 @@ def test_a_hive_transport_failing_at_the_socket_falls_back_to_the_machine_redis(
     assert [slug for slug, _, _ in ledger.alerts] == ["hive-a"]
 
 
-def test_a_clean_home_install_schedules_both_jobs_and_the_setup_job_places_the_files(tmp_path, monkeypatch):
+def test_a_clean_home_install_schedules_both_jobs_and_the_setup_job_places_the_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import time
 
     home = tmp_path / "user"
@@ -1350,7 +1360,10 @@ def test_a_clean_home_install_schedules_both_jobs_and_the_setup_job_places_the_f
     secret = ssh_private(key)
     bao = Bao({"user_ca": secret})
     monkeypatch.setattr(openbao_kv.urllib.request, "urlopen", bao)
+    from scripts.scheduler import pane_hosts
+
     synced = []
+    monkeypatch.setattr(pane_hosts, "once", lambda environ: 0)
     monkeypatch.setattr(operator_setup, "sync_once", lambda environ, root: synced.append(root) or 0)
     machine, units = scheduler(), tmp_path / "units"
 
@@ -1358,7 +1371,7 @@ def test_a_clean_home_install_schedules_both_jobs_and_the_setup_job_places_the_f
     assert operator_setup.installed(state, units, machine)
     out = io.StringIO()
     with redirect_stdout(out):
-        assert machine.run_due(now=time.time() + operator_setup.REFRESH_SECONDS + 1) == 2
+        assert machine.run_due(now=time.time() + operator_setup.REFRESH_SECONDS + 1) == 3
 
     placement = operator_setup.Placement(state / operator_setup.FOLDER)
     assert placement.ca_key.read_text() == secret

@@ -76,12 +76,17 @@ def size(data: bytes, headers: Mapping[str, str] | None) -> int:
     return len(data) + sum(len(name) + len(value) for name, value in (headers or {}).items())
 
 
+def program_file() -> str:
+    """This program's file, or its folder for a package."""
+    path = Path(sys.argv[0])
+    return path.parent.name if path.name == "__main__.py" else path.name
+
+
 def program() -> str:
     """This program's file, its folder for a package, and its command, the first word after it. Later words may be
     values it was given."""
-    path = Path(sys.argv[0])
     command = [word for word in sys.argv[1:2] if WORD.fullmatch(word)]
-    return " ".join([path.parent.name if path.name == "__main__.py" else path.name, *command])
+    return " ".join([program_file(), *command])
 
 
 class RequestCounts:

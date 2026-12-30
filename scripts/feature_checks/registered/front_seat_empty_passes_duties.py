@@ -1,0 +1,3 @@
+from scripts.feature_checks import front_seat_empty_passes_duties
+
+check = front_seat_empty_passes_duties.checked

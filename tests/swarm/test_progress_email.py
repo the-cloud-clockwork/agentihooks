@@ -7,6 +7,7 @@ import os
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from time import time
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import Mock
@@ -30,6 +31,7 @@ FRONT, SLAVE = "master@sw", "slave@sw"
 ADDRESS = "someone@example.com"
 EMAIL_CHECK = "13,43 * * * *"
 Command = Callable[..., tuple[int, str]]
+reading_time = SimpleNamespace(time=time)
 
 
 def stamp(hours_ago: float) -> str:
@@ -64,10 +66,23 @@ def move(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str], Pat
 @pytest.fixture
 def email(redis: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Command:
     monkeypatch.setattr(store, "connect", lambda: RedisStore(redis))
+    monkeypatch.setattr(progress_email, "server_now", lambda _store: reading_time.time())
 
     def run(*argv: str, given: Any = None) -> tuple[int, str]:
         command = cli_delegates.delegated_cli(["progress-email"])
         assert command is not None
+        if argv[0] == "sent":
+            now = reading_time.time()
+            given = {**(given or {}), "digest": "d1"}
+
+            def approved(record: progress_email.Record) -> None:
+                record["history"]["pending"] = {
+                    **given,
+                    "at": now,
+                    "review": {"digest": "d1", "author": "writer", "reviewer": "reader", "at": now},
+                }
+
+            progress_email.change(RedisStore(redis), "repo", Path.home(), approved)
         monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(given)))
         capsys.readouterr()
         code = command([*argv, "repo"])
@@ -161,7 +176,7 @@ def test_a_lock_left_for_fifteen_minutes_is_taken_over(
     move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = at("25T08:00")
-    monkeypatch.setattr(progress_email, "time", SimpleNamespace(time=lambda: now))
+    monkeypatch.setattr(reading_time, "time", lambda: now)
     folder(move("workstation"), "2026-12-25T00:00:00Z")
     assert email("lock") == (0, "locked")
     move("hive")
@@ -182,7 +197,7 @@ def test_a_renewed_lock_holds_another_fifteen_minutes(
     move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = at("25T08:00")
-    monkeypatch.setattr(progress_email, "time", SimpleNamespace(time=lambda: now))
+    monkeypatch.setattr(reading_time, "time", lambda: now)
     folder(move("workstation"), "2026-12-25T00:00:00Z")
     assert email("lock") == (0, "locked")
     now += 14 * 60
@@ -208,7 +223,7 @@ def test_an_email_sent_from_one_computer_is_not_due_on_the_other(move: Callable[
 @pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     held = SimpleNamespace(now=0.0)
-    monkeypatch.setattr(progress_email, "time", SimpleNamespace(time=lambda: held.now))
+    monkeypatch.setattr(reading_time, "time", lambda: held.now)
     return held
 
 
@@ -502,7 +517,7 @@ def test_a_copy_saved_on_one_computer_is_the_one_another_reads(
     move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = at("25T08:28")
-    monkeypatch.setattr(progress_email, "time", SimpleNamespace(time=lambda: now))
+    monkeypatch.setattr(reading_time, "time", lambda: now)
     move("workstation")
     assert email("doc") == (0, "null")
     assert email("save-doc", given={"title": "first words"}) == (0, "saved")
@@ -526,3 +541,253 @@ def test_what_is_no_document_never_replaces_the_copy(move: Callable[[str], Path]
     email("save-doc", given={"title": "kept"})
     assert email("save-doc", given=given) == (1, "refused")
     assert json.loads(email("doc")[1])["document"] == {"title": "kept"}
+
+
+@pytest.mark.feature("progress-email-review-gate")
+def test_a_review_saved_on_one_computer_is_the_one_another_reads(
+    move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch, redis: Any
+) -> None:
+    now = at("25T08:28")
+    monkeypatch.setattr(reading_time, "time", lambda: now)
+    move("workstation")
+
+    def held(record: progress_email.Record) -> None:
+        record["lock"] = {"by": "writer", "at": now}
+
+    progress_email.change(RedisStore(redis), "repo", Path.home(), held)
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "reader")
+    assert email("review") == (0, "null")
+    facts = [{"fact": "3 tasks left", "verdict": "right", "looked_at": "the priorities doc"}]
+    given = {"digest": "d1", "facts": facts, "verdict": "ok", "author": "forged", "doc_at": now, "left_at": now}
+    assert email("review-save", given=given) == (0, "saved")
+    move("hive")
+    assert json.loads(email("review")[1]) == {
+        **given,
+        "author": "writer",
+        "reviewer": "reader",
+        "at": now,
+        "report_digest": "",
+    }
+
+
+@pytest.mark.feature("progress-email-review-gate")
+@pytest.mark.parametrize(
+    "given", [None, {}, [], "words", {"digest": "d2"}, {"digest": "d2", "facts": "not-a-list", "verdict": "ok"}]
+)
+def test_what_is_no_review_never_replaces_the_stored_one(
+    move: Callable[[str], Path], email: Command, given: Any
+) -> None:
+    move("workstation")
+    email("review-save", given={"digest": "d1", "facts": [], "verdict": "bad"})
+    assert email("review-save", given=given) == (1, "refused")
+    assert json.loads(email("review")[1])["digest"] == "d1"
+
+
+@pytest.mark.feature("progress-email-review-gate")
+@pytest.mark.parametrize(
+    "defect", ["missing", "digest", "stale", "future", "wrong", "not provable", "evidence", "independence"]
+)
+def test_sent_refuses_an_unreviewed_or_unproven_mail(defect: str) -> None:
+    record = progress_email.Record(state={}, history={}, lock=None, set_at=0, review=None)
+    given: dict[str, Any] = {
+        "digest": "d1",
+        "author": "writer",
+        "reviewer": "reader",
+        "doc_at": 1000.0,
+        "left_at": 1000.0,
+        "verdict": "ok",
+        "facts": [{"fact": "3 tasks left", "verdict": "right", "looked_at": "live doc"}],
+    }
+    reviewed_at = 1000.0
+    if defect == "digest":
+        given["digest"] = "other"
+    elif defect == "stale":
+        reviewed_at = 99.0
+    elif defect == "future":
+        reviewed_at = 1001.0
+    elif defect in ("wrong", "not provable"):
+        given["facts"][0]["verdict"] = defect
+    elif defect == "evidence":
+        given["facts"][0]["looked_at"] = ""
+    elif defect == "independence":
+        given["reviewer"] = "writer"
+    if defect != "missing":
+        progress_email.review_save(record, given, reviewed_at)
+    with pytest.raises(ValueError):
+        progress_email.sent(record, {"left": 3, "commits": [], "digest": "d1"}, 1000.0)
+    assert record["history"] == {}
+
+
+@pytest.mark.feature("progress-email-review-gate")
+def test_a_successful_slow_send_is_recorded_once_after_approval() -> None:
+    record = progress_email.Record(
+        state={"enabled": True, "cadence_hours": 4},
+        history={},
+        lock={"by": "writer", "at": 1000.0},
+        set_at=0,
+        review=None,
+    )
+    progress_email.review_save(
+        record,
+        {
+            "digest": "d1",
+            "author": "writer",
+            "reviewer": "reader",
+            "verdict": "ok",
+            "facts": [{"fact": "three left", "verdict": "right", "looked_at": "live doc"}],
+            "doc_at": 1000.0,
+            "left_at": 1000.0,
+        },
+        1000.0,
+    )
+    record["history"]["pending"] = {
+        "digest": "d1",
+        "at": 1000.0,
+        "left": 3,
+        "commits": ["a1"],
+        "review": record["review"],
+    }
+    report = {"left": 3, "commits": ["a1"], "digest": "d1", "message_id": "m1"}
+    progress_email.sent(record, report, 2801.0)
+    kept = dict(record["history"])
+    progress_email.sent(record, report, 3000.0)
+    assert record["history"] == kept
+    assert record["review"] is None
+    assert "pending" not in record["history"]
+    assert record["history"]["reported_commits"] == ["a1"]
+    assert not progress_email.due(record, 3000.0)
+
+
+@pytest.mark.feature("progress-email-review-gate")
+def test_a_legacy_review_is_refused_without_a_key_error() -> None:
+    legacy = {
+        "digest": "d1",
+        "verdict": "ok",
+        "at": 1000.0,
+        "facts": [{"fact": "x", "verdict": "right", "looked_at": "live"}],
+    }
+    assert progress_email.review_errors(legacy, "d1", 1000.0)
+
+
+@pytest.mark.feature("progress-email-review-gate")
+def test_an_inflight_mail_cannot_be_taken_over_or_sent_again() -> None:
+    record = progress_email.Record(
+        state={"enabled": True, "cadence_hours": 4},
+        history={"pending": {"digest": "d1", "at": 1000.0}},
+        lock={"by": "writer", "at": 1000.0},
+        set_at=0,
+        review=None,
+    )
+    assert not progress_email.due(record, 5000.0)
+    assert not progress_email.lock(record, "other", 5000.0)
+
+
+@pytest.mark.feature("progress-email-review-gate")
+def test_send_reads_reviewed_files_and_records_a_slow_provider_once(
+    move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.swarm import operator_email
+
+    now = float(int(reading_time.time()))
+    monkeypatch.setattr(reading_time, "time", lambda: now)
+    folder(move("workstation"), stamp(5))
+    assert email("lock")[0] == 0
+    heading = datetime.fromtimestamp(now, UTC).strftime("What is left updated %Y-%m-%dT%H:%M:%SZ")
+    document = {
+        "body": {
+            "content": [
+                {
+                    "paragraph": {
+                        "paragraphStyle": {"namedStyleType": "HEADING_1"},
+                        "elements": [{"textRun": {"content": heading}}],
+                    }
+                }
+            ]
+        }
+    }
+    assert email("save-doc", given=document)[0] == 0
+    doc_at = json.loads(email("doc")[1])["saved_at"]
+    mail = {"subject": "status", "html": "<p>three left</p>", "text": "three left"}
+    message = tmp_path / "mail.json"
+    message.write_text(json.dumps(mail))
+    report = tmp_path / "report.json"
+    report.write_text(
+        json.dumps(
+            {
+                "repo": "repo",
+                "doc": {"left": 3},
+                "details": [{"sha": "a1"}],
+                "doc_at": doc_at,
+                "left_at": now,
+            }
+        )
+    )
+    with monkeypatch.context() as reader:
+        reader.setenv("AGENTIHOOKS_AGENT_NAME", "reader")
+        assert (
+            email(
+                "review-save",
+                "--mail",
+                str(message),
+                "--report",
+                str(report),
+                given={
+                    "facts": [{"fact": "three left", "verdict": "right", "looked_at": "live"}],
+                },
+            )[0]
+            == 0
+        )
+    calls: list[dict[str, Any]] = []
+
+    def gateway(url: str, bearer: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        calls.append(arguments)
+        monkeypatch.setattr(reading_time, "time", lambda: now + 1900)
+        return {"status": "sent", "message_id": "m1"}
+
+    monkeypatch.setenv(operator_email.GATEWAY_KEY, "fixture")
+    monkeypatch.setenv(operator_email.GATEWAY_URL, "https://example.invalid")
+    monkeypatch.setattr(operator_email, "gateway_send", gateway)
+    message.write_text(json.dumps({**mail, "subject": "changed after review"}))
+    assert email("send", "--mail", str(message), "--report", str(report))[0] != 0
+    assert not calls
+    message.write_text(json.dumps(mail))
+    assert email("send", "--mail", str(message), "--report", str(report))[0] == 0
+    assert len(calls) == 1
+    assert calls[0]["subject"] == mail["subject"] and calls[0]["body"] == mail["html"]
+    assert email("send", "--mail", str(message), "--report", str(report))[0] != 0
+    assert len(calls) == 1
+    assert json.loads(email("read")[1])["history"]["reported_commits"] == ["a1"]
+
+
+@pytest.mark.feature("progress-email-review-gate")
+def test_review_time_comes_from_the_store_clock(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    record = progress_email.Record(
+        state={},
+        history={},
+        lock={"by": "writer", "at": 1000.0},
+        set_at=0,
+        review=None,
+    )
+    client = Mock(time=Mock(return_value=(1000, 0)))
+    monkeypatch.setattr(store, "connect", lambda: RedisStore(client))
+    monkeypatch.setattr(progress_email, "change", lambda store, repo, home, edit: edit(record))
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "reader")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(
+        "sys.stdin",
+        io.StringIO(
+            json.dumps(
+                {
+                    "digest": "exact",
+                    "facts": [{"fact": "one left", "verdict": "right", "looked_at": "live"}],
+                    "verdict": "ok",
+                    "author": "forged",
+                    "doc_at": 1000.0,
+                    "left_at": 1000.0,
+                }
+            )
+        ),
+    )
+    assert progress_email.main(["review-save", "repo"]) == 0
+    assert record["review"] is not None
+    assert record["review"]["at"] == 1000.0 and record["review"]["author"] == "writer"

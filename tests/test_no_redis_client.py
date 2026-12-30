@@ -12,6 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 CLIENTS = ("redis", "fakeredis")
 PLANTS_IMPORTS = {ROOT / "tests" / name for name in (Path(__file__).name, "test_hive_members_without_redis_check.py")}
 IN_A_SCRIPT = re.compile(rf"(?m)(?:^|[;\n]|-c\s*['\"]?)\s*(?:import|from)\s+(?:{'|'.join(CLIENTS)})\b")
+MAY_LOAD = re.compile(
+    r"(?:import|from)(?:[\w\s.,\\()'\"]|#[^\n]*\n)*?(?:(?<![\w.])|(?<=\\[ntrfv])|(?<=\\x\w\w))"
+    + rf"(?:{'|'.join(CLIENTS)})(?!\w)"
+)
 PINNED = re.compile(rf"(?mi)^\W*(?:{'|'.join(CLIENTS)})(?:\[[\w,]+\])?\s*(?:[=<>~!]=|[<>]|\\?$|[\"'],?$)")
 INSTALLS = ("pyproject.toml", "*requirements*.lock", "*requirements*.txt", "*constraints*.txt", "uv.lock")
 
@@ -30,7 +34,7 @@ def _named(node: ast.AST) -> list[str]:
 
 def loads_a_client(source: str) -> bool:
     """Whether a file loads a client itself or holds a script that does."""
-    if not any(client in source for client in CLIENTS):
+    if not any(client in source for client in CLIENTS) or not MAY_LOAD.search(source):
         return False
     for node in ast.walk(ast.parse(source)):
         if any(name.partition(".")[0] in CLIENTS for name in _named(node)):
@@ -79,6 +83,12 @@ def test_no_dependency_and_no_lock_names_the_redis_client() -> None:
         "SCRIPT = 'import sys; import redis'\n",
         "def script(name):\n    return f'import fakeredis\\nprint({name})'\n",
         "if TYPE_CHECKING:\n    from redis import Redis\n",
+        "import json as text, \\\n    redis\n",
+        "import importlib\nimportlib.import_module(\n    # the 'client', by name\n    'redis'\n)\n",
+        "__import__(name='x') or __import__('fakeredis')\n",
+        "SCRIPT = 'import ' 'redis'\n",
+        "SCRIPT = 'pass\\nimport\\tredis'\n",
+        "SCRIPT = 'import\\x20redis'\n",
     ],
 )
 def test_a_planted_import_is_found(source: str) -> None:

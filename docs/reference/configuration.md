@@ -53,20 +53,21 @@ reaches over HTTP. See [MCP Transport](../hooks/mcp-transport.md).
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `MCP_TRANSPORT` | `streamable-http` | `streamable-http` or `sse`. A stored `stdio` reads as the default; an unrecognised value warns on stderr and falls back to it. |
-| `MCP_HOST` | `localhost` | Bind address for network transports, and the host written into the `~/.claude.json` url. The loopback bind is the only access boundary -- neither transport carries authentication. Spelled `localhost` rather than `127.0.0.1` deliberately: an enterprise policy was observed dropping a dotted-quad entry from the client's configured-server set outright. See [MCP Transport]({{ site.baseurl }}/hooks/mcp-transport/). |
+| `MCP_TRANSPORT` | `http` | HTTP only; `sse`, `streamable-http` and `streamable_http` are warned aliases. `stdio` and unknown values are refused; init migrates legacy client entries to HTTP. |
+| `MCP_HOST` | `localhost` | Bind address for network transports, and the host written into the `~/.claude.json` url. The loopback bind is the only access boundary unless `AGENTIHOOKS_LOCAL_SECRET` is set. Spelled `localhost` rather than `127.0.0.1` deliberately: an enterprise policy was observed dropping a dotted-quad entry from the client's configured-server set outright. See [MCP Transport]({{ site.baseurl }}/hooks/mcp-transport/). |
 | `MCP_SCHEME` | `http` | Scheme in the `~/.claude.json` url. The daemon serves plaintext, which is correct for a loopback bind; set `https` only when a TLS reverse proxy fronts it. |
 | `AGENTIHOOKS_MCP_SUPERVISOR` | `auto` | Daemon supervisor: `systemd` where a user bus exists, `pidfile` otherwise. Force either to exercise both paths on one machine; `none` leaves the server to whoever runs the container; an unrecognised value warns on stderr and falls back to detection. Drive the daemon with `agentihooks mcp start\|stop\|restart\|status`. |
 | `MCP_PORT` | `8642` | Bind port for network transports. |
-| `MCP_SSE_PATH` | `/sse` | Event-stream path under `sse`. |
-| `MCP_STREAMABLE_HTTP_PATH` | `/mcp` | Endpoint path under `streamable-http`. |
+| `AGENTIHOOKS_SERENA_ROUTER_PORT` | `8643` | Port of the Serena router. A client entry that names the router at `127.0.0.1:8643` or `localhost:8643` is written with this port. |
+| `AGENTIHOOKS_LOCAL_SECRET` | -- | While set, the MCP server and the Serena router answer only a request that carries it in `x-local-server-secret`, on every route, and refuse any other with 403. The Claude and Codex entries send it as a reference to this variable; the Copilot entry holds the value, since Copilot expands no reference. Set it in an env file of the agentihooks folder, which the servers, the login shell and every launched session load; a client started without that environment sends nothing and is refused. A start, a command or a session launch stops while a listener outside the container holds a port of the two servers. Unset, no secret is asked or sent. A hive container that runs masters makes its own, see [Servers of a masters container]({{ site.baseurl }}/pillars/hives/#servers-of-a-masters-container). |
+| `MCP_STREAMABLE_HTTP_PATH` | `/mcp` | HTTP endpoint path. |
 | `MCP_STATELESS_HTTP` | `true` | Serve without protocol sessions, so a restart costs a client nothing. `false` opens one per client. |
-| `AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION` | `false` | Mark `condition_set` and `condition_clear` as needing the user. Claude Code then asks on every call, also with permissions skipped, and refuses the call in a run with nobody to answer. |
+| `AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION` | unset | Mark `enforcement_clear` as potentially needing the user. Unset marks it in a person's own Claude Code session only, never for a named agent, swarm session or worker run; `true` marks it for every caller and `false` for none. Filtered clears skip the question inside the call. Neither condition tool carries the mark. |
 | `AGENTIHOOKS_DOCTRINE_SAMPLER` | -- | What writes the answer of `doctrine_brief`: `gateway`, or `borrow_caller_model` for the calling client's own model. Unset, the tool is not served. |
 | `AGENTIHOOKS_DOCTRINE_SAMPLER_URL` | -- | Base URL of the gateway's chat completions endpoint. |
 | `AGENTIHOOKS_DOCTRINE_SAMPLER_MODEL` | -- | Model name the gateway is asked for. |
 | `AGENTIHOOKS_DOCTRINE_SAMPLER_KEY_VARIABLE` | -- | Name of the variable that holds the gateway key, never the key itself. |
-| `MCP_SESSION_ID_BANNER_ENABLED` | `true` | Inject the session's own id at SessionStart, so the agent can pass it to the session-scoped tools (`channel_acknowledge`). One process serves every session, so its environment cannot identify the caller. |
+| `MCP_SESSION_ID_BANNER_ENABLED` | `true` | Inject the session's own id at SessionStart, so the agent can pass it to the tools that take a `session_id`: timers, stopwatches, crons, workflows and connectors. One process serves every session, so its environment cannot identify the caller. |
 | `AGENTIHOOKS_MCP_TRANSPORT` | -- | Read by `agentihooks init` only, overriding `MCP_TRANSPORT` for that run. Use for a one-off install without editing `~/.agentihooks/.env`. |
 
 ---
@@ -154,13 +155,13 @@ configured baseline, and the override clears when the session ends.
 > Code loads `~/.claude/CLAUDE.md`, the project `CLAUDE.md`, and every
 > `~/.claude/rules/*.md` at position 0 for the whole session. Re-emitting those
 > same bytes every N turns spent thousands of duplicate tokens per session and
-> broke the prompt-cache prefix on each refresh, for a re-emphasis the brain
-> drumbeat and the [enforcements](../pillars/guardrails.md), told once at start and
+> broke the prompt-cache prefix on each refresh, for a re-emphasis the
+> [enforcements](../pillars/guardrails.md), told once at start and
 > once after each compaction, already provide more cheaply. Live re-emphasis of *edited* rules still ships to running
 > sessions via the one-shot `agentihooks refresh-rules` path.
 
 The token-compression preprocessor survives — it still compresses injected
-broadcast banners and verbose tool output. The variables keep their historical
+text and verbose tool output. The variables keep their historical
 `CONTEXT_REFRESH_*` names for config back-compat; they no longer gate any
 periodic re-injection.
 
@@ -176,13 +177,10 @@ periodic re-injection.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BROADCAST_ENABLED` | `true` | Enable/disable the broadcast system. |
-| `BROADCAST_FILE` | `~/.agentihooks/broadcast.json` | Path to the broadcast file. Set to a shared mount for multi-node deployments. |
-| `BROADCAST_MAX_MESSAGES` | `50` | Maximum concurrent broadcasts. Oldest expire first when limit is reached. |
-| `BROADCAST_CRITICAL_ON_PRETOOL` | `true` | Inject critical broadcasts on `PreToolUse` via `additionalContext` JSON. |
+| `BROADCAST_FILE` | `~/.agentihooks/broadcast.json` | Its folder holds the session list, `active-sessions.json`. No broadcast text is stored. |
 | `AGENTIHOOKS_BASE_CHANNELS` | `""` (empty) | Comma-separated channel subscription floor. Default ships in `profiles/default/.claude/settings.overrides.json` env block as `"brain,amygdala"`. Layered: profile env → repo `.claude/settings.json` env → repo `.claude/settings.local.json` env → container launch ENV (highest). Empty / unset → session only receives global broadcasts (no `channel` field). Wildcard `*` subscribes to everything. Whitespace and duplicates are trimmed/deduped at parse time. Mid-session change requires a session restart. |
 
-See [Broadcast System](../hooks/broadcast.md) for full architecture and CLI documentation.
+See [Broadcast System](../hooks/broadcast.md) for the commands and who gets a message.
 
 ---
 
@@ -192,7 +190,6 @@ See [Broadcast System](../hooks/broadcast.md) for full architecture and CLI docu
 |----------|---------|-------------|
 | `ENFORCEMENT_INJECTION_ENABLED` | `true` | Enable SessionStart, first-delivery, and after-compaction enforcement injection. |
 | `ENFORCEMENT_FILE` | `~/.agentihooks/enforcements.json` | Mutable global runtime enforcement store. |
-| `ENFORCEMENT_COUNTER_FILE` | `~/.agentihooks/enforcement_counters.json` | Per-session tool-call counters, read by the quota usage banner and the brain refresh; enforcements no longer use them. |
 | `ENFORCEMENT_DELIVERY_STATE_FILE` | `~/.agentihooks/enforcement_delivery_state.json` | Per-session IDs already told, matcher entries included, keyed by session and sub agent; cleared at each compaction and session end; a sub agent's IDs at its SubagentStop and with its parent's session end. A digest of each told text is kept apart, in `~/.agentihooks/hook-state/enforcement-digests/`, for seven days and past the session end, so a resumed Claude Code session is told only new or changed entries. |
 
 ---
@@ -202,7 +199,7 @@ See [Broadcast System](../hooks/broadcast.md) for full architecture and CLI docu
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `CONDITIONS_ENABLED` | `true` | Run bundle and profile [conditions](../hooks/conditions.md) on PreToolUse and PostToolUse. |
-| `CONDITIONS_TIMEOUT_SEC` | `10` | Per-condition timeout; the condition's process group is killed on expiry and the call proceeds. |
+| `CONDITIONS_TIMEOUT_SEC` | `10` | Per-condition timeout; the condition's process group is killed on expiry and the call proceeds, unless the condition [must answer](../hooks/conditions.md#a-guard-that-must-answer). |
 | `CONDITIONS_MAX_PARALLEL` | `8` | Synchronous conditions run at once for one tool call. |
 | `CONDITIONS_TRUSTED_OWNERS` | `""` | Extra git remote owners whose repositories' `.agentihooks/conditions/` may run (`*` = all). Repos without a remote and repos owned like the linked bundle are always trusted. |
 
@@ -219,6 +216,12 @@ environment a swarm agent inherits. A value that is not a whole number falls bac
 | `AGENTIHOOKS_SUBAGENT_LAUNCHES` | `8` | `Agent` or `Task` launches per task, mandated recon scouters and owed review readers aside. |
 | `AGENTIHOOKS_SUBAGENT_CONTINUATIONS` | `8` | `SendMessage` continuations per task, mandated reader and recon scouter continuations aside. |
 | `AGENTIHOOKS_REVIEW_READERS` | `2` | Reader or critic launches per task: a launch whose `subagent_type` or `name` contains `reader` or `critic`, a still owed `standards-reader` or `spec-reader` aside. |
+
+The counts live on the machine that ran the agent, below `~/.agentihooks/swarm/<swarm>/gates/subagents/counts/<task>/`,
+and those of the CI rerun budget below `gates/reruns/counts/<commit>/`. The hive beat of that machine removes what
+nobody reads again, once every five minutes: the counts of a task the ledger answers as done, two days after its last
+spend, the rerun counts of a commit 30 days after its last spend, and the call files under `calls/` after an hour. A task
+in any other state keeps its counts, also while the ledger does not answer.
 
 ---
 
@@ -255,7 +258,7 @@ See [Claude Account Load Balancing](../pillars/load-balancing.md).
 | `HIVE_MEMBERS` | `1` | How many pods a hive wants, set by its chart. Read only while `AGENTIHOOKS_HIVE_POD_IDENTITY` is on; a hive with fewer live pods for 10 minutes raises the `missing hive pod` finding |
 | `AGENTIHOOKS_HIVE_SESSION_CEILING` | `12` | Most live sessions one Claude login account runs across every hive until its quota is exhausted. The hub's value holds for all of them: each hive takes it over with its next heartbeat or with the next task the hub admits to it, and hands it to the panes it opens |
 | `AGENTIHOOKS_LAUNCH_UNTIL` | set by `init-agent` | Epoch milliseconds at which the launch gives up. A pane whose account slot request gets no answer asks again until then; the agent it starts never sees the variable |
-| `QUOTA_POLICY_ENABLED` | `true` | Hand off / wait / stop when a session's own quota runs out |
+| `QUOTA_POLICY_ENABLED` | `true` | Hand off or stop when a session reaches its weekly quota limit |
 | `AGENTIHOOKS_HANDOFF_WEEK_PCT` | `98` | 7-day used % that triggers the quota policy. A lower value also moves the line at which masters leave their login slot, 98% used at most |
 | `AGENTIHOOKS_HANDOFF_MIN_LEFT` | `20` | Week left % a handoff target needs |
 | — | — | Every Claude master runs on a stored claude ai login, never on a pool token, and keeps the current slot until 98% of its week is used. Workers stop on the account of a live master at 70% of the week left. Neither rule has a variable (see [Master accounts and reserved headroom](../pillars/load-balancing.md#master-accounts-and-reserved-headroom)) |
@@ -507,7 +510,7 @@ AGENTIHOOKS_TICK_CADENCE=2 ~/dev/tcc-ecosystem/.venv/bin/python -c 'from scripts
 
 ## Swarm Lane Settings
 
-These are stored with the swarm, not read from the environment. The operator or a master sets them with
+These are stored with the swarm, not read from the environment. The operator, a master or the slave of the front door sets them with
 `agentihooks swarm <slug> set lane-weights=60,20,20`; see [Swarm lanes](../pillars/swarm.md#swarm-lanes).
 
 | Setting | Default | Description |
@@ -516,6 +519,29 @@ These are stored with the swarm, not read from the environment. The operator or 
 | `lane-1-intent`, `lane-2-intent`, `lane-3-intent` | unset | One line of text saying what the lane is for. An empty value clears it |
 
 A task or a phase carries its lane as `swarm_lane`, `1`, `2` or `3`; without a value it is lane 1.
+
+---
+
+## Agent Class Settings
+
+These are stored with the swarm, not read from the environment. The operator, a master or the slave of the front door
+sets them with `agentihooks swarm <slug> set class.<name>.<setting>=<value>`, and `agentihooks swarm <slug> classes`
+prints one line per class with what is set and what a start of it runs with now. An empty value clears a setting. A
+change counts for the next start of a seat; running agents stay.
+
+The class of an agent is its seat for a master and a slave, else the class its profile declares, else the name of its
+lane. A class with no setting of its own takes the settings of the class of its lane.
+
+| Setting | Default | Description |
+|----------|---------|-------------|
+| `class.<name>.hives` | `any` | `any` or a comma list of hive names. For `master` it is the swarm's `master-hives`. A seat of any other class is offered to no other hive and waits when none of them has room. For `slave` it has no effect: a slave runs beside its master |
+| `class.<name>.login` | `pool`; `master` is `slots` | `pool` starts on a pool account. `slots` starts on a stored claude ai login as a master does, never on a pool token: from the current slot, then the next one with quota left, and waiting while none has any. `slot:<N>` starts from slot N. A slot with no login on this machine is refused. `master` takes only `slots`, and a slave always runs on the login of its master |
+| `class.<name>.remote` | `off`; `master` is `on` | `on` starts the agent with Remote Control under its kind, number and seat, such as `expert 0530 · expert-20 · my-swarm`. It needs a login slot. It cannot be set for a slave |
+
+The hub orders a class on a login slot only on a hive whose release says it starts one, with a claude ai login that has
+quota left there, and the seat waits otherwise. An agent already ordered on a pool account keeps it when it resumes. A
+worker on the account of a slot keeps its own week line: only the account of a live master closes to workers at 70
+percent.
 
 ---
 
@@ -556,18 +582,16 @@ duplicating them into its own environment file.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BRAIN_ENABLED` | `true` when `BRAIN_URL` is set, else `false` | Enable the brain adapter for knowledge injection via broadcast channels. The legacy default also flips to `true` when `~/.agentihooks/brain-feed/` holds `.md` files. An explicit value always wins. |
-| `AGENTIBRAIN_HOME` | `~/.agentibrain` | The brain's own config directory. Its `.env` is the source for every `BRAIN_*`, `AMYGDALA_*`, and brain credential setting consumed by AgentiHooks. Database and provider credentials are not adopted into the hook process. |
+| `BRAIN_ENABLED` | `true` when `BRAIN_URL` is set, else `false` | Enable the brain adapter, which reads the brain feed and gives a swarm task its recall at start. The legacy default also flips to `true` when `~/.agentihooks/brain-feed/` holds `.md` files. An explicit value always wins. |
+| `AGENTIBRAIN_HOME` | `~/.agentibrain` | The brain's own config directory. Its `.env` is the source for every `BRAIN_*` and brain credential setting consumed by AgentiHooks. Database and provider credentials are not adopted into the hook process. |
 | `BRAIN_URL` | discovered from `$AGENTIBRAIN_HOME/.env` | Base URL of brain-api. Setting it moves the adapter off the filesystem onto HTTP and turns the reader and writer on by default. |
 | `BRAIN_HTTP_TOKEN` | falls back to `KB_ROUTER_TOKEN` | Bearer token for brain-api. Without it every read and every marker POST answers 401. |
 | `BRAIN_WRITER_ENABLED` | `true` when `BRAIN_URL` is set, else `false` | POST `@lesson` / `@signal` / `@decision` / `@milestone` markers to `{BRAIN_URL}/marker` on session Stop. |
 | `BRAIN_WRITER_OUTBOX` | `~/.agentihooks/brain-outbox` | Local buffer for markers that could not be POSTed. Drains on the next session Stop after brain-api is reachable. |
 | `BRAIN_SOURCE_TYPE` | `file` | Legacy fallback backend used only when `BRAIN_URL` is unset. |
 | `BRAIN_SOURCE_PATH` | `~/.agentihooks/brain-feed` | Directory containing fallback brain `.md` files (YAML frontmatter + markdown body). |
-| `BRAIN_CHANNEL` | `brain` | Broadcast channel the brain adapter publishes to (producer side). Sessions only receive brain content if this channel name is in their `AGENTIHOOKS_BASE_CHANNELS` env. The default profile ships `"brain,amygdala"`, so the default `brain` value works out of the box; if you rename this, update subscriptions to match. |
-| `BRAIN_HOT_ARCS_TOP_N` | `10` | Maximum hot arcs a session with this setting reads from the hot-arcs table; the channel stores the whole table. |
-| `BRAIN_PAYLOAD_MAX_BYTES` | `1536` | Maximum characters a session with this setting reads of each brain feed entry; the channel stores the whole entry. |
-| `BRAIN_REFRESH_TOOL_CALLS` | `20` | Reconcile brain content every N tool calls (counter-gated). |
+| `BRAIN_CHANNEL` | `brain` | Channel under which older versions stored the feed; a refresh takes those messages out. Nothing is published to it. |
+| `BRAIN_PAYLOAD_MAX_BYTES` | `1536` | Size limit of the task recall as a session is shown it. |
 
 ---
 

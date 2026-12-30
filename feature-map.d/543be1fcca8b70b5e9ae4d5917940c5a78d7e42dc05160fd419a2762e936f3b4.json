@@ -2,7 +2,7 @@
   "id": "intent-check-coverage-ruling",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-intent-low-coverage-ruling",
-  "behaviour": "A coverage ruling on a task, a comment line of its master, the master's slave or the operator that starts with Covered: and gives a reason, clears a low coverage score that failed the plan and lifts the fault that the plan may weaken its phase: the next plan trace judges the plan again without those findings and keeps who ruled, when and why beside the verdict. On a plan that touches the gates themselves the weaken fault holds until the ruling names it with the word weaken. A ruling holds only for the plan whose fail it was given on, every other finding still refuses done, and an engineer or ci seat, a ruling without a reason or no ruling clears nothing.",
+  "behaviour": "A coverage ruling on a task, a comment line of its master, the master's slave or the operator that starts with Covered: and gives a reason, clears a low coverage score that failed the plan and lifts the fault that the plan may weaken its phase: the next plan trace judges the plan again without those findings and keeps who ruled, when and why beside the verdict. On a plan that touches the gates themselves the weaken fault holds until the ruling names it with the word weaken. A ruling holds only for the plan whose fail it was given on, every other finding still refuses done, and an engineer or ci seat, a ruling without a reason or no ruling clears nothing. The refusal for missing work or a weakened phase asks for a line that starts with Covered: and for no other line.",
   "seam": "scripts.gates.intent.plan_check and scripts.gates.intent.IntentGate.decide",
   "tests": [
     "tests/gates/test_intent_plan.py::test_a_front_door_ruling_clears_the_low_coverage_that_refused_done",
@@ -23,6 +23,7 @@
     "tests/gates/test_intent_plan.py::test_a_coverage_ruling_clears_plan_lines_left_out_and_no_added_scope",
     "tests/swarm/test_trace_plan.py::test_a_coverage_ruling_carries_its_author_time_and_reason",
     "tests/swarm/test_fresh_checks.py::test_the_coverage_ruling_check_fails_once_a_ruling_clears_nothing_or_too_much",
-    "tests/swarm/test_fresh_checks.py::test_the_weaken_ruling_check_fails_once_a_ruling_lifts_nothing_or_too_much"
+    "tests/swarm/test_fresh_checks.py::test_the_weaken_ruling_check_fails_once_a_ruling_lifts_nothing_or_too_much",
+    "tests/gates/test_intent_plan.py::test_a_refusal_for_missing_work_or_a_weakened_phase_asks_for_the_covered_line_alone"
   ]
 }

@@ -1,0 +1,13 @@
+{
+  "id": "promotion-job-fixer-count",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-model-fixer-count",
+  "behaviour": "Each failed promotion job retains its own fixer identity when several tests fail in one job, several jobs name the same failing test, or infrastructure fails. Test and infrastructure classifications remain diagnostic details; repeated held job causes and linked observers retain existing deduplication and one promotion alert.",
+  "seam": "scripts.swarm.promotion_watch.refresh and _red",
+  "tests": [
+    "tests/swarm/test_promotion_watch.py::test_original_model_keeps_one_fixer_per_job_when_tests_share_causes",
+    "tests/swarm/test_promotion_watch.py::test_original_model_keeps_infrastructure_jobs_as_fixer_owners",
+    "tests/swarm/test_promotion_watch.py::test_original_model_keeps_one_fixer_for_several_tests_in_one_job",
+    "tests/swarm/test_promotion_watch.py::test_original_model_reuses_the_same_job_cause_but_distinguishes_test_parameters"
+  ]
+}

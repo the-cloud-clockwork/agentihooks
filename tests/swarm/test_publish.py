@@ -547,12 +547,12 @@ def test_stacked_publication_records_its_current_branch_before_pushing(publicati
     native = publish.execute
     pushes = []
 
-    def observe(argv, where):
+    def observe(argv, where, **options):
         if argv[:2] == ["git", "push"]:
             assert publication.task["branch"] == "engineer-test"
             assert publication.task["repository_branches"] == {str(publication.repo): "engineer-test"}
             pushes.append(argv)
-        return native(argv, where)
+        return native(argv, where, **options)
 
     monkeypatch.setattr(publish, "execute", observe)
     result = publish.publish(
@@ -710,7 +710,8 @@ def test_prepare_creates_the_task_worktree_once_through_the_worktree_command(rep
 def test_prepare_stacks_on_the_recorded_branch_and_publish_pushes_its_current_branch(repository, tmp_path, monkeypatch):
     from scripts.swarm import publish, stack
 
-    git(repository, "push", "origin", "HEAD:predecessor")
+    work = git(repository, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Work of the predecessor")
+    git(repository, "push", "origin", f"{work}:refs/heads/predecessor")
     worktree = tmp_path / "worktrees" / "repo" / "engineer-test"
     script = tmp_path / "wt.sh"
     script.write_text(
@@ -1400,10 +1401,10 @@ def counted_pushes(publish, monkeypatch):
     pushes = []
     native = publish.execute
 
-    def counted(argv, where):
+    def counted(argv, where, **options):
         if argv[:2] == ["git", "push"]:
             pushes.append(argv)
-        return native(argv, where)
+        return native(argv, where, **options)
 
     monkeypatch.setattr(publish, "execute", counted)
     return pushes
@@ -1736,10 +1737,10 @@ def test_stacked_delivery_publishes_its_current_branch_with_one_push(publication
     pushes = []
     native = publish.execute
 
-    def counted(argv, where):
+    def counted(argv, where, **options):
         if argv[:2] == ["git", "push"]:
             pushes.append(argv)
-        return native(argv, where)
+        return native(argv, where, **options)
 
     monkeypatch.setattr(publish, "execute", counted)
     publish.prepare("swarm", publication.agent, str(publication.repo), publication.ledger)
@@ -1877,6 +1878,7 @@ def test_prepare_records_the_worktree_branch_when_it_does_not_descend_from_the_p
     assert publication.task["repository_branches"] == {str(repository): "engineer-test"}
 
 
+@pytest.mark.feature("swarm-publish-landed-task")
 def test_prepare_and_publish_keep_the_open_pull_requests_delivery_branch(publication, monkeypatch):
     from scripts.swarm import publish
 
@@ -2140,6 +2142,7 @@ def test_branch_mapping_only_queries_conflicting_delivery_records(
     assert calls == [("git@github.com:example/repo.git", url)] * queries
 
 
+@pytest.mark.feature("swarm-publish-landed-task")
 @pytest.mark.parametrize(("state", "merged"), [("open", False), ("closed", False), ("closed", True)])
 def test_successor_publishes_past_a_settled_pull_request_only(
     publication: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, state: str, merged: bool
@@ -2650,10 +2653,10 @@ def test_publish_via_lab_pushes_the_grade_ref_with_push_negotiation(
     real = publish.git_https.run
     pushed: list[list[str]] = []
 
-    def run(argv: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    def run(argv: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
         if argv[-1].startswith("HEAD:refs/grade/"):
             pushed.append(argv)
-        return real(argv, cwd=cwd)
+        return real(argv, **options)
 
     monkeypatch.setattr(publish.git_https, "run", run)
     _publish_via_lab(publication, direct=True)

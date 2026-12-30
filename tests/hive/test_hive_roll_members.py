@@ -20,12 +20,13 @@ OLD, NEW = "worker-hive-old", "worker-hive-new"
 
 
 @pytest.fixture
-def client(monkeypatch):
+def client(monkeypatch: pytest.MonkeyPatch) -> Any:
     from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", OLD)
     monkeypatch.setattr(registry, "wall_ms", lambda: NOW)
+    monkeypatch.setattr(remove, "release", lambda store, hive, host, **kwargs: ([], []))
     redis = StoreDouble()
     registry.beat(redis, HIVE, {"heartbeat_at": NOW - 1_000})
     return redis

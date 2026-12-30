@@ -21,7 +21,6 @@ from scripts.swarm.store import MASTER, RedisStore, SwarmError
 from scripts.swarm_v2 import master_fence
 from tests.swarm.test_cli import env  # noqa: F401
 from tests.swarm.test_master_critical import Forced, watch
-from tests.swarm.test_master_critical import alerts as alerts
 from tests.swarm.test_master_hive_failover import hive, seated
 from tests.swarm.test_master_launch import ResumingRuntime, direct, gone_master, stored_master_login, up  # noqa: F401
 from tests.swarm.test_tick import FakeRuntime, store  # noqa: F401
@@ -105,6 +104,113 @@ def test_the_fallback_takes_the_seat_from_the_silent_master_before_it_starts_ano
     assert states.get(returned.old.name, "finished") == "finished"
     assert master_move.superseded(returned.store, "sw", returned.old.name)
     assert not master_move.superseded(returned.store, "sw", returned.new)
+
+
+@pytest.mark.feature("master-fence-before-tick")
+def test_the_tick_fences_the_silent_master_before_its_successor_starts(
+    store: RedisStore,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from scripts.swarm import tick as tick_module
+    from scripts.swarm import tick_master
+    from scripts.swarm.tick import Placed
+    from tests.swarm.test_tick import tasks
+
+    hive(store, "workstation", RETURN)
+    old = seated(store, on="workstation")
+    store.put_agent("sw", replace(old, state="suspect"))
+    before_spawn: list[tuple[bool, tuple[bool, list[str]]]] = []
+
+    class Runtime(FakeRuntime):
+        def spawn(self, config: Any, lane: str, name: str, task: dict[str, Any]) -> Placed:
+            if lane == MASTER:
+                before_spawn.append(
+                    (master_move.superseded(store, "sw", old.name), write(store, old.name, {"op": "join"}))
+                )
+            return super().spawn(config, lane, name, task)
+
+    runtime = Runtime()
+    runtime.live.add(old.name)
+    ledger = tasks()
+
+    def launch() -> list[str]:
+        return tick_module._master("sw", store.config("sw"), store, runtime, RETURN)
+
+    tick_master.run("sw", store, ledger, runtime, START, lambda: [], ledger.state("sw"))
+    actions = tick_master.run("sw", store, ledger, runtime, RETURN, launch, ledger.state("sw"))
+
+    assert len(runtime.masters) == 1, actions
+    assert len(before_spawn) == 1
+    marked, (applied, refused) = before_spawn[0]
+    assert marked
+    assert applied is False and END in refused[0]
+    assert old.name in runtime.killed
+    new = runtime.masters[0][0]
+    assert store.seats.occupant(SEAT).occupant == new
+    assert master_move.superseded(store, "sw", old.name)
+    assert not master_move.superseded(store, "sw", new)
+
+    act_as(monkeypatch, store, old.name, runtime)
+    assert inbox_cli.main(["inbox"]) == 1
+    assert END in capsys.readouterr().err
+    assert cli.main(["sw", "master", "up", "--new"]) == 1
+    assert END in capsys.readouterr().err
+    assert len(runtime.masters) == 1
+
+
+@pytest.mark.feature("master-fence-before-tick")
+def test_the_tick_keeps_a_master_whose_own_hooks_still_beat(store: RedisStore) -> None:  # noqa: F811
+    from scripts.swarm.tick import tick
+    from tests.swarm.test_master_start import DEADLINE, StartupRuntime
+    from tests.swarm.test_tick import tasks
+
+    runtime = StartupRuntime()
+    ledger = tasks()
+    tick("sw", store, ledger, runtime, 1)
+    [old] = [agent for agent in store.agents("sw") if agent.lane == MASTER]
+
+    for at in (DEADLINE + 1, 3 * DEADLINE, RETURN):
+        idle.beat(store.redis, "sw", old.name, idle.WORKING, at)
+        tick("sw", store, ledger, runtime, at)
+
+    assert len(runtime.masters) == 1
+    assert store.seats.occupant(SEAT).occupant == old.name
+    assert old.name not in runtime.killed
+    assert not master_move.superseded(store, "sw", old.name)
+
+
+@pytest.mark.feature("master-fence-before-tick")
+def test_an_unreadable_holder_list_waits_without_fencing_and_the_next_pass_retries(store: RedisStore) -> None:  # noqa: F811
+    from scripts.swarm import tick as tick_module
+
+    old = seated(store, on="workstation")
+    store.put_agent("sw", replace(old, state="finished"))
+
+    class Runtime(FakeRuntime):
+        def __init__(self) -> None:
+            super().__init__()
+            self.reads = 0
+
+        def live_names(self) -> set[str]:
+            self.reads += 1
+            if self.reads == 2:
+                raise SwarmError("probe")
+            return super().live_names()
+
+    runtime = Runtime()
+    with pytest.raises(SwarmError, match="probe"):
+        tick_module._master("sw", store.config("sw"), store, runtime, RETURN)
+    assert runtime.masters == []
+    assert store.seats.occupant(SEAT).occupant == old.name
+    assert any(agent.name == old.name for agent in store.agents("sw"))
+    assert not master_move.superseded(store, "sw", old.name)
+
+    actions = tick_module._master("sw", store.config("sw"), store, runtime, RETURN + MINUTE)
+
+    assert len(runtime.masters) == 1, actions
+    assert store.seats.occupant(SEAT).occupant == runtime.masters[0][0]
+    assert master_move.superseded(store, "sw", old.name)
 
 
 @pytest.mark.feature("master-fence-before-fallback")
@@ -243,7 +349,6 @@ def test_the_twenty_minutes_run_from_the_last_report_of_the_masters_own_hooks(st
 
 
 @pytest.mark.feature("master-fence-before-fallback")
-@pytest.mark.usefixtures("alerts")
 def test_a_master_that_still_reports_is_never_forced_out_as_critical(store: RedisStore) -> None:  # noqa: F811
     old = seated(store, on="")
     forced = Forced()
@@ -258,7 +363,6 @@ def test_a_master_that_still_reports_is_never_forced_out_as_critical(store: Redi
 
 
 @pytest.mark.feature("master-fence-before-fallback")
-@pytest.mark.usefixtures("alerts")
 def test_a_beat_holds_a_critical_swarms_forced_start_for_one_retry_window(store: RedisStore) -> None:  # noqa: F811
     old = seated(store, on="")
     forced = Forced()

@@ -108,12 +108,12 @@ def test_the_persona_preview_still_refuses(deleted: Path, tmp_path: Path) -> Non
 def test_the_doctrine_check_fails_a_home_rendered_without_a_named_skill(
     deleted: Path, capsys: pytest.CaptureFixture[str], target: str
 ) -> None:
-    from scripts.profiles import doctrine
+    from scripts.doctrine import cli
 
     home = _live(target)
     assert home is not None
 
-    assert doctrine.main(["check", "--home", str(home)]) == 1
+    assert cli.main(["check", "--home", str(home)]) == 1
     faults = [line for line in capsys.readouterr().out.splitlines() if line.startswith("FAULT")]
     assert len(faults) == 1
     assert faults[0].startswith(f"FAULT: {REFUSAL}")

@@ -2,9 +2,15 @@
   "id": "session-injection-measure",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t9-1",
-  "behaviour": "The context hooks deliver to a session is measured from its transcript: deliveries, characters and exact repeats per hook event since the start or last compaction, never a banner quoted in a prompt, tool result or answer, together with the instruction files the harness loaded after the start; more repeats than allowed exit 1.",
+  "behaviour": "The context hooks deliver to a Claude or Codex session is measured from its transcript path or session id: characters by banner, enforcement, quota, tool memory, inbox, doctrine and connector, tool-call counts, deliveries and exact repeats per hook event since the start or last compaction, never quoted banners, together with loaded instruction files; text and JSON output preserve repeat-limit exit status.",
   "seam": "context delivery to measured size: the InstructionsLoaded hook, the transcript and agentihooks profile injections",
   "tests": [
+    "tests/connectors/test_host.py::test_connector_banner_reaches_transcript_measurement",
+    "tests/test_measure_injection.py::test_fixture_reports_every_group_and_tool_calls",
+    "tests/test_measure_injection.py::test_quota_texts_without_a_title_line_count_as_quota",
+    "tests/test_measure_injection.py::test_session_id_resolves_configured_transcripts",
+    "tests/test_measure_injection.py::test_text_report_includes_groups_and_calls",
+    "tests/test_measure_injection.py::test_json_repeat_failure_stays_json",
     "tests/profiles/test_injections.py::test_quoted_banners_are_not_counted",
     "tests/profiles/test_injections.py::test_deliveries_and_exact_repeats_are_counted_by_event",
     "tests/profiles/test_injections.py::test_a_text_told_again_after_a_compaction_is_no_repeat",
@@ -12,8 +18,8 @@
     "tests/profiles/test_injections.py::test_the_command_adds_the_instruction_files_of_the_session",
     "tests/profiles/test_injections.py::test_a_missing_transcript_is_an_error",
     "tests/context/test_instructions_loaded.py::test_loads_are_counted_by_reason_with_their_characters",
-    "tests/context/test_instructions_loaded.py::test_the_start_load_is_left_to_the_static_measure",
+    "tests/context/test_instructions_loaded.py::test_the_start_load_is_recorded",
     "tests/context/test_instructions_loaded.py::test_a_file_that_cannot_be_read_is_counted_without_characters",
-    "tests/context/test_instructions_loaded.py::test_the_base_settings_wire_every_reason_but_the_start"
+    "tests/context/test_instructions_loaded.py::test_the_base_settings_wire_every_reason"
   ]
 }

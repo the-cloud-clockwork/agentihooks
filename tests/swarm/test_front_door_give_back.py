@@ -111,6 +111,7 @@ def world(store: RedisStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr("scripts.swarm.commands.hive_id", lambda: "spare")
+    monkeypatch.setattr("scripts.swarm.hook_redis.client", lambda: store.redis)
     return World(store, now)
 
 
@@ -136,12 +137,16 @@ def test_each_master_gets_one_note_and_the_operator_none(world: World) -> None:
     inbox = InboxStore(world.store.redis)
     answered = inbox.send("operator", FRONT, "is it up")
     inbox.close(answered.id, world.second.name, "done", "answered")
-    sent = progress_email.sent
     settings: dict[str, Any] = {"enabled": True, "cadence_hours": 4}
     home = Path.home()
     progress_email.change(world.store, "repo", home, lambda kept: progress_email.settings(kept, settings, 0))
-    left: dict[str, Any] = {"left": 1, "commits": []}
-    progress_email.change(world.store, "repo", home, lambda kept: sent(kept, left, NOW / 1000 + 60))
+    left: dict[str, Any] = {"left": 1, "commits": [], "digest": "d1", "message_id": "m1"}
+
+    def leave(kept: progress_email.Record) -> None:
+        kept["history"]["pending"] = {**left, "review": None}
+        progress_email.sent(kept, left, NOW / 1000 + 60)
+
+    progress_email.change(world.store, "repo", home, leave)
     world.back()
     world.run()
     world.run()

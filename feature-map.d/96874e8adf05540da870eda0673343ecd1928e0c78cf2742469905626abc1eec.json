@@ -1,0 +1,12 @@
+{
+  "id": "master-google-holder-terminal-silence",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-google-holder-writes-in-pane",
+  "behaviour": "A Google holder writes failures only to its own bounded log, with an exception class and safe HTTP status, and leaves its terminal and the pane's unsent input empty even when its log cannot be written.",
+  "seam": "A failing holder subprocess attached to a terminal and the real unsent input parser",
+  "tests": [
+    "tests/hive/test_master_google_logging.py::test_failed_renewals_leave_the_terminal_and_its_unsent_input_empty",
+    "tests/hive/test_master_google_logging.py::test_a_failed_log_write_never_falls_back_to_the_terminal",
+    "tests/swarm/test_repaired_loops_check.py::test_the_check_refuses_holder_diagnostics_that_reach_the_terminal"
+  ]
+}

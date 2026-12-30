@@ -21,7 +21,7 @@ task.
 import json
 import math
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any
@@ -42,7 +42,7 @@ from scripts.swarm import (
 )
 from scripts.swarm.ledger_events import Mail
 from scripts.swarm.store import SwarmConfig, SwarmError
-from scripts.swarm_ledger import ledger_rank
+from scripts.swarm_ledger import ledger_kinds, ledger_rank
 from scripts.swarm_ledger.repository import hierarchy
 
 AUTHOR = "dispatcher"
@@ -169,11 +169,13 @@ def lane_caps(config: SwarmConfig, doc: dict[str, Any] | None = None) -> dict[st
 
 
 def claim_key(
-    config: SwarmConfig, doc: dict[str, Any], held: Iterable[str] = ()
+    config: SwarmConfig, doc: dict[str, Any], held: Collection[str] = ()
 ) -> Callable[[dict[str, Any]], tuple[int, int]] | None:
     """The claim order of a task as its band and its place, the live worker agents holding the tasks ``held``. With
     startable tasks in several swarm lanes each one but the urgent is a band of its own, so nothing a reader sorts by
     inside a band outweighs the shares; resumed work then goes first inside the rank band of its own swarm lane."""
+    from scripts.swarm import readiness
+
     if config.autonomy not in APPLIES:
         return None
     fix = freeze.fix_phase(config)
@@ -181,11 +183,14 @@ def claim_key(
     fixed, guard = _banded(doc, back), guarded(doc, fix, back)
     lined = queue(doc, fix, lane_caps(config, doc), config.focus_weight, fixed, guard, back)
     split = swarm_lanes.split(doc, held, config.lane_weights, fix, back)
-    startable = _unblocked(doc, fix).intersection(lined) if split.several(lined) else set[str]()
+    known = {t["id"]: t for t in doc["tasks"]}
+    startable: set[str] = set()
+    if split.several(lined):
+        view = readiness.view_of(config, doc, held)
+        startable = {task_id for task_id in lined if readiness.offerable(known[task_id], view)}
     if not split.several(startable):
         position = {task_id: index for index, task_id in enumerate(lined)}
         return lambda task: (_band(task, fixed, guard, back), position.get(task["id"], len(lined)))
-    known = {t["id"]: t for t in doc["tasks"]}
     lined.sort(key=lambda t: (_band(known[t], fixed, guard, back), not claim_order.resumed(known[t])))
     place = {task_id: index for index, task_id in enumerate(_dealt(lined, known, startable, split), start=1)}
 
@@ -204,18 +209,6 @@ def _dealt(
     others, which take no share."""
     dealt = [task["id"] for task in split.deal(known[task_id] for task_id in lined if task_id in startable)]
     return dealt + [task_id for task_id in lined if task_id not in startable]
-
-
-def _unblocked(doc: dict[str, Any], fix: str) -> set[str]:
-    """The tasks no open work and no focus holds back."""
-    graph = hierarchy.project(doc)[0]
-    admitted = freeze.admitted(doc, graph)
-    waiting: set[str] = set().union(*_waiters(doc).values())
-    return {
-        task["id"]
-        for task in doc["tasks"]
-        if task["id"] not in waiting and not freeze.claim_gate(task, doc, graph, fix, admitted)
-    }
 
 
 def _merged(task, known):
@@ -284,8 +277,14 @@ def rank_gather(
 
 
 def _rank_record(row: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
-    projected = {key: row[key] for key in fields if key in row}
-    for key, field in (("contract", "after_at"), ("ordered", "at"), ("review", "state")):
+    kept = (*fields, "proof") if ledger_kinds.refuted(row) else fields
+    projected = {key: row[key] for key in kept if key in row}
+    for key, field in (
+        ("contract", "after_at"),
+        ("ordered", "at"),
+        ("review", "state"),
+        ("proof", ledger_kinds.REFUTED),
+    ):
         if isinstance(projected.get(key), dict):
             projected[key] = {field: projected[key][field]} if field in projected[key] else {}
     return projected

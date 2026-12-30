@@ -32,6 +32,7 @@ class Mark:
     quiet: str = ""
     quiet_at: int = 0
     intent: str = ""
+    worked_at: int = 0
 
 
 def outcome_of(command: str | None) -> str:
@@ -48,6 +49,7 @@ def _mark(raw: dict[str, str]) -> Mark:
         raw.get("quiet", ""),
         int(raw.get("quiet_at") or 0),
         raw.get("intent", ""),
+        int(raw.get("worked_at") or 0),
     )
 
 
@@ -92,6 +94,10 @@ class Progress:
     def wrote(self, agent: str, at: int) -> None:
         """Record when the agent's progress file last changed on the machine it runs on."""
         self.redis.hset(self.key(agent), "wrote_at", at)
+
+    def worked(self, agent: str, at: int) -> None:
+        """Record when the agent's tool calls last kept bringing new results; no outcome, so the talk count stays."""
+        self.redis.hset(self.key(agent), "worked_at", at)
 
     def flag(self, agent: str, reason: str, now_ms: int) -> None:
         """Mark the agent quiet, with the words its gate refuses with."""

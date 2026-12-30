@@ -95,15 +95,6 @@ def record_enforcements(session_id: str, entries: list[dict[str, Any]]) -> None:
         record(session_id, layer, entry.get("id", ""), enforcement_text(entry), locator)
 
 
-def record_broadcast(session_id: str, msg: dict) -> None:
-    if msg.get("source") == "brain-adapter":
-        layer, locator = "brain", msg.get("origin") or {}
-    else:
-        layer, locator = "broadcast", {"id": msg.get("id", "")}
-    text = f"From {msg.get('source', 'unknown')}: {msg.get('message', '')}"
-    record(session_id, layer, msg.get("id", ""), text, locator)
-
-
 def record_rows(session_id: str, rows: list[dict]) -> None:
     held = {(row.get("layer"), row.get("source")) for row in trace(session_id)}
     for row in rows:

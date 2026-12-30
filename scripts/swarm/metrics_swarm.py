@@ -13,7 +13,7 @@ from hooks.classifier import decision_log
 from scripts import agent_choice
 from scripts.gates import log as gate_log
 from scripts.handoff import transfers
-from scripts.hive import placement, placement_waits, registry
+from scripts.hive import fold, placement, placement_waits, registry
 from scripts.swarm import capacity, host_budget, metrics_outbox, review_rounds
 from scripts.swarm.store import RedisStore
 from scripts.swarm.tick import SPAWN_HOLD
@@ -80,8 +80,9 @@ class TickInput:
     store: RedisStore
     doc: dict
     findings: list
-    view: Callable[[str], object]
+    view: Callable[[str], object] | None
     ledger: object
+    stage_report: Callable[..., dict] | None = None
 
 
 @dataclass(frozen=True)
@@ -344,8 +345,10 @@ def signal_rows(slug: str, doc: dict, agents: list, handoffs: list, found: list)
 def placement_counts(redis: Any, agents: list[dict[str, Any]]) -> dict[str, int]:
     from scripts.swarm.commands import hive_id
 
-    headed = [hive["id"] for hive in registry.hives(redis) if hive.get("ui") == placement.YES]
+    hives = registry.hives(redis)
+    headed = [hive["id"] for hive in hives if hive.get("ui") == placement.YES]
     home = {"", *(headed or [hive_id()])}
+    home |= {part for part, own in fold.owners(redis, hives).items() if own in home}
     remote = sum(
         agent.get("runtime_backend", "local") != "local"
         or (agent.get("runtime_target") or {}).get("host_id", "") not in home
@@ -451,8 +454,11 @@ def pull_targets(doc: dict, now_ms: int, recent: Sequence[dict] = ()) -> list[tu
 
 
 def pull_rows(box: metrics_outbox.Outbox, now_ms: int, swarm: TickInput) -> dict:
+    view = swarm.view
+    if view is None:
+        return {}
     recent = box.recent("delivery_events", now_ms)
-    return {url: swarm.view(url) for url, _ in pull_targets(swarm.doc, now_ms, recent)}
+    return {url: view(url) for url, _ in pull_targets(swarm.doc, now_ms, recent)}
 
 
 def read_review_events(slug: str, box: metrics_outbox.Outbox) -> LogBatch:

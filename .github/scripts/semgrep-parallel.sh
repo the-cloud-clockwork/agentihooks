@@ -74,7 +74,7 @@ baseline() {
     [[ -z "$listed" ]] || mapfile -t late <<< "$listed"
     code=0
     scan "${late[@]}" || code=$?
-    [[ "$code" != 0 ]] || covered "${late[@]}" || code=1
+    [[ "$code" != 0 ]] || covered "${late[@]}" || code=2
   fi
   if [[ "$code" == 0 ]] && ! jq -e '(.results | type) == "array" and (.errors | type) == "array"' "$report" > /dev/null 2>&1; then
     echo "Semgrep passed but wrote no valid report to $report" >&2
@@ -84,7 +84,7 @@ baseline() {
     echo "Scanning the changed CI helpers past .semgrepignore: ${helpers[*]}"
     report="$RUNNER_TEMP/semgrep-helpers.json"
     semgrep scan --error --strict --verbose --timeout "$TIMEOUT" --metrics off "${args[@]}" --x-ignore-semgrepignore-files --baseline-commit "$BASE" --json-output="$report" "${helpers[@]}" || code=$?
-    [[ "$code" != 0 ]] || covered "${helpers[@]}" || code=1
+    [[ "$code" != 0 ]] || covered "${helpers[@]}" || code=2
   fi
   return "$code"
 }

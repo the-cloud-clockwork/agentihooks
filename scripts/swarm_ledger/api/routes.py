@@ -11,8 +11,9 @@ from typing import Any, cast
 from urllib.parse import parse_qs, unquote, urlsplit
 from weakref import WeakKeyDictionary
 
-from scripts.swarm_ledger import heap_snapshot, ledger_closed, models, ports, request_metrics
+from scripts.swarm_ledger import heap_snapshot, ledger_closed, ledger_swarm_lane, models, ports, request_metrics
 
+from ..ledger_tasks import TaskUpdateRefusal
 from ..repository import hierarchy, live_rows, refresh
 from ..repository.fragments import Fragment, exported, members
 from ..repository.rows import children, encode
@@ -169,8 +170,21 @@ def open_read(services: Services, slug: str, path: str, query: dict[str, Any]) -
     ordered = summary.view_rows(path, rows)
     start: int = query.get("offset", 0)
     stop: int = start + query.get("limit", resources.OPEN_LIMIT)
-    window = [(at, {**row, "marks": {"held": f"{path}/{row.get('id')}" in held}}) for at, row in ordered[start:stop]]
+    shown = ordered[start:stop]
+    lanes = row_lanes(shown, rows, collection(services, slug, "phases")) if path == "tasks" else {}
+
+    def marked(row: dict[str, Any]) -> dict[str, Any]:
+        found = {"held": f"{path}/{row.get('id')}" in held}
+        return {**row, "marks": {**found, "lane": lanes[row["id"]]} if lanes else found}
+
+    window = [(at, marked(row)) for at, row in shown]
     return resources.open_page([*ordered[:start], *window, *ordered[stop:]], query)
+
+
+def row_lanes(window: list[tuple[int, dict[str, Any]]], tasks: list[Any], phases: list[Any]) -> dict[str, int]:
+    """The swarm lane of each task of a page window by its id, read from every task and phase of the ledger, so a row
+    shows the lane of a phase the page has not loaded."""
+    return ledger_swarm_lane.effective_all((row for _, row in window), {"tasks": tasks, "phases": phases})
 
 
 def section_read(services: Services, slug: str, name: str, query: dict[str, Any]) -> dict[str, Any]:
@@ -624,6 +638,8 @@ def handle(handler: object, services: Services) -> None:
         status = 200
     except APIError as exc:
         status, result = exc.status, exc.envelope()
+    except TaskUpdateRefusal as exc:
+        status, result = 409, APIError(409, "operation_refused", f"{exc}; held by {exc.holder}").envelope()
     except (OSError, ValueError):
         logging.getLogger(__name__).exception("Ledger API storage failure")
         status, result = 500, APIError(500, "storage_error", "Resource could not be read or written").envelope()

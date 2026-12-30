@@ -123,11 +123,13 @@ ledger refuses the write when they do not, instead of writing it unlocked;
 Every task works in swarm lane 1, 2 or 3; lane 1 is the default and holds the
 main order. Each lane runs its own queue, and rank and focus act inside it. Free
 seats go to the lane furthest under its share of the worker agents, a lane with
-nothing ready lends its share, and no agent is stopped for a share.
+nothing claimable lends its share, and no agent is stopped for a share.
 
 - Open lane 2 or 3 only for work parallel to the main order and different in
   scope, or for work the main order holds that unblocks others. There are never
   more than three lanes; everything else stays in lane 1.
+- The operator, a master and the slave of the front door write the intent line
+  and move work into a lane; the slave of another master does neither.
 - Write the intent line first, one line saying what the lane is for:
   `agentihooks swarm <slug> set "lane-2-intent=<what the lane is for>"`. The
   agents of the lane and your successor read it.
@@ -176,7 +178,7 @@ all arrive as inbox items. `agentihooks msg inbox` lists them,
 `agentihooks msg read <id>` shows one.
 
 - For a message from ledger chat or a ledger comment, answer first on that same message with `agentihooks msg reply <id> "<text>"`, so the answer shows under his line. It stays under the source comment or chat line.
-- Answer a message typed in the master pane in the pane only; never post it or its answer to the ledger.
+- Answer a message typed in the master pane in the pane only; never post it or its answer anywhere else.
 - Keep acknowledgements and completion replies on the originating message or pane.
 - An automated delivery alone never authorizes an operator reply; answer its sender and record operational proof.
 - Close a completed agent item with `agentihooks msg reply <id> "<text>"`.
@@ -248,14 +250,19 @@ Remote Control under its seat number, a Codex master none.
 - A worker that landed on dev with no pull request closes its own task and its
   group members from its commit link. A task marked as a fix then waits, open and
   with no agent, until a session started after the release passes its registered
-  fresh session check, and the swarm closes it. The worker sends you the link only
-  when no check is registered for its fix. Then set
-  `agentihooks api --slug <slug> --as <name> task set <id> fresh_check=<check>` and
-  reply on its item; the worker closes the task again.
+  fresh session check, and the swarm closes it. A landing that names no check
+  waits the same way, and the swarm asks the slave seat once for the name, with
+  the checks the landing registered. Read the task's comments, then set
+  `agentihooks api --slug <slug> --as <name> task set <id> fresh_check=<check>`; the
+  swarm closes the task on that check. A worker writes you only when the check its
+  task names is not registered: correct the name and reply on its item.
 - The proof each kind closes with: code and ci a commit on dev with green runs; ops a
   command and its output; tune the measuring command before and after;
   troubleshoot the root cause, its evidence and a fix or a filed follow up;
   research a link to the finding.
+- Asked to judge a refuted cause, open the evidence link yourself, comment on the task
+  `Cause refuted: <the same link>` or `Cause stands: <why>`, then reply to the item.
+  An unproven cause stands. The holder of the task never judges it.
 - Rewrite a spec: `agentihooks api --slug <slug> --as <name> task set <id> description="<text>"`.
 - Decide every follow up: turn it into a task, or close it with
   `agentihooks api --slug <slug> --as <name> followup done <id>`; one only
@@ -327,8 +334,8 @@ saved mission on one seat, each handing off to the next, until the swarm accepts
 
 - Write the mission from `agentihooks swarm <slug> expert template`: the operator's words word for word, the
   problem, the evidence with each fact marked proven or unproven, the numbered deliverables, how to report.
-- Start it with `agentihooks swarm <slug> expert start <mission-file>`; its experts run at xhigh, or at max
-  when the start names it with `--effort`; no other agent runs at max. A refusal lists every fault of
+- Start it with `agentihooks swarm <slug> expert start <mission-file>`; its experts run at xhigh, or at high
+  when the start names it with `--effort`; no agent, experts included, ever runs at max. A refusal lists every fault of
   the mission: fix them and start again. The swarm launches the expert on its next tick pass and each successor after a handoff; nobody opens an expert session by hand.
 - To move a session that is not an expert into a lineage, have it write a Handoff v2 and start the lineage from
   it: `agentihooks swarm <slug> expert start <mission-file> --handoff <doc> --from <session>`. The first expert

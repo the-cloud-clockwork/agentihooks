@@ -3,27 +3,33 @@
 from __future__ import annotations
 
 import json
-import math
 import os
 import re
 import sys
-from collections import Counter
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from dataclasses import asdict
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
 from hooks import targets
 from hooks.context import profile_chain
-from scripts.profiles import binding, doctrine, sidecar
+from hooks.context.injection_budget import units
+from hooks.doctrine import budget, gate
+from hooks.doctrine.layers import Layer
+from hooks.doctrine.loader import load
+from hooks.doctrine.schema import Doctrine, Section
+from hooks.doctrine.search import rank as rank_doctrine
+from hooks.doctrine.search import scored as scored_doctrine
+from scripts.profiles import binding, compiled, doctrine, sidecar
 from scripts.profiles.sidecar import DoctrineError
 
 BUDGETS = {
-    "kernel": 12_000,
-    "role": 4_000,
-    "trigger": 2_000,
-    "digest": 400,
-    "instructions": 2_000,
-    "opening": 512,
+    "kernel": budget.KERNEL,
+    "role": budget.ROLE,
+    "trigger": budget.TRIGGER,
+    "digest": budget.DIGEST,
+    "instructions": budget.INSTRUCTIONS,
+    "opening": budget.INSTRUCTIONS_HEAD,
 }
 PERSONAS = ("CLAUDE.md", "AGENTS.md", "copilot-instructions.md")
 CODE = re.compile(r"`([^`\n]*)`")
@@ -31,11 +37,10 @@ GUARD = re.compile(r"([a-z][a-z0-9_]*_(?:guard|lockdown|breaker))(?:\.py)?")
 LINK = re.compile(r"\]\(<?([^)\s>]+)")
 SCHEME = re.compile(r"[a-z][a-z0-9+.-]*:", re.I)
 CITED = re.compile(r"((?:[A-Z][\w-]*\s+)*Manifesto)\s+§\s*(\d+(?:\.\d+)*)")
+ROLE = re.compile(r"^(?:<!-- profile: |(?:# Role rules$))", re.M)
 HEADED = re.compile(r"^#{2,6} (\d+(?:\.\d+)*)", re.M)
 Slot = Callable[[dict[str, Any], Mapping[str, str]], Path | None]
-WORD = re.compile(r"[a-z0-9]+")
 TITLE_WEIGHT = 3
-K1, B = 1.2, 0.75
 
 
 def _persona(home: Path) -> str:
@@ -61,26 +66,54 @@ def _sections(found: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     return cast(dict[str, dict[str, Any]], _sidecar(found).get("sections") or {})
 
 
-def measured(home: Path) -> dict[str, int]:
-    """Characters per budget: the kernel is everything the persona loads beside its role and its trigger index."""
+def _outputs(home: Path, found: Mapping[str, Any]) -> dict[str, str]:
+    """What the persona loads: its role, its trigger index, and as the kernel everything beside the two. A compiled
+    home tells its trigger rows one by one, so there the longest row stands for them."""
     persona = _persona(home)
-    found = _record(home)
-    if found is None:
-        return {"kernel": len(persona), **dict.fromkeys([name for name in BUDGETS if name != "kernel"], 0)}
+    load = cast(dict[str, list[int]], found["load"])["role"]
+    table = home / compiled.TRIGGERS
+    if table.is_file():
+        rows = cast(dict[str, dict[str, str]], json.loads(table.read_text()))
+        kernel, role = compiled.parts(persona, load[2])
+        return {
+            "kernel": kernel,
+            "role": role,
+            "trigger": max((row["digest"] for row in rows.values()), key=units, default=""),
+        }
     texts = [(home / row["file"]).read_text() for row in _rows(found) if row["place"] == "role"]
     wide = sum(len(text.encode()) - len(text) for text in texts)
-    role = cast(dict[str, list[int]], found["load"])["role"][0] - wide
-    sections = _sections(found)
-    trigger = len(doctrine.trigger_text((key, row["triggers"], row["digest"]) for key, row in sections.items()))
+    size = load[0] - wide
+    opening = ROLE.search(persona) if texts else None
+    start = opening.start() if opening else 0
+    role = persona[start : start + size]
+    trigger = doctrine.trigger_text((key, row["triggers"], row["digest"]) for key, row in _sections(found).items())
+    kernel = persona[:start] + persona[start + size :]
+    return {"kernel": kernel.replace(trigger, "", 1), "role": role, "trigger": trigger}
+
+
+def measured(home: Path) -> dict[str, int]:
+    """Characters per budget: the kernel is everything the persona loads beside its role and its trigger index."""
+    found = _record(home)
+    if found is None:
+        return {"kernel": units(_persona(home)), **dict.fromkeys([name for name in BUDGETS if name != "kernel"], 0)}
     instructions = str(_sidecar(found).get("instructions", ""))
     return {
-        "kernel": len(persona) - role - trigger,
-        "role": role,
-        "trigger": trigger,
-        "digest": max((len(row["digest"]) for row in sections.values()), default=0),
-        "instructions": len(instructions),
-        "opening": len(instructions.split("\n\n", 1)[0]),
+        **{name: units(text) for name, text in _outputs(home, found).items()},
+        "digest": max((units(row["digest"]) for row in _sections(found).values()), default=0),
+        "instructions": units(instructions),
+        "opening": units(instructions.split("\n\n", 1)[0]),
     }
+
+
+def _compiled(home: Path) -> gate.Compiled:
+    """What the home loads at start and keeps on demand; with no disclosure its whole persona is the kernel."""
+    found = _record(home)
+    if found is None:
+        return gate.Compiled({"kernel": _persona(home)}, {}, uncompiled=True)
+    rows = _rows(found)
+    requests = {row["id"]: (home / row["file"]).read_text() for row in rows if row["place"] == "demand"}
+    skills = frozenset(row["id"].removeprefix("skill/") for row in rows if row["id"].startswith("skill/"))
+    return gate.Compiled(_outputs(home, found), requests, skills, compiled.MCP_POINTER not in _persona(home))
 
 
 def _installed_chain(home: Path, state: Mapping[str, Any]) -> str:
@@ -92,17 +125,22 @@ def _installed_chain(home: Path, state: Mapping[str, Any]) -> str:
     return ""
 
 
-def _layers(home: Path) -> list[Path]:
+def chain_layers(chain: str) -> list[Layer]:
+    """The package, the linked bundles and the profiles of a chain, linked ones included."""
     state = cast(Callable[[], dict[str, Any]], profile_chain.read_state)()
     bundle = cast(Slot, profile_chain.bundle_path)(state, os.environ)
     shared = cast(Slot, profile_chain.shared_bundle_path)(state, os.environ)
     user = cast(Slot, profile_chain.user_bundle_path)(state, os.environ)
     linked = cast(Callable[[dict[str, Any]], dict[str, Path]], profile_chain.linked_profiles)(state)
-    chain = ",".join(profile_chain.rendered_chain(home)) or _installed_chain(home, state)
-    dirs = profile_chain.profile_dirs(bundle, chain, linked, user, shared)
-    roots = [root for root in (bundle, shared, user) if root is not None]
-    layers = [sidecar.PACKAGE, *(profile_chain.layer_root(root) for root in roots)]
-    return layers + [path for _, path in profile_chain.unlayered(dirs, roots)]
+    dirs = profile_chain.profile_dirs(bundle, chain, linked, user, shared) if chain else []
+    roots = [(name, root) for name, root in zip(doctrine.LABELS, (bundle, shared, user)) if root is not None]
+    layers = [Layer("package", sidecar.PACKAGE), *(Layer(name, profile_chain.layer_root(root)) for name, root in roots)]
+    return layers + [Layer(name, path) for name, path in profile_chain.unlayered(dirs, [root for _, root in roots])]
+
+
+def home_layers(home: Path) -> list[Layer]:
+    state = cast(Callable[[], dict[str, Any]], profile_chain.read_state)()
+    return chain_layers(",".join(profile_chain.rendered_chain(home)) or _installed_chain(home, state))
 
 
 def _prose(text: str) -> str:
@@ -189,7 +227,7 @@ def faults(home: Path) -> list[str]:
     """Every reference in the home's documents that names something missing, unsafe or ambiguous."""
     _persona(home)
     found = _record(home)
-    registry = sidecar.registered(_layers(home))
+    registry = sidecar.registered(layer.root for layer in home_layers(home))
     texts = _documents(home, found)
     held = _numbers(found, texts) if found else {}
     problems = list(_front_door_faults(home))
@@ -203,38 +241,61 @@ def faults(home: Path) -> list[str]:
     return problems + list(_sidecar_faults(home, found, registry) if found else ())
 
 
-def check(home: Path) -> int:
-    for name, size in measured(home).items():
+def _findings(home: Path | None, layers: Sequence[Layer]) -> list[gate.Finding]:
+    """The references of *home* that do not resolve, then what the drift gate finds in its layers."""
+    named = [gate.Finding("reference", "", fault) for fault in faults(home)] if home else []
+    said = {found.message for found in named}
+    drift = gate.check(load(layers), layers, _compiled(home) if home else None)
+    return named + [found for found in drift if found.message not in said]
+
+
+def check(home: Path | None, layers: Sequence[Layer] | None = None, as_json: bool = False) -> int:
+    """Report the sizes of *home* and every finding; 1 when one of them is a fault. No home checks the layers alone."""
+    sizes = measured(home) if home else {}
+    found = _findings(home, layers if layers is not None else home_layers(home) if home else chain_layers(""))
+    broken = [row for row in found if not row.soft]
+    if as_json:
+        held = {name: {"size": size, "budget": BUDGETS[name]} for name, size in sizes.items()}
+        report = {"ok": not broken, "sizes": held, "findings": [asdict(row) for row in found]}
+        print(json.dumps(report, indent=1, ensure_ascii=False))
+        return 1 if broken else 0
+    for name, size in sizes.items():
         over = "  over budget" if size > BUDGETS[name] else ""
         print(f"{name:<13}{size:>7} of {BUDGETS[name]:>6} characters{over}")
-    found = faults(home)
-    for fault in found:
-        print(f"FAULT: {fault}")
-    print(f"{len(found)} faults")
-    return 1 if found else 0
+    for row in found:
+        print(f"{'NOTE' if row.soft else 'FAULT'}: {row.message}")
+    print(f"{len(broken)} faults")
+    return 1 if broken else 0
 
 
 def rank(texts: Mapping[str, str], query: str) -> list[tuple[str, float]]:
     """The documents that hold a query word, best BM25 score first and equal scores by id."""
-    counts = {key: Counter(WORD.findall(text.casefold())) for key, text in texts.items()}
-    sizes = {key: count.total() for key, count in counts.items()}
-    average = sum(sizes.values()) / len(sizes) if sizes else 0.0
-    scores: dict[str, float] = {}
-    for word in dict.fromkeys(WORD.findall(query.casefold())):
-        holding = [key for key, count in counts.items() if word in count]
-        weight = math.log(1 + (len(counts) - len(holding) + 0.5) / (len(holding) + 0.5))
-        for key in holding:
-            times = counts[key][word]
-            length = K1 * (1 - B + B * sizes[key] / average)
-            scores[key] = scores.get(key, 0.0) + weight * times * (K1 + 1) / (times + length)
-    return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+    return rank_doctrine(texts, query)
+
+
+def scored(home: Path, query: str, limit: int) -> list[tuple[str, str, float]]:
+    """The id, description and score of each document closest to the words, best first and at least one place wide."""
+    found = doctrine.record(home)
+    described = {row["id"]: row["description"] for row in _rows(found)}
+    digests = {key: str(row["digest"]) for key, row in _sections(found).items()}
+    sections = {
+        key: Section(
+            digests.get(key, ""),
+            (),
+            (),
+            {},
+            id=key,
+            title=f"{key} {described[key]} " * TITLE_WEIGHT,
+            text=text,
+        )
+        for key, text in doctrine.texts(home).items()
+    }
+    ranked = scored_doctrine(Doctrine(sections=sections), query, (), max(limit, 1))
+    return [(key, described[key] or key, score) for key, _, score in ranked]
 
 
 def search(home: Path, query: str, limit: int) -> list[tuple[str, str]]:
-    """The id and description of each document closest to the words, best first and at least one place wide."""
-    described = {row["id"]: row["description"] for row in _rows(doctrine.record(home))}
-    weighted = {key: f"{key} {described[key]} " * TITLE_WEIGHT + text for key, text in doctrine.texts(home).items()}
-    return [(key, described[key] or key) for key, _ in rank(weighted, query)[: max(limit, 1)]]
+    return [(key, description) for key, description, _ in scored(home, query, limit)]
 
 
 def lookup(home: Path, query: str, limit: int) -> int:

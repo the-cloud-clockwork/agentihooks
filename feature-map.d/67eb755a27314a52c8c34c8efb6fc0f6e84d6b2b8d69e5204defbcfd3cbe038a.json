@@ -1,0 +1,21 @@
+{
+  "id": "hive-drain-failure-kept",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3073",
+  "behaviour": "An error of any kind that ends agentihooks hive drain is added to logs/hive-drain-failures.log in the home of the hive with its time, the hive, the pod and the full traceback, so it can be read after the pod is gone wherever that home is a kept volume. Environment values, secrets and URL logins are replaced in it. The command still ends with the same error, output and exit code, also when the file cannot be written, the drain mark stays on the hive record, and a clean drain keeps nothing.",
+  "seam": "scripts.hive.cli.main with drain, over the store double and a settle that raises",
+  "tests": [
+    "tests/hive/test_drain_failures.py::test_a_clean_drain_keeps_nothing",
+    "tests/hive/test_drain_failures.py::test_a_failed_drain_leaves_its_mark_on_the_hive_record",
+    "tests/hive/test_drain_failures.py::test_a_home_that_cannot_be_written_never_hides_the_error_of_the_drain",
+    "tests/hive/test_drain_failures.py::test_a_refusal_an_exit_and_an_interrupt_are_kept_too",
+    "tests/hive/test_drain_failures.py::test_a_second_failed_drain_leaves_the_first_one_readable",
+    "tests/hive/test_drain_failures.py::test_a_store_that_cannot_be_reached_at_all_is_kept",
+    "tests/hive/test_drain_failures.py::test_an_error_leaves_the_command_as_it_was_raised_and_a_refusal_still_prints_and_ends_with_1",
+    "tests/hive/test_drain_failures.py::test_an_unexpected_error_in_the_drain_is_kept_with_its_traceback_hive_pod_and_time",
+    "tests/hive/test_drain_failures.py::test_the_error_behind_the_error_is_kept",
+    "tests/hive/test_drain_failures.py::test_the_failing_drain_of_a_live_proof_opens_no_store_and_is_kept",
+    "tests/hive/test_drain_failures.py::test_the_failing_drain_of_a_live_proof_writes_no_record_even_where_the_store_answers",
+    "tests/hive/test_drain_failures.py::test_the_kept_text_holds_no_environment_value_and_no_secret"
+  ]
+}

@@ -80,14 +80,11 @@
   "docs/getting-started/profiles.md": {
     "lab-name": 16
   },
-  "docs/hooks/broadcast.md": {
-    "lab-name": 1
-  },
   "docs/hooks/conditions.md": {
     "lab-name": 1
   },
   "docs/pillars/channels.md": {
-    "lab-name": 4
+    "lab-name": 3
   },
   "docs/pillars/guardrails.md": {
     "lab-name": 1
@@ -144,7 +141,7 @@
     "lab-name": 2
   },
   "docs/reference/reproducible-hive.md": {
-    "lab-name": 14
+    "lab-name": 13
   },
   "docs/reference/service-split.md": {
     "lab-name": 2

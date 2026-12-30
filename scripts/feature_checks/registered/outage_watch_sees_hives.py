@@ -1,0 +1,3 @@
+from scripts.feature_checks import outage_watch_sees_hives
+
+check = outage_watch_sees_hives.names_the_hive_of_a_scoped_beat

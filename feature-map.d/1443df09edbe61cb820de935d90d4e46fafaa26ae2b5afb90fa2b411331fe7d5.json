@@ -1,8 +1,8 @@
 {
   "id": "type-proof-names-static-findings",
   "origin": "regression",
-  "behaviour": "The type proof of a branch turns red on dead code or a finding of our own Semgrep rules that is new against the merge base with dev, graded with dev's copy of both graders, and names each as an error with file, line and rule. A static job that breaks for another reason is a warning and holds nothing. A swarm wait on the run reads the type gate and both static jobs, at most five minutes past the type gate, and names the findings; swarm land refuses the push while a finding of its proof stands in a file left as graded, and the prepush check warns of it.",
-  "seam": "the branch-dead-code and branch-own-rules jobs of .github/workflows/proofs.yml, run_resolution and static_findings of scripts/swarm/run_wait.py and onto_dev of scripts/swarm/landing.py",
+  "behaviour": "The type proof of a branch turns red on dead code or a finding of our own Semgrep rules that is new against the merge base with dev, graded with dev's copy of both graders, and names each as an error with file, line and rule. A dead code job that breaks for another reason is a warning and holds nothing. An unreadable own rules scan holds the proof and names its cause, including when findings are also present. A swarm wait on the run reads the type gate and both static jobs, at most five minutes past the type gate, and names the findings; swarm land refuses the push while a finding of its proof stands in a file left as graded, and the prepush check warns of it.",
+  "seam": "the branch-dead-code and branch-own-rules jobs of .github/workflows/proofs.yml, run_resolution and static_findings of scripts/swarm/run_wait.py and onto_dev of scripts/swarm/landing.py, and the registered own-rules-unreadable fresh session check",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-type-proof-shows-static-findings",
   "tests": [
     "tests/test_ci_proofs_static_findings.py::test_a_static_job_of_the_type_proof_fails_only_in_the_step_that_holds_a_finding",
@@ -12,7 +12,7 @@
     "tests/test_ci_proofs_static_findings.py::test_a_dead_code_check_that_breaks_says_so_and_holds_nothing",
     "tests/test_ci_proofs_static_findings.py::test_a_new_finding_of_our_own_rules_is_named_once_and_holds_the_job",
     "tests/test_ci_proofs_static_findings.py::test_a_head_with_no_new_finding_names_none",
-    "tests/test_ci_proofs_static_findings.py::test_a_scan_that_breaks_says_so_and_holds_nothing",
+    "tests/test_ci_proofs_static_findings.py::test_a_scan_that_breaks_says_so_and_holds_the_job",
     "tests/test_ci_proofs_static_findings.py::test_the_scan_reads_both_folders_of_our_own_rules_from_the_copy_of_dev",
     "tests/swarm/test_run_wait.py::test_a_wait_on_a_type_proof_reads_its_three_jobs_and_passes_over_a_broken_one",
     "tests/swarm/test_run_wait.py::test_a_static_job_still_going_is_waited_for_five_minutes_past_the_type_gate",
@@ -28,6 +28,9 @@
     "tests/swarm/test_landing.py::test_a_finding_whose_file_changed_since_the_proof_stops_no_landing",
     "tests/swarm/test_landing.py::test_a_proof_github_does_not_answer_for_stops_no_landing",
     "tests/test_ci_prepush_type_proof.py::test_a_finding_of_the_proof_is_warned_of_while_its_file_stands_as_graded",
-    "tests/test_ci_prepush_type_proof.py::test_a_green_type_gate_beside_a_static_job_still_going_reads_unfinished"
+    "tests/test_ci_prepush_type_proof.py::test_a_green_type_gate_beside_a_static_job_still_going_reads_unfinished",
+    "tests/test_ci_proofs_static_findings.py::test_an_unreadable_scan_holds_even_with_findings",
+    "tests/test_own_rules_unreadable_check.py::test_the_unreadable_scan_fresh_check_is_registered_and_passes",
+    "tests/test_own_rules_unreadable_check.py::test_the_unreadable_scan_fresh_check_rejects_lost_protection"
   ]
 }

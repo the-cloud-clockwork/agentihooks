@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -5,7 +6,7 @@ import pytest
 
 from hooks import classifier
 from hooks.context import conditions, profile_chain
-from hooks.filters import schema
+from hooks.filters import runner, schema
 from hooks.filters.finders import string_literals
 
 pytestmark = pytest.mark.unit
@@ -86,13 +87,34 @@ def _edit(text, path="scripts/swarm/capacity.py", tool="Edit"):
     return {"session_id": "ui-slop-replay", "tool_name": tool, "tool_input": value, "cwd": str(ROOT)}
 
 
-def test_shipped_filters_have_the_requested_contract():
+def test_shipped_filters_have_the_requested_contract() -> None:
     for path in (PACKAGE, PROJECT):
         spec = schema.load(path)
-        assert spec.intent == INTENT
+        assert spec.intent == INTENT if path == PACKAGE else spec.intent.startswith(INTENT)
         assert spec.mode == "both"
         assert spec.action == "send-back"
         assert [finder.script for finder in spec.finders] == ["string_literals", "explanation_tail"]
+
+
+@pytest.mark.feature("ledger-log-module-filter-scope")
+def test_ledger_filter_leaves_out_only_the_store_modules_by_path() -> None:
+    spec = schema.load(PROJECT)
+    listed = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "-z", "scripts/swarm_ledger"], check=True, capture_output=True, text=True
+    )
+    tracked = [name for name in listed.stdout.split("\0") if name]
+    module = "scripts/swarm_ledger/api/diagnostics.py"
+    folder = "scripts/swarm_ledger/repository/"
+    left_out = {module, f"{folder}rows.py", f"{folder}new/x.py"}
+    near = {
+        "scripts/swarm_ledger/repository.py",
+        "scripts/swarm_ledger/repositories/x.py",
+        "scripts/swarm_ledger/api.py",
+    }
+    for name in {*tracked, *left_out, *near}:
+        covered = name != module and not name.startswith(folder)
+        for path in (name, str(ROOT / name)):
+            assert runner._applies(spec, {"file_path": path}) == covered, path
 
 
 def test_capacity_tail_edit_is_sent_back(shipped_filters, stub):
@@ -101,7 +123,7 @@ def test_capacity_tail_edit_is_sent_back(shipped_filters, stub):
     assert effect is not None and effect.block
     assert "; Claude has" in effect.block
     assert len(fake.calls) == 1
-    assert fake.calls[0]["state"]["intent"] == INTENT
+    assert fake.calls[0]["state"]["intent"] == schema.load(PROJECT).intent
 
 
 def test_changed_age_edit_passes(shipped_filters, stub):
@@ -168,6 +190,39 @@ def test_the_same_text_in_a_page_module_never_takes_the_answer_of_another_module
     order = (exempt, page) if exempt_first else (page, exempt)
     for path in order * 2:
         effect = conditions.pre_effect(_edit(TAIL, path, "Write"))
+        assert effect is not None
+        assert bool(effect.block) == (path == page)
+    assert asked == list(order)
+
+
+@pytest.mark.feature("ledger-log-module-filter-scope")
+def test_ledger_filter_exempts_only_the_named_log_collector() -> None:
+    intent = schema.load(PROJECT).intent
+    assert "scripts/swarm_ledger/lock_timing.py" in intent
+    assert "scripts/swarm_ledger/*" not in intent
+    assert "scripts/swarm_ledger/**" not in intent
+
+
+@pytest.mark.feature("ledger-log-module-filter-scope")
+@pytest.mark.parametrize("collector_first", [True, False])
+def test_identical_page_text_never_reuses_the_log_collectors_filter_answer(
+    shipped_filters: None, monkeypatch: pytest.MonkeyPatch, collector_first: bool
+) -> None:
+    collector = str(ROOT / "scripts/swarm_ledger/lock_timing.py")
+    page = str(ROOT / "scripts/swarm_ledger/page.py")
+    source = 'record = {"cpu_ms": 1200}'
+    asked: list[str] = []
+
+    def judge(state: dict[str, Any], questions: dict[str, Any], **kwargs: Any) -> classifier.DecisionResult:
+        asked.append(state["path"])
+        exempt = state["path"] == collector and "scripts/swarm_ledger/lock_timing.py" in state["intent"]
+        answers = {name: classifier.Answer(type="noul", noul=0.1 if exempt else 0.95) for name in questions}
+        return classifier.DecisionResult(answers=answers, source="stub")
+
+    monkeypatch.setattr("hooks.classifier.decide", judge)
+    order = (collector, page) if collector_first else (page, collector)
+    for path in order:
+        effect = conditions.pre_effect(_edit(source, path, "Write"))
         assert effect is not None
         assert bool(effect.block) == (path == page)
     assert asked == list(order)

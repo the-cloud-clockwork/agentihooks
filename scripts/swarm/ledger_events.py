@@ -19,10 +19,10 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar, copy_context
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from scripts.inbox.exits import COUNT_OPENING
-from scripts.inbox.store import CLOSED, InboxError
+from scripts.inbox.store import CLOSED, InboxError, Item
 from scripts.swarm import github_reads, gitlab_pull, idle, merge_queue, outage, pull_head, run_wait, stack, timing
 from scripts.swarm.health import stall_blockers
 from scripts.swarm.naming import lane_of
@@ -31,6 +31,9 @@ from scripts.swarm_ledger.ledger_kinds import COMMIT_LINK
 from scripts.swarm_v2 import masters
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.contracts import SourceControl
+
+if TYPE_CHECKING:
+    from scripts.inbox.store import InboxStore
 
 MINUTE_MS = 60_000
 TICK_VIEW_TTL_S = 180
@@ -337,6 +340,8 @@ def view(
 ) -> "PullRequest | None":
     if pull_head.gitlab_link(url):
         return gitlab_pull.pull(url)
+    if not _pull(url):
+        return None
     number = _number(url)
     if run_wait.backing_off():
         return None
@@ -399,9 +404,13 @@ def landed(url: str, run: Callable[..., Any] = subprocess.run) -> str | None:
         return None
 
 
-def _number(url):
-    found = re.search(r"/pull/(\d+)", url)
+def _number(url: str) -> str:
+    found = _pull(url)
     return found[1] if found else "0"
+
+
+def _pull(url: str) -> re.Match[str] | None:
+    return re.search(r"/pull/(\d+)", url)
 
 
 def _required_app(check, required_checks):
@@ -543,9 +552,10 @@ def views(
 ) -> dict[str, PullRequest | None]:
     port = source or stack.login_source_control()
     urls = list(dict.fromkeys(urls))
-    kept = _kept_merged(cache, urls)
+    pulls = [url for url in urls if _pull(url)]
+    kept = _kept_merged(cache, pulls)
     found: dict[str, PullRequest | None] = {url: kept.get(url) for url in urls}
-    pending = [url for url in urls if url not in kept]
+    pending = [url for url in pulls if url not in kept]
     selection = PULL_QUERY.partition("{")[2][:-1].replace(
         'file(path:".github/workflows"){object{...on Tree{entries{name object{...on Blob{text}}}}}}',
         'file(path:".github/workflows"){object{id}}',
@@ -567,7 +577,7 @@ def views(
                 else None
             )
     _keep_merged(cache, {url: found[url] for url in pending})
-    _count_views(len(urls), len(kept))
+    _count_views(len(pulls), len(kept))
     return found
 
 
@@ -811,7 +821,7 @@ def _raised_for_operator(doc, events):
     return {f"followups/{f['id']}" for f in doc.get("followups", []) if f.get("needs_operator")} & added
 
 
-def _settle_red_notices(mail, github):
+def _settle_red_notices(mail: Mail, github: Callable[[str], PullRequest | None]) -> list[str]:
     mail.once("red-notices:backfill", lambda: _backfill_red_notices(mail))
     index, settled = mail.red_index(), []
     for item_id, url in mail.store.redis.hgetall(index).items():
@@ -822,7 +832,7 @@ def _settle_red_notices(mail, github):
         if not how:
             continue
         try:
-            closed = mail.inbox.settle(item_id, SENDER, "done", f"pull request {url} {how}")
+            closed = mail.inbox.settle_everywhere(item_id, SENDER, "done", f"pull request {url} {how}")
         except InboxError:
             continue
         if closed:
@@ -835,21 +845,22 @@ def _open(inbox, item_id):
     return _open_item(inbox, item_id) is not None
 
 
-def _open_item(inbox, item_id):
+def _open_item(inbox: "InboxStore", item_id: str) -> Item | None:
     try:
-        item = inbox.get(item_id)
+        item = inbox.receiving(item_id)
     except InboxError:
         return None
     return None if item.state in CLOSED else item
 
 
-def _backfill_red_notices(mail):
-    prefix = mail.inbox.key("address", "")
-    for key in mail.inbox.redis.scan_iter(match=f"{prefix}*@{mail.slug}"):
-        for item in mail.inbox.inbox(key[len(prefix) :]):
-            found = RED_NOTICE.match(item.text)
-            if item.sender == SENDER and item.state not in CLOSED and found:
-                mail.track_red(item, found.group(1))
+def _backfill_red_notices(mail: Mail) -> None:
+    for inbox in mail.inbox.worlds():
+        prefix = inbox.key("address", "")
+        for key in inbox.redis.scan_iter(match=f"{prefix}*@{mail.slug}"):
+            for item in inbox.inbox(key[len(prefix) :]):
+                found = RED_NOTICE.match(item.text)
+                if item.sender == SENDER and item.state not in CLOSED and found:
+                    mail.track_red(item, found.group(1))
 
 
 def _settled(found):
@@ -1067,7 +1078,7 @@ def _tell_engineer(mail, ledger, task, key, text, url=""):
     return [f"told {address}: {key}"] if mail.once(key, tell) else []
 
 
-def _move_task_notices(mail, ledger, tasks):
+def _move_task_notices(mail: Mail, ledger: Any, tasks: dict[str, Any]) -> list[str]:
     index, moved = mail.task_index(), []
     for item_id, task_id in mail.store.redis.hgetall(index).items():
         task, item = tasks.get(task_id), _open_item(mail.inbox, item_id)
@@ -1079,7 +1090,7 @@ def _move_task_notices(mail, ledger, tasks):
         ledger.comment(mail.slug, task_id, item.text, by=SENDER)
         mail.store.redis.hdel(index, item_id)
         with contextlib.suppress(InboxError):
-            mail.inbox.close(
+            mail.inbox.settle_everywhere(
                 item_id, SENDER, "done", f"moved onto task {task_id}; {item.address} now holds another task"
             )
         moved.append(f"moved {item_id} onto tasks/{task_id}")

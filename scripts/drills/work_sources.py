@@ -1,10 +1,14 @@
 import asyncio
 import hashlib
 import json
-from collections.abc import Generator
+import sys
+import time
+from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
+from itertools import batched
 from typing import Any
 
+from nats.errors import TimeoutError as BusTimeout
 from nats.js.errors import APIError, NotFoundError
 
 from scripts.events import nats_batch, nats_names, nats_payload
@@ -37,8 +41,8 @@ FIELDS = (
 )
 LIST_S = 30
 OVERLAP = 1_000
-PAGE = 1_024
 ROUNDS = 3
+RATE = 8 << 20
 SPAN = 4_096
 
 
@@ -47,10 +51,36 @@ class Unreadable(RuntimeError):
 
 
 @contextmanager
+def timed(step: str) -> Generator[None, None, None]:
+    """Says on stderr that step starts and, once it ended or failed, its wall and processor seconds."""
+    begun, worked = time.perf_counter(), time.process_time()
+    print(f"{step}: started", file=sys.stderr, flush=True)
+    try:
+        yield
+    finally:
+        wall, processor = time.perf_counter() - begun, time.process_time() - worked
+        print(f"{step}: {wall:.1f} s, {processor:.1f} s of processor", file=sys.stderr, flush=True)
+
+
+async def read_step[T](step: str, operation: Callable[..., Awaitable[T]], *args: Any) -> T:
+    with timed(step):
+        attempt = 1
+        while True:
+            try:
+                return await operation(*args)
+            except BusTimeout:
+                if attempt == 3:
+                    raise
+                attempt += 1
+                print(f"{step}: timeout; retry {attempt}/3", file=sys.stderr, flush=True)
+
+
+@contextmanager
 def reading(source: str) -> Generator[None, None, None]:
     """Any failure inside raised as one that names the source; the innermost name wins."""
     try:
-        yield
+        with timed(source):
+            yield
     except Unreadable:
         raise
     except (Exception, SystemExit) as error:
@@ -126,24 +156,32 @@ async def listed(js: Any, stream: str, wanted: str) -> tuple[dict[str, int], int
 
 
 async def readable(js: Any, stream: str, names: list[str]) -> dict[str, nats_batch.Last]:
-    found = zip(names, await nats_batch.one_by_one(js, stream, names), strict=True)
-    return {name: last for name, last in found if last is not None}
+    """The last message of each of names that holds one, in their order. More than READERS come through one consumer,
+    because the servers of a cluster make consumers one after the other for everybody. They send RATE bytes a second,
+    since the hub's login may not confirm on these streams what a consumer sends."""
+    with timed(f"state transfer of {stream}"):
+        if len(names) > nats_batch.READERS:
+            result = await nats_batch.last_per_subject(js, stream, names, rate=RATE)
+        else:
+            found = zip(names, await nats_batch.one_by_one(js, stream, names), strict=True)
+            result = {name: last for name, last in found if last is not None}
+        return {name: result[name] for name in names if name in result}
 
 
 async def latest(js: Any, stream: str) -> dict[str, nats_batch.Last]:
     """The last message of every listed key. A delete takes a key's name out of the stream, so a key that reads empty
     is read again and then looked up in a new listing: gone, it ended during the read; still listed after every round,
     it is lost."""
-    subjects = list((await listed(js, stream, ">"))[0])
-    result: dict[str, nats_batch.Last] = {}
-    for begin in range(0, len(subjects), PAGE):
-        result.update(await readable(js, stream, subjects[begin : begin + PAGE]))
+    with timed(f"state listing of {stream}"):
+        subjects = list((await listed(js, stream, ">"))[0])
+    result = await readable(js, stream, subjects)
     unread: list[str] = [name for name in subjects if name not in result and "._chunks." not in name]
     for _ in range(ROUNDS):
         if not unread:
             break
         result.update(await readable(js, stream, unread))
-        standing = (await listed(js, stream, ">"))[0]
+        with timed(f"state listing of {stream}"):
+            standing = (await listed(js, stream, ">"))[0]
         unread = [name for name in unread if name not in result and name in standing]
     if unread:
         raise RuntimeError(f"NATS stream lost {len(unread)} listed keys during capture: {stream}")
@@ -190,27 +228,28 @@ async def bucket(js: Any, info: Any, swarm: str, name: str) -> dict[str, Record]
         return found.data
 
     result: dict[str, Any] = {}
-    for address, message in held.items():
-        if not address.startswith(prefix):
-            raise ValueError(f"unexpected state subject in {info.config.name}")
-        key = address[len(prefix) :]
-        headers = message.headers
-        if key.startswith("_chunks.") or headers.get("KV-Operation") in {"DEL", "PURGE"}:
-            continue
-        value = await nats_payload.decode(chunk, message.data)
-        result[key] = {
-            "revision": int(headers.get(REVISION, int(metadata.get(REVISION_BASE, 0)) + message.seq)),
-            "value": value,
-        }
+    with timed(f"state decode of {name} of {swarm}"):
+        for address, message in held.items():
+            if not address.startswith(prefix):
+                raise ValueError(f"unexpected state subject in {info.config.name}")
+            key = address[len(prefix) :]
+            headers = message.headers
+            if key.startswith("_chunks.") or headers.get("KV-Operation") in {"DEL", "PURGE"}:
+                continue
+            value = await nats_payload.decode(chunk, message.data)
+            result[key] = {
+                "revision": int(headers.get(REVISION, int(metadata.get(REVISION_BASE, 0)) + message.seq)),
+                "value": value,
+            }
     return result
 
 
 async def bus_sources(js: Any, redis: Any, swarms: list[str] | None) -> Record:
-    infos = await inventory(js)
+    infos = await read_step("stream inventory", inventory, js)
     if swarms is None:
         with reading("swarm index"):
             indexed = set(redis.smembers(f"{PREFIX}:index"))
-        swarms_found = set(await discover_swarms(js)) | indexed
+        swarms_found = set(await read_step("swarm discovery", discover_swarms, js)) | indexed
     else:
         swarms_found = set(swarms)
     names = sorted(swarms_found)
@@ -234,16 +273,30 @@ async def bus_sources(js: Any, redis: Any, swarms: list[str] | None) -> Record:
     for swarm in names:
         result["buckets"][swarm] = {}
         for name in SCOPED_STATE_BUCKETS:
-            stream = await nats_names.read_stream(
-                js, stream_name(swarm, f"STATE_{name}"), legacy_stream_name(swarm, f"STATE_{name}")
+            stream = await read_step(
+                f"state stream {name} of {swarm}",
+                nats_names.read_stream,
+                js,
+                stream_name(swarm, f"STATE_{name}"),
+                legacy_stream_name(swarm, f"STATE_{name}"),
             )
-            result["buckets"][swarm][name] = await bucket(js, infos[stream], swarm, name)
+            result["buckets"][swarm][name] = await read_step(
+                f"state {name} of {swarm}", bucket, js, infos[stream], swarm, name
+            )
         for family in ("EVENTS", "DEAD"):
-            stream = await nats_names.read_stream(js, stream_name(swarm, family), legacy_stream_name(swarm, family))
+            stream = await read_step(
+                f"{family.lower()} stream of {swarm}",
+                nats_names.read_stream,
+                js,
+                stream_name(swarm, family),
+                legacy_stream_name(swarm, family),
+            )
             found = (
-                await messages(js, infos[stream])
+                await read_step(f"dead letters of {swarm}", messages, js, infos[stream])
                 if family == "DEAD"
-                else await filtered(js, stream, subject(swarm, "events", "execution") + ".>")
+                else await read_step(
+                    f"execution events of {swarm}", filtered, js, stream, subject(swarm, "events", "execution") + ".>"
+                )
             )
             rows = [json.loads(message.data) for message in found]
             if family == "DEAD":
@@ -348,11 +401,16 @@ def state_fields(name: str, value: bytes) -> tuple[Record, Record | None]:
 def redis_tasks(redis: Any, swarm: str, tasks: list[Record]) -> tuple[list[Record], Record]:
     prefix = f"{PREFIX}:{swarm}:claim:"
     claims: dict[str, Record] = {}
-    for key in redis.scan_iter(match=prefix + "*"):
-        if key.endswith(":generation"):
-            continue
-        if owner := redis.get(key):
-            claims[key[len(prefix) :]] = {"owner": owner, "generation": int(redis.get(key + ":generation") or 0)}
+    held = (key for key in redis.scan_iter(match=prefix + "*") if not key.endswith(":generation"))
+    for some in batched(held, ROW_BATCH):
+        with redis.pipeline(transaction=False) as pipe:
+            for key in some:
+                pipe.get(key)
+                pipe.get(key + ":generation")
+            answers = pipe.execute()
+        for key, owner, generation in zip(some, answers[::2], answers[1::2], strict=True):
+            if owner:
+                claims[key[len(prefix) :]] = {"owner": owner, "generation": int(generation or 0)}
     indexed = {task["id"]: task for task in tasks}
     result: list[Any] = []
     for key in sorted(indexed.keys() | claims.keys()):

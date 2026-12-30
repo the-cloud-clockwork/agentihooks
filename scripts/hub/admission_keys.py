@@ -8,7 +8,7 @@ from scripts.codex_session.binding import PUBLISHING
 from scripts.events.redis_state import RedisStateStore
 from scripts.hive import hive_state, lane_places, registry
 from scripts.inbox import seats
-from scripts.swarm import expert_lineage, fencing, preempt
+from scripts.swarm import expert_lineage, fencing, name_state, preempt
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import PREFIX
 from scripts.swarm_v2 import masters
@@ -39,6 +39,11 @@ def _agents(store: Any, slug: str) -> list[str]:
     return [*(store.key(slug, part) for part in AGENTS), *fenced]
 
 
+def listed(store: Any, slug: str) -> list[str]:
+    """The lists a swarm's agents are read whole from."""
+    return [store.key(slug, "agents"), store.key(slug, "desired-routes"), fence_key(slug, "executions")]
+
+
 def hive(store: Any, asking: str) -> list[str]:
     """What the record of a hive is read from."""
     return [registry.key(asking), *_state(store, f"hive-{asking}")]
@@ -48,8 +53,10 @@ def judged(store: Any, slug: str, request: dict[str, Any], offer: str) -> list[s
     """What the checks of an offer before the hive's turn read."""
     task, asking = request["task"], request["hive"]
     held = [store.key(slug, "claim", task), store.key(slug, REFUSAL_HOLD, task, asking)]
-    refused = store.key(slug, CLAIM_REFUSED, task)
-    return [offer, *hive(store, asking), *_agents(store, slug), *held, refused, INDEX]
+    refused, sessions = store.key(slug, CLAIM_REFUSED, task), f"{registry.key(asking)}:sessions"
+    ended = [store.key(slug, "handoff-envelope", task), store.key(slug, "history")]
+    ended += [fence_key(slug, part) for part in (fencing.BY_NAME, fencing.ARCHIVED_NAMES, fencing.ARCHIVE)]
+    return [offer, *hive(store, asking), sessions, *_agents(store, slug), *held, refused, *ended, INDEX]
 
 
 def counted(store: Any, slugs: Iterable[str], request: dict[str, Any], offer: str) -> list[str]:
@@ -80,10 +87,11 @@ def claimed(store: Any, slug: str, task: str, offer: str) -> list[str]:
     """What a claim with its execution and launch check reads, and so what must not move before it is stored."""
     claim = store.key(slug, "claim", task)
     fenced = [fence_key(slug, part) for part in (*fencing.LOADED, "revision", "log")]
-    own = [store.key(slug, part) for part in (*AGENTS, *CLAIMED)]
+    own = [store.key(slug, part) for part in (*AGENTS, *CLAIMED, "successor-admission:total")]
     seat = store.key(slug, "handoff-seat", task)
     lane = [store.key(slug, part) for part in LANE_PLACES]
-    return [claim, f"{claim}:generation", claiming(offer), seat, *own, *lane, *fenced, *_state(store, fencing.BUCKET)]
+    states = [*_state(store, fencing.BUCKET), *_state(store, name_state.BUCKET)]
+    return [claim, f"{claim}:generation", claiming(offer), seat, *own, *lane, *fenced, *states]
 
 
 def handed(store: Any, slug: str, task: str, seat: str, name: str, offer: str) -> list[str]:

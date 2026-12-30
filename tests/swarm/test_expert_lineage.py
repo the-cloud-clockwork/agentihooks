@@ -49,7 +49,11 @@ def test_start_saves_the_mission_and_records_a_running_lineage(store: RedisStore
     assert expert_lineage.mission(store, "sw", lineage) == GOOD
     assert stored(store, "expert-missions") == {DIGEST: GOOD}
     assert {name: json.loads(raw) for name, raw in stored(store, "expert-lineages").items()} == {
-        "expert-1": asdict(lineage)
+        "expert-1": {
+            key: value
+            for key, value in asdict(lineage).items()
+            if key not in {"ended_by", "ended_at", "note", "workstation", "hive"}
+        }
     }
     assert indexed(store) == {"expert-1"}
     assert store.redis.hgetall(store.key("other", "expert-lineages")) == {}
@@ -101,19 +105,37 @@ def test_a_malformed_mission_is_refused_with_every_fault_and_takes_no_lineage(st
     assert started(store).id == "expert-1"
 
 
-@pytest.mark.parametrize("effort", ["high", "medium", "", "XHIGH", "maximum", "MAX"])
+@pytest.mark.parametrize("effort", ["low", "medium", "", "XHIGH", "maximum", "MAX", "max"])
 def test_an_effort_other_than_xhigh_or_max_is_refused_and_takes_no_lineage(store: RedisStore, effort: str) -> None:
     with pytest.raises(SwarmError) as refused:
         started(store, effort=effort)
-    assert str(refused.value) == f"an expert runs at effort xhigh or max, not {effort}"
+    assert str(refused.value) == f"an expert runs at effort high or xhigh, not {effort}"
     assert stored(store, "expert-missions") == stored(store, "expert-lineages") == {}
     assert indexed(store) == set()
     assert started(store, effort="xhigh").id == "expert-1"
 
 
 @pytest.mark.feature("expert-kind-and-launch-pin")
-def test_a_lineage_started_at_max_is_saved_at_max(store: RedisStore) -> None:
-    assert expert_lineage.get(store, "sw", started(store, effort="max").id).effort == "max"
+@pytest.mark.parametrize("effort", ["high", "xhigh"])
+def test_a_lineage_started_at_its_requested_effort_is_saved_at_that_effort(store: RedisStore, effort: str) -> None:
+    assert expert_lineage.get(store, "sw", started(store, effort=effort).id).effort == effort
+
+
+def _legacy(store: RedisStore, lineage_id: str, effort: str) -> None:
+    """Overwrite a stored lineage's raw effort directly, simulating a record saved before max was refused."""
+    key = store.key("sw", expert_lineage.LINEAGES)
+    row = json.loads(store.redis.hget(key, lineage_id))
+    row["effort"] = effort
+    store.redis.hset(key, lineage_id, json.dumps(row))
+
+
+@pytest.mark.feature("expert-kind-and-launch-pin")
+def test_a_legacy_lineage_saved_at_max_resumes_and_reads_at_xhigh(store: RedisStore) -> None:
+    lineage = started(store, effort="xhigh")
+    _legacy(store, lineage.id, "max")
+    assert expert_lineage.get(store, "sw", lineage.id).effort == "xhigh"
+    agent = AgentRecord("expert@a1b2c3-0001", "expert", lineage.id, effort="max")
+    assert expert_lineage.resumed(store, "sw", agent).effort == "xhigh"
 
 
 class Resumed(BaseException):
@@ -156,16 +178,27 @@ def _on_a_hive(store: RedisStore, agent: AgentRecord, runtime: Any, monkeypatch:
 
 @pytest.mark.feature("expert-kind-and-launch-pin")
 @pytest.mark.parametrize("path", [_reopen, _restore, _recover, _on_a_hive])
-@pytest.mark.parametrize(("saved", "reported"), [("max", "xhigh"), ("max", ""), ("xhigh", "max")])
+@pytest.mark.parametrize(
+    ("saved", "reported", "held"),
+    [
+        ("high", "xhigh", "high"),
+        ("high", "max", "high"),
+        ("max", "xhigh", "xhigh"),
+        ("max", "", "xhigh"),
+        ("xhigh", "max", "xhigh"),
+    ],
+)
 def test_every_resume_of_an_expert_takes_its_lineages_effort_over_the_reported_one(
-    store: RedisStore, monkeypatch: pytest.MonkeyPatch, path: Any, saved: str, reported: str
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, path: Any, saved: str, reported: str, held: str
 ) -> None:
-    lineage = started(store, effort=saved)
+    lineage = started(store, effort="xhigh" if saved == "max" else saved)
+    if saved == "max":
+        _legacy(store, lineage.id, "max")
     agent = AgentRecord("expert@a1b2c3-0001", "expert", lineage.id, effort=reported)
     runtime = MagicMock(resume=_resuming, recover=_resuming)
     with pytest.raises(Resumed) as seen:
         path(store, agent, runtime, monkeypatch)
-    assert seen.value.args[0] == replace(agent, effort=saved)
+    assert seen.value.args[0] == replace(agent, effort=held)
 
 
 def test_a_hive_reaps_no_expert_whose_lineage_the_swarm_does_not_hold(

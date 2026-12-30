@@ -41,10 +41,11 @@ LIVE: ContextVar[Mapping[str, float]] = ContextVar("tick_live_budgets", default=
 
 
 class Timing(NamedTuple):
-    """The floor a step's budget never goes under and the interval it runs at."""
+    """A step's budget floor, interval and optional adaptive budget top."""
 
     floor_s: float
     interval_s: float
+    top_s: float | None = None
 
 
 FLOORS: dict[str, Timing] = {
@@ -102,7 +103,7 @@ FLOORS: dict[str, Timing] = {
     "launch slots": Timing(LIGHT_S, CRITICAL_S),
     "outage probes": Timing(LIGHT_S, CRITICAL_S),
     "hive ledger": Timing(LIGHT_S, WIDE_S),
-    "ledger health": Timing(LIGHT_S, CRITICAL_S),
+    "ledger health": Timing(LIGHT_S, WIDE_S),
     "host pressure": Timing(LIGHT_S, WIDE_S),
     "ledger watchdog": Timing(LIGHT_S, WIDE_S),
     "ledger probe": Timing(7.0, WIDE_S),
@@ -122,7 +123,7 @@ FLOORS: dict[str, Timing] = {
     "done recheck": Timing(LIGHT_S, CRITICAL_S),
     "progress checks": Timing(LIGHT_S, CRITICAL_S),
     "waits end": Timing(3.0, CRITICAL_S),
-    "merge pass": Timing(LIGHT_S, CRITICAL_S),
+    "merge pass": Timing(LIGHT_S, CRITICAL_S, 60.0),
     "stall watch": Timing(18.0, CRITICAL_S),
     "overrun pass": Timing(LIGHT_S, CRITICAL_S),
     "quiet pass": Timing(LIGHT_S, CRITICAL_S),
@@ -133,7 +134,7 @@ FLOORS: dict[str, Timing] = {
     "metrics record": Timing(29.0, SLOW_S),
     "bottleneck status": Timing(LIGHT_S, WIDE_S),
     "inbox wake": Timing(LIGHT_S, CRITICAL_S),
-    "snapshot job": Timing(LIGHT_S, CRITICAL_S),
+    "snapshot job": Timing(LIGHT_S, SLOW_S),
     "last tick": Timing(LIGHT_S, CRITICAL_S),
     "heartbeat": Timing(LIGHT_S, CRITICAL_S),
     "status publish": Timing(LIGHT_S, CRITICAL_S),
@@ -148,7 +149,7 @@ FLOORS: dict[str, Timing] = {
     "view wait": Timing(CRITICAL_S, CRITICAL_S),
     "autoscaler alert": Timing(LIGHT_S, CRITICAL_S),
     "order waiting": Timing(LIGHT_S, SLOW_S),
-    "expert seats": Timing(LIGHT_S, CRITICAL_S),
+    "expert seats": Timing(30.0, CRITICAL_S),
     "review pass": Timing(LIGHT_S, CRITICAL_S),
     "generated task cleanup": Timing(LIGHT_S, WIDE_S),
     "hive drain notice": Timing(LIGHT_S, WIDE_S),
@@ -168,6 +169,8 @@ FLOORS: dict[str, Timing] = {
     "stand in mail": Timing(LIGHT_S, CRITICAL_S),
     "front door give back": Timing(LIGHT_S, CRITICAL_S),
     "long waits": Timing(LIGHT_S, CRITICAL_S),
+    "restart check": Timing(20.0, SLOW_S),
+    "ledger stop": Timing(LIGHT_S, CRITICAL_S),
 }
 
 
@@ -203,16 +206,21 @@ def timing_of(name: str) -> tuple[float, float]:
     return budget_of(name), _declared(name).interval_s
 
 
-def live_budget(walls: list[float]) -> float | None:
-    """Return the p95 of ``walls`` with headroom when they fill the window, else None."""
+def live_budget(walls: list[float], top_s: float | None = None) -> float | None:
+    """Return the window p95 with headroom, bounded by its optional top."""
     if len(walls) < WINDOW:
         return None
-    return budget_s(sorted(walls)[ceil(len(walls) * 0.95) - 1])
+    found = budget_s(sorted(walls)[ceil(len(walls) * 0.95) - 1])
+    return found if top_s is None else min(found, top_s)
 
 
 def resolve(store: Any, slug: str) -> dict[str, float]:
-    """Set this pass's live budgets of swarm ``slug`` from each step's walls window and return them."""
-    live = {name: found for name, walls in _walls(store, slug).items() if (found := live_budget(walls)) is not None}
+    """Set this pass's live budgets from the walls windows and each step's optional top."""
+    live = {
+        name: found
+        for name, walls in _walls(store, slug).items()
+        if (found := live_budget(walls, FLOORS[name].top_s)) is not None
+    }
     LIVE.set(MappingProxyType(live))
     return live
 

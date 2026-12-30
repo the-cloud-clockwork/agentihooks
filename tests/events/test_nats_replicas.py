@@ -336,8 +336,8 @@ def _faked_bus(monkeypatch: pytest.MonkeyPatch, config: BusConfig) -> tuple[nats
         create_key_value=AsyncMock(),
         key_value=AsyncMock(),
     )
-    client = SimpleNamespace(jetstream=Mock(return_value=js), close=AsyncMock(), options={})
-    monkeypatch.setattr(nats.nats_client, "connect", AsyncMock(return_value=client))
+    client = SimpleNamespace(connect=AsyncMock(), jetstream=Mock(return_value=js), close=AsyncMock(), options={})
+    monkeypatch.setattr(nats, "Client", Mock(return_value=client))
     return nats.NatsBus(config, "nats://localhost:4222"), js
 
 

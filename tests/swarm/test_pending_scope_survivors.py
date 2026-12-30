@@ -38,7 +38,7 @@ def test_duplicate_held_comment_does_not_skip_the_next_comment() -> None:
     ctx = Mock(at=42)
     delivery_scope.flush_pending_comments(task, {"pending_comments": {}}, ctx)
     assert task["comments"] == [existing, {"id": "second", "by": "master", "at": 42, "text": "two"}]
-    ctx.record.assert_called_once_with("master", "comment added", "tasks/t1", id="second", text="two")
+    ctx.record.assert_called_once_with("master", "comment added", "tasks/t1", id="second", text="two", released=True)
 
 
 @pytest.mark.parametrize("operation", ["edit", "delete"])

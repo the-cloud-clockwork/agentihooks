@@ -51,6 +51,8 @@ STARTUP_FILES = (
     "hooks.json",
     "AGENTS.md",
     "AGENTS.override.md",
+    "doctrine",
+    ".agentihooks-triggers.json",
     "rules",
     "skills",
     binding.FILE,

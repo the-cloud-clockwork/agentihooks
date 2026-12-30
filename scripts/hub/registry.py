@@ -2,7 +2,7 @@ import os
 import re
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from scripts.events.bus import Bus
 from scripts.events.config import QueuePolicy
@@ -31,6 +31,7 @@ class Reactor:
     poll: Callable[[Callable[[], bool]], None] | None = None
     policy: QueuePolicy = REACTOR_POLICY
     retry_ms: tuple[int, ...] = RETRY_MS
+    background_poll: bool = False
 
     def __post_init__(self):
         if not isinstance(self.name, str) or not _NAME.fullmatch(self.name):
@@ -41,6 +42,14 @@ class Reactor:
             raise ValueError(f"reactor {self.name!r} needs a callable handler")
         if not isinstance(self.retry_ms, tuple) or not all(map(_count, self.retry_ms)):
             raise ValueError(f"reactor {self.name!r} retry delays must be a tuple of non negative integers")
+
+
+class Polled(Protocol):
+    """A reactor of the hub that also looks at its stores on a timer."""
+
+    def reactor(self) -> Reactor: ...
+
+    def poll(self, guard: Callable[[], bool] = ...) -> None: ...
 
 
 class Registry:
@@ -66,11 +75,13 @@ REACTORS = Registry()
 
 def configured(bus: Bus, clock: lease.Clock = lease.wall_ms, source: "readiness.Source | None" = None) -> Registry:
     from scripts.hub.claims import Claims
+    from scripts.hub.handoff_ranking import HandoffRanking
     from scripts.hub.hive_loss import HiveLoss
     from scripts.hub.inbox_wake import InboxWake
     from scripts.hub.launch_checks import LaunchChecks
     from scripts.hub.lifecycle import Lifecycle
     from scripts.hub.master_grants import MasterGrants, minter
+    from scripts.hub.outages import Outages
     from scripts.hub.preemption import Preemption
     from scripts.hub.pulls import Pulls
     from scripts.hub.readiness import Readiness
@@ -92,11 +103,13 @@ def configured(bus: Bus, clock: lease.Clock = lease.wall_ms, source: "readiness.
             HiveLoss(bus, clock).reactor(),
             Lifecycle(bus).reactor(),
             Readiness(bus, source=source, clock=clock).reactor(),
+            HandoffRanking(source=source, clock=clock).reactor(),
             Preemption(clock=clock, source=source).reactor(),
             Pulls(bus, clock=clock).reactor(),
             LaunchChecks(bus, clock=clock).reactor(),
             *([grants.reactor()] if grants.configured else []),
             Reconciler(bus, clock=clock, grants=grants).reactor(),
             RecordSweep(bus, clock).reactor(),
+            Outages(bus, clock).reactor(),
         ],
     )

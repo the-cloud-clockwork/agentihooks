@@ -331,6 +331,33 @@ def pass_errors(store: Any, slug: str) -> list[dict[str, Any]]:
     return [json.loads(row) for row in rows]
 
 
+def _store_fields(requests: store_calls.Count) -> dict[str, Any]:
+    fields: dict[str, Any] = {"store_calls": requests.calls, "store_s": requests.seconds}
+    parts = {
+        part: {"calls": calls, "seconds": seconds}
+        for part, (seconds, calls) in requests.parts.copy().items()
+        if part.startswith("exits:")
+    }
+    if parts:
+        parts.update(
+            {
+                part: {"calls": calls, "seconds": seconds}
+                for part, (seconds, calls) in requests.parts.copy().items()
+                if part.startswith("inbox:")
+            }
+        )
+        fields.update(store_parts=parts, store_in_row=requests.in_row, store_in_row_s=requests.in_row_s)
+    if requests.functions:
+        fields.update(
+            store_functions={
+                function: {"calls": calls, "seconds": seconds}
+                for function, (seconds, calls) in requests.functions.copy().items()
+            },
+            store_slowest={"function": requests.slowest[0], "milliseconds": requests.slowest[1] * 1000},
+        )
+    return fields
+
+
 @contextmanager
 def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
     slug = SWARM.get()
@@ -340,7 +367,7 @@ def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
     started = time.monotonic()
     own = resource.getrusage(resource.RUSAGE_THREAD)
     child = resource.getrusage(resource.RUSAGE_CHILDREN)
-    record = {
+    record: dict[str, Any] = {
         "event": "swarm_tick_step",
         "phase": "started",
         "pid": os.getpid(),
@@ -354,7 +381,7 @@ def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
         record["agent"] = agent
     emit(sys.stderr, json.dumps(record))
     outcome = "success"
-    requests = store_calls.Count(store_calls.CURRENT.get())
+    requests = store_calls.Count(store_calls.CURRENT.get(), trace=name in {"long waits", "seat crons"})
     around, nested = NESTED.get(), Nested(slug)
     try:
         with store_calls.into(requests), _nesting(nested):
@@ -385,14 +412,14 @@ def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
             reaped_child_cpu_s=(child_end.ru_utime - child.ru_utime) + (child_end.ru_stime - child.ru_stime),
         )
         if requests.calls:
-            record.update(store_calls=requests.calls, store_s=requests.seconds)
+            record.update(_store_fields(requests))
         emit(sys.stderr, json.dumps(record))
         tick_metrics.step_finished(slug, record)
         if outcome not in ("success", "waiting", ABANDONED) and (current := PASS.get()) is not None:
             current["failed_steps"].append(name)
         if (store := STORE.get()) is not None:
             rows = nested.close()
-            if report or around is None or not around.keep(slug, [*rows, record]):
+            if around is None or not around.keep(slug, [*rows, record]):
                 append_step(store, slug, record, rows)
         tick_stop.progressed()
 

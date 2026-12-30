@@ -200,6 +200,21 @@ def test_missing_recorded_source_metadata_fails_closed(
     assert config_roles.grade(scoped, "claude engineer") == ([f"role claude engineer {expected}"], False)
 
 
+@pytest.mark.feature("profile-rendered-homes-compiled")
+@pytest.mark.parametrize("on", [False, True])
+def test_a_rules_folder_passes_only_in_a_home_compiled_with_the_switch_on(
+    compiled: tuple[Path, Path, dict[str, Any], Path], on: bool
+) -> None:
+    from hooks.context import profile_chain
+
+    _, _, _, scoped = compiled
+    (scoped / "rules").mkdir()
+    stamp = {"chain": ["engineer"], **({"compiled": True} if on else {})}
+    (scoped / profile_chain.RENDER_STAMP).write_text(json.dumps(stamp))
+    expected = [] if on else ["role claude engineer rules directory unexpected"]
+    assert config_roles.grade(scoped, "claude engineer") == (expected, False)
+
+
 @pytest.mark.feature("hive-compiled-inventory")
 @pytest.mark.parametrize("target", ["claude", "codex"])
 def test_rendered_binding_records_the_source_skill_requirements(world: dict[str, Any], target: str) -> None:

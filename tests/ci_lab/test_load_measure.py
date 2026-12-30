@@ -13,7 +13,7 @@ from tests.ci_lab.test_scheduler import lab as _lab
 lab = _lab
 
 HEADS = tuple(f"{number:x}" * 40 for number in range(1, 4))
-READS = frozenset({"SCARD", "SMEMBERS", "GET", "ZRANGE", "HMGET", "HGETALL"})
+READS = frozenset({"SCARD", "SMEMBERS", "GET", "ZRANGE", "HMGET", "HGETALL", "HGET"})
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT / "docs" / "reference" / "ci-lab.md"
 

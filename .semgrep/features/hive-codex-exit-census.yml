@@ -1,0 +1,46 @@
+rules:
+  - id: feature-hive-codex-positive-census
+    languages: [python]
+    severity: ERROR
+    message: A managed Codex live census requires positive server identity proof; unknown is not live.
+    patterns:
+      - pattern-inside: |
+          def live_names(...):
+            ...
+      - pattern-either:
+          - pattern: live_binding.server_alive(...) is not False
+          - pattern: live_binding.server_alive(...) != False
+    paths:
+      include:
+        - /scripts/swarm/runtime.py
+        - '*.test.py'
+  - id: feature-hive-empty-census-gone
+    languages: [python]
+    severity: ERROR
+    message: An observed empty hive census proves absence after startup just as a nonempty one does.
+    patterns:
+      - pattern-inside: |
+          def gone(...):
+            ...
+      - pattern: isinstance($NAMES, list) and $NAMES and ...
+    paths:
+      include:
+        - /scripts/hive/reports.py
+        - '*.test.py'
+  - id: feature-hive-empty-census-vanished
+    languages: [python]
+    severity: ERROR
+    message: An empty hive census needs an observation time decision; another live name is not required.
+    patterns:
+      - pattern: |
+          def unlisted(...):
+            ...
+      - pattern-not: |
+          def unlisted(...):
+            ...
+            <... $REPORT.get("observed_at", ...) ...>
+            ...
+    paths:
+      include:
+        - /scripts/hive/reports.py
+        - '*.test.py'

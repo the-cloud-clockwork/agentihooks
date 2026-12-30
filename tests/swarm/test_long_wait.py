@@ -1,5 +1,6 @@
 """A worker whose wait cannot end soon is logged, or hung on a waiting task and asked for its handoff."""
 
+import itertools
 import json
 from collections import Counter
 from collections.abc import Callable
@@ -9,13 +10,17 @@ from typing import Any
 
 import pytest
 
+from scripts.events import state as state_config
 from scripts.gates import log as gate_log
 from scripts.hive import auth, scope
-from scripts.inbox import store_calls
+from scripts.inbox import record_step, records, store_calls
 from scripts.inbox.store import InboxStore
+from scripts.storage.errors import StoreError
 from scripts.swarm import idle, long_wait, waits
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.store import AgentRecord, RedisStore
+from scripts.swarm_ledger import ledger_kinds, ledger_tasks
+from scripts.tick.steps import host, report
 from tests.store_double import StoreDouble
 
 pytestmark = pytest.mark.unit
@@ -26,11 +31,15 @@ MINUTE = 60_000
 NOW = 1_798_000_000_000
 AWAY = "2026-12-23T07:26:40+00:00"
 CHECKS = {"kind": "checks", "target": URL, "head": "first"}
+REPLY = {"kind": "reply", "target": "r1"}
 TIME = {"kind": "time", "target": AWAY}
-MOST_REQUESTS = 13
+MOST_REQUESTS = 8
+MOST_LOGGING = 10
 
 
 class Ledger:
+    """The rows of a ledger behind the checks the real one makes on each write."""
+
     def __init__(self, rows: dict[str, dict[str, Any]]) -> None:
         self.rows, self.told = rows, dict[str, str]()
 
@@ -38,12 +47,14 @@ class Ledger:
         return self.rows.get(task)
 
     def add_task(self, slug: str, fields: dict[str, Any], by: str) -> None:
+        ledger_tasks.check({"op": "task_add", "by": by, **fields})
         assert fields["task"] not in self.rows
         self.rows[fields["task"]] = {**fields, "id": fields["task"], "state": "open"}
 
     def update_task(
         self, slug: str, task: str, fields: dict[str, Any], if_state: tuple[str, ...], if_match: dict[str, Any]
     ) -> dict[str, Any]:
+        ledger_tasks.check({"op": "task_update", "by": "swarm", "item": f"tasks/{task}", "fields": fields})
         row = self.rows[task]
         if row["state"] in if_state and all(row.get(key) == value for key, value in if_match.items()):
             row.update(fields)
@@ -53,8 +64,10 @@ class Ledger:
         self, slug: str, texts: dict[str, str], fields: dict[str, Any], by: str, if_state: tuple[str, ...]
     ) -> set[str]:
         for task in texts:
+            ledger_tasks.check({"op": "task_update", "by": by, "item": f"tasks/{task}", "fields": fields})
             assert self.rows[task]["state"] in if_state
             self.rows[task].update(fields)
+            assert ledger_kinds.unmet(self.rows[task]) == []
         self.told.update(texts)
         return set(texts)
 
@@ -78,7 +91,7 @@ class Rig:
 
     def crew(self, count: int) -> None:
         """Agents of two hives and of none, each with its own task: every second one waits on another task, which is
-        long at once, the others on checks, which their history decides."""
+        long at once, the others on a reply, which their history decides."""
         for hive in ("m1", "m2"):
             self.join(hive)
         for number in range(count):
@@ -87,7 +100,7 @@ class Rig:
             self.rows[task] = row
             self.store.put_agent("sw", AgentRecord(name, "eng", task, seat=f"eng-{number + 2}@sw"))
             self.place(name, ("", "m1", "m2")[number % 3])
-            on = {"kind": "task", "target": "t2"} if number % 2 else CHECKS
+            on = {"kind": "task", "target": "t2"} if number % 2 else REPLY
             idle.declare_wait(self.store.redis, "sw", name, NOW + 720 * MINUTE, "", NOW, on)
 
     def join(self, hive: str) -> None:
@@ -98,20 +111,26 @@ class Rig:
         self.store.redis.hset(self.store.key("sw", "hosts"), name, hive)
 
     def asks(self, now: int) -> tuple[int, dict[str, int]]:
-        """The store requests one pass makes after the tick read the hive members, and its commands by the key they
-        name."""
+        """The store requests one pass makes after the tick read the hive members and the agents, and its commands by
+        the key they name."""
         made, kinds = store_calls.Count(), Counter[str]()
+        agents = host.listed(self.store, "sw")
         with scope.one_pass():
             scope.joined(self.store.redis)
             self.store.redis.server.on_command = lambda *command: kinds.update([" ".join(map(str, command[:2]))])
             with store_calls.into(made):
-                self.run(now)
+                self.step(agents, now)
         return made.calls, dict(kinds)
 
     def run(self, now: int = NOW) -> list[str]:
-        self.store.config = lambda slug: SimpleNamespace(gates=self.gates)
-        reads = waits.Reads(self.rows, self.inbox, self.pulls.get, self.pulls.get)
-        return long_wait.run(long_wait.Pass(self.store, "sw", self.ledger, reads, now))
+        return self.step(host.listed(self.store, "sw"), now)
+
+    def step(self, agents: list[AgentRecord] | None, now: int = NOW) -> list[str]:
+        """One run of the tick step in a pass that stored ``agents`` and the swarm config, which no read finds."""
+        tick = SimpleNamespace(now_ms=lambda: now, skip_refused=lambda call, *args: call(*args))
+        state = {"store": self.store, "slug": "sw", "ledger": self.ledger, "rows": self.rows, "inbox": self.inbox}
+        state |= {"view": self.pulls.get, "agents": agents, "config": SimpleNamespace(gates=self.gates)}
+        return report._long_waits(tick, state.__getitem__)
 
     def asked(self) -> list[str]:
         return [item.text for item in self.inbox.inbox("eng-1@sw")]
@@ -124,12 +143,13 @@ class Rig:
 def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Rig]:
     monkeypatch.setattr(gate_log, "swarm_home", lambda: tmp_path)
     monkeypatch.setattr(waits.time, "time", lambda: NOW / 1000)
+    monkeypatch.setattr(records, "boot_s", lambda: NOW / 1000)
     return Rig
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
 def test_a_wait_for_a_time_three_hours_away_hangs_the_task_and_asks_for_the_handoff(rig: Callable[..., Rig]) -> None:
-    held = rig("enforce")
+    held = rig("")
     held.wait(240, TIME)
     assert len(held.run()) == 1
     [waiting] = held.waiting()
@@ -141,6 +161,7 @@ def test_a_wait_for_a_time_three_hours_away_hangs_the_task_and_asks_for_the_hand
     )
     [text] = held.asked()
     assert "swarm sw park <doc>" in text and f"it waits until {AWAY}" in text
+    assert "do that work first" in text and "You keep your place until the document arrives" in text
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
@@ -155,8 +176,8 @@ def test_an_agent_whose_handoff_has_not_arrived_keeps_its_place_and_is_asked_onc
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
-def test_the_log_only_default_logs_each_long_wait_once_and_touches_nothing(rig: Callable[..., Rig]) -> None:
-    held = rig("")
+def test_the_log_only_mode_logs_each_long_wait_once_and_touches_nothing(rig: Callable[..., Rig]) -> None:
+    held = rig("observe")
     before = json.dumps(held.rows)
     held.wait(240, TIME)
     assert held.run() == [f"would free the place of {ME}: it waits until {AWAY}"]
@@ -174,6 +195,22 @@ def test_the_off_mode_logs_nothing(rig: Callable[..., Rig]) -> None:
     assert held.run() == []
 
 
+@pytest.mark.feature("swarm-hold-registered-or-shrinking")
+def test_a_retired_long_wait_hold_keeps_the_workers_place(rig: Callable[..., Rig]) -> None:
+    from scripts.swarm import hold_expiry
+
+    held = rig("enforce")
+    held.wait(240, TIME)
+    hold_expiry._save(
+        held.store.redis,
+        "long-wait",
+        {"metric": "median_hours_open", "status": hold_expiry.RETIRED},
+    )
+    assert held.run() == []
+    assert held.waiting() == []
+    assert held.asked() == []
+
+
 @pytest.mark.feature("swarm-long-wait-frees-place")
 @pytest.mark.parametrize(
     ("minutes", "on", "age", "long"),
@@ -181,8 +218,8 @@ def test_the_off_mode_logs_nothing(rig: Callable[..., Rig]) -> None:
         (30, None, 0, False),
         (31, None, 0, True),
         (720, {"kind": "task", "target": "t2"}, 0, True),
-        (720, CHECKS, 60, False),
-        (720, CHECKS, 61, True),
+        (720, CHECKS, 700, False),
+        (720, {"kind": "lab", "target": "https://github.com/o/r/runs/7"}, 700, False),
         (720, {"kind": "reply", "target": "abc"}, 60, False),
         (720, {"kind": "reply", "target": "abc"}, 61, True),
         (720, {"kind": "merge", "target": URL}, 61, True),
@@ -191,14 +228,14 @@ def test_the_off_mode_logs_nothing(rig: Callable[..., Rig]) -> None:
 def test_what_a_wait_is_on_decides_when_it_is_long(
     rig: Callable[..., Rig], minutes: int, on: dict[str, Any] | None, age: int, long: bool
 ) -> None:
-    held = rig("")
+    held = rig("observe")
     held.wait(minutes, on)
     assert bool(held.run(NOW + age * MINUTE)) is long
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
 def test_a_time_half_an_hour_away_keeps_the_place(rig: Callable[..., Rig]) -> None:
-    held = rig("")
+    held = rig("observe")
     at = NOW + 150 * MINUTE
     held.wait(90, TIME, at)
     assert held.run(at) == []
@@ -206,7 +243,7 @@ def test_a_time_half_an_hour_away_keeps_the_place(rig: Callable[..., Rig]) -> No
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
 def test_waits_declared_again_on_one_thing_count_as_one_wait(rig: Callable[..., Rig]) -> None:
-    held = rig("")
+    held = rig("observe")
     for start in (0, 25, 50):
         held.wait(25, at=NOW + start * MINUTE)
     assert held.run(NOW + 60 * MINUTE) == []
@@ -215,11 +252,11 @@ def test_waits_declared_again_on_one_thing_count_as_one_wait(rig: Callable[..., 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
 def test_a_wait_on_another_thing_or_after_a_pause_starts_again(rig: Callable[..., Rig]) -> None:
-    held = rig("")
+    held = rig("observe")
     held.wait(25)
-    held.wait(720, CHECKS, NOW + 25 * MINUTE)
+    held.wait(720, REPLY, NOW + 25 * MINUTE)
     assert held.run(NOW + 70 * MINUTE) == []
-    late = rig("")
+    late = rig("observe")
     late.wait(25)
     late.wait(25, at=NOW + 40 * MINUTE)
     assert late.run(NOW + 62 * MINUTE) == []
@@ -242,7 +279,7 @@ def test_a_lost_claim_hangs_nothing_and_asks_nobody(rig: Callable[..., Rig], mon
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
-@pytest.mark.parametrize("mode", ["enforce", "", "off"])
+@pytest.mark.parametrize("mode", ["enforce", "observe", "off"])
 def test_the_waiting_task_closes_when_the_wait_ends_in_every_mode(rig: Callable[..., Rig], mode: str) -> None:
     held = rig("enforce")
     held.wait(720, {"kind": "task", "target": "t2"})
@@ -277,6 +314,17 @@ def test_a_wait_declared_after_the_ask_holds_the_waiting_task(rig: Callable[...,
     assert held.run(NOW + 45 * MINUTE) == [] and len(held.asked()) == 1
     held.rows["t2"]["state"] = "done"
     assert held.run(NOW + 46 * MINUTE) == [f"closed the waiting task {waiting}: task t2, now done"]
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_an_asked_agent_that_worked_on_to_a_wait_on_checks_is_held_only_by_that_wait(rig: Callable[..., Rig]) -> None:
+    held = rig("enforce")
+    held.wait(720, {"kind": "task", "target": "t2"})
+    held.run()
+    [waiting] = held.waiting()
+    held.wait(30, CHECKS, NOW + 10 * MINUTE)
+    assert held.run(NOW + 10 * MINUTE) == []
+    assert held.run(NOW + 40 * MINUTE) == [f"closed the waiting task {waiting}: its time passed"]
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
@@ -342,7 +390,7 @@ def test_a_failed_agent_leaves_the_others_their_turn(
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
-@pytest.mark.parametrize("mode", ["", "enforce"])
+@pytest.mark.parametrize("mode", ["observe", "enforce"])
 def test_a_pass_over_fifty_agents_makes_the_requests_of_a_pass_over_two(rig: Callable[..., Rig], mode: str) -> None:
     made: dict[int, tuple[int, dict[str, int]]] = {}
     for count in (2, 50):
@@ -350,12 +398,193 @@ def test_a_pass_over_fifty_agents_makes_the_requests_of_a_pass_over_two(rig: Cal
         held.crew(count)
         assert len(held.run(NOW + 20 * MINUTE)) == count // 2
         made[count] = held.asks(NOW + 21 * MINUTE)
-    assert made[50][0] == made[2][0] <= MOST_REQUESTS, f"{made[50][0]} requests for fifty agents, for two {made[2]}"
+        assert made[count][1][f"GET {long_wait.hold_expiry.KEY}:long-wait"] == 1
+    assert made[50][0] == made[2][0] <= MOST_REQUESTS + 1, f"{made[50][0]} requests for fifty agents, for two {made[2]}"
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_a_pass_that_logs_many_long_waits_makes_the_requests_of_one_that_logs_one(rig: Callable[..., Rig]) -> None:
+    made: dict[int, tuple[int, dict[str, int]]] = {}
+    for count in (2, 50):
+        held = rig("observe")
+        held.crew(count)
+        made[count] = held.asks(NOW + 20 * MINUTE)
+        assert made[count][1][f"GET {long_wait.hold_expiry.KEY}:long-wait"] == 1
+        lines = long_wait.quiet.kept_lines(held.store, "sw", long_wait.LOGGED, NOW)
+        assert {line["agent"] for line in lines} == {f"engineer@a1b2c3-1{number:03}" for number in range(1, count, 2)}
+        assert held.run(NOW + 21 * MINUTE) == []
+    assert made[50][0] == made[2][0] <= MOST_LOGGING + 1, f"{made[50]} for twenty five lines, for one {made[2]}"
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+@pytest.mark.parametrize(
+    ("minutes", "on", "age", "long"),
+    [
+        (720, CHECKS, 20, False),
+        (720, {"kind": "lab", "target": URL}, 20, False),
+        (720, {"kind": "task", "target": "t2"}, 20, True),
+        (180, TIME, 20, True),
+        (31, None, 20, True),
+        (720, REPLY, 61, True),
+    ],
+)
+@pytest.mark.parametrize("host_step", [0.0, 2.0])
+def test_fifty_waits_with_a_decided_verdict_read_no_history(
+    rig: Callable[..., Rig],
+    monkeypatch: pytest.MonkeyPatch,
+    minutes: int,
+    on: dict[str, Any] | None,
+    age: int,
+    long: bool,
+    host_step: float,
+) -> None:
+    host_clock = itertools.count(0.0, host_step)
+    monkeypatch.setattr(records.time, "clock_gettime", lambda _: next(host_clock))
+    made: dict[int, tuple[int, dict[str, int]]] = {}
+    for count in (2, 50):
+        held = rig("observe")
+        held.crew(count)
+        for number in range(count):
+            name = f"engineer@a1b2c3-1{number:03}"
+            idle.declare_wait(held.store.redis, "sw", name, NOW + minutes * MINUTE, "a build", NOW, on)
+        made[count] = held.asks(NOW + age * MINUTE)
+        assert made[count][1][f"GET {long_wait.hold_expiry.KEY}:long-wait"] == 1
+        histories = {command: calls for command, calls in made[count][1].items() if "wait-history" in command}
+        assert not histories, f"unneeded histories: {histories}; requests by kind: {made[count]}"
+        lines = long_wait.quiet.kept_lines(held.store, "sw", long_wait.LOGGED, NOW)
+        assert len(lines) == (count if long else 0)
+    assert made[50][0] == made[2][0] <= 8, f"requests by kind: {made}"
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+@pytest.mark.parametrize(
+    ("minutes", "on", "age", "long"),
+    [
+        (720, CHECKS, 20, False),
+        (720, {"kind": "lab", "target": URL}, 20, False),
+        (720, {"kind": "task", "target": "t2"}, 20, True),
+        (180, TIME, 20, True),
+        (31, None, 20, True),
+        (720, REPLY, 61, True),
+    ],
+)
+@pytest.mark.parametrize("names", [(True, 3), (False, 5)])
+def test_quiet_decided_waits_batch_reads_for_two_or_fifty_agents(
+    rig: Callable[..., Rig],
+    monkeypatch: pytest.MonkeyPatch,
+    minutes: int,
+    on: dict[str, Any] | None,
+    age: int,
+    long: bool,
+    names: tuple[bool, int],
+) -> None:
+    native, limit = names
+    made: dict[int, tuple[int, dict[str, int]]] = {}
+    for count in (2, 50):
+        held = rig("observe")
+        held.crew(count)
+        for number in range(count):
+            name = f"engineer@a1b2c3-1{number:03}"
+            idle.declare_wait(held.store.redis, "sw", name, NOW + minutes * MINUTE, "a build", NOW, on)
+        now = NOW + age * MINUTE
+        with monkeypatch.context() as environment:
+            if native:
+                environment.setenv(
+                    state_config.BUS_BUCKETS_ENV, ",".join(sorted(state_config.bus_buckets() | {"names"}))
+                )
+            assert len(held.run(now)) == (count if long else 0)
+            made[count] = held.asks(now + MINUTE)
+        assert not {command: calls for command, calls in made[count][1].items() if "wait-history" in command}
+        assert not {
+            command: calls for command, calls in made[count][1].items() if command.startswith(("HSET ", "HDEL "))
+        }
+        lines = long_wait.quiet.kept_lines(held.store, "sw", long_wait.LOGGED, NOW)
+        assert len(lines) == (count if long else 0)
+    assert made[50][0] == made[2][0] <= limit, f"requests by kind: {made}"
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_ledger_effects_of_long_waits_run_outside_record_read_preparation(
+    rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = rig("enforce")
+    seen: list[str] = []
+    for name in ("add_task", "update_task", "finish_tasks"):
+        method = getattr(held.ledger, name)
+
+        def outside(*args: Any, call: Callable[..., Any] = method, kind: str = name, **kwargs: Any) -> Any:
+            assert record_step.JOINED.get() is None
+            seen.append(kind)
+            return call(*args, **kwargs)
+
+        monkeypatch.setattr(held.ledger, name, outside)
+    held.wait(180, TIME)
+    assert held.run()
+    assert held.run(NOW + 181 * MINUTE)
+    assert seen == ["add_task", "update_task", "finish_tasks"]
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_a_refused_write_keeps_no_line_and_the_next_pass_logs_the_wait_again(
+    rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = rig("observe")
+    held.wait(240, TIME)
+
+    def refuse(*_: Any) -> None:
+        raise StoreError("refused")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(long_wait.quiet, "queue_lines", refuse)
+        with pytest.raises(StoreError):
+            held.run()
+    assert held.run(NOW + MINUTE) == [f"would free the place of {ME}: it waits until {AWAY}"]
+    assert len(long_wait.quiet.kept_lines(held.store, "sw", long_wait.LOGGED, NOW)) == 1
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+@pytest.mark.parametrize("gone", [False, True])
+def test_a_long_wait_that_ended_is_forgotten_with_its_agent_there_or_gone(rig: Callable[..., Rig], gone: bool) -> None:
+    held = rig("observe")
+    held.crew(2)
+    held.wait(240, TIME)
+    held.run()
+    seen = held.store.key("sw", long_wait.SEEN)
+    assert set(held.store.redis.hgetall(seen)) == {ME, "engineer@a1b2c3-1001"}
+    if gone:
+        del held.rows["t1"]
+    else:
+        idle.end_wait(held.store.redis, "sw", ME, NOW + MINUTE)
+    assert held.run(NOW + 2 * MINUTE) == []
+    assert set(held.store.redis.hgetall(seen)) == {"engineer@a1b2c3-1001"}
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+@pytest.mark.parametrize("mode", ["observe", "enforce"])
+def test_the_step_judges_the_agents_its_pass_listed_and_never_reads_the_registry(
+    rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    held = rig(mode)
+    held.crew(50)
+    agents = host.listed(held.store, "sw")
+
+    def refuse(slug: str) -> list[AgentRecord]:
+        raise AssertionError("read the registry again")
+
+    monkeypatch.setattr(held.store, "agents", refuse)
+    assert len(held.step(agents, NOW + 20 * MINUTE)) == 25
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_the_step_reads_the_registry_when_its_pass_stored_no_list(rig: Callable[..., Rig]) -> None:
+    held = rig("observe")
+    held.wait(240, TIME)
+    assert held.step(None) == [f"would free the place of {ME}: it waits until {AWAY}"]
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
 def test_a_wait_declared_again_after_its_agent_moved_to_a_hive_counts_as_one_wait(rig: Callable[..., Rig]) -> None:
-    held = rig("")
+    held = rig("observe")
     held.wait(25)
     held.join("m1")
     held.place(ME, "m1")
@@ -369,11 +598,11 @@ def test_a_wait_declared_again_after_its_agent_moved_to_a_hive_counts_as_one_wai
 def test_a_history_nobody_can_read_costs_only_its_agent(
     rig: Callable[..., Rig], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    held = rig("")
+    held = rig("observe")
     held.crew(1)
-    held.wait(720, CHECKS, NOW + 30 * MINUTE)
+    held.wait(720, REPLY, NOW + 30 * MINUTE)
     held.store.redis.hset(idle.key("sw", "wait-history", ME), "1", "torn")
     assert held.run(NOW + 61 * MINUTE) == [
-        f"would free the place of engineer@a1b2c3-1000: it has waited 61 minutes on checks {URL}"
+        "would free the place of engineer@a1b2c3-1000: it has waited 61 minutes on reply r1"
     ]
     assert f"long wait of {ME} failed" in capsys.readouterr().err

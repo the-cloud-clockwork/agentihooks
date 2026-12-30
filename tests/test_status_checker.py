@@ -246,6 +246,22 @@ def test_a_session_shows_the_token_counts_and_level_its_hooks_kept() -> None:
     assert check_session("s2") == {"id": "s2", "ok": False}
 
 
+@pytest.mark.feature("emit-through-inbox")
+def test_the_status_counts_the_sessions_whatever_the_old_switch_says(tmp_path, monkeypatch) -> None:
+    import os
+
+    from hooks import config
+    from hooks.context import broadcast
+    from scripts.status_checker import check_broadcast
+
+    monkeypatch.setenv("BROADCAST_ENABLED", "false")
+    monkeypatch.setattr(config, "BROADCAST_ENABLED", False, raising=False)
+    monkeypatch.setattr(broadcast, "_sessions_path", lambda: tmp_path / "active-sessions.json")
+    broadcast.register_session("listed", os.getpid(), str(tmp_path), "canary")
+
+    assert check_broadcast()["sessions"] == 1
+
+
 class TestFormatters:
     def test_format_cli_produces_string(self):
         from scripts.status_checker import format_cli, run_all_checks

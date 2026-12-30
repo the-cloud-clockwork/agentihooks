@@ -14,6 +14,7 @@
     "tests/test_mcp_daemon.py::test_a_start_looks_for_the_port_often_and_gives_up_after_four_seconds",
     "tests/test_mcp_registry.py::TestToolFilters::test_collection_is_held_while_the_server_is_built_and_runs_again_after",
     "tests/test_mcp_lean_start_check.py::test_the_registered_check_holds",
+    "tests/test_mcp_lean_start_check.py::test_shared_category_tools_are_listed_once",
     "tests/test_mcp_lean_start_check.py::test_the_registered_check_fails_on_each_planted_fault"
   ]
 }

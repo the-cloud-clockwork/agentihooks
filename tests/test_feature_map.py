@@ -378,6 +378,44 @@ def test_cli_reports_the_complete_validated_feature_count(mapped_repo, monkeypat
     assert capsys.readouterr().out == "Feature map: 1 features, all rule, test and live check links exist\n"
 
 
+@pytest.mark.feature("prepush-rule-ownership")
+@pytest.mark.parametrize("ownership", ["owned", "unmapped", "unowned"])
+def test_focused_rule_ownership_cli_reuses_ci_policy_without_scanning_tests(
+    mapped_repo: tuple[Path, Path, dict],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ownership: str,
+) -> None:
+    root, path, entry = mapped_repo
+    if ownership != "owned":
+        entry.pop("semgrep_rule")
+        path.write_text(
+            json.dumps({"features": [entry], "unmapped_rules": ["feature-login"] if ownership == "unmapped" else []})
+        )
+    monkeypatch.setattr(feature_map, "_tests", lambda root: pytest.fail("ownership must not scan tests"))
+    monkeypatch.setattr(sys, "argv", ["feature-map", "--root", str(root), "--rule-ownership"])
+    if ownership == "unowned":
+        with pytest.raises(ValueError, match=r"^unmapped rule: \['feature-login'\]$"):
+            feature_map.main()
+    else:
+        feature_map.main()
+        assert capsys.readouterr().out == "Feature rule ownership: 1 rules covered\n"
+
+
+@pytest.mark.feature("prepush-rule-ownership")
+@pytest.mark.parametrize("unmapped", [["feature-login"], ["feature-gone"], "feature-login"])
+def test_focused_rule_ownership_preserves_ci_exclusion_errors(
+    mapped_repo: tuple[Path, Path, dict], unmapped: object
+) -> None:
+    root, path, entry = mapped_repo
+    path.write_text(json.dumps({"features": [entry], "unmapped_rules": unmapped}))
+    with pytest.raises(ValueError) as full:
+        feature_map.validate(root, path)
+    with pytest.raises(ValueError) as focused:
+        feature_map.check_rule_ownership(root, path)
+    assert str(focused.value) == str(full.value)
+
+
 def test_duplicate_rule_ids_cannot_hide_a_rule(mapped_repo):
     root, path, _ = mapped_repo
     (root / ".semgrep/features/copy.yml").write_text("rules:\n  - id: feature-login\n")
@@ -829,6 +867,44 @@ def test_the_file_check_refuses_a_deleted_test_file_an_entry_lists_as_the_full_v
     assert str(files.value) == str(full.value) == "login: missing behaviour test tests/test_login.py::test_shared"
 
 
+SPELLINGS = [
+    "./tests/test_login.py",
+    "tests//test_login.py",
+    "tests/../tests/test_login.py",
+    "{root}/tests/test_login.py",
+]
+
+
+@pytest.mark.feature("prepush-feature-markers")
+@pytest.mark.parametrize("spelling", SPELLINGS)
+def test_the_file_check_reads_every_spelling_of_a_test_path_as_one_file(
+    mapped_repo: tuple[Path, Path, dict],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    spelling: str,
+) -> None:
+    root, _, _ = mapped_repo
+    names = [spelling.format(root=root), "tests/test_login.py"]
+    monkeypatch.setattr(sys, "argv", ["feature_map", "--root", str(root), "--files", *names])
+
+    feature_map.main()
+
+    assert capsys.readouterr().out == "Feature markers: 1 tests in 1 test files match the feature map\n"
+
+
+@pytest.mark.feature("prepush-feature-markers")
+@pytest.mark.parametrize("spelling", SPELLINGS)
+def test_the_file_check_refuses_a_deleted_listed_test_file_in_every_spelling(
+    mapped_repo: tuple[Path, Path, dict], monkeypatch: pytest.MonkeyPatch, spelling: str
+) -> None:
+    root, _, _ = mapped_repo
+    (root / "tests/test_login.py").unlink()
+    monkeypatch.setattr(sys, "argv", ["feature_map", "--root", str(root), "--files", spelling.format(root=root)])
+
+    with pytest.raises(ValueError, match=r"^login: missing behaviour test tests/test_login\.py::test_shared$"):
+        feature_map.main()
+
+
 @pytest.mark.feature("prepush-feature-markers")
 @pytest.mark.parametrize(
     ("behaviour_test", "source", "verdict"),
@@ -927,6 +1003,27 @@ def test_the_changed_check_refuses_an_added_entry_with_the_verdict_of_the_full_v
         _check_changed(root, tmp_path / "absent", monkeypatch)
 
     assert str(changed.value) == str(full.value)
+
+
+@pytest.mark.feature("prepush-changed-map-entries")
+def test_the_changed_check_refuses_a_feature_rule_an_entry_lists_and_none_owns(
+    mapped_repo: tuple[Path, Path, dict], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, path, entry = mapped_repo
+    (root / ".semgrep/features/more.yml").write_text("rules:\n  - id: feature-more\n  - id: feature-unnamed\n")
+    listing = {**entry, "rules": ["feature-login", "feature-more"]}
+    _rewrite(path, listing)
+
+    with pytest.raises(ValueError, match=re.escape("unmapped rule: ['feature-more']")):
+        _check_changed(root, tmp_path / "absent", monkeypatch)
+
+    (root / "tests/test_more.py").write_text((root / "tests/test_login.py").read_text().replace('"login"', '"more"'))
+    _rewrite(
+        path,
+        listing,
+        {**entry, "id": "more", "semgrep_rule": "feature-more", "behaviour_test": "tests/test_more.py::test_shared"},
+    )
+    _check_changed(root, tmp_path / "absent", monkeypatch)
 
 
 @pytest.mark.feature("prepush-changed-map-entries")

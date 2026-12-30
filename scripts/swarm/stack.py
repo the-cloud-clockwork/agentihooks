@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from scripts.handoff import check as handoff_check
 from scripts.handoff.resolve import Resolver
-from scripts.swarm import git_https
+from scripts.swarm import git_https, naming
 from scripts.swarm.ledger_client import LedgerClient, pass_state
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_comments, ledger_kinds
@@ -20,6 +20,7 @@ PORT_SECONDS = 60.0
 PORT_ERRORS = (OSError, subprocess.SubprocessError, TimeoutError, ValueError, KeyError)
 GITHUB = "https://github.com/"
 READ_ONLY_NOTE = "Released its seat while it waits on {names}. The next engineer continues it from the recorded window."
+LANDED_NEXT = "The next engineer finishes it from dev."
 SSH_UNVERIFIED = ("Host key verification failed", "Permission denied (publickey")
 WT_SCRIPT = Path(__file__).resolve().parents[2] / "profiles" / "package" / "skills" / "worktree" / "scripts" / "wt.sh"
 
@@ -102,13 +103,13 @@ def worktree() -> str:
     return top
 
 
-def _issue_ready(row: dict[str, object]) -> None:
+def _issue_ready(row: dict[str, object], root: Path | None) -> None:
     """Refuse a park without a recorded issue when the repository takes issues."""
     from scripts.tick.deadline import Deadline
 
     if row.get("issue_url"):
         return
-    provider = repository_source_control()
+    provider = origin_source_control(root) if root else repository_source_control()
     try:
         has_issues = provider.issues_enabled(deadline=Deadline.after(PORT_SECONDS))
     except PORT_ERRORS as exc:
@@ -151,11 +152,12 @@ def public_url(url: str) -> str:
     return f"{scheme}://{kept}{place}{slash}{path}"
 
 
-def _foreign(open_):
+def _foreign(open_: list[dict[str, Any]], root: Path | None = None) -> list[dict[str, Any]]:
     marked = [b for b in open_ if b.get("branch") and b.get("branch_repo")]
     if not marked:
         return []
-    home = repo_key(_out(["git", "remote", "get-url", "origin"], "cannot read the origin url"))
+    git = ["git", "-C", str(root)] if root else ["git"]
+    home = repo_key(_out([*git, "remote", "get-url", "origin"], "cannot read the origin url"))
     return [b for b in marked if repo_key(b["branch_repo"]) != home]
 
 
@@ -328,57 +330,134 @@ def _blocker(dep, foreign):
     return f"{dep['id']} (`{dep['branch']}`{where})"
 
 
-def _issue_body(row, open_, base, foreign):
+def _issue_body(
+    row: dict[str, Any], open_: list[dict[str, Any]], base: str, foreign: list[dict[str, Any]], landed: bool
+) -> str:
     blockers = ", ".join(_blocker(b, foreign) for b in open_)
     ends = "merges" if any(b.get("branch") for b in open_) else "is done"
+    if landed:
+        return f"Landed on dev as `{base}` and parked until {blockers} {ends}. {LANDED_NEXT}"
     return (
         f"Parked on branch `{row['branch']}` until {blockers} {ends}. Stacked base `{base}`. "
         "The next engineer restacks it onto dev and finishes it."
     )
 
 
-def _ledger_note(open_):
+def _ledger_note(open_: list[dict[str, Any]], landed: bool) -> str:
     names = " and ".join(b.get("title") or "its dependency" for b in open_)
-    note = f"Parked on its branch until {names} is done. The next engineer restacks it onto dev and finishes it."
+    parked = "Landed on dev and parked" if landed else "Parked on its branch"
+    following = LANDED_NEXT if landed else "The next engineer restacks it onto dev and finishes it."
+    note = f"{parked} until {names} is done. {following}"
     if not ledger_comments.problems(note, "comment"):
         return note
-    return "Parked on its branch until every open dependency is done. The next engineer restacks it onto dev and finishes it."
+    return f"{parked} until every open dependency is done. {following}"
 
 
-def _park_worktree(row: dict[str, Any], agent: AgentRecord) -> str:
-    if row.get("pr_url"):
-        from scripts.swarm import publish
+def _landing(git: list[str], row: dict[str, Any]) -> str:
+    """The commit on dev a task landed by: the one its link gives, else the newest that names the task or its issue, else
+    the head of dev for a merged pull request."""
+    from scripts.swarm import done_gate
 
-        if publish.existing(Path.cwd(), row, agent) is None and _merged_into_dev(row):
-            return ""
-    _pushed(str(row.get("branch") or ""))
-    return worktree()
+    url = str(row.get("pr_url") or "")
+    if url and not _merged_into_dev(row):
+        return ""
+    if ledger_kinds.COMMIT_LINK.fullmatch(url):
+        return url.rpartition("/")[2]
+    _fetch_origin(git, "dev", "cannot fetch dev")
+    names = [row["id"], *([f"#{row['issue_url'].rpartition('/')[2]}"] if row.get("issue_url") else [])]
+    wanted = ["--fixed-strings", *(f"--grep={name}" for name in names)]
+    log = _out([*git, "log", "-z", "--format=%H %B", *wanted, "origin/dev"], "cannot read the commits of dev")
+    commits = (entry.partition(" ") for entry in log.split("\0"))
+    named = next((sha for sha, _, message in commits if done_gate.names_task(row, message)), "")
+    return named if named or not url else _out([*git, "rev-parse", "origin/dev"], "cannot resolve origin/dev")
+
+
+def _refuse_left_branches(git: list[str], row: dict[str, Any], agent: AgentRecord) -> None:
+    own = naming.plain(agent.name)
+    names = [f"refs/heads/{name}" for name in (row.get("branch"), own, f"{own}-[0-9]*") if name]
+    refs = _out([*git, "for-each-ref", "--format=%(refname)", *names], "cannot list the task branches")
+    for ref in refs.splitlines():
+        if _out([*git, "rev-list", "--count", ref, "--not", "--remotes=origin"], f"cannot count {ref}") != "0":
+            raise SwarmError(f"branch {ref.removeprefix('refs/heads/')} holds commits origin lacks; push it first")
+
+
+def _landed(row: dict[str, Any], agent: AgentRecord, repo: str) -> tuple[Path, str] | None:
+    """The repository and the commit on dev of a landed task that left no worktree on this machine. None leaves the park
+    to the checks of the current folder: a linked worktree, or a task none of whose repositories is here."""
+    from scripts.swarm import publish
+
+    if not row or publish.current_worktree():
+        return None
+    if row.get("pr_url") and not publish.task_repositories(repo, row):
+        repo = str(publish.repository_root(Path.cwd()))
+    repositories = publish.task_repositories(repo, row)
+    if not repositories:
+        return None
+    if left := next(publish.task_worktrees(repo, row, agent), None):
+        raise SwarmError(f"the task worktree {left[2]} is still there; run park from inside it")
+    gits = [(root, ["git", "-C", str(root)]) for root in repositories]
+    found = next(((root, commit) for root, git in gits if (commit := _landing(git, row))), None)
+    if not found:
+        raise SwarmError(
+            "the task has no worktree on this machine and dev holds no commit that names the task or its issue; "
+            "cut a worktree from its pushed branch with swarm prepare and park from inside it"
+        )
+    for _, git in gits:
+        _refuse_left_branches(git, row, agent)
+    return found
+
+
+def landing_link(row: dict[str, Any], agent: AgentRecord, repo: str) -> str:
+    """The link of the commit on dev the task ``row`` landed by, '' when dev names none in a repository found here.
+    Refuses while a worktree of the task holds work dev lacks or a branch of it holds commits origin lacks."""
+    from scripts.swarm import publish
+
+    links: list[str] = []
+    for root in publish.task_repositories(repo, row):
+        git = ["git", "-C", str(root)]
+        if commit := _landing(git, row):
+            links.append(f"https://{origin_key(str(root))}/commit/{commit}")
+        _refuse_left_branches(git, row, agent)
+    for root, _, top in publish.task_worktrees(repo, row, agent):
+        _fetch_origin(["git", "-C", str(root)], "dev", "cannot fetch dev")
+        git = ["git", "-C", str(top)]
+        ahead = _out([*git, "rev-list", "--count", "origin/dev..HEAD"], "cannot count the worktree commits")
+        if ahead != "0" or _out([*git, "status", "--porcelain"], "cannot inspect the worktree"):
+            raise SwarmError(f"the worktree {top} holds work dev lacks")
+    recorded = str(row.get("pr_url") or "")
+    return recorded if links and ledger_kinds.COMMIT_LINK.fullmatch(recorded) else next(iter(links), "")
 
 
 def park(
-    store: RedisStore, slug: str, agent: AgentRecord, text: str, ledger: LedgerClient
+    store: RedisStore, slug: str, agent: AgentRecord, text: str, ledger: LedgerClient, repo: str
 ) -> tuple[dict[str, Any], str]:
     state = pass_state(ledger, slug)
     rows = {t["id"]: t for t in state["tasks"]}
     row = rows.get(agent.task) or {}
     if ledger_kinds.read_only(row):
         return park_read_only(store, slug, agent, text, ledger, rows), ""
-    top = _park_worktree(row, agent)
-    _issue_ready(row)
+    root, commit = _landed(row, agent, repo) or (None, "")
+    top = ""
+    if not commit:
+        _pushed(str(row.get("branch") or ""))
+        top = worktree()
+    _issue_ready(row, root)
     open_ = _open_dependencies(row, rows)
     found = handoff_check.problems(text, Resolver(slug, store.redis, ledger.item))
     if found:
         raise SwarmError(handoff_check.refusal(found))
-    foreign = _foreign(open_)
-    base = _stacked_base(open_, foreign)
-    ledger.comment(slug, agent.task, _ledger_note(open_), by=agent.name)
+    foreign = _foreign(open_, root)
+    base = commit or _stacked_base(open_, foreign)
+    ledger.comment(slug, agent.task, _ledger_note(open_, bool(commit)), by=agent.name)
     if row.get("issue_url"):
-        body = _issue_body(row, open_, base, foreign)
+        body = _issue_body(row, open_, base, foreign, bool(commit))
         _comment(row["issue_url"], body)
     repos = {}
     for dep in foreign:
         repos.setdefault(repo_key(dep["branch_repo"]), dep["branch_repo"])
     fields = {"parked_on": [b["id"] for b in open_], "stacked_base": base, "parked_repos": list(repos.values())}
+    if not row.get("branch"):
+        fields["branch"] = naming.plain(agent.name)
     ledger.update_task(slug, agent.task, fields, by=agent.name)
     return fields, top
 

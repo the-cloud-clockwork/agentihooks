@@ -2,7 +2,7 @@
   "id": "swarm-park-after-landing",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-park-after-landing",
-  "behaviour": "A task can park when dev contains its clean rebased head despite its old remote branch differing, or when its worktree is gone and its recorded landing is verified on dev; unpublished commits, dirty task worktrees and no open dependency still refuse parking.",
+  "behaviour": "A task can park when dev contains its clean rebased head despite its old remote branch differing, or when its worktree is gone and dev holds its landing, taken from the link the task records or from the newest commit that names the task or its issue, from the shared checkout or a folder outside git; unpublished commits, a left task branch origin lacks, any dirty or remaining task worktree, a missing landing and no open dependency still refuse parking.",
   "seam": "The swarm park CLI and its shared pushed check against real Git history",
   "tests": [
     "tests/swarm/test_park_landed.py::test_park_accepts_a_rebased_head_on_dev_with_an_old_remote_branch",
@@ -14,6 +14,15 @@
     "tests/swarm/test_park_landed.py::test_a_recorded_landing_never_excuses_a_task_worktree_with_unfinished_work_elsewhere",
     "tests/swarm/test_park_landed.py::test_a_missing_worktree_requires_a_verified_landing_on_dev",
     "tests/swarm/test_park_landed.py::test_a_detached_task_worktree_never_counts_as_absent",
-    "tests/swarm/test_stack.py::test_the_fresh_check_detects_an_incorrect_dev_only_publication_guard"
+    "tests/swarm/test_park_landed.py::test_park_finds_the_landing_dev_names_once_the_worktree_is_gone",
+    "tests/swarm/test_park_landed.py::test_park_takes_the_recorded_landing_from_a_folder_outside_git",
+    "tests/swarm/test_park_landed.py::test_park_takes_the_commit_dev_names_for_a_merged_pull_request",
+    "tests/swarm/test_park_landed.py::test_park_refuses_a_missing_worktree_when_dev_names_no_landing",
+    "tests/swarm/test_park_landed.py::test_park_refuses_a_left_task_branch_with_commits_origin_lacks",
+    "tests/swarm/test_park_landed.py::test_park_refuses_unfinished_work_in_a_worktree_of_another_name",
+    "tests/swarm/test_park_landed.py::test_park_names_the_task_worktree_that_is_still_there",
+    "tests/swarm/test_park_landed.py::test_park_still_asks_for_an_open_dependency_once_the_worktree_is_gone",
+    "tests/swarm/test_stack.py::test_the_fresh_check_detects_an_incorrect_dev_only_publication_guard",
+    "tests/swarm/test_stack.py::test_the_fresh_check_fails_once_a_landing_is_not_found_by_the_task_it_names"
   ]
 }

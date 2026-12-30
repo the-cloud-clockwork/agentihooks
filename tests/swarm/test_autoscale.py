@@ -52,12 +52,11 @@ def test_lane_ceiling_preserves_live_agents_and_splits_ready_demand_in_order():
 
 @pytest.mark.feature("swarm-autoscale")
 def test_total_ceiling_is_at_most_fifty():
-    assert SwarmConfig("sw", "/repo", 0, 0).max_agents == 50
     decision = calculate(
         {"plan": 1, "ci": 1, "eng": 46},
         {"claude": 30, "codex": 30},
         40,
-        Demand({"eng": 100}, {}, (), SwarmConfig("sw", "/repo", 0, 0).max_agents),
+        Demand({"eng": 100}, {}, (), SwarmConfig("sw", "/repo", 0, 0, max_agents=50).max_agents),
         {"ceilings": {"plan": 1, "ci": 1, "eng": 48}, "pending_raise": {"target": None, "ticks": 0}, "reason": ""},
         now_ms=0,
     )
@@ -107,16 +106,16 @@ def test_a_swarm_cap_of_zero_leaves_quota_and_host_room_to_bound_the_ceilings(
 
 
 @pytest.mark.feature("swarm-max-agents")
-def test_the_swarm_config_stores_max_agents_and_reads_fifty_when_unset() -> None:
+def test_the_swarm_config_stores_max_agents_and_reads_zero_when_unset() -> None:
     from tests.store_double import StoreDouble
 
     store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
-    assert store.config("sw").max_agents == 50
+    assert store.config("sw").max_agents == 0
     assert store.update("sw", max_agents=12).max_agents == 12
     assert store.config("sw").max_agents == 12
     store.redis.hdel(store.key("sw", "config"), "max_agents")
-    assert store.config("sw").max_agents == 50
+    assert store.config("sw").max_agents == 0
 
 
 @pytest.mark.feature("swarm-max-agents")

@@ -11,15 +11,13 @@ Settings rules that hold across the module:
     signal or bypass mode.
   - An explicit BRAIN_ENABLED wins over brain auto detection; AGENTIHOOKS_BASE_CHANNELS has no code default.
     Channel layering, lowest first: profile env, repo settings, repo local settings, container env.
-  - The broadcast per injection byte caps stay below Claude Code's 10,000 character additionalContext limit
-    with envelope headroom.
   - Manifestos load in deterministic filename order.
 """
 
 import os
 import re
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 from hooks.context import brain_routes
@@ -174,14 +172,10 @@ _BRAIN_KEYS_FROM_KERNEL = (
     "KB_ROUTER_TOKEN",
     "BRAIN_ENABLED",
     "BRAIN_CHANNEL",
-    "BRAIN_HOT_ARCS_TOP_N",
     "BRAIN_HTTP_TIMEOUT",
     "BRAIN_PAYLOAD_MAX_BYTES",
-    "BRAIN_REFRESH_TOOL_CALLS",
     "BRAIN_SOURCE_PATH",
     "BRAIN_SOURCE_TYPE",
-    "AMYGDALA_ENABLED",
-    "AMYGDALA_SIGNAL_PATH",
     "BRAIN_WRITER_ENABLED",
     "BRAIN_WRITER_MAX_MARKERS",
     "BRAIN_WRITER_OUTBOX",
@@ -378,7 +372,7 @@ gh_config.persist(os.environ)
 
 
 def reload_brain_env(force: bool = False) -> dict:
-    """Re-read the .env files and re-bind the brain/amygdala module globals.
+    """Re-read the .env files and re-bind the brain module globals.
 
     Hooks are short-lived processes and always see current config. The
     agentihooks MCP server is not — it imports this module once and then
@@ -397,9 +391,9 @@ def reload_brain_env(force: bool = False) -> dict:
     stays authoritative. Returns the re-resolved brain values.
     """
     global BRAIN_ENABLED, BRAIN_SOURCE_TYPE, BRAIN_SOURCE_PATH, BRAIN_CHANNEL
-    global BRAIN_REFRESH_TOOL_CALLS, BRAIN_URL, BRAIN_HTTP_TOKEN, BRAIN_HTTP_TIMEOUT
+    global BRAIN_URL, BRAIN_HTTP_TOKEN, BRAIN_HTTP_TIMEOUT
     global BRAIN_WRITER_ENABLED
-    global AMYGDALA_ENABLED, AMYGDALA_SIGNAL_PATH, _ENV_FINGERPRINT
+    global _ENV_FINGERPRINT
 
     current = _env_files_fingerprint()
     if not force and current == _ENV_FINGERPRINT:
@@ -408,8 +402,6 @@ def reload_brain_env(force: bool = False) -> dict:
             "brain_url": BRAIN_URL,
             "brain_source_type": BRAIN_SOURCE_TYPE,
             "brain_source_path": BRAIN_SOURCE_PATH,
-            "amygdala_enabled": AMYGDALA_ENABLED,
-            "amygdala_signal_path": AMYGDALA_SIGNAL_PATH,
             "reloaded": False,
         }
     _ENV_FINGERPRINT = current
@@ -424,13 +416,10 @@ def reload_brain_env(force: bool = False) -> dict:
     BRAIN_SOURCE_TYPE = os.getenv("BRAIN_SOURCE_TYPE", "file")
     BRAIN_SOURCE_PATH = os.getenv("BRAIN_SOURCE_PATH", str(_feed_dir))
     BRAIN_CHANNEL = os.getenv("BRAIN_CHANNEL", "brain")
-    BRAIN_REFRESH_TOOL_CALLS = int(os.getenv("BRAIN_REFRESH_TOOL_CALLS", "20"))
     BRAIN_URL = os.getenv("BRAIN_URL", "").rstrip("/")
     BRAIN_HTTP_TOKEN = os.getenv("BRAIN_HTTP_TOKEN", "") or os.getenv("KB_ROUTER_TOKEN", "")
     BRAIN_HTTP_TIMEOUT = float(os.getenv("BRAIN_HTTP_TIMEOUT", "3"))
     BRAIN_WRITER_ENABLED = _env_bool("BRAIN_WRITER_ENABLED", "true" if _brain_http_configured() else "false")
-    AMYGDALA_ENABLED = _env_bool("AMYGDALA_ENABLED", "false")
-    AMYGDALA_SIGNAL_PATH = os.getenv("AMYGDALA_SIGNAL_PATH", "")
 
     return {
         "brain_enabled": BRAIN_ENABLED,
@@ -438,8 +427,6 @@ def reload_brain_env(force: bool = False) -> dict:
         "brain_source_type": BRAIN_SOURCE_TYPE,
         "brain_source_path": BRAIN_SOURCE_PATH,
         "brain_writer_enabled": BRAIN_WRITER_ENABLED,
-        "amygdala_enabled": AMYGDALA_ENABLED,
-        "amygdala_signal_path": AMYGDALA_SIGNAL_PATH,
         "reloaded": True,
     }
 
@@ -458,6 +445,9 @@ def _env_bool(key: str, default: str = "false") -> bool:
     val = os.getenv(key, default).lower()
     return val in ("true", "1", "yes")
 
+
+AGENTIHOOKS_DISCLOSURE = os.getenv("AGENTIHOOKS_DISCLOSURE", "off").strip().lower() in ("on", "true", "1", "yes")
+AGENTIHOOKS_CONNECTORS = os.getenv("AGENTIHOOKS_CONNECTORS", "project-rules")
 
 LOG_ENABLED = _env_bool("CLAUDE_HOOK_LOG_ENABLED", "true")
 
@@ -495,6 +485,7 @@ FILE_READ_CACHE_TTL = int(os.getenv("FILE_READ_CACHE_TTL", "21600"))
 CODEX_CONTEXT_PIN_ENABLED = _env_bool("CODEX_CONTEXT_PIN_ENABLED", "true")
 
 PROJECT_BRIDGE_ENABLED = _env_bool("PROJECT_BRIDGE_ENABLED", "true")
+PROJECT_BRIDGE_MAX_BYTES = int(os.getenv("PROJECT_BRIDGE_MAX_BYTES", "0"))
 
 MCP_SESSION_ID_BANNER_ENABLED = _env_bool("MCP_SESSION_ID_BANNER_ENABLED", "true")
 
@@ -517,7 +508,6 @@ BRAIN_ENABLED = _env_bool("BRAIN_ENABLED", _brain_default)
 BRAIN_SOURCE_TYPE = os.getenv("BRAIN_SOURCE_TYPE", "file")
 BRAIN_SOURCE_PATH = os.getenv("BRAIN_SOURCE_PATH", str(Path(AGENTIHOOKS_HOME) / "brain-feed"))
 BRAIN_CHANNEL = os.getenv("BRAIN_CHANNEL", "brain")
-BRAIN_REFRESH_TOOL_CALLS = int(os.getenv("BRAIN_REFRESH_TOOL_CALLS", "20"))
 
 
 def _parse_channel_list(raw: str) -> tuple[str, ...]:
@@ -531,9 +521,6 @@ def _parse_channel_list(raw: str) -> tuple[str, ...]:
 
 
 BASE_CHANNELS: tuple[str, ...] = _parse_channel_list(os.getenv("AGENTIHOOKS_BASE_CHANNELS", ""))
-
-AMYGDALA_ENABLED = _env_bool("AMYGDALA_ENABLED", "false")
-AMYGDALA_SIGNAL_PATH = os.getenv("AMYGDALA_SIGNAL_PATH", "")
 
 BRAIN_WRITER_ENABLED = _env_bool("BRAIN_WRITER_ENABLED", "true" if _brain_http_configured() else "false")
 BRAIN_WRITER_OUTBOX = os.getenv("BRAIN_WRITER_OUTBOX", str(Path(AGENTIHOOKS_HOME) / "brain-outbox"))
@@ -580,32 +567,11 @@ _VALID_COMPRESSION_SCOPES = frozenset({"refresh", "all"})
 _raw_scope = os.getenv("CONTEXT_COMPRESSION_SCOPE", "refresh").lower().strip()
 CONTEXT_COMPRESSION_SCOPE: str = _raw_scope if _raw_scope in _VALID_COMPRESSION_SCOPES else "refresh"
 
-PROFILE_BROADCAST_ENABLED = _env_bool("PROFILE_BROADCAST_ENABLED", "true")
-
-BROADCAST_ENABLED = _env_bool("BROADCAST_ENABLED", "true")
 BROADCAST_FILE: str = os.getenv("BROADCAST_FILE", str(Path.home() / ".agentihooks" / "broadcast.json"))
-BROADCAST_MAX_MESSAGES: int = int(os.getenv("BROADCAST_MAX_MESSAGES", "50"))
-BROADCAST_CRITICAL_ON_PRETOOL = _env_bool("BROADCAST_CRITICAL_ON_PRETOOL", "false")
-BROADCAST_PRETOOL_MIN_SEVERITY: str = os.getenv("BROADCAST_PRETOOL_MIN_SEVERITY", "critical")
-
-BROADCAST_DEDUP_BY_HASH = _env_bool("BROADCAST_DEDUP_BY_HASH", "true")
-BROADCAST_MIN_INTERVAL_SEC: int = int(os.getenv("BROADCAST_MIN_INTERVAL_SEC", "120"))
-BROADCAST_MAX_PER_PROMPT: int = int(os.getenv("BROADCAST_MAX_PER_PROMPT", "8"))
-BROADCAST_MAX_BYTES_PRETOOL: int = int(os.getenv("BROADCAST_MAX_BYTES_PRETOOL", "0"))
-BROADCAST_MAX_BYTES_PROMPT: int = int(os.getenv("BROADCAST_MAX_BYTES_PROMPT", "0"))
 HOOK_INJECTION_MAX_CHARS: int = int(os.getenv("HOOK_INJECTION_MAX_CHARS", "9000"))
-BROADCAST_PERSISTENT_THROTTLE = _env_bool("BROADCAST_PERSISTENT_THROTTLE", "true")
-BROADCAST_DELIVERY_STATE_FILE: str = os.getenv(
-    "BROADCAST_DELIVERY_STATE_FILE",
-    str(AGENTIHOOKS_HOME / "broadcast_delivery_state.json"),
-)
 
 ENFORCEMENT_INJECTION_ENABLED = _env_bool("ENFORCEMENT_INJECTION_ENABLED", "true")
 ENFORCEMENT_FILE: str = os.getenv("ENFORCEMENT_FILE", str(AGENTIHOOKS_HOME / "enforcements.json"))
-ENFORCEMENT_COUNTER_FILE: str = os.getenv(
-    "ENFORCEMENT_COUNTER_FILE",
-    str(AGENTIHOOKS_HOME / "enforcement_counters.json"),
-)
 ENFORCEMENT_DELIVERY_STATE_FILE: str = os.getenv(
     "ENFORCEMENT_DELIVERY_STATE_FILE",
     str(AGENTIHOOKS_HOME / "enforcement_delivery_state.json"),
@@ -616,7 +582,6 @@ CONDITIONS_TIMEOUT_SEC: float = float(os.getenv("CONDITIONS_TIMEOUT_SEC", "10"))
 CONDITIONS_MAX_PARALLEL: int = max(1, int(os.getenv("CONDITIONS_MAX_PARALLEL", "8")))
 CONDITIONS_TRUSTED_OWNERS: str = os.getenv("CONDITIONS_TRUSTED_OWNERS", "")
 
-BRAIN_HOT_ARCS_TOP_N: int = int(os.getenv("BRAIN_HOT_ARCS_TOP_N", "10"))
 BRAIN_PAYLOAD_MAX_BYTES: int = int(os.getenv("BRAIN_PAYLOAD_MAX_BYTES", "1536"))
 
 VOICE_ENABLED: bool = _env_bool("VOICE_ENABLED", "false")
@@ -637,7 +602,7 @@ def _manifesto_skip_names() -> set[str]:
     return {manifesto_name(name) for name in raw.split(",") if name.strip()}
 
 
-_FRONT_MATTER = re.compile(r"\A---[ \t]*\n(.*?)^---[ \t]*(?:\n|\Z)", re.S | re.M)
+_FRONT_MATTER = re.compile(r"\A---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|\Z)", re.S | re.M)
 
 
 def _manifesto_front(text: str) -> tuple[dict, str]:
@@ -650,11 +615,15 @@ def _manifesto_front(text: str) -> tuple[dict, str]:
         data = yaml.safe_load(match.group(1))
     except yaml.YAMLError:
         return {}, text
-    return (data, text[match.end() :].lstrip("\n")) if isinstance(data, dict) else ({}, text)
+    return (data, text[match.end() :].lstrip("\r\n")) if isinstance(data, dict) else ({}, text)
 
 
-def manifesto_body(path: str | Path) -> str:
-    return _manifesto_front(Path(path).read_text(encoding="utf-8"))[1]
+def manifesto_body(path: str | Path | None = None, *, text: str | None = None) -> str:
+    if text is None:
+        if path is None:
+            raise TypeError("manifesto_body requires a path or text")
+        text = Path(path).read_text(encoding="utf-8")
+    return _manifesto_front(text)[1]
 
 
 def manifesto_roles(path: str | Path) -> list[str] | None:
@@ -765,6 +734,14 @@ def hook_collector(environ) -> tuple[str, str]:
     endpoint = environ.get("AGENTIHOOKS_OTLP_ENDPOINT", "") or environ.get("OTEL_EXPORTER_OTLP_ENDPOINT", "")
     protocol = environ.get("AGENTIHOOKS_OTLP_PROTOCOL", "") or environ.get("OTEL_EXPORTER_OTLP_PROTOCOL", "")
     return endpoint, protocol
+
+
+def sampling_settings(environ: Mapping[str, str]) -> tuple[str, str, str]:
+    return (
+        environ.get("AGENTIHOOKS_SAMPLING_BASE_URL", "").strip(),
+        environ.get("AGENTIHOOKS_SAMPLING_MODEL", "").strip(),
+        environ.get("AGENTIHOOKS_SAMPLING_API_KEY_ENV", "").strip(),
+    )
 
 
 OTEL_LANGFUSE_ENDPOINT, OTEL_LANGFUSE_HOST_HEADER = langfuse_route(os.environ)

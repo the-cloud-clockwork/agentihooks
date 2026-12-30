@@ -1,0 +1,18 @@
+{
+  "id": "mcp-skills-contract",
+  "origin": "regression",
+  "operator_words": "Skills provider and the resources/prompts transforms: skill://dev-cycle/SKILL.md equals the bundle file; _manifest hashes equal sha256; fastmcp.utilities.skills.sync_skills(client, tmp) materializes dev-cycle; list_tools contains list_resources, read_resource, list_prompts, get_prompt.",
+  "ordered_at": "2026-10-19",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t4-2",
+  "behaviour": "The skills provider reads bundle skill bytes before package fallbacks without reloading, tags skill resources, exposes SHA256 manifests that the standard skill synchronizer materializes, and provides resource and prompt tools. The static front door JSON lists the merged doctrine skill names and roles, and the shared server resolves it from only the caller's layers.",
+  "seam": "hooks.mcp.providers.skills.skills_provider and hooks.mcp.build_server",
+  "tests": [
+    "tests/test_mcp_skills.py::test_dev_cycle_resource_equals_the_bundle_file",
+    "tests/test_mcp_skills.py::test_manifest_hashes_equal_sha256",
+    "tests/test_mcp_skills.py::test_sync_skills_materializes_dev_cycle",
+    "tests/test_mcp_skills.py::test_layer_provider_uses_bundle_then_package_and_does_not_reload",
+    "tests/test_mcp_skills.py::test_resource_and_prompt_transforms_expose_the_four_tools",
+    "tests/test_mcp_skills.py::test_front_door_uses_merged_names_and_roles_without_reloading",
+    "tests/test_mcp_skills.py::test_front_door_resource_uses_only_the_callers_layers"
+  ]
+}

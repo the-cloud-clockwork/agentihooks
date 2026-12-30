@@ -1105,7 +1105,7 @@ def test_the_changed_files_come_from_the_merge_base(repo):
     assert ci_select.changed_files(repo, base, head) == ["hooks/sample.py"]
 
 
-TREE_CHECK_FILES = {"tests/test_codeowners.py": "OWNERS = 1\n", "tests/test_ci_pull_request_api.py": "API = 1\n"}
+TREE_CHECK_FILES = {"tests/test_no_codeowner_gate.py": "OWNERS = 1\n", "tests/test_ci_pull_request_api.py": "API = 1\n"}
 
 
 @pytest.fixture
@@ -1176,11 +1176,13 @@ def test_an_edited_file_leaves_the_whole_tree_checks_out(tree):
     assert decide(tree, ["hooks/sample.py"]) == ("selected", [["tests/test_sample.py"]])
 
 
-def test_main_selects_the_whole_tree_checks_for_a_moved_file(tree, monkeypatch, tmp_path):
+def test_main_selects_the_whole_tree_checks_for_a_moved_file(
+    tree: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     git(tree, "mv", "scripts/lonely.py", "scripts/moved.py")
     git(tree, "commit", "-m", "move")
     assert run_main(tree, monkeypatch, tmp_path, "pull_request") == (
-        "scope=selected\nlegs=[1]\ncount=1\nfiles_1=tests/test_ci_pull_request_api.py tests/test_codeowners.py\n"
+        "scope=selected\nlegs=[1]\ncount=1\nfiles_1=tests/test_ci_pull_request_api.py tests/test_no_codeowner_gate.py\n"
     )
 
 
@@ -1372,6 +1374,18 @@ def test_a_short_run_of_an_added_file_takes_the_whole_tree_checks(
     git(repo, "commit", "-m", "tree check")
     added = short_selection(repo, monkeypatch, tmp_path, {"hooks/fresh.py": "VALUE = 1\n"})
     assert added == ("selected", {ci_select.TREE_CHECKS[0]})
+
+
+@pytest.mark.feature("docs-name-existing-modules")
+def test_a_removed_module_no_test_names_selects_the_check_of_the_names_on_the_pages(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    check = "tests/test_docs_module_groups.py"
+    write(repo, {check: "import os\n", "scripts/quiet.py": "VALUE = 1\n"})
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "page check")
+    (repo / "scripts/quiet.py").unlink()
+    assert short_selection(repo, monkeypatch, tmp_path, {}) == ("selected", {check})
 
 
 @pytest.mark.feature("dev-push-tests-a-change-that-reaches-every-test")

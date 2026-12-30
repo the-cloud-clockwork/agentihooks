@@ -6,26 +6,32 @@ Every address is looked up in the record of the caller's own home; no path is bu
 from __future__ import annotations
 
 import asyncio
+import json
 import mimetypes
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlsplit
 
 import mcp.types as mt
 from fastmcp.exceptions import PromptError, ResourceError
 from fastmcp.prompts import Prompt
-from fastmcp.resources import Resource, ResourceContent, ResourceResult
+from fastmcp.resources import Resource, ResourceContent, ResourceResult, ResourceTemplate
+from fastmcp.resources.security import ResourceSecurity
 from fastmcp.server.providers import Provider
 from fastmcp.skills import SkillManifest
 from fastmcp.skills.provider import SkillFileResource, SkillManifestProvider
+from fastmcp.utilities.versions import VersionSpec
 from pydantic import AnyUrl, Field
 
 from hooks.mcp._library import Document, Home, caller_home, etag
+from hooks.mcp._tags import DOCTRINE, ROLE
+from hooks.mcp._tags import TEMPLATE as TEMPLATE_FILE
 from hooks.mcp.doctrine import NETWORK
+from hooks.mcp.prompts import prompts as workflow_prompts
+from scripts.mcp_serving import doctrine as disclosure
 from scripts.mcp_serving.limits import RESPONSE_LIMIT
-from scripts.profiles import doctrine
 from scripts.profiles.sidecar import DoctrineError
 
 DOCUMENTS = "doctrine://docs/"
@@ -112,7 +118,9 @@ async def read_document(
 ) -> ResourceResult:
     """One document of the calling session's profile home, whole or in part."""
     try:
-        text = await asyncio.to_thread(doctrine.read, (await _home()).root, id)
+        from hooks.mcp._library import read
+
+        text = await asyncio.to_thread(read, (await _home()).root, id)
     except DoctrineError as exc:
         raise ResourceError(str(exc)) from exc
     whole = _piece(text, MARKDOWN, offset, limit)
@@ -140,7 +148,12 @@ class AssetResource(Resource):
         return _piece(await asyncio.to_thread(self.file.read_text), self.mime_type)
 
 
-def _document_resource(document: Document) -> DocumentResource:
+def _marks(roles: Sequence[str], role: str) -> set[str]:
+    """The tags of a document in the home that holds it: a role tag must not hide what a home without it was given."""
+    return {DOCTRINE, *(ROLE + name for name in roles if role in roles)}
+
+
+def _document_resource(document: Document, role: str) -> DocumentResource:
     meta: dict[str, Any] = {
         META + "etag": document.etag,
         META + "size": document.size,
@@ -157,6 +170,7 @@ def _document_resource(document: Document) -> DocumentResource:
         description=document.description,
         mime_type=MARKDOWN,
         meta=meta,
+        tags=_marks(document.roles, role),
         document=document.id,
     )
 
@@ -167,6 +181,7 @@ def _asset_resource(key: str, file: Path) -> AssetResource:
         name=key,
         description="A template to fill in",
         mime_type=mimetypes.guess_type(file.name)[0] or "text/plain",
+        tags={TEMPLATE_FILE},
         file=file,
     )
 
@@ -175,7 +190,9 @@ async def _composed(composition: Composition, request: str) -> str:
     home = await caller_home()
     if home is None:
         raise PromptError(NETWORK)
-    text = await asyncio.to_thread(doctrine.read, home.root, composition.main)
+    from hooks.mcp._library import read
+
+    text = await asyncio.to_thread(read, home.root, composition.main)
     main = str(_piece(text.strip(), MARKDOWN, limit=PROMPT_LIMIT).contents[0].content)
     lines = [composition.lead, *([f"Asked for: {request}"] if request else []), "", main, ""]
     related = [home.documents[key] for key in composition.related if key in home.documents]
@@ -198,6 +215,40 @@ def _prompt(composition: Composition) -> Prompt:
     return Prompt.from_function(compose, name=composition.name, description=composition.description)
 
 
+class DoctrineResource(Resource):
+    document: str = Field(exclude=True)
+    format: str = Field(default="md", exclude=True)
+    depth: int = Field(default=1, exclude=True)
+
+    async def read(self) -> ResourceResult:
+        home = await _home()
+        if self.document == "index":
+            text = json.dumps({"documents": [row.row() for row in await asyncio.to_thread(disclosure.entries, home)]})
+            meta = {"doctrine/etag": etag(text), "doctrine/disclosure": "index", "doctrine/version": self.version}
+            return ResourceResult([ResourceContent(text, mime_type="application/json", meta=meta)])
+        try:
+            text, mime, meta = await asyncio.to_thread(disclosure.render, home, self.document, self.format, self.depth)
+        except (DoctrineError, ValueError) as exc:
+            raise ResourceError(str(exc)) from exc
+        result = _piece(text, mime)
+        result.contents[0].meta = {**(result.contents[0].meta or {}), **meta}
+        return result
+
+
+async def read_section(doc: str, section: str, format: str = "md", depth: int = 1) -> ResourceResult:
+    home = await _home()
+    uri = "doctrine://" + quote(doc, safe="") + "/" + quote(section, safe="")
+    id = disclosure.resource_id(home, uri)
+    if not id:
+        raise ResourceError("unknown id; call doctrine_lookup")
+    return await DoctrineResource(uri=AnyUrl(uri), name=id, document=id, format=format, depth=depth).read()
+
+
+async def doctrine_prompt(id: str) -> str:
+    text, _mime, _meta = await asyncio.to_thread(disclosure.render, await _home(), id)
+    return text
+
+
 class DoctrineProvider(Provider):
     """The documents, template assets and prompts of the calling session's home."""
 
@@ -205,18 +256,107 @@ class DoctrineProvider(Provider):
         home = await caller_home()
         if home is None:
             return await super()._list_resources()
-        documents = [_document_resource(document) for document in home.documents.values()]
-        return [*documents, *(_asset_resource(key, file) for key, file in home.assets.items())]
+        documents = [_document_resource(document, home.role) for document in home.documents.values()]
+        indexed = [
+            DoctrineResource(
+                uri=AnyUrl(row.uri),
+                name=row.id,
+                title=row.title,
+                description=row.digest,
+                document=row.id,
+                mime_type=MARKDOWN,
+                tags=_marks(row.roles, home.role),
+            )
+            for row in await asyncio.to_thread(disclosure.entries, home)
+        ]
+        index = DoctrineResource(
+            uri=AnyUrl(disclosure.INDEX),
+            name="doctrine_index",
+            document="index",
+            mime_type="application/json",
+            tags={DOCTRINE},
+            version="1",
+        )
+        return [index, *documents, *indexed, *(_asset_resource(key, file) for key, file in home.assets.items())]
+
+    async def _list_resource_templates(self) -> Sequence[ResourceTemplate]:
+        home = await caller_home()
+        if home is None:
+            return []
+        return [
+            ResourceTemplate.from_function(
+                read_section,
+                disclosure.TEMPLATE,
+                name="doctrine_section",
+                mime_type=MARKDOWN,
+                tags={DOCTRINE},
+            )
+        ]
+
+    async def _get_resource(self, uri: str, version: VersionSpec | None = None) -> Resource | None:
+        parsed = urlsplit(uri)
+        if parsed.scheme != "doctrine" or parsed.netloc in ("docs", "assets"):
+            return await super()._get_resource(uri, version)
+        params = {"doc": parsed.netloc, "section": parsed.path.lstrip("/")}
+        reason = ResourceSecurity().validate(params)
+        if reason:
+            raise ResourceError(reason)
+        try:
+            for value in params.values():
+                disclosure.identifier(value)
+            query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+            if set(query) - {"format", "depth"} or any(len(values) != 1 for values in query.values()):
+                raise ValueError("unknown or repeated doctrine query parameter")
+            format = query.get("format", ["md"])[0]
+            depth = int(query.get("depth", ["1"])[0])
+            if format not in disclosure.FORMATS or depth < 0:
+                raise ValueError("invalid doctrine format or depth")
+        except ValueError as exc:
+            raise ResourceError(str(exc)) from exc
+        base = f"doctrine://{parsed.netloc}{parsed.path}"
+        resource = await super()._get_resource(base, version)
+        if isinstance(resource, DoctrineResource):
+            return resource.model_copy(update={"uri": AnyUrl(uri), "format": format, "depth": depth})
+        return resource
+
+    def invalidate(self) -> None:
+        disclosure.invalidate()
+
+    async def _get_prompt(self, name: str, version: VersionSpec | None = None) -> Prompt | None:
+        if name == "doctrine_read":
+            home = await caller_home()
+            if home is None:
+                return None
+            return Prompt.from_function(
+                doctrine_prompt,
+                name=name,
+                description="Read an indexed doctrine document.",
+                tags={DOCTRINE},
+            )
+        return await super()._get_prompt(name, version)
 
     async def _list_prompts(self) -> Sequence[Prompt]:
         home = await caller_home()
         if home is None:
             return await super()._list_prompts()
-        return [_prompt(composition) for composition in COMPOSITIONS if composition.main in home.documents]
+        workflows = workflow_prompts(home)
+        names = {prompt.name for prompt in workflows}
+        legacy = [
+            _prompt(composition)
+            for composition in COMPOSITIONS
+            if composition.main in home.documents and composition.name not in names
+        ]
+        return [*legacy, *workflows]
 
 
 class HomeSkills(SkillManifestProvider):
     """Every skill of the calling session's home, each file checked against the digest it was listed with."""
+
+    def __init__(self) -> None:
+        from scripts.mcp_serving.skills import SkillTags
+
+        super().__init__()
+        self.add_transform(SkillTags())
 
     async def load_manifests(self) -> Mapping[str, SkillManifest]:
         home = await caller_home()
@@ -242,13 +382,30 @@ async def complete(
     argument: mt.CompletionArgument,
     _context: mt.CompletionContext | None,
 ) -> list[str]:
-    """Document ids of the caller's home: those that start with what was typed, then those that hold it."""
-    if not isinstance(ref, mt.ResourceTemplateReference) or ref.uri != TEMPLATE or argument.name != "id":
-        return []
+    """Complete indexed document identifiers and resource template arguments."""
     home = await caller_home()
     if home is None:
         return []
     typed = argument.value.casefold()
-    ids = sorted({key for found in home.documents.values() for key in (found.id, found.group)})
-    starting = [key for key in ids if key.casefold().startswith(typed)]
-    return [*starting, *(key for key in ids if typed in key.casefold() and key not in starting)]
+    if isinstance(ref, mt.ResourceTemplateReference) and ref.uri == TEMPLATE and argument.name == "id":
+        ids = sorted({key for found in home.documents.values() for key in (found.id, found.group)})
+        starting = [key for key in ids if key.casefold().startswith(typed)]
+        return [*starting, *(key for key in ids if typed in key.casefold() and key not in starting)]
+    rows = await asyncio.to_thread(disclosure.entries, home)
+    if isinstance(ref, mt.PromptReference) and ref.name == "doctrine_read" and argument.name == "id":
+        values = [row.id for row in rows]
+    elif isinstance(ref, mt.ResourceTemplateReference) and ref.uri == disclosure.TEMPLATE:
+        if argument.name == "format":
+            values = list(disclosure.FORMATS)
+        elif argument.name == "depth":
+            values = ["0", "1", "2"]
+        elif argument.name == "doc":
+            values = [urlsplit(row.uri).netloc for row in rows]
+        elif argument.name == "section":
+            doc = (_context.arguments or {}).get("doc", "") if _context else ""
+            values = [urlsplit(row.uri).path.lstrip("/") for row in rows if not doc or urlsplit(row.uri).netloc == doc]
+        else:
+            return []
+    else:
+        return []
+    return sorted({value for value in values if value.casefold().startswith(typed)})

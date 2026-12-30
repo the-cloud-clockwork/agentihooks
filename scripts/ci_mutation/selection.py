@@ -24,6 +24,7 @@ from scripts.ci_cpu_quota import worker_count as quota_workers
 from scripts.ci_mutation import STARTED as PROCESS_STARTED
 from scripts.ci_mutation.killers import KillMemory
 from scripts.ci_mutation.links import restore_links
+from scripts.ci_mutation.memory import limit_process
 from scripts.ci_mutation.mutant_shards import shard_names, shard_tests
 from scripts.ci_mutation.probe import SHARD_PLAN, read_probe_results, reuse_kills
 from scripts.ci_mutation.report import mutation_lines
@@ -31,7 +32,7 @@ from scripts.ci_mutation.scope import selects, test_file
 from scripts.ci_mutation.stats import read_shared, split_key, write_part
 from scripts.ci_mutation.stats_cache import PHASE, phase, report
 from scripts.ci_mutation.stats_dependencies import records_within
-from scripts.ci_mutation.timeouts import retry_timeouts
+from scripts.ci_mutation.timeouts import record_memory, retry_timeouts
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -459,16 +460,22 @@ def loaded_files(bases: list[Path], modules: dict[str, ModuleType] = sys.modules
     return sorted(found)
 
 
-def run_stats_with_flake_ledger(test_runner: Any, tests: list[str], output: Path) -> int:
+def run_stats_with_flake_ledger(
+    test_runner: Any, tests: list[str], output: Path, *, memory_limit: int | None = None
+) -> int:
+    if memory_limit is not None:
+        limit_process(memory_limit)
     os.environ["MUTANT_UNDER_TEST"] = "stats"
     flakes = output.with_suffix(".flakes.jsonl")
     flakes.unlink(missing_ok=True)
     test_runner._pytest_add_cli_args.extend(["-p", "xdist", "-p", "tests.flake_ledger"])
     previous = os.environ.get("CI_FLAKES")
     os.environ["CI_FLAKES"] = str(flakes)
+    peaks = Path.cwd() / "mutation-memory.jsonl"
     try:
         return test_runner.run_stats(tests=tests)
     finally:
+        record_memory("stats", peaks)
         if previous is None:
             os.environ.pop("CI_FLAKES", None)
         else:
@@ -485,6 +492,7 @@ def collect_shard_stats(runner: Any, test_runner: Any, tests: list[str], output:
         "1",
         "-m",
         "not wall_clock",
+        "--maxfail=0",
         f"--basetemp={basetemp}",
     ]
     measured = bool(os.environ.get("MUTATION_STATS_CACHE"))
@@ -619,10 +627,10 @@ def worker_count(requested: int) -> int:
     return quota_workers(requested, quota_cpus()) if os.environ.get("CI") else min(requested, 2)
 
 
-def shard_collector(collect, shard: tuple[int, int]):
-    def collect_shard_mutants(*, mutant_names):
+def shard_collector(collect: Any, shard: tuple[int, int], finished: set[str] | None = None) -> Any:
+    def collect_shard_mutants(*, mutant_names: Any) -> tuple[list[Any], Any]:
         mutants, by_path = collect(mutant_names=mutant_names)
-        owned = shard_names([key for _, key, _ in mutants], shard)
+        owned = shard_names([key for _, key, _ in mutants], shard) - (finished or set())
         return [mutant for mutant in mutants if mutant[1] in owned], by_path
 
     return collect_shard_mutants
@@ -758,19 +766,28 @@ LIGHT_BOOTSTRAP = (
 
 
 def run_unit(
-    run_tests, runner, mutant_name: str | None, tests: list[str], chosen: list[str], memory: KillMemory, engine
+    run_tests: Callable[..., int],
+    runner: Any,
+    mutant_name: str | None,
+    tests: list[str],
+    chosen: list[str],
+    memory: KillMemory,
+    engine: Any,
 ) -> int:
     if tests and not chosen:
-        # Each unit runs the head and one slice and together they cover every test, so a unit with none votes survived.
         return 0
+    peaks = memory.folder.parent / "mutation-memory.jsonl"
     try:
         return run_tests(runner, mutant_name=mutant_name, tests=memory.prepare(mutant_name, chosen))
     except engine.BadTestExecutionCommandsException:
-        # The stats shards collected these node ids, so a usage error here means the mutant changed which tests exist.
         return 1
+    finally:
+        record_memory(mutant_name, peaks)
 
 
-def forked_children(retry: Callable[[int, int], int | None] | None = None) -> ModuleType:
+def forked_children(
+    retry: Callable[[int, int], int | None] | None = None, *, memory_limit: int | None = None
+) -> ModuleType:
     class ForkedChildren(ModuleType):
         def __init__(self) -> None:
             super().__init__(os.__name__)
@@ -784,6 +801,8 @@ def forked_children(retry: Callable[[int, int], int | None] | None = None) -> Mo
             pid = os.fork()
             if pid:
                 self.pids.add(pid)
+            elif memory_limit is not None:
+                limit_process(memory_limit)
             return pid
 
         def wait(self) -> tuple[int, int]:
@@ -904,7 +923,11 @@ def run_selected(selection: Path, shard: tuple[int, int], mode: str = "", *stats
 
     runner.collect_or_load_stats = collect_selected_stats
     # Every shard generates the same mutants, so names and clearance keys match an unsharded run; each runs its share.
-    runner.collect_source_file_mutation_data = shard_collector(runner.collect_source_file_mutation_data, shard)
+    runner.collect_source_file_mutation_data = shard_collector(
+        runner.collect_source_file_mutation_data,
+        shard,
+        {name for change in changes.values() for name in change.get("kept", [])} if mode != "collect" else set(),
+    )
     # The forced fail control passes no tests and would otherwise rerun every selected module.
     runner.PytestRunner.run_tests = reuse_kills(run_related_tests, early)
     # A function's mutants usually die on one test, so later ones run the recorded killer first.

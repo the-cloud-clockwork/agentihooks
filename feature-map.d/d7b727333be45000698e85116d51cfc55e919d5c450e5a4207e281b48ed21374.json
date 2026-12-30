@@ -1,0 +1,14 @@
+{
+  "id": "swarm-page-views-read-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-page-in-seconds",
+  "behaviour": "The recovery view and the controls view behind the swarm page and the status command read the seat holders and the pending controls of a swarm once for all their rows, so their store requests do not grow with the number of agents or of seats waiting on a recovery decision.",
+  "seam": "scripts.swarm.recovery_view.view and scripts.swarm.lifecycle.view",
+  "semgrep_rule": "swarm-page-views-read-once",
+  "tests": [
+    "tests/swarm/test_page_views_read_once.py::test_the_recovery_cards_of_eight_seats_ask_the_store_as_often_as_those_of_two",
+    "tests/swarm/test_page_views_read_once.py::test_a_recovery_card_of_an_attempt_that_left_its_seat_is_not_shown",
+    "tests/swarm/test_page_views_read_once.py::test_the_controls_of_forty_agents_ask_the_store_as_often_as_those_of_ten",
+    "tests/swarm/test_page_views_read_once.py::test_a_queued_control_older_than_its_hold_is_no_longer_pending"
+  ]
+}

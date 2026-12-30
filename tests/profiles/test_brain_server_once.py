@@ -316,7 +316,9 @@ def test_a_bound_launch_gives_up_its_entry_only_for_the_brain_it_is_bound_to(
         assert _servers(target)["agentibrain"]["url"] == "https://other-brain.example.test/mcp"
 
     _bind(monkeypatch, world, PLACE)
-    assert set(_without_direct_brain("claude")["agentihooks"]) == {"type", "url", "headers"}
+    entry = _without_direct_brain("claude")["agentihooks"]
+    assert set(entry) == {"type", "url", "headers", "headersHelper"}
+    assert entry["headersHelper"].endswith(" -m hooks.mcp --headers")
     assert _without_direct_brain("codex")["agentihooks"]["tools"] == {
         "brain_brain_ingest": {"approval_mode": "approve"},
         "brain_kb_search": {"approval_mode": "approve"},

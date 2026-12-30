@@ -1,5 +1,6 @@
 """While a stand in acts, a front door starts only on its home hive and only while that hive beats."""
 
+from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -8,7 +9,15 @@ from unittest.mock import Mock
 import pytest
 
 from scripts.hive import placement
-from scripts.swarm import controller, lease, master_fallback, master_launch, master_move, master_tick_launch
+from scripts.swarm import (
+    controller,
+    lease,
+    master_critical,
+    master_fallback,
+    master_launch,
+    master_move,
+    master_tick_launch,
+)
 from scripts.swarm.health import night_watch
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
 from scripts.swarm.tick import MASTER_DOWN
@@ -28,6 +37,7 @@ HELD = f"no listed master hive takes the front door: {SECOND} stands in for it w
 OFF_HOME = "no listed master hive is this host: spare is not root"
 SECOND_NAME = "master@a1b2c3-0002"
 START_LAUNCH = master_tick_launch.start
+SILENT_MINUTES = (10, 11, 12, 13, 15, 20, 21, 25, 30, 31, 35, 40, 41, 45, 50, 55, 60, 61, 65, 70)
 
 
 def acting(swarm: RedisStore, now: int = NOW, slug: str = "sw") -> None:
@@ -373,17 +383,21 @@ def test_a_restore_reopens_the_front_door_only_on_its_beating_home(
 
 @pytest.mark.feature("stand-in-holds-launches")
 def test_sixty_silent_minutes_bring_no_launch_and_no_alert_and_the_return_brings_one(watched: Watched) -> None:
+    watches = [limit / MINUTE for limit in (night_watch.SEAT_MS, night_watch.SPAWN_MS, night_watch.RESPAWN_WINDOW_MS)]
+    limits = [*watches, master_critical.DEFAULT_MINUTES, master_fallback.DEFAULT_MINUTES]
+    assert {start + limit for limit in limits for start in (0, SILENT_MINUTES[0])} <= set(SILENT_MINUTES)
+    assert max(after - before for before, after in pairwise(SILENT_MINUTES)) * MINUTE <= night_watch.GAP_MS
     swarm, runtime = watched.store, FakeRuntime()
     watched.herdr = runtime
     second_master(swarm, runtime)
     hive(swarm, "root", 1)
     acting(swarm, 1)
-    for minute in range(10, 71):
+    for minute in SILENT_MINUTES:
         hive(swarm, "spare", 1_000 + minute * MINUTE)
         watched.passes([minute])
     assert runtime.masters == []
     assert (watched.forced, watched.started) == ([], [])
-    assert (watched.alerts.raised, watched.seats.raised) == ([], [])
+    assert watched.seats.raised == []
     assert [text for source, text in getattr(watched.ledger, "alerts", []) if source == night_watch.SEAT] == []
     assert not [note for note in watched.ledger.notes if note.startswith(MASTER_DOWN)]
     for minute in range(71, 75):
@@ -391,7 +405,7 @@ def test_sixty_silent_minutes_bring_no_launch_and_no_alert_and_the_return_brings
             hive(swarm, name, 1_000 + minute * MINUTE)
         watched.passes([minute])
     assert len(runtime.masters) == 1
-    assert (watched.forced, watched.started, watched.alerts.raised) == ([], [], [])
+    assert (watched.forced, watched.started) == ([], [])
 
 
 @pytest.mark.feature("stand-in-holds-launches")

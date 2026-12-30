@@ -6,8 +6,7 @@ import shutil
 import struct
 from pathlib import Path
 
-import ledger_core as core
-
+from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_ledger import request_metrics
 from scripts.swarm_ledger.repository import media_files
 

@@ -388,9 +388,9 @@ def test_a_chart_check_refuses_a_grader_copy_that_ignores_the_root_instead_of_gr
         (
             "gates",
             [
-                "Outage rules for tests hold on every test file",
                 "Ledger load CPU budgets grade the executable gate",
                 "Shared Thread patches keep an exact shrinking baseline",
+                "Outage rules for tests hold on every test file",
                 "New test waits keep a bound of ten seconds or more",
             ],
         ),

@@ -59,7 +59,7 @@ A value above 900 seconds lands in the `+Inf` bucket, so a quantile above
 | Event | Call | What it records |
 |---|---|---|
 | A step finishes inside a tick (`timing.step`, and through it `timing.within`, `timing.call` and `timing.timed`) | `step_finished(slug, record)` | `step.duration` with the step's wall time; `step.failures` by one when the outcome is anything but `success` |
-| A pass finishes (`timing.pass_record`) | `pass_finished(slug, record)` | `pass.duration` with the pass wall time, `pass.end` with the pass end time, `pass.failures` by one when the outcome is not `success`, then `otel.flush()` |
+| A pass finishes (`timing.pass_record`) | `pass_finished(slug, record)` | `pass.duration` with the pass wall time, `pass.end` with the pass end time, `pass.failures` by one when the outcome is not `success`, then `otel.flush_soon()` |
 
 - A step runs inside a tick only within `timing.tick(slug)`. A step outside
   one records nothing.
@@ -73,11 +73,14 @@ A value above 900 seconds lands in the `+Inf` bucket, so a quantile above
   out, so the failure counter can be higher than the failed steps in the tick
   report.
 
-Each tick pass is a short process. The OTLP HTTP metric exporter,
+The swarm controller runs its passes in one long process; a tick started by
+hand is a short one. The OTLP HTTP metric exporter,
 `hooks.observability.otel_delta.HttpMetricExporter`, sends counters and
 histograms as deltas, so each process adds only its own share and the collector
-adds them up. Gauges are sent as they are. The flush at the end of a pass ships
-the points without waiting for the 60 second export interval.
+adds them up. Gauges are sent as they are. The end of a pass queues a flush, so
+the points leave without waiting for the 60 second export interval, and the pass
+never waits for that flush. At most one flush waits behind a stuck export. A
+normal exit gives the collector one second at most.
 
 ## Configuration
 
@@ -100,6 +103,11 @@ AGENTIHOOKS_OTLP_ENDPOINT=http://192.0.2.10:4318
 AGENTIHOOKS_OTLP_PROTOCOL=http/protobuf
 EOF
 ```
+
+The swarm image installs the OpenTelemetry SDK and the OTLP HTTP exporter, not
+the gRPC one, so a controller in that image needs `http/protobuf`; with `grpc` it
+sends nothing. The nine packages take 8.3 MB on disk in an image of 187.1 MB
+compressed before them, measured on 28 December 2026.
 
 With no endpoint set, or without the OpenTelemetry SDK installed, every call is
 a no op and the tick runs as before. Recording never blocks the tick: values go
@@ -208,15 +216,14 @@ not succeed, because a counter is created on its first increment.
   up. Use `http/protobuf` for tick metrics.
 - `agentihooks.swarm.errors`, the only other counter, is also sent as deltas
   over HTTP.
-- A flush that fails starts a 60 second cooldown during which later flushes do
-  not wait; points from passes in that window can be lost if the collector
-  stays down.
+- Points that wait while the collector is down can be lost: the queue holds
+  1000, a full queue drops the newest, and an exit waits one second at most.
 
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| No `agentihooks_swarm_tick_*` series at all | The tick process has no collector endpoint, or `OTEL_HOOKS_ENABLED=false`. | Set `AGENTIHOOKS_OTLP_ENDPOINT` and `AGENTIHOOKS_OTLP_PROTOCOL=http/protobuf` in `~/.agentihooks/.env`, then wait for the next pass. |
+| No `agentihooks_swarm_tick_*` series at all | The tick process has no collector endpoint, `OTEL_HOOKS_ENABLED=false`, or the controller is set to `grpc`, which the swarm image does not carry. | Set `AGENTIHOOKS_OTLP_ENDPOINT` and `AGENTIHOOKS_OTLP_PROTOCOL=http/protobuf` in `~/.agentihooks/.env`, then wait for the next pass. |
 | Step series present, pass series missing | The pass ran with a store that is not a `RedisStore`. | Run the tick through `agentihooks swarm <slug> tick` or the tick service, which pass a `RedisStore`. |
 | Counts jump or fall back on every pass | The exporter sends cumulative values, which happens with gRPC. | Switch to `http/protobuf`. |
 | Gap since last pass reads no data | No pass for 24 hours, so the `pass_end` series expired. | Check the tick service; the panel fills on the next pass. |

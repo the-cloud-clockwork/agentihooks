@@ -1,0 +1,16 @@
+{
+  "id": "master-login-renewed-login-replaces-its-own",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-full-day-proof",
+  "behaviour": "A master claude ai login that came back from the renewal of the record's own login takes that login's place, whatever its dates say, because the old key is spent once the service answered. The keeper knows it by the record: it still holds the very login the pass sent, or names this machine as its renewer with a request whose outcome it did not take yet, decided again in the check-and-set write. The end of the sign in orders only logins of unknown origin. A slot's copy without its renewal key came from the record, so on every machine it gives way to a stored login whose access ends later, whatever the ends of their sign ins say. A login with a key that the keeper finds in its folder and cannot place, neither the outcome of a request nor newer by its dates, and a slot's login with a key of its own that the record's login replaces, are never deleted: each is kept beside the slot as unplaced-login-TIME.json, named on the error output, told once to the front door seat of every running swarm, and removed with the slot. On 29 December 2026 at 19:27 UTC the service answered the renewal of slot 3 in two seconds; the keeper took the answer for an older login, deleted it and sent the spent key again two minutes later, and the slot was lost under its sessions.",
+  "seam": "scripts.master_claude_login._settle, publish, restore, sync and remove; scripts.hive.master_login_recovery.refresh",
+  "tests": [
+    "tests/test_master_login_one_store.py::test_a_renewed_login_whose_sign_in_ends_sooner_replaces_the_login_it_came_from_and_its_key_is_sent_once",
+    "tests/test_master_login_one_store.py::test_a_renewed_login_whose_sign_in_ends_sooner_waits_in_the_keepers_folder_for_a_store_that_is_down",
+    "tests/test_master_login_one_store.py::test_a_slot_of_another_machine_takes_a_renewed_login_whose_sign_in_ends_sooner",
+    "tests/test_master_login_one_store.py::test_a_login_the_keeper_cannot_place_is_kept_beside_the_slot_and_named_and_the_stored_one_goes_on",
+    "tests/test_master_login_one_store.py::test_a_renewed_login_not_stored_yet_outlives_a_store_a_slot_file_or_a_record_that_is_gone",
+    "tests/test_master_login_one_store.py::test_a_slot_login_with_a_key_of_its_own_is_kept_beside_the_slot_before_the_stored_one_replaces_it",
+    "tests/test_master_login_one_store.py::test_the_keeper_tells_the_front_door_once_of_a_login_it_could_not_place"
+  ]
+}

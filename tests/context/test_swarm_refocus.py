@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -161,6 +162,64 @@ def test_each_compaction_after_a_pre_compact_one_still_gets_the_block_once(
     assert "Inject a refocus block." in refocus.refocus_context("s1", "compact")
     assert refocus.refocus_context("s1", "compact") == ""
     assert refocus.refocus_context("s1", "prompt") == ""
+
+
+@pytest.fixture
+def ledger_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    reads: list[str] = []
+    read = refocus._read_ledger
+
+    def counted(folder: Path, slug: str, task_id: str) -> dict[str, Any] | None:
+        reads.append(task_id)
+        return read(folder, slug, task_id)
+
+    monkeypatch.setattr(refocus, "_read_ledger", counted)
+    return reads
+
+
+@pytest.mark.feature("context-once-not-on-cadence")
+@pytest.mark.parametrize("task_id", ["master", "i1"])
+def test_a_call_whose_block_is_not_due_never_reads_the_ledger(
+    bound: Path, monkeypatch: pytest.MonkeyPatch, ledger_reads: list[str], task_id: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", task_id)
+    assert "SWARM REFOCUS" in refocus.refocus_context("s1", "prompt")
+    assert ledger_reads == [task_id]
+    assert [refocus.refocus_context("s1", event) for event in ("prompt", "tool", "prompt")] == ["", "", ""]
+    assert ledger_reads == [task_id]
+
+
+@pytest.mark.feature("context-once-not-on-cadence")
+def test_a_compaction_reads_the_ledger_again(bound: Path, ledger_reads: list[str]) -> None:
+    refocus.refocus_context("s1", "prompt")
+    refocus.mark_compacted("s1")
+    assert "Inject a refocus block." in refocus.refocus_context("s1", "prompt")
+    assert refocus.refocus_context("s1", "tool") == ""
+    assert "Inject a refocus block." in refocus.refocus_context("s1", "compact")
+    assert ledger_reads == ["i1"] * 3
+
+
+@pytest.mark.feature("context-once-not-on-cadence")
+def test_an_unreadable_ledger_leaves_the_block_due(bound: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with monkeypatch.context() as broken:
+        broken.setattr(refocus, "_read_ledger", lambda *_: None)
+        assert refocus.refocus_context("s1", "prompt") == ""
+    assert "Inject a refocus block." in refocus.refocus_context("s1", "tool")
+
+
+@pytest.mark.feature("context-once-not-on-cadence")
+def test_two_calls_that_read_at_once_deliver_the_block_once(bound: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    read = refocus._read_ledger
+    other: list[str] = []
+
+    def overtaken(folder: Path, slug: str, task_id: str) -> dict[str, Any] | None:
+        monkeypatch.setattr(refocus, "_read_ledger", read)
+        other.append(refocus.refocus_context("s1", "tool"))
+        return read(folder, slug, task_id)
+
+    monkeypatch.setattr(refocus, "_read_ledger", overtaken)
+    assert refocus.refocus_context("s1", "prompt") == ""
+    assert ["Inject a refocus block." in text for text in other] == [True]
 
 
 def test_each_tool_call_records_its_call_id_for_the_stall_clock(bound, monkeypatch, capsys):

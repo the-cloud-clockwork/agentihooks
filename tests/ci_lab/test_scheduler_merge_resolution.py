@@ -668,7 +668,7 @@ def test_expand_keys_a_gate_reading_commit_ids_on_the_graded_commit_the_lease_he
         "github.event.pull_request.head.sha": head,
         "github.event.pull_request.base.sha": fork,
     }
-    expected = StaticInputs("lint/trust", at_merge, at_fork, fork, chain, commit_ids)
+    expected = StaticInputs("lint/trust", at_merge, at_fork, _tree(repo, fork), chain, commit_ids)
     assert found_unit.key == static_key(expected)
     assert found_unit.members == ("lint/trust",)
 

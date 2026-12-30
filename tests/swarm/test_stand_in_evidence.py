@@ -12,9 +12,10 @@ from scripts.inbox.store import InboxStore
 from scripts.packaging.failover_evidence import EvidenceError, collect, grade, main
 from scripts.scheduler import commands
 from scripts.scheduler.slots import InboxSlot
-from scripts.swarm import idle, progress_email, seat_crons
+from scripts.swarm import fencing, idle, progress_email, seat_crons
 from scripts.swarm import store as swarm_store
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord
+from tests.swarm.test_managed_index import archive_reads
 from tests.swarm.test_master_recovery import patient_steps as patient_steps
 from tests.swarm.test_stand_in_round import FRONT, HOME_SLAVE, MINUTE, SECOND, SECOND_MS, SECOND_SLAVE, Round
 from tests.swarm.test_stand_in_round import play as play
@@ -51,6 +52,13 @@ def pass_minutes(play: Round, minutes: int) -> None:
                 inbox.deliver(item.id, agent.name)
 
 
+def leave(kept: progress_email.Record, at: float, by: tuple[str, str] | None) -> None:
+    """Record the approved email as sent."""
+    report: dict[str, Any] = {"left": 1, "commits": [], "digest": "d1", "message_id": "m1"}
+    kept["history"]["pending"] = {**report, "review": None}
+    progress_email.sent(kept, report, at, by)
+
+
 def outage(play: Round, evidence: Path, named: bool = True) -> dict[str, Any]:
     """The workstation goes, master two acts for an hour, mails and answers a typed line, and the workstation returns."""
     settings: dict[str, Any] = {"enabled": True, "cadence_hours": 4}
@@ -62,11 +70,8 @@ def outage(play: Round, evidence: Path, named: bool = True) -> dict[str, Any]:
     play.after(301 * SECOND_MS)
     play.run()
     pass_minutes(play, 45)
-    report: dict[str, Any] = {"left": 1, "commits": []}
     by = (SECOND_SLAVE, play.second_slave.name) if named else None
-    progress_email.change(
-        play.store, "repo", Path.home(), lambda kept: progress_email.sent(kept, report, play.now.ms / 1000, by)
-    )
+    progress_email.change(play.store, "repo", Path.home(), lambda kept: leave(kept, play.now.ms / 1000, by))
     idle.prompted(play.store.redis, "sw", play.second.name, play.now.ms)
     idle.answered(play.store.redis, "sw", play.second.name, play.now.ms + SECOND_MS)
     play.after(MINUTE)
@@ -127,13 +132,9 @@ def lone_outage(play: Round, evidence: Path) -> dict[str, Any]:
             for item in inbox.open_items(seat):
                 inbox.deliver(item.id, agent.name)
         if minute == 30:
-            report: dict[str, Any] = {"left": 1, "commits": []}
             at = play.now.ms / 1000
             progress_email.change(
-                play.store,
-                "repo",
-                Path.home(),
-                lambda kept: progress_email.sent(kept, report, at, (HOME_SLAVE, slave.name)),
+                play.store, "repo", Path.home(), lambda kept: leave(kept, at, (HOME_SLAVE, slave.name))
             )
     collect(evidence, "during", "sw")
     for agent in (front, slave):
@@ -210,6 +211,23 @@ def test_a_reading_sends_the_store_only_reads(play: Round, evidence: Path) -> No
     server.on_command = lambda *command: seen.add(str(command[0]).lower())
     collect(evidence, "after", "sw")
     assert seen and seen <= READS | FRAME
+
+
+@pytest.mark.feature("stand-in-evidence")
+def test_a_reading_loads_no_archive_and_still_finds_a_front_door_that_came_and_went(
+    play: Round, evidence: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record, swarm = lone_outage(play, evidence), play.store
+    away = [launch["name"] for launch in record["launches"] if launch["hive"] == "spare"]
+    for name in (*away, record["after"]["mail"]["sender"]["name"]):
+        assert swarm.drop_agent("sw", name)
+    assert swarm.execution_registry.archive("sw") >= 2
+    fencing.migrate_records(swarm, "sw", writers_upgraded=True)
+    reads = archive_reads(monkeypatch)
+    collect(evidence, "after", "sw")
+    again = json.loads(evidence.read_text())
+    assert again == record
+    assert away and reads == []
 
 
 @pytest.mark.feature("stand-in-evidence")

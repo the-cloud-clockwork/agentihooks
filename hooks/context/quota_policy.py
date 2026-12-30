@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hooks import state_file
+from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 from hooks.compat import fcntl
 from hooks.config import (
     AGENTIHOOKS_HOME,
@@ -30,13 +31,14 @@ from hooks.config import (
     QUOTA_USAGE_STALE_SEC,
     QUOTA_WARN_WEEK_PCT,
 )
-from hooks.context import quota_refresh
+from hooks.context import host_masters, quota_refresh
 
 if TYPE_CHECKING:
     from scripts.claude_quota_balancer import ProbeResult
     from scripts.routing.reservation import SlotGate
 
 MIN_ROUTING_LEFT = 5.0
+STOP_WEEK_PCT = 95.0
 PUSH_SIGNALS = ["keep pushing", "push to 100", "push until 100", "burn it to 100"]
 RESET_TOLERANCE_S = 600
 LIVE_MASTERS = "live-masters"
@@ -290,12 +292,17 @@ def _own_ceiling(gate: "SlotGate", account: str, master: bool, master_seat: bool
 
 
 def _held(gate: "SlotGate", session_id: str) -> "SlotGate":
-    """The gate a running worker is judged by. A failed look up of the live masters keeps the accounts of the session's
-    last answered one, for under two minutes from the first failure; from then on, or when the session can keep no
-    state, the gate's own wide hold counts with them."""
+    """The gate a running worker is judged by. After a failed look up of the live masters the newest answer any session
+    of the host got in the last two minutes counts. Without one the accounts of the session's last answer stay, for
+    under two minutes from the first failure; from then on, or when the session can keep no state, the gate's own wide
+    hold counts with them."""
+    now = time.time()
+    if gate.answered:
+        host_masters.note(gate.harness, gate.accounts, now, os.environ)
+    else:
+        log("live masters look up failed", {"session_id": session_id, "error": gate.failure})
     if not session_id:
         return gate
-    now = time.time()
 
     def note(kept: dict[str, Any]) -> None:
         if gate.answered:
@@ -307,6 +314,8 @@ def _held(gate: "SlotGate", session_id: str) -> "SlotGate":
     state_file.update(LIVE_MASTERS, session_id, LIVE_MASTERS_KEPT_S, note)
     if gate.answered:
         return gate
+    if (shared := host_masters.newest(gate.harness, now, SILENT_S, os.environ)) is not None:
+        return replace(gate, accounts=shared)
     kept = state_file.read(LIVE_MASTERS, session_id, LIVE_MASTERS_KEPT_S)
     last = frozenset[str](kept.get("accounts", ()))
     waiting = 0 <= now - kept.get("silent_since", -math.inf) < SILENT_S
@@ -530,12 +539,18 @@ def forget_told(session_id: str) -> None:
         state_file.drop(ORDER, session_id)
 
 
+def _spoken(decision: Decision | None) -> Decision | None:
+    if decision is not None and decision.action == "stop" and decision.week_used < STOP_WEEK_PCT:
+        return None
+    return decision
+
+
 def pretool(session_id: str, tool_name: str, cwd: str, agent_id: str = "") -> tuple[str | None, str | None]:
     """(block_reason, context) for one tool call."""
     blocked = handed_off_block(session_id)
     if blocked:
         return blocked, None
-    d = evaluate(session_id)
+    d = _spoken(evaluate(session_id))
     if d is None or d.action == "push":
         return None, None
     return None, _directive(d, session_id, cwd, agent_id)
@@ -545,7 +560,7 @@ def prompt_context(session_id: str, cwd: str) -> str | None:
     blocked = handed_off_block(session_id)
     if blocked:
         return blocked
-    d = evaluate(session_id)
+    d = _spoken(evaluate(session_id))
     if d is None:
         return early_warning(session_id)
     if d.action == "push":

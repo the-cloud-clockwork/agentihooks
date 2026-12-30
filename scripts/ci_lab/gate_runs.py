@@ -7,7 +7,7 @@ from functools import lru_cache
 from typing import Any
 
 from scripts.ci_gate_dispatch import graded_head, named_base
-from scripts.ci_lab.manifests import Actions, FetchUnanswered
+from scripts.ci_lab.manifests import Actions, FetchLimited, FetchUnanswered
 from scripts.ci_lab.pass_times import step
 
 DISPATCHED = "workflow_dispatch"
@@ -18,10 +18,12 @@ RUNS = 1024
 
 class Runs:
     """The commits the runs of recorded checks graded and their bases, each run read from GitHub once. A run GitHub
-    did not answer for is not asked for again until `retry`, so its other checks do not wait for a timeout each."""
+    did not answer for is not asked for again until `retry`, so its other checks do not wait for a timeout each. After
+    a rate limit no run of any repository is asked for until it is over, since they share one allowance."""
 
     def __init__(self) -> None:
         self.unanswered: dict[tuple[str, str], str] = {}
+        self.limited: FetchLimited | None = None
         self.commits = lru_cache(RUNS)(self._commits)
 
     def retry(self) -> None:
@@ -45,10 +47,15 @@ class Runs:
     def _commits(self, repo: str, number: str) -> tuple[str, str]:
         """Return the commit a dispatched run grades and the base its title names, both empty for a run of any other
         event."""
+        if self.limited is not None:
+            self.limited.hold()
         if reason := self.unanswered.get((repo, number)):
             raise FetchUnanswered(reason)
         try:
             run = Actions(repo).json(f"actions/runs/{number}")
+        except FetchLimited as error:
+            self.limited = error
+            raise
         except FetchUnanswered as error:
             self.unanswered[repo, number] = str(error)
             raise

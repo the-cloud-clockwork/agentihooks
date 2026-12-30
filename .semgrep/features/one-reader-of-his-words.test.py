@@ -33,8 +33,7 @@ def looks(redis, slug, master):
     # ruleid: feature-one-reader-of-his-words
     if idle.last_unsent(redis, slug, master.name):
         return "wrote"
-    # ruleid: feature-one-reader-of-his-words
-    return "phones" if typed_time.last_phone(slug, master.name) else ""
+    return ""
 
 
 def asks(store, slug, master, live, now_ms):

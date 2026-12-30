@@ -1,14 +1,14 @@
 """Tests for hooks.mcp module."""
 
-import json
 from collections.abc import Callable
 from contextlib import nullcontext
+from pathlib import Path
 from typing import Any
 from unittest import mock
 
 import pytest
 
-from tests.mcp_doubles import caller_identity_kept, served
+from tests.mcp_doubles import caller_identity_kept
 from tests.mcp_doubles import serve as serve
 
 # build_server loads the MCP SDK: every file that loads it shares one worker.
@@ -18,20 +18,22 @@ _SESSION_ENV_VARS = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID")
 
 
 @pytest.fixture
-def tools(monkeypatch):
-    """A freshly built server's raw tool callables, keyed by tool name.
+def tools(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    import asyncio
 
-    The session-id env vars are cleared so a test that does not set them
-    exercises the "nothing resolves" path rather than picking up the developer's
-    own session.
-    """
+    from fastmcp import Client
+
+    from hooks.mcp import build_server
+
     for var in _SESSION_ENV_VARS:
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("MCP_CATEGORIES", "all")
 
-    from hooks.mcp import build_server
+    async def listed() -> dict[str, Any]:
+        async with Client(build_server()) as client:
+            return {tool.name: tool for tool in await client.list_tools()}
 
-    return served(build_server())
+    return asyncio.run(listed())
 
 
 class TestMCPRegistry:
@@ -39,14 +41,14 @@ class TestMCPRegistry:
 
     def test_category_modules_defined(self):
         """CATEGORY_MODULES maps categories to module paths."""
-        from hooks.mcp._registry import CATEGORY_MODULES
+        from hooks.mcp.tools import CATEGORY_MODULES
 
         assert isinstance(CATEGORY_MODULES, dict)
         assert len(CATEGORY_MODULES) > 0
 
     def test_known_categories(self) -> None:
         """Only the agentihooks-native categories are registered."""
-        from hooks.mcp._registry import CATEGORY_MODULES
+        from hooks.mcp.tools import CATEGORY_MODULES
 
         assert set(CATEGORY_MODULES) == {
             "channels",
@@ -86,33 +88,19 @@ class TestMCPRegistry:
             "workflow_unschedule",
         } <= set(tools)
 
-    def test_build_server_callable(self):
-        """build_server() is importable and callable."""
+    @pytest.mark.feature("sdk-two-httpx2-migration")
+    def test_build_server_callable(self) -> None:
+        from fastmcp import FastMCP
+
         from hooks.mcp import build_server
 
-        assert callable(build_server)
-
-    def test_the_channel_list_counts_messages_per_channel_and_global_ones(
-        self, tools: dict[str, Callable[..., str]]
-    ) -> None:
-        from hooks.context.broadcast import create_broadcast
-
-        for channel, message in (("brain", "one"), ("brain", "two"), ("ops", "three")):
-            assert json.loads(tools["channel_publish"](channel=channel, message=message))["success"]
-        assert create_broadcast("to every session", ttl_seconds=3600)
-        assert json.loads(tools["channel_list"]()) == {
-            "success": True,
-            "channels": {"brain": 2, "ops": 1},
-            "global_messages": 1,
-            "total_messages": 4,
-        }
+        assert isinstance(build_server(), FastMCP)
 
 
 class TestTransportResolution:
-    """MCP_TRANSPORT selects the transport; anything unrecognised degrades to streamable HTTP."""
-
-    @pytest.mark.parametrize("value", [None, "", "stdio", "STDIO"])
-    def test_an_unset_or_retired_transport_serves_streamable_http_in_silence(
+    @pytest.mark.parametrize("value", [None, "", "http", " HTTP "])
+    @pytest.mark.feature("mcp-composition-root")
+    def test_http_is_the_only_transport(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], value: str | None
     ) -> None:
         from hooks.mcp import resolve_transport
@@ -121,23 +109,37 @@ class TestTransportResolution:
             monkeypatch.delenv("MCP_TRANSPORT", raising=False)
         else:
             monkeypatch.setenv("MCP_TRANSPORT", value)
-        assert resolve_transport() == "streamable-http"
+        assert resolve_transport() == "http"
         assert capsys.readouterr().err == ""
 
-    @pytest.mark.parametrize("value", ["sse", "streamable-http", "SSE", " sse "])
-    def test_accepts_valid_transports(self, monkeypatch, value):
+    @pytest.mark.parametrize("value", ["http", "sse", "streamable-http", "streamable_http", "SSE", " sse "])
+    @pytest.mark.feature("mcp-composition-root")
+    def test_accepts_valid_transports(self, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
         from hooks.mcp import resolve_transport
 
         monkeypatch.setenv("MCP_TRANSPORT", value)
-        assert resolve_transport() == value.strip().lower()
+        assert resolve_transport() == "http"
 
-    def test_unknown_value_warns_and_falls_back(self, monkeypatch, capsys):
-        """A typo must not take the whole toolbelt offline."""
+    @pytest.mark.parametrize("value", [" STREAMABLE-HTTP ", "streamable_http", "sse", "SSE", " sse "])
+    @pytest.mark.feature("mcp-composition-root")
+    def test_streamable_http_is_a_warned_alias(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], value: str
+    ) -> None:
         from hooks.mcp import resolve_transport
 
-        monkeypatch.setenv("MCP_TRANSPORT", "websocket")
-        assert resolve_transport() == "streamable-http"
-        assert "websocket" in capsys.readouterr().err
+        monkeypatch.setenv("MCP_TRANSPORT", value)
+        assert resolve_transport() == "http"
+        assert "MCP_TRANSPORT=http" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("value", ["stdio", "STDIO", "websocket"])
+    @pytest.mark.feature("mcp-composition-root")
+    def test_other_transports_are_refused(self, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+        from hooks.mcp import resolve_transport
+
+        monkeypatch.setenv("MCP_TRANSPORT", value)
+        with pytest.raises(SystemExit, match="MCP_TRANSPORT=http") as refused:
+            resolve_transport()
+        assert value.strip().lower() in str(refused.value)
 
 
 class TestToolFilters:
@@ -146,8 +148,16 @@ class TestToolFilters:
     ) -> None:
         from hooks.mcp import build_server, tool_names
 
-        monkeypatch.setenv("ALLOWED_TOOLS", "Channel_List, timer_add")
-        assert tool_names(build_server(["channels", "culture"])) == ["channel_list"]
+        monkeypatch.setenv("ALLOWED_TOOLS", "Channel_Publish, timer_add")
+        assert tool_names(build_server(["channels", "culture"])) == ["channel_publish"]
+
+    @pytest.mark.feature("emit-through-inbox")
+    def test_the_channels_keep_the_send_and_no_tool_of_the_message_store(self) -> None:
+        from hooks.mcp import build_server, tool_names
+
+        names = tool_names(build_server(["channels"]))
+        assert "channel_publish" in names
+        assert [name for name in names if name in ("channel_list", "channel_acknowledge", "channel_clear")] == []
 
     def test_a_selection_that_serves_no_tool_warns(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], serve: Callable[[], None]
@@ -156,6 +166,7 @@ class TestToolFilters:
 
         monkeypatch.setattr(FastMCP, "run", lambda self, **options: None)
         monkeypatch.setenv("MCP_CATEGORIES", "nonsense")
+        monkeypatch.setenv("ALLOWED_TOOLS", "absent")
         serve()
         assert "ZERO tools" in capsys.readouterr().err
 
@@ -203,116 +214,275 @@ class TestToolFilters:
 
 
 class TestServerNetworkSettings:
-    """Where the server listens, per transport."""
+    @pytest.mark.parametrize("transport", ["http", "sse", "streamable-http", "streamable_http"])
+    @pytest.mark.feature("mcp-composition-root")
+    def test_defaults(self, monkeypatch: pytest.MonkeyPatch, transport: str) -> None:
+        from hooks.mcp import http_binding
 
-    @pytest.mark.parametrize(
-        ("transport", "path", "stateless"), [("streamable-http", "/mcp", True), ("sse", "/sse", False)]
-    )
-    def test_defaults(self, monkeypatch: pytest.MonkeyPatch, transport: str, path: str, stateless: bool) -> None:
-        """The host is the name the installer's url uses, not merely loopback: a bind on 127.0.0.1 under a url naming
-        `localhost` breaks wherever that name resolves to ::1 first."""
-        from hooks.mcp import network_settings
-
-        for var in ("MCP_HOST", "MCP_PORT", "MCP_SSE_PATH", "MCP_STREAMABLE_HTTP_PATH", "MCP_STATELESS_HTTP"):
+        monkeypatch.setenv("MCP_TRANSPORT", transport)
+        for var in ("MCP_HOST", "MCP_PORT", "MCP_STREAMABLE_HTTP_PATH", "MCP_STATELESS_HTTP"):
             monkeypatch.delenv(var, raising=False)
-
-        assert network_settings(transport) == {
+        assert http_binding() == {
             "host": "localhost",
             "port": 8642,
-            "path": path,
-            "stateless_http": stateless,
+            "path": "/mcp",
+            "stateless_http": True,
         }
 
-    @pytest.mark.parametrize(("transport", "path"), [("streamable-http", "/rpc"), ("sse", "/events")])
-    def test_env_overrides(self, monkeypatch: pytest.MonkeyPatch, transport: str, path: str) -> None:
-        from hooks.mcp import network_settings
+    @pytest.mark.parametrize("transport", ["http", "sse", "streamable-http", "streamable_http"])
+    @pytest.mark.feature("mcp-composition-root")
+    def test_env_overrides(self, monkeypatch: pytest.MonkeyPatch, transport: str) -> None:
+        from hooks.mcp import http_binding
 
+        monkeypatch.setenv("MCP_TRANSPORT", transport)
+        monkeypatch.setenv("MCP_SSE_PATH", "/events")
         monkeypatch.setenv("MCP_HOST", "0.0.0.0")
         monkeypatch.setenv("MCP_PORT", "9001")
-        monkeypatch.setenv("MCP_SSE_PATH", "/events")
         monkeypatch.setenv("MCP_STREAMABLE_HTTP_PATH", "/rpc")
         monkeypatch.setenv("MCP_STATELESS_HTTP", "false")
+        assert http_binding() == {"host": "0.0.0.0", "port": 9001, "path": "/rpc", "stateless_http": False}
 
-        assert network_settings(transport) == {"host": "0.0.0.0", "port": 9001, "path": path, "stateless_http": False}
-
-    def test_non_integer_port_warns_and_uses_default(self, monkeypatch, capsys):
-        from hooks.mcp import network_settings
+    @pytest.mark.feature("mcp-composition-root")
+    def test_non_integer_port_warns_and_uses_default(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from hooks.mcp import http_binding
 
         monkeypatch.setenv("MCP_PORT", "not-a-port")
-        assert network_settings("streamable-http")["port"] == 8642
+        assert http_binding()["port"] == 8642
         assert "MCP_PORT" in capsys.readouterr().err
 
 
-class TestSessionScopedTools:
-    """The tool that needs to know who is calling.
+@pytest.mark.feature("mcp-composition-root")
+def test_legacy_tools_are_module_level_coroutines() -> None:
+    import importlib
+    import inspect
 
-    Under a network transport one process serves every session, so an explicit
-    argument is the only trustworthy identity — these pin that it is honoured
-    and that an unresolvable caller fails loudly instead of silently writing
-    state against the wrong session.
-    """
+    from hooks.mcp.tools import CATEGORY_MODULES
 
-    SESSION_SCOPED = ("channel_acknowledge",)
+    for category in ("channels", "conditions", "enforcement", "scheduler"):
+        module = importlib.import_module(CATEGORY_MODULES[category])
+        assert isinstance(module.TOOLS, tuple)
+        for function in module.TOOLS:
+            assert inspect.iscoroutinefunction(function), function.__name__
+            assert function.__qualname__ == function.__name__
 
-    def test_all_session_scoped_tools_accept_session_id(self, tools):
-        import inspect
 
-        for name in self.SESSION_SCOPED:
-            assert "session_id" in inspect.signature(tools[name]).parameters, name
+@pytest.mark.feature("mcp-composition-root")
+def test_legacy_names_and_read_only_hints(tools: dict[str, Any]) -> None:
+    retained = {
+        "channel_publish",
+        "brain_refresh",
+        "brain_status",
+        "condition_set",
+        "condition_list",
+        "condition_show",
+        "condition_clear",
+        "enforcement_set",
+        "enforcement_list",
+        "enforcement_clear",
+        "timer_add",
+        "timer_list",
+        "timer_cancel",
+        "stopwatch_start",
+        "stopwatch_stop",
+        "stopwatch_show",
+        "cron_add",
+        "cron_list",
+        "cron_remove",
+    }
+    assert len(retained) == 19
+    assert retained <= tools.keys()
+    assert not {"channel_list", "channel_acknowledge", "channel_clear"} & tools.keys()
+    for name in retained:
+        if name.endswith(("_list", "_show", "_status")):
+            assert tools[name].annotations is not None, name
+            assert tools[name].annotations.read_only_hint is True, name
 
-    def test_channel_acknowledge_rejects_unresolvable_caller(self, tools, monkeypatch):
-        """Regression: this used to ack against the literal "unknown", so the
-        broadcast kept re-injecting for every real session forever.
 
-        Same reasoning as above — acknowledge_broadcast("") would fail anyway
-        with "message not found", masking a deleted guard.
-        """
+@pytest.mark.feature("mcp-composition-root")
+def test_composition_root_reports_installed_version() -> None:
+    from importlib.metadata import version
 
-        def _explode(*args, **kwargs):
-            raise AssertionError("acknowledge_broadcast must not be reached without a caller")
+    from hooks.mcp import build_server
 
-        monkeypatch.setattr("hooks.context.broadcast.acknowledge_broadcast", _explode)
-        result = json.loads(tools["channel_acknowledge"]("some-message-id"))
+    assert build_server(["channels"]).version == version("agentihooks")
 
-        assert result["success"] is False
-        assert "session_id" in result["error"]
 
-    def test_channel_acknowledge_uses_explicit_session_id(self, tools, monkeypatch):
-        seen = {}
+@pytest.fixture
+def without_package_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
+    from importlib import metadata
 
-        def _fake_acknowledge(session_id, message_id):
-            seen["session_id"] = session_id
-            return True
+    distribution = metadata.distribution
 
-        monkeypatch.setattr("hooks.context.broadcast.acknowledge_broadcast", _fake_acknowledge)
-        result = json.loads(tools["channel_acknowledge"]("some-message-id", session_id="explicit-sid"))
+    def missing(name: str) -> metadata.Distribution:
+        if name == "agentihooks":
+            raise metadata.PackageNotFoundError(name)
+        return distribution(name)
 
-        assert result["success"] is True
-        assert seen["session_id"] == "explicit-sid"
+    monkeypatch.setattr(metadata, "distribution", missing)
 
-    def test_explicit_session_id_beats_env(self, tools, monkeypatch):
-        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "env-sid")
-        seen = {}
 
-        def _fake_acknowledge(session_id, message_id):
-            seen["session_id"] = session_id
-            return True
+@pytest.mark.feature("mcp-composition-root")
+def test_composition_root_reports_unknown_without_package_metadata(
+    without_package_metadata: None,
+) -> None:
+    from hooks.mcp import build_server
 
-        monkeypatch.setattr("hooks.context.broadcast.acknowledge_broadcast", _fake_acknowledge)
-        tools["channel_acknowledge"]("some-message-id", session_id="explicit-sid")
+    assert build_server(["channels"]).version == "unknown"
 
-        assert seen["session_id"] == "explicit-sid"
 
-    def test_env_fallback_still_works_inside_the_callers_process(self, tools, monkeypatch):
-        """Omitting the argument must keep working for a tool run in the session's own process."""
-        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "env-sid")
-        seen = {}
+@pytest.mark.feature("mcp-doctrine-contract")
+def test_doctrine_read_reports_unknown_without_package_metadata(
+    tmp_path: Path,
+    without_package_metadata: None,
+) -> None:
+    import json
 
-        def _fake_acknowledge(session_id, message_id):
-            seen["session_id"] = session_id
-            return True
+    from hooks.mcp.doctrine import doctrine_read
+    from tests.mcp_homes import write_home
 
-        monkeypatch.setattr("hooks.context.broadcast.acknowledge_broadcast", _fake_acknowledge)
-        tools["channel_acknowledge"]("some-message-id")
+    root = write_home(tmp_path / "profile", {"rule/one": "# One rule\nRULE\n"})
 
-        assert seen["session_id"] == "env-sid"
+    result = json.loads(doctrine_read("rule/one", home=str(root)))
+
+    assert result["success"] is True
+    assert result["text"] == "# One rule\nRULE\n"
+    assert result["_meta"]["doctrine/version"] == "unknown"
+
+
+@pytest.mark.feature("mcp-composition-root")
+def test_allowlist_uses_only_and_keeps_non_tools(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    from fastmcp import Client, FastMCP
+
+    from hooks.mcp import build_server
+
+    enabled: list[dict[str, Any]] = []
+    original = FastMCP.enable
+
+    def enable(self: FastMCP[Any], **options: Any) -> Any:
+        enabled.append(options)
+        return original(self, **options)
+
+    monkeypatch.setattr(FastMCP, "enable", enable)
+    monkeypatch.setenv("ALLOWED_TOOLS", "channel_publish")
+    server = build_server(["channels"])
+
+    @server.resource("test://one")
+    async def one() -> str:
+        return "one"
+
+    @server.resource("test://many/{name}")
+    async def many(name: str) -> str:
+        return name
+
+    @server.prompt
+    async def hello() -> str:
+        return "hello"
+
+    async def listed() -> None:
+        async with Client(server) as client:
+            assert [tool.name for tool in await client.list_tools()] == ["channel_publish"]
+            assert [str(resource.uri) for resource in await client.list_resources()] == ["test://one"]
+            assert len(await client.list_resource_templates()) == 1
+            assert [prompt.name for prompt in await client.list_prompts()] == ["hello"]
+
+    asyncio.run(listed())
+    assert any(options.get("only") is True and options.get("names") == {"channel_publish"} for options in enabled)
+
+
+@pytest.mark.feature("mcp-composition-root")
+def test_retained_legacy_tools_keep_json_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+    import json
+    from unittest.mock import Mock
+
+    from fastmcp import Client
+    from mcp.types import TextContent
+
+    from hooks.mcp import build_server
+
+    failure = Mock(side_effect=RuntimeError("legacy failure"))
+    for name in (
+        "scripts.inbox.channel_send.publish",
+        "hooks.connectors.brain.refresh",
+        "hooks.connectors.brain.status",
+        "hooks.context.conditions.require_master",
+        "hooks.context.conditions.inventory",
+        "hooks.context.enforcement.add_enforcement",
+        "hooks.context.enforcement.list_enforcements",
+        "hooks.context.enforcement.clear_enforcement",
+        "scripts.scheduler.commands.connect",
+    ):
+        monkeypatch.setattr(name, failure)
+    monkeypatch.setattr("hooks.mcp.connectors.caller", lambda: None)
+    calls = {
+        "channel_publish": {"channel": "probe", "message": "probe"},
+        "brain_refresh": {},
+        "brain_status": {},
+        "condition_set": {"step": "pre", "matcher": "any", "name": "probe", "script": "true"},
+        "condition_list": {},
+        "condition_show": {"file": "probe.sh"},
+        "condition_clear": {"file": "probe.sh"},
+        "enforcement_set": {"message": "probe"},
+        "enforcement_list": {},
+        "enforcement_clear": {"tag": "probe"},
+        "timer_add": {"message": "probe", "delay": "1s"},
+        "timer_list": {},
+        "timer_cancel": {"timer_id": "probe"},
+        "stopwatch_start": {"message": "probe", "limit": "1s"},
+        "stopwatch_stop": {"stopwatch_id": "probe"},
+        "stopwatch_show": {"stopwatch_id": "probe"},
+        "cron_add": {"message": "probe", "expression": "0 * * * *"},
+        "cron_list": {},
+        "cron_remove": {"cron_id": "probe"},
+    }
+
+    async def answered() -> None:
+        async with Client(build_server(["channels", "conditions", "enforcement", "scheduler"])) as client:
+            advertised = {tool.name: tool for tool in await client.list_tools()}
+            for name, arguments in calls.items():
+                assert advertised[name].output_schema is None, name
+                reply = await client.call_tool_mcp(name, arguments)
+                assert not reply.is_error, name
+                assert len(reply.content) == 1, name
+                assert isinstance(reply.content[0], TextContent), name
+                assert json.loads(reply.content[0].text) == {"success": False, "error": "legacy failure"}, name
+
+    asyncio.run(answered())
+
+
+@pytest.mark.feature("mcp-composition-root")
+@pytest.mark.parametrize("stored", ["sse", "streamable-http", "streamable_http"])
+def test_installer_and_daemon_migrate_legacy_settings(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stored: str
+) -> None:
+    from scripts import install, mcp_daemon
+
+    monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", stored)
+    monkeypatch.setenv("MCP_TRANSPORT", stored)
+    assert install._validate_mcp_transport_or_exit() == "http"
+    assert mcp_daemon.configured_transport() == "http"
+    assert install._build_mcp_config()["mcpServers"]["agentihooks"]["type"] == "http"
+    assert "MCP_TRANSPORT=http" in capsys.readouterr().err
+
+
+@pytest.mark.feature("mcp-composition-root")
+def test_installer_and_daemon_refuse_stdio_settings(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts import install, mcp_daemon
+
+    monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "stdio")
+    monkeypatch.setenv("MCP_TRANSPORT", "stdio")
+    launch = mock.Mock()
+    monkeypatch.setattr(mcp_daemon, "ensure_running", launch)
+    with pytest.raises(SystemExit):
+        install._validate_mcp_transport_or_exit()
+    assert mcp_daemon.configured_transport() == "stdio"
+    assert not mcp_daemon.ensure()
+    launch.assert_not_called()
+    output = capsys.readouterr().err
+    assert "stdio" in output and "http" in output

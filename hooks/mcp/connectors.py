@@ -1,5 +1,6 @@
 """Connector MCP tools: how the connectors of the caller's home stand, and one refresh on request."""
 
+import asyncio
 import json
 from typing import Any
 
@@ -7,6 +8,7 @@ from hooks.connectors import brain, contract, discovery, host
 from hooks.connectors.host import Caller
 from hooks.connectors.settings import settings
 from hooks.mcp import _session
+from hooks.mcp._tags import KEEP_SHORT
 from hooks.mcp._tools import tool
 
 
@@ -23,9 +25,7 @@ def caller(session_id: str = "", cwd: str = "") -> Caller:
 
 
 def _adapter(asked: Caller) -> dict[str, Any]:
-    from hooks.config import BRAIN_REFRESH_TOOL_CALLS
-
-    return {"served_by": "adapter", "every": BRAIN_REFRESH_TOOL_CALLS, "status": brain.status(asked)}
+    return {"served_by": "adapter", "every": 0, "status": brain.status(asked)}
 
 
 def connector_status(name: str = "", session_id: str = "", cwd: str = "") -> str:
@@ -75,14 +75,24 @@ def connector_refresh(name: str, session_id: str = "", cwd: str = "") -> str:
         if said.faults:
             raise contract.ConnectorError(f"connector {name!r} failed: {said.faults[name]}")
         text = "\n\n".join(text for _, text in said.texts)
-        return json.dumps({"success": True, "published": len(said.created), "text": text}, ensure_ascii=False)
+        return json.dumps({"success": True, "text": text}, ensure_ascii=False)
     except (OSError, ValueError) as exc:
         return json.dumps({"success": False, "error": str(exc)})
 
 
 def register(mcp: Any) -> None:
+    from fastmcp import Context
+
     from scripts.mcp_serving.connectors import mount
 
+    async def refresh(name: str, ctx: Context, session_id: str = "", cwd: str = "") -> str:
+        await ctx.info("Refreshing connector")
+        await ctx.debug("Reading the connector source")
+        await ctx.report_progress(0, 1, "Refreshing connector")
+        answer = await asyncio.to_thread(connector_refresh, name, session_id, cwd)
+        await ctx.report_progress(1, 1, "Connector refresh finished")
+        return answer
+
     mount(mcp)
-    tool(mcp, reads=True)(connector_status)
-    tool(mcp)(connector_refresh)
+    tool(mcp, reads=True, meta=KEEP_SHORT)(connector_status)
+    mcp.tool(name="connector_refresh", description=connector_refresh.__doc__, output_schema=None)(refresh)

@@ -3,6 +3,7 @@ held in memory. It runs in a process of its own, so no service that loads the re
 
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, patch
@@ -34,8 +35,15 @@ def _chosen(agent: str, *harnesses: str) -> str:
     herdr._profile_decision.return_value = ProfileDecision("master", "lane", "master")
     herdr._quota_accounts = [Account(name, name, "room", 0, 80, 80, 2) for name in harnesses]
     config = SwarmConfig("probe", REPO, 1, 1, lanes={"master": {"agent": agent}} if agent else {})
+
+    def run_step(body: Callable[[Any], Any], _keys: object) -> Any:
+        return body(store.redis)
+
     store = Mock()
     store.redis.get.return_value = None
+    store.redis.hgetall.return_value = {}
+    store.redis.run_step.side_effect = run_step
+    store.slugs.return_value = []
     launcher: Any = launch.HiveLaunch(store, config.slug, Mock(), herdr)
     with (
         patch.object(launcher, "hives", return_value=[hive]),

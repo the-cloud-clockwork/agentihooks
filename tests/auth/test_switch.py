@@ -25,6 +25,12 @@ def test_the_placements_switch_enforces_only_on_the_enforce_value() -> None:
     assert switch.placements_enforced({"AGENTIHOOKS_HIVE_PLACEMENTS": "log"}) is False
 
 
+def test_the_master_hosts_switch_enforces_only_on_the_enforce_value() -> None:
+    assert switch.master_hosts_enforced({}) is False
+    assert switch.master_hosts_enforced({"AGENTIHOOKS_HIVE_MASTER_HOSTS": "enforce"}) is True
+    assert switch.master_hosts_enforced({"AGENTIHOOKS_HIVE_MASTER_HOSTS": "log"}) is False
+
+
 def test_hive_auth_imports_without_the_token_library():
     probe = "import sys; sys.modules['jwt'] = None; import scripts.hive.auth"
     result = subprocess.run([sys.executable, "-c", probe], cwd=ROOT, capture_output=True, text=True, timeout=60)

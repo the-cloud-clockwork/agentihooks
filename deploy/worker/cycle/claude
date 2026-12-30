@@ -1,0 +1,113 @@
+#!/opt/venv/bin/python3
+"""Stand-in for the claude program on the cycle hive: no account login enters the job, so this script holds the place of
+the model. Everything around it is real: the hive launches it through init-agent in a herdr pane, it reports its
+mounted profile, sends the session hooks, joins its swarm and hands off when the hive drains."""
+
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+from scripts.handoff import transfers
+from scripts.swarm.store import connect
+
+LOG = Path.home() / "cycle-engineer.log"
+CANARY = re.compile(r"execute `(.+?)` through your shell tool")
+HANDOFF = """# Handoff v2
+## Intent
+Show that the hive of the cycle proof runs an engineer.
+## Done
+- Joined the swarm and reported the mounted profile, `agentihooks api join` answered
+## Stopped at
+The hive drains, so this engineer hands off.
+## Decisions and promises
+None
+## Next
+1. Continue the scratch task on another hive; done when its proof is filed.
+## Read first
+- ledger:{slug}/tasks/{task} the task and its contract
+<!-- handoff complete -->
+"""
+
+
+def _usage() -> str:
+    later = int(time.time()) + 86_400
+    windows = {name: {"utilization": 0.1, "resetsAt": later} for name in ("five_hour", "seven_day")}
+    return json.dumps({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "unifiedWindows": windows}})
+
+
+def _note(text: str) -> None:
+    line = f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {text}"
+    print(line, flush=True)
+    with LOG.open("a") as log:
+        log.write(f"{line}\n")
+
+
+def _run(argv: list[str], given: str | None = None) -> str:
+    done = subprocess.run(argv, input=given, capture_output=True, text=True)
+    _note(f"{shlex.join(argv)[:160]} exited {done.returncode}: {(done.stdout + done.stderr).strip()[-600:]}")
+    done.check_returncode()
+    return done.stdout
+
+
+def _receive(slug: str, name: str, task: str) -> bool:
+    row = next((row for row in transfers.list_transfers(connect(), slug) if row["successor"] == name), None)
+    if row is None:
+        return False
+    if row["task"] != task or row["handoff"] != HANDOFF.format(slug=slug, task=task):
+        raise ValueError("the successor did not receive the drained engineer document")
+    _run(["agentihooks", "swarm", slug, "confirm-handoff", row["id"], "--next", row["next"]])
+    _note(f"successor {name} read transfer {row['id']} from {row['predecessor']}: {row['handoff']}")
+    return True
+
+
+def _session(argv: list[str]) -> int:
+    session = argv[argv.index("--session-id") + 1] if "--session-id" in argv else str(uuid.uuid4())
+    slug, name, task = (os.environ[f"AGENTIHOOKS_{key}"] for key in ("SWARM", "AGENT_NAME", "SWARM_TASK"))
+    os.environ.update({"CLAUDE_CODE_SESSION_ID": session, "CLAUDECODE": "1"})
+    print("I am using this for local development", flush=True)
+    _note(f"engineer {name} of the scratch swarm {slug} started on task {task}, stand in for the model")
+    home = Path(os.environ["CLAUDE_CONFIG_DIR"])
+    transcript = home / "projects" / "cycle" / f"{session}.jsonl"
+    transcript.parent.mkdir(parents=True, exist_ok=True)
+    transcript.write_text("")
+    start = {"hook_event_name": "SessionStart", "session_id": session, "source": "startup"}
+    _run([sys.executable, "-m", "hooks"], json.dumps({**start, "cwd": os.getcwd(), "transcript_path": str(transcript)}))
+    found = CANARY.search((home / "CLAUDE.md").read_text())
+    if found is None:
+        _note("no binding canary in the mounted profile")
+        return 1
+    _run(shlex.split(found.group(1)))
+    if '"joined"' not in _run(["agentihooks", "api", "--slug", slug, "--as", name, "join"]):
+        _note("the engineer could not join its swarm")
+        return 1
+    _receive(slug, name, task)
+    _note(f"engineer {name} works")
+    while "is removing hive" not in _run(["agentihooks", "swarm", slug, "wait", "5", "--inbox"]):
+        time.sleep(2)
+    document = Path.home() / "cycle-handoff.md"
+    document.write_text(HANDOFF.format(slug=slug, task=task))
+    _run(["agentihooks", "swarm", slug, "handoff", str(document), "--reason", "operator"])
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    """Answer the calls the launch path makes before a session, else run the session."""
+    if "--version" in argv:
+        print("2.1.200 (Claude Code)")
+    elif argv[:1] == ["auth"]:
+        print(json.dumps({"loggedIn": False}))
+    elif "-p" in argv or "--print" in argv:
+        print(_usage())
+    elif argv[:1] not in (["mcp"], ["plugin"]):
+        return _session(argv)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

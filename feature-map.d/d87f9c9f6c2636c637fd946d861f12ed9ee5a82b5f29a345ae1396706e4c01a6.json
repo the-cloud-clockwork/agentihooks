@@ -1,0 +1,28 @@
+{
+  "id": "seat-priority-account-order",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-priority-in-code",
+  "behaviour": "Account grants atomically honor canonical master expert slave and worker priority from the actual lane or profile. Higher waits reserve the next opening across hives and survive failed seating, while own and predecessor credits, quota closure, terminal cleanup and account isolation remain intact. A successful grant and launch survives only an older hub refusing the seated cleanup operation as unknown, with a diagnostic; every other refusal still propagates.",
+  "seam": "account_slots.Slots.take, account_slots.Remote.take, hub.slots and runtime._slot_room",
+  "tests": [
+    "tests/hive/test_account_priority.py::test_a_higher_account_wait_keeps_the_next_opening_across_hives",
+    "tests/hive/test_account_priority.py::test_account_order_uses_the_profile_and_never_the_master_ownership_flag",
+    "tests/hive/test_account_priority.py::test_an_account_request_counts_neither_its_own_reservation_nor_its_predecessor_twice",
+    "tests/hive/test_account_priority.py::test_an_account_wait_keeps_only_its_account",
+    "tests/hive/test_account_priority.py::test_an_account_grant_retries_a_higher_wait_arriving_during_compare_and_set",
+    "tests/hive/test_account_priority.py::test_a_terminal_account_execution_frees_its_holder_and_wait_without_a_quota_row",
+    "tests/hive/test_account_priority.py::test_a_failed_account_launch_preserves_the_wait_until_verified_seating",
+    "tests/hive/test_account_priority.py::test_seating_on_another_account_clears_the_intents_old_wait_only",
+    "tests/hive/test_account_priority.py::test_remote_account_requests_carry_the_actual_typed_identity",
+    "tests/hive/test_account_priority.py::test_the_hub_honors_the_identity_on_its_final_account_grant",
+    "tests/hive/test_account_priority.py::test_runtime_account_preflight_preserves_the_actual_selected_profile",
+    "tests/hive/test_account_priority.py::test_native_session_ceiling_refusal_records_the_account_wait_before_returning",
+    "tests/hive/test_account_priority.py::test_a_native_successor_preserves_the_managed_tasks_account_owner",
+    "tests/hive/test_account_priority.py::test_native_slot_and_account_requests_share_the_managed_task_owner",
+    "tests/hive/test_account_priority.py::test_native_retries_with_new_execution_tokens_clear_the_same_actor_wait",
+    "tests/hive/test_account_priority.py::test_late_account_seating_cannot_clear_a_newer_successors_wait",
+    "tests/hive/test_account_priority.py::test_a_seated_successor_releases_its_predecessors_account_wait",
+    "tests/hive/test_account_priority.py::test_an_older_hub_without_seated_keeps_the_granted_launch_and_logs_it",
+    "tests/hive/test_account_priority.py::test_old_hub_compatibility_preserves_every_other_refusal"
+  ]
+}

@@ -25,6 +25,7 @@ def write_home(
     instructions: str = "",
     assets: Mapping[str, Mapping[str, str]] | None = None,
     connectors: tuple[str, ...] = (),
+    roles: Mapping[str, list[str]] | None = None,
 ) -> Path:
     """A home that keeps these documents; the text of a skill/ id is also its SKILL.md."""
     (root / doctrine.DIR / "docs").mkdir(parents=True, exist_ok=True)
@@ -45,6 +46,8 @@ def write_home(
             (root / kept[name]).parent.mkdir(parents=True, exist_ok=True)
             (root / kept[name]).write_text(text)
         sections[key] = {"digest": f"digest of {key}", "triggers": ["edit"], "enforcements": [], "assets": kept}
+    for key, named in (roles or {}).items():
+        sections[key] = {"digest": "", "triggers": [], "enforcements": [], "assets": {}, "roles": named}
     record: dict[str, Any] = {"home": str(root), "aliases": {}, "docs": rows, "connectors": list(connectors)}
     record["sidecar"] = {"instructions": instructions, "sections": sections}
     (root / doctrine.DIR / doctrine.INDEX).write_text(json.dumps(record))
@@ -57,11 +60,13 @@ def skill(name: str, body: str = "Do it.") -> str:
     return f"---\nname: {name}\ndescription: Does {name}\n---\n\n{body}\n"
 
 
-def caller(server: FastMCP[Any], home: Path | None, **options: Any) -> AbstractAsyncContextManager[Client[Any]]:
-    """A client whose requests name this home, over the whole HTTP stack without a port."""
+def caller(
+    server: FastMCP[Any], home: Path | None, *, sent: Mapping[str, str] | None = None, **options: Any
+) -> AbstractAsyncContextManager[Client[Any]]:
+    """A client whose requests name this home and carry these headers, over the whole HTTP stack without a port."""
     from fastmcp.utilities.tests import asgi_client
 
-    headers = {HEADER: str(home)} if home else {}
+    headers = {**({HEADER: str(home)} if home else {}), **(sent or {})}
     return asgi_client(server, headers=headers, cache=False, **options)
 
 

@@ -1,11 +1,13 @@
 """Swarm status names the model every Claude master launches on."""
 
+from dataclasses import replace
 from typing import Any
 from unittest.mock import patch
 
 import pytest
 
-from scripts.swarm.store import RedisStore
+from scripts.swarm import commands
+from scripts.swarm.store import RedisStore, SwarmConfig
 from tests.swarm import test_cli
 
 env = test_cli.env
@@ -25,3 +27,14 @@ def test_status_names_the_effective_master_model(
     capsys.readouterr()
     test_cli.run("sw", "status")
     assert "  master model sonnet  repo /repo" in capsys.readouterr().out
+
+
+@pytest.mark.feature("master-model-setting")
+@pytest.mark.parametrize(
+    ("stored", "shown"), [("auto", "fable"), ("", "fable"), ("sonnet", "sonnet"), ("gpt-6-sol", "fable")]
+)
+def test_the_config_of_the_page_carries_the_master_model_as_stored_now(stored: str, shown: str) -> None:
+    published = SwarmConfig("sw", "/repo", 1, 1, claude_model="opus")
+    config = replace(published, lanes={"master": {"agent": "auto", "model": stored, "effort": "auto"}})
+    view = commands.live_config({"config": published.__dict__}, config)
+    assert (view["master_model"], view["claude_model"]) == (shown, "opus")

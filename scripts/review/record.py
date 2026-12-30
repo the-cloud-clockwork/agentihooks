@@ -229,6 +229,20 @@ def group_of(store: RedisStore, slug: str, head: str) -> Group | None:
     return Group(fields["repository"], fields["head"], fields["base"], int(fields["number"]))
 
 
+def groups_of(store: RedisStore, slug: str, heads: Sequence[str]) -> dict[str, Group | None]:
+    wanted = list(dict.fromkeys(heads))
+    if not wanted:
+        return {}
+    with _redis(store).pipeline() as pipe:
+        for head in wanted:
+            pipe.hgetall(_group_key(store, slug, head))
+        rows: list[dict[str, str]] = pipe.execute()
+    return {
+        head: Group(fields["repository"], fields["head"], fields["base"], int(fields["number"])) if fields else None
+        for head, fields in zip(wanted, rows, strict=True)
+    }
+
+
 def commit_of(url: str) -> str:
     _, marker, head = urlsplit(url).path.rstrip("/").rpartition("/commit/")
     return head if marker else ""

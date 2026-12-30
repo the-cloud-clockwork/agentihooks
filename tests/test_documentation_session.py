@@ -1,6 +1,7 @@
 import fcntl
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -11,6 +12,8 @@ from hooks.classifier import settings as classifier_settings
 from hooks.classifier.errors import ClassifierUnavailable
 from hooks.classifier.result import Answer, DecisionResult
 from hooks.context import documentation, documentation_session
+from scripts.swarm import merge_queue
+from scripts.swarm.store import SwarmError
 from scripts.swarm_ledger import ledger
 from tests.test_documentation_evidence import git, pull, repository, unrelated
 
@@ -128,10 +131,33 @@ case "$*" in
 esac
 printf 'diff --git a/policy.py b/policy.py\\n--- a/policy.py\\n+++ b/policy.py\\n@@ -0,0 +1 @@\\n+class %s:\\n' "$name"
 """.replace("{sha}", "a" * 40)
+OTHER = LANDED.replace("a" * 40, "b" * 40)
+OFF_DEV = LANDED.replace("a" * 40, "c" * 40)
+COMMITS = {
+    LANDED: ("ahead", "Add the widget; task t2"),
+    OTHER: ("ahead", "Bring the defect; task t8"),
+    OFF_DEV: ("diverged", "Red first; task t2"),
+}
+
+
+def answered(path: str, run: object) -> dict[str, Any]:
+    """What GitHub answers to the compare and to the commit read of a known commit."""
+    status, message = next(found for link, found in COMMITS.items() if link.rpartition("/")[2] in path)
+    return {"status": status, "commit": {"message": message}}
+
+
+def half_silent(path: str, run: object) -> dict[str, Any]:
+    """What GitHub answers while it is silent about one of the commits a text mentions."""
+    if OTHER.rpartition("/")[2] in path:
+        raise SwarmError("gh: timed out")
+    return answered(path, run)
 
 
 def document(
-    sources: dict[str, dict[str, Any]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    sources: dict[str, dict[str, Any]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    rest: Callable[[str, object], dict[str, Any]] = answered,
 ) -> dict[str, dict[str, Any]]:
     """The documentation task each finished source got, by source id, from sessions sharing one checkout."""
     root, tools = tmp_path / "repo", tmp_path / "tools"
@@ -152,6 +178,7 @@ def document(
     monkeypatch.setattr(documentation_session, "LedgerClient", lambda **kwargs: ledger)
     monkeypatch.setattr(documentation_session, "fork_and_call", lambda fn, *args, **kwargs: fn(*args))
     monkeypatch.setattr(documentation.runner, "decide", answer())
+    monkeypatch.setattr(merge_queue, "rest", rest)
     for task in sources:
         monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", task)
         documentation_session.start({"session_id": f"session-{task}", "cwd": str(root)})
@@ -202,6 +229,54 @@ def test_a_commit_a_source_only_mentions_is_no_delivered_change(
     assert f"Delivered pull request: {PULL}.\n" in description
     assert "+class PulledWidget:" in description
     assert "LandedWidget" not in description
+
+
+MIXED = f"The defect came with {OTHER}, red at {OFF_DEV}, the repair is {LANDED}. The short set is green {LANDED}"
+
+
+@pytest.mark.feature("documentation-evidence-from-own-source")
+@pytest.mark.parametrize(("kind", "recorded"), [("code", ""), ("code", OLDER_PULL), ("ops", "")])
+def test_a_proof_with_text_documents_the_commit_the_done_gate_takes_as_its_own_and_no_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, recorded: str
+) -> None:
+    source = {"id": "t2", "title": "Landed", "kind": kind, "pr_url": recorded, "proof": {"evidence": MIXED}}
+    description = document({"t2": source}, tmp_path, monkeypatch)["t2"]["description"]
+    assert f"Source task: t2. Delivered commit: {LANDED}.\n" in description
+    assert description.count("diff --git") == 1
+    assert "+class LandedWidget:" in description
+
+
+@pytest.mark.feature("documentation-evidence-from-own-source")
+def test_a_proof_with_text_only_gets_a_documentation_task_that_says_nothing_is_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = {"id": "t2", "title": "Landed", "kind": "code", "proof": {"evidence": "The short set is green"}}
+    description = document({"t2": source}, tmp_path, monkeypatch)["t2"]["description"]
+    assert "Delivered pull request: none recorded on the source task, so no delivered diff is attached." in description
+    assert "diff --git" not in description
+
+
+@pytest.mark.feature("documentation-evidence-from-own-source")
+def test_a_split_source_documents_its_pull_request_beside_a_commit_its_text_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    halves = {"split": ["one", "two"], "pr_url": PULL, "proof": {"evidence": MIXED}}
+    description = document({"t2": {"id": "t2", "title": "Split", **halves}}, tmp_path, monkeypatch)["t2"]["description"]
+    assert f"Delivered pull request: {PULL}.\n" in description
+    assert "LandedWidget" not in description
+
+
+@pytest.mark.feature("documentation-evidence-from-own-source")
+def test_a_silent_github_keeps_the_request_until_it_answers_for_a_commit_beside_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = {"id": "t2", "title": "Landed", "kind": "code", "pr_url": OLDER_PULL, "proof": {"evidence": MIXED}}
+    assert document({"t2": source}, tmp_path, monkeypatch, half_silent) == {}
+    [request] = (tmp_path / "state" / "documentation").glob("*.json")
+    assert json.loads(request.read_text())["status"] == "pending"
+    monkeypatch.setattr(merge_queue, "rest", answered)
+    documentation_session.process(request)
+    assert json.loads(request.read_text())["status"] == "queued"
 
 
 @pytest.mark.feature("documentation-evidence-from-own-source")

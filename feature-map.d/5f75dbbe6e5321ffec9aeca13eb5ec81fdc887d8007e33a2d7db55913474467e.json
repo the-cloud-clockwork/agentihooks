@@ -1,0 +1,15 @@
+{
+  "id": "doctrine-numbered-slicer",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t2-2",
+  "behaviour": "Doctrine sections recognize numbered second and third level headings, preserve unnumbered subheadings, and support depth selection with complete manifesto citation coverage.",
+  "seam": "hooks.doctrine.slicer.sections and slice, scripts.profiles.doctrine.catalogue",
+  "tests": [
+    "tests/doctrine/test_slicer.py::test_existing_sections_preserve_preamble_fences_and_unnumbered_headings",
+    "tests/doctrine/test_slicer.py::test_sections_recognize_both_heading_styles_and_strip_front_matter",
+    "tests/doctrine/test_slicer.py::test_manifesto_body_normalizes_paths_and_preserves_explicit_text",
+    "tests/doctrine/test_slicer.py::test_slice_depth_selects_numeric_children_at_either_heading_level",
+    "tests/doctrine/test_slicer.py::test_catalogue_exposes_three_hash_citations_and_reconstructs_the_body",
+    "tests/doctrine/test_slicer.py::test_manifesto_numbers_equal_the_bundle_role_profile_parser"
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "id": "workstation-restart-check",
+  "origin": "inventory",
+  "behaviour": "The tick step restart check, every 600 seconds on the slow lane, keeps when the home hive of the front door was last seen. A report whose process 1 started after that sight is a restart; a silence, a restart of the hive service alone and a clock corrected by less than the machine has run are none. Twenty minutes after the hive is back it files one troubleshoot task, with one id per restart, that names what failed: an agent of that hive no report names since and that neither ended nor waits for a decision, a stand in that still acts, a front door seat with no working master, a standing seat cron with a slot and no firing while the machine was away, a status mail whose check came after the last sight and that has not left. With nothing failed it only says so. A second restart before that reading waits again and keeps the first sight. It launches nothing and sends nothing.",
+  "seam": "scripts.swarm.restart_check.run, scripts.tick.steps.report._restart_check registered as tick step restart check",
+  "tests": [
+    "tests/tick/steps/test_restart_check.py::test_restart_check",
+    "tests/tick/steps/test_restart_check.py::test_the_step_hands_its_pass_to_the_check",
+    "tests/swarm/test_restart_check.py::test_a_restart_after_which_all_came_back_files_nothing",
+    "tests/swarm/test_restart_check.py::test_an_agent_that_did_not_come_back_is_filed_once",
+    "tests/swarm/test_restart_check.py::test_an_agent_that_ended_or_waits_for_a_decision_is_no_failure",
+    "tests/swarm/test_restart_check.py::test_a_service_restart_a_short_silence_and_a_corrected_clock_are_no_restart",
+    "tests/swarm/test_restart_check.py::test_a_front_door_that_is_gone_or_stood_in_for_is_named",
+    "tests/swarm/test_restart_check.py::test_a_stand_in_that_still_acts_is_named",
+    "tests/swarm/test_restart_check.py::test_a_seat_cron_with_a_slot_and_no_firing_is_named",
+    "tests/swarm/test_restart_check.py::test_a_swarm_without_the_standing_crons_misses_none",
+    "tests/swarm/test_restart_check.py::test_a_status_mail_past_its_check_is_named",
+    "tests/swarm/test_restart_check.py::test_a_second_restart_before_the_reading_waits_again_and_keeps_the_first_sight",
+    "tests/swarm/test_restart_check.py::test_a_filing_the_ledger_refused_is_tried_again_and_a_cut_pass_files_no_second_task",
+    "tests/swarm/test_restart_check.py::test_a_status_mail_overdue_before_the_restart_is_not_blamed_on_it",
+    "tests/swarm/test_restart_check.py::test_the_live_check_refuses_a_restart_nobody_reads_and_a_title_the_ledger_refuses"
+  ]
+}

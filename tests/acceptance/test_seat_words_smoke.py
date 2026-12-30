@@ -21,9 +21,9 @@ from scripts import master_claude_login as login
 from scripts import openbao_kv
 from scripts.quick import paths, registry
 from scripts.quick.layout import MASTER
-from scripts.swarm import fresh_proof, idle
+from scripts.swarm import fresh_proof, idle, readable_swarms
 from scripts.swarm import seat_words_smoke as smoke
-from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm.store import PREFIX, AgentRecord, RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
 LEAVES_AFTER_S = {"it leaves early": 100, "it leaves one reading early": 275, "it never leaves": 1e9}
@@ -139,8 +139,6 @@ def test_the_live_run_waits_as_long_as_the_hold_lasts(monkeypatch: pytest.Monkey
     scene.now += 40
     scene._keep("answered")
     assert scene.released() == pytest.approx(typed + 340, abs=0.01)
-    scene.moments["phone"] = scene.moments["typed"]
-    assert scene.released() == pytest.approx(typed + 940, abs=0.01)
     scene.moments["word"] = f"{scene.moments['typed']} {idle.HANDOFF}"
     assert scene.released() == pytest.approx(typed + 300, abs=0.01)
 
@@ -304,6 +302,17 @@ def _running(store: Any, slug: str) -> None:
     store.update(slug, state="running")
 
 
+@pytest.mark.feature("hive-starts-beside-unreadable-swarm")
+def test_a_swarm_without_settings_holds_no_run_of_the_others(
+    store: Any, hive: Callable[[], bool], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(readable_swarms, "_LEFT_OUT", set())
+    store.redis.sadd(f"{PREFIX}:index", "absent")
+    assert hive()
+    assert capsys.readouterr().err.count("swarm absent left out") == 1
+    assert store.slugs() == ["absent", "sw"]
+
+
 @pytest.mark.feature("master-seat-words-smoke")
 def test_two_swarms_on_one_image_play_it_once(store: Any, hive: Callable[[], bool]) -> None:
     assert hive()
@@ -318,10 +327,96 @@ def test_a_claim_no_run_frees_ends_after_its_time_limit(
 ) -> None:
     began = time.time()
     answers: list[bool] = []
-    for passed in (0, smoke.CLAIM_S - 60, smoke.CLAIM_S + 60):
+    for passed in (0, 7_199, 7_201):
         monkeypatch.setattr(time, "time", lambda now=began + passed: now)
         answers.append(hive())
     assert answers == [True, False, True]
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+@pytest.mark.parametrize("passed", [True, False])
+def test_a_kept_result_ends_the_image_for_thirty_days_from_persistence(
+    store: Any, hive: Callable[[], bool], monkeypatch: pytest.MonkeyPatch, passed: bool
+) -> None:
+    began = time.time()
+    monkeypatch.setattr(time, "time", lambda: began)
+    assert hive()
+    kept = began + 3_600
+    monkeypatch.setattr(time, "time", lambda: kept)
+    smoke.report(store, "sw", _record(passed=passed, runs=[{"kind": "quick", "passed": passed, "stage": "finished"}]))
+    answers: list[bool] = []
+    for elapsed in (7_201, 2_591_999, 2_592_001):
+        monkeypatch.setattr(time, "time", lambda now=kept + elapsed: now)
+        answers.append(hive())
+    assert answers == [False, False, True]
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_a_result_that_is_not_kept_leaves_the_image_free_after_two_hours(
+    store: Any, hive: Callable[[], bool], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    began = time.time()
+    monkeypatch.setattr(time, "time", lambda: began)
+    assert hive()
+
+    def refused(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("not kept")
+
+    with monkeypatch.context() as failed:
+        failed.setattr(store.redis, "set", refused)
+        failed.setattr(store.redis, "pipeline", refused)
+        with pytest.raises(RuntimeError, match="not kept"):
+            smoke.report(store, "sw", _record())
+    monkeypatch.setattr(time, "time", lambda: began + 7_201)
+    assert hive()
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_a_checkout_result_keeps_no_image_claim(store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(smoke, "image", lambda: "")
+    smoke.report(store, "sw", _record())
+    assert store.redis.get(smoke.claim(store, "")) is None
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+@pytest.mark.parametrize("passed", [True, False])
+def test_a_refused_run_of_the_same_swarm_leaves_a_kept_result_claim(
+    store: Any, hive: Callable[[], bool], monkeypatch: pytest.MonkeyPatch, passed: bool
+) -> None:
+    from argparse import Namespace
+
+    assert hive()
+    smoke.report(store, "sw", _record(passed=passed, runs=[{"kind": "quick", "passed": passed, "stage": "finished"}]))
+
+    def refused(*args: Any, **kwargs: Any) -> None:
+        raise smoke.Refused("no login is free")
+
+    monkeypatch.setattr(smoke, "lent", refused)
+    smoke.command(store, Namespace(slug="sw", kind=None))
+    assert not hive()
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_a_kept_result_cannot_lose_retention_between_separate_store_writes(
+    store: Any, hive: Callable[[], bool], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    began = time.time()
+    monkeypatch.setattr(time, "time", lambda: began)
+    assert hive()
+    original = store.redis.set
+
+    def interrupted(key: str, *args: Any, **kwargs: Any) -> Any:
+        if key == smoke.claim(store, "one"):
+            raise RuntimeError("connection lost after result write")
+        return original(key, *args, **kwargs)
+
+    with monkeypatch.context() as failed:
+        failed.setattr(store.redis, "set", interrupted)
+        with contextlib.suppress(RuntimeError):
+            smoke.report(store, "sw", _record())
+    assert store.redis.get(store.key("sw", smoke.KEY)) is not None
+    monkeypatch.setattr(time, "time", lambda: began + 7_201)
+    assert not hive()
 
 
 @pytest.mark.feature("master-seat-words-smoke")

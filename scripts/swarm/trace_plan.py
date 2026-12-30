@@ -11,7 +11,6 @@ answer the verdict is unchecked, counted as fail-open.
 
 import hashlib
 import json
-import os
 import re
 import time
 from dataclasses import dataclass
@@ -19,6 +18,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from hooks.classifier import ClassifierError, code_rules, decide, definitions, runner
+from scripts.aicode_tokens import atomic_write
 from scripts.gates import log as gate_log
 from scripts.gates.base import Who
 from scripts.swarm import naming
@@ -58,7 +58,7 @@ GATE = TracePlan()
 @dataclass(frozen=True)
 class Piece:
     what: str
-    areas: tuple
+    areas: tuple[str, ...]
     why: str
     repo: str = ""
 
@@ -98,7 +98,7 @@ def repositories(pieces: list[Piece]) -> list[str]:
     return list(dict.fromkeys(piece.repo for piece in pieces))
 
 
-def parse(text, task_id, task_ids=()):
+def parse(text: str, task_id: str, task_ids: tuple[str, ...] | list[str] = ()) -> list[Piece]:
     pieces = [
         _piece(line, n, task_id, task_ids) for n, line in enumerate(text.splitlines(), 1) if line.startswith("- ")
     ]
@@ -109,12 +109,12 @@ def parse(text, task_id, task_ids=()):
     return pieces
 
 
-def plan_hash(pieces: list[Piece], state: dict) -> str:
+def plan_hash(pieces: list[Piece], state: dict[str, Any]) -> str:
     inputs = [state.get("task", ""), state.get("task intent", ""), [piece.key for piece in pieces]]
     return hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
 
 
-def intent(doc, task_id):
+def intent(doc: dict[str, Any], task_id: str) -> dict[str, Any]:
     task = next((t for t in doc.get("tasks", []) if t.get("id") == task_id), {})
     phase = next((p for p in doc.get("phases", []) if p.get("id") == task.get("phase")), {})
     return {
@@ -432,11 +432,8 @@ def load(folder):
     return record if isinstance(record, dict) else {}
 
 
-def save(folder, record):
-    path = folder / VERDICT
-    staged = path.with_name(f".{path.name}.{os.getpid()}")
-    staged.write_text(json.dumps(record))
-    os.replace(staged, path)
+def save(folder: Path, record: dict[str, Any]) -> None:
+    atomic_write(folder / VERDICT, json.dumps(record).encode(), 0o600)
 
 
 def cut_id(who, key):
@@ -452,8 +449,8 @@ def _log(record, who, mode, home):
         gate_log.append(who.swarm, gate_log.Row.of(GATE.name, FAIL_KINDS[mode], who, reason=reason), home)
 
 
-def _legacy_filed(record, key, text, ledger, who):
-    return key in record["filed"] and text in {item["text"] for item in ledger.state(who.swarm).get("followups", [])}
+def _legacy_filed(record: dict[str, Any], key: str, text: str, ledger: Any, who: Who) -> bool:
+    return key in record["filed"] and {"text": text} in ledger.listed(who.swarm, "followups", ("text",))
 
 
 def _file_cuts(folder, record, ledger, who, home):

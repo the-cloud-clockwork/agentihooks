@@ -213,8 +213,10 @@ def test_the_slot_request_of_a_pane_keeps_to_the_launch_deadline_and_the_agent_n
     from scripts.events import factory
 
     seen: list[int] = []
+    bus = Mock()
+    bus.request.return_value = b'{"ok": true, "result": null}'
     monkeypatch.setattr(BusConfig, "from_environ", lambda: BusConfig(backend="nats"))
-    monkeypatch.setattr(factory, "open_bus", lambda config: Mock())
+    monkeypatch.setattr(factory, "open_bus", lambda config: bus)
 
     def take(self: account_slots.Remote, *args: Any, **options: Any) -> str:
         seen.append(self.until_ms)
@@ -229,6 +231,11 @@ def test_the_slot_request_of_a_pane_keeps_to_the_launch_deadline_and_the_agent_n
     }
     child = account_slots.execute("claude", "a", env, lambda child: child)
     assert seen == [270_000]
+    acknowledgement = json.loads(bus.request.call_args.args[1])
+    assert acknowledgement["op"] == "seated"
+    assert acknowledgement["execution"] == "execution"
+    bus.request.assert_called_once()
+    bus.close.assert_called_once()
     assert child == {SWARMS_ENV: "rig"}
     assert account_slots.execute("claude", "a", {account_slots.UNTIL_ENV: "1"}, lambda child: child) == {}
 

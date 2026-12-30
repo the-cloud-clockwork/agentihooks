@@ -2,6 +2,7 @@ import json
 import math
 import subprocess
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -123,6 +124,66 @@ def test_nonqueue_verification_rejects_a_terminal_failed_original_without_waitin
         pytest.raises(RuntimeError, match="unit \\(3.12, 1\\)"),
     ):
         ci_gate_shards.watch("org/repo", "123", "2", [1], recover=False)
+
+
+def _leg(shard: int, ran: int | None, tests: str = "failure") -> dict[str, Any]:
+    """A failed unit leg whose test step ran ``ran`` seconds and ended as ``tests``, or that listed no steps."""
+    start = datetime(2026, 12, 28, 2, 50, tzinfo=UTC)
+    ended = start + timedelta(seconds=ran or 0)
+    times = {"started_at": f"{start:%Y-%m-%dT%H:%M:%SZ}", "completed_at": f"{ended:%Y-%m-%dT%H:%M:%SZ}"}
+    steps = [{"name": "Set up job", "conclusion": "success"}, {"name": "Run tests", "conclusion": tests, **times}]
+    leg = {"name": f"unit (3.12, {shard})", "status": "completed", "conclusion": "failure"}
+    return leg if ran is None else {**leg, "steps": steps}
+
+
+@pytest.mark.feature("cut-unit-leg-named-by-its-time-limit")
+def test_a_leg_its_time_limit_cut_is_named_apart_from_a_leg_with_a_failed_test(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    limit = ci_gate_shards.step_limit()
+    jobs = [_leg(1, limit + 7), _leg(2, limit - 1), _leg(3, None), _leg(4, limit, "success"), _leg(5, limit)]
+    with (
+        patch.object(ci_gate_shards, "read_jobs", return_value=jobs),
+        patch.object(ci_gate_shards.time, "sleep", side_effect=AssertionError("must not wait")),
+        pytest.raises(RuntimeError) as red,
+    ):
+        ci_gate_shards.watch("org/repo", "123", "2", [1, 2, 3, 4, 5], recover=False)
+    said = [
+        f"unit (3.12, {shard}) was cut by its time limit: Run tests ran {ran} s of the {limit} s it may take,"
+        " and its tests had not ended"
+        for shard, ran in ((1, limit + 7), (5, limit))
+    ]
+    assert capsys.readouterr().out.splitlines() == [f"::error title=Cut by its time limit::{line}" for line in said]
+    assert str(red.value) == (
+        "Original shards cannot recover on this event: ['unit (3.12, 1)', 'unit (3.12, 2)', 'unit (3.12, 3)',"
+        f" 'unit (3.12, 4)', 'unit (3.12, 5)']; {'; '.join(said)}"
+    )
+
+
+@pytest.mark.feature("cut-unit-leg-named-by-its-time-limit")
+def test_the_limit_of_a_leg_is_the_one_its_test_step_has() -> None:
+    from tests.shard_budget import step_seconds
+
+    assert ci_gate_shards.step_limit() == step_seconds("unit")
+
+
+@pytest.mark.feature("cut-unit-leg-named-by-its-time-limit")
+@pytest.mark.parametrize("fault", ["", "no leg named", "every failed leg named"])
+def test_the_registered_check_fails_once_a_cut_leg_goes_unnamed_or_a_failed_test_reads_as_a_cut(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.feature_checks import cut_leg_naming
+    from scripts.swarm import fresh_proof
+
+    def every(failed: list[dict[str, Any]]) -> list[str]:
+        return [f"{job['name']} was cut by its time limit" for job in failed]
+
+    if fault:
+        monkeypatch.setattr(ci_gate_shards, "cut_by_limit", every if fault.startswith("every") else lambda failed: [])
+    monkeypatch.setattr(ci_gate_shards, "WORKFLOW", Path("/no/workflow/in/an/installed/package.yml"))
+
+    assert cut_leg_naming.named() is not bool(fault)
+    assert fresh_proof.CHECKS["cut-leg-named"]() is not bool(fault)
 
 
 @pytest.mark.parametrize("event", ["pull_request", "push", "workflow_dispatch", "merge_group"])

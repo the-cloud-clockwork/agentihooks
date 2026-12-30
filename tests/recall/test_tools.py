@@ -92,13 +92,22 @@ def items(result):
     return [hit["item"] for hit in result["hits"]]
 
 
-def test_the_registry_serves_the_four_recall_tools():
+def test_the_registry_serves_the_four_recall_tools() -> None:
     from hooks.mcp import build_server
-    from hooks.mcp._registry import CATEGORY_MODULES
+    from hooks.mcp.tools import CATEGORY_MODULES
 
     assert CATEGORY_MODULES["recall"] == "hooks.mcp.recall"
     names = set(mcp_doubles.served(build_server(["recall"])))
-    assert names == {"recall_search", "recall_get", "recall_timeline", "recall_sources"}
+    assert names == {
+        "recall_search",
+        "recall_get",
+        "recall_timeline",
+        "recall_sources",
+        "list_resources",
+        "read_resource",
+        "list_prompts",
+        "get_prompt",
+    }
 
 
 def test_search_defaults_to_the_callers_swarm(environ):
@@ -314,14 +323,25 @@ def test_the_cli_prints_the_same_json(environ, capsys):
     assert json.loads(capsys.readouterr().out)["success"] is False
 
 
-def test_the_mcp_tools_answer_json_for_the_session_swarm(environ, monkeypatch):
+def test_the_mcp_tools_answer_json_for_the_session_swarm(
+    environ: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     for key, value in in_swarm(environ).items():
         monkeypatch.setenv(key, value)
     monkeypatch.setattr("hooks.context.account_sessions.agent_pid", lambda: 0)
     from hooks.mcp import build_server
 
     served = mcp_doubles.served(build_server(["recall"]))
-    assert served.keys() == {"recall_search", "recall_get", "recall_timeline", "recall_sources"}
+    assert served.keys() == {
+        "recall_search",
+        "recall_get",
+        "recall_timeline",
+        "recall_sources",
+        "list_resources",
+        "read_resource",
+        "list_prompts",
+        "get_prompt",
+    }
     assert callable(recall_mcp.register)
     assert [hit["item"] for hit in json.loads(served["recall_search"]("shared"))["hits"]] == ["alpha/tasks/t1"]
     assert json.loads(served["recall_get"]("tasks/t1"))["item"]["item"] == "alpha/tasks/t1"

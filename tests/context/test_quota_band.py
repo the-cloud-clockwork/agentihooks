@@ -24,7 +24,7 @@ SID = "band-session"
 def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(quota_usage, "AGENTIHOOKS_HOME", tmp_path)
     monkeypatch.setattr(quota_usage, "_router_reading", lambda: None)
-    return tmp_path / "quota_policy"
+    return tmp_path / "quota_usage"
 
 
 def _week(left: float) -> dict[str, float]:
@@ -49,7 +49,7 @@ def test_the_same_band_stays_silent_after_the_first_banner() -> None:
     assert [_told(left) for left in (75, 70, 61, 60)] == [False] * 4
 
 
-@pytest.mark.parametrize(("above", "below"), [(60, 59), (40, 39), (10, 9), (5, 4)])
+@pytest.mark.parametrize(("above", "below"), [(50, 49), (25, 24), (10, 9), (5, 4)])
 @pytest.mark.feature("quota-banner-by-band")
 def test_each_level_starts_a_band_in_both_directions(above: float, below: float) -> None:
     assert _told(above) and _told(below)
@@ -95,7 +95,7 @@ def test_the_registered_check_passes_on_the_week_only_banner() -> None:
 
 @pytest.mark.feature("quota-banner-by-band")
 def test_the_check_fails_once_the_five_hours_count_or_the_week_stays_silent(monkeypatch: pytest.MonkeyPatch) -> None:
-    told, band = quota_usage.quota_banner, quota_usage._bands
+    told, band = quota_usage.quota_banner_if_changed, quota_usage._bands
 
     def with_five_line(session: str) -> str | None:
         banner = told(session)
@@ -105,7 +105,7 @@ def test_the_check_fails_once_the_five_hours_count_or_the_week_stays_silent(monk
         return {**band(limits), "five_hour": int(limits["five_hour"]["used_percentage"] > 40)}
 
     changed: tuple[tuple[str, Any], ...] = (
-        ("quota_banner", with_five_line),
+        ("quota_banner_if_changed", with_five_line),
         ("_bands", with_five_band),
         ("banner_on_change", lambda session: None),
     )
@@ -163,7 +163,7 @@ def quiet(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
     monkeypatch.setattr(emitter, "_forced", True)
-    for flag in ("BRAIN_ENABLED", "BROADCAST_ENABLED", "ENFORCEMENT_INJECTION_ENABLED", "RETRY_BREAKER_ENABLED"):
+    for flag in ("BRAIN_ENABLED", "ENFORCEMENT_INJECTION_ENABLED", "RETRY_BREAKER_ENABLED"):
         monkeypatch.setattr(config, flag, False)
     monkeypatch.setattr(config, "SECRETS_MODE", "off")
     monkeypatch.setattr(config, "QUOTA_USAGE_INJECTION_ENABLED", True)
@@ -201,9 +201,14 @@ def test_a_sub_agent_call_does_not_use_up_the_banner_of_its_parent(
 def test_a_policy_directive_goes_out_in_the_same_band(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("hooks.context.quota_policy.pretool", lambda *_a, **_k: (None, "HAND OFF NOW"))
+    monkeypatch.setattr("hooks.context.quota_policy.pretool", lambda *_a, **_k: (None, "QUOTA: HAND OFF NOW"))
+    monkeypatch.setenv("QUOTA_USAGE_TOOL_CALLS", "100")
     _read(75)
-    assert all("HAND OFF NOW" in _tool_call(capsys) for _ in range(2))
+    assert quota_usage.banner_on_change(SID)
+    for _ in range(2):
+        text = _tool_call(capsys)
+        assert "QUOTA: HAND OFF NOW" in text
+        assert "7D REMAINING: 75%" in text
 
 
 @pytest.mark.usefixtures("quiet")
@@ -215,3 +220,18 @@ def test_a_prompt_in_the_same_band_is_silent(monkeypatch: pytest.MonkeyPatch) ->
     hook_manager._prompt_quota_usage(SID)
     hook_manager._prompt_quota_usage(SID)
     assert len(seen) == 1 and "7D REMAINING: 75%" in seen[0]
+
+
+@pytest.mark.usefixtures("quiet")
+@pytest.mark.feature("quota-banner-by-band")
+def test_a_prompt_quota_directive_forces_one_banner(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str] = []
+    monkeypatch.setattr("hooks.common.inject_context", lambda text, **_options: seen.append(text))
+    monkeypatch.setattr("hooks.context.quota_policy.prompt_context", lambda *_a: "QUOTA: HAND OFF NOW")
+    monkeypatch.setenv("QUOTA_USAGE_TOOL_CALLS", "100")
+    _read(75)
+    assert quota_usage.banner_on_change(SID)
+    hook_manager._prompt_quota_policy({"cwd": ""}, SID, False)
+    hook_manager._prompt_quota_usage(SID)
+    assert sum("7D REMAINING: 75%" in text for text in seen) == 1
+    assert any("QUOTA: HAND OFF NOW" in text for text in seen)

@@ -26,6 +26,7 @@ A **profile** is a named bundle that defines *who your agent is* and *what it is
 | Component | What it controls |
 |-----------|-----------------|
 | `CLAUDE.md` | The agent's system prompt — behavioral rules, response style, operator model |
+| `profile.yml` | Profile metadata and mandatory `otel.agent_class` |
 | `settings.overrides.json` | Permissions, env vars, model/effort defaults |
 | `.mcp.json` | Which MCP tool servers are active |
 | `rules/`, `skills/`, `agents/`, `commands/` | Domain-specific assets available in the session |
@@ -47,6 +48,7 @@ profiles/
 ├── _base/
 │   └── settings.base.json          # Canonical hooks, permissions, MCP server list
 ├── coding/
+│   ├── profile.yml                  # Required agent class and profile metadata
 │   ├── CLAUDE.md                   # Agent system prompt (at profile root)
 │   └── .claude/
 │       ├── settings.overrides.json # Merged on top of _base at install time
@@ -247,6 +249,19 @@ RUN agentihooks init   # uses coding profile automatically
 
 ## Creating a custom profile
 
+Every profile needs its own `otel.agent_class` in `profile.yml`, including one
+that extends another. Keep it when changing, importing or reviewing a profile:
+
+```yaml
+otel:
+  agent_class: engineer
+```
+
+Use lowercase words joined by dashes. Agentihub packages declare it in
+`command.yml`. A manifest with `kind: overlay` declares none. Validate with
+`agentihooks profile classes CHECKOUT`; only the check rejects a missing class,
+while a running agent without one is `unclassified` and starts normally.
+
 ```bash
 # 1. Copy an existing profile as a starting point
 cp -r profiles/default profiles/myprofile
@@ -259,17 +274,16 @@ cp -r profiles/default profiles/myprofile
 # profiles/myprofile/.claude/skills/
 # profiles/myprofile/.claude/settings.overrides.json
 
-# 4. Install it
+# 4. Set the class in profile.yml, validate and install
+agentihooks profile classes .
 agentihooks init --profile myprofile
 ```
 
 {: .note }
 Hooks are always wired from `_base/settings.base.json`. Profiles control persona, permissions, and assets — not the underlying hook infrastructure.
 
-> `profile.yml` and the runtime overlay system were removed 2026-05-07.
-> Profile metadata, `claude:` launch fields, and `allowedOverlays` no
-> longer exist. Profile chaining (comma-separated `--profile`) remains the
-> only mechanism for combining profiles, applied at install time.
+See [Agent classes](../reference/agent-classes.md) for class selection and
+[Swarm Overlays](../overlays.md) for `kind: overlay`, `wears` and role selection.
 
 ---
 

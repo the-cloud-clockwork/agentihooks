@@ -1,16 +1,18 @@
+import os
 import time
 from pathlib import Path
 
 import pytest
 
 from scripts import collection_imports
+from scripts.ci_mutation import plan
 from scripts.collection_imports import (
-    SDK_GROUP,
     _function_imports,
     _import_names,
     calls_heavy,
     loads_heavy,
     loads_sdk_when_run,
+    ungrouped_sdk_tests,
 )
 from tests.shards import discover_test_files
 
@@ -27,7 +29,36 @@ def test_the_check_follows_a_package_init_to_a_heavy_module(monkeypatch: pytest.
 
 def test_the_mcp_tables_load_without_the_sdk() -> None:
     assert not loads_heavy(_ROOT, "hooks.mcp._session", set())
-    assert not loads_heavy(_ROOT, "hooks.mcp._registry", set())
+    assert not loads_heavy(_ROOT, "hooks.mcp.tools", set())
+
+
+def test_names_that_are_no_module_cost_one_listing_of_each_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg/__init__.py").write_text("")
+    (tmp_path / "pkg/leaf.py").write_text("")
+    asked: list[Path] = []
+    stat, listdir = os.stat, os.listdir
+    monkeypatch.setattr(os, "stat", lambda path, **options: asked.append(path) or stat(path, **options))
+    monkeypatch.setattr(os, "listdir", lambda path: asked.append(path) or listdir(path))
+
+    found = [collection_imports._module_file(tmp_path, name) for name in ("pkg", "pkg.leaf")]
+    asked.clear()
+    names = ["pkg.missing", *(f"pkg.leaf.member_{index}" for index in range(50))]
+    missing = {collection_imports._module_file(tmp_path, name) for name in names}
+    monkeypatch.undo()
+
+    assert found == [tmp_path / "pkg/__init__.py", tmp_path / "pkg/leaf.py"]
+    assert missing == {None}
+    assert asked == [tmp_path / "pkg/leaf"]
+
+
+def test_a_folder_named_like_a_module_is_no_module(tmp_path: Path) -> None:
+    (tmp_path / "leaf.py").mkdir()
+    (tmp_path / "pkg/__init__.py").mkdir(parents=True)
+    assert not loads_heavy(tmp_path, "leaf", set())
+    assert not loads_heavy(tmp_path, "pkg", set())
 
 
 def test_the_check_follows_a_dotted_import_to_its_submodule(tmp_path: Path) -> None:
@@ -123,6 +154,7 @@ def test_the_import_scan_reads_an_unterminated_string_of_escapes_in_linear_time(
     assert time.perf_counter() - started < 0.5
 
 
+@pytest.mark.feature("mcp-middleware-observability")
 def test_no_test_module_loads_the_mcp_sdk_while_collecting() -> None:
     clean: set[str] = set()
     offenders: list[str] = []
@@ -182,6 +214,52 @@ def test_test_modules_that_load_the_mcp_sdk_when_run_share_one_worker() -> None:
         walked = set(clean)
         if not loads_sdk_when_run(_ROOT, source, walked):
             clean = walked
-        elif SDK_GROUP not in source:
-            offenders.append(f)
+        else:
+            offenders += [f"{f}::{name}" for name in ungrouped_sdk_tests(_ROOT, source)]
     assert offenders == []
+
+
+GROUPED = '@pytest.mark.xdist_group("mcp-sdk")\n'
+PARTLY_MARKED = f"import pytest\nfrom scripts.lazy import load\n\n{GROUPED}def test_marked():\n    load()\n\n"
+
+
+@pytest.mark.parametrize(
+    "unmarked",
+    [
+        "def test_unmarked():\n    load()\n",
+        "def test_unmarked():\n    from mcp.types import Tool\n",
+        "def helper():\n    load()\n\ndef test_unmarked():\n    helper()\n",
+        "@pytest.fixture\ndef loaded():\n    load()\n\ndef test_unmarked(loaded):\n    pass\n",
+        '@pytest.fixture\ndef loaded():\n    load()\n\n@pytest.mark.usefixtures("loaded")\ndef test_unmarked():\n    pass\n',
+        "@pytest.fixture(autouse=True)\ndef loaded():\n    load()\n\ndef test_unmarked():\n    pass\n",
+        "class TestIt:\n    def helper(self):\n        load()\n\n    def test_unmarked(self):\n        self.helper()\n",
+    ],
+    ids=["call", "import", "helper", "fixture", "usefixtures", "autouse", "method"],
+)
+def test_a_test_that_loads_the_sdk_beside_marked_ones_is_refused_by_name(tmp_path: Path, unmarked: str) -> None:
+    _sdk_project(tmp_path, PARTLY_MARKED + unmarked)
+    with pytest.raises(SystemExit, match="without the mcp-sdk worker group: .*test_unmarked"):
+        plan.validate_tests(tmp_path, ["tests/test_sample.py"])
+
+
+@pytest.mark.parametrize(
+    "rest",
+    [
+        "def test_plain():\n    assert True\n",
+        "@pytest.fixture\ndef loaded():\n    load()\n\ndef test_plain(tmp_path):\n    tmp_path.loaded('loaded')\n",
+        "@pytest.fixture\ndef loaded():\n    load()\n\ndef test_plain():\n    pass\n",
+        f"{GROUPED}class TestIt:\n    def test_in_the_class(self):\n        load()\n",
+        'pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]\n\ndef test_in_the_module():\n    load()\n',
+    ],
+    ids=["loads nothing", "same word", "fixture of nobody", "class", "module"],
+)
+def test_a_partly_marked_module_passes_when_each_test_that_loads_the_sdk_is_marked(tmp_path: Path, rest: str) -> None:
+    _sdk_project(tmp_path, PARTLY_MARKED + rest)
+    plan.validate_tests(tmp_path, ["tests/test_sample.py"])
+
+
+def _sdk_project(root: Path, source: str) -> None:
+    (root / "scripts").mkdir()
+    (root / "tests").mkdir()
+    (root / "scripts/lazy.py").write_text("def load():\n    import mcp\n")
+    (root / "tests/test_sample.py").write_text(source)

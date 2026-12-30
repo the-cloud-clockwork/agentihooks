@@ -158,13 +158,16 @@ def test_a_report_started_while_a_beat_clears_the_table_is_kept(redis: Any, monk
     recent = _left(redis, "recent", AT - 1)
     original = redis.pipeline
     raced: list[dict[str, Any]] = []
+    injected = False
 
     def pipeline(*args: Any, **kwargs: Any) -> Any:
         pipe = original(*args, **kwargs)
         execute = pipe.execute
 
         def conflict(*args: Any, **kwargs: Any) -> Any:
-            if pipe.watching and not raced:
+            nonlocal injected
+            if pipe.watching and not injected:
+                injected = True
                 raced.append(join_report.start(redis, "sw", _agent("late"), "session", passing(), {}, AT))
             return execute(*args, **kwargs)
 

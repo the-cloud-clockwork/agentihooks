@@ -1,0 +1,14 @@
+{
+  "id": "relay-looks-again-before-send",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-relay-looks-again-before-send",
+  "behaviour": "The hive inbox relay reads the current source message once before copying it. A message closed, handed off or gone since listing is left alone, a redirected message is not copied to its old address, live mail still arrives once, other store errors remain visible, and the extra work is at most one item read.",
+  "seam": "scripts.inbox.relay.relay_item to InboxStore.get before the central send, observed through central mailboxes, returned ids and the source read count",
+  "tests": [
+    "tests/hub/test_hive_mail_relay.py::test_a_message_settled_after_listing_is_not_copied_and_live_mail_still_arrives",
+    "tests/hub/test_hive_mail_relay.py::test_a_message_redirected_after_listing_is_not_sent_to_its_old_address",
+    "tests/hub/test_hive_mail_relay.py::test_the_fresh_read_skips_only_a_gone_message",
+    "tests/hub/test_hive_mail_relay.py::test_the_relay_reads_the_current_item_once_before_its_copy",
+    "tests/hub/test_hive_mail_relay.py::test_the_current_message_check_rejects_a_relay_that_trusts_the_listed_item"
+  ]
+}

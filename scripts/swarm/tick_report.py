@@ -10,6 +10,7 @@ from typing import Any
 from scripts.swarm.timing import HISTORY_LIMIT, pass_errors
 
 PAGE_SIZE = 256
+CLOCK_APART_MS = 60_000
 
 
 def p95(values: list[float]) -> float | None:
@@ -109,11 +110,12 @@ def lane_shares(steps: list[dict[str, Any]], cpu: float) -> list[dict[str, Any]]
     ]
 
 
-def history(store: Any, slug: str, stream: str, limit: int) -> list[dict[str, Any]]:
+def history(store: Any, slug: str, stream: str, limit: int, since: str = "-") -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     cursor = "+"
     for offset in range(0, limit, PAGE_SIZE):
-        rows = store.redis.xrevrange(store.key(slug, stream), max=cursor, count=min(PAGE_SIZE, limit - offset))
+        count = min(PAGE_SIZE, limit - offset)
+        rows = store.redis.xrevrange(store.key(slug, stream), max=cursor, min=since, count=count)
         if not rows:
             break
         records.extend(json.loads(fields["record"]) for _, fields in rows)
@@ -121,12 +123,28 @@ def history(store: Any, slug: str, stream: str, limit: int) -> list[dict[str, An
     return records
 
 
+def running(store: Any, slug: str, steps: list[dict[str, Any]], since: str) -> dict[str, Any] | None:
+    """Return the pass that holds the tick lock and its count of ``steps``, None when none runs or it stored no step. A
+    pass that ended has a pass row stored after ``since``."""
+    from scripts.swarm import controller
+
+    if not controller.ticking(store, slug):
+        return None
+    ended = {row["pass_id"] for row in history(store, slug, "tick:passes", HISTORY_LIMIT, since)}
+    going = [row["pass_id"] for row in steps if row.get("pass_id") and row["pass_id"] not in ended]
+    return {"pass_id": going[0], "steps": going.count(going[0])} if going else None
+
+
 def read(store: Any, slug: str, passes: int) -> dict[str, Any]:
     selected = history(store, slug, "tick:passes", passes)
     identities = {row["pass_id"] for row in selected}
-    steps = [row for row in history(store, slug, "tick:steps", HISTORY_LIMIT) if row.get("pass_id") in identities]
-    report = summarize(selected, steps, history(store, slug, "tick:records", HISTORY_LIMIT))
-    return {**report, "pass_errors": pass_errors(store, slug)}
+    since = str(max(0, min(row["start_ms"] for row in selected) - CLOCK_APART_MS)) if selected else "+"
+    steps = history(store, slug, "tick:steps", HISTORY_LIMIT, since)
+    others = [row for row in steps if row.get("pass_id") not in identities]
+    kept = [row for row in steps if row.get("pass_id") in identities]
+    report = summarize(selected, kept, history(store, slug, "tick:records", HISTORY_LIMIT, since))
+    going = running(store, slug, others, since) if others else None
+    return {**report, "pass_errors": pass_errors(store, slug), "running": going}
 
 
 def pass_count(value: str) -> int:
@@ -143,6 +161,8 @@ def seconds(value: float | None) -> str:
 def command(store: Any, args: argparse.Namespace) -> None:
     report = read(store, args.slug, args.passes)
     print(f"Tick report: {report['pass_count']} recorded passes")
+    if going := report.get("running"):
+        print(f"Pass still running, not counted: {going['pass_id']}, {going['steps']} steps so far")
     print(f"Pass p95: {seconds(report['pass_p95_s'])}")
     print(f"Gap p95: {seconds(report['gap_p95_s'])}; largest gap: {seconds(report['gap_max_s'])}")
     print(f"Passes without retained steps: {report['passes_without_steps']}")

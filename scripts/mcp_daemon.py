@@ -24,9 +24,9 @@ import shutil
 import subprocess
 import sys
 import time
-import urllib.request
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -68,8 +68,10 @@ STATE_PATH = "/agentihooks/state"
 RELOAD_PATH = "/agentihooks/reload"
 STATE_WAIT_SECONDS = 10
 PORT_WAIT_SECONDS = 4
+LATE_ANSWER_SECONDS = 2
+START_LIMIT_SECONDS = 60
 
-NETWORK_TRANSPORTS = ("sse", "streamable-http")
+NETWORK_TRANSPORTS = ("http",)
 
 # The process is identified by its module path, not by the interpreter that runs
 # it — the venv python differs per machine, `-m hooks.mcp` does not.
@@ -92,6 +94,7 @@ class DaemonState:
     pid: int | None = None
     transport: str = ""
     detail: str = ""
+    starting: bool = False
 
 
 @dataclass
@@ -339,7 +342,7 @@ def _scan_env_file(key: str) -> str | None:
     return None
 
 
-def _config_value(key: str, default: str) -> str:
+def setting(key: str, default: str) -> str:
     env = os.environ.get(key, "").strip()
     if env:
         return env
@@ -348,22 +351,24 @@ def _config_value(key: str, default: str) -> str:
 
 
 def served_transport(named: str) -> str:
-    """The transport a setting asks for; a stdio stored by an earlier release names a server that is gone."""
     chosen = named.strip().lower()
-    return "streamable-http" if chosen in ("", "stdio") else chosen
+    if chosen in ("sse", "streamable-http", "streamable_http"):
+        print(f"[agentihooks] MCP_TRANSPORT={chosen!r} is an HTTP alias; use MCP_TRANSPORT=http.", file=sys.stderr)
+        return "http"
+    return chosen or "http"
 
 
 def configured_transport() -> str:
-    return served_transport(os.environ.get("AGENTIHOOKS_MCP_TRANSPORT", "") or _config_value("MCP_TRANSPORT", ""))
+    return served_transport(os.environ.get("AGENTIHOOKS_MCP_TRANSPORT", "") or setting("MCP_TRANSPORT", ""))
 
 
 def configured_host() -> str:
-    return _config_value("MCP_HOST", "localhost")
+    return setting("MCP_HOST", "localhost")
 
 
 def configured_port() -> int:
     try:
-        return int(_config_value("MCP_PORT", "8642"))
+        return int(setting("MCP_PORT", "8642"))
     except ValueError:
         return 8642
 
@@ -512,6 +517,27 @@ def _already_running() -> bool:
     return pid_alive(read_pidfile().get("pid"))
 
 
+def _answer(method: str, path: str, *, timeout: float = 10) -> bytes | None:
+    """What the running server answers this home, which sends its secret when it keeps one; None when it gives none."""
+    from scripts import local_secret
+
+    if local_secret.refusal(configured_port()):
+        return None
+    server = http.client.HTTPConnection(configured_host(), configured_port(), timeout=timeout)
+    try:
+        server.request(method, path, headers=local_secret.carried(configured_port()))
+        answer = server.getresponse()
+        return answer.read() if answer.status == 200 else None
+    except (OSError, http.client.HTTPException):
+        return None
+    finally:
+        server.close()
+
+
+def healthy(timeout: float = 0.5) -> bool:
+    return _answer("GET", "/healthz", timeout=timeout) is not None
+
+
 def serves_current(transport: str, python: str, cwd: str) -> bool:
     """Whether the supervised server answers that it was launched this way and that nothing it runs changed since.
 
@@ -526,71 +552,128 @@ def serves_current(transport: str, python: str, cwd: str) -> bool:
         if time.monotonic() >= deadline:
             return False
         time.sleep(0.2)
-    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with direct.open(f"http://{host}:{port}{STATE_PATH}", timeout=10) as answer:
-            state = json.load(answer)
-    except (OSError, ValueError, http.client.HTTPException):
+        state = json.loads(_answer("GET", STATE_PATH) or b"")
+    except ValueError:
         return False
-    return state == {"python": python, "transport": transport, "root": str(Path(cwd).resolve()), "changed": []}
+    return state == {
+        "python": python,
+        "transport": served_transport(transport),
+        "root": str(Path(cwd).resolve()),
+        "changed": [],
+    }
 
 
 def reload() -> bool:
     """Ask the running server to read changed profile homes now, not at its next look; False when none answers so."""
-    host, port = configured_host(), configured_port()
-    if not port_open(host, port):
-        return False
-    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    asked = urllib.request.Request(f"http://{host}:{port}{RELOAD_PATH}", data=b"", method="POST")
-    try:
-        with direct.open(asked, timeout=10):
-            return True
-    except (OSError, http.client.HTTPException):
-        return False
+    return port_open(configured_host(), configured_port()) and _answer("POST", RELOAD_PATH) is not None
 
 
 def ensure_running(transport: str, python: str, cwd: str, *, restart: bool = True) -> DaemonState:
-    """Bring the daemon up on *transport*, restarting a running one.
+    from scripts import local_secret
 
-    ``restart=True`` is unconditional: whoever asks for it, ``agentihooks mcp restart``
-    among them, gets a new process. ``agentihooks init`` asks ``serves_current`` first,
-    because a restart cuts the calls in flight of every session on the machine.
-
-    The whole decide-stop-spawn-record sequence runs under one lock. Checking
-    liveness outside it was a real race: two concurrent starts both saw "not
-    running", both spawned, and the loser — whose bind failed on the taken port —
-    still overwrote the pidfile with its own pid before dying. The pidfile then
-    named a corpse while the live daemon went untracked, so `stop` reported
-    "nothing running" and the real process could not be killed through the CLI.
-    """
+    transport = served_transport(transport)
     if transport not in NETWORK_TRANSPORTS:
         return DaemonState(
-            running=False, backend="none", transport=transport, detail=f"unknown transport {transport!r}"
+            running=False,
+            backend="none",
+            transport=transport,
+            detail=f"MCP transport {transport!r} is refused; use http",
         )
-    if resolve_backend() == "none":
+    deadline = time.monotonic() + PORT_WAIT_SECONDS
+    backend = resolve_backend()
+    if held := local_secret.refusal(configured_port()):
+        return DaemonState(running=False, backend=backend, transport=transport, detail=held)
+    if backend == "none":
         return DaemonState(
-            running=False, backend="none", transport=transport, detail="supervised elsewhere, not started"
+            running=healthy(),
+            backend=backend,
+            transport=transport,
+            detail="supervised externally",
         )
-
     with _lock():
         if restart:
             _stop_unlocked()
-        elif _already_running():
+        elif healthy():
             pid = read_pidfile().get("pid")
             return DaemonState(
                 running=True,
-                backend=resolve_backend(),
+                backend=backend,
                 pid=int(pid) if pid_alive(pid) else None,
                 transport=transport,
-                detail="already running",
+                detail="healthz answers",
             )
+        elif _already_running():
+            if living := _await_living(backend, transport, deadline):
+                return living
+            _stop_unlocked()
+        if held := local_secret.refusal(configured_port()):
+            return DaemonState(running=False, backend=backend, transport=transport, detail=held)
+        until = None if restart else deadline
+        if backend == "systemd":
+            return _start_systemd(transport, until)
+        return _start_pidfile(transport, python, cwd, until)
 
-        if resolve_backend() == "systemd":
-            return _start_systemd(transport)
-        return _start_pidfile(transport, python, cwd)
+
+def _start_age(backend: str) -> float | None:
+    """Seconds since the supervised server was started; None when its supervisor does not tell."""
+    age = None
+    if backend == "systemd":
+        entered = _unit_property("ActiveEnterTimestampMonotonic")
+        age = time.monotonic() - int(entered) / 1_000_000 if entered.isdigit() and int(entered) else None
+    try:
+        started = datetime.strptime(str(read_pidfile().get("started_at")), "%Y-%m-%dT%H:%M:%S%z")
+    except ValueError:
+        return age
+    recorded_age = (datetime.now(UTC) - started).total_seconds()
+    if age is None or age < 0:
+        return recorded_age
+    return min(age, recorded_age) if recorded_age >= 0 else age
 
 
-def _start_systemd(transport: str) -> DaemonState:
+def _await_living(backend: str, transport: str, deadline: float) -> DaemonState | None:
+    """The living server once it answers, or as it is while it still starts; None when it ended or stays silent."""
+    from scripts import local_secret
+
+    age, pid = _start_age(backend), served_pid()
+    starting = age is not None and 0 <= age < START_LIMIT_SECONDS
+    until = deadline if starting else min(deadline, time.monotonic() + LATE_ANSWER_SECONDS)
+    state = DaemonState(running=False, backend=backend, pid=pid, transport=transport)
+    while True:
+        if held := local_secret.refusal(configured_port()):
+            return replace(state, detail=held)
+        if pid and not pid_alive(pid):
+            return None
+        if healthy(max(until - time.monotonic(), 0.1)):
+            return replace(state, running=True, detail="healthz answers")
+        if time.monotonic() >= until:
+            break
+        time.sleep(0.02)
+    return replace(state, starting=True, detail="healthz did not answer yet") if starting else None
+
+
+def await_start(state: DaemonState) -> DaemonState:
+    """Wait for a server that is still starting, until its start limit, without the lock every session start takes."""
+    from scripts import local_secret
+
+    print(f"  [--] Daemon still starting ({state.backend}): {state.detail}; waiting for it", flush=True)
+    deadline = time.monotonic() + START_LIMIT_SECONDS - PORT_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        if held := local_secret.refusal(configured_port()):
+            return replace(state, starting=False, detail=held)
+        pid = served_pid()
+        if pid is None:
+            log = f"journalctl --user -u {UNIT_NAME}" if state.backend == "systemd" else logfile()
+            return replace(state, starting=False, detail=f"daemon exited while it was starting — see {log}")
+        if healthy():
+            return replace(state, running=True, starting=False, pid=pid, detail="healthz answers")
+        time.sleep(0.2)
+    return replace(state, detail=f"healthz did not answer within {START_LIMIT_SECONDS} seconds")
+
+
+def _start_systemd(transport: str, deadline: float | None = None) -> DaemonState:
+    from scripts import local_secret
+
     if not unit_installed():
         return DaemonState(
             running=False,
@@ -616,33 +699,49 @@ def _start_systemd(transport: str) -> DaemonState:
             transport=transport,
             detail=(proc.stderr or proc.stdout or "").strip(),
         )
-    return DaemonState(running=True, backend="systemd", transport=transport, detail=f"{UNIT_NAME} active")
+    if deadline is None:
+        deadline = time.monotonic() + PORT_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        if held := local_secret.refusal(configured_port()):
+            return DaemonState(running=False, backend="systemd", transport=transport, detail=held)
+        if healthy():
+            return DaemonState(running=True, backend="systemd", transport=transport, detail=f"{UNIT_NAME} healthy")
+        time.sleep(0.02)
+    return DaemonState(
+        running=False, backend="systemd", transport=transport, detail="healthz did not answer", starting=True
+    )
 
 
-def _start_pidfile(transport: str, python: str, cwd: str) -> DaemonState:
+def _record_start(record: dict[str, Any]) -> None:
+    _write_pidfile(record | {"started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
+
+
+def renew_start() -> None:
+    """Record that this server starts again in its own process; without the start lock, which a session start holds
+    while it asks this server for its health."""
+    record = read_pidfile()
+    if record.get("pid") == os.getpid():
+        with contextlib.suppress(OSError):
+            _record_start(record)
+
+
+def _start_pidfile(transport: str, python: str, cwd: str, deadline: float | None = None) -> DaemonState:
     """Spawn and record. Caller holds the lock — see ``ensure_running``."""
+    from scripts import local_secret
+
     host, port = configured_host(), configured_port()
     try:
         pid = _spawn_detached(python, transport, cwd)
     except OSError as exc:
         return DaemonState(running=False, backend="pidfile", transport=transport, detail=str(exc))
 
-    _write_pidfile(
-        {
-            "pid": pid,
-            "transport": transport,
-            "host": host,
-            "port": port,
-            "started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-            "argv": [python, "-m", "hooks.mcp"],
-        }
-    )
+    _record_start({"pid": pid, "transport": transport, "host": host, "port": port, "argv": [python, "-m", "hooks.mcp"]})
 
-    # Liveness is checked before the port, deliberately. An open port is not proof
-    # that OUR child is serving it — a daemon we failed to stop, or another
-    # process, answers identically. Our own pid dying is unambiguous.
-    deadline = time.monotonic() + PORT_WAIT_SECONDS
+    if deadline is None:
+        deadline = time.monotonic() + PORT_WAIT_SECONDS
     while time.monotonic() < deadline:
+        if held := local_secret.refusal(port):
+            return DaemonState(running=False, backend="pidfile", pid=pid, transport=transport, detail=held)
         if not pid_alive(pid):
             _clear_pidfile()
             return DaemonState(
@@ -651,16 +750,17 @@ def _start_pidfile(transport: str, python: str, cwd: str) -> DaemonState:
                 transport=transport,
                 detail=f"daemon exited immediately — see {logfile()}",
             )
-        if port_open(host, port, timeout=0.25):
+        if healthy():
             return DaemonState(running=True, backend="pidfile", pid=pid, transport=transport, detail=f"{host}:{port}")
         time.sleep(0.02)
 
     return DaemonState(
-        running=True,
+        running=False,
         backend="pidfile",
         pid=pid,
         transport=transport,
-        detail=f"started (pid {pid}) but {host}:{port} not answering yet",
+        detail=f"healthz at {host}:{port} did not answer (pid {pid})",
+        starting=True,
     )
 
 
@@ -669,18 +769,26 @@ def restart(transport: str, python: str, cwd: str) -> DaemonState:
 
 
 def ensure() -> bool:
-    """Start the server when nothing answers on its port. A launch goes on without it: its tools are missing, the
-    session is not."""
-    if port_open(configured_host(), configured_port()):
+    from scripts import local_secret
+
+    transport = configured_transport()
+    if transport not in NETWORK_TRANSPORTS:
+        print(f"agentihooks MCP_TRANSPORT={transport!r} is refused; use MCP_TRANSPORT=http.", file=sys.stderr)
+        return False
+    if held := local_secret.refusal(configured_port()):
+        print(f"agentihooks MCP server is down: {held}", file=sys.stderr)
+        return False
+    if healthy():
         return True
     try:
         python = str(tool_deps.command_python() or sys.executable)
-        state = ensure_running(configured_transport(), python, str(ROOT), restart=False)
+        state = ensure_running(transport, python, str(ROOT), restart=False)
     except (OSError, subprocess.SubprocessError) as error:
         print(f"agentihooks MCP server failed to start: {error}", file=sys.stderr)
         return False
     if not state.running:
-        print(f"agentihooks MCP server is down: {state.detail}", file=sys.stderr)
+        found = "still starting" if state.starting else "down"
+        print(f"agentihooks MCP server is {found}: {state.detail}", file=sys.stderr)
     return state.running
 
 
@@ -740,7 +848,7 @@ def status() -> DaemonStatus:
             live_port = record.get("port")
             st.live_port = int(live_port) if isinstance(live_port, int) else None
 
-    st.port_open = port_open(host, port, timeout=0.5)
+    st.port_open = healthy()
 
     if transport not in NETWORK_TRANSPORTS:
         st.divergences.append(f"transport {transport!r} is not one the server speaks: {', '.join(NETWORK_TRANSPORTS)}")
@@ -758,7 +866,7 @@ def status() -> DaemonStatus:
 
     shown = _client_file()
     if entry:
-        expected_type = "sse" if transport == "sse" else "http"
+        expected_type = "http"
         if "command" in entry and not entry.get("url"):
             # A stdio entry has no `type` at all in the older shape, so reporting
             # "type None" would send the reader looking for a typo instead of at
@@ -779,13 +887,17 @@ def served_pid() -> int | None:
     """The process that serves, from its supervisor; None when neither the unit nor the pidfile names a live one."""
     pid = read_pidfile().get("pid")
     if resolve_backend() == "systemd":
-        command = ["systemctl", "--user", "show", "-p", "MainPID", "--value", UNIT_NAME]
-        try:
-            shown = subprocess.run(command, capture_output=True, text=True, timeout=_SYSTEMCTL_TIMEOUT).stdout.strip()
-        except (OSError, subprocess.SubprocessError):
-            return None
+        shown = _unit_property("MainPID")
         pid = int(shown) if shown.isdigit() else None
     return int(pid) if pid and pid_alive(int(pid)) else None
+
+
+def _unit_property(name: str) -> str:
+    command = ["systemctl", "--user", "show", "-p", name, "--value", UNIT_NAME]
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=_SYSTEMCTL_TIMEOUT).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
 
 
 def _unit_transport() -> str:
@@ -830,6 +942,9 @@ def main(action: str, python: str, cwd: str) -> int:
     """CLI entry. Returns the process exit code."""
     transport = configured_transport()
 
+    if action == "ensure":
+        return 0 if ensure() else 1
+
     if action == "status":
         st = status()
         print(format_status(st))
@@ -842,7 +957,7 @@ def main(action: str, python: str, cwd: str) -> int:
     if action == "probe":
         from scripts import mcp_probe
 
-        path = _config_value("MCP_STREAMABLE_HTTP_PATH", "/mcp")
+        path = setting("MCP_STREAMABLE_HTTP_PATH", "/mcp")
         return mcp_probe.main(mcp_probe.Target(configured_host(), configured_port(), path, served_pid()))
 
     if action == "export":

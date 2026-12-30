@@ -1,0 +1,31 @@
+{
+  "id": "hub-skips-unreadable-swarm",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-skips-unreadable-swarm",
+  "behaviour": "A hub passes over a swarm whose bus cannot open or does not answer within its short opening round, names each failure cause once, and continues handling healthy swarms. That short round holds the opening alone: the listing of the streams keeps the general limit of a bus call, so a slower answer ends no round, and the loops of a hub list side by side. The choice of the running swarms, which reads the state of each, has a longer limit of its own and is made before the loops take turns to open, so a slow answer ends no round, one that never comes still ends, and an ended swarm gets no reader. Failed swarms have their own retry pause and recover when they open. Per-swarm restore reads are isolated and recorded as skipped; discovery and total store failures remain outages without replacing hive observations with an empty success.",
+  "seam": "scripts.events.nats.NatsBus._logs and for_swarm; scripts.hub.reconciler.event_slugs and Reconciler._pass",
+  "tests": [
+    "tests/events/test_nats_unreadable_swarm.py::test_one_unreadable_swarm_leaves_healthy_events_within_the_round",
+    "tests/events/test_nats_unreadable_swarm.py::test_a_constructor_that_never_returns_cannot_hold_the_healthy_swarm",
+    "tests/events/test_nats_unreadable_swarm.py::test_a_listing_slower_than_an_opening_ends_no_round",
+    "tests/events/test_nats_unreadable_swarm.py::test_the_listing_of_one_loop_holds_no_other_loop",
+    "tests/events/test_nats_unreadable_swarm.py::test_a_choice_of_swarms_slower_than_an_opening_ends_no_round",
+    "tests/events/test_nats_unreadable_swarm.py::test_a_choice_of_swarms_that_never_answers_ends_by_its_own_limit",
+    "tests/events/test_nats_unreadable_swarm.py::test_the_choice_of_swarms_of_one_loop_holds_no_other_loop",
+    "tests/events/test_nats_unreadable_swarm.py::test_a_failed_swarm_is_retried_and_served_after_its_own_pause",
+    "tests/events/test_nats_unreadable_swarm.py::test_each_swarm_failure_cause_is_logged_once_until_recovery",
+    "tests/events/test_nats_unreadable_swarm.py::test_every_swarm_failing_still_raises_an_outage",
+    "tests/hub/test_unreadable_swarm.py::test_an_unreadable_swarm_does_not_hide_the_readable_swarm",
+    "tests/hub/test_unreadable_swarm.py::test_every_swarm_unreadable_stays_an_outage",
+    "tests/hub/test_unreadable_swarm.py::test_a_failed_inventory_stays_an_outage",
+    "tests/hub/test_unreadable_swarm.py::test_a_restore_refusal_is_a_readable_swarm_that_stays_excluded",
+    "tests/hub/test_unreadable_swarm.py::test_the_reconciler_records_an_unreadable_swarm_and_logs_each_cause_once",
+    "tests/swarm/test_hub_skips_unreadable_swarm_check.py::test_the_registered_check_sees_isolation_recovery_and_outages",
+    "tests/swarm/test_hub_skips_unreadable_swarm_check.py::test_the_check_refuses_one_bad_swarm_stopping_healthy_logs",
+    "tests/swarm/test_hub_skips_unreadable_swarm_check.py::test_the_check_refuses_a_listing_held_to_the_limit_of_an_opening",
+    "tests/swarm/test_hub_skips_unreadable_swarm_check.py::test_the_check_refuses_a_choice_of_swarms_held_to_the_limit_of_an_opening",
+    "tests/swarm/test_hub_skips_unreadable_swarm_check.py::test_the_check_refuses_a_choice_of_swarms_without_a_limit_of_its_own",
+    "tests/swarm/test_hub_skips_unreadable_swarm_check.py::test_the_check_refuses_total_store_failure_hidden_as_empty",
+    "tests/swarm/test_hub_skips_unreadable_swarm_check.py::test_the_check_refuses_reopening_a_failed_swarm_every_round"
+  ]
+}

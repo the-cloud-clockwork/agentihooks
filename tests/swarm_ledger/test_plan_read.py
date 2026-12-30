@@ -239,16 +239,15 @@ def test_read_refuses_a_ledger_without_tasks_or_phases():
     assert str(phase.value) == "no phase p1 in ledger bare"
 
 
-def test_ledger_modules_load_with_the_ledger_folder_first_on_the_path(monkeypatch):
+def test_ledger_modules_load_without_the_ledger_folder_on_the_path(monkeypatch: pytest.MonkeyPatch) -> None:
     import sys
 
     from scripts.swarm_ledger import HERE
 
-    monkeypatch.setattr(sys, "path", [entry for entry in sys.path if entry != str(HERE)])
+    path = [entry for entry in sys.path if entry != str(HERE)]
+    monkeypatch.setattr(sys, "path", list(path))
     assert plan_read._ledger("plan_ranges").__name__ == "scripts.swarm_ledger.plan_ranges"
-    assert sys.path[0] == str(HERE)
-    plan_read._ledger("plan_ranges")
-    assert sys.path.count(str(HERE)) == 1
+    assert sys.path == path
 
 
 LINKED_PLAN = """# Plan

@@ -1,0 +1,16 @@
+{
+  "id": "hive-masters-chart",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-masters-chart",
+  "behaviour": "An optional masters container shares the hive pod and release while keeping separate credentials, imported Secrets, UID, home, temporary storage, services, SSH, readiness, drain and additive memory. Disabled masters preserve the entire original render. Both containers must be ready and prove the release before rollout stamps it.",
+  "seam": "swarm.workerHive, swarm.mastersContainer, scripts.hive.rollout.worker_reading, scripts.hive.rollout.runs_release",
+  "tests": [
+    "tests/deployment/test_worker_hive_masters.py::test_masters_off_preserves_the_whole_original_render",
+    "tests/deployment/test_worker_hive_masters.py::test_masters_adds_an_isolated_unprivileged_container_and_keeps_worker_resources",
+    "tests/deployment/test_worker_hive_masters.py::test_masters_refuses_every_secret_also_given_to_workers",
+    "tests/deployment/test_hive_masters_rollout.py::test_worker_reading_requires_both_declared_containers",
+    "tests/deployment/test_hive_masters_rollout.py::test_release_stamp_requires_both_container_images"
+  ],
+  "operator_words": "The chart adds the masters container to the hive pod",
+  "ordered_at": "2026-12-28"
+}

@@ -91,7 +91,7 @@ def test_a_disclosed_chain_installs_its_compiled_output(
     _install(machine, target)
 
     home, persona = _persona(target).parent, _persona(target).read_text()
-    for marker in ("SECURITY FLOOR MARKER", "FIVE MARKER", "PACKAGE ROLE MARKER", "PYTHON RULE MARKER"):
+    for marker in ("SECURITY FLOOR MARKER", "FIVE MARKER", "PACKAGE ROLE MARKER"):
         assert persona.count(marker) == 1
     assert not [m for m in ("INTRO MARKER", "TWO MARKER", "FLEET MARKER", "PACKAGE RULE MARKER") if m in persona]
     assert f"agentihooks doctrine read <id> --home {home}" in persona
@@ -101,10 +101,14 @@ def test_a_disclosed_chain_installs_its_compiled_output(
     assert sorted(path.parent.name for path in skills.glob("*/SKILL.md")) == list(FRONT)
     assert not [path.name for path in skills.iterdir() if path.is_symlink()]
     assert (skills / "pkg-skill" / "scripts" / "run.sh").is_file()
-    assert not list((Path.home() / ".claude" / "rules").glob("*.md"))
+    if target == "claude":
+        assert "PYTHON RULE MARKER" not in persona
+        rules = list((home / "rules").glob("*.md"))
+        assert [rule.name for rule in rules] == ["python-files.md"]
+        assert "PYTHON RULE MARKER" in rules[0].read_text()
     if target == "codex":
-        size = len(_persona(target).read_bytes())
-        assert tomllib.loads((home / "config.toml").read_text())["project_doc_max_bytes"] > size
+        assert len(_persona(target).read_bytes()) < 32_768
+        assert "project_doc_max_bytes" not in tomllib.loads((home / "config.toml").read_text())
 
 
 @pytest.mark.feature("codex-start-file-limit-owner")
@@ -125,7 +129,10 @@ def test_an_install_and_an_uninstall_keep_the_limit_the_operator_set(
     for _ in range(2):
         _install(machine, "codex")
         found = limit()
-        assert found is not None and (found == his if his else found >= 65_536)
+        if disclosed or his is not None:
+            assert found == his
+        else:
+            assert found is not None and found >= 65_536
     _uninstall(machine)
     assert limit() == his
 
@@ -210,7 +217,7 @@ def test_a_persona_that_cannot_be_written_leaves_the_last_good_home(
     before = skill.read_text()
     skill.write_text(before + "CHANGED SKILL\n")
 
-    def fail(*_args: object) -> None:
+    def fail(*_args: object, **_kwargs: object) -> None:
         raise OSError("disk full")
 
     monkeypatch.setattr(type(get_adapter(target)), "write_instructions", fail)
@@ -237,7 +244,7 @@ def test_a_failed_first_switch_leaves_the_inline_home_with_its_rules(
         skills = {path.name: path.is_symlink() for path in _skills(target).iterdir()}
         return _persona(target).read_bytes(), {path.name: path.read_text() for path in rules.glob("*.md")}, skills
 
-    def fail(*_args: object) -> None:
+    def fail(*_args: object, **_kwargs: object) -> None:
         raise OSError("disk full")
 
     _install(machine, target)
@@ -253,7 +260,10 @@ def test_a_failed_first_switch_leaves_the_inline_home_with_its_rules(
     assert not (_persona(target).parent / "doctrine").exists()
 
     _install(machine, target)
-    assert home()[1] == {"mine.md": "MY OWN RULE\n"}
+    expected = {"mine.md": "MY OWN RULE\n"}
+    if target == "claude":
+        expected["python-files.md"] = inline[1]["python-files.md"]
+    assert home()[1] == expected
 
     _undisclose(doctrine_world)
     _install(machine, target)
@@ -273,7 +283,7 @@ def test_a_failed_return_to_the_inline_install_keeps_the_doctrine(
     persona = _persona(target).read_bytes()
     _undisclose(doctrine_world)
 
-    def fail(*_args: object) -> None:
+    def fail(*_args: object, **_kwargs: object) -> None:
         raise OSError("disk full")
 
     monkeypatch.setattr(type(get_adapter(target)), "install_persona", fail)
@@ -389,12 +399,12 @@ def test_a_codex_install_keeps_the_rule_the_operator_placed_by_hand(
 def test_the_doctrine_command_finds_an_installed_home(
     machine: Any, doctrine_world: dict[str, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from scripts.profiles import doctrine
+    from scripts.doctrine import cli
 
     disclose(doctrine_world["profiles"])
     _install(machine, "copilot")
     capsys.readouterr()
-    assert doctrine.main(["read", "ci#2.1"]) == 0
+    assert cli.main(["read", "ci#2.1"]) == 0
     assert capsys.readouterr().out.startswith("## 2.1 Fast Lane")
 
 

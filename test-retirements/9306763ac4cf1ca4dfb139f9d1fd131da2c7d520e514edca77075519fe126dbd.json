@@ -1,0 +1,6 @@
+{
+  "tests/swarm_ledger/test_page_change.py::test_the_expected_page_change_contract_has_a_code_owner": {
+    "reader": "standards-reader",
+    "reason": "The operator removed human code owner approval requirements; signed retirement validation and workflow wiring remain protected."
+  }
+}

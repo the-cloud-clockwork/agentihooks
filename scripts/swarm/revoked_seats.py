@@ -3,8 +3,10 @@ one at once and hands its seat on with a runtime handoff; the successor routes t
 
 from scripts import claude_quota_balancer as balancer
 from scripts.handoff import transfers
-from scripts.swarm import master_stall
-from scripts.swarm.store import AgentRecord, RedisStore
+from scripts.inbox.seats import seat_address
+from scripts.swarm import idle, master_stall
+from scripts.swarm.store import MASTER as MASTER_LANE
+from scripts.swarm.store import SLAVE, AgentRecord, RedisStore
 
 REASON = "revoked"
 CAUSE = "the provider revoked the token of {harness} account {account}"
@@ -49,6 +51,62 @@ Re-read the ledger and the master inbox, then continue as master.
 
 <!-- handoff complete -->
 """
+
+REFUSED = "refused-login"
+REFUSED_CAUSE = "the service refused the login of master login slot {slot}, which {name} ran on"
+FIRST = "Answer the operator's words quoted under Stopped at before anything else.\n\n"
+WAITING = "\n\nObserved: the operator wrote this to {name} as its login died, with no answer seen:\n\n{quoted}"
+SEATED = """## Intent
+Continue as the {lane} of {slug}; {cause}.
+
+## Done
+Observed: the record of master login slot {slot} carries the mark of a refused login and another stored login answers, so
+the swarm ended {name}.
+
+## Stopped at
+unknown: {name} left no handoff.{waiting}
+
+## Decisions and promises
+unknown: none recorded outside the ledger and the {lane} inbox.
+
+## Next
+{first}Re-read the ledger and the {lane} inbox, then continue as {lane}.
+
+## Read first
+- inbox:{lane}
+
+<!-- handoff complete -->
+"""
+
+
+def refused_login(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> idle.RefusedLogin | None:
+    """What the hive of a master or slave says of its refused master login, None for any other agent."""
+    return idle.refused_login(store.redis, slug, agent.name, now_ms) if agent.lane in (MASTER_LANE, SLAVE) else None
+
+
+def refused_master(store: RedisStore, slug: str, slave: AgentRecord, now_ms: int) -> AgentRecord | None:
+    """The master beside ``slave`` while it still works on a refused login itself."""
+    from scripts.swarm_v2.slave_seats import master_of_slave
+
+    seat = seat_address(slug, master_of_slave(slave.seat.partition("@")[0]))
+    records: list[AgentRecord] = store.agents(slug)  # pyright: ignore[reportUnknownMemberType]
+    beside = (one for one in records if (one.lane, one.seat) == (MASTER_LANE, seat) and one.state != "finished")
+    return next((one for one in beside if refused_login(store, slug, one, now_ms)), None)
+
+
+def seated_handoff(slug: str, agent: AgentRecord, found: idle.RefusedLogin) -> str:
+    """The runtime handoff of a master or slave on a refused login, with every line of the operator's words quoted, so
+    none of them reads as a heading."""
+    quoted = "\n\n".join("\n".join(f"> {line}" for line in words.splitlines()) for words in found["words"])
+    return SEATED.format(
+        lane=agent.lane,
+        slug=slug,
+        slot=found["slot"],
+        name=agent.name,
+        cause=REFUSED_CAUSE.format(slot=found["slot"], name=agent.name),
+        waiting=WAITING.format(name=agent.name, quoted=quoted) if quoted else "",
+        first=FIRST if quoted else "",
+    )
 
 
 def accounts() -> set[tuple[str, str]]:

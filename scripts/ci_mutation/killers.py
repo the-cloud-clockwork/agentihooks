@@ -1,6 +1,6 @@
 import hashlib
 import json
-import os
+import secrets
 import time
 from collections.abc import Callable, Collection, Iterable
 from pathlib import Path
@@ -12,6 +12,16 @@ import pytest
 def is_direct(test: str, direct: Collection[str]) -> bool:
     """Tell whether a test node is named directly, by its parameterless id or its whole file."""
     return test.partition("[")[0] in direct or test.partition("::")[0] in direct
+
+
+def _keep(path: Path, text: str) -> None:
+    """Save text at path in one move, with no call into the code under mutation."""
+    partial = path.with_name(f"{path.name}.{secrets.token_hex(4)}")
+    try:
+        partial.write_text(text)
+        partial.replace(path)
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 class KillMemory:
@@ -65,10 +75,8 @@ class KillMemory:
         self.folder.mkdir(parents=True, exist_ok=True)
         for function, split in splits.items():
             path = self._split_path(function)
-            partial = path.with_name(f"{path.name}.{os.getpid()}")
             slices = [sorted(chosen) for chosen in split["slices"]]
-            partial.write_text(json.dumps({"head": sorted(split["head"]), "slices": slices}))
-            partial.replace(path)
+            _keep(path, json.dumps({"head": sorted(split["head"]), "slices": slices}))
 
     def split(self, function: str, tests: Iterable[str]) -> dict | None:
         record = self._record(self._split_path(function))
@@ -108,9 +116,7 @@ class KillMemory:
                 seconds = time.monotonic() - started
                 self.folder.mkdir(parents=True, exist_ok=True)
                 path = self._cost_path(mutant, self.rank)
-                partial = path.with_name(f"{path.name}.{os.getpid()}")
-                partial.write_text(json.dumps({"mutant": mutant, "tests": sorted(self.rank), "seconds": seconds}))
-                partial.replace(path)
+                _keep(path, json.dumps({"mutant": mutant, "tests": sorted(self.rank), "seconds": seconds}))
             return status
 
         return execute_remembering_kills
@@ -127,6 +133,4 @@ class KillMemory:
         self.mutant = None
         self.folder.mkdir(parents=True, exist_ok=True)
         # Children of one run write the same function concurrently; a rename never shows a partial name.
-        partial = path.with_name(f"{path.name}.{os.getpid()}")
-        partial.write_text(report.nodeid)
-        partial.replace(path)
+        _keep(path, report.nodeid)

@@ -29,7 +29,7 @@ def test_importing_the_ledger_test_modules_creates_no_ledger_folder(tmp_path):
 
 
 def test_each_module_works_in_its_own_temporary_ledger_folder(ledger_dir):
-    import ledger_core as core
+    from scripts.swarm_ledger import ledger_core as core
 
     assert os.environ["LEDGER_DIR"] == str(ledger_dir)
     assert core.LEDGER_DIR == ledger_dir

@@ -8,7 +8,6 @@ import pytest
 
 from hooks.connectors.contract import Block, Event
 from hooks.context.brain_adapter import BrainEntry
-from hooks.context.broadcast import list_broadcasts
 from scripts import brain_cli
 from scripts import install as cli
 from tests.connectors.conftest import Homes, Install
@@ -23,7 +22,6 @@ ADAPTER_STATUS = {
     "channel": "brain",
     "entry_count": 2,
     "content_hash": "",
-    "refresh_tool_calls": 20,
 }
 ADAPTER_LINES = [
     "  enabled:    True",
@@ -31,9 +29,8 @@ ADAPTER_LINES = [
     "  channel:    brain",
     "  entries:    2",
     "  hash:       (none)",
-    "  refresh:    every 20 tool calls",
 ]
-PUBLISHED = f"{brain_cli.OK} Brain content refreshed and published."
+PUBLISHED = f"{brain_cli.OK} Brain content refreshed."
 UNCHANGED = "No changes (content unchanged or source empty)."
 
 
@@ -47,10 +44,6 @@ def adapter(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _run(action: str) -> None:
     cli._cmd_brain(argparse.Namespace(action=action))
-
-
-def _sources() -> list[str]:
-    return [str(row["source"]) for row in list_broadcasts()]
 
 
 def _breaks(event: Event) -> Any:
@@ -69,19 +62,19 @@ def test_a_home_without_a_brain_connector_reads_as_before(
     said = capsys.readouterr()
     assert said.out.splitlines() == [*ADAPTER_LINES, PUBLISHED, UNCHANGED]
     assert said.err == ""
-    assert _sources() == ["brain-adapter"]
 
 
 @pytest.mark.feature("connector-brain-command")
-def test_a_refresh_publishes_the_blocks_of_the_connector_and_none_of_the_adapter(
+def test_a_refresh_asks_the_connector_and_not_the_adapter(
     home: Homes, install: Install, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    install(brain=Fake(says={"refresh": [Block("connector text", channel="brain")]}))
+    fake = Fake(says={"refresh": [Block("connector text")]})
+    install(brain=fake)
     home({"brain": {}})
     _run("refresh")
+    fake.says = {"refresh": []}
     _run("refresh")
     assert capsys.readouterr().out.splitlines() == [PUBLISHED, UNCHANGED]
-    assert _sources() == ["connector:brain"]
 
 
 @pytest.mark.feature("connector-brain-command")
@@ -116,7 +109,6 @@ def test_a_connector_that_fails_is_named_and_the_adapter_stays_out(
     said = capsys.readouterr()
     assert ended.value.code == 1
     assert (said.out, said.err) == ("", "Error: connector 'brain' failed: RuntimeError\n")
-    assert _sources() == []
 
 
 @pytest.mark.feature("connector-brain-command")

@@ -13,7 +13,7 @@ from scripts.hive import dispatch, launch_steps, parts, placement, pod_identity,
 from scripts.scheduler.process_interval import Interval
 from scripts.swarm import expert_lineage, launch_check, lease, model_pick, overlays, prompt, reaper
 from scripts.swarm.execution import relaunched_at
-from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_ledger import ledger_workspace
 from scripts.swarm_v2.runtime.base import Outcome, Recovery, SpawnRequest, Status
 from scripts.swarm_v2.runtime.process import launch_target, reopened_process
@@ -27,7 +27,9 @@ RECEIPT_SECONDS = 86400
 RESUME_RUN_SECONDS = 120
 RESUME_RENEW_SECONDS = 30
 RESUME_RUNS = 3
-RESUME_DEADLINE_MS = 1_800_000
+RESUME_DEADLINE_MS = 300_000
+RESUME_HELD_MS = RESUME_RUNS * RESUME_RUN_SECONDS * 1000
+ABANDONED = "its hive never answered"
 
 
 @dataclass(frozen=True)
@@ -187,18 +189,35 @@ class Orders:
                 return None
         return None
 
+    def abandoned(self, hive: str, order_id: str, forced: bool = False) -> Ack | None:
+        """Close an unanswered resume order for the hub and return its stored answer, the hive's own when one landed
+        first. None while a process of the hive runs the order, unless ``forced``: the hub takes the order's running
+        marker, so no process of the hive is recording a reopened pane and none starts, before the task goes to a
+        fresh agent."""
+        receipt = self.command_receipt(hive, order_id)
+        redis: Any = self.redis
+        running = f"{receipt}:running"
+        if forced:
+            redis.set(running, ABANDONED, ex=RESUME_RUN_SECONDS)
+        elif not redis.set(running, ABANDONED, nx=True, ex=RESUME_RUN_SECONDS) and redis.get(running) != ABANDONED:
+            return None
+        answer(redis, receipt, Ack(FAILED, {}, ABANDONED))
+        return self.command_ack(hive, order_id)
+
     def forget(self, hive: str, order_id: str) -> None:
         self.redis.delete(self.command_receipt(hive, order_id))
 
 
 def resolved_master_login(order: Start, account: str, placement: str, decision: dict) -> bool:
+    """Whether a start ordered on a claude ai login landed on a stored one its hive resolved itself, as a master and a
+    class on a login slot do. A slave stays on the login its order names."""
     validation = decision.get("validation", {})
     return (
         order.route_kind == "master-login"
-        and order.lane == MASTER
+        and order.lane != SLAVE
         and order.harness == "claude"
         and bool(account)
-        and placement in ("forced", "fallback")
+        and placement in (("forced", "fallback") if order.lane == MASTER else ("forced",))
         and isinstance(validation, dict)
         and validation.get("account") == account
     )
@@ -317,6 +336,7 @@ class Consumer:
         for slug, agents in mine.items():
             live = [agent for agent in agents if agent.state not in ledger_workspace.ENDED]
             self._bring_flags(slug, {agent.name: agent.task for agent in live})
+            self._clean_gates(slug)
 
     def _bring_flags(self, slug: str, tasks: dict[str, str]) -> None:
         """Copy the quiet flags of the agents this machine runs to its own gate files; a store or a home that refuses
@@ -328,6 +348,17 @@ class Consumer:
             quiet.deliver(self.store.redis, slug, tasks, int(time.time() * 1000))
         except (OSError, StoreError) as exc:
             print(f"hive quiet flags of {slug} not kept ({exc}); retrying next beat", file=sys.stderr)
+
+    def _clean_gates(self, slug: str) -> None:
+        """Remove the counting gates' files nobody reads again from this machine; a ledger or a home that refuses costs
+        the pass, never the beat."""
+        from scripts.gates import spent_files
+        from scripts.swarm_ledger.ledger import Unauthenticated
+
+        try:
+            spent_files.clean(slug, time.time())
+        except (OSError, SwarmError, Unauthenticated) as exc:
+            print(f"gate files of {slug} not cleaned ({exc}); retrying in five minutes", file=sys.stderr)
 
     def _expired(self, sent_at: int | None) -> bool:
         if sent_at is None:
@@ -540,18 +571,27 @@ class Consumer:
 
     def run_resume(self, order: CommandOrder) -> None:
         """Answer one resume order off the hive heartbeat, renewing its running marker while it works so no second
-        process starts it, and store the first acknowledgement only."""
+        process starts it, and store the first acknowledgement only, before a renewal that hangs can raise."""
         receipt = self.orders.command_receipt(self.hive, order.id)
-        redis: Any = self.orders.redis
-        renewal = Interval(lambda: redis.expire(f"{receipt}:running", RESUME_RUN_SECONDS), every=RESUME_RENEW_SECONDS)
+        renewal = Interval(lambda: self._renew_running(order, receipt), every=RESUME_RENEW_SECONDS)
         renewal.start()
         try:
-            ack = self.command(order)
-        except Exception as exc:
-            ack = Ack(FAILED, {}, f"error: {type(exc).__name__}")
+            try:
+                ack = self.command(order)
+            except Exception as exc:
+                ack = Ack(FAILED, {}, f"error: {type(exc).__name__}")
+            answer(self.orders.redis, receipt, ack)
         finally:
             renewal.close()
-        answer(redis, receipt, ack)
+
+    def _renew_running(self, order: CommandOrder, receipt: str) -> None:
+        """Keep the running marker of a resume order; a store error is logged by its type, since its message can hold a
+        login, and the next renewal tries again."""
+        redis: Any = self.orders.redis
+        try:
+            redis.expire(f"{receipt}:running", RESUME_RUN_SECONDS)
+        except Exception as exc:
+            print(f"hive resume {order.id}: marker not renewed ({type(exc).__name__}); trying again", file=sys.stderr)
 
     def _spawn_resume(self, order: CommandOrder) -> None:
         """Run a resume order in its own process so a slow herdr resume never holds the heartbeat, and keep that

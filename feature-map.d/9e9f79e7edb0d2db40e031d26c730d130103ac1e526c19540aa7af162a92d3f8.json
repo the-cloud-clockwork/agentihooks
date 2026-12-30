@@ -1,0 +1,16 @@
+{
+  "id": "block-note-posted-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-block-note-once",
+  "behaviour": "A block that is run again posts no second copy of its note when the newest comment of the agent on the task is that note, also when somebody else commented in between; a note that differs is posted. A ledger that does not answer the note is asked again until the one deadline of the steps after the saved task, and a note whose answer was lost is found instead of posted twice. A note the ledger never took is named in the answer with the words to run the block again, the other steps still run and the command ends well. A note the ledger refuses for its words stays an error and the agent keeps its seat. A comment read that fails never keeps the note from being posted.",
+  "seam": "agentihooks swarm SLUG block over the store and ledger doubles, and LedgerClient.last_comment",
+  "tests": [
+    "tests/swarm/test_block_note.py::test_a_block_run_again_after_a_comment_of_a_peer_posts_its_note_once",
+    "tests/swarm/test_block_note.py::test_a_note_that_differs_from_the_last_one_of_the_agent_is_posted",
+    "tests/swarm/test_block_note.py::test_a_note_the_ledger_missed_once_is_on_the_task_once_and_nothing_is_left",
+    "tests/swarm/test_block_note.py::test_a_note_the_ledger_never_took_is_named_and_the_next_block_posts_it",
+    "tests/swarm/test_block_note.py::test_a_note_the_ledger_refuses_is_an_error_and_the_agent_keeps_its_seat",
+    "tests/swarm/test_ledger_client_task.py::test_a_failed_read_of_the_last_comment_reads_as_none_written",
+    "tests/swarm/test_ledger_client_task.py::test_the_last_comment_of_an_agent_is_its_newest_status_on_the_task"
+  ]
+}

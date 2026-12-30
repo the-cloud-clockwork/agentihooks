@@ -139,7 +139,7 @@ def test_exits_pass_a_seat_notice_closed_meanwhile(store, race):
     inbox = InboxStore(store.redis)
     item = inbox.send(waits.SENDER, SEAT, NOTICE)
     race.arm()
-    exits._settle_seat_notices(inbox, {SEAT}, set())
+    exits._settle_seat_notices(inbox, inbox.open_items_of([SEAT]), set())
     assert race.closed_meanwhile(inbox, item)
 
 

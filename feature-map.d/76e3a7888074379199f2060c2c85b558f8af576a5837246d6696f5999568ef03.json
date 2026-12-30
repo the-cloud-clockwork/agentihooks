@@ -1,0 +1,12 @@
+{
+  "id": "mcp-lowlevel-sdk-round-trips",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t1-1",
+  "behaviour": "The inbox channel, Serena router and browser proxy initialize, list tools and return tool results through FastMCP Client over memory streams on the installed MCP SDK two. Compatibility tests load the SDK only during execution and share its worker, satisfying collection and test selection contracts.",
+  "seam": "scripts.inbox.channel.run, hooks.serena_router.server.build_server and scripts.profiles.browser.proxy",
+  "tests": [
+    "tests/test_mcp_compat.py::test_inbox_channel_round_trip",
+    "tests/test_mcp_compat.py::test_serena_router_round_trip",
+    "tests/test_mcp_compat.py::test_browser_proxy_round_trip"
+  ]
+}

@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
+from scripts import master_claude_login as login
 from scripts.terminate_agent import Process, Session, main, resolve, validate
 
 
@@ -167,6 +168,53 @@ def test_main_terminates_after_validation(monkeypatch, capsys):
     monkeypatch.setattr("scripts.terminate_agent.terminate", lambda selected, members, timeout: True)
     assert main(["uuid-1", "--type", "claude"]) == 0
     assert "result=terminated escalation=SIGKILL" in capsys.readouterr().out
+
+
+def _ends_with_lock(monkeypatch, target: str, waits: list[float], renewal_ends: bool) -> list[bool]:
+    """End a session while a login slot renews; whether the renewal still ran at each signal."""
+    lock = login.home(2) / ".oauth_refresh.lock"
+    lock.mkdir(parents=True)
+    held: list[bool] = []
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        if renewal_ends:
+            lock.rmdir()
+
+    def end(selected, members, timeout) -> bool:
+        held.append(lock.exists())
+        return False
+
+    item = session(target=target)
+    monkeypatch.setattr("scripts.terminate_agent.sessions", lambda: [item])
+    monkeypatch.setattr(
+        "scripts.terminate_agent.validate", lambda selected, items, force_shared=False: [selected.process]
+    )
+    monkeypatch.setattr("scripts.terminate_agent._ask_hold", lambda selected, args: None)
+    monkeypatch.setattr("scripts.terminate_agent.terminate", end)
+    monkeypatch.setattr(login.time, "sleep", sleep)
+    assert main(["uuid-1", "--type", target]) == 0
+    return held
+
+
+@pytest.mark.feature("session-end-waits-login-renewal")
+def test_a_session_ends_only_after_a_running_login_renewal(monkeypatch):
+    waits: list[float] = []
+    assert _ends_with_lock(monkeypatch, "claude", waits, renewal_ends=True) == [False]
+    assert len(waits) == 1
+
+
+@pytest.mark.feature("session-end-waits-login-renewal")
+def test_a_lock_left_behind_holds_the_end_of_a_session_no_longer_than_the_limit(monkeypatch):
+    monkeypatch.setattr(login, "RENEWAL_WAIT_S", 0.0)
+    assert _ends_with_lock(monkeypatch, "claude", [], renewal_ends=False) == [True]
+
+
+@pytest.mark.feature("session-end-waits-login-renewal")
+def test_a_codex_session_waits_for_no_claude_login(monkeypatch):
+    waits: list[float] = []
+    assert _ends_with_lock(monkeypatch, "codex", waits, renewal_ends=False) == [True]
+    assert waits == []
 
 
 @pytest.mark.parametrize(

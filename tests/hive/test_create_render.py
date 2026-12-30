@@ -1,6 +1,8 @@
+from dataclasses import replace
+
 import pytest
 
-from scripts.hive import auth, create_render
+from scripts.hive import admission, auth, create_render
 
 pytestmark = pytest.mark.unit
 
@@ -41,6 +43,51 @@ def test_render_splits_the_template_into_its_named_files_with_every_placeholder_
 def test_render_refuses_a_template_it_cannot_fill_or_split(template, reason):
     with pytest.raises(auth.HiveError, match=reason):
         create_render.render(template, HIVE)
+
+
+SIZED = (
+    "#@ file: a.yaml\nagents: ${max_agents}\nlimit: ${cpu_limit}\nrequest: ${cpu_request}\nmemory: ${memory_limit}\n"
+)
+
+
+@pytest.mark.feature("hive-create-max-agents")
+@pytest.mark.parametrize(
+    ("agents", "limit", "asked", "memory"),
+    [
+        (28, "17500m", "8", 1086),
+        (87, "54375m", "8", 1070),
+        (16, "10", "8", 1103),
+        (5, "3125m", "3125m", 1191),
+        (1, "625m", "625m", 1703),
+    ],
+)
+def test_the_most_agents_set_the_cpu_and_memory_of_the_hive(agents: int, limit: str, asked: str, memory: int) -> None:
+    assert create_render.render(SIZED, replace(HIVE, max_agents=agents)) == {
+        "a.yaml": f"agents: {agents}\nlimit: {limit}\nrequest: {asked}\nmemory: {memory}\n"
+    }
+
+
+@pytest.mark.feature("hive-create-max-agents")
+@pytest.mark.parametrize("agents", [1, 2, 5, 8, 12, 16, 28, 87])
+def test_the_hive_has_room_for_its_last_agent_by_its_own_admission_rule(agents: int) -> None:
+    text = create_render.render(SIZED, replace(HIVE, max_agents=agents))["a.yaml"]
+    sizes = dict(line.split(": ") for line in text.splitlines())
+    cpus = float(sizes["limit"].removesuffix("m")) / (1000 if sizes["limit"].endswith("m") else 1)
+    memory = agents * int(sizes["memory"])
+    others = agents - 1
+    measured = {
+        "available_mb": memory,
+        "total_mb": memory,
+        "cpus": cpus,
+        "load5": 0.0,
+        "used_cpus": 0.0,
+        "pod_cpus": cpus,
+        "pod_load": others * admission.AGENT_CENTI / 100,
+        "pod_total_mb": memory,
+        "pod_available_mb": memory - others * admission.AGENT_MB - create_render.HIVE_MB,
+    }
+
+    assert min(limit[0] for limit in admission._pod(measured, 0, admission.AgentCpu(admission.AGENT_CENTI, ""))) == 1
 
 
 def _service(ip, *ports):

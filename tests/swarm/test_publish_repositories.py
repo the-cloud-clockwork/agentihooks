@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import publish, stack
+from scripts.swarm import merge_queue, publish, stack
 from scripts.swarm.store import AgentRecord
 from scripts.swarm_ledger import ledger_tasks
 
@@ -175,6 +175,122 @@ def test_prepare_does_not_use_another_repositorys_merged_pull_request(repositori
     with pytest.raises(publish.SwarmError, match="origin/predecessor"):
         publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)
     assert p.updates == []
+
+
+def cut_from_any_base() -> None:
+    """Let the worktree script cut from the branch it is asked to start from, or from dev."""
+    stack.WT_SCRIPT.write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\n"
+        'base="${5:-origin/dev}"\n'
+        'git -C "$3" fetch origin "${base#origin/}" >&2\n'
+        'git -C "$3" worktree add --no-track -b engineer-test "$3-worktree" "$base" >&2\n'
+        'printf "%s\\n" "$3-worktree"\n'
+    )
+
+
+@pytest.mark.feature("prepare-landed-branch-gone")
+@pytest.mark.parametrize("held", [False, True], ids=["branch-gone", "branch-held"])
+@pytest.mark.parametrize("in_dev", [False, True], ids=["work-not-on-dev", "same-commit-landing"])
+def test_prepare_of_a_landed_task_looks_for_its_branch_on_the_remote(
+    repositories: SimpleNamespace,
+    github_origin: None,
+    monkeypatch: pytest.MonkeyPatch,
+    held: bool,
+    in_dev: bool,
+) -> None:
+    p = repositories
+    monkeypatch.setattr(merge_queue, "graphql", lambda document, variables: {"resource": {}})
+    cut_from_any_base()
+    work = git(p.swarm, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Work of the predecessor")
+    git(p.swarm, "push", "origin", f"{work}:refs/heads/predecessor")
+    if in_dev:
+        git(p.swarm, "push", "origin", f"{work}:refs/heads/dev")
+    if not held:
+        git(p.swarm, "push", "origin", "--delete", "predecessor")
+        git(p.swarm, "update-ref", "refs/remotes/origin/predecessor", work)
+    commit = f"https://github.com/example/repo/commit/{'a' * 40}"
+    p.task.update(branch="predecessor", repository_branches={str(p.swarm): "predecessor"}, pr_url=commit)
+
+    result = publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)
+
+    assert git(result["worktree"], "rev-parse", "HEAD") == (work if held else git(p.swarm, "rev-parse", "origin/dev"))
+    upstream = git(p.swarm, "for-each-ref", "--format=%(upstream:short)", "refs/heads/engineer-test")
+    assert upstream == ("origin/predecessor" if held and not in_dev else "")
+    assert result["branch"] == p.task["branch"] == "engineer-test"
+    assert p.task["repository_branches"] == {str(p.swarm): "engineer-test"}
+    assert p.task["pr_url"] == commit
+    assert publish.prepare("swarm", p.agent, str(p.swarm), p.ledger) == result
+
+
+def publish_and_land(root: Path, landed: int) -> tuple[str, str]:
+    """Publish two commits as the predecessor's branch, land the first landed of them on a dev that moved and
+    return the heads of dev and of the branch."""
+    git(root, "switch", "-q", "-c", "predecessor")
+    for name in ("one", "two"):
+        (root / name).write_text(f"{name}\n")
+        git(root, "add", name)
+        git(root, "commit", "-qm", name)
+    tip = git(root, "rev-parse", "HEAD")
+    git(root, "push", "-q", "origin", "predecessor")
+    git(root, "switch", "-q", "dev")
+    (root / "moved").write_text("dev moved\n")
+    git(root, "add", "moved")
+    git(root, "commit", "-qm", "moved")
+    commits = (f"{tip}~1", tip)
+    git(root, "cherry-pick", *commits[:landed])
+    git(root, "push", "-q", "origin", "dev")
+    return git(root, "rev-parse", "HEAD"), tip
+
+
+@pytest.mark.feature("prepare-landed-branch-starts-from-dev")
+@pytest.mark.parametrize("hint", ["", "handoff_envelope", "reclaim"])
+def test_prepare_starts_from_dev_once_dev_holds_the_branch_under_other_hashes(
+    repositories: SimpleNamespace, github_origin: None, monkeypatch: pytest.MonkeyPatch, hint: str
+) -> None:
+    p = repositories
+    monkeypatch.setattr(merge_queue, "graphql", lambda document, variables: {"resource": {}})
+    cut_from_any_base()
+    dev, tip = publish_and_land(p.swarm, landed=2)
+    commit = f"https://github.com/example/repo/commit/{dev}"
+    p.task.update(branch="predecessor", repository_branches={str(p.swarm): "predecessor"}, pr_url=commit)
+    if hint:
+        p.task[hint] = {"continue_from": "origin/predecessor"}
+
+    result = publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)
+
+    assert git(result["worktree"], "rev-parse", "HEAD") == dev
+    assert git(p.swarm, "for-each-ref", "--format=%(upstream:short)", "refs/heads/engineer-test") == ""
+    assert result["branch"] == p.task["branch"] == "engineer-test"
+    assert p.task["repository_branches"] == {str(p.swarm): "engineer-test"}
+    assert p.task["pr_url"] == commit
+    assert git(p.swarm, "ls-remote", "origin", "refs/heads/predecessor").split()[0] == tip
+
+
+@pytest.mark.feature("prepare-landed-branch-starts-from-dev")
+@pytest.mark.parametrize("landed", [1, 2], ids=["one-commit-is-open", "the-judgement-failed"])
+def test_prepare_takes_up_a_branch_whose_work_is_not_shown_on_dev(
+    repositories: SimpleNamespace, github_origin: None, monkeypatch: pytest.MonkeyPatch, landed: int
+) -> None:
+    from hooks.lifecycle import landed as judgement
+
+    def unread(*asked: object) -> str:
+        raise judgement.Unread("git log failed")
+
+    p = repositories
+    monkeypatch.setattr(merge_queue, "graphql", lambda document, variables: {"resource": {}})
+    cut_from_any_base()
+    _, tip = publish_and_land(p.swarm, landed)
+    if landed == 2:
+        monkeypatch.setattr(judgement, "judge", unread)
+    p.task.update(branch="predecessor", repository_branches={str(p.swarm): "predecessor"})
+
+    result = publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)
+
+    assert git(result["worktree"], "rev-parse", "HEAD") == tip
+    assert (
+        git(p.swarm, "for-each-ref", "--format=%(upstream:short)", "refs/heads/engineer-test") == "origin/predecessor"
+    )
+    assert result["branch"] == p.task["branch"] == "engineer-test"
 
 
 @pytest.mark.parametrize("command", ["prepare", "publish"])
@@ -371,6 +487,64 @@ def test_prepare_names_the_worktree_after_its_agent_whatever_the_environment_hol
 
     assert fields["branch"] == p.task["branch"] == "engineer-a1b2c3-0001"
     assert fields["worktree"] == str(tmp_path / "worktrees" / "agentihooks" / "engineer-a1b2c3-0001")
+
+
+@pytest.mark.feature("worktree-prepare-without-name")
+@pytest.mark.parametrize("stream", ["stdout", "stderr", "empty"])
+def test_prepare_reports_the_failed_name_command(
+    repositories: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stream: str
+) -> None:
+    p = repositories
+    command = tmp_path / "bin" / "agentihooks"
+    command.parent.mkdir()
+    diagnostic = "name: cannot build a name for this session"
+    output = "" if stream == "empty" else f'echo "{diagnostic}"' + (" >&2" if stream == "stderr" else "")
+    command.write_text(f'#!/usr/bin/env bash\nset -euo pipefail\n[[ "$1" == name ]] || exit 0\n{output}\nexit 3\n')
+    command.chmod(0o755)
+    monkeypatch.setattr(stack, "WT_SCRIPT", WT_SCRIPT)
+    monkeypatch.setenv("PATH", str(command.parent), prepend=":")
+    monkeypatch.setenv("WORKTREE_ROOT", str(tmp_path / "worktrees"))
+    p.task["claimed_by"] = "engineer@a1b2c3-0001"
+    agent = AgentRecord("engineer@a1b2c3-0001", "eng", "t1")
+
+    with pytest.raises(publish.PublicationRefusal) as refused:
+        publish.prepare("swarm", agent, str(p.swarm), p.ledger)
+
+    said = str(refused.value)
+    assert "name worktree failed (exit 3)" in said
+    if stream != "empty":
+        assert diagnostic in said
+    assert "usage:" not in said
+    assert not p.updates
+    assert not (tmp_path / "worktrees").exists()
+
+
+@pytest.mark.feature("worktree-prepare-without-name")
+def test_prepare_keeps_the_absolute_cli_available_to_the_helper(
+    repositories: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = repositories
+    command = tmp_path / "bin" / "agentihooks"
+    command.parent.mkdir()
+    command.write_text(
+        f'#!/usr/bin/env bash\nset -euo pipefail\n[[ "$1" == name ]] || exit 0\n'
+        f'exec {sys.executable} -m scripts.gc_cli "$@"\n'
+    )
+    command.chmod(0o755)
+    monkeypatch.setattr(stack, "WT_SCRIPT", WT_SCRIPT)
+    monkeypatch.setattr(sys, "argv", [str(command), "swarm", "swarm", "prepare"])
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setenv("PYTHONPATH", str(WT_SCRIPT.parents[5]))
+    monkeypatch.setenv("WORKTREE_ROOT", str(tmp_path / "worktrees"))
+    monkeypatch.setenv("WT_MIN_FREE_GB", "0")
+    p.task["claimed_by"] = "engineer@a1b2c3-0001"
+    agent = AgentRecord("engineer@a1b2c3-0001", "eng", "t1")
+
+    fields = publish.prepare("swarm", agent, str(p.swarm), p.ledger)
+
+    assert fields["branch"] == p.task["branch"] == "engineer-a1b2c3-0001"
+    assert fields["worktree"] == str(tmp_path / "worktrees" / "agentihooks" / "engineer-a1b2c3-0001")
+    assert Path(fields["worktree"]).is_dir()
 
 
 @pytest.mark.feature("prepare-worktree-of-the-task")
@@ -612,6 +786,27 @@ def test_bundle_without_a_gate_uses_the_named_touched_file_fallback(
             publish.publish("swarm", p.agent, str(p.swarm), p.ledger, "Bad bundle", ["chosen.py"])
         assert str(error.value).startswith(f"AgentiHooks touched Python fallback for {root}: ")
         assert git(p.bundle, "ls-remote", "origin", "refs/heads/engineer-test") == ""
+
+
+@pytest.mark.feature("publish-cuts-long-findings")
+def test_a_ruff_warning_does_not_hide_the_findings_of_the_fallback(
+    repositories: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm.store import SwarmError
+
+    p = repositories
+    (p.bundle / "ruff.toml").write_text('select = ["F"]\n')
+    git(p.bundle, "add", "ruff.toml")
+    git(p.bundle, "commit", "-qm", "Configure ruff in its deprecated form")
+    git(p.bundle, "push", "origin", "dev")
+    p.task["repositories"] = [str(p.bundle)]
+    root = Path(publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)["worktree"])
+    (root / "chosen.py").write_text("import os\n")
+    monkeypatch.chdir(p.swarm)
+    with pytest.raises(SwarmError) as refused:
+        publish.publish("swarm", p.agent, str(p.swarm), p.ledger, "Bad bundle", ["chosen.py"])
+    assert "ruff.toml" in str(refused.value)
+    assert "chosen.py:1:8: F401 " in str(refused.value)
 
 
 @pytest.mark.parametrize("shape", ["script", "package"])

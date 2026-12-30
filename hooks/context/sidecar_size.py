@@ -14,7 +14,9 @@ from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
-from hooks.context import serena_binding
+from hooks.context import serena_binding, written
+from hooks.context.doctrine_write_guard import refusal
+from hooks.context.injection_budget import units
 from hooks.hook_manager import BlockAction
 from scripts.profiles.doctrine_check import BUDGETS
 from scripts.profiles.sidecar import NAME
@@ -54,18 +56,23 @@ def _texts(value: object, name: str = "") -> Iterator[tuple[str, str, str]]:
 
 def sizes(text: str) -> dict[tuple[str, str], int]:
     """The characters of each limited text of a sidecar, by its kind and name; nothing for text that is no YAML mapping."""
-    return {(kind, name): len(held) for kind, name, held in _texts(_parsed(text))}
+    return {(kind, name): units(held) for kind, name, held in _texts(_parsed(text))}
 
 
 def _refuse(path: Path, after: Mapping[tuple[str, str], int], before: Mapping[tuple[str, str], int]) -> None:
     over = [
-        f"{name} would hold {size} characters, over {BUDGETS[kind]}"
+        (kind, name, size)
         for (kind, name), size in after.items()
         if size > BUDGETS[kind] and size > before.get((kind, name), 0)
     ]
     if over:
+        lines = [
+            refusal("instructions_head" if kind == "opening" else kind, size, BUDGETS[kind]) for kind, _, size in over
+        ]
+        texts = "; ".join(f"{name} would hold {size} characters, over {BUDGETS[kind]}" for kind, name, size in over)
         raise BlockAction(
-            f"BLOCKED: {path}: {'; '.join(over)}. A digest is told into sessions and the instructions into every one: "
+            "\n".join(lines)
+            + f"\n{path}: {texts}. A digest is told into sessions and the instructions into every one: "
             "say it shorter and leave the rest in the document the digest links to."
         )
 
@@ -81,13 +88,6 @@ def _replaced(text: str, needle: str, new: str, regex: bool) -> str:
         return re.sub(needle, expand, text, flags=re.DOTALL | re.MULTILINE)
     except (re.error, IndexError):
         return text
-
-
-def _read(path: Path) -> str:
-    try:
-        return path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return ""
 
 
 def _sidecars(root: Path, tool_input: Mapping[str, Any]) -> list[Path]:
@@ -111,36 +111,26 @@ def _sidecars(root: Path, tool_input: Mapping[str, Any]) -> list[Path]:
     return [path for path in paths if path.name == NAME and path.is_relative_to(named)]
 
 
-def _check_file(tool_name: str, tool_input: Mapping[str, Any]) -> None:
-    path = Path(str(tool_input.get("file_path") or ""))
-    if path.name != NAME:
-        return
-    before = _read(path)
-    old, new = str(tool_input.get("old_string") or ""), str(tool_input.get("new_string") or "")
-    if tool_name == "Write":
-        after = str(tool_input.get("content") or "")
-    elif not old:
-        after = before or new
-    else:
-        after = before.replace(old, new, -1 if tool_input.get("replace_all") else 1)
-    _refuse(path, sizes(after), sizes(before))
+def judge(found: written.Written) -> None:
+    """Raise BlockAction when a write would grow a limited text of one sidecar over its limit."""
+    _refuse(found.path, sizes(found.after), sizes(found.before))
 
 
 def _check_replacement(paths: list[Path], tool_input: Mapping[str, Any]) -> None:
     needle, new = str(tool_input.get("needle") or ""), str(tool_input.get("repl") or "")
     for path in paths:
-        before = _read(path)
+        before = written.read(path)
         after = _replaced(before, needle, new, tool_input.get("mode") == "regex")
         _refuse(path, sizes(after), sizes(before))
 
 
 def _check_symbol(path: Path, symbol: str, body: str) -> None:
     longest: dict[str, int] = {}
-    for (kind, _), size in sizes(_read(path)).items():
+    for (kind, _), size in sizes(written.read(path)).items():
         longest[kind] = max(size, longest.get(kind, 0))
     parsed = _parsed(textwrap.dedent(body))
     value: object = {symbol.rpartition("/")[2]: parsed} if isinstance(parsed, str) else parsed
-    after = {(kind, name): len(held) for kind, name, held in _texts(value)}
+    after = {(kind, name): units(held) for kind, name, held in _texts(value)}
     _refuse(path, after, {key: longest.get(key[0], 0) for key in after})
 
 
@@ -148,8 +138,10 @@ def check(payload: Mapping[str, Any]) -> None:
     """Raise BlockAction when the tool call would grow a limited text of a sidecar over its limit."""
     tool_name = str(payload.get("tool_name") or "")
     tool_input = cast(dict[str, Any], payload.get("tool_input") or {})
-    if tool_name in ("Edit", "Write"):
-        _check_file(tool_name, tool_input)
+    if tool_name in written.TOOLS:
+        for found in written.results(payload):
+            if found.path.name == NAME:
+                judge(found)
         return
     if tool_name not in (REPLACE, REPLACE_MANY) and tool_name not in SYMBOL_EDITS:
         return

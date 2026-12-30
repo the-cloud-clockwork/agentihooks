@@ -20,6 +20,7 @@ LIMIT = "CI_LAB_CACHE_LIMIT_BYTES"
 POD_UID = "CI_LAB_CACHE_POD_UID"
 SCAN_SECONDS = 10.0
 MARKER = "ci-lab-cache-v1\n"
+WALKS = Path("store/walks")
 _pid = os.getpid
 _uid = os.getuid
 _terminate = os._exit
@@ -124,15 +125,53 @@ def _adopt(previous: Path, generation: Path) -> None:
             mirror.rename(target)
 
 
+def _take_facts(previous: Path, generation: Path) -> None:
+    """Move the kept facts of source files of an earlier Pod's healthy generation into this Pod's, unread, so the start
+    waits for no parse: each line names the content and the reader it is from, and a broken line is read again."""
+    walks, taken = previous / WALKS, generation / WALKS
+    if _invalid(previous) or not _folder(previous / "store") or not _folder(walks):
+        return
+    for file in sorted(walks.glob("*.facts")):
+        target = taken / file.name
+        if file.is_file() and not file.is_symlink() and not target.exists():
+            _directory(taken)
+            file.rename(target)
+
+
+def _remove(generation: Path) -> None:
+    """Delete a generation with its invalid mark set first and its owner mark last, so the next start takes nothing from
+    what a killed deletion left and removes the rest."""
+    marks = [generation / ".invalid", generation / ".owner"]
+    if not _invalid(generation):
+        marks[0].touch()
+    for entry in list(generation.iterdir()):
+        if _folder(entry):
+            shutil.rmtree(entry)
+        elif entry not in marks:
+            entry.unlink()
+    for mark in marks:
+        mark.unlink(missing_ok=True)
+    generation.rmdir()
+
+
+def _drop_empty(root: Path) -> None:
+    """Remove each empty Pod folder of this user, which a kill between making or deleting a generation and its owner
+    mark leaves."""
+    for left in list(root.iterdir()):
+        if _pod(left.name) and _folder(left) and left.lstat().st_uid == _uid() and not any(left.iterdir()):
+            left.rmdir()
+
+
 def _generation(root: Path, pod: str) -> Path:
     if not _marked(root):
         (root / ".owner").write_text(MARKER)
+    _drop_empty(root)
     generation = root / pod
     if generation.exists() or generation.is_symlink():
         if not _marked(generation):
             raise PolicyError("current cache generation is not owned")
         if _invalid(generation):
-            shutil.rmtree(generation)
+            _remove(generation)
     if not generation.exists():
         generation.mkdir(mode=0o750)
         (generation / ".owner").write_text(MARKER)
@@ -141,14 +180,15 @@ def _generation(root: Path, pod: str) -> Path:
     for previous in list(root.iterdir()):
         if previous.name != pod and _pod(previous.name) and _marked(previous):
             _adopt(previous, generation)
-            shutil.rmtree(previous)
+            _take_facts(previous, generation)
+            _remove(previous)
     return generation
 
 
 def _prepare(root: Path, pod: str, limit: int) -> Path:
     generation = _generation(root, pod)
     if allocated_bytes(root) > limit:
-        shutil.rmtree(generation)
+        _remove(generation)
         generation = _generation(root, pod)
         if allocated_bytes(root) > limit:
             raise PolicyError("cache root exceeds its limit after owned generation reset")

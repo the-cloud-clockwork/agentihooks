@@ -1,0 +1,12 @@
+{
+  "id": "install-keeps-command",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3067",
+  "behaviour": "A fresh session check, install-keeps-command, runs the shared install of the command over a stand in uv. It passes when the old command answers during the build and after a failed one, the new one answers after a good one, and a stored path into the retired environment reaches it.",
+  "seam": "fresh_proof.CHECKS over scripts.updater.install_uv_tool",
+  "tests": [
+    "tests/test_install_switch_check.py::test_the_registered_check_passes_on_this_build",
+    "tests/test_install_switch_check.py::test_the_check_fails_once_a_retired_environment_leaves_no_link",
+    "tests/test_install_switch_check.py::test_the_check_fails_once_the_new_command_is_not_published"
+  ]
+}

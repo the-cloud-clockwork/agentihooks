@@ -123,7 +123,7 @@ def check(op: dict[str, Any]) -> None:
     if op["op"] == "blocker_critic" and not DIGEST_RE.match(op["digest"]):
         raise ValueError("blocker_critic digest is the sha256 of the blind prompt")
     if op["op"] == "blocker_escalate":
-        import ledger_comments
+        from scripts.swarm_ledger import ledger_comments
 
         ledger_comments.check(_priority_text(op["reason"]), "priority", by=by)
 

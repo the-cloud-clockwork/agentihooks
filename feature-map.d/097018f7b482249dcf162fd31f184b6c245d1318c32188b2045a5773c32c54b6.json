@@ -1,0 +1,11 @@
+{
+  "id": "install-names-updated-packages",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3070",
+  "behaviour": "A fresh session check, install-names-updated-packages, runs the reinstall step of the loaded installer over stand in package versions. It passes when the step names the one package that got another version and names none when nothing changed. No uv command is run.",
+  "seam": "fresh_proof.CHECKS over the lines scripts.install._install_cli_tool prints",
+  "tests": [
+    "tests/test_install_updates_check.py::test_the_registered_check_passes_on_this_build",
+    "tests/test_install_updates_check.py::test_the_check_fails_once_an_install_names_other_packages"
+  ]
+}

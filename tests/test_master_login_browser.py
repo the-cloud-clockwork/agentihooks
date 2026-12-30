@@ -136,14 +136,17 @@ def through_google(text):
 
 say(dict(type="system", subtype="init", mcp_servers=[dict(name=name, status="connected")]))
 link = re.search(r"http://\S+", asked).group(0)
+if mode == "missing tab":
+    call("browser_tabs")
+    answer("missing_tab")
 wanted = re.search(r"[\w.]+@[\w.]+\w", asked).group(0)
 google = link.partition("/oauth/")[0] + "/google"
 try:
     text = urllib.request.urlopen(link).read().decode()
 except urllib.error.URLError:
-    call("browser_navigate", failed=True)
+    call("browser_tabs", failed=True)
     answer("other")
-call("browser_navigate")
+call("browser_tabs")
 (folder / "page.yml").write_text(text)
 call("browser_snapshot")
 if "captcha" in text:
@@ -183,11 +186,16 @@ Imitate = Callable[..., Page]
 
 @pytest.fixture
 def environ(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    from scripts import master_login_profiles as profiles
+
     folder = tmp_path / "bin"
     folder.mkdir()
     stand_in = folder / "claude"
     stand_in.write_text(STAND_IN.format(python=sys.executable, log=str(tmp_path / "session.json")))
     stand_in.chmod(0o755)
+    chrome = folder / "google-chrome"
+    chrome.write_text("#!/bin/sh\nexit 0\n")
+    chrome.chmod(0o755)
     path = f"{folder}{os.pathsep}{os.environ['PATH']}"
     monkeypatch.setenv("PATH", path)
     monkeypatch.setattr(
@@ -198,12 +206,24 @@ def environ(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     registered.mkdir(parents=True)
     entry = {"command": "npx", "args": ["--extension"], "env": {"EXTENSION_TOKEN": f"${{{TOKEN}}}"}}
     (registered / ".mcp.json").write_text(json.dumps({"mcpServers": {SERVER: entry, "another": entry}}))
-    (root / "profiles" / "one" / "login-browsers.json").write_text(
-        json.dumps({EMAIL: SERVER, "lost@example.com": "nowhere"})
-    )
+    table = registered.parent / "login-browsers.json"
+    table.write_text(json.dumps({EMAIL: SERVER, "lost@example.com": "nowhere"}))
     monkeypatch.setattr(profile_chain, "read_state", lambda: {"bundle": {"path": str(root)}})
     monkeypatch.setattr(browser, "WINDOWS", str(tmp_path / "no-windows"))
-    return {"PATH": path, TOKEN: "value-of-the-token"}
+    data = tmp_path / "chrome"
+    for directory in ("Default", "Profile 1"):
+        (data / directory).mkdir(parents=True)
+    cache = {
+        "Default": {"user_name": EMAIL, "name": "Account"},
+        "Profile 1": {"user_name": "lost@example.com", "name": "Lost"},
+    }
+    (data / "Local State").write_text(json.dumps({"profile": {"info_cache": cache}}))
+    monkeypatch.setattr(profiles, "_locations", lambda given: [(data, str(chrome))])
+    environ = {"PATH": path, TOKEN: "value-of-the-token"}
+    for number, selected in enumerate(profiles.discover(environ), 1):
+        profiles.completed(number, selected, selected.email, environ)
+    table.unlink()
+    return environ
 
 
 @pytest.fixture
@@ -426,8 +446,26 @@ def test_the_session_is_told_where_the_way_through_google_ends(environ: Environ,
 
 
 @pytest.mark.feature("master-login-browser-click")
-def test_a_browser_that_opens_no_page_is_not_reachable(environ: Environ) -> None:
-    assert browser.authorize("http://localhost:1/oauth/authorize", ACCOUNT, environ) == "browser_not_reachable"
+@pytest.mark.parametrize("error", [None, OSError, browser.subprocess.SubprocessError])
+def test_a_browser_that_opens_no_page_is_not_reachable(
+    environ: Environ, monkeypatch: pytest.MonkeyPatch, error: type[Exception] | None
+) -> None:
+    from unittest.mock import Mock
+
+    if error is None:
+        assert browser.authorize("http://localhost:1/oauth/authorize", ACCOUNT, environ) == "browser_not_reachable"
+    else:
+        opened = Mock(side_effect=error("profile cannot open"))
+        run = Mock()
+        monkeypatch.setattr(browser.profiles, "open_url", opened)
+        monkeypatch.setattr(browser, "_run", run)
+
+        assert (
+            browser.authorize("http://localhost:1/oauth/authorize", ACCOUNT, environ)
+            is browser.Outcome.BROWSER_NOT_REACHABLE
+        )
+        opened.assert_called_once()
+        run.assert_not_called()
 
 
 @pytest.mark.feature("master-login-browser-click")
@@ -557,7 +595,66 @@ def test_the_session_holds_one_browser_and_only_its_tools(environ: Environ, page
     assert args[args.index("--tools") + 1] == ""
     assert args[args.index("--permission-mode") + 1] == "dontAsk"
     allowed = args[args.index("--allowedTools") + 1].split(",")
-    assert allowed == [f"mcp__{SERVER}__browser_{tool}" for tool in ("navigate", "snapshot", "find", "click", "tabs")]
+    assert allowed == [f"mcp__{SERVER}__browser_{tool}" for tool in ("tabs", "snapshot", "find", "click")]
+
+
+@pytest.mark.feature("login-slot-chrome-profile")
+def test_a_browser_without_the_mapped_tab_clicks_nothing(environ: Environ, page: Imitate) -> None:
+    shown = page(AUTHORIZE.format(EMAIL))
+    assert (
+        browser.authorize(shown.link, ACCOUNT, {**environ, "STAND_IN": "missing tab"})
+        is browser.Outcome.BROWSER_NOT_REACHABLE
+    )
+    assert shown.clicks == []
+
+
+@pytest.mark.feature("login-slot-chrome-profile")
+def test_selecting_a_profile_records_its_browser_server_without_the_old_table(environ: Environ, page: Imitate) -> None:
+    from scripts import claude_login
+    from scripts import master_claude_login as login
+    from scripts import master_login_profiles as profiles
+
+    saved = login.home(1)
+    saved.mkdir(parents=True)
+    (saved / login.CONFIG).write_text(json.dumps({login.ACCOUNT: {"emailAddress": EMAIL}}))
+    assert (
+        claude_login.main(
+            ["--master", "--slot", "1", "--set-browser", "--chrome-profile", "Default", "--browser-server", "another"],
+            environ=environ,
+        )
+        == 0
+    )
+    assert profiles.rows()["1"]["server"] == "another"
+    shown = page(AUTHORIZE.format(EMAIL))
+    assert browser.authorize(shown.link, ACCOUNT, environ) is browser.Outcome.SUCCESS
+    args = shown.session()["args"]
+    assert list(json.loads(args[args.index("--mcp-config") + 1])["mcpServers"]) == ["another"]
+
+
+@pytest.mark.feature("login-slot-chrome-profile")
+@pytest.mark.parametrize("broken", ["removed", "malformed"])
+def test_an_unavailable_registration_does_not_hide_another_slot(environ: Environ, broken: str) -> None:
+    from scripts import master_login_profiles as profiles
+
+    rows = profiles.rows()
+    definition = Path(rows["1"]["server_profile"]) / ".claude" / ".mcp.json"
+    entry = json.loads(definition.read_text())["mcpServers"][SERVER]
+    another = definition.parent.parent.parent / "two" / ".claude"
+    another.mkdir(parents=True)
+    (another / ".mcp.json").write_text(json.dumps({"mcpServers": {"another": entry}}))
+    rows["2"].update(server_profile=str(another.parent), server="another")
+    (profiles.hooks_config.AGENTIHOOKS_HOME / profiles.MAP).write_text(json.dumps(rows))
+    command = Path(environ["PATH"].split(os.pathsep)[0]) / "npx"
+    command.write_text("#!/bin/sh\nexit 0\n")
+    command.chmod(0o755)
+    if broken == "removed":
+        definition.unlink()
+    else:
+        definition.write_text("{")
+    assert not browser.held(ACCOUNT, environ)
+    assert browser.missing(ACCOUNT, environ) == [SERVER]
+    assert browser.held("lost@example.com", environ)
+    assert browser.missing("lost@example.com", environ) == []
 
 
 @pytest.mark.feature("master-login-browser-click")
@@ -621,7 +718,7 @@ def _link_in_an_argument(run: Callable[..., str | None]) -> Callable[..., str | 
     [
         ("", None),
         ("_decide", _always_success),
-        ("_browser", lambda account: None),
+        ("_browser", lambda account, environ=None: None),
         ("_run", _link_in_an_argument(browser._run)),
         ("tempfile", SimpleNamespace(TemporaryDirectory=lambda **_: nullcontext(tempfile.mkdtemp()))),
     ],

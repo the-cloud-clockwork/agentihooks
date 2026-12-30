@@ -19,7 +19,7 @@
     "tini": "0.19.0-1+b3",
     "vim": "2:9.0.1378-2+deb12u2"
   },
-  "requirements_sha256": "883c46547a2af64dbd850ee5c433fad0644738c56899a697085d0e1ada855d8d",
+  "requirements_sha256": "d8fff4eca805862e0b9037de57335122ca1f7ce2382ddae1ea2000e809389b90",
   "tools": {
     "herdr": {
       "policy": "herdr.json"

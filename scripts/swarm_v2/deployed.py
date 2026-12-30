@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
-from scripts.hive import placement
+from scripts.hive import fold, placement
 from scripts.routing import aggregate
 from scripts.routing.slots import account_key
 from scripts.swarm import local_slots
@@ -125,7 +125,9 @@ def _hive_pool_room(store: RedisStore, slug: str) -> Room | None:
     taking = [hive for hive in hives if any(placement.hosts(role, hive, aliases) for role, aliases in SCALED_LANES)]
     if not taking:
         return Room(0, _with_note(NO_HIVE_TAKES_SCALED_LANES, unreadable), "hive admission")
-    names = ", ".join(hive["id"] for hive in taking)
+    inside = fold.owners(store.redis, hives)
+    ids = [str(hive["id"]) for hive in taking]
+    names = ", ".join(dict.fromkeys(inside.get(hive_id, hive_id) for hive_id in ids))
     total = sum(_root_bound(store, slug, hive) for hive in taking)
     return Room(total, _with_note(f"hive admission room across {names}", unreadable), "hive admission")
 

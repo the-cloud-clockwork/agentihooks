@@ -539,6 +539,6 @@ def test_a_moved_reap_helper_reaches_a_patched_tick_seam(monkeypatch: pytest.Mon
     seen: list[tuple[object, ...]] = []
     monkeypatch.setattr(tick_module, "_watch_idle", lambda *args: seen.append(args) or ["watched"])
     monkeypatch.setattr(tick_module.revoked_seats, "on_revoked", lambda agent: False)
-    agent = SimpleNamespace(name="engineer@1-1")
+    agent = SimpleNamespace(name="engineer@1-1", lane="eng")
     assert agent_steps._watch_agent("sw", "store", "ledger", "runtime", {}, agent, 7) == ["watched"]
     assert seen == [("sw", "store", "ledger", "runtime", {}, agent, 7)]

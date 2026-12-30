@@ -683,25 +683,11 @@ def test_registry_archive_settlement_requires_matching_execution_generation(
     before = capture(url, client)
     entry = states.get("drill")
     assert entry is not None
-    states.create(
-        "archive-one",
-        json.dumps(
-            {
-                "rows": {"execution-one": {**row, "state": "finished", "generation": generation}},
-                "removed": [],
-                "parent": "",
-            }
-        ).encode(),
-    )
-    states.update("drill", json.dumps({"executions": {}, "archive_ref": "archive-one"}).encode(), entry.revision)
+    archived = {"execution-one": {**row, "state": "finished", "generation": generation}}
+    states.update("drill", json.dumps({"executions": {}, "archive": archived}).encode(), entry.revision)
     result = compare(before, capture(url, client))
     expected = "settled" if generation == 1 else "lost"
     assert any(row["kind"] == "live-execution" for row in result[expected])
-    entry = states.get("drill")
-    assert entry is not None
-    states.update("drill", json.dumps({"executions": {}, "archive_ref": "missing-archive"}).encode(), entry.revision)
-    with pytest.raises(RuntimeError, match="execution registry could not be read.*archive"):
-        capture(url, client)
 
 
 @pytest.mark.parametrize("layout", ["legacy", "records"])

@@ -1,0 +1,23 @@
+{
+  "id": "hive-no-master-inputs",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-worker-holds-no-master-input",
+  "behaviour": "A cluster pod whose chart declares no master service starts nothing that holds the OpenBao address or token: the start script drops both from its own environment before anything else starts, takes both out of the saved env files of a kept home and out of a newly mounted credential, and deletes the kept master login folders and the access file; a login folder a live session reads stays and is named in the log, and one that cannot be deleted stops the start. Hive join and refresh do not save the two names there, a hive invite mints and writes a token only with --masters, hive compare does not count the two names against such a hive, and the fresh session check master-google-launch fails where one of its sessions holds the token. A hive that declares master services and a machine outside a cluster keep all of it.",
+  "seam": "deploy/worker/start.sh run by bash on a kept home, scripts.hive.master_services.restore with no service, join.save, invite.invite, the published hive configuration and hive compare",
+  "tests": [
+    "tests/hive/test_no_master_inputs.py::test_a_pod_that_declares_no_master_service_keeps_none_of_their_inputs",
+    "tests/hive/test_no_master_inputs.py::test_a_machine_outside_a_cluster_keeps_its_vault_settings_and_logins",
+    "tests/hive/test_no_master_inputs.py::test_a_pod_that_declares_a_master_service_keeps_its_vault_settings_and_logins",
+    "tests/hive/test_no_master_inputs.py::test_a_login_folder_a_live_session_reads_is_kept_and_named",
+    "tests/hive/test_no_master_inputs.py::test_a_login_folder_that_cannot_be_deleted_fails_the_start_and_is_named",
+    "tests/hive/test_no_master_inputs.py::test_a_join_and_a_refresh_save_the_vault_settings_only_where_masters_are_served",
+    "tests/hive/test_no_master_inputs.py::test_the_invite_command_asks_for_a_masters_member_only_with_its_flag",
+    "tests/hive/test_no_master_inputs.py::test_the_required_report_of_such_a_hive_does_not_miss_the_vault_settings",
+    "tests/hive/test_no_master_inputs.py::test_the_vault_section_of_such_a_hive_says_that_only_masters_need_it",
+    "tests/hive/test_no_master_inputs.py::test_a_compare_does_not_count_the_vault_settings_against_such_a_hive",
+    "tests/deployment/test_worker_no_master_inputs.py::test_a_pod_without_master_services_starts_nothing_that_sees_the_inputs_a_kept_home_held",
+    "tests/deployment/test_worker_no_master_inputs.py::test_a_start_outside_a_cluster_or_with_master_services_keeps_the_vault_settings_and_the_logins",
+    "tests/hive/test_invite.py::test_an_invite_that_asks_for_no_masters_member_mints_and_carries_no_openbao_token",
+    "tests/swarm/test_fresh_checks.py::test_the_master_google_launch_check_fails_where_a_worker_of_a_hive_without_masters_holds_the_vault_token"
+  ]
+}

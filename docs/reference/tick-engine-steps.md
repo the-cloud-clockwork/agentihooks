@@ -120,20 +120,21 @@ Its live budget then follows its walls once sixty runs are recorded.
 At the start of each group, `scripts.tick.engine.resting(ordered, cadence)`
 names the steps of that group that rest this pass. A step can rest only when
 its interval from `interval_s(step, cadence)` is above one cron minute
-(`CRON_S`, 60 seconds). It rests while the pass start is no more than its
-interval less one cron minute after the end of its last ended run. Outside a
+(`CRON_S`, 60 seconds). It rests while the elapsed time from its last ended
+run to the pass start is less than its full interval. Equality is due. Outside a
 recording pass the clock stands in for the pass start.
 
-| Interval | Rests while the last end is at most | Runs |
+| Interval | Rests while elapsed since the last end is | Runs |
 | --- | --- | --- |
 | 60 s (`CRITICAL_S`) | never rests | every pass |
-| 120 s (`WIDE_S`) | 60 s before the pass start | every other pass |
-| 600 s (`SLOW_S`) | 540 s before the pass start | about one pass in ten |
-| Slow lane step declared at 60 s, `AGENTIHOOKS_TICK_CADENCE=3` | 120 s before the pass start | one pass in three |
+| 120 s (`WIDE_S`) | less than 120 s | first pass at least 120 s after the last end |
+| 600 s (`SLOW_S`) | less than 600 s | first pass at least 600 s after the last end |
+| Slow lane step declared at 60 s, `AGENTIHOOKS_TICK_CADENCE=3` | less than 180 s | first pass at least 180 s after the last end |
 
-Subtracting one cron minute means a step whose run ended a few seconds into a
-pass is due again on the pass that starts one interval after the earlier one,
-rather than one pass later.
+A run ending five seconds into a pass has rested only 115 seconds at the start
+of the pass two minutes later. With minute spaced starts it runs again on the
+third later pass. Sixty such passes contain twenty runs and forty rests for a
+120 second step. The actual count follows the end times and pass spacing.
 
 A resting step starts no thread and calls nothing. It ends at once, so steps
 that `need` it start as if it had run. Its `tick:records` row has outcome
@@ -142,6 +143,10 @@ and its budget; see
 [Tick report](tick-report.md#outcome-columns). This holds in the sequential
 runner, in the parallel eager runner and for slow lane steps handed off to run
 after the critical lane.
+
+Two controller log lines tell where a pass loses time. `swarm_tick_step_left_out` names a stall watch, live agents,
+snapshot job or quiet pass a recording pass left out, with the `reason` of its record: `skipped`, `cut`, `held` or
+`rested`. `swarm_merge_pass_parts` gives the wall seconds of one merge pass and the count and seconds of each part.
 
 The end of a run is stored only while the pass is recording, for every step
 whatever its interval or lane. Resting uses only the ends of steps whose
@@ -154,8 +159,9 @@ idle retirement window, or, while no pass ever completed, within that window of
 the wait's declaration. A pass records the time it ran, its `now_ms`, only once
 it completes, as epoch milliseconds, under the swarm key `waits:ended`
 (`scripts.swarm.waits.mark_ended` and `ended_at`). The step end is
-written when the step's record is journalled, as epoch seconds, into the hash
-`tick:step-ran` under the swarm's Redis key prefix, one field per step name
+written as soon as the run ends, not when its lane is journalled, since a slow
+lane can end after the next pass started. It is stored as epoch seconds in the
+hash `tick:step-ran` under the swarm's Redis key prefix, one field per step name
 (`scripts.swarm.timing.step_ended` and `step_ends`).
 
 | Outcome of the run | Records an end | Next pass |
@@ -182,9 +188,14 @@ writes a `pass:` domain:
 ValueError: Interval of <step> above 60s writes pass:<key>
 ```
 
-The fix is to declare that step at `CRITICAL_S` in `FLOORS`. `ledger health`,
-which writes `pass:stop`, is declared at `CRITICAL_S` for that reason, and
-`snapshot job` moved to `CRITICAL_S` in the same delivery.
+Declare the writer at `CRITICAL_S` in `FLOORS`. `ledger health` probes and
+records its result every 120 seconds. The separate `ledger stop` step runs every
+pass after it, reads the persisted ledger outage, and writes `pass:stop` when
+that outage remains open and no stored ledger view is available. The watchdog
+needs this writer, so a failed probe keeps stopping intervening passes while
+the probe rests. The writer is a kept step: it also runs on a pass whose probe ran
+past its budget. Recovery is observed on the next health probe. `snapshot job`
+writes no pass state and declares its full 600 second interval.
 
 Read the stored ends of a swarm from the repository root:
 
@@ -520,20 +531,29 @@ waits for it, then runs or is dropped by how it ended.
 
 The tick's own example: `metrics record`, in group `wrapper metrics`, needs
 `health findings`, a slow lane step of group `wrapper events`. It starts only
-after `health findings` ended or was held:
+after `health findings` ended or was held. Its findings result is optional, so
+health failure or a dropped health step does not suppress independent collection:
 
 ```python
 CallStep(
     "metrics record",
     "wrapper metrics",
-    held(viewed("metrics record", _metrics)),
+    held(_metrics),
     FOUND,
     pass_domains("found", "view") | hook_domains("doc", "count"),
     lane=SLOW,
+    optional_needs=FOUND,
+    kept=True,
 )
 ```
 
 `FOUND` in `scripts.tick.steps.report` is `frozenset({"health findings"})`.
+
+`optional_needs` names members of `needs` whose results may be unavailable. They
+still order and validate the graph, while `registry.failure_needs` excludes them
+when propagating failures or dropped prerequisites. Other declared needs keep
+their existing failure behavior. An optional result does not extend a lane;
+`kept=True` lets this metrics step use its own budget within the pass deadline.
 
 Turn parallel mode on, or back off, per swarm:
 
@@ -567,6 +587,11 @@ unless the pass ended before it started.
 agent has no store record, so a `reap` cut at the end of the critical lane no
 longer leaves such tasks claimed. It may run beside that reap, which is why
 every reopen names the claimant and claim generation the pass read.
+
+`expert seats` is kept as well, so an empty expert seat is filled also in a pass
+whose lane ended while the step waited for the placement worker. It may run
+beside a cut reap: a seat that still holds a record gets no second expert, so an
+expert that reap has not dropped yet is followed one pass later.
 
 While it waits, the dependent holds no pass worker; see the last paragraphs of
 [Pass executors](#pass-executors). Each handed off step is tracked on the
@@ -965,15 +990,15 @@ The delivered writers of each key:
 
 | Key | Written by | Example readers |
 | --- | --- | --- |
-| `config` | `config load`, then `stopped branch` and `drained resume` | `master wake`, `master stall`, `strays`, `orphans`, placement notices |
+| `config` | `config load`, then `stopped branch` and `drained resume` | `master wake`, `master stall`, `strays`, `orphans`, `long waits`, placement notices |
 | `finished` | `stopped branch` | The `start` group site in `scripts.swarm.tick`, which ends the pass |
 | `doc`, `rows` | `ledger state` | `automated cleanup`, `launch checks`, `sleeping`, `orphans` |
 | `sleeping` | `sleeping` | `drained resume`, `dispatch seat`, `night watch`, `codex hook order` |
-| `agents` | `page relay` | `live agents`, `inbox wake` |
+| `agents` | `page relay` | `live agents`, `inbox wake`, `long waits` |
 | `view` | `tick view` | The slow lane event steps, `health findings`, `metrics record`, `status publish` |
 | `live` | `live agents` | `stall watch`, `overrun pass`, `master loop` |
 | `found` | `health findings` | `findings pass`, `metrics record`, `status publish` |
-| `judged`, `stop` | `intent check`, `ledger health` | No step; `stop` is read by `scripts.swarm.cli.run_tick` |
+| `judged`, `stop` | `intent check`, `ledger stop` | No step; `stop` is read by `scripts.swarm.cli.run_tick` |
 
 Because the readers of `config` need `drained resume`, that step carries
 `DRAINED_RESUME_NEEDS` (`scripts.tick.steps.tasks`) plus `sleeping`: every step

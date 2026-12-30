@@ -1,0 +1,14 @@
+{
+  "id": "lab-scheduler-archive-memory-replay",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-scheduler-memory-cause",
+  "behaviour": "A manual diagnostic replays every test record of an existing packed archive, preserving batch payload membership and reporting resident high water, elapsed time and retained sizes at each allocation stage.",
+  "seam": "scripts.ci_lab.memory_replay and the manual Proofs archive replay",
+  "tests": [
+    "tests/ci_lab/test_memory_replay.py::test_full_replay_uses_the_archives_source_without_losing_test_records",
+    "tests/ci_lab/test_memory_replay.py::test_archive_source_metadata_prints_only_its_commit",
+    "tests/ci_lab/test_memory_replay.py::test_replay_preserves_every_batch_record_and_reports_its_retained_size",
+    "tests/ci_lab/test_memory_replay.py::test_replay_reports_each_stage_before_the_next_allocation",
+    "tests/ci_lab/test_memory_replay.py::test_cli_replays_the_supplied_archive"
+  ]
+}

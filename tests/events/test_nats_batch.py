@@ -75,7 +75,7 @@ def test_a_batch_read_answers_a_key_that_is_written_again_before_it_was_sent(
     keys, bucket = [f"k{number}" for number in range(held)], "hub-timers"
     create = nats_batch._consumer  # pyright: ignore[reportPrivateUsage]
 
-    async def meanwhile(js: Any, stream: str, group: list[str], headers_only: bool, _: bool) -> Any:
+    async def meanwhile(js: Any, stream: str, group: list[str], headers_only: bool, *_: Any) -> Any:
         sub, info = await create(js, stream, group, headers_only, True)
         while sub.pending_msgs < 2:
             await asyncio.sleep(0.01)
@@ -165,8 +165,8 @@ def test_a_reader_gives_every_message_when_the_first_ones_of_the_stream_are_gone
     """The server starts at the third message, so a heartbeat before it names 2. It sends one while it is paused."""
     body = nats_batch._body  # pyright: ignore[reportPrivateUsage]
 
-    def paused(*args: Any) -> bytes:
-        asked = json.loads(body(*args))
+    def paused(*args: Any, **more: Any) -> bytes:
+        asked = json.loads(body(*args, **more))
         until = datetime.now(UTC) + timedelta(seconds=held_back_s)
         return json.dumps({**asked, "config": {**asked["config"], "pause_until": until.isoformat()}}).encode()
 

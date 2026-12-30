@@ -39,6 +39,7 @@ NEW: dict[str, object] = {
     "refreshTokenExpiresAt": 86_400_000,
     "expiresAt": 9000,
 }
+KEYLESS: dict[str, object] = {key: value for key, value in NEW.items() if key != "refreshToken"}
 SECRETS = (STATE, "new-access", "new-renewal", "old-access", "old-renewal")
 RUN_OUT = {"type": "result", "is_error": True, "api_error_status": 429}
 REFUSED = {"type": "result", "is_error": True, "api_error_status": 401}
@@ -126,7 +127,10 @@ class Records:
     def merge(self, bao: object, path: str, entries: dict[str, str], stale: tuple[str, ...] = ()) -> int:
         if self.fails == "merge":
             raise openbao_kv.OpenBaoError(503, "sealed")
-        self.kept[path] = {**self.kept.get(path, {}), **entries}
+        if self.fails != "lost":
+            self.kept[path] = {**self.kept.get(path, {}), **entries}
+        if self.fails == "read back":
+            self.fails = "read"
         return len(entries)
 
 
@@ -150,6 +154,16 @@ def slot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (home / login.CONFIG).write_text(json.dumps({"theme": "dark", login.ACCOUNT: {"emailAddress": EMAIL}}))
     with login._locked(login.root(SLOT)) as folder:  # pyright: ignore[reportPrivateUsage]
         login._claim(folder, "master@rig-1", os.getppid(), lambda pid: True, 0)  # pyright: ignore[reportPrivateUsage]
+    from scripts import master_login_profiles as profiles
+
+    data = tmp_path / "chrome"
+    (data / "Default").mkdir(parents=True)
+    (data / "Local State").write_text(
+        json.dumps({"profile": {"info_cache": {"Default": {"user_name": EMAIL, "name": "Synthetic"}}}})
+    )
+    monkeypatch.setattr(profiles, "_locations", lambda environ: [(data, "/bin/true")])
+    selected = profiles.discover({})[0]
+    profiles.completed(SLOT, selected, EMAIL, {})
     return login.root(SLOT)
 
 
@@ -215,7 +229,7 @@ def test_a_held_slot_signs_in_again_and_its_holder_stays(
     assert json.loads(stored["grant"]) == NEW
     assert stored["renewer"] == "workstation"
     assert list(records.kept) == [login.creds(SLOT)]
-    assert _grant(slot) == NEW
+    assert _grant(slot) == KEYLESS
     assert json.loads((slot / "claude" / login.CONFIG).read_text())["theme"] == "dark"
     assert (slot / login.OWNER).read_bytes() == owner
     assert login.holders(slot) == {"master@rig-1": os.getppid()}
@@ -223,7 +237,8 @@ def test_a_held_slot_signs_in_again_and_its_holder_stays(
     assert native.clicks == [(LINK, ACCOUNT)]
     out, err = capfd.readouterr()
     assert (
-        out == f"master login slot 2 ({ACCOUNT}) signed in again, it ends 1970-01-02 00:00 UTC; this slot runs on it\n"
+        out == f"master login slot 2 ({ACCOUNT}) signed in again, it ends 1970-01-02 00:00 UTC; "
+        "saved in OpenBao, read back from its record; this slot runs on it\n"
     )
     assert not [secret for secret in SECRETS if secret in out + err]
 
@@ -241,7 +256,7 @@ def test_native_claude_works_only_in_the_private_folder_and_gets_no_pool_token(s
 def test_a_usage_limit_is_an_answer_on_a_good_login(slot: Path, native: Native) -> None:
     native.set(answer=RUN_OUT)
     assert _renew() == 0
-    assert _grant(slot) == NEW
+    assert _grant(slot) == KEYLESS
 
 
 @pytest.mark.feature("master-login-renew-beside-sessions")
@@ -299,7 +314,7 @@ def test_each_try_leaves_its_time_and_its_result_and_names_when_a_person_is_need
     result = "signed in again" if good else f"the browser authorization ended in {outcome}"
     assert renewal.last_try(SLOT) == {"at": 1_798_200_000.0, "account": ACCOUNT, "result": result}
     assert renewal.tried(SLOT) == f"last try 2026-12-25 12:00 UTC: {result}"
-    assert renewal.needs_person(SLOT) is (outcome in (Outcome.CAPTCHA, Outcome.SIGNED_OUT))
+    assert renewal.needs_person(SLOT) is (outcome in (Outcome.CAPTCHA, Outcome.SIGNED_OUT, Outcome.WRONG_ACCOUNT))
     kept = (Path(login.hooks_config.AGENTIHOOKS_HOME) / renewal.TRIES).read_text()
     assert not [secret for secret in SECRETS if secret in kept]
 
@@ -399,6 +414,42 @@ def test_a_store_that_fails_changes_nothing(
 
 
 @pytest.mark.feature("master-login-renew-beside-sessions")
+def test_a_record_that_does_not_hold_the_new_login_after_the_write_fails_the_renewal(
+    slot: Path, records: Records, capfd: pytest.CaptureFixture[str]
+) -> None:
+    records.fails = "lost"
+    reason = "the new login is not saved in OpenBao: its record does not hold it after the write"
+    _unchanged_by(slot, records, capfd, reason)
+    assert renewal.tried(SLOT).endswith(reason)
+
+
+@pytest.mark.feature("master-login-renew-beside-sessions")
+def test_a_record_that_cannot_be_read_back_fails_the_renewal(
+    slot: Path, records: Records, capfd: pytest.CaptureFixture[str]
+) -> None:
+    records.fails, files = "read back", _files(slot)
+    assert _renew() == 1
+    assert _files(slot) == files
+    out, err = capfd.readouterr()
+    assert out == "" and "OpenBao took the new login, but its record could not be read back" in err
+
+
+@pytest.mark.feature("master-login-renew-beside-sessions")
+def test_a_refresh_by_another_machine_before_the_read_back_is_still_the_saved_login(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publish = login.publish
+
+    def refreshed(*args: Any, **more: Any) -> bool:
+        done = publish(*args, **more)
+        records.kept[login.creds(SLOT)] = _record({**NEW, "accessToken": "refreshed-access", "expiresAt": 9500})
+        return done
+
+    monkeypatch.setattr(login, "publish", refreshed)
+    assert _renew() == 0
+
+
+@pytest.mark.feature("master-login-renew-beside-sessions")
 def test_without_a_store_nobody_signs_in(
     slot: Path,
     native: Native,
@@ -485,9 +536,40 @@ def test_a_person_at_a_terminal_signs_in_there_and_no_browser_session_starts(
     assert _grant(slot) == OLD
     native.set(code=0)
     assert _renew(tty=True) == 0
-    assert _grant(slot) == NEW
+    assert _grant(slot) == KEYLESS
     assert native.clicks == []
     assert not [name for call in native.calls() for name in call["env"] if name.startswith(login.TOKEN_PREFIX)]
+
+
+@pytest.mark.feature("login-slot-chrome-profile")
+def test_a_colliding_account_email_cannot_publish_a_renewal(
+    slot: Path, native: Native, records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import master_login_profiles as profiles
+
+    expected, received = "one+tag@example.com", "one-tag@example.com"
+    home = login.home(SLOT)
+    (home / login.CONFIG).write_text(json.dumps({login.ACCOUNT: {"emailAddress": expected}}))
+    row = profiles.rows()[str(SLOT)]
+    data = Path(row["user_data"])
+    (data / "Local State").write_text(
+        json.dumps({"profile": {"info_cache": {"Default": {"user_name": expected, "name": "Synthetic"}}}})
+    )
+    selected = profiles.select(SLOT, expected, {}, "Default")
+    profiles.completed(SLOT, selected, expected, {})
+    before = profiles.rows()
+    native.set(email=received)
+    writes: list[bool] = []
+
+    def never_update(*args: object, **kwargs: object) -> None:
+        writes.append(True)
+        raise AssertionError("a different account must not reach the store")
+
+    monkeypatch.setattr(openbao_kv, "update", never_update)
+    assert _renew() == 1
+    assert _grant(slot) == OLD
+    assert profiles.rows() == before
+    assert writes == []
 
 
 @pytest.mark.feature("master-login-renew-beside-sessions")
@@ -511,7 +593,8 @@ def test_a_slot_that_could_not_take_the_stored_login_says_so(
     monkeypatch.setattr(login, "sync", sync)
     assert _renew() == 0
     assert taken == [(_environ(), SLOT)]
-    assert "stored in OpenBao; this slot takes it at its next sync" in capfd.readouterr().out
+    said = "saved in OpenBao, read back from its record; this slot takes it at its next sync"
+    assert said in capfd.readouterr().out.splitlines()[-1]
     assert json.loads(records.kept[login.creds(SLOT)]["grant"]) == NEW
 
 
@@ -519,7 +602,7 @@ def test_a_slot_that_could_not_take_the_stored_login_says_so(
 def test_the_slot_in_use_is_renewed_when_none_is_named(slot: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(login.SLOT_ENV, str(SLOT))
     assert claude_login.main(["--master", "--renew"], _environ(), console=_console()) == 0
-    assert _grant(slot) == NEW
+    assert _grant(slot) == KEYLESS
 
 
 @pytest.mark.parametrize("number", [0, login.MAX_SLOTS + 1])

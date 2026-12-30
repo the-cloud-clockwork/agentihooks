@@ -1,0 +1,11 @@
+{
+  "id": "worker-image-compiled-samples",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-red-planted-tokens-image",
+  "behaviour": "No compiled Python file of hooks or scripts holds a whole example credential that the credential scan of the worker image refuses. A sample that Python joins from constant parts when it compiles is refused by that same scan.",
+  "seam": "Credential scan of the worker image over the compiled shipped files",
+  "tests": [
+    "tests/contracts/image_manifest/test_compiled_samples.py::test_the_image_scan_finds_no_sample_in_the_compiled_shipped_files",
+    "tests/contracts/image_manifest/test_compiled_samples.py::test_the_image_scan_refuses_samples_that_python_joins_when_it_compiles"
+  ]
+}

@@ -75,26 +75,27 @@ def test_a_write_that_fails_midway_leaves_the_env_file_whole(env_file: Path) -> 
     assert list(env_file.parent.glob(".env*")) == [env_file]
 
 
-def workstation(home: Path) -> dict[str, str]:
-    (home / ".env").write_text(f"{RETIRED}=file-value\nLITELLM_URL=file-value\n")
+def workstation(home: Path, name: str = RETIRED) -> dict[str, str]:
+    (home / ".env").write_text(f"{name}=file-value\nLITELLM_URL=file-value\n")
     return {
         "HOME": str(home),
         "AGENTIHOOKS_HOME": str(home),
         "OPENBAO_URL": BAO_URL,
         "OPENBAO_TOKEN": BAO_TOKEN,
         "LITELLM_URL": "https://models.example.test",
-        RETIRED: "fixture-value",
+        name: "fixture-value",
     }
 
 
+@pytest.mark.parametrize("name", [RETIRED, "BRAIN_REFRESH_TOOL_CALLS"])
 @pytest.mark.feature("retired-settings-leave")
-def test_hive_setup_takes_a_retired_setting_out_of_the_shared_record(tmp_path: Path) -> None:
-    fake = FakeBao({RETIRED: "fixture-value", "KEPT_BY_HAND": "fixture-kept"}, version=2, path=RECORD)
-    report = setup.publish(workstation(tmp_path), bundle_origin.SETTINGS_PATH, False, fake)
-    assert RETIRED not in fake.data
+def test_hive_setup_takes_a_retired_setting_out_of_the_shared_record(tmp_path: Path, name: str) -> None:
+    fake = FakeBao({name: "fixture-value", "KEPT_BY_HAND": "fixture-kept"}, version=2, path=RECORD)
+    report = setup.publish(workstation(tmp_path, name), bundle_origin.SETTINGS_PATH, False, fake)
+    assert name not in fake.data
     assert fake.data["KEPT_BY_HAND"] == "fixture-kept"
     assert fake.data["LITELLM_URL"] == "https://models.example.test"
-    assert f"{RETIRED} (retired)" in report
+    assert f"{name} (retired)" in report
     assert "fixture-value" not in report
 
 

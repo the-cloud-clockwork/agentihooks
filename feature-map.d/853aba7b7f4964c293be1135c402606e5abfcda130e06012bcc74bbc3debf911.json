@@ -1,0 +1,16 @@
+{
+  "id": "hub-relays-hive-mail",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-passes-hive-mail",
+  "behaviour": "The hub relays observed hive mail to its external recipient immediately, preserves one destination under replay or concurrent controller relay, retries a changed destination transaction, retains failed mail for retry, and keeps local mail and sender validation without scanning pending stores.",
+  "seam": "scripts.hub.inbox_wake.InboxWake.handle and flush with scripts.inbox.relay.relay as controller fallback, observed through InboxStore messages and history",
+  "tests": [
+    "tests/hub/test_hive_mail_relay.py::test_observed_external_hive_mail_arrives_once_without_waiting_for_a_pass",
+    "tests/hub/test_hive_mail_relay.py::test_hub_and_pass_that_see_the_same_hive_item_deliver_it_once",
+    "tests/hub/test_hive_mail_relay.py::test_a_relay_retries_a_destination_write_conflict_without_losing_source_mail",
+    "tests/hub/test_hive_mail_relay.py::test_hub_relay_uses_the_observed_item_instead_of_reading_pending_stores",
+    "tests/hub/test_hive_mail_relay.py::test_relay_keeps_local_hive_mail_and_refuses_a_foreign_sender",
+    "tests/hub/test_hive_mail_relay.py::test_failed_hub_forwarding_leaves_the_outbox_for_the_next_observation",
+    "tests/hub/test_hive_mail_relay.py::test_fresh_check_rejects_a_hub_that_does_not_forward_mail"
+  ]
+}

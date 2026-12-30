@@ -1,0 +1,11 @@
+{
+  "id": "panel-master-model-fresh-check",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3020",
+  "behaviour": "A fresh session check proves on the installed release that the swarm config the ledger page reads names the model a Claude master launches on: Fable for an automatic setting or a model of another harness, a set model as it is stored now, and the workers' model unchanged beside it.",
+  "seam": "scripts.swarm.fresh_proof.CHECKS panel-master-model",
+  "tests": [
+    "tests/swarm/test_panel_master_model_check.py::test_the_check_is_registered_and_holds_on_this_code",
+    "tests/swarm/test_panel_master_model_check.py::test_the_check_fails_once_the_page_loses_or_misreads_the_master_model"
+  ]
+}

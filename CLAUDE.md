@@ -9,11 +9,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # (~/.agentihooks/.venv must NEVER exist — the installer no longer looks there).
 # Call the venv's binaries directly. It is shared with the other editable repos,
 # so never `uv run --active` / `uv sync --active` against it (venv_guard blocks it):
-# that syncs it to this repo's lock and moves the other repos' packages. The install
-# below leaves out the MCP server packages, which run from the agentihooks command.
+# that syncs it to this repo's lock and moves the other repos' packages.
 V=~/dev/tcc-ecosystem/.venv/bin
 
-uv pip install --python $V/python --excludes scripts/packaging/hooks-env-excludes.txt -e ".[all]"                  # install/update deps
+uv pip install --python $V/python -e ".[all]"                  # install/update deps
 $V/ruff check .                                                # lint
 $V/ruff format .                                               # format
 $V/python -m scripts.ci_prepush                                # before every push: lint, format, size
@@ -23,7 +22,8 @@ agentihooks init --profile anton                                       # global 
 `ruff check` and `ruff format --check` fail independently — CI runs both, so run
 both. Tests and mutation runs execute in CI. To observe red or green on a branch, with no
 pull request, run `gh workflow run proofs.yml --ref BRANCH -f proof=tests -f tests="PATHS"`;
-no landing waits for it. Local test runs are blocked by default;
+Landings that change fresh session checks require that whole-file proof; see
+`docs/reference/prepush-gate.md`. Local test runs are blocked by default;
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true` explicitly opts in and adds touched tests
 to the prepush gate; troubleshooting mode does not open them. CI runs the whole
 suite, not `-m unit`.
@@ -64,8 +64,8 @@ AgentiHooks is organized around four pillars. When working on this codebase, und
 |--------|-----------|-------------|
 | **Identity** | `scripts/install.py`, `profiles/`, `settings.base.json`, `scripts/targets/` | Profile system, chaining, two-axis model, bundle merge, install targets |
 | **Guardrails** | `hooks/secrets.py`, `hooks/context/retry_breaker.py`, `hooks/context/branch_guard.py`, `hooks/context/prod_lockdown.py`, `hooks/context/ci_manifesto.py`, `hooks/context/_strip.py`, `hooks/context/version_guard.py`, `hooks/context/claude_md_sanity.py` | Two-tier secrets, retry breaker, branch/PR gating, prod lockdown, CI manifesto signal parsing, shared command stripping, version guard, CLAUDE.md bloat guard |
-| **Context Intelligence** | `hooks/context/preprocessor.py`, `hooks/context/brain_adapter.py`, `hooks/context/rules_refresh.py`, `hooks/context/conditions.py`, `hooks/context/tool_matcher.py` | Token compression, brain injection, one-shot rule refresh to running sessions, bundle conditions and the tool matcher they share with enforcements |
-| **Fleet Command** | `hooks/context/broadcast.py`, `hooks/mcp/channels.py`, broadcast sections in `hook_manager.py`, CLI in `install.py`, `scripts/claude_quota_balancer.py`, `scripts/init_agent.py`, `hooks/context/account_sessions.py`, `hooks/context/quota_policy.py` | Real-time messaging with channel-based targeting, brain adapter, Claude account load balancing and the quota handoff policy |
+| **Context Intelligence** | `hooks/context/preprocessor.py`, `hooks/context/brain_adapter.py`, `hooks/context/rules_refresh.py`, `hooks/context/conditions.py`, `hooks/context/tool_matcher.py` | Token compression, task recall, one-shot rule refresh to running sessions, bundle conditions and the tool matcher they share with enforcements |
+| **Fleet Command** | `hooks/context/broadcast.py`, `scripts/inbox/channel_send.py`, `hooks/mcp/channels.py`, CLI in `install.py`, `scripts/claude_quota_balancer.py`, `scripts/init_agent.py`, `hooks/context/account_sessions.py`, `hooks/context/quota_policy.py` | The session list and broadcasts through the inbox with channel-based targeting, brain adapter, Claude account load balancing and the quota handoff policy |
 
 ## Architecture
 
@@ -107,8 +107,8 @@ Per-target reference: `docs/reference/CODEX-COMPAT.md`,
 |---|---|---|
 | `SessionStart` | `on_session_start` | Register broadcast session, inject context, brain injection, MCP warning |
 | `SessionEnd` | `on_session_end` | Deregister session, clear caches, log summary |
-| `UserPromptSubmit` | `on_user_prompt_submit` | Secrets scan, CI-manifesto refresh, amygdala check, channel-filtered broadcast delivery |
-| `PreToolUse` | `on_pre_tool_use` | Secrets scan, guardrails pipeline, brain refresh cadence, enforcements not yet told since start or compaction, critical broadcast via additionalContext |
+| `UserPromptSubmit` | `on_user_prompt_submit` | Secrets scan, CI-manifesto refresh |
+| `PreToolUse` | `on_pre_tool_use` | Secrets scan, guardrails pipeline, brain refresh cadence, enforcements not yet told since start or compaction |
 | `PostToolUse` | `on_post_tool_use` | Bash filter, file dedup, tool error recording |
 | `Stop` / `SubagentStop` | `on_stop` | Memory auto-save, cost logging |
 
@@ -128,13 +128,13 @@ Per-target reference: `docs/reference/CODEX-COMPAT.md`,
 
 ### Broadcast system + channels
 
-File-based pub/sub at `~/.agentihooks/broadcast.json`. Sessions auto-register/deregister via hooks. Three severity tiers (info/alert/critical). AI-assisted `emit` spawns sandboxed Haiku (Bash(agentihooks*) only).
+A broadcast is one inbox message to every live session of this host, found in the session list (`active-sessions.json`, beside `BROADCAST_FILE`). Sessions register and close through hooks. `agentihooks broadcast`, `broadcast emit`, `channel publish`, the `channel_publish` tool and fleet timers send through `scripts/inbox/channel_send.py`; no hook injects broadcast text. Severity and TTL are named in the text. AI-assisted `emit` spawns sandboxed Haiku (Bash(agentihooks*) only).
 
-**Channels:** Messages can have an optional `channel` field. Subscriptions are env-driven via `AGENTIHOOKS_BASE_CHANNELS` (comma-separated). Default ships in `profiles/default/.claude/settings.overrides.json` `env` block as `"brain,amygdala"`. Layering: profile env → repo `.claude/settings.json` → repo `.claude/settings.local.json` → container ENV at launch (highest). Empty / unset → session only receives global broadcasts (messages with no `channel` field).
+**Channels:** A message can name a channel; the session list records the channels of each session. Subscriptions are env-driven via `AGENTIHOOKS_BASE_CHANNELS` (comma-separated). Default ships in `profiles/default/.claude/settings.overrides.json` `env` block as `"brain,amygdala"`. Layering: profile env → repo `.claude/settings.json` → repo `.claude/settings.local.json` → container ENV at launch (highest). Empty / unset → session only receives messages with no channel.
 
 ### Brain adapter
 
-`hooks/context/brain_adapter.py` bridges brain-api `/feed` or the legacy file source to the broadcast channel system. SessionStart always reconciles the feed; PreToolUse refreshes it every `BRAIN_REFRESH_TOOL_CALLS` tool calls (default 20) and injects new or restored entries into that tool call. Hot arcs default to 10 and each entry remains capped by `BRAIN_PAYLOAD_MAX_BYTES` (default 1536). Source failures preserve the last-known-good channel.
+`hooks/context/brain_adapter.py` reads brain-api `/feed` or the legacy file source and keeps it on disk, where the fleet panel reads its age; no session gets the feed or its project's memory, agents read both with the brain's tools. SessionStart and SubagentStart read it and give a swarm task its recall; no tool call reads it. Source failures leave the kept feed as it is.
 
 ### Claude account load balancing
 

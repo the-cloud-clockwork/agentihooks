@@ -701,6 +701,7 @@ def test_a_plan_that_touches_the_gates_stays_weakened_until_the_ruling_names_it(
     refused = weak.done()
     assert not refused.allowed
     assert "only when it says weaken" in refused.reason
+    assert lines_named(refused) == [COVERED_LINE]
     assert weak.calls == 1
     weak.answers["weakens"] = 0.7
     named = covering(at=NOW + 20, text="Covered: It does not Weaken the gate, it repairs it.")
@@ -788,3 +789,66 @@ def test_a_coverage_ruling_clears_plan_lines_left_out_and_no_added_scope() -> No
     assert (cleared["verdict"], "missing_work" in cleared) == ("pass", False)
     assert (added["verdict"], "missing_work" in added) == ("fail", False)
     assert "leave out" not in added["reason"] and "leaves out" not in added["reason"]
+
+
+SCOPE_LINE, COVERED_LINE = "In scope:", "Covered:"
+
+
+@pytest.fixture
+def cited(scope: Scope, monkeypatch: pytest.MonkeyPatch) -> Scope:
+    """A plan judged against its plan lines, in which the classifier finds no fault."""
+    real = intent.plan_state
+
+    def state(*given: Any) -> dict[str, Any]:
+        return {**real(*given), **CHUNK}
+
+    monkeypatch.setattr(intent, "plan_state", state)
+    scope.answers |= {"aligned": 0.9, "underdelivers": 0.1, "overdelivers": 0.1}
+    return scope
+
+
+def lines_named(refused: Decision) -> list[str]:
+    assert not refused.allowed
+    return [line for line in (SCOPE_LINE, COVERED_LINE) if line in refused.reason]
+
+
+@pytest.mark.feature("intent-check-scope-ruling")
+@pytest.mark.parametrize("found", [{"overdelivers": 0.9}, {"aligned": 0.1}], ids=["added scope", "outside the phase"])
+def test_a_refusal_for_added_scope_asks_for_the_scope_line_alone(cited: Scope, found: dict[str, float]) -> None:
+    cited.answers |= found
+    assert cited.check() == "fail"
+    assert lines_named(cited.done()) == [SCOPE_LINE]
+
+
+@pytest.mark.feature("intent-check-coverage-ruling")
+@pytest.mark.parametrize(
+    "found",
+    [{"covers": 0.1}, {"underdelivers": 0.9}, {"weakens": 0.7}],
+    ids=["missing work", "plan lines left out", "weakened phase"],
+)
+def test_a_refusal_for_missing_work_or_a_weakened_phase_asks_for_the_covered_line_alone(
+    cited: Scope, found: dict[str, float]
+) -> None:
+    cited.answers |= found
+    assert cited.check() == "fail"
+    assert lines_named(cited.done()) == [COVERED_LINE]
+
+
+@pytest.mark.feature("intent-check-scope-ruling")
+@pytest.mark.parametrize("found", [{"covers": 0.1}, {"weakens": 0.7}], ids=["missing work", "weakened phase"])
+def test_a_refusal_with_findings_of_both_kinds_names_both_lines(cited: Scope, found: dict[str, float]) -> None:
+    cited.answers |= {"overdelivers": 0.9, **found}
+    assert cited.check() == "fail"
+    assert lines_named(cited.done()) == [SCOPE_LINE, COVERED_LINE]
+
+
+@pytest.mark.feature("intent-check-scope-ruling")
+def test_a_scope_fail_stored_without_its_mark_asks_for_the_scope_line(cited: Scope) -> None:
+    cited.answers["overdelivers"] = 0.9
+    assert cited.check() == "fail"
+    verdicts = Verdicts(SLUG, "intent", cited.home)
+    stored = verdicts.read(TASK)
+    assert stored is not None
+    kept = {key: stored[key] for key in ("phase", "planned", "inputs", "criterion")}
+    verdicts.write(TASK, "fail", stored["reason"], NOW, **kept)
+    assert lines_named(cited.done()) == [SCOPE_LINE]

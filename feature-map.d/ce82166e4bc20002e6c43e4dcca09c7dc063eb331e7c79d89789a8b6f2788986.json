@@ -1,0 +1,17 @@
+{
+  "id": "focused-tests-refuse-docker-before-install",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3326",
+  "behaviour": "The tests proof refuses explicitly Docker-marked selections before installation or matrix planning, names only Docker selections in mixed requests, and prints a shell-ready tests-docker proof command. Fake Docker command lists and marker text in strings pass. Module, class and function marks govern node and directory requests. Other proof kinds retain their selected tests.",
+  "seam": "scripts.ci_proof_legs docker_tests and main, shared mark reading in scripts.ci_mutation.browser, focused-tests refusal and tests-plan proof kind",
+  "tests": [
+    "tests/ci/test_proof_docker.py::test_only_marked_selections_need_the_docker_proof",
+    "tests/ci/test_proof_docker.py::test_marks_in_strings_do_not_require_docker",
+    "tests/ci/test_proof_docker.py::test_mutation_and_focused_proofs_share_mark_reading",
+    "tests/ci/test_proof_docker.py::test_refusal_names_only_docker_tests_and_prints_a_ready_command",
+    "tests/ci/test_proof_docker.py::test_plain_tests_pass_the_docker_check",
+    "tests/ci/test_proof_docker.py::test_plan_refuses_before_reading_durations_or_writing_a_matrix",
+    "tests/ci/test_proof_docker.py::test_other_plans_keep_docker_tests",
+    "tests/ci/test_proof_docker.py::test_focused_refusal_precedes_install_and_only_gates_the_tests_proof"
+  ]
+}

@@ -1,3 +1,4 @@
+import contextlib
 import functools
 import hashlib
 import json
@@ -283,12 +284,28 @@ def validate(canary: str) -> dict[str, Any]:
     return result
 
 
+def _another_thread(report: Path) -> bool:
+    """Whether this check runs in another thread than the sandboxed planner whose launch the report belongs to."""
+    planner = json.loads(report.read_text()).get("sandbox_launch", {}).get("thread")
+    return bool(planner) and os.environ.get("CODEX_THREAD_ID", planner) != planner
+
+
+def _tell_launcher(reason: str) -> None:
+    """Fails the pending report of this launch, also when the check ended before it knew its session. A report that
+    cannot be read or written leaves the check's own answer as it is."""
+    report = os.environ.get(REPORT)
+    with contextlib.suppress(OSError, ValueError, KeyError):
+        if report and not _another_thread(Path(report)):
+            refuse_launch(os.environ, reason)
+
+
 def main(canary: str) -> int:
     import sys
 
     try:
         print(json.dumps(validate(canary)))
     except (OSError, ValueError, KeyError) as exc:
+        _tell_launcher(str(exc))
         print(f"profile validation failed: {exc}; read the binding record with {SHOW}", file=sys.stderr)
         return 2
     return 0

@@ -7,7 +7,7 @@ import sys
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from scripts import session_bands
+from scripts import seat_priority, session_bands
 from scripts.events.bus import Bus, PayloadTooLarge
 from scripts.events.subjects import SLOTS
 from scripts.hive import account_slots, pod_identity, presence
@@ -31,21 +31,36 @@ OPERATIONS: dict[str, Callable[[account_slots.Slots, dict[str, Any]], Any]] = {
         request["harness"],
         request.get("preferred", ""),
         master=request.get("master", False),
+        **({"priority": seat_priority.Request(**request["priority"])} if request.get("priority") else {}),
         **({"previous": request["previous"]} if request.get("previous") else {}),
     ),
     "heartbeat": _heartbeat,
+    "wait": lambda slots, request: slots.wait(
+        request["execution"],
+        request["harness"],
+        request["account"],
+        seat_priority.Request(**request["priority"]),
+        request["reason"],
+    ),
+    "seated": lambda slots, request: slots.seated(
+        request["execution"],
+        seat_priority.Request(**request["priority"]),
+        previous=request.get("previous", ""),
+    ),
     "release": lambda slots, request: slots.release(
         request["execution"],
         request["harness"],
         request["account"],
+        **({"keep_wait": True} if request.get("keep_wait") else {}),
         **({"previous": request["previous"]} if request.get("previous") else {}),
     ),
 }
 
 
 def _answer(bus: Bus, subject: str, data: bytes, clock: Callable[[], int], admitter: "Admission | None") -> Any:
+    from scripts.hive.fresh_receipts import OPERATION as FRESH_RECEIPT
     from scripts.hive.starts import OPERATION as CLAIM_START
-    from scripts.hub import admission, starts
+    from scripts.hub import admission, fresh_receipts, starts
 
     parts = subject.split(".")
     if len(parts) != 3 or parts[0] != SLOTS:
@@ -54,7 +69,8 @@ def _answer(bus: Bus, subject: str, data: bytes, clock: Callable[[], int], admit
     operation = OPERATIONS.get(request.get("op"))
     admit = request.get("op") in admission.OPERATIONS
     claimed = admitter if request.get("op") == CLAIM_START else None
-    if operation is None and not admit and claimed is None:
+    receipt = request.get("op") == FRESH_RECEIPT
+    if operation is None and not admit and claimed is None and not receipt:
         raise ValueError(f"unknown slot operation {request.get('op')!r}")
     if request["hive"] != parts[2]:
         refusal = (
@@ -62,6 +78,10 @@ def _answer(bus: Bus, subject: str, data: bytes, clock: Callable[[], int], admit
         )
         print(f"hub: refused a {request['op']} in swarm {parts[1]}: {refusal}", file=sys.stderr)
         raise PermissionError(refusal)
+    if receipt:
+        if admitter is None:
+            raise PermissionError("the hub receipt store is unavailable")
+        return fresh_receipts.accept(admitter.store, parts[1], parts[2], request, clock())
     if claimed is not None:
         return starts.claim(claimed.store, parts[1], request)
     if admit:

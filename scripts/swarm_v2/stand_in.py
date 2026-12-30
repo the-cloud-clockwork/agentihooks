@@ -239,6 +239,54 @@ def close_record(redis: Any, slug: str, epoch: int, now_ms: int) -> bool:
     return _write(redis, slug, epoch, (ACTING, RETURNING), lambda _: StandIn(since=now_ms))
 
 
+class EmptyFront(NamedTuple):
+    since: int
+    due: bool
+
+
+def front_empty(store: RedisStore, config: SwarmConfig, live: set[str], now_ms: int) -> EmptyFront | None:
+    from scripts.hive import registry
+    from scripts.swarm import master_start
+
+    slug = config.slug
+    key = f"{PREFIX}:{slug}:front-seat-empty"
+    hive = registry.show(store.redis, home(store, config))
+    if hive is None or not registry.live(hive, now_ms):
+        store.redis.delete(key)
+        return None
+    front = seat_address(slug, MASTER)
+    agents = [
+        agent
+        for agent in store.agents(slug)
+        if agent.lane == MASTER and agent.seat in ("", front) and agent.state != "finished"
+    ]
+    if any(
+        _works(store, slug, agent, live, now_ms)
+        or (
+            master_start.beat_at(store, slug, agent) >= (agent.launched_at or agent.started_at)
+            and now_ms - master_start.beat_at(store, slug, agent) < config.master_move_grace * 1000
+        )
+        for agent in agents
+    ):
+        store.redis.delete(key)
+        return None
+    raw, epoch = store.redis.get(key), current(store.redis, slug).epoch
+    marked: dict[str, int] = json.loads(raw) if raw else {}
+    if marked.get("epoch") != epoch:
+        marked = {"since": now_ms, "deadline": 0, "epoch": epoch}
+    deadlines = [
+        (agent.launched_at or agent.started_at) + master_start.deadline_ms(agent)
+        for agent in agents
+        if not master_start.hooked(store, slug, agent)
+        and now_ms >= (agent.launched_at or agent.started_at) + master_start.deadline_ms(agent)
+    ]
+    if deadlines:
+        marked["deadline"] = min([at for at in [marked["deadline"], *deadlines] if at])
+    store.redis.set(key, json.dumps(marked))
+    due = now_ms >= marked["since"] + config.master_move_grace * 1000 or bool(marked["deadline"])
+    return EmptyFront(marked["since"], due)
+
+
 def empty_since(redis: Any, slug: str, record: StandIn, now_ms: int) -> int:
     """When a pass first saw the acting seat with no working master, marked now when none did since the seat took the
     duties. The mark is no field of the record, which a hive of an older release could then not read."""
@@ -288,12 +336,15 @@ def leased_by(redis: Any, slug: str) -> str:
 
 
 def may_act_here(slug: str) -> Here:
-    """Whether the front door of the swarm may act on this machine now. The lease file alone answers; only without one,
-    on a hive of an older release or on none, is the record read from the store."""
-    front, lease = seat_address(slug, MASTER), lease_file.read(slug)
-    if lease is None:
-        from scripts.swarm import hook_redis
+    """A local lease bounds how long home may act; the shared record can revoke it before that bound."""
+    from scripts.swarm import hook_redis
 
+    front, lease = seat_address(slug, MASTER), lease_file.read(slug)
+    if lease is not None and lease.acting == front and lease_file.holds(lease):
+        record = current(hook_redis.client(), slug)
+        if record.state:
+            return Here(False, f"{record.seat} acts as front door of swarm {slug} since epoch {record.epoch}")
+    if lease is None:
         record = current(hook_redis.client(), slug)
         epoch, acting = record.epoch, _seat(slug, record)
     else:
@@ -406,13 +457,16 @@ def give_back(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, n
     died with its machine is ended first, so the normal launch starts the next one at home. While the operator talks to
     the acting master, or once the home hive is silent again, the stand in acts on. A pass that was cut goes on from
     the record, and the notes a close owes are sent by the next one."""
+    from scripts.hive import registry
     from scripts.swarm import master_move, operator_grace
 
     record = current(store.redis, slug)
     if not record.state:
         return _tell(store, slug, record)
     front, live = None, set[str]()
-    if _home_beats(store, slug, record, now_ms):
+    hive = registry.show(store.redis, record.home) if record.reason == "empty seat" else None
+    home_ready = hive is not None and registry.live(hive, now_ms)
+    if home_ready or _home_beats(store, slug, record, now_ms):
         front, live = _front_at_home(store, slug, record), runtime.live_names()
         if front and _died(store, front, live):
             silent_ms = now_ms - record.opened_at + config.master_move_grace * 1000

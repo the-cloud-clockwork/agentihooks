@@ -12,14 +12,17 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import shutil
 import sys
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from types import ModuleType
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
+    from scripts.doctrine.compile import Compiled
     from scripts.profiles.doctrine import Plan
 
 _PLACEHOLDER = re.compile(r"\$\{(\w+)(?::-([^}]*))?\}")
@@ -135,9 +138,10 @@ def sanitize_env_and_headers(name: str, spec: dict[str, Any], target_file: str) 
     a coherent entry.
     """
     from hooks.secrets import scan as _scan_secrets
+    from scripts.local_secret import to_router
 
     _i = _install_module()
-    spec = dict(spec)
+    spec = to_router(spec)
     for field in ("env", "headers"):
         block = spec.get(field)
         if not isinstance(block, dict):
@@ -260,12 +264,15 @@ def migrate_legacy_mcp(table: dict, target: str, where: str, own_url: str | None
 def _atomic_write(path: Path, content: str) -> None:
     """Write ``content`` to ``path`` via a same-directory temp file + ``os.replace``.
 
-    A crash mid-write leaves the temp file, never a truncated target.
+    A failed write leaves neither the temp file nor a truncated target.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
-    tmp.write_text(content)
-    os.replace(tmp, path)
+    tmp = path.with_name(f".{path.name}.tmp-{secrets.token_hex(4)}")
+    try:
+        tmp.write_text(content)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _command_is_wrapper(command: str, wrapper: Path) -> bool:
@@ -297,6 +304,10 @@ def _install_module():
             return main_mod
         from scripts import install as mod  # production cold path
     return mod
+
+
+def install_module() -> ModuleType:
+    return cast(ModuleType, _install_module())
 
 
 def agents_skills_home() -> Path:
@@ -535,7 +546,7 @@ def build_persona(
     profile_dirs: list[tuple[str, Path]],
     profile_chain: list[str],
     bundle_dir: Path | None,
-    pending_rules: list[tuple[str, str, str]] | Plan,
+    pending_rules: list[tuple[str, str, str]] | Plan | Compiled,
     markers: tuple[str, str],
     user_dir: Path | None | Mapping[str, Path | None] = None,
     native: tuple[str, str] | None = None,
@@ -551,7 +562,11 @@ def build_persona(
     ``.codex/AGENTS.md`` instead, still contributes its persona through it.
     """
     from hooks.context.profile_chain import inherited, takes_package_features
+    from scripts.doctrine.compile import Compiled
+    from scripts.profiles.compiled import start_text
 
+    if isinstance(pending_rules, Compiled):
+        return start_text(pending_rules, markers)
     managed_header, managed_footer = markers
     later = user_dir if isinstance(user_dir, Mapping) else {"user bundle": user_dir}
     parents = inherited(profile_dirs)
@@ -587,31 +602,26 @@ def build_persona(
     return "\n\n---\n\n".join(parts) + f"\n\n{managed_footer}\n"
 
 
-def write_persona(dst: Path, managed_text: str, managed_header: str, managed_footer: str) -> str:
-    """Write *managed_text* to *dst*, preserving the operator's text above and below the managed region.
-
-    Returns the full text written. A pre-existing unmanaged file, or a managed
-    one predating the footer marker, is backed up once before being replaced.
-    """
+def write_persona(
+    dst: Path,
+    managed_text: str,
+    managed_header: str,
+    managed_footer: str,
+    *,
+    max_bytes: int | None = None,
+) -> str:
     _i = _install_module()
-    dst.parent.mkdir(parents=True, exist_ok=True)
-
-    above = below = ""
-    if dst.exists():
-        existing = dst.read_text()
-        if managed_header in existing:
-            around = _around_managed(existing, managed_header, managed_footer)
-            if around is not None:
-                above, below = around
-            else:
-                backup = dst.with_suffix(f"{dst.suffix}.bak.{datetime.now(timezone.utc):%Y%m%d%H%M%S}")
-                shutil.copy2(dst, backup)
-                _i._cprint(f"  [!!] Legacy {dst.name} (no managed-end marker) backed up → {backup}")
-        else:
-            backup = dst.with_suffix(f"{dst.suffix}.bak.{datetime.now(timezone.utc):%Y%m%d%H%M%S}")
-            shutil.copy2(dst, backup)
-            _i._cprint(f"  [!!] Pre-existing {dst.name} backed up → {backup}")
-
+    existing = dst.read_text() if dst.exists() else None
+    around = _around_managed(existing, managed_header, managed_footer) if existing is not None else None
+    above, below = around if around is not None else ("", "")
     text = above + managed_text + below
+    size = len(text.encode("utf-8"))
+    if max_bytes is not None and size >= max_bytes:
+        raise ValueError(f"{dst.name} is {size} bytes; disclosure requires fewer than {max_bytes} bytes")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if existing is not None and around is None:
+        backup = dst.with_suffix(f"{dst.suffix}.bak.{datetime.now(timezone.utc):%Y%m%d%H%M%S}")
+        shutil.copy2(dst, backup)
+        _i._cprint(f"  [!!] Pre-existing or legacy {dst.name} backed up → {backup}")
     _atomic_write(dst, text)
     return text

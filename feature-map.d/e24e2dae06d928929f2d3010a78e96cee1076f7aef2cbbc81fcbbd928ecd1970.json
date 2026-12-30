@@ -1,0 +1,11 @@
+{
+  "id": "lab-scheduler-interrupted-deletion",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3252",
+  "behaviour": "A CI lab scheduler killed while it deletes a cache generation leaves it marked as owned and invalid, so the next start removes the rest of it and takes nothing from it, whether it belonged to an earlier Pod or to its own. An empty Pod folder without an owner mark, as a kill at the last step or the first leaves it, is removed too and never stops a start.",
+  "seam": "scripts.ci_lab.cache.run",
+  "tests": [
+    "tests/ci_lab/test_scheduler_cache.py::test_a_generation_whose_deletion_was_killed_is_removed_at_the_next_start",
+    "tests/ci_lab/test_scheduler_cache.py::test_an_empty_generation_without_an_owner_mark_never_stops_a_start_and_does_not_stay"
+  ]
+}

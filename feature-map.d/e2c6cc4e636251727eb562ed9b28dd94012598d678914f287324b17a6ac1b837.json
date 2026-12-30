@@ -1,0 +1,23 @@
+{
+  "id": "installer-names-updated-packages",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3070",
+  "behaviour": "Init from a source checkout brings the packages of the agentihooks command to the declared versions before it starts the shared MCP server, so a machine with an old package ends with a server that answers, and it prints each package whose version changed with the old and the new one, in its short summary as well. When the command was installed from the commit the checkout stands on, with exactly the linked connectors, and holds every declared package, init installs nothing and needs no download. Loading the dependency helpers and NATS grant module requires no packaging module; requirement parsing is imported only when checking installed distributions.",
+  "seam": "scripts.tool_deps.command_packages, updated and command_is_current around the reinstall of scripts.install._install_cli_tool, and the server scripts.install._ensure_mcp_daemon starts",
+  "tests": [
+    "tests/test_cli_upgrade.py::test_init_over_an_old_package_names_it_and_ends_with_a_server_that_answers",
+    "tests/test_cli_upgrade.py::test_init_over_current_packages_installs_nothing_and_needs_no_download",
+    "tests/test_cli_upgrade.py::test_only_a_package_with_another_version_is_named",
+    "tests/test_cli_upgrade.py::test_without_an_installed_command_no_package_is_named",
+    "tests/test_cli_upgrade.py::test_a_command_with_every_declared_package_of_this_commit_is_current",
+    "tests/test_cli_upgrade.py::test_a_current_command_is_not_reinstalled",
+    "tests/test_cli_upgrade.py::test_a_command_with_one_old_package_is_not_current",
+    "tests/test_cli_upgrade.py::test_a_command_is_not_current_once_its_project_file_declares_more",
+    "tests/test_cli_upgrade.py::test_a_command_whose_version_does_not_name_this_commit_is_not_current",
+    "tests/test_cli_upgrade.py::test_a_command_installed_from_another_folder_is_not_current",
+    "tests/test_cli_upgrade.py::test_a_command_whose_packages_cannot_be_read_is_not_current",
+    "tests/test_cli_upgrade.py::test_a_command_is_current_only_with_exactly_the_linked_connectors",
+    "tests/test_cli_upgrade.py::test_without_an_installed_command_nothing_is_current",
+    "tests/test_tool_deps.py::test_light_modules_load_without_packaging"
+  ]
+}

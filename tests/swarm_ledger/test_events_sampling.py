@@ -1,14 +1,11 @@
 import os
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-
-from scripts.swarm_ledger import ledger_server as server  # noqa: E402
-from scripts.swarm_ledger.events import Hub  # noqa: E402
+from scripts.swarm_ledger import ledger_server as server
+from scripts.swarm_ledger.events import Hub
 
 LEDGER = {
     "tasks": [{"id": "t1", "workspace": "w"}, {"id": "t2"}, {"id": "bad id", "workspace": "w"}],

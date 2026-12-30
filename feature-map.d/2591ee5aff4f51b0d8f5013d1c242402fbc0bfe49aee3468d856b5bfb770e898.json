@@ -1,0 +1,14 @@
+{
+  "id": "keeper-knows-the-end-of-its-leaders-own-log",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "A copy that becomes the leader commits the entries of its own log that it had taken and not yet counted when its files were secured, so the stream holds a few records above the floor of the repair before the keeper writes anything. The keeper tells them from writes after the return by the time the servers stored each record: one stored no later than the last record of the newest copy is the leader's own log, a later one is a write that raced. The floor of the repair knows the records of the leader's own log, so their keys are no raced keys: the newer record of such a key in the newest copy is written back, and a stream with a history gets every record of the newest copy above them. The journal says own log with the number of such records and of all records found above the floor. A stream with nothing above its floor opens no copy for it, and a write that raced is left alone as before.",
+  "seam": "scripts.stream_keeper.service.Keeper.tail and Keeper.repair; scripts.stream_keeper.mend.Floor.own and Floor.newer, mend.lacking, mend.stored and mend.ended",
+  "semgrep_rule": "keeper-floor-knows-its-leaders-own-log",
+  "tests": [
+    "tests/stream_keeper/test_mend.py::test_a_record_of_the_leaders_own_log_above_the_floor_is_no_write_after_the_return",
+    "tests/stream_keeper/test_mend.py::test_the_time_the_servers_stored_a_record_and_the_last_record_of_a_stream_is_read",
+    "tests/stream_keeper/test_room.py::test_records_a_leader_committed_from_its_own_log_once_it_led_are_told_from_writes_after_the_return",
+    "tests/chaos/test_power.py::test_the_stream_keeper_knows_the_older_copys_own_log_when_it_stands_and_leads_again"
+  ]
+}

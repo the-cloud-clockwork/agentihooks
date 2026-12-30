@@ -457,6 +457,12 @@ def _configured(config: SwarmConfig) -> dict[str, int]:
     return dict(zip(LANES, (config.max_eng, config.max_ci, config.max_plan, config.max_review), strict=True))
 
 
+def _capped(config: SwarmConfig, live: Mapping[str, int], demand: Mapping[str, int]) -> SwarmConfig:
+    """The config with its lane caps cut to a total of max agents; a second cut changes nothing."""
+    caps = autoscale.trimmed(_configured(config), live, demand, config.max_agents)
+    return replace(config, max_eng=caps["eng"], max_ci=caps["ci"], max_plan=caps["plan"], max_review=caps["review"])
+
+
 def _scaled(counts: dict[str, int]) -> dict[str, int]:
     """The counts of the eng, ci and plan lanes, the ceilings autoscale starts from before its first decision."""
     return {lane: counts.get(lane, 0) for lane in SCALED_LANES}
@@ -596,7 +602,7 @@ def autoscaled(
 ) -> tuple[SwarmConfig, dict[str, Any] | None]:
     demand: dict[str, int] = inputs.demand or dict.fromkeys(LANES, 0)
     if config.scaling not in AUTOMATIC:
-        return plan_cap_floor.manual(config, demand), None
+        return _capped(plan_cap_floor.manual(config, demand), _busy(inputs.agents), demand), None
     host = host or granted(host_room(config, inputs), inputs.previous, inputs.now_ms)
     stored = inputs.previous.get("autoscale") or {}
     previous = {
@@ -623,11 +629,11 @@ def autoscaled(
         review=autoscale.Review(config.review_share, _harnesses(config, autoscale.REVIEW)),
     )
     decision["reason"] += plan_cap_floor.bounded(config, demand, ready)
-    caps = decision["ceilings"] = plan_cap_floor.held(
-        config, plan_cap_floor.ceilings(decision["ceilings"], demand), demand
-    )
+    caps = plan_cap_floor.held(config, plan_cap_floor.ceilings(decision["ceilings"], demand), demand)
     reviewers = caps.get(autoscale.REVIEW, config.max_review)
     scaled = replace(config, max_eng=caps["eng"], max_ci=caps["ci"], max_plan=caps["plan"], max_review=reviewers)
+    scaled = _capped(scaled, live, demand)
+    decision["ceilings"] = {lane: _configured(scaled)[lane] for lane in caps}
     return scaled, {**decision, "host": host, **({"pace": pace} if pace else {})}
 
 
@@ -758,9 +764,10 @@ def numeric_inputs(
     accounts: dict[str, Any] | None,
     warned: dict[tuple[str, str], str],
 ) -> dict[str, Any]:
+    busy = _busy(agents)
     return {
-        "configured": _configured(config),
-        "busy": _busy(agents),
+        "configured": _configured(_capped(config, busy, demand or {})),
+        "busy": busy,
         "shared": _shared(agents),
         "observations": [record(row) for row in observations],
         "seats": [asdict(seat) for seat in _worker_seats(config, observations, agents, warned)],
@@ -851,8 +858,8 @@ def calculate(
     accounts: dict | None = None,
     warned: dict | None = None,
 ) -> dict:
-    configured = _configured(config)
     busy = _busy(agents)
+    configured = _configured(_capped(config, busy, demand or {}))
     effective = {lane: min(configured[lane], busy[lane]) for lane in LANES}
     limits = {
         lane: min(configured[lane], busy[lane] + demand.get(lane, 0)) if demand is not None else configured[lane]
@@ -899,8 +906,12 @@ def caps(decision: dict[str, Any], config: SwarmConfig, demand: dict[str, int] |
 def shown(decision: dict[str, Any], config: SwarmConfig, demand: dict[str, int]) -> dict[str, Any]:
     if not decision or _current(decision, config):
         return decision
-    held = caps(decision, config, demand)
-    reason = f"the configured caps are in force under {config.scaling} scaling; {decision['reason']}"
+    stored = caps(decision, config, demand)
+    split = decision.get("configured", {})
+    last = {lane: min(cap, split.get(lane, 0)) for lane, cap in stored.items()}
+    held = autoscale.trimmed(stored, last, demand, config.max_agents)
+    cut = f" cut to max agents {config.max_agents}" if held != stored else ""
+    reason = f"the configured caps{cut} are in force under {config.scaling} scaling; {decision['reason']}"
     return {**decision, "configured": held, "effective": held, "reason": reason}
 
 

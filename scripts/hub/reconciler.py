@@ -12,14 +12,15 @@ from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
 from scripts.hive import execution_events, execution_stop, pod_owner, presence, reports
 from scripts.hub import exit_holds, lease
-from scripts.hub.lifecycle import Lifecycle
+from scripts.hub.lifecycle import UNANSWERED, Lifecycle
 from scripts.hub.master_grants import MasterGrants
-from scripts.hub.registry import Reactor
-from scripts.storage.errors import StoreSilent
+from scripts.hub.registry import Polled, Reactor
+from scripts.storage.errors import StoreError, StoreSilent
 from scripts.swarm import agent_reads, name_state, restore_parts
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
 
 INTERVAL_MS = 300_000
+LOOK_MS = presence.BEAT_SECONDS * 1000
 BUCKET = "hub-reconciler"
 CLAIMS = "spoke-work"
 COMPLETED = "completed"
@@ -177,9 +178,24 @@ def _resend(
     return actions
 
 
-def event_slugs(store: RedisStore) -> list[str]:
-    """The swarms the hub may change: a swarm that is being restored, or was left half restored, is not one."""
-    return [slug for slug in store.slugs() if not restore_parts.refusal(store, slug)]
+def event_slugs(store: RedisStore, skipped: dict[str, str] | None = None) -> list[str]:
+    found: list[str] = []
+    failures: list[Exception] = []
+    read = 0
+    for slug in store.slugs():
+        try:
+            refusal = restore_parts.refusal(store, slug)
+        except (StoreError, OSError, SwarmError) as error:
+            failures.append(error)
+            if skipped is not None:
+                skipped[slug] = f"swarm unavailable: {type(error).__name__}: {error}"
+        else:
+            read += 1
+            if not refusal:
+                found.append(slug)
+    if failures and not read:
+        raise failures[0]
+    return found
 
 
 def _unsettled(store: RedisStore, ledger: Any, slug: str, skipped: dict[str, str]) -> Iterator[AgentRecord]:
@@ -230,6 +246,21 @@ def _exited(report: dict[str, Any] | None, event: Envelope, agent: AgentRecord, 
     return hub_admitted and observed - launched >= reports.STARTUP_MS and reports.unlisted(report, agent, launched)
 
 
+def _unanswered(store: RedisStore, slug: str) -> list[str]:
+    """The executions of ``slug`` whose exit an unanswered resume order holds."""
+    last = [(record["execution"], record["holds"][-1]) for record in exit_holds.records(store, slug)]
+    return [execution for execution, hold in last if hold["released_at"] is None and hold["check"] == UNANSWERED]
+
+
+def _back(snapshots: dict[str, dict[str, Any]], since: int) -> bool:
+    """Whether a hive reports a pod that started after ``since``, so that no agent it ran before can still run."""
+    return any(
+        part.get("started_at", 0) > since
+        for report in snapshots.values()
+        for part in (report, *report.get("pods", {}).values())
+    )
+
+
 def _live(report: dict[str, Any] | None, event: Envelope, agent: AgentRecord, now: int) -> bool:
     """Whether a hive report observed within this pass shows the agent's execution generation in a live pane, in the
     entries of the executions the hive hosts or, for a hub admitted agent, of those it was admitted to run."""
@@ -247,9 +278,9 @@ def _live(report: dict[str, Any] | None, event: Envelope, agent: AgentRecord, no
 
 
 def _ending(
-    bus: Bus, report: dict[str, Any] | None, hive: str, event: Envelope, agent: AgentRecord, now: int
+    lost: bool, report: dict[str, Any] | None, event: Envelope, agent: AgentRecord, now: int
 ) -> Envelope | None:
-    if presence.lost(bus, hive, now - presence.ROLL_MS):
+    if lost:
         data = {**event.data, "reason": "lost"}
         return replace(event, id=f"lost:{event.id}", type="execution.exited", time=now, cause=event.id, data=data)
     if report is None or not _exited(report, event, agent, now):
@@ -285,7 +316,7 @@ def _rebuilt(slug: str, agent: AgentRecord, hive: str, key: str, revision: int, 
     )
 
 
-class Reconciler:
+class Reconciler(Polled):
     def __init__(
         self,
         bus: Bus,
@@ -300,37 +331,77 @@ class Reconciler:
         self._store = store
         self._lifecycle = lifecycle
         self._clock = clock
+        self._looked = 0
+        self._watching = self._watched = clock()
+        self._quiet: dict[tuple[str, str], int] = {}
+        self._held: dict[str, list[str]] = {}
+        self._skip_causes: dict[str, set[str]] = {}
 
     def reactor(self) -> Reactor:
         return Reactor("reconciler", "swarm.*.reconcile.requested", lambda _: None, singleton=True, poll=self.poll)
 
     def poll(self, guard: Callable[[], bool] = lambda: True) -> None:
+        """A pass every INTERVAL_MS, and one at the first look after a hive reported a pod started since the last pass.
+        Every look, LOOK_MS apart, follows the resume orders that hold an exit. A look that failed or was left
+        out starts the watch over: a hive reads as lost after an outage until its next beat."""
         if not guard():
             return
         entry = self._state.get(COMPLETED)
         now = self._clock()
-        if entry is not None and now < int(entry.value) + INTERVAL_MS:
+        if now - self._watched >= 2 * LOOK_MS:
+            self._watching = now
+        completed = int(entry.value) if entry is not None else None
+        due = completed is None or now >= completed + INTERVAL_MS
+        if not due and now < self._looked + LOOK_MS:
             return
+        self._looked = now
         if self._store is None:
             if BusConfig.from_environ().backend == "memory":
                 return
             self._store = connect()
-        try:
-            self._pass(self._store, entry, now, guard)
-        finally:
-            self._grants.sweep(self._store, guard)
+        snapshots = reports.Reports(self._store.redis).live()
+        if due or _back(snapshots, completed or 0):
+            try:
+                self._pass(self._store, snapshots, entry, now, guard)
+            finally:
+                self._grants.sweep(self._store, guard)
+        self._follow(self._store, now, guard)
+        self._watched = now
 
-    def _pass(self, store: RedisStore, entry: StateEntry | None, now: int, guard: Callable[[], bool]) -> None:
+    def _pass(
+        self,
+        store: RedisStore,
+        snapshots: dict[str, dict[str, Any]],
+        entry: StateEntry | None,
+        now: int,
+        guard: Callable[[], bool],
+    ) -> None:
         self._lifecycle = self._lifecycle or Lifecycle(self._bus, store)
-        snapshots = reports.Reports(store.redis).live()
         skipped: dict[str, str] = {}
-        for slug in event_slugs(store):
+        for slug in event_slugs(store, skipped):
             if not self._reconcile(store, self._lifecycle, slug, snapshots, skipped, now, guard):
                 return
         if not guard():
             return
         self._record_skipped(skipped, now)
         self._write(COMPLETED, str(now).encode(), entry)
+
+    def _follow(self, store: RedisStore, now: int, guard: Callable[[], bool]) -> None:
+        """Hand the lifecycle, at ``now``, each exit the last pass found held by an unanswered resume order, so an
+        order its hive answered failed or left unanswered until its deadline gives its task to a fresh agent within
+        one look. A swarm with no such exit costs no read, and one being restored is left alone."""
+        lifecycle = self._lifecycle = self._lifecycle or Lifecycle(self._bus, store)
+        for slug in [slug for slug, held in self._held.items() if held]:
+            if restore_parts.refusal(store, slug):
+                continue
+            for execution in self._held[slug]:
+                if not guard():
+                    return
+                agent = store.execution_registry.find(slug, execution)
+                event = _start(self._bus, slug, agent) if agent is not None else None
+                if agent is not None and event is not None:
+                    lifecycle.follow(event, agent, now)
+            self._held[slug] = _unanswered(store, slug)
 
     def _write(self, key: str, value: bytes, entry: StateEntry | None) -> None:
         if entry is None:
@@ -344,7 +415,14 @@ class Reconciler:
         entry = self._state.get(SKIPPED)
         held: dict[str, int] = json.loads(entry.value) if entry is not None else {}
         since = {slug: held.get(slug, now) for slug in skipped}
+        self._skip_causes = {slug: causes for slug, causes in self._skip_causes.items() if slug in skipped}
         for slug, why in skipped.items():
+            if why.startswith("swarm unavailable:"):
+                causes = self._skip_causes.setdefault(slug, set())
+                if why not in causes:
+                    causes.add(why)
+                    print(f"reconciler: swarm {slug}: {why}", file=sys.stderr, flush=True)
+                continue
             print(
                 f"reconciler: swarm {slug}: archived executions not looked at for {(now - since[slug]) // 60_000} minutes"
                 f" ({why})",
@@ -380,6 +458,7 @@ class Reconciler:
             if hive == event.data.get("hive"):
                 self._settle(lifecycle, snapshots, hive, event, agent, now)
         exit_holds.release_dropped(store, slug, now)
+        self._held[slug] = _unanswered(store, slug)
         return True
 
     def _settle(
@@ -394,22 +473,31 @@ class Reconciler:
         """Hand ``lifecycle`` the exit the hive shows for ``agent``, or release the agent's open exit hold while its
         hive report shows its pane live."""
         report = reports.judged(snapshots.get(hive), agent)
-        ending = _ending(self._bus, report, hive, event, agent, now)
+        ending = _ending(self._lost(event.swarm, hive, now), report, event, agent, now)
         if ending is not None:
             lifecycle.handle(ending)
         elif _live(report, event, agent, now):
             exit_holds.note(self._store, event.swarm, agent, "", now)
 
+    def _lost(self, slug: str, hive: str, now: int) -> bool:
+        """Whether the hive is lost: quiet at this pass and at one a full TTL or more before, with no failed look since,
+        so a hive that lives but could not beat for a while is back before it is judged."""
+        if not presence.lost(self._bus.for_swarm(slug), hive, now - presence.ROLL_MS):
+            self._quiet.pop((slug, hive), None)
+            return False
+        return now - max(self._quiet.setdefault((slug, hive), now), self._watching) >= presence.TTL_MS
+
     def _restore(self, slug: str, agent: AgentRecord, now: int) -> Envelope | None:
         # Only spokes beat presence, so a hive without one launched by push and its executions stay with the tick.
         hive = agent.hive or agent.runtime_target.get("host_id")
         key = execution_events.identity(slug, agent.name, agent.generation)
-        if not hive or self._bus.state(presence.BUCKET).get(hive) is None or self._launching(key, agent, now):
+        bus = self._bus.for_swarm(slug)
+        if not hive or bus.state(presence.BUCKET).get(hive) is None or self._launching(bus, key, agent, now):
             return None
         row = self._lifecycle.ledger.task(slug, agent.task)
         if not row or row.get("state") not in {"claimed", "pr"} or row.get("claimed_by") != agent.name:
             return None
-        claims = self._bus.state(CLAIMS)
+        claims = bus.state(CLAIMS)
         entry = claims.get(key)
         value = json.loads(entry.value) if entry else {}
         if "event" in value:
@@ -420,11 +508,11 @@ class Reconciler:
             event = _rebuilt(slug, agent, hive, key, revision, row.get("claim_generation", 0))
             value = {"state": "started", "claim_revision": revision, "event": event.to_dict()}
             claims.update(key, json.dumps(value).encode(), revision)
-        execution_events.started(self._bus, event)
+        execution_events.started(bus, event)
         return event
 
-    def _launching(self, key: str, agent: AgentRecord, now: int) -> bool:
-        entry = self._bus.state(execution_events.STARTS).get(key)
+    def _launching(self, bus: Bus, key: str, agent: AgentRecord, now: int) -> bool:
+        entry = bus.state(execution_events.STARTS).get(key)
         if entry is None:
             return False
         return json.loads(entry.value) is not None or now - max(agent.started_at, agent.launched_at) < INTERVAL_MS

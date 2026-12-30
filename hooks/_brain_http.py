@@ -1,6 +1,6 @@
 """Shared httpx client + helpers for brain-HTTP hooks.
 
-All three brain hooks (brain_adapter, amygdala_hook, brain_writer_hook) used
+Both brain hooks (brain_adapter, brain_writer_hook) used
 to read/write the vault via filesystem or SSH. Phase 7 introduces the kernel
 kb-router as the single HTTP surface. This module wraps the client logic so
 the hooks stay focused on transport-agnostic concerns.

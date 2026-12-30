@@ -4,14 +4,14 @@
 
 import json
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from importlib import import_module
 from inspect import signature
 from types import MappingProxyType
 from typing import Any
 
-from scripts.swarm import operator_grace, quota_samples
+from scripts.swarm import agent_reads, operator_grace, quota_samples
 from scripts.swarm.ledger_client import LedgerOffline
 from scripts.swarm.store import MASTER, SwarmConfig
 from scripts.tick import registry
@@ -196,64 +196,112 @@ CONFIG = pass_domains("config")
 ROWS = pass_domains("rows")
 
 
+@dataclass
+class _Verifying:
+    """The pass state one verify run judges its agents with, and the live binding reports it has yet to store."""
+
+    slug: str
+    store: Any
+    ledger: Any
+    runtime: Any
+    rows: dict[str, Any]
+    now_ms: int
+    pending: dict[str, str] = field(default_factory=dict)
+
+
 def _verify(slug: str, store: Any, ledger: Any, runtime: Any, rows: dict[str, Any], now_ms: int) -> list[str]:
+    judging = _Verifying(slug, store, ledger, runtime, rows, now_ms)
+    try:
+        with agent_reads.one_pass(store, slug):
+            actions = _verify_pass(judging)
+    except Exception as failure:
+        try:
+            live_binding.write(store, slug, judging.pending)
+        except Exception as write_failure:
+            failure.add_note(f"Live binding reports could not be stored: {type(write_failure).__name__}")
+        raise
+    live_binding.write(store, slug, judging.pending)
+    return actions
+
+
+def _verify_pass(judging: _Verifying) -> list[str]:
     from scripts.hub.reconciler import admitted_agents, legacy_agents
 
+    slug, store, runtime, now_ms = judging.slug, judging.store, judging.runtime, judging.now_ms
     legacy = legacy_agents(store, slug)
     listed = legacy + admitted_agents(store, slug, legacy)
+    agent_reads.load(store, slug)
     judged = launch_check.judged(store, slug, listed)
     agents, actions = [a for a in listed if a.name not in judged], list[str]()
     bound = [a for a in listed if a.name not in judged or live_binding.managed(a)]
     facts, live_names = runtime.bindings(bound), runtime.live_names()
     legacy_names = {a.name for a in legacy}
     agents = [a for a in agents if a.name in legacy_names or a.name in facts]
-    holders = held_elsewhere.holders(store)
+    holders = held_elsewhere.holders(store) if any(agent.lane == MASTER for agent in agents) else dict[str, set[str]]()
     for agent in agents:
         if agent.state == "awaiting-decision" or (agent.lane == MASTER and agent.state == "starting"):
             continue
-        task = rows.get(agent.task, {})
-        if tick._ended(agent, rows):
+        if tick._ended(agent, judging.rows):
             continue
-        if (
-            held_elsewhere.keep(slug, store, agent, holders, now_ms)
-            or held_elsewhere.unseen(slug, store, agent, facts.get(agent.name, {}), now_ms)
-            or dead_resume.skip_binding(agent, facts, live_names)
-        ):
+        fact = facts.get(agent.name, {})
+        if _held(judging, agent, holders, fact) or dead_resume.skip_binding(agent, facts, live_names):
             continue
-        agent, followed = tick._follow(slug, store, runtime, agent, facts.get(agent.name, {}).get("rebound"))
+        agent, followed = tick._follow(slug, store, runtime, agent, fact.get("rebound"))
         actions.extend(followed)
         if agent is None:
             continue
-        filled = live_binding.hosted_home(store, live_binding.fill(agent, facts.get(agent.name, {})))
+        filled = live_binding.hosted_home(store, live_binding.fill(agent, fact))
         if filled != agent:
             store.put_agent(slug, filled)
             agent = filled
-        differences = live_binding.record(store, slug, agent, facts.get(agent.name, {"process": False}), now_ms)
+        differences = live_binding.record(
+            store, slug, agent, facts.get(agent.name, {"process": False}), now_ms, judging.pending
+        )
         if not differences:
             if agent.state == "retiring":
                 store.put_agent(slug, replace(agent, state="working"))
             continue
-        fields = ", ".join(differences)
-        saved = live_binding.relaunch_assignment(agent, task, store.config(slug))
-        if agent.lane == MASTER and "process" not in differences and not live_binding.complete(saved):
-            actions.append(f"kept {agent.name} after mismatched {fields}: its relaunch assignment is incomplete")
-            continue
-        live = agent.name in facts and "process" not in differences
-        if held := master_retire.hold(store, slug, agent, f"mismatched {fields}", live, now_ms):
-            store.redis.hset(store.key(slug, "launch-assignments"), agent.task, json.dumps(saved))
-            actions.append(held)
-            continue
-        gone = retire_watch.reported_gone(store, agent, now_ms)
-        if not gone and not tick._retire_or_stop(slug, runtime, agent, "mismatch", store):
-            store.put_agent(slug, replace(agent, state="retiring"))
-            actions.append(f"could not retire {agent.name} after mismatched {fields}, retrying next tick")
-            continue
-        store.redis.hset(store.key(slug, "launch-assignments"), agent.task, json.dumps(saved))
-        dropped = tick._stop_hive(
-            slug, store, agent, "mismatch", tick._drop(slug, store, ledger, rows, agent, refund=True)
-        )
-        actions.append(f"retired {agent.name} after mismatched {fields}" + dropped)
+        with agent_reads.live():
+            if _held(judging, agent, holders, fact):
+                del judging.pending[agent.name]
+                continue
+            live = agent.name in facts and "process" not in differences
+            actions.append(_mismatched(judging, agent, differences, live))
     return actions
+
+
+def _held(judging: _Verifying, agent: Any, holders: dict[str, set[str]], fact: dict[str, Any]) -> bool:
+    slug, store, now_ms = judging.slug, judging.store, judging.now_ms
+    unchanged = replace(agent, state="working") if agent.state == "retiring" else agent
+    if not (
+        held_elsewhere.keep(slug, store, unchanged, holders, now_ms)
+        or held_elsewhere.unseen(slug, store, unchanged, fact, now_ms)
+    ):
+        return False
+    with agent_reads.live():
+        return held_elsewhere.keep(slug, store, agent, holders, now_ms) or held_elsewhere.unseen(
+            slug, store, agent, fact, now_ms
+        )
+
+
+def _mismatched(judging: _Verifying, agent: Any, differences: dict[str, Any], live: bool) -> str:
+    """Keep, hold or retire an agent that differs from its assignment and answer the action."""
+    slug, store, ledger, runtime = judging.slug, judging.store, judging.ledger, judging.runtime
+    rows, now_ms = judging.rows, judging.now_ms
+    fields = ", ".join(differences)
+    saved = live_binding.relaunch_assignment(agent, rows.get(agent.task, {}), store.config(slug))
+    if agent.lane == MASTER and "process" not in differences and not live_binding.complete(saved):
+        return f"kept {agent.name} after mismatched {fields}: its relaunch assignment is incomplete"
+    if held := master_retire.hold(store, slug, agent, f"mismatched {fields}", live, now_ms):
+        store.redis.hset(store.key(slug, "launch-assignments"), agent.task, json.dumps(saved))
+        return held
+    gone = retire_watch.reported_gone(store, agent, now_ms)
+    if not gone and not tick._retire_or_stop(slug, runtime, agent, "mismatch", store):
+        store.put_agent(slug, replace(agent, state="retiring"))
+        return f"could not retire {agent.name} after mismatched {fields}, retrying next tick"
+    store.redis.hset(store.key(slug, "launch-assignments"), agent.task, json.dumps(saved))
+    dropped = tick._stop_hive(slug, store, agent, "mismatch", tick._drop(slug, store, ledger, rows, agent, refund=True))
+    return f"retired {agent.name} after mismatched {fields}" + dropped
 
 
 def _launch_checks(
@@ -400,7 +448,7 @@ STEPS = (
     CallStep("master start watch", "observe", partial(_run, step_master_start_watch), CONFIGURED, CONFIG),
     CallStep("launch checks", "observe", partial(_run, step_launch_checks), LISTED, pass_domains("rows", "doc")),
     CallStep("track outages", "observe", partial(_run, step_track_outages), LISTED, ROWS),
-    CallStep("verify", "observe", partial(_run, step_verify), LISTED, ROWS),
+    CallStep("verify", "observe", partial(_run, step_verify), LISTED, ROWS, feature="swarm-tick-observe-verify"),
 )
 
 list(map(registry.register, STEPS))

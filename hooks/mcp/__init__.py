@@ -19,14 +19,13 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from hooks.common import log
 from hooks.mcp import _current
-from hooks.mcp._registry import ALL_CATEGORIES, CATEGORY_MODULES
 from hooks.mcp._session import CALLER_VARIABLES, LEDGER_TOKEN, SESSION_VARIABLES, set_env_fallback_allowed
+from hooks.mcp.tools import ALL_CATEGORIES, CATEGORY_MODULES
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
 
-DEFAULT_TRANSPORT = "streamable-http"
-RETIRED_TRANSPORT = "stdio"
+DEFAULT_TRANSPORT: Literal["http"] = "http"
 _DEFAULT_HOST = "localhost"
 _DEFAULT_PORT = 8642
 ASK_VARIABLE = "AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION"
@@ -52,17 +51,18 @@ def _env_int(key: str, default: int) -> int:
         return default
 
 
-def resolve_transport() -> Literal["sse", "streamable-http"]:
-    """The transport MCP_TRANSPORT names, streamable HTTP when it is unset, unknown or still the retired stdio."""
+def _env_choice(key: str) -> bool | None:
+    """What a yes or no setting says, None when it says neither."""
+    raw = os.getenv(key, "").strip().lower()
+    return True if raw in ("1", "true", "yes", "on") else False if raw in ("0", "false", "no", "off") else None
+
+
+def resolve_transport() -> Literal["http"]:
+    from scripts.mcp_daemon import served_transport
+
     raw = os.getenv("MCP_TRANSPORT", "").strip().lower()
-    if raw == "sse":
-        return "sse"
-    if raw not in ("", DEFAULT_TRANSPORT, RETIRED_TRANSPORT):
-        print(
-            f"[agentihooks] WARNING: unknown MCP_TRANSPORT={raw!r}; serving {DEFAULT_TRANSPORT}. "
-            f"Valid values: {DEFAULT_TRANSPORT}, sse",
-            file=sys.stderr,
-        )
+    if served_transport(raw) != DEFAULT_TRANSPORT:
+        raise SystemExit(f"MCP_TRANSPORT={raw!r} is refused; use MCP_TRANSPORT=http.")
     return DEFAULT_TRANSPORT
 
 
@@ -72,27 +72,46 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
     Every tool answers one JSON text and is registered with no output schema: older Claude Code refuses one.
     """
     from fastmcp import FastMCP
+    from fastmcp.server.transforms import PromptsAsTools, ResourcesAsTools
 
+    from hooks.mcp.middleware.observability import middleware
+    from hooks.mcp.providers import templates
     from scripts.mcp_serving import limits, visibility, watch
+    from scripts.updater import installed_version
 
     requested = _resolve_categories() if categories is None else categories
     mcp: FastMCP[Any] = FastMCP(
         name,
+        version=installed_version(),
         instructions=watch.package_instructions() if "doctrine" in requested else None,
         lifespan=watch.content_lifespan,
-        middleware=[*limits.limits(), watch.CallerInstructions()],
+        middleware=[*limits.limits(), *middleware(), watch.CallerInstructions()],
         list_page_size=limits.PAGE,
         on_duplicate="error",
         mask_error_details=True,
     )
+    from starlette.requests import Request
+    from starlette.responses import PlainTextResponse
+
+    @mcp.custom_route("/healthz", methods=["GET"])
+    async def healthz(request: Request) -> PlainTextResponse:
+        return PlainTextResponse("ok")
+
+    from scripts.mcp_serving import lifespan as _lifespan
+
+    watch.tell_by_home(mcp)
+    _lifespan.register(mcp)
     unknown = [category for category in requested if category not in CATEGORY_MODULES]
     for category in requested:
         if category in unknown:
             log("MCP build_server unknown category", {"category": category})
             continue
         importlib.import_module(CATEGORY_MODULES[category]).register(mcp)
+    templates.register(mcp, requested)
+    mcp.add_transform(ResourcesAsTools(mcp))
+    mcp.add_transform(PromptsAsTools(mcp))
     _apply_allowed_tools_filter(mcp)
-    mcp.add_transform(visibility.GuardedTools(ask=os.getenv(ASK_VARIABLE, "").strip().lower() in ("1", "true", "yes")))
+    mcp.add_transform(visibility.GuardedTools(_env_choice(ASK_VARIABLE)))
     mcp.add_transform(visibility.CallerVisibility())
     if unknown:
         print(
@@ -104,19 +123,16 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
 
 
 def tool_names(mcp: FastMCP[Any]) -> list[str]:
-    """The names of the tools the server serves, for a caller outside an event loop."""
-    return [tool.name for tool in asyncio.run(mcp.list_tools())]
+    """The names of the tools the server serves, each once however many versions it has, outside an event loop."""
+    return list(dict.fromkeys(tool.name for tool in asyncio.run(mcp.list_tools())))
 
 
-def network_settings(transport: str) -> dict[str, Any]:
-    """Where the server listens; the host stays the name the installer writes into each url."""
-    http = transport == DEFAULT_TRANSPORT
-    path = os.getenv("MCP_STREAMABLE_HTTP_PATH", "/mcp") if http else os.getenv("MCP_SSE_PATH", "/sse")
+def http_binding() -> dict[str, Any]:
     return {
         "host": os.getenv("MCP_HOST", _DEFAULT_HOST),
         "port": _env_int("MCP_PORT", _DEFAULT_PORT),
-        "path": path,
-        "stateless_http": http and _stateless(),
+        "path": os.getenv("MCP_STREAMABLE_HTTP_PATH", "/mcp"),
+        "stateless_http": _stateless(),
     }
 
 
@@ -148,6 +164,8 @@ def serve() -> None:
     The identity of the shell that started the process names one session, so the process drops it. What the start loads
     lives as long as the process, so garbage collection waits until then and never walks it again.
     """
+    from scripts import local_secret
+
     _share_arenas()
     _current.remember()
     set_env_fallback_allowed(False)
@@ -160,7 +178,10 @@ def serve() -> None:
         gc.freeze()
     finally:
         gc.enable()
-    mcp.run(transport=transport, show_banner=False, **network_settings(transport))
+    guards = local_secret.guards(local_secret.configured())
+    network = http_binding()
+    guarded = {"middleware": guards, "sockets": local_secret.sockets(network["host"], network["port"])}
+    mcp.run(transport=transport, show_banner=False, **network, **(guarded if guards else {}))
 
 
 def _resolve_categories() -> list[str]:
@@ -172,8 +193,7 @@ def _resolve_categories() -> list[str]:
 
 
 def _apply_allowed_tools_filter(mcp: FastMCP[Any]) -> None:
-    """Hide every tool outside ALLOWED_TOOLS; its resources and prompts stay."""
     allowed = {name.strip().lower() for name in os.getenv("ALLOWED_TOOLS", "").split(",") if name.strip()}
     if allowed:
-        mcp.disable(components={"tool"})
-        mcp.enable(names=allowed, components={"tool"})
+        mcp.enable(names=allowed, only=True)
+        mcp.enable(components={"resource", "template", "prompt"})

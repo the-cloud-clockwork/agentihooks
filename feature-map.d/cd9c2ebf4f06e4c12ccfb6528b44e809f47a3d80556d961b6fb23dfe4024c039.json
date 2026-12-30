@@ -1,0 +1,16 @@
+{
+  "id": "test-memory-room-one-owner",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-test-memory-room-helper",
+  "behaviour": "The message server and ledger test folders share one available-room reader while retaining their own thresholds and disk fallback. Both lint gates refuse new copies of that reader, with the existing unrelated readers explicitly bounded.",
+  "seam": "scripts.test_memory_room.free_bytes through the tests.memory_room reexport, both caller storage contexts, scripts.ci_memory_room.main in the lint gates and the registered memory-room-helper check",
+  "tests": [
+    "tests/test_ci_memory_room.py::test_copied_room_checks_are_red_and_shared_calls_are_clean",
+    "tests/test_ci_memory_room.py::test_another_copy_in_a_legacy_reader_file_is_red",
+    "tests/test_ci_memory_room.py::test_shared_room_reader_preserves_missing_folder_and_free_bytes",
+    "tests/test_ci_memory_room.py::test_current_test_helpers_have_no_unowned_room_readers",
+    "tests/test_ci_memory_room.py::test_both_lint_gates_refuse_copied_room_checks",
+    "tests/test_ci_memory_room.py::test_registered_memory_room_check_reads_the_shared_helper",
+    "tests/test_ci_memory_room.py::test_registered_memory_room_check_refuses_constant_room_answers"
+  ]
+}

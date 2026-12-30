@@ -6,22 +6,22 @@ name and its value a class or a function that returns the connector when called 
 
 from __future__ import annotations
 
+import os
+from collections.abc import Mapping
 from functools import cache
 from importlib.metadata import EntryPoint, entry_points
+from pathlib import Path
 
 from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 from hooks.connectors import contract
 from hooks.connectors.attempt import attempt
 from hooks.connectors.contract import Connector, ConnectorError
-from hooks.connectors.project_rules import ProjectRules
 
 GROUP = "agentihooks.connectors"
-FIRST_PARTY = {"project-rules": f"{ProjectRules.__module__}:{ProjectRules.__qualname__}"}
 
 
 def installed() -> dict[str, EntryPoint]:
-    """Every connector by name; the package's own keep their names, and of two packages the first found keeps its."""
-    found = {name: EntryPoint(name, value, GROUP) for name, value in FIRST_PARTY.items()}
+    found: dict[str, EntryPoint] = {}
     for point in entry_points(group=GROUP):
         found.setdefault(point.name, point)
     return found
@@ -45,3 +45,16 @@ def load(name: str) -> Connector:
     if broken := contract.faults(name, made.answer):
         raise ConnectorError(f"connector {name!r} breaks the contract: {'; '.join(broken)}")
     return made.answer
+
+
+def discover(profile_dirs: list[tuple[str, Path]], environ: Mapping[str, str] | None = None) -> dict[str, Connector]:
+    from hooks.connectors.settings import selected
+    from hooks.context.profile_chain import connectors
+
+    found: dict[str, Connector] = {}
+    for name in selected(connectors(profile_dirs), os.environ if environ is None else environ):
+        try:
+            found[name] = load(name)
+        except ConnectorError as exc:
+            log("connector left out", {"connector": name, "reason": str(exc)})
+    return found

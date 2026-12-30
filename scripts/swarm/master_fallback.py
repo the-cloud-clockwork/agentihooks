@@ -18,8 +18,10 @@ from typing import Any, TypeGuard
 
 from scripts.hive import registry
 from scripts.hive.reports import key
+from scripts.inbox.seats import seat_address
 from scripts.storage.errors import StoreError
-from scripts.swarm import master_critical, master_move
+from scripts.swarm import master_critical, master_move, master_start
+from scripts.swarm.store import MASTER
 
 MINUTES = "AGENTIHOOKS_MASTER_FALLBACK_MINUTES"
 SWARMS = "AGENTIHOOKS_MASTER_FALLBACK_SWARMS"
@@ -214,6 +216,8 @@ def check(
     """One fallback pass over every watched swarm; returns one line per master it started. The window runs from the later
     of the last live sighting and the last beat of the front door master's own hooks, so a slow master that still
     reports keeps its seat, and the start itself takes the seat from the silent master before it places another."""
+    from scripts.swarm_v2 import stand_in
+
     limit_ms, live = int(minutes(environ) * 60 * 1000), live_names()
     lines: list[str] = []
     for slug in swarms(environ):
@@ -222,7 +226,24 @@ def check(
             continue
         if slug in down_since:
             down_since[slug] = max(down_since[slug], min(master_move.reported_at(store, slug), now_ms))
-        if step(slug, master_live(store, slug, live), now_ms, down_since, limit_ms):
+        config = store.config(slug)
+        home = stand_in.home(store, config)
+        hive = registry.show(store.redis, home) if home else None
+        beating = hive is not None and registry.live(hive, now_ms) and not stand_in.current(store.redis, slug).state
+        wait_ms = config.master_move_grace * 1000 if beating else limit_ms
+        empty = stand_in.front_empty(store, config, live, now_ms) if beating else None
+        has_master = master_live(store, slug, live)
+        if empty is not None and stand_in.candidate(store, config, now_ms) is None:
+            has_master = any(
+                agent.lane == MASTER
+                and agent.seat in ("", seat_address(slug, MASTER))
+                and agent.state != "finished"
+                and now_ms - (agent.launched_at or agent.started_at) < master_start.deadline_ms(agent)
+                for agent in store.agents(slug)
+            )
+            if not has_master:
+                down_since.setdefault(slug, empty.since)
+        if step(slug, has_master, now_ms, down_since, wait_ms):
             code = launch(slug)
             lines.append(json.dumps({"swarm": slug, "master_up": code, "at": now_ms}))
     return lines

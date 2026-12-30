@@ -1,0 +1,19 @@
+{
+  "id": "inbox-unread-alert-lifecycle-and-route",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-unread-alert-cleared-and-routed",
+  "behaviour": "The hub clears ended unread alerts across inbox worlds and retries refused clears; non operator unread slave mail has one ledger alert per address, renewed with the count and oldest message until no mail remains, and a slave address alert reaches only the front door once while operator messages keep individual alerts and ordinary alerts keep their routing; a retired reader seat is not alerted repeatedly.",
+  "seam": "InboxWake.flush, the inbox wake escalation and ledger_alerts.raise_source and deliver",
+  "tests": [
+    "tests/inbox/test_unread_alert_lifecycle.py::test_hub_flush_clears_ended_alerts_without_a_wake_record_once",
+    "tests/inbox/test_unread_alert_lifecycle.py::test_hub_keeps_a_legacy_alert_while_another_world_has_its_open_message",
+    "tests/inbox/test_unread_alert_lifecycle.py::test_hub_retries_refused_alert_cleanup",
+    "tests/inbox/test_unread_alert_lifecycle.py::test_slave_unread_mail_has_one_renewed_alert_and_front_door_notice",
+    "tests/inbox/test_unread_alert_lifecycle.py::test_an_unread_slave_alert_reaches_only_the_front_door_once",
+    "tests/inbox/test_unread_alert_lifecycle.py::test_operator_mail_keeps_its_individual_alert_and_other_alerts_keep_slave_routing",
+    "tests/inbox/test_unread_alert_lifecycle.py::test_a_retired_reader_seat_does_not_raise_alerts_on_later_passes",
+    "tests/inbox/test_unread_alert_lifecycle.py::test_fresh_check_keeps_engineer_case_and_detects_missing_slave_cleanup",
+    "tests/inbox/test_unread_alert_lifecycle.py::test_hub_alert_cleanup_stops_writing_when_its_guard_expires",
+    "tests/inbox/test_unread_alert_lifecycle.py::test_hub_alert_cleanup_is_bounded_and_moves_past_open_messages"
+  ]
+}

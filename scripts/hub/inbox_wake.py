@@ -13,7 +13,7 @@ from scripts.events.subjects import subject
 from scripts.hub import lease
 from scripts.hub.inbox_wake_store import WakeRecords
 from scripts.hub.registry import Reactor
-from scripts.inbox import wake
+from scripts.inbox import relay, wake
 from scripts.inbox.bus import Message, SeatInbox, SentElsewhere
 from scripts.inbox.seats import is_seat
 from scripts.inbox.store import (
@@ -30,7 +30,7 @@ from scripts.inbox.store import (
 from scripts.swarm import outage
 from scripts.swarm.delivery import HerdrMessenger
 from scripts.swarm.ledger_client import LedgerClient
-from scripts.swarm.store import connect
+from scripts.swarm.store import RedisStore, connect
 
 PASS_ITEMS = 32
 
@@ -59,7 +59,14 @@ class InboxWake:
         self.state = self.records.state
 
     def reactor(self) -> Reactor:
-        return Reactor("inbox-wake", "swarm.*.inbox-wake.requested", self.handle, singleton=True, poll=self.flush)
+        return Reactor(
+            "inbox-wake",
+            "swarm.*.inbox-wake.requested",
+            self.handle,
+            singleton=True,
+            poll=self.flush,
+            background_poll=True,
+        )
 
     def expiry_reactor(self) -> Reactor:
         return Reactor("inbox-wake-expiry", "swarm.*.deadline.expired", self.handle, singleton=True)
@@ -67,6 +74,9 @@ class InboxWake:
     def handle(self, event: Envelope) -> None:
         if event.type == "inbox.wake" and event.entity == "inbox-wake":
             self.store = self.store or connect()
+            inbox, item = self._mail(event.key)
+            if item is not None:
+                relay.relay_item(inbox, item)
             if not self._open(event.key):
                 self._end_wake(event.swarm, event.key)
                 cancelled = deadlines.cancel(event, "inbox")
@@ -88,6 +98,7 @@ class InboxWake:
 
     def flush(self, guard: Callable[[], bool] = lambda: True) -> None:
         self.store = self.store or connect()
+        self._clear_alerts(guard)
         for inbox in InboxStore(self.store.redis).worlds():
             key = inbox.key("wake-outbox")
             now = self.clock()
@@ -101,8 +112,10 @@ class InboxWake:
                     inbox.redis.srem(key, item_id)
                     continue
                 swarm = _swarm_of(inbox, item.address)
-                if swarm:
-                    try:
+                try:
+                    if inbox.world and inbox.home(item.address) != inbox.world:
+                        relay.relay_item(inbox, item)
+                    elif swarm:
                         message = Message(item.id, item.sender, item.text, item.ref, item.fyi, item.task)
                         mail = SeatInbox(self.bus, swarm)
                         if is_seat(item.address):
@@ -111,18 +124,27 @@ class InboxWake:
                             mail.send(item.address, message)
                         except SentElsewhere:
                             self._wake(swarm, item)
-                    except Exception as exc:
-                        print(
-                            f"hub: inbox wake swarm={swarm} item={item.id} skipped: {type(exc).__name__}: {exc}",
-                            file=sys.stderr,
-                        )
-                        continue
-                    if item.state in CLOSED:
-                        inbox.note_closed(inbox.redis, item.id, item.address)
+                except Exception as exc:
+                    print(
+                        f"hub: inbox wake swarm={swarm} item={item.id} skipped: {type(exc).__name__}: {exc}",
+                        file=sys.stderr,
+                    )
+                    continue
+                if item.state in CLOSED:
+                    inbox.note_closed(inbox.redis, item.id, item.address)
                 inbox.redis.srem(key, item_id)
             if not self._end_names(inbox, now, guard):
                 return
         self._end_old(guard)
+
+    def _clear_alerts(self, guard: Callable[[], bool]) -> None:
+        slugs = RedisStore(self.store.redis).slugs()
+        for inbox in InboxStore(self.store.redis).worlds():
+            for slug in slugs:
+                if not guard():
+                    return
+                for action in wake.clear_alerts(inbox, slug, self.ledger, guard=guard, limit=PASS_ITEMS):
+                    print(f"hub: inbox wake swarm={slug}: {action}", file=sys.stderr)
 
     def _end_names(self, inbox: InboxStore, now: int, guard: Callable[[], bool]) -> bool:
         """Remove the send names of the items noted as closed; False once guard refuses. A name stays while its item is

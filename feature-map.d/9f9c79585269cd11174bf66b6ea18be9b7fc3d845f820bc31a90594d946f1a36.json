@@ -1,0 +1,16 @@
+{
+  "id": "exits-sweep-moved-message",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-exits-sweep-survives-moved-message",
+  "behaviour": "A message that another writer changes at every try of the exits sweep is left as it is for the next sweep with one line in the log that names it. The sweep goes on with the next message, the pass does not fail and the agent the message was sent to is not marked settled. Every other refusal of the inbox still ends the sweep, and a command that moves such a message is refused as before. On 29 December 2026 one such message ended the sweep of two controller passes and failed both.",
+  "seam": "scripts.inbox.exits.sweep, InboxStore.redirect, InboxStore.move_world and the registered exits-moved-message session check",
+  "tests": [
+    "tests/inbox/test_exits_moved_message.py::test_one_of_three_messages_that_keeps_moving_waits_for_the_next_sweep",
+    "tests/inbox/test_exits_moved_message.py::test_every_step_of_the_sweep_leaves_a_moving_message_and_settles_the_other",
+    "tests/inbox/test_exits_moved_message.py::test_a_raised_copy_that_keeps_moving_ends_neither_the_sweep_nor_the_notice_to_the_sender",
+    "tests/inbox/test_exits_moved_message.py::test_any_other_refusal_of_a_message_still_ends_the_sweep",
+    "tests/inbox/test_exits_moved_message.py::test_a_command_that_moves_a_moving_message_is_refused_and_not_queued",
+    "tests/inbox/test_exits_moved_message.py::test_the_registered_check_fails_once_a_moving_message_ends_the_sweep_or_is_lost"
+  ],
+  "rules": []
+}

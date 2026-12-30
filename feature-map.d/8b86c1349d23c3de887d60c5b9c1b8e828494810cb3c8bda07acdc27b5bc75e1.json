@@ -1,0 +1,13 @@
+{
+  "id": "lab-memory-readings-hold-no-step",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-lease-walk-once",
+  "behaviour": "A step of the CI lab scheduler that starts or ends while another thread reads the scheduler's memory goes on without that reading. A reading counts only for the steps that were active from its start to its end, one that took long is followed by a pause ten times as long, and one that failed leaves the next one free.",
+  "seam": "scripts.ci_lab.memory_trace.Trace.sample",
+  "tests": [
+    "tests/ci_lab/test_memory_trace.py::test_no_step_waits_for_a_memory_reading_of_another_thread",
+    "tests/ci_lab/test_memory_trace.py::test_a_long_memory_reading_is_followed_by_a_pause_ten_times_as_long",
+    "tests/ci_lab/test_memory_trace.py::test_a_reading_counts_for_no_step_that_started_or_ended_while_it_was_taken",
+    "tests/ci_lab/test_memory_trace.py::test_a_failed_memory_reading_leaves_the_next_one_free"
+  ]
+}

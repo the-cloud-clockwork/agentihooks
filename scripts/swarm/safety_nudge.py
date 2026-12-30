@@ -21,6 +21,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from scripts.aicode_tokens import atomic_write
+
 TEXT = "Safety Nudge: In case the main tick or controller is down"
 REGISTRY = "master-registry.json"
 LOG = "safety-nudge.log"
@@ -93,9 +95,7 @@ def load(path: Path) -> dict[str, Entry]:
 
 def save(path: Path, entries: dict[str, Entry]) -> None:
     """Write the registry atomically through a temporary file in the same folder."""
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    temporary.write_text(json.dumps(entries))
-    os.replace(temporary, path)
+    atomic_write(path, json.dumps(entries).encode(), 0o600)
 
 
 @contextlib.contextmanager

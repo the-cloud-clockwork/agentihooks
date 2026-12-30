@@ -22,10 +22,10 @@ from scripts.ci_cpu_quota import worker_count as quota_workers
 from scripts.ci_mutation import kept, scope
 from scripts.ci_mutation.browser import needs_browser, needs_docker
 from scripts.ci_mutation.scope import discover_changes, graded_green, module_facts, own_bases, select_tests, test_file
-from scripts.ci_mutation.selection import file_seconds, mutation_counts, partition, stats_shards
+from scripts.ci_mutation.selection import estimated_seconds, file_seconds, mutation_counts, partition, stats_shards
 from scripts.ci_test_helpers import helpers
 from scripts.ci_test_plan import find_record
-from scripts.collection_imports import SDK_GROUP, loads_heavy, loads_sdk_when_run
+from scripts.collection_imports import loads_heavy, loads_sdk_when_run, ungrouped_sdk_tests
 from scripts.dep_manifest import (
     GLOBAL_FILES,
     MEASURED,
@@ -52,6 +52,9 @@ MAX_STATS_PARTS = 2 * BATCH_RUNNERS
 SHARED_STATS_PARTS = 4
 STATS_JOB_FIXED_SECONDS = 65.0
 STATS_JOB_BUCKET_SECONDS = 160.0
+STATS_PART_FIXED_SECONDS = 45.0
+STATS_PART_FACTOR = 1.7
+UNTIMED_SECONDS = 0.01
 GATE_STATS_FILL = 0.9
 GATE_SHARD_FILL = 0.9
 RECORD_RETRY_SECONDS = 10
@@ -689,8 +692,26 @@ def slowest_bucket(root: Path, tests: list[str], parts: int, seconds: dict[str, 
     return max(sum(seconds[path] for path in bucket) for bucket in buckets)
 
 
+def weighed_seconds(root: Path, tests: list[str]) -> dict[str, float]:
+    """Return the stored seconds of each test case, with an entry no stored time matches at the mean of the others."""
+    seconds: dict[str, float] = file_seconds(root, tests, split=True)
+    untimed = {test for test in tests if seconds.get(test, math.inf) <= UNTIMED_SECONDS}
+    timed = {test: taken for test, taken in seconds.items() if test not in untimed}
+    return {**timed, **estimated_seconds(root, timed, sorted(untimed))}
+
+
+def runner_bucket(parts: int, bucket: float) -> float:
+    """Return the test seconds a worker of the runner holds: few parts run side by side on that of the plan job."""
+    return bucket * parts if parts <= SHARED_STATS_PARTS else bucket
+
+
+def stats_part_seconds(bucket: float) -> float:
+    """Return the seconds a statistics part takes from its start to its saved times, by its slowest bucket."""
+    return STATS_PART_FIXED_SECONDS + STATS_PART_FACTOR * bucket if bucket else 0.0
+
+
 def stats_part_count(root: Path, tests: list[str], target: float, limit: int) -> tuple[int, float]:
-    seconds = file_seconds(root, tests, split=True)
+    seconds = weighed_seconds(root, tests)
     tests = sorted(seconds)
     walls = [slowest_bucket(root, tests, parts, seconds) for parts in range(1, limit + 1)]
     for parts in range(limit + 1, MAX_STATS_PARTS + 1):
@@ -698,7 +719,9 @@ def stats_part_count(root: Path, tests: list[str], target: float, limit: int) ->
             break
         walls.append(slowest_bucket(root, tests, parts, seconds))
     reachable = max(target, min(walls))
-    parts = next(parts for parts, wall in enumerate(walls, 1) if wall <= reachable)
+    enough = [parts for parts, wall in enumerate(walls, 1) if wall <= reachable]
+    held = (n for n in enough if n > SHARED_STATS_PARTS or runner_bucket(n, walls[n - 1]) <= STATS_BUCKET_SECONDS)
+    parts = next(held, enough[0])
     fewer = [n for n in range(SHARED_STATS_PARTS + 1, parts) if walls[n - 1] <= STATS_JOB_BUCKET_SECONDS]
     parts = min([parts, *fewer], key=lambda n: (n + 1) * (STATS_JOB_FIXED_SECONDS + walls[n - 1]))
     return parts, walls[parts - 1]
@@ -715,8 +738,8 @@ def validate_tests(root: Path, tests: list[str]) -> None:
         walked = set(clean)
         if not loads_sdk_when_run(root, source, walked):
             clean = walked
-        elif SDK_GROUP not in source:
-            raise SystemExit(f"{test}: loads the MCP SDK without the mcp-sdk worker group")
+        elif outside := ungrouped_sdk_tests(root, source):
+            raise SystemExit(f"{test}: loads the MCP SDK without the mcp-sdk worker group: {', '.join(outside)}")
 
 
 def main() -> int:
@@ -743,7 +766,7 @@ def lap(phase: str, since: float) -> float:
 
 
 def kept_price(rows: list[kept.Row]) -> float | None:
-    """Return the mean worker seconds of a file's mutants by its kept rows, or None when no row holds a time. The
+    """Return the mean worker seconds of the mutants of these kept rows, or None when no row holds a time. The
     measured plan charges a mutant without its own record more than its tests ran, so a price never falls under what
     the plan of that run charged."""
     found = [
@@ -776,15 +799,20 @@ def plan_rest(
     earlier: dict[str, list[kept.Row]] = {}
     rows = kept.numbered(root, wanted, kept.load(repository, wanted, earlier))
     known = {path: price for path in wanted if (price := kept_price(earlier.get(path, []))) is not None}
+    usual = kept_price([row for found in earlier.values() for row in found])
     clock = lap("kept results", clock)
-    chosen = {path: selection[path] for path in wanted if path not in rows}
+    complete = {path for path, found in rows.items() if kept.settled(found)}
+    unfinished = set(rows) - complete
+    chosen = {path: selection[path] for path in wanted if path not in complete}
     seconds = file_seconds(root, sorted({test for tests in chosen.values() for test in tests}))
     clock = lap("stored test timings", clock)
 
     def price(path: str) -> float:
-        counts[path] = graded_mutants(root, path, changes[path])
-        if path in known:
-            return counts[path] * known[path]
+        counts[path] = graded_mutants(root, path, changes[path]) - sum(
+            row["status"] in kept.SETTLED for row in rows.get(path, [])
+        )
+        if (each := known.get(path, usual)) is not None:
+            return counts[path] * each
         spent = sum(seconds[test] for test in chosen[path])
         return counts[path] * (MUTANT_SECONDS + 1.25 * (min(spent, HEAD_SECONDS) if direct[path] else spent))
 
@@ -792,11 +820,18 @@ def plan_rest(
     held = MAX_SHARD_CEILING * shard_capacity(shard_workers(), SHARD_BUDGET - EARLY_STAGE_SECONDS)
     shard_room = GATE_SHARD_FILL * held
     stats_room = GATE_STATS_FILL * BATCH_RUNNERS * shard_workers() * STATS_BUCKET_SECONDS
-    batch = kept.fill(costs, chosen, seconds, shard_room, stats_room)
+    healthy = {path: tests for path, tests in chosen.items() if path not in unfinished}
+    batch = (
+        kept.fill(kept.Prices(healthy, lambda path: costs[path]), healthy, seconds, shard_room, stats_room)
+        if healthy
+        else []
+    )
+    if not batch and unfinished:
+        batch = [min(unfinished, key=lambda path: (len(chosen[path]), path))]
     priced = sum(costs[path] for path in batch)
     lap(f"mutant counts of {len(counts)} files", clock)
     left = kept.write_plan(root, wanted, rows, batch)
-    selection.update({path: [] for path in [*rows, *left]})
+    selection.update({path: [] for path in [*complete, *left]})
     mutants = sum(counts[path] for path in batch)
     print(f"Files of this gate: {len(batch)}, {mutants} mutants priced at {priced:.0f} seconds")
     print(f"Files of this gate priced from earlier results: {len(known.keys() & set(batch))}")
@@ -866,6 +901,7 @@ def planned(args: argparse.Namespace, root: Path) -> None:
     print(
         f"Changed line mutants: {mutants}\nEstimated mutation seconds: {seconds:.0f}, slowest stats bucket: {stats:.0f}"
     )
+    print(f"Estimated seconds of a statistics part: {stats_part_seconds(runner_bucket(parts, stats)):.0f}")
     print(f"Mutation shards: {count}\nStats parts: {parts}")
     if output := os.environ.get("GITHUB_OUTPUT"):
         with Path(output).open("a") as stream:

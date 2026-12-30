@@ -1,0 +1,13 @@
+{
+  "id": "compiled-home-switch",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t7-1",
+  "behaviour": "The shared compiled-home-switch fresh session check renders only a synthetic profile in temporary homes. With the profile switch on against environment off, kernel, role and complete index are present below 16000 characters without manifesto markers; its own path rule and trigger sidecars exist. Its path rule is the only rule file; any other rule file fails, a foreign path rule included. With the profile switch off against environment on, neither sidecar exists.",
+  "seam": "fresh_proof.CHECKS over the render command of a profile into a scratch home",
+  "tests": [
+    "tests/feature_checks/test_compiled_home.py::test_the_check_passes_on_this_package",
+    "tests/feature_checks/test_compiled_home.py::test_each_switch_gives_only_its_own_kind_of_home",
+    "tests/feature_checks/test_compiled_home.py::test_the_check_fails_once_a_part_of_a_compiled_home_is_wrong",
+    "tests/feature_checks/test_compiled_home.py::test_the_check_refuses_a_missing_startup_part"
+  ]
+}

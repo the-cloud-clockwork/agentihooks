@@ -10,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from hooks.mcp._tags import DOCTRINE, SAMPLING, SKILL
 from hooks.mcp.doctrine import ALWAYS_LOAD, answer
 
 PIECE = 40_000
@@ -33,27 +34,28 @@ def _served(reply: dict[str, Any]) -> str:
 
 def _matches(words: str, limit: int) -> Callable[[Path], dict[str, Any]]:
     def matches(root: Path) -> dict[str, Any]:
-        from scripts.profiles import doctrine_check
+        from hooks.mcp._library import LIBRARY
+        from scripts.mcp_serving.doctrine import lookup
 
-        found = doctrine_check.search(root, words, limit)
-        return {"matches": [{"id": key, "description": description} for key, description in found]}
+        return {"matches": lookup(LIBRARY.home(root), words, limit)}
 
     return matches
 
 
-async def doctrine_lookup(words: str, limit: int = 5, home: str = "") -> str:
+async def doctrine_lookup(query: str = "", limit: int = 5, home: str = "", words: str = "") -> str:
     """Find the documents of a profile home closest to some words; read one with doctrine_read.
 
     Args:
-        words: what to look for, such as "land on dev" or "secret in a file".
+        query: what to look for, such as "land on dev" or "secret in a file".
         limit: the most documents to name.
         home: the rendered profile home; empty means the calling session's home.
+        words: the older name of query.
     """
     from fastmcp.server.dependencies import get_context
 
     context = get_context()
     await context.report_progress(0, 1, "ranking the documents")
-    reply = await asyncio.to_thread(answer, home, _matches(words, limit))
+    reply = await asyncio.to_thread(answer, home, _matches(query or words, limit))
     await context.report_progress(1, 1, "ranked")
     return json.dumps(reply, ensure_ascii=False)
 
@@ -128,7 +130,7 @@ async def prompt_get(name: str = "", arguments: dict[str, str] | None = None) ->
     return _served({"text": "\n\n".join(texts)})
 
 
-async def doctrine_brief(words: str) -> str:
+async def doctrine_brief(query: str = "", words: str = "") -> Any:
     """Say in at most 400 characters what the three documents closest to some words hold, with their ids.
 
     Args:
@@ -136,8 +138,10 @@ async def doctrine_brief(words: str) -> str:
     """
     from fastmcp.exceptions import ToolError
 
-    from scripts.mcp_serving.sampler import configured
+    from scripts.mcp_serving.sampler import TOKENS, SamplingInputRequired, configured
     from scripts.profiles import doctrine
+
+    words = query or words
 
     def sections(root: Path) -> dict[str, Any]:
         texts = doctrine.texts(root)
@@ -154,7 +158,9 @@ async def doctrine_brief(words: str) -> str:
         [f"Words: {words}", *(f"<section id={key!r}>\n{body}\n</section>" for key, body in sources.items())]
     )
     try:
-        brief = " ".join((await configured(os.environ).sample(BRIEF, text)).split())
+        brief = " ".join((await configured(os.environ).complete(BRIEF, text, TOKENS)).split())
+    except SamplingInputRequired as exc:
+        return exc.result
     except ToolError as exc:
         return _refused(exc)
     return _served({"brief": brief[:BRIEF_LIMIT], "sources": list(sources)})
@@ -165,14 +171,19 @@ def register(mcp: Any) -> None:
     from mcp.types import ToolAnnotations
 
     from scripts.mcp_serving import content, sampler
+    from scripts.mcp_serving.visibility import Tagged
 
     reads = ToolAnnotations(read_only_hint=True)
+    skills = content.HomeSkills()
+    skills.add_transform(Tagged(SKILL))
     mcp.add_provider(content.DoctrineProvider())
-    mcp.add_provider(content.HomeSkills())
-    mcp.resource(content.TEMPLATE, name="doctrine_document", mime_type=content.MARKDOWN)(content.read_document)
+    mcp.add_provider(skills)
+    document = mcp.resource(content.TEMPLATE, name="doctrine_document", mime_type=content.MARKDOWN, tags={DOCTRINE})
+    document(content.read_document)
     mcp.completion(content.complete)
-    mcp.tool(output_schema=None, annotations=reads, meta=ALWAYS_LOAD)(doctrine_lookup)
-    for tool in (resource_list, resource_read, prompt_get):
+    mcp.tool(output_schema=None, annotations=reads, tags={DOCTRINE}, meta=ALWAYS_LOAD)(doctrine_lookup)
+    mcp.tool(output_schema=None, annotations=reads)(resource_read)
+    for tool in (resource_list, prompt_get):
         mcp.tool(output_schema=None, annotations=reads)(tool)
     if not isinstance(sampler.configured(os.environ), sampler.NoSampler):
-        mcp.tool(output_schema=None, annotations=reads)(doctrine_brief)
+        mcp.tool(output_schema=None, annotations=reads, tags={DOCTRINE, SAMPLING})(doctrine_brief)

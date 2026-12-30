@@ -8,16 +8,19 @@ Design constraints:
   - BatchSpanProcessor / BatchLogRecordProcessor — non-blocking export;
     emit returns immediately, a background thread batches + ships. Short
     hook processes may lose the tail on exit, but hooks MUST NOT block
-    on OTel I/O. atexit force_flush(500ms) best-effort catches most.
+    on OTel I/O.
   - No-op when OTEL SDK not installed or endpoint not configured
-  - All providers shut down via atexit with a short flush budget
+  - A normal exit flushes once, for FLUSH_TIMEOUT_SEC at most; the SDK's own
+    exit handlers would join their export threads for up to 30s each
 """
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 import os
 import time
+from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
@@ -30,6 +33,8 @@ _initialized = False
 _gauges: dict[str, Any] = {}
 _counters: dict[str, Any] = {}
 _histograms: dict[str, Any] = {}
+GAUGE = "gauge"
+BARE_GAUGE = "bare gauge"
 SECONDS_BUCKETS = (0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 45, 60, 90, 120, 180, 240, 300, 384, 600, 900)
 _providers: list = []
 FLUSH_TIMEOUT_SEC = 1.0
@@ -68,6 +73,7 @@ import threading as _threading
 _worker: _threading.Thread | None = None
 _q: _queue.Queue | None = None
 _init_done = _threading.Event()  # set once _init_sdk finishes (success OR fail)
+_flush_waits = _threading.Event()
 _worker_lock = _threading.Lock()
 _counts: dict[tuple[str, str, str], int] = {}
 _counts_lock = _threading.Lock()
@@ -124,19 +130,14 @@ def _dispatch_op(op: tuple) -> None:
         _log_emitter.emit(
             LogRecord(timestamp=time.time_ns(), body=name, severity_number=SeverityNumber.INFO, attributes=attrs)
         )
-    elif kind == "gauge":
-        _, name, value, attrs = op
-        if _meter is None:
-            _count(attrs, "gauges", "unsupported")
-            return
-        if name not in _gauges:
-            _gauges[name] = _meter.create_gauge(name)
-        _gauges[name].set(value, {**_correlation(attrs), **attrs})
+    elif kind in (GAUGE, BARE_GAUGE):
+        _set_gauge(op)
     elif kind == "counter":
         _add_counter(cast(tuple[str, str, float, dict[str, str]], op))
     elif kind == "histogram":
         _record_histogram(op)
     elif kind == "flush":
+        _flush_waits.clear()
         try:
             succeeded = True
             for provider in _providers:
@@ -145,6 +146,18 @@ def _dispatch_op(op: tuple) -> None:
             op[2][0] = succeeded
         finally:
             op[1].set()
+
+
+def _set_gauge(op: Any) -> None:
+    """Sets a queued gauge value, creating the gauge on first use; a bare one goes without the correlation envelope."""
+    kind, name, value, attrs = op
+    meter: Any = _meter
+    if meter is None:
+        _count(attrs, "gauges", "unsupported")
+        return
+    if name not in _gauges:
+        _gauges[name] = meter.create_gauge(name)
+    _gauges[name].set(value, {**_correlation(attrs), **attrs} if kind == GAUGE else attrs)
 
 
 def _add_counter(op: tuple[str, str, float, dict[str, str]]) -> None:
@@ -218,8 +231,12 @@ def _init_sdk() -> None:
         protocol, endpoints = _collector_endpoints()
         if protocol == "grpc":
             from opentelemetry.exporter.otlp.proto.grpc._log_exporter import OTLPLogExporter
-            from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
+            from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter as GrpcMetricExporter
             from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+
+            from hooks.observability.otel_gauge import ONCE
+
+            OTLPMetricExporter = partial(GrpcMetricExporter, preferred_temporality=ONCE)
         else:
             from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
             from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
@@ -229,29 +246,24 @@ def _init_sdk() -> None:
         resource = Resource.create({"service.name": OTEL_HOOKS_SERVICE_NAME})
 
         # Traces — immediate export (safe for short-lived processes)
-        tp = TracerProvider(resource=resource)
+        tp = TracerProvider(resource=resource, shutdown_on_exit=False)
         tp.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoints["traces"])))
         trace.set_tracer_provider(tp)
         _tracer = trace.get_tracer("agentihooks")
 
-        # Metrics — periodic export, flushed on atexit
         reader = PeriodicExportingMetricReader(
             OTLPMetricExporter(endpoint=endpoints["metrics"]), export_interval_millis=60_000
         )
-        mp = MeterProvider(resource=resource, metric_readers=[reader])
+        mp = MeterProvider(resource=resource, metric_readers=[reader], shutdown_on_exit=False)
         metrics.set_meter_provider(mp)
         _meter = metrics.get_meter("agentihooks")
 
         # Logs/Events — immediate export (matches Claude Code's event pattern)
-        lp = LoggerProvider(resource=resource)
+        lp = LoggerProvider(resource=resource, shutdown_on_exit=False)
         lp.add_log_record_processor(BatchLogRecordProcessor(OTLPLogExporter(endpoint=endpoints["logs"])))
         _log_emitter = lp.get_logger("agentihooks")
         _providers.extend((tp, mp, lp))
-
-        # No atexit flush — both our worker and OTEL's internal batch threads
-        # are daemons; they die with the process. force_flush() honors its
-        # timeout arg inconsistently (C-extension blocking) so we skip it
-        # entirely rather than risk a hang at process exit.
+        atexit.register(_flush_at_exit)
 
     except Exception:
         pass  # OTEL SDK not installed or init failed — all functions remain no-ops
@@ -319,9 +331,9 @@ def emit_event(name: str, attributes: dict[str, str] | None = None) -> None:
     _enqueue("events", ("event", name, dict(attributes or {})))
 
 
-def record_gauge(name: str, value: float, attributes: dict[str, str] | None = None) -> None:
-    """Enqueue a gauge metric for the worker thread. Always non-blocking."""
-    _enqueue("gauges", ("gauge", name, float(value), dict(attributes or {})))
+def record_gauge(name: str, value: float, attributes: dict[str, str] | None = None, *, correlated: bool = True) -> None:
+    """Enqueue a gauge metric for the worker thread. Always non-blocking. Uncorrelated, it carries only its attributes."""
+    _enqueue("gauges", (GAUGE if correlated else BARE_GAUGE, name, float(value), dict(attributes or {})))
 
 
 def add_counter(name: str, value: float, attributes: dict[str, str] | None = None) -> None:
@@ -354,14 +366,33 @@ def _enqueue(signal: str, op: tuple) -> None:
     _count(attrs, signal, "queued")
 
 
-def _flush_pending() -> bool:
-    done = _threading.Event()
-    result = [False]
+def _ask_flush(done: _threading.Event, result: list[bool]) -> bool:
     try:
         _q.put_nowait(("flush", done, result))
     except _queue.Full:
         return False
-    return done.wait(FLUSH_TIMEOUT_SEC) and result[0]
+    return True
+
+
+def _flush_pending() -> bool:
+    done = _threading.Event()
+    result = [False]
+    return _ask_flush(done, result) and done.wait(FLUSH_TIMEOUT_SEC) and result[0]
+
+
+def _flush_at_exit() -> None:
+    """Give the collector one bounded flush; a forked child has no worker and exits at once."""
+    if _worker is not None and _worker.is_alive():
+        _flush_pending()
+
+
+def flush_soon() -> None:
+    """Queue a flush and return at once; while one waits, later signals go with the next export."""
+    if _q is None or _flush_waits.is_set():
+        return
+    _flush_waits.set()
+    if not _ask_flush(_threading.Event(), [False]):
+        _flush_waits.clear()
 
 
 def flush() -> None:

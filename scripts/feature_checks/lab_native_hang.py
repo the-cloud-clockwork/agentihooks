@@ -3,11 +3,9 @@ with a stand in for its sandbox, since a session's machine may lack pytest and b
 
 import importlib
 from collections.abc import Sequence
-from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from typing import Any
 from unittest.mock import Mock, patch
 
 from scripts.feature_checks import loaded_modules
@@ -20,7 +18,6 @@ STACK = "Fatal Python error: Segmentation fault\n"
 def ended() -> bool:
     """Whether a lab batch runs with the thread limit, the leg evidence plugin and appended coverage, keeps the method
     out of the arguments every test key holds, and adds the stack of a native crash to its log."""
-    missing: dict[str, Any] = {} if find_spec("pytest") else {"pytest": Mock()}
     seen: list[str] = []
 
     def sandbox(root: Path, tree: Path, ports: object, environment: dict[str, str], bound: object) -> SimpleNamespace:
@@ -39,7 +36,7 @@ def ended() -> bool:
         (folder / "venv").mkdir()
         return folder / "venv"
 
-    with TemporaryDirectory() as folder, loaded_modules.lent(missing):
+    with TemporaryDirectory() as folder, loaded_modules.lent(loaded_modules.absent()):
         run_tests = importlib.import_module("scripts.ci_lab.run_tests")
         root = Path(folder)
         lab = run_tests.Lab(root, Mock(), {}, {"tests": {}}, root / "flakes.jsonl", 1.0, False)

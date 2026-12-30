@@ -30,6 +30,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import hooks.config  # noqa: F401 — side effect: loads env
+from hooks.context.context_usage import tokens_in_context
 
 _RESET = "\033[0m"
 _DIM = "\033[2m"
@@ -222,7 +223,7 @@ def main() -> None:
                     size = cw.get("context_window_size") or 0
                     percentage = cw.get("used_percentage")
                     if size > 0 and percentage is not None:
-                        used = int(size * percentage / 100)
+                        used = tokens_in_context(cw)
                         update_context_metrics({**payload, "context_window": {"used": used, "remaining": size - used}})
             except Exception:
                 pass
@@ -236,7 +237,7 @@ def main() -> None:
         used_pct = cw.get("used_percentage") or 0.0
         ctx_size = cw.get("context_window_size") or 0
         current_usage = cw.get("current_usage") or {}
-        used = int(ctx_size * used_pct / 100) if ctx_size else 0
+        used = tokens_in_context(cw)
         total = ctx_size
 
         model_name = " ".join(filter(None, (model_data.get("display_name"), effort)))

@@ -186,6 +186,44 @@ def test_a_reader_is_recorded_once_on_the_ledger_task_under_a_guard_on_the_reade
     ]
 
 
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_recording_a_reader_reports_only_a_new_record() -> None:
+    ledger = ReviewLedger()
+    assert review_rounds.record_reader("sw", "t1", "spec-reader", ledger, ME) is True
+    assert review_rounds.record_reader("sw", "t1", "spec-reader", ledger, ME) is False
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_owned_reader_writes_match_the_ledger_task_protocol() -> None:
+    from scripts.swarm_ledger import ledger_tasks
+
+    ledger = ReviewLedger()
+    assert review_rounds.record_reader("sw", "t1", "spec-reader", ledger, ME, launch="toolu_reader")
+    review_rounds.remove_reader("sw", "t1", "spec-reader", ledger, ME, launch="toolu_reader")
+    for write in ledger.writes:
+        ledger_tasks.check(
+            {
+                "op": "task_update",
+                "by": write["by"],
+                "item": "tasks/t1",
+                "fields": write["fields"],
+                "if_match": write["if_match"],
+            }
+        )
+    assert ledger.rows["t1"]["review_reader_launches"] == {}
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+@pytest.mark.parametrize("claims", [[], {"spec-reader": "launch"}, {"spec-reader": [1]}])
+def test_reader_launch_claims_refuse_malformed_fields_and_guards(claims: object) -> None:
+    from scripts.swarm_ledger import ledger_tasks
+
+    with pytest.raises(ValueError, match="review_reader_launches"):
+        ledger_tasks.check_review_rounds({"review_reader_launches": claims})
+    with pytest.raises(ValueError, match="if_match review_reader_launches"):
+        ledger_tasks.check_review_guards({"review_reader_launches": claims})
+
+
 class Racing(ReviewLedger):
     """A ledger where another writer lands a reader between this writer's read and each of its first writes."""
 
@@ -233,6 +271,30 @@ def test_a_reader_the_guard_keeps_refusing_is_refused_after_five_writes():
     assert str(refused.value) == "reader spec-reader not recorded on task t1: its review readers changed under 5 writes"
     assert "spec-reader" not in ledger.rows["t1"]["review_readers"]
     assert len(ledger.writes) == 5
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_removing_a_reader_keeps_racing_readers_and_removes_it_once() -> None:
+    ledger = Racing(races=1)
+    ledger.rows["t1"]["review_readers"] = ["spec-reader", "standards-reader"]
+    review_rounds.remove_reader("sw", "t1", "spec-reader", ledger, ME)
+    assert ledger.rows["t1"]["review_readers"] == ["other-0", "standards-reader"]
+    assert [write["if_match"] for write in ledger.writes] == [
+        {"review_readers": ["spec-reader", "standards-reader"]},
+        {"review_readers": ["other-0", "spec-reader", "standards-reader"]},
+    ]
+    review_rounds.remove_reader("sw", "t1", "spec-reader", ledger, ME)
+    assert len(ledger.writes) == 2
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_a_reader_removal_the_guard_refuses_stops_after_five_writes() -> None:
+    ledger = Racing(races=review_rounds.WRITES)
+    ledger.rows["t1"]["review_readers"] = ["spec-reader"]
+    with pytest.raises(SwarmError, match="not removed from task t1"):
+        review_rounds.remove_reader("sw", "t1", "spec-reader", ledger, ME)
+    assert len(ledger.writes) == review_rounds.WRITES
+    assert "spec-reader" in ledger.rows["t1"]["review_readers"]
 
 
 class RacingRounds(ReviewLedger):

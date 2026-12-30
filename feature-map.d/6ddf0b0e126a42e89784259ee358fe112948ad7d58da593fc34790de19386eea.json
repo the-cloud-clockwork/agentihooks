@@ -1,0 +1,11 @@
+{
+  "id": "mcp-deprecated-alias",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t3-5",
+  "behaviour": "A deprecated tool name takes the same arguments, answers as the new tool, says which name to use, and keeps the visibility and the marks of the new tool.",
+  "seam": "hooks.mcp._tags.deprecated_alias",
+  "tests": [
+    "tests/test_mcp_visibility.py::test_a_deprecated_name_answers_as_the_new_tool_and_names_it",
+    "tests/test_mcp_visibility.py::test_a_deprecated_name_stays_guarded_when_it_or_the_new_name_is"
+  ]
+}

@@ -18,6 +18,7 @@ import re
 import tomllib
 from pathlib import Path
 
+from hooks.context import codex_patch
 from hooks.hook_manager import BlockAction
 
 _VERSION_FILES = {
@@ -53,10 +54,6 @@ _PLAIN_FILES = {"VERSION", "version.txt"}
 
 _UNREADABLE = object()
 
-_PATCH_START = "*** Begin Patch"
-_PATCH_END = "*** End Patch"
-_PATCH_FILE = re.compile(r"^\*\*\* (Add File|Update File|Delete File|Move to): (.+)$")
-_MOVE = "Move to"
 _MOVED_AWAY = ("Delete File", ())
 
 _TAG_SWITCH_HINT = (
@@ -81,14 +78,9 @@ def check_version_guard(payload: dict) -> None:
         _check_file(payload, tool_name, file_input)
 
 
-def _patch_body(tool_input: dict) -> str:
-    new = str(tool_input.get("new_string"))
-    return new if "old_string" not in tool_input and new.lstrip().startswith(_PATCH_START) else ""
-
-
 def _file_inputs(tool_input: dict) -> list[dict]:
-    patch = _patch_body(tool_input)
-    headers = (_PATCH_FILE.match(line.strip()) for line in patch.splitlines())
+    patch = codex_patch.body(tool_input)
+    headers = (codex_patch.FILE.match(line.strip()) for line in patch.splitlines())
     return [{**tool_input, "file_path": header.group(2).strip()} for header in headers if header] or [tool_input]
 
 
@@ -141,7 +133,7 @@ def _edited_text(tool_name: str, tool_input: dict, before: str) -> str:
     if tool_name == "Write":
         return tool_input.get("content", "")
     old, new = tool_input.get("old_string", ""), tool_input.get("new_string", "")
-    if _patch_body(tool_input):
+    if codex_patch.body(tool_input):
         patched = _patched_text(new, tool_input["file_path"], before)
         if patched is not None:
             return patched
@@ -151,35 +143,20 @@ def _edited_text(tool_name: str, tool_input: dict, before: str) -> str:
 def _patch_section(patch: str, file_path: str) -> tuple[str, list[str]] | None:
     action, lines, collecting = "", [], False
     for line in patch.splitlines():
-        header = _PATCH_FILE.match(line.strip())
+        header = codex_patch.FILE.match(line.strip())
         if header is None:
-            if collecting and line.strip() != _PATCH_END:
+            if collecting and line.strip() != codex_patch.END:
                 lines.append(line)
             continue
         kind, path = header.group(1), header.group(2).strip()
-        if kind == _MOVE and (collecting or path == file_path):
+        if kind == codex_patch.MOVE and (collecting or path == file_path):
             return _MOVED_AWAY
         if path == file_path and action:
             return None
-        if kind != _MOVE:
+        if kind != codex_patch.MOVE:
             collecting = path == file_path
             action = kind if collecting else action
     return (action, lines) if action else None
-
-
-def _hunks(lines: list[str]):
-    anchor, hunk = "", []
-    for line in [*lines, "@@"]:
-        if line.startswith("@@"):
-            if hunk:
-                yield anchor, _side(hunk, "-"), _side(hunk, "+")
-            anchor, hunk = line.removeprefix("@@").strip(), []
-        else:
-            hunk.append(line)
-
-
-def _side(hunk: list[str], sign: str) -> str:
-    return "".join(f"{line[1:]}\n" for line in hunk if line[:1] in ("", " ", sign))
 
 
 def _patched_text(patch: str, file_path: str, before: str) -> str | None:
@@ -190,24 +167,8 @@ def _patched_text(patch: str, file_path: str, before: str) -> str | None:
     if action == "Delete File":
         return ""
     if action == "Add File":
-        return _side(lines, "+")
-    return _apply_hunks(before, lines)
-
-
-def _apply_hunks(text: str, lines: list[str]) -> str | None:
-    start = 0
-    for anchor, old, new in _hunks(lines):
-        if anchor:
-            found = re.compile(rf"^[ \t]*{re.escape(anchor)}[ \t]*$", re.MULTILINE).search(text, start)
-            if found is None:
-                return None
-            start = found.end()
-        at = text.find(old, start) if old else len(text)
-        if at < 0:
-            return None
-        text = text[:at] + new + text[at + len(old) :]
-        start = at + len(new)
-    return text
+        return codex_patch.side(lines, "+")
+    return codex_patch.applied(before, lines)
 
 
 def _version_literals(text: str) -> set[str]:

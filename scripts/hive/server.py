@@ -57,7 +57,7 @@ class _TLSHandler(BaseHTTPRequestHandler):
 
 def _grant(redis: "StoreClient", credential: str, signer: "Signer | None") -> dict[str, Any]:
     """The member's grant, carrying what the deployment sets: the stores read from NATS, those written to both, and
-    which store leads. A host on an older release reads redis_url and fails when the field is missing, so it is sent empty."""
+    which store leads."""
     granted = _granted(redis, credential, signer)
     lists = {
         "state_bus_buckets": state.BUS_BUCKETS_ENV,
@@ -65,7 +65,7 @@ def _grant(redis: "StoreClient", credential: str, signer: "Signer | None") -> di
         "hive_write_lead": both_stores.LEAD_ENV,
     }
     settings = {field: os.environ[name] for field, name in lists.items() if name in os.environ}
-    return {**granted, "redis_url": "", **settings}
+    return {**granted, **settings}
 
 
 def _granted(redis: "StoreClient", credential: str, signer: "Signer | None") -> dict[str, Any]:

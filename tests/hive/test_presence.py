@@ -7,6 +7,8 @@ from scripts.events.config import BusConfig
 from scripts.events.memory import open_bus
 from scripts.hive import presence
 
+MACHINE_FIELDS = presence.machine_fields
+
 
 @pytest.fixture
 def bus():
@@ -20,7 +22,8 @@ def test_presence_uses_a_millisecond_wall_clock(monkeypatch):
     assert presence.now_ms() == 1234
 
 
-def test_heartbeat_creates_then_renews_the_same_hive_by_revision(bus):
+def test_heartbeat_creates_then_renews_the_same_hive_by_revision(bus, monkeypatch):
+    monkeypatch.setattr(presence, "machine_fields", lambda: {})
     first = presence.beat(bus, "hive-a", 1234)
     store = bus.state("hive-presence")
     assert first == store.get("hive-a").revision
@@ -30,6 +33,32 @@ def test_heartbeat_creates_then_renews_the_same_hive_by_revision(bus):
     assert second == store.get("hive-a").revision
     assert json.loads(store.get("hive-a").value) == {"heartbeat_ms": 5678, "expires_ms": 50678}
     assert store.get("hive-b") is None
+
+
+def test_a_beat_carries_this_machines_name_and_boot_second_while_they_can_be_read(bus, monkeypatch):
+    monkeypatch.setattr(presence, "machine_fields", MACHINE_FIELDS)
+    monkeypatch.setattr(presence.boot_clock, "read", lambda: ("node-a", 42))
+    monkeypatch.setattr(presence.boot_clock, "boot_id", lambda: "boot-1")
+    presence.beat(bus, "hive-a", 1234)
+    record = json.loads(bus.state("hive-presence").get("hive-a").value)
+    assert record == {
+        "heartbeat_ms": 1234,
+        "expires_ms": 46234,
+        "machine": "node-a",
+        "booted_s": 42,
+        "boot_id": "boot-1",
+    }
+    monkeypatch.setattr(presence.boot_clock, "boot_id", lambda: "")
+    presence.beat(bus, "hive-a", 2234)
+    assert "boot_id" not in json.loads(bus.state("hive-presence").get("hive-a").value)
+
+
+def test_a_beat_whose_boot_second_cannot_be_read_adds_no_machine_fields(bus, monkeypatch):
+    monkeypatch.setattr(presence, "machine_fields", MACHINE_FIELDS)
+    monkeypatch.setattr(presence.boot_clock, "read", lambda: None)
+    presence.beat(bus, "hive-a", 1234)
+    record = json.loads(bus.state("hive-presence").get("hive-a").value)
+    assert record == {"heartbeat_ms": 1234, "expires_ms": 46234}
 
 
 @pytest.mark.feature("hive-presence-outlives-held-lane-loop")
@@ -92,6 +121,7 @@ def test_empty_owner_does_not_read_the_state_backend():
 def test_heartbeat_context_starts_and_joins_its_worker(bus, monkeypatch):
     from unittest.mock import Mock
 
+    monkeypatch.setattr(presence, "machine_fields", lambda: {})
     interval = Mock()
     factory = Mock(return_value=interval)
     monkeypatch.setattr(presence.process_interval, "Interval", factory)

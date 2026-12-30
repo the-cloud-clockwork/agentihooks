@@ -7,8 +7,10 @@ import sys
 from collections import Counter
 from difflib import SequenceMatcher
 from pathlib import Path
+from typing import Any
 
 from scripts.ci_mutation.clearances import clearance_path
+from scripts.ci_mutation.memory import MEMORY_EXIT
 from scripts.ci_mutation.mutant_shards import shard_names
 
 
@@ -85,7 +87,19 @@ def undecorated(node: ast.stmt) -> str:
     return ast.dump(type(node)(**{**vars(node), "decorator_list": []}))
 
 
-def collect_results(path: Path, shard: tuple[int, int] = (0, 1)) -> list[dict]:
+def memory_records(path: Path) -> dict[str, dict[str, int]]:
+    records: dict[str, dict[str, int]] = {}
+    if path.is_file():
+        with path.open() as stream:
+            for line in stream:
+                record = json.loads(line)
+                name = record.pop("name")
+                previous = records.get(name, {})
+                records[name] = {key: max(value, previous.get(key, 0)) for key, value in record.items()}
+    return records
+
+
+def collect_results(path: Path, shard: tuple[int, int] = (0, 1)) -> list[dict[str, Any]]:
     import libcst as cst
     from mutmut.__main__ import (
         orig_function_and_class_names_from_key,
@@ -97,14 +111,26 @@ def collect_results(path: Path, shard: tuple[int, int] = (0, 1)) -> list[dict]:
 
     text = subprocess.check_output([sys.executable, "-m", "mutmut", "results", "--all", "true"], text=True)
     prefix = get_mutant_name(path, "")
+    chosen = Path("changed-lines.json")
+    selection: dict[str, dict[str, Any]] = json.loads(chosen.read_text()) if chosen.is_file() else {}
+    finished: set[str] = {name for change in selection.values() for name in change.get("kept", ())}
     parsed = parse_results(text)
     owned = shard_names([key for key, _ in parsed], shard)
-    results = [(key, status) for key, status in parsed if key in owned and key.rpartition(".")[0] + "." == prefix]
+    results = [
+        (key, status)
+        for key, status in parsed
+        if key in owned and key not in finished and key.rpartition(".")[0] + "." == prefix
+    ]
     module = read_mutants_module(path)
     source = path.read_text()
+    measured = memory_records(Path("mutation-memory.jsonl"))
+    metadata = Path("mutants") / f"{path}.meta"
+    exit_codes = json.loads(metadata.read_text())["exit_code_by_key"] if metadata.is_file() else {}
     rows = []
     for key, status in results:
-        row = {"name": key, "status": status, "lines": [], "fingerprint": ""}
+        if exit_codes.get(key) == MEMORY_EXIT:
+            status = "memory limit"
+        row: dict[str, Any] = {"name": key, "status": status, "lines": [], "fingerprint": ""}
         if status != "killed":
             _, class_name = orig_function_and_class_names_from_key(key)
             original = cst.Module([read_original_function(module, key)]).code.strip()
@@ -114,6 +140,8 @@ def collect_results(path: Path, shard: tuple[int, int] = (0, 1)) -> list[dict]:
             row["fingerprint"] = hashlib.sha256((original + "\0" + mutated).encode()).hexdigest()
             row["identity"] = mutant_identity(original, mutated)
             row["diff"] = mutation_diff(path.as_posix(), original, mutated, start)
+        if key in measured:
+            row["memory"] = measured[key]
         rows.append(row)
     return rows
 

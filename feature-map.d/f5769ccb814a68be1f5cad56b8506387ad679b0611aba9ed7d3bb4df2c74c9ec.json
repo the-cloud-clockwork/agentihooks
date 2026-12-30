@@ -1,0 +1,11 @@
+{
+  "id": "critical-notice-through-inbox",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hook-broadcast-text-out",
+  "behaviour": "An empty master seat on a scratch swarm sends its critical notice to a registered session through inbox without a separate broadcast.",
+  "seam": "Critical watchdog, ledger seat alert delivery and the session inbox hook",
+  "tests": [
+    "tests/swarm/test_master_critical_inbox.py::test_scratch_empty_master_notice_arrives_in_a_registered_sessions_inbox",
+    "tests/swarm/test_master_critical_inbox.py::test_the_critical_notice_has_no_separate_broadcast"
+  ]
+}

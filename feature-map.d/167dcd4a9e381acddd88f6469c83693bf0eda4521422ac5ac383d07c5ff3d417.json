@@ -1,0 +1,24 @@
+{
+  "id": "refuted-cause-holds-fix",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-refuted-cause-holds-fix",
+  "behaviour": "A code, ci, ops or tune task cannot be claimed while a task it depends on is done as refuted, and the reason names that task and the three ways out; a plan, research, review or troubleshoot task still starts, a claimed task keeps its agent, and the hold ends once the dependency is dropped or the cause is reopened.",
+  "seam": "scripts.swarm_ledger.task_dependencies.ready and scripts.swarm.claim_hold.waits",
+  "tests": [
+    "tests/swarm/test_refuted_cause_holds_fix.py::test_the_doctors_fix_waits_on_its_refuted_cause_and_the_reason_names_it",
+    "tests/swarm/test_refuted_cause_holds_fix.py::test_the_doctors_fix_is_claimable_once_its_cause_is_proven",
+    "tests/swarm/test_refuted_cause_holds_fix.py::test_a_task_that_lands_a_change_waits",
+    "tests/swarm/test_refuted_cause_holds_fix.py::test_a_task_that_may_need_the_refutation_starts",
+    "tests/swarm/test_refuted_cause_holds_fix.py::test_dropping_the_dependency_frees_the_task",
+    "tests/swarm/test_refuted_cause_holds_fix.py::test_dropping_the_dependency_frees_a_task_parked_on_the_cause",
+    "tests/swarm/test_refuted_cause_holds_fix.py::test_a_reopened_cause_is_an_open_dependency_again",
+    "tests/swarm/test_refuted_cause_holds_fix.py::test_a_refutation_the_ledger_did_not_close_is_an_open_dependency",
+    "tests/swarm/test_refuted_cause_holds_fix.py::test_the_reason_names_every_refuted_cause_before_the_open_dependencies",
+    "tests/swarm/test_refuted_cause_holds_fix.py::test_the_ledger_takes_the_claim_only_on_a_proven_cause",
+    "tests/swarm/test_refuted_cause_holds_fix.py::test_a_claimed_fix_keeps_its_agent_when_its_cause_is_refuted",
+    "tests/swarm/test_refuted_cause_holds_fix.py::test_the_ranking_worker_gets_the_refuted_mark_and_no_other_proof",
+    "tests/swarm/test_refuted_cause_holds_fix.py::test_the_hub_reads_the_proof_of_the_tasks_a_task_names",
+    "tests/swarm/test_refuted_cause_holds_fix_check.py::test_the_registered_check_passes_on_the_installed_ledger",
+    "tests/swarm/test_refuted_cause_holds_fix_check.py::test_the_check_fails_once_the_rule_is_broken"
+  ]
+}

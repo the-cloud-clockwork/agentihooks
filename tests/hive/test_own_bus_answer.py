@@ -222,7 +222,6 @@ def test_a_stack_with_a_signer_answers_as_before(answer: Answer) -> None:
         "bus_url": "nats://signed:4222",
         "bus_scoped": True,
         "bus_swarms": ["rig"],
-        "redis_url": "",
     }
 
 

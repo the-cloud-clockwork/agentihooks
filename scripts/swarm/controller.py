@@ -6,7 +6,8 @@ import sqlite3
 import sys
 import threading
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -29,6 +30,7 @@ from scripts.swarm import (
     redis_grace,
     replica,
     restore_parts,
+    seat_classes,
     tenure,
     tick_stop,
     timing,
@@ -181,9 +183,10 @@ class FencedRuntime:
 
         if self.runtime.router.placed_backend(lane, task) != WORKSTATION_BACKEND or selected.hive != hive_id():
             return ""
-        return self._local_refusal(lane, task, claim)
+        profile = getattr(getattr(selected, "profile", None), "profile", "")
+        return self._local_refusal(lane, task, claim, profile=profile)
 
-    def _local_refusal(self, lane: str, task: dict[str, Any], name: str) -> str:
+    def _local_refusal(self, lane: str, task: dict[str, Any], name: str, *, profile: str = "") -> str:
         if lane == "master":
             return ""
         from scripts.hive import admission, placement_waits, registry
@@ -196,7 +199,12 @@ class FencedRuntime:
             return needs_refusal(task, [local] if local else [])
         found, held, maximum = self._workstation_room(machine, task, lane)
         cache = self._local_slots_cache
-        taken = local_slots.claim(self.store, machine, self.slug, task["id"], name, maximum, cache) if name else held
+        from scripts import seat_priority
+
+        identity = seat_priority.Request(f"{self.slug}/{name}", lane, profile, owner=f"{self.slug}/{task['id']}")
+        taken = (
+            local_slots.claim(self.store, machine, self.slug, task["id"], identity, maximum, cache) if name else held
+        )
         if taken >= maximum:
             self._local_full(machine, taken, maximum)
             refused = f"{LOCAL_FULL}{taken} of its {maximum} agents: {found.reason}: {found.detail}"
@@ -235,6 +243,8 @@ class FencedRuntime:
         local = registry.show(self.store.redis, machine)
         if (local is not None and not hosts(waited.role, local, (lane,))) or not equipped(task, local):
             return waited.reason
+        if not seat_classes.takes(self.store.config(self.slug), lane, local or {"id": machine}):
+            return waited.reason
         found, held, local_max = self._workstation_room(machine, task, lane)
         refused = f": {found.reason}: {found.detail}"
         reserved = (
@@ -249,7 +259,10 @@ class FencedRuntime:
             self._local_full(machine, held, local_max)
             return chosen.reason + refused
         room = local_max - reserved
-        if claim and (taken := local_slots.claim(self.store, machine, self.slug, task["id"], claim, room)) >= room:
+        from scripts import seat_priority
+
+        identity = seat_priority.Request(f"{self.slug}/{claim}", lane, waited.role, owner=f"{self.slug}/{task['id']}")
+        if claim and (taken := local_slots.claim(self.store, machine, self.slug, task["id"], identity, room)) >= room:
             self._local_full(machine, taken, local_max)
             return local_full(waited, taken, local_max, reserved).reason + refused
         if claim:
@@ -499,12 +512,28 @@ def take_tick_lock(store: RedisStore, slug: str, held: lease.Lease, ttl_ms: int,
         except Changed:
             _journal_lock(slug, caller, "refused", raw)
             return None
-        _LIVE.add(token)
+    _LIVE.add(token)
+    with _given_back(store, slug, token, caller):
         _journal_lock(slug, caller, "replaced a dead holder" if raw else "taken", raw)
-    if restore_parts.refusal(store, slug):
+        restored = restore_parts.refusal(store, slug)
+    if restored:
         release_tick_lock(store, slug, token, caller)
         return None
     return token
+
+
+@contextmanager
+def _given_back(store: RedisStore, slug: str, token: str, caller: str) -> Iterator[None]:
+    """Release the tick lock ``token`` when the block fails, and raise the block's own error even when the release
+    fails too."""
+    try:
+        yield
+    except BaseException as failure:
+        try:
+            release_tick_lock(store, slug, token, caller)
+        except Exception as exc:
+            failure.add_note(f"the tick lock was not released: {type(exc).__name__}: {exc}")
+        raise
 
 
 def begin_pass(store: RedisStore, slug: str, ttl_ms: int) -> tuple[lease.Lease, str] | str:
@@ -521,7 +550,8 @@ def begin_pass(store: RedisStore, slug: str, ttl_ms: int) -> tuple[lease.Lease, 
     token = take_tick_lock(store, slug, held, ttl_ms, "pass")
     if token is None:
         return restore_parts.refusal(store, slug) or "another tick is running"
-    _RENEWALS[token] = owned_leases.start(store, slug, LEASE_MS)
+    with _given_back(store, slug, token, "pass"):
+        _RENEWALS[token] = owned_leases.start(store, slug, LEASE_MS)
     return held, token
 
 
@@ -962,7 +992,7 @@ def main(argv: list[str]) -> int:
     if args.action != "run":
         return _probe(args.action)
     from scripts import operator_env
-    from scripts.swarm import commands
+    from scripts.swarm import commands, metrics_process
     from scripts.swarm_v2 import control_service, proof_swarm
 
     operator_env.fill(os.environ)
@@ -976,6 +1006,7 @@ def main(argv: list[str]) -> int:
     previous = {number: signal.signal(number, _stopped) for number in STOP_SIGNALS}
     try:
         cpu_worker.WORKER.start()
+        metrics_process.WORKER.start()
         _keep_credential(os.environ, store)
         if not args.once:
             _answer_quota(store)
@@ -993,6 +1024,7 @@ def main(argv: list[str]) -> int:
     finally:
         STOPPING.set()
         cpu_worker.WORKER.close()
+        metrics_process.WORKER.close()
         if service is not None:
             service.stop()
         if lock is not None:

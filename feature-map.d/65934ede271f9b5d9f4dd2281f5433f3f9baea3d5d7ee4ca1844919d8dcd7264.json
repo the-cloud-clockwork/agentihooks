@@ -1,0 +1,13 @@
+{
+  "id": "local-guard-type-checker-runs",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-local-guard-type-gate",
+  "behaviour": "The local test guard refuses a direct run of basedpyright and of the strict type gate, as a module or by its file path, also through the module that prepares its environment, unless AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN is true; the refusal names the type proof in GitHub. The prepush check passes, and so does a command that only names the checker, such as a search, a git log or an install. Without that setting the prepush check's --refresh-types starts no checker, exits 1 and names the same proof.",
+  "seam": "hooks.context.local_test_guard.check_local_tests on a PreToolUse Bash payload; scripts.ci_prepush.refresh_types",
+  "tests": [
+    "tests/context/test_local_test_guard.py::test_a_direct_type_checker_run_is_blocked",
+    "tests/context/test_local_test_guard.py::test_the_opt_in_allows_a_type_checker_run",
+    "tests/context/test_local_test_guard.py::test_a_command_that_only_names_the_type_checker_passes",
+    "tests/test_ci_prepush.py::test_a_type_refresh_without_the_opt_in_starts_no_checker_and_names_the_proof"
+  ]
+}

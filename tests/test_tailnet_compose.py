@@ -79,6 +79,7 @@ def test_tailnet_start_retires_the_workstation_hive_join_front(tailnet, address)
         "swarm-tailnet",
         "nats-tailnet",
     ]
+    assert arguments[arguments.index("--profile") + 1] == "tailnet"
     assert "hive-tailnet" not in arguments
     assert "8770" not in (stack / "deploy/compose/tailnet.yaml").read_text()
 

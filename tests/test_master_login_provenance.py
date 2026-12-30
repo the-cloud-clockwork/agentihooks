@@ -150,7 +150,16 @@ def test_store_refusal_keeps_successful_completion(
     "stored,refresh,result,changed",
     [
         ({}, True, "published", True),
-        ({"grant": json.dumps({"expiresAt": 3000}), "epoch": "8", "generation": "3000"}, True, "superseded", False),
+        (
+            {
+                "grant": json.dumps({"accessToken": "kept", "refreshToken": "kept", "expiresAt": 3000}),
+                "epoch": "8",
+                "generation": "3000",
+            },
+            True,
+            "superseded",
+            False,
+        ),
         ({}, False, "missing_refresh", False),
     ],
 )
@@ -244,7 +253,7 @@ def test_recovery_records_outcome_and_selected_metadata(
 ) -> None:
     stored, force, result, changed, expires = case
     monkeypatch.setattr(provenance.time, "time", lambda: 100)
-    target = _target(isolated)
+    target = _target(isolated, refresh=False)
     assert login.restore(stored, target, force=force) is changed
     record = provenance.read(isolated)
     assert record["recovery_result"] == result
@@ -565,7 +574,7 @@ def test_removed_slot_rejects_delayed_publication_from_any_previous_claim(
 @pytest.mark.feature("master-login-provenance-passive")
 @pytest.mark.parametrize("force", [False, True])
 def test_missing_and_identical_restore_preserve_force(isolated: Path, provenance: Any, force: bool) -> None:
-    target = _target(isolated)
+    target = _target(isolated, refresh=False)
     assert login.restore({}, target, force=force) is False
     assert provenance.read(isolated)["recovery_forced"] is force
     stored = {"grant": json.dumps(login._read(target / login.CREDENTIALS)[login.GRANT])}
@@ -580,7 +589,8 @@ def test_missing_and_identical_restore_preserve_force(isolated: Path, provenance
 def test_restore_without_cached_expiry_preserves_unknown_metadata(isolated: Path, provenance: Any) -> None:
     target = _target(isolated)
     (target / login.CREDENTIALS).write_text(json.dumps({login.GRANT: {}}))
-    assert login.restore({"grant": '{"refreshToken":"synthetic"}', "account": "{}"}, target, force=True) is True
+    stored = {"grant": '{"accessToken":"synthetic","refreshToken":"synthetic"}', "account": "{}"}
+    assert login.restore(stored, target, force=True) is True
     record = provenance.read(isolated)
     assert record["recovery_epoch"] is None
     assert record["recovery_generation"] is None

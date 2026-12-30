@@ -1,0 +1,13 @@
+{
+  "id": "records-outlast-one-host",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "With the copies of the record streams on three machines, every write synced on the drive of the server that leads and every second on the others, the streams outlast one host: when worker 001 alone loses power, when Anton alone loses power, and when the two do not reach each other for five seconds while every server runs, each route between them closed and refused and none left that passes around, every stream leads again before the stream keeper would step in and without its repair, holds every write the servers acknowledged before, and the keeper hands the lead of both record streams back to the server whose drive takes every write.",
+  "seam": "tests.chaos.power.play over a Scene with lost, apart_s and keeper_waits_s; tests.chaos.power.Cluster.away, Cluster.taken and tests.chaos.power.home; tests.chaos.fronts.Fronts before each server's route port, Cluster.routes and Cluster.reached",
+  "tests": [
+    "tests/chaos/test_power.py::test_with_the_lead_on_the_synced_drive_the_record_streams_outlast_one_host_lost_or_out_of_reach",
+    "tests/chaos/test_read_back.py::test_a_stream_whose_copies_choose_their_leader_anew_is_read_once_it_takes_a_record_again",
+    "tests/chaos/test_read_back.py::test_a_stream_that_never_takes_a_record_again_is_read_when_the_time_is_over_and_told_as_it_is",
+    "tests/chaos/test_read_back.py::test_a_read_that_is_refused_once_while_a_lead_is_handed_over_is_asked_again_and_counts_as_no_loss"
+  ]
+}

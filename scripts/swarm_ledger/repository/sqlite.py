@@ -12,7 +12,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from scripts.swarm_ledger import request_metrics
+from scripts.swarm_ledger import lock_timing, request_metrics
 
 from . import artifact_files, heap, hierarchy, host_entries, live_rows, media_files, outbox, refresh, writer_copy
 from .entry import Entry
@@ -107,9 +107,7 @@ class Missing(KeyError, ValueError):
 
 
 def summarize(slug: str, state: dict) -> dict:
-    import ledger_bin
-    import ledger_close
-    import ledger_size
+    from scripts.swarm_ledger import ledger_bin, ledger_close, ledger_size
 
     items = [i for i in state.get("tasks") or state.get("phases") or [] if not i.get("out_of_scope")]
     done = sum(1 for i in items if i.get("done") is True)
@@ -549,9 +547,9 @@ class SQLiteLedgerRepository:
         weakref.finalize(self, close_all, self._held)
 
     @property
-    def domain(self):
+    def domain(self) -> Any:
         if self._domain is None:
-            import ledger_core
+            from scripts.swarm_ledger import ledger_core
 
             self._domain = ledger_core
         return self._domain
@@ -884,14 +882,19 @@ class SQLiteLedgerRepository:
             stored, events = fetched(connection, slug, (["tasks"],))
         return row[0], meta, assembled(slug, stored, events).get("tasks") or []
 
-    def _prepare(self, slug: str) -> None:
-        """Bring this process's copy up to date and make the writer copy of its next write, unless a write has that
-        out; called before that write takes the ledger lock."""
-        cached: Entry | None = self._cache.get(self._key(slug))
-        lent = cached is not None and cached.out
-        entry = self.current(slug)
-        if not lent:
-            entry.prepare()
+    def _prepare(self, slug: str) -> hierarchy.Prepared:
+        remaining = 3
+        while True:
+            remaining -= 1
+            cached: Entry | None = self._cache.get(self._key(slug))
+            lent = cached is not None and cached.out
+            entry = self.current(slug)
+            if not lent:
+                entry.prepare()
+            with self.connect() as connection, transaction(connection):
+                generation = stored_generation(connection, slug)
+                if entry.generation == generation or not remaining:
+                    return hierarchy.Prepared(generation, hierarchy.stored(connection, slug))
 
     def apply_ops(
         self,
@@ -905,33 +908,47 @@ class SQLiteLedgerRepository:
         from . import mutation
 
         self._adopt(slug)
-        self._prepare(slug)
+        prepared = self._prepare(slug)
         with request_metrics.locked(self.domain.LOCK.ledger(slug)), self.connect() as connection, ExitStack() as loan:
             with connection:
                 request_metrics.begin_ledger(connection, slug, BEGIN_IMMEDIATE)
                 with request_metrics.step("apply_locked"):
                     entry = self._entry(connection, slug)
                     state = loan.enter_context(entry.lent())
-                    rejected, ctx = mutation.apply(slug, state, self.domain, changes, ops, gate)
-                    written = self._write(connection, slug, entry, state, ctx.events if ctx.changed else [])
+                    lock_timing.operation("apply_ops", (op.get("op") for op in ops or []))
+                    with request_metrics.step("mutation_apply"):
+                        rejected, ctx = mutation.apply(slug, state, self.domain, changes, ops, gate)
+                    written = self._write(connection, slug, entry, state, ctx.events if ctx.changed else [], prepared)
             artifact_files.drop(slug, ctx.unstored)
             media_files.drop(slug, ctx.unstored)
             self._remember(slug, written)
         return (written.mutable() if copy_state else written.state), rejected
 
-    def _write(self, connection: sqlite3.Connection, slug: str, entry: Entry, state: dict, events: list) -> Entry:
+    def _write(
+        self,
+        connection: sqlite3.Connection,
+        slug: str,
+        entry: Entry,
+        state: dict[str, Any],
+        events: list[Any],
+        prepared: hierarchy.Prepared | None = None,
+    ) -> Entry:
         meta, previous = state["_meta"], entry.state["_meta"]
         meta["task_revision"] = (
             meta["rev"]
             if state.get("tasks", []) != entry.state.get("tasks", [])
             else previous.get("task_revision", previous["rev"])
         )
-        fragments, writer = written(state, entry.fragments)
+        with request_metrics.step("fragments"):
+            fragments, writer = written(state, entry.fragments)
         state = fragments.value
-        before, after = diff(*(without_events(value) for value in (entry.state, state)))
-        paths = write_rows(connection, slug, before, after)
+        with request_metrics.step("row_diff"):
+            before, after = diff(*(without_events(value) for value in (entry.state, state)))
+        with request_metrics.step("row_write"):
+            paths = write_rows(connection, slug, before, after)
         with request_metrics.step("hierarchy_sync"):
-            hierarchy.sync(connection, slug, state)
+            relations = prepared.rows if prepared is not None and prepared.generation == entry.generation else None
+            hierarchy.sync(connection, slug, state, relations)
         kept = len(state["_meta"].get("events", []))
         with request_metrics.step("event_append"):
             append_events(connection, slug, events, kept)
@@ -962,8 +979,23 @@ class SQLiteLedgerRepository:
             held: Any = connection
             with held:
                 request_metrics.begin_ledger(held, slug, BEGIN_IMMEDIATE)
+                lock_timing.operation("apply_task_update", (op.get("op"),))
                 with request_metrics.step("apply_locked"):
                     return task_write.update(self, held, slug, op, gate)
+
+    def expire_alerts(self, slug: str) -> bool:
+        """End the alerts past their hour on their own stored rows; False, with nothing written, when the ledger needs
+        the whole write."""
+        from . import alert_write
+
+        self._adopt(slug)
+        lock: Any = self.domain.LOCK.ledger(slug)  # pyright: ignore[reportUnknownMemberType]
+        with request_metrics.locked(lock), self.connect() as connection:
+            held: Any = connection
+            with held:
+                request_metrics.begin_ledger(held, slug, BEGIN_IMMEDIATE)
+                with request_metrics.step("apply_locked"):
+                    return alert_write.expire(self, held, slug)
 
     def event_log(self, connection: Any, slug: str) -> list[dict[str, object]]:
         """The stored event log as the open write transaction sees it."""

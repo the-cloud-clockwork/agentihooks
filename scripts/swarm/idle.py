@@ -5,7 +5,7 @@ the wait. The agent is idle only when the pane reads idle, the heartbeat does no
 """
 
 import json
-from typing import Any
+from typing import Any, TypedDict
 
 from scripts.swarm import agent_reads
 from scripts.swarm.delivery import READY
@@ -19,6 +19,18 @@ Word = tuple[int, str]
 Resolved = dict[str, tuple[str, str]]
 NO_WORD: Word = (0, "")
 KEEP, HANDOFF = "keep", "handoff"
+REFUSED_TTL_S = 300
+REFUSED_FRESH_MS = 90_000
+
+
+class RefusedLogin(TypedDict):
+    """A session on a refused master login ``slot``: whether it shows the dead login line, so it answers nobody, the
+    words of the operator that wait in its pane, and when its hive saw it."""
+
+    slot: int
+    silent: bool
+    words: list[str]
+    at: int
 
 
 def key(slug: str, kind: str, name: str, prefix: str = PREFIX) -> str:
@@ -81,16 +93,19 @@ def last_unsent(redis: Any, slug: str, name: str) -> int | None:
     return int(raw) if raw else None
 
 
-def phoned(redis: Any, slug: str, name: str, at: int) -> None:
-    """Record when he last typed to ``name`` while its session ran with Remote Control."""
+def refuse_login(redis: Any, slug: str, name: str, found: RefusedLogin) -> None:
+    """Record that ``name`` runs on a login the service refused while another stored login answers."""
     name, prefix = _resolved(redis, slug, name)
-    redis.set(key(slug, "phone", name, prefix), at, ex=BEAT_TTL_S)
+    redis.set(key(slug, "refused-login", name, prefix), json.dumps(found), ex=REFUSED_TTL_S)
 
 
-def last_phone(redis: Any, slug: str, name: str) -> int | None:
+def refused_login(redis: Any, slug: str, name: str, now_ms: int) -> RefusedLogin | None:
+    """What the hive of ``name`` last said of its refused login; None once that hive said nothing for 90 seconds, as
+    after a new sign in."""
     name, prefix = _resolved(redis, slug, name)
-    raw = redis.get(key(slug, "phone", name, prefix))
-    return int(raw) if raw else None
+    raw = redis.get(key(slug, "refused-login", name, prefix))
+    found: RefusedLogin | None = json.loads(raw) if raw else None
+    return found if found and now_ms - found["at"] < REFUSED_FRESH_MS else None
 
 
 def said(text: str | None) -> Word:
@@ -169,7 +184,7 @@ def stored_waits(redis: Any, slug: str, resolved: Resolved) -> dict[str, dict[st
     return stored
 
 
-def declare_wait(redis, slug, name, until, reason, at, on=None):
+def declare_wait(redis: Any, slug: str, name: str, until: int, reason: str, at: int, on: Any = None) -> None:
     name, prefix = _resolved(redis, slug, name)
     if until <= at:
         raise SwarmError("a wait needs an end time in the future")
@@ -187,6 +202,10 @@ def declare_wait(redis, slug, name, until, reason, at, on=None):
             pipe.set(key(slug, "waited", name, prefix), until, px=until - at + BEAT_TTL_S * 1000)
 
     redis.transaction(update, active)
+    if named(entry):
+        from scripts.gates import quiet
+
+        quiet.lift(redis, slug, name)
 
 
 def named(entry):
@@ -258,7 +277,9 @@ def end_wait(redis, slug, name, at):
     redis.transaction(update, active)
 
 
-def verdict(pane, heartbeat, wait, now_ms):
+def verdict(pane: str, heartbeat: dict[str, Any] | None, wait: dict[str, Any] | None, now_ms: int) -> str:
+    if pane == "dead":
+        return "dead"
     if pane == WAITING:
         return WAITING
     if pane not in READY:

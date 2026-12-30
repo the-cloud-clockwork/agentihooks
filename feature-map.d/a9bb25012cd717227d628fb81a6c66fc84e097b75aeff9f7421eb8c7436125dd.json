@@ -1,0 +1,17 @@
+{
+  "id": "mcp-config-client-formats",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t11-6",
+  "behaviour": "agentihooks mcp config --format mcp-json|claude-desktop|cursor|gemini-cli|goose prints the registration of the shared MCP server in the form that client reads and writes no file. The address and headers, or the command, args and env, come back whole from each format. Claude Desktop reads commands only, so its entry starts the mcp-remote bridge at the server's address. For Cursor the install link of FastMCP is printed beside the entry.",
+  "seam": "scripts.mcp_config.render, scripts.mcp_config.cursor_link and the mcp config row of scripts.cli_delegates.DELEGATED_CLIS",
+  "tests": [
+    "tests/test_mcp_config_export.py::test_the_address_and_headers_come_back_from_each_format",
+    "tests/test_mcp_config_export.py::test_the_command_args_and_env_come_back_from_each_format",
+    "tests/test_mcp_config_export.py::test_the_cursor_link_carries_the_whole_entry",
+    "tests/test_mcp_config_export.py::test_the_bridge_allows_plain_http_only_off_this_machine",
+    "tests/test_mcp_config_export.py::test_the_command_prints_the_registration_of_the_shared_server",
+    "tests/test_mcp_config_formats_check.py::test_registered_check_exercises_all_five_public_formats",
+    "tests/test_mcp_config_formats_check.py::test_a_format_that_loses_registration_fields_fails",
+    "tests/test_mcp_config_formats_check.py::test_a_lost_public_command_fails"
+  ]
+}

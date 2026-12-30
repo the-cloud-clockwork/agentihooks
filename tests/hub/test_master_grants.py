@@ -25,6 +25,7 @@ from scripts.events.envelope import Envelope
 from scripts.events.memory import open_bus
 from scripts.events.subjects import grant_request
 from scripts.hive import agent_hives, auth, hive_state, presence
+from scripts.hive import registry as hive_registry
 from scripts.hub import master_grants, reconciler, registry
 from scripts.openbao_kv import OpenBao
 from scripts.swarm import fencing, restore_parts
@@ -34,6 +35,7 @@ pytestmark = pytest.mark.unit
 
 RIG, HIVE = "rig", "hive-a"
 T0 = 1_800_000_000_000
+HOSTS_SWITCH = "AGENTIHOOKS_HIVE_MASTER_HOSTS"
 
 
 @dataclass
@@ -49,6 +51,11 @@ class Api:
     def __call__(self, request: Any, timeout: float) -> Any:
         path, body = request.full_url.partition("/v1/auth/token/")[2], json.loads(request.data)
         assert request.get_header("X-vault-token") == "minter-secret"
+        if path == "lookup-accessor":
+            if body["accessor"] in self.revoked:
+                errors = io.BytesIO(b'{"errors": ["invalid accessor"]}')
+                raise urllib.error.HTTPError(request.full_url, 400, "Bad Request", Message(), errors)
+            return nullcontext(io.BytesIO(json.dumps({"data": {"accessor": body["accessor"]}}).encode()))
         self.calls += 1
         if self.refusing == "no answer":
             raise TimeoutError("timed out")
@@ -82,9 +89,11 @@ class Rig:
     def hub(self, bao: OpenBao | None) -> master_grants.MasterGrants:
         return master_grants.MasterGrants(self.bus, bao, lambda: self.store, self.clock)
 
-    def launch(self, lane: str = "master", seat: str = "master", previous: str = "", placed: str = HIVE) -> AgentRecord:
+    def launch(
+        self, lane: str = "master", seat: str = "master", previous: str = "", placed: str = HIVE, hive: str = HIVE
+    ) -> AgentRecord:
         name = self.store.next_name(RIG, lane, T0)
-        agent = AgentRecord(name, lane, lane, seat=f"{seat}@{RIG}", state="launching", started_at=T0, hive=HIVE)
+        agent = AgentRecord(name, lane, lane, seat=f"{seat}@{RIG}", state="launching", started_at=T0, hive=hive)
         started = self.store.start_execution(RIG, agent, previous)
         if placed:
             agent_hives.place(self.store, RIG, name, placed)
@@ -210,6 +219,65 @@ def test_a_master_nobody_placed_gets_a_token_only_on_a_master_member(rig: Rig) -
     assert rig.opened(master, rig.ask(master)) == "token-in-clear-1"
 
 
+@pytest.mark.feature("hive-master-hosts")
+def test_enforced_a_worker_member_holding_a_masters_placement_gets_no_token(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(HOSTS_SWITCH, "enforce")
+    worker = auth.mint(rig.store.redis, "worker")["id"]
+    hive_registry.update(rig.store.redis, worker, ["excluded=", f"master-swarms={RIG}"])
+    master = rig.launch(placed=worker, hive=worker)
+
+    reason = f"execution {master.execution_id} runs on hive {worker!r}, which is not in masterMembers"
+    assert refused(rig.ask(master, hive=worker)) == reason
+    assert rig.api.minted == []
+    assert rig.rows() == {}
+
+    rig.master_members(worker)
+    assert rig.opened(master, rig.ask(master, hive=worker)) == "token-in-clear-1"
+
+
+@pytest.mark.feature("hive-master-hosts")
+def test_until_enforced_a_worker_member_gets_its_masters_token_and_one_line_names_it(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv(HOSTS_SWITCH, raising=False)
+    worker = auth.mint(rig.store.redis, "worker")["id"]
+    master = rig.launch(placed=worker, hive=worker)
+
+    assert rig.opened(master, rig.ask(master, hive=worker)) == "token-in-clear-1"
+    expected = (
+        f"hive master host: {worker} runs {master.name} in {RIG} and is not in masterMembers; "
+        f"{HOSTS_SWITCH}=enforce refuses it"
+    )
+    assert capsys.readouterr().err.splitlines().count(expected) == 1
+
+
+@pytest.mark.feature("hive-master-hosts")
+def test_enforced_the_workstation_which_is_no_member_gets_its_masters_token(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(HOSTS_SWITCH, "enforce")
+    rig.master_members(auth.mint(rig.store.redis, "listed")["id"])
+    master = rig.launch(placed="root", hive="root")
+
+    assert rig.opened(master, rig.ask(master, hive="root")) == "token-in-clear-1"
+
+
+@pytest.mark.feature("hive-master-hosts")
+def test_enforced_a_member_whose_record_is_gone_is_never_taken_for_the_workstation(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(HOSTS_SWITCH, "enforce")
+    worker = auth.mint(rig.store.redis, "worker")["id"]
+    master = rig.launch(placed=worker, hive=worker)
+    hive_state.amend(hive_state.credentials(rig.store.redis, auth.PREFIX), f"member.{worker}", lambda _: None)
+    assert auth.member(rig.store.redis, worker) is None
+
+    assert refused(rig.ask(master, hive=worker)).endswith("which is not in masterMembers")
+    assert rig.api.minted == []
+
+
 @pytest.mark.feature("master-google-grant")
 @pytest.mark.parametrize("state", ["working", "finished", "ended"])
 def test_a_master_past_its_launch_is_refused(rig: Rig, state: str) -> None:
@@ -273,7 +341,7 @@ def test_a_second_request_ends_the_first_token_once_and_is_journalled(
     assert rig.states() == [("ended", "")]
     journal = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
     entry = {"event": "master_grant_second_request", "swarm": RIG, "hive": HIVE, "execution": master.execution_id}
-    assert journal == [entry, entry]
+    assert [line for line in journal if line["event"] == "master_grant_second_request"] == [entry, entry]
 
 
 @pytest.mark.feature("master-google-grant")
@@ -377,6 +445,71 @@ def test_an_exit_revokes_its_masters_token_once(rig: Rig) -> None:
         rig.grants.exited(rig.exited(master))
     rig.grants.sweep(rig.store)
     assert rig.api.revoked == ["accessor-1"]
+
+
+@pytest.mark.feature("master-google-grant-end-log")
+@pytest.mark.parametrize(
+    "action,reason", [("exited", "exited"), ("ended", "ended"), ("replaced", "replaced"), ("dropped", "ended")]
+)
+def test_ending_a_grant_logs_its_agent_reason_and_time_once(
+    rig: Rig, capsys: pytest.CaptureFixture[str], action: str, reason: str
+) -> None:
+    master = rig.launch()
+    assert rig.ask(master)["ok"]
+    rig.clock.return_value = T0 + 1000
+    if action == "replaced":
+        rig.launch(previous=master.execution_id)
+    elif action == "dropped":
+        assert rig.store.drop_agent(RIG, master.name)
+    elif action == "ended":
+        rig.settle(master, "ended")
+    capsys.readouterr()
+
+    for _ in range(2):
+        if action == "exited":
+            rig.grants.exited(rig.exited(master))
+        else:
+            rig.grants.sweep(rig.store)
+
+    output = capsys.readouterr()
+    events = [json.loads(line) for line in output.err.splitlines() if line.startswith("{")]
+    ended = [event for event in events if event.get("event") == "master_grant_ended"]
+    assert ended == [
+        {
+            "event": "master_grant_ended",
+            "swarm": RIG,
+            "agent": master.name,
+            "execution": master.execution_id,
+            "generation": master.generation,
+            "reason": reason,
+            "at": "2027-01-15T08:00:01+00:00",
+        }
+    ]
+    assert output.out == ""
+    assert all(value not in output.err for value in ("token-in-clear", "minter-secret", "accessor-1"))
+
+
+@pytest.mark.feature("master-google-grant-end-log")
+def test_a_failed_grant_revoke_logs_no_completion_until_the_retry_succeeds(
+    rig: Rig, capsys: pytest.CaptureFixture[str]
+) -> None:
+    master = rig.launch()
+    assert rig.ask(master)["ok"]
+    capsys.readouterr()
+    rig.api.refusing = "sealed"
+
+    with pytest.raises(master_grants.openbao_kv.OpenBaoError):
+        rig.grants.exited(rig.exited(master))
+    assert "master_grant_ended" not in capsys.readouterr().err
+
+    rig.api.refusing = ""
+    for _ in range(2):
+        rig.grants.exited(rig.exited(master))
+    events = [json.loads(line) for line in capsys.readouterr().err.splitlines() if line.startswith("{")]
+    ended = [event for event in events if event.get("event") == "master_grant_ended"]
+    assert len(ended) == 1
+    assert ended[0]["agent"] == master.name
+    assert ended[0]["reason"] == "exited"
 
 
 @pytest.mark.feature("master-google-grant")
@@ -495,7 +628,7 @@ def test_the_sweep_tries_a_failed_revoke_again_and_goes_on_to_the_next(
         "(OpenBao HTTP 403: sealed)"
         for master in masters
     ]
-    assert capsys.readouterr().err.splitlines() == lines
+    assert [line for line in capsys.readouterr().err.splitlines() if line.startswith("hub:")] == lines
     assert rig.states() == [("ending", "accessor-1"), ("ending", "accessor-2")]
 
     rig.api.refusing = ""

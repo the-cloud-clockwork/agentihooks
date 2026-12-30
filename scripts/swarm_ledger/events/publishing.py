@@ -87,6 +87,12 @@ class Publishing:
             self.queue(slug, Newest())
         return written
 
+    def expire_alerts(self, slug: str) -> bool:
+        ended: bool = self.inner.expire_alerts(slug)
+        if ended and slug in self.published:
+            self.queue(slug, Newest())
+        return ended
+
 
 class Newest:
     """A queued publication of whatever generation is stored when the publish thread reaches it."""

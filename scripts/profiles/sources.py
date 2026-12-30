@@ -8,8 +8,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+DOCTRINE_URI = "doctrine://"
 
 
 def path(name: str, target: str, root: Path) -> Path:
@@ -62,16 +66,36 @@ def doctrine_files(
     return [file for file in files if file.is_file() and file.read_text().strip()]
 
 
+@dataclass(frozen=True)
+class Named:
+    """A doctrine id, the file that holds it and the first words a session is told of it."""
+
+    id: str
+    file: Path
+    text: str
+
+
+def id_row(named: Named) -> dict[str, Any]:
+    found = row("doctrine", named.file)
+    text = next((line.strip() for line in named.text.splitlines() if line.strip()), found["text"])
+    return {
+        **found,
+        "source": f"{DOCTRINE_URI}{named.id}",
+        "locator": {**found["locator"], "id": named.id},
+        "text": text,
+    }
+
+
 def rows(
     bundle: Path | None,
     dirs: list[tuple[str, Path]],
     rules: dict[str, Path],
     user: Path | None = None,
     shared: Path | None = None,
+    ids: Iterable[Named] = (),
 ) -> list[dict[str, Any]]:
-    return [row("doctrine", file) for file in doctrine_files(bundle, dirs, user, shared)] + [
-        row("rule", file) for file in rules.values()
-    ]
+    found = [row("doctrine", file) for file in doctrine_files(bundle, dirs, user, shared)]
+    return found + [row("rule", file) for file in rules.values()] + [id_row(named) for named in ids]
 
 
 def write(dst: Path, found: list[dict[str, Any]]) -> None:

@@ -19,7 +19,8 @@ from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 from hooks.connectors import contract, discovery
 from hooks.connectors.attempt import attempt
 from hooks.connectors.contract import Connector, ConnectorError
-from scripts.mcp_serving.visibility import names_connector
+from hooks.mcp._tags import CONNECTOR
+from scripts.mcp_serving.visibility import Tagged, names_connector
 
 if TYPE_CHECKING:
     from fastmcp.prompts import Prompt
@@ -152,6 +153,8 @@ def mount(mcp: FastMCP[Any]) -> list[str]:
             log("connector not mounted", {"connector": name, "reason": str(exc)})
             continue
         if offered is not None:
-            mcp.add_provider(CallerConnector(name, offered), namespace=namespace(name))
+            served = CallerConnector(name, offered)
+            served.add_transform(Tagged(CONNECTOR + name))
+            mcp.add_provider(served, namespace=namespace(name))
             mounted.append(name)
     return mounted

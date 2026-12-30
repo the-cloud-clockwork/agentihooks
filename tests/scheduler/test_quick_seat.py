@@ -227,12 +227,12 @@ def test_the_hourly_round_wakes_a_handed_off_worker_for_a_cron_and_for_no_other_
 
     _handed_off(folder, "eng-1")
     room.post(folder, "master", "eng-1", "go on", 100)
-    assert outcome() == "pending"
+    assert outcome() == "occupied"
     _armed(scheduler, live_swarm.WORKER)
     panes.state = "working"
     scheduler.run_due(now=120)
     panes.state = "idle"
-    assert [outcome(), outcome()] == ["room", "pending"]
+    assert [outcome(), outcome()] == ["room", "occupied"]
     assert panes.prompts == [(live_swarm.WORKER_PANE, tick.ROOM.format(count=2))]
 
 

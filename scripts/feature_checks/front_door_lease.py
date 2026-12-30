@@ -15,8 +15,8 @@ def answers() -> list[bool]:
     after the next beat, and after a beat while another seat stands in; then whether that beat still holds the lease."""
     from scripts.gates import front_lease
     from scripts.gates.base import Call, Who
-    from scripts.swarm import fresh_proof
-    from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
+    from scripts.swarm import fresh_proof, hook_redis, seat_fence
+    from scripts.swarm.store import MASTER, PREFIX, AgentRecord, RedisStore, SwarmConfig
     from scripts.swarm_v2 import lease_file, stand_in
 
     lab = cast(Any, fresh_proof)
@@ -43,6 +43,7 @@ def answers() -> list[bool]:
         TemporaryDirectory() as folder,
         patch.dict(os.environ, {"AGENTIHOOKS_HOME": folder}),
         patch.object(lease_file, "clock", lambda: now[0]),
+        patch.object(hook_redis, "client", return_value=redis),
     ):
         after(0, True)
         after(lasts - 1, False)
@@ -51,7 +52,14 @@ def answers() -> list[bool]:
         second = stand_in.Candidate(f"{MASTER}-2@{SLUG}", "spare")
         stand_in.open_record(redis, SLUG, 0, second, HIVE, "a play", NOW_MS)
         after(0, True)
-    return [*seen, stand_in.leased_by(redis, SLUG) == HIVE]
+        stand_in.close_record(redis, SLUG, stand_in.current(redis, SLUG).epoch, NOW_MS)
+        after(0, True)
+        before = lease_file.read(SLUG)
+        seat_fence.mark(redis, SLUG, name, NOW_MS)
+        redis.delete(f"{PREFIX}:{SLUG}:front-door-lease")
+        after(lasts, True)
+        unchanged = lease_file.read(SLUG) == before
+    return [*seen, stand_in.leased_by(redis, SLUG) == HIVE, unchanged]
 
 
 def stops_and_returns() -> bool:
@@ -59,7 +67,7 @@ def stops_and_returns() -> bool:
     from hooks.context import swarm_gates
 
     run: dict[str, Any] = dict(cast(Any, swarm_gates).GATES)
-    return "front door lease" in run and answers() == [True, True, False, True, False, True]
+    return "front door lease" in run and answers() == [True, True, False, True, False, True, False, False, True]
 
 
 def main() -> int:

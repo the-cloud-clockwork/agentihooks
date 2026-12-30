@@ -1,0 +1,22 @@
+{
+  "id": "hive-fresh-receipts-through-hub",
+  "origin": "regression",
+  "behaviour": "A live hive session submits each locally evaluated fresh fix answer through the hub on its authenticated hive subject. The hub checks current placement, generation and joined session before writing with its own authority; hive permissions stay unchanged. Identical redelivery writes once, cannot tell remains pending, passing answers survive later uncertainty, and one refused answer does not prevent the next or discard retry intent. The stored answer retains the original session and build and closes through the existing fresh proof path.",
+  "seam": "scripts.swarm.fresh_proof.record; scripts.hub.slots.handle; scripts.hub.fresh_receipts.accept; scripts.hive.fresh_receipts.writer; scripts.swarm.ready._close_fresh",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-receipts-through-hub",
+  "tests": [
+    "tests/swarm/test_hive_fresh_receipts.py::test_workstation_answers_keep_their_session_build_and_cannot_tell",
+    "tests/swarm/test_hive_fresh_receipts.py::test_a_hive_login_sends_locally_observed_answers_through_the_hub",
+    "tests/swarm/test_hive_fresh_receipts.py::test_one_refused_answer_does_not_stop_the_next_or_erase_the_retry",
+    "tests/swarm/test_hive_fresh_receipts.py::test_a_signed_hive_login_uses_only_its_own_hub_subject",
+    "tests/hub/test_fresh_receipts.py::test_a_live_hive_session_stores_one_answer_and_the_task_closes",
+    "tests/hub/test_fresh_receipts.py::test_a_bad_session_or_build_writes_nothing",
+    "tests/hub/test_fresh_receipts.py::test_only_the_current_live_session_of_the_sending_hive_is_admitted",
+    "tests/hub/test_fresh_receipts.py::test_rewriting_another_hives_execution_does_not_change_its_placement",
+    "tests/hub/test_fresh_receipts.py::test_an_old_answer_cannot_remove_a_new_pending_landing",
+    "tests/hub/test_fresh_receipts.py::test_cannot_tell_is_kept_and_never_replaces_a_pass",
+    "tests/hub/test_fresh_receipts.py::test_an_answer_for_another_check_is_refused",
+    "tests/hub/test_fresh_receipts.py::test_a_join_report_written_late_keeps_the_original_session_start",
+    "tests/swarm/test_hive_fresh_receipts.py::test_the_installed_check_observes_hub_delivery_and_session_identity"
+  ]
+}

@@ -20,6 +20,7 @@ from typing import Any
 from hooks.common import log
 from hooks.context import master_coding, pane_texts, scheduled_prompts
 from hooks.context.swarm_heartbeat import is_operator_prompt
+from scripts.aicode_tokens import atomic_write
 from scripts.swarm import typed_time
 
 TTL_SEC = 3600
@@ -28,6 +29,7 @@ KEPT_OUTSIDE = 1000
 BUCKET = "operator-words"
 NAMES_KEY = "names"
 AMEND_TRIES = 8
+BEFORE_S, KEEP_S = 60.0, 5.0
 _SHARED = []
 _REFUSED: list[str] = []
 
@@ -167,8 +169,11 @@ def _writes_shared() -> bool:
     if state.backend(bucket=BUCKET) != "bus":
         return True
     from scripts.events.config import BusConfig
-    from scripts.events.nats import publishes
 
+    try:
+        from scripts.events.nats import publishes
+    except ModuleNotFoundError:
+        return False
     return publishes(BusConfig.from_environ(_settings() or os.environ).credentials, f"$KV.{BUCKET}.{NAMES_KEY}")
 
 
@@ -331,12 +336,33 @@ def recorded(pattern: str) -> list[str]:
     return sorted(name for name in {name for (name,) in names} | shared if fnmatchcase(name, pattern))
 
 
-def _save(name, data):
+def since(name: str, at: float) -> list[str]:
+    """What he typed to ``name`` on this machine from ``at`` on, oldest first. It only reads: it publishes nothing."""
+    path = _dir() / "words.sqlite3"
+    if not path.is_file():
+        return []
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        rows = connection.execute("SELECT words FROM entries WHERE name = ? AND at >= ? ORDER BY at, id", (name, at))
+        return [words for (words,) in rows]
+    finally:
+        connection.close()
+
+
+def waiting(slug: str, name: str, silent_since: float) -> list[str]:
+    """What he sent ``name`` that a session silent since then never answered: his words from a minute before that, and
+    his last ones when no turn after them ended before."""
+    start = silent_since - BEFORE_S
+    typed, answered = typed_time.last(slug, name), typed_time.answered(slug, name)
+    if typed is not None and (answered is None or answered < typed or answered >= start * 1000):
+        start = min(start, typed / 1000 - KEEP_S)
+    return since(name, start)
+
+
+def _save(name: str, data: Any) -> None:
     path = _path(name)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data))
-    os.replace(tmp, path)
+    atomic_write(path, json.dumps(data).encode(), 0o600)
 
 
 def record(name: str, words: str, now: float | None = None, swarm: str = "", share: bool = False) -> bool:

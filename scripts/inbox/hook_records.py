@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from scripts.events.tls_first import opened, recently
 from scripts.events.tls_first import remember as _remember
+from scripts.inbox.hold_failure import describe, keep, previous, report
 from scripts.inbox.record_client import BUCKET, GATE, LOGIN_BUCKET, StoreClient
 from scripts.inbox.record_store import Answering, as_redis
 from scripts.inbox.records import Record, Step
@@ -38,12 +39,17 @@ def _recently(what: str, life_s: float = SILENT_S) -> bool:
     return recently(what, life_s)
 
 
-def _silent(url: str) -> None:
-    """Leave ``url`` alone in this process, and in every hook of the host if another one lately got no answer either."""
+def _silent(url: str, step: str, budget_s: float | None, error: BaseException) -> None:
     if url not in _unanswered:
         _unanswered.add(url)
         first = f"{url} gave one hook no answer"
-        _remember(url if _recently(first) else first)
+        current = describe(step, budget_s, error)
+        if _recently(first):
+            _remember(url)
+            report(current, *previous(first, SILENT_S))
+        else:
+            _remember(first)
+            keep(first, current)
 
 
 class Brief:
@@ -66,7 +72,9 @@ class Brief:
             return self.records.get(key)
         except (StoreSilent, NotPermitted) as error:
             if key == GATE:
-                _silent(self._url) if isinstance(error, StoreSilent) else _remember(self._login)
+                _silent(self._url, "gate", ANSWER_S, error) if isinstance(error, StoreSilent) else _remember(
+                    self._login
+                )
             raise
 
     @property
@@ -143,7 +151,10 @@ def _opened(url: str, login: str, _pid: int) -> Brief:
             return Brief(_connected(config), url, login)
     except (StoreError, ValueError) as error:
         cause = error.__cause__
-        _silent(url) if isinstance(cause, OSError) and not isinstance(cause, ssl.SSLError) else _remember(login)
+        if isinstance(cause, OSError) and not isinstance(cause, ssl.SSLError):
+            _silent(url, "opening", config.connect_s, cause)
+        else:
+            _remember(login)
         if isinstance(error, StoreError):
             raise
         raise StoreGone(f"this session's NATS login is malformed: {type(error).__name__}") from error

@@ -11,16 +11,17 @@ from unittest.mock import patch
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-import ledger_bin  # noqa: E402
-import ledger_core as core  # noqa: E402
-import new_ledger  # noqa: E402
-
-from scripts.swarm.store import SwarmError  # noqa: E402
-from scripts.swarm_ledger import api_service, ledger_server  # noqa: E402
-from scripts.swarm_ledger.storage import default as default_repository  # noqa: E402
-from tests.swarm_ledger import legacy_page  # noqa: E402
-from tests.swarm_ledger.ledger_page import chromium, rendered_home  # noqa: E402
+from scripts.swarm.store import SwarmError
+from scripts.swarm_ledger import (
+    api_service,
+    ledger_bin,
+    ledger_server,
+    new_ledger,
+)
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger.storage import default as default_repository
+from tests.swarm_ledger import legacy_page
+from tests.swarm_ledger.ledger_page import chromium, rendered_home
 
 server: Any = ledger_server
 storage = default_repository()

@@ -7,10 +7,7 @@ import re
 from collections.abc import Collection
 from typing import Any
 
-import ledger_comments
-import ledger_tasks
-
-from scripts.swarm_ledger import ports
+from scripts.swarm_ledger import ledger_comments, ledger_tasks, ports
 from scripts.swarm_ledger.op_context import OpContext
 
 AUTHOR_RE = re.compile(r"^[A-Za-z][\w.@-]{0,63}$")
@@ -200,7 +197,7 @@ def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
             ctx.stamp("time_left_minutes", op["by"])
             ctx.record(op["by"], "time left changed", "time_left_minutes", text=f"{op['value']}m")
         return True
-    import ledger_core as core
+    from scripts.swarm_ledger import ledger_core as core
 
     item = _item(doc, op["path"])
     if item is None:
@@ -208,6 +205,12 @@ def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if ledger_tasks._guarded(item, op):
         return False
     target, field = "/".join(op["path"].split("/")[:2]), op["path"].rsplit("/", 1)[1]
+    if target.startswith("phases/") and field == "done" and op["value"] and not item.get("done"):
+        from scripts.plans import retention
+
+        if refusal := retention.phase_refusal(doc, item, op["by"]):
+            ctx.refused.append(refusal)
+            return False
     if item.get(field, False) != op["value"]:
         if field == "needs_operator":
             item[field] = op["value"]
@@ -243,7 +246,7 @@ def _add_item(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
 
 
 def _retext(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
-    import ledger_core as core
+    from scripts.swarm_ledger import ledger_core as core
 
     item = _item(doc, op["item"])
     if item is None:

@@ -112,3 +112,21 @@ def test_a_package_condition_is_found_by_its_short_name_with_its_last_day() -> N
     assert conditions.short_name(filename) == "no_dev_pull_request.py"
     ends = conditions.shipped_ends(folder)
     assert ttl.iso(ends[filename]) == "2027-12-18T00:00:00Z"
+
+
+@pytest.mark.feature("shipped-guards-judged")
+def test_no_shipped_condition_is_renewed_from_a_day_to_come() -> None:
+    rows = json.loads((PACKAGE / conditions.ENDS_FILE).read_text())["conditions"]
+    today = datetime.now(timezone.utc).date().isoformat()
+    assert [name for name, row in rows.items() if row.get("renewed_at", "") > today] == []
+
+
+@pytest.mark.feature("quiet-gate-knows-steady-work")
+def test_the_quiet_condition_still_records_after_the_last_day_of_december() -> None:
+    row = json.loads((PACKAGE / conditions.ENDS_FILE).read_text())["conditions"]["quiet_claim.sh"]
+    renewed = datetime.fromisoformat(row["renewed_at"]).replace(tzinfo=timezone.utc)
+    assert renewed <= datetime.now(timezone.utc)
+    for role in ("engineer", "cicd", "qa", "reviewer"):
+        ends = conditions.shipped_ends(PACKAGE / "roles" / role / ".claude" / "conditions")["pre-any-quiet_claim.sh"]
+        assert ends == int(renewed.timestamp() * 1000) + 7 * DAY
+        assert ends > SHIPPED + 7 * DAY, "it would end on 31 December 2026"

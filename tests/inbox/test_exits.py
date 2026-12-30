@@ -682,11 +682,12 @@ def test_the_sweep_does_not_open_a_quiet_seat_but_still_settles_a_live_one(monke
         store.put_agent("sw", AgentRecord(name=f"sw-eng-{n}", lane="eng", task=f"t{n}", seat=f"eng-{n}@sw"))
     exits.sweep(inbox, "sw", store, dict)
     store.drop_agent("sw", "sw-eng-1")
-    calls, open_items = [], inbox.open_items
-    monkeypatch.setattr(inbox, "open_items", lambda address: calls.append(address) or open_items(address))
+    rows, read = [], inbox._listed_at
+    monkeypatch.setattr(inbox, "_listed_at", lambda owners: rows.extend(owners.values()) or read(owners))
+    monkeypatch.setattr(inbox, "open_items", lambda address: pytest.fail(f"{address} was read alone"))
     exits.sweep(inbox, "sw", store, dict)
-    assert set(quiet_seats).isdisjoint(calls)
-    assert "eng-1@sw" in calls
+    assert set(quiet_seats).isdisjoint(rows)
+    assert "eng-1@sw" in rows
     assert inbox.get(item.id).state == "done"
 
 
@@ -1064,7 +1065,8 @@ def test_seat_mail_moved_elsewhere_during_settlement_is_left_alone(redis, monkey
     later = inbox.send("other", "eng-3@sw", "later contract")
     snapshot = inbox.open_items("eng-3@sw")
     inbox.redirect(item.id, "swarm", "eng-1@sw", "moved meanwhile")
-    monkeypatch.setattr(inbox, "open_items", lambda address: snapshot if address == "eng-3@sw" else [])
+    held = {"eng-3@sw": snapshot}
+    monkeypatch.setattr(inbox, "open_items_of", lambda addresses: {at: held.get(at, []) for at in addresses})
     exits.sweep(inbox, "sw", store, dict)
     assert (inbox.get(item.id).address, inbox.get(item.id).state) == ("eng-1@sw", "pending")
     assert inbox.pending_items("sender") == []

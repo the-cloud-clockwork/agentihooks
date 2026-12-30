@@ -44,9 +44,9 @@ def test_loads_are_counted_by_reason_with_their_characters(tmp_path: Path) -> No
 
 
 @pytest.mark.feature("session-injection-measure")
-def test_the_start_load_is_left_to_the_static_measure(tmp_path: Path) -> None:
+def test_the_start_load_is_recorded(tmp_path: Path) -> None:
     _load(tmp_path / "CLAUDE.md", "session_start")
-    assert instructions_loaded.totals("s1") == {}
+    assert instructions_loaded.totals("s1") == {"session_start": (1, 0)}
 
 
 @pytest.mark.feature("session-injection-measure")
@@ -56,8 +56,14 @@ def test_a_file_that_cannot_be_read_is_counted_without_characters(tmp_path: Path
 
 
 @pytest.mark.feature("session-injection-measure")
-def test_the_base_settings_wire_every_reason_but_the_start() -> None:
+def test_the_base_settings_wire_every_reason() -> None:
     settings = json.loads((ROOT / "profiles" / "_base" / "settings.base.json").read_text())
     [group] = settings["hooks"]["InstructionsLoaded"]
-    assert sorted(group["matcher"].split("|")) == ["compact", "include", "nested_traversal", "path_glob_match"]
+    assert sorted(group["matcher"].split("|")) == [
+        "compact",
+        "include",
+        "nested_traversal",
+        "path_glob_match",
+        "session_start",
+    ]
     assert group["hooks"] == settings["hooks"]["PreCompact"][0]["hooks"]

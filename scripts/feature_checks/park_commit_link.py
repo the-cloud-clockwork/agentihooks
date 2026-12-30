@@ -1,15 +1,18 @@
-"""Live check that a park judges a dependency by the commit it landed by, asked of the installed code over answers of git
-and GitHub made up for it, with no repository, ledger or network read or touched."""
+"""Live check that a park judges a dependency by the commit it landed by, and frees a landed task whose worktree is gone,
+asked of the installed code over answers of git and GitHub made up for it, with no repository, ledger or network read
+or touched."""
 
+from pathlib import Path
 from subprocess import CompletedProcess
 from typing import Any, cast
 from unittest.mock import patch
 
-from scripts.swarm import merge_queue, stack
-from scripts.swarm.store import SwarmError
+from scripts.swarm import merge_queue, naming, publish, stack
+from scripts.swarm.store import AgentRecord, SwarmError
 
 BRANCH = "probe"
-COMMIT = f"https://github.com/o/r/commit/{'d' * 40}"
+SHA = "d" * 40
+COMMIT = f"https://github.com/o/r/commit/{SHA}"
 
 
 def _git(argv: list[str]) -> CompletedProcess[str]:
@@ -46,6 +49,28 @@ def _parkable(commits: int, dirty: bool = False) -> bool:
     return True
 
 
+def _cleaned(message: str, worktree: bool = False) -> str:
+    """The commit a park takes for a task that recorded no link and whose worktree is gone, while the one commit of dev
+    git finds carries message, or '' when the park is refused."""
+
+    def git(argv: list[str]) -> CompletedProcess[str]:
+        return CompletedProcess(argv, 0, stdout=f"{SHA} {message}" if "log" in argv else "", stderr="")
+
+    here, agent = Path("/probe"), AgentRecord(naming.build("engineer", "a1b2c3", 1), "eng", BRANCH)
+    left: list[tuple[Path, dict[str, Any], Path]] = [(here, {}, here)] if worktree else []
+    with (
+        patch.object(stack, "shell", git),
+        patch.object(publish, "current_worktree", return_value=None),
+        patch.object(publish, "task_repositories", return_value=[here]),
+        patch.object(publish, "task_worktrees", return_value=iter(left)),
+    ):
+        try:
+            found = cast(Any, stack)._landed({"id": BRANCH}, agent, "")
+        except SwarmError:
+            return ""
+    return str(found[1])
+
+
 def judged() -> bool:
     return (
         _base("ahead") == "origin/dev"
@@ -54,4 +79,7 @@ def judged() -> bool:
         and _parkable(0)
         and not _parkable(1)
         and not _parkable(0, dirty=True)
+        and _cleaned(f"fix: task {BRANCH}") == SHA
+        and not _cleaned(f"fix: task {BRANCH}-other")
+        and not _cleaned(f"fix: task {BRANCH}", worktree=True)
     )

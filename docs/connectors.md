@@ -24,6 +24,18 @@ If you were using standalone connectors, migrate their configurations into your 
 
 ## How permissions work now
 
+Each profile created or changed during migration needs its own mandatory
+`otel.agent_class` in `profile.yml`:
+
+```yaml
+otel:
+  agent_class: engineer
+```
+
+Use lowercase words joined by dashes. Agentihub packages put it in `command.yml`;
+`kind: overlay` declares none. Preserve it in imports and reviews, then run
+`agentihooks profile classes CHECKOUT`.
+
 Permission deny rules are configured in the profile's `.claude/settings.overrides.json`:
 
 ```json

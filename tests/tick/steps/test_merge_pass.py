@@ -84,3 +84,47 @@ def test_merge_pass(env: tuple[RedisStore, Any, FakeRuntime], monkeypatch: pytes
     assert store.agents("sw") == []
     assert AGENT not in runtime.live
     assert runtime.killed == [AGENT]
+
+
+@pytest.mark.feature("merge-pass-stops-at-budget")
+def test_the_merge_step_passes_its_deadline_to_the_row_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from scripts.swarm import ready
+
+    deadline = Deadline.after(1.0)
+    received: list[Deadline | None] = []
+
+    def merge(run: ready.Pass, rows: Any, deadline: Deadline | None = None) -> list[str]:
+        received.append(deadline)
+        return []
+
+    state = {
+        "store": object(),
+        "slug": "sw",
+        "ledger": object(),
+        "view": lambda url: None,
+        "rows": {},
+        "config": SimpleNamespace(merge_groups=0),
+        "deadline": deadline,
+    }
+    cli = SimpleNamespace(now_ms=lambda: 0, skip_refused=lambda function, *args: function(*args))
+    monkeypatch.setattr(ready, "merge_pass", merge)
+    monkeypatch.setattr(report, "_reread", lambda get: lambda url: None)
+    assert report._merge_pass(cli, state.__getitem__) == []
+    assert received == [deadline]
+
+
+@pytest.mark.feature("merge-pass-stops-at-budget")
+def test_the_registered_budget_check_detects_missing_resumption_or_top(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import merge_pass_budget
+    from scripts.swarm import ready
+    from scripts.tick.steps import budgets
+
+    assert merge_pass_budget.holds()
+    with monkeypatch.context() as changed:
+        changed.setattr(ready, "_bounded_rows", lambda *args: [])
+        assert not merge_pass_budget.holds()
+    with monkeypatch.context() as changed:
+        changed.setattr(budgets, "live_budget", lambda walls, top_s=None: 1050.0)
+        assert not merge_pass_budget.holds()

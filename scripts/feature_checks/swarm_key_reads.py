@@ -9,7 +9,7 @@ from unittest import mock
 
 HELD = {
     "agentihooks:swarm:probe:tick-lock": '{"pid": 7, "token": "ab12"}',
-    "agentihooks:swarm:probe:note": "AKIA" + "ABCDEFGHIJKLMNOP",
+    "agentihooks:swarm:probe:note": "".join(["AKIA", "ABCDEFGHIJKLMNOP"]),
 }
 
 

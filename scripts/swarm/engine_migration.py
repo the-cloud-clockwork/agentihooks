@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,8 @@ BUSY = "skipped: live legacy agents"
 NO_ORIGIN = "skipped: no repository origin"
 LAUNCH_JOBS = "launch-jobs"
 COLLECTING = ("acknowledging", "launching")
+OLD_MS = 30 * 24 * 3600 * 1000
+DROP_PAGE = 200
 
 
 def slugs(redis_store: RedisStore) -> list[str]:
@@ -88,27 +91,48 @@ def dropped(outcome: str, count: int) -> str:
     return f"{outcome}: dropped {count} stuck launches" if count else outcome
 
 
-def migrate_one(redis_store: RedisStore, slug: str) -> str:
+def drop_old_launches(redis_store: RedisStore, slug: str, now_ms: int) -> int:
+    """Deletes the launch rows older than OLD_MS, which nothing has written since events became the only engine while
+    every status read still loads them, and counts them; a row that names no time stays."""
+    from scripts.swarm import hash_pages
+
+    key = redis_store.key(slug, "launches")
+    rows: dict[str, str] = hash_pages.fields(redis_store.redis, key)  # pyright: ignore[reportUnknownMemberType]
+    old = [name for name, raw in rows.items() if 0 < int(json.loads(raw).get("at") or 0) < now_ms - OLD_MS]
+    for start in range(0, len(old), DROP_PAGE):
+        redis_store.redis.hdel(key, *old[start : start + DROP_PAGE])  # pyright: ignore[reportUnknownMemberType]
+    return len(old)
+
+
+def aged(outcome: str, count: int) -> str:
+    """The outcome, naming the old launch rows it dropped when there were any."""
+    return f"{outcome}: dropped {count} old launch rows" if count else outcome
+
+
+def migrate_one(redis_store: RedisStore, slug: str, now_ms: int | None = None) -> str:
     """Moves one stored config to the events engine with an origin and names the outcome."""
+    at = int(time.time() * 1000) if now_ms is None else now_ms
     config = redis_store.config(slug)
     on_events = stored_on_events(redis_store, slug)
     if on_events and config.repo_origin:
-        return dropped("unchanged", drop_stuck_launches(redis_store, slug))
+        stuck = drop_stuck_launches(redis_store, slug)
+        return aged(dropped("unchanged", stuck), drop_old_launches(redis_store, slug, at))
     if not on_events and redis_store.agents(slug):  # pyright: ignore[reportUnknownMemberType]
         return BUSY
     found = repo_origin(redis_store, slug)
     if not found:
         return NO_ORIGIN
     redis_store.update(slug, engine=EVENTS_ENGINE, repo_origin=found)  # pyright: ignore[reportUnknownMemberType]
-    return dropped(f"migrated: {found}", drop_stuck_launches(redis_store, slug))
+    stuck = drop_stuck_launches(redis_store, slug)
+    return aged(dropped(f"migrated: {found}", stuck), drop_old_launches(redis_store, slug, at))
 
 
-def migrate(redis_store: RedisStore) -> dict[str, str]:
+def migrate(redis_store: RedisStore, now_ms: int | None = None) -> dict[str, str]:
     """Moves every stored config it safely can and reports each swarm's outcome; one refusal never stops the rest."""
     outcomes: dict[str, str] = {}
     for slug in slugs(redis_store):
         try:
-            outcomes[slug] = migrate_one(redis_store, slug)
+            outcomes[slug] = migrate_one(redis_store, slug, now_ms)
         except SwarmError as exc:
             outcomes[slug] = f"skipped: {exc}"
     return outcomes

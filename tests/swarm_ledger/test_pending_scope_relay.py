@@ -36,7 +36,9 @@ def test_verified_relay_is_held_and_flushes_its_authorization_metadata(text: str
     ctx.record.assert_not_called()
     delivery_scope.flush_pending_comments(task, {"pending_comments": {}}, ctx)
     assert task["comments"] == [{"id": op["id"], "by": "operator", "at": 42, "text": op["text"], **marks}]
-    ctx.record.assert_called_once_with("operator", "comment added", "tasks/t1", id=op["id"], text=op["text"], **marks)
+    ctx.record.assert_called_once_with(
+        "operator", "comment added", "tasks/t1", id=op["id"], text=op["text"], **marks, released=True
+    )
 
 
 @pytest.mark.feature("hold-scope-pending-pull-request-checks")

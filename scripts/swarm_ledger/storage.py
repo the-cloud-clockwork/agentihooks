@@ -48,6 +48,12 @@ def read_ledger(directory, slug: str, *keys: str) -> dict | None:
     return sqlite.read_ledger(store(directory), slug, *keys)
 
 
+def read_gate(directory: object, slug: str, name: str) -> dict[str, Any] | None:
+    from scripts.swarm_ledger.repository.gate_read import read_gate as projection
+
+    return projection(store(directory), slug, name)
+
+
 def read_ledgers(directory, *keys: str) -> dict:
     return sqlite.read_ledgers(store(directory), *keys)
 

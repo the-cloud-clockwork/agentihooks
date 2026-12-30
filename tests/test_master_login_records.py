@@ -18,7 +18,7 @@ TWO = {"emailAddress": "two@example.com"}
 def ah(tmp_path, monkeypatch):
     monkeypatch.setattr(login, "MANAGED", tmp_path / "no-managed-settings.json")
     monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", tmp_path / "ah")
-    monkeypatch.setattr(login, "renewal", lambda bao, number, now: login.stored(bao, number))
+    monkeypatch.setattr(login, "tend", lambda environ, number: login.CURRENT)
     monkeypatch.delenv(login.SLOT_ENV, raising=False)
     return tmp_path / "ah"
 
@@ -111,7 +111,7 @@ def test_a_master_takes_a_login_only_its_stored_copy_holds(monkeypatch, rendered
     }
     target, found = login.prepare(environ, tmp_path)
     assert (target, found) == (login.home(2), "twoatexample_com")
-    assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: GRANT}
+    assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: {"expiresAt": 7}}
     assert store.all()["master-account-claude-2"] == "twoatexample_com"
     assert bao.merges == []
 
@@ -280,9 +280,9 @@ def test_listing_and_removal_name_an_unknown_account_and_each_holder(
     monkeypatch.setattr(master_logins, "usage", lambda account, now: (1.0, 2.0, now))
     assert claude_login.listing() == 0
     assert capsys.readouterr().out == (
-        "slot 2: unknown, free, 5h 1% used, 7d 2% used, Fable unknown, reset unknown, age unknown, "
+        "slot 2: unknown, free, 5h 1% used, 7d 2% used, Chrome profile not set, Fable unknown, reset unknown, age unknown, "
         "ends unknown, no renewal tried\n"
-        "slot 3: twoatexample_com, master@a-1, master@b-1, 5h 1% used, 7d 2% used, Fable unknown, reset unknown, "
+        "slot 3: twoatexample_com, master@a-1, master@b-1, 5h 1% used, 7d 2% used, Chrome profile not set, Fable unknown, reset unknown, "
         "age unknown, ends unknown, no renewal tried\n"
     )
     assert claude_login.removal(2, False, {}, claude_login.Deps(console=None)) == 0

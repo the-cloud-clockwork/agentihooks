@@ -1,0 +1,19 @@
+{
+  "id": "hive-master-hosts",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-master-asker-check",
+  "behaviour": "Once AGENTIHOOKS_HIVE_MASTER_HOSTS=enforce, a hive member outside masterMembers gets no Google sign in grant and no agent token for a master or slave, numbered seats included, though the placement names it and though it opened its own hive record to masters. Until then it is served and one line per member, swarm and agent in a process names it. A listed member and the workstation, whose id is none a member is minted with, are served, a member whose record is gone is not, and a worker's token never reads the master members.",
+  "seam": "scripts.hive.agent_hives.holds and scripts.hub.master_grants.handle over the memory bus and the production swarm store",
+  "tests": [
+    "tests/hive/test_auth_agent_records.py::test_enforced_a_worker_member_holding_a_masters_placement_is_refused_its_token",
+    "tests/hive/test_auth_agent_records.py::test_until_enforced_a_worker_member_keeps_its_masters_token_and_is_logged_once_for_each_master",
+    "tests/hive/test_auth_agent_records.py::test_enforced_a_refused_master_prints_one_line",
+    "tests/hive/test_auth_agent_records.py::test_enforced_a_worker_token_never_reads_the_master_members",
+    "tests/hive/test_auth_agent_records.py::test_enforced_a_master_placed_on_another_hive_is_told_by_its_placement_alone",
+    "tests/hive/test_master_key_grants.py::test_settings_a_worker_writes_about_itself_never_let_it_host_a_master",
+    "tests/hub/test_master_grants.py::test_enforced_a_worker_member_holding_a_masters_placement_gets_no_token",
+    "tests/hub/test_master_grants.py::test_until_enforced_a_worker_member_gets_its_masters_token_and_one_line_names_it",
+    "tests/hub/test_master_grants.py::test_enforced_the_workstation_which_is_no_member_gets_its_masters_token",
+    "tests/hub/test_master_grants.py::test_enforced_a_member_whose_record_is_gone_is_never_taken_for_the_workstation"
+  ]
+}

@@ -137,11 +137,11 @@ def check_send(inbox: "InboxStore", sender: str, address: str) -> Crossing | Non
     """Any live master seat messages the holder of any ledger task, and a slave does as its own master. The answer is
     the crossing `crossed` records once the message landed, None for a message that crosses nothing. A message to a
     master or a slave seat keeps the owner rule."""
-    from scripts.inbox.seats import master_of, seat_address
+    from scripts.inbox.seats import is_seat, master_of, seat_address
     from scripts.inbox.store import InboxError
     from scripts.swarm.naming import lane_of
     from scripts.swarm.store import RedisStore
-    from scripts.swarm_v2.slave_seats import is_slave_bare, master_of_slave
+    from scripts.swarm_v2.slave_seats import master_of_slave
 
     lane = lane_of(sender)
     if lane not in (MASTER, SLAVE) or os.environ.get(SWITCH) == OFF:
@@ -149,14 +149,16 @@ def check_send(inbox: "InboxStore", sender: str, address: str) -> Crossing | Non
     task = inbox.receiver_task(address)
     if not task:
         return None
-    slug = master_of(inbox.names.resolve(address), inbox.names).partition("@")[2]
-    if lane == SLAVE and (is_slave_bare(task) or inbox.names.slug_of(sender) != slug):
+    receiver = inbox.names.resolve(address)
+    slug = master_of(receiver, inbox.names).partition("@")[2]
+    to_slave = lane_of(inbox.seats.occupant(receiver).occupant if is_seat(receiver) else receiver) == SLAVE
+    if lane == SLAVE and (to_slave or inbox.names.slug_of(sender) != slug):
         return None
     try:
         seats = Seats(slug, RedisStore(inbox.redis), {})
         if len(seats.live) < 2 or _doctor_master_send(inbox, seats, sender, address):
             return None
-        if is_slave_bare(task):
+        if to_slave:
             paired = seat_address(slug, master_of_slave(task))
             owner = paired if paired in seats.live else seats.lead
         else:

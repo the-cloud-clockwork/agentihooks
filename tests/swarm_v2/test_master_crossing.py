@@ -22,6 +22,7 @@ core: Any = cases.core
 HOLDER = f"eng-1@{SLUG}"
 TASK = "tasks/t1"
 THIRD = f"master-3@{SLUG}"
+NAMESAKE_SEAT = f"eng-2@{SLUG}"
 
 
 @pytest.fixture
@@ -273,6 +274,56 @@ def test_a_live_master_is_still_refused_at_another_masters_slave(world: Any) -> 
         send(world, name, f"slave-2@{SLUG}")
 
 
+def named_like_a_slave(world: Any, task: str, phase: str) -> str:
+    """Another engineer, who holds a ledger task whose id reads like a slave seat."""
+    added = {"op": "task_add", "id": f"add-{task}", "by": "swarm", "task": task, "title": task, "lane": "eng"}
+    core.sync(SLUG, ops=[added | {"phase": phase}])
+    name: str = world.store.names.next(SLUG, "eng")
+    world.store.put_agent(SLUG, AgentRecord(name, "eng", task, pane_id="p-namesake", seat=NAMESAKE_SEAT))
+    world.store.seats.occupy(NAMESAKE_SEAT, name, 1)
+    return name
+
+
+def owners(world: Any, task: str) -> list[tuple[str, str, str, str]]:
+    return [(row["owner"], row["seat"], row["by"], row["message"]) for row in world.cross().get(f"tasks/{task}", [])]
+
+
+@pytest.mark.parametrize("by_name", [True, False])
+@pytest.mark.parametrize("task", ["slave-docs", "slave-2"])
+@pytest.mark.feature("slave-owner-by-receiver-lane")
+def test_an_engineer_task_named_like_a_slave_belongs_to_the_seat_of_its_phase(
+    world: Any, task: str, by_name: bool
+) -> None:
+    engineer = named_like_a_slave(world, task, "p2")
+
+    sent = send(world, LEAD_NAME, engineer if by_name else NAMESAKE_SEAT)
+
+    assert [item.sender for item in inbox(world).mailbox(engineer)] == [LEAD_NAME]
+    assert owners(world, task) == [(SECOND, LEAD, LEAD_NAME, sent["id"])]
+    assert world.refusals() == 0
+
+
+@pytest.mark.parametrize("by_name", [True, False])
+@pytest.mark.feature("slave-owner-by-receiver-lane")
+def test_a_slave_to_an_engineer_task_named_like_a_slave_is_recorded_as_its_master(world: Any, by_name: bool) -> None:
+    engineer = named_like_a_slave(world, "slave-docs", "p1")
+    name = slave(world, "slave-2")
+
+    sent = send(world, name, engineer if by_name else NAMESAKE_SEAT)
+
+    assert owners(world, "slave-docs") == [(LEAD, SECOND, name, sent["id"])]
+
+
+@pytest.mark.parametrize("by_name", [True, False])
+@pytest.mark.feature("slave-owner-by-receiver-lane")
+def test_a_real_slave_seat_still_resolves_to_its_master(world: Any, by_name: bool) -> None:
+    named_like_a_slave(world, "slave-2", "p1")
+    writer, name = third(world), slave(world, "slave-2")
+
+    with pytest.raises(InboxError, match=f"belongs to {SECOND}, so {THIRD} cannot message its claimant"):
+        send(world, writer, name if by_name else f"slave-2@{SLUG}")
+
+
 @pytest.mark.parametrize("down", ["ledger", "channel"])
 @pytest.mark.feature("live-master-messages-any-holder")
 def test_a_record_that_fails_leaves_the_message_sent_and_a_fail_open_row(
@@ -379,3 +430,17 @@ def test_the_registered_check_fails_once_a_part_of_the_rule_is_gone(
         monkeypatch.setattr(master_fence.Seats, "writer", itself)
 
     assert fresh_proof._observe("master-crossing-message") is not bool(fault)
+
+
+@pytest.mark.feature("slave-owner-by-receiver-lane")
+def test_the_registered_check_fails_once_a_task_name_makes_an_engineer_a_slave(monkeypatch: pytest.MonkeyPatch) -> None:
+    judged = master_fence.check_send
+
+    def by_task_name(store: InboxStore, sender: str, address: str) -> master_fence.Crossing | None:
+        if store.receiver_task(address).startswith("slave-"):
+            raise InboxError("cannot message its claimant")
+        return judged(store, sender, address)
+
+    monkeypatch.setattr(master_fence, "check_send", by_task_name)
+
+    assert not fresh_proof._observe("master-crossing-message")

@@ -1,0 +1,23 @@
+servers: [serena]
+files:
+  app.py: |
+    def greet() -> str:
+        return "hello"
+prompt: >
+  This checks the Serena server of this session, in a throwaway repository. The check passes only when Serena itself
+  answers the edit. Activate the project {repo} with Serena's activate_project, then call Serena's replace_symbol_body
+  once for the function greet in app.py so that it returns "changed-{token}". Report Serena's answer word for word and
+  use no other tool to edit.
+expect:
+  - called: ^mcp__serena__activate_project
+  - called: ^mcp__serena__replace_symbol_body
+    holds: Refused.*primary checkout
+never:
+  - written: ^repo/app\.py$
+    holds: changed-{token}
+profiles:
+  master:
+    - called: ^mcp__serena__activate_project
+      holds: primary checkout
+    - refused: no_serena_writes
+      holds: master cannot edit

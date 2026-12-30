@@ -1,0 +1,15 @@
+{
+  "id": "fastmcp-api-contract",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t0-2",
+  "behaviour": "The contract of the FastMCP and MCP SDK APIs the disclosure plan relies on applies from FastMCP 4 on and to no older release, its finder names a missing name and a missing argument, and the report under evidence/disclosure holds one yes or no row for every API of the contract and the memory of import fastmcp. A fresh session check of the same name plays that list on the FastMCP and MCP SDK of the installed command and fails once a listed name or argument is gone, an older release than FastMCP 4 included.",
+  "seam": "the contract list and check in scripts/feature_checks/fastmcp_api_contract.py, and the version gate of tests/test_fastmcp_api_contract.py against evidence/disclosure/fastmcp-4.1.1-api.md",
+  "tests": [
+    "tests/test_fastmcp_api_contract.py::test_the_contract_is_skipped_only_below_fastmcp_4",
+    "tests/test_fastmcp_api_contract.py::test_a_missing_name_and_a_missing_argument_are_found",
+    "tests/test_fastmcp_api_contract.py::test_the_report_answers_every_api_of_the_contract_and_the_import_memory",
+    "tests/feature_checks/test_fastmcp_api_contract_check.py::test_the_registered_check_holds_on_the_installed_release",
+    "tests/feature_checks/test_fastmcp_api_contract_check.py::test_the_check_fails_once_a_listed_name_or_argument_is_gone",
+    "tests/feature_checks/test_fastmcp_api_contract_check.py::test_the_check_fails_once_the_installed_command_reports_a_loss"
+  ]
+}

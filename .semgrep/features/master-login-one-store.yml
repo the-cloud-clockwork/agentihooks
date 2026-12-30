@@ -69,3 +69,58 @@ rules:
         - scripts/routing/**
         - scripts/hive/master_login_recovery.py
         - '*.test.py'
+  - id: feature-master-login-key-in-keeper-folder
+    languages: [python]
+    severity: ERROR
+    message: The renewal key of a master claude ai login lies in its record and, from a renewal until the record holds its outcome, in the keeper's own folder. Every keeper request of the login module starts Claude Code on child(environ, keeper_folder(number)) alone, the keeper's folder for both folder settings, never on a folder setting built by hand; _wanted gives a slot folder the stored login without that key; and the whole stored login is written into the keeper's folder only. A request pointed at a slot folder, or a slot given the whole login, lets a session or a later write send an old key, which ended the login of slot 3 twice on 28 December 2026. The keeper stores the outcome of a renewal with renewed=True, so a record that a removal emptied takes no login back, and a launch awaits no request of a login whose key was refused.
+    pattern-either:
+      - patterns:
+          - pattern: native_login.rejected(child(...), ...)
+          - pattern-not: native_login.rejected(child($ENVIRON, keeper_folder($NUMBER)), ...)
+      - pattern: 'native_login.rejected({...}, ...)'
+      - patterns:
+          - pattern-inside: |
+              $SESSION = {...}
+              ...
+          - pattern: native_login.rejected($SESSION, ...)
+      - patterns:
+          - pattern-inside: |
+              def _wanted(...):
+                  ...
+          - pattern: return $LOGIN
+          - pattern-not: |
+              return {$KEY: $VALUE for $KEY, $VALUE in $FULL.items() if $KEY != RENEWAL}
+      - pattern: '_write($FOLDER / CREDENTIALS, <... stored_grant(...) ...>)'
+      - patterns:
+          - pattern-inside: |
+              $WHOLE = stored_grant(...)
+              ...
+          - pattern-either:
+              - pattern: '_write(home(...) / CREDENTIALS, <... $WHOLE ...>)'
+              - patterns:
+                  - pattern-inside: |
+                      $FOLDER = home(...)
+                      ...
+                  - pattern: '_write($FOLDER / CREDENTIALS, <... $WHOLE ...>)'
+              - patterns:
+                  - pattern-inside: |
+                      def restore(...):
+                          ...
+                  - pattern: '_write($FOLDER / CREDENTIALS, <... $WHOLE ...>)'
+      - patterns:
+          - pattern-inside: |
+              def _settle(...):
+                  ...
+          - pattern-either:
+              - pattern: keep($BAO, $FOLDER, $EPOCH)
+              - pattern: keep($BAO, $FOLDER, $EPOCH, $NUMBER)
+              - pattern: keep(..., renewed=False, ...)
+      - patterns:
+          - pattern-inside: |
+              def _awaited(...):
+                  ...
+          - pattern: return _resting($STORED, $NOW) and $LEFT != $RIGHT
+    paths:
+      include:
+        - scripts/master_claude_login.py
+        - '*.test.py'

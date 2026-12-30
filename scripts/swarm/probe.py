@@ -1,7 +1,7 @@
 import json
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -48,14 +48,22 @@ def _named(names: list[str]) -> str:
     return f": {', '.join(names)}" if names else ""
 
 
-def hives(records: list[dict], now_ms: int) -> Probe:
+def hives(records: list[dict[str, Any]], now_ms: int, inside: Mapping[str, str] | None = None) -> Probe:
+    """One hive per server: a masters member counts in its hive, and a lost one fails the probe under its hive."""
     from scripts.hive import registry
 
-    stale = [record["id"] for record in records if not registry.live(record, now_ms)]
+    owner = inside or {}
+    whole = [record for record in records if record["id"] not in owner]
+    stale = [record["id"] for record in whole if not registry.live(record, now_ms)]
+    lost = [
+        f", lost masters member {record['name']} of hive {owner[record['id']]}"
+        for record in records
+        if record["id"] in owner and not registry.live(record, now_ms)
+    ]
     return Probe(
         "every hive live",
-        bool(records) and not stale,
-        f"{len(records) - len(stale)} of {len(records)} live{_named(stale)}",
+        bool(whole) and not stale and not lost,
+        f"{len(whole) - len(stale)} of {len(whole)} live{_named(stale)}{''.join(lost)}",
     )
 
 
@@ -71,14 +79,14 @@ def hive_joins(reports: dict[str, dict]) -> Probe:
     )
 
 
-def placements(agents: list[dict]) -> dict[str, tuple[str, str]]:
-    return {
-        agent["name"]: (
-            agent.get("hive") or agent.get("runtime_target", {}).get("host_id") or WORKSTATION,
-            agent.get("harness") or UNKNOWN,
-        )
-        for agent in agents
-    }
+def placements(agents: list[dict[str, Any]], inside: Mapping[str, str] | None = None) -> dict[str, tuple[str, str]]:
+    """The hive and harness of each agent, one on a masters member counted on its hive."""
+    owner = inside or {}
+    placed: dict[str, tuple[str, str]] = {}
+    for agent in agents:
+        where = agent.get("hive") or agent.get("runtime_target", {}).get("host_id") or WORKSTATION
+        placed[agent["name"]] = (owner.get(where, where), agent.get("harness") or UNKNOWN)
+    return placed
 
 
 def launches(rows: list[dict], placed: dict, now_ms: int, limits: Thresholds) -> list[Probe]:
@@ -159,7 +167,7 @@ def guarded(name: str, read: Callable[[], list[Probe]]) -> list[Probe]:
 def run(
     store: "RedisStore", slug: str, ledger: "LedgerClient", now_ms: int, limits: Thresholds = THRESHOLDS
 ) -> list[Probe]:
-    from scripts.hive import join_report, registry
+    from scripts.hive import fold, join_report, registry
     from scripts.swarm import local_slots
     from scripts.swarm.commands import hive_id
     from scripts.swarm.health import merge_stall
@@ -169,6 +177,10 @@ def run(
 
     def repo():
         return local_repository(config.repo, config.repo)
+
+    def registered() -> list[Probe]:
+        records = registry.hives(store.redis)
+        return [hives(records, now_ms, fold.owners(store.redis, records))]
 
     def joined() -> list[Probe]:
         placed = [
@@ -181,7 +193,8 @@ def run(
     def launched() -> list[Probe]:
         history = [json.loads(raw) for raw in store.redis.lrange(store.key(slug, "history"), 0, -1)]
         agents = [*history, *(asdict(agent) for agent in store.agents(slug))]
-        return launches(store.launches(slug), placements(agents), now_ms, limits)
+        inside = fold.owners(store.redis, registry.hives(store.redis))
+        return launches(store.launches(slug), placements(agents, inside), now_ms, limits)
 
     def room() -> list[Probe]:
         here = hive_id()
@@ -195,7 +208,7 @@ def run(
         return [release(merge_stall.timestamp(latest["published_at"]), now_ms, limits)]
 
     readers = (
-        ("every hive live", lambda: [hives(registry.hives(store.redis), now_ms)]),
+        ("every hive live", registered),
         ("every hive agent joins and writes the ledger", joined),
         ("launch success", launched),
         (

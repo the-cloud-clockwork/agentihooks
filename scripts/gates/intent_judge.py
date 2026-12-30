@@ -1,9 +1,10 @@
 """The rounds and the judge of a direct landing whose plan verdict stands.
 
 A direct landing has no pull request whose head could count a fix round, so the intent gate notes each new commit link
-a refused close gives. `swarm trace-plan` counts the noted commits that are on dev and name the task. After ROUNDS of
-them it sends the finding and the agent's own answer to the judge, and only a later comment of that judge closes the
-task or sends it back to new rounds. Rounds alone never pass a task.
+a refused close gives. `swarm trace-plan` counts the noted commits that are on dev and name the task. The first is the
+landing itself and counts no round, and neither does a commit the judge was already shown. After ROUNDS rounds it sends
+the finding and the agent's own answer to the judge, and only a later comment of that judge closes the task or sends it
+back to new rounds. Rounds alone never pass a task.
 """
 
 import re
@@ -20,7 +21,7 @@ from scripts.swarm_ledger import ledger_kinds
 GATE = "intent"
 ROUNDS = 2
 MET, UNMET, ANSWER = "intent met:", "intent unmet:", "answer:"
-CARRIED = ("landed", "judge", "asked", "word")
+CARRIED = ("landed", "spent", "judge", "asked", "word")
 VERDICT_FIELDS = ("verdict", "reason", "at")
 MASTER = "master"
 MASTER_SEAT = re.compile(rf"{MASTER}(?:-\d+)?")
@@ -65,7 +66,7 @@ def note(state: Any, who: Who, record: dict[str, Any], command: str) -> dict[str
     links: list[str] = list(record.get("landed") or [])
     if record.get("asked"):
         return record
-    known = {link[-SHA_LENGTH:] for link in links}
+    known = {link[-SHA_LENGTH:] for link in [*record.get("spent", []), *links]}
     fresh = [link for link in dict.fromkeys(_given(command)) if link[-SHA_LENGTH:] not in known]
     if not fresh:
         return record
@@ -75,6 +76,15 @@ def note(state: Any, who: Who, record: dict[str, Any], command: str) -> dict[str
         return record
     plan_verdicts.put(state.slug, who.task, noted, state.home)
     return noted
+
+
+def _free(record: dict[str, Any]) -> int:
+    """Return how many commits of ``record`` count no round: the landing itself, until a judge was shown it."""
+    return 0 if "spent" in record else 1
+
+
+def _rounds(record: dict[str, Any]) -> int:
+    return max(len(record.get("landed") or []) - _free(record), 0)
 
 
 def _given(command: str) -> Iterator[str]:
@@ -112,10 +122,20 @@ def next_step(slug: str, record: dict[str, Any]) -> str:
     retrace = f"agentihooks swarm {slug} trace-plan"
     if asked := record.get("asked"):
         return f"The finding is with its judge {asked['judge']}. Once the judge answered, run {retrace}, then close."
-    rounds = len(record.get("landed") or [])
+    rounds = _rounds(record)
+    links: list[str] = list(record.get("landed") or [])
+    excluded = f"The first recorded commit {links[0]} counts no fix round. " if links and _free(record) else ""
+    accounting = (
+        f"Recorded commit links: {', '.join(links) or 'none'}. {excluded}"
+        f"{rounds} of {ROUNDS} recorded fix rounds, pending verification. "
+        "Only distinct links supplied to refused done --commit calls are recorded; "
+        "repairs already on dev, including those before the first refusal, are not discovered automatically. "
+        f"Run {retrace} to verify that recorded commits are on dev and name the task. "
+        "Fix rounds alone do not clear this finding."
+    )
     if rounds < ROUNDS:
-        return f"Run fix round {rounds + 1} of {ROUNDS}."
-    return f"Both fix rounds are used. {_answer_step(slug)}"
+        return f"Run fix round {rounds + 1} of {ROUNDS}. {accounting}"
+    return f"Both fix rounds are used. {_answer_step(slug)} {accounting}"
 
 
 def _answer_step(slug: str) -> str:
@@ -141,13 +161,14 @@ def settle(
         return _heard(store, task, state, who, record, now_ms)
     if not record.get("landed"):
         return checked
-    landed, unread = _on_dev(task, record["landed"])
+    landed, unread = _on_dev(task, record["landed"], _free(record) + ROUNDS)
     if unread:
         return _refused(record, f"GitHub did not answer for {unread}; run trace-plan again.")
     if landed != record["landed"]:
         record = _keep(state, who, record, landed=landed)
-    if len(landed) < ROUNDS:
-        return _refused(record, f"{len(landed)} of {ROUNDS} fix rounds are on dev and name the task.")
+    rounds = _rounds(record)
+    if rounds < ROUNDS:
+        return _refused(record, f"{rounds} of {ROUNDS} fix rounds are on dev and name the task.")
     word: dict[str, Any] = record.get("word") or {}
     since = max(record["at"], word.get("at", 0))
     answer = _newest(task, ANSWER, lambda by: by == who.name, since)
@@ -160,8 +181,8 @@ def _refused(record: dict[str, Any], step: str) -> dict[str, str]:
     return {"verdict": record["verdict"], "reason": record["reason"], "next": step}
 
 
-def _on_dev(task: dict[str, Any], links: list[str]) -> tuple[list[str], str]:
-    """Return the first ROUNDS of ``links`` that dev holds under the name of ``task``, and a link GitHub did not
+def _on_dev(task: dict[str, Any], links: list[str], most: int) -> tuple[list[str], str]:
+    """Return the first ``most`` of ``links`` that dev holds under the name of ``task``, and a link GitHub did not
     answer for, if any."""
     from scripts.swarm import done_gate, ledger_events
 
@@ -172,7 +193,7 @@ def _on_dev(task: dict[str, Any], links: list[str]) -> tuple[list[str], str]:
             return links, link
         if message and done_gate.names_task(task, message):
             found.append(link)
-        if len(found) == ROUNDS:
+        if len(found) == most:
             break
     return found, ""
 
@@ -261,6 +282,7 @@ def _heard(
         reason=ruled if met else f"{finding}; {ruled}",
         at=now_ms,
         landed=None,
+        spent=None if met else [*record.get("spent", []), *record["landed"]],
         asked=None,
         word=word,
         finding=finding,

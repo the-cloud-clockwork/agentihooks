@@ -1,6 +1,6 @@
 ---
 name: swarm-maker
-description: "Guides building bundle overlays and purpose-built swarms. Use for custom profiles or domain experts; init-swarm covers an accepted plan."
+description: "Builds and validates bundle overlays on package base roles for custom profiles, domain experts or a purpose built swarm. Use when the user asks for those profiles or swarms; init-swarm covers launching an accepted plan."
 ---
 
 # Swarm Maker
@@ -14,6 +14,19 @@ the scaffold or edit the ledger JSON or swarm store directly.
 its launch record and cannot apply a changed selection. Only a newly placed
 agent reads current role/task choices. Explain this with selection commands;
 never recommend a restart or handoff to pick up changed overlays.
+
+**Agent class:** every ordinary profile requires its own `otel.agent_class` in
+`profile.yml`; agentihub packages use `command.yml`. Use lowercase words joined
+by dashes and keep the declaration when changing, importing or reviewing them:
+
+```yaml
+otel:
+  agent_class: engineer
+```
+
+Overlays created here have `kind: overlay` and declare no class. They keep the
+wearer's class. Validate with `agentihooks profile classes CHECKOUT`; only that
+check rejects a missing class, while an agent still starts as `unclassified`.
 
 1. **Interview.** Reuse answers already given. Ask for the outcome and its proof,
    an existing swarm or a new accepted plan, what each role needs to know or do,

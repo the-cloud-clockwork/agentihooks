@@ -54,6 +54,22 @@ def test_clear_priorities_with_nothing_to_clear_writes_nothing(sent: list[tuple[
     assert sent == []
 
 
+@pytest.mark.feature("priority-clear-before-comment")
+def test_a_blocked_tasks_comment_and_the_clear_of_the_ask_it_becomes_go_in_one_write(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    writes: list[list[tuple[str, str]]] = []
+
+    def call(slug: str, batch: list[dict[str, Any]]) -> dict[str, Any]:
+        writes.append([(op["op"], op.get("thread") or op["target"]) for op in batch])
+        return {"rejected": [op["id"] for op in batch]}
+
+    monkeypatch.setattr(ledger_client, "_ledger", lambda: SimpleNamespace(call=call, Missing=ledger_client.LedgerGone))
+    ledger_client.LedgerClient().comment_cleared("demo", "tasks/t1", "Priority cleared by the swarm: ok.", "ok")
+    assert writes == [[("add", "tasks/t1/comments"), ("priority_clear", "tasks/t1")]]
+    assert "the ledger refused it" in capsys.readouterr().err
+
+
 def answered(
     monkeypatch: pytest.MonkeyPatch, answer: Callable[[list[dict[str, Any]]], dict[str, Any]], limit: int
 ) -> list[list[str]]:

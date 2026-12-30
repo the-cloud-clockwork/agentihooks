@@ -1,0 +1,10 @@
+{
+  "id": "lab-lone-step-plain-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-commit-line-readers",
+  "behaviour": "The fresh session check lab-lone-step-plain asks the installed record store, over a connection in memory, how it sends a step. It passes when a step of one record goes out alone with the guard of the record it replaces and a step of two goes as one batch, and fails when one record goes as a batch, loses its guard or two go alone.",
+  "seam": "scripts.feature_checks.lab_lone_step.plain, registered in scripts.feature_checks.registered",
+  "tests": [
+    "tests/swarm/test_lab_lone_step_check.py::test_the_single_record_check_fails_once_a_batch_goes_out_for_one_a_guard_is_lost_or_two_go_alone"
+  ]
+}

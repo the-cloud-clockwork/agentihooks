@@ -45,27 +45,29 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 |---|---|---|---|
 | `hooks/context/_strip.py` | Support of `branch_guard` | Takes the mark of `branch_guard` | works |
 | `hooks/context/account_sessions.py` | Support of `broadcast` | Takes the mark of `broadcast` | works |
-| `hooks/context/amygdala_hook.py` | Injects only: the emergency signal | Seen in 1 session, on 7 December. Kept by the front door master's ruling of 24 December: the emergency signal belongs to the brain, which stays with his order | works |
+| `hooks/context/agent_class.py` | Support of `broadcast`: resolves the session agent class | Takes the mark of `broadcast` | works |
 | `hooks/context/approval_guard.py` | Refuses a pull request approval by an agent | Played on 26 December: refused `gh pr review --approve`, and let a review comment through | works |
 | `hooks/context/auto_dev_switch.py` | Moves a clean checkout from main to dev; off by default | Played on 26 December: with the switch on it moved a clean checkout from main to dev, and with it off the checkout stayed on main | works |
 | `hooks/context/bash_output_filter.py` | Shortens long command output | Seen on 26 December, 01:22 UTC: a session received the last 50 of 124 lines; 82 such outputs on that hive | works |
 | `hooks/context/blocker_window.py` | Refuses pushes and reruns while panic mode holds a swarm; adds a blocker notice | 8 live refusals, last on 5 December | works |
-| `hooks/context/brain_adapter.py` | Injects only: the brain feed | Seen in 126 sessions, last on 24 December. Kept by an order that is not yet named: the front door master found none and keeps the feed | works |
+| `hooks/context/brain_adapter.py` | Injects only: the brain's hits for the swarm task at start; it also reads the brain feed, whose age the fleet panel shows, and hands it to no session | Seen on 27 December, 22:45 UTC, on a swarm hive: the hits for its task reached a new session. Kept by the question expert's ruling of 27 December, 23:27 UTC: at most five hits and 1536 characters, once at the start. Verdict 22 of the same day took out the feed and the project memory pack; agents read them with the `brain_feed` and `kb_search` tools | works |
 | `hooks/context/brain_routes.py` | Support of `brain_adapter` | Takes the mark of `brain_adapter` | works |
 | `hooks/context/brain_writer_hook.py` | Sends brain markers of a transcript to the brain | Played on 26 December: at a stop it sent the marker of the transcript to a stand-in brain, and sent nothing for a transcript without one | works |
 | `hooks/context/branch_guard.py` | Refuses tags, force pushes, branch creation and commits on protected branches | 55 live refusals, last on 24 December | works |
-| `hooks/context/broadcast.py` | Injects only: broadcast messages; it also keeps the session list the account balance reads | Seen in 125 sessions, last on 23 December. Kept by the front door master's ruling of 24 December: its session list is how an inbox message finds its session | works |
+| `hooks/context/broadcast.py` | Keeps the session list that inbox addressing and account counts read; it hands a session no text | Seen on 28 December on a swarm hive: an inbox message reached a session under the name the session list holds for it | works |
 | `hooks/context/ci_manifesto.py` | Reads the typed manifesto signals in the operator's prompts and question answers, which lift refusals of `branch_guard`; adds no text | Played on 26 December: `branch_guard` refused a pull request into a side branch after an ordinary prompt, and let it through after the typed words `open a pr` | works |
 | `hooks/context/claim_fence.py` | Ends a worker whose claim generation is stale, at any hook event, with a line that names the agent whose claim it read; only the lanes a hive claims work for are asked, so experts, masters and slaves are left out. A check that gets no answer passes and leaves a `count` row under `claim-fence` in the gate log | Played on 26 December, 06:19 UTC, on a swarm hive with the repaired code and real claims of the live store: it ended a stand-in worker whose claim had a successor after 0.70 seconds, and let one that holds its claim go on through three calls. Before the repair every read was refused, because no swarm was selected | works |
 | `hooks/context/claim_watch.py` | Refuses the next tool call of a worker that lost its task claim | 173 live refusals, last on 24 December | works |
 | `hooks/context/claude_md_sanity.py` | Refuses a write that takes CLAUDE.md past its line limit | Played on 26 December: refused a CLAUDE.md of 201 lines, and let one of 200 through | works |
+| `hooks/context/codex_patch.py` | Support of `version_guard` and `doctrine_write_guard`: what the hunks of a Codex patch make of a file | Takes the mark of `version_guard` | works |
 | `hooks/context/conditions.py` | Runs the condition scripts and refuses a condition write by a session that is no master | 17 live refusals, last on 24 December | works |
 | `hooks/context/context_recycle.py` | Refuses work past the context limit until the handoff is written; adds the handoff notice | 3 live refusals, last on 5 December; the notice reached 26 sessions | works |
 | `hooks/context/context_usage.py` | Keeps the context size of each session | Its folder was written on 24 December | works |
 | `hooks/context/controls_toggle.py` | Lifts the workflow gates on the operator's typed words | Played on 26 December: `branch_guard` let a refused pull request into a side branch through after the typed words `disable controls`, and refused it again after `enable controls` | works |
 | `hooks/context/credential_guard.py` | Refuses a read whose output would be a secret | 112 live refusals, last on 24 December; one that day stopped a harmless folder listing | works |
-| `hooks/context/cron_texts.py` | Support of `inbox_delivery`: after a compaction it forgets which seat cron texts the session holds, so the next firing of each arrives whole again | Not seen live: it landed on 26 December. Proof: a seat cron that fires after a compaction of its session arrives with its whole text | unknown |
+| `hooks/context/cron_texts.py` | Support of `inbox_delivery`: after a compaction it forgets which seat cron texts the session holds, so the next firing of each arrives whole again | Played on 28 December 2026 on a swarm hive, in the session of a seat: the first firing of a seat cron arrived whole at 06:32 UTC, the second at 06:34 as the short note that names the command reading the whole text, a compaction event of the session went to the installed hook command at 06:35, and the next firing at 06:36 arrived whole again | works |
 | `hooks/context/doctrine_triggers.py` | Injects only: the digest and read command of a doctrine section, on the first tool call that matches its trigger and again after a compaction | Seen on 25 December on a swarm hive: the digest of the code intelligence rule reached two expert sessions before their first Serena call, at 21:08 and 21:53 UTC, the second with its row in the injection trace. Kept by the operator's order of 2 December for progressive disclosure | works |
+| `hooks/context/doctrine_write_guard.py` | Refuses a write that leaves a persona, role file, rule, manifesto section, template, skill description or instructions file over its [budget](doctrine.md#budgets) | Played on 29 December on the real layers: refused each kind one character over its limit and let each at its limit through, and let all 394 doctrine files on disk be written as they are | works |
 | `hooks/context/documentation.py` | Support of `documentation_session` | Takes the mark of `documentation_session` | works |
 | `hooks/context/documentation_evidence.py` | Support of `documentation_session` | Takes the mark of `documentation_session` | works |
 | `hooks/context/documentation_session.py` | Files documentation work at session end | Its state folder was written on 24 December | works |
@@ -76,8 +78,10 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/gate_import.py` | Support of `conditions` | Takes the mark of `conditions` | works |
 | `hooks/context/git_folders.py` | Support of `branch_guard`, `prepush_guard` and `venv_guard` | Takes the mark of `branch_guard` | works |
 | `hooks/context/github_endpoint.py` | Support of `master_coding` | Takes the mark of `master_coding` | works |
+| `hooks/context/guards_registry.py` | Names the guards a `doctrine.yaml` may name; read by the doctrine check and the render, refuses nothing itself | Played on 28 December: the check of the engineer home named no guard as missing, and named a planted one | works |
 | `hooks/context/hidden_commands.py` | Support of `local_test_guard`, `master_coding`, `git_folders`, `branch_guard` and `plan_read_guard` | Takes the mark of `local_test_guard` | works |
 | `hooks/context/hive_join.py` | Reports a worker's join steps to the swarm | Seen on 25 December, 21:48 UTC: `agentihooks hive list` read the join report of each of 22 workers on two hives from the swarm record, all complete with no missed step | works |
+| `hooks/context/host_masters.py` | Support of `quota_policy`: keeps the newest answer on the live masters for every session of the host | Takes the mark of `quota_policy`. Two records written on the operator's workstation on 28 December, 20:01 UTC | works |
 | `hooks/context/inbox_delivery.py` | Delivers inbox messages to the session they are addressed to | Seen in 344 sessions, last on 24 December | works |
 | `hooks/context/injection_budget.py` | Support of `enforcement` | Takes the mark of `enforcement` | works |
 | `hooks/context/injection_trace.py` | Records what text each hook added to a session | 644 session files, last written on 24 December | works |
@@ -86,12 +90,12 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/kubectl_mutation_guard.py` | Refuses live changes to a cluster | 1 live refusal, last on 7 December | works |
 | `hooks/context/landing_stop.py` | Support of `blocker_window` and `prod_lockdown`: holds a push to `dev` and a merge into it while a stop of landings runs | Takes the mark of `blocker_window` | works |
 | `hooks/context/ledger_request.py` | Support of `prod_lockdown` | Takes the mark of `prod_lockdown` | works |
-| `hooks/context/local_test_guard.py` | Refuses local test and mutation runs | 66 live refusals, last on 24 December | works |
+| `hooks/context/local_test_guard.py` | Refuses local test, mutation and type checker runs | 66 live refusals, last on 24 December | works |
 | `hooks/context/master_checkpoints.py` | Keeps what the operator types to a master with the master's answer, one checkpoint each, and tells the master of his time limits | Played on 26 December: the question typed to a master and its answer were kept as one checkpoint, and nothing was kept for an engineer | works |
-| `hooks/context/master_coding.py` | Refuses ruleset and branch protection changes and the removal of a repository by the master, sent with gh or curl to the REST paths or as GraphQL, inside eval too, refuses a change at an address it cannot read, one held whole in a variable too when a GitHub login goes with it, and holds the hotfix window | Played on 26 December: refused a master's `gh api` call that creates a ruleset, and let a read of the pull requests through | works |
+| `hooks/context/master_coding.py` | Refuses ruleset and branch protection changes and the removal of a repository by the master, sent with gh or curl to the REST paths or as GraphQL, inside eval too, refuses a change at an address it cannot read, one held whole in a variable too when a login goes with it that is one of GitHub or may be, a token variable or a file curl reads, refuses a curl call to GitHub or to no readable address whose settings file cannot be read or holds more than a plain read, and holds the hotfix window | Played on 26 December: refused a master's `gh api` call that creates a ruleset, and let a read of the pull requests through | works |
 | `hooks/context/master_question.py` | Refuses a worker's stop with a question, and the master's question tool, while the operator is away | 1 live refusal, on 26 December, 03:27 UTC: a worker's stop with a question. The refused question tool of a master is not seen | works |
 | `hooks/context/operator_expiry.py` | Support of `operator_mode` | Takes the mark of `operator_mode` | works |
-| `hooks/context/operator_mode.py` | Refuses question tools while the operator is away; adds the away notice | 1414 live refusals, last on 14 December, all of the reply limit removed on 15 December; the notice reached 1338 sessions | works |
+| `hooks/context/operator_mode.py` | Refuses question tools while the operator is away; adds the away notice; observes quick worker question tools and MCP elicitation before enforcement | 1414 live refusals, last on 14 December, all of the reply limit removed on 15 December; the notice reached 1338 sessions | works |
 | `hooks/context/operator_words.py` | Keeps the operator's typed lines so an order can be checked | Its log was written on 24 December | works |
 | `hooks/context/pane_texts.py` | Support of `operator_mode` | Takes the mark of `operator_mode` | works |
 | `hooks/context/plan_read_guard.py` | Refuses a plan read outside `agentihooks plan read` | 24 live refusals, last on 23 December | works |
@@ -100,13 +104,11 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/prepush_guard.py` | Refuses a push whose commit has not passed the prepush check, or that would cancel a running check | 183 live refusals, last on 24 December | works |
 | `hooks/context/prod_lockdown.py` | Refuses merges and queue writes that belong to CI | 5 live refusals, last on 23 December | works |
 | `hooks/context/profile_chain.py` | Support of `conditions` | Takes the mark of `conditions` | works |
-| `hooks/context/project_bridge.py` | Links a repository's own skills where Codex looks for them; adds no text | Played on 26 December: a Codex start linked the skills of a repository, and a Claude start did not | works |
+| `hooks/context/project_bridge.py` | Builds the project banner of the `project-rules` connector, a repository's rules and memory for a harness that does not load them itself, and links the repository's skills where Codex looks for them | Played on 26 December: a Codex start linked the skills of a repository, and a Claude start did not. The banner went on 24 December and came back on 29 December (#17686) | works |
 | `hooks/context/project_cache.py` | Support of `brain_adapter` | Takes the mark of `brain_adapter` | works |
 | `hooks/context/project_identity.py` | Support of `brain_adapter` | Takes the mark of `brain_adapter` | works |
-| `hooks/context/project_memory.py` | Support of `task_context` | Takes the mark of `task_context` | works |
-| `hooks/context/project_render.py` | Support of `task_context` | Takes the mark of `task_context` | works |
 | `hooks/context/project_resources.py` | Finds a project's own enforcement and condition files | Played on 26 December: a session start told the enforcement of its repository, and none in a repository without one | works |
-| `hooks/context/project_sessions.py` | Support of `task_context` | Takes the mark of `task_context` | works |
+| `hooks/context/project_sessions.py` | Support of `brain_writer_hook` | Takes the mark of `brain_writer_hook` | works |
 | `hooks/context/quarantine.py` | Support of `enforcement` | Takes the mark of `enforcement` | works |
 | `hooks/context/quick_swarm.py` | Injects only: the quick swarm block | Played on 26 December: the first prompt of a quick seat received the block, and a session with no quick seat did not. Kept by the front door master's ruling of 24 December: it hands a quick swarm seat its plan and counts its waiting messages | works |
 | `hooks/context/quota_policy.py` | Refuses work after a quota handoff; adds the quota alerts | Played on 26 December: refused a command of a session marked as handed off, and let the same command through before | works |
@@ -115,8 +117,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/read_only_shell.py` | Support of `no_shell_writes` | Takes the mark of `no_shell_writes` | works |
 | `hooks/context/refusal_trace.py` | Records each refusal a guard makes, by guard | Seen on 26 December, 03:29 UTC: `agentihooks trace refusals` listed 19 guards of a swarm hive with their counts and last times | works |
 | `hooks/context/retry_breaker.py` | Refuses the same failing call after its limit | Played on 26 December: refused a command after 10 equal failures, and let it through after 9 | works |
-| `hooks/context/rules_refresh.py` | Injects only: the changed profile, once, after `agentihooks refresh-rules`; a session of a rendered home that keeps its doctrine on demand hears nothing when the text is the one it started on | Seen in a running session on 24 December. Kept by the front door master's ruling of 24 December: it speaks once after a run of the refresh command | works |
-| `hooks/context/scheduled_broadcasts.py` | Support of `broadcast` | Takes the mark of `broadcast` | works |
+| `hooks/context/rules_refresh.py` | Injects only: the changed profile, once, after `agentihooks doctrine reload`; a session of a rendered home that keeps its doctrine on demand hears nothing when the text is the one it started on | Seen in a running session on 24 December. Kept by the front door master's ruling of 24 December: it speaks once after a run of the refresh command | works |
 | `hooks/context/scheduled_prompts.py` | Support of `operator_mode` | Takes the mark of `operator_mode` | works |
 | `hooks/context/serena_binding.py` | Support of `serena_edit_guard` | Takes the mark of `serena_edit_guard` | works |
 | `hooks/context/serena_edit_guard.py` | Refuses built-in and shell edits of Python in a worktree | 100 live refusals, last on 24 December | works |
@@ -129,7 +130,6 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/swarm_pin.py` | Support of `swarm_gates` | Takes the mark of `swarm_gates` | works |
 | `hooks/context/swarm_refocus.py` | Injects only: the task and phase block, once at start and after each compaction | Seen in 1123 sessions, last on 24 December. Kept by the front door master's ruling of 24 December: it hands a worker the task it claimed | works |
 | `hooks/context/swarm_wait_nudge.py` | Refuses loops that poll GitHub checks | 31 live refusals, last on 24 December | works |
-| `hooks/context/task_context.py` | Injects only: the project memory pack | Seen on 26 December, 03:30 UTC: the project memory pack reached a session at its start. Kept by the front door master's ruling of 24 December: its pack belongs to the brain, which stays with his order | works |
 | `hooks/context/tool_end.py` | Support of `swarm_gates` | Takes the mark of `swarm_gates` | works |
 | `hooks/context/tool_matcher.py` | Support of `conditions` | Takes the mark of `conditions` | works |
 | `hooks/context/trace_sweep.py` | Support of `injection_trace` | Takes the mark of `injection_trace` | works |
@@ -137,6 +137,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/version_guard.py` | Refuses edits of version fields | Played on 26 December: refused an edit of the version in `pyproject.toml`, and let an edit of the name through | works |
 | `hooks/context/voice_output.py` | Speaks a summary of a reply | Played on 26 December: with voice on, a reply was sent to a stand-in voice service and handed to the player, and without the typed words `enable voice` nothing was | works |
 | `hooks/context/worker_mode.py` | Support of `swarm_refocus` | Takes the mark of `swarm_refocus` | works |
+| `hooks/context/written.py` | Support of `doctrine_write_guard` and `sidecar_size`: what each file of a write holds before and after it | Takes the mark of `doctrine_write_guard` | works |
 | `hooks/filters` | Runs the `.filter.yaml` conditions that send text back | 3 live refusals, last on 1 December, from `ledger_ui` | works |
 | `hooks/lifecycle/guard.py` | Refuses a call in a worktree or scratch folder that is being removed; adds a low disk warning | Played on 26 December: refused a command in a folder whose removal was running, and let it through once that ended | works |
 | `hooks/secrets.py` | Refuses a write that holds a credential | 11 live refusals, last on 23 December | works |
@@ -155,6 +156,12 @@ stripped or withheld its case and let a harmless call through, `quiet_claim` onl
 with the swarm set to deny. None was deleted.
 The cases and their output are in
 [the issue](https://github.com/the-cloud-clockwork/agentihooks/issues/16704).
+
+On 28 December 2026 each condition was judged on its refusals since 24 December.
+`bias`, `blind`, `relevance`, `identity_pin` and `no_shell_writes` were left to
+end on 31 December, each with its reason in `condition-ends.json`; the others
+were renewed for seven days. The figures are in
+[the issue](https://github.com/the-cloud-clockwork/agentihooks/issues/17461).
 
 | Condition | Effect | Live evidence | Mark |
 |---|---|---|---|
@@ -216,8 +223,34 @@ These scripts live in the operator's bundle repository.
 | `hooks/context/delivery_requirements.py` | The delivery line at session start and at the end of `agentihooks init` | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
 | `hooks/context/compact_advisor.py` | The top consumers in the status line warning; the plain warning stays | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
 | `hooks/context/ledger_decision.py` | The plan ingest line after an accepted plan; `operator_mode` holds the binding check it had | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
-| Project rules of `hooks/context/project_bridge.py` | A repository's rules and memory at a Codex or Copilot start | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
 | Start text of `hooks/context/ci_manifesto.py` | The manifestos at session start and at a sub-agent start | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
+| Feed publish of `hooks/context/brain_adapter.py` | The brain feed at session start and on a count of tool calls; agents read it with the `brain_feed` tool | [`3c2872bcb`](https://github.com/the-cloud-clockwork/agentihooks/commit/3c2872bcbe0d3a13a117a227e4fd8c4f6796756f) |
+| `hooks/context/amygdala_hook.py` | The brain's emergency signal at a prompt; an emergency reaches a swarm through the inbox, panic mode refuses its pushes, and agents read the brain's own incident text with the `brain_feed` tool | [`5b4d4593e`](https://github.com/the-cloud-clockwork/agentihooks/commit/5b4d4593e03916303486ae7eb8d6cf27176b0981) |
+| `hooks/context/task_context.py` | The project memory pack at session start, at a sub-agent start and on a count of tool calls; agents read a project's lessons and arcs with the `kb_search` and `brain_feed` tools | [`d844c85bf`](https://github.com/the-cloud-clockwork/agentihooks/commit/d844c85bfd3dafac890dd30a1043ffd17927f069) |
+| `hooks/context/project_memory.py` | Nothing by itself: it fetched the memory for the pack | [`d844c85bf`](https://github.com/the-cloud-clockwork/agentihooks/commit/d844c85bfd3dafac890dd30a1043ffd17927f069) |
+| `hooks/context/project_render.py` | Nothing by itself: it drew the pack | [`d844c85bf`](https://github.com/the-cloud-clockwork/agentihooks/commit/d844c85bfd3dafac890dd30a1043ffd17927f069) |
+| `hooks/context/broadcast_text.py` | Broadcast text at session start, at a prompt and around a tool call; `agentihooks broadcast`, `broadcast emit`, `channel publish`, the `channel_publish` tool and fleet timers send one inbox message to every live session that listens | [`31561aa03`](https://github.com/the-cloud-clockwork/agentihooks/commit/31561aa03e6c0f3165a04642871ea6d75dc17232) |
+| `hooks/context/scheduled_broadcasts.py` | Nothing by itself: it kept the receipts of scheduled broadcast text | [`31561aa03`](https://github.com/the-cloud-clockwork/agentihooks/commit/31561aa03e6c0f3165a04642871ea6d75dc17232) |
+
+## Quick worker questions
+
+Quick workers use the same check for their question tool and a tool server's
+elicitation. Registered launch variables or pane membership identify the worker;
+the quick master and plain sessions keep their existing behavior.
+
+The check starts in observation mode. Each attempted question writes a
+`quick worker question` entry to the hook log, with mode, quick swarm, seat,
+session and source. Question contents are omitted. Logging must be enabled
+(`CLAUDE_HOOK_LOG_ENABLED=true`); `CLAUDE_HOOK_LOG_FILE` selects the log,
+defaulting to `logs/hooks.log` under the AgentiHooks home.
+
+Read those entries and compare their seats and sources with the actual quick
+workers before enabling enforcement in the launch configuration through the
+normal code delivery cycle. Set `AGENTIHOOKS_QUICK_WORKER_QUESTIONS=enforce`
+only after that review. It declines both question routes, including a worker
+with an old operator presence mark, and routes the worker to its quick master
+inbox. An unset or other value observes. Live quick worker observations have
+not yet been verified.
 
 ## Add a module or a condition
 

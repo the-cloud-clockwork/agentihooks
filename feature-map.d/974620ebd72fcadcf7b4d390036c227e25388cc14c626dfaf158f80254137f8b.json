@@ -1,0 +1,18 @@
+{
+  "id": "landed-fix-sources-read-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-merge-pass-keeps-source-answers",
+  "behaviour": "The merge pass reads the sources of a landed commit from GitHub once: which of them only CI runs is kept in the swarm store for its repository, its commit, the scripts asked about and the version of the judge, so the next pass asks GitHub nothing. A failed or malformed read keeps nothing and is asked again, a commit found not eligible stays so, no commit is judged by the answer of another, and a store that fails changes no answer.",
+  "seam": "scripts.swarm.ci_only_sources.place",
+  "tests": [
+    "tests/swarm/test_ci_only_sources.py::test_two_passes_over_one_landed_fix_read_its_sources_once",
+    "tests/swarm/test_ci_only_sources.py::test_a_failed_or_malformed_read_is_asked_again",
+    "tests/swarm/test_ci_only_sources.py::test_a_commit_found_not_eligible_stays_so_without_another_read",
+    "tests/swarm/test_ci_only_sources.py::test_no_commit_is_judged_by_the_answer_of_another",
+    "tests/swarm/test_ci_only_sources.py::test_no_script_is_judged_by_the_answer_for_another",
+    "tests/swarm/test_ci_only_sources.py::test_a_store_that_fails_changes_no_answer",
+    "tests/swarm/test_ci_only_sources.py::test_a_kept_answer_expires",
+    "tests/feature_checks/test_source_answer_kept.py::test_the_registered_check_passes_and_asks_neither_github_nor_the_store",
+    "tests/feature_checks/test_source_answer_kept.py::test_the_check_fails_on_a_judge_that_keeps_the_wrong_answers"
+  ]
+}

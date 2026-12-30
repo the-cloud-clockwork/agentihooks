@@ -7,19 +7,30 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager, nullcontext
+from importlib import import_module
 from pathlib import Path
+from types import ModuleType
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
+from scripts.feature_checks import loaded_modules
+from scripts.feature_checks.register import Register
 from scripts.swarm import fresh_proof, lab_start_check, ledger_events
 from scripts.swarm_ledger import ledger_tasks
+from scripts.tick import registry as tick_registry
+from tests.swarm.hold_discovery import tracked
 
 READ_PULL = ledger_events.view
 SEAT_LAUNCH_SPAWN = True
 FEATURE = "swarm-fix-fresh-session-proof"
+ROOT = Path(__file__).resolve().parents[2]
+TEST_PACKAGES = {"pytest", "mutmut", "libcst", "coverage"}
+ON_TEST_PACKAGES = ("scripts.ci_mutation.", "scripts.ci_lab.", "scripts.ci_leg_evidence")
+ASK_FOR_COVERAGE = {"coverage-loss-named", "coverage-beside-red-shard"}
 PR = "https://github.com/o/r/pull/12"
 
 
@@ -84,6 +95,8 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         chart_refuses_redis,
         controller_herdr_copy,
         hive_image_claude,
+        hive_image_users,
+        jetstream_backup_scheduler,
         ledger_bytecode,
         ledger_light_imports,
         pages_from_home,
@@ -94,6 +107,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import merge_queue, seat_words_smoke
     from scripts.swarm import store as stores
     from scripts.swarm.commands import hive_id
+    from tests.deployment.test_swarm_chart_backup import backup_render
     from tests.scheduler.test_holder_check import dispatched
     from tests.swarm.test_chart_old_volume import ASKS
     from tests.swarm.test_chart_refuses_redis import helm as published_chart
@@ -171,9 +185,17 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ledger_bytecode, "fresh", starting(tmp_path / "bytecode", kept=True))
     chart = published_chart(plain=told_everywhere(ASKS))
     monkeypatch.setattr(chart_refuses_redis, "helm", lambda *command: chart(["helm", *command]))
+    monkeypatch.setattr(jetstream_backup_scheduler, "helm", backup_render)
     (tmp_path / "claude").write_bytes(hive_image_claude.MODEL)
     for name in ("LOCK", "CLAUDE"):
         monkeypatch.setattr(hive_image_claude, name, tmp_path / "claude")
+    uid, gid, home = hive_image_users.MASTER
+    accounts = Mock()
+    accounts.getpwnam.return_value = Mock(pw_uid=uid, pw_gid=gid, pw_dir=home)
+    accounts.getpwuid.return_value = Mock(pw_dir=os.environ["HOME"])
+    monkeypatch.setattr(hive_image_users, "pwd", accounts)
+    start = Path(__file__).resolve().parents[2] / "deploy/worker/start.sh"
+    monkeypatch.setattr(hive_image_users, "START", start)
     monkeypatch.setattr(
         enforcement,
         "load_all_enforcements",
@@ -184,6 +206,149 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+def refers(value: Any) -> str:
+    """The module a value of a module's namespace is, or was defined in."""
+    name = value.__name__ if isinstance(value, ModuleType) else getattr(value, "__module__", None)
+    return name if isinstance(name, str) else ""
+
+
+def holding_test_packages() -> set[str]:
+    """The loaded modules of ours that took something from a test package, themselves or through one another. A package
+    takes nothing from a module of its own just by holding it. A bare number names no origin, so every module of the CI
+    code that builds on those packages counts."""
+    ours = {name: module for name, module in sys.modules.copy().items() if name.startswith(("scripts.", "hooks."))}
+    taken = {
+        name: {
+            source
+            for key, value in list(vars(module).items())
+            if (source := refers(value)) != f"{name}.{key}" and not key.startswith(("_mutmut_", "MutantDict"))
+        }
+        for name, module in ours.items()
+    }
+    held: set[str] = set()
+    while more := {
+        name
+        for name, sources in taken.items()
+        if name not in held and any(source in held or source.partition(".")[0] in TEST_PACKAGES for source in sources)
+    }:
+        held |= more
+    return held | {name for name in ours if name.startswith(ON_TEST_PACKAGES)}
+
+
+@contextmanager
+def without_test_packages() -> Generator[None]:
+    """Hide test packages with their consumers, lending tick registrations only while their provider modules stay loaded.
+    The copy a mutation run tests keeps mutmut, which the header of every changed file loads."""
+    hidden = TEST_PACKAGES - {"mutmut"} if ROOT.name == "mutants" else TEST_PACKAGES
+    tick_registry.steps()
+    aside = {name: name.rpartition(".") for name in holding_test_packages()}
+    spaces = {parent: vars(sys.modules[parent]) for parent, _, _ in aside.values()}
+    kept = {parent: dict(space) for parent, space in spaces.items()}
+    packages = {name for name in sys.modules if name.partition(".")[0] in hidden} | hidden
+    registry = tick_registry.Registry()
+    for module in tick_registry.registry._providers:
+        registry.require(module)
+    for step, origin in zip(tick_registry.registry._steps, tick_registry.registry._origins, strict=True):
+        if origin not in aside:
+            registry.register(step, origin)
+    with patch.object(tick_registry, "registry", registry), loaded_modules.lent(dict.fromkeys(packages)):
+        for name, (parent, _, own) in aside.items():
+            spaces[parent].pop(own, None)
+            del sys.modules[name]
+        try:
+            yield
+        finally:
+            for parent, space in spaces.items():
+                space.update(kept[parent])
+
+
+LOADED = f"""
+import sys
+
+sys.modules.update(dict.fromkeys({sorted(TEST_PACKAGES)}))
+from scripts.feature_checks.register import Register
+
+for name in (checks := Register()):
+    try:
+        checks[name]
+    except Exception as error:
+        print(name, repr(error))
+print(len(checks))
+"""
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_every_registered_check_loads_in_a_process_without_the_test_packages() -> None:
+    root = Path(__file__).resolve().parents[2]
+    plain = tracked(root / "scripts", root).parent
+    done = subprocess.run([sys.executable, "-c", LOADED], cwd=plain, capture_output=True, text=True, timeout=120)
+    assert done.stdout == f"{len(Register())}\n", done.stderr
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize("module", ["scripts.ci_mutation.runner", "scripts.ci_lab.pricing"])
+def test_a_check_that_needs_a_test_package_is_named_though_its_code_was_loaded_with_it(module: str) -> None:
+    loaded = import_module(module)
+
+    def needs() -> bool:
+        return import_module(module) is not None
+
+    with without_test_packages():
+        assert "pytest" in failing({"needs": needs})["needs"]
+    assert failing({"needs": needs}) == {}
+    assert sys.modules[module] is loaded
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_a_real_mutation_package_import_is_still_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = ModuleType("scripts.requires_mutmut")
+    instrumentation = ModuleType("mutmut.mutation.trampoline")
+    monkeypatch.setattr(module, "_mutmut_mutated", instrumentation, raising=False)
+    monkeypatch.setattr(module, "MutantDict", instrumentation, raising=False)
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    assert module.__name__ not in holding_test_packages()
+    monkeypatch.setattr(module, "required", instrumentation, raising=False)
+    assert module.__name__ in holding_test_packages()
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize(
+    ("generated", "origin"),
+    [
+        ("_mutmut_mutated", "mutmut.mutation.trampoline"),
+        ("_mutmut_Config", "mutmut.configuration"),
+        ("_mutmut_package", "mutmut"),
+    ],
+)
+def test_tick_step_imports_stay_isolated_when_mutation_instrumentation_is_hidden(
+    monkeypatch: pytest.MonkeyPatch, generated: str, origin: str
+) -> None:
+    from scripts.tick.steps import agents
+
+    monkeypatch.setattr(agents, generated, ModuleType(origin), raising=False)
+    before = tick_registry.steps()
+    assert "scripts.tick.steps.agents" not in holding_test_packages()
+    for _ in range(2):
+        with without_test_packages():
+            assert tuple(step.name for step in tick_registry.steps()) == tuple(step.name for step in before)
+    assert tick_registry.steps() == before
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize(("folder", "hidden"), [("mutants", False), ("agentihooks", True)])
+def test_only_the_copy_a_mutation_run_tests_keeps_the_package_its_changed_files_load(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, folder: str, hidden: bool
+) -> None:
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path / folder)
+
+    def needs(package: str) -> Callable[[], bool]:
+        return lambda: import_module(package) is not None
+
+    with without_test_packages():
+        refused = failing({package: needs(package) for package in sorted(TEST_PACKAGES)})
+    assert set(refused) == (TEST_PACKAGES if hidden else TEST_PACKAGES - {"mutmut"})
+
+
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
 @pytest.mark.usefixtures("registering_code")
 @pytest.mark.parametrize("name", sorted(fresh_proof.CHECKS))
@@ -191,10 +356,24 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
     name: str, capfd: pytest.CaptureFixture[str]
 ) -> None:
     started = time.monotonic()
-    found = failing({name: fresh_proof.CHECKS[name]})
+    with nullcontext() if name in ASK_FOR_COVERAGE else without_test_packages():
+        found = failing({name: lambda: fresh_proof.CHECKS[name]()})
     with capfd.disabled():
         print(f"fresh check {name} took {time.monotonic() - started:.2f} s", file=sys.stderr)
     assert found == {}
+
+
+@pytest.mark.feature("lab-posts-gate-required")
+def test_the_missing_promotion_delivery_refusal_has_its_own_fresh_session_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.feature_checks import lab_names_missing_delivery
+
+    check = fresh_proof.CHECKS["lab-names-missing-delivery"]
+    assert check is lab_names_missing_delivery.check
+    assert check()
+    monkeypatch.setattr("scripts.ci_lab.release_gate.flagged", lambda *args: True)
+    assert not check()
 
 
 @pytest.mark.feature("inbox-wake-record-ends")
@@ -319,6 +498,31 @@ def test_the_fast_to_dev_check_fails_once_the_rule_or_its_derivation_is_gone(tmp
 
     (tmp_path / text).write_text((tmp_path / text).read_text().replace("Fast to dev, gate at main", "Another rule"))
     assert fresh_proof.fast_to_dev(tmp_path) is False
+
+
+@pytest.mark.feature("metrics-report-process")
+@pytest.mark.parametrize("broken", ["inline", "no_rows", "no_handoff"])
+def test_the_metrics_fresh_check_rejects_a_lost_process_or_parent_write(
+    monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    from scripts.feature_checks.registered import metrics_report_process
+    from scripts.swarm import metrics_process, stage_detector
+    from scripts.tick.steps import report
+
+    check = fresh_proof.CHECKS["metrics-report-process"]
+    assert check is metrics_report_process.check
+    assert check()
+    if broken == "inline":
+        monkeypatch.setattr(
+            metrics_process,
+            "report",
+            lambda rows, tasks, at, window, ready, **kw: stage_detector.report(rows, tasks, at, window, ready),
+        )
+    elif broken == "no_rows":
+        monkeypatch.setattr(stage_detector.stages, "stage_rows", lambda *args: [])
+    else:
+        monkeypatch.setattr(report, "_metrics", lambda *args: [])
+    assert not check()
 
 
 @pytest.mark.feature("quota-single-bounded-reading")
@@ -780,3 +984,84 @@ def test_the_ready_pass_closes_a_waiting_fix_only_once_its_receipt_passes(monkey
     assert closed == {"t1", "t2"}
     task_id, fields, guards = ledger.writes[0]
     assert (task_id, fields["state"], guards["if_match"]) == ("t1", "done", {"awaiting": fresh_proof.FRESH})
+
+
+@pytest.mark.feature("lab-batch-text-fresh-check")
+def test_the_compact_batch_text_check_is_registered_and_passes() -> None:
+    from scripts.feature_checks.registered import lab_batch_text_compact
+
+    assert "lab-batch-text-compact" in fresh_proof.CHECKS
+    assert lab_batch_text_compact.check()
+
+
+@pytest.mark.feature("lab-batch-text-fresh-check")
+@pytest.mark.parametrize("fault", ["retention", "bytes", "duplicate"])
+def test_the_compact_batch_text_check_rejects_lost_compaction_or_storage(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from collections.abc import Iterable
+
+    from scripts.ci_lab import manifest_cache, units
+    from scripts.ci_lab.objects import Objects
+
+    def uncompressed(data: bytes) -> bytes:
+        return data
+
+    def corrupted(_unit: units.Unit) -> str:
+        return "corrupt"
+
+    def duplicated(_objects: Objects, _units: Iterable[units.Unit]) -> int:
+        return 1
+
+    if fault == "retention":
+        monkeypatch.setattr("lz4.frame.compress", uncompressed)
+    elif fault == "bytes":
+        monkeypatch.setattr(units.Unit, "manifest", property(corrupted))
+    else:
+        monkeypatch.setattr(manifest_cache, "keep_manifests", duplicated)
+    assert not fresh_proof.CHECKS["lab-batch-text-compact"]()
+
+
+@pytest.mark.feature("lab-batch-text-fresh-check")
+def test_the_compact_batch_text_check_counts_no_memory_of_another_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    from threading import Thread
+
+    from scripts.ci_lab import units
+
+    built = units.Unit.__init__
+    kept: list[bytes] = []
+
+    def beside(unit: units.Unit, *given: Any, **named: Any) -> None:
+        other = Thread(target=lambda: kept.append(bytes(1024**2)))
+        other.start()
+        other.join()
+        built(unit, *given, **named)
+
+    monkeypatch.setattr(units.Unit, "__init__", beside)
+    assert fresh_proof.CHECKS["lab-batch-text-compact"]()
+    assert len(kept) == 12
+
+
+@pytest.mark.feature("master-line-follows-occupant")
+def test_master_mail_check_is_registered_and_passes() -> None:
+    from itertools import product
+
+    from scripts.feature_checks import dead_master_line
+
+    assert fresh_proof.CHECKS["master-line-follows-occupant"](), {
+        str(case): dead_master_line._case(*case, False) for case in product(("", "m2"), (False, True), (False, True))
+    }
+
+
+@pytest.mark.feature("master-line-follows-occupant")
+@pytest.mark.parametrize("fault", ["movement", "origin"])
+def test_master_mail_check_refuses_lost_movement_or_forged_lines(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+    import re
+
+    from scripts.inbox import exits
+
+    if fault == "movement":
+        monkeypatch.setattr(exits, "MOVING_SEAT", re.compile(r"never-a-seat"))
+    else:
+        monkeypatch.setattr(exits, "master_mail_from_occupant", lambda *args: True)
+    assert not fresh_proof.CHECKS["master-line-follows-occupant"]()

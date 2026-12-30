@@ -1,0 +1,10 @@
+{
+  "id": "copy-guard-must-answer",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-condition-timeout-refuses",
+  "behaviour": "A fresh session check, copy-guard-must-answer, cuts off the loaded bundle's guard on GitHub rules at once. It passes when that silence refuses a fork through gh, a fork through curl and a mirror push, and refuses no unrelated command. It fails without the guard or without its MUST_ANSWER words.",
+  "seam": "fresh_proof.CHECKS to hooks.context.conditions over the conditions of the loaded bundle",
+  "tests": [
+    "tests/test_bundle_rules_guard.py::test_the_check_passes_only_for_a_guard_whose_silence_refuses_each_copy_and_nothing_else"
+  ]
+}

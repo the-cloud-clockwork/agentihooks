@@ -1,6 +1,6 @@
 """agentihooks plan read: the task's plan chunk with ten lines of margin on each side.
 
-agentihooks plan read [--task ID] [--phase ID] [--slug SLUG]
+agentihooks plan read [--task ID] [--phase ID | --section NUMBER] [--slug SLUG]
 
 The task defaults to AGENTIHOOKS_SWARM_TASK and the ledger to AGENTIHOOKS_SWARM.
 --phase prints the phase's whole plan range with the same margin.
@@ -17,8 +17,6 @@ from collections.abc import Callable, Mapping
 from importlib import import_module
 from typing import Any
 
-from scripts.swarm_ledger import HERE
-
 COMMAND = "agentihooks plan read"
 MARGIN = 10
 LINK = re.compile(r"\]\(#([\w.-]+)\)")
@@ -26,10 +24,8 @@ ANCHOR = re.compile(r'<a id="[\w.-]+"></a>')
 MARKER = re.compile(r"^(?:[-*+]|#{1,6}|\d+[.)])\s+")
 
 
-def _ledger(name: str):
-    # ledger_core imports its siblings by bare name; loading it lazily keeps it out of hook processes.
-    if str(HERE) not in sys.path:
-        sys.path.insert(0, str(HERE))
+def _ledger(name: str) -> Any:
+    """A ledger module, loaded at the call so that ledger_core stays out of hook processes."""
     return import_module(f"scripts.swarm_ledger.{name}")
 
 
@@ -219,30 +215,61 @@ def _stored(
     return _ledger("plan_ranges").stored_text(ref, doc, load)
 
 
+def _unsliced(doc: dict[str, Any], task: dict[str, Any], cited: str, load: Callable[[str, str], bytes] | None) -> str:
+    from scripts.plans import sections
+
+    spec = f"This task has no plan lines; its description is the whole spec.\n\n{task.get('description', '')}\n"
+    phase = _phase(doc, task.get("phase")) or {}
+    if not sections.mentions(cited) or not (phase.get("plan_ref") or _url(phase, task)):
+        return spec
+    try:
+        source = _stored(doc, phase, {**task, "plan_lines": "1-1"}, load)
+    except ValueError as error:
+        return f"{spec}\nThe sections this task names are not listed, its plan cannot be read: {error}\n"
+    return spec + sections.names(source, cited)
+
+
 def read(
-    doc: dict, slug: str, task_id: str | None, phase_id: str | None, load: Callable[[str, str], bytes] | None = None
+    doc: dict[str, Any],
+    slug: str,
+    task_id: str | None,
+    phase_id: str | None,
+    load: Callable[[str, str], bytes] | None = None,
+    section_number: str | None = None,
 ) -> str:
+    from scripts.plans import sections
+
     task = {} if phase_id else _sliced_task(doc, slug, task_id)
-    if not phase_id and not task.get("plan_lines"):
-        return f"This task has no plan lines; its description is the whole spec.\n\n{task.get('description', '')}\n"
+    cited = f"{task.get('title', '')}\n{task.get('description', '')}"
+    if not phase_id and not task.get("plan_lines") and section_number is None:
+        return _unsliced(doc, task, cited, load)
     phase_id = phase_id or task.get("phase")
     phase = _phase(doc, phase_id) if phase_id else {}
     if phase is None:
         raise ValueError(f"no phase {phase_id} in ledger {slug}")
     packaged = _packaged(phase, task)
-    source = _ledger("plan_packages").text() if packaged else _stored(doc, phase, task, load)
+    if section_number is not None and not packaged and not (phase.get("plan_ref") or _url(phase, task)):
+        raise ValueError(f"task {task_id} has no plan")
+    source = (
+        _ledger("plan_packages").text()
+        if packaged
+        else _stored(doc, phase, {**task, "plan_lines": task.get("plan_lines") or "1-1"}, load)
+    )
+    if section_number is not None:
+        return sections.text(source, section_number)
     lines = task.get("plan_lines") or phase["plan_ref"]["lines"]
     if task.get("plan_slice"):
         lines = _ledger("plan_ranges").slice_lines(source, task["plan_slice"], f"1-{len(source.splitlines())}")
+    named = sections.names(source, f"{cited}\n{chunk(source, lines, margin=0)}", lines) if task else ""
     if packaged:
-        return _ledger("plan_packages").read(lines)
+        return _ledger("plan_packages").read(lines) + named
     whole = chunk(source, lines) + (linked(source, lines, margin=MARGIN) if task else "")
     part = scoped(doc, task, {"plan_lines": lines, "plan_chunk": chunk(source, lines, margin=0)}) if task else {}
     if "shared_slice" not in part:
-        return whole
+        return whole + named
     scope = part.get("plan_chunk", f"{task.get('description', '')}\n")
     rest = _without(source, lines, part.get("plan_lines")) + linked(source, lines, margin=MARGIN)
-    return f"Scope: {part['shared_slice']}.\n{scope}\nContext only, not scope:\n{rest}"
+    return f"Scope: {part['shared_slice']}.\n{scope}\nContext only, not scope:\n{rest}{named}"
 
 
 def _without(source: str, lines: str, own: str | None) -> str:
@@ -285,7 +312,9 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
     sub = parser.add_subparsers(dest="command", required=True)
     reader = sub.add_parser("read", help="print the task's plan chunk with ten lines of margin on each side")
     reader.add_argument("--task", help="task id; defaults to AGENTIHOOKS_SWARM_TASK")
-    reader.add_argument("--phase", help="print this phase's whole plan range instead")
+    scope = reader.add_mutually_exclusive_group()
+    scope.add_argument("--phase", help="print this phase's whole plan range instead")
+    scope.add_argument("--section", help="print a numbered section of the task's own plan")
     reader.add_argument("--slug", help="ledger slug; defaults to AGENTIHOOKS_SWARM")
     args = parser.parse_args(argv)
     slug = args.slug or env.get("AGENTIHOOKS_SWARM")
@@ -294,6 +323,9 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
     task_id = None if args.phase else args.task or env.get("AGENTIHOOKS_SWARM_TASK", "")
     if task_id == "":
         raise SystemExit("plan read needs a task: pass --task or run it inside a swarm task session")
+    own_task = env.get("AGENTIHOOKS_SWARM_TASK")
+    if args.section is not None and own_task and (task_id != own_task or slug != env.get("AGENTIHOOKS_SWARM")):
+        raise SystemExit(f"--section reads only the plan of this session's own task, {own_task}")
     from scripts.swarm_ledger import ledger_link
     from scripts.swarm_ledger.storage import read_ledger
 
@@ -303,7 +335,9 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
     if doc is None:
         raise SystemExit(f"no ledger {slug}")
     try:
-        sys.stdout.write(read(doc, slug, task_id, args.phase, functools.partial(_served, env) if hosted else None))
+        sys.stdout.write(
+            read(doc, slug, task_id, args.phase, functools.partial(_served, env) if hosted else None, args.section)
+        )
     except ValueError as error:
         raise SystemExit(str(error)) from None
     return 0

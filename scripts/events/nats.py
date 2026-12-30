@@ -5,16 +5,18 @@ import hashlib
 import logging
 import os
 import re
+import socket
 import sys
 import threading
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine, Iterator, Mapping
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
+from contextlib import nullcontext, suppress
+from contextvars import copy_context
 from dataclasses import dataclass, fields, replace
 from typing import Any, cast
 
-import nats as nats_client
 from nats.aio.client import Client
 from nats.aio.msg import Msg
 from nats.errors import NoRespondersError, NoServersError
@@ -28,6 +30,7 @@ from nats.js.errors import (
     NoStreamResponseError,
     NotFoundError,
     ServerError,
+    ServiceUnavailableError,
 )
 from nats.js.kv import KeyValue
 
@@ -57,8 +60,9 @@ from .lab_names import LAB_CONSUMER as LAB_CONSUMER
 from .lab_names import LAB_DURABLES, LAB_STREAM, LAB_SUBJECT
 from .lab_names import RELAY_CONSUMER as RELAY_CONSUMER
 from .lab_names import RELAY_SUBJECT as RELAY_SUBJECT
-from .nats_legacy import legacy_filters, legacy_target, provision_events
+from .nats_legacy import EVENTS_MAX_AGE_S, legacy_filters, legacy_target, provision_events
 from .nats_names import existing_consumer, existing_stream, permits, queue_binding, root_stream
+from .nats_readers import Readers
 from .resource_names import legacy_queue_stream, legacy_stream_name
 from .resource_names import queue_stream as resource_queue_stream
 from .scope import RoutedLog, queue_lane, require_owner
@@ -74,6 +78,7 @@ KV_HISTORY = 64
 WRONG_LAST_SEQUENCE = 10071
 STATE_LIMITS = {
     "hub-timers": {"history": 1, "max_bytes": 1 << 30},
+    "hub-versions": {"history": 1},
     "hive-credentials": {"history": 1, "max_bytes": 1 << 28},
     "ci-lab-verdicts": {"history": 1, "max_bytes": 1 << 29, "ttl": 7 * 24 * 60 * 60},
     "ci-lab-verdicts-kept": {"history": 1, "max_bytes": 1 << 27},
@@ -83,6 +88,7 @@ MIN_FETCH_MS = 10
 LOOP_START_S = 5
 LOOP_STOP_S = 5
 LOOP_RUN_S = 30
+FAILED_OPEN_CLOSE_S = 1
 PERMISSIONS_VIOLATION = "permissions violation"
 REFUSALS_KEPT = 64
 TERM_CONFIRM_S = 5
@@ -93,7 +99,20 @@ FIRST_CONNECT_RETRIES = 5
 RECONNECT_WAIT_S = 2
 SERVE_WORKERS = 8
 OPEN_WORKERS = 8
+SWARM_SELECT_S = 5.0
+SWARM_OPEN_S = 0.5
+SWARM_RETRY_S = 5.0
+TLS_END_LINE = "returning true from eof_received() has no effect when using ssl"
 SERVER_FILLED = frozenset({"name", "metadata", "max_waiting", "max_ack_pending"})
+
+
+def _worth_showing(record: logging.LogRecord) -> bool:
+    """False only for the line asyncio logs at the end of every TLS connection of nats-py, which upgrades a plain
+    stream that asyncio never marks as TLS; printed last, it hides the error a command failed with."""
+    return record.getMessage() != TLS_END_LINE
+
+
+logging.getLogger("asyncio").addFilter(_worth_showing)
 
 
 def queue_stream(name: str) -> str:
@@ -188,10 +207,20 @@ class _Lifecycle:
         _log.info("NATS bus reconnected")
 
 
+def connection_name() -> str:
+    """``program@host`` for the connection list of a server. The word after a program is its command only for
+    agentihooks; after any other it can be a swarm, an account or a task, so it is left out."""
+    program = request_counts.program_file()
+    if program == "agentihooks":
+        program = request_counts.program()
+    return f"{program}@{socket.gethostname()}"
+
+
 def connect_options(config: BusConfig) -> dict[str, Any]:
     """Bound a reconnecting client's first connect to FIRST_CONNECT_RETRIES; otherwise try twice within seconds and log no attempt."""
+    named = {"name": connection_name()}
     if config.reconnect:
-        return {"allow_reconnect": True, "max_reconnect_attempts": FIRST_CONNECT_RETRIES}
+        return {"allow_reconnect": True, "max_reconnect_attempts": FIRST_CONNECT_RETRIES, **named}
     return {
         "allow_reconnect": False,
         "max_reconnect_attempts": 1,
@@ -199,6 +228,7 @@ def connect_options(config: BusConfig) -> dict[str, Any]:
         "connect_timeout": config.connect_s or FIRST_CONNECT_S,
         "error_cb": _unreported,
         **({"tls_handshake_first": True} if config.tls_first else {}),
+        **named,
     }
 
 
@@ -254,6 +284,16 @@ class _Loop:
         request_counts.called()
         asyncio.run_coroutine_threadsafe(coro, self._loop).add_done_callback(_logged)
 
+    def drop(self, client: Client) -> None:
+        """Closes the client of a failed opening within its own limit, whatever is left of the deadline the calls share,
+        and keeps an error of the close to itself, so the caller sees the one the opening failed with."""
+
+        async def closed() -> None:
+            await asyncio.wait_for(client.close(), FAILED_OPEN_CLOSE_S)
+
+        with suppress(Exception):
+            asyncio.run_coroutine_threadsafe(closed(), self._loop).result(timeout=2 * FAILED_OPEN_CLOSE_S)
+
     def close(self) -> None:
         if self.closed:
             return
@@ -292,6 +332,7 @@ async def _ensure_consumer(
     subject: str,
     policy: QueuePolicy,
     provision: bool,
+    start_sequence: int | None = None,
 ) -> api.ConsumerInfo | None:
     wanted = legacy_filters(subject) if stream in {EVENT_STREAM, "AGENTIHOOKS_EVENTS"} else [subject]
     info: api.ConsumerInfo | None = None
@@ -306,6 +347,15 @@ async def _ensure_consumer(
             raise ValueError(f"durable consumer {durable!r} filters {found[0]!r}, not {subject!r}")
     if provision:
         config = _consumer_config(durable, subject, policy)
+        if info is not None:
+            config = replace(
+                config,
+                deliver_policy=info.config.deliver_policy,
+                opt_start_seq=info.config.opt_start_seq,
+                opt_start_time=info.config.opt_start_time,
+            )
+        elif start_sequence is not None:
+            config = replace(config, deliver_policy=api.DeliverPolicy.BY_START_SEQUENCE, opt_start_seq=start_sequence)
         if len(wanted) > 1:
             config.filter_subject, config.filter_subjects = None, wanted
         if stream.endswith(("-DEAD", "_DEAD")):
@@ -404,9 +454,16 @@ class NatsConsumer:
         self._swarm = swarm
         self._credentials = credentials
         self.created: int | None = None
+        self.recover: Callable[[], object] | None = None
 
     def fetch(self, batch: int, timeout_ms: int) -> list[NatsDelivery]:
-        return self._loop.run(self._fetch(batch, timeout_ms))
+        try:
+            return self._loop.run(self._fetch(batch, timeout_ms))
+        except (NotFoundError, ServiceUnavailableError):
+            if self.recover is None:
+                raise
+            self.recover()
+            return self._loop.run(self._fetch(batch, timeout_ms))
 
     def delivered(self) -> int:
         """The last stream sequence the consumer delivered; every message still stored up to it was taken once."""
@@ -543,6 +600,7 @@ class NatsEventLog:
         swarm: str | None = None,
         credentials: str | None = None,
     ) -> None:
+        self._readers: Readers | None = None
         self._loop, self._js, self._policy = loop, js, policy
         self._credentials = credentials
         self._stream, self._provision, self._swarm = stream, provision, swarm
@@ -552,6 +610,9 @@ class NatsEventLog:
         self._policies: dict[str, QueuePolicy] = {}
         self._consumers: dict[tuple[str, str], NatsConsumer] = {}
         self._lock = threading.Lock()
+
+    def select_readers(self, readers: Readers | None) -> None:
+        self._readers = readers
 
     def publish(self, subject: str, event: Envelope) -> bool:
         target = (
@@ -564,14 +625,21 @@ class NatsEventLog:
     def consumer(self, durable: str, subject: str, policy: QueuePolicy | None = None) -> NatsConsumer:
         """Return the consumer of ``durable`` on ``subject``, binding its pull subscription on the first call only, so
         a caller that asks again on every pass keeps one subscription on the connection."""
-        with self._lock:
+        with self._lock, self._readers.binding(self._swarm) if self._readers is not None else nullcontext():
             policy = policy or self._policy
             if self._policies.setdefault(durable, policy) != policy:
                 raise ValueError(f"durable consumer {durable!r} already has another policy")
+            start = None if self._readers is None else self._readers.resume(self._stream, durable)
             bound = self._consumers.get((durable, subject))
             if bound is not None:
-                self._loop.run(self._recover(bound, subject, policy))
+                self._loop.run(self._recover(bound, subject, policy, start))
                 return bound
+            if start is not None:
+                self._loop.run(
+                    _ensure_consumer(
+                        self._js, self._stream, consumer_name(durable), subject, policy, self._provision, start
+                    )
+                )
             subscription, created = self._loop.run(
                 _pull(self._js, self._stream, consumer_name(durable), subject, policy, self._provision, durable)
             )
@@ -579,15 +647,19 @@ class NatsEventLog:
                 self._loop, subscription, self._js, policy, f"events.{durable}", self._swarm, self._credentials
             )
             consumer.created = created
+            if self._readers is not None:
+                consumer.recover = functools.partial(self.consumer, durable, subject, policy)
             self._consumers[(durable, subject)] = consumer
             return consumer
 
-    async def _recover(self, consumer: NatsConsumer, subject: str, policy: QueuePolicy) -> None:
+    async def _recover(
+        self, consumer: NatsConsumer, subject: str, policy: QueuePolicy, start: int | None = None
+    ) -> None:
         durable = consumer._subscription._consumer
         try:
             info = await self._js.consumer_info(self._stream, durable)
         except NotFoundError:
-            info = await _ensure_consumer(self._js, self._stream, durable, subject, policy, self._provision)
+            info = await _ensure_consumer(self._js, self._stream, durable, subject, policy, self._provision, start)
         consumer.created = None if info is None else int(info.created.timestamp() * 1000)
 
 
@@ -678,13 +750,14 @@ async def provision_state(js: JetStreamContext, bucket: str, replicas: int = 1, 
             raise
     info = await nats_replicas.sealed(js, await nats_replicas.raised(js, info, replicas))
     await nats_replicas.heard(js, info)
-    held = (info.config.max_msgs_per_subject, info.config.max_bytes)
-    if bucket not in STATE_LIMITS or held == (limits["history"], limits["max_bytes"]):
+    lowered = replace(info.config, max_msgs_per_subject=limits["history"])
+    bounded = replace(lowered, max_bytes=limits.get("max_bytes", info.config.max_bytes))
+    if bounded == info.config:
         return await js.key_value(bucket)
-    await js.update_stream(config=replace(info.config, max_msgs_per_subject=limits["history"]))
-    await nats_payload.reclaim_all(js, stream, f"$KV.{bucket}.")
-    bounded = replace(info.config, max_msgs_per_subject=limits["history"], max_bytes=limits["max_bytes"])
-    await js.update_stream(config=bounded)
+    await js.update_stream(config=lowered)
+    if bounded != lowered:
+        await nats_payload.reclaim_all(js, stream, f"$KV.{bucket}.")
+        await js.update_stream(config=bounded)
     return await js.key_value(bucket)
 
 
@@ -908,12 +981,12 @@ class NatsStateStore:
             return None
 
 
-async def _first_connect(url: str, config: BusConfig) -> Client:
+async def _first_connect(url: str, config: BusConfig, client: Client) -> Client:
     """Connect within the configured first connect bound; once connected, every client reconnects without end."""
     lifecycle = _Lifecycle()
     shown = re.sub(r"//[^/@]*@", "//", url)
     try:
-        client = await nats_client.connect(
+        await client.connect(
             url,
             disconnected_cb=lifecycle.disconnected,
             reconnected_cb=lifecycle.reconnected,
@@ -942,11 +1015,17 @@ class NatsBus:
         self._queues: dict[str, NatsWorkQueue] = {}
         self._buckets: dict[str, NatsStateStore] = {}
         self._views: dict[str, Future[Bus]] = {}
+        self._readers: Readers | None = None
+        self._scan_lock = threading.Lock()
+        self._skipped_views: dict[str, tuple[Exception, float]] = {}
+        self._open_causes: dict[str, set[str]] = {}
         self._serving = ThreadPoolExecutor(SERVE_WORKERS)
         self._serve_timing = ServeTiming(SERVE_WORKERS)
         self._refusals = Refusals()
+        client: Client | None = None
         try:
-            self._nc = self._loop.run(_first_connect(url, config))
+            client = Client()
+            self._nc = self._loop.run(_first_connect(url, config, client))
             request_counts.attach(self._nc)
             reported = getattr(self._nc, "_error_cb", None)
             if reported is not None:
@@ -978,6 +1057,8 @@ class NatsBus:
                     lab_consumer = _consumer_config(durable, subject, config.queue)
                     self._loop.run(self._js.add_consumer(LAB_STREAM, config=lab_consumer))
         except BaseException:
+            if client is not None:
+                self._loop.drop(client)
             self._loop.close()
             raise
         self._legacy_events = NatsEventLog(
@@ -1007,34 +1088,95 @@ class NatsBus:
         )
 
     def for_swarm(self, swarm: str) -> Bus:
-        """The one view of ``swarm``, opened by the first caller outside the bus lock, so two swarms open side by side;
-        callers that ask meanwhile wait for it. One that fails to open is tried again by the next caller."""
-        from .nats_scope import NatsScopedBus
-
         event_subject(swarm, "events")
         if self._loop.closed:
             raise BusClosed("bus is closed")
         if not self._config.scoped:
             return self
+        return self._view(swarm).result(max(0, min(CALLS_UNTIL.get() - time.monotonic(), threading.TIMEOUT_MAX)))
+
+    def _view(self, swarm: str) -> Future[Bus]:
         with self._lock:
             view = self._views.get(swarm)
-            opens = view is None
-            if view is None:
+            if view is None or view.done() and (view.cancelled() or view.exception() is not None):
                 view = self._views[swarm] = Future[Bus]()
-        if opens:
-            try:
-                view.set_result(NatsScopedBus(self, swarm))
-            except BaseException as error:
-                with self._lock:
-                    del self._views[swarm]
-                view.set_exception(error)
-        return view.result(min(CALLS_UNTIL.get() - time.monotonic(), threading.TIMEOUT_MAX))
+                threading.Thread(target=copy_context().run, args=(self._open_view, swarm, view), daemon=True).start()
+        return view
+
+    def _open_view(self, swarm: str, view: Future[Bus]) -> None:
+        from .nats_scope import NatsScopedBus
+
+        try:
+            opened = NatsScopedBus(self, swarm)
+            if self._readers is not None:
+                opened.select_readers(self._readers)
+            view.set_result(opened)
+        except BaseException as error:
+            view.set_exception(error)
+
+    def _scan_swarms(self, swarms: list[str]) -> None:
+        now = time.monotonic()
+        pending: dict[str, Future[Bus]] = {}
+        for swarm in swarms:
+            failure = self._skipped_views.get(swarm)
+            with self._lock:
+                view = self._views.get(swarm)
+            ready = view is not None and view.done() and view.exception() is None
+            if ready or failure is None or now - failure[1] >= SWARM_RETRY_S:
+                pending[swarm] = self._view(swarm)
+        if pending:
+            wait(pending.values(), timeout=max(0, CALLS_UNTIL.get() - time.monotonic()))
+        for swarm, view in pending.items():
+            error = view.exception() if view.done() else TimeoutError("no answer in time")
+            if error is None:
+                self._skipped_views.pop(swarm, None)
+                self._open_causes.pop(swarm, None)
+                continue
+            if not isinstance(error, Exception):
+                raise error
+            reason = (
+                "TimeoutError: no answer in time"
+                if isinstance(error, TimeoutError)
+                else f"{type(error).__name__}: {error}"
+            )
+            causes = self._open_causes.setdefault(swarm, set())
+            if reason not in causes:
+                causes.add(reason)
+                print(f"hub: swarm {swarm!r} skipped: {reason}", file=sys.stderr, flush=True)
+            self._skipped_views[swarm] = (error, time.monotonic())
+        if swarms and all(swarm in self._skipped_views for swarm in swarms):
+            raise self._skipped_views[swarms[0]][0]
+
+    def reconcile_event_age(self, age: float | None = EVENTS_MAX_AGE_S) -> dict[str, str]:
+        from .nats_scope import reconcile_event_age
+
+        try:
+            failed = self._loop.run(reconcile_event_age(self._js, age))
+        except Exception as error:
+            failed = {"inventory": f"{type(error).__name__}: {error}"}
+        for name, reason in failed.items():
+            _log.warning("hub: event age unchanged for %s: %s", name, reason)
+        return failed
 
     def swarm_state(self, swarm: str, bucket: str) -> StateStore:
         """One state store of ``swarm`` for a caller with little time, opened without the swarm's view."""
         from .nats_state import ScopedStateStore
 
         return ScopedStateStore(self, swarm, bucket) if self._config.scoped else self.state(bucket)
+
+    def select_swarms(self, source: Callable[[list[str]], Mapping[str, str | None]], durables: tuple[str, ...]) -> None:
+        self._readers = Readers(
+            self._loop.run, self._js, self.state("hub-versions"), source, durables, self.state("hub-leases")
+        )
+
+    def _selected(self, swarms: list[str]) -> list[str]:
+        if self._readers is None:
+            return swarms
+        active = self._readers.select(swarms)
+        with self._lock:
+            for swarm in set(self._views).difference(active):
+                self._views.pop(swarm)
+        return active
 
     def open_swarms(self, within_s: float) -> dict[str, str]:
         """Open the view of every swarm of the account, OPEN_WORKERS side by side and all within one deadline, so a
@@ -1054,7 +1196,7 @@ class NatsBus:
                     closed[swarm] = f"{type(error).__name__}: {str(error) or 'no answer in time'}"
 
         with calls_within(within_s):
-            swarms = self._loop.run(discover_swarms(self._js))
+            swarms = self._selected(self._loop.run(discover_swarms(self._js)))
         with ThreadPoolExecutor(OPEN_WORKERS) as pool:
             list(pool.map(opened, swarms))
         return closed
@@ -1063,19 +1205,40 @@ class NatsBus:
         """What the server last refused this connection, or empty text."""
         return self._refusals.newest()
 
+    def consumer_info(self, durable: str, swarm: str | None = None) -> api.ConsumerInfo | None:
+        streams = (
+            (legacy_stream_name(swarm, "EVENTS"), stream_name(swarm, "EVENTS"))
+            if swarm is not None
+            else ("AGENTIHOOKS_EVENTS", EVENT_STREAM)
+        )
+        for stream in streams:
+            try:
+                self._loop.run(self._js.stream_info(stream))
+            except NotFoundError:
+                continue
+            name = self._loop.run(existing_consumer(self._js, stream, consumer_name(durable), durable))
+            try:
+                return self._loop.run(self._js.consumer_info(stream, name))
+            except NotFoundError:
+                return None
+        return None
+
     def _logs(self, kind: str) -> list[EventLog]:
         from .nats_scope import discover_swarms
-        from .nats_state import LegacyStateUnowned
 
         if self._config.provision:
-            for swarm in self._loop.run(discover_swarms(self._js)):
-                try:
-                    self.for_swarm(swarm)
-                except LegacyStateUnowned as refusal:
-                    print(f"hub: swarm {swarm!r} skipped: {refusal}", file=sys.stderr)
+            swarms = self._loop.run(discover_swarms(self._js))
+            with calls_within(SWARM_SELECT_S):
+                swarms = self._selected(swarms)
+            with self._scan_lock, calls_within(SWARM_OPEN_S):
+                self._scan_swarms(swarms)
         with self._lock:
             legacy = [getattr(self, f"_legacy_{kind}")] if self._config.provision else []
-            return legacy + [getattr(view.result(timeout=0), kind) for view in self._views.values() if view.done()]
+            return legacy + [
+                getattr(view.result(timeout=0), kind)
+                for view in self._views.values()
+                if view.done() and view.exception() is None
+            ]
 
     def queue(self, name: str, policy: QueuePolicy) -> WorkQueue:
         if self._config.scoped:

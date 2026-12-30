@@ -40,8 +40,10 @@ from scripts.ci_lab import (
     run_mutation,
     run_static,
     run_tests,
+    scan_timing,
     venvs,
     worker,
+    worker_memory,
     worktrees,
 )
 from scripts.ci_lab.outcomes import FAILED, MISSING_MANIFEST, PASSED, key_list
@@ -160,8 +162,9 @@ class Trampolines:
                 with self.lock:
                     found = self.built.get(pair)
                 if found is None:
-                    names = _trampolined(tree, base, head)
-                    files = _rewritten(tree)
+                    with worker_memory.stage("trampolines"):
+                        names = _trampolined(tree, base, head)
+                        files = _rewritten(tree)
                     with self.lock:
                         self.built[pair] = (files, names)
                         while len(self.built) > self.kept:
@@ -175,8 +178,9 @@ class Trampolines:
                 else:
                     self.building[pair] = (gate, users - 1)
         files, names = found
-        for path, text in files.items():
-            (tree / path).write_text(text)
+        with worker_memory.stage("trampoline-copy"):
+            for path, text in files.items():
+                (tree / path).write_text(text)
         return names
 
 
@@ -260,7 +264,7 @@ def _report(root: Path, record: Mapping[str, Any]) -> Path:
     path = Path(tempfile.mkdtemp(dir=root)) / "report.json"
     together = tree_peak()
     peaks = {"peak_memory_bytes": take_peak(), "tree_peak_memory_bytes": together}
-    path.write_text(json.dumps({**record, **peaks}))
+    path.write_text(json.dumps({**record, **peaks, **worker_memory.report()}))
     return path
 
 
@@ -330,7 +334,10 @@ def static(pod: Pod, lease: Lease, root: Path) -> Finished:
     names, on its base side alone; a gate whose step rewrites its tree runs in a private tree of
     the head, dropped when it ends, and every other in the shared one; the report counts the git and uv cache lookups
     it made, and each secret value the steps printed reads *** in the log and the summary, as Actions masks it. A
-    lease that names a graded commit reads and checks out that test merge instead of the bare head."""
+    lease that names a graded commit reads and checks out that test merge instead of the bare head.
+    """
+    measured = lease.unit.members[0] == scan_timing.BASELINE
+    preparing = time.monotonic() if measured else 0.0
     take_peak()
     reading = lease.graded_commit or lease.head
     if lease.graded_commit:
@@ -348,15 +355,26 @@ def static(pod: Pod, lease: Lease, root: Path) -> Finished:
             venvs.lend_base(viewed, base, head, lockfile_digest(base), pod.venvs, pod.build)
         packs = {rule_packs.VARIABLE: str(pod.rule_packs)} if pod.rule_packs else {}
         whitelist = {**pod.whitelist, **packs}
+        if measured:
+            whitelist["PATH"] = scan_timing.instrument(root, run_static.tool_path(viewed, {}))
         options = run_static.Settings(root, viewed, pod.ports, whitelist, pod.timeout, context, slots=lease.slots)
+        preparation_seconds = time.monotonic() - preparing if measured else 0.0
         started = pod.clock()
         result = run_static.run(found, tree, base, grader, options)
         seconds = pod.clock() - started
-    secrets = [value for name, value in context.items() if name.startswith(SECRETS) and value]
-    if secrets:
-        result.log.write_bytes(_masked(result.log.read_bytes(), secrets))
-    summary = _masked(result.report.read_bytes(), secrets).decode()
-    record = {"gate": result.gate, "code": result.code, "skipped": result.skipped, "summary": summary}
+    with worker_memory.stage("static-report"):
+        secrets = [value for name, value in context.items() if name.startswith(SECRETS) and value]
+        if secrets:
+            result.log.write_bytes(_masked(result.log.read_bytes(), secrets))
+        summary = _masked(result.report.read_bytes(), secrets).decode()
+        record: dict[str, Any] = {
+            "gate": result.gate,
+            "code": result.code,
+            "skipped": result.skipped,
+            "summary": summary,
+        }
+    if measured:
+        record["timing"] = scan_timing.report(result.report.parent, preparation_seconds, lease.slots)
     lookups = caches.report(fetched, [built])
     report = _report(root, {**record, "seconds": seconds, caches.KEY: lookups})
     return Finished(PASSED if result.green else FAILED, report, result.log)
@@ -455,7 +473,8 @@ def _run(
     box = Sandbox(root, grader, pod.ports, whitelist, (grader,))
     argv = [str(venv / "bin" / "python"), "-m", run_mutation.__name__, str(source), str(output)]
     outcome = box.run(argv, pod.timeout)
-    return (json.loads(output.read_text()) if outcome.code == 0 else None), outcome
+    with worker_memory.stage("mutation-report"):
+        return (json.loads(output.read_text()) if outcome.code == 0 else None), outcome
 
 
 def _without_values(text: str, env: Mapping[str, str]) -> str:

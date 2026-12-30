@@ -30,6 +30,7 @@ def _pass(
         return None if nx and taken else True
 
     store: Any = MagicMock()
+    store.config.return_value.max_agents = 0
     store.key.side_effect = key
     store.agents.return_value = []
     store.redis.smembers.side_effect = members

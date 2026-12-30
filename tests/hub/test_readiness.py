@@ -50,7 +50,7 @@ def source() -> tuple[dict[str, Any], Mock, Mock]:
     store, ledger = Mock(), Mock()
     store.slugs.return_value = ["rig"]
     store.config.return_value = SimpleNamespace(
-        slug="rig", state="running", repo="", template="", engine="events", lane_weights=[60, 20, 20]
+        slug="rig", state="running", repo="", template="", engine="events", lane_weights=[60, 20, 20], max_agents=0
     )
     store.agents.return_value = []
     store.claimant.return_value = None
@@ -473,10 +473,10 @@ def test_unconfigured_memory_hub_does_not_open_shared_services(monkeypatch):
     factory.assert_not_called()
 
 
-def test_snapshot_preserves_swarm_scope_and_admission_arguments():
+def test_snapshot_preserves_swarm_scope_and_admission_arguments() -> None:
     row, store, ledger = source()
     view = readiness.Source(store, ledger).snapshot("rig")
-    store.config.assert_called_once_with("rig")
+    assert {one.args for one in store.config.call_args_list} == {("rig",)}
     store.agents.assert_called_once_with("rig")
     assert view.fix == ""
     assert view.claimed("task-a") is False

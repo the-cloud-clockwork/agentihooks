@@ -4356,6 +4356,7 @@ Baseline references: [SRC-AH-STORE] [SRC-AH-TERMINATE] [SRC-AH-GUIDE]
 - Owned path candidates: `hooks/context/broadcast.py; hooks/mcp/channels.py; scripts/swarm_v2/broadcasts.py (new)`.
 - Required fixture: Local and remote subscribers, expired warning, personal message, and duplicate delivery acknowledgement.
 - Intended change: Deliver cluster-wide messages while preserving per-session targeting and deduplication.
+- State on 28 December 2026: removed. No code keeps, serves or claims a fleet broadcast: the store module, its claim route and the local cache are gone, and a broadcast is one inbox message to each live session of a host. The rest of this package is the plan as it was.
 
 ##### Implementation sequence
 

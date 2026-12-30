@@ -1,0 +1,17 @@
+{
+  "id": "ci-runners-refuse-outside-pull-requests",
+  "origin": "inventory",
+  "behaviour": "A runner that starts the runner chart's hook ends a job before its first step when its event belongs to a pull request whose code is not in the repository or cannot be read, and runs every other job.",
+  "seam": "files/refuse-outside.sh of the agentihooks-ci-runners chart run by a made up runner listener and worker",
+  "tests": [
+    "tests/ci_runners/test_refuse_outside.py::test_a_pull_request_from_another_repository_is_refused",
+    "tests/ci_runners/test_refuse_outside.py::test_a_fork_that_names_itself_like_the_repository_is_refused",
+    "tests/ci_runners/test_refuse_outside.py::test_a_workflow_run_of_another_repository_is_refused",
+    "tests/ci_runners/test_refuse_outside.py::test_a_comment_on_an_outside_pull_request_is_refused",
+    "tests/ci_runners/test_refuse_outside.py::test_a_comment_whose_pull_request_cannot_be_read_is_refused",
+    "tests/ci_runners/test_refuse_outside.py::test_an_event_it_cannot_read_is_refused",
+    "tests/ci_runners/test_refuse_outside.py::test_every_event_of_the_repository_itself_runs",
+    "tests/ci_runners/test_refuse_outside.py::test_a_comment_on_a_public_pull_request_of_the_repository_itself_runs",
+    "tests/ci_runners/test_refuse_outside.py::test_a_worker_that_outlives_the_interrupt_is_killed_before_a_later_step"
+  ]
+}

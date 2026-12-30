@@ -1,0 +1,14 @@
+{
+  "id": "hive-run-order-first-receipt",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/loyal-hvr1",
+  "behaviour": "A second send of one run id to a hive returns the first receipt, the stream entry id the first send answered, and adds no second order, also once the hive finished the order and when another sender of the same run wins the race.",
+  "seam": "scripts.hive.run_orders.RunOrders.send over the store double, and the fresh session check run-order-first-receipt",
+  "tests": [
+    "tests/hive/test_run_orders.py::test_a_second_send_of_one_run_order_returns_the_first_receipt",
+    "tests/hive/test_run_orders.py::test_a_send_after_the_run_order_finished_returns_the_first_receipt",
+    "tests/hive/test_run_orders.py::test_a_send_beaten_by_another_sender_returns_the_winning_receipt",
+    "tests/swarm/test_run_order_first_receipt_check.py::test_the_registered_check_passes_on_the_installed_send",
+    "tests/swarm/test_run_order_first_receipt_check.py::test_the_check_fails_on_a_lost_receipt_and_on_a_second_order"
+  ]
+}

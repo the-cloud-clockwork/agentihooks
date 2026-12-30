@@ -1,15 +1,14 @@
-import sys
 import unittest
 import unittest.mock
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger_core as core  # noqa: E402
-import ledger_kinds  # noqa: E402
-import new_ledger  # noqa: E402
-
-from tests.swarm_ledger import legacy_page  # noqa: E402
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import (
+    ledger_kinds,
+    new_ledger,
+)
+from tests.swarm_ledger import legacy_page
 
 SLUG = "kinds-2026-01-01"
 CONTRACT = {"must": "the cache hit rate is above ninety percent", "check": "the metrics query", "judge": "master"}
@@ -155,7 +154,7 @@ class Kinds(unittest.TestCase):
 
 class KindCli(unittest.TestCase):
     def test_task_add_sends_the_kind_and_the_contract(self):
-        import ledger
+        from scripts.swarm_ledger import ledger
 
         sent = []
         argv = ["--slug", SLUG, "--as", "liaison", "task", "add", "t3", "trim", "the", "cache", "--kind", "tune"]
@@ -169,7 +168,7 @@ class KindCli(unittest.TestCase):
         self.assertEqual(sent[1][1]["fields"], {"kind": "ops"})
 
     def test_task_add_and_set_send_the_contract_push_field(self):
-        import ledger
+        from scripts.swarm_ledger import ledger
 
         sent = []
         add = ["--slug", SLUG, "--as", "liaison", "task", "add", "t3", "probe", "--kind", "troubleshoot"]
@@ -186,7 +185,7 @@ class KindCli(unittest.TestCase):
         self.assertEqual(sent[2][1]["fields"], {"contract": {"push": "yes"}})
 
     def test_task_set_sends_post_merge_contract_and_maturity(self):
-        import ledger
+        from scripts.swarm_ledger import ledger
 
         sent = []
         with unittest.mock.patch.object(ledger, "send", lambda args, kind, /, **f: sent.append((kind, f))):
@@ -200,7 +199,7 @@ class KindCli(unittest.TestCase):
         )
 
     def test_task_set_sends_a_dotted_proof_as_one_object_the_ledger_stores(self):
-        import ledger
+        from scripts.swarm_ledger import ledger
 
         make_ledger([{"task": "t1", "title": "restart the cache", "lane": "eng", "kind": "ops"}])
         sent = []
@@ -218,7 +217,7 @@ class KindCli(unittest.TestCase):
         self.assertTrue(state["tasks"][0]["done"])
 
     def test_task_set_keeps_plain_values_as_strings_for_a_code_task(self):
-        import ledger
+        from scripts.swarm_ledger import ledger
 
         sent = []
         argv = ["--slug", SLUG, "--as", "x", "task", "set", "t1", "state=pr", "pr_url=https://github.com/o/r/pull/1"]
@@ -227,7 +226,7 @@ class KindCli(unittest.TestCase):
         self.assertEqual(sent[0][1]["fields"], {"state": "pr", "pr_url": "https://github.com/o/r/pull/1"})
 
     def test_task_set_refuses_a_plain_and_a_dotted_proof_together(self):
-        import ledger
+        from scripts.swarm_ledger import ledger
 
         sent = []
         argv = ["--slug", SLUG, "--as", "x", "task", "set", "t1", "proof=ran it", "proof.command=kubectl get pods"]

@@ -134,6 +134,6 @@ def recycle(
 ) -> None:
     found = envelope.build(store, slug, master, "recycle", pass_state(ledger, slug)["tasks"], now_ms)
     found = envelope.with_orders(found, store, ledger, master)
-    store.put_handoff(slug, MASTER, text, seat=master.seat, envelope=found)
+    store.put_handoff(slug, master.task or MASTER, text, seat=master.seat, envelope=found)
     transfers.record(store, slug, master, reason, text, now_ms)
     operator_grace.end(store, slug, master)

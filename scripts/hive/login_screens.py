@@ -1,20 +1,21 @@
 """A Claude master or slave of this machine whose pane shows Login expired as its last reply: the front door seat of
 its swarm gets one inbox item for the episode, the keeper pass of the master logins is asked for at once, and the
-session is told to go on once its slot holds an access that has not ended and nothing is typed in its pane."""
+session is told to go on once its slot holds an access that has not ended and nothing is typed in its pane. One that
+shows OAuth token revoked was refused before its access ended: its slot must also hold another login by then."""
 
 import json
 import socket
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from hooks import config as hooks_config
-from scripts import aicode_tokens
+from scripts import aicode_tokens, master_login_history
 from scripts import master_claude_login as login
 from scripts.herdr_host import agent_name
-from scripts.hive import master_login_recovery
+from scripts.hive import master_login_recovery, refused_logins
 from scripts.routing import login_expiry
 from scripts.routing.slots import account_key
 from scripts.swarm import pane
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
     from scripts.swarm.store import AgentRecord
 
 STATE = "login-screens.json"
+LOGINS = "slot-logins.json"
 TAIL_LINES = 40
 AGAIN_S = 60.0
 EPISODE_S = 24 * 3600.0
@@ -32,6 +34,11 @@ SHOWN = (
     "{name} on {host} shows Login expired on {slot}. The hive service there takes the stored login again and tells "
     "the session to go on once the slot holds one that has not ended. Sign the slot in again where the stored login "
     "has ended too."
+)
+REFUSED = (
+    "{name} on {host} shows OAuth token revoked on {slot}. The hive service there takes the stored login again and "
+    "tells the session to go on once the slot holds another login than the refused one. Sign the slot in again where "
+    "the session stays on that line."
 )
 GO_ON = "The claude ai login of your slot is back. Go on with what you were doing."
 FAILED = "hive login screens failed ({kind}: {error}); retrying next beat"
@@ -48,18 +55,43 @@ Put = Callable[[str, "AgentRecord"], object]
 Episodes = dict[str, dict[str, float]]
 
 
-def _state() -> Path:
-    return Path(hooks_config.AGENTIHOOKS_HOME) / STATE
+class Held(TypedDict):
+    login: str
+    since: float
+    told: list[str]
+
+
+def _load(name: str) -> dict[str, Any]:
+    try:
+        found: object = json.loads((Path(hooks_config.AGENTIHOOKS_HOME) / name).read_text())
+    except (OSError, ValueError):
+        return {}
+    return cast("dict[str, Any]", found) if isinstance(found, dict) else {}
+
+
+def _save(name: str, doc: Mapping[str, object]) -> None:
+    path = Path(hooks_config.AGENTIHOOKS_HOME) / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    aicode_tokens.atomic_write(path, json.dumps(doc).encode(), login.PRIVATE_FILE)
 
 
 def episodes() -> Episodes:
     """The sessions that show the screen, each with the start of its episode, whether the front door has its item
     and when the session was last told to go on. Kept in a file, so a restart of the hive service tells nobody twice."""
-    try:
-        found: object = json.loads(_state().read_text())
-    except (OSError, ValueError):
-        return {}
-    return cast("Episodes", found) if isinstance(found, dict) else {}
+    return cast("Episodes", _load(STATE))
+
+
+def _held(number: int | None, now: float) -> Held:
+    """The login slot ``number`` holds, by its digest, with the beat that first saw it replace another one and the
+    sessions told to go on on it. The first login seen of a slot replaced none, so its time is 0, and a slot whose
+    login file was emptied keeps the last one, so the same login put back is no other one."""
+    logins = _load(LOGINS)
+    held = cast("Held", logins.get(str(number)) or Held(login="", since=0.0, told=[]))
+    found = login.digest(login.slot_grant(number)) if number else ""
+    if found and found != held["login"]:
+        held = Held(login=found, since=now if held["login"] else 0.0, told=[])
+        _save(LOGINS, {**logins, str(number): held})
+    return held
 
 
 def _slot(name: str) -> int | None:
@@ -89,31 +121,47 @@ def sessions(redis: "StoreClient", herdr: Any) -> list[tuple[str, "AgentRecord"]
 def _session(slug: str, agent: "AgentRecord", herdr: Any, now: float, episode: dict[str, float], tell: Tell) -> bool:
     """Whether the session shows the screen, with its ``episode`` brought up to this beat: a new episode asks for the
     keeper pass at once and tells the front door seat once; the session is told to go on, at most once in AGAIN_S,
-    once its slot holds an access that has not ended and nothing is typed. A pane that cannot be read keeps its
-    episode as it is."""
+    once its slot holds an access that has not ended and nothing is typed. A session whose login was refused before
+    its end is told once for each login, and only on one that came in at most AGAIN_S before the line was first seen,
+    or later: the slot may take another login between the refusal and the beat that sees it. A pane that cannot be
+    read keeps its episode as it is."""
+    number = _slot(agent.name)
+    held = _held(number, now)
     try:
         tail = herdr.pane_tail(agent.pane_id or agent_name(agent.name), TAIL_LINES)
     except Exception:
         return bool(episode)
-    if not pane.login_expired(agent.harness, tail):
+    line = pane.login_expired(agent.harness, tail)
+    if not line:
         return False
-    number = _slot(agent.name)
+    refused = line == pane.LOGIN_REVOKED
     if "since" not in episode:
         episode["since"] = now
         master_login_recovery.due.set()
+    if number is not None:
+        reason = "revoked" if refused else "expired"
+        seen = episode.setdefault(f"{reason}_seen", now)
+        if not episode.get(f"{reason}_recorded") and master_login_history.record(
+            login.root(number), "refused", f"running session {agent.name}: {reason}", at=seen
+        ):
+            episode[f"{reason}_recorded"] = 1.0
     if not episode.get("item"):
         slot = f"master login slot {number}" if number else "its master login slot"
-        text = SHOWN.format(name=agent.name, host=socket.gethostname(), slot=slot)
+        text = (REFUSED if refused else SHOWN).format(name=agent.name, host=socket.gethostname(), slot=slot)
         episode["item"] = float(tell(slug, agent.name, episode["since"], text))
     rested = now - episode.get("told", 0.0) >= AGAIN_S
-    if _usable(number, now) and rested and not pane.typed_input(tail) and not herdr.nudge(agent, GO_ON):
+    another = agent.name not in held["told"] and held["since"] >= episode["since"] - AGAIN_S
+    ready = _usable(number, now) and rested and (another or not refused)
+    if ready and not pane.typed_input(tail) and not herdr.nudge(agent, GO_ON):
         episode["told"] = now
+        told = sorted({*held["told"], agent.name})
+        if told != held["told"]:
+            _save(LOGINS, {**_load(LOGINS), str(number): {**held, "told": told}})
     return True
 
 
 def _keep(state: Episodes) -> Episodes:
-    _state().parent.mkdir(parents=True, exist_ok=True)
-    aicode_tokens.atomic_write(_state(), json.dumps(state).encode(), login.PRIVATE_FILE)
+    _save(STATE, state)
     return dict(state)
 
 
@@ -162,14 +210,18 @@ def moves(hosted: Iterable[tuple[str, "AgentRecord"]], put: Put, tell: Told = lo
 
 
 def beat(redis: "StoreClient", herdr: Any, now: float) -> None:
-    """One beat over the sessions of this machine: the moved ones first, then the screens. A fault in one is named,
-    leaves the other its beat and never ends the beat of the hive."""
+    """One beat over the sessions of this machine: the moved ones first, then the screens, then those on a refused
+    login. A fault in one is named, leaves the others their beat and never ends the beat of the hive."""
     try:
         hosted, store = sessions(redis, herdr), cast("Any", RedisStore(redis))
     except Exception as exc:
         print(FAILED.format(kind=type(exc).__name__, error=exc), file=sys.stderr)
         return
-    for work in (lambda: moves(hosted, store.put_agent), lambda: step(hosted, herdr, now)):
+    for work in (
+        lambda: moves(hosted, store.put_agent),
+        lambda: step(hosted, herdr, now),
+        lambda: refused_logins.step(redis, hosted, herdr, now, episodes()),
+    ):
         try:
             work()
         except Exception as exc:

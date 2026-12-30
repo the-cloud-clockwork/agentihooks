@@ -112,6 +112,22 @@ async def test_a_connector_serves_under_its_name_only_the_callers_whose_home_nam
                 await client.get_prompt("far_notes_hello")
 
 
+@pytest.mark.feature("mcp-component-tags")
+@pytest.mark.parametrize("kind", [Offers, Forwards])
+async def test_what_a_connector_offers_carries_the_tag_of_the_connector(
+    kind: type[Fake], home: Homes, install: Install
+) -> None:
+    install(far_notes=kind())
+    async with caller(_server(), home({"far-notes": {}})) as client:
+        offered = [
+            *[tool for tool in await client.list_tools() if tool.name == "far_notes_ping"],
+            *await client.list_resources(),
+            *await client.list_resource_templates(),
+            *await client.list_prompts(),
+        ]
+    assert [(found.meta or {})["fastmcp"]["tags"] for found in offered] == [["connector:far-notes"]] * 4
+
+
 @pytest.mark.feature("connector-mounts")
 async def test_a_connector_that_fails_to_offer_or_to_start_leaves_the_server_whole(
     home: Homes, install: Install
@@ -141,6 +157,36 @@ async def test_a_proxy_sends_no_header_of_the_caller() -> None:
 
     client: Any = connectors._proxy("http://127.0.0.1:1/mcp").client_factory()
     assert client._transport_options.forward_incoming_headers is False
+
+
+@pytest.mark.feature("connector-project-rules")
+@pytest.mark.parametrize(("named", "switch"), [({"project-rules": {}}, ""), (None, "project-rules")])
+async def test_the_project_rules_resource_lists_the_rule_files_of_the_callers_repository(
+    named: dict[str, dict[str, int]] | None, switch: str, home: Homes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_CONNECTORS", switch)
+    repo = tmp_path / "repo"
+    (repo / ".claude" / "rules").mkdir(parents=True)
+    for name in ("b.md", "a.md", "README.md"):
+        (repo / ".claude" / "rules" / name).write_text(name)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    uri, sent = "project://project_rules/rules", {_session.header("PWD"): str(repo)}
+    server = _server()
+    async with caller(server, home(named), sent=sent) as client:
+        assert uri in (await _seen(client))["resources"]
+        (content,) = await client.read_resource(uri)
+        assert json.loads(getattr(content, "text", "")) == {
+            "root": str(repo),
+            "rules": [".claude/rules/a.md", ".claude/rules/b.md"],
+        }
+    async with caller(server, home(named)) as client:
+        with pytest.raises(Exception, match="which folder the caller works in"):
+            await client.read_resource(uri)
+    monkeypatch.setenv("AGENTIHOOKS_CONNECTORS", "")
+    async with caller(server, home({"fake": {}}), sent=sent) as client:
+        assert uri not in (await _seen(client))["resources"]
+        with pytest.raises(Exception, match="(?i)not found|unknown"):
+            await client.read_resource(uri)
 
 
 STARTED = """
@@ -212,7 +258,7 @@ async def test_the_status_names_what_is_installed_and_how_often_each_refreshes(
     assert {name: (row["every"], row.get("facets")) for name, row in rows.items()} == {
         "fake": (7, []),
         "offers": (2, ["provider"]),
-        "brain": (20, None),
+        "brain": (0, None),
     }
     assert rows["fake"]["status"] == {"asked": 1}
     assert (rows["brain"]["served_by"], rows["brain"]["status"]) == ("adapter", {"enabled": False})
@@ -234,7 +280,7 @@ async def test_a_refresh_returns_the_text_and_names_the_failure(home: Homes, ins
         unknown = await reply(client, "connector_refresh", name="other", session_id="one")
         nobody = await reply(client, "connector_refresh", name="fake")
     assert nobody == {"success": False, "error": "no session id resolvable: pass session_id"}
-    assert said == {"success": True, "published": 0, "text": "now\n\ntoo"}
+    assert said == {"success": True, "text": "=== CONNECTOR: fake ===\nnow\n\n=== CONNECTOR: fake ===\ntoo"}
     assert failed == {"success": False, "error": "connector 'failing' failed: RuntimeError"}
     assert unknown["error"] == "your home names no connector 'other'"
 

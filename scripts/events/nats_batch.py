@@ -59,7 +59,13 @@ class Last:
 
 
 def _body(
-    stream: str, subjects: list[str], deliver: str, headers_only: bool = False, paced: bool = False, begin: int = 0
+    stream: str,
+    subjects: list[str],
+    deliver: str,
+    headers_only: bool = False,
+    paced: bool = False,
+    begin: int = 0,
+    rate: int = 0,
 ) -> bytes:
     config = {
         "deliver_policy": "by_start_sequence" if begin else "last_per_subject",
@@ -73,13 +79,14 @@ def _body(
         **({"opt_start_seq": begin} if begin else {}),
         **({"headers_only": True} if headers_only else {}),
         **({"flow_control": True} if paced else {}),
+        **({"rate_limit_bps": rate * 8} if rate else {}),
     }
     return json.dumps({"stream_name": stream, "config": config}).encode()
 
 
-def _groups(stream: str, subjects: list[str], deliver: str, limit: int) -> list[list[str]]:
+def _groups(stream: str, subjects: list[str], deliver: str, limit: int, rate: int = 0) -> list[list[str]]:
     """Splits subjects into runs whose consumer create fits limit; a subject too long alone is a run of its own."""
-    base = len(_body(stream, [], deliver))
+    base = len(_body(stream, [], deliver, rate=rate))
     groups: list[list[str]] = []
     sizes: list[int] = []
     for subject in subjects:
@@ -105,7 +112,12 @@ def _shared(subjects: list[str]) -> str:
 
 
 async def last_per_subject(
-    js: JetStreamContext, stream: str, subjects: list[str], headers_only: bool = False, paced: bool = False
+    js: JetStreamContext,
+    stream: str,
+    subjects: list[str],
+    headers_only: bool = False,
+    paced: bool = False,
+    rate: int = 0,
 ) -> dict[str, Last]:
     """Maps each subject that holds a message to its last one, without its data for headers_only.
 
@@ -123,19 +135,22 @@ async def last_per_subject(
     The server closes a connection for which more than 64 MiB wait. With paced it sends only what the reader confirms,
     up to 32 MiB ahead, which takes the right to publish on $JS.FC of the stream. A connection reads one of these at a
     time. A message that ends its life after the server counted it is never sent; the read then ends without it.
+
+    A caller whose login lacks that right names a rate, the bytes the server sends in a second. It has to keep up:
+    what it has not taken waits in the client, which drops messages after 128 MiB, and the read then fails.
     """
     wanted = list(dict.fromkeys(subjects))
     if not wanted:
         return {}
     async with room(js._nc, "paced", 1) if paced else nullcontext():  # pyright: ignore[reportPrivateUsage]
-        return await _spread(js, stream, wanted, headers_only, paced)
+        return await _spread(js, stream, wanted, headers_only, paced, rate)
 
 
 async def _spread(
-    js: JetStreamContext, stream: str, wanted: list[str], headers_only: bool, paced: bool
+    js: JetStreamContext, stream: str, wanted: list[str], headers_only: bool, paced: bool, rate: int
 ) -> dict[str, Last]:
     shared = _shared(wanted) if len(wanted) > WIDE else ""
-    found, lacking = await _last(js, stream, [f"{shared}.>"] if shared else wanted, headers_only, paced)
+    found, lacking = await _last(js, stream, [f"{shared}.>"] if shared else wanted, headers_only, paced, rate)
     if shared:
         held = set(wanted)
         found = {subject: last for subject, last in found.items() if subject in held}
@@ -152,7 +167,13 @@ async def _spread(
 
 
 async def _consumer(
-    js: JetStreamContext, stream: str, group: list[str], headers_only: bool, paced: bool, begin: int = 0
+    js: JetStreamContext,
+    stream: str,
+    group: list[str],
+    headers_only: bool,
+    paced: bool,
+    begin: int = 0,
+    rate: int = 0,
 ) -> tuple[Subscription, dict[str, Any]]:
     """A subscription that is sent the last message of each subject of group, or with begin every message from that
     sequence on, and what the server says about it."""
@@ -160,7 +181,7 @@ async def _consumer(
     create = f"{js._prefix}.CONSUMER.CREATE.{stream}"  # pyright: ignore[reportPrivateUsage]
     sub = await nc.subscribe(nc.new_inbox())  # pyright: ignore[reportUnknownMemberType]
     try:
-        body = _body(stream, group, sub.subject, headers_only, paced, begin)
+        body = _body(stream, group, sub.subject, headers_only, paced, begin, rate)
         nats_payload.validate(nc, create, body)
         reply = await nc.request(create, body, timeout=TIMEOUT_S)
         info: dict[str, Any] = json.loads(reply.data)
@@ -271,7 +292,7 @@ async def subjects_under(js: JetStreamContext, stream: str, wildcard: str) -> li
 
 
 async def _last(
-    js: JetStreamContext, stream: str, wanted: list[str], headers_only: bool, paced: bool
+    js: JetStreamContext, stream: str, wanted: list[str], headers_only: bool, paced: bool, rate: int
 ) -> tuple[dict[str, Last], bool]:
     """The last message of each subject, and whether a held one may be left out. That is so when one came that was
     stored after the read began, which takes a place in the server's count, and when fewer came than were counted: the
@@ -283,8 +304,8 @@ async def _last(
     found: dict[str, Last] = {}
     lacking = False
     held, leader = await newest(js, stream)
-    for group in _groups(stream, wanted, nc.new_inbox(), nc.max_payload):
-        sub, info = await _consumer(js, stream, group, headers_only, paced)
+    for group in _groups(stream, wanted, nc.new_inbox(), nc.max_payload, rate):
+        sub, info = await _consumer(js, stream, group, headers_only, paced, 0, rate)
         needed = held if info.get("cluster", {}).get("leader", leader) != leader else 0
         after, number = info["delivered"].get("stream_seq", 0), 0
         counted = info["num_pending"] + info["delivered"]["consumer_seq"]

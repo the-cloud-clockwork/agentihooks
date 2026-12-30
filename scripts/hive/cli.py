@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Iterator, Mapping, MutableMapping
 from importlib import import_module
+from itertools import takewhile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -158,7 +159,13 @@ def _invite(args: argparse.Namespace) -> str:
     if bao is None:
         raise auth.HiveError(f"{openbao_kv.URL_ENV} and {openbao_kv.TOKEN_ENV} must both be set")
     redis = redis_client()
-    label, made_as = invite.identity(redis, args.label or names.fresh(machine.recorded(redis)))
+    if args.masters:
+        if args.path:
+            raise auth.HiveError("the record of a masters member is named after its code; leave --path out")
+        label, made_as, part_of = invite.masters_identity(redis, args.label)
+    else:
+        label, made_as = invite.identity(redis, args.label or names.fresh(machine.recorded(redis)))
+        part_of = ""
     request = invite.Request(
         label,
         args.path or invite.default_path(made_as),
@@ -167,6 +174,8 @@ def _invite(args: argparse.Namespace) -> str:
         args.swarm_url,
         ledger_ca.served(),
         bus_url=args.bus_url,
+        masters=args.masters,
+        part_of=part_of,
     )
     if args.lan:
         request = invite.on_lan(request, os.environ)
@@ -229,16 +238,16 @@ def _create(args: argparse.Namespace) -> str:
         "like": args.like,
         "node": args.node,
         "timeout_s": args.timeout,
-        "name": args.name,
+        "max_agents": args.max_agents,
         "repos": create.parse_repos(args.repos) if args.repos else None,
     }
     options = create.Options(**{key: value for key, value in given.items() if value is not None}, dry_run=args.dry_run)
     return create.create(tools, options)
 
 
-def _remove(args: argparse.Namespace) -> list[str]:
+def _remove(args: argparse.Namespace) -> str:
     from scripts import openbao_kv
-    from scripts.hive import bus_revocations, invite, machine, member_swarms, remove
+    from scripts.hive import bus_revocations, create, invite, machine, member_swarms, remove
     from scripts.swarm.store import RedisStore
 
     bao = openbao_kv.from_env(os.environ)
@@ -265,7 +274,10 @@ def _remove(args: argparse.Namespace) -> list[str]:
         sync=member_swarms.sync_target(os.environ),
         made_as=made_as if made_as != label else "",
     )
-    return remove.remove(store, bao, plan, remove.Host())
+    remove.remove(store, bao, plan, remove.Host(out=create.report))
+    return (
+        f"dry run of hive remove {label}: nothing written" if args.dry_run else f"hive remove {label}: every step ended"
+    )
 
 
 def _unlist(member: str) -> list[str]:
@@ -338,15 +350,21 @@ def _retire(args: argparse.Namespace) -> str:
         from scripts.hive import both_stores
 
         return both_stores.settle_all(redis_client(), args.apply)
-    return "\n".join(_remove(args))
+    return _remove(args)
 
 
 def _drain(wait_s: int) -> str:
-    from scripts.hive import remove
-    from scripts.swarm.commands import hive_id
-    from scripts.swarm.store import RedisStore
+    from scripts.hive import drain_failures
 
-    return remove.settle(RedisStore(redis_client()), hive_id(), wait_s, remove.Host(), registry.member_name())
+    try:
+        from scripts.hive import remove
+        from scripts.swarm.commands import hive_id
+        from scripts.swarm.store import RedisStore
+
+        return remove.settle(RedisStore(redis_client()), hive_id(), wait_s, remove.Host(), registry.member_name())
+    except BaseException as error:
+        drain_failures.keep(error)
+        raise
 
 
 def _signer() -> "Signer | None":
@@ -540,6 +558,12 @@ def _parser() -> argparse.ArgumentParser:
     invited.add_argument("--url", help="this hive's endpoint as the new hive reaches it, for hive refresh")
     invited.add_argument("--swarm-url", help="ledger address the new hive reaches")
     invited.add_argument(
+        "--masters",
+        action="store_true",
+        help="make the masters member of the named hive: a second member with a code, a record and an OpenBao token "
+        "of its own, shown inside that hive",
+    )
+    invited.add_argument(
         "--lan",
         action="store_true",
         help="the new hive is on the cluster LAN: take the hive endpoint and ledger address from "
@@ -562,9 +586,7 @@ def _parser() -> argparse.ArgumentParser:
     created.add_argument("--base", help="branch the hive pull request merges into; defaults to dev")
     created.add_argument("--like", help="OpenBao record to copy; defaults to the workstation hive's")
     created.add_argument("--node", help="node the hive pod runs on; defaults to worker-001")
-    created.add_argument(
-        "--name", help="hive name to create; hive- and four random characters; one is made when omitted"
-    )
+    created.add_argument("--max-agents", type=int, help="most agents the hive runs at once; defaults to 28")
     created.add_argument(
         "--repos", help="comma separated repos the hive works; host/owner/name; defaults to the repos of every swarm"
     )
@@ -626,6 +648,11 @@ def _parser() -> argparse.ArgumentParser:
     settings = sub.add_parser("set", help=f"Set {', '.join(registry.SETTINGS)} as key=value")
     settings.add_argument("--keep", action="store_true", help="Leave max-agents, excluded, ui and ephemeral as stored")
     settings.add_argument("--started", action="store_true", help=argparse.SUPPRESS)
+    settings.add_argument(
+        "--wait",
+        action="store_true",
+        help="ask again for as long as the swarm's records are away, as a worker that starts does",
+    )
     settings.add_argument("--reason", default="hive set", help="Why the draining setting changes, kept in its history")
     settings.add_argument("id")
     settings.add_argument("settings", nargs="*", metavar="key=value")
@@ -711,39 +738,68 @@ def _ceiling_columns(record: Any, reading: Any) -> tuple[str, str]:
     return f"{'unknown' if top is None else top} ({marked})", headroom.summary(reading)
 
 
+def _drain_column(record: dict[str, Any]) -> str:
+    """The hive list's column of a draining hive, when the drain began and its newest reason; empty for any other."""
+    if record.get("draining") != "yes":
+        return ""
+    changes: list[dict[str, Any]] = record.get("drains", [])
+    current = list(takewhile(lambda change: change["draining"] == "yes", reversed(changes)))
+    if not current:
+        return "\tdraining"
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(current[-1]["at"] / 1000))
+    return f"\tdraining since {since}: {' '.join(current[0]['reason'].split())}"
+
+
+def _inside(record: dict[str, Any], reports: list[dict[str, Any]], local: list[str], now: int) -> list[str]:
+    """The lines below a hive's own: its pods, the agents that reported to it and the local ones."""
+    from scripts.hive import join_report
+
+    pods = [
+        f"  member {member}\t{'draining' if 'yes' in (record.get('draining'), entry['draining']) else 'taking agents'}"
+        f"\theartbeat {now - entry['heartbeat_at']} ms ago"
+        for member, entry in sorted(record.get("members", {}).items())
+    ]
+    return [*pods, *("  " + join_report.summary(report) for report in reports), *(f"  {name}\tlocal" for name in local)]
+
+
 def _list() -> None:
-    from scripts.hive import headroom, join_report, reports, rollout_halts
+    from scripts.hive import fold, headroom, join_report, reports, rollout_halts
     from scripts.swarm.store import RedisStore
 
     now = now_ms()
     redis = redis_client()
     hives = registry.hives(redis)
+    inside = fold.owners(redis, hives)
     readings = {record["id"]: headroom.read(redis, record["id"], now) for record in hives}
     store = RedisStore(redis)
-    counted = reports.census(readings, (agent for slug in store.slugs() for agent in store.agents(slug)))
+    counted = fold.summed(
+        reports.census(readings, (agent for slug in store.slugs() for agent in store.agents(slug))), inside
+    )
     reported: dict[str, list[dict[str, Any]]] = {
         record["id"]: join_report.live(redis, record["id"]) for record in hives
     }
     local = _local_agents(redis, {(report["slug"], report["agent"]) for rows in reported.values() for report in rows})
-    for record in hives:
+    for record in (hive for hive in hives if hive["id"] not in inside):
         state = "live" if registry.live(record, now) else "stale"
         excluded = ",".join(record["excluded"]) or "none"
         top, room = _ceiling_columns(record, readings[record["id"]])
         label = f"\tname={record['name']}" if record["name"] != record["id"] else ""
         workers = _workers(reported, local, record)
         print(
-            f"{record['id']}{label}\t{state}\tui={record['ui']}"
+            f"{record['id']}{label}\t{state}{_drain_column(record)}\tui={record['ui']}"
             f"\tworkers={workers} of {top}\tagents={sum(counted[record['id']].values())}"
             f"\texcluded={excluded}\t{room}"
             f"\trelease={record['version'] or 'unknown'}"
         )
-        for member, entry in sorted(record.get("members", {}).items()):
-            taking = "draining" if entry["draining"] == "yes" else "taking agents"
-            print(f"  member {member}\t{taking}\theartbeat {now - entry['heartbeat_at']} ms ago")
-        for report in reported[record["id"]]:
-            print("  " + join_report.summary(report))
-        for name in local.pop(record["id"], []):
-            print(f"  {name}\tlocal")
+        lines = _inside(record, reported[record["id"]], local.pop(record["id"], []), now)
+        for part in (hive for hive in hives if inside.get(hive["id"]) == record["id"]):
+            beating = "live" if registry.live(part, now) else "lost"
+            lines.append(
+                f"  masters member {part['name']}\t{part['id']}\t{beating}{_drain_column(part)}"
+                f"\trelease={part['version'] or 'unknown'}"
+            )
+            lines += _inside(part, reported[part["id"]], local.pop(part["id"], []), now)
+        print("\n".join(lines) + "\n" if lines else "", end="")
     for hive, names in local.items():
         print(f"{hive}\tunregistered")
         for name in names:
@@ -779,25 +835,33 @@ def _local_agents(redis: "StoreClient", reported: set[tuple[str, str]]) -> dict[
     return found
 
 
-def _registry(args: argparse.Namespace) -> None:
-    if args.command == "set":
-        from scripts.hive import machine, master_notice, pod_identity, scope, sweep
-        from scripts.swarm.store import RedisStore
+def _set(args: argparse.Namespace) -> None:
+    from scripts.hive import machine, master_notice, pod_identity, scope, sweep
+    from scripts.swarm.store import RedisStore
 
-        client = redis_client()
-        if (
-            not scope.member()
-            and args.id != os.environ.get("AGENTIHOOKS_HIVE_ID")
-            and registry.show(client, args.id) is None
-            and (owner := machine.named_member(client, args.id)) not in (None, args.id)
-        ):
-            raise auth.HiveError(f"{args.id} is the name of hive {owner}; pass that id")
-        drain = registry.Drain(registry.drain_owner(), args.reason)
-        lifts = (registry.STOPPING, sweep.REASON) if args.started and pod_identity.enabled() else ()
-        record = registry.update(client, args.id, args.settings, keep=args.keep, drain=drain, lifts=lifts)
-        if any(setting.startswith("draining=") for setting in args.settings):
-            master_notice.drained(RedisStore(client), args.id, record)
-        print(json.dumps(record))
+    client = redis_client()
+    if (
+        not scope.member()
+        and args.id != os.environ.get("AGENTIHOOKS_HIVE_ID")
+        and registry.show(client, args.id) is None
+        and (owner := machine.named_member(client, args.id)) not in (None, args.id)
+    ):
+        raise auth.HiveError(f"{args.id} is the name of hive {owner}; pass that id")
+    drain = registry.Drain(registry.drain_owner(), args.reason)
+    lifts = (registry.STOPPING, sweep.REASON) if args.started and pod_identity.enabled() else ()
+    record = registry.update(client, args.id, args.settings, keep=args.keep, drain=drain, lifts=lifts)
+    if any(setting.startswith("draining=") for setting in args.settings):
+        master_notice.drained(RedisStore(client), args.id, record)
+    print(json.dumps(record))
+
+
+def _registry(args: argparse.Namespace) -> None:
+    if args.command == "set" and args.wait:
+        from scripts.swarm import gate_wait
+
+        gate_wait.reached(lambda: _set(args), "hive set")
+    elif args.command == "set":
+        _set(args)
     elif args.command == "show":
         record = registry.show(redis_client(), args.id)
         if record is None:
@@ -827,16 +891,21 @@ def _refresh_root_bus() -> None:
 
 
 def _daemon(command: str) -> int:
-    from scripts import mcp_daemon, serena_router_daemon
-    from scripts.hive import daemon, lanes
+    from scripts import local_secret, mcp_daemon, serena_router_daemon
+    from scripts.hive import daemon, lanes, master_login_recovery
+    from scripts.hive.process_table import TABLE
 
     def run() -> object:
         daemon.fill_operator_env()
         _refresh_root_bus()
         serena_router_daemon.ensure()
         mcp_daemon.ensure()
-        lanes.serve(os.environ)
-        return daemon.run(lambda: daemon.clients(redis_client()))
+        if held := local_secret.refusal():
+            raise SystemExit(f"hive: {held}")
+        master_login_recovery.outlive_stop()
+        with TABLE.serve():
+            lanes.serve(os.environ)
+            return daemon.run(lambda: daemon.clients(redis_client()))
 
     actions = {"run": run, "install": daemon.install}
     result = actions[command]()

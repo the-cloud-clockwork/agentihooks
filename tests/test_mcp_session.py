@@ -106,13 +106,13 @@ class TestServeSetsFallbackPolicy:
 
         assert resolve_session_id() == "own-session"
 
-    @pytest.mark.parametrize("transport", ["sse", "streamable-http"])
+    @pytest.mark.parametrize("transport", ["http", "sse", "streamable-http", "streamable_http"])
     def test_serving_drops_the_identity_of_the_shell_that_started_it(
         self, monkeypatch: pytest.MonkeyPatch, transport: str, serve: Callable[[], None]
     ) -> None:
         from fastmcp import FastMCP
 
-        from hooks.mcp import network_settings
+        from hooks.mcp import http_binding
 
         runs = []
         monkeypatch.setattr(FastMCP, "run", lambda self, **options: runs.append(options))
@@ -123,4 +123,4 @@ class TestServeSetsFallbackPolicy:
 
         assert resolve_session_id() == ""
         assert not {"CLAUDE_CODE_SESSION_ID", "AGENTIHOOKS_SWARM"} & os.environ.keys()
-        assert runs == [{"transport": transport, "show_banner": False, **network_settings(transport)}]
+        assert runs == [{"transport": "http", "show_banner": False, **http_binding()}]

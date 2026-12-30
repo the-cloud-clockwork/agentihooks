@@ -8,6 +8,8 @@
     "tests/swarm_ledger/test_copy_before_lock.py::test_a_copy_older_than_the_last_writes_is_renewed_before_the_lock",
     "tests/swarm_ledger/test_copy_before_lock.py::test_a_write_beside_one_that_has_the_copy_out_makes_no_whole_copy",
     "tests/swarm_ledger/test_copy_before_lock.py::test_an_old_copy_a_reader_loaded_is_made_whole_before_the_lock",
-    "tests/swarm/test_ledger_copy_before_lock_check.py::test_the_check_fails_once_an_old_copy_is_read_again_under_the_lock"
+    "tests/swarm/test_ledger_copy_before_lock_check.py::test_the_check_fails_once_an_old_copy_is_read_again_under_the_lock",
+    "tests/swarm_ledger/test_refresh_before_lock.py::test_preparation_catches_a_second_writer_before_locking_and_keeps_the_final_delta",
+    "tests/swarm_ledger/test_refresh_before_lock.py::test_a_writer_continuously_overtaken_during_preparation_still_commits"
   ]
 }

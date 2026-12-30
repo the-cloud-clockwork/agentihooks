@@ -1,0 +1,18 @@
+{
+  "id": "condition-must-answer",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-condition-timeout-refuses",
+  "behaviour": "A pre condition whose file assigns MUST_ANSWER refuses the call when it is cut off by its timeout, cannot start or ends with a code other than 0 and 2. With words in the assignment only a call whose tool name or input holds one of them whole is refused. A condition without the assignment, and every post condition, is skipped as before.",
+  "seam": "hooks.context.conditions pre_effect and run_step over real scripts, hook_manager on_pre_tool_use",
+  "tests": [
+    "tests/test_conditions.py::TestMustAnswer::test_a_silent_guard_refuses_the_calls_it_names_and_no_other",
+    "tests/test_conditions.py::TestMustAnswer::test_a_silent_guard_without_the_word_is_skipped",
+    "tests/test_conditions.py::TestMustAnswer::test_a_shell_guard_that_names_no_word_refuses_every_call_it_matches",
+    "tests/test_conditions.py::TestMustAnswer::test_a_word_is_read_whole_and_without_its_quoting",
+    "tests/test_conditions.py::TestMustAnswer::test_the_words_are_read_in_a_tool_name_and_in_nested_input",
+    "tests/test_conditions.py::TestMustAnswer::test_a_guard_that_answers_is_obeyed",
+    "tests/test_conditions.py::TestMustAnswer::test_output_that_is_no_text_leaves_the_other_guards_standing",
+    "tests/test_conditions.py::TestMustAnswer::test_a_post_condition_is_skipped_as_before",
+    "tests/test_conditions.py::TestMustAnswer::test_the_refusal_leaves_the_hook_and_is_recorded_once"
+  ]
+}

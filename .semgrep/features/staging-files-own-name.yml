@@ -1,0 +1,30 @@
+rules:
+  - id: feature-staging-files-own-name
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Two threads of one process share a staging file named only by the process number, so one moves the other's half
+      written body. Save through scripts.aicode_tokens.atomic_write, or put secrets.token_hex or a uuid in the name
+      where the staged thing is no plain write, and remove it when the write fails.
+    paths:
+      include:
+        - /scripts/
+        - /hooks/
+        - staging-files-own-name.py
+    patterns:
+      - pattern-either:
+          - pattern: $PATH.with_name($NAME)
+          - pattern: $PATH.with_suffix($NAME)
+          - pattern: $PATH.with_stem($NAME)
+          - pattern: |
+              $STAGED = $NAME
+              ...
+              os.replace($STAGED, ...)
+          - pattern: |
+              $STAGED = $NAME
+              ...
+              $STAGED.replace(...)
+          - pattern: os.replace($NAME, ...)
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: (?s)^(?!.*(uuid|token_hex|get_ident)).*getpid\(\)

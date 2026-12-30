@@ -100,9 +100,13 @@ def reconcile_units(python: str, root: str, enabled: bool) -> str:
     from scripts.routing import login_schedule
 
     pages = install_html_pages(python, root)
-    schedule = install_timer(python, root) if enabled else remove_timer()
-    result = f"{schedule}\n  {reinstall.reconcile_units(python, root, enabled)}\n  {reconcile(Path.home())}"
-    result = f"{result}\n  {login_schedule.reconcile()}"
+    if _live_home():
+        schedule = install_timer(python, root) if enabled else remove_timer()
+        result = f"{schedule}\n  {reinstall.reconcile_units(python, root, enabled)}\n  {reconcile(Path.home())}"
+        result = f"{result}\n  {login_schedule.reconcile()}"
+    else:
+        kept = f"[--] {Path.home()} is not the home of this account, so the timers of this machine stay as they are"
+        result = f"{kept}\n  {reconcile(Path.home())}"
     return f"{result}\n  {pages}" if pages else result
 
 

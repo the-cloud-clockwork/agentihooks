@@ -9,7 +9,8 @@ pytestmark = pytest.mark.unit
 
 
 def test_counters_and_histograms_export_as_deltas_so_each_short_process_adds_its_own_share() -> None:
-    assert otel_delta.TEMPORALITY == {Counter: AggregationTemporality.DELTA, Histogram: AggregationTemporality.DELTA}
+    assert otel_delta.TEMPORALITY[Counter] is AggregationTemporality.DELTA
+    assert otel_delta.TEMPORALITY[Histogram] is AggregationTemporality.DELTA
     assert UpDownCounter not in otel_delta.TEMPORALITY
 
 

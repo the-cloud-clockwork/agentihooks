@@ -1,5 +1,6 @@
 import json
 import shlex
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +10,14 @@ from scripts import init_agent
 from scripts.profiles import binding
 
 
-def _launch(tmp_path, monkeypatch, target, extra, canary=None):
+def _launch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    target: str,
+    extra: list[str],
+    canary: Callable[[Path, float], dict[str, Any]] | None = None,
+    code: int = 0,
+) -> list[float]:
     from scripts import select_profile
 
     home = tmp_path / "engineer" / target
@@ -41,7 +49,7 @@ def _launch(tmp_path, monkeypatch, target, extra, canary=None):
     monkeypatch.setattr(init_agent, "_detach", lambda: False)
     argv = ["--host", "herdr", "--agent", target, "--profile", "engineer", "--dir", str(tmp_path)]
     result = init_agent.main([*argv, "--route-timeout", "30", *extra], {"XDG_RUNTIME_DIR": str(tmp_path / "rt")})
-    assert result == 0
+    assert result == code
     return waited
 
 
@@ -293,3 +301,92 @@ def test_only_an_app_server_launcher_records_its_exit_as_the_viewer(
     launcher, _ = init_agent._write_launcher(tmp_path, "eng", "Open the task.", [], environ, spec)
     (line,) = [line for line in launcher.read_text().splitlines() if "scripts.session_exit" in line]
     assert ("--viewer" in shlex.split(line)) is viewer
+
+
+NO_HARNESS = "profile canary has no supported live harness ancestor"
+
+
+def _failing_check(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
+    def process(proc: Path = Path("/proc"), start: int | None = None) -> tuple[int, str, dict[str, str], str]:
+        raise error
+
+    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+    monkeypatch.setattr(binding, "process", process)
+
+
+@pytest.mark.feature("launch-canary-fails-on-early-check-failure")
+@pytest.mark.parametrize("target", ["claude", "codex"])
+def test_a_check_failing_after_two_seconds_ends_the_launch_within_one_poll(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], target: str
+) -> None:
+    _failing_check(monkeypatch, ValueError(NO_HARNESS))
+    now, checks, wait = [0.0], list[int](), binding.wait
+    monkeypatch.setattr(init_agent.time, "monotonic", lambda: now[0])
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+        if now[0] >= 2.0 and not checks:
+            checks.append(binding.main("canary"))
+
+    def canary(report: Path, timeout: float) -> dict[str, Any]:
+        monkeypatch.setenv(binding.REPORT, str(report))
+        monkeypatch.setattr(init_agent.time, "sleep", sleep)
+        return wait(report, timeout)
+
+    _launch(tmp_path, monkeypatch, target, [], canary, code=3)
+    assert checks == [2]
+    assert now[0] <= 2.25
+    said = capsys.readouterr()
+    assert "profile_validation=failed" in said.out.splitlines()
+    assert said.err.splitlines()[-1] == f"agentihooks init-agent: {NO_HARNESS}"
+
+
+@pytest.mark.feature("launch-canary-fails-on-early-check-failure")
+@pytest.mark.parametrize("error", [ValueError(NO_HARNESS), PermissionError(13, "denied"), KeyError("PPid")])
+def test_every_failed_check_leaves_its_reason_in_the_pending_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: Exception
+) -> None:
+    report = _report(tmp_path, state="pending")
+    monkeypatch.setenv(binding.REPORT, str(report))
+    _failing_check(monkeypatch, error)
+    assert binding.main("canary") == 2
+    failed = {"profile": "master", "harness": "claude", "state": "failed", "reason": str(error)}
+    assert json.loads(report.read_text()) == failed
+    assert capsys.readouterr().err == (
+        f"profile validation failed: {error}; read the binding record with {binding.SHOW}\n"
+    )
+
+
+@pytest.mark.feature("launch-canary-fails-on-early-check-failure")
+@pytest.mark.parametrize("text", [json.dumps({"state": "validated", "validation": VALIDATED}), "{", "{}", None])
+def test_a_failed_check_keeps_its_answer_when_no_pending_report_can_take_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], text: str | None
+) -> None:
+    report = tmp_path / "report.json"
+    if text is not None:
+        report.write_text(text)
+    monkeypatch.setenv(binding.REPORT, str(report))
+    _failing_check(monkeypatch, ValueError("process filesystem unavailable"))
+    assert binding.main("canary") == 2
+    assert (report.read_text() if report.exists() else None) == text
+    assert capsys.readouterr().err == (
+        f"profile validation failed: process filesystem unavailable; read the binding record with {binding.SHOW}\n"
+    )
+
+
+@pytest.mark.feature("launch-canary-fails-on-early-check-failure")
+def test_a_failed_check_keeps_its_answer_when_the_report_cannot_be_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def read_only(report: Path, data: dict[str, Any]) -> None:
+        raise OSError(30, "Read-only file system")
+
+    report = _report(tmp_path, state="pending")
+    monkeypatch.setenv(binding.REPORT, str(report))
+    monkeypatch.setattr(binding, "_report", read_only)
+    _failing_check(monkeypatch, ValueError(NO_HARNESS))
+    assert binding.main("canary") == 2
+    assert json.loads(report.read_text())["state"] == "pending"
+    assert capsys.readouterr().err == (
+        f"profile validation failed: {NO_HARNESS}; read the binding record with {binding.SHOW}\n"
+    )

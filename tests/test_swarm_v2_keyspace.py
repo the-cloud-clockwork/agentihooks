@@ -12,8 +12,8 @@ from hooks.context import brain_adapter, project_cache
 from hooks.context.brain_adapter import BrainEntry
 from hooks.context.brain_writer_hook import _drain_outbox, _marker_request, _write_to_outbox
 from hooks.context.project_identity import ProjectIdentity
-from hooks.context.project_memory import ProjectMemory
 from hooks.context.project_sessions import record_session
+from hooks.observability import consultation
 from scripts.swarm_v2 import keyspace
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures/swarm_v2/keyspace.json").read_text())
@@ -54,18 +54,12 @@ def scope() -> dict:
 
 def refresh(lesson: str) -> None:
     project_cache.store_feed([BrainEntry("hot-arcs", "Arcs", lesson)])
-    with patch("hooks._async.fork_and_call") as fork:
-        project_cache.project_context(SESSION)
-    with patch(
-        "hooks.context.project_memory.KernelProjectSource.fetch",
-        return_value=ProjectMemory(IDENTITY.project, lessons=[lesson]),
-    ):
-        project_cache.refresh_project_cache(*fork.call_args.args[1:])
 
 
-def context() -> str:
-    with patch("hooks._async.fork_and_call"):
-        return project_cache.project_context(SESSION) or ""
+def kept() -> str:
+    """The text of the feed this installation and brain hold; empty when they hold none of their own."""
+    rows = project_cache._scoped(project_cache.feed_file(), project_cache.namespace(), "feed").get("entries", [])
+    return "\n".join(row["content"] for row in rows)
 
 
 def files(home: Path) -> dict[str, bytes]:
@@ -77,7 +71,6 @@ def run_installation(monkeypatch, home: Path, name: str) -> dict:
     use_brain(monkeypatch, name)
     record_session(SESSION, IDENTITY)
     refresh(f"{name} lesson")
-    project_cache.defer_project_context(SESSION, f"{name} pending")
     brain_adapter._save_persisted_hash(f"{name}-hash")
     _, key = _marker_request({**marker(), "scope": scope()}, SESSION)
     snapshot = files(home)
@@ -86,8 +79,7 @@ def run_installation(monkeypatch, home: Path, name: str) -> dict:
         "brain": brain_adapter.brain_id(),
         "marker_key": key,
         "caches": sorted(name for name in snapshot if keyspace.NAMESPACED.fullmatch(Path(name).name)),
-        "context": context(),
-        "pending": project_cache.take_project_context(SESSION),
+        "feed": kept(),
         "publish_hash": brain_adapter._load_persisted_hash(),
         "secret_free": not any(secret.encode() in body for body in snapshot.values() for secret in SECRETS),
         "mismatches": project_cache.cache_scope_mismatch_total(),
@@ -109,8 +101,7 @@ def test_paired_installations_on_the_same_path_get_independent_identities(world,
     assert personal["caches"] and swarm["caches"]
     assert not set(personal["caches"]) & set(swarm["caches"])
     for name, run in runs.items():
-        assert f"{name} lesson" in run["context"]
-        assert run["pending"] == f"{name} pending"
+        assert run["feed"] == f"{name} lesson"
         assert run["publish_hash"] == f"{name}-hash"
         assert run["secret_free"]
         assert run["mismatches"] == 0
@@ -131,34 +122,18 @@ def test_a_second_independent_fixture_is_independent_too(world, monkeypatch, tmp
 
 def test_two_brains_on_one_installation_keep_separate_caches(world, monkeypatch):
     install(world)
-    record_session(SESSION, IDENTITY)
     for name in NAMES:
         use_brain(monkeypatch, name)
         refresh(f"{name} lesson")
-    use_brain(monkeypatch, "personal")
-    assert "personal lesson" in context()
-    assert "swarm lesson" not in context()
-    use_brain(monkeypatch, "swarm")
-    assert "swarm lesson" in context()
-    assert "personal lesson" not in context()
+    for name in NAMES:
+        use_brain(monkeypatch, name)
+        assert kept() == f"{name} lesson"
     assert project_cache.cache_scope_mismatch_total() == 0
 
 
 def test_public_behaviour_matches_the_preceding_code(world, monkeypatch):
     golden = json.loads((Path(__file__).parent / "fixtures/swarm_v2/keyspace-golden.json").read_text())
     monkeypatch.delenv("AGENTIHOOKS_SWARM")
-    monkeypatch.setattr("hooks.config.BRAIN_SOURCE_TYPE", "none")
-    with patch("hooks.context.project_sessions.enabled", return_value=False):
-        record_session(SESSION, IDENTITY)
-    project_cache.store_feed([BrainEntry("hot-arcs", "Arcs", "golden")])
-    with patch("hooks._async.fork_and_call") as fork:
-        assert project_cache.project_context(SESSION) == golden["empty_context"]
-    with patch(
-        "hooks.context.project_memory.KernelProjectSource.fetch",
-        return_value=ProjectMemory(IDENTITY.project, lessons=["golden lesson"]),
-    ):
-        project_cache.refresh_project_cache(*fork.call_args.args[1:])
-    assert context() == golden["context"]
     assert _marker_request({**marker(None), "scope": None}, SESSION)[1] == golden["legacy_marker_key"]
 
 
@@ -172,63 +147,28 @@ def test_the_session_index_keeps_the_canonical_project(world):
     assert lookup("older") == ProjectIdentity("a", "a", "", "", "", "unknown")
 
 
-def forge(home: Path, source: str, target: str, kind: str, monkeypatch) -> None:
-    paths = {}
-    for name in (source, target):
-        use_brain(monkeypatch, name)
-        brain = project_cache.namespace()
-        project = keyspace.Namespace(brain.installation, brain.brain, IDENTITY.project_id)
-        paths[name] = {
-            "feed": project_cache._feed_path(brain),
-            "project-memory": project_cache._cache_path(IDENTITY, project),
-        }
-    paths[target][kind].write_bytes(paths[source][kind].read_bytes())
+def forge(monkeypatch) -> Path:
+    """Put the personal brain's feed under the swarm brain's name, and select the swarm brain."""
+    use_brain(monkeypatch, "personal")
+    refresh("personal lesson")
+    source = project_cache.feed_file()
+    use_brain(monkeypatch, "swarm")
+    target = project_cache.feed_file()
+    target.write_bytes(source.read_bytes())
+    return target
 
 
 def test_a_cache_entry_from_another_brain_cannot_satisfy_a_context_request(world, monkeypatch):
     install(world)
-    record_session(SESSION, IDENTITY)
-    use_brain(monkeypatch, "personal")
-    refresh("personal lesson")
-    use_brain(monkeypatch, "swarm")
-    project_cache.store_feed([BrainEntry("hot-arcs", "Arcs", "swarm feed")])
-    forge(world, "personal", "swarm", "feed", monkeypatch)
-    forge(world, "personal", "swarm", "project-memory", monkeypatch)
-    use_brain(monkeypatch, "swarm")
+    forge(monkeypatch)
     protected = {name: body for name, body in files(world).items() if name.startswith("brain/project-memory/k2-")}
-    with patch("hooks._async.fork_and_call") as fork:
-        assert "personal lesson" not in (project_cache.project_context(SESSION) or "")
-    fork.assert_not_called()
+    assert kept() == ""
     after = {name: body for name, body in files(world).items() if name.startswith("brain/project-memory/k2-")}
     assert after == protected
-    assert project_cache.cache_scope_mismatch_total() == 2
+    assert project_cache.cache_scope_mismatch_total() == 1
     log = (world.parents[1] / "hooks.log").read_text()
     assert "cache scope mismatch" in log
     assert not any(secret in log for secret in SECRETS)
-
-
-def test_pending_context_from_another_brain_is_never_delivered(world, monkeypatch):
-    install(world)
-    use_brain(monkeypatch, "personal")
-    project_cache.defer_project_context(SESSION, "personal pending")
-    use_brain(monkeypatch, "swarm")
-    assert project_cache.take_project_context(SESSION) is None
-    use_brain(monkeypatch, "personal")
-    assert project_cache.take_project_context(SESSION) == "personal pending"
-    assert project_cache.take_project_context(SESSION) is None
-
-
-def test_a_forged_pending_entry_is_refused_and_kept(world, monkeypatch):
-    install(world)
-    use_brain(monkeypatch, "personal")
-    project_cache.defer_project_context(SESSION, "personal pending")
-    source = project_cache._pending_path(SESSION, project_cache.namespace())
-    use_brain(monkeypatch, "swarm")
-    target = project_cache._pending_path(SESSION, project_cache.namespace())
-    target.write_bytes(source.read_bytes())
-    assert project_cache.take_project_context(SESSION) is None
-    assert target.read_bytes() == source.read_bytes()
-    assert project_cache.cache_scope_mismatch_total() == 1
 
 
 def test_a_publish_hash_from_another_brain_reads_as_empty(world, monkeypatch):
@@ -277,15 +217,12 @@ def legacy_files(directory: Path, count: int) -> list[Path]:
 
 def test_legacy_entries_coexist_and_are_never_read_as_current(world, monkeypatch):
     install(world)
-    record_session(SESSION, IDENTITY)
     use_brain(monkeypatch, "swarm")
-    state = world / "brain" / "project-memory"
-    legacy = legacy_files(state, 3)
-    assert "stale lesson" not in context()
-    assert project_cache.take_project_context(SESSION) is None
+    legacy = legacy_files(world / "brain" / "project-memory", 3)
+    assert kept() == ""
     assert all(path.exists() for path in legacy)
     refresh("swarm lesson")
-    assert "swarm lesson" in context()
+    assert kept() == "swarm lesson"
     assert not any(path.exists() for path in legacy)
     assert project_cache.cache_scope_mismatch_total() == 0
 
@@ -360,18 +297,18 @@ def test_an_outbox_replay_keeps_the_key_of_its_first_post(world, monkeypatch, tm
 
 def test_rollback_drops_only_new_rebuildable_caches(world, monkeypatch, capsys):
     install(world)
-    record_session(SESSION, IDENTITY)
     use_brain(monkeypatch, "swarm")
     refresh("swarm lesson")
-    project_cache.defer_project_context(SESSION, "pending")
     state = world / "brain" / "project-memory"
+    for kind in ("project-memory", "pending"):
+        (state / f"{keyspace.key(project_cache.namespace(), kind, SESSION)}.json").write_text("{}")
     legacy = legacy_files(state, 2)
     durable = {name: body for name, body in files(world).items() if not keyspace.REBUILDABLE.fullmatch(Path(name).name)}
+    assert any("k2-pending-" in name for name in durable)
     assert keyspace.main(["drop", str(state)]) == 0
     assert int(capsys.readouterr().out) == 2
     assert files(world) == durable
     assert all(path.exists() for path in legacy)
-    assert project_cache.take_project_context(SESSION) == "pending"
     assert keyspace.main(["drop"]) == 2
     assert keyspace.main(["purge", str(state)]) == 2
     assert keyspace.drop_namespaced(world / "missing") == 0
@@ -435,12 +372,8 @@ def test_hook_redis_keys_are_scoped_by_installation(world, tmp_path, monkeypatch
 
 def test_brain_status_reports_cache_scope_mismatches(world, monkeypatch):
     install(world)
-    use_brain(monkeypatch, "personal")
-    project_cache.defer_project_context(SESSION, "personal pending")
-    source = project_cache._pending_path(SESSION, project_cache.namespace())
-    use_brain(monkeypatch, "swarm")
-    project_cache._pending_path(SESSION, project_cache.namespace()).write_bytes(source.read_bytes())
-    project_cache.take_project_context(SESSION)
+    forge(monkeypatch)
+    assert kept() == ""
     assert brain_adapter.get_status()["cache_scope_mismatch_total"] == 1
 
 
@@ -604,55 +537,25 @@ def test_live_marker_keys_use_the_installation_brain_and_event_time_scope(world,
 def test_cache_paths_hash_their_namespace_kind_and_identity(world, monkeypatch):
     record = install(world)
     use_brain(monkeypatch, "swarm")
-    state = world / "brain" / "project-memory"
     brain = project_cache.namespace()
     assert brain == keyspace.Namespace(record.installation_id, brain_adapter.brain_id())
-    scoped = keyspace.Namespace(brain.installation, brain.brain, IDENTITY.project_id)
-    assert project_cache._feed_path(brain) == state / f"{keyspace.key(brain, 'feed')}.json"
-    assert project_cache._pending_path(SESSION, brain) == state / f"{keyspace.key(brain, 'pending', SESSION)}.json"
-    assert project_cache._cache_path(IDENTITY, scoped) == state / (
-        keyspace.key(scoped, "project-memory", IDENTITY.remote) + ".json"
-    )
-    local = ProjectIdentity("alpha", "alpha")
-    assert project_cache._cache_path(local, scoped) == state / f"{keyspace.key(scoped, 'project-memory', 'alpha')}.json"
-
-
-def test_a_context_request_starts_one_scoped_background_refresh(world, monkeypatch):
-    record = install(world)
-    record_session(SESSION, IDENTITY)
-    use_brain(monkeypatch, "swarm")
-    project_cache.store_feed([BrainEntry("hot-arcs", "Arcs", "x")])
-    with patch("hooks._async.fork_and_call") as fork:
-        project_cache.project_context(SESSION)
-    feed = json.loads(project_cache._feed_path(project_cache.namespace()).read_text())
-    scoped = keyspace.Namespace(record.installation_id, brain_adapter.brain_id(), IDENTITY.project_id)
-    fork.assert_called_once_with(
-        project_cache.refresh_project_cache,
-        IDENTITY,
-        feed["entries"],
-        feed["hash"],
-        scoped,
-        timeout_sec=180,
-        task_name="brain_project",
-    )
+    state = world / "brain" / "project-memory"
+    assert project_cache.feed_file() == state / f"{keyspace.key(brain, 'feed')}.json"
+    assert consultation._consultation_path(SESSION) == state / f"{keyspace.key(brain, 'consultation', SESSION)}.json"
 
 
 def test_each_refused_read_is_counted_by_kind_and_logged_without_the_brain(world, monkeypatch):
     install(world)
-    use_brain(monkeypatch, "personal")
-    project_cache.defer_project_context(SESSION, "personal pending")
-    source = project_cache._pending_path(SESSION, project_cache.namespace())
-    use_brain(monkeypatch, "swarm")
-    target = project_cache._pending_path(SESSION, project_cache.namespace())
-    target.write_bytes(source.read_bytes())
-    assert project_cache.take_project_context(SESSION) is None
-    assert project_cache.take_project_context(SESSION) is None
+    target = forge(monkeypatch)
+    before = target.read_bytes()
+    assert [kept(), kept()] == ["", ""]
+    assert target.read_bytes() == before
     state = world / "brain" / "project-memory"
-    assert json.loads((state / "cache-scope-mismatches.json").read_text()) == {"pending": 2}
+    assert json.loads((state / "cache-scope-mismatches.json").read_text()) == {"feed": 2}
     assert (state / "cache-scope-mismatches.json.lock").exists()
     entries = [json.loads(line) for line in (world.parents[1] / "hooks.log").read_text().splitlines()]
     refused = [entry for entry in entries if entry["message"] == "brain_project: cache scope mismatch"]
-    assert [entry["payload"] for entry in refused] == [{"kind": "pending"}, {"kind": "pending"}]
+    assert [entry["payload"] for entry in refused] == [{"kind": "feed"}, {"kind": "feed"}]
 
 
 def test_a_fresh_installation_records_utc_and_the_usage_goes_to_stderr(tmp_path, capsys):

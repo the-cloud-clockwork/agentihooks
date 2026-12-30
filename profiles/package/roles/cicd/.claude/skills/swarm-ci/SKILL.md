@@ -96,8 +96,10 @@ commit on dev whose message names the task or its issue:
 `agentihooks swarm <slug> done --commit https://github.com/<owner>/<repo>/commit/<full-sha>`.
 A task marked as a fix also needs its registered fresh session
 check: `done` leaves it waiting for that check and ends your session, and the
-swarm closes it once a session started after the release passes the check. When
-`done` refuses for it, no check is registered: send that link with
+swarm closes it once a session started after the release passes the check. A
+landing that names no check waits the same way: `done` ends your session and the
+swarm asks the slave seat for the name. When `done` refuses because the named
+check is not registered, send that link with
 `agentihooks msg send master@<slug> "<text>"`, then
 `agentihooks swarm <slug> wait --on reply <id>`.
 

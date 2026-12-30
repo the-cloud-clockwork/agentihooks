@@ -1,0 +1,16 @@
+{
+  "id": "landed-unknown-check-waits",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-landed-unknown-check-waits",
+  "behaviour": "A named fresh session check registered by its task's commit on dev releases the engineer into the existing open fresh-check wait even while the ledger service predates the registration. The ledger gathers registration evidence before its write lock. Unknown or removed registrations retain the engineer even with a fabricated receipt, and closure still requires the matching passed fresh session receipt. Existing unnamed landing waits remain intact.",
+  "seam": "scripts.swarm.fresh_proof.require and ask_landings; scripts.swarm.ready.wait_fresh; swarm done",
+  "tests": [
+    "tests/swarm/test_landed_unknown_check_waits.py::test_a_commit_only_check_releases_its_agent_and_still_needs_its_receipt",
+    "tests/swarm/test_landed_unknown_check_waits.py::test_a_name_absent_from_the_landing_keeps_its_agent_even_with_a_receipt",
+    "tests/swarm/test_landed_unknown_check_waits.py::test_a_check_known_to_both_registries_keeps_the_existing_wait",
+    "tests/swarm/test_landed_unknown_check_waits.py::test_landing_registrations_are_gathered_before_the_ledger_rule_runs",
+    "tests/swarm/test_landed_unknown_check_waits.py::test_a_registration_off_dev_or_of_another_task_is_not_trusted",
+    "tests/swarm/test_landed_unknown_check_waits.py::test_registration_evidence_is_scoped_to_its_ledger_write",
+    "tests/swarm/test_landed_unknown_check_waits.py::test_the_fresh_check_detects_lost_landing_validation_and_receipt_gating"
+  ]
+}

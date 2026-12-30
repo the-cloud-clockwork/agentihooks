@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__superseded_groups:6197da24121aa7901a16c87bf8fc4cedfadca41f98ee24a7d33d7255fbcffee3": {
+    "reader": "regression-scouter",
+    "reason": "Independently checked: _pull_of uses from_title only through truthiness; False and None both disable title fallback without changing group attribution."
+  }
+}

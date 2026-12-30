@@ -1,12 +1,12 @@
 {
   "id": "swarm-long-wait-frees-place",
   "origin": "inventory",
-  "behaviour": "A worker whose wait cannot end soon frees its place: a wait for a time more than thirty minutes away, on another task or a bare one of more than thirty minutes at once, any other once it passed one hour. Log only by default. When enforced its task hangs on a waiting task, it is asked to park with its handoff and keeps its place until then, and the waiting task closes when the wait ends. Masters, slaves and experts are never asked.",
+  "behaviour": "A worker whose wait cannot end soon frees its place: a wait for a time more than thirty minutes away, on another task or a bare one of more than thirty minutes at once, any other once it passed one hour. A wait on checks or the lab is never long. Its task hangs on a waiting task, it is asked to park with its handoff once no other work is left and keeps its place until then, and the waiting task closes when the wait ends. Masters, slaves and experts are never asked. With a decided verdict, two and fifty waits make the same at most eight store requests and read no wait history; the request budget uses a coherent frozen wall and boot clock, independent of host speed. A quiet repeated pass over two or fifty decided waits uses at most three read request groups for canonical bus names or five with legacy alias lookups and preserves the same verdicts without history reads or new log writes.",
   "seam": "scripts.swarm.long_wait.run and the tick step long waits",
   "tests": [
     "tests/swarm/test_long_wait.py::test_a_wait_for_a_time_three_hours_away_hangs_the_task_and_asks_for_the_handoff",
     "tests/swarm/test_long_wait.py::test_an_agent_whose_handoff_has_not_arrived_keeps_its_place_and_is_asked_once",
-    "tests/swarm/test_long_wait.py::test_the_log_only_default_logs_each_long_wait_once_and_touches_nothing",
+    "tests/swarm/test_long_wait.py::test_the_log_only_mode_logs_each_long_wait_once_and_touches_nothing",
     "tests/swarm/test_long_wait.py::test_the_off_mode_logs_nothing",
     "tests/swarm/test_long_wait.py::test_what_a_wait_is_on_decides_when_it_is_long",
     "tests/swarm/test_long_wait.py::test_a_time_half_an_hour_away_keeps_the_place",
@@ -19,14 +19,25 @@
     "tests/swarm/test_long_wait.py::test_a_failed_agent_leaves_the_others_their_turn",
     "tests/swarm/test_long_wait_rule_check.py::test_the_registered_check_passes_on_the_rule",
     "tests/swarm/test_long_wait_rule_check.py::test_the_check_fails_when_a_long_wait_keeps_its_place",
+    "tests/swarm/test_long_wait_rule_check.py::test_the_check_fails_when_the_rule_only_logs",
+    "tests/swarm/test_long_wait_rule_check.py::test_the_check_fails_when_a_wait_on_checks_frees_the_place",
     "tests/swarm/test_long_wait.py::test_a_wait_declared_after_the_ask_holds_the_waiting_task",
+    "tests/swarm/test_long_wait.py::test_an_asked_agent_that_worked_on_to_a_wait_on_checks_is_held_only_by_that_wait",
     "tests/swarm/test_long_wait.py::test_a_pass_cut_while_it_hung_the_task_is_finished_by_the_next",
     "tests/swarm/test_long_wait.py::test_a_dependency_added_since_the_pass_read_the_task_is_kept",
     "tests/swarm/test_long_wait.py::test_a_waiting_task_gone_from_the_ledger_is_forgotten",
     "tests/swarm/test_long_wait.py::test_a_pass_over_fifty_agents_makes_the_requests_of_a_pass_over_two",
+    "tests/swarm/test_long_wait.py::test_a_pass_that_logs_many_long_waits_makes_the_requests_of_one_that_logs_one",
+    "tests/swarm/test_long_wait.py::test_fifty_waits_with_a_decided_verdict_read_no_history",
+    "tests/swarm/test_long_wait.py::test_a_refused_write_keeps_no_line_and_the_next_pass_logs_the_wait_again",
+    "tests/swarm/test_long_wait.py::test_a_long_wait_that_ended_is_forgotten_with_its_agent_there_or_gone",
+    "tests/swarm/test_long_wait.py::test_the_step_judges_the_agents_its_pass_listed_and_never_reads_the_registry",
+    "tests/swarm/test_long_wait.py::test_the_step_reads_the_registry_when_its_pass_stored_no_list",
     "tests/swarm/test_long_wait.py::test_a_wait_declared_again_after_its_agent_moved_to_a_hive_counts_as_one_wait",
     "tests/swarm/test_long_wait.py::test_a_history_nobody_can_read_costs_only_its_agent",
     "tests/swarm/test_long_wait_rule_check.py::test_the_check_of_the_reads_passes_on_one_batch",
-    "tests/swarm/test_long_wait_rule_check.py::test_the_check_of_the_reads_fails_when_each_agent_is_read_alone"
+    "tests/swarm/test_long_wait_rule_check.py::test_the_check_of_the_reads_fails_when_each_agent_is_read_alone",
+    "tests/swarm/test_long_wait.py::test_quiet_decided_waits_batch_reads_for_two_or_fifty_agents",
+    "tests/swarm/test_long_wait.py::test_ledger_effects_of_long_waits_run_outside_record_read_preparation"
   ]
 }

@@ -7,14 +7,15 @@ proof holds its own commit on dev; a done from the master or operator stands.
 """
 
 import re
-from collections.abc import Callable
+import shlex
+from collections.abc import Callable, Generator
 from types import MappingProxyType
 from typing import Any
 
 from scripts.swarm import ledger_events
 from scripts.swarm.ledger_events import COMMIT_LINK
 from scripts.swarm.naming import is_worktree, lane_of
-from scripts.swarm_ledger import ledger_kinds, workflow_task
+from scripts.swarm_ledger import ledger_kinds, ledger_refuted, workflow_task
 
 GATED = ("code", "ci")
 MEASURED = ("ops", "tune")
@@ -29,11 +30,22 @@ READY = (
     "release the seat with swarm ready <handoff doc> so the swarm merges it, or at manual or assist autonomy run "
     "swarm done again once the operator merges it; give --filed when the fix is proposed instead of made"
 )
+REFUTED_LANDING = "done_gate.refuted_landing"
+UNJUDGED = "cannot close as refuted"
+WITH_FIX = "close it with --root-cause, --evidence and --fix"
+JUDGE = (
+    "Judge a refuted cause: does {link} refute the cause of task {task}? The claim: {claim}. "
+    'If it does, run agentihooks api --slug {slug} --as <your name> comment tasks/{task} "Cause refuted: {link}". '
+    'If not, comment "Cause stands: <why>" the same way. Then reply to this item.'
+)
+ASK = "Ask the front door master to judge it, wait for the reply, then run the same done again:"
+UNPROVEN = "An unproven cause is not refuted: propose a follow up and close with --filed, or block."
 CHART_CI = "deploy/helm/agentihooks-swarm/ci/"
 RULES = (".semgrep/", ".semgrep-guards/", ".semgrep-incidents/")
 RECORDS = ("changelog.d/", "feature-map.d/", "test-retirements/", "mutation-clearances/")
 UNSEEN = ("tests/", "docs/", ".github/", *RECORDS, *RULES, CHART_CI)
 FEATURES = "feature-map.json"
+REGISTERED = "scripts/feature_checks/registered"
 PROSE = (".md", ".rst")
 INSTRUCTIONS = ("CLAUDE.md", "AGENTS.md")
 README = "README.md"
@@ -85,25 +97,47 @@ def visible(path: str) -> bool:
 
 
 def visible_change(task: dict[str, Any], repo: str, ref: str, read: Callable[[str], Any]) -> str:
-    """The first file of the task's landing that an agent or the operator sees, or '' when it changed none.
+    """The first file of the task's landing that an agent or the operator sees, or '' when it changed none."""
+    return next(visible_files(task, repo, ref, read), "")
+
+
+def visible_files(task: dict[str, Any], repo: str, ref: str, read: Callable[[str], Any]) -> Generator[str]:
+    """The files of the task's landing that an agent or the operator sees.
 
     ``ref`` is a pull request number or a commit on dev; a commit is judged with those of the HISTORY commits up to it
     that are the task's own, since a direct landing may take several. ``read`` answers one GitHub REST path.
     """
+    for row in _landing_files(task, repo, ref, read):
+        for path in (row["filename"], row.get("previous_filename") or ""):
+            if path and visible(path):
+                yield path
+
+
+def registered_checks(task: dict[str, Any], repo: str, ref: str, read: Callable[[str], Any]) -> list[str]:
+    """The fresh session checks the task's landing registered and did not remove again, by name, read as
+    ``visible_change`` reads it from the newest commit on."""
+    newest: dict[str, bool] = {}
+    for row in _landing_files(task, repo, ref, read):
+        folder, _, name = row["filename"].rpartition("/")
+        if folder == REGISTERED and name.endswith(".py") and not name.startswith("_"):
+            check = name.removesuffix(".py").replace("_", "-")
+            newest.setdefault(check, row.get("status") != "removed")
+    return sorted(check for check, kept in newest.items() if kept)
+
+
+def _landing_files(task: dict[str, Any], repo: str, ref: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
+    """The files a pull request, or a commit and then the task's own commits before it, changed, newest commit first."""
     if ref.isdigit() and len(ref) < SHA_LENGTH:
-        return _first_visible(f"repos/{repo}/pulls/{ref}/files?", read)
-    if path := _first_visible(f"repos/{repo}/commits/{ref}?", read):
-        return path
+        yield from _changed_files(f"repos/{repo}/pulls/{ref}/files?", read)
+        return
+    yield from _changed_files(f"repos/{repo}/commits/{ref}?", read)
     for page in range(1, HISTORY // PER_PAGE + 1):
         history: list[dict[str, Any]] = read(f"repos/{repo}/commits?sha={ref}&per_page={PER_PAGE}&page={page}")
         for row in history:
-            if row["sha"] == ref or not _own_landing(task, row["commit"]["message"]):
-                continue
-            if path := _first_visible(f"repos/{repo}/commits/{row['sha']}?", read):
-                return path
+            if row["sha"] != ref and _own_landing(task, row["commit"]["message"]):
+                yield from _changed_files(f"repos/{repo}/commits/{row['sha']}?", read)
         if len(history) < PER_PAGE:
-            break
-    return ""
+            return
 
 
 def _own_landing(task: dict[str, Any], message: str) -> bool:
@@ -113,17 +147,13 @@ def _own_landing(task: dict[str, Any], message: str) -> bool:
     return names_task({"id": task["id"]}, message) or (names_task(task, message) and not TASK.search(message))
 
 
-def _first_visible(resource: str, read: Callable[[str], Any]) -> str:
+def _changed_files(resource: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
     for page in range(1, PAGES + 1):
         answer = read(f"{resource}per_page={PER_PAGE}&page={page}")
         rows: list[dict[str, Any]] = answer["files"] if "/commits/" in resource else answer
-        for row in rows:
-            for path in (row["filename"], row.get("previous_filename") or ""):
-                if path and visible(path):
-                    return path
+        yield from rows
         if len(rows) < PER_PAGE:
-            break
-    return ""
+            return
 
 
 def off_dev(task: dict[str, Any], commit: str, landed: Callable[[str], str | None]) -> str:
@@ -150,11 +180,64 @@ def off_dev(task: dict[str, Any], commit: str, landed: Callable[[str], str | Non
     return ""
 
 
+def proven(task: dict[str, Any], proof: dict[str, str]) -> dict[str, Any]:
+    """The task with the proof its close is judged by: the one it holds under the one sent, or for a refuted close the
+    sent one alone, as the ledger stores it."""
+    if ledger_kinds.refuted({"proof": proof}):
+        return {**task, "proof": proof}
+    held = {key: text for key, text in (task.get("proof") or {}).items() if key not in ledger_refuted.CLEARED}
+    return {**task, "proof": {**held, **proof}}
+
+
+def refuted_landing(store: Any, args: Any, sent: dict[str, Any]) -> None:
+    """Refuse a refuted close that gives a landing or whose task records one, while its registered hold is live."""
+    from scripts.swarm import hold_expiry
+    from scripts.swarm.store import SwarmError
+
+    if not ledger_kinds.refuted(sent) or not hold_expiry.live(store.redis, REFUTED_LANDING):
+        return
+    if refused := _landed_beside(sent, args.pr or args.commit):
+        raise SwarmError(refused)
+
+
+def _landed_beside(sent: dict[str, Any], given: str) -> str:
+    if given:
+        return f"a refuted close lands nothing: drop {given}, or {WITH_FIX}"
+    for url in filter(None, _pulls(sent)):
+        found = None if COMMIT_LINK.fullmatch(url) else ledger_events.view(url)
+        state = found.state if found else ""
+        if state == MERGED or COMMIT_LINK.fullmatch(url):
+            return f"a change landed for this task, {url}: {WITH_FIX}"
+        if not state:
+            return f"could not read pull request {url} from GitHub; run swarm done again when it answers"
+        if state == "OPEN":
+            return f"pull request {url} is open and a refuted close lands nothing: close it first"
+    return ""
+
+
+def next_step(refused: Exception, slug: str, sent: dict[str, Any]) -> Exception:
+    """The refusal of a close, passed on as it is. The ledger's refusal of a cause no judge refuted also names the
+    message to the judge and the wait on the reply."""
+    from scripts.inbox.seats import seat_address
+    from scripts.swarm.store import MASTER, SwarmError
+
+    if not ledger_kinds.refuted(sent) or ledger_refuted.conflict(sent) or UNJUDGED not in str(refused):
+        return refused
+    claim, link = (sent["proof"][key].strip() for key in ("refuted", "evidence"))
+    text = JUDGE.format(slug=slug, task=sent["id"], claim=claim, link=link)
+    message = f"agentihooks msg send {seat_address(slug, MASTER)} {shlex.quote(text)}"
+    return SwarmError(
+        "\n".join((str(refused), ASK, message, f"agentihooks swarm {slug} wait --on reply <item id>", UNPROVEN))
+    )
+
+
 def landing(task: dict[str, Any], proven: dict[str, Any], pull: str | None, commit: str | None) -> tuple[str, str]:
-    """The pull request and the commit a close is judged by. An ops, tune or troubleshoot task is also judged by the
-    link it records: a pull request beside the commit given, or the commit itself when no link is given and its proof
-    files no fix. A troubleshoot task marked as a fix with no link at all is judged by the commit its proof gives as the
-    fix."""
+    """The pull request and the commit a close is judged by, none for a refuted one, which lands nothing. An ops, tune
+    or troubleshoot task is also judged by the link it records: a pull request beside the commit given, or the commit
+    itself when no link is given and its proof files no fix. A troubleshoot task marked as a fix with no link at all is
+    judged by the commit its proof gives as the fix."""
+    if ledger_kinds.refuted(proven):
+        return "", ""
     recorded = str(task.get("pr_url") or "")
     linked = ledger_kinds.kind(task) in BESIDE_PULL
     direct = bool(COMMIT_LINK.fullmatch(recorded))
@@ -218,7 +301,8 @@ def unproven(kind: str, missing: list[str]) -> str:
             f"and the judge verdict record {workflow_task.VERDICT} says pass"
         )
     flags = ", ".join("--" + key.replace("_", "-").replace(" or ", " or --") for key in missing)
-    return f"a {kind} task is done only with its proof: give {flags}"
+    link = ", one link when the cause is refuted" if (kind, missing) == ("troubleshoot", ["evidence"]) else ""
+    return f"a {kind} task is done only with its proof: give {flags}{link}"
 
 
 def _unmerged(url, github, then=MERGE):
@@ -292,22 +376,29 @@ def recheck_pass(store: Any, slug: str, doc: dict, ledger: Any, now_ms: int, git
 def _landed(store: Any, slug: str, task: dict[str, Any]) -> bool:
     """Whether the task's stored proof holds its own commit on dev, so no older pull request reopens it. A GitHub that
     does not answer counts as yes for this pass; a commit seen on dev is not read again."""
-    if task.get("split"):
-        return False
     for link in COMMIT_LINK.finditer((task.get("proof") or {}).get("evidence", "")):
         seen = store.key(slug, "done-landed", task["id"], link[0])
         if store.redis.exists(seen):
             return True
-        message = ledger_events.landed(link[0])
-        if message is None:
+        own = own_commit(task, link[0])
+        if own is None:
             return True
-        if message and names_task(task, message):
+        if own:
             store.redis.set(seen, 1, ex=SEEN_TTL_S)
             return True
     return False
 
 
-def _pulls(task, url=None):
+def own_commit(task: dict[str, Any], link: str) -> bool | None:
+    """Whether dev contains the commit and its message names the task or its issue, None when GitHub did not answer.
+    A split task has no commit of its own: its pull requests close it."""
+    if task.get("split"):
+        return False
+    message = ledger_events.landed(link)
+    return None if message is None else names_task(task, message)
+
+
+def _pulls(task: dict[str, Any], url: str | None = None) -> list[Any]:
     url = url or task.get("pr_url")
     if not task.get("split"):
         return [url]

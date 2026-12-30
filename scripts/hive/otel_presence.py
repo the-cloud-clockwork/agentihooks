@@ -13,6 +13,7 @@ TIMEOUT_S = 3
 CACHE_S = 5
 HIVE = "agentihooks_presence_hive"
 HIVE_AGENTS = "agentihooks_presence_hive_agents"
+PART = "hive_part_of"
 SAMPLE = re.compile(r"(?P<name>[A-Za-z_:][A-Za-z0-9_:]*)\{(?P<labels>[^}]*)\}\s+(?P<value>\S+)(?:\s+\d+)?")
 LABEL = re.compile(r'([A-Za-z_][A-Za-z0-9_]*)="((?:[^"\\]|\\.)*)"')
 _cache: dict[str, tuple[float, str | None]] = {}
@@ -43,8 +44,16 @@ def samples(text: str) -> list[tuple[str, dict[str, str], float]]:
 
 
 def hives(text: str, now_s: float) -> list[Hive]:
-    """One record per hive whose seen gauge is within FRESH_S of now, with its agents summed per harness."""
+    """One record per hive whose seen gauge is within FRESH_S of now, with its agents summed per harness. A masters
+    member's agents are its hive's, and it has a record only while its hive is not seen."""
     parsed = samples(text)
+    seen = [
+        labels for name, labels, value in parsed if name == HIVE and "hive_id" in labels and now_s - value <= FRESH_S
+    ]
+    whole = {
+        labels["hive_name"]: labels["hive_id"] for labels in seen if labels.get("hive_name") and PART not in labels
+    }
+    home = {labels["hive_id"]: whole.get(labels.get(PART, ""), labels["hive_id"]) for labels in seen}
     fresh: dict[str, Hive] = {
         labels["hive_id"]: Hive(
             id=labels["hive_id"],
@@ -53,13 +62,13 @@ def hives(text: str, now_s: float) -> list[Hive]:
             release=labels.get("hive_release", ""),
             agents={},
         )
-        for name, labels, value in parsed
-        if name == HIVE and "hive_id" in labels and now_s - value <= FRESH_S
+        for labels in seen
+        if home[labels["hive_id"]] == labels["hive_id"]
     }
     for name, labels, value in parsed:
-        hive = fresh.get(labels["hive_id"]) if "hive_id" in labels else None
-        if name == HIVE_AGENTS and hive is not None and "harness" in labels:
-            hive["agents"][labels["harness"]] = hive["agents"].get(labels["harness"], 0) + int(value)
+        if name == HIVE_AGENTS and "harness" in labels and (owner := home.get(labels.get("hive_id", ""))):
+            agents = fresh[owner]["agents"]
+            agents[labels["harness"]] = agents.get(labels["harness"], 0) + int(value)
     return sorted(fresh.values(), key=lambda hive: hive["id"])
 
 

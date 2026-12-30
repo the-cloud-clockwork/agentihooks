@@ -1383,6 +1383,29 @@ def test_a_swarm_that_stays_closed_is_named_and_the_hub_becomes_ready(
     assert "every swarm" not in said
 
 
+@pytest.mark.feature("hub-names-its-start-steps")
+def test_a_hub_names_the_seconds_of_each_step_of_its_start(
+    monkeypatch: pytest.MonkeyPatch, hive: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clock = [100.0]
+
+    def opening(within_s: float) -> dict[str, str]:
+        clock[0] += 13
+        return {}
+
+    def provisioned(bus: Any) -> None:
+        clock[0] += 20
+
+    _hub_opening(monkeypatch, tmp_path, opening)
+    monkeypatch.setattr(runner.buckets, "provision", provisioned)
+    monkeypatch.setattr(runner, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(runner, "process_start", lambda: 95.5)
+    assert runner.main(["run", "--once"]) == 0
+    said = capsys.readouterr().err
+    steps = "load=4.5 login=0.0 bus=0.0 buckets=20.0 copies=0.0 answers=0.0 swarms=13.0"
+    assert said.count(f"hub: ready 37.5 seconds after its process began: {steps}\n") == 1
+
+
 @pytest.mark.feature("hub-opens-swarms-before-ready")
 def test_an_opening_that_fails_as_a_whole_leaves_the_hub_ready(
     monkeypatch: pytest.MonkeyPatch, hive: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -2158,7 +2181,7 @@ def test_reads_after_the_hub_copied_a_ledger_load_none_of_it_whole(monkeypatch: 
     for name in ("load", "fetched"):
         real = getattr(sqlite, name)
         monkeypatch.setattr(sqlite, name, lambda *args, name=name, real=real: whole.append(name) or real(*args))
-    view = admission_view.Narrow(cast(Any, None), StoredLedger(), cast(Any, None))
+    view = admission_view.Narrow(cast(Any, None), StoredLedger())
     view.copy(slug)
     assert whole == ["load"]
     view.copy(slug)

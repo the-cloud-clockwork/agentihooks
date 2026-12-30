@@ -1,0 +1,30 @@
+{
+  "id": "proof-commands-own-ledger",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-proof-swarm-commands-own-ledger",
+  "behaviour": "Every command typed for a proof swarm, closing, reopening, setting and saving included, works on the ledger folder named in LEDGER_DIR and never on the live ledger the env files or the shell lead to, from the first note of a master to the last notice. A command added to the parser is covered without being named; left out by name are the tick, which has its own choice, the removal, which opens no ledger, and the control of a proof, which works as the engineer of the parent swarm and is refused on a proof that brings its own ledger. A proof that names no folder of its own is refused before anything changes, with the names of the settings and never a value. A command that brings back a proof whose store is lost reads its kind from the snapshot, and a create reads it from the ledger folder in force. Who typed the command still decides what it may do, so the operator stays the operator and a session of another swarm does not become one. A real swarm, a proof the controller made, one made in the shared ledger folder and one that says AGENTIHOOKS_PROOF_LEDGER=served open the live ledger as before, and the services and seat crons of the computer keep the settings of the shell.",
+  "seam": "scripts.swarm.proof_tick.begin and outside, called by scripts.swarm.cli.dispatch, _state, cmd_start, cmd_stop, cmd_close, cmd_take_master and cmd_master, over scripts.swarm.proof_tick.settle; scripts.swarm.clearance.is_operator",
+  "tests": [
+    "tests/test_proof_commands_ledger.py::test_a_command_on_a_proof_opens_the_ledger_folder_of_the_proof",
+    "tests/test_proof_commands_ledger.py::test_a_command_on_every_other_swarm_opens_the_live_ledger",
+    "tests/test_proof_commands_ledger.py::test_a_command_on_a_proof_that_names_no_ledger_refuses_and_changes_nothing",
+    "tests/test_proof_commands_ledger.py::test_the_note_of_a_master_that_stops_a_proof_now_goes_to_the_ledger_of_the_proof",
+    "tests/test_proof_commands_ledger.py::test_what_a_command_does_for_the_whole_computer_keeps_the_settings_of_the_shell",
+    "tests/test_proof_commands_ledger.py::test_the_settings_of_the_proof_return_after_the_work_for_the_whole_computer_failed",
+    "tests/test_proof_commands_ledger.py::test_a_restore_of_a_proof_whose_store_is_lost_reads_its_kind_from_the_snapshot",
+    "tests/test_proof_commands_ledger.py::test_a_restore_of_a_lost_proof_that_names_no_ledger_is_refused_and_writes_nothing",
+    "tests/test_proof_commands_ledger.py::test_a_start_of_a_proof_with_no_config_says_why_and_reads_no_ledger",
+    "tests/test_proof_commands_ledger.py::test_a_proof_of_the_controller_is_marked_before_a_step_that_can_fail",
+    "tests/test_proof_commands_ledger.py::test_every_command_of_the_parser_begins_on_the_ledger_of_the_proof",
+    "tests/test_proof_commands_ledger.py::test_no_command_of_the_parser_begins_on_a_proof_that_names_no_ledger",
+    "tests/test_proof_commands_ledger.py::test_every_command_of_the_parser_begins_on_the_live_ledger_for_a_real_swarm",
+    "tests/test_proof_commands_ledger.py::test_a_removal_of_a_proof_opens_no_ledger",
+    "tests/test_proof_commands_ledger.py::test_the_control_of_a_proof_keeps_the_swarm_and_the_ledger_of_the_engineer_who_made_it",
+    "tests/test_proof_commands_ledger.py::test_the_control_of_a_proof_that_brings_its_own_ledger_is_refused",
+    "tests/test_proof_commands_ledger.py::test_a_command_that_brings_a_lost_proof_back_reads_its_kind_from_the_snapshot",
+    "tests/test_proof_commands_ledger.py::test_a_reopen_of_a_lost_proof_brings_it_back_on_its_own_ledger",
+    "tests/test_proof_commands_ledger.py::test_a_proof_is_created_on_the_ledger_folder_in_force",
+    "tests/test_proof_commands_ledger.py::test_seating_the_master_of_a_stopped_proof_starts_the_services_with_the_settings_of_the_shell",
+    "tests/test_proof_commands_ledger.py::test_a_session_of_another_swarm_does_not_become_the_operator_on_a_proof"
+  ]
+}

@@ -3,9 +3,12 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts.stream_keeper import service
+
 pytestmark = pytest.mark.unit
 
 CHART = Path(__file__).resolve().parents[1] / "deploy" / "helm" / "agentihooks-swarm"
+LIVE_KEYS = 1_408_898
 
 
 @pytest.mark.feature("stream-keeper-looks-until-told-to-act")
@@ -25,6 +28,14 @@ def test_the_chart_ships_with_no_history_mended() -> None:
 
     assert keeper["mendsHistory"] is False
     assert '"mends_history" $keeper.mendsHistory' in template
+
+
+@pytest.mark.feature("keeper-repairs-within-its-memory")
+def test_the_chart_gives_the_keeper_the_memory_a_repair_of_the_live_record_stream_needs() -> None:
+    limit = yaml.safe_load((CHART / "values.yaml").read_text())["streamKeeper"]["resources"]["limits"]["memory"]
+
+    assert limit.endswith("Gi")
+    assert int(limit[:-2]) << 30 >= service.ROOM_BASE + LIVE_KEYS * service.ROOM_PER_KEY
 
 
 @pytest.mark.feature("keeper-tells-its-alerts-to-a-topic")

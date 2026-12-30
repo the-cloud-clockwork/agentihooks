@@ -1,6 +1,5 @@
 import json
 import subprocess
-import sys
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,14 +16,12 @@ from scripts.swarm import cli, commands, model_catalog, name_state, readiness, r
 from scripts.swarm.restore_parts import ONE_STEP
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.tick import tick
+from scripts.swarm_ledger import ledger_core as core
 from tests.helpers import narrow_ledger
 from tests.helpers.seat import seat_agent
 from tests.helpers.seat import view as seat_view
 from tests.swarm.test_tick import FakeLedger, FakeRuntime
 from tests.swarm_ledger import legacy_page
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-import ledger_core as core  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

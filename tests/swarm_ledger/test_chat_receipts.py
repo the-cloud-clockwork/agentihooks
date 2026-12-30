@@ -19,7 +19,7 @@ def test_master_rule_answers_each_operator_chat_with_first_tool_call() -> None:
         '`agentihooks msg reply <id> "<text>"`, so the answer shows under his line.'
     ) in text
     assert (
-        "Answer a message typed in the master pane in the pane only; never post it or its answer to the ledger." in text
+        "Answer a message typed in the master pane in the pane only; never post it or its answer anywhere else." in text
     )
     assert "say what you will do" not in text
     assert "follow with the result" not in text

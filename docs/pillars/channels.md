@@ -7,9 +7,9 @@ nav_order: 6
 # Broadcast Channels + Brain Adapter
 {: .no_toc }
 
-Channels target Claude Code and Codex sessions that share the broadcast store. Claude settings examples below use its native `env` hierarchy; configure Codex using its [native settings](../reference/CODEX-COMPAT.md).
+Channels target the live Claude Code and Codex sessions of this host. Claude settings examples below use its native `env` hierarchy; configure Codex using its [native settings](../reference/CODEX-COMPAT.md).
 
-> The broadcast system talks to every session. Channels let you whisper to the right ones. The brain adapter pumps knowledge — hot arcs, active context, operational memory — into your agents automatically. Together, they turn a fleet of isolated sessions into a coordinated nervous system.
+> The broadcast system talks to every session. Channels let you whisper to the right ones. Together, they turn a fleet of isolated sessions into a coordinated nervous system.
 
 ## Table of contents
 {: .no_toc .text-delta }
@@ -25,9 +25,8 @@ The broadcast system is a megaphone — every session hears every message. That'
 
 - Your infrastructure agent doesn't need hot arcs about frontend design patterns.
 - Your coding agent doesn't need amygdala alarms about database replication lag.
-- Your brain-keeper daemon needs to inject knowledge into agents that opted in, not spam the entire fleet.
 
-Channels solve this. And the brain adapter uses channels to inject knowledge from an external brain (Obsidian vault, API, whatever) into the agents that are listening.
+Channels solve this.
 
 ---
 
@@ -59,7 +58,7 @@ A channel is a named topic. Messages published to a channel only reach sessions 
 
 ### Subscribing
 
-Sessions subscribe to channels via the **`AGENTIHOOKS_BASE_CHANNELS`** env var (comma-separated). The value is read once at `hooks.config` import time and shared between the broadcast filter and the statusline display.
+Sessions subscribe to channels via the **`AGENTIHOOKS_BASE_CHANNELS`** env var (comma-separated). The value is read once at `hooks.config` import time; the session list records it when the session registers, and the statusline shows it.
 
 **Layering** (lowest precedence → highest, Claude Code's native settings.json `env` block merge):
 
@@ -78,7 +77,7 @@ Sessions subscribe to channels via the **`AGENTIHOOKS_BASE_CHANNELS`** env var (
 ```
 
 **Special values:**
-- empty / unset → only receive global broadcasts (messages with no `channel` field)
+- empty / unset → only receive messages that name no channel
 - `*` → wildcard, receive everything on every channel
 - whitespace and duplicates are trimmed/deduped at parse time
 
@@ -100,37 +99,19 @@ Or via MCP tool from inside a session:
 agent → channel_publish(channel="brain", message="...", severity="info")
 ```
 
-Or programmatically from any script or daemon:
-
-```python
-from hooks.context.broadcast import create_broadcast
-
-create_broadcast(
-    message="Hot arcs updated",
-    severity="info",
-    channel="brain",
-    ttl_seconds=3600,
-)
-```
+Or at a time, with `agentihooks timer`, `stopwatch` or `cron` and the target `--fleet`, which reaches every live session.
 
 ### Delivery mechanics
 
-Channel filtering is a **read-time filter** — messages are stored once in `broadcast.json`, and each session filters at delivery time based on its subscriptions. No per-session copies. The existing severity tiers apply within channels:
+Each way sends one inbox message to every live session on this host that listens to the channel, found in the session list, which holds the channels of each session. A session sees it once, at its next tool call. `alert` and `critical` are named at the start of the text, and a TTL adds the time the message ends. Sub agents and worker runs get none, and neither does the sender, except the owner of a timer.
 
-| Severity | Delivery | Channel behavior |
-|----------|----------|-----------------|
-| `critical` | Every turn + every tool call | Only to subscribed sessions |
-| `alert` | Every user turn | Only to subscribed sessions |
-| `info` | Once per session | Only to subscribed sessions |
-
-Global broadcasts (no `channel` field) bypass the filter entirely — they reach all sessions regardless of subscriptions. This preserves the existing broadcast behavior as a fleet-wide PA system.
+A message with no channel reaches every live session on the host. When nobody listens, the command and the tool say so and send nothing.
 
 ### MCP tools
 
 | Tool | Purpose |
 |------|---------|
-| `channel_publish(channel, message, severity, ttl)` | Publish to a channel |
-| `channel_list()` | List active channels with message counts |
+| `channel_publish(channel, message, severity, ttl_seconds)` | Send to the inbox of every session that listens |
 | `channel_subscribe(channel)` | Removed — subscriptions are operator-configured via the `AGENTIHOOKS_BASE_CHANNELS` env var (see [Subscribing](#subscribing) above), not via runtime tool calls. |
 | `channel_unsubscribe(channel)` | Removed — same reason. Edit the env var in `settings.json` / `settings.local.json` and restart the session. |
 
@@ -138,25 +119,7 @@ Global broadcasts (no `channel` field) bypass the filter entirely — they reach
 
 ## Brain adapter
 
-The brain adapter bridges an external knowledge source to the channel system. It reads content, formats it, and publishes to a broadcast channel. The broadcast system handles delivery. The adapter doesn't inject directly — it's a **source → channel** pump.
-
-### Architecture
-
-```
-Source (vault / NFS / API)
-    ↓
-brain_adapter.py
-    reads → diffs → publishes to channel "brain"
-    ↓
-broadcast.json  (channel: "brain", persistent: true)
-    ↓
-UserPromptSubmit hook
-    filters by subscription → inject_context()
-    ↓
-Agent sees brain content in context
-```
-
-> **Receiving brain content requires subscription.** The brain channel is not implicit — a session only sees brain entries if `brain` is in its `AGENTIHOOKS_BASE_CHANNELS` env var (see [Subscribing](#subscribing) above). The default profile ships `"brain,amygdala"` so brain content lands by default; remove `brain` from the env list (per-repo or per-container) to opt out.
+The brain adapter reads the brain feed and keeps it on disk, where the fleet panel reads its age. It publishes nothing: no session is given the feed or the memory of its project. Agents read them with the `brain_feed` and `kb_search` tools of the brain.
 
 ### Source interface
 
@@ -201,21 +164,14 @@ severity: info
 | Field | Required | Default | Purpose |
 |-------|----------|---------|---------|
 | `id` | No | filename stem | Dedup key |
-| `title` | No | filename stem | Display name in injection |
-| `priority` | No | 5 | Sort order (higher = injected first) |
-| `ttl` | No | 3600 | Seconds until the message expires |
-| `severity` | No | info | Broadcast severity tier |
+| `title` | No | filename stem | Name of the entry in the feed kept on disk |
+| `priority` | No | 5 | Sort order (higher = first) |
+| `ttl` | No | 3600 | Kept with the entry; no session is sent the feed, so nothing expires by it |
+| `severity` | No | info | Kept with the entry |
 
 ### Refresh mechanism
 
-Brain content changes slowly. The adapter uses the persistent per-session tool-call counter:
-
-1. Counter increments on every `PreToolUse`
-2. Every `BRAIN_REFRESH_TOOL_CALLS` tool calls (default: 20), the adapter re-reads the source
-3. The complete desired brain channel is reconciled atomically; live message IDs are preserved and new, missing, or expired entries are restored and injected into that tool call
-4. An unavailable source preserves the last-known-good channel; an authoritative empty feed clears it
-
-On `SessionStart`, the adapter does an immediate one-shot publish so fresh sessions get brain content on their first turn.
+The adapter reads the source again at each `SessionStart` and `SubagentStart`, and on request; no tool call reads it. An unavailable source leaves the kept feed as it is.
 
 ### Configuration
 
@@ -227,44 +183,34 @@ BRAIN_ENABLED=true                       # master switch (default: true with BRA
 BRAIN_WRITER_ENABLED=true                # marker write-back (same default rule)
 BRAIN_SOURCE_TYPE=file                   # filesystem fallback, ignored while BRAIN_URL is set
 BRAIN_SOURCE_PATH=~/.agentihooks/brain-feed # fallback directory to read from
-BRAIN_CHANNEL=brain                     # which broadcast channel to publish to
-BRAIN_HOT_ARCS_TOP_N=10                 # hot arcs this session reads from the table
-BRAIN_PAYLOAD_MAX_BYTES=1536            # characters this session reads of each feed entry
-BRAIN_REFRESH_TOOL_CALLS=20             # re-read source every N tool calls
+BRAIN_PAYLOAD_MAX_BYTES=1536            # size limit of the task recall
 ```
-
-> **Limits belong to the reader.** The channel stores each feed entry whole. `BRAIN_HOT_ARCS_TOP_N` and `BRAIN_PAYLOAD_MAX_BYTES` trim it when a session reads it, by the settings of that session, so a write by a session with other limits is not news to it.
-
-> **Producer ↔ subscriber pairing.** `BRAIN_CHANNEL` controls where the adapter *publishes* (the producer side). For sessions to *receive* what it publishes, that same channel name must appear in their `AGENTIHOOKS_BASE_CHANNELS` env var (the subscriber side, [Subscribing](#subscribing) above). The default `brain` works out of the box because the default profile ships `"brain,amygdala"` as the subscription floor — if you rename `BRAIN_CHANNEL`, also update the subscription list everywhere it matters.
 
 ### MCP tools
 
 | Tool | Purpose |
 |------|---------|
-| `brain_refresh()` | Force re-read source and republish now. An older name for `connector_refresh("brain")` |
-| `brain_status()` | Return source type, entry and broadcast counts, content hash, refresh cadence, and warnings. An older name for `connector_status("brain")` |
+| `brain_refresh()` | Read the source again now. An older name for `connector_refresh("brain")` |
+| `brain_status()` | Return source type, entry count, content hash, and warnings. An older name for `connector_status("brain")` |
 
 ---
 
 ## Putting it together: the nervous system
 
-The channel system and brain adapter are the plumbing layer for the Anton Brain MVP. Here's how the full system flows:
-
 ```
 brain-api /feed
     ↓ HttpBrainSource (preferred)
 brain_adapter.py
-    ↓ atomically reconciles channel "brain"
-broadcast.json
-    ↓ SessionStart/UserPromptSubmit delivery filters by subscription
-Sessions subscribed through AGENTIHOOKS_BASE_CHANNELS
-    ↓ inject_context()
-Agent sees hot arcs, active context, operational memory
+    ↓ keeps the feed on disk
+fleet panel
+    shows the age of the feed
+
+Agent asks the brain tools, for its project or the fleet
 ```
 
 The brain-keeper daemon maintains the vault and feed. `FileBrainSource` remains an offline fallback when `BRAIN_URL` is unset.
 
-The amygdala (emergency broadcast) publishes directly to a channel like `"amygdala"` at `critical` severity — every subscribed session gets the alarm on every tool call. Non-subscribed sessions are insulated.
+The `"amygdala"` channel carries what somebody publishes to it, and only subscribed sessions get it. The brain's own emergency signal is told to no session; an agent reads it with the brain tools.
 
 ### Example: antoncore as test bunny
 
@@ -285,17 +231,13 @@ Any agent launched in the antoncore working directory inherits this list (Claude
 
 ## Design decisions
 
-**Why channels on broadcast, not a separate system?**
+**Why do channels live in the session list?**
 
-The broadcast system already solves delivery: per-turn injection, severity tiers, TTL, expiry, dedup. Adding a `channel` field and a read-time filter gives us targeted delivery without duplicating infrastructure. One state file, one delivery path, one set of hooks.
+A sender reads the channels of each live session from the session list and sends one inbox message to those that listen. The list is written when a session starts, so a send needs no message store of its own and no hook reads one.
 
-**Why read-time filtering instead of write-time routing?**
+**Why does no tool call read the brain feed?**
 
-Messages are written once, read many times. A session's subscriptions can change without touching the message store. No session-specific message copies to manage. The tradeoff is that every session scans every message — but with a 50-message cap and JSON parsing, this is sub-millisecond.
-
-**Why a tool-call counter for brain refresh instead of file watchers?**
-
-Hooks run in a subprocess that exits after each event. Autonomous runs may execute many tools without another user prompt, so the persistent tool-call counter keeps refreshes moving on the active path.
+No session is given the feed, so a tool call would wait for a read it does not need. The fleet panel takes the age of the feed from the last start on the machine and marks it stale after an hour without one.
 
 **Why is the brain adapter disabled by default?**
 

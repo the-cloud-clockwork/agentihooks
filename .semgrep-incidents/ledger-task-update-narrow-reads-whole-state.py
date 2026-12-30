@@ -34,6 +34,11 @@ def admitted(connection: Any, slug: str) -> Any:
     return read_rows(connection, slug)
 
 
+def expire(repository: Any, connection: Any, slug: str) -> Any:
+    # ruleid: ledger-task-update-narrow-reads-whole-state
+    return repository._entry(connection, slug)
+
+
 class Publisher:
     def __init__(self, inner: Any) -> None:
         self.inner = inner

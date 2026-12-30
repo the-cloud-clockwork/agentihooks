@@ -1,0 +1,101 @@
+# A set for jobs that use Docker. Docker runs in a sidecar of each runner pod, keeps its data on a disk of
+# its own that is dropped with the pod, and mounts its layers so that removing a container saves nothing.
+# The sidecar is privileged: only jobs you trust may run here. The shared objects come from another set.
+gha-runner-scale-set:
+  githubConfigUrl: https://github.com/example-organisation
+  githubConfigSecret: github-app  # nosecret: the name of the Kubernetes Secret
+  runnerScaleSetName: ci-docker
+  minRunners: 0
+  maxRunners: 10
+  controllerServiceAccount:
+    name: arc-gha-rs-controller
+    namespace: ci-controller
+  template:
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        example.com/node-pool: ci
+      tolerations:
+        - key: example.com/workload
+          operator: Equal
+          value: ci
+          effect: NoSchedule
+      initContainers:
+        - name: dind
+          image: ghcr.io/the-cloud-clockwork/agentihooks-ci-docker:29.9.0-2.338.2-16c6232a33b4
+          restartPolicy: Always
+          args:
+            - dockerd
+            - --host=unix:///var/run/docker.sock
+            - --group=$(DOCKER_GROUP_GID)
+            - --data-root=/var/lib/dind
+            - --feature=containerd-snapshotter=false
+          env:
+            - name: DOCKER_GROUP_GID
+              value: "123"
+            - name: DOCKER_OWN_DISK
+              value: "1"
+            - name: DOCKER_OVERLAY_VOLATILE
+              value: "1"
+          securityContext:
+            privileged: true
+          startupProbe:
+            exec:
+              command: ["docker", "info"]
+            timeoutSeconds: 3
+            failureThreshold: 120
+            periodSeconds: 1
+          resources:
+            requests:
+              cpu: 50m
+              memory: 2Gi
+            limits:
+              cpu: "8"
+              memory: 8Gi
+          volumeMounts:
+            - name: work
+              mountPath: /home/runner/_work
+            - name: docker-socket
+              mountPath: /var/run
+            - name: docker-data
+              mountPath: /var/lib/dind
+      containers:
+        - name: runner
+          image: ghcr.io/actions/actions-runner:2.338.2
+          command: ["/home/runner/run.sh"]
+          env:
+            - name: ACTIONS_RUNNER_HOOK_JOB_STARTED
+              value: /etc/ci-runners/refuse-outside.sh
+            - name: DOCKER_HOST
+              value: unix:///var/run/docker.sock
+            - name: RUNNER_WAIT_FOR_DOCKER_IN_SECONDS
+              value: "120"
+          resources:
+            requests:
+              cpu: 500m
+              memory: 4Gi
+              ephemeral-storage: 4Gi
+            limits:
+              cpu: "4"
+              memory: 16Gi
+          volumeMounts:
+            - name: refuse-outside
+              mountPath: /etc/ci-runners
+              readOnly: true
+            - name: work
+              mountPath: /home/runner/_work
+            - name: docker-socket
+              mountPath: /var/run
+      volumes:
+        - name: refuse-outside
+          configMap:
+            name: refuse-outside
+        - name: work
+          emptyDir:
+            sizeLimit: 16Gi
+        - name: docker-socket
+          emptyDir: {}
+        - name: docker-data
+          emptyDir:
+            sizeLimit: 20Gi

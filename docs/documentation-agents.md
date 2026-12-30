@@ -217,8 +217,11 @@ task on the ledger.
 A source task's documentation task carries only the diff of the commits or the
 pull request recorded on that task. A commit counts when the
 task's `pr_url`, or the evidence of a code, ci, ops or tune task, holds nothing but
-full GitHub commit links. A commit named inside a sentence, or in the evidence
-of a task of another kind, does not. The checkout's history after the session started plays
+full GitHub commit links. Beside other text, a commit counts only when it is the
+task's own by the rule of `swarm done`: `dev` contains it and its message names the
+task or its issue. Any other commit the text mentions does not count, and neither does
+one in the evidence of a task of another kind. A split task has no commit of its own,
+so its pull request counts. The checkout's history after the session started plays
 no part, so merges that reached `dev` from other tasks, or a primary checkout
 used after the task worktree was removed, never add their changes to it.
 
@@ -261,7 +264,8 @@ agentihooks swarm <slug> done --commit https://github.com/<owner>/<repo>/commit/
 The `gh` call runs as the hook worker's user with a 60 second timeout. When it
 fails or times out, the request stays pending with the error name, such as
 `CalledProcessError` or `TimeoutExpired`, and later session completions in the
-same swarm retry it.
+same swarm retry it. The same holds, with the error name `SwarmError`, when GitHub
+does not answer whether a commit beside text is the task's own.
 
 ### Local git evidence
 

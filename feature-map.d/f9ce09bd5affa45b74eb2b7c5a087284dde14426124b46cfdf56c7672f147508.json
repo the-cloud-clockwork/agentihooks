@@ -1,0 +1,14 @@
+{
+  "id": "exits-open-index-attribution",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-exits-sweep-one-write",
+  "behaviour": "Finished exits records identify open mailbox reads by world and address, each rebuild attempt outcome, whole mailbox fallback and transport ramping while preserving mail outcomes, request totals and unrelated record shapes.",
+  "seam": "InboxStore open index reads and finished timing step records",
+  "tests": [
+    "tests/inbox/test_open_index_attribution.py::test_stale_mail_records_each_rebuild_outcome_and_fallback",
+    "tests/inbox/test_open_index_attribution.py::test_warm_mail_has_no_rebuild_and_observation_keeps_request_totals",
+    "tests/inbox/test_open_index_attribution.py::test_transport_ramping_is_separate_from_index_contention",
+    "tests/inbox/test_open_index_attribution.py::test_finished_records_show_open_read_details_only_for_exits"
+  ],
+  "rules": []
+}

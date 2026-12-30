@@ -1,10 +1,12 @@
 """Land a task worktree on dev in one command: fetch, rebase, prepush check and push, and again while dev moves."""
 
+import ast
 import io
 import json
 import os
 import shlex
 import subprocess
+import symtable
 import sys
 import time
 from collections.abc import Callable, Generator
@@ -18,7 +20,7 @@ from hooks.hook_manager import BlockAction, _check_shell_guards  # pyright: igno
 from scripts import ci_prepush, type_gate
 from scripts.ci_prepush import type_proof
 from scripts.gates import entry as gate_entry
-from scripts.swarm import expert_commands, expert_launch, git_https, publish, publish_queue, stack
+from scripts.swarm import expert_commands, expert_launch, expert_lineage, git_https, publish, publish_queue, stack
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord, SwarmError
 
@@ -30,11 +32,17 @@ Guard = Callable[[Path, str], None]
 
 
 def land(
-    slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient, seated: Callable[[], None] | None = None
+    slug: str,
+    agent: AgentRecord,
+    repo: str,
+    ledger: LedgerClient,
+    seated: Callable[[], None] | None = None,
+    earlier: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Land the task worktree this command runs in, or the one the task owns, on dev while the agent holds the task.
 
-    An expert claims no task: it lands its own worktree while seated, which raises once it lost its seat, passes.
+    An expert claims no task: it lands its own worktree, or the one it runs in that an earlier expert of its lineage
+    left, while seated, which raises once it lost its seat, passes.
     """
 
     def held() -> dict[str, Any]:
@@ -43,10 +51,12 @@ def land(
         seated()
         return {}
 
-    root, primary, _ = publish.publishing_root(repo, held(), agent)
+    root, primary, _ = publish.publishing_root(repo, held(), agent, earlier)
     if root is None:
         following = (
-            f"agentihooks swarm {shlex.quote(slug)} prepare" if seated is None else "run land in your own worktree"
+            f"agentihooks swarm {shlex.quote(slug)} prepare"
+            if seated is None
+            else "run land in your own worktree, or in the one an earlier expert of your lineage left"
         )
         raise SwarmError(f"task worktree missing; Next: {following}")
 
@@ -60,7 +70,9 @@ def land(
 def command(store: Any, slug: str, agent: AgentRecord, worker: Callable[[], AgentRecord], repo: str) -> None:
     """Land for an expert by its seat and for anyone else by the claim of the worker, and print what landed."""
     if agent.lane == expert_launch.LANE:
-        landed = land(slug, agent, repo, LedgerClient(), partial(expert_commands.lands, store, slug, agent))
+        seated = partial(expert_commands.lands, store, slug, agent)
+        earlier = expert_lineage.experts(store, slug, agent.task)
+        landed = land(slug, agent, repo, LedgerClient(), seated, earlier)
     else:
         landed = land(slug, worker(), repo, LedgerClient())
     print(json.dumps(landed))
@@ -119,7 +131,7 @@ def _asked(root: Path) -> type_proof.Asked | None:
         return None
     head, tree = publish.git(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
     branch = ci_prepush._fragment_branch(root, ci_prepush.BASE)  # pyright: ignore[reportPrivateUsage]
-    return type_proof.Asked(type_proof.Push(repository, head, tree, branch, True))
+    return type_proof.Asked(type_proof.Push(repository, head, tree, branch, True), proof=type_proof.landing_kind())
 
 
 def _unheld(root: Path, asked: type_proof.Asked | None) -> None:
@@ -167,20 +179,21 @@ def _ungraded(root: Path) -> None:
         "red": f"repair what its proof names, {link}, or run its failed job again when a runner broke it",
     }.get(
         state,
-        f"prove it:\ngit push origin HEAD:refs/heads/{ref}\ngh workflow run proofs.yml --ref {ref} -f proof=type-gate",
+        f"prove it:\ngit push origin HEAD:refs/heads/{ref}\ngh workflow run proofs.yml --ref {ref} -f proof={type_proof.landing_kind()}",
     )
     named = "\n".join(touching[:REASON_LINES])
     if more := len(touching[REASON_LINES:]):
         named += f"\nand {more} more"
     raise SwarmError(
-        f"dev gained Python that touches this landing and no type proof of the rebased tree is green, nothing was "
+        f"dev gained Python that touches this landing and no {type_proof.landing_kind()} proof of the rebased tree is green, nothing was "
         f"pushed:\n{named}\nBefore you land this tree again, {following}"
     )
 
 
 def _touching(root: Path, older: str, base: str) -> list[str]:
     """Name each Python file dev gained from older to base beside each landed one it touches: the same file, a module
-    the landed one imports, or a file that imports the landed one."""
+    the landed one imports, or a file that imports the landed one, save an import that only passes through a package
+    initializer."""
 
     def imports(since: str, until: str) -> dict[str, set[str]]:
         names = publish.git(root, "diff", "--name-only", "--no-renames", since, until, "--", "*.py").splitlines()
@@ -192,7 +205,9 @@ def _touching(root: Path, older: str, base: str) -> list[str]:
         f"{new} touches {own}"
         for new, read in imports(older, base).items()
         for own, drawn in landed.items()
-        if new == own or type_gate.module_name(new) in drawn or type_gate.module_name(own) in read
+        if new == own
+        or (type_gate.module_name(new) in drawn and not _passes(root, own, new, older))
+        or (type_gate.module_name(own) in read and not _passes(root, new, own, older))
     ]
 
 
@@ -201,6 +216,42 @@ def _imported(root: Path, name: str) -> set[str]:
         return type_gate.imported(name, (root / name).read_bytes())
     except (OSError, SyntaxError, ValueError):
         return set()
+
+
+def _passes(root: Path, reader: str, changed: str, older: str) -> bool:
+    """Whether a file only passes through a changed package initializer: it imports modules below the package, and the
+    initializer binds none of their names, now or at the older commit."""
+    if Path(changed).name != "__init__.py":
+        return False
+    try:
+        bound = _bound((root / changed).read_text()) | _bound(publish.git(root, "show", f"{older}:{changed}"))
+        nodes = list(ast.walk(ast.parse((root / reader).read_bytes())))
+    except (OSError, SyntaxError, ValueError, SwarmError):
+        return False
+    package, folder = type_gate.module_name(changed), (root / changed).parent
+    return not any(_takes(node, reader, package, folder, bound) for node in nodes)
+
+
+def _bound(source: str) -> set[str]:
+    symbols = symtable.symtable(source, "__init__.py", "exec").get_symbols()
+    return {symbol.get_name() for symbol in symbols if symbol.is_assigned() or symbol.is_imported()}
+
+
+def _takes(node: ast.AST, reader: str, package: str, folder: Path, bound: set[str]) -> bool:
+    """Whether an import statement of a file can take a name of the package's own initializer."""
+
+    def within(name: str) -> bool:
+        return f"{name}.".startswith(f"{package}.")
+
+    if isinstance(node, ast.Import):
+        return any(within(alias.name) and (alias.asname is None or alias.name == package) for alias in node.names)
+    if not isinstance(node, ast.ImportFrom):
+        return False
+    if not (drawn := {name for name in type_gate.imported(reader, ast.unparse(node).encode()) if within(name)}):
+        return False
+    below = {name.removeprefix(f"{package}.").split(".")[0] for name in drawn - {package}}
+    modules = {name for name in below if (folder / f"{name}.py").is_file() or (folder / name).is_dir()}
+    return not below or below != modules or bool(below & bound)
 
 
 def _landed(root: Path, head: str, began: float, steps: list[dict[str, float]]) -> dict[str, Any]:
@@ -263,13 +314,8 @@ def _check(root: Path, python: str, head: str) -> None:
     command = [python, "-m", "scripts.ci_prepush", "--landing"]
     if not (root / "scripts" / "ci_prepush" / "__main__.py").is_file():
         command = [python, "-I", str(Path(__file__).with_name("publish_gate.py"))]
-    done = subprocess.run(command, cwd=root, capture_output=True, text=True)
-    if done.returncode:
-        reason = "\n".join((done.stderr + done.stdout).strip().splitlines()[-REASON_LINES:])
-        raise SwarmError(
-            f"the prepush check is red on {head[:12]}, nothing was pushed; fix it on this rebased head:\n{reason}"
-        )
-    ci_prepush.show_warnings(done.stdout)
+    red = f"the prepush check is red on {head[:12]}, nothing was pushed; fix it on this rebased head:\n"
+    ci_prepush.show_warnings(publish.prepush(command, root, red))
     if not ci_prepush.passed(root) or publish.git(root, "rev-parse", "HEAD") != head:
         raise SwarmError("the committed HEAD has no passing prepush evidence")
 

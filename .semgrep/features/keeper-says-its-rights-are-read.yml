@@ -1,0 +1,23 @@
+rules:
+  - id: keeper-says-its-rights-are-read
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A keeper whose rights were read well wrote nothing, so on 29 December 2026 the proof that the live keeper's
+      login could repair every stream was a log without the words rights unread and rights short. Say the line
+      rights read in Keeper.own after the ask was answered, with the count of the kept streams and of those the
+      login is short for.
+    paths:
+      include:
+        - /scripts/stream_keeper/service.py
+        - keeper-says-its-rights-are-read.test.py
+    patterns:
+      - pattern: await mend.own(...)
+      - pattern-inside: |
+          async def own(...):
+              ...
+      - pattern-not-inside: |
+          async def own(...):
+              ...
+              self.tell({..., "step": "rights read", ...})
+              ...

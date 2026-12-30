@@ -17,6 +17,8 @@ ROOT = Path(__file__).resolve().parents[3]
 
 NON_GATING: dict[str, str] = {
     "access-audit.yml": "audits collaborators and installed apps and alerts only on unapproved or unreadable access",
+    "ci-charts.yml": "publishes the CI platform charts from a green dev commit",
+    "ci-docker-image.yml": "builds, proves and publishes the Docker sidecar image of the CI runners",
     "ci-lab-image.yml": "builds, smokes and publishes the CI lab image",
     "count-record.yml": "records the dev suite test count that later pull request bases read",
     "github-access-audit.yml": "reads back the effective GitHub access controls",

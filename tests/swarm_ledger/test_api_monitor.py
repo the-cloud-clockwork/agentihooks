@@ -6,7 +6,7 @@ from unittest import mock
 
 import pytest
 
-from scripts.hive import hive_names, reports
+from scripts.hive import fold, hive_names, reports
 from scripts.swarm import commands
 from scripts.swarm_ledger.api import monitor
 from scripts.swarm_ledger.api.errors import APIError
@@ -115,6 +115,7 @@ def ports_for(
                 headroom=headroom,
                 reports=reports,
                 hive_names=named,
+                fold=SimpleNamespace(owners=lambda redis, hives: {}, summed=fold.summed),
             ),
         ),
         mock.patch.object(monitor.ports, "swarm", return_value=swarm),

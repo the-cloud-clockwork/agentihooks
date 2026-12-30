@@ -10,15 +10,17 @@ from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import copy_context
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
+from pathlib import Path
+from threading import get_native_id
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from packaging.version import InvalidVersion, Version
 
-from scripts import session_bands, updater
+from scripts import seat_priority, session_bands, updater
 from scripts.events.bus import SERVE_WAITED_MS
 from scripts.handoff import envelope, transfers
 from scripts.hive import account_slots, agent_hives, pod_identity, pod_owner
@@ -27,7 +29,7 @@ from scripts.hive.registry import KEPT_SLOTS_MS
 from scripts.hub import admission_keys, admission_seats, branch_heads, lease, release
 from scripts.hub.admission_keys import CLAIM_REFUSED, REFUSAL_HOLD
 from scripts.hub.admission_keys import claiming as claiming_key
-from scripts.inbox import store_calls
+from scripts.inbox import record_waits, store_calls
 from scripts.inbox.record_step import Moved, as_one
 from scripts.routing import master_account
 from scripts.swarm import admission_view, agent_lists, effort_range, offer_quota, readiness, successor_fill
@@ -35,8 +37,11 @@ from scripts.swarm.capacity import Account
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
 from scripts.swarm.master_start import DEADLINE_MS
-from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmError, connect
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
 from scripts.swarm_ledger.ledger_workspace import WORK_FOLDER
+
+if TYPE_CHECKING:
+    from scripts.hub.seat_eligibility import Eligibility
 
 ADMITTED = "spoke-admission"
 # Long enough for every redelivery of one offer; a reopen raises the claim generation, so a new offer has a new key.
@@ -76,6 +81,7 @@ NAMED_REFUSALS = Version("2.17.1293")
 ENDED_ROWS = 100  # pragma: no mutate
 SIBLING_MS = 60_000
 READS_ASIDE = 16  # pragma: no mutate
+THREAD_SCHEDULED = Path("/proc/thread-self/schedstat")
 
 
 def release_key(text: str) -> Version | None:
@@ -94,12 +100,23 @@ def _epoch_ms(stamp: object) -> int:
         return 0
 
 
+def _thread_ns() -> tuple[int, ...]:
+    """The nanoseconds the calling thread ran so far and those it was ready and stood in line for a processor, the
+    second left out where the system does not count it."""
+    ran = time.thread_time_ns()
+    try:
+        return ran, int(THREAD_SCHEDULED.read_text().split()[1])
+    except (OSError, ValueError, IndexError):
+        return (ran,)
+
+
 class _StepTimer:
     """Milliseconds since the previous mark, one instance per admit call so concurrent calls on one Admission
     never share timing state, and the record store requests of the open count since that mark."""
 
     def __init__(self, clock: lease.Clock, started: int) -> None:
         self._clock, self._last = clock, started
+        self._thread = _thread_ns()
         self._count = store_calls.CURRENT.get() or store_calls.Count()
         self._seen = (0, 0, 0.0)
         self.marks: dict[str, int] = {}
@@ -120,15 +137,21 @@ class _StepTimer:
             self._requests[step] = (int(before[0] + calls), int(before[1] + in_row), before[2] + waited)
 
     def line(self) -> str:
-        """Each step's milliseconds, then for each step that asked the record store its requests, those its own thread
-        made one after another and the milliseconds it waited on these; rest names those since the last mark."""
+        """Each step's milliseconds, then the milliseconds this thread ran and stood in line for a processor, then for
+        each step that asked the record store its requests, those its own thread made one after another and the
+        milliseconds it waited on these; rest names those since the last mark."""
         self._ask("rest")
         marks = " ".join(f"{step}={ms}" for step, ms in self.marks.items())
+        spent = "".join(
+            f" {name}={(now - before) // 1_000_000}"
+            for name, before, now in zip(("cpu", "runqueue"), self._thread, _thread_ns())
+        )
         asked = "".join(
             f" {step}={calls}/{in_row}/{round(1000 * waited)}"
             for step, (calls, in_row, waited) in self._requests.items()
         )
-        return f"{marks} requests{asked}" if asked else marks
+        identity = f" process_id={os.getpid()} native_thread_id={get_native_id()}"
+        return f"{marks}{spent}{identity} requests{asked}" if asked else f"{marks}{spent}{identity}"
 
 
 def refused(slug: str, request: dict[str, Any], reason: str) -> None:
@@ -217,7 +240,7 @@ class Admission:
     ) -> None:
         self._store, self.ledger, self.clock = store, ledger or LedgerClient(service=True), clock
         self.source = source or readiness.Source(store, self.ledger)
-        self.view = admission_view.Narrow(lambda: self.store, self.ledger, self.source)
+        self.view = admission_view.Narrow(lambda: self.store, self.ledger)
         self.seats: Callable[[], Any] | None = None
         self._readers = ThreadPoolExecutor(READS_ASIDE, "admission-read")
         self._waiting: tuple[int, int] | None = None
@@ -266,24 +289,139 @@ class Admission:
             print(f"hub: {failed}: {type(exc).__name__}: {exc}", file=sys.stderr)
         self._record_expert_room(self._expert_rooms_kept)
 
-    def _expert_rooms_kept(self) -> dict[str, bool]:
-        """Whether a hold that already runs keeps the last measured room of each hive for the waiting experts, by the
-        room ``_expert_hold`` compares; starts no hold, and names no hive while no expert waits."""
-        from scripts.hive.launch import loaded_hives
-        from scripts.swarm import expert_lineage
+    def _seat_eligibility(self, slugs: list[str] | None = None) -> "Eligibility":
+        from scripts.hive import launch
+        from scripts.hub.seat_eligibility import Eligibility
 
+        hives = launch.loaded_hives(self.store)
+        return Eligibility(
+            self._accounts(slugs if slugs is not None else cast(list[str], self.store.slugs())),
+            hives,
+            launch.hosted_profiles(self.store.redis, hives),
+            self.clock(),
+            self.seats,
+        )
+
+    def priority_wait(self, slug: str, request: dict[str, Any]) -> bool:
+        identity = seat_priority.Request(**request["priority"])
+        if not identity.member.startswith(f"{slug}/") or not identity.identity.startswith(f"{slug}/"):
+            raise PermissionError("priority wait belongs to another swarm")
+        hive, harness = request["hive"], request["harness"]
+        eligible = self._seat_eligibility()
+        eligible = replace(
+            eligible,
+            hives=[row for row in eligible.hives if row["id"] == hive and identity.applies_to(f"hive:{hive}")],
+        )
+        task = {"profile": identity.profile, "hive": hive, "requires_harness": harness}
+        qualified = identity.rank < 2 and bool(
+            eligible.candidates(self.store.config(slug), identity.lane, task, harness)
+        )
+        if not request.get("dry_run"):
+            for resource in (f"hive:{hive}", f"slots:{hive}"):
+                if qualified:
+                    seat_priority.remember(self.store.redis, resource, identity, request["reason"])
+                else:
+                    seat_priority.forget(self.store.redis, resource, identity.identity, expected_member=identity.member)
+        return qualified
+
+    def _expert_waiting(self, listed: agent_lists.Listed | None = None) -> dict[str, list[tuple[str, str]]]:
+        from scripts.hive import registry
+        from scripts.swarm import expert_launch, expert_lineage, profile_choice
+
+        slugs = cast(list[str], self.store.slugs())
+        expert_slugs = [slug for slug in slugs if expert_lineage.running(self.store, slug)]
+        if listed is None:
+            listed = agent_lists.everywhere(expert_slugs, self.store.execution_registry.agents)
         waiting = [
-            (slug, lineage.id)
-            for slug in cast(list[str], self.store.slugs())
-            if expert_lineage.running(self.store, slug)
-            for lineage in expert_lineage.waiting(self.store, slug, self.store.execution_registry.agents(slug))
+            (slug, lineage)
+            for slug in expert_slugs
+            if slug in listed.rows
+            for lineage in expert_lineage.waiting(self.store, slug, listed.rows[slug])
         ]
-        now, kept = self.clock(), dict[str, bool]()
-        for hive in loaded_hives(self.store) if waiting else ():
-            held = sum(expert_lineage.hold_runs(self.store, slug, name, hive["id"], now) for slug, name in waiting)
-            room = self._room_for_expert(hive) if held else None
-            kept[hive["id"]] = room is not None and room <= held
-        return kept
+        if not waiting:
+            return {}
+        eligibility = self._seat_eligibility(slugs)
+        now = eligibility.now
+        hosted = frozenset().union(*eligibility.advertised.values())
+        selected: dict[str, list[tuple[str, str]]] = {}
+        for slug, lineage in waiting:
+            config = self.store.config(slug)
+            task = {**expert_lineage.placement_task(lineage), "requires_harness": expert_launch.HARNESS}
+            if expert_launch.waits(expert_lineage.launch_failures(self.store, slug).get(lineage.id, {}), now):
+                continue
+            try:
+                profile = profile_choice.choose(config, expert_launch.LANE, task, dict(os.environ), hosted).profile
+            except profile_choice.ProfileUnresolved:
+                continue
+            task["profile"] = profile
+            eligible = replace(
+                eligibility,
+                hives=[hive for hive in eligibility.hives if expert_lineage.on_hive(self.store, [lineage], hive["id"])],
+            )
+            available = eligible.candidates(config, expert_launch.LANE, task, expert_launch.HARNESS)
+            if available:
+                chosen = min(
+                    available,
+                    key=lambda hive: (
+                        not (
+                            expert_lineage.hold_runs(self.store, slug, lineage.id, hive["id"], now)
+                            or (hive.get(registry.EXPERT_ROOM) or {}).get("count", 0)
+                        ),
+                        hive["id"],
+                    ),
+                )
+                selected.setdefault(chosen["id"], []).append((slug, lineage.id))
+        return selected
+
+    def _priority_waits(self, hive: str, listed: agent_lists.Listed | None = None) -> tuple[seat_priority.Wait, ...]:
+        return tuple(
+            seat_priority.Wait(
+                seat_priority.Request(f"{slug}/{lineage}", "expert", hive=hive), self.clock(), "expert awaiting a place"
+            )
+            for slug, lineage in self._expert_waiting(listed).get(hive, [])
+        )
+
+    def _place_request(self, slug: str, request: dict[str, Any], row: dict[str, Any]) -> seat_priority.Request:
+        profile = str((row.get("launch_assignment") or {}).get("profile", ""))
+        return seat_priority.Request(f"{slug}/{request['task']}", request["lane"], profile)
+
+    def _waiting_priority(self, slug: str) -> Future[dict[str, list[tuple[str, str]]]] | None:
+        if not self.store.config(slug).max_agents:
+            return None
+        return self._aside(self._expert_waiting)
+
+    def _swarm_priority(
+        self,
+        slug: str,
+        request: seat_priority.Request,
+        experts: Future[dict[str, list[tuple[str, str]]]] | None,
+        task: str,
+    ) -> str:
+        from scripts.swarm import swarm_priority
+
+        if experts is None:
+            return ""
+        live = self.store.agents(slug)
+        running = {agent.task for agent in live if agent.lane == "expert" and agent.state not in TERMINAL_STATES}
+        for places in experts.result().values():
+            for swarm_slug, name in places:
+                if swarm_slug == slug and name not in running:
+                    seat_priority.remember(
+                        self.store.redis,
+                        f"swarm:{slug}",
+                        seat_priority.Request(f"{slug}/{name}", "expert"),
+                        "expert awaiting a place",
+                    )
+        held = swarm_priority.hold(self.store, slug, request, self.clock(), task)
+        if not held:
+            swarm_priority.started(self.store, slug, request)
+        return held
+
+    def _expert_rooms_kept(self) -> dict[str, bool]:
+        from scripts.hive import registry
+
+        waiting = self._expert_waiting()
+        return {hive["id"]: bool(waiting.get(hive["id"])) for hive in registry.hives(self.store.redis)}
 
     def _record_expert_room(self, read: Callable[[], dict[str, bool]]) -> None:
         """Records on each hive read names whether its last measured room is kept for a waiting expert, so its spokes
@@ -333,14 +471,21 @@ class Admission:
             return found.answer
         lane, row = request["lane"], view.rows[request["task"]]
         accounts = self._aside(partial(self._accounts, found.slugs))
+        heads = self._aside(partial(self._heads, slug, row))
+        experts = self._waiting_priority(slug)
         reserved = kept_slots.result()
+        identity = self._place_request(slug, request, row)
         with self._turn(request["hive"], offer) as busy, SwarmTurn(self.store, slug) as swarm:
             timer.mark("turn")
 
             def refusal() -> tuple[dict[str, Any] | None, str]:
                 if not busy and (kept := self._kept(slug, request, offer)):
                     return kept, ""
-                full = busy or self._full(request["hive"], reserved) or self._account_hold(slug, lane, row, accounts)
+                full = (
+                    busy
+                    or self._account_hold(slug, lane, row, accounts)
+                    or self._full(request["hive"], reserved, identity)
+                )
                 return None, full
 
             counted = admission_keys.counted(self.store, found.slugs, request, offer)
@@ -349,11 +494,15 @@ class Admission:
                 return kept
             if full := full or swarm.busy():
                 refused(slug, request, full)
-                if full.startswith(ROOM_FOR):
-                    self._record_expert_room(lambda: {request["hive"]: True})
+                if "kept for expert lineages" in full:
+                    self._record_expert_room(self._expert_rooms_kept)
                 return {hive_admission.HELD: full}
             timer.mark("full")
-            heads = self._aside(partial(self._heads, slug, row))
+            held = self._swarm_priority(slug, identity, experts, request["task"])
+            timer.mark("ranking")
+            if held:
+                refused(slug, request, held)
+                return {hive_admission.HELD: held}
             view.rows[request["task"]] = {**row, **view.lane_line(request["task"])}
             with self._claiming(offer, request["hive"]):
                 admitted = self._claim(slug, request, view.rows, view.doc, timer, swarm, heads)
@@ -381,6 +530,7 @@ class Admission:
                 return _Offered()
         timer.mark("held")
         task_id, lane, generation = request["task"], request["lane"], request["generation"]
+        self._aside(partial(self._lists_ahead, slug))
         view = self.view.task(slug, task_id, timer.mark)
         kept_slots = self._aside(lambda: self._reserved(slug, view.rows[task_id], request["hive"]))
         if withdrawn := admission_view.withdrawal(
@@ -405,6 +555,16 @@ class Admission:
             return _Offered()
         timer.mark("cap")
         return _Offered(view, kept_slots, tuple(cast(list[str], self.store.slugs())))
+
+    def _lists_ahead(self, slug: str) -> None:
+        """Leaves this process a copy of the swarm's stored agent lists, which the later steps borrow while a list is
+        unchanged. It asks for the stored records alone: ``store.agents`` creates the state of a new swarm, a write
+        that would make a claim under way run its step again."""
+        redis: Any = self.store.redis
+        with redis.pipeline(transaction=False) as pipe:
+            for key in admission_keys.listed(self.store, slug):
+                pipe.hgetall(key)
+            pipe.execute()
 
     def _unclaimable(self, slug: str, request: dict[str, Any], rows: dict[str, Any]) -> bool:
         """True, after printing why, when the task is refused before claim: its lane agent, required harness and
@@ -568,7 +728,10 @@ class Admission:
         if not stored:
             return ""
         hold = json.loads(stored)
-        if hold["capacity"] != self._capacity(slug, request["hive"]):
+        kept, now = hold["capacity"], self._capacity(slug, request["hive"])
+        if now[1] is None:
+            now[1] = kept[1]
+        if kept != now:
             redis.delete(key)
             return ""
         return f"{REFUSAL_HELD}: {hold['reason']}"
@@ -609,15 +772,17 @@ class Admission:
 
     def _capacity(self, slug: str, hive: str) -> list[Any]:
         """The hive's reported account caps, session counts and release, the swarm's latest ended agent that had
-        started and the swarm effort range, which a refusal hold waits to see change."""
+        started and the swarm effort range, which a refusal hold waits to see change. The session counts are None while
+        the hive's report cannot be read."""
         from scripts.hive import registry
 
         redis: Any = cast(Any, self.store).redis
         record: dict[str, Any] = registry.show(redis, hive) or {}
-        sessions: dict[str, Any] = json.loads(redis.get(f"{registry.key(hive)}:sessions") or "{}")
+        sessions, readable = agent_lists.processes(redis, hive)
         slots: list[dict[str, Any]] = record.get("slots") or []
         caps = sorted([slot["harness"], slot["account"], slot.get("cap")] for slot in slots)
-        counts = sorted([name, count] for name, count in sessions.items() if isinstance(count, int))
+        reported = sorted([name, count] for name, count in (sessions or {}).items() if isinstance(count, int))
+        counts = reported if readable else None
         return [caps, counts, self._ended(slug), list(effort_range.of(self.store.config(slug))), record.get("version")]
 
     def _ended(self, slug: str) -> list[Any]:
@@ -674,57 +839,57 @@ class Admission:
         holder: object = self.store.redis.get(turn_key(hive))  # pyright: ignore[reportUnknownMemberType]
         return str(holder).startswith(f"{offer} ")
 
-    def _full(self, hive: str, reserved: int) -> str:
-        """The hive's live worker executions across every swarm, with the slots it keeps for waiting tasks only it
-        takes, against its registry max agents, then the room it keeps for expert lineages; empty below the cap or
-        when none is set and no room is kept."""
-        from scripts.hive import headroom, placement, registry, reports
-        from scripts.swarm import expert_launch, expert_lineage
+    def _full(self, hive: str, reserved: int, request: seat_priority.Request | None = None) -> str:
+        from scripts.hive import headroom, registry, reports
         from scripts.swarm import lease as swarm_lease
 
-        record: Any = registry.show(self.store.redis, hive) or {}  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType, reportUnknownArgumentType]
+        request = request or seat_priority.Request("hub", "eng")
+        record: Any = registry.show(self.store.redis, hive) or {}
         cap = record.get("max_agents")
-        slugs = cast(list[str], self.store.slugs())  # pragma: no mutate
+        slugs = cast(list[str], self.store.slugs())
         hosts = {hive, ""} if hive == readiness.ROOT else {hive}
-        experts = bool(record) and placement.hosts(expert_launch.LANE, record)
-        if cap is None and not experts:
-            return ""
         listed = agent_lists.everywhere(slugs, self.store.execution_registry.agents)
         live = agent_lists.unlisted(cast(Any, self.store).redis, hive, listed, cap or 0)
-        waiting: list[tuple[str, str]] = []
-        for slug, agents in listed.rows.items():
-            live += sum(
-                1
-                for agent in agents
-                if agent.hive in hosts and agent.lane not in (MASTER, SLAVE) and agent.state not in TERMINAL_STATES
-            )
-            if experts:
-                waiting += [(slug, lineage.id) for lineage in expert_lineage.waiting(self.store, slug, agents)]
+        live += sum(
+            1
+            for agents in listed.rows.values()
+            for agent in agents
+            if agent.hive in hosts and agent.state not in TERMINAL_STATES
+        )
         if hive == readiness.ROOT:
             reading = headroom.read(self.store.redis, hive, swarm_lease.now_ms(self.store))
             live = max(live, reports.sessions_on(self.store, hive, reading))
+        waits = self._priority_waits(hive, listed)
+        result = seat_priority.check(
+            self.store.redis,
+            request,
+            seat_priority.Room(f"hive:{hive}", cap if cap is not None else 2**63 - 1, live + reserved, waits=waits),
+        )
+        if result.allowed:
+            return ""
         kept = f" with {reserved} kept for tasks only the root hive takes" if reserved else ""
+        capped = f"{live} of {cap} agents on the hive{kept}"
         if cap is not None and live + reserved >= cap:
-            return f"{live} of {cap} agents on the hive{kept}"
-        free = None if cap is None else cap - live - reserved
-        return self._expert_hold(hive, waiting, free, f"{live} of {cap} agents on the hive{kept}")
+            return capped
+        if waits and request.rank > 1 and "waiting expert" in result.reason:
+            waiting = [(wait.request.member.split("/", 1)[0], wait.request.member.split("/", 1)[1]) for wait in waits]
+            return self._expert_hold(hive, waiting, None if cap is None else cap - live - reserved, capped)
+        return result.reason
 
     def _expert_hold(self, hive: str, waiting: list[tuple[str, str]], free: int | None, capped: str) -> str:
-        """Why the hive keeps its next room for the running expert lineages, of any swarm, that have no live expert:
-        the slots free under its cap, or the room an expert launch reads on it, do not exceed them. The tick places
-        an expert, never this admission, so that room is held from lane offers until the expert seats step takes it
-        or the hold of the lineage runs out. Empty with no such lineage or with room for one more beside them."""
+        """Keep worker admission behind waiting experts until they sit or their lineages end."""
         from scripts.swarm import expert_lineage
 
-        room = self._expert_room(hive) if waiting else None
-        rooms = [count for count in (free, room) if count is not None]
-        if not waiting or not rooms or min(rooms) > len(waiting):
+        if not waiting:
             return ""
-        now = self.clock()
-        held = sum(expert_lineage.room_held(self.store, slug, lineage, hive, now) for slug, lineage in waiting)
-        if not held or min(rooms) > held:
-            return ""
-        shown = capped if free is not None and free <= held else f"{ROOM_FOR} {room} more on the hive"
+        room, now = self._expert_room(hive), self.clock()
+        for slug, lineage in waiting:
+            expert_lineage.room_held(self.store, slug, lineage, hive, now)
+        held = len(waiting)
+        if room is None:
+            shown = capped if free is not None else f"{ROOM_FOR} waiting experts"
+        else:
+            shown = capped if free is not None and free <= held else f"{ROOM_FOR} {room} more on the hive"
         return f"{shown} with {held} kept for expert lineages waiting for an expert"
 
     def _expert_room(self, hive: str) -> int | None:
@@ -745,6 +910,7 @@ class Admission:
         room: int = hive[placement.FIRST_ROOM if placement.first(expert_launch.LANE, hive) else "room"]
         return room
 
+    @record_waits.claiming()
     def _claim(
         self,
         slug: str,
@@ -798,8 +964,15 @@ class Admission:
         }
         unreleased = {**asking, "name": name, "task": {**row, **started}}
         try:
-            beside = timer, heads.result(), seeds.result(), memory.result()
+            found = heads.result()
+            timer.mark("heads")
+            copied = seeds.result()
+            timer.mark("copied")
+            notes = memory.result()
+            timer.mark("notes")
             placed.result()
+            timer.mark("placed")
+            beside = timer, found, copied, notes
             handed = partial(self._handed, slug, request, agent, {**row, **live}, rows, doc, beside)
             admitted = as_one(
                 redis, handed, admission_keys.handed(self.store, slug, task_id, agent.seat, name, offer), checked=False
@@ -895,6 +1068,7 @@ class Admission:
         task_id, lane = request["task"], request["lane"]
         redis = cast(Any, self.store).redis
         redis.set(claiming_key(self._key(slug, request)), request["hive"], px=tick.LEASE_MS)
+        self.store.names.read_ahead(slug, self.store.config(slug).code, lane)
         name = self.store.next_name(slug, lane, now)
         if not self.store.claim(slug, task_id, name, tick.LEASE_MS):
             return None
@@ -983,7 +1157,11 @@ class Admission:
         from scripts.swarm_ledger import ledger_workspace
 
         task_id: str = request["task"]
-        expected = {"claimed_by": row.get("claimed_by", ""), "claim_generation": request["generation"]}
+        expected = {
+            "claimed_by": row.get("claimed_by", ""),
+            "claim_generation": request["generation"],
+            "awaiting": row.get("awaiting", ""),
+        }
         try:
             fields = {
                 "state": "pr" if row.get("pr_url") else "claimed",
@@ -1147,4 +1325,4 @@ class Admission:
         return True
 
 
-OPERATIONS = ("admit", "reopen", "failed", "launched")
+OPERATIONS = ("admit", "reopen", "failed", "launched", "priority_wait")

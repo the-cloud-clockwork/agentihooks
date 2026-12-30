@@ -4,6 +4,9 @@ nodes:
     enabled: false
   ci-node-2:
     enabled: false
+    # Used once the machine is on: free memory to hold, and a pod folder on a disk of its own.
+    keepFree: 12G
+    podDisk: 300G
 refusedNodes:
 - control-plane-1
 - storage-1

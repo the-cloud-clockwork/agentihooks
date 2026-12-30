@@ -5,10 +5,13 @@ from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
 
-import ledger_alerts  # pyright: ignore[reportMissingImports]
 import pytest
 
-from scripts.swarm_ledger import api_service, request_metrics
+from scripts.swarm_ledger import (
+    api_service,
+    ledger_alerts,
+    request_metrics,
+)
 from scripts.swarm_ledger.api import mutations, resources
 from scripts.swarm_ledger.api.errors import APIError
 from scripts.swarm_ledger.events.publishing import Publishing
@@ -135,25 +138,6 @@ def test_a_hub_claim_relays_doctors_and_delivers_alerts_at_its_revision(live: di
         assert state["_meta"]["rev"] == reply["_meta"]["rev"]
         assert state["_meta"]["events"][-1]["kind"] == "task claimed"
         assert isinstance(state["alerts"], list)
-
-
-@pytest.mark.feature("ledger-task-update-narrow-write")
-def test_a_refused_hub_claim_raises_its_alert_for_delivery(live: dict, monkeypatch) -> None:
-    from scripts.swarm_ledger import ledger_server as server
-
-    add_task(live, "t1")
-    document = server.repository.export_document(SLUG)
-    document["_meta"]["outcomes"] = {"t1": {"state": "done"}}
-    server.repository.import_document(SLUG, document, token=server.repository.token(SLUG), replace=True)
-    delivered = []
-    monkeypatch.setattr(api_service, "deliver_alerts", lambda slug, state: delivered.append(state))
-    status, reply = hub_claim(live, "t1")
-    assert status == 200, reply
-    assert reply["rejected"] and reply["applied"] == []
-    raised = [a for a in delivered[0]["alerts"] if a["rev"] == reply["_meta"]["rev"] and a["state"] == "open"]
-    assert [alert["item"] for alert in raised] == ["tasks/t1"]
-    assert "committed outcomes require controller reconciliation" in raised[0]["text"]
-    assert row(live, "t1")["state"] == "open"
 
 
 def test_a_hub_claim_the_narrow_write_declines_is_written_by_the_whole_write(
@@ -567,6 +551,19 @@ def test_hook_state_reads_the_rows_operator_events_and_open_alerts_name_since_th
     found, reads = hooked(state, held)
     assert reads == [("demo", "tasks/t5", "tasks/t8")]
     assert found == {**state, "tasks": [{"id": "t1"}, {"id": "t5"}, {"id": "t8"}]}
+
+
+@pytest.mark.feature("inbox-master-task-comments")
+def test_hook_state_reads_the_row_a_masters_comment_names_and_no_other_agents() -> None:
+    kind, boss, worker = "comment added", "master@a1b2c3-0001", "engineer@a1b2c3-0002"
+    events = [
+        {"rev": 9, "by": boss, "kind": kind, "target": "tasks/t5"},
+        {"rev": 9, "by": boss, "kind": "task claimed", "target": "tasks/t6"},
+        {"rev": 9, "by": worker, "kind": kind, "target": "tasks/t7"},
+    ]
+    state = {"_meta": {"rev": 9, "events": events}, "alerts": [], "tasks": []}
+    _, reads = hooked(state, {})
+    assert reads == [("demo", "tasks/t5")]
 
 
 @pytest.mark.feature("ledger-task-update-narrow-write")

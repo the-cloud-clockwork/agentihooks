@@ -1,0 +1,13 @@
+{
+  "id": "plan-shared-phase-single-repair",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-shared-phase-takes-single-repair",
+  "behaviour": "A phase with a sliced plan that already holds a task with no slice, neither a plan task nor a follow up, takes another task without a slice from anyone but a planner. A phase whose other tasks are plan tasks, sliced tasks and follow ups refuses it and names the slices.",
+  "seam": "scripts.swarm_ledger.ledger_tasks unsliced_refusal, called by the ledger task add",
+  "tests": [
+    "tests/swarm_ledger/test_plan_ranges.py::test_a_shared_phase_takes_a_single_repair_after_a_plan_and_still_asks_a_planner_for_its_slice",
+    "tests/swarm_ledger/test_plan_ranges.py::test_a_plan_phase_with_a_follow_up_refuses_a_task_without_a_slice_whatever_another_phase_holds",
+    "tests/swarm/test_shared_phase_check.py::test_the_shared_phase_check_is_registered_and_holds_on_this_code",
+    "tests/swarm/test_shared_phase_check.py::test_the_shared_phase_check_fails_once_every_phase_refuses_or_none_does"
+  ]
+}

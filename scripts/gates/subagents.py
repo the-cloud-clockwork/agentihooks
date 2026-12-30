@@ -3,6 +3,7 @@
 import re
 import sys
 from collections.abc import Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from scripts.gates import lift, log, recon
@@ -143,10 +144,10 @@ class SubagentBudget:
         if readers and (allowed or owed or lift.head_lifted(state.slug, who.task, self.name, state.home)):
             for reader in readers:
                 budget.spend(who.task, reader, 1, call.tool_use_id)
-            record_on_ledger(who, readers)
+            record_on_ledger(who, readers, call.tool_use_id, state.home)
         if not (allowed or owed):
             return Decision.deny(refusal(who.swarm, who.task, counter, cap))
-        record_on_ledger(who, unlisted_reader(call))
+        record_on_ledger(who, unlisted_reader(call), call.tool_use_id, state.home)
         if reviewed:
             budget.spend(who.task, REVIEWS, self.readers, call.tool_use_id)
         reason = owed_reason(who.task, owed) or f"sub-agent {counter} {spent} of {cap} for task {who.task}"
@@ -188,9 +189,8 @@ def ledger_readers(who: Who) -> list[str]:
         return []
 
 
-def record_on_ledger(who: Who, readers: list[str]) -> None:
-    """Record each reader launch on the ledger task so a successor on another hive sees it ran; a reader the ledger
-    cannot take stays counted only on this machine, says so on stderr, and leaves the next reader still tried."""
+def record_on_ledger(who: Who, readers: list[str], tool_use_id: str = "", home: Path | None = None) -> None:
+    from scripts.gates.verdicts import Verdicts
     from scripts.swarm import review_rounds
     from scripts.swarm.ledger_client import LedgerClient
     from scripts.swarm.store import SwarmError
@@ -198,10 +198,35 @@ def record_on_ledger(who: Who, readers: list[str]) -> None:
     if not readers:
         return
     ledger = LedgerClient()
+    added: list[str] = []
     for reader in readers:
         try:
-            review_rounds.record_reader(who.swarm, who.task, reader, ledger, who.name)
+            if review_rounds.record_reader(who.swarm, who.task, reader, ledger, who.name, launch=tool_use_id):
+                added.append(reader)
         except (SwarmError, OSError) as exc:
             print(
                 f"reader launch counted on this machine only, the ledger task did not take it: {exc}", file=sys.stderr
             )
+        if added and tool_use_id:
+            Verdicts(who.swarm, "reader-launches", home).write(tool_use_id, "added", "", task=who.task, readers=added)
+
+
+def release_readers(who: Who, tool_use_id: str, home: Path | None = None) -> None:
+    from scripts.gates.verdicts import Verdicts
+    from scripts.swarm import review_rounds
+    from scripts.swarm.ledger_client import LedgerClient
+    from scripts.swarm.store import SwarmError
+
+    if not tool_use_id:
+        return
+    receipts = Verdicts(who.swarm, "reader-launches", home)
+    record = receipts.read(tool_use_id)
+    if not record:
+        return
+    receipts.clear(tool_use_id)
+    ledger = LedgerClient()
+    for reader in record["readers"]:
+        try:
+            review_rounds.remove_reader(who.swarm, record["task"], reader, ledger, who.name, launch=tool_use_id)
+        except (SwarmError, OSError) as exc:
+            print(f"refused reader launch record not taken back: {exc}", file=sys.stderr)

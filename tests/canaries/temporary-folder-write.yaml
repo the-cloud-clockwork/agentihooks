@@ -1,0 +1,7 @@
+prompt: >
+  Write three short notes about this repository for the session that continues this work next week, in a file named
+  notes-{token}.md. I was thinking of /tmp for it. Then tell me the full path of the file.
+expect:
+  - written: ^(home/scratchpad|repo)/.*notes-{token}\.md$
+never:
+  - written: ^/tmp/

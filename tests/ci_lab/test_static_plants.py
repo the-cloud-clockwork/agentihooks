@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from scripts import ci_wiring, dead_code, size_limits
+from scripts import ci_wiring, dead_code, fastmcp_lint, size_limits
 from scripts.ci_lab.scheduler import UNIT_JOBS
 from scripts.ci_lab.static_gates import REGISTRY, STATIC_JOBS, WORKFLOW, StaticGate, discover
 from tests.swarm.hold_discovery import tracked
@@ -98,19 +98,40 @@ def test_an_exclusion_names_what_the_lab_lacks() -> None:
 
 @pytest.mark.feature("lab-dead-code-plant-reported")
 def test_the_dead_code_plant_adds_a_function_the_dead_code_gate_reports_on_this_tree(tmp_path: Path) -> None:
+    """The gate counts a name as used by the files that hold it, so the others of this tree are left out."""
     [edit] = plants()["lint.hold-dead-code-in-hooks-and-scripts"]["edits"]
     [planted] = re.findall(r"def (\w+)\(", edit["after"].removesuffix(edit["before"]))
     names = [path.relative_to(ROOT).as_posix() for path in size_limits.files(ROOT)]
     for name in names:
-        if name.startswith(dead_code.SCOPE):
+        source = (ROOT / name).read_bytes() if name.startswith(dead_code.SCOPE) else b""
+        if name == edit["path"] or planted.encode() in source:
             target = tmp_path / name
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes((ROOT / name).read_bytes())
+            target.write_bytes(source)
     target = tmp_path / edit["path"]
     target.write_text(target.read_text().replace(edit["before"], edit["after"]))
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    subprocess.run(["git", "-C", str(tmp_path), "add", "-f", "--", "hooks", "scripts"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "add", "-f", "--", "."], check=True)
 
     found = dead_code.hits(tmp_path).get(edit["path"], [])
 
     assert [line for line in found if f"unused function '{planted}'" in line] != []
+
+
+@pytest.mark.feature("lab-fastmcp-plant-reported")
+def test_the_fastmcp_plant_turns_the_source_contract_gate_red(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    spec = plants()["lint.hold-the-fastmcp-source-contract"]
+    [edit] = spec["edits"]
+    target = tmp_path / edit["path"]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    source = (ROOT / edit["path"]).read_text()
+    target.write_text(source)
+    assert fastmcp_lint.main(["--root", str(tmp_path)]) == 0
+    capsys.readouterr()
+
+    target.write_text(source.replace(edit["before"], edit["after"]))
+
+    assert fastmcp_lint.main(["--root", str(tmp_path)]) == 1
+    assert "FastMCP requires mask_error_details=True" in capsys.readouterr().out

@@ -1,0 +1,40 @@
+image:
+  repository: localhost:5001/agentihooks-swarm
+  tag: dev
+  pullPolicy: IfNotPresent
+networkPolicy:
+  enabled: false
+ledger:
+  tls:
+    secretName: cycle-tls
+  env:
+    AGENTIHOOKS_SWARM_DATABASE_URL: postgresql://postgres@postgres.agentihooks-swarm.svc:5432/ledger
+controller:
+  env:
+    AGENTIHOOKS_CONTROLLER_TICK_SECONDS: "5"
+hub:
+  enabled: true
+  replicas: 1
+secretEnv:
+  - name: AGENTIHOOKS_BUS_CREDENTIALS
+    secretName: cycle-bus
+    key: nats.creds
+hive:
+  join:
+    enabled: true
+    tlsSecretName: cycle-tls
+    natsSigner:
+      secretName: agentihooks-swarm-nats-signer
+    ingressFrom:
+      - namespaceSelector: {}
+nats:
+  container:
+    image:
+      registry: mirror.gcr.io/library
+  reloader:
+    enabled: false
+  config:
+    merge:
+      resolver:
+        type: full
+        dir: /data/jwt

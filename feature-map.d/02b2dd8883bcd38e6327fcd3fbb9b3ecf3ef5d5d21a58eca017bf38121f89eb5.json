@@ -2,11 +2,17 @@
   "id": "connector-profile-key",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t5-1",
-  "behaviour": "The connectors key of a profile chain is merged, a later profile changes a setting or turns a connector off, and the rendered home keeps the result where the host reads it.",
+  "behaviour": "Profiles declare connector lists or settings with explicit disable; compiled homes retain their settings and plain homes keep connector names in metadata while their instruction bytes stay unchanged.",
   "seam": "hooks.context.profile_chain.connectors, scripts.profiles.doctrine.write and hooks.connectors.host.settings",
   "tests": [
     "tests/connectors/test_profile_key.py::test_a_later_profile_changes_a_setting_or_turns_a_connector_off",
     "tests/connectors/test_profile_key.py::test_a_wrong_setting_is_refused_with_the_name_of_its_profile",
-    "tests/connectors/test_profile_key.py::test_the_rendered_home_keeps_the_connectors_where_the_host_reads_them"
+    "tests/connectors/test_profile_key.py::test_the_rendered_home_keeps_the_connectors_where_the_host_reads_them",
+    "tests/connectors/test_profile_key.py::test_a_profile_can_disable_the_default_connector_after_rendering",
+    "tests/connectors/test_plain_home.py::test_plain_render_keeps_instruction_bytes_and_names_its_connectors",
+    "tests/connectors/test_plain_home.py::test_plain_native_install_keeps_instruction_bytes_and_names_its_connectors",
+    "tests/connectors/test_plain_home.py::test_plain_names_reach_hook_settings_and_shared_visibility",
+    "tests/connectors/test_plain_home.py::test_plain_metadata_round_trip_and_bad_names_fail_closed",
+    "tests/connectors/test_plain_home.py::test_full_record_keeps_its_settings_over_the_plain_names"
   ]
 }

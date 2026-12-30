@@ -1,0 +1,11 @@
+{
+  "id": "hub-admission-thread-time",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-first-minute-admissions",
+  "behaviour": "The line a hub prints for a claim it granted, in time or late, also names the processor time of the thread that served the claim and the milliseconds that thread was ready to run and stood in line for a processor; on a system that does not count the second it names the first alone.",
+  "seam": "scripts.hub.admission.Admission.admit",
+  "tests": [
+    "tests/hub/test_admission_waits.py::test_a_claim_line_names_the_processor_time_of_its_thread_and_its_wait_for_a_processor",
+    "tests/hub/test_admission_waits.py::test_a_claim_line_counts_its_thread_from_the_start_of_the_claim_and_only_what_the_system_counts"
+  ]
+}

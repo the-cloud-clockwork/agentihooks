@@ -2356,12 +2356,16 @@ def test_awaiting_names_only_a_pull_request_task_released_to_the_tick():
     assert not ready.awaiting({"state": "pr"})
 
 
-def test_the_tick_runs_the_merge_pass_after_the_wait_pass(env, monkeypatch):
+def test_the_tick_runs_the_merge_pass_after_the_wait_pass(
+    env: tuple[Any, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
     store, ledger, rt = env
     cli.main(["sw", "create", "--repo", "/repo"])
     order = []
     monkeypatch.setattr(waits, "end_pass", lambda *args: order.append("waits") or [])
-    monkeypatch.setattr(ready, "merge_pass", lambda run, rows: order.append(("merge", run.slug)) or ["merged"])
+    monkeypatch.setattr(
+        ready, "merge_pass", lambda run, rows, deadline: order.append(("merge", run.slug)) or ["merged"]
+    )
     from tests.swarm.test_delivery import FakeHerdr
 
     actions = cli.run_tick(store, "sw", ledger, rt, FakeHerdr({}))

@@ -75,9 +75,7 @@ def test_a_beating_member_missing_from_the_index_is_indexed_again_with_its_setti
 
 
 @pytest.mark.feature("hive-member-rejoins-the-index")
-@pytest.mark.parametrize(
-    "failure", [auth.HiveError("the hive is unreachable"), OSError("disk full"), KeyError("redis_url")]
-)
+@pytest.mark.parametrize("failure", [auth.HiveError("the hive is unreachable"), OSError("disk full"), KeyError("id")])
 def test_a_failed_rejoin_says_why_and_the_beat_goes_on(
     redis: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failure: Exception
 ) -> None:

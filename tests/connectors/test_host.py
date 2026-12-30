@@ -9,19 +9,54 @@ from unittest.mock import Mock
 import pytest
 
 from hooks import state_file
-from hooks.connectors import host, lifecycle
+from hooks.connectors import channels, discovery, host, lifecycle
 from hooks.connectors.attempt import Outcome
 from hooks.connectors.contract import Block, Event
 from hooks.context import broadcast
+from hooks.context.injection_budget import KINDS, fit
 from hooks.targets import emitter
+from scripts.inbox import channel_send, cli
+from scripts.inbox.store import InboxStore
 from tests.connectors.conftest import Homes, Install
 from tests.connectors.fakes import Fake
+from tests.store_double import StoreDouble
 
 pytestmark = pytest.mark.unit
 
 
 def _told() -> list[tuple[str, str]]:
     return [(kind, text.removeprefix("=== CONTEXT INJECTION ===\n")) for kind, text in emitter.drain_blocks()]
+
+
+@pytest.mark.feature("connector-session-state")
+def test_every_twenty_refreshes_at_twenty_and_forty_then_forty_one_after_compact(home: Homes, install: Install) -> None:
+    fake = Fake(every=20)
+    install(fake=fake)
+    caller = host.Caller(home({"fake": {}}), "one", "/w", "codex")
+    host.begin(caller)
+    refreshed = []
+    for number in range(1, 41):
+        names = host.due(caller)
+        if names:
+            host.ask(caller, "refresh", names)
+            refreshed.append(number)
+    assert refreshed == [20, 40]
+    host.compact(caller)
+    assert host.due(caller) == ["fake"]
+    host.ask(caller, "refresh", ["fake"])
+    assert fake.asked() == ["refresh", "refresh", "compact", "refresh"]
+
+
+@pytest.mark.feature("connector-blocks")
+def test_max_chars_clamps_all_direct_blocks_and_kinds_follow_brain(home: Homes, install: Install) -> None:
+    install(fake=Fake(says={"start": [Block("é" * 100), Block("second")]}))
+    caller = host.Caller(home({"fake": {"max_chars": 80, "max_bytes": 1000}}), "one", "/w", "codex")
+    said = host.ask(caller, "start", ["fake"])
+    assert said.texts
+    assert sum(len(text) for _, text in said.texts) <= 80
+    assert said.texts[0][1].endswith(host.CUT)
+    assert KINDS.index("connector") == KINDS.index("brain") + 1
+    assert fit(said.texts, 1000) == "\n".join(text for _, text in said.texts)
 
 
 @pytest.fixture
@@ -46,7 +81,14 @@ def test_each_session_counts_its_own_tool_calls_and_keeps_its_own_state(codex: C
     for session in ("one", "two"):
         lifecycle.start(session, "/w")
     said = [lifecycle.tool_call({}, session) for session in ("one", "one", "two", "one", "one", "two")]
-    assert said == [[], [("connector", "one 1")], [], [], [("connector", "one 2")], [("connector", "two 1")]]
+    assert said == [
+        [],
+        [("connector", "=== CONNECTOR: fake ===\none 1")],
+        [],
+        [],
+        [("connector", "=== CONNECTOR: fake ===\none 2")],
+        [("connector", "=== CONNECTOR: fake ===\ntwo 1")],
+    ]
 
 
 @pytest.mark.feature("connector-session-state")
@@ -97,7 +139,10 @@ def test_direct_blocks_reach_the_session_and_a_severe_one_goes_with_the_alerts(c
     fake = codex(Fake(says={"start": [Block("calm", title="News")], "prompt": [Block("loud", severity="critical")]}))
     lifecycle.start("one", "/w")
     lifecycle.prompt({"prompt": "do it", "cwd": "/w"}, "one")
-    assert _told() == [("connector", "[News]\ncalm"), ("alert", "loud")]
+    assert _told() == [
+        ("connector", "=== CONNECTOR: fake ===\n[News]\ncalm"),
+        ("alert", "=== CONNECTOR: fake ===\nloud"),
+    ]
     assert [(event.prompt, event.cwd, event.target) for event in fake.events] == [
         ("", "/w", "codex"),
         ("do it", "/w", "codex"),
@@ -110,36 +155,110 @@ def test_the_blocks_of_one_event_share_the_size_its_profile_allows(codex: Callab
     codex(Fake(says={"start": blocks}), max_bytes=200)
     lifecycle.start("one", "/w")
     texts = [text for _, text in _told()]
-    assert texts[0] == "é" * 40
+    assert texts[0] == "=== CONNECTOR: fake ===\n" + "é" * 40
     assert texts[1].endswith(host.CUT)
     assert len(texts) == 2
     assert sum(len(text.encode()) for text in texts) <= 200
 
 
-@pytest.mark.feature("connector-blocks")
-def test_channel_blocks_replace_what_the_connector_published_and_reach_a_subscriber_once(
-    codex: Callable[..., Fake], monkeypatch: pytest.MonkeyPatch
+@pytest.mark.feature("emit-through-inbox")
+def test_channel_brain_reconciles_and_is_delivered_via_inbox(
+    home: Homes, install: Install, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(broadcast, "BASE_CHANNELS", ("news",))
-    fake = codex(Fake(every=1))
-    lifecycle.start("one", "/w")
-    fake.says = {"refresh": [Block("first", channel="news", severity="alert")]}
-    ((kind, text),) = lifecycle.tool_call({}, "one")
-    assert kind == "connector" and "first" in text
-    assert lifecycle.tool_call({}, "one") == []
+    store = InboxStore(StoreDouble())
+    monkeypatch.setattr(cli, "connected", lambda _operation: store)
+    monkeypatch.setattr(
+        channel_send, "receivers", lambda channel, _sender: (["reader"] if channel == "brain" else [], ())
+    )
+    fake = Fake(says={"start": [Block("feed", channel="brain")], "refresh": [Block("changed", channel="brain")]})
+    install(loud=fake, good=Fake(says={"start": [Block("direct")]}))
+    caller = host.Caller(home({"loud": {}, "good": {}}, target="codex"), "one", "/w", "codex")
+    first = host.ask(caller, "start", ["loud", "good"])
+    host.ask(caller, "start", ["loud"])
+    assert first.texts == [("connector", "=== CONNECTOR: good ===\ndirect")]
+    assert first.faults == {}
+    assert [item.text for item in store.mailbox("reader")] == ["feed"]
+    host.ask(caller, "refresh", ["loud"])
+    assert [item.text for item in store.mailbox("reader")] == ["feed", "changed"]
+    fake.says["refresh"] = []
+    host.ask(caller, "refresh", ["loud"])
+    items = store.mailbox("reader")
+    assert len(items) == 3
+    assert "withdrawn" in items[-1].text
+    host.ask(caller, "refresh", ["loud"])
+    assert len(store.mailbox("reader")) == 3
+    assert not Path(broadcast.BROADCAST_FILE).exists()
 
-    def held() -> list[tuple[str, str]]:
-        return [(row["message"], row["source"]) for row in broadcast._load_broadcasts() if row.get("channel") == "news"]
 
-    fake.says = {"refresh": [Block("second", channel="news")]}
-    lifecycle.tool_call({}, "one")
-    assert held() == [("second", "connector:fake")]
-    fake.says = {"refresh": []}
-    lifecycle.tool_call({}, "one")
-    assert held() == [("second", "connector:fake")]
-    fake.says = {"refresh": [Block("", channel="news")]}
-    lifecycle.tool_call({}, "one")
-    assert held() == []
+@pytest.mark.feature("emit-through-inbox")
+def test_channel_reconciliation_is_separate_for_connectors_and_reaches_new_subscribers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = InboxStore(StoreDouble())
+    readers = ["first"]
+    monkeypatch.setattr(cli, "connected", lambda _operation: store)
+    monkeypatch.setattr(channel_send, "receivers", lambda _channel, _sender: (readers, ()))
+    blocks = [(Block("feed", channel="brain"), "feed")]
+    channels.reconcile("one", "/home", blocks)
+    channels.reconcile("two", "/home", blocks)
+    readers.append("second")
+    channels.reconcile("one", "/home", blocks)
+    assert [item.text for item in store.mailbox("first")] == ["feed", "feed"]
+    assert [item.text for item in store.mailbox("second")] == ["feed"]
+
+
+@pytest.mark.feature("connector-session-state")
+def test_cadence_can_refresh_only_after_compaction(home: Homes, install: Install) -> None:
+    from hooks.connectors.contract import Cadence
+
+    fake = Fake(every=0)
+    setattr(fake, "cadence", lambda: Cadence(every=None, on_compact=True, max_chars=12000))
+    install(fake=fake)
+    caller = host.Caller(home({"fake": {}}), "one", "/w", "codex")
+    host.begin(caller)
+    assert all(host.due(caller) == [] for _ in range(40))
+    host.compact(caller)
+    assert host.due(caller) == ["fake"]
+    assert host.due(caller) == []
+
+
+@pytest.mark.feature("connector-session-state")
+def test_a_failing_cadence_does_not_remove_a_healthy_connector(home: Homes, install: Install) -> None:
+    from hooks.connectors.contract import Cadence
+
+    faulty = Fake()
+    setattr(faulty, "cadence", lambda: Cadence(every=1))
+    install(faulty=faulty, healthy=Fake(every=1, says={"refresh": [Block("healthy")]}))
+    caller = host.Caller(home({"faulty": {}, "healthy": {}}), "one", "/w", "codex")
+    discovery.load("faulty")
+
+    def fails() -> Cadence:
+        raise RuntimeError("configuration unavailable")
+
+    setattr(faulty, "cadence", fails)
+    host.begin(caller)
+    assert host.due(caller) == ["healthy"]
+    host.compact(caller)
+    assert host.due(caller) == ["healthy"]
+    assert host.ask(caller, "refresh", ["faulty", "healthy"]).texts == [
+        ("connector", "=== CONNECTOR: healthy ===\nhealthy")
+    ]
+    assert host.status(caller, "faulty")["fault"] == "cadence failed"
+
+
+@pytest.mark.feature("connector-blocks")
+def test_connector_character_limit_is_used_until_a_profile_overrides_it(home: Homes, install: Install) -> None:
+    from hooks.connectors.contract import Cadence
+
+    fake = Fake(says={"start": [Block("x" * 15000)]})
+    setattr(fake, "cadence", lambda: Cadence(every=None, on_compact=True, max_chars=12000))
+    install(fake=fake)
+    root = home({"fake": {}})
+    caller = host.Caller(root, "one", "/w", "codex")
+    said = host.ask(caller, "start", ["fake"])
+    assert sum(len(text) for _, text in said.texts) == 12000
+    home({"fake": {"max_chars": 80}})
+    assert sum(len(text) for _, text in host.ask(caller, "start", ["fake"]).texts) == 80
 
 
 @pytest.mark.feature("connector-blocks")
@@ -153,7 +272,7 @@ def test_a_connector_that_fails_or_answers_badly_loses_only_its_own_text(
     install(failing=Fake(does={"start": fail}), wrong=Fake(does={"start": lambda _event: "text"}), good=good)
     home({"failing": {}, "wrong": {}, "missing": {}, "good": {}}, target="codex")
     lifecycle.start("one", "/w")
-    assert _told() == [("connector", "good")]
+    assert _told() == [("connector", "=== CONNECTOR: good ===\ngood")]
     monkeypatch.setattr(host, "begin", Mock(side_effect=PermissionError("read only")))
     lifecycle.start("one", "/w")
     assert _told() == []
@@ -186,7 +305,7 @@ def quiet(monkeypatch: pytest.MonkeyPatch) -> Any:
     from hooks import config, hook_manager
 
     monkeypatch.setattr("scripts.swarm.store.shared_client", Mock(return_value=None))
-    for flag in ("BRAIN_ENABLED", "BROADCAST_ENABLED", "QUOTA_POLICY_ENABLED", "QUOTA_USAGE_INJECTION_ENABLED"):
+    for flag in ("BRAIN_ENABLED", "QUOTA_POLICY_ENABLED", "QUOTA_USAGE_INJECTION_ENABLED"):
         monkeypatch.setattr(config, flag, False)
     for step in (
         "_fresh_receipt",
@@ -248,3 +367,46 @@ def test_a_home_that_names_no_connector_loads_none_and_keeps_no_file(
         assert not lifecycle.active()
         index.write_text(json.dumps(["not a record"]))
     assert (fake.events, state_file.read(host.KEPT, "one", host.KEPT_S)) == ([], {})
+
+
+@pytest.mark.feature("session-injection-measure")
+@pytest.mark.parametrize("target", ["claude", "codex"])
+@pytest.mark.parametrize("name", ["rules", "notes"])
+@pytest.mark.parametrize("severe", [False, True])
+def test_connector_banner_reaches_transcript_measurement(
+    target: str,
+    name: str,
+    severe: bool,
+    home: Homes,
+    install: Install,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from scripts.profiles import render
+
+    message = "--- Project rules ---\nread the current rules"
+    block = Block(message, severity="critical" if severe else "info")
+    install(**{name: Fake(says={"start": [block]})})
+    home({name: {}}, target=target)
+    lifecycle.start("one", "/w")
+    content = capsys.readouterr().out + "\n".join(text for _, text in emitter.drain_blocks())
+    assert f"=== CONNECTOR: {name} ===\n{message}" in content
+    row = (
+        {"type": "attachment", "attachment": {"type": "hook_additional_context", "content": content}}
+        if target == "claude"
+        else {
+            "type": "response_item",
+            "payload": {
+                "type": "message",
+                "role": "developer",
+                "content": [{"type": "input_text", "text": content}],
+            },
+        }
+    )
+    path = tmp_path / "one.jsonl"
+    path.write_text(json.dumps(row))
+    assert render.main(["injections", str(path), "--json"]) == 0
+    session = json.loads(capsys.readouterr().out)["sessions"][0]
+    assert session["groups"]["connector"] == len(content) - len("=== CONTEXT INJECTION ===\n")
+    assert session["groups"]["connector"] > len(message)
+    assert session["total"]["characters"] == len(content)

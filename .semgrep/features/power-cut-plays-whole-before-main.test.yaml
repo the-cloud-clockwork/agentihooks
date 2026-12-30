@@ -1,28 +1,111 @@
 jobs:
-  power-cut:
-    steps:
-      - name: Key the declared inputs
-        id: key
-      # ruleid: power-cut-plays-whole-before-main
-      - uses: ./.github/actions/power-cut
-        if: steps.key.outputs.hit != 'true'
-      - name: Save the passed input key
-        if: steps.key.outputs.hit == 'false'
-  softened:
-    steps:
-      # ruleid: power-cut-plays-whole-before-main
-      - uses: ./.github/actions/power-cut
-        if: steps.key.outputs.hit != 'true'
-      - uses: ./.github/actions/power-cut-whole
-        if: false
-      - name: Save the passed input key
-        if: steps.key.outputs.hit == 'false'
-  kept:
-    steps:
-      # ok: power-cut-plays-whole-before-main
-      - uses: ./.github/actions/power-cut
-        if: steps.key.outputs.hit != 'true'
-      - uses: ./.github/actions/power-cut-whole
-        if: steps.key.outputs.hit != 'true'
-      - name: Save the passed input key
-        if: steps.key.outputs.hit == 'false'
+  dropped:
+    power-cut:
+      steps:
+        # ruleid: power-cut-plays-whole-before-main
+        - uses: ./.github/actions/power-cut
+          if: steps.key.outputs.hit != 'true'
+  skipped_step:
+    skipped_step2:
+      power-cut:
+        steps:
+          # ruleid: power-cut-plays-whole-before-main
+          - uses: ./.github/actions/power-cut
+            if: steps.key.outputs.hit != 'true'
+          - uses: ./.github/actions/power-cut-whole
+            if: false
+  excused_step:
+    excused_step2:
+      excused_step3:
+        power-cut:
+          steps:
+            # ruleid: power-cut-plays-whole-before-main
+            - uses: ./.github/actions/power-cut
+              if: steps.key.outputs.hit != 'true'
+            - uses: ./.github/actions/power-cut-whole
+              if: steps.key.outputs.hit != 'true'
+              continue-on-error: true
+  kept_step:
+    kept_step2:
+      kept_step3:
+        kept_step4:
+          power-cut:
+            steps:
+              # ok: power-cut-plays-whole-before-main
+              - uses: ./.github/actions/power-cut
+                if: steps.key.outputs.hit != 'true'
+              - uses: ./.github/actions/power-cut-whole
+                if: steps.key.outputs.hit != 'true'
+  skipped_job:
+    skipped_job2:
+      skipped_job3:
+        skipped_job4:
+          skipped_job5:
+            power-cut:
+              steps:
+                # ruleid: power-cut-plays-whole-before-main
+                - uses: ./.github/actions/power-cut
+                  if: steps.key.outputs.hit != 'true'
+            power-cut-whole:
+              steps:
+                - uses: ./.github/actions/power-cut-whole
+                  if: false
+  excused_job:
+    excused_job2:
+      excused_job3:
+        excused_job4:
+          excused_job5:
+            excused_job6:
+              power-cut:
+                steps:
+                  # ruleid: power-cut-plays-whole-before-main
+                  - uses: ./.github/actions/power-cut
+                    if: steps.key.outputs.hit != 'true'
+              power-cut-whole:
+                steps:
+                  - uses: ./.github/actions/power-cut-whole
+                    if: steps.key.outputs.hit != 'true'
+                    continue-on-error: true
+  not_required:
+    not_required2:
+      not_required3:
+        not_required4:
+          not_required5:
+            not_required6:
+              not_required7:
+                # ruleid: power-cut-plays-whole-before-main
+                promote:
+                  needs: [power-cut, power-cut-whole]
+                  if: ${{ needs.power-cut.result == 'success' }}
+                  uses: ./.github/workflows/promote.yml
+                power-cut:
+                  steps:
+                    # ok: power-cut-plays-whole-before-main
+                    - uses: ./.github/actions/power-cut
+                      if: steps.key.outputs.hit != 'true'
+                power-cut-whole:
+                  steps:
+                    - uses: ./.github/actions/power-cut-whole
+                      if: steps.key.outputs.hit != 'true'
+  kept_job:
+    kept_job2:
+      kept_job3:
+        kept_job4:
+          kept_job5:
+            kept_job6:
+              kept_job7:
+                kept_job8:
+                  # ok: power-cut-plays-whole-before-main
+                  promote:
+                    needs: [power-cut, power-cut-whole]
+                    if: ${{ needs.power-cut.result == 'success' && needs.power-cut-whole.result == 'success' }}
+                    uses: ./.github/workflows/promote.yml
+                  power-cut:
+                    steps:
+                      # ok: power-cut-plays-whole-before-main
+                      - uses: ./.github/actions/power-cut
+                        if: steps.key.outputs.hit != 'true'
+                  power-cut-whole:
+                    steps:
+                      - uses: ./.github/actions/power-cut-whole
+                        if: steps.key.outputs.hit != 'true'

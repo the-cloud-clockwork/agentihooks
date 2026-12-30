@@ -104,18 +104,33 @@ def commit_diff(link: str) -> str:
 def delivered_commits(source: dict[str, Any]) -> list[str]:
     """The commit links a source task recorded, empty when it names none.
 
-    Its evidence counts only for a kind that stores its landed commit there. The done gate is imported here because
-    the session start hook loads this module and needs none of it.
+    Its evidence counts only for a kind that stores its landed commit there, and beside text only for the commits the
+    done gate takes as the task's own. The done gate is imported here because the session start hook loads this module
+    and needs none of it.
     """
     from scripts.swarm import done_gate
 
     proof: dict[str, str] = source.get("proof") or {}
     evidence = proof.get("evidence", "") if ledger_kinds.kind(source) in done_gate.COMMITTED else ""
     recorded: tuple[str, str] = (evidence, source.get("pr_url") or "")
-    for links in map(str.split, recorded):
+    for text in recorded:
+        links = text.split()
         if links and all(map(done_gate.COMMIT_LINK.fullmatch, links)):
             return links
+        if own := _commits_beside_text(source, text):
+            return own
     return []
+
+
+def _commits_beside_text(source: dict[str, Any], text: str) -> list[str]:
+    from scripts.swarm import done_gate
+    from scripts.swarm.store import SwarmError
+
+    links = dict.fromkeys(found[0] for found in done_gate.COMMIT_LINK.finditer(text))
+    own = {link: done_gate.own_commit(source, link) for link in links}
+    if None in own.values():
+        raise SwarmError(f"GitHub did not answer whether the commits of task {source['id']} are its own")
+    return [link for link, lands in own.items() if lands]
 
 
 def delivered_changes(source: dict[str, Any]) -> tuple[list[str], str]:

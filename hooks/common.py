@@ -5,7 +5,7 @@ import os
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 from hooks.config import LOG_ENABLED, LOG_FILE, LOG_HOOKS_COMMANDS, LOG_USE_COLORS
 from hooks.logfile import append_text
@@ -88,13 +88,13 @@ def __getattr__(name: str):
 _BRAIN_LOG_PREFIXES = ("brain_", "broadcast_", "outbox_", "amygdala_")
 
 
-def log(message: str, payload: dict | None = None) -> None:
+def log(message: str, payload: dict[str, Any] | None = None, *, log_file: str | Path | None = None) -> None:
     """Write log entry to file (JSON format), optionally fan out to OTLP logs."""
     if not LOG_ENABLED:
         return
 
     try:
-        log_path = Path(LOG_FILE)
+        log_path = Path(log_file) if log_file is not None else Path(LOG_FILE)
         log_path.parent.mkdir(parents=True, exist_ok=True)
 
         entry = {

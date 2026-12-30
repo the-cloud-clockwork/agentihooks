@@ -1,0 +1,12 @@
+{"type":"session_meta","payload":{"id":"codex-fixture"}}
+{"type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"=== CONTEXT INJECTION ===\nagentihooks active\n=== ENFORCEMENTS [IMPORTANT] ===\nkeep branches safe\nATTENTION TO QOUTA USAGE\n7D REMAINING: 51% | resets Sun 11:00 UTC\n=== TOOL MEMORY ===\nread once\n=== INBOX: message one from peer ===\nhello\n=== DOCTRINE ===\nread the rule\n=== CONNECTOR ===\nconnected\n"}]}}
+{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"=== CONTEXT INJECTION ===\n=== ENFORCEMENTS [IMPORTANT] ===\nquoted user"}]}}
+{"type":"event_msg","payload":{"type":"user_message","message":"=== DOCTRINE ===\nquoted mirror"}}
+{"type":"response_item","payload":{"type":"function_call","call_id":"one","name":"exec_command","arguments":"{}"}}
+{"type":"response_item","payload":{"type":"local_shell_call","call_id":"two","action":{"command":["true"]}}}
+{"type":"response_item","payload":{"type":"custom_tool_call","call_id":"three","name":"apply_patch","input":"patch"}}
+{"type":"response_item","payload":{"type":"function_call_output","call_id":"one","output":"=== CONNECTOR ===\nquoted tool result"}}
+{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ATTENTION TO QOUTA USAGE\nquoted answer"}]}}
+{"type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"ordinary harness configuration"}]}}
+{broken
+[]

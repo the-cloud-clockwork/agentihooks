@@ -1,6 +1,7 @@
 import os
 import re
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -634,7 +635,7 @@ def test_kind_published_pulls_the_node_before_waiting_for_the_release_image():
 
 
 @pytest.mark.feature("kind-cluster-second-start")
-@pytest.mark.parametrize("flags", [(), ("--wait", "120s", "--retain")])
+@pytest.mark.parametrize("flags", [(), ("--wait", "120s", "--retain"), ("--config", "own.yaml")])
 @pytest.mark.parametrize("failures", [0, 1, 2])
 def test_kind_cluster_that_does_not_start_is_deleted_and_started_once_more(
     tmp_path: Path, failures: int, flags: tuple[str, ...]
@@ -658,11 +659,23 @@ if [[ $1 == create ]]; then (( $(grep -c '^create' "$KIND_LOG") > FAILURES )); f
         capture_output=True,
         timeout=10,
     )
-    create = " ".join(("create cluster --name proof --image node@sha256:one", *flags))
+    shared = () if "--config" in flags else ("--config", str(Path(helper).with_name("kind-cluster.yaml")))
+    create = " ".join(("create cluster --name proof --image node@sha256:one", *flags, *shared))
     delete = "delete cluster --name proof"
     assert result.returncode == (1 if failures == 2 else 0), result.stderr
     assert log.read_text().splitlines() == ([create] if failures == 0 else [create, delete, create])
     assert result.stderr.count("did not start") == (1 if failures else 0)
+
+
+@pytest.mark.feature("kind-cluster-second-start")
+def test_kind_nodes_mount_their_container_layers_volatile() -> None:
+    shared = "deploy/helm/agentihooks-swarm/ci/kind-cluster.yaml"
+    (patch,) = yaml.safe_load((ROOT / shared).read_text())["containerdConfigPatches"]
+    assert tomllib.loads(patch) == {
+        "plugins": {"io.containerd.snapshotter.v1.overlayfs": {"mount_options": ["volatile"]}}
+    }
+    measure = (ROOT / ".github/jobs/startup-stages/measure/action.yml").read_text()
+    assert f'cp {shared} "$RUNNER_TEMP/kind.yaml"' in measure
 
 
 @pytest.mark.feature("kind-cluster-second-start")

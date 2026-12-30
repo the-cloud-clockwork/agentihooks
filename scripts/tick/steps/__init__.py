@@ -51,6 +51,8 @@ class Declared(TypedDict, total=False):
     feature: str
     kept: bool
     placing: bool
+    completing: bool
+    optional_needs: frozenset[str]
 
 
 def placed(tick: Any, placing: bool) -> AbstractContextManager[object]:
@@ -81,7 +83,9 @@ class CallStep:
         self.effects = declared.get("effects", frozenset())
         self.feature = declared.get("feature", "")
         self.kept = declared.get("kept", False)
+        self.optional_needs: frozenset[str] = declared.get("optional_needs", frozenset())
         self.placing = declared.get("placing", False)
+        self.completing = declared.get("completing", False)
         self.name = name
         self.needs = needs
         self.group = group

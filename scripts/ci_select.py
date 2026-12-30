@@ -65,7 +65,11 @@ STORE_DOUBLES = ("store_double",)
 # The manifest names its locked tests through a constant, so neither file name selects its agreement check.
 LOCKED_CHECK = f"{TESTS}/test_locked_tests.py"
 # Only the queue ran these whole tree checks, so a pull request adding, removing or moving a file passed its own tier.
-TREE_CHECKS = (f"{TESTS}/test_codeowners.py", f"{TESTS}/test_ci_pull_request_api.py")
+TREE_CHECKS = (
+    f"{TESTS}/test_no_codeowner_gate.py",
+    f"{TESTS}/test_ci_pull_request_api.py",
+    f"{TESTS}/test_docs_module_groups.py",
+)
 DOCS_CHECK = f"{TESTS}/test_docs_sanity.py"
 PUBLIC_DOCS = ("docs", "evidence", "changelog.d", "README.md")
 TICK_CATALOGUE = f"{TESTS}/test_docs_tick.py"

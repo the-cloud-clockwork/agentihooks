@@ -1,6 +1,7 @@
 """The root hive ends its run between beats when its checkout moved, so its unit starts it again on the new code."""
 
 import os
+import time
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -159,3 +160,66 @@ def test_busy_holds_while_a_tracked_resume_process_runs(monkeypatch: pytest.Monk
     assert dispatch.busy() is True
     later.poll.return_value = 0
     assert dispatch.busy() is False
+
+
+def _keeper(monkeypatch: pytest.MonkeyPatch, age: float = 0.0) -> list[Mock]:
+    """Stub the login keeper: each start finds the running pass or begins the next one, begun ``age`` seconds ago."""
+    passes: list[Mock] = []
+
+    def start(environ: object, worker: Mock | None, attempted_at: float) -> tuple[Mock, float]:
+        if worker is not None and worker.is_alive():
+            return worker, attempted_at
+        passes.append(Mock(is_alive=Mock(return_value=True)))
+        return passes[-1], time.monotonic() - age
+
+    monkeypatch.setattr(daemon.master_login_recovery, "start", start)
+    return passes
+
+
+@pytest.mark.feature("hive-restart-waits-login-renewal")
+def test_a_moved_checkout_waits_for_a_running_login_pass_and_starts_no_other(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    passes = _keeper(monkeypatch)
+
+    def pass_ends(*args: object, **kwargs: object) -> None:
+        if not passes[-1].is_alive():
+            raise AssertionError("waited after the login pass ended")
+        passes[-1].is_alive.return_value = False
+
+    roots, beats = _hive(monkeypatch, ["loaded", "moved"], Mock(side_effect=pass_ends))
+    daemon.run(_connect())
+    assert beats == ["root", "root"]
+    assert len(passes) == 1
+    assert roots == [CHECKOUT, CHECKOUT]
+    assert capsys.readouterr().err.count("restarts on the new code") == 1
+
+
+@pytest.mark.feature("hive-restart-waits-login-renewal")
+@pytest.mark.parametrize(("age", "beaten"), [(590.0, 2), (610.0, 1)])
+def test_a_login_pass_that_hangs_holds_the_restart_ten_minutes_at_most(
+    monkeypatch: pytest.MonkeyPatch, age: float, beaten: int
+) -> None:
+    passes = _keeper(monkeypatch, age)
+    _, beats = _hive(
+        monkeypatch,
+        ["loaded", "moved"],
+        Mock(side_effect=lambda *args, **kwargs: setattr(passes[-1].is_alive, "return_value", False)),
+    )
+    daemon.run(_connect())
+    assert len(beats) == beaten
+
+
+@pytest.mark.feature("hive-restart-waits-login-renewal")
+def test_the_login_keeper_goes_on_while_the_checkout_stays(monkeypatch: pytest.MonkeyPatch) -> None:
+    passes = _keeper(monkeypatch)
+
+    def pass_ends(*args: object, **kwargs: object) -> None:
+        passes[-1].is_alive.return_value = False
+        if len(passes) == 2:
+            raise KeyboardInterrupt
+
+    _hive(monkeypatch, ["loaded"] * 4, Mock(side_effect=pass_ends))
+    with pytest.raises(KeyboardInterrupt):
+        daemon.run(_connect())
+    assert len(passes) == 2

@@ -2,10 +2,12 @@
 
 import json
 import os
+import threading
 from pathlib import Path
 
 import pytest
 
+from hooks import common
 from hooks.memory import spool as spool_module
 from hooks.memory.spool import Entry, FlushResult, Spool, SpoolConfig, SpoolFull, start_flusher, stop_flusher
 from tests import sv2_ses03_cases
@@ -410,6 +412,37 @@ def test_the_flusher_runs_on_a_scheduler_interval_then_flushes_once_on_stop(spoo
     result = stop_flusher(interval, spool, upload)
     assert events[-2:] == ["close", ("flush", upload)]
     assert result == FlushResult([len(events)])
+
+
+@pytest.mark.feature("memory-upload-survives-errors")
+@pytest.mark.parametrize("broken", ["upload", "disk"])
+def test_a_failed_flush_is_logged_without_its_message_and_a_later_one_uploads_the_same_entry(
+    spool: Spool, monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    spool.append("d:i:0:10", records("one"))
+    failures = [OSError("https://writer:made-up-value@store.test refused")]
+    files, sent, uploaded = spool._files, list[str](), threading.Event()
+
+    def fail_once(part: str) -> None:
+        if part == broken and failures:
+            raise failures.pop()
+
+    def listed() -> list[Path]:
+        fail_once("disk")
+        return files()
+
+    def upload(entry: Entry) -> None:
+        fail_once("upload")
+        sent.append(entry.identity)
+        uploaded.set()
+
+    monkeypatch.setattr(spool, "_files", listed)
+    interval = start_flusher(spool, upload, 0.01)
+    assert uploaded.wait(10), "no flush ran after the failed one"
+    assert stop_flusher(interval, spool, upload) == FlushResult()
+    assert sent == ["d:i:0:10"]
+    logged = [json.loads(line)["message"] for line in Path(common.LOG_FILE).read_text().splitlines()]
+    assert logged == ["memory upload failed, its entries wait for the next turn: OSError"]
 
 
 def test_entry_fields():

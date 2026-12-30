@@ -218,6 +218,61 @@ def test_plan_adds_no_feature_marker_step_without_both_the_map_and_its_validator
     assert "feature markers" not in dict(ci_prepush.plan(repo, "base", tmp_path / "grade"))
 
 
+@pytest.mark.feature("prepush-rule-ownership")
+@pytest.mark.parametrize("owned", [False, True])
+def test_rule_only_push_checks_feature_rule_ownership(mapped: Path, tmp_path: Path, owned: bool) -> None:
+    if owned:
+        _commit(
+            mapped,
+            {
+                "feature-map.json": LOGIN_MAP.replace(
+                    '"seam": "login"', '"seam": "login", "semgrep_rule": "feature-login"'
+                )
+            },
+            "owner",
+        )
+        _git(mapped, "branch", "-f", "base")
+    _commit(mapped, {".semgrep/features/nested/login.yaml": "rules:\n  - id: feature-login\n"}, "rule only")
+    command = dict(ci_prepush.plan(mapped, "base", tmp_path / "grade"))["feature rule ownership"]
+    result = subprocess.run(command, cwd=mapped, capture_output=True, text=True, check=False)
+    assert result.returncode == (0 if owned else 1), result.stderr
+    if owned:
+        assert result.stdout == "Feature rule ownership: 1 rules covered\n"
+    else:
+        assert "unmapped rule: ['feature-login']" in result.stderr
+
+    def execute(command: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        if "--rule-ownership" in command:
+            return subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True, check=False)
+        return subprocess.CompletedProcess(command, 0)
+
+    assert ci_prepush.run(mapped, "base", execute) == (0 if owned else 1)
+    assert ci_prepush.passed(mapped) is owned
+
+
+@pytest.mark.feature("prepush-rule-ownership")
+@pytest.mark.parametrize("name", ["feature-map.json", "feature-map.d/owner.json", ".semgrep/features/login.yml"])
+def test_ownership_stage_runs_for_each_metadata_change(mapped: Path, tmp_path: Path, name: str) -> None:
+    content = LOGIN_MAP + " " if name == "feature-map.json" else "{}\n"
+    _commit(mapped, {name: content}, "metadata")
+    command = dict(ci_prepush.plan(mapped, "base", tmp_path / "grade"))["feature rule ownership"]
+    assert command == [sys.executable, "-m", "scripts.feature_map", "--root", str(mapped), "--rule-ownership"]
+
+
+@pytest.mark.feature("prepush-rule-ownership")
+def test_ownership_stage_skips_unrelated_changes(mapped: Path, tmp_path: Path) -> None:
+    _commit(mapped, {"scripts/beta.py": "B = 2\n", ".semgrep-incidents/incident.yml": "rules: []\n"}, "unrelated")
+    assert "feature rule ownership" not in dict(ci_prepush.plan(mapped, "base", tmp_path / "grade"))
+
+
+@pytest.mark.feature("prepush-rule-ownership")
+@pytest.mark.parametrize("missing", ["feature-map.json", "scripts/feature_map.py"])
+def test_ownership_stage_requires_map_and_validator(mapped: Path, tmp_path: Path, missing: str) -> None:
+    (mapped / missing).unlink()
+    _commit(mapped, {".semgrep/features/login.yml": "rules:\n  - id: feature-login\n"}, "missing prerequisite")
+    assert "feature rule ownership" not in dict(ci_prepush.plan(mapped, "base", tmp_path / "grade"))
+
+
 def test_a_root_test_helper_selects_only_the_root_tests(repo):
     _commit(repo, {"tests/helpers.py": "R = 2\n"}, "root helper")
 
@@ -693,6 +748,23 @@ def test_refresh_types_fetches_origin_dev_for_the_default_base(repo: Path, tmp_p
     assert _git(repo, "rev-parse", "origin/dev") == _git(other, "rev-parse", "HEAD")
     assert _git(repo, "branch", "-r") == "origin/dev"
     assert _git(repo, "tag") == ""
+
+
+@pytest.mark.feature("local-guard-type-checker-runs")
+@pytest.mark.parametrize("value", [None, "false", "1"])
+def test_a_type_refresh_without_the_opt_in_starts_no_checker_and_names_the_proof(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], value: str | None
+) -> None:
+    if value is None:
+        monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN")
+    else:
+        monkeypatch.setenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", value)
+
+    assert ci_prepush.refresh_types(repo, ci_prepush.BASE, lambda *_, **__: pytest.fail("the checker started")) == 1
+
+    said = capsys.readouterr().err
+    assert "gh workflow run proofs.yml --ref BRANCH -f proof=type-gate" in said
+    assert "Set AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true to opt in to local runs." in said
 
 
 @pytest.mark.feature("type-baseline-scoped-refresh")

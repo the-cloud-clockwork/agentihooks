@@ -24,6 +24,8 @@
     "tests/swarm/test_fresh_checks.py::test_the_progress_email_list_check_needs_one_more_read_after_a_timeout_and_none_after_another_failure",
     "tests/swarm/test_fresh_proof.py::test_a_fix_pushed_straight_to_dev_gets_its_receipt_by_its_landed_commit_until_it_is_reverted",
     "tests/swarm/test_fresh_proof.py::test_every_registered_check_passes_on_the_code_that_registers_it",
+    "tests/swarm/test_fresh_proof.py::test_every_registered_check_loads_in_a_process_without_the_test_packages",
+    "tests/swarm/test_fresh_proof.py::test_a_check_that_needs_a_test_package_is_named_though_its_code_was_loaded_with_it",
     "tests/swarm/test_fresh_proof.py::test_every_failing_check_is_named_past_one_that_raises",
     "tests/swarm/test_fresh_proof.py::test_the_ledger_life_check_passes_in_a_bare_session_process",
     "tests/swarm/test_fresh_proof.py::test_the_ledger_life_check_fails_once_either_repair_is_gone_and_leaves_the_live_log_alone",
@@ -61,6 +63,9 @@
     "tests/swarm/test_fresh_receipt_kept.py::test_a_later_answer_that_is_no_pass_leaves_the_passing_receipt_and_no_build_note",
     "tests/swarm/test_fresh_receipt_kept.py::test_a_failed_answer_replaces_every_receipt_but_a_pass_of_its_landing_and_check",
     "tests/swarm/test_fresh_receipt_kept.py::test_a_second_pass_is_written_over_the_first",
-    "tests/swarm/test_fresh_receipt_kept.py::test_the_registered_check_fails_once_a_late_no_replaces_the_pass_or_no_answer_is_written"
+    "tests/swarm/test_fresh_receipt_kept.py::test_the_registered_check_fails_once_a_late_no_replaces_the_pass_or_no_answer_is_written",
+    "tests/swarm/test_fresh_proof.py::test_tick_step_imports_stay_isolated_when_mutation_instrumentation_is_hidden",
+    "tests/swarm/test_fresh_proof.py::test_a_real_mutation_package_import_is_still_hidden",
+    "tests/swarm/test_fresh_proof.py::test_only_the_copy_a_mutation_run_tests_keeps_the_package_its_changed_files_load"
   ]
 }

@@ -10,7 +10,6 @@ from scripts.events import state
 from scripts.swarm import fencing
 from scripts.swarm.execution import ExecutionRegistry
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
-from tests.swarm.external_archive import externalize
 
 
 @pytest.fixture
@@ -132,16 +131,13 @@ def test_archive_prunes_intents_for_the_rows_it_archives(store):
 
 
 @pytest.mark.feature("swarm-archive-prunes-stale-intents")
-@pytest.mark.parametrize("external", [False, True])
-def test_archive_prunes_intents_left_by_executions_archived_before_the_prune(store: RedisStore, external: bool) -> None:
+def test_archive_prunes_intents_left_by_executions_archived_before_the_prune(store: RedisStore) -> None:
     from scripts.swarm import lease
 
     held = lease.acquire(store, "fixture", "home")
     assert held is not None
     with lease.fencing(held.epoch):
         first, second, third, other = history(store)
-    if external:
-        externalize(store, "fixture")
     assert store.execution_registry.archive("fixture") == 3
     backlog = {
         row.execution_id: {
@@ -182,13 +178,10 @@ def test_archive_keeps_an_intents_entry_that_is_not_an_execution_admission(
     assert live.execution_id in intents
 
 
-@pytest.mark.parametrize("external", [False, True])
-def test_fenced_archive_and_rows_written_in_the_old_layout_reach_old_readers(store: RedisStore, external: bool) -> None:
+def test_fenced_archive_and_rows_written_in_the_old_layout_reach_old_readers(store: RedisStore) -> None:
     from scripts.swarm import lease
 
     first, second, third, other = history(store)
-    if external:
-        externalize(store, "fixture")
     held = lease.acquire(store, "fixture", "home")
     assert held is not None
     with lease.fencing(held.epoch):

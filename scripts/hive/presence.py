@@ -3,7 +3,7 @@ import time
 from collections.abc import Callable
 
 from scripts.events.bus import Bus, StateConflict
-from scripts.hive import pod_identity
+from scripts.hive import boot_clock, pod_identity
 from scripts.scheduler import process_interval
 
 BUCKET = "hive-presence"
@@ -23,16 +23,25 @@ def pod_key(hive: str, pod: str) -> str:
     return f"{hive}/{pod}"
 
 
+def machine_fields() -> dict[str, str | int]:
+    """This machine's name, boot second and, while the kernel names it, its boot, for a hive's own record; empty
+    while the boot second cannot be read."""
+    found, named = boot_clock.read(), boot_clock.boot_id()
+    if not found:
+        return {}
+    return {"machine": found[0], "booted_s": found[1]} | ({"boot_id": named} if named else {})
+
+
 def beat(bus: Bus, hive: str, at_ms: int) -> int:
     """Renews the hive's record and, while pods are named, the record of this pod, which the hive's then names as the
-    last to beat."""
+    last to beat. The hive's record also carries this machine's name and boot second, while they can be read."""
     own = pod_identity.own()
     if own:
         _renew(bus, pod_key(hive, own[pod_identity.FIELD]), at_ms, {})
-    return _renew(bus, hive, at_ms, own)
+    return _renew(bus, hive, at_ms, {**own, **machine_fields()})
 
 
-def _renew(bus: Bus, key: str, at_ms: int, named: dict[str, str]) -> int:
+def _renew(bus: Bus, key: str, at_ms: int, named: dict[str, str | int]) -> int:
     """Renews one record; a conflict means another beat of it landed first, so the record is as fresh."""
     store = bus.state(BUCKET)
     entry = store.get(key)

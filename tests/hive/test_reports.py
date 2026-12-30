@@ -28,11 +28,11 @@ def _herdr(args):
 
 
 @pytest.fixture
-def remote(monkeypatch, request):
+def remote(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> SimpleNamespace:
     from scripts import terminate_agent
     from scripts.hive import registry, reports
     from scripts.swarm.runtime import HerdrRuntime
-    from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from scripts.swarm.store import APP_SERVER_TRANSPORT, AgentRecord, RedisStore, SwarmConfig
     from tests.store_double import StoreDouble
 
     params = getattr(request, "param", {})
@@ -49,7 +49,8 @@ def remote(monkeypatch, request):
             "task",
             pane_id=PANE,
             seat="eng-1@fixture",
-            harness="claude",
+            harness=params.get("harness", "claude"),
+            transport=APP_SERVER_TRANSPORT if params.get("harness") == "codex" else "",
             profile="engineer",
             account="account",
             started_at=params.get("started_at", 0),
@@ -1946,14 +1947,18 @@ LAUNCHED = 5_000
         (True, 0, 0, False),
         (True, 0, -1, False),
         (False, -1, 1, True),
-        (None, 0, None, False),
+        (None, 0, None, True),
         (None, 0, 1, True),
     ],
 )
 @pytest.mark.parametrize("remote", [{"launched_at": LAUNCHED}], indirect=True)
 def test_a_paneless_hive_worker_whose_process_or_pod_is_gone_is_retired_and_its_seat_freed(
-    remote, listed, observed_after, pod_started_after, retired
-):
+    remote: SimpleNamespace,
+    listed: bool | None,
+    observed_after: int,
+    pod_started_after: int | None,
+    retired: bool,
+) -> None:
     from scripts.inbox.store import InboxStore
     from scripts.tick.steps import agents as agent_steps
 
@@ -2065,6 +2070,61 @@ def test_a_claim_whose_agent_left_its_hive_member_list_is_reopened_once(remote: 
     assert (exit_record["reason"], exit_record["seat"]) == ("stopped", agent.seat)
 
 
+@pytest.mark.parametrize(
+    "remote",
+    [{"launched_at": LAUNCHED, "target": {}, "harness": "codex"}, {"launched_at": LAUNCHED, "harness": "codex"}],
+    indirect=True,
+)
+@pytest.mark.feature("hive-empty-census-vanished")
+def test_a_fresh_empty_hive_census_releases_its_last_worker_and_claim(remote: SimpleNamespace) -> None:
+    from scripts.tick.steps import agents as agent_steps
+
+    agent = replace(remote.agent, pane_id="")
+    remote.store.put_agent("fixture", agent)
+    _publish(remote, state="unknown")
+    now = LAUNCHED + remote.reports.STARTUP_MS
+    report = {"names": [], "executions": {}, "observed_at": now, "started_at": LAUNCHED - 1}
+    remote.redis.set(remote.reports.key(HIVE), json.dumps(report), ex=45)
+    remote.store.claim("fixture", "task", agent.name, 60000)
+    rows = {"task": {"state": "claimed", "claimed_by": agent.name}}
+    ledger = Mock()
+    ledger.update_task.return_value = {"state": "open", "claimed_by": ""}
+    remote.runtime.retire = Mock(side_effect=AssertionError("an absent worker needs no process command"))
+
+    if agent.runtime_target:
+        assert remote.runtime.hive.gone(agent)
+    assert remote.runtime.hive.vanished(agent, now)
+    assert agent_steps._reap("fixture", remote.store, ledger, remote.runtime, rows, now)
+    assert remote.store.agents("fixture") == []
+    assert remote.store.claimant("fixture", "task") is None
+    assert remote.store.execution_registry.occupants("fixture")[agent.seat].state == "ended"
+    ledger.update_task.assert_called_once()
+    assert ledger.update_task.call_args.args[2] == {"state": "open", "claimed_by": ""}
+    assert agent_steps._reap("fixture", remote.store, ledger, remote.runtime, rows, now + 1) == []
+
+
+@pytest.mark.parametrize("method", ["gone", "vanished"])
+@pytest.mark.parametrize("remote", [{"launched_at": LAUNCHED}], indirect=True)
+@pytest.mark.parametrize(
+    ("names", "observed_after", "absent"),
+    [([], 0, True), ([], 1, True), ([], -1, False), ([], -(10**9), False), (None, 0, False)],
+)
+@pytest.mark.feature("hive-empty-census-gone")
+def test_only_a_fresh_observed_empty_census_proves_absence(
+    remote: SimpleNamespace, method: str, names: object, observed_after: int, absent: bool
+) -> None:
+    observed = LAUNCHED + remote.reports.STARTUP_MS + observed_after
+    report = {"names": names, "observed_at": observed, "started_at": LAUNCHED - 1}
+    remote.redis.set(remote.reports.key(HIVE), json.dumps(report), ex=45)
+    now = LAUNCHED + remote.reports.STARTUP_MS
+
+    found = (
+        remote.runtime.hive.gone(remote.agent) if method == "gone" else remote.runtime.hive.vanished(remote.agent, now)
+    )
+
+    assert found is absent
+
+
 @pytest.mark.parametrize("remote", [{"launched_at": LAUNCHED, "target": {}}], indirect=True)
 def test_a_claim_whose_agent_its_hive_still_lists_is_kept(remote: SimpleNamespace) -> None:
     reaped = _member_reap(remote, [])
@@ -2144,8 +2204,8 @@ def test_an_agent_that_names_no_hive_never_reads_as_vanished(remote: SimpleNames
     [
         (False, 1, False, True),
         (True, 1, False, True),
-        (False, 0, False, False),
-        (True, -1, False, False),
+        (False, 0, False, True),
+        (True, -1, False, True),
         (False, 1, True, False),
     ],
 )

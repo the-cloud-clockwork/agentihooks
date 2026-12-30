@@ -6,11 +6,12 @@ only outside a swarm.
 
 import hashlib
 import json
-import os
 import re
 import time
 from collections.abc import Mapping, MutableMapping
 from pathlib import Path
+
+from scripts.aicode_tokens import atomic_write
 
 CACHE_S = 5.0
 MODES = ("enforce", "observe", "off")
@@ -72,9 +73,7 @@ def _keep(path: Path, gates: dict[str, str] | None) -> None:
     """Write the gates entry for the next gate shims; a write that fails only loses the cache."""
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        staged = path.with_name(f"{path.name}.{os.getpid()}")
-        staged.write_text(json.dumps({"at": time.time(), "gates": gates}))
-        staged.replace(path)
+        atomic_write(path, json.dumps({"at": time.time(), "gates": gates}).encode(), 0o600)
     except OSError:
         return
 

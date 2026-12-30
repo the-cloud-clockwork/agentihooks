@@ -2,7 +2,7 @@
   "id": "review-group-supersede",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-review-superseded-group",
-  "behaviour": "A newer merge group of a pull request retires the older group's open review: on a merge group requested event and in the bounded backfill, the review pass scopes out every open, unclaimed merge group review whose group record names the same repository and pull number and which a later merge group review of that pull follows in ledger order, while claimed reviews, a newer review after a redelivered older event, reviews of other pulls, other repositories, pull request reviews and groups with no record or no pull number stay open.",
+  "behaviour": "A newer merge group of a pull request retires the older group's open review: on a merge group requested event and in the bounded backfill, the review pass scopes out every open, unclaimed merge group review whose group record names the same repository and pull number and which a later merge group review of that pull follows in ledger order, while claimed reviews, a newer review after a redelivered older event, reviews of other pulls, other repositories, pull request reviews and groups with no record or no pull number stay open. Group attribution reads share a pass local batch cache, skip history before the oldest eligible review, and read each selected head once per pass including misses.",
   "seam": "scripts.tick.steps.review.review_pass over an in memory bus, a fake Redis store holding merge group records and a recording ledger",
   "tests": [
     "tests/tick/steps/test_review_group_supersede.py::test_a_group_event_leaves_reviews_of_other_pulls_and_unresolved_groups_open",
@@ -14,6 +14,12 @@
     "tests/tick/steps/test_review_group_supersede.py::test_group_pulls_match_across_repository_case",
     "tests/tick/steps/test_review_group_supersede.py::test_the_backfill_retires_an_older_group_review_beside_a_newer_one",
     "tests/tick/steps/test_review_group_supersede.py::test_group_supersede_skips_history_before_its_oldest_eligible_review",
-    "tests/tick/steps/test_review_group_supersede.py::test_group_supersede_reads_no_groups_without_an_eligible_review"
-  ]
+    "tests/tick/steps/test_review_group_supersede.py::test_group_supersede_reads_no_groups_without_an_eligible_review",
+    "tests/tick/steps/test_review_group_supersede.py::test_group_supersession_follows_ledger_order_with_interleaved_witnesses",
+    "tests/tick/steps/test_review_group_batch.py::test_review_groups_batch_only_the_live_supersession_window",
+    "tests/review/test_record_group_batch.py::test_group_batch_preserves_records_missing_heads_and_input_order",
+    "tests/review/test_record_group_batch.py::test_group_batch_reads_nothing_for_empty_input",
+    "tests/tick/steps/test_review_group_batch.py::test_terminal_cleanup_uses_the_shared_group_batch"
+  ],
+  "semgrep_rule": "feature-review-group-batch"
 }

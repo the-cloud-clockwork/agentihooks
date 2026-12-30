@@ -233,9 +233,9 @@ def test_a_master_opening_prompt_and_an_unreachable_store_still_print_the_operat
         raise Unreachable("Redis is unreachable (refused)")
 
     monkeypatch.setattr(sources, "connect", down)
-    assert seat_brief.main(["brief"], environ()) == 0
+    assert seat_brief.main(["brief"], environ()) == 1
     output = capsys.readouterr().out
     assert output.startswith(f"{seat_brief.UNREACHABLE}\n{checkpoints.WORDS}\n[")
     assert output.endswith(f" UTC] {ORDER}\n\n")
-    assert seat_brief.main(["brief"], environ(AGENTIHOOKS_AGENT_NAME="sw-eng-1")) == 0
+    assert seat_brief.main(["brief"], environ(AGENTIHOOKS_AGENT_NAME="sw-eng-1")) == 1
     assert capsys.readouterr().out == f"{seat_brief.UNREACHABLE}\n"

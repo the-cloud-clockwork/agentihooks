@@ -57,7 +57,7 @@ with urllib.request.urlopen(request, timeout=5) as response:
     assert json.load(response)["data"]["capacity-box"]["height"] == 240
 print("PUT /api/v1/layout: persisted height 240")
 PY
-docker compose exec -T swarm python -c 'import importlib.metadata as m, os; from fastmcp import Client; assert os.getuid() == 10001; packages = sorted(d.metadata["Name"] for d in m.distributions()); assert not {"playwright", "tree-sitter", "opentelemetry-sdk"} & set(packages); print("reader imports: ready", "uid:", os.getuid(), "packages:", packages)'
+docker compose exec -T swarm python -c 'import importlib.metadata as m, os; import hooks.observability.otel_delta; import tree_sitter_bash; from tree_sitter import Language, Parser; from fastmcp import Client; assert os.getuid() == 10001; packages = sorted(d.metadata["Name"] for d in m.distributions()); assert "playwright" not in set(packages); assert {"tree-sitter", "tree-sitter-bash"} <= set(packages); assert not Parser(Language(tree_sitter_bash.language())).parse(b"printf safe").root_node.has_error; assert {"opentelemetry-sdk", "opentelemetry-exporter-otlp-proto-http"} <= set(packages); print("reader imports: ready", "uid:", os.getuid(), "packages:", packages)'
 docker compose exec -T swarm python -c 'from scripts.swarm.store import connect; store = connect(); print("store connection: ready")'
 passed=""
 for _ in {1..60}; do

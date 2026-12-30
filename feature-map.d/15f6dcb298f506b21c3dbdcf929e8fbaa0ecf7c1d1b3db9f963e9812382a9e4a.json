@@ -1,0 +1,12 @@
+{
+  "id": "workflow-command-id-one-red-case",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-focused-proof-scheduler-aborts",
+  "behaviour": "A test whose id carries a GitHub workflow command is one failed case under an id without the command, and every other test of a serial or parallel run finishes, instead of the refusal ending a worker silently and the scheduler aborting on the first waiting test.",
+  "seam": "refuse of scripts/ci_test_ids.py, the collection and call hooks of tests/conftest.py, and the registered workflow-command-id-one-red-case fresh session check",
+  "tests": [
+    "tests/test_workflow_commands.py::test_a_refused_test_id_is_one_red_case_and_the_others_finish",
+    "tests/feature_checks/test_workflow_command_ids.py::test_the_installed_refusal_names_one_case_and_leaves_the_others",
+    "tests/feature_checks/test_workflow_command_ids.py::test_the_check_refuses_a_refusal_that_ends_the_run_or_misses_a_case"
+  ]
+}

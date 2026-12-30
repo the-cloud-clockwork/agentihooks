@@ -1,11 +1,10 @@
 """The operator's grace: a live master keeps its seat and its pane while the operator talks to it.
 
 It stays while his last message waits for its answer, unless its session shows no tool call for the minutes after which
-the stall check calls a master stalled, and 300 seconds from that answer, or 900 when he typed to a session that runs
-with Remote Control, because nothing tells that he still reads on his phone. After his handoff word the 300 seconds count
-from that word. Only words he typed count, and the answer is the end of the first turn after them: a swarm delivery, a
-cron, a wake or a task notification makes nothing longer. Every path that would end or replace a live master asks this
-module first; a dead one is replaced at once.
+the stall check calls a master stalled, and 300 seconds from that answer, with Remote Control too. After his handoff word
+the 300 seconds count from that word. Only words he typed count, and the answer is the end of the first turn after them:
+a swarm delivery, a cron, a wake or a task notification makes nothing longer. Every path that would end or replace a live
+master asks this module first; a dead one is replaced at once.
 
 Text he wrote and has not sent holds the master as long as it stands in the input line, and 300 seconds more. It is read
 on the master's machine; a tick elsewhere counts from the time the hive there sent to the store.
@@ -27,9 +26,9 @@ from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
 if TYPE_CHECKING:
     from scripts.swarm.health.findings import Finding
 
+# Important operator order. Do not change. 5 mins, only one value for everything, Remote Control too.
 GRACE_MS = 300_000
 GRACE_S = GRACE_MS // 1000
-PHONE_MS = 900_000
 LATE_MS = 120_000
 KIND = "held handoff"
 HANDED_OFF = "handed off its seat"
@@ -40,17 +39,21 @@ ENDED = ("handoff", "stop now; a successor continues from your document")
 HELD = (
     "handoff-held",
     "continue as master and answer the operator; your handoff is accepted and completes itself once he has been quiet "
-    f"{GRACE_S} seconds after your answer, {PHONE_MS // 1000} with Remote Control, with no second handoff command",
+    f"{GRACE_S} seconds after your answer, with no second handoff command",
 )
 
 
 def held(redis: Any, slug: str, name: str, now_ms: int) -> bool:
     """Whether the operator typed to ``name`` inside the grace, or the answer to his last message is still running.
-    The newer of the store's time and the one kept on this machine counts; a store that cannot be read holds."""
+    The newer of the store's time and the one kept on this machine counts; a store that cannot be read holds. A session
+    on a refused login that shows so answers him no more, so nothing holds it."""
     from scripts.storage.errors import StoreError
 
     try:
-        return now_ms < freed_at(redis, slug, name)
+        if now_ms >= freed_at(redis, slug, name):
+            return False
+        dead = idle.refused_login(redis, slug, name, now_ms)
+        return dead is None or not dead["silent"]
     except StoreError:
         return True
 
@@ -77,16 +80,13 @@ def freed_at(redis: Any, slug: str, name: str) -> int:
     last = max((at for at in times if at is not None), default=None)
     if last is None:
         return written
-    phones = (idle.last_phone(redis, slug, name), typed_time.last_phone(slug, name))
-    phone = max((at for at in phones if at is not None), default=None)
     answered, beat = idle.last_answer(redis, slug, name), idle.heartbeat(redis, slug, name)
-    return max(written, released_at(last, answered, beat, phone, _last_word(redis, slug, name)))
+    return max(written, released_at(last, answered, beat, _last_word(redis, slug, name)))
 
 
 def _kept_here(slug: str, name: str, last: int, beat: dict[str, Any]) -> int:
     """``released_at`` of a message typed at ``last``, from what this machine kept alone."""
-    answered, phone = typed_time.answered(slug, name), typed_time.last_phone(slug, name)
-    return released_at(last, answered, beat, phone, typed_time.last_word(slug, name))
+    return released_at(last, typed_time.answered(slug, name), beat, typed_time.last_word(slug, name))
 
 
 def _last_word(redis: Any, slug: str, name: str) -> idle.Word:
@@ -103,17 +103,14 @@ def released_at(
     last: int,
     answered: int | None,
     beat: dict[str, Any] | None,
-    phone: int | None = None,
     word: idle.Word = idle.NO_WORD,
 ) -> int:
     """The rule for the master of a ledger swarm and of a quick one. A message typed at ``last`` holds it until its
-    answer ended or its session hung, and 300 seconds from the answer, 900 when he typed it at ``phone`` with Remote
-    Control on. When it was his handoff word, the 300 seconds count from it and the answer adds none."""
+    answer ended or its session hung, and 300 seconds from the answer. When it was his handoff word, the 300 seconds
+    count from it and the answer adds none."""
     from scripts.swarm.health import findings as health
 
-    quiet = PHONE_MS if phone is not None and phone >= last else GRACE_MS
-    if word[1] == idle.HANDOFF and word[0] >= last:
-        quiet = 0
+    quiet = 0 if word[1] == idle.HANDOFF and word[0] >= last else GRACE_MS
     if answered is not None and answered >= last:
         ended = answered + quiet
     elif beat is None or (beat["state"] == idle.IDLE and beat["at"] >= last):
@@ -131,7 +128,7 @@ def let_go_at(kept: Callable[[str], str], now_ms: int) -> int:
         return idle.said(kept(moment))[0] or None
 
     typed, worked = at("typed") or 0, {"state": idle.WORKING, "at": now_ms}
-    return released_at(typed, at("answered"), worked, at("phone"), idle.said(kept("word")))
+    return released_at(typed, at("answered"), worked, idle.said(kept("word")))
 
 
 def keeps(store: RedisStore, slug: str, agent: AgentRecord, live: bool, now_ms: int) -> bool:

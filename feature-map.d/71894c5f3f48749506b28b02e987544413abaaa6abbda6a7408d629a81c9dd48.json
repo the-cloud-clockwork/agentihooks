@@ -1,0 +1,10 @@
+{
+  "id": "inbox-wake-process-restart",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/loyal-inbox-timer-dispatch",
+  "behaviour": "A hub process killed after an inbox timer callback and before acknowledgement restarts on the persisted bus without repeating that wake or losing the next deadline.",
+  "seam": "HubRunner expiry handler completion before version record and delivery acknowledgement, using real NATS event and record storage",
+  "tests": [
+    "tests/inbox/test_timer_dispatch.py::test_process_death_after_callback_preserves_one_wake_and_the_next_deadline"
+  ]
+}

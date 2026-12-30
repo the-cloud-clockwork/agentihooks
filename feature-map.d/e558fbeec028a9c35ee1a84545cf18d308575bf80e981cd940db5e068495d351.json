@@ -1,0 +1,15 @@
+{
+  "id": "lab-limited-check-waits",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3306",
+  "behaviour": "A finished check whose run read, or the token mint before it, GitHub refuses for a rate limit goes back to the bus until the time GitHub names and is read then, so none is ended or runs out of deliveries while it waits. A limit is a 429, or a 403 with no allowance left, with a retry time or with rate limit in its text; without a named time the wait is one minute. The second, third and fourth delivery of a check wait at least 3, 15 and 63 minutes, so five deliveries outlast an hour of limits. Nothing on that path asks GitHub before that time, over passes and repositories, and the wait line names the status and the time. Any other refusal, a plain 403 and a 404 included, ends the check.",
+  "seam": "scripts.ci_lab.scheduler.BusInbox.heads over a memory bus and scripts.ci_lab.manifests.Actions, with GitHub's answers faked at requests",
+  "tests": [
+    "tests/ci_lab/test_limited_check_waits.py::test_a_check_refused_for_a_limit_comes_again_after_it_and_nothing_asks_github_before",
+    "tests/ci_lab/test_limited_check_waits.py::test_a_check_outlasts_an_hour_of_limits_that_name_no_time",
+    "tests/ci_lab/test_limited_check_waits.py::test_a_check_github_refuses_for_any_other_reason_is_ended",
+    "tests/ci_lab/test_limited_check_waits.py::test_a_repository_reader_asks_nothing_until_the_limit_it_was_told_is_over",
+    "tests/ci_lab/test_lab_limited_check_check.py::test_the_registered_check_passes_on_the_installed_lab",
+    "tests/ci_lab/test_lab_limited_check_check.py::test_the_check_fails_when_refusals_are_read_alike"
+  ]
+}

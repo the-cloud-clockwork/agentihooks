@@ -1,0 +1,11 @@
+{
+  "id": "hive-empty-census-vanished",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-dead-codex-alive",
+  "behaviour": "The tick releases the final absent hive worker, ends its seat and reopens its task claim once after an authoritative empty census observed past startup, whether the worker has a host target or only its admitting hive. No process signal is needed.",
+  "seam": "Reports.vanished through tick agent reaping and claim release",
+  "tests": [
+    "tests/hive/test_reports.py::test_a_fresh_empty_hive_census_releases_its_last_worker_and_claim"
+  ],
+  "semgrep_rule": "feature-hive-empty-census-vanished"
+}

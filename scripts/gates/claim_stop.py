@@ -33,6 +33,10 @@ CONTRACT_PROOF = {
     "troubleshoot": '--root-cause "<cause>" --evidence "<what shows it>" --fix <pr or commit url> | --filed "<follow up>"',
     "research": "--finding <link>",
 }
+REFUTED = (
+    '. A refuted cause lands nothing: agentihooks swarm {slug} done --refuted "<claim>" --evidence <link> names the judge '
+    "to ask; an unproven cause is not refuted"
+)
 
 
 def ruling(task, pull, waiting, dependency=False):
@@ -127,7 +131,8 @@ def refusal(owed: str, slug: str, task: dict[str, Any], pull: Any) -> str:
         if kind in (*ledger_kinds.BRANCHED, "ops", "tune", "troubleshoot")
         else ""
     )
-    return f"you hold task {task['id']} with no open pull request and no wait. {proven}{name_wait}"
+    refuted = REFUTED.format(slug=slug) if kind == "troubleshoot" else ""
+    return f"you hold task {task['id']} with no open pull request and no wait. {proven}{name_wait}{refuted}"
 
 
 def dependency_rows(ledger, slug, held):

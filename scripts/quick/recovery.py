@@ -1,13 +1,14 @@
 """Bring a quick seat back: what would stop its successor now, the tries after a failed start and the notice they leave
 in the seat's pane."""
 
+import json
 import shlex
 import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from scripts import herdr_host
 from scripts.quick import launch, paths, recipe, registry
@@ -17,6 +18,8 @@ from scripts.quick.member import Member
 RETRY_S = (60.0, 120.0, 240.0, 480.0)
 CHECK_TIMEOUT_S = 120
 NOTICE_FILE = "start-failed.txt"
+STOP_AFTER = 2
+STREAK_FILE = "retry-streak.json"
 REASONS = {
     "pane-busy": "its pane did not return to a bare shell",
     "exited": "its agent ended right after the start",
@@ -25,9 +28,14 @@ REASONS = {
 NOTICE = """
 agentihooks quick: {seat} did not start again: {reason}
 It is tried again by itself for about 15 minutes after the first failure, then once an hour.
-To start it at once, run this here or in any other shell:
+To start it at once, run this {where}:
   {restart}
 """
+ANY_SHELL = "here or in any other shell"
+API_START = (
+    "the retry round holds no API endpoint or token of its own and starts this seat only when the pane's shell has "
+    "them; otherwise run this in the master's pane: {restart}"
+)
 RETURN = """The last session of this seat is {session}. To return to it instead, run:
   {resume}
 and have it run this first, or it ends again at its next stop:
@@ -60,6 +68,17 @@ def restart(folder: Path, seat: registry.Seat) -> str:
     return _relaunch(folder, seat.seat, "--force")
 
 
+def _where(seat: registry.Seat) -> str:
+    return "in the master's pane, which holds the API endpoint and token" if seat.auth == "api" else ANY_SHELL
+
+
+def api_start(folder: Path, seat: registry.Seat) -> str:
+    """How an api seat that is down comes back; empty for any other seat."""
+    if seat.auth != "api" or seat.state == registry.READY:
+        return ""
+    return API_START.format(restart=restart(folder, seat))
+
+
 def resume(seat: registry.Seat) -> str:
     """The command that reopens the seat's last recorded session; empty when it has none."""
     if not seat.session_id:
@@ -89,7 +108,7 @@ def refusal(found: Member, base: Mapping[str, str], bare: Callable[[str], bool |
     return (done.stderr.strip().splitlines() or [f"init-agent ended with exit {done.returncode}"])[-1]
 
 
-def _reason(found: Member, outcome: str, base: Mapping[str, str], bare: Callable[[str], bool | None]) -> str:
+def reason(found: Member, outcome: str, base: Mapping[str, str], bare: Callable[[str], bool | None]) -> str:
     if not outcome.startswith("failed-"):
         return REASONS.get(outcome, outcome)
     code = outcome.removeprefix("failed-")
@@ -98,22 +117,69 @@ def _reason(found: Member, outcome: str, base: Mapping[str, str], bare: Callable
 
 def notice(folder: Path, seat: registry.Seat, reason: str) -> str:
     """What the seat's pane says after a failed start: the reason, the way back and the seat's last session."""
-    text = NOTICE.format(seat=seat.seat, reason=reason, restart=restart(folder, seat))
+    text = NOTICE.format(seat=seat.seat, reason=reason, where=_where(seat), restart=restart(folder, seat))
     if not seat.session_id:
         return text
     adopt = _relaunch(folder, seat.seat, "--adopt")
     return text + RETURN.format(session=seat.session_id, resume=resume(seat), adopt=adopt)
 
 
-def _announce(found: Member, reason: str, herdr: Panes) -> None:
-    """Print the notice in the seat's pane, once per reason and only while a bare shell runs there."""
+STOPPED = """
+agentihooks quick: {seat} failed to start the same way twice in a row and is not tried again by itself: {reason}
+To start it, fix that and run this {where}:
+  {restart}
+"""
+
+
+def stopped(folder: Path, seat: registry.Seat, why: str) -> str:
+    """What the seat's pane says once the same reason has failed its start twice in a row: the reason and the way to
+    start it again by hand."""
+    return STOPPED.format(seat=seat.seat, reason=why, where=_where(seat), restart=restart(folder, seat))
+
+
+def _streak_path(folder: Path, seat: str) -> Path:
+    return paths.seat_dir(folder, seat) / STREAK_FILE
+
+
+def bump_streak(folder: Path, seat: str, why: str) -> int:
+    """How many times in a row the seat's own round has just failed its start with this same reason."""
+    target = _streak_path(folder, seat)
+    try:
+        saved: dict[str, Any] = json.loads(target.read_text())
+    except (OSError, ValueError):
+        saved = {}
+    count: int = saved.get("count", 0) + 1 if saved.get("reason") == why else 1
+    target.write_text(json.dumps({"reason": why, "count": count}))
+    return count
+
+
+def forget_streak(folder: Path, seat: str) -> None:
+    """Drop the seat's start-failure streak, once it starts, is adopted, or is asked to try again by hand."""
+    _streak_path(folder, seat).unlink(missing_ok=True)
+
+
+def blocked(folder: Path, seat: str) -> bool:
+    """Whether the seat's own round already failed its start the same way twice in a row and tries no more."""
+    try:
+        saved = json.loads(_streak_path(folder, seat).read_text())
+    except (OSError, ValueError):
+        return False
+    return int(saved.get("count", 0)) >= STOP_AFTER
+
+
+def announce(found: Member, text: str, herdr: Panes) -> None:
+    """Print ``text`` in the seat's pane, once per text and only while a bare shell runs there."""
     target = paths.seat_dir(found.folder, found.seat.seat) / NOTICE_FILE
-    text = notice(found.folder, found.seat, reason)
     if paths.read_text(target) == text or not herdr.bare(found.seat.pane_id):
         return
     target.write_text(text)
     if not herdr.show(found.seat.pane_id, target):
         target.unlink()
+
+
+def _announce(found: Member, reason: str, herdr: Panes) -> None:
+    """Print the notice of this start failure in the seat's pane, once per reason and only while bare."""
+    announce(found, notice(found.folder, found.seat, reason), herdr)
 
 
 def persist(
@@ -134,7 +200,7 @@ def persist(
             break
         if seat.state == registry.PENDING:
             found = Member(folder, swarm, seat)
-            _announce(found, _reason(found, outcome, base, herdr.bare), herdr)
+            _announce(found, reason(found, outcome, base, herdr.bare), herdr)
         if wait is not None:
             sleep(wait)
             outcome = launch.relaunch(folder, seat_name, base, bare=herdr.bare, wait_s=0.0)

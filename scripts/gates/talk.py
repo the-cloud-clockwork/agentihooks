@@ -103,7 +103,7 @@ class Budget:
                     progress.talk(row.by)
 
     def _owes(self, doc: dict[str, Any], by: str, ctx: Any) -> bool:
-        import ledger_gate
+        from scripts.swarm_ledger import ledger_gate
 
         with suppress(Exception):
             events = ledger_gate.operator_events(ctx.meta)

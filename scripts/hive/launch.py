@@ -30,9 +30,19 @@ from scripts.hive.auth import HiveError
 from scripts.hive.orders import STALE_EPOCH, Ack, CommandOrder, Orders, Start
 from scripts.inbox.record_step import as_one
 from scripts.quota_state import CLOSED
-from scripts.routing.reservation import LaunchSlots, master_week_floor
+from scripts.routing.reservation import LaunchSlots, master_leaves, master_week_floor
 from scripts.routing.slots import account_key
-from scripts.swarm import affinity, agent_lists, capacity, launch_endings, lease, profile_choice, readiness, slave_login
+from scripts.swarm import (
+    affinity,
+    agent_lists,
+    capacity,
+    launch_endings,
+    lease,
+    profile_choice,
+    readiness,
+    seat_classes,
+    slave_login,
+)
 from scripts.swarm.store import PREFIX, ROUND_ROBIN, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.tick import Placed
 from scripts.swarm_ledger import ledger_workspace
@@ -90,13 +100,15 @@ def loaded_hives(
 
     A hive counts a running agent in its slot's processes even when it lists no execution for it, and never fewer
     agents than the live worker records any swarm places on it. ``reservations`` reads a hive's pending admission
-    count. A swarm with no readable list counts by the processes the hive reports beside the listed agents."""
+    count. A swarm with no readable list counts by the processes the hive reports beside the listed agents. A hive whose
+    own report cannot be read is full, and the others are listed beside it."""
     listed = agent_lists.everywhere(store.slugs(), store.agents)
     agents = listed.agents
     seated = {agent.execution_id for agent in agents if agent.lane in (placement.MASTER, SLAVE)}
     hives, now = registry.hives(store.redis), lease.now_ms(store)
     for hive in hives:
-        counts = json.loads(store.redis.get(f"{registry.key(hive['id'])}:sessions") or "{}")
+        report, readable = agent_lists.processes(store.redis, hive["id"])
+        counts = report or {}
         executions = counts.get("_executions", {})
         seen = {execution for ids in executions.values() for execution in ids}
         reported = {
@@ -141,6 +153,9 @@ def loaded_hives(
         hive[placement.MEMORY_ROOM] = admission.memory_room(reading, held)
         hive["cap"] = hive["max_agents"]
         hive["max_agents"] = ceiling.ceiling(hive["cap"], reading)
+        if not readable:
+            hive["agents"] = max(hive["agents"], hive["max_agents"])
+            used = max(used, hive["agents"])
         hive["unread"] = hive["cap"] is None and reading is None
         hive.update(_rooms(reading, held, used, hive))
         if hive["id"] == readiness.ROOT:
@@ -311,8 +326,12 @@ def _slot_cap(hives: list[dict], selected: placement.MasterPlacement, fallback: 
     return caps[0] if caps else fallback
 
 
-def _by_origin(hives: list[dict], repo: str) -> list[dict]:
+def _by_origin(hives: list[dict[str, Any]], repo: str) -> list[dict[str, Any]]:
     """A hive that lists the origin of the swarm's checkout lists the swarm's repo, whatever path it keeps it at."""
+    return by_origin(hives, repo)
+
+
+def by_origin(hives: list[dict[str, Any]], repo: str) -> list[dict[str, Any]]:
     from scripts.hive.daemon import origin
 
     identity = origin(Path(repo))
@@ -327,8 +346,6 @@ def _by_origin(hives: list[dict], repo: str) -> list[dict]:
 def _pinned(hives: list[dict], task: dict, role: str) -> tuple[list[dict], placement.Wait | None]:
     from scripts.swarm.commands import hive_id
 
-    if task.get("hive"):
-        hives = [hive for hive in hives if hive["id"] == task["hive"]]
     if task.get("needs"):
         equipped = [hive for hive in hives if placement.equipped(task, hive)]
         if not equipped:
@@ -404,11 +421,16 @@ def _match(check: str, expected: object, actual: object) -> None:
         )
 
 
-def _unbound_working(agent: AgentRecord, order: Start) -> bool:
-    """The master start watch marks a live master working on its own hook beat before its acknowledgement binds it."""
-    return (
-        agent.lane == placement.MASTER and agent.state == "working" and agent.runtime_target == {"host_id": order.hive}
-    )
+def _unbound(agent: AgentRecord, order: Start) -> bool:
+    """Whether a watch marked the agent of a start before its acknowledgement binds it: the master start watch marks a
+    master working on its own beat, and the tick marks an agent of any lane suspect while its hive reports no pane for
+    it, then working."""
+    return agent.state in ("working", "suspect") and agent.runtime_target == {"host_id": order.hive}
+
+
+def reap_id(slug: str, execution_id: str, generation: int) -> str:
+    """The id of the order that ends one execution on its hive, under which the hive's answer is kept."""
+    return f"reap:{slug}:{execution_id}:{generation}"
 
 
 def _ttl(route_kind: str) -> int:
@@ -424,6 +446,22 @@ def release(store: RedisStore, slug: str, agent: AgentRecord) -> None:
     LaunchSlots(store.redis).release(agent.execution_id)
     admission.release(store.redis, agent.hive, f"{slug}/{agent.name}")
     local_slots.release(store, agent.hive, slug, agent.name)
+
+
+def class_accounts(
+    hives: list[dict[str, Any]], held: seat_classes.Settings, rows: list[capacity.Account]
+) -> tuple[list[dict[str, Any]], list[capacity.Account]]:
+    """The hives that start a class on a login and the stored logins open to it. The hold of an account for a live master
+    keeps workers off it, and no class that runs on the login itself."""
+    hives = [hive for hive in _master_logins(hives) if placement.starts_class_logins(hive)]
+    unheld = [row for row in capacity.unreserved(rows) if row.harness == CLAUDE]
+    closed = frozenset(placement.account_key(row.name) for row in unheld if _master_closed(row))
+    floor = 100.0 - master_leaves()
+    logins = [
+        capacity.Account(CLAUDE, name, "room", index, None, None, kind=placement.MASTER_LOGIN)
+        for index, name in enumerate(placement.class_logins(hives, seat_classes.slot(held.login), closed, floor))
+    ]
+    return hives, logins
 
 
 class HiveLaunch:
@@ -513,6 +551,30 @@ class HiveLaunch:
         hosts = placement.master_hosts(hives, listed, now, front, home) if lane in (placement.MASTER, SLAVE) else hives
         return ([], hosts) if isinstance(hosts, placement.Wait) else (hosts, None)
 
+    def _priority_hives(
+        self, lane: str, profile: str, task: dict[str, Any], hives: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], placement.Wait | None]:
+        from scripts import seat_priority
+        from scripts.hub.admission import Admission
+
+        admitter = Admission(self.store)
+        member = f"{self.slug}/{task['id']}"
+        request = seat_priority.Request(member, lane, profile, task.get("hive", ""), member)
+        available: list[dict[str, Any]] = []
+        refused: list[str] = []
+        for hive in hives:
+            result = seat_priority.check(
+                self.store.redis,
+                request,
+                seat_priority.Room(f"hive:{hive['id']}", 1, 0, waits=admitter._priority_waits(hive["id"])),
+            )
+            if result.allowed:
+                available.append(hive)
+            else:
+                refused.append(result.reason)
+        waiting = placement.Wait("; ".join(dict.fromkeys(refused)), profile) if refused and not available else None
+        return available, waiting
+
     def _select(
         self,
         config: SwarmConfig,
@@ -535,7 +597,12 @@ class HiveLaunch:
         if refused:
             return self._record_wait(lane, task, refused)
         listed = tuple(hives)
-        hives = [hive for hive in hosting(hives, profile, advertised) if placement.hosts(lane, hive, (profile,))]
+        held = seat_classes.settings(config, lane, profile)
+        hives = placement.of_class(hosting(hives, profile, advertised), seat_classes.tied(held))
+        hives = [hive for hive in hives if placement.hosts(lane, hive, (profile,))]
+        hives, priority_wait = self._priority_hives(lane, profile, task, hives)
+        if priority_wait is not None:
+            return self._record_wait(lane, task, priority_wait)
         required: str | None = task.get("requires_harness")
         pinned: str = chosen.get("agent") or "auto"
         if required and pinned not in ("auto", required):
@@ -570,7 +637,7 @@ class HiveLaunch:
                     taken = local_slots.held(self.store, hive["id"], self.slug, task["id"])
                     hives[index] = _local_capped(hive, taken, bound)
         placing = _Placing(config, task, saved, decision, role, rows, hives, now, listed, (lane, decision.profile))
-        found = self._account_selection(placing, harness)
+        found = self._class_selection(placing, held, harness) or self._account_selection(placing, harness)
         if auto and harness == "codex" and isinstance(found, placement.Wait):
             claude = self._account_selection(placing, "claude")
             found = claude if isinstance(claude, Selection) else found
@@ -589,7 +656,24 @@ class HiveLaunch:
             return placement.Wait(
                 f"no {harness.capitalize()} account has room after hive sessions: {seats}{pinned}", role
             )
-        route_kind = task.get("route_kind", "subscription")
+        return self._first_selection(placing, harness, candidates, task.get("route_kind", "subscription"))
+
+    def _class_selection(
+        self, placing: _Placing, held: seat_classes.Settings, harness: str
+    ) -> Selection | placement.Wait | None:
+        """Place a seat of a class on a login slot on a hive that stores a claude ai login with quota left and says it
+        starts such a class, or make it wait; None for a master, a slave, a class on the pool and another harness."""
+        if harness != CLAUDE or not seat_classes.starts_on_slot(held):
+            return None
+        hives, logins = class_accounts(placing.hives, held, placing.rows)
+        if not logins:
+            return placement.Wait(seat_classes.NO_HIVE, placing.role)
+        return self._first_selection(replace(placing, hives=hives), CLAUDE, logins, placement.MASTER_LOGIN)
+
+    def _first_selection(
+        self, placing: _Placing, harness: str, candidates: list[capacity.Account], route_kind: str
+    ) -> Selection | placement.Wait:
+        task, role = placing.task, placing.role
         repo, hives = placing.config.repo, placing.hives
         found = _first_choice(
             candidates, lambda name: placement.choose(role, harness, name, route_kind, repo, hives, placing.now)
@@ -762,7 +846,7 @@ class HiveLaunch:
         self.orders.command(
             order.hive,
             CommandOrder(
-                f"reap:{order.slug}:{order.execution_id}:{order.generation}",
+                reap_id(order.slug, order.execution_id, order.generation),
                 "reap_execution",
                 slug=order.slug,
                 execution_id=order.execution_id,
@@ -976,30 +1060,55 @@ class HiveLaunch:
             pipe.execute()
         return self.wait(placed)
 
+    def _hive_limit(
+        self, request: SpawnRequest, selected: Selection, reading: dict[str, Any] | None, limit: int
+    ) -> int:
+        from scripts.swarm import agent_lists
+
+        if (registry.show(self.store.redis, selected.hive) or {}).get("max_agents") is None:
+            return limit
+        listed = agent_lists.everywhere(self.store.slugs(), self.store.agents)
+        available = admission.physical_room(
+            self.store.redis, selected.hive, listed.rows, reading, (f"{self.slug}/{request.name}",)
+        )
+        return min(limit, available) if available is not None else limit
+
     def reserve_room(self, request: SpawnRequest, selected: Selection) -> str:
-        if selected.master_placement is not None:
-            return ""
+        from scripts import seat_priority
+
+        profile = getattr(getattr(selected, "profile", None), "profile", "")
+        member = f"{self.slug}/{request.name}"
+        identity = seat_priority.Request(
+            member, request.lane, profile, request.task.get("hive", ""), f"{self.slug}/{request.task['id']}"
+        )
+        from scripts.hub.admission import Admission
+
+        resource = f"hive:{selected.hive}"
+        waits = Admission(self.store)._priority_waits(selected.hive)
+        waiting = seat_priority.check(self.store.redis, identity, seat_priority.Room(resource, 1, 0, waits=waits))
+        if not waiting.allowed:
+            return waiting.reason
         from scripts.swarm import local_slots
         from scripts.swarm.commands import hive_id
 
         reading = headroom.read(self.store.redis, selected.hive, lease.now_ms(self.store))
-        member = f"{self.slug}/{request.name}"
-        local = selected.hive == hive_id() and request.lane != placement.MASTER
-        limit = admission.room(reading, first=selected.first).room
+        local = selected.hive == hive_id() and request.lane not in (placement.MASTER, SLAVE)
+        limit = self._hive_limit(request, selected, reading, admission.room(reading, first=selected.first).room)
         if local:
             running = local_slots.running(self.store, self.slug, request.task["id"])
             bound = local_slots.maximum(self.store, self.slug, running + limit, request.lane)
             bound = local_slots.workstation_bound(self.store, selected.hive, request.lane, bound, running, reading)
-            taken = local_slots.claim(self.store, selected.hive, self.slug, request.task["id"], request.name, bound)
+            taken = local_slots.claim(self.store, selected.hive, self.slug, request.task["id"], identity, bound)
             if taken >= bound:
                 refused = f"no hive has room{placement.LOCAL_FULL}{taken} of its {bound} agents"
                 return refused  # nosemgrep: python.flask.security.audit.directly-returned-format-string.directly-returned-format-string
-        reserved, held = admission.reserve(self.store.redis, selected.hive, member, limit)
+        reserved, held = admission.reserve(self.store.redis, selected.hive, identity, limit, waits=waits)
         if reserved:
             return ""
         if local:
             local_slots.release(self.store, selected.hive, self.slug, request.name)
-        refused = admission.refusal(admission.room(reading, pending=held, first=selected.first))
+        result = seat_priority.check(self.store.redis, identity, seat_priority.Room(resource, limit, held, waits=waits))
+        refused = admission.refusal(admission.room(reading, pending=held, first=selected.first)) or result.reason
         return f"no hive for {request.lane} {placement.HAS_ROOM}: {selected.hive} {refused}"
 
     def admit(self, request: SpawnRequest, selected: Selection) -> AgentRecord:
@@ -1078,7 +1187,7 @@ class HiveLaunch:
             current = self.store.execution_occupants(self.slug).get(agent.seat)
             _match("seat occupant", order.execution_id, current.execution_id if current else None)
             _match("generation", order.generation, agent.generation)
-            if agent.state == "launching" or _unbound_working(agent, order):
+            if agent.state == "launching" or _unbound(agent, order):
                 agent = self.record(agent, order, ack)
             _match("runtime target", agent.runtime_target, ack.target)
             _match("pane", agent.pane_id, ack.execution.get("pane_id", agent.pane_id))
@@ -1093,6 +1202,11 @@ class HiveLaunch:
             self.end(agent, LATE)
             self.unplace(order.task)
             return Outcome("spawn", Status.REFUSED, HIVE, detail=LATE)
+        from scripts import seat_priority
+
+        seat_priority.forget_owner(
+            self.store.redis, f"{self.slug}/{order.task}", known=(f"hive:{order.hive}", f"slots:{order.hive}")
+        )
         ledger_workspace.launched_on(self.store, self.slug, order.task, order.hive)
         placed = Placed(
             agent.pane_id,

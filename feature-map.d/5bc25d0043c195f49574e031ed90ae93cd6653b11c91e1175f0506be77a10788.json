@@ -1,0 +1,14 @@
+{
+  "id": "hive-image-master-user",
+  "origin": "inventory",
+  "behaviour": "The hive image starts as the worker user by default and as the master user on request. Every path follows the home of the user it runs as. HIVE_RUNS names what the container runs: workers registers what a worker always did, masters registers the hive on every start as taking only masters and slaves, and any other value stops the start before it does anything. The fresh session check hive-image-master-user reads the user, the default and the session's own home on a hive; a machine that runs no hive image cannot tell.",
+  "seam": "the users and the unfixed home of docker/swarm-node/Dockerfile, deploy/worker/start.sh run in bash with a stub agentihooks and sshd, and the masters pod of deploy/worker/kind-proof.sh, and scripts.feature_checks.hive_image_users.ready",
+  "tests": [
+    "tests/deployment/test_hive_image_users.py::test_a_start_as_the_worker_user_registers_what_it_always_did",
+    "tests/deployment/test_hive_image_users.py::test_a_start_as_the_master_user_takes_only_masters_and_slaves_and_works_from_its_own_home",
+    "tests/deployment/test_hive_image_users.py::test_a_start_that_names_neither_workers_nor_masters_stops_before_it_does_anything",
+    "tests/deployment/test_worker_hive_image.py::test_the_base_adds_a_master_user_with_its_own_home_and_leaves_the_home_to_the_user_it_starts_as",
+    "tests/deployment/test_worker_hive_image.py::test_kind_proof_starts_the_image_as_the_master_user_beside_a_worker_home_it_must_leave_empty",
+    "tests/deployment/test_hive_image_users.py::test_the_live_check_passes_only_on_a_hive_image_with_the_master_user_that_runs_workers_by_default"
+  ]
+}

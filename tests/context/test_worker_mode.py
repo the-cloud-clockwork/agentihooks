@@ -8,15 +8,13 @@ import pytest
 import hooks.context.inbox_delivery as delivery
 import hooks.context.swarm_refocus as refocus
 from hooks import hook_manager
-from hooks.context import broadcast, swarm_ledger, swarm_wait_nudge, worker_mode
+from hooks.context import swarm_ledger, swarm_wait_nudge, worker_mode
 from hooks.context.retry_breaker import _set_state
 from hooks.hook_manager import BlockAction
 from hooks.targets.emitter import flush
 from scripts.headless import profile_run
 from scripts.inbox.store import InboxStore
 from scripts.swarm_ledger import ledger_hook
-from scripts.swarm_v2 import broadcast_bridge
-from scripts.swarm_v2 import broadcasts as fleet
 from tests.swarm_ledger import legacy_page
 
 LEDGER = {
@@ -54,17 +52,6 @@ def store(monkeypatch):
     monkeypatch.setattr(delivery, "connect", lambda environ=None: store)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "bob")
     return store
-
-
-@pytest.fixture
-def broadcasts(tmp_path):
-    with (
-        patch.object(broadcast, "_broadcast_path", return_value=tmp_path / "broadcast.json"),
-        patch.object(broadcast, "BROADCAST_ENABLED", True),
-        patch.object(broadcast, "BROADCAST_CRITICAL_ON_PRETOOL", True),
-    ):
-        broadcast.create_broadcast("Fleet incident", severity="critical")
-        yield
 
 
 def _pre(capsys, session="s1"):
@@ -137,22 +124,6 @@ def test_an_interactive_bound_session_still_gets_its_refocus_block():
     assert "SWARM REFOCUS" in refocus.refocus_context("s1", "prompt")
 
 
-def test_a_worker_run_gets_no_broadcast(broadcasts, worker, capsys):
-    broadcast.check_and_inject_broadcasts("s1")
-    assert "Fleet incident" not in capsys.readouterr().out
-    assert broadcast.get_pretool_context("s1") is None
-    assert broadcast.get_posttool_context("s1") is None
-    assert broadcast.get_broadcast_context("s1", [m["id"] for m in broadcast.list_broadcasts()]) is None
-
-
-def test_an_interactive_session_still_gets_the_broadcast(broadcasts):
-    assert "Fleet incident" in broadcast.get_pretool_context("s1")
-
-
-def test_an_interactive_session_still_gets_the_brain_refresh_broadcast(broadcasts):
-    assert "Fleet incident" in broadcast.get_broadcast_context("s1", [m["id"] for m in broadcast.list_broadcasts()])
-
-
 def test_a_worker_run_keeps_the_credential_guard(worker):
     with pytest.raises(BlockAction):
         hook_manager.on_pre_tool_use({"session_id": "s1", "tool_name": "Bash", "tool_input": {"command": "cat .env"}})
@@ -210,24 +181,3 @@ def test_a_worker_run_gets_no_wait_nudge(monkeypatch):
 def test_an_interactive_worker_lane_session_still_gets_the_wait_nudge(monkeypatch):
     monkeypatch.setattr(swarm_wait_nudge, "declared_wait", Mock(return_value=None))
     assert "SWARM WAIT" in swarm_wait_nudge.nudge(SLEEP, WAIT_ENV)
-
-
-@pytest.fixture
-def fleet_claim(tmp_path, monkeypatch):
-    grant = tmp_path / "launch-grant"
-    broadcast_bridge.store_grant(grant, "v2.worker.grant")
-    sync = Mock(return_value=3)
-    monkeypatch.setattr(fleet, "sync_local", sync)
-    return sync, {fleet.FLAG: "1", broadcast_bridge.GRANT_FILE: str(grant), broadcast_bridge.API_URL: "http://x"}
-
-
-def test_a_worker_run_claims_no_fleet_broadcast(fleet_claim):
-    sync, environ = fleet_claim
-    assert broadcast_bridge.claim("s1", ["brain"], {**environ, worker_mode.FLAG: "1"}) == 0
-    sync.assert_not_called()
-
-
-def test_an_interactive_session_still_claims_its_fleet_broadcast(fleet_claim):
-    sync, environ = fleet_claim
-    assert broadcast_bridge.claim("s1", ["brain"], environ) == 3
-    sync.assert_called_once()

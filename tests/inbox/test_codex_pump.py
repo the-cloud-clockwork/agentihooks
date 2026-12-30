@@ -1298,6 +1298,53 @@ def test_a_renewal_late_past_one_interval_keeps_the_lease(rig, monkeypatch):
     assert rig.store.redis.ttl(owner_key(ME)) == 2 * rig.pump.timing.reconcile_s
 
 
+@pytest.mark.feature("codex-survives-workstation-freeze")
+def test_a_ninety_second_freeze_reclaims_only_the_current_pumps_expired_lease(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("time.time", rig.clock)
+    rig.pump.start()
+    rig.clock.now += 90
+    assert not Dispatcher(rig.store).owner(ME)
+
+    rig.pump.step()
+
+    assert Dispatcher(rig.store).owner(ME) == OWNER
+    assert rig.store.redis.ttl(owner_key(ME)) == 2 * rig.pump.timing.reconcile_s
+    record = rig.record()
+    assert record is not None
+    assert record.state == CONNECTED
+
+
+@pytest.mark.feature("codex-survives-workstation-freeze")
+def test_a_successor_after_a_freeze_still_refuses_the_expired_pump(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("time.time", rig.clock)
+    rig.pump.start()
+    rig.clock.now += 90
+    Dispatcher(rig.store).own(ME, "successor")
+
+    with pytest.raises(DispatchError):
+        rig.pump.step()
+
+    assert Dispatcher(rig.store).owner(ME) == "successor"
+
+
+@pytest.mark.feature("codex-survives-workstation-freeze")
+def test_an_expired_pump_cannot_reclaim_a_retired_executions_inbox(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("time.time", rig.clock)
+    rig.pump.start()
+    rig.clock.now += 90
+    swarm = rig.bindings.store
+    swarm.start_execution(
+        SLUG, AgentRecord(swarm.next_name(SLUG, "eng"), "eng", "task", seat=f"eng-1@{SLUG}"), EXECUTION
+    )
+
+    with pytest.raises(codex.StaleExecution):
+        rig.pump._renew()
+
+    assert not Dispatcher(rig.store).owner(ME)
+
+
 def test_repeated_reconnect_failures_past_the_lease_keep_ownership(rig, monkeypatch):
     from websockets.exceptions import ConnectionClosedError
 

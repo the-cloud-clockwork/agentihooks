@@ -1,6 +1,6 @@
-import ledger_core as core
 import pytest
 
+from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_ledger import ledger_tasks
 from tests.swarm_ledger import test_artifact_lifecycle as lifecycle
 from tests.swarm_ledger.test_artifact_lifecycle import AGENT, add_task, storage

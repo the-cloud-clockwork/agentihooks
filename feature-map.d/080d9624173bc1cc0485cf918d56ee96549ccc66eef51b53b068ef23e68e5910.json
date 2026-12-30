@@ -1,0 +1,12 @@
+{
+  "id": "review-batch-fresh-session-proof",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3004",
+  "behaviour": "A fresh session check executes the real review dispatcher and group reader over isolated boundaries, requires equal store request counts for one and eight live reviews, skips older history, preserves completed supersession witnesses and closes stale reviews without consuming events at zero cap. Serial reads and ignoring the zero cap make the check fail.",
+  "seam": "fresh_proof.CHECKS through the review tick dispatcher and record groups_of with an in memory bus and counting record store",
+  "tests": [
+    "tests/feature_checks/test_review_batched.py::test_the_registered_review_check_passes_and_restores_its_boundaries",
+    "tests/feature_checks/test_review_batched.py::test_the_review_check_rejects_serial_group_reads",
+    "tests/feature_checks/test_review_batched.py::test_the_review_check_rejects_consuming_events_at_zero_cap"
+  ]
+}

@@ -180,7 +180,8 @@ For example, the count for `hooks/example.py` lives in
 `tests/type-baseline/hooks/example.py.json`. The file contains one nonnegative
 integer. An empty `tests/TYPE_BASELINE.json` preserves the baseline marker.
 `python -m scripts.type_gate --write` refreshes individual records and removes
-records whose measured count becomes zero. Legacy aggregate baselines remain
+records whose measured count becomes zero; the [local test guard](local-test-guard.md)
+refuses it to an agent unless `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`. Legacy aggregate baselines remain
 readable; the same source cannot appear in both layouts. Counts still cannot
 grow against the base. Lowering a count changes only that source record.
 `python -m scripts.ci_prepush --refresh-types` refreshes only the entries the
@@ -190,4 +191,6 @@ already edits, in the CI matched environment. Each count matches the full
 refresh's for that source and never rises above the merge base's; every other
 entry keeps its bytes, save the trailing comma of an entry that becomes the
 shared baseline's last line. The gate's drift error names this command when the
-base and the head both carry a baseline.
+base and the head both carry a baseline. It starts the type checker, so it runs
+only with `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; without it the command exits 1
+and names the type proof in GitHub.

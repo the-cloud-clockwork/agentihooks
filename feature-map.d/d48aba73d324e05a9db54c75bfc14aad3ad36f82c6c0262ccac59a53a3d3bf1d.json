@@ -1,0 +1,10 @@
+{
+  "id": "mcp-session-tags-command",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t3-5",
+  "behaviour": "agentihooks mcp tags prints the tags the session holds, one a line: its role, its connectors, whether it runs in a swarm, and master, ci or doctor.",
+  "seam": "agentihooks mcp tags",
+  "tests": [
+    "tests/test_mcp_visibility.py::test_the_command_prints_the_tags_of_the_session"
+  ]
+}

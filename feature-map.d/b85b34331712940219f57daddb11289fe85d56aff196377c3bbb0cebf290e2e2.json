@@ -1,0 +1,10 @@
+{
+  "id": "hive-image-marker-proof-steady",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-image-marker-proof-steady",
+  "behaviour": "The worker image proof accepts private masters and worker readiness markers and rejects a shared marker even when a successful daemon beat follows every proof command. The masters negative readiness check does not depend on the time between commands.",
+  "seam": "The readiness block of the worker kind proof executed with simulated container marker namespaces and real scripts.hive.rollout ready",
+  "tests": [
+    "tests/deployment/test_hive_ready_marker_proof.py::test_marker_proof_accepts_only_private_markers_despite_beats"
+  ]
+}

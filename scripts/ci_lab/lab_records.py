@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from typing import Any
 
+from scripts.ci_lab import stored_kinds
 from scripts.events.bus import Bus
 from scripts.events.config import BusConfig
 from scripts.events.record_names import LAB_BUCKET
@@ -32,6 +33,7 @@ def opened(environ: Mapping[str, str]) -> Any:
         bus = open_bus(config)
         try:
             records = Answering(bus, LAB_BUCKET)
+            records.on_stored = stored_kinds.STORED.add
             records.run(gated)
         except Exception:
             bus.close()

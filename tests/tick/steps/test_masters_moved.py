@@ -83,6 +83,9 @@ class _Inbox:
         self.noted: list[tuple[Any, ...]] = []
         _Inbox.last = self
 
+    def worlds(self) -> list["_Inbox"]:
+        return [self]
+
     def pending_items(self, seat: str) -> list[_Item]:
         return [item for item in self.items if item.state == "pending"] if seat == SEAT else []
 

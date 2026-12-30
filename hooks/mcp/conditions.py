@@ -4,18 +4,118 @@ import json
 from pathlib import Path
 from typing import Any
 
+import anyio.to_thread
+
 from hooks.common import log
 from hooks.mcp._session import caller_folder, caller_path
-from hooks.mcp._tools import tool
+from hooks.mcp._tags import OPERATOR
 
 
 def _folder(cwd: str) -> str:
     return caller_path(cwd) if cwd else caller_folder()
 
 
+async def condition_list(cwd: str = "") -> str:
+    """List condition layers (bundle, profiles, runtime, directory), the active
+    conditions in execution order, and files whose names do not parse.
+
+    Args:
+        cwd: directory whose repository's directory layer to include; defaults
+            to the session's project directory.
+    """
+
+    def action() -> str:
+        try:
+            from hooks.context.conditions import inventory
+
+            result = inventory(_folder(cwd))
+            conditions = [
+                {
+                    k: e[k]
+                    for k in ("file", "step", "matcher", "name", "async", "source", "path", "order", "filter")
+                    if k in e
+                }
+                for e in result["conditions"]
+            ]
+            return json.dumps({"success": True, **result, "conditions": conditions})
+        except Exception as e:
+            log("MCP condition_list failed", {"error": str(e)})
+            return json.dumps({"success": False, "error": str(e)})
+
+    return await anyio.to_thread.run_sync(action)
+
+
+async def condition_show(file: str, cwd: str = "") -> str:
+    """Return the script of an active condition by file name (see condition_list).
+
+    Args:
+        file: the condition's file name, e.g. "pre-bash.kubectl-readonly.sh".
+        cwd: as in condition_list.
+    """
+
+    def action() -> str:
+        try:
+            from hooks.context.conditions import inventory
+
+            match = next((e for e in inventory(_folder(cwd))["conditions"] if e["file"] == file), None)
+            if match is None:
+                return json.dumps({"success": False, "error": f"no active condition named {file!r}"})
+            return json.dumps(
+                {
+                    "success": True,
+                    "path": match["path"],
+                    "source": match["source"],
+                    "script": Path(match["path"]).read_text(),
+                }
+            )
+        except Exception as e:
+            log("MCP condition_show failed", {"error": str(e)})
+            return json.dumps({"success": False, "error": str(e)})
+
+    return await anyio.to_thread.run_sync(action)
+
+
+async def condition_clear(file: str, scope: str = "", cwd: str = "") -> str:
+    """Delete a condition file. Only a master changes conditions (condition_set, condition_clear).
+
+    Args:
+        file: the condition's file name.
+        scope: "global", "shared", "user", "profile" or "directory" when the name exists in several layers.
+        cwd: as in condition_list.
+    """
+
+    def action() -> str:
+        try:
+            from hooks.context.conditions import ConditionError, remove_condition, require_master
+
+            try:
+                require_master()
+                result = remove_condition(file=file, scope=scope, cwd=_folder(cwd))
+            except ConditionError as e:
+                return json.dumps({"success": False, "error": str(e)})
+            return json.dumps({"success": True, **result})
+        except Exception as e:
+            log("MCP condition_clear failed", {"error": str(e)})
+            return json.dumps({"success": False, "error": str(e)})
+
+    return await anyio.to_thread.run_sync(action)
+
+
+TOOLS = (
+    condition_list,
+    condition_show,
+    condition_clear,
+)
+READERS = (
+    condition_list,
+    condition_show,
+)
+
+
 def register(mcp: Any) -> None:
-    @tool(mcp)
-    def condition_set(
+    from mcp.types import ToolAnnotations
+
+    async def condition_set(
         step: str,
         matcher: str,
         name: str,
@@ -58,100 +158,46 @@ def register(mcp: Any) -> None:
             run_async: run detached; its output is ignored.
             replace: overwrite an existing condition with the same file name.
         """
-        try:
-            from hooks.context.conditions import ConditionError, create_condition, require_master
 
+        def action() -> str:
             try:
-                require_master()
-                result = create_condition(
-                    step=step,
-                    matcher=matcher,
-                    name=name,
-                    script=script,
-                    language=language,
-                    scope=scope,
-                    profile=profile,
-                    cwd=_folder(cwd) if cwd or scope == "directory" else None,
-                    run_async=run_async,
-                    replace=replace,
-                )
-            except ConditionError as e:
+                from hooks.context.conditions import ConditionError, create_condition, require_master
+
+                try:
+                    require_master()
+                    result = create_condition(
+                        step=step,
+                        matcher=matcher,
+                        name=name,
+                        script=script,
+                        language=language,
+                        scope=scope,
+                        profile=profile,
+                        cwd=_folder(cwd) if cwd or scope == "directory" else None,
+                        run_async=run_async,
+                        replace=replace,
+                    )
+                except ConditionError as e:
+                    return json.dumps({"success": False, "error": str(e)})
+                return json.dumps({"success": True, **result})
+            except Exception as e:
+                log("MCP condition_set failed", {"error": str(e)})
                 return json.dumps({"success": False, "error": str(e)})
-            return json.dumps({"success": True, **result})
-        except Exception as e:
-            log("MCP condition_set failed", {"error": str(e)})
-            return json.dumps({"success": False, "error": str(e)})
 
-    @tool(mcp, reads=True)
-    def condition_list(cwd: str = "") -> str:
-        """List condition layers (bundle, profiles, runtime, directory), the active
-        conditions in execution order, and files whose names do not parse.
+        return await anyio.to_thread.run_sync(action)
 
-        Args:
-            cwd: directory whose repository's directory layer to include; defaults
-                to the session's project directory.
-        """
-        try:
-            from hooks.context.conditions import inventory
-
-            result = inventory(_folder(cwd))
-            conditions = [
-                {
-                    k: e[k]
-                    for k in ("file", "step", "matcher", "name", "async", "source", "path", "order", "filter")
-                    if k in e
-                }
-                for e in result["conditions"]
-            ]
-            return json.dumps({"success": True, **result, "conditions": conditions})
-        except Exception as e:
-            log("MCP condition_list failed", {"error": str(e)})
-            return json.dumps({"success": False, "error": str(e)})
-
-    @tool(mcp, reads=True)
-    def condition_show(file: str, cwd: str = "") -> str:
-        """Return the script of an active condition by file name (see condition_list).
-
-        Args:
-            file: the condition's file name, e.g. "pre-bash.kubectl-readonly.sh".
-            cwd: as in condition_list.
-        """
-        try:
-            from hooks.context.conditions import inventory
-
-            match = next((e for e in inventory(_folder(cwd))["conditions"] if e["file"] == file), None)
-            if match is None:
-                return json.dumps({"success": False, "error": f"no active condition named {file!r}"})
-            return json.dumps(
-                {
-                    "success": True,
-                    "path": match["path"],
-                    "source": match["source"],
-                    "script": Path(match["path"]).read_text(),
-                }
-            )
-        except Exception as e:
-            log("MCP condition_show failed", {"error": str(e)})
-            return json.dumps({"success": False, "error": str(e)})
-
-    @tool(mcp)
-    def condition_clear(file: str, scope: str = "", cwd: str = "") -> str:
-        """Delete a condition file. Only a master changes conditions (condition_set, condition_clear).
-
-        Args:
-            file: the condition's file name.
-            scope: "global", "shared", "user", "profile" or "directory" when the name exists in several layers.
-            cwd: as in condition_list.
-        """
-        try:
-            from hooks.context.conditions import ConditionError, remove_condition, require_master
-
-            try:
-                require_master()
-                result = remove_condition(file=file, scope=scope, cwd=_folder(cwd))
-            except ConditionError as e:
-                return json.dumps({"success": False, "error": str(e)})
-            return json.dumps({"success": True, **result})
-        except Exception as e:
-            log("MCP condition_clear failed", {"error": str(e)})
-            return json.dumps({"success": False, "error": str(e)})
+    mcp.tool(
+        condition_set,
+        output_schema=None,
+        tags={OPERATOR},
+        annotations=ToolAnnotations(read_only_hint=False),
+        meta=None,
+    )
+    for function in TOOLS:
+        mcp.tool(
+            function,
+            output_schema=None,
+            tags={OPERATOR},
+            annotations=ToolAnnotations(read_only_hint=function in READERS),
+            meta=None,
+        )

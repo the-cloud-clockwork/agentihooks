@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 from hooks import config
 from hooks.connectors import brain, discovery, lifecycle
 from hooks.connectors.contract import Block
-from hooks.context import doctrine_triggers, project_cache, task_context
+from hooks.context import doctrine_triggers, project_cache
 from hooks.memory.api.ingest import Grant
 from hooks.observability import consultation
 from scripts.swarm_v2.keyspace import Namespace
@@ -21,7 +21,7 @@ from scripts.swarm_v2.keyspace import Namespace
 SCOPE = Namespace("probe-installation", "probe-brain", "probe-project")
 SESSION, TEXT = "probe-session", "the text of this check"
 BOUND = {"purpose": "task", "task": "probe", "revision": "one", "generation": 1, "brain": SCOPE.brain}
-SWARM = {"AGENTIHOOKS_SWARM": "probe", "AGENTIHOOKS_SWARM_TASK": "probe"}
+SWARM = {"AGENTIHOOKS_SWARM": "probe", "AGENTIHOOKS_SWARM_TASK": "probe", "AGENTIHOOKS_CONNECTORS": ""}
 
 
 def _installed(stack: ExitStack, root: Path) -> None:
@@ -36,7 +36,7 @@ def _installed(stack: ExitStack, root: Path) -> None:
         (doctrine_triggers, "session_home", Mock(return_value=root)),
         (project_cache, "namespace", Mock(return_value=SCOPE)),
         (consultation, "runtime_namespace", Mock(return_value=SCOPE)),
-        (task_context, "binding", Mock(return_value=BOUND)),
+        (consultation, "binding", Mock(return_value=BOUND)),
     )
     stack.enter_context(patch.dict(os.environ, SWARM))
     for target, name, value in replaced:
@@ -63,4 +63,5 @@ def counted() -> bool:
         aged = metrics_fleet.feed_at_ms()
     outcomes = [(row["purpose"], row["delivery"], row["retrieval"], row["pack_bytes"]) for row in found]
     recorded = outcomes == [("refresh", "delivered", "delivered", len(TEXT))] and TEXT not in json.dumps(found)
-    return [text for _, text in told] == [TEXT] and recorded and unread == 0 < aged
+    expected = f"=== CONNECTOR: {brain.NAME} ===\n{TEXT}"
+    return [text for _, text in told] == [expected] and recorded and unread == 0 < aged

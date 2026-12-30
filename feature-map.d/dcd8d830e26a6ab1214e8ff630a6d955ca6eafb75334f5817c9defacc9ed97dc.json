@@ -1,0 +1,13 @@
+{
+  "id": "cli-survives-reinstall",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3067",
+  "behaviour": "Init and update keep the installed command available while replacing its environment.",
+  "seam": "The installed agentihooks command and its nats dependency during an actual uv reinstall",
+  "tests": [
+    "tests/test_cli_reinstall.py::test_command_stays_available_during_real_init",
+    "tests/test_cli_reinstall.py::test_replacement_publishes_only_a_complete_environment",
+    "tests/test_cli_reinstall.py::test_update_uses_the_safe_replacement_boundary",
+    "tests/test_cli_reinstall.py::test_update_reads_the_version_from_the_published_environment"
+  ]
+}

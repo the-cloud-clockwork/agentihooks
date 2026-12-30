@@ -3,11 +3,11 @@
 import hashlib
 import json
 import math
-import os
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from scripts.aicode_tokens import atomic_write
 from scripts.swarm_v2.runtime.commands import Principal, Role
 
 CLASSES = ("general", "browser", "compiler", "memory")
@@ -229,9 +229,7 @@ def _previous(path: Path) -> Path:
 
 
 def _install(path: Path, report: dict) -> None:
-    staged = path.with_name(f".{path.name}.{os.getpid()}")
-    staged.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
-    staged.replace(path)
+    atomic_write(path, (json.dumps(report, indent=2, sort_keys=True) + "\n").encode(), 0o600)
 
 
 def _rederived(candidate: dict) -> dict | None:

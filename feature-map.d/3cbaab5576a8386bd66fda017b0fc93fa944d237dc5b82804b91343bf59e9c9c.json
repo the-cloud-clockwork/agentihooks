@@ -1,0 +1,22 @@
+{
+  "id": "mcp-doctrine-contract",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t4-1",
+  "behaviour": "Doctrine resources expose a caller-scoped index, manifesto and rule aliases, numbered sections, formats, depth, metadata, role tags, completions and invalidation; read and ranked lookup tools share the index and reject unsafe identifiers, a match carries its ranking score, and they alone are always loaded. Document version metadata reports unknown when the package has no installed metadata.",
+  "seam": "An in-memory MCP client reading doctrine resources and calling doctrine tools",
+  "tests": [
+    "tests/test_mcp_doctrine.py::test_index_lists_canonical_resources_and_role_tags",
+    "tests/test_mcp_doctrine.py::test_resource_and_tool_formats_obey_depth",
+    "tests/test_mcp_doctrine.py::test_lookup_returns_ranked_metadata_and_preserves_words",
+    "tests/test_mcp_doctrine.py::test_equal_matches_score_the_same",
+    "tests/test_mcp_doctrine.py::test_only_the_doctrine_tools_are_always_loaded",
+    "tests/test_mcp_doctrine.py::test_completion_uses_index_for_tool_and_template",
+    "tests/test_mcp_doctrine.py::test_unknown_tool_id_names_lookup",
+    "tests/test_mcp_doctrine.py::test_a_group_without_numbers_is_read_whole",
+    "tests/test_mcp_doctrine.py::test_a_section_gone_from_its_document_is_refused_by_name",
+    "tests/test_mcp_doctrine.py::test_unsafe_tool_identifiers_are_rejected",
+    "tests/test_mcp_doctrine.py::test_default_resource_security_rejects_paths",
+    "tests/test_mcp_doctrine.py::test_provider_invalidation_refreshes_index",
+    "tests/test_mcp_registry.py::test_doctrine_read_reports_unknown_without_package_metadata"
+  ]
+}

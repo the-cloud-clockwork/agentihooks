@@ -1,6 +1,9 @@
+import socket
 import subprocess
+import sys
 import time
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 import yaml
@@ -91,110 +94,12 @@ def test_kind_proof_cleanup_waits_for_the_terminal_image_job():
     assert 'load_lock="$(mktemp)"\ntrap finish EXIT\n' in SCRIPT
 
 
-@pytest.fixture
-def cache(tmp_path):
-    folder = tmp_path / "kind-layers"
-    folder.mkdir()
-    return folder
-
-
-def _layer_flags(cache, env, present=(), then="keep_layers swarm"):
-    start = _at("layers() {")
-    functions = SCRIPT[start : SCRIPT.index("\n}\n", SCRIPT.index("keep_layers() {")) + 3]
-    for name in present:
-        (cache / name).mkdir()
-    result = subprocess.run(
-        ["bash", "-c", f"set -euo pipefail\n{functions}\nlayers swarm\n{then}\nls {cache}"],
-        env={"PATH": "/usr/bin:/bin", **env},
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return result.stdout.splitlines()
-
-
-@pytest.mark.parametrize(
-    ("hit", "present", "flags"),
-    [
-        ("true", ("swarm",), ["--cache-from", "type=local,src={cache}/swarm"]),
-        (
-            "false",
-            ("swarm",),
-            [
-                "--cache-from",
-                "type=local,src={cache}/swarm",
-                "--cache-to",
-                "type=local,dest={cache}/swarm.next,mode=max",
-            ],
-        ),
-        ("", (), ["--cache-to", "type=local,dest={cache}/swarm.next,mode=max"]),
-    ],
-    ids=["hit-reads-only", "miss-reads-and-writes", "cold-writes-only"],
-)
-def test_fixture_builds_read_the_restored_layers_and_write_only_on_a_miss(cache, hit, present, flags):
-    env = {"KIND_LAYER_CACHE": str(cache), "KIND_LAYER_CACHE_HIT": hit}
-    expected = [flag.format(cache=cache) for flag in flags] + ["complete", *present]
-    assert _layer_flags(cache, env, present) == expected
-
-
-def test_a_new_layer_export_replaces_the_restored_one(cache):
-    (cache / "swarm").mkdir()
-    (cache / "swarm" / "stale").touch()
-    (cache / "swarm.next").mkdir()
-    _layer_flags(cache, {"KIND_LAYER_CACHE": str(cache), "KIND_LAYER_CACHE_HIT": "false"})
-    assert sorted(path.name for path in cache.iterdir()) == ["complete", "swarm"]
-    assert not (cache / "swarm" / "stale").exists()
-
-
-def test_a_restored_completion_mark_is_cleared_before_any_step_can_fail():
-    clear = _at(
-        'if [[ -n ${KIND_LAYER_CACHE:-} ]]; then\n  mkdir -p "$KIND_LAYER_CACHE"\n  rm -f "$KIND_LAYER_CACHE/complete"\nfi\n'
-    )
-    assert (
-        clear < _at("python3 tests/kind_request.py") < _at("pull-runtime-image.sh") < _at("keep_layers swarm terminal")
-    )
-    assert SCRIPT.count('rm -f "$KIND_LAYER_CACHE/complete"') == 1
-
-
-def test_fixture_builds_without_a_layer_cache_pass_no_cache_flags(cache):
-    assert _layer_flags(cache, {}) == []
-
-
-def test_every_fixture_build_stage_takes_the_layer_flags():
-    assert 'docker build -q "${terminal_layers[@]}" --build-arg IMAGE="$image" --target packages' in SCRIPT
-    assert 'docker build -q -t "$image" "${swarm_layers[@]}" .' in SCRIPT
-    assert _at('wait "$packages"\n  keep_layers swarm terminal\n') < _at("build=$!\n")
-
-
-def test_the_kind_job_restores_and_saves_the_layers_it_builds_with():
-    workflow = yaml.safe_load((ROOT / ".github/workflows/helm-kind.yml").read_text())
-    steps = {step.get("id") or step.get("name"): step for step in workflow["jobs"]["kind"]["steps"]}
-    smoke_name = "Lint, install and prove the chart in kind"
-    restore, smoke, save = steps["layers"], steps[smoke_name], steps["Save the fixture image layers"]
-    assert restore["uses"] == "actions/cache/restore@v4"
-    assert save["uses"] == "actions/cache/save@v4"
-    assert restore["with"]["path"] == save["with"]["path"] == smoke["env"]["KIND_LAYER_CACHE"]
-    assert smoke["env"]["KIND_LAYER_CACHE_HIT"] == "${{ steps.layers.outputs.cache-hit }}"
-    assert save["with"]["key"] == "${{ steps.layers.outputs.cache-primary-key }}"
-    exported = steps["exported"]
-    assert exported["if"] == "always() && steps.key.outputs.hit != 'true' && steps.layers.outputs.cache-hit != 'true'"
-    assert "$RUNNER_TEMP/kind-layers/complete" in exported["run"]
-    assert restore["with"]["path"] == "${{ runner.temp }}/kind-layers"
-    assert save["if"] == "always() && steps.key.outputs.hit != 'true' && steps.exported.outputs.complete == 'true'"
-    order = list(steps)
-    assert order.index("layers") < order.index(smoke_name) < order.index("exported")
-    assert order.index("exported") < order.index("Save the fixture image layers")
-    sources = (
-        "Dockerfile",
-        "pyproject.toml",
-        "README.md",
-        "docker/swarm/requirements.lock",
-        "docker/swarm-node/versions.lock",
-        "docker/swarm-node/requirements.lock",
-        "scripts/swarm_v2/worker_image.py",
-        "deploy/helm/agentihooks-swarm/ci/terminal-worker.Dockerfile",
-    )
-    assert restore["with"]["key"] == f"kind-layers-${{{{ hashFiles({', '.join(map(repr, sources))}) }}}}"
+def test_the_fixture_images_are_built_without_a_layer_cache():
+    assert 'docker build -q --build-arg IMAGE="$image" --target packages' in SCRIPT
+    assert 'docker build -q -t "$image" .' in SCRIPT
+    assert "--cache-" not in SCRIPT
+    steps = yaml.safe_load((ROOT / ".github/workflows/helm-kind.yml").read_text())["jobs"]["kind"]["steps"]
+    assert not [step for step in steps if str(step.get("uses", "")).startswith("actions/cache")]
 
 
 def test_requirements_layer_depends_on_the_lock_alone():
@@ -311,3 +216,73 @@ def test_every_controller_probe_still_runs_and_fails_the_proof() -> None:
     )
     assert "urllib.request.urlopen(request, timeout=8)" in probes
     assert probes.index("urllib.request.urlopen") < probes.index("HTTP probe passed")
+
+
+@pytest.mark.feature("kind-drain-message-server-ready")
+@pytest.mark.parametrize(
+    "failures, response, ready", [(2, b"INFO ", True), (1000, b"INFO ", False), (0, b"OTHER", False)]
+)
+def test_drain_waits_for_a_service_answer_before_store_use(
+    monkeypatch: pytest.MonkeyPatch, failures: int, response: bytes, ready: bool
+) -> None:
+    script = (ROOT / "deploy/helm/agentihooks-swarm/ci/hive-drain-proof.sh").read_text()
+    start = script.index('if ! timeout 65s kubectl exec -i "$ledger_pod" -- python - "$bus"')
+    end = script.index("\nNATS\n", start)
+    assert start < script.index('in_store "from scripts.swarm.store import SwarmConfig')
+    assert "the message server of the drain proof never answered" in script[end:]
+    probe = script[script.index("\n", start) + 1 : end]
+    clock = [0.0]
+    calls: list[tuple[str, int]] = []
+    connection = MagicMock()
+    connection.__enter__.return_value = connection
+    connection.recv.return_value = response
+
+    def connect(address: tuple[str, int], timeout: float) -> MagicMock:
+        assert 0 < timeout <= 1
+        calls.append(address)
+        if len(calls) <= failures:
+            raise OSError("the service has no route yet")
+        return connection
+
+    def sleep(seconds: float) -> None:
+        assert 0 < seconds <= 1
+        clock[0] += seconds
+
+    monkeypatch.setattr(socket, "create_connection", connect)
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(time, "sleep", sleep)
+    monkeypatch.setattr(sys, "argv", ["-", "kind-drain-nats"])
+    if ready:
+        exec(compile(probe, "<drain readiness>", "exec"), {})
+        assert len(calls) == failures + 1
+        assert clock[0] < 60
+    else:
+        with pytest.raises(SystemExit) as stopped:
+            exec(compile(probe, "<drain readiness>", "exec"), {})
+        assert stopped.value.code != 0
+        assert 60 <= clock[0] <= 61
+    assert set(calls) == {("kind-drain-nats", 4222)}
+
+
+@pytest.mark.feature("kind-drain-message-server-ready")
+def test_kind_prints_the_actual_background_drain_failure(tmp_path: Path) -> None:
+    launch = SCRIPT[_at('bash "$chart/ci/hive-drain-proof.sh"') : _at("drain_proof=$!") + len("drain_proof=$!")]
+    start = _at('if ! wait "$drain_proof"; then')
+    wait = SCRIPT[start : SCRIPT.index("\nfi", start) + len("\nfi")]
+    (tmp_path / "ci").mkdir()
+    (tmp_path / "ci/hive-drain-proof.sh").write_text(
+        "echo 'the message server of the drain proof never answered' >&2\nexit 7\n"
+    )
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            f'set -euo pipefail\nchart="{tmp_path}"\nca_dir="{tmp_path}"\nimage=fixture\nrelease=fixture\n{launch}\n{wait}',
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode != 0
+    assert result.stderr.splitlines()[-1] == "the message server of the drain proof never answered"
+    assert "a rolled hive did not wait" not in result.stderr

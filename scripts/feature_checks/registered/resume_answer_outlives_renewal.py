@@ -1,0 +1,3 @@
+from scripts.feature_checks import resume_answer_outlives_renewal
+
+check = resume_answer_outlives_renewal.outlives

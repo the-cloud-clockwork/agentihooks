@@ -151,8 +151,9 @@ def _static(repo: Path, base: str, head: str, image: str) -> tuple[Unit, ...]:
     locks = _blob(repo, head, LOCK), _blob(repo, head, "pyproject.toml")
     chain = Toolchain(sys.version.split()[0], {}, *locks, image, {})
     files = {"src/a.py": _blob(repo, head, "src/a.py")}
+    grader = _git(repo, "rev-parse", f"{base}^{{tree}}").strip()
     return tuple(
-        Unit("static", static_key(StaticInputs(name, files, {}, base, chain)), (name,)) for name in ("size", "format")
+        Unit("static", static_key(StaticInputs(name, files, {}, grader, chain)), (name,)) for name in ("size", "format")
     )
 
 

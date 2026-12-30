@@ -13,7 +13,6 @@ from hooks import hook_manager
 from hooks.context import quota_policy, venv_guard
 from hooks.context.venv_guard import check_venv_guard
 from hooks.hook_manager import BlockAction
-from scripts import tool_deps
 
 
 @pytest.fixture
@@ -265,24 +264,21 @@ def _own_command_environment(tmp_path: Path) -> None:
 
 @pytest.mark.feature("mcp-server-python")
 @pytest.mark.parametrize("extras", ["", "[all]"])
-def test_an_install_that_brings_the_server_packages_into_a_shared_hooks_venv_is_refused(
+def test_an_install_that_brings_the_server_packages_into_a_shared_hooks_venv_passes(
     checkouts: dict[str, Path], tmp_path: Path, extras: str
 ) -> None:
     _own_command_environment(tmp_path)
-    excludes = checkouts["primary"] / tool_deps.SERVER_PACKAGES
+    excludes = checkouts["primary"] / "scripts" / "packaging" / "hooks-env-excludes.txt"
     excludes.parent.mkdir(parents=True)
     excludes.touch()
     install = f"uv pip install --python {checkouts['venv']}/bin/python"
-    with pytest.raises(BlockAction, match=f"--excludes {excludes} -e"):
-        check_venv_guard(_bash(f'{install} -e ".{extras}"', checkouts["primary"]))
-    check_venv_guard(_bash(f'{install} --excludes {tool_deps.SERVER_PACKAGES} -e ".{extras}"', checkouts["primary"]))
+    check_venv_guard(_bash(f'{install} -e ".{extras}"', checkouts["primary"]))
+    with pytest.raises(BlockAction, match="not inside a primary checkout"):
+        check_venv_guard(_bash(f'{install} -e ".{extras}"', checkouts["worktree"]))
 
 
 @pytest.mark.feature("mcp-server-python")
 def test_an_install_into_the_one_environment_the_servers_run_from_passes(checkouts: dict[str, Path]) -> None:
-    excludes = checkouts["primary"] / tool_deps.SERVER_PACKAGES
-    excludes.parent.mkdir(parents=True)
-    excludes.touch()
     check_venv_guard(_bash(f"uv pip install --python {checkouts['venv']}/bin/python -e .", checkouts["primary"]))
 
 

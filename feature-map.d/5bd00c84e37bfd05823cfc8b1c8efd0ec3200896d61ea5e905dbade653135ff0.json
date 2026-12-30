@@ -1,0 +1,15 @@
+{
+  "id": "brain-feed-read-at-start",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-brain-feed-count-read-gone",
+  "behaviour": "The brain feed is read when a session or a sub-agent starts and on no tool call. A source that is away leaves the feed kept last and its age as they are, and the fleet panel takes the age of the feed from the last good read.",
+  "seam": "hooks.hook_manager.on_pre_tool_use, hooks.context.brain_adapter.inject_on_session_start and scripts.swarm.metrics_fleet.feed_at_ms",
+  "tests": [
+    "tests/context/test_brain_feed_read_at_start.py::test_forty_tool_calls_read_no_feed",
+    "tests/context/test_brain_feed_read_at_start.py::test_a_start_reads_the_feed_and_the_panel_takes_its_age_from_that_read",
+    "tests/context/test_brain_feed_read_at_start.py::test_a_start_with_the_source_away_leaves_the_kept_feed_and_its_age",
+    "tests/context/test_brain_feed_read_at_start.py::test_the_registered_check_passes",
+    "tests/context/test_brain_feed_read_at_start.py::test_the_registered_check_names_each_planted_fault",
+    "tests/context/test_brain_feed_read_at_start.py::test_the_session_ends_after_the_last_writer_it_left_behind"
+  ]
+}

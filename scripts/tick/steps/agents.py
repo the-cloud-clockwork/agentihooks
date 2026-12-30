@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import Any, cast
 
-from scripts.swarm import agent_reads, operator_grace, seat_heads, waits
+from scripts.swarm import agent_reads, master_stall, operator_grace, seat_heads, waits
 from scripts.swarm.store import SLAVE, AgentRecord, RedisStore
 from scripts.swarm_v2 import stand_in
 from scripts.tick import registry
@@ -224,7 +224,7 @@ def _remote_gone_reason(slug: str, store: Any, runtime: Any, agent: AgentRecord,
         return "its pod never started"
     if not tick.reports.host(agent):
         return ""
-    if hives.gone(agent) or runtime.observe(agent).state == "exited":
+    if hives.gone(agent) or runtime.observe(agent).state in {"dead", "exited"}:
         return "its hive pane is gone"
     return "its hive stopped reporting" if tick._hive_lost(slug, store, agent, now_ms) else ""
 
@@ -607,10 +607,37 @@ def _free_revoked(slug: Any, store: Any, ledger: Any, runtime: Any, rows: Any, a
     return [f"freed the seat of {agent.name}: {account} was revoked" + dropped]
 
 
+def _free_refused_login(
+    slug: str, store: Any, ledger: Any, runtime: Any, rows: dict[str, dict[str, Any]], agent: AgentRecord, now_ms: int
+) -> list[str]:
+    """End a master or slave on a refused master login with a runtime handoff, so its seat starts on the next login. A
+    master that still answers the operator stays while he talks to it, and its slave with it, since a slave starts on
+    the login of its master."""
+    found = tick.revoked_seats.refused_login(store, slug, agent, now_ms)
+    if found is None:
+        return []
+    lead = agent if agent.lane == tick.MASTER else tick.revoked_seats.refused_master(store, slug, agent, now_ms)
+    if lead and operator_grace.keeps(store, slug, lead, True, now_ms):
+        return [f"holding {agent.name} in its seat, {lead.name} stays: {operator_grace.TALKING}"]
+    text, said = tick.revoked_seats.seated_handoff(slug, agent, found), f"master login slot {found['slot']} was refused"
+    if agent.lane == tick.MASTER:
+        tick.master_retire.forget(store, slug, agent.name, said)
+        master_stall.recycle(slug, store, ledger, agent, text, now_ms, tick.revoked_seats.REFUSED)
+        return [f"recycled master {agent.name} in its seat: {said}"]
+    homes = tick.reaper.scratch_homes(slug, agent.task)
+    if not tick.retire_watch.retire_unless_gone(store, runtime, agent, homes, now_ms):
+        return [f"could not retire {agent.name}, {said}, retrying next tick"]
+    tick.transfers.record(store, slug, agent, tick.revoked_seats.REFUSED, text, now_ms)
+    return [f"retired {agent.name}: {said}" + tick._drop(slug, store, ledger, rows, agent)]
+
+
 def _watch_agent(slug: Any, store: Any, ledger: Any, runtime: Any, rows: Any, agent: Any, now_ms: Any) -> list[str]:
     if tick.timing.timed(tick.revoked_seats.on_revoked, agent):
         with agent_reads.live():
             return tick.timing.timed(tick._free_revoked, slug, store, ledger, runtime, rows, agent, now_ms)
+    if tick.timing.timed(tick.revoked_seats.refused_login, store, slug, agent, now_ms):
+        with agent_reads.live():
+            return tick.timing.timed(_free_refused_login, slug, store, ledger, runtime, rows, agent, now_ms)
     return tick._watch_idle(slug, store, ledger, runtime, rows, agent, now_ms)
 
 

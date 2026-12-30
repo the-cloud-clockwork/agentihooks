@@ -32,10 +32,14 @@ def live_names() -> set[str]:
     return set()
 
 
-def wait_until_due(state: StateStore, held: lease.Lease, due: float) -> None:
+def wait_until_due(state: StateStore, held: lease.Lease, due: float) -> float:
+    planned, slept = max(0.0, due - time.time()), 0.0
     while (left := due - time.time()) > 0:
+        start = time.monotonic()
         time.sleep(min(left + 0.1, lease.RENEW_SECONDS))
+        slept += time.monotonic() - start
         lease.renew(state, held)
+    return min(planned, slept)
 
 
 def dispatch_scheduler(scheduler: Scheduler, stale: lease.Lease | None = None) -> dict[str, Any]:
@@ -48,7 +52,7 @@ def dispatch_scheduler(scheduler: Scheduler, stale: lease.Lease | None = None) -
         if stale is not None:
             lease.verify_lease(scheduler.state, stale)
         next_due = min(float(entry["due"]) for entry in records())
-        wait_until_due(scheduler.state, held, next_due)
+        due_wait = wait_until_due(scheduler.state, held, next_due)
         lease.verify_lease(scheduler.state, held)
 
         def claim_due(entry: dict[str, Any]) -> int:
@@ -68,6 +72,7 @@ def dispatch_scheduler(scheduler: Scheduler, stale: lease.Lease | None = None) -
     named = lease.held_by(stored, time.time())
     return {
         "fired": fired,
+        "due_wait": due_wait,
         "occurrences": occurrences,
         "dispatch_token": held.token,
         "current_token": stored["lease"]["token"],

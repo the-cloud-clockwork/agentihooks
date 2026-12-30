@@ -15,7 +15,6 @@ def isolated_signals(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(prod_lockdown, "AGENTIHOOKS_HOME", tmp_path)
     for flag in (
         "BRAIN_WRITER_ENABLED",
-        "BROADCAST_ENABLED",
         "FILE_READ_CACHE_ENABLED",
         "RETRY_BREAKER_ENABLED",
         "CONTEXT_AUDIT_ENABLED",

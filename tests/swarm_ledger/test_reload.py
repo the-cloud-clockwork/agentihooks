@@ -6,13 +6,15 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger_server as server  # noqa: E402
+from scripts.swarm_ledger import ledger_server
+
+server: Any = ledger_server
 
 
 class FakeServer:
@@ -128,7 +130,7 @@ class Reload(unittest.TestCase):
         self.assertGreater(server.code_stamp(), 0)
 
 
-class ImportedCode(unittest.TestCase):
+class TestImportedCode(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(prefix="ledger-root-"))
         self.dirs = tuple(self.root / d.relative_to(server.ROOT) for d in server.CODE_DIRS)
@@ -177,7 +179,8 @@ class ImportedCode(unittest.TestCase):
         folder = Path(inspect.getfile(type(journal))).resolve().parent
         self.assertTrue(any(folder.is_relative_to(d) for d in server.CODE_DIRS), f"{folder} is not watched for reload")
 
-    def test_every_agentihooks_folder_the_server_imports_is_watched(self):
+    @pytest.mark.feature("plan-revision-keeps-slices")
+    def test_every_agentihooks_folder_the_server_imports_is_watched(self) -> None:
         modules = sorted(
             {
                 node.module

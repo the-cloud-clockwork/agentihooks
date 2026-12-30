@@ -1,0 +1,24 @@
+rules:
+  - id: feature-cpu-worker-expiry-single-flight
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Finish the CPU worker expiry callback with cancel and join in the job finalizer, while its single flight
+      is held. Cancelling alone leaves an already running expiry able to terminate the next job's reused child.
+    patterns:
+      - pattern-inside: |
+          def _run(...):
+            ...
+      - pattern: $TIMER.cancel()
+      - pattern-not-inside: |
+          try:
+            ...
+          finally:
+            ...
+            $TIMER.cancel()
+            $TIMER.join()
+            ...
+    paths:
+      include:
+        - /scripts/tick/cpu_worker.py
+        - '*.test.py'

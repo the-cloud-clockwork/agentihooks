@@ -3,7 +3,6 @@ with its wall, CPU, waits and each substep's wall and CPU, written only to the f
 
 import importlib
 import json
-import sys
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,9 +20,8 @@ from tests.swarm_ledger.test_host_entries import kept
 from tests.swarm_ledger.test_request_metrics_steps import CLAIM, CONTENT, STEP_KEYS, Clock, write_handler
 from tests.swarm_ledger.test_sqlite import chat
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-core: Any = importlib.import_module("ledger_core")
-new_ledger: Any = importlib.import_module("new_ledger")
+core: Any = importlib.import_module("scripts.swarm_ledger.ledger_core")
+new_ledger: Any = importlib.import_module("scripts.swarm_ledger.new_ledger")
 
 SLUG = "timing"
 DOWN = "http://127.0.0.1:9"

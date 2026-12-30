@@ -9,8 +9,9 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any, TypeVar
 
 from scripts.ci_lab.checks import GATE_REQUIRED
-from scripts.ci_lab.delivery import left_to_gate_run, posts_gate
+from scripts.ci_lab.delivery import DELIVERY, left_to_gate_run, posts_gate
 from scripts.ci_lab.intake import GradeRequest
+from scripts.ci_lab.lab_inputs import MissingLabInputs
 from scripts.ci_lab.static_gates import WORKFLOW, StaticGate
 
 __all__ = ["flagged", "line", "needs", "not_graded", "ready", "share", "ungraded"]
@@ -47,6 +48,8 @@ def flagged(
     if not request.promotion:
         return False
     fetch(request.promotion)
+    if DELIVERY not in git("ls-tree", "--name-only", request.head, DELIVERY).splitlines():
+        raise MissingLabInputs(f"{request.repo} lacks lab inputs at {request.head}: {DELIVERY}")
     if not posts_gate(git, request.head, request.promotion):
         return False
     needed = [{job for job, held in needs(files).items() if held} for files in workflows()]

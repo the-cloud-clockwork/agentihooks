@@ -1,14 +1,11 @@
-import sys
 import unittest
 import unittest.mock
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger_core as core  # noqa: E402
-import new_ledger  # noqa: E402
-
-from tests.swarm_ledger import legacy_page  # noqa: E402
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import new_ledger
+from tests.swarm_ledger import legacy_page
 
 SLUG = "derived-prio-2026-01-01"
 
@@ -129,7 +126,7 @@ class DerivedPriorities(unittest.TestCase):
 
 class FollowupFlagCli(unittest.TestCase):
     def sent(self, *argv):
-        import ledger
+        from scripts.swarm_ledger import ledger
 
         calls = []
         args = ledger.build_parser().parse_args(["--slug", SLUG, "--as", "boss", "followup", *argv])

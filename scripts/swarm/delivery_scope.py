@@ -3,6 +3,8 @@ from typing import Any, Concatenate, Protocol, TypeGuard
 
 from scripts.swarm import naming
 
+type Piece = str | dict[str, str]
+
 
 class ScopeContext(Protocol):
     at: int
@@ -50,9 +52,23 @@ def check_release_writer(by: str, fields: dict[str, Any]) -> None:
         raise ValueError(f"{by} cannot set pending_release: only the swarm, a master or a slave writes it")
 
 
+def _held_piece(value: object) -> bool:
+    """Whether a held scope piece is plain text, the shape before writers were stored, or a writer with a text."""
+    parts = list(value.values()) if _mapping(value) and set(value) == {"by", "text"} else [value]
+    return all(isinstance(part, str) and part.strip() for part in parts)
+
+
+def _held_pieces(value: object) -> bool:
+    return _listed(value) and all(_held_piece(piece) for piece in value)
+
+
+def check_pending_scope(fields: dict[str, Any]) -> None:
+    if not _held_pieces(fields.get("pending_scope", [])):
+        raise ValueError("pending_scope must list held scope pieces")
+
+
 def check_pending_guards(expected: dict[str, Any]) -> None:
-    scope = expected.get("pending_scope", [])
-    if not _listed(scope) or not all(isinstance(name, str) and name.strip() for name in scope):
+    if not _held_pieces(expected.get("pending_scope", [])):
         raise ValueError("if_match pending_scope must list held scope pieces")
     if not _held_comments(expected.get("pending_comments", {})):
         raise ValueError("if_match pending_comments must map comment ids to an object with by and text")
@@ -60,12 +76,51 @@ def check_pending_guards(expected: dict[str, Any]) -> None:
         raise ValueError("if_match pending_release must hold id, address and text")
 
 
-def held_scope(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
+def held_scope(task: dict[str, Any], fields: dict[str, Any], by: str) -> dict[str, Any]:
+    """Hold a new description of a task with an open pull request, unless the swarm settles the batch with it."""
     text = fields.get("description")
-    if text is None or task.get("state") != "pr" or "pending_scope" in fields or text == task.get("description", ""):
+    if text is None or task.get("state") != "pr" or text == task.get("description", ""):
         return fields
-    pending = [*task.get("pending_scope", []), text]
+    if by == "swarm" and "pending_scope" in fields:
+        return fields
+    pending = [*fields.get("pending_scope", task.get("pending_scope", [])), text]
     return {**fields, "description": task.get("description", ""), "pending_scope": pending}
+
+
+def scope_refusal(task: dict[str, Any], fields: dict[str, Any], by: str) -> str:
+    """Why a write on the scope of a task is refused: it clears the description while a pull request is open, or a
+    writer other than the swarm, a master or a slave takes a held piece out."""
+    text, sent = fields.get("description"), fields.get("pending_scope")
+    cleared = text is not None and not text.strip() and text != task.get("description", "")
+    if cleared and task.get("state") == "pr":
+        return f"tasks/{task['id']}: the description cannot be cleared while its pull request is open"
+    if sent is None or by == "swarm" or naming.master_lane(by):
+        return ""
+    left = [*sent]
+    for piece in task.get("pending_scope", []):
+        if piece not in left:
+            return f"{by} cannot take a held piece out of pending_scope: only the swarm, a master or a slave does"
+        left.remove(piece)
+    return ""
+
+
+def piece_text(piece: Piece) -> str:
+    return piece if isinstance(piece, str) else piece["text"]
+
+
+def signed_scope(task: dict[str, Any], fields: dict[str, Any], by: str) -> dict[str, Any]:
+    """Sign each scope piece the write adds with its writer; every copy already held stays as it is."""
+    if not fields.get("pending_scope"):
+        return fields
+    held = [*task.get("pending_scope", [])]
+    signed: list[Piece] = []
+    for piece in fields["pending_scope"]:
+        if piece in held:
+            held.remove(piece)
+            signed.append(piece)
+        else:
+            signed.append({"by": by, "text": piece_text(piece)})
+    return {**fields, "pending_scope": signed}
 
 
 def _authorizes_scope(
@@ -114,4 +169,4 @@ def flush_pending_comments(task: dict[str, Any], fields: dict[str, Any], ctx: Sc
             continue
         thread.append({"id": entry_id, **entry, "at": ctx.at})
         details = {key: value for key, value in entry.items() if key != "by"}
-        ctx.record(entry["by"], "comment added", target, id=entry_id, **details)
+        ctx.record(entry["by"], "comment added", target, id=entry_id, **details, released=True)

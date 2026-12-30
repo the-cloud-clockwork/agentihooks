@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts import dep_manifest
+from scripts.feature_checks import loaded_modules
 
 ASKED = "tests/test_asked.py::test_takes_the_helper"
 OTHER = "tests/test_other.py::test_alone"
@@ -14,12 +15,20 @@ HELPER = "tests/kit.py"
 DOCUMENT = "profiles/package/enforcements.json"
 
 
+def _no_coverage() -> dict[str, Any]:
+    """A stand in for a missing coverage package that reads what the real one does here: a file with no data."""
+    lent = loaded_modules.absent(["coverage"])
+    for package in lent.values():
+        package.CoverageData.return_value.measured_files.return_value = set[str]()
+    return lent
+
+
 def noticed() -> bool:
     reports: list[dict[str, Any]] = [
         {"test": test, "files": [], "escapes": False, "loaded": [test.split("::")[0]]} for test in (ASKED, OTHER)
     ]
     reports[0]["absent"] = [HELPER]
-    with tempfile.TemporaryDirectory() as scratch:
+    with tempfile.TemporaryDirectory() as scratch, loaded_modules.lent(_no_coverage()):
         report = Path(scratch) / "reports.jsonl"
         report.write_text("".join(f"{json.dumps(row)}\n" for row in reports))
         part = dep_manifest.build(Path(scratch) / ".coverage", [report], Path(scratch), "1" * 40, "live")
@@ -47,7 +56,7 @@ def second_file_noticed() -> bool:
     reports[0] |= {"escapes": True, "reasons": marks}
     for report in reports:
         report["loaded"] = [report["test"].split("::")[0]]
-    with tempfile.TemporaryDirectory() as scratch:
+    with tempfile.TemporaryDirectory() as scratch, loaded_modules.lent(_no_coverage()):
         lines = Path(scratch) / "reports.jsonl"
         lines.write_text("".join(f"{json.dumps(row)}\n" for row in reports))
         part = dep_manifest.build(Path(scratch) / ".coverage", [lines], Path(scratch), "1" * 40, "live")

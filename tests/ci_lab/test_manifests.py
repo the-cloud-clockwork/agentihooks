@@ -107,7 +107,7 @@ class Unminted:
 
 def answer(status: int, body: Mapping[str, Any] | None = None, content: bytes = b"") -> Mock:
     """Return a mocked HTTP response."""
-    return Mock(status_code=status, json=Mock(return_value=dict(body or {})), content=content)
+    return Mock(status_code=status, json=Mock(return_value=dict(body or {})), content=content, headers={}, text="")
 
 
 @pytest.mark.feature("lab-dev-manifest-fetch")

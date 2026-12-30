@@ -1,0 +1,124 @@
+import json
+import sys
+from datetime import datetime
+from typing import Any, cast
+
+from scripts import seat_priority
+from scripts.hive import lane_places, lanes
+from scripts.swarm import hold_expiry, preempt, readiness
+from scripts.swarm.execution import TERMINAL_STATES
+
+READY = "ready-handoffs"
+FRESH_MS = 120_000
+
+
+def handoffs(
+    store: Any, view: readiness.Snapshot, now_ms: int, read: dict[str, dict[str, Any] | None] | None = None
+) -> list[dict[str, Any]]:
+    candidates = [row for row in view.rows.values() if readiness.offerable(row, view)]
+    envelopes = store.handoff_envelopes(view.slug, [row["id"] for row in candidates]) if read is None else read
+    agents = store.agents(view.slug)
+    yielded = preempt.gave_way(store, view.slug, [row["id"] for row in candidates], now_ms)
+    result: list[dict[str, Any]] = []
+    for row in candidates:
+        envelope = envelopes.get(row["id"])
+        if not envelope or row["id"] in yielded or envelope.get("reason") == "exit":
+            continue
+        at = int(datetime.fromisoformat(envelope.get("time") or "1970-01-01T00:00:00+00:00").timestamp() * 1000)
+        if now_ms - at >= lane_places.KEPT_MS:
+            from scripts.handoff import transfers
+
+            pending = transfers.latest_for_seat(store, view.slug, row["id"], store.handoff_seat(view.slug, row["id"]))
+            if not pending or pending.get("successor") or pending.get("binding", {}).get("state") != "pending":
+                continue
+        if lane_places.read(store, view.slug, row["lane"], agents, now_ms, row["id"]).refusal(row["id"]):
+            continue
+        result.append({"task": row["id"], "lane": row["lane"], "at": at})
+    return sorted(result, key=lambda row: (row["at"], row["task"]))
+
+
+def publish(store: Any, slug: str, waiting: list[dict[str, Any]], now_ms: int) -> None:
+    store.redis.set(store.key(slug, READY), json.dumps({"at": now_ms, "tasks": waiting}), px=FRESH_MS)
+
+
+def refresh(store: Any, view: readiness.Snapshot, now_ms: int) -> None:
+    from scripts.swarm import expert_lineage, hash_pages
+    from scripts.swarm.store import SwarmError
+
+    if not store.config(view.slug).max_agents:
+        return
+    publish(store, view.slug, handoffs(store, view, now_ms), now_ms)
+    for raw in hash_pages.fields(store.redis, seat_priority.key(f"swarm:{view.slug}")).values():
+        request = seat_priority.Request(**json.loads(raw)["request"])
+        if request.lane != "expert":
+            continue
+        try:
+            lineage = expert_lineage.get(store, view.slug, request.member.split("/", 1)[-1])
+        except SwarmError:
+            continue
+        if lineage.state != expert_lineage.RUNNING:
+            started(store, view.slug, request)
+
+
+def hold(
+    store: Any,
+    slug: str,
+    request: seat_priority.Request,
+    now_ms: int,
+    task: str = "",
+    launching: str = "",
+    *,
+    dry_run: bool = False,
+) -> str:
+    live, cap = lanes.swarm_room(store, slug, launching)
+    if not cap or request.lane in ("master", "slave"):
+        return ""
+    decision = seat_priority.check(
+        store.redis, request, seat_priority.Room(f"swarm:{slug}", cap, live), dry_run=dry_run
+    )
+    if not decision.allowed:
+        return f"{live} of {cap} agents in the swarm" if live >= cap else decision.reason
+    if request.rank < seat_priority.Request("worker", "eng").rank:
+        return ""
+    if not hold_expiry.live(store.redis, "swarm_priority.hold"):
+        return ""
+    raw = store.redis.get(store.key(slug, READY))
+    waiting: dict[str, Any] = {}
+    try:
+        decoded: object = json.loads(raw) if raw else {}
+        waiting = cast(dict[str, Any], decoded)
+        usable = (
+            isinstance(decoded, dict)
+            and isinstance(waiting.get("tasks"), list)
+            and now_ms - waiting["at"] <= FRESH_MS
+            and all(
+                isinstance(row, dict)
+                and isinstance(cast(dict[str, Any], row).get("task"), str)
+                and bool(cast(dict[str, Any], row)["task"])
+                and isinstance(cast(dict[str, Any], row).get("lane"), str)
+                and bool(cast(dict[str, Any], row)["lane"])
+                for row in waiting["tasks"]
+            )
+        )
+    except (ValueError, KeyError, TypeError):
+        usable = False
+    if not usable:
+        print(f"hub: handoff ranking not read swarm={slug}: kept ranking missing, old or unreadable", file=sys.stderr)
+        return ""
+    agents = store.agents(slug)
+    for candidate in waiting.get("tasks", []):
+        wanted = candidate["task"]
+        if not store.redis.exists(store.key(slug, "handoff-envelope", wanted)):
+            continue
+        if store.claimant(slug, wanted) or any(
+            row.task == wanted and row.state not in TERMINAL_STATES for row in agents
+        ):
+            continue
+        if lane_places.read(store, slug, candidate["lane"], agents, now_ms, wanted).refusal(wanted):
+            continue
+        return "" if wanted == task else f"place kept for waiting handoff {wanted}"
+    return ""
+
+
+def started(store: Any, slug: str, request: seat_priority.Request) -> None:
+    seat_priority.forget(store.redis, f"swarm:{slug}", request.identity)

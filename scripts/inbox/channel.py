@@ -21,6 +21,7 @@ from scripts import tool_deps
 from scripts.inbox import cron_text, outbox
 from scripts.inbox.bus import FeedError, SeatFeed, feed_for
 from scripts.inbox.cli import UNREAD, check_answer, identity, refuse_replaced
+from scripts.inbox.look import Look, look_for
 from scripts.inbox.seen import CLAIM_BATCH, claim, from_operator, leave_out
 from scripts.inbox.store import NOTIFY, InboxError, InboxStore, Item, connect, now_ms, redelivery_ms
 
@@ -165,17 +166,23 @@ def _tool() -> "types.Tool":
     )
 
 
-async def _recheck(store: InboxStore, me: str, pubsub: Any) -> None:
+async def _recheck(store: InboxStore, me: str, pubsub: Any, look: Look | None = None) -> None:
     import anyio
 
     from scripts.storage.errors import StoreError
 
     finished, error = anyio.Event(), None
 
+    def listen() -> None:
+        if look is None:
+            pubsub.get_message(timeout=RECHECK_S)
+        else:
+            look.wait(pubsub, RECHECK_S)
+
     async def wait() -> None:
         nonlocal error
         try:
-            await anyio.to_thread.run_sync(lambda: pubsub.get_message(timeout=RECHECK_S))
+            await anyio.to_thread.run_sync(listen)
         except StoreError as exc:
             error = exc
         finally:
@@ -195,16 +202,19 @@ async def _recheck(store: InboxStore, me: str, pubsub: Any) -> None:
         raise error
 
 
-async def _deliver(store: InboxStore, me: str, write: Any, pushed: Pushed) -> None:
+async def _deliver(store: InboxStore, me: str, write: Any, pushed: Pushed) -> bool:
+    """Push what the session has room for; whether any mail waited."""
     import mcp.types as types
     from mcp.shared.message import SessionMessage
 
-    now, rest = now_ms(), list[Item]()
+    now, rest, waited = now_ms(), list[Item](), False
     pushed.held.intersection_update([item_id for item_id in pushed.held if _held(store, item_id)])
     pushed.times = [at for at in pushed.times if now - at < MINUTE_MS]
     room = max(0, min(UNCONFIRMED_MAX - len(pushed.held), WHOLE_MAX - len(pushed.times)))
 
     def choose(waiting: list[Item]) -> list[Item]:
+        nonlocal waited
+        waited = bool(waiting)
         rest.extend(item for item in waiting if not from_operator(item))
         his = [item for item in waiting if from_operator(item)]
         return his if len(rest) > WHOLE_MAX else his + rest[:room]
@@ -232,6 +242,7 @@ async def _deliver(store: InboxStore, me: str, write: Any, pushed: Pushed) -> No
     if _list_due(pushed, rest, now):
         await write.send(SessionMessage(types.JSONRPCNotification(jsonrpc="2.0", **backlog(rest, now))))
         pushed.listed, pushed.listed_at = {item.id for item in rest}, now
+    return waited
 
 
 def _list_due(pushed: Pushed, rest: list[Item], now: int) -> bool:
@@ -250,6 +261,23 @@ def _held(store: InboxStore, item_id: str) -> bool:
         return False
 
 
+async def _look(
+    store: InboxStore, me: str, write: Any, pushed: Pushed, feed: SeatFeed | None, look: Look | None
+) -> None:
+    """Push the mail that waits, unless look says that nothing changed since the last time."""
+    if look is None:
+        await _deliver(store, me, write, pushed)
+        return
+    if not look.news():
+        return
+    waited = await _deliver(store, me, write, pushed)
+    held = {*pushed.held}
+    if feed is not None:
+        await _receipts(feed)
+        held.update(feed.held)
+    look.read(waited, held, RECHECK_S)
+
+
 async def _push(
     store: "InboxStore",
     me: str,
@@ -261,7 +289,8 @@ async def _push(
     import anyio
 
     pubsub, delay, beat = None, RETRY_FIRST_S, -math.inf
-    pushed = pushed or Pushed()
+    pushed, look = pushed or Pushed(), look_for(store, me)
+    hears = feed is None or look is not None
     try:
         _log(f"push loop for {me} waiting for the tools list")
         await ready.wait()
@@ -269,12 +298,12 @@ async def _push(
         while True:
             try:
                 beat = _heartbeat(me, beat, len(pushed.shown))
-                if pubsub is None and feed is None:
+                if pubsub is None and hears:
                     pubsub = store.redis.pubsub()
                     pubsub.subscribe(NOTIFY)
-                await _deliver(store, me, write, pushed)
-                if feed is None:
-                    await _recheck(store, me, pubsub)
+                await _look(store, me, write, pushed, feed, look)
+                if hears:
+                    await _recheck(store, me, pubsub, look)
                 else:
                     await _pull(feed)
                 delay = RETRY_FIRST_S
@@ -334,6 +363,17 @@ async def _pull(feed):
         pass
 
 
+async def _receipts(feed: SeatFeed) -> None:
+    """Take the receipts that came for the seat and settle those of items the session is done with."""
+    import anyio
+
+    try:
+        await anyio.to_thread.run_sync(feed.wait, 0)
+        await anyio.to_thread.run_sync(feed.settle)
+    except FeedError:
+        pass
+
+
 async def run(
     store: "InboxStore | None", me: str, read: Any, write: Any, active: bool = True, feed: SeatFeed | None = None
 ) -> None:
@@ -388,6 +428,7 @@ async def serve(store, me, active=True):
 def main(active: bool = True) -> None:
     import anyio
 
+    sys.argv[0] = "inbox-channel"
     try:
         me = identity() if active else ""
     except InboxError as exc:

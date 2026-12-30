@@ -9,6 +9,7 @@ import uvicorn
 
 from hooks.serena_router.app import build_app
 from hooks.serena_router.pool import BackendConfig, Pool, probe_tools
+from scripts import local_secret
 
 DEFAULT_PORT = 8643
 
@@ -57,7 +58,11 @@ def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     config = backend_config(args)
     tools = asyncio.run(probe_tools(config))
-    uvicorn.run(build_app(Pool(config), tools), host=args.host, port=args.port, log_level="warning")
+    app = build_app(Pool(config), tools, local_secret.configured())
+    if sockets := local_secret.sockets(args.host, args.port):
+        uvicorn.Server(uvicorn.Config(app, log_level="warning")).run(sockets=sockets)
+        return
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 
 if __name__ == "__main__":

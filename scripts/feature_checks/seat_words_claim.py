@@ -14,19 +14,31 @@ class _Records:
 
     def __init__(self) -> None:
         self.kept: dict[str, str] = {}
+        self.ends: dict[str, float] = {}
+        self.now = 0.0
         self.running = ["probe"]
 
-    def set(self, key: str, value: str, nx: bool, ex: int) -> bool:
-        free = nx and ex > 0 and key not in self.kept
-        if free:
-            self.kept[key] = value
-        return free
+    def set(self, key: str, value: str, nx: bool = False, ex: int | None = None) -> bool:
+        if nx and self.get(key) is not None:
+            return False
+        self.kept[key] = value
+        self.ends[key] = self.now + ex if ex is not None else float("inf")
+        return True
 
     def get(self, key: str) -> str | None:
+        if self.now >= self.ends.get(key, float("inf")):
+            self.delete(key)
         return self.kept.get(key)
 
     def delete(self, key: str) -> None:
         self.kept.pop(key, None)
+        self.ends.pop(key, None)
+
+    def pipeline(self) -> Any:
+        pipe = MagicMock()
+        pipe.__enter__.return_value = pipe
+        pipe.set.side_effect = self.set
+        return pipe
 
 
 def once_per_image() -> bool:
@@ -45,6 +57,11 @@ def once_per_image() -> bool:
 
     records = _Records()
     images = MagicMock(return_value="one")
+
+    def starts() -> bool:
+        smoke.checked_at = 0.0
+        return smoke.after_update(records, max(records.now, smoke.CHECK_S))
+
     with (
         patch.object(stores, "RedisStore", Store),
         patch.object(smoke, "image", images),
@@ -54,11 +71,22 @@ def once_per_image() -> bool:
         patch.object(smoke, "lent", side_effect=smoke.Refused("no login is free")),
         redirect_stdout(StringIO()),
     ):
-        started = [smoke.after_update(records, smoke.CHECK_S)]
+        started = [starts()]
         records.running = ["another", "probe"]
-        started.append(smoke.after_update(records, smoke.CHECK_S * 2))
+        started.append(starts())
         smoke.command(Store(records), Namespace(slug="another", kind=None))
-        started.append(smoke.after_update(records, smoke.CHECK_S * 3))
+        started.append(starts())
         images.return_value = "two"
-        started.append(smoke.after_update(records, smoke.CHECK_S * 4))
-    return started == [True, False, False, True]
+        started.append(starts())
+        records.now = 7_199
+        started.append(starts())
+        records.now = 7_201
+        started.append(starts())
+        records.now = 10_801
+        smoke.report(Store(records), "another", {"passed": True, "runs": []})
+        smoke.command(Store(records), Namespace(slug="another", kind=None))
+        started.append(starts())
+        for elapsed in (7_201, 2_591_999, 2_592_001):
+            records.now = 10_801 + elapsed
+            started.append(starts())
+    return started == [True, False, False, True, False, True, False, False, False, True]

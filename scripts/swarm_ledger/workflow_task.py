@@ -38,7 +38,7 @@ def read(workspace: str | None, name: str) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def proof(workspace: str | None) -> dict:
+def proof(workspace: str | None) -> dict[str, str]:
     return {
         "workflow": str(read(workspace, STATE).get("status", "")),
         "verdict": str(read(workspace, VERDICT).get("verdict", "")),

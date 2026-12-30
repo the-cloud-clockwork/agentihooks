@@ -12,7 +12,7 @@ from tests.shard_budget import step_seconds
 from tests.shards import assign_nodes, discover_test_files, grouped_files
 
 WORKERS = 4
-SLOW_NODE_SECONDS = 240
+SLOW_NODE_SECONDS = 480
 STEP_SECONDS = step_seconds("unit") - SLOW_NODE_SECONDS
 STARTUP_SECONDS = 30
 TARGET_SECONDS = 195

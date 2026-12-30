@@ -1,10 +1,15 @@
+from dataclasses import replace
+from typing import Any
+
 import pytest
 
 from scripts.codex_session import protocol
+from scripts.codex_session.binding import STOOD_DOWN
 from scripts.events import memory
 from scripts.events.config import BusConfig
 from scripts.inbox import codex
-from tests.inbox.test_codex_pump import EXECUTION, ME, OWNER, SLUG, THREAD, Rig
+from scripts.swarm.store import AgentRecord
+from tests.inbox.test_codex_pump import APPROVAL, EXECUTION, ME, OWNER, SLUG, THREAD, Rig
 
 pytestmark = pytest.mark.unit
 
@@ -44,9 +49,105 @@ def rig(recovery_deadline):
     return BusRig()
 
 
-def test_the_pump_wakes_on_a_bus_delivery_and_confirms_it_once_accepted(rig):
+def settled(rig: Any) -> list[str]:
+    """Start the pump and let it find nothing; what it reads of its execution and its feed from then on."""
+    rig.pump.start()
+    rig.pump.step()
+    rig.pump.step()
+    read: list[str] = []
+    require, wait = rig.pump.binding.transport.require, rig.pump.feed.wait
+
+    def required(transport: Any, pipe: Any = None) -> Any:
+        read.append("execution")
+        return require(pipe)
+
+    def waited(timeout_ms: int) -> bool:
+        read.append("feed")
+        return wait(timeout_ms)
+
+    rig.patch.setattr(codex.Transport, "require", required)
+    rig.patch.setattr(rig.pump.feed, "wait", waited)
+    return read
+
+
+@pytest.fixture
+def seated(rig: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    rig.patch = monkeypatch
+    return rig
+
+
+@pytest.mark.feature("codex-idle-look-asks-once")
+def test_an_idle_look_reads_neither_the_execution_nor_the_feed(seated: Any) -> None:
+    read = settled(seated)
+    for _ in range(10):
+        seated.pump.step()
+    assert read == []
+
+
+@pytest.mark.feature("codex-idle-look-asks-once")
+def test_mail_without_a_bus_delivery_is_submitted_at_the_next_look(seated: Any) -> None:
+    settled(seated)
+    item = seated.store.send("operator", ME, "hello")
+    seated.pump.step()
+    assert seated.server.turns[0]["inputs"][0].endswith("\n\nhello")
+    assert seated.store.get(item.id).state == "delivered"
+
+
+@pytest.mark.feature("codex-idle-look-asks-once")
+def test_a_replaced_execution_ends_the_pump_at_the_next_look(seated: Any) -> None:
+    settled(seated)
+    swarm = seated.bindings.store
+    swarm.start_execution(SLUG, AgentRecord(swarm.next_name(SLUG, "eng"), "eng", "task", seat=SEAT), EXECUTION)
+    with pytest.raises(codex.StaleExecution):
+        seated.pump.step()
+
+
+@pytest.mark.feature("codex-idle-look-asks-once")
+@pytest.mark.parametrize("mail", [True, False])
+def test_a_stood_down_pump_submits_nothing_and_ends_at_its_reconcile(seated: Any, mail: bool) -> None:
+    settled(seated)
+    seated.bindings.put(SLUG, replace(seated.record(), state=STOOD_DOWN))
+    if mail:
+        seated.store.send("alice", ME, "hello")
+    else:
+        seated.clock.now = seated.pump.next_reconcile
+    with pytest.raises(codex.StaleExecution):
+        seated.pump.step()
+    assert seated.server.turns == []
+
+
+@pytest.mark.feature("codex-idle-look-asks-once")
+def test_mail_held_for_an_approval_keeps_the_looks_quiet_and_goes_once_it_is_resolved(seated: Any) -> None:
+    seated.server.begin_elsewhere()
+    seated.server.frames.append({"id": 90, "method": APPROVAL, "params": {"threadId": THREAD}})
+    read = settled(seated)
+    item = seated.store.send("alice", ME, "hello")
+    seated.pump.step()
+    assert read
+    read.clear()
+    for _ in range(10):
+        seated.pump.step()
+    assert read == [] and seated.store.get(item.id).state == "pending"
+    seated.server.frames.append({"method": codex.RESOLVED, "params": {"threadId": THREAD, "requestId": 90}})
+    seated.pump.step()
+    assert seated.store.get(item.id).state == "delivered"
+
+
+@pytest.mark.feature("codex-idle-look-asks-once")
+def test_mail_another_reader_left_unconfirmed_keeps_the_looks_of_the_pump_quiet(seated: Any) -> None:
+    seated.store.redis.zadd(seated.store.key("delivered"), {"m-1": 1})
+    read = settled(seated)
+    for _ in range(10):
+        seated.pump.step()
+    assert read == []
+
+
+def test_the_pump_wakes_on_a_bus_delivery_and_confirms_it_once_accepted(rig, monkeypatch):
+    """The pump of a login that may not ask what moved."""
     from scripts.inbox.bus import Message, SeatInbox
 
+    monkeypatch.setattr(rig.store.redis.store.records, "_direct", False)
+    rig.pump = rig.new_pump()
     waits = []
     real_wait = rig.pump.feed.wait
     rig.pump.feed.wait = lambda timeout_ms: waits.append(timeout_ms) or real_wait(timeout_ms)

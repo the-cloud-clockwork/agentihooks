@@ -1,4 +1,4 @@
-"""Live check that a direct landing with a standing intent finding goes to its judge after two landed rounds, played by
+"""Live check that a direct landing with a standing intent finding goes to its judge after two landed repairs, played by
 the installed code over a home and a store made up for it. Nothing is sent and GitHub is not asked."""
 
 import tempfile
@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 
 SLUG, TASK = "probe", "t-probe"
 AGENT, OTHER, MASTER = "engineer@abcdef-0001", "engineer@abcdef-0003", "master@abcdef-0002"
-COMMITS = [f"https://github.com/probe/probe/commit/{digit * 40}" for digit in "12"]
+COMMITS = [f"https://github.com/probe/probe/commit/{digit * 40}" for digit in "123"]
 PIECE = {"what": "a probe", "areas": ["probe.py"], "why": "a probe", "kept": True}
 TRACED: dict[str, Any] = {"plan_hash": "h1", "pieces": [PIECE]}
 FAILED = {"verdict": "fail", "reason": "a probe", "weakened": True}
@@ -20,8 +20,9 @@ def _comment(by: str, text: str, at: int) -> dict[str, Any]:
 
 
 def settled() -> bool:
-    """Whether two landed commits refuse the close, one question then goes to the master seat, the word of the agent or
-    of another engineer closes nothing, and the word of a master closes the task."""
+    """Whether a landing and its repairs refuse the close, one question goes to the master seat after the second repair
+    and none before it, the word of the agent or of another engineer closes nothing, and the word of a master closes
+    the task."""
     from scripts.gates import intent, intent_judge, plan_verdicts
     from scripts.gates.base import Call, Who
     from scripts.gates.verdicts import Verdicts
@@ -55,13 +56,14 @@ def settled() -> bool:
         patch.object(ledger_events, "landed", return_value=f"a probe; task {TASK}"),
         patch.object(outbox, "post", post),
     ):
-        early = [trace(1), *(closes(commit) for commit in COMMITS)]
+        landing, repair, last = COMMITS
+        early = [trace(1), closes(landing), closes(repair)]
         comments.append(_comment(AGENT, "Answer: a probe", 2))
-        early.append(trace(3))
-        comments += [_comment(AGENT, "Intent met: a probe", 4), _comment(OTHER, "Intent met: a probe", 5)]
-        early += [trace(6), closes(COMMITS[1])]
-        comments.append(_comment(MASTER, "Intent met: a probe", 7))
-        return not any(early) and trace(8) and closes(COMMITS[1]) and sent == [f"master@{SLUG}"]
+        early += [trace(3), bool(sent), closes(last), trace(4)]
+        comments += [_comment(AGENT, "Intent met: a probe", 5), _comment(OTHER, "Intent met: a probe", 6)]
+        early += [trace(7), closes(last)]
+        comments.append(_comment(MASTER, "Intent met: a probe", 8))
+        return not any(early) and trace(9) and closes(last) and sent == [f"master@{SLUG}"]
 
 
 def _nobody(slug: str, names: list[str]) -> list[Any]:

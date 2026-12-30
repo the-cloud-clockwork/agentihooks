@@ -10,6 +10,7 @@ receipt.
 import contextlib
 import copy
 import http.client
+import itertools
 import json
 import math
 import os
@@ -18,7 +19,8 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, MutableMapping
+from collections.abc import Callable, Collection, Generator, MutableMapping
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,12 +29,13 @@ from typing import TYPE_CHECKING, Any, cast
 from hooks.context import profile_chain
 from scripts.feature_checks import register
 from scripts.inbox.record_step import step
-from scripts.storage.errors import NotPermitted
+from scripts.storage.errors import NotPermitted, StoreError
 from scripts.swarm import hash_pages, lab_start_check
 from scripts.swarm.store import ROOT, SwarmError
 
 if TYPE_CHECKING:
     from scripts.inbox.record_store import Commands
+    from scripts.swarm.ci_only_sources import Held
 
 PACKAGE = "the-cloud-clockwork/agentihooks"
 FIELD = "fresh_check"
@@ -49,12 +52,26 @@ REFLOG_RE = re.compile(r"\{(\d+)\}")
 SHA_RE = re.compile(r"[0-9a-f]{40}")
 HISTORY = 5000
 WAITS = "it waits for a session started after its release to show its fix check {check}"
+NAMELESS = "closes only on a registered fresh session check"
 UNANSWERED = (
     "stays open: the hosted ledger service did not say whether it knows the fresh session check {check}, "
     "try again in a minute"
 )
 SERVED_S, SERVED_TTL_S, SERVED_LOCKED_S = 3, 30, 120
 SERVED: dict[str, tuple[float, frozenset[str] | None]] = {}
+type Shown = str | Held | None
+
+
+@dataclass(frozen=True)
+class LandingProof:
+    answer: Shown
+    checks: tuple[str, ...]
+
+
+Landings = dict[tuple[str, str, str], Shown | LandingProof]
+LANDINGS: ContextVar[Landings | None] = ContextVar("fresh_proof_landings", default=None)
+GATHERED_S = 300
+GATHERED: dict[tuple[str, tuple[str, str, str]], tuple[float, Shown | LandingProof]] = {}
 Runner = Callable[..., Any]
 
 
@@ -399,7 +416,6 @@ def root_slot_count() -> bool:
     view = admission_view.Narrow(
         lambda: cast(Any, SimpleNamespace(config=config)),
         SimpleNamespace(tasks_where=tasks_where, focus_verdicts=judged),
-        cast(Any, None),
         claims=lambda store, slug: lambda task_id: False,
         admitting=lambda store, slug, config, found: lambda task: True,
     )
@@ -590,7 +606,7 @@ def hive_request_names_pod() -> bool:
 
     from scripts.hive import auth, cli, join, registry
 
-    grant = {"id": "probe", "redis_url": ""}
+    grant = {"id": "probe"}
 
     def posted(switch: str) -> list[Any]:
         with TemporaryDirectory() as folder, patch.object(cli, "_post", return_value=grant) as post:
@@ -853,6 +869,10 @@ def _lab_client(records: _LabRecords) -> Any:
     return StoreClient(lambda: cast(Any, records))
 
 
+def memory_client() -> Any:
+    return _lab_client(_LabRecords())
+
+
 def lab_queue_reads_changes() -> bool:
     """Whether an ask of a lab worker after one claim is sent a few records and names the same jobs in order without the
     claimed one, and the whole queue is read again once the connection was lost."""
@@ -1049,22 +1069,32 @@ def _read(path: str) -> Any:
 
 def unmarked(task: dict[str, Any]) -> str:
     """Why a task nobody marked may not close: its landing, the link in pr_url, changed what an agent or the operator
-    sees and no check is named. Empty when it is marked, landed nothing or landed where no session loads it."""
-    from scripts.swarm import done_gate
+    sees and no check is named, or no green job ran the scripts it changed that only workflows start. Empty when it is
+    marked, landed nothing, landed where no session loads it or only such scripts and a green job ran them."""
+    from scripts.swarm import done_gate, tests_only_proof
 
     url = task.get("pr_url") or ""
-    link = COMMIT_RE.match(url) or PULL_RE.match(url)
+    commit = COMMIT_RE.match(url)
+    link = commit or PULL_RE.match(url)
     if marked(task) or link is None or not _loaded(link.group(1).lower()):
         return ""
+    repo, ref = link.groups()
+    path, why = "", ""
     try:
-        path = done_gate.visible_change(task, link.group(1), link.group(2), _read)
-    except (SwarmError, KeyError, TypeError) as exc:
+        files = done_gate.visible_files(task, repo, ref, _read)
+        path = next(files, "")
+        if path and commit:
+            shown = tests_only_proof.scripts_shown(task, repo, ref, itertools.chain([path], files), _read)
+            if isinstance(shown, str):
+                return shown
+            path, why = shown.path, f" ({shown.why})"
+    except tests_only_proof.UNREADABLE as exc:
         raise SwarmError(f"could not read what {url} changed on GitHub, try again when it answers: {exc}") from exc
     if not path:
         return ""
     return (
         f"tasks/{task['id']} is not marked as a fix, but its landing changed {path}, which an agent or the operator "
-        f"sees, so it closes only on a registered fresh session check: send the front door master {url} to set "
+        f"sees{why}, so it {NAMELESS}: send the front door master {url} to set "
         f"{FIELD}= one of {', '.join(sorted(CHECKS))}"
     )
 
@@ -1072,6 +1102,51 @@ def unmarked(task: dict[str, Any]) -> str:
 def unmarked_landing(task: dict[str, Any], *links: str) -> str:
     """As ``unmarked``, for the first of the task's landing links that refuses."""
     return next(filter(None, (unmarked({**task, "pr_url": link}) for link in links if link)), "")
+
+
+def registered_by(task: dict[str, Any]) -> list[str]:
+    """The names of the checks the task's landing, the link in pr_url, registered. Raises when GitHub cannot say. The
+    answer for a commit is asked once."""
+    from scripts.swarm import done_gate, tests_only_proof
+    from scripts.swarm.dev_push_watch import TASK
+
+    url = task.get("pr_url") or ""
+    commit = COMMIT_RE.match(url)
+    link = commit or PULL_RE.match(url)
+    if link is None:
+        return []
+    repo, ref = link.groups()
+
+    def ask() -> list[str]:
+        return done_gate.registered_checks(task, repo, ref, _read)
+
+    asked = (repo, ref, task["id"], task.get("issue_url") or "", TASK.pattern)
+    try:
+        return tests_only_proof.remembered("registered", asked, ask) if commit else ask()
+    except (KeyError, TypeError) as exc:
+        raise SwarmError(f"could not read what {url} changed on GitHub: {exc}") from exc
+
+
+def _landed(url: str) -> str | None:
+    """The message of a landed commit. One found on dev is kept, since dev only grows."""
+    from scripts.swarm import ledger_events, tests_only_proof
+
+    return tests_only_proof.remembered("message", (url,), lambda: ledger_events.landed(url))
+
+
+def landed_checks(task: dict[str, Any]) -> tuple[str, ...]:
+    from scripts.swarm import done_gate
+
+    url = task.get("pr_url") or ""
+    if not task.get(FIELD) or not COMMIT_RE.match(url):
+        return ()
+    try:
+        checks = tuple(registered_by(task))
+    except SwarmError:
+        return ()
+    if task[FIELD] not in checks or done_gate.off_dev(task, url, _landed):
+        return ()
+    return checks
 
 
 def require_landed(redis: Any, slug: str, task: dict[str, Any]) -> str:
@@ -1097,7 +1172,11 @@ def served(kept_s: float = SERVED_TTL_S) -> frozenset[str] | None:
     service or from one too old to list them, None when it did not answer. An answer younger than kept_s is reused."""
     from scripts.swarm_ledger import hosted_probe
 
-    url: str = cast(Any, hosted_probe).address() or os.environ.get("SWARM_URL", "").strip().rstrip("/")
+    url: str = (
+        os.environ.get("LEDGER_URL", "").strip().rstrip("/")
+        or cast(Any, hosted_probe).address()
+        or os.environ.get("SWARM_URL", "").strip().rstrip("/")
+    )
     if not url:
         return frozenset()
     kept = SERVED.get(url)
@@ -1111,26 +1190,118 @@ class Unregistered(SwarmError):
     """The waits text of a fix whose check this login may not register; the controller's merge pass registers it."""
 
 
-def require(redis: Any, slug: str, task: dict[str, Any], kept_s: float = SERVED_TTL_S) -> str:
+def _known(task: dict[str, Any], kept_s: float) -> Collection[str] | None:
+    check = task.get(FIELD) or ""
+    names = CHECKS if check in CHECKS else served(kept_s) if check else frozenset[str]()
+    if not check or names is not None and check in names:
+        return names
+    if (gathered := LANDINGS.get()) is not None:
+        found = gathered.get(_landing_key(task))
+        checks = found.checks if isinstance(found, LandingProof) else ()
+    else:
+        checks = landed_checks(task)
+    return frozenset((*(names or ()), *checks)) if checks else names
+
+
+def _receipted(redis: Any, slug: str, task: dict[str, Any], names: Collection[str] | None) -> bool:
+    """Whether the task's check is one of names and its receipt passed."""
+    return names is not None and (task.get(FIELD) or "") in names and passed(redis, slug, task)
+
+
+def _landing_key(task: dict[str, Any]) -> tuple[str, str, str]:
+    """The fields of a task that decide what GitHub says of its landing."""
+    return task["id"], task.get("pr_url") or "", task.get("issue_url") or ""
+
+
+def _github_landing(task: dict[str, Any]) -> Shown:
+    from scripts.swarm import tests_only_proof
+
+    return tests_only_proof.require(task, _read)
+
+
+def ask_landings(slug: str, tasks: list[dict[str, Any]]) -> Landings:
+    """What GitHub says of the landing of each fix a write closes, asked before that write takes the ledger lock, or
+    as ``gather_landings`` kept it; a fix without a landed commit, with a passed receipt or landed where no session
+    loads it is asked about by nobody."""
+    from scripts.swarm import store
+
+    found: Landings = {}
+    landed = [task for task in tasks if marked(task) and COMMIT_RE.match(task.get("pr_url") or "")]
+    if not landed:
+        return found
+    with contextlib.suppress(SwarmError, StoreError):
+        redis = store.connect().redis
+        for task in landed:
+            names = _known(task, SERVED_TTL_S)
+            if not _unloaded(redis, task["pr_url"]) and not _receipted(redis, slug, task, names):
+                key = _landing_key(task)
+                kept = _gathered(slug, key)
+                answer = kept[1] if kept else _github_landing(task)
+                check = task.get(FIELD) or ""
+                if not isinstance(answer, LandingProof) and check not in CHECKS and names and check in names:
+                    answer = LandingProof(answer, (check,))
+                found[key] = answer
+    return found
+
+
+def _gathered(slug: str, key: tuple[str, str, str]) -> tuple[float, Shown | LandingProof] | None:
+    """The time and the answer gather_landings kept for this landing, None once it is older than GATHERED_S."""
+    kept = GATHERED.get((slug, key))
+    return kept if kept and time.monotonic() - kept[0] < GATHERED_S else None
+
+
+def gather_landings(slug: str, tasks: list[dict[str, Any]]) -> None:
+    """Ask GitHub about these landings and keep the answers for the write that closes the tasks next. Only a proven
+    landing is not asked about again, so a refused close is judged afresh by its next try."""
+    keys = {_landing_key(task) for task in tasks}
+    for (ledger, key), (_, answer) in list(GATHERED.items()):
+        if _gathered(ledger, key) is None or (ledger == slug and key in keys and answer != ""):
+            GATHERED.pop((ledger, key), None)
+    for key, answer in ask_landings(slug, tasks).items():
+        GATHERED[slug, key] = (time.monotonic(), answer)
+
+
+@contextlib.contextmanager
+def landings_kept(found: Landings) -> Generator[None]:
+    """Give the write inside, and no other, the answers asked for it."""
+    token = LANDINGS.set(found)
+    try:
+        yield
+    finally:
+        LANDINGS.reset(token)
+
+
+def kept_landing(task: dict[str, Any]) -> Shown:
+    found = (LANDINGS.get() or {}).get(_landing_key(task))
+    return found.answer if isinstance(found, LandingProof) else found
+
+
+def require(
+    redis: Any,
+    slug: str,
+    task: dict[str, Any],
+    kept_s: float = SERVED_TTL_S,
+    landing: Callable[[dict[str, Any]], Shown] = _github_landing,
+) -> str:
     """Why a marked task may not close yet, registering it as pending; empty when unmarked, landed where no session
-    loads it or its receipt passed. An answer of the hosted ledger service younger than kept_s is reused. Raises
-    Unregistered when the login may not write the pending list.
+    loads it or its receipt passed. An answer of the hosted ledger service younger than kept_s is reused, and landing
+    says whether tests alone landed and ran. Raises Unregistered when the login may not write the pending list.
     """
     if not marked(task) or _unloaded(redis, task.get("pr_url") or ""):
         return ""
     check = task.get(FIELD) or ""
-    names = CHECKS if check in CHECKS else served(kept_s) if check else frozenset[str]()
-    if names is not None and check in names and passed(redis, slug, task):
+    names = _known(task, kept_s)
+    if _receipted(redis, slug, task, names):
         return ""
-    from scripts.swarm import tests_only_proof
-
-    if (tests_only := tests_only_proof.require(task, _read)) is not None:
-        return tests_only
+    shown = landing(task)
+    if isinstance(shown, str):
+        return shown
     if names is None:
         return f"tasks/{task['id']} {UNANSWERED.format(check=check)}"
     if check not in names:
         known = ", ".join(sorted(CHECKS))
-        return f"a fix closes only on a registered fresh session check: set {FIELD}= one of {known}"
+        held = f" for {shown.path} ({shown.why})" if shown else ""
+        return f"a fix {NAMELESS}{held}: set {FIELD}= one of {known}"
     entry = {"slug": slug, "task": task["id"], "check": check, "pr_url": task.get("pr_url", "")}
     waits = f"tasks/{task['id']} {WAITS.format(check=check)}"
     try:
@@ -1195,6 +1366,16 @@ def waits(redis: Any, slug: str, tasks: list[dict[str, Any]]) -> dict[str, tuple
     return found
 
 
+def store_receipt(redis: Any, receipt: dict[str, Any]) -> bool:
+    key = field_key(receipt["slug"], receipt["task"])
+    if not receipt["passed"]:
+        return _unless_proven(redis, RECEIPTS, key, receipt, receipt)
+    redis.hset(RECEIPTS, key, json.dumps(receipt))
+    redis.hdel(PENDING, key)
+    redis.hdel(BUILDS, key)
+    return True
+
+
 def record(
     redis: Any,
     session: str,
@@ -1203,9 +1384,8 @@ def record(
     source: Path = SOURCE,
     run: Runner = subprocess.run,
 ) -> list[dict[str, Any]]:
-    """At a session start, write a receipt for every pending fix this fresh session can prove and note the first
-    running build that holds each one still pending. An answer that is no pass leaves a receipt that passed meanwhile
-    for the same landing and check, and is not returned."""
+    from scripts.hive import fresh_receipts
+
     pending: dict[str, str] = hash_pages.fields(redis, PENDING) if kind == STARTUP else {}
     roots = (
         [source, *(root for _, root in profile_chain.bundle_roots(cast(Any, profile_chain).read_state()))]
@@ -1215,39 +1395,48 @@ def record(
     loaded = [(root, found) for root in roots if (found := runtime(root, run)) is not None]
     written: list[dict[str, Any]] = []
     held: dict[str, dict[str, Any]] = {}
-    for key, raw in pending.items():
-        entry = _load(raw)
-        if entry.get("check") not in CHECKS:
-            continue
-        landed: str = entry.get("pr_url", "")
-        holding = [found for root, found in loaded if contains(root, found, landed, run)]
-        if not holding:
-            continue
-        found = next((found for found in holding if admits(found, started_ms)), holding[0])
-        build = {"repo": found.repo, "revision": found.revision, "published_ms": found.published_ms}
-        held[key] = {"pr_url": landed, **build}
-        if not admits(found, started_ms):
-            continue
-        receipt = {
-            **entry,
-            **build,
-            "session": session,
-            "started_ms": started_ms,
-            **_answer(entry["check"]),
-            "at": int(time.time() * 1000),
-        }
-        if receipt["passed"]:
-            redis.hset(RECEIPTS, key, json.dumps(receipt))
-            redis.hdel(PENDING, key)
-            redis.hdel(BUILDS, key)
-            del held[key]
-        elif not _unless_proven(redis, RECEIPTS, key, entry, receipt):
-            continue
-        written.append(receipt)
+    failure: Exception | None = None
+    with fresh_receipts.writer(redis) as write:
+        for key, raw in pending.items():
+            entry = _load(raw)
+            if entry.get("check") not in CHECKS:
+                continue
+            landed: str = entry.get("pr_url", "")
+            holding = [found for root, found in loaded if contains(root, found, landed, run)]
+            if not holding:
+                continue
+            found = next((found for found in holding if admits(found, started_ms)), holding[0])
+            build = {"repo": found.repo, "revision": found.revision, "published_ms": found.published_ms}
+            held[key] = {"pr_url": landed, **build}
+            if not admits(found, started_ms):
+                continue
+            receipt = {
+                **entry,
+                **build,
+                "session": session,
+                "started_ms": started_ms,
+                **_answer(entry["check"]),
+                "at": int(time.time() * 1000),
+            }
+            try:
+                if not write(receipt):
+                    continue
+            except Exception as error:
+                failure = failure or error
+                continue
+            if receipt["passed"]:
+                del held[key]
+            written.append(receipt)
     _note_builds(redis, held, pending)
+    if failure is not None:
+        raise failure
     return written
 
 
 def reason(task: dict[str, Any]) -> str:
     """The claim hold text for a fix waiting on its fresh session receipt."""
-    return WAITS.format(check=task.get(FIELD) or "unnamed") if task.get("awaiting") == FRESH else ""
+    from scripts.swarm import live_proof
+
+    return live_proof.reason(task) or (
+        WAITS.format(check=task.get(FIELD) or "unnamed") if task.get("awaiting") == FRESH else ""
+    )

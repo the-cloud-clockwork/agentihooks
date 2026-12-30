@@ -1,0 +1,15 @@
+{
+  "id": "ci-docker-image-proven-before-it-is-published",
+  "origin": "inventory",
+  "behaviour": "A change of the Docker sidecar image on dev builds it from one Docker release, runs every proof and publishes it under both releases and the hash of its Dockerfile only after the last one, a registry that cannot be read never lets it replace a published image, and the example of the runner chart names that image.",
+  "seam": "docker/ci-docker, the ci-docker-image.yml workflow and the docker example of the agentihooks-ci-runners chart",
+  "tests": [
+    "tests/ci_docker/test_image.py::test_every_part_of_the_image_comes_from_one_docker_release",
+    "tests/ci_docker/test_image.py::test_a_change_on_dev_builds_proves_and_then_publishes_the_image",
+    "tests/ci_docker/test_image.py::test_the_workflow_runs_every_proof",
+    "tests/ci_docker/test_image.py::test_a_registry_fault_never_replaces_a_published_image",
+    "tests/ci_docker/test_image.py::test_the_rounds_turn_the_order_and_run_both_sizes",
+    "tests/ci_docker/test_image.py::test_the_proofs_hold_what_they_count",
+    "tests/ci_docker/test_image.py::test_the_example_names_the_image_of_the_dockerfile"
+  ]
+}

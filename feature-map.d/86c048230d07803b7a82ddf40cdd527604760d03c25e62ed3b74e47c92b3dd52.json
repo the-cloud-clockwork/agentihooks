@@ -1,0 +1,17 @@
+{
+  "id": "elicitation-declined-operator-away",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t3-7",
+  "behaviour": "A question an MCP server asks in any swarm pane, including the master seat, is declined at once while the operator is away. Typed operator on leaves it to him until operator off, and sessions outside a swarm keep their questions.",
+  "seam": "hooks.hook_manager.on_elicitation",
+  "tests": [
+    "tests/test_hook_elicitation.py::test_a_swarm_worker_declines_while_the_operator_is_absent",
+    "tests/test_hook_elicitation.py::test_operator_on_leaves_the_question_to_him_until_operator_off",
+    "tests/test_hook_elicitation.py::test_the_master_seat_declines_while_the_operator_is_absent",
+    "tests/test_hook_elicitation.py::test_a_master_seat_taken_by_hand_declines_while_the_operator_is_absent",
+    "tests/test_hook_elicitation.py::test_a_session_outside_a_swarm_keeps_its_question",
+    "tests/test_hook_elicitation.py::test_the_base_settings_send_every_elicitation_to_the_hooks",
+    "tests/feature_checks/test_elicitation_guard.py::test_the_registered_check_holds_on_the_code_as_it_is",
+    "tests/feature_checks/test_elicitation_guard.py::test_the_check_fails_once_a_pane_is_answered_wrong_or_a_clear_asks_nothing"
+  ]
+}

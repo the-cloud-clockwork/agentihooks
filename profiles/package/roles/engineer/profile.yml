@@ -1,2 +1,4 @@
 name: engineer
 description: "Swarm engineer: one task, one worktree, one landing on dev"
+otel:
+  agent_class: engineer

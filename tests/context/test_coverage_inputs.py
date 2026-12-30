@@ -5,10 +5,12 @@ import pytest
 
 
 @pytest.mark.parametrize(
-    "enabled, session_id, context",
-    [(True, "session", "project context"), (True, "session", ""), (True, "", ""), (False, "session", "")],
+    "enabled, session_id, recall",
+    [(True, "session", "task recall"), (True, "session", ""), (True, "", ""), (False, "session", "")],
 )
-def test_brain_session_start_controls_refresh_and_project_context(enabled, session_id, context, monkeypatch):
+def test_brain_session_start_controls_refresh_and_task_recall(
+    enabled: bool, session_id: str, recall: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from hooks import config
     from hooks.context import brain_adapter
 
@@ -19,8 +21,8 @@ def test_brain_session_start_controls_refresh_and_project_context(enabled, sessi
     monkeypatch.setattr("hooks.context.project_identity.resolve_project", project)
     record = Mock()
     monkeypatch.setattr("hooks.context.project_sessions.record_session", record)
-    lookup = Mock(return_value=context)
-    monkeypatch.setattr("hooks.context.project_cache.project_context", lookup)
+    lookup = Mock(return_value=recall)
+    monkeypatch.setattr(brain_adapter, "task_recall", lookup)
     inject = Mock()
     monkeypatch.setattr("hooks.common.inject_context", inject)
 
@@ -33,13 +35,13 @@ def test_brain_session_start_controls_refresh_and_project_context(enabled, sessi
     if enabled and session_id:
         project.assert_called_once_with("repo")
         record.assert_called_once_with(session_id, "project")
-        lookup.assert_called_once_with(session_id, "repo")
+        lookup.assert_called_once_with(session="project")
     else:
         project.assert_not_called()
         record.assert_not_called()
         lookup.assert_not_called()
-    if enabled and context:
-        inject.assert_called_once_with(context, skip_compression=True, kind="brain")
+    if recall:
+        inject.assert_called_once_with(recall, skip_compression=True, kind="brain")
     else:
         inject.assert_not_called()
 

@@ -138,7 +138,10 @@ def _mode(name: str) -> str:
 
 def _run_text(step: dict[str, Any]) -> str:
     run = str(step.get("run", ""))
-    return f"{run}\n{WORKER.read_text()}" if WORKER.relative_to(_ROOT).as_posix() in run else run
+    for worker in (WORKER, _ROOT / ".github/scripts/semgrep-guarded.sh"):
+        if worker.relative_to(_ROOT).as_posix() in run:
+            return f"{run}\n{worker.read_text()}"
+    return run
 
 
 @pytest.mark.feature("semgrep-strict-workers-concurrent")
@@ -346,12 +349,16 @@ def test_the_outage_step_passes_and_counts_when_every_rule_test_passes(tmp_path:
     assert calls == ["test --json --strict rules"]
 
 
-TEST_RULES = "Outage rules for tests hold on every test file"
 SCAN_STUB = '#!/usr/bin/env bash\necho "$*" >> "$STUBS/calls"\nexit "$SCAN_EXIT"\n'
 
 
 def _test_rules_step() -> dict[str, Any]:
-    return next(step for step in _jobs()["gates"]["steps"] if step.get("name") == TEST_RULES)
+    step = next(
+        step
+        for step in _jobs()["gates"]["steps"]
+        if step.get("name") == "Outage rules for tests hold on every test file"
+    )
+    return {**step, "run": "exec bash .github/scripts/semgrep-guarded.sh outage"}
 
 
 def _run_test_rules(tmp_path: Path, graded: bool, scan_exit: int = 0) -> tuple[int, list[str]]:
@@ -389,9 +396,28 @@ def test_outage_rules_for_tests_scan_every_test_file_with_the_head_and_the_grade
         ".semgrep-incidents/captured-log-lines-name-their-logger.yml",
         ".semgrep-incidents/test-declared-wait-under-a-third-of-a-second.yml",
         ".semgrep-incidents/test-server-close-leaves-request-threads.yml",
+        ".semgrep-incidents/package-copy-takes-the-python-cache.yml",
+        ".semgrep-incidents/module-constant-assigned-twice.yml",
+        ".semgrep-incidents/terminal-size-stub-refuses-fallback.yml",
     ]
     configs = " ".join(f"--config {rule} --config {tmp_path}/grader/{rule}" for rule in rules)
     assert _run_test_rules(tmp_path, graded=True) == (
+        0,
+        [f"scan --error --strict --timeout 30 --metrics off --x-ignore-semgrepignore-files {configs} tests"],
+    )
+
+
+@pytest.mark.feature("semgrep-guarded-scans-concurrent")
+def test_outage_rules_load_an_identical_pair_once_from_the_grader_and_a_changed_pair_twice(tmp_path: Path) -> None:
+    """Run 52349110441 scanned 4498 files with 11 rules in 56 s loaded once and in 110 s and 91 s loaded twice."""
+    changed, *same = _test_rules_step()["env"]["RULES"].split()
+    for rule in same:
+        copy = tmp_path / "grader" / rule
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_bytes((_ROOT / rule).read_bytes())
+    (tmp_path / "grader" / changed).write_bytes((_ROOT / changed).read_bytes() + b"\n")
+    configs = " ".join(f"--config {rule}" for rule in (changed, *(f"{tmp_path}/grader/{r}" for r in (changed, *same))))
+    assert _run_test_rules(tmp_path, graded=False) == (
         0,
         [f"scan --error --strict --timeout 30 --metrics off --x-ignore-semgrepignore-files {configs} tests"],
     )
@@ -431,11 +457,20 @@ def test_each_outage_rule_for_tests_reaches_the_tests_and_its_fixture() -> None:
         (rule,) = yaml.safe_load(path.read_text())["rules"]
         fixture = path.with_suffix(".py")
         assert rule["id"] == path.stem
-        assert rule["paths"]["include"] == ["/tests/", fixture.name]
+        everywhere = rule["id"] == "module-constant-assigned-twice"
+        assert rule["paths"]["include"] == (["*.py"] if everywhere else ["/tests/", fixture.name])
         text = fixture.read_text()
         assert f"# ruleid: {rule['id']}" in text
         assert f"# ok: {rule['id']}" in text
     assert "tests/" in (_ROOT / ".semgrepignore").read_text().splitlines()
+
+
+@pytest.mark.feature("module-constant-assigned-twice-refused")
+def test_the_constant_rule_reaches_every_python_file_and_every_test_file() -> None:
+    name = ".semgrep-incidents/module-constant-assigned-twice.yml"
+    assert name in _test_rules_step()["env"]["RULES"].split()
+    (rule,) = yaml.safe_load((_ROOT / name).read_text())["rules"]
+    assert rule["paths"] == {"include": ["*.py"]}
 
 
 @pytest.mark.feature("short-declared-test-wait-refused")
@@ -479,6 +514,44 @@ def test_the_joined_server_rule_reaches_every_test_file_and_names_functions_that
         entry["pattern"].removesuffix("(...)") for entry in rule["pattern-either"][0]["patterns"][0]["pattern-either"]
     ]
     assert makers == ["http.server.ThreadingHTTPServer", *_product_makers_of_threaded_servers()]
+
+
+@pytest.mark.feature("test-package-copy-leaves-the-cache")
+def test_the_package_copy_rule_reaches_every_test_file_and_names_the_folders_that_hold_python() -> None:
+    name = ".semgrep-incidents/package-copy-takes-the-python-cache.yml"
+    assert name in _test_rules_step()["env"]["RULES"].split()
+    (rule,) = yaml.safe_load((_ROOT / name).read_text())["rules"]
+    (named,) = [entry["metavariable-regex"] for entry in rule["patterns"] if "metavariable-regex" in entry]
+    source = re.compile(named["regex"])
+    held = (
+        "PACKAGE",
+        "SKILLS_DIR",
+        'repo_root / "hooks"',
+        "sidecar.PACKAGE",
+        "install.PACKAGE_FEATURES_DIR",
+        'install.PROFILES_DIR / "_base"',
+        'ROLES / "expert"',
+        "SKILL",
+        'ROOT / ".github/coverage"',
+        'root / "scripts"',
+        "REPO / folder",
+        "root / words[1]",
+    )
+    left = (
+        "FIXTURES",
+        'ROOT / ".github/workflows"',
+        "ROOT / images.SOURCE",
+        'work / "tests"',
+        "tree",
+        "page_words.PAGE",
+    )
+    assert [text for text in (*held, *left) if source.match(text)] == [*held]
+
+
+@pytest.mark.feature("terminal-size-stub-takes-the-fallback")
+def test_the_terminal_size_rule_reaches_every_test_file() -> None:
+    name = ".semgrep-incidents/terminal-size-stub-refuses-fallback.yml"
+    assert name in _test_rules_step()["env"]["RULES"].split()
 
 
 WAIT_BOUNDS = "New test waits keep a bound of ten seconds or more"

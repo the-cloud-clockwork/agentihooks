@@ -34,6 +34,13 @@ def hive_id(environ: Mapping[str, str]) -> str:
     return seeded_id() or socket.gethostname()
 
 
+def part_of(hive: str, environ: Mapping[str, str]) -> str:
+    """The name of the hive this process's own hive member is part of, from its login; empty for any other."""
+    from scripts.hive.auth import PART_OF_ENV
+
+    return environ.get(PART_OF_ENV, "") if environ.get("AGENTIHOOKS_HIVE_ID") == hive else ""
+
+
 def seen_dir() -> Path:
     """The folder holding one seen record per agent session and the beat of the hive daemon that exports them."""
     from hooks import config
@@ -81,9 +88,13 @@ def agent(session_id: str, environ: Mapping[str, str], now_s: float) -> None:
 
 
 def mark(payload: Mapping[str, object]) -> None:
-    """Marks the session a hook payload names seen now, under this process's environment; never raises."""
+    """Marks the session a hook payload names seen now, under this process's environment, and brings back the sender of
+    the running agents where none is left; never raises."""
+    from hooks.observability import agent_count
+
     try:
         agent(str(payload.get("session_id") or ""), os.environ, time.time())
+        agent_count.ensure()
     except (OSError, ValueError):
         return
 
@@ -92,10 +103,18 @@ def hive(
     hive: str, name: str, headed: bool, release: str, agents: Mapping[str, int], now_s: float, member: str = ""
 ) -> None:
     """Marks one hive seen now and records its agent processes per harness under the same hive attributes, which name the
-    pod that sends them where the hive names its pods."""
-    attrs = {"hive.id": hive, "hive.name": name, "hive.headed": "yes" if headed else "no", "hive.release": release}
+    pod that sends them where the hive names its pods. A masters member goes under the name of the hive it is part of."""
+    whole = part_of(hive, os.environ)
+    attrs = {
+        "hive.id": hive,
+        "hive.name": whole or name,
+        "hive.headed": "yes" if headed else "no",
+        "hive.release": release,
+    }
     if member:
         attrs["hive.member"] = member
+    if whole:
+        attrs["hive.part_of"] = whole
     otel.record_gauge(HIVE, now_s, attrs)
     for harness, count in agents.items():
         otel.record_gauge(HIVE_AGENTS, count, {**attrs, "harness": harness})

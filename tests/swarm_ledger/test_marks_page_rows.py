@@ -50,7 +50,7 @@ def test_a_stored_row_of_the_deleted_freeze_verb_marks_nothing(
     status, reply = request(live, "GET", "tasks?state=open")
     assert status == 200
     assert reply["data"]
-    assert all(row["marks"] == {"held": False} for row in reply["data"])
+    assert all(row["marks"] == {"held": False, "lane": 1} for row in reply["data"])
 
 
 @pytest.mark.feature("ledger-page-row-marks")
@@ -76,7 +76,7 @@ def test_open_page_rows_carry_marks_within_the_reply_budget(
     assert reply["total"] == 4000
     assert reply["next_offset"] == 40
     assert [row["id"] for row in reply["data"]] == [f"t-{n:05}" for n in range(20, 40)]
-    assert all(row["marks"] == {"held": row["lane"] == "eng"} for row in reply["data"])
+    assert all(row["marks"] == {"held": row["lane"] == "eng", "lane": 1} for row in reply["data"])
     assert resources.reply_size(reply) < resources.MAX_REPLY
 
 
@@ -101,7 +101,7 @@ def test_an_open_read_marks_every_row_of_its_page_window(
     status, reply = request(live, "GET", f"tasks?state=open{query}")
     assert status == 200
     assert [row["id"] for row in reply["data"]] == [f"t-{n:05}" for n in ids]
-    assert all(row["marks"] == {"held": row["lane"] == "eng"} for row in reply["data"])
+    assert all(row["marks"] == {"held": row["lane"] == "eng", "lane": 1} for row in reply["data"])
     assert (reply["total"], reply["next_offset"]) == (total, next_offset)
 
 
@@ -127,9 +127,9 @@ def test_an_open_read_leaves_rows_outside_its_window_unmarked(
     ids = [row["id"] for row in rows]
     assert sorted(ids) == [f"t-{n:05}" for n in range(100)]
     assert [n for n, row in enumerate(rows) if "marks" in row] == list(range(20, 80))
-    assert all(row["marks"] == {"held": row["lane"] == "eng"} for row in rows[20:80])
+    assert all(row["marks"] == {"held": row["lane"] == "eng", "lane": 1} for row in rows[20:80])
     assert [row["id"] for row in reply["data"]] == ids[20:80]
-    assert all(row["marks"] == {"held": row["lane"] == "eng"} for row in reply["data"])
+    assert all(row["marks"] == {"held": row["lane"] == "eng", "lane": 1} for row in reply["data"])
     assert (reply["total"], reply["next_offset"]) == (100, 80)
     status, _ = request(live, "GET", "tasks?state=open&limit=20")
     assert status == 200
@@ -145,7 +145,7 @@ def test_an_open_read_preserves_mixed_marks_on_its_tail_page(
     state["phases"] = [{"id": phase, "title": phase} for phase in phases]
     state["tasks"] = [{"id": f"t-{n:05}", "title": "Work", "state": "open", "phase": phases[n % 3]} for n in range(12)]
     state["freezes"] = [{"id": "focus", "verb": "focus", "target": "phases/p2", "by": "operator", "at": 2}]
-    expected = {f"t-{n:05}": {"held": phases[n % 3] != "p2"} for n in range(6, 12)}
+    expected = {f"t-{n:05}": {"held": phases[n % 3] != "p2", "lane": 1} for n in range(6, 12)}
     stored(monkeypatch, state)
     status, reply = request(live, "GET", "tasks?state=open&offset=6&limit=10")
     assert status == 200

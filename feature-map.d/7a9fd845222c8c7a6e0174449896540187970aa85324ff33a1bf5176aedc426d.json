@@ -2,11 +2,19 @@
   "id": "connector-project-rules",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t5-1",
-  "behaviour": "The project rules connector gives a repository's rules to a harness that does not read them itself, says nothing in Claude Code, and its tool reads one rule file by name and no other file.",
-  "seam": "hooks.connectors.lifecycle with hooks.connectors.project_rules",
+  "behaviour": "The project rules connector gives a harness that does not load the project tree itself the project banner, the repository's rules and project memory, once at the start and once after a compaction, never on a count of tool calls, within the size of its setting. Claude Code gets nothing. Its resource project://rules lists the rule files of the caller's repository, its tool reads one rule file by name and no other file, and its status names the root, the rule count and the memory file.",
+  "seam": "hooks.connectors.lifecycle and hooks.connectors.host.status with hooks.connectors.project_rules, and the shared MCP server",
   "tests": [
     "tests/connectors/test_project_rules.py::test_a_harness_that_does_not_read_the_rules_gets_them_whole_and_again_when_they_change",
     "tests/connectors/test_project_rules.py::test_claude_reads_the_rules_itself_so_the_connector_says_nothing",
-    "tests/connectors/test_project_rules.py::test_the_tool_reads_a_rule_by_name_and_nothing_else"
+    "tests/connectors/test_project_rules.py::test_the_tool_reads_a_rule_by_name_and_nothing_else",
+    "tests/connectors/test_project_rules.py::test_the_banner_comes_once_at_the_start_and_once_after_a_compaction_never_on_a_count",
+    "tests/connectors/test_project_rules.py::test_a_start_after_a_compaction_is_not_told_twice",
+    "tests/connectors/test_project_rules.py::test_the_project_memory_follows_the_rules",
+    "tests/connectors/test_project_rules.py::test_the_banner_keeps_to_the_size_of_its_setting",
+    "tests/connectors/test_project_rules.py::test_the_connector_states_its_name_prefix_and_cadence",
+    "tests/connectors/test_project_rules.py::test_the_status_names_root_rule_count_and_memory_file",
+    "tests/connectors/test_project_rules.py::test_the_home_folder_is_no_repository",
+    "tests/connectors/test_mcp_connectors.py::test_the_project_rules_resource_lists_the_rule_files_of_the_callers_repository"
   ]
 }

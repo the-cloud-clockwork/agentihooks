@@ -7,11 +7,12 @@ from typing import Any
 
 from hooks.mcp._library import LIBRARY, caller_root
 from hooks.mcp._session import env_fallback_allowed
+from hooks.mcp._tags import DOCTRINE, KEEP_SHORT
 from hooks.mcp._tools import tool
 
 NETWORK = "the request names no profile home that keeps doctrine: pass home"
 ALWAYS_LOAD = {"anthropic/alwaysLoad": True}
-READ_HINT = {**ALWAYS_LOAD, "anthropic/maxResultSizeChars": 8_000}
+READ_HINT = {**ALWAYS_LOAD, **KEEP_SHORT}
 
 
 def _home(home: str) -> Path | None:
@@ -40,18 +41,48 @@ def doctrine_index(home: str = "") -> str:
     return json.dumps(answer(home, lambda root: {"index": doctrine.index(root)}))
 
 
-def doctrine_read(id: str, home: str = "") -> str:
-    """Read one doc whole: an index id, a group such as a manifesto, or a citation such as CI Manifesto §2.1.
+def doctrine_read(id: str, home: str = "", format: str = "md", depth: int = 1) -> str:
+    """Read one doc: an index id, a group such as a manifesto, or a citation such as CI Manifesto §2.1.
 
     Args:
-        id: the doc id from doctrine_index, a group id or a manifesto citation.
+        id: an id from doctrine_lookup or doctrine_index, a group id or a manifesto citation.
         home: the rendered profile home; empty means the calling session's home.
+        format: md for the text, json for the text with its title and address, digest for one line on it.
+        depth: how many levels of numbered subsections a numbered section brings along.
     """
-    from scripts.profiles import doctrine
+    from fastmcp.exceptions import ToolError
 
-    return json.dumps(answer(home, lambda root: {"id": id, "text": doctrine.read(root, id)}))
+    from scripts.mcp_serving import doctrine as disclosure
+    from scripts.profiles.sidecar import DoctrineError
+
+    def read(root: Path) -> dict[str, Any]:
+        try:
+            text, _mime, meta = disclosure.render(LIBRARY.home(root), id, format, depth)
+        except DoctrineError as exc:
+            if "unknown doctrine id" in str(exc):
+                raise ToolError("unknown id; call doctrine_lookup") from exc
+            raise
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
+        return {"id": id, "text": text, "_meta": meta}
+
+    return json.dumps(answer(home, read), ensure_ascii=False)
 
 
 def register(mcp: Any) -> None:
-    tool(mcp, reads=True)(doctrine_index)
-    tool(mcp, reads=True, meta=READ_HINT)(doctrine_read)
+    from fastmcp import Context
+
+    async def doctrine_reload(ctx: Context) -> str:
+        from scripts.mcp_serving import watch
+
+        await ctx.info("Reloading doctrine")
+        await ctx.debug("Checking the loaded homes for changed content")
+        await ctx.report_progress(0, 1, "Reloading doctrine")
+        changed = await watch.refresh(ctx.fastmcp)
+        await ctx.report_progress(1, 1, "Doctrine reload finished")
+        return json.dumps({"success": True, "changed": changed})
+
+    tool(mcp, reads=True, tags={DOCTRINE})(doctrine_index)
+    tool(mcp, reads=True, tags={DOCTRINE}, meta=READ_HINT)(doctrine_read)
+    reload = "Reload changed doctrine and notify connected sessions."
+    mcp.tool(output_schema=None, tags={DOCTRINE}, description=reload)(doctrine_reload)

@@ -108,6 +108,8 @@ def _failure_logs(repo: str, jobs: list[dict[str, Any]], run: Callable[..., Any]
 
 
 def _ran(job: dict[str, Any]) -> bool:
+    if job.get("runner_id") == 0 and job.get("steps") == []:
+        return False
     started = job["started_at"]
     return started is not None and (job.get("completed_at") or started) >= started
 

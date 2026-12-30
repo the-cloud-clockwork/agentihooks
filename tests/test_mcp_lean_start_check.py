@@ -20,6 +20,19 @@ def test_the_registered_check_holds() -> None:
 
 
 @pytest.mark.feature("mcp-server-lean-start")
+@pytest.mark.parametrize(("listed", "expected"), [(["one", "shared"], True), (["one", "shared", "shared"], False)])
+def test_shared_category_tools_are_listed_once(
+    monkeypatch: pytest.MonkeyPatch, listed: list[str], expected: bool
+) -> None:
+    monkeypatch.setattr(
+        mcp_lean_start,
+        "first_list",
+        lambda folder: {"listed": listed, "offered": {"one": ["one", "shared"], "two": ["shared"]}, "client": []},
+    )
+    assert mcp_lean_start.lean() is expected
+
+
+@pytest.mark.feature("mcp-server-lean-start")
 @pytest.mark.parametrize("fault", FAULTS)
 def test_the_registered_check_fails_on_each_planted_fault(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
     monkeypatch.setattr(mcp_lean_start, "FIRST_LIST", FAULTS[fault] + mcp_lean_start.FIRST_LIST)

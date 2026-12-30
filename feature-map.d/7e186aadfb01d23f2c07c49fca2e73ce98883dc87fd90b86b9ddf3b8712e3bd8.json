@@ -1,0 +1,16 @@
+{
+  "id": "trace-plan-reads-own-rows",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-plan-trace-reads-own-rows",
+  "behaviour": "The plan trace gives its verdict, cuts and follow ups without reading the whole ledger. It reads its own task with the comments, its phase, the overview and a list of all tasks cut to a few short fields, and the plan and artifact rows only for a task with plan lines or a split. The verdict and what the classifier is asked stay those of the whole ledger, and a ledger that cannot be read raises.",
+  "seam": "agentihooks swarm trace-plan over the narrow reads of the ledger client",
+  "tests": [
+    "tests/swarm_ledger/test_trace_rows.py::test_the_trace_gives_its_verdict_cuts_and_follow_ups_while_the_whole_read_fails",
+    "tests/swarm_ledger/test_trace_rows.py::test_the_narrow_rows_give_the_trace_and_the_plan_check_what_the_whole_ledger_gives",
+    "tests/swarm_ledger/test_trace_rows.py::test_a_shared_slice_and_one_named_after_another_task_are_told_apart",
+    "tests/swarm_ledger/test_trace_rows.py::test_a_ledger_that_cannot_be_read_is_never_taken_for_an_empty_one",
+    "tests/swarm_ledger/test_trace_plan_reads_own_rows_check.py::test_the_registered_check_passes_on_the_trace_as_it_is",
+    "tests/swarm_ledger/test_trace_plan_reads_own_rows_check.py::test_the_check_fails_once_the_trace_reads_the_whole_ledger",
+    "tests/swarm_ledger/test_trace_plan_reads_own_rows_check.py::test_the_check_fails_once_the_trace_misses_the_phase"
+  ]
+}

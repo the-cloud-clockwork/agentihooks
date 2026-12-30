@@ -1,6 +1,6 @@
 """What a caller's profile home serves over MCP, read once per version of the home and kept for the homes last asked for.
 
-Only digests and paths are kept, never the contents of a skill file or a template.
+Rendered homes keep digests and paths. Source-backed homes also keep the compiled doctrine snapshot.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ HOMES_KEPT = 16
 SKILL = "skill/"
 SKILL_FILE = "SKILL.md"
 PACKAGES = "node_modules"
+THROWAWAY = "throwaway"
 OWN_HOME: dict[str, str] = dict(zip(("claude", "codex", "copilot"), doctrine.HOMES, strict=True))
 UNREADABLE = (LookupError, OSError, TypeError, ValueError)
 Stamp = frozenset[tuple[str, int, int]]
@@ -44,6 +45,7 @@ class Document:
     size: int
     digest: str
     triggers: tuple[str, ...]
+    roles: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,9 @@ class Home:
     role: str
     connectors: frozenset[str]
     reloaded: str
+    throwaway: bool
+    source_texts: Mapping[str, str] | None = None
+    source_aliases: Mapping[str, Sequence[str]] | None = None
 
 
 def etag(content: str | bytes) -> str:
@@ -78,24 +83,34 @@ def _stamp(paths: Iterable[Path]) -> Stamp:
 
 
 def _index(root: Path) -> Stamp:
-    path = root / doctrine.DIR / doctrine.INDEX
-    return _stamp([path] if path.is_file() else [])
+    from hooks.connectors.metadata import FILE
+
+    paths = (root / doctrine.DIR / doctrine.INDEX, root / FILE)
+    return _stamp([path for path in paths if path.is_file()])
 
 
 def _walk(folder: Path) -> Iterator[Path]:
     """Everything below a folder, less the node packages installed in it."""
+    if folder.is_file():
+        yield folder
+        return
     for base, folders, files in folder.walk():
         folders[:] = [name for name in folders if name != PACKAGES]
         yield from (base / name for name in (*folders, *files))
 
 
-def _files(folders: Sequence[Path]) -> Stamp:
+def file_stamp(folders: Sequence[Path]) -> Stamp:
     return _stamp(path for folder in folders for path in _walk(folder) if path.is_file())
 
 
+def role_in(chain: Iterable[str]) -> str:
+    """The first role a chain of profiles names, "" when it names none."""
+    names = (name.removeprefix(profile_chain.PACKAGE_PREFIX) for name in chain)
+    return next((name for name in names if name and (profile_chain.PACKAGE_ROLES / name / "profile.yml").is_file()), "")
+
+
 def _role(root: Path) -> str:
-    names = (name.removeprefix(profile_chain.PACKAGE_PREFIX) for name in profile_chain.rendered_chain(root))
-    return next((name for name in names if (profile_chain.PACKAGE_ROLES / name / "profile.yml").is_file()), "")
+    return role_in(profile_chain.rendered_chain(root))
 
 
 def _assets(root: Path, sections: Mapping[str, Mapping[str, Any]]) -> dict[str, Path]:
@@ -144,9 +159,16 @@ def _skills(folders: Mapping[str, Path]) -> Iterator[tuple[str, Skill]]:
 
 
 def _load(root: Path, reloaded: str) -> Home:
+    from hooks.connectors import metadata
+    from hooks.connectors.settings import settings
+    from scripts.mcp_serving.lifespan import source_home
+
     index = _index(root)
-    record = doctrine.record(root)
-    texts = doctrine.texts(root)
+    keeps_doctrine = (root / doctrine.DIR / doctrine.INDEX).is_file()
+    if not keeps_doctrine and metadata.read(root) is None:
+        raise FileNotFoundError("the home has no doctrine or connector metadata")
+    record: dict[str, Any] = doctrine.record(root) if keeps_doctrine else {"docs": []}
+    texts: dict[str, str] = doctrine.texts(root) if keeps_doctrine else {}
     sidecar = cast(dict[str, Any], record.get("sidecar") or {})
     sections = cast(dict[str, dict[str, Any]], sidecar.get("sections") or {})
     documents: dict[str, Document] = {}
@@ -161,23 +183,43 @@ def _load(root: Path, reloaded: str) -> Home:
             len(text),
             section.get("digest", ""),
             tuple(section.get("triggers", ())),
+            tuple(section.get("roles", ())),
         )
     names = [key.removeprefix(SKILL) for key in documents if key.startswith(SKILL)]
     folders = {name: doctrine.skill_folder(root, name).resolve() for name in names}
     watched = (root / doctrine.DIR / "docs", root / doctrine.DIR / "assets", *folders.values())
-    return Home(
-        root=root,
-        index=index,
-        files=_files(watched),
-        watched=watched,
-        instructions=str(sidecar.get("instructions", "")),
-        documents=documents,
-        assets=_assets(root, sections),
-        skills=dict(_skills(folders)),
-        role=_role(root),
-        connectors=frozenset(cast(list[str], record.get("connectors") or [])),
-        reloaded=reloaded,
+    return source_home(
+        Home(
+            root=root,
+            index=index,
+            files=file_stamp(watched),
+            watched=watched,
+            instructions=str(sidecar.get("instructions", "")),
+            documents=documents,
+            assets=_assets(root, sections),
+            skills=dict(_skills(folders)),
+            role=_role(root),
+            connectors=frozenset(settings(root)),
+            reloaded=reloaded,
+            throwaway=THROWAWAY in record,
+        )
     )
+
+
+def texts(root: Path) -> Mapping[str, str]:
+    home = LIBRARY.home(root)
+    return home.source_texts if home.source_texts is not None else doctrine.texts(root)
+
+
+def read(root: Path, id: str) -> str:
+    home = LIBRARY.home(root)
+    if home.source_texts is None:
+        return doctrine.read(root, id)
+    names = {name for doc in home.documents.values() for name in (doc.id, doc.group)}
+    key = doctrine.resolve(id, names, home.source_aliases or {})
+    if key in home.source_texts:
+        return home.source_texts[key]
+    return "".join(home.source_texts[doc.id] for doc in home.documents.values() if doc.group == key)
 
 
 def _now() -> str:
@@ -186,56 +228,94 @@ def _now() -> str:
 
 def _current(held: Home) -> bool:
     try:
-        return held.index == _index(held.root) and held.files == _files(held.watched)
+        return held.index == _index(held.root) and held.files == file_stamp(held.watched)
+    except OSError:
+        return False
+
+
+def _moved(root: Path, index: Stamp) -> bool:
+    """Whether the index changed or went away; one replaced at this moment is looked at again in the next round."""
+    try:
+        return _index(root) != index
     except OSError:
         return False
 
 
 class Library:
     """The homes last asked for, safe to ask from any thread. One thread reads them all: each thread that reads a home
-    keeps the memory it needed for that."""
+    keeps the memory it needed for that. A home that lost its place is looked at by its index alone."""
 
     def __init__(self, kept: int = HOMES_KEPT) -> None:
         self._kept = kept
         self._homes: OrderedDict[Path, Home] = OrderedDict()
+        self._left: dict[Path, Stamp] = {}
         self._lock = threading.Lock()
-        self._changed = False
+        self._changed: set[Path] = set()
         self._reader = ThreadPoolExecutor(1, "mcp-homes")
 
     def _read(self, root: Path, reloaded: str) -> Home:
         return self._reader.submit(_load, root, reloaded).result()
 
     def home(self, root: Path) -> Home:
-        """The home as its index stands now."""
+        """The home as its index stands now. A throwaway home is read for each request and never kept."""
         with self._lock:
             held = self._homes.get(root)
             if held is None:
                 held = self._read(root, "")
+                if held.throwaway:
+                    return held
             elif held.index != _index(root):
-                held, self._changed = self._read(root, _now()), True
+                held = self._read(root, _now())
+                self._changed.add(root)
             self._homes[root] = held
             self._homes.move_to_end(root)
+            left = self._left.pop(root, held.index)
+            if left != held.index:
+                self._changed.add(root)
             while len(self._homes) > self._kept:
-                self._homes.popitem(last=False)
+                gone, dropped = self._homes.popitem(last=False)
+                self._left[gone] = dropped.index
             return held
 
-    def refresh(self) -> bool:
-        """Reload each kept home whose files changed; whether any kept home changed since the last call.
+    def _reload(self, held: Home) -> None:
+        """Read a changed home again; callers are answered meanwhile, and what one of them read since then stays."""
+        root = held.root
+        try:
+            fresh = self._read(root, _now())
+        except UNREADABLE as exc:
+            log("MCP home not reloaded", {"home": str(root), "reason": type(exc).__name__})
+            if (root / doctrine.DIR / doctrine.INDEX).is_file():
+                return
+            fresh = None
+        with self._lock:
+            if self._homes.get(root) is not held:
+                return
+            self._changed.add(root)
+            if fresh is None:
+                del self._homes[root]
+            else:
+                self._homes[root] = fresh
+
+    def refresh(self) -> frozenset[Path]:
+        """Reload each kept home whose files changed; the homes that changed or went away since the last call.
 
         A home that cannot be read whole, as while it is being written, stays as it was until a later call reads it.
         """
         with self._lock:
-            for root in [root for root, held in self._homes.items() if not _current(held)]:
-                try:
-                    self._homes[root] = self._read(root, _now())
-                except UNREADABLE as exc:
-                    log("MCP home not reloaded", {"home": str(root), "reason": type(exc).__name__})
-                    if (root / doctrine.DIR / doctrine.INDEX).is_file():
-                        continue
-                    del self._homes[root]
-                self._changed = True
-            changed, self._changed = self._changed, False
+            homes = list(self._homes.values())
+        for held in homes:
+            if not _current(held):
+                self._reload(held)
+        with self._lock:
+            for root in [root for root, index in self._left.items() if _moved(root, index)]:
+                del self._left[root]
+                self._changed.add(root)
+            changed, self._changed = frozenset(self._changed), set()
             return changed
+
+    def roots(self) -> frozenset[Path]:
+        with self._lock:
+            return frozenset(self._homes) | frozenset(self._left)
 
     def notice(self, root: Path) -> dict[str, str]:
         """What an answer adds once the home changed under this server, for a client that hears no notification."""
@@ -246,14 +326,24 @@ class Library:
 LIBRARY = Library()
 
 
-def caller_root() -> Path | None:
-    """The profile home the caller names, None when it names none that keeps doctrine.
+def _named() -> dict[str, str]:
+    """The home variables the caller sends.
 
     A session inherits the home variable of a harness it was started from, so a caller that names its own harness is
     answered from that harness's variable only.
     """
     own = OWN_HOME.get(caller_value(TARGET))
-    return doctrine.session_home({name: caller_value(name) for name in ([own] if own else doctrine.HOMES)})
+    return {name: caller_value(name) for name in ([own] if own else doctrine.HOMES)}
+
+
+def caller_root() -> Path | None:
+    """The profile home the caller names, None when it names none that keeps doctrine."""
+    return doctrine.session_home(_named())
+
+
+def named_homes() -> frozenset[Path]:
+    """Every home the caller names, one that is only being written too."""
+    return frozenset(Path(value) for value in _named().values() if value)
 
 
 async def caller_home() -> Home | None:

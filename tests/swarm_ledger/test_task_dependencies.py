@@ -1,12 +1,7 @@
-import sys
-from pathlib import Path
-
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-
-from scripts.swarm_ledger import ledger_kinds, ledger_tasks, task_dependencies  # noqa: E402
-from scripts.swarm_ledger.ledger_core import Context  # noqa: E402
+from scripts.swarm_ledger import ledger_kinds, ledger_tasks, task_dependencies
+from scripts.swarm_ledger.ledger_core import Context
 from tests.swarm_ledger.test_stacked_branch_readiness import Branches, branches
 
 published_remote = branches

@@ -44,7 +44,7 @@ def selections(value: str, harnesses: list[str], environ: Mapping[str, str]) -> 
     operator_env.fill(active)
     result: list[tuple[str, str]] = []
     for choice, harness in zip(values, harnesses):
-        if choice in ("routed", "default"):
+        if choice in ("routed", "default", "api"):
             result.append(("default", "") if harness == "program" else (choice, ""))
         elif choice.startswith("named:") and choice != "named:":
             result.append(
@@ -53,5 +53,25 @@ def selections(value: str, harnesses: list[str], environ: Mapping[str, str]) -> 
                 else ("named", _named(choice.removeprefix("named:"), harness, active))
             )
         else:
-            raise QuickError("authentication must be routed, default or named:reference")
+            raise QuickError("authentication must be routed, default, api or named:reference")
     return result
+
+
+def master_auth(environ: Mapping[str, str]) -> str:
+    """The master's own real authentication: api when it runs unrouted on an inherited API gateway token, else the
+    default a routed Claude seat starts on."""
+    from hooks.context.account_sessions import API_ACCOUNT, UNROUTED, environment_account
+    from scripts.routing import claude_api
+
+    account = environment_account(environ)
+    if account == API_ACCOUNT or (account == UNROUTED and claude_api.provider(environ)):
+        return API_ACCOUNT
+    return "routed"
+
+
+def default_auth(environ: Mapping[str, str]) -> str:
+    """routed, unless the master itself runs on an inherited API token: how the master runs decides, a registered
+    account or not, because a token master has no claude ai login such an account could fall back to."""
+    from hooks.context.account_sessions import API_ACCOUNT
+
+    return API_ACCOUNT if master_auth(environ) == API_ACCOUNT else "routed"

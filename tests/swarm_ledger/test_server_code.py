@@ -26,6 +26,7 @@ def test_the_stamp_is_the_newest_code_file_and_ignores_other_files(tmp_path):
     assert server_code.code_stamp((tmp_path / "empty",)) == 0
 
 
+@pytest.mark.feature("plan-revision-keeps-slices")
 def test_the_server_and_the_swarm_share_one_list_of_code_folders() -> None:
     assert ledger_server.CODE_DIRS is server_code.CODE_DIRS
     assert ledger_server.code_stamp is server_code.code_stamp
@@ -40,6 +41,7 @@ def test_the_server_and_the_swarm_share_one_list_of_code_folders() -> None:
         "forge",
         "gates",
         "hive",
+        "plans",
         "codex_session",
         "scheduler",
         "storage",

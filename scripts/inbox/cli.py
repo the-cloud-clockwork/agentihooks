@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import sys
+from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Any
 
@@ -42,14 +43,15 @@ from scripts.swarm_ledger import ledger_comments
 from scripts.swarm_v2 import master_fence
 
 SWARM = "swarm"
-NOTICE_SENDERS = frozenset({SWARM, "ledger", "doctor-timer"})
+BROADCAST = "broadcast"
+NOTICE_SENDERS = frozenset({SWARM, "ledger", "doctor-timer", BROADCAST})
 UNREAD = ("pending", "delivered")
 
 
 FYI = "--fyi"
 
 
-def identity(environ=None):
+def identity(environ: Mapping[str, str] | None = None) -> str:
     env = os.environ if environ is None else environ
     me = env.get("AGENTIHOOKS_AGENT_NAME", "") or registered_name() or env.get("CLAUDE_CODE_SESSION_ID", "")
     if not me:
@@ -57,7 +59,7 @@ def identity(environ=None):
     return me
 
 
-def registered_name():
+def registered_name() -> str:
     from hooks.context.account_sessions import agent_pid
     from hooks.context.broadcast import session_name
 
@@ -275,6 +277,11 @@ def build_parser() -> argparse.ArgumentParser:
     send.set_defaults(func=cmd_send)
     inbox = sub.add_parser("inbox")
     inbox.add_argument("--of", default="", metavar="ADDRESS")
+    inbox.add_argument(
+        "--status",
+        action="store_true",
+        help="read only seat consumer and timer metadata as JSON; requires --of SEAT@SWARM",
+    )
     inbox.add_argument("--unread", action="store_true", help="only the items nobody confirmed, read or closed")
     inbox.add_argument("--page", type=positive_int)
     inbox.add_argument("--size", type=positive_int, default=ROW_BATCH)
@@ -303,9 +310,14 @@ def connected(cmd: str) -> InboxStore | None:
         raise
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.cmd == "inbox" and args.status:
+            from scripts.inbox.inspection import read
+
+            print(json.dumps(read(args.of), sort_keys=True))
+            return 0
         me = identity()
         args.func(connected(args.cmd), me, args)
     except InboxError as exc:

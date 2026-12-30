@@ -1,0 +1,12 @@
+rules:
+  - id: outage-item-id-from-once
+    languages: [python]
+    severity: ERROR
+    message: Build an outage's inbox item id from master_notice.once, or a second pass, a restarted hub or a second hub can send the same outage twice.
+    patterns:
+      - pattern: master_notice.send($REDIS, $SLUG, $TEXT, $ID, ...)
+      - pattern-not: master_notice.send($REDIS, $SLUG, $TEXT, master_notice.once(...), ...)
+    paths:
+      include:
+        - /scripts/hub/outages.py
+        - '*.test.py'

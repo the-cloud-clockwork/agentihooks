@@ -1,0 +1,11 @@
+{
+  "id": "broadcast-delivery-file-keeps-session-registry",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hook-broadcast-text-out",
+  "behaviour": "A session stays registered, a stopped sub agent closes its own record and a named session takes its inbox mail, with no broadcast text delivery in the package.",
+  "seam": "Session lifecycle registration and named inbox receipt",
+  "tests": [
+    "tests/context/test_broadcast.py::test_a_stopped_subagent_closes_its_record_and_leaves_its_session_alive",
+    "tests/inbox/test_standalone_session.py::test_a_started_init_agent_session_takes_mail_under_its_name"
+  ]
+}

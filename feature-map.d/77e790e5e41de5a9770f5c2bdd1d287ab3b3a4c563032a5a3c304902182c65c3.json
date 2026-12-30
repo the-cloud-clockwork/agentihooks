@@ -1,0 +1,17 @@
+{
+  "id": "continued-code-prompt-uses-prepare",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-launch-prompt-uses-prepare",
+  "behaviour": "Ordinary continued code and CI task prompts name swarm prepare so landed predecessor work starts from dev and unfinished branch work continues. The continuation paragraph leaves that choice to prepare; non-code, parked and open dependency stack instructions remain intact.",
+  "seam": "scripts.swarm.prompt.build and the existing scripts.swarm.publish.prepare branch decision",
+  "tests": [
+    "tests/swarm/test_branch_continuation.py::test_a_successor_prepares_its_worktree_without_forcing_the_predecessors_branch",
+    "tests/swarm/test_branch_continuation.py::test_a_reclaimed_task_prepares_its_worktree_without_forcing_the_retired_branch",
+    "tests/swarm/test_branch_continuation.py::test_the_code_continuation_line_leaves_the_branch_decision_to_prepare",
+    "tests/swarm/test_branch_continuation.py::test_the_non_code_continuation_line_keeps_the_branch_its_head_and_the_push",
+    "tests/swarm/test_branch_continuation.py::TestReclaimAfterARetirement::test_a_reclaim_after_a_retirement_with_a_pushed_commit_starts_on_that_commit",
+    "tests/swarm/test_branch_continuation.py::TestHandoffOnAPushedBranch::test_the_successor_worktree_head_equals_the_predecessor_head",
+    "tests/swarm/test_prepare_continued_hints_check.py::test_the_registered_check_passes",
+    "tests/swarm/test_prepare_continued_hints_check.py::test_the_check_refuses_a_hint_source_that_is_not_retained"
+  ]
+}

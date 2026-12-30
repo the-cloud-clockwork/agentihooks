@@ -1,6 +1,7 @@
 """Live check that no hook of the installed build speaks the text of the modules removed for only injecting: a start, a
 helper start, a seated prompt, an accepted plan, a failed install, an Opus helper and twenty tool calls in all on Claude
-and Codex, in a new process whose home holds only a crowded MCP file."""
+and Codex, in a new process with the brain on, a repository to work in and a home that holds only a crowded MCP file, a
+raised signal of the brain and an entry of its feed."""
 
 import os
 import subprocess
@@ -14,6 +15,8 @@ SECONDS = 60
 TARGETS = ("claude", "codex")
 KEPT = "session_id is `removed-hook-text-"
 RULE = "a rule body of the project"
+SIGNAL = "an emergency the brain raised"
+FEED = "an arc the brain feed holds"
 REMOVED = (
     "TOOL MEMORY",
     "DEPENDENCY INSTALL",
@@ -25,9 +28,11 @@ REMOVED = (
     "Delivery requirements:",
     "LEDGER DECISION",
     "CI MANIFESTO",
-    "RULES IMPORTANT!!",
-    RULE,
+    "[Project memory:",
+    SIGNAL,
+    FEED,
 )
+BANNERS = {"claude": 0, "codex": 2}
 SESSION = """
 import json
 import os
@@ -77,18 +82,35 @@ for _, text in emitter.drain_blocks():
 
 
 def told(home: Path, target: str) -> str:
-    """Every text the hooks give a session of ``target`` that starts in a project with a rule of its own."""
+    """Every text the hooks give a session of ``target`` that starts in a project with a rule of its own, on a machine
+    whose brain raised an emergency and keeps a feed."""
     rules = home / "project" / ".claude" / "rules"
     rules.mkdir(parents=True, exist_ok=True)
     (rules / "one.md").write_text(RULE, encoding="utf-8")
-    env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(home), "AGENTIHOOKS_TARGET": target}
+    subprocess.run(["git", "init", "--quiet", str(home / "project")], check=True, timeout=SECONDS)
+    signal = home / "signal.md"
+    signal.write_text(SIGNAL, encoding="utf-8")
+    feed = home / ".agentihooks" / "brain-feed"
+    feed.mkdir(parents=True, exist_ok=True)
+    (feed / "arcs.md").write_text(FEED, encoding="utf-8")
+    env = {
+        "PATH": os.environ.get("PATH", os.defpath),
+        "HOME": str(home),
+        "AGENTIHOOKS_TARGET": target,
+        "AGENTIHOOKS_BASE_CHANNELS": "amygdala,brain",
+        "AMYGDALA_ENABLED": "true",
+        "AMYGDALA_SIGNAL_PATH": str(signal),
+        "BRAIN_ENABLED": "true",
+    }
     command = [sys.executable, "-c", SESSION, str(home / "project")]
     done = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True, timeout=SECONDS, check=True)
     return done.stdout
 
 
 def silent() -> bool:
-    """Whether each session gets the start text that stays and none of the removed text."""
+    """Whether each session gets the start text that stays and none of the removed text, and the project banner reaches
+    a Codex session and its helper once each and Claude, which reads the rules itself, never."""
     with TemporaryDirectory() as folder, ThreadPoolExecutor(len(TARGETS)) as pool:
-        texts = list(pool.map(told, [Path(folder) / target for target in TARGETS], TARGETS))
-    return all(KEPT in text and not any(gone in text for gone in REMOVED) for text in texts)
+        texts = dict(zip(TARGETS, pool.map(told, [Path(folder) / target for target in TARGETS], TARGETS), strict=True))
+    bannered = [texts[target].count(RULE) for target in TARGETS] == [BANNERS[target] for target in TARGETS]
+    return bannered and all(KEPT in text and not any(gone in text for gone in REMOVED) for text in texts.values())

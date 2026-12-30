@@ -1,0 +1,28 @@
+rules:
+  - id: keeper-knows-where-its-own-log-parts-from-the-newest-copy
+    languages: [python]
+    severity: ERROR
+    message: >-
+      An older copy that led alone right before an outage holds writes in its own log that no other copy took, at
+      sequences where the newer copies hold other records. A floor that knows the own log but not where it parts
+      from the newest copy takes such a write for the copy's record at that sequence, so the keeper would keep the
+      stranded write and miss the acknowledged record of its key. Give the floor of a repair the sequences
+      Keeper.tail found apart, and give them to mend.owed.
+    paths:
+      include:
+        - /scripts/stream_keeper/service.py
+        - keeper-knows-where-its-own-log-parts-from-the-newest-copy.test.py
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: mend.Floor($LAST, $VOID, $OWN)
+              - pattern: mend.Floor($LAST, $VOID, own=$OWN)
+              - pattern: Floor($LAST, $VOID, $OWN)
+              - pattern: Floor($LAST, $VOID, own=$OWN)
+          - pattern-inside: |
+              async def repair(...):
+                  ...
+      - pattern: mend.owed($ROWS, $SHOWN, $RACED, $KEPT, $LEFT)
+      - pattern: mend.owed($ROWS, $SHOWN, $RACED, $KEPT, left=$LEFT)
+      - pattern: owed($ROWS, $SHOWN, $RACED, $KEPT, $LEFT)
+      - pattern: owed($ROWS, $SHOWN, $RACED, $KEPT, left=$LEFT)

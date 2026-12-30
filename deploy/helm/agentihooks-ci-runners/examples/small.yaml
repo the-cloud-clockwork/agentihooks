@@ -1,0 +1,53 @@
+# A set for small jobs without Docker, on machines that run nothing but CI. It is the one set of its
+# namespace that creates the shared objects.
+refuseOutside:
+  create: true
+resourceQuota:
+  create: true
+  hard:
+    requests.cpu: "10"
+    requests.memory: 20Gi
+    limits.memory: 80Gi
+gha-runner-scale-set:
+  githubConfigUrl: https://github.com/example-organisation
+  githubConfigSecret: github-app  # nosecret: the name of the Kubernetes Secret
+  runnerScaleSetName: ci-small
+  minRunners: 0
+  maxRunners: 10
+  controllerServiceAccount:
+    name: arc-gha-rs-controller
+    namespace: ci-controller
+  template:
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        example.com/node-pool: ci
+      tolerations:
+        - key: example.com/workload
+          operator: Equal
+          value: ci
+          effect: NoSchedule
+      containers:
+        - name: runner
+          image: ghcr.io/actions/actions-runner:2.338.2
+          command: ["/home/runner/run.sh"]
+          env:
+            - name: ACTIONS_RUNNER_HOOK_JOB_STARTED
+              value: /etc/ci-runners/refuse-outside.sh
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+              ephemeral-storage: 4Gi
+            limits:
+              cpu: "4"
+              memory: 8Gi
+          volumeMounts:
+            - name: refuse-outside
+              mountPath: /etc/ci-runners
+              readOnly: true
+      volumes:
+        - name: refuse-outside
+          configMap:
+            name: refuse-outside

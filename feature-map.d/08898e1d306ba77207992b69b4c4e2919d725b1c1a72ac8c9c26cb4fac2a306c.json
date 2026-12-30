@@ -1,0 +1,10 @@
+{
+  "id": "hive-create-dry-run-whole",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/loyal-create",
+  "behaviour": "A dry run of hive create prints every step and file even when a check would refuse the real run, names each refusal at its step and again at the end, writes nothing and ends as refused.",
+  "seam": "scripts.hive.create.create",
+  "tests": [
+    "tests/hive/test_create.py::test_a_dry_run_prints_every_step_and_file_and_names_each_refusal_at_the_end"
+  ]
+}

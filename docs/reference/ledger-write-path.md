@@ -108,9 +108,23 @@ Measured on one hive on 23 December 2026, on a 77 MB ledger and a loaded host
 | Wait for the ledger lock another process holds | up to 2.40 s | Some writes |
 | Talk count: 5 state store trips under the ledger lock, measured 24 December | 0.03 to 0.69 s | Runs after the commit, behind the reply |
 
-A command's name is the one question to the writer that is no ledger API request: `writer_client.resolved` sends the
+Two questions to the writer are no ledger API requests. A command's name is one: `writer_client.resolved` sends the
 path `names` and the writer answers the name the swarm holds now, over the names store connection it keeps open. The
 client looks the name up itself inside a tick pass, when no writer listens, or when an older writer answers `404`.
+
+The other is what a close needs from GitHub. A fix that landed only tests closes on a green dev run that executed them,
+and reading that took 72 to 108 seconds for one task, longer than a write waits for its answer
+([issue 17358](https://github.com/the-cloud-clockwork/agentihooks/issues/17358)). So before an operations write that
+closes a task, `writer_client.routed` sends the path `landings` with that write and waits up to 300 seconds. The writer
+reads GitHub itself, takes nobody's word for the answer, and keeps it for 300 seconds. The write takes the kept answer
+and asks GitHub nothing. A refusal is asked afresh by the next try. When the writer sends no answer, nothing is written.
+An older writer answers `404`, and the write then reads GitHub before it takes the ledger lock, as one inside a tick
+pass or with no writer does.
+
+Which sources of a landed commit only CI runs is read from GitHub once. The swarm store keeps the answer for 30 days for
+that repository, commit, set of changed scripts and version of the judge, so the merge pass does not read them again in
+every pass. The judge asks for the file list and one archive of the commit, 29 MB and about six seconds on 28 December
+2026. A read that failed keeps nothing.
 
 On a hive on 24 December 2026, at a load of 13 on 16 processors, 14 comment writes 0.7 s apart took a median of 0.73 s,
 11 of them under one second: 0.46 s of client imports, 0.22 s in the writer and 0.05 s for the rest. The three slower

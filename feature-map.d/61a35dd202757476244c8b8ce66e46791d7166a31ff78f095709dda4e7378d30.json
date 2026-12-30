@@ -1,0 +1,12 @@
+{
+  "id": "keeper-wait-fresh-session-proof",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-keeper-waits-without-scheduler",
+  "behaviour": "A fresh session check plays the keeper waiting between looks, rejects scheduler startup and skipped waits, and restores its isolated boundaries.",
+  "seam": "fresh_proof.CHECKS through the real keeper run and asynchronous process wait",
+  "tests": [
+    "tests/feature_checks/test_keeper_wait.py::test_the_registered_check_plays_the_keeper_wait_and_restores_its_boundaries",
+    "tests/feature_checks/test_keeper_wait.py::test_the_check_refuses_a_wait_that_starts_the_scheduler",
+    "tests/feature_checks/test_keeper_wait.py::test_the_check_refuses_looks_without_their_configured_wait"
+  ]
+}

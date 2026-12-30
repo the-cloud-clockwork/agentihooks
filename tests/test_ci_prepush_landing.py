@@ -1,8 +1,9 @@
+import json
 from pathlib import Path
 
 import pytest
 
-from scripts import ci_prepush
+from scripts import ci_prepush, feature_map
 from tests.test_ci_prepush import _commit, _git, _Runner, repo
 
 pytestmark = pytest.mark.unit
@@ -11,6 +12,9 @@ __all__ = ["repo"]
 LINES = [f"L{number} = {number}\n" for number in range(20)]
 COMMENTS = "scripts/no_comments.py"
 REGISTRY = "tests/COMMENT_FREE_PATHS.json"
+SIZES, NOTES, ENTRIES = "size_limits.py", "ci_changelog_fragments.py", "--changed"
+REUSED = [SIZES, "no_comments.py", NOTES, ENTRIES]
+ENTRY = feature_map.entry_path(Path("feature-map.json"), "mine").as_posix()
 
 
 @pytest.fixture
@@ -62,21 +66,141 @@ def _sized(commands: list[list[str]]) -> list[str]:
     return size[size.index("--files") + 1 :]
 
 
-@pytest.mark.feature("landing-checks-what-dev-moved")
-def test_a_landing_check_grades_the_branch_sizes_and_leaves_comments_dev_moved_alone(
-    green: tuple[Path, Path],
-) -> None:
+def _reusable(commands: list[list[str]]) -> list[str]:
+    """Name the stages a clean rebase may leave out that these commands still run."""
+    return [stage for stage in REUSED if _named(commands, stage)]
+
+
+@pytest.fixture
+def pushed(green: tuple[Path, Path]) -> tuple[Path, Path]:
+    """The two clones once the branch's module, test, change note and feature map entry passed the full check."""
     repo, other = green
-    _commit(repo, {"scripts/alpha.py": "A = 3\n"}, "mine")
+    _commit(
+        other,
+        {
+            f"scripts/{NOTES}": "G = 1\n",
+            "changelog.d/README.md": "Notes.\n",
+            "feature-map.json": '{"features": [], "fragments": true}\n',
+            "scripts/feature_map.py": "G = 1\n",
+            "scripts/locked_tests.py": "G = 1\n",
+            "scripts/live.sh": "true\n",
+        },
+        "map and notes",
+    )
+    _git(other, "push", "-q", "origin", "HEAD:dev")
+    _git(repo, "fetch", "-q", "origin", "dev")
+    _git(repo, "rebase", "-q", "origin/dev")
+    entry = {"id": "mine", "tests": ["tests/test_beta.py::test_b"], "live_check": ["bash", "scripts/live.sh"]}
+    _commit(
+        repo,
+        {
+            "scripts/alpha.py": "A = 3\n",
+            "scripts/long.py": "".join(["MINE = 1\n", *LINES]),
+            "tests/test_mine.py": "M = 1\n",
+            "changelog.d/work.md": "### Changed\n\n- Mine.\n",
+            ENTRY: json.dumps(entry),
+        },
+        "mine",
+    )
     _checked(repo)
-    _commit(other, {"scripts/beta.py": "B = 3\n", "notes a.md": "n\n"}, "theirs")
+    return repo, other
+
+
+@pytest.mark.feature("landing-checks-what-dev-moved")
+def test_a_clean_rebase_leaves_out_the_stages_dev_cannot_have_changed(
+    pushed: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, other = pushed
+    theirs = {"scripts/beta.py": "B = 3\n", "notes a.md": "n\n", "changelog.d/theirs.md": "### Added\n\n- Theirs.\n"}
+    _commit(other, {**theirs, "feature-map.d/theirs.json": "{}\n"}, "theirs")
 
     commands = _rebased(repo, other)
 
-    assert _sized(commands) == ["scripts/alpha.py"]
-    assert _named(commands, "no_comments.py") is None
+    assert _reusable(commands) == []
     assert [command[3] for command in commands if command[2] == "ruff"] == ["check", "format"]
-    assert commands[-1][-1] == "tests/test_alpha.py"
+    assert _named(commands, "scripts.feature_map") == commands[2]
+    assert commands[-1][-2:] == ["tests/test_alpha.py", "tests/test_mine.py"]
+    stood = "Python comments, changed feature entries, changelog fragments, size limits"
+    assert f"ci_prepush: left out, green since the last check: {stood}\n" in capsys.readouterr().out
+
+
+@pytest.mark.feature("landing-checks-what-dev-moved")
+def test_a_landing_check_runs_every_stage_once_dev_changed_a_pushed_file(
+    pushed: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, other = pushed
+    _commit(other, {"scripts/long.py": "".join([*LINES, "THEIRS = 1\n"])}, "theirs")
+
+    assert _reusable(_rebased(repo, other)) == REUSED
+    assert "left out" not in capsys.readouterr().out
+
+
+@pytest.mark.feature("landing-checks-what-dev-moved")
+@pytest.mark.parametrize(
+    ("theirs", "stage"),
+    [
+        (f"scripts/{NOTES}", NOTES),
+        ("scripts/feature_map.py", ENTRIES),
+        ("scripts/locked_tests.py", ENTRIES),
+        ("feature-map.json", ENTRIES),
+        (".semgrep/features/rule.yml", ENTRIES),
+        (".semgrep-incidents/rule.yml", ENTRIES),
+        ("tests/test_beta.py", ENTRIES),
+        ("scripts/live.sh", ENTRIES),
+    ],
+)
+def test_a_landing_check_runs_a_stage_again_once_dev_changed_what_it_reads(
+    pushed: tuple[Path, Path], theirs: str, stage: str
+) -> None:
+    repo, other = pushed
+    _commit(other, {theirs: '{"features": [], "fragments": true, "retired": []}\n'}, "theirs")
+
+    assert _reusable(_rebased(repo, other)) == [stage]
+
+
+@pytest.mark.feature("landing-checks-what-dev-moved")
+def test_a_landing_check_reads_the_changed_entries_again_once_dev_removed_a_file(pushed: tuple[Path, Path]) -> None:
+    repo, other = pushed
+    _git(other, "rm", "-q", "scripts/beta.py")
+    _git(other, "commit", "-qm", "theirs")
+
+    assert _reusable(_rebased(repo, other)) == ["no_comments.py", ENTRIES]
+
+
+@pytest.mark.feature("landing-checks-what-dev-moved")
+def test_a_landing_check_grades_the_change_note_again_once_the_branch_has_another_name(
+    pushed: tuple[Path, Path],
+) -> None:
+    repo, other = pushed
+    _git(repo, "branch", "-m", "renamed")
+    _commit(other, {"scripts/beta.py": "B = 3\n"}, "theirs")
+
+    assert _reusable(_rebased(repo, other)) == [NOTES]
+
+
+@pytest.mark.feature("landing-checks-what-dev-moved")
+def test_a_check_on_no_branch_leaves_a_landing_nothing_to_reuse(pushed: tuple[Path, Path]) -> None:
+    repo, other = pushed
+    _git(repo, "checkout", "-q", "--detach")
+    _checked(repo)
+    _git(repo, "checkout", "-q", "work")
+    _commit(other, {"scripts/beta.py": "B = 3\n"}, "theirs")
+
+    assert _reusable(_rebased(repo, other)) == REUSED
+
+
+@pytest.mark.feature("landing-checks-what-dev-moved")
+def test_a_check_whose_base_held_no_change_notes_leaves_a_landing_nothing_to_reuse(green: tuple[Path, Path]) -> None:
+    repo, other = green
+    _commit(other, {f"scripts/{NOTES}": "G = 1\n"}, "grader")
+    _git(other, "push", "-q", "origin", "HEAD:dev")
+    _git(repo, "fetch", "-q", "origin", "dev")
+    _git(repo, "rebase", "-q", "origin/dev")
+    _commit(repo, {"changelog.d/work.md": "Mine.\n"}, "mine")
+    _checked(repo)
+    _commit(other, {"changelog.d/README.md": "Notes.\n"}, "theirs")
+
+    assert _reusable(_rebased(repo, other)) == [SIZES, "no_comments.py", NOTES]
 
 
 @pytest.mark.feature("landing-checks-what-dev-moved")

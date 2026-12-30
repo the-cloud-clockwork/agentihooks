@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from hooks.context.scheduled_prompts import AUTOMATED, AUTOMATED_AGAIN, CHANNEL
+from scripts.aicode_tokens import atomic_write
 
 MAIL = f'{CHANNEL}"inbox"'
 REMINDER = (
@@ -74,12 +75,10 @@ def _load(session_id):
     return state if isinstance(state, dict) else {}
 
 
-def _save(session_id, state):
+def _save(session_id: str, state: dict[str, Any]) -> None:
     path = _path(session_id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(state))
-    os.replace(tmp, path)
+    atomic_write(path, json.dumps(state).encode(), 0o600)
 
 
 def _on(state, now):
@@ -244,6 +243,34 @@ def present(session_id: str | None, environ: Mapping[str, str] | None = None, no
     return _turn_open(state) or (at is not None and 0 <= (now - at) * 1000 < quiet_ms(env))
 
 
+def _quick_worker_question(source: str, session_id: str | None, env: Mapping[str, str]) -> str:
+    from hooks.common import log
+    from scripts.quick import layout, member
+
+    found = member.find(env)
+    if not found or found.seat.seat == layout.MASTER:
+        return ""
+    mode = "enforce" if env.get("AGENTIHOOKS_QUICK_WORKER_QUESTIONS", "").strip().lower() == "enforce" else "observe"
+    log(
+        "quick worker question",
+        {"mode": mode, "quick": found.swarm.quick_id, "seat": found.seat.seat, "session": session_id, "source": source},
+    )
+    if mode != "enforce":
+        return ""
+    return (
+        "Nobody answers a question on this quick worker's screen. Send it to the quick master by inbox with "
+        f'agentihooks msg send master@{found.swarm.quick_id} "<the question in plain words>" and keep working.'
+    )
+
+
+def takes_questions(session_id: str | None, environ: Mapping[str, str] | None = None) -> bool:
+    """Whether an MCP question may open outside a swarm or after operator on."""
+    env = os.environ if environ is None else environ
+    if _quick_worker_question("Elicitation", session_id, env):
+        return False
+    return not _attached(env, session_id) or typed_on(session_id)
+
+
 def _master(env: Mapping[str, str], session_id: str | None) -> bool:
     return _binding(env, session_id)[1].startswith("master@")
 
@@ -276,7 +303,12 @@ def _binding(env: Mapping[str, str], session_id: str | None) -> tuple[str, str]:
 def question_block(tool_name: str | None, session_id: str | None, environ: Mapping[str, str] | None = None) -> str:
     """The refusal of the question tool while no typed prompt opens it, naming what to do instead."""
     env = os.environ if environ is None else environ
-    if tool_name != QUESTION_TOOL or _heard(session_id, env):
+    if tool_name != QUESTION_TOOL:
+        return ""
+    quick_refusal = _quick_worker_question(tool_name, session_id, env)
+    if quick_refusal:
+        return quick_refusal
+    if _heard(session_id, env):
         return ""
     slug, name = _binding(env, session_id)
     refusal = MASTER_ASK_REFUSAL if name.startswith("master@") else ASK_REFUSAL

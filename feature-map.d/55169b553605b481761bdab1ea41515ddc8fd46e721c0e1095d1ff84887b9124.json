@@ -2,11 +2,16 @@
   "id": "master-outage-notices",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3299",
-  "behaviour": "A refused front door launch while another master is seated sends no swarm outage notices; a real outage tells each live worker once and returns only to recipients of that outage once, preserving Doctor diagnosis and startup evidence.",
+  "behaviour": "A refused front door launch while another master is seated sends no swarm outage notices; a fresh hook beat across hives can keep notices quiet when runtime visibility is missing, without changing forced launch decisions. A real outage tells each live worker once and returns only to its recipients once, preserving Doctor diagnosis and startup evidence. The registered master-notice-once session check exercises quiet repeated refusals and a real outage with one return.",
   "seam": "scripts.swarm.master_alarm.run, scripts.swarm.master_alarm.clear, scripts.swarm.tick_master._bound, scripts.tick.steps.masters._master_alarm",
   "tests": [
     "tests/swarm/test_master_alarm.py::test_a_backend_master_prevents_three_front_door_refusals_from_announcing_an_outage",
     "tests/swarm/test_master_alarm.py::test_a_real_outage_returns_once_only_to_its_down_recipients",
-    "tests/tick/steps/test_master_alarm.py::test_master_alarm"
+    "tests/tick/steps/test_master_alarm.py::test_master_alarm",
+    "tests/swarm/test_master_alarm.py::test_a_remote_fresh_beat_keeps_three_refusals_quiet_without_runtime_visibility",
+    "tests/swarm/test_master_alarm.py::test_stale_future_prelaunch_or_ended_beats_do_not_hide_an_outage",
+    "tests/swarm/test_master_alarm.py::test_a_remote_fresh_beat_returns_only_the_actual_outage_recipients_once",
+    "tests/swarm/test_master_alarm.py::test_a_fresh_remote_beat_does_not_change_the_shared_forced_launch_decision",
+    "tests/swarm/test_master_alarm.py::test_the_master_notice_once_session_check_is_registered_and_passes"
   ]
 }

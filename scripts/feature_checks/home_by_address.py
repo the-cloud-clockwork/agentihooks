@@ -14,6 +14,8 @@ from typing import Any
 from scripts import tool_deps
 
 NAMES = ("first", "second")
+INDEX = "doctrine://index"
+RULES = ("doctrine://docs/rule/one", "doctrine://rule/one")
 SECONDS = 60
 
 
@@ -40,10 +42,18 @@ async def _own_only(server: Any, home: Path) -> bool:
     serving: Any = import_module("fastmcp.utilities.tests")
     name = home.name
     async with serving.asgi_client(server, headers={header("CLAUDE_CONFIG_DIR"): str(home)}, cache=False) as client:
-        rule = (await client.read_resource("doctrine://docs/rule/one"))[0]
         listed = {str(found.uri) for found in await client.list_resources()}
+        if not listed.issuperset((*RULES, INDEX)):
+            return False
+        rules = {getattr((await client.read_resource(rule))[0], "text", "") for rule in RULES}
+        index = json.loads(getattr((await client.read_resource(INDEX))[0], "text", ""))
     skills = {address for address in listed if address.endswith("/SKILL.md")}
-    return getattr(rule, "text", "") == f"the rule of {name}" and skills == {f"skill://{name}/SKILL.md"}
+    ids = {row["id"] for row in index["documents"]}
+    return (
+        rules == {f"the rule of {name}"}
+        and ids == {"rule/one", f"skill/{name}"}
+        and skills == {f"skill://{name}/SKILL.md"}
+    )
 
 
 async def probe() -> bool:

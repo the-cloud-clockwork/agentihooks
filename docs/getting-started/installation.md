@@ -48,7 +48,7 @@ AgentiHooks resolves its Python in this order: `AGENTIHOOKS_PYTHON` (explicit pi
 
 ```bash
 uv venv .venv
-uv pip install --python .venv/bin/python --excludes scripts/packaging/hooks-env-excludes.txt -e ".[all]"
+uv pip install --python .venv/bin/python -e ".[all]"
 ```
 
 The `[all]` extra pulls in every optional dependency: `boto3`, `psycopg2`, `pyyaml`, `playwright`, and others.
@@ -296,7 +296,7 @@ Start a Claude Code or Codex session and verify by asking:
 What MCP tools do you have available?
 ```
 
-The agent should list tools from agentihooks (e.g., `channel_list`, `brain_status`, `enforcement_list`).
+The agent should list tools from agentihooks (e.g., `channel_publish`, `brain_status`, `enforcement_list`).
 
 ---
 

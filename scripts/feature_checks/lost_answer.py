@@ -3,6 +3,7 @@ store over a server held in memory."""
 
 import asyncio
 import json
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -59,7 +60,39 @@ class _Server:
         """Names no refusal, since this server refuses nothing."""
 
 
-def _records(server: _Server) -> Any:
+class _Batches:
+    """Stores a batch once its commit is asked for and calls one incomplete that lacks a message, as the server does.
+    It counts the answers it was waited for, and with drops the first message it is sent gets lost."""
+
+    max_payload = _Server.max_payload
+
+    def __init__(self, drops: bool) -> None:
+        self.drops = drops
+        self.answers = 0
+        self.kept = _Server(loses=False)
+        self.get_msg, self.stream_info, self.naming = self.kept.get_msg, self.kept.stream_info, self.kept.naming
+
+    async def publish(self, subject: str, data: bytes, headers: dict[str, str]) -> None:
+        if self.drops:
+            self.drops = False
+        else:
+            await self.kept.publish(subject, data, headers)
+
+    async def request(self, subject: str, data: bytes, timeout: float, headers: dict[str, str]) -> SimpleNamespace:
+        self.answers += 1
+        await self.publish(subject, data, headers)
+        if "Nats-Batch-Commit" not in headers:
+            return SimpleNamespace(data=b"")
+        sent, self.kept.queued = self.kept.queued, []
+        if [noted["Nats-Batch-Sequence"] for _, noted in sent] != [str(number + 1) for number in range(len(sent))]:
+            refusal = {"code": 400, "err_code": 10176, "description": "atomic publish batch is incomplete"}
+            return SimpleNamespace(data=json.dumps({"error": refusal}).encode())
+        for name, noted in sent:
+            self.kept.store(name, noted)
+        return SimpleNamespace(data=json.dumps({"seq": len(self.kept.held)}).encode())
+
+
+def _records(server: _Server | _Batches) -> Any:
     from scripts.inbox.records import Records
 
     bus: Any = SimpleNamespace(
@@ -121,3 +154,18 @@ def told_as_it_ends() -> bool:
 def told_in_shared_record() -> bool:
     """Whether a stored claim is told as stored though another writer changed its record since, and a lost one as failed."""
     return _told_in_shared_record(loses=False) and not _told_in_shared_record(loses=True)
+
+
+def _batch(drops: bool) -> tuple[int, int]:
+    """How many records of a claim of two the server holds after it, and how many answers the claim waited for."""
+    from nats.js.errors import APIError
+
+    server = _Batches(drops)
+    with suppress(APIError):
+        _claimed(_records(server), "waiting", "item")
+    return len(server.kept.held), server.answers
+
+
+def waits_once() -> bool:
+    """Whether a batch of two waits for its commit alone, and one that lost its start is sent again and stored whole."""
+    return _batch(drops=False) == (2, 1) and _batch(drops=True) == (2, 3)

@@ -1,0 +1,25 @@
+{
+  "id": "scheduler-one-per-machine-store",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-extra-schedulers",
+  "behaviour": "One scheduler supervisor runs per store of a machine. A git worktree or a copy beside an installed package is not the installed code, so its supervisor ends with the process that started it. A supervisor that finds a live one on the same store, from any home folder, ends, a caller starts none, the place of a dead one is taken at once, the system unit takes the place of one started outside it, and a separate store keeps its own. An install whose home is not the home of the account leaves the reinstall, cleanup and login timers of the machine as they are.",
+  "seam": "scripts.scheduler.service.installed, supervise and ensure_running and hooks.lifecycle.timer.reconcile_units",
+  "tests": [
+    "tests/scheduler/test_one_per_store.py::test_a_supervisor_from_another_home_ends_while_a_live_one_holds_the_store",
+    "tests/scheduler/test_one_per_store.py::test_the_place_of_a_killed_supervisor_is_taken_at_once_from_any_home",
+    "tests/scheduler/test_one_per_store.py::test_the_supervisor_of_a_separate_store_runs_beside_it",
+    "tests/scheduler/test_one_per_store.py::test_the_unit_takes_over_from_a_supervisor_of_another_home",
+    "tests/scheduler/test_one_per_store.py::test_a_caller_starts_none_while_the_supervisor_of_another_home_lives",
+    "tests/scheduler/test_one_per_store.py::test_a_login_in_the_address_and_the_order_of_the_servers_name_the_same_store",
+    "tests/scheduler/test_one_per_store.py::test_the_unit_waits_once_for_a_supervisor_that_does_not_end",
+    "tests/scheduler/test_one_per_store.py::test_homes_of_a_local_deployment_keep_a_supervisor_each_as_they_keep_their_timers_apart",
+    "tests/scheduler/test_one_per_store.py::test_a_copy_beside_an_installed_package_is_not_the_installed_code",
+    "tests/scheduler/test_one_per_store.py::test_package_metadata_inside_a_checkout_does_not_make_it_the_installed_code",
+    "tests/scheduler/test_one_per_store.py::test_a_git_worktree_is_never_the_installed_code",
+    "tests/lifecycle/test_private_home_install.py::test_a_private_install_leaves_every_timer_of_the_machine_alone",
+    "tests/swarm/test_scheduler_one_per_store_check.py::test_the_registered_check_passes_on_the_code_as_it_is",
+    "tests/swarm/test_scheduler_one_per_store_check.py::test_the_check_fails_once_a_worktree_counts_as_installed",
+    "tests/swarm/test_scheduler_one_per_store_check.py::test_the_check_fails_once_the_store_has_no_lock",
+    "tests/swarm/test_scheduler_one_per_store_check.py::test_the_check_fails_once_a_private_install_counts_as_the_own_one"
+  ]
+}

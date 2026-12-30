@@ -2,7 +2,7 @@
   "id": "lab-queue-turn-line",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-idle-slots-queued-units",
-  "behaviour": "The CI lab scheduler prints one line a minute that names the seconds each kind of write held the one turn the writes of the lab queue take, with the time of one hand over between threads and of one store read. It also names what those writes waited for: all requests to the store, and of them the answers to the commits, the first answers of the batches that were sent again and the last sequence the leader names. The line of a slow pass names its wait for the turn apart from its write. A store read that fails or hangs reaches no write.",
+  "behaviour": "The CI lab scheduler prints one line a minute that names the seconds each kind of write held the one turn the writes of the lab queue take, with the time of one hand over between threads and of one store read. It also names what those writes waited for: all requests to the store, and of them the answers to the commits, the first answers of the batches that were sent again and the last sequence the leader names. It names how many messages the scheduler's steps stored in the lab's records since the last line and in how many batches, by kind, the check messages for records a step only read among them; a refused step is not counted. The line of a slow pass names its wait for the turn apart from its write. A store read that fails or hangs reaches no write.",
   "seam": "scripts.ci_lab.turn_times.Holds and scripts.ci_lab.queue.Queue over a clock the test moves",
   "tests": [
     "tests/ci_lab/test_turn_times.py::test_the_line_names_the_writes_that_held_the_turn_the_longest_first",
@@ -12,6 +12,10 @@
     "tests/ci_lab/test_turn_times.py::test_every_write_of_the_queue_names_itself",
     "tests/ci_lab/test_turn_times.py::test_the_line_names_what_the_writes_waited_for_while_they_held_the_turn",
     "tests/ci_lab/test_queue_reads_nats.py::test_one_write_of_a_lease_waits_for_its_reads_and_for_the_answer_of_its_commit_alone",
-    "tests/ci_lab/test_queue_reads_nats.py::test_a_pass_names_its_wait_for_the_turn_apart_from_its_write"
+    "tests/ci_lab/test_queue_reads_nats.py::test_a_pass_names_its_wait_for_the_turn_apart_from_its_write",
+    "tests/ci_lab/test_stored_kinds.py::test_a_kind_names_what_a_record_holds_and_never_a_commit_or_a_job",
+    "tests/ci_lab/test_stored_kinds.py::test_the_line_names_the_stored_messages_by_kind_once",
+    "tests/ci_lab/test_stored_kinds.py::test_a_claim_and_a_refused_step_are_counted_as_the_server_stored_them",
+    "tests/ci_lab/test_lab_records_nats.py::test_the_scheduler_counts_every_message_its_steps_store"
   ]
 }

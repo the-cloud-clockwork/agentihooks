@@ -51,9 +51,14 @@ runs:
     - uses: actions/setup-python@v5
       with:
         python-version: '3.12'
+    - name: Refuse a named test that does not exist
+      shell: bash -e {0}
+      run: python -m scripts.ci_proof_names
     - name: Split the requested tests into legs by recorded durations
       id: plan
       shell: bash -e {0}
+      env:
+        PROOF_KIND: ${{ github.event.inputs.proof }}
       run: python -m scripts.ci_proof_legs plan
     - name: Pass on that the admission put this job on a home machine
       id: admitted

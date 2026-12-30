@@ -1,12 +1,7 @@
-import sys
-from pathlib import Path
-
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-
-from scripts.swarm_ledger import ledger_tasks  # noqa: E402
-from scripts.swarm_ledger.ledger_core import Context  # noqa: E402
+from scripts.swarm_ledger import ledger_tasks
+from scripts.swarm_ledger.ledger_core import Context
 
 PR = "https://github.com/o/r/pull/2"
 REOPEN = {"state": "open", "claimed_by": ""}
@@ -205,13 +200,15 @@ def test_the_ledger_keeps_how_a_replacement_continued_and_from_which_watermark()
         "pull_scopes",
         "watchdog",
         "review_rounds",
+        "review_reader_launches",
         "pending_comments",
         "pending_release",
         "batching_oversize",
     )
-    assert ledger_tasks.UPDATABLE[-10:] == (
+    assert ledger_tasks.UPDATABLE[-11:] == (
         "recovery",
         "review_rounds",
+        "review_reader_launches",
         "review_readers",
         "pending_scope",
         "pending_comments",

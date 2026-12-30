@@ -328,6 +328,7 @@ def test_creating_engineer_drains_worker_through_client_without_cap_changes(
     assert status == 200
     slug = created["data"]["slug"]
     store.create(SwarmConfig(slug, "/repo", 1, 0, scratch=True))
+    store.redis.set(store.key(slug, "served-ledger"), "1")
     worker = store.start_execution(
         slug,
         AgentRecord(

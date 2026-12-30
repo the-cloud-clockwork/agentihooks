@@ -817,7 +817,7 @@ def test_check_runs_move_queued_on_receipt_in_progress_on_the_first_unit_and_com
         assert shadow is True
         assert (output.run, output.grader, output.details) == (grade.run, BASE, f"{REPO}/commit/{HEAD_A}")
         assert output.units == (first, second)
-        assert output.summary == f"2 units of {gate} on {HEAD_A} against {BASE}"
+        assert output.summary.splitlines()[0] == f"2 units of {gate} on {HEAD_A} against {BASE}"
     assert run.lab.poster.posts[-1][4].title == "promotion grade completed"
 
 
@@ -1085,6 +1085,7 @@ def test_the_load_counts_each_job_once_in_the_most_urgent_class_of_the_live_grad
         running_slots={"queue": 2},
         pending_slots={"promotion": 2, "pull_request": 1},
         workers_ready=1,
+        oldest={"static": 0.0},
     )
 
 
@@ -1109,6 +1110,7 @@ def test_the_load_counts_leased_slots_and_the_free_slots_workers_offered_within_
         cache_misses={},
         frees_in=(scheduler.UNIT_ESTIMATE_S,) * 2,
         workers_ready=2,
+        oldest={"static": scheduler.READY_MS / 1000},
     )
     run.engine.queue.offer("busy", 1, 1000)
     assert run.engine.load(1000 + scheduler.READY_MS).slots_total == 2 + 1 + 4
@@ -1155,13 +1157,14 @@ def test_the_grades_of_a_commit_are_its_live_grades_and_the_closed_ones_its_evid
         "units": {"total": 1, "final": 0},
         "checks": {"lint": queued, scheduler.REQUIRED: queued},
     }
-    both = sorted([scheduler.summary(closed), scheduler.summary(live)], key=lambda grade: str(grade["run"]))
+    shown = partial(scheduler.summary, objects=run.lab.objects)
+    both = sorted([shown(closed), shown(live)], key=lambda grade: str(grade["run"]))
     assert run.engine.grades_of(HEAD_A) == both
     assert [grade["head"] for grade in run.engine.grades_of(HEAD_B)] == [HEAD_B]
     assert run.engine.grades_of("f" * 40) == []
     run.lab.client.delete(scheduler.GRADES + closed.run)
     expired = {"run": closed.run, "head": HEAD_A, "expired": True}
-    assert run.engine.grades_of(HEAD_A) == sorted([expired, scheduler.summary(live)], key=lambda grade: grade["run"])
+    assert run.engine.grades_of(HEAD_A) == sorted([expired, shown(live)], key=lambda grade: grade["run"])
 
 
 def _read(url: str, data: bytes | None = None) -> bytes:
@@ -1527,7 +1530,7 @@ def test_the_exposition_counts_each_expired_lease_a_pass_requeues(lab: Callable[
     run.tick(1100)
     text = scrape(run, 1100)
     assert "\nci_lab_units_redelivered_total 1.0\n" in text
-    assert "\nci_lab_units_lost_total " not in text
+    assert "\nci_lab_units_lost_total 0.0\n" in text
 
 
 @pytest.mark.feature("lab-scheduler-metrics")
@@ -1821,16 +1824,17 @@ def test_the_mirror_expander_keys_static_gates_from_git_objects_without_a_checko
     assert "docs/tab\tname.md" in head_files
     a_at_head = {"src/a.py": _blob(repo, head, "src/a.py")}
     a_at_base = {"src/a.py": _blob(repo, base, "src/a.py")}
+    grader = _git(repo, "rev-parse", f"{base}^{{tree}}").strip()
     expected = {
         "lint": (
-            Unit("static", static_key(StaticInputs("size", a_at_head, a_at_base, base, chain)), ("size",)),
-            Unit("static", static_key(StaticInputs("format", a_at_head, {}, base, chain)), ("format",)),
+            Unit("static", static_key(StaticInputs("size", a_at_head, a_at_base, grader, chain)), ("size",)),
+            Unit("static", static_key(StaticInputs("format", a_at_head, {}, grader, chain)), ("format",)),
         ),
         "semgrep": (
             Unit(
                 "static",
                 static_key(
-                    StaticInputs("semgrep", head_files, {"docs/c.md": _blob(repo, base, "docs/c.md")}, base, chain)
+                    StaticInputs("semgrep", head_files, {"docs/c.md": _blob(repo, base, "docs/c.md")}, grader, chain)
                 ),
                 ("semgrep",),
             ),
@@ -1883,8 +1887,9 @@ def test_a_head_without_a_lockfile_or_pyproject_keys_its_units_with_neither(
         node, tmp_path / "stores", Toolchain("3.12", {}, "old", "old", "image", {}), _no_tests, _unknown
     )
     found = expander.expand(GradeRequest(f"file://{repo}", bare, base, Priority.PROMOTION, ACTOR, False))
+    grader = _git(repo, "rev-parse", f"{bare}^{{tree}}").strip()
     inputs = StaticInputs(
-        "format", {"src/a.py": _blob(repo, bare, "src/a.py")}, {}, bare, Toolchain("3.12", {}, "", "", "image", {})
+        "format", {"src/a.py": _blob(repo, bare, "src/a.py")}, {}, grader, Toolchain("3.12", {}, "", "", "image", {})
     )
     assert found.gates == {"lint": (Unit("static", static_key(inputs), ("format",)),), "unit": ()}
 

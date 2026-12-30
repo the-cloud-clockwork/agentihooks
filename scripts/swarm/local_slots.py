@@ -3,6 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, cast
 
+from scripts import seat_priority
 from scripts.swarm import agent_lists, hash_pages, lease
 from scripts.swarm.store import MASTER, PREFIX, SLAVE, AgentRecord, RedisStore
 from scripts.swarm_v2.runtime.base import LOCAL
@@ -29,6 +30,11 @@ class Successor:
     predecessor: str = ""
     budgets: tuple[Budget, ...] = ()
     receipts: dict[tuple[str, str], tuple[str | None, int]] = field(default_factory=dict, compare=False)
+    priority: seat_priority.Request | None = field(default=None, kw_only=True)
+
+    @property
+    def identity(self) -> seat_priority.Request:
+        return self.priority or seat_priority.Request(f"{self.slug}/{self.name}")
 
 
 @dataclass
@@ -101,19 +107,36 @@ def workstation_bound(
 
 
 def claim(
-    store: RedisStore, machine: str, slug: str, task: str, name: str, local_max: int, cache: PassCache | None = None
+    store: RedisStore,
+    machine: str,
+    slug: str,
+    task: str,
+    name: str | seat_priority.Request,
+    local_max: int,
+    cache: PassCache | None = None,
 ) -> int:
     from scripts.storage.errors import Changed
 
+    identity = (
+        name
+        if isinstance(name, seat_priority.Request)
+        else seat_priority.Request(f"{slug}/{name}", owner=f"{slug}/{task}")
+    )
+    name = identity.member.rsplit("/", 1)[-1]
+    resource = f"slots:{machine}"
     while True:
         with store.redis.pipeline() as pipe:
             try:
-                pipe.watch(key(machine))
+                pipe.watch(key(machine), seat_priority.key(resource))
                 now = lease.now_ms(store)
                 taken, settled = _held(store, hash_pages.fields(pipe, key(machine)), f"{slug}/{task}", now, cache)
-                if len(taken) >= local_max:
+                taken = [held for held in taken if held not in (name, f"{slug}/{name}")]
+                decision = seat_priority.check(
+                    store.redis, identity, seat_priority.Room(resource, local_max, len(taken))
+                )
+                if not decision.allowed:
                     _journal(slug, machine, task, name, local_max, taken)
-                    return len(taken)
+                    return max(local_max, len(taken))
                 pipe.multi()
                 if settled:
                     pipe.hdel(key(machine), *settled)
@@ -161,16 +184,27 @@ def _successor_receipts(pipe: Any, request: Successor, now: int) -> dict[tuple[s
 def claim_successor(store: RedisStore, request: Successor, *, dry_run: bool = False) -> int:
     from scripts.storage.errors import Changed
 
+    resource = f"slots:{request.machine}"
     while True:
         with getattr(store, "redis").pipeline() as pipe:
             try:
-                pipe.watch(key(request.machine), *(budget.key for budget in request.budgets))
+                pipe.watch(
+                    key(request.machine), seat_priority.key(resource), *(budget.key for budget in request.budgets)
+                )
                 now = lease.now_ms(store)
                 budgets = [(budget, _budget_room(pipe, budget, request, now)) for budget in request.budgets]
                 taken, settled = _held(store, hash_pages.fields(pipe, key(request.machine)), None, now)
                 names = {name.split("/", 1)[-1] for name in taken}
                 names.discard(request.predecessor)
-                if len(names) >= request.maximum or dry_run:
+                decision = seat_priority.check(
+                    store.redis,
+                    request.identity,
+                    seat_priority.Room(resource, request.maximum, len(names)),
+                    dry_run=dry_run,
+                )
+                if not decision.allowed:
+                    return max(request.maximum, len(names))
+                if dry_run:
                     return len(names)
                 receipts = _successor_receipts(pipe, request, now)
                 pipe.multi()
@@ -264,10 +298,11 @@ def is_master(name: str) -> bool:
     return name.startswith(("master@", "master-", "slave@", "slave-")) or is_title(name)
 
 
-def _workers(records: dict, own: str | None, cache: PassCache | None = None) -> set[str]:
+def _workers(records: Records, own: str | None, cache: PassCache | None = None) -> set[str]:
     excluded = {agent.name for task, agent in records.values() if task == own}
     stored = {agent.name for task, agent in records.values() if _local_worker(agent)}
-    return (stored | (live() if cache is None else cache.once(live))) - excluded
+    terminal = {agent.name for _, agent in records.values() if agent.state in ("finished", "ended")}
+    return (stored | (live() if cache is None else cache.once(live))) - excluded - terminal
 
 
 def _pending(record, own: str | None, age: int) -> bool:

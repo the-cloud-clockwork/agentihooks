@@ -1,0 +1,16 @@
+{
+  "id": "semgrep-guarded-scans-concurrent",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-guarded-scans-concurrent",
+  "behaviour": "The guarded coordinator starts independent shared Thread and outage scans concurrently, finishes both and propagates either failure. The workflow retains separate discoverable scan steps until the released reader supports joined workers; protected rules, grader selection and unconditional identity report retention remain intact. An outage rule whose head and protected copies are byte identical loads once, from the protected copy; copies that differ both load. A mutation discarding wait failure is rejected by the failure oracle.",
+  "seam": "Semgrep gates guarded scan coordinator and independent worker modes",
+  "tests": [
+    "tests/test_ci_semgrep_guarded.py::test_both_scans_start_and_finish_before_either_failure_is_propagated",
+    "tests/test_ci_semgrep_guarded.py::test_independent_modes_keep_protected_inputs_and_failure_status",
+    "tests/test_ci_semgrep_guarded.py::test_workflow_keeps_the_scans_separate_and_always_retains_the_thread_report",
+    "tests/test_ci_semgrep_guarded.py::test_failure_regression_rejects_a_mutant_that_discards_wait_status",
+    "tests/test_ci_semgrep.py::test_outage_rules_load_an_identical_pair_once_from_the_grader_and_a_changed_pair_twice",
+    "tests/ci_lab/test_static_gates.py::test_guarded_coordinator_keeps_each_protected_gate_identity_and_inputs"
+  ],
+  "semgrep_rule": "feature-semgrep-guarded-waits"
+}

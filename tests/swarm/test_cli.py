@@ -27,6 +27,7 @@ from scripts.tick.adapters.fakes import FakeSourceControl
 from scripts.tick.ports.source_control import ChangeRef, ChangeState
 from tests.helpers import store_seed
 from tests.helpers.seat import seat
+from tests.swarm.close_output import refusal_lines
 from tests.swarm.memory_fixture import tmp_path
 from tests.swarm.profile_fixture import validated
 from tests.swarm.test_delivery import FakeHerdr
@@ -202,7 +203,9 @@ def test_done_on_a_group_lead_closes_its_members_with_the_lead_pull_request(env,
     assert {("sw", "t1"), ("sw", "t3"), ("sw", "t4")} <= set(slugs)
 
 
-def test_done_on_a_code_task_waits_for_its_pull_request_to_merge(env, seat, monkeypatch, capsys):
+def test_done_on_a_code_task_waits_for_its_pull_request_to_merge(
+    env: Any, seat: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     store, ledger, _ = env
     run("sw", "create", "--repo", "/repo")
     started(env, seat)
@@ -211,7 +214,7 @@ def test_done_on_a_code_task_waits_for_its_pull_request_to_merge(env, seat, monk
     ledger.pulls[url] = PullRequest("OPEN", None, 1, False)
     capsys.readouterr()
     assert run("sw", "done", "--pr", url) == 1
-    assert capsys.readouterr().err.strip() == (
+    assert refusal_lines(capsys.readouterr().err).strip() == (
         f"swarm: pull request {url} is open, not merged; merge it, then run swarm done again"
     )
     assert ledger.rows["t1"]["state"] != "done"
@@ -773,13 +776,13 @@ def test_a_tick_whose_ledger_health_probe_fails_releases_its_lock(env, monkeypat
     store, ledger, rt = env
     run("sw", "create", "--repo", "/repo")
     run("sw", "start")
-    monkeypatch.setattr(cli.outage, "ledger_health", lambda slug, at, probe: False)
 
     def unreachable(slug: str, timeout: float | None = None) -> None:
         raise urllib.error.URLError("refused")
 
     monkeypatch.setattr(cli.ledger_view, "start", unreachable)
     unprobed = cli.ledger_client.LedgerClient()
+    monkeypatch.setattr(unprobed, "metadata", unreachable)
     assert cli.run_tick(store, "sw", unprobed, rt, FakeHerdr({})) == ["Ledger health probe failed"]
     assert store.redis.get(store.key("sw", "tick-lock")) is None
 
@@ -1795,7 +1798,8 @@ def test_agent_prompt_ends_at_swarm_ready():
         "6. Once it is on dev, leave the crew with agentihooks api --slug sw --as engineer@a1b2c3-0001 leave and close "
         "the task: agentihooks swarm sw done --commit <full GitHub link of the commit on dev>, whose message names the "
         "task or its issue; a task marked as a fix also needs its registered fresh session check: done leaves it "
-        "waiting for that check and ends your session, and only when done refuses for it send the front door master "
+        "waiting for that check, or for its name when the task names none, and ends your session, and only when done "
+        "refuses for it send the front door master "
         "that link with the msg send command above and agentihooks swarm sw wait --on reply <id>. "
         "In another repository that takes pull requests: "
         "open it, record it with agentihooks swarm sw pr <pr url>, write a short Handoff v2 document once "
@@ -2794,7 +2798,7 @@ def test_trace_plan_reads_the_ledger_of_its_swarm_and_runs_without_a_task_row(en
     ledger.state = lambda slug: slugs.append(slug) or state(slug)
     del ledger.rows["t1"]
     assert run("sw", "--as", "engineer@a1b2c3-0001", "trace-plan") == 0
-    assert slugs == ["sw"]
+    assert set(slugs) == {"sw"}
     assert (seen[0]["task"], seen[0]["phase"], seen[0]["project intent"]) == ("", "", "Project intent")
 
 

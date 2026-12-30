@@ -10,7 +10,7 @@ from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager, contextmanager
 from threading import Event, Thread
 
-from scripts.ci_lab import lease_times, pass_times
+from scripts.ci_lab import lease_times, pass_times, stored_kinds
 from scripts.inbox import store_calls
 
 __all__ = ["EVERY_S", "LINE", "Holds", "clock"]
@@ -45,6 +45,15 @@ def _waited(asked: store_calls.Count) -> str:
     longest = sorted(((took, calls, name) for name, (took, calls) in asked.parts.items()), reverse=True)
     parts = "".join(f", {took:.1f} s for {calls} of {name}" for took, calls, name in longest)
     return f"it waited {asked.seconds:.1f} s for all {asked.calls} requests{parts}; "
+
+
+def _stored() -> str:
+    """The messages all steps of this process stored since the last line, those outside the turn included."""
+    kinds, steps, batches = stored_kinds.STORED.take()
+    if not steps:
+        return ""
+    named = ", ".join(f"{count} {kind}" for kind, count in kinds.most_common())
+    return f"all steps stored {kinds.total()} messages in {steps} steps, {batches} of them batches: {named}; "
 
 
 class Holds:
@@ -97,7 +106,7 @@ class Holds:
         whole = sum(map(sum, held.values()))
         print(
             f"turn of the queue held {whole:.1f} of {passed:.1f} s: {pass_times.named(held)}; {_waited(asked)}"
-            f"a hand over between threads took {_timed(_hand_over)}, a store read {_timed(read)}",
+            f"{_stored()}a hand over between threads took {_timed(_hand_over)}, a store read {_timed(read)}",
             file=sys.stderr,
             flush=True,
         )

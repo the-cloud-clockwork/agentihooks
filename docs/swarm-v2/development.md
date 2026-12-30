@@ -7,7 +7,7 @@ Redis keys or deployment. This page is the contract every later Swarm v2 package
 
 - The interpreter is the shared workspace venv, `~/dev/tcc-ecosystem/.venv`. Call its binaries directly.
   Never `uv run --active` or `uv sync --active` against it: it is shared with the other editable repositories.
-- Install or update: `uv pip install --python ~/dev/tcc-ecosystem/.venv/bin/python --excludes scripts/packaging/hooks-env-excludes.txt -e ".[all]"`.
+- Install or update: `uv pip install --python ~/dev/tcc-ecosystem/.venv/bin/python -e ".[all]"`.
 - Lint and format fail independently and CI runs both:
   `~/dev/tcc-ecosystem/.venv/bin/ruff check .` and `~/dev/tcc-ecosystem/.venv/bin/ruff format --check .`.
 - Locally, run only the test files a change touches, with at most two workers:
@@ -24,6 +24,7 @@ and `tests/installer_isolation.py`, gives every test:
 | Agent homes | `HOME` and `Path.home()` point at a temporary home; `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `AGENTIHOOKS_HOME` and `HERDR_CONFIG_PATH` are unset, `XDG_CONFIG_HOME` points into the temporary home |
 | Brain and vault | `AGENTIBRAIN_HOME` points into the temporary home; `VAULT_ROOT` is unset |
 | Kubernetes | `KUBECONFIG` points at a path inside the test directory |
+| Environment | the `monkeypatch` override in `tests/conftest.py` puts back every variable a test or the code under test added, changed or removed; settings of a class or module fixture stay |
 | Swarm session | every inherited `AGENTIHOOKS_*` variable is removed, so a run from an agent's shell matches CI |
 | Redis | connections to port 6379 are refused and the swarm Redis URL is a missing socket; keys built by the `hooks` package (`hooks._redis`, the event relay) carry the run prefix `agentihooks-test-<run id>`. The swarm, inbox and gate stores under `scripts/` keep their production `agentihooks:*` names and are tested against a per-test fakeredis |
 | herdr | `herdr_host.binary()` and `herdr_setup.binary()` report no herdr, as in CI |

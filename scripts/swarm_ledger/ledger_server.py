@@ -46,29 +46,26 @@ from typing import TYPE_CHECKING, Any, NoReturn, cast
 if TYPE_CHECKING:
     from scripts.swarm_ledger.api.services import Services
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(1, str(Path(__file__).resolve().parents[2]))
-from scripts.swarm_ledger import server_code  # noqa: E402
+from scripts.swarm_ledger import server_code
 
 LOADED_CODE = server_code.LoadedCode()
 if __name__ == "__main__":
     LOADED_CODE.install(sys._getframe().f_code)
 
-import ledger_artifacts  # noqa: E402
-import ledger_authority as authority  # noqa: E402
-import ledger_bin  # noqa: E402
-import ledger_core as core  # noqa: E402
-import ledger_gate  # noqa: E402
-import ledger_layout  # noqa: E402
-import ledger_link  # noqa: E402
-import ledger_media  # noqa: E402
-
-from scripts.auth import switch  # noqa: E402
-from scripts.swarm_ledger import (  # noqa: E402
+from scripts.auth import switch
+from scripts.swarm_ledger import (
     composition,
     heap_snapshot,
+    ledger_artifacts,
+    ledger_bin,
     ledger_closed,
+    ledger_gate,
+    ledger_layout,
     ledger_life,
+    ledger_link,
+    ledger_media,
+    page_assets,
     page_policy,
     ports,
     request_body,
@@ -78,10 +75,12 @@ from scripts.swarm_ledger import (  # noqa: E402
     server_lifetime,
     storage,
 )
-from scripts.swarm_ledger.events import Hub  # noqa: E402
-from scripts.swarm_ledger.events.publishing import Publishing, publishing  # noqa: E402
-from scripts.swarm_ledger.repository import hierarchy, postgres  # noqa: E402
-from scripts.swarm_ledger.server_code import CODE_DIRS, code_digest, code_stamp  # noqa: E402
+from scripts.swarm_ledger import ledger_authority as authority
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger.events import Hub
+from scripts.swarm_ledger.events.publishing import Publishing, publishing
+from scripts.swarm_ledger.repository import hierarchy, postgres
+from scripts.swarm_ledger.server_code import CODE_DIRS, code_digest, code_stamp
 
 HOST, PORT = ledger_link.address()
 BASE = f"{ledger_link.scheme()}://{HOST}:{PORT}"
@@ -251,9 +250,10 @@ def page_for(slug: str) -> str:
         "PORT": str(PORT),
         "TITLE": html.escape(title),
     }
-    return re.sub(
+    page = re.sub(
         r"__LEDGER_(PAGE|SLUG|PORT|TITLE)__", lambda m: values[m.group(1)], core.SHELL.read_text(encoding="utf-8")
     )
+    return page_assets.preloaded(page, values["PAGE"])
 
 
 SESSION_COOKIE = "ledger-session-"
@@ -432,6 +432,7 @@ CAPS = {
     "max_eng": ("max-eng-agents", 0, MAX_CAP),
     "max_ci": ("max-ci-agents", 0, MAX_CAP),
     "max_plan": ("max-plan-agents", 0, MAX_CAP),
+    "max_agents": ("max-agents", 0, MAX_CAP),
     "masters_step": ("masters-step", 0, MAX_CAP),
     "compact_limit": ("compact-limit", MIN_COMPACT, MAX_COMPACT),
     "focus_weight": ("focus-weight", 0, 100),
@@ -969,10 +970,7 @@ def reload_if_changed(
 
 
 def write_carry(since: dict) -> None:
-    path = core.LEDGER_DIR / CARRY
-    staged = path.with_name(f"{CARRY}.{os.getpid()}")
-    staged.write_text(json.dumps(stored.carry(since)))
-    staged.replace(path)
+    core.atomic_write(core.LEDGER_DIR / CARRY, json.dumps(stored.carry(since)))
 
 
 def take_carry() -> list[str] | None:

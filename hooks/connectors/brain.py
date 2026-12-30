@@ -69,14 +69,14 @@ def status(caller: Caller) -> dict[str, Any]:
 
 
 def refresh(caller: Caller) -> bool:
-    """Read the brain again; whether that published anything new. ConnectorError names a connector that failed."""
+    """Read the brain again; whether it said anything. ConnectorError names a connector that failed."""
     if served(caller):
         from hooks.connectors import contract, host
 
         said = host.ask(caller, contract.REFRESH, [NAME])
         if NAME in said.faults:
             raise contract.ConnectorError(f"connector {NAME!r} failed: {said.faults[NAME]}")
-        return bool(said.texts or said.created)
+        return bool(said.texts)
     from hooks.context.brain_adapter import force_refresh
 
     return force_refresh()

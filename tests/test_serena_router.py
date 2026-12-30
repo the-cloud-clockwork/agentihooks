@@ -16,7 +16,7 @@ import pytest
 from hooks.serena_router.binding import ROOT_ARG
 
 if TYPE_CHECKING:
-    import httpx
+    import httpx2 as httpx
     from mcp.types import CallToolResult, Tool
 
     from hooks.serena_router.pool import Pool
@@ -93,7 +93,7 @@ async def opened(client: httpx.AsyncClient, path: str = "/mcp") -> Session:
 @asynccontextmanager
 async def serving(router: tuple[Pool, list[Tool]]) -> AsyncIterator[httpx.AsyncClient]:
     """A client of the router's HTTP app, without the pool eviction its lifespan runs."""
-    import httpx
+    import httpx2 as httpx
 
     from hooks.serena_router.app import build_app
 

@@ -16,17 +16,22 @@ import difflib
 import json
 import os
 import re
+import secrets
 import signal
 import subprocess
 import sys
 import threading
 import time
 import zlib
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
 from hooks.context import gate_import, injection_trace, profile_chain, quarantine, refusal_trace, tool_matcher
+from scripts.aicode_tokens import atomic_write
 
 STEPS = {"pre": "PreToolUse", "post": "PostToolUse", "stop": "Stop", "start": "SessionStart"}
 _NO_MATCHER_STEPS = frozenset({"stop", "start"})
@@ -39,6 +44,9 @@ _INDEX_VERSION = 5
 _FRESH_NS = 2_000_000_000
 _CODE_ROOT = Path(__file__).resolve().parents[2]
 _UNSET = object()
+_MUST_ANSWER = re.compile(r"""^MUST_ANSWER ?= ?(["'])(.*?)\1""", re.MULTILINE)
+_QUOTING = re.compile(r"""\\\n|[\\"']""")
+_PLAIN_WORD = re.compile(r"[a-z0-9]+")
 
 
 def is_ignored(filename: str) -> bool:
@@ -201,9 +209,7 @@ def _record_ttl(directory: Path, updates: dict[str, int]) -> None:
 
 
 def _write_json(path: Path, record: Any) -> None:
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(record))
-    os.replace(tmp, path)
+    atomic_write(path, json.dumps(record).encode(), 0o600)
 
 
 def expire_runtime(now_ms: int) -> list[str]:
@@ -546,6 +552,7 @@ def execute(entry: dict, step: str, payload: dict, timeout: float) -> dict:
             env=_env(entry, step, payload),
             start_new_session=True,
             text=True,
+            errors="replace",
         )
     except OSError as e:
         return {"error": str(e)}
@@ -644,13 +651,50 @@ def _shape_output(payload: dict, value: Any) -> Any:
     return _UNSET
 
 
-def _failed(entry: dict, reason: str, result: StepResult) -> None:
+def _log_failure(entry: dict, reason: str) -> None:
     from hooks.common import log
     from hooks.observability import otel
 
     log("condition failed", {"condition": entry["path"], "reason": reason})
     otel.emit_event("agentihooks.condition.failed", {"condition": entry["file"], "reason": reason[:200]})
+
+
+def _failed(entry: dict, reason: str, result: StepResult) -> None:
+    _log_failure(entry, reason)
     result.contexts.append(f"[condition {entry['file']}] failed ({reason}) — skipped")
+
+
+def _texts(value: object) -> str:
+    if isinstance(value, dict):
+        value = list(cast(dict[str, object], value).values())
+    if isinstance(value, list):
+        return " ".join(map(_texts, cast(list[object], value)))
+    return str(value)
+
+
+def must_answer(entry: dict[str, Any], payload: dict[str, Any]) -> bool:
+    """Whether the condition's file assigns MUST_ANSWER and the call holds one of the words it names, or it names none."""
+    said = _MUST_ANSWER.search(gate_import.read_condition(Path(entry["path"])))
+    if not said:
+        return False
+    words = _PLAIN_WORD.findall(said[2].lower())
+    call = f"{payload.get('tool_name')} {_texts(payload.get('tool_input'))}"
+    return not words or not set(words).isdisjoint(_PLAIN_WORD.findall(_QUOTING.sub("", call).lower()))
+
+
+def _unanswered(
+    entry: dict[str, Any], run: dict[str, Any], step: str, payload: dict[str, Any], result: StepResult
+) -> None:
+    """Refuse the call when the condition must answer it, else skip the condition."""
+    reason = run.get("error") or f"exit {run.get('returncode')}: {(run.get('stderr') or '').strip()[:300]}"
+    if step != "pre" or not must_answer(entry, payload):
+        _failed(entry, reason, result)
+        return
+    _log_failure(entry, reason)
+    refusal = f"must answer before this call runs and gave no answer ({reason}), so the call is refused; send it again"
+    result.decisions.append("deny")
+    result.reasons.append(f"[condition {entry['file']}] {refusal}")
+    refusal_trace.condition(payload, entry["file"], step, refusal, refuses=_will_refuse(step, "deny"))
 
 
 def _will_refuse(step: str, decision: str) -> bool:
@@ -673,7 +717,7 @@ def merge(step: str, payload: dict, runs: list[tuple[dict, dict]]) -> StepResult
         code = run.get("returncode")
         if run.get("error") or code not in (0, 2):
             gate_import.report(entry, run, payload)  # pyright: ignore[reportUnknownArgumentType]
-            _failed(entry, run.get("error") or f"exit {code}: {(run.get('stderr') or '').strip()[:300]}", result)
+            _unanswered(entry, run, step, payload, result)
             continue
         if code == 2:
             result.decisions.append("deny")
@@ -1278,6 +1322,22 @@ def target_dir(scope: str, profile: str = "", cwd: str | Path | None = None) -> 
     raise ConditionError(f"scope must be one of {', '.join(_SCOPES)}")
 
 
+_STAGED: ContextVar[list[Path]] = ContextVar("condition_files_staged")
+
+
+@contextmanager
+def _dropping_staged() -> Generator[None]:
+    """Remove a file staged inside that was never moved; a code rule keeps the move itself out of any block."""
+    kept = _STAGED.set([])
+    try:
+        yield
+    finally:
+        for tmp in _STAGED.get():
+            tmp.unlink(missing_ok=True)
+        _STAGED.reset(kept)
+
+
+@_dropping_staged()
 def create_condition(
     *,
     step: str,
@@ -1314,7 +1374,8 @@ def create_condition(
         raise ConditionError(f"{path} exists; pass replace=true to overwrite it")
     directory.mkdir(parents=True, exist_ok=True)
     body = script if script.startswith("#!") else shebang + script
-    tmp = path.with_name(f".{filename}.{os.getpid()}.tmp")
+    tmp = path.with_name(f".{filename}.{secrets.token_hex(4)}.tmp")
+    _STAGED.get().append(tmp)
     tmp.write_text(body if body.endswith("\n") else body + "\n")
     tmp.chmod(mode)
     os.replace(tmp, path)

@@ -2,7 +2,7 @@
   "id": "intent-check-scope-ruling",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-ruling-clears-intent-verdict",
-  "behaviour": "A scope ruling on a task, from its master, the master's slave or the operator, has a failed plan judged again with the ruling at the next plan trace, so a scope finding the ruling settles no longer refuses done. A fail about missing work stands while the plan and its kept pieces stay the same, a fail about a weakened gate stands until the plan changes or a coverage ruling lifts it, an engineer's own comment clears nothing, and the fail stays when the classifier does not answer.",
+  "behaviour": "A scope ruling on a task, from its master, the master's slave or the operator, has a failed plan judged again with the ruling at the next plan trace, so a scope finding the ruling settles no longer refuses done. A fail about missing work stands while the plan and its kept pieces stay the same, a fail about a weakened gate stands until the plan changes or a coverage ruling lifts it, an engineer's own comment clears nothing, and the fail stays when the classifier does not answer. The refusal for added scope or work outside the phase asks for a comment that starts with In scope: and for no other line, and one with findings of both kinds asks for both lines. The fresh session check intent-lifting-line asks the installed gate for that.",
   "seam": "scripts.gates.intent.plan_check and scripts.gates.intent.IntentGate.decide",
   "tests": [
     "tests/gates/test_intent_plan.py::test_a_scope_ruling_clears_the_scope_finding_that_refused_done",
@@ -17,6 +17,11 @@
     "tests/gates/test_intent_plan.py::test_a_fail_stands_until_the_classifier_answers_on_the_ruling",
     "tests/gates/test_intent_plan.py::test_only_the_scope_questions_read_the_rulings",
     "tests/swarm/test_trace_plan.py::test_intent_carries_the_scope_ruling_of_a_slave_or_numbered_master_seat",
-    "tests/swarm/test_fresh_checks.py::test_the_scope_ruling_check_fails_once_a_ruling_clears_nothing_or_too_much"
+    "tests/swarm/test_fresh_checks.py::test_the_scope_ruling_check_fails_once_a_ruling_clears_nothing_or_too_much",
+    "tests/gates/test_intent_plan.py::test_a_refusal_for_added_scope_asks_for_the_scope_line_alone",
+    "tests/gates/test_intent_plan.py::test_a_refusal_with_findings_of_both_kinds_names_both_lines",
+    "tests/gates/test_intent_plan.py::test_a_scope_fail_stored_without_its_mark_asks_for_the_scope_line",
+    "tests/swarm/test_intent_lifting_line_check.py::test_the_registered_check_passes_on_the_installed_gate",
+    "tests/swarm/test_intent_lifting_line_check.py::test_the_check_fails_once_a_finding_names_both_lines"
   ]
 }

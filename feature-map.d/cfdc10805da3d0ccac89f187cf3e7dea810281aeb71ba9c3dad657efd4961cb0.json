@@ -1,0 +1,10 @@
+{
+  "id": "lab-promotion-reuses-gate-run",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-promotion-grade-time",
+  "behaviour": "A static unit of the CI lab is keyed on the tree of its grader revision, not on that revision's commit id. The promotion pull request into main, graded by main, so takes every static verdict the grade on dev of the same head tree stored when its grader held the same tree, and runs none of those checks again. A grader with another tree keeps other keys, and a step that reads a commit id is graded again for each commit. The grade and its leases still name the grader commit.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double with scripts.ci_lab.scheduler.MirrorExpander on a file git mirror",
+  "tests": [
+    "tests/ci_lab/test_promotion_gate.py::test_a_promotion_takes_the_verdicts_of_the_grade_on_dev_of_the_same_trees"
+  ]
+}

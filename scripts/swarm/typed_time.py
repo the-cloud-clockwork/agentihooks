@@ -23,7 +23,6 @@ ANY = "operator-typed.at"
 WORD, WORD_SENT = ".word", ".word-sent"
 HANDED, ANSWERED = ".handed", ".answered"
 PANE, UNSENT, UNSENT_SENT, STOOD = ".pane", ".unsent", ".unsent-sent", ".unsent-stood"
-PHONE, PHONE_SENT = ".phone", ".phone-sent"
 NOT_STORED = "the time the operator typed to {name} is not in the store"
 
 
@@ -101,16 +100,6 @@ def answered(slug: str, name: str) -> int | None:
     return _read(_file(slug, name, ANSWERED))
 
 
-def keep_phone(slug: str, name: str, at: int) -> None:
-    """Keep ``at`` as the time he last typed to ``name`` while its session ran with Remote Control."""
-    _write(_file(slug, name, PHONE), at)
-
-
-def last_phone(slug: str, name: str) -> int | None:
-    """The time ``keep_phone`` kept on this machine."""
-    return _read(_file(slug, name, PHONE))
-
-
 def keep_word(slug: str, name: str, word: idle.Word) -> None:
     """Keep his last keep going or handoff word to ``name``, with its time, on this machine."""
     _write(_file(slug, name, WORD), f"{word[0]} {word[1]}")
@@ -183,7 +172,6 @@ def send(redis: Any, slug: str, name: str, typed: int = 0) -> None:
     whose file could not be written."""
     _send_word(redis, slug, name)
     _send_kept(redis, slug, name, UNSENT, UNSENT_SENT, idle.wrote)
-    _send_kept(redis, slug, name, PHONE, PHONE_SENT, idle.phoned)
     kept = last(slug, name)
     at = max(kept or 0, typed)
     if not at or at == _read(_file(slug, name, SENT)):
@@ -203,7 +191,7 @@ def _refusals() -> tuple[type[Exception], ...]:
 
 def _read_kept(slug: str, name: str) -> None:
     """Raise the error of a file of ``name`` that cannot be read, which every reader here takes for an empty one."""
-    for kind in (TYPED, WORD, UNSENT, PHONE, PANE):
+    for kind in (TYPED, WORD, UNSENT, PANE):
         with suppress(FileNotFoundError):
             _file(slug, name, kind).read_text(encoding="utf-8")
 

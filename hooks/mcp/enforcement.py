@@ -10,9 +10,12 @@ import json
 from pathlib import Path
 from typing import Any
 
+import anyio.to_thread
+
 from hooks.common import log
+from hooks.mcp._confirm import asking
 from hooks.mcp._session import caller_folder, caller_path
-from hooks.mcp._tools import tool
+from hooks.mcp._tags import OPERATOR
 
 
 def _scope_cwd(cwd: str) -> str:
@@ -50,9 +53,83 @@ def _named(kind: str, path: str, message: str) -> str | Path | None:
     return None
 
 
+def _clearing_all(enforcement_id: str = "", tag: str = "", local: bool = False, cwd: str = "") -> str:
+    """What to ask before a clear that names neither an id nor a tag, "" for any other."""
+    if enforcement_id or tag:
+        return ""
+    return f"Clear all enforcements of {f'the repository of {_scope_cwd(cwd)}' if local else 'this machine'}?"
+
+
+async def enforcement_list(local: bool = False, cwd: str = "") -> str:
+    """List active enforcements with their tag and their ignored compatibility cadence.
+
+    Args:
+        local: List only the current repository's entries.
+        cwd: Directory inside the target repository; defaults to the session's project directory.
+
+    Returns:
+        JSON with the enforcement entries and total count.
+    """
+
+    def action() -> str:
+        try:
+            from hooks.context.enforcement import list_enforcements
+
+            entries = list_enforcements(local=local, cwd=_scope_cwd(cwd) if local else None)
+            return json.dumps({"success": True, "enforcements": entries, "count": len(entries)})
+        except Exception as e:
+            log("MCP enforcement_list failed", {"error": str(e)})
+            return json.dumps({"success": False, "error": str(e)})
+
+    return await anyio.to_thread.run_sync(action)
+
+
+async def enforcement_clear(enforcement_id: str = "", tag: str = "", local: bool = False, cwd: str = "") -> str:
+    """Clear enforcement messages.
+
+    If enforcement_id is provided: clear that specific enforcement.
+    If tag is provided: clear all enforcements with that tag.
+    If neither: clear ALL enforcements, once the user agrees; refused where nobody can be asked.
+
+    Args:
+        enforcement_id: Specific enforcement ID to clear (optional)
+        tag: Tag to clear all matching enforcements (optional)
+        local: Clear from the current repository's store instead of the global one.
+        cwd: Directory inside the target repository; defaults to the session's project directory.
+
+    Returns:
+        JSON with success status and count of enforcements removed.
+    """
+
+    def action() -> str:
+        try:
+            from hooks.context.enforcement import clear_enforcement
+
+            count = clear_enforcement(
+                enforcement_id=enforcement_id or None,
+                tag=tag or None,
+                local=local,
+                cwd=_scope_cwd(cwd) if local else None,
+            )
+            return json.dumps({"success": True, "cleared": count})
+        except Exception as e:
+            log("MCP enforcement_clear failed", {"error": str(e)})
+            return json.dumps({"success": False, "error": str(e)})
+
+    return await anyio.to_thread.run_sync(action)
+
+
+TOOLS = (
+    enforcement_list,
+    enforcement_clear,
+)
+READERS = (enforcement_list,)
+
+
 def register(mcp: Any) -> None:
-    @tool(mcp)
-    def enforcement_set(
+    from mcp.types import ToolAnnotations
+
+    async def enforcement_set(
         message: str = "",
         cadence: int = 5,
         tag: str = "",
@@ -88,94 +165,64 @@ def register(mcp: Any) -> None:
         Returns:
             JSON with success status and enforcement_id.
         """
-        try:
-            from hooks.context.enforcement import add_enforcement
 
-            if not isinstance(cadence, int) or cadence < 1:
-                return json.dumps({"success": False, "error": "cadence must be int >= 1"})
-            named = _named(type, path, message)
-            if matcher:
-                from hooks.context.tool_matcher import parse
+        def action() -> str:
+            try:
+                from hooks.context.enforcement import add_enforcement
 
-                try:
-                    parse(matcher)
-                except ValueError as e:
-                    return json.dumps({"success": False, "error": f"invalid matcher: {e}"})
-            enforcement_id = add_enforcement(
-                message=message,
-                cadence=cadence,
-                tag=tag or None,
-                matcher=matcher or None,
-                local=local,
-                cwd=_scope_cwd(cwd) if local else None,
-                enforcement_type=type,
-                path=named,
-            )
-            if enforcement_id:
-                return json.dumps(
-                    {
-                        "success": True,
-                        "enforcement_id": enforcement_id,
-                        "cadence": cadence,
-                        "tag": tag or None,
-                        "matcher": matcher or None,
-                        "type": type,
-                        "path": str(named) if named else None,
-                        "scope": "local" if local else "global",
-                    }
+                if not isinstance(cadence, int) or cadence < 1:
+                    return json.dumps({"success": False, "error": "cadence must be int >= 1"})
+                named = _named(type, path, message)
+                if matcher:
+                    from hooks.context.tool_matcher import parse
+
+                    try:
+                        parse(matcher)
+                    except ValueError as e:
+                        return json.dumps({"success": False, "error": f"invalid matcher: {e}"})
+                enforcement_id = add_enforcement(
+                    message=message,
+                    cadence=cadence,
+                    tag=tag or None,
+                    matcher=matcher or None,
+                    local=local,
+                    cwd=_scope_cwd(cwd) if local else None,
+                    enforcement_type=type,
+                    path=named,
                 )
-            return json.dumps({"success": False, "error": "Invalid enforcement"})
-        except Exception as e:
-            log("MCP enforcement_set failed", {"error": str(e)})
-            return json.dumps({"success": False, "error": str(e)})
+                if enforcement_id:
+                    return json.dumps(
+                        {
+                            "success": True,
+                            "enforcement_id": enforcement_id,
+                            "cadence": cadence,
+                            "tag": tag or None,
+                            "matcher": matcher or None,
+                            "type": type,
+                            "path": str(named) if named else None,
+                            "scope": "local" if local else "global",
+                        }
+                    )
+                return json.dumps({"success": False, "error": "Invalid enforcement"})
+            except Exception as e:
+                log("MCP enforcement_set failed", {"error": str(e)})
+                return json.dumps({"success": False, "error": str(e)})
 
-    @tool(mcp, reads=True)
-    def enforcement_list(local: bool = False, cwd: str = "") -> str:
-        """List active enforcements with their tag and their ignored compatibility cadence.
+        return await anyio.to_thread.run_sync(action)
 
-        Args:
-            local: List only the current repository's entries.
-            cwd: Directory inside the target repository; defaults to the session's project directory.
-
-        Returns:
-            JSON with the enforcement entries and total count.
-        """
-        try:
-            from hooks.context.enforcement import list_enforcements
-
-            entries = list_enforcements(local=local, cwd=_scope_cwd(cwd) if local else None)
-            return json.dumps({"success": True, "enforcements": entries, "count": len(entries)})
-        except Exception as e:
-            log("MCP enforcement_list failed", {"error": str(e)})
-            return json.dumps({"success": False, "error": str(e)})
-
-    @tool(mcp)
-    def enforcement_clear(enforcement_id: str = "", tag: str = "", local: bool = False, cwd: str = "") -> str:
-        """Clear enforcement messages.
-
-        If enforcement_id is provided: clear that specific enforcement.
-        If tag is provided: clear all enforcements with that tag.
-        If neither: clear ALL enforcements.
-
-        Args:
-            enforcement_id: Specific enforcement ID to clear (optional)
-            tag: Tag to clear all matching enforcements (optional)
-            local: Clear from the current repository's store instead of the global one.
-            cwd: Directory inside the target repository; defaults to the session's project directory.
-
-        Returns:
-            JSON with success status and count of enforcements removed.
-        """
-        try:
-            from hooks.context.enforcement import clear_enforcement
-
-            count = clear_enforcement(
-                enforcement_id=enforcement_id or None,
-                tag=tag or None,
-                local=local,
-                cwd=_scope_cwd(cwd) if local else None,
-            )
-            return json.dumps({"success": True, "cleared": count})
-        except Exception as e:
-            log("MCP enforcement_clear failed", {"error": str(e)})
-            return json.dumps({"success": False, "error": str(e)})
+    mcp.tool(
+        enforcement_set,
+        output_schema=None,
+        tags={OPERATOR},
+        annotations=ToolAnnotations(read_only_hint=False),
+        meta=None,
+    )
+    for function in TOOLS:
+        registered = asking(function, _clearing_all) if function is enforcement_clear else function
+        mcp.tool(
+            registered,
+            output_schema=None,
+            tags={OPERATOR},
+            annotations=ToolAnnotations(read_only_hint=function in READERS),
+            meta=None,
+        )

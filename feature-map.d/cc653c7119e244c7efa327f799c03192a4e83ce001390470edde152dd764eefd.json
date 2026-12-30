@@ -1,0 +1,13 @@
+{
+  "id": "front-door-token-rule-protected",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-front-door-token-rule-protected",
+  "behaviour": "The Semgrep rule feature-front-door-no-token reports every token credential and token launch in the functions of the front door seat, in each production file it covers, so a refused, expired, drained or forced login never falls back to a token; loosening the rule turns its regression red even when the fixture annotations are changed with it.",
+  "seam": "tests/features/front_door_token_rule.py, which runs .semgrep/features/front-door-login.yml over its fixture with the Semgrep engine in the feature-tests job of the Semgrep workflow, and the fixture that the mapped tests hold",
+  "semgrep_rule": "feature-front-door-no-token",
+  "tests": [
+    "tests/features/test_front_door_token_rule.py::test_the_fixture_refuses_every_token_of_the_front_door_seat",
+    "tests/features/test_front_door_token_rule.py::test_the_fixture_covers_the_fallback_of_every_refused_login",
+    "tests/features/test_front_door_token_rule.py::test_the_semgrep_feature_job_runs_the_rule_over_its_fixture"
+  ]
+}

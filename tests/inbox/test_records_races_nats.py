@@ -200,8 +200,8 @@ def listing(monkeypatch: pytest.MonkeyPatch) -> Callable[[Callable[[Any], Awaita
     """Has a listing sent only a second after it was asked for, and runs something in that second."""
     body, consumer = nats_batch._body, nats_batch._consumer
 
-    def paused(*args: Any) -> bytes:
-        asked = json.loads(body(*args))
+    def paused(*args: Any, **more: Any) -> bytes:
+        asked = json.loads(body(*args, **more))
         asked["config"]["pause_until"] = (datetime.now(UTC) + timedelta(seconds=1)).isoformat()
         return json.dumps(asked).encode()
 

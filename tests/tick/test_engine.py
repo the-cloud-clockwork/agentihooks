@@ -190,6 +190,7 @@ def test_registered_step_records_and_reports_under_its_own_name() -> None:
     store = RedisStore(StoreDouble())
     with timing.tick("sw", store), timing.pass_record(store, "sw"):
         engine.run_step(FakeStep("spawn", done), context(Clock()))
+        engine._RUNNING[("sw", "spawn")].join(30.0)
     steps = [json.loads(fields["record"]) for _, fields in store.redis.xrange(store.key("sw", "tick:steps"))]
     passes = [json.loads(fields["record"]) for _, fields in store.redis.xrange(store.key("sw", "tick:passes"))]
     assert [row["step"] for row in steps] == ["spawn"]

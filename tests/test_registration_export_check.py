@@ -32,5 +32,6 @@ def test_the_registered_check_fails_on_a_missing_entry_or_one_that_carries_a_cal
 
 @pytest.mark.feature("mcp-registration-export")
 def test_the_registered_check_fails_once_the_server_does_not_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(registration_export, "http_only", lambda: True)
     monkeypatch.setattr(tool_deps, "command_python", lambda: Path("/bin/false"))
     assert registration_export.served() is False

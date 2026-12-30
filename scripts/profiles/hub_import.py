@@ -28,6 +28,7 @@ from typing import TypeGuard
 import yaml
 
 from hooks import secrets
+from hooks.context import agent_class
 
 PROFILE_KEYS = ("description", "capabilities")
 CLAUDE_KEYS = ("model", "effort")
@@ -171,10 +172,12 @@ def _profile_name(command: dict[str, object], default: str) -> str:
     return name
 
 
-def _profile(command: dict[str, object], name: str) -> dict[str, object]:
-    """Map hub command metadata onto the bundle profile schema."""
+def _profile(command: dict[str, object], name: str, classed: str = "") -> dict[str, object]:
+    """Map hub command metadata and the class of the agent onto the bundle profile schema."""
     profile: dict[str, object] = {"name": name}
     profile.update({key: command[key] for key in PROFILE_KEYS if key in command})
+    if classed:
+        profile["otel"] = {agent_class.KEY: classed}
     claude = command.get("claude")
     if _is_mapping(claude):
         kept = {key: claude[key] for key in CLAUDE_KEYS if key in claude}
@@ -209,7 +212,8 @@ def _is_list(value: object) -> TypeGuard[list[object]]:
 
 def _plan(package: Path, name: str, command: dict[str, object]) -> dict[str, bytes]:
     """Return each profile file's relative path and content."""
-    files = _merge({"profile.yml": yaml.safe_dump(_profile(command, name)).encode()}, _assets(package))
+    profile = _profile(command, name, agent_class.declared(package / "command.yml"))
+    files = _merge({"profile.yml": yaml.safe_dump(profile).encode()}, _assets(package))
     settings_path = package / SETTINGS
     if settings_path.is_file():
         settings: object = json.loads(settings_path.read_text())

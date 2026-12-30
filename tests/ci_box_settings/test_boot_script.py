@@ -13,9 +13,11 @@ from tests.ci_box_settings.chart import files, program
 
 AGENT = "var/lib/rancher/k3s/agent"
 LIST = "usr/local/etc/ci-box-throwaway"
+SWITCH = "usr/local/etc/ci-box-pod-disk"
+PODS = "var/lib/kubelet/pods"
 THROWAWAY = [
     f"{AGENT}/containerd",
-    "var/lib/kubelet/pods",
+    PODS,
     "var/lib/cni/networks",
     "var/lib/cni/results",
     "var/lib/cni/flannel",
@@ -53,6 +55,7 @@ class Box:
             "systemctl",
             f'[[ "$1" != is-system-running ]] || {{ echo "$STATE"; exit 1; }}\necho "$*" >> "{folder}/systemctl"\n',
         )
+        program(self.bin, "sync", f'echo "sync $*" >> "{folder}/sync"\n')
 
     def write(self, path: str, text: str) -> None:
         (self.root / path).parent.mkdir(parents=True, exist_ok=True)
@@ -78,6 +81,7 @@ class Box:
             check=False,
         )
         assert done.returncode == 0, done.stderr
+        self.errors = done.stderr
         return done.stdout
 
     def present(self) -> list[str]:
@@ -127,7 +131,10 @@ def test_the_sweep_removes_only_what_was_set_aside(box: Box) -> None:
 def test_a_clean_shutdown_keeps_the_images_for_one_boot(box: Box) -> None:
     box.run("start")
     box.fill()
+    saved = box.root.parent / "sync"
+    saved.unlink(missing_ok=True)
     box.run("stop", state="stopping")
+    assert saved.read_text().splitlines() == ["sync ", f"sync {box.clean} {box.clean.parent}"]
     assert box.clean.exists()
     assert "clean shutdown, images kept" in box.run("start")
     assert box.present() == THROWAWAY
@@ -175,3 +182,101 @@ def test_a_folder_with_a_mount_point_is_left_alone(box: Box, inside: str) -> Non
     box.run("sweep")
     assert box.aside() == [old]
     assert (old / "live/file").read_text() == "volume"
+
+
+@pytest.fixture
+def disk(box: Box) -> Box:
+    """A box whose switch asks for a pod disk, with stand-ins for the commands that make it."""
+    log, broken = box.root.parent / "commands", box.root.parent / "broken"
+    broken.write_text("")
+    record = f'echo "${{0##*/}} $*" >> "{log}"\n[[ "$(< "{broken}")" != "${{0##*/}}" ]] || exit 1\n'
+    stand_ins = {
+        "fallocate": record,
+        "mke2fs": record,
+        "mount": f'{record}mkdir "${{@: -1}}/lost+found"\n',
+        "umount": record,
+        "losetup": f"""{record}case "$1" in
+  --find) [[ "$(< "{broken}")" != hang ]] || exec sleep 60; echo /dev/loop7 ;;
+  -n) echo /dev/loop7 ;;
+esac
+""",
+        "timeout": f'{record}shift 3\nexec /usr/bin/timeout 2 "$@"\n',
+    }
+    for name, text in stand_ins.items():
+        program(box.bin, name, text)
+    box.write("sys/block/loop7/loop/dio", "1\n")
+    box.write(SWITCH, "1G\n")
+    return box
+
+
+def commands(box: Box) -> list[str]:
+    return (box.root.parent / "commands").read_text().splitlines()
+
+
+def left_plain(box: Box) -> None:
+    """The plain folder is there and empty, the file is gone, and the boot step went on to its end."""
+    assert "POD DISK FAILED: the pod folder stays on /" in box.errors
+    assert (box.root / PODS).is_dir()
+    assert list((box.root / PODS).iterdir()) == []
+    assert not (box.root / "var/lib/ci-box/pods.img").exists()
+    assert (box.root.parent / "systemctl").read_text() == "start --no-block ci-box-sweep.service\n"
+    assert box.kept()
+
+
+@pytest.mark.feature("ci-box-pod-folder-on-its-own-disk")
+@pytest.mark.parametrize("clean", [True, False])
+def test_the_pod_folder_gets_a_new_disk_at_every_boot(disk: Box, clean: bool) -> None:
+    if clean:
+        disk.write("var/lib/ci-box/clean", "")
+    image = disk.root / "var/lib/ci-box/pods.img"
+    assert "pod folder on a disk of its own, 1G on /dev/loop7" in disk.run("start")
+    assert commands(disk)[1:] == [
+        f"fallocate -l 1G {image}",
+        f"mke2fs -q -F -t ext4 -m 0 -b 4096 -g 4096 -i 32768 -O ^has_journal -E lazy_itable_init=1,nodiscard {image}",
+        f"losetup --find --show --direct-io=on --sector-size 4096 {image}",
+        f"mount -t ext4 -o noatime,nobarrier,noauto_da_alloc,noinit_itable,nodiscard /dev/loop7 {disk.root / PODS}",
+        "losetup -d /dev/loop7",
+    ]
+    assert image.stat().st_size == 1 << 30
+    assert image.stat().st_mode & 0o777 == 0o600
+    assert list((disk.root / PODS).iterdir()) == []
+    assert (disk.root / PODS).stat().st_mode & 0o777 == 0o750
+    disk.run("sweep")
+    assert disk.aside() == []
+    assert disk.kept()
+
+
+@pytest.mark.feature("ci-box-pod-folder-on-its-own-disk")
+@pytest.mark.parametrize("broken", ["fallocate", "mke2fs", "losetup", "mount", "hang"])
+def test_a_step_that_fails_or_hangs_leaves_the_plain_folder(disk: Box, broken: str) -> None:
+    (disk.root.parent / "broken").write_text(broken)
+    assert "pod folder on a disk of its own" not in disk.run("start")
+    left_plain(disk)
+
+
+@pytest.mark.feature("ci-box-pod-folder-on-its-own-disk")
+def test_a_device_without_direct_io_leaves_the_plain_folder(disk: Box) -> None:
+    disk.write("sys/block/loop7/loop/dio", "0\n")
+    disk.run("start")
+    left_plain(disk)
+    assert commands(disk)[-1] == "losetup -d /dev/loop7"
+    assert not [call for call in commands(disk) if call.startswith("mount ")]
+
+
+@pytest.mark.feature("ci-box-pod-folder-on-its-own-disk")
+def test_a_box_without_the_switch_keeps_its_folder_and_gets_its_space_back(disk: Box) -> None:
+    disk.write(SWITCH, "\n")
+    disk.write("var/lib/ci-box/pods.img", "old")
+    disk.write("var/lib/ci-box/clean", "")
+    disk.run("start")
+    assert not (disk.root.parent / "commands").exists()
+    assert not (disk.root / "var/lib/ci-box/pods.img").exists()
+    assert (disk.root / PODS / "deep/file").read_text() == "ci"
+
+
+@pytest.mark.feature("ci-box-pod-folder-on-its-own-disk")
+def test_a_mount_that_is_already_there_is_never_taken_down(disk: Box) -> None:
+    disk.mounts.write_text(f"36 35 7:7 / {disk.root / PODS} rw shared:1 - ext4 /dev/loop3 rw\n")
+    disk.run("start")
+    assert not (disk.root.parent / "commands").exists()
+    assert (disk.root / PODS / "deep/file").read_text() == "ci"

@@ -5,12 +5,15 @@ The guard now runs on every target, so they run in CI instead of by hand.
 """
 
 import json
+import shlex
 from pathlib import Path
 
 import pytest
 
+from hooks.context import credential_guard
 from hooks.context.credential_guard import (
     ENV_NAMES_SAFE,
+    GIT_EXCLUDES,
     GREP_EXCLUDES,
     KIND_DOTENV,
     KIND_ENVIRONMENT,
@@ -19,6 +22,7 @@ from hooks.context.credential_guard import (
     MAX_KEYS,
     MAX_SUBSTITUTION_DEPTH,
     RG_EXCLUDES,
+    SHELL_RC,
     block,
     decide,
     dotenv_keys,
@@ -989,6 +993,72 @@ def test_a_rewrite_after_a_heredoc_delimiter_keeps_the_heredoc() -> None:
     }
 
 
+@pytest.mark.feature("credential-guard-shell-forms")
+def test_masked_heredocs_restore_bodies_around_a_rewritten_command() -> None:
+    command = "cat <<'EOF' > out && grep -rn needle .\nbody\nEOF\necho done"
+    masked, heredocs = credential_guard.mask_heredocs(command)
+
+    assert credential_guard.unmask_heredocs(masked, heredocs) == command
+    assert credential_guard.unmask_heredocs(masked.replace("needle", "safe"), heredocs) == command.replace(
+        "needle", "safe"
+    )
+
+
+@pytest.mark.feature("credential-guard-shell-forms")
+@pytest.mark.parametrize(("path", "blocked"), [(".env", True), ("README.md", False)])
+def test_substitution_fallback_checks_shorthand_file_reads(path: str, blocked: bool) -> None:
+    verdict = credential_guard.stage_substitutions_verdict(f"echo $(<{path})", credential_guard.Context())
+
+    assert bool(verdict.block) is blocked
+    if blocked:
+        assert verdict.block
+        assert ".env" in verdict.block
+
+
+@pytest.mark.feature("credential-guard-shell-forms")
+@pytest.mark.parametrize("command", ["(git grep needle .)", "(git grep $(echo needle) .)"])
+def test_search_command_end_keeps_the_surrounding_subshell_bracket(command: str) -> None:
+    assert credential_guard.command_end(command, 1) == len(command) - 1
+
+
+@pytest.mark.feature("credential-guard-shell-forms")
+def test_segment_fallback_keeps_the_rewrite_and_pipeline() -> None:
+    verdict = credential_guard.segment_verdict(
+        "grep -rn needle . | head -n 2", credential_guard.Context("/srv", allow_rewrite=True)
+    )
+
+    assert verdict.rewrite == "grep " + GREP_EXCLUDES + " -rn needle . | head -n 2"
+    assert not verdict.block
+
+
+@pytest.mark.feature("credential-guard-shell-forms")
+def test_unparsed_shell_fallback_keeps_a_credential_refusal() -> None:
+    verdict = credential_guard.unparsed_shell_verdict("echo safe; cat .env", [], credential_guard.Context())
+
+    assert verdict.block
+    assert ".env" in verdict.block
+    assert not verdict.rewrite
+
+
+@pytest.mark.feature("credential-guard-shell-forms")
+def test_unparsed_shell_fallback_keeps_an_environment_refusal() -> None:
+    verdict = credential_guard.unparsed_shell_verdict("echo safe; printenv", [], credential_guard.Context())
+
+    assert verdict.block
+    assert verdict.block.startswith("BLOCKED: dumping the whole environment (printenv).")
+    assert not verdict.rewrite
+
+
+@pytest.mark.feature("credential-guard-shell-forms")
+def test_unparsed_shell_fallback_keeps_rewrites_and_command_separators() -> None:
+    verdict = credential_guard.unparsed_shell_verdict(
+        "echo safe; grep -rn needle . && echo done", [], credential_guard.Context("/srv", allow_rewrite=True)
+    )
+
+    assert verdict.rewrite == {"command": "echo safe; grep " + GREP_EXCLUDES + " -rn needle . && echo done"}
+    assert not verdict.block
+
+
 @pytest.mark.feature("credential-guard-reads-heredoc-commands")
 def test_stripping_heredocs_keeps_the_rest_of_the_delimiter_line() -> None:
     command = "cat <<'EOF' > out; git push\nbody\nEOF\nls"
@@ -1539,14 +1609,11 @@ class TestRecursiveRewrite:
         v = evaluate(_bash("LC_ALL=C /usr/bin/grep -R X src"), allow_rewrite=True)
         assert v.rewrite == {"command": "LC_ALL=C /usr/bin/grep " + GREP_EXCLUDES + " -R X src"}
 
-    def test_excludes_never_name_a_denied_home_path(self):
-        # An option value is a file operand to the harness: --exclude=.bashrc
-        # matches Read(~/.bashrc) and prompts. Keep those basenames out.
-        from hooks.context.credential_guard import SHELL_RC
-
-        for rc in SHELL_RC:
-            assert rc not in GREP_EXCLUDES, rc
-            assert rc not in RG_EXCLUDES, rc
+    def test_excludes_name_every_shell_startup_and_history_file(self) -> None:
+        for rc in sorted(SHELL_RC):
+            assert f"--exclude={rc}" in shlex.split(GREP_EXCLUDES), rc
+            assert f"!{rc}" in shlex.split(RG_EXCLUDES), rc
+            assert f":(top,exclude,glob)**/{rc}" in shlex.split(GIT_EXCLUDES), rc
 
     def test_the_grant_file_the_worker_home_writes_is_a_credential(self, tmp_path):
         from hooks.context.credential_guard import KIND_CREDENTIAL, sensitive_kind

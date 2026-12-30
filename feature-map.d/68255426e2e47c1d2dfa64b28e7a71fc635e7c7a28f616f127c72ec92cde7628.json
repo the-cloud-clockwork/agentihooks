@@ -9,6 +9,14 @@
     "tests/test_mcp_sampler.py::test_the_brief_of_the_gateway_holds_three_sections_in_four_hundred_characters",
     "tests/test_mcp_sampler.py::test_no_answer_of_the_server_holds_what_opens_the_gateway",
     "tests/test_mcp_sampler.py::test_the_callers_model_is_borrowed_only_where_the_client_lends_it",
-    "tests/test_mcp_sampler.py::test_without_a_sampler_the_refusal_names_the_setting"
+    "tests/test_mcp_sampler.py::test_without_a_sampler_the_refusal_names_the_setting",
+    "tests/test_mcp_sampler.py::test_modern_sampling_returns_a_request_and_consumes_only_its_answer",
+    "tests/test_mcp_sampler.py::test_complete_sampler_query_and_sampling_tag",
+    "tests/test_mcp_sampler.py::test_sampling_settings_use_the_named_environment_key",
+    "tests/deployment/test_worker_hive_image.py::test_base_lock_satisfies_every_requirement_of_the_workstation_install",
+    "tests/feature_checks/test_mcp_sampling.py::test_registered_sampling_check_passes",
+    "tests/feature_checks/test_mcp_sampling.py::test_sampling_check_refuses_an_optional_kit_import",
+    "tests/feature_checks/test_mcp_sampling.py::test_sampling_check_refuses_an_enabled_default",
+    "tests/feature_checks/test_mcp_sampling.py::test_sampling_check_refuses_a_default_brief"
   ]
 }

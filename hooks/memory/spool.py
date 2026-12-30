@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from hooks.common import log
 from hooks.compat import fcntl
 from hooks.memory.collector import Batch
 from scripts.scheduler.process_interval import Interval
@@ -206,8 +207,19 @@ class Spool:
         return FlushResult(uploaded, lost)
 
 
+def _flush_turn(spool: Spool, upload: Callable[[Entry], None]) -> None:
+    """One periodic flush; a failed one is logged by its error's type alone, whose message may hold a credential, and
+    never raises, which would end the interval."""
+    try:
+        failed = spool.flush(upload).error
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        failed = type(error).__name__
+    if failed:
+        log(f"memory upload failed, its entries wait for the next turn: {failed}")
+
+
 def start_flusher(spool: Spool, upload: Callable[[Entry], None], every: float) -> Interval:
-    interval = Interval(lambda: spool.flush(upload), every=every)
+    interval = Interval(lambda: _flush_turn(spool, upload), every=every)
     interval.start()
     return interval
 

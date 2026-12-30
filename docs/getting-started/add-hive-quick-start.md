@@ -26,7 +26,7 @@ agentihooks hive invite hive-jr63 \
   --bus-url nats://swarm-bus.example.internal:4222
 ```
 
-`hive invite` mints a hive member named `hive-jr63` and writes its invite into the OpenBao record `secret/k8s/agentihooks-hive-hive-jr63` under the key `credential`, and prints `invited hive member <member id> as hive-jr63`; the member id is the hive id. `--like <record>` copies the endpoint, the ledger address, the bus address and the ledger CA from another hive's record instead. Inviting the same label again replaces the member and revokes the previous one.
+`hive invite` mints a hive member named `hive-jr63` and writes its invite into the OpenBao record `secret/k8s/agentihooks-hive-hive-jr63` under the key `credential`, and prints `invited hive member <member id> as hive-jr63`; the member id is the hive id. `--like <record>` copies the endpoint, the ledger address, the bus address and the ledger CA from another hive's record instead. Inviting the same label again replaces the member and revokes the previous one. `hive invite hive-jr63 --masters` then makes the masters member of that hive: a second member with a code and a record of its own, which carries the shared OpenBao address and a token minted for that member, shown inside the hive.
 
 A machine that reaches only the cluster LAN needs LAN addresses in its invite. Set them once on the hub, then invite with `--lan`:
 

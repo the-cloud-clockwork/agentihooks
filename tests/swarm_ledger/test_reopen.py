@@ -7,7 +7,7 @@ from tests.swarm_ledger.test_close import SLUG, apply, make_ledger
 
 
 def test_reopen_clears_closed_time_preserves_summary_and_survives_sync():
-    import ledger_core as core
+    from scripts.swarm_ledger import ledger_core as core
 
     make_ledger()
     state, _ = apply({"op": "summary_set", "id": "s", "by": "swarm", "note": "The work stopped here."})
@@ -23,9 +23,8 @@ def test_reopen_clears_closed_time_preserves_summary_and_survives_sync():
 
 @pytest.mark.browser
 def test_page_and_home_reopen_route_to_the_same_swarm_command():
-    import ledger_server as server
-
     from scripts.swarm_ledger import api_service
+    from scripts.swarm_ledger import ledger_server as server
 
     assert api_service.control_argv({"action": "reopen"}) == ["reopen"]
     make_ledger()
@@ -40,7 +39,7 @@ def test_reopen_buttons_call_the_existing_authenticated_swarm_endpoint():
     import json
     import subprocess
 
-    import ledger_server as server
+    from scripts.swarm_ledger import ledger_server as server
 
     page = page_source()
     assert 'id="closed-label"' in page

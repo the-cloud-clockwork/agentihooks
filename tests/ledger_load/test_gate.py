@@ -8,6 +8,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -989,3 +990,66 @@ def test_a_load_writer_reads_its_guard_revisions_from_the_ledger_server_and_post
         ("POST", "http://api/api/v1/ledgers/load-gate/operations"),
         ("GET", "http://ledger/api/v1/ledgers/load-gate/tasks/t0"),
     ]
+
+
+@pytest.mark.feature("load-gate-failure-evidence")
+@pytest.mark.parametrize(("method", "status"), [("GET", 404), ("POST", 404), ("POST", 403)])
+def test_a_failed_join_names_its_server_and_status_without_retrying_or_exposing_values(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], method: str, status: int
+) -> None:
+    sent: list[str] = []
+    body = b'{"error": {"code": "ledger_missing", "message": "private response value"}}'
+
+    def urlopen(request: urllib.request.Request, timeout: float) -> contextlib.nullcontext[io.BytesIO]:
+        sent.append(request.get_method())
+        if request.get_method() == method:
+            raise urllib.error.HTTPError(request.full_url, status, "Not available", Message(), io.BytesIO(body))
+        return contextlib.nullcontext(io.BytesIO(b'{"revision": "r1", "data": {}}'))
+
+    monkeypatch.setattr(ledger_link, "urlopen", urlopen)
+    writer = ledger_load.Front(
+        "http://api", "http://ledger", {"X-Ledger-Agent": "ci@ab0000-0000", "X-Ledger-Token": "private token"}
+    )
+    with pytest.raises(urllib.error.HTTPError) as failure:
+        writer.mutate(ledger_load.SLUG, [{"op": "join", "id": "j", "by": "ci@ab0000-0000", "role": "member"}])
+    assert failure.value.code == status
+    assert failure.value.read() == body
+    assert sent == (["GET"] if method == "GET" else ["GET", "POST"])
+    address = (
+        "http://ledger/api/v1/ledgers/load-gate/members"
+        if method == "GET"
+        else ("http://api/api/v1/ledgers/load-gate/operations")
+    )
+    assert capsys.readouterr().err == f"load request {method} {address} failed: HTTP {status}\n"
+
+
+@pytest.mark.feature("load-gate-failure-evidence")
+def test_a_failed_request_omits_query_values_from_its_diagnostic(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def urlopen(request: urllib.request.Request, timeout: float) -> None:
+        raise urllib.error.HTTPError(request.full_url, 404, "private reason", Message(), io.BytesIO(b"private body"))
+
+    monkeypatch.setattr(ledger_link, "urlopen", urlopen)
+    writer = ledger_load.Front("http://api", "http://ledger", {})
+    with pytest.raises(urllib.error.HTTPError):
+        writer.request(ledger_load.SLUG, "tasks?cursor=private-query")
+    assert capsys.readouterr().err == (
+        "load request GET http://ledger/api/v1/ledgers/load-gate/tasks failed: HTTP 404\n"
+    )
+
+
+@pytest.mark.feature("load-gate-failure-evidence")
+def test_the_ordinary_load_failure_keeps_only_the_small_server_logs() -> None:
+    import yaml
+
+    workflow = yaml.safe_load((ledger_load.ROOT / ".github/workflows/ledger-load.yml").read_text())
+    uploads = [
+        step for step in workflow["jobs"]["load"]["steps"] if step.get("with", {}).get("name") == "ledger-load-failure"
+    ]
+    assert len(uploads) == 1
+    upload = uploads[0]
+    assert upload["if"] == ("${{ failure() && !inputs.streams && !inputs.compare && steps.key.outputs.hit != 'true' }}")
+    assert upload["uses"] == "./.github/actions/retry-upload"
+    assert upload["with"]["path"].splitlines() == ["load-evidence/**/server.log", "load-evidence/**/server-read.log"]
+    assert upload["with"]["retention-days"] == 7

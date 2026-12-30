@@ -3,6 +3,7 @@ continuations its authoritative state supports. The page only displays it; a cho
 or the local restore, checks again against current state before anything starts."""
 
 import json
+from collections.abc import Mapping
 
 from scripts.swarm import resume
 from scripts.swarm.store import AgentRecord, RedisStore
@@ -48,8 +49,8 @@ def _accepted(choice: str, replacement: str) -> dict:
     return {"choice": choice, "replacement": replacement, "text": f"accepted: {LABELS[choice]}"}
 
 
-def _current(store: RedisStore, slug: str, material: dict) -> bool:
-    occupant = store.execution_occupants(slug).get(material["seat"])
+def _current(occupants: Mapping[str, AgentRecord], material: dict) -> bool:
+    occupant = occupants.get(material["seat"])
     replacement = (material["decision"] or {}).get("replacement")
     return occupant is not None and occupant.execution_id in (material["execution_id"], replacement)
 
@@ -99,9 +100,10 @@ def pod_card(material: dict, now_ms: int) -> dict:
 def pod_cards(store: RedisStore, slug: str, now_ms: int) -> list[dict]:
     found = [json.loads(raw) for raw in store.redis.hvals(store.key(slug, MATERIAL))]
     requests = store.redis.hgetall(store.key(slug, resume.RECOVERY_REQUESTS))
+    occupants = store.execution_occupants(slug) if found else {}
     latest = {}
     for material in sorted(found, key=lambda shown: shown["generation"]):
-        if _current(store, slug, material):
+        if _current(occupants, material):
             latest[material["seat"]] = {**material, "requested": requests.get(material["execution_id"], "")}
     return [pod_card(latest[seat], now_ms) for seat in sorted(latest)]
 

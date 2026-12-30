@@ -1,0 +1,344 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import time
+from collections import OrderedDict
+from collections.abc import AsyncGenerator, Callable, Mapping
+from contextlib import asynccontextmanager, suppress
+from dataclasses import replace
+from pathlib import Path
+from typing import Any, Protocol, cast, runtime_checkable
+from weakref import WeakKeyDictionary
+
+import mcp.types as mt
+import watchfiles
+from fastmcp import FastMCP
+from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from watchfiles import Change, DefaultFilter
+
+from hooks.context import profile_chain
+from hooks.doctrine import gate, loader
+from hooks.doctrine.layers import Layer
+from hooks.doctrine.schema import Doctrine, Section
+from hooks.mcp._library import LIBRARY, Document, Home, etag, file_stamp, named_homes
+from hooks.mcp._session import caller_value
+from scripts.profiles import doctrine as store
+from scripts.scheduler.process_timer import async_wait as scheduled_wait
+from scripts.targets._common import install_module
+
+logger = logging.getLogger(__name__)
+STATES: WeakKeyDictionary[FastMCP[Any], Changes] = WeakKeyDictionary()
+SESSIONS_KEPT = 1024
+_MEMBERSHIP_RECHECK_SECONDS = 2.0
+NOTIFICATIONS = (mt.ResourceListChangedNotification, mt.PromptListChangedNotification, mt.ToolListChangedNotification)
+
+
+awatch = cast(Callable[..., AsyncGenerator[set[tuple[Change, str]], None]], getattr(watchfiles, "awatch"))
+
+
+class ChainState(Protocol):
+    read_state: Callable[[], dict[str, Any]]
+    bundle_path: Callable[[dict[str, Any], Mapping[str, str] | None], Path | None]
+    user_bundle_path: Callable[[dict[str, Any], Mapping[str, str] | None], Path | None]
+    shared_bundle_path: Callable[[dict[str, Any], Mapping[str, str] | None], Path | None]
+    active_profile: Callable[[dict[str, Any]], str | None]
+    linked_profiles: Callable[[dict[str, Any]], dict[str, Path]]
+
+
+class Changes(Middleware):
+    def __init__(self) -> None:
+        self.dirty: dict[Path, int] = {}
+        self.seen: OrderedDict[str, dict[Path, int]] = OrderedDict()
+        self.watching = asyncio.Event()
+        self.watcher: asyncio.Task[None] | None = None
+        self.users = 0
+
+    def mark(self, homes: frozenset[Path]) -> None:
+        for home in homes:
+            self.dirty[home] = self.dirty.get(home, 0) + 1
+
+    async def on_request(
+        self,
+        context: MiddlewareContext[mt.Request[Any, Any]],
+        call_next: CallNext[mt.Request[Any, Any], Any],
+    ) -> Any:
+        ctx = context.fastmcp_context
+        if ctx is not None and ctx.request_context is not None:
+            identity = caller_value("AGENTIHOOKS_AGENT_NAME") if ctx.session.protocol_version >= "2026-07-28" else ""
+            session = f"caller:{identity}" if identity else ctx.session_id
+            seen = self.seen.setdefault(session, {})
+            pending = {home: self.dirty.get(home, 0) for home in named_homes()}
+            if any(generation > seen.get(home, 0) for home, generation in pending.items()):
+                for notification in NOTIFICATIONS:
+                    await ctx.send_notification(notification())
+                seen.update(pending)
+            self.seen.move_to_end(session)
+            while len(self.seen) > SESSIONS_KEPT:
+                self.seen.popitem(last=False)
+        return await call_next(context)
+
+
+def changes(mcp: FastMCP[Any]) -> Changes:
+    if mcp not in STATES:
+        STATES[mcp] = Changes()
+    return STATES[mcp]
+
+
+@runtime_checkable
+class Invalidatable(Protocol):
+    def invalidate(self) -> None: ...
+
+
+def invalidate(mcp: FastMCP[Any]) -> None:
+    for provider in mcp.providers:
+        if isinstance(provider, Invalidatable):
+            provider.invalidate()
+
+
+def source_layers(home: Path | None = None) -> tuple[Path, ...]:
+    return tuple(layer.root for layer in _layers(home))
+
+
+def _bundles(source: ChainState, state: dict[str, Any]) -> tuple[Path | None, Path | None, Path | None]:
+    return (
+        source.bundle_path(state, os.environ),
+        source.user_bundle_path(state, os.environ),
+        source.shared_bundle_path(state, os.environ),
+    )
+
+
+def _layers(home: Path | None = None) -> tuple[Layer, ...]:
+    source = cast(ChainState, profile_chain)
+    state = source.read_state()
+    bundle, user, shared = _bundles(source, state)
+    chain = profile_chain.rendered_chain(home) if home is not None else []
+    names = ",".join(chain) if chain else source.active_profile(state) or "default"
+    dirs = profile_chain.rendered_dirs(bundle, names, source.linked_profiles(state), user, shared)
+    package = cast(Path, install_module().PACKAGE_FEATURES_DIR)
+    roots = list(profile_chain.package_layer(dirs, ("package", package)))
+    roots += [
+        (name, profile_chain.layer_root(path))
+        for name, path in (("bundle", bundle), ("shared bundle", shared), ("user bundle", user))
+        if path is not None
+    ]
+    roots += dirs
+    held = {path.resolve(): name for name, path in reversed(roots) if path.is_dir()}
+    return tuple(Layer(name, path) for path, name in reversed(held.items()))
+
+
+def _source_documents(
+    layers: tuple[Layer, ...], index: Doctrine
+) -> tuple[dict[str, store.Doc], dict[str, Section], dict[str, list[str]]]:
+    catalogue = gate.catalogue(layers)
+    documents = dict(catalogue.docs)
+    sections: dict[str, Section] = {}
+    for key, document in index.documents.items():
+        if document.path is not None:
+            documents[key] = store.Doc(key, key, document.title, document.path.read_text(), roles=document.roles)
+    for key, section in {**index.sections, **index.rules}.items():
+        if section.text:
+            identifier, text = key, section.text
+        else:
+            found = gate.source(key, section, index, catalogue)
+            identifier, text = found.id, found.text
+        owners = sorted((name for name in index.documents if key.startswith(f"{name}.")), key=len)
+        owner = section.document or next(reversed(owners), "")
+        if owner and key.startswith(f"{owner}."):
+            identifier = f"{owner}#{key.removeprefix(owner + '.')}"
+        group = identifier.partition("#")[0]
+        old = documents.get(identifier)
+        roles = section.roles if section.roles is not None else old.roles if old else ()
+        documents[identifier] = store.Doc(identifier, group, section.title or store.describe(text), text, roles=roles)
+        sections[identifier] = section
+    return documents, sections, {name: list(ids) for name, ids in catalogue.aliases.items()}
+
+
+def _layer_gone(rendered: Mapping[str, Any]) -> bool:
+    source = cast(ChainState, profile_chain)
+    state = source.read_state()
+    bundle, user, shared = _bundles(source, state)
+    for slot, path in (("bundle", bundle), ("shared_bundle", shared), ("user_bundle", user)):
+        recorded = cast(dict[str, str], state.get(slot) or {})
+        if path is None and (rendered.get(f"{slot}_commit") or recorded.get("path")):
+            return True
+    chain = cast(list[str], rendered.get("chain") or [])
+    try:
+        dirs = profile_chain.rendered_dirs(bundle, ",".join(chain), source.linked_profiles(state), user, shared)
+    except ValueError:
+        return True
+    return not set(chain) <= {name for name, _ in dirs}
+
+
+def source_home(home: Home) -> Home:
+    stamp = (
+        cast(dict[str, Any], json.loads((home.root / profile_chain.RENDER_STAMP).read_text()))
+        if (home.root / profile_chain.RENDER_STAMP).is_file()
+        else {}
+    )
+    rendered = stamp.get("render", stamp)
+    if "profiles" not in rendered or _layer_gone(rendered):
+        return home
+    layers = _layers(home.root)
+    index = loader.load(layers)
+    docs, sections, aliases = _source_documents(layers, index)
+    documents: dict[str, Document] = {}
+    for key, doc in docs.items():
+        section = sections.get(key)
+        prior = home.documents.get(key)
+        place = (
+            {"request": "demand", "always": "start"}.get(section.level, section.level)
+            if section
+            else (prior.place if prior else "demand")
+        )
+        documents[key] = Document(
+            key,
+            doc.group,
+            doc.description,
+            place,
+            etag(doc.text),
+            len(doc.text),
+            section.digest if section else "",
+            section.triggers if section else (),
+            doc.roles,
+        )
+    paths = (
+        "doctrine.yaml",
+        "manifestos",
+        "templates",
+        ".claude/skills",
+        "skills",
+        "rules",
+        ".claude/rules",
+        "CLAUDE.md",
+        ".claude/CLAUDE.md",
+    )
+    watched = (*home.watched, *(layer.root / name for layer in layers for name in paths))
+    assets = {f"{key}/{name}": file for key, section in sections.items() for name, file in section.assets.items()}
+    return replace(
+        home,
+        documents=documents,
+        instructions=index.instructions or home.instructions,
+        assets=assets,
+        watched=watched,
+        files=file_stamp(watched),
+        source_texts={key: doc.text for key, doc in docs.items()},
+        source_aliases=aliases,
+    )
+
+
+def _inputs(change: Change, file: str) -> bool:
+    if not DefaultFilter()(change, file):
+        return False
+    parts = Path(file).parts
+    return (
+        parts[-1] in ("doctrine.yaml", ".claude")
+        or "manifestos" in parts
+        or "templates" in parts
+        or "skills" in parts
+        or any(parts[position : position + 2] == (".claude", "skills") for position in range(len(parts) - 1))
+    )
+
+
+def _belongs(file: str, layer: Path) -> bool:
+    path = Path(file)
+    if not path.is_relative_to(layer):
+        return False
+    parts = path.relative_to(layer).parts
+    return bool(parts) and (
+        parts == ("doctrine.yaml",)
+        or parts[0] in ("manifestos", "templates", "skills")
+        or parts[:2] == (".claude", "skills")
+        or parts == (".claude",)
+    )
+
+
+def _memberships() -> dict[Path, tuple[Path, ...]]:
+    return {home: source_layers(home) for home in LIBRARY.roots()}
+
+
+def _watch_paths(members: dict[Path, tuple[Path, ...]]) -> tuple[Path, ...]:
+    layers = tuple(dict.fromkeys((*source_layers(), *(root for roots in members.values() for root in roots))))
+    return tuple(
+        layer for layer in layers if not any(layer != parent and layer.is_relative_to(parent) for parent in layers)
+    )
+
+
+async def _watch_sources(mcp: FastMCP[Any]) -> None:
+    from scripts.mcp_serving.watch import tell_changed
+
+    state = changes(mcp)
+    while True:
+        try:
+            await asyncio.to_thread(loader.load, _layers())
+            members = _memberships()
+            roots = _watch_paths(members)
+            if not roots:
+                await scheduled_wait(0.2)
+                continue
+            checked = time.monotonic()
+            async for batch in awatch(
+                *roots, watch_filter=_inputs, debounce=100, rust_timeout=200, yield_on_timeout=True
+            ):
+                state.watching.set()
+                if batch:
+                    members = _memberships()
+                    affected = frozenset(
+                        home
+                        for home, layers in members.items()
+                        if any(_belongs(file, layer) for _, file in batch for layer in layers)
+                    )
+                    await asyncio.to_thread(LIBRARY.refresh)
+                    invalidate(mcp)
+                    await tell_changed(mcp, affected)
+                elif time.monotonic() - checked < _MEMBERSHIP_RECHECK_SECONDS:
+                    continue
+                checked = time.monotonic()
+                current = _memberships()
+                if _watch_paths(current) != roots:
+                    break
+                members = current
+        except Exception:
+            logger.exception("the reload of the source layers failed")
+            await scheduled_wait(1)
+
+
+@asynccontextmanager
+async def source_lifespan(mcp: FastMCP[Any]) -> AsyncGenerator[None]:
+    state = changes(mcp)
+    state.users += 1
+    if state.watcher is None:
+        state.watching.clear()
+        state.watcher = asyncio.create_task(_watch_sources(mcp))
+    try:
+        yield
+    finally:
+        state.users -= 1
+        if state.users == 0:
+            state.watcher.cancel()
+            with suppress(asyncio.CancelledError):
+                await state.watcher
+            state.watcher = None
+
+
+async def reload(mcp: FastMCP[Any]) -> bool:
+    from scripts.mcp_serving.watch import refresh, tell_changed
+
+    invalidate(mcp)
+    changed = await refresh(mcp)
+    if not changed:
+        await tell_changed(mcp, LIBRARY.roots())
+    return changed
+
+
+def register(mcp: FastMCP[Any]) -> None:
+    mcp.add_middleware(changes(mcp))
+
+    async def reload_route(_request: Request) -> JSONResponse:
+        return JSONResponse({"changed": await reload(mcp)})
+
+    mcp.custom_route("/reload", methods=["POST"])(reload_route)

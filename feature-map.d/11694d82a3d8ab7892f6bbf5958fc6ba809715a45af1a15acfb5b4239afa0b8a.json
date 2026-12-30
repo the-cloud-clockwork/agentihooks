@@ -1,0 +1,28 @@
+{
+  "id": "mcp-composition-root",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t3-1",
+  "behaviour": "The composition root serves HTTP only, warns on SSE and both streamable aliases and refuses stdio and unknown server transports. Installer and daemon settings resolve aliases to HTTP and refuse stdio; legacy client entries migrate to HTTP. Nineteen retained legacy tools preserve names, input schemas, read-only hints and JSON answers through module-level coroutines. The five workflow tools preserve their contracts as module-level coroutines whose blocking work runs off the event loop. Server construction reports the installed package version or unknown when package metadata is absent.",
+  "seam": "Client(build_server()), resolve_transport(), http_binding() and category registration",
+  "tests": [
+    "tests/test_codex_target.py::test_real_codex_registration_uses_http",
+    "tests/test_codex_target.py::test_real_codex_refuses_stdio_before_writing",
+    "tests/test_mcp_registry.py::test_legacy_tools_are_module_level_coroutines",
+    "tests/test_mcp_registry.py::test_legacy_names_and_read_only_hints",
+    "tests/test_mcp_registry.py::test_composition_root_reports_installed_version",
+    "tests/test_mcp_registry.py::test_allowlist_uses_only_and_keeps_non_tools",
+    "tests/test_mcp_registry.py::test_retained_legacy_tools_keep_json_errors",
+    "tests/test_mcp_registry.py::test_installer_and_daemon_migrate_legacy_settings",
+    "tests/test_mcp_registry.py::test_installer_and_daemon_refuse_stdio_settings",
+    "tests/test_mcp_registry.py::TestTransportResolution::test_http_is_the_only_transport",
+    "tests/test_mcp_registry.py::TestTransportResolution::test_accepts_valid_transports",
+    "tests/test_mcp_registry.py::TestTransportResolution::test_streamable_http_is_a_warned_alias",
+    "tests/test_mcp_registry.py::TestTransportResolution::test_other_transports_are_refused",
+    "tests/test_mcp_registry.py::TestServerNetworkSettings::test_defaults",
+    "tests/test_mcp_registry.py::TestServerNetworkSettings::test_env_overrides",
+    "tests/test_mcp_registry.py::TestServerNetworkSettings::test_non_integer_port_warns_and_uses_default",
+    "tests/test_mcp_workflows.py::test_workflow_tools_are_module_level_coroutines",
+    "tests/test_mcp_workflows.py::test_workflow_blocking_work_runs_off_the_event_loop",
+    "tests/test_mcp_registry.py::test_composition_root_reports_unknown_without_package_metadata"
+  ]
+}

@@ -268,7 +268,7 @@ function taskRow(item, tasks) {
   const waits = taskBlockers(item, tasks || []);
   const link = (url, label) => /^https?:\/\//.test(url || "") ? h("a", { href: url, target: "_blank", rel: "noopener", text: label }) : null;
   const meta = h("div", { class: "task-meta" }, rankPick(key, item), lanePick(key, item), difficultyLabel(item), h("span", { text: item.lane }), item.kind ? h("span", { class: "kind", text: item.kind }) : null,
-    h("span", { text: item.state }), awaitingLabel(item),
+    h("span", { text: item.state === "done" && String(item.proof?.refuted || "").trim() ? "cause refuted" : item.state }), awaitingLabel(item),
     item.phase ? h("span", { text: item.phase }) : null,
     item.claimed_by ? h("span", { class: "claimed", text: `claimed by ${item.claimed_by}` }) : null,
     link(item.plan_url, "plan"), link(item.issue_url, "issue"), link(item.pr_url, "pull request"));

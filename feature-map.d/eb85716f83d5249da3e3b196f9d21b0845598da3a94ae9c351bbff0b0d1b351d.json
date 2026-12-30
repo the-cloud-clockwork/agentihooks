@@ -1,0 +1,23 @@
+{
+  "id": "service-pod-native-reads",
+  "origin": "inventory",
+  "behaviour": "agentihooks pod-read versions and pod-read threads --pid PID read installed distribution metadata or bounded process and thread counters using fixed native commands in selected running service containers. Parsing happens locally; invalid, missing, oversized or denied reads fail without a successful empty result or remote error output. No Python, arbitrary program, credential file or environment read is exposed. Metadata links and description headers are excluded. Every declared version is retained as a list per package. Captured pipe output is bounded during reading. Counter keys may contain dots, records split on newline only, limits use ASCII digits, and failed cgroup reads name the v2 requirement.",
+  "seam": "scripts.pod_read.main; scripts.cli_delegates.delegated_cli; scripts.pod_code container selection and kubectl transport",
+  "tests": [
+    "tests/test_pod_read.py::test_versions_come_from_service_metadata_and_use_only_native_reads",
+    "tests/test_pod_read.py::test_threads_report_native_counters_without_assuming_the_host_clock",
+    "tests/test_pod_read.py::test_thread_names_and_fanout_are_bounded_before_reading_any_counters",
+    "tests/test_pod_read.py::test_malformed_or_vanished_reads_never_become_a_successful_empty_answer",
+    "tests/test_pod_read.py::test_failed_exec_is_unread_without_printing_remote_output",
+    "tests/test_pod_read.py::test_no_matching_service_container_is_not_a_pass",
+    "tests/test_pod_read.py::test_pod_and_namespace_selection_stays_with_the_existing_service_boundary",
+    "tests/test_pod_read.py::test_invalid_pid_is_rejected_before_any_cluster_call",
+    "tests/test_pod_read.py::test_the_public_cli_delegates_to_the_bounded_reader",
+    "tests/test_pod_read.py::test_metadata_links_and_description_headers_are_never_versions",
+    "tests/test_pod_read.py::test_duplicate_distribution_versions_remain_visible",
+    "tests/test_pod_read.py::test_valid_kernel_counter_names_and_process_marks_are_preserved",
+    "tests/test_pod_read.py::test_non_ascii_digits_are_not_numeric_cgroup_limits",
+    "tests/test_pod_read.py::test_transport_stops_at_the_output_limit",
+    "tests/test_pod_read.py::test_failed_thread_read_names_the_cgroup_requirement"
+  ]
+}

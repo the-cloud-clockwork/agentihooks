@@ -1,5 +1,4 @@
 import contextlib
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,13 +7,11 @@ from unittest import mock
 import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-import ledger_core as core  # noqa: E402
-import ledger_server as server  # noqa: E402
-import new_ledger  # noqa: E402
-
-from tests.swarm_ledger import legacy_page  # noqa: E402
-from tests.swarm_ledger.ledger_page import chromium, rendered_home  # noqa: E402
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import ledger_server as server
+from scripts.swarm_ledger import new_ledger
+from tests.swarm_ledger import legacy_page
+from tests.swarm_ledger.ledger_page import chromium, rendered_home
 
 LEDGERS = {"alpha-2026-01-01": ("Alpha plan", "Alpha overview"), "beta-2026-01-02": ("Beta <plan>", "Beta overview")}
 

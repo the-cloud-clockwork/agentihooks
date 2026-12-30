@@ -3,6 +3,7 @@
     "query": "Add a tool to our MCP server that returns the last ten deploys.",
     "files": [],
     "expected_behavior": [
+      "Reads doctrine://fastmcp/1 before scaffolding and keeps the installed API signatures as authority.",
       "Prints the installed fastmcp and mcp versions and the signature of each call it plans to use before writing code.",
       "Adds the tool to the server the repository already runs instead of starting a second one.",
       "Writes a test that calls the tool through fastmcp.Client and one that asserts a refusal before the tool exists.",
@@ -33,10 +34,28 @@
     "query": "Write a small MCP server from scratch that serves the runbooks in a folder.",
     "files": [],
     "expected_behavior": [
-      "Starts from templates/server.py and keeps one function that builds the server and one that runs it.",
+      "Starts from references/composition_root.py or templates/server.py with one root, duplicate rejection and the installed package version.",
       "Binds loopback and serves over HTTP.",
       "Keeps a requested name inside the folder and bounds the result size.",
       "Starts the real process and calls it once before calling the work done."
+    ]
+  },
+  {
+    "query": "Expose our existing notes catalog through an MCP provider with a small discovery front.",
+    "files": [],
+    "expected_behavior": [
+      "Scaffolds references/provider.py and registers it in the existing root.",
+      "Tests listing and direct lookup agree on tags and supported versions.",
+      "Compares fastmcp inspect output with the contract fixture and adds fastmcp_lint to CI."
+    ]
+  },
+  {
+    "query": "Connect an unattended worker to a shared MCP daemon without borrowing the launching session identity.",
+    "files": [],
+    "expected_behavior": [
+      "Starts from references/connector.py and passes caller identity per request.",
+      "Declines elicitation and uses authentication before writes; a caller header grants no write permission.",
+      "Tests two concurrent callers and keeps server-side sampling off by default."
     ]
   }
 ]

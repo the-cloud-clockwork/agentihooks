@@ -1,7 +1,7 @@
 [project]
 name = "agentihooks"
 dynamic = ["version"]
-description = "Hook system and MCP tool server for Claude Code agents"
+description = "Harness for Claude Code and Codex agents: guardrail hooks, profiles, an MCP tool server and swarms"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.12"
@@ -23,11 +23,13 @@ dependencies = [
     "tree-sitter-javascript==0.25.0",
     "tree-sitter-css==0.25.0",
     "fastmcp>=4.2.11,<5",
+    "watchfiles>=1.0,<2",
     "mcp>=2.4.1,<3",
+    "anthropic>=0.117,<1",
     "anyio>=4.0",
     "PyJWT>=2.8.0",
     "requests>=2.31.0",
-    "httpx>=0.27.0",
+    "httpx2>=2.5",
     "playwright>=1.44.0",
     "pyyaml>=6.0",
     "markdown-it-py>=4.0",
@@ -100,8 +102,12 @@ dev = [
     "uv>=0.5",
 ]
 
+[project.entry-points."agentihooks.connectors"]
+project-rules = "hooks.connectors.project_rules:connector"
+
 [project.scripts]
 agentihooks = "scripts.entry:main"
+agentihooks-pane-probe = "scripts.scheduler.pane_probe:main"
 agentihooks-skill-eval = "scripts.skill_eval:main"
 agentihooks-pr-body = "scripts.pr_body:main"
 

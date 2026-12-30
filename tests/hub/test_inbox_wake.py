@@ -160,7 +160,9 @@ def test_closed_item_and_unrelated_deadline_never_advance_ladder(rig):
 
 @pytest.mark.parametrize(("source_world", "target_world"), [("", "hive"), ("hive", "")])
 @pytest.mark.parametrize("flushed", [False, True])
-def test_world_move_transfers_the_wake_to_its_destination(rig, monkeypatch, source_world, target_world, flushed):
+def test_world_move_transfers_the_wake_to_its_destination(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, source_world: str, target_world: str, flushed: bool
+) -> None:
     from scripts.hive import scope
     from scripts.inbox.store import InboxStore
 
@@ -168,12 +170,14 @@ def test_world_move_transfers_the_wake_to_its_destination(rig, monkeypatch, sour
     source = InboxStore(rig.inbox.redis, world=source_world)
     target = InboxStore(rig.inbox.redis, world=target_world)
     monkeypatch.setattr(type(source.names), "slug_of", lambda self, name: "sw")
+    monkeypatch.setattr(InboxStore, "home", lambda self, address: source_world)
     item = source.send("sender", "worker", "moved request")
     monkeypatch.setattr(scope, "member", lambda: False)
     monkeypatch.setattr(scope, "members", lambda redis: ["hive"])
     if flushed:
         rig.reactor.flush()
         pump(rig)
+    monkeypatch.setattr(InboxStore, "home", lambda self, address: target_world)
     source.move_world(item.id, target, "swarm", "worker moved")
     assert source.redis.smembers(source.key("wake-outbox")) == set()
     assert target.redis.smembers(target.key("wake-outbox")) == {item.id}
@@ -217,12 +221,13 @@ def test_a_redirect_into_another_world_wakes_its_new_receiver_once(
     assert [world.redis.scard(world.key("wake-outbox")) for world in rig.inbox.worlds()] == [0, 0]
 
 
-def test_hive_mail_is_resolved_from_its_own_world(rig, monkeypatch):
+def test_hive_mail_is_resolved_from_its_own_world(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.hive import scope
     from scripts.inbox.store import InboxStore
 
     monkeypatch.setattr(scope, "member", lambda: True)
     member = InboxStore(rig.inbox.redis, world="hive")
+    monkeypatch.setattr(InboxStore, "home", lambda self, address: "hive")
     item = member.send("sender", "worker", "hive request")
     monkeypatch.setattr(scope, "member", lambda: False)
     monkeypatch.setattr(scope, "members", lambda redis: ["hive"])
@@ -573,6 +578,7 @@ def test_an_item_whose_swarm_state_cannot_open_does_not_stop_later_worlds(
     monkeypatch.setattr(rig.bus, "for_swarm", for_swarm)
     monkeypatch.setattr(scope, "member", lambda: True)
     hive = InboxStore(rig.inbox.redis, world="hive")
+    monkeypatch.setattr(InboxStore, "home", lambda self, address: "hive" if address == "eng-1@sw" else "")
     healthy = hive.send("sender", "eng-1@sw", "after the poison")
     monkeypatch.setattr(scope, "member", lambda: False)
     monkeypatch.setattr(scope, "members", lambda redis: ["hive"])
@@ -794,3 +800,63 @@ def test_non_inbox_deadlines_and_wrong_arrival_entities_are_ignored(rig):
     rig.reactor.handle(replace(expired, data={**expired.data, "kind": "idle"}))
     assert len(rig.bus.events.entries) == before
     assert steps(rig, item) == []
+
+
+@pytest.mark.feature("inbox-wake-item-dispatch")
+@pytest.mark.parametrize("pending", [False, True])
+def test_idle_hub_never_sweeps_the_wake_ladder(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, pending: bool
+) -> None:
+    from unittest.mock import Mock
+
+    from scripts.hub.registry import Registry
+    from scripts.hub.runner import HubRunner
+    from scripts.inbox import waker
+
+    if pending:
+        send(rig)
+        advance(rig, 1000)
+    scans = []
+    for module, name in [(waker, "wake_all"), (wake, "wake_now"), (wake, "wake_pass")]:
+        scan = Mock(side_effect=AssertionError("steady state swept the wake ladder"))
+        monkeypatch.setattr(module, name, scan)
+        scans.append(scan)
+    targeted = Mock(wraps=wake.wake_item)
+    monkeypatch.setattr(wake, "wake_item", targeted)
+    hub = HubRunner(
+        rig.bus,
+        Registry([rig.reactor.reactor(), rig.reactor.expiry_reactor(), rig.timers.reactor()]),
+        "idle-proof",
+        clock=lambda: rig.clock.now,
+    )
+    for _ in range(6):
+        hub.run_once(timeout_ms=0)
+    assert not any(scan.called for scan in scans)
+    targeted.assert_not_called()
+
+
+@pytest.mark.feature("inbox-wake-item-dispatch")
+def test_a_due_callback_advances_only_its_item_and_rearms_one_deadline(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    from scripts.events.envelope import Envelope
+
+    first, _ = send(rig)
+    advance(rig, 1000)
+    rig.clock.now += 100
+    later, _ = send(rig)
+    advance(rig, rig.clock.now)
+    before = steps(rig, later)
+    targeted = Mock(wraps=wake.wake_item)
+    monkeypatch.setattr(wake, "wake_item", targeted)
+    advance(rig, 1000 + W)
+    assert [call.args[5].id for call in targeted.call_args_list] == [first.id]
+    assert steps(rig, first) == ["woken", "woken"]
+    assert steps(rig, later) == before
+    request = rig.reactor.state.get(rig.reactor._key("sw", first.id))
+    next_request = Envelope.decode(request.value)
+    assert next_request.type == "deadline.scheduled"
+    assert next_request.data["key"] == first.id
+    assert next_request.data["deadline_ms"] == 1000 + 2 * W

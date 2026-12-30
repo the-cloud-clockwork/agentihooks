@@ -9,6 +9,7 @@ import tempfile
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -75,7 +76,7 @@ class Options:
     node: str = "worker-001"
     timeout_s: int = 1800
     dry_run: bool = False
-    name: str | None = None
+    max_agents: int = create_render.MAX_AGENTS
     repos: tuple[str, ...] = ()
 
 
@@ -95,37 +96,58 @@ class Tools:
 
 
 def create(tools: Tools, options: Options) -> str:
-    _placing(tools)
-    _signer_path(tools.environ)
+    if options.max_agents < 1:
+        raise auth.HiveError(f"hive create takes --max-agents of 1 or more, not {options.max_agents}")
+    refused: list[str] = []
+    _passed(options, refused, lambda: _placing(tools))
+    _passed(options, refused, lambda: _signer_path(tools.environ))
     tools.state = _start(tools, options)
     try:
-        return _steps(tools, options)
+        return _steps(tools, options, refused)
     finally:
         _release(tools)
 
 
-def _steps(tools: Tools, options: Options) -> str:
+def _passed(options: Options, refused: list[str], check: Callable[[], object]) -> object:
+    """What a check or step answers; a dry run goes on past a refusal and keeps it for the end."""
+    try:
+        return check()
+    except auth.HiveError as exc:
+        if not options.dry_run:
+            raise
+        refused.append(str(exc))
+        return f"a real run would refuse: {exc}"
+
+
+def _steps(tools: Tools, options: Options, refused: list[str]) -> str:
     name = tools.state["name"]
     if not options.dry_run:
         _save(tools)
         _revoke_unfinished(tools)
     for title, step in STEPS:
-        tools.out(f"hive create {name}: {title}: {step(tools, options)}")
+        tools.out(f"hive create {name}: {title}: {_passed(options, refused, partial(step, tools, options))}")
         if not options.dry_run:
             _save(tools)
     if options.dry_run:
-        return f"dry run of hive create {name}: nothing written"
+        done = f"dry run of hive create {name}: nothing written"
+        if refused:
+            raise auth.HiveError(f"{done}, and a real run would refuse: {'; '.join(dict.fromkeys(refused))}")
+        return done
     tools.state["finished"] = True
     _save(tools)
     return f"hive {name} is live in herdr as {_target(tools.state)}"
 
 
 def _placing(tools: Tools) -> None:
+    from scripts.swarm import controller, lease, readable_swarms
     from scripts.swarm.store import RedisStore
 
     store = RedisStore(tools.redis)
-    configs = [store.config(slug) for slug in store.slugs()]
-    if not any(config.hive_placement and config.state == "running" for config in configs):
+    if not any(
+        config.state == "running"
+        and (controller.deployment_for(config, tools.environ) != controller.LOCAL or lease.led_elsewhere(store, slug))
+        for slug, config in readable_swarms.configs(store).items()
+    ):
         raise auth.HiveError(
             "no running swarm places engineers on hives, so the new hive would wait for one forever: "
             "run agentihooks swarm <slug> set hive-placement=on on a running swarm"
@@ -141,11 +163,11 @@ def _start(tools: Tools, options: Options) -> dict[str, Any]:
         saved: dict[str, Any] = json.loads(_state_path(tools).read_text())
     except (OSError, ValueError):
         saved = {}
+    if saved.get("finished") and _stands(tools, options, saved):
+        agents = saved.get("max_agents", create_render.MAX_AGENTS)
+        tools.out(f"hive create {saved['name']}: already made on {saved['node']} for {agents} agents; checking it")
+        return saved
     if saved.get("name") and not saved.get("finished"):
-        if options.name not in (None, saved["name"]):
-            raise auth.HiveError(
-                f"an unfinished hive create of {saved['name']} is saved; rerun hive create without --name to finish it"
-            )
         tools.out(f"hive create {saved['name']}: resuming the unfinished create")
         return _reclaimed(tools, options, saved)
     token = _token(tools)
@@ -159,7 +181,13 @@ def _start(tools: Tools, options: Options) -> dict[str, Any]:
         _release(tools, {"name": name, **reserved})
         raise
     found = {"name": name, "record": invite.default_path(name), "ssh_port": port, "lan_ip": lan_ip}
-    return {**found, "node": options.node, "repos": list(options.repos), **reserved}
+    size = {"node": options.node, "max_agents": options.max_agents}
+    return {**found, **size, "repos": list(options.repos), **reserved}
+
+
+def _stands(tools: Tools, options: Options, saved: Mapping[str, Any]) -> bool:
+    """Whether the hive a finished create made is the one asked for: on the same node and still a member."""
+    return saved.get("node") == options.node and machine.named_member(tools.redis, str(saved["name"])) is not None
 
 
 def _token(tools: Tools) -> str:
@@ -207,36 +235,23 @@ def _release(tools: Tools, state: Mapping[str, Any] | None = None) -> None:
 
 
 def _named(tools: Tools, options: Options, token: str) -> str:
-    given = options.name
-    if given is not None:
-        names.check(given)
     held = machine.held_names(tools.redis, tools.run)
     template = create_github.read(tools.run, options.repo, create_render.TEMPLATE_PATH, options.base)
+    create_render.check_agents(template, options.max_agents)
     present = create_github.tree(tools.run, options.repo, options.base)
     opened = create_github.open_heads(tools.run, options.repo)
 
-    def holders(name: str) -> list[str]:
-        found = ["a hive"] if name in held else []
-        found += [f"the {options.repo} file {path}" for path in sorted(create_render.paths(template, name) & present)]
-        found += [f"an open {options.repo} pull request"] if name in opened else []
-        found += ["another hive create run"] if tools.redis.exists(f"{RESERVED}:{name}") else []
-        return found
-
     def taken(name: str) -> bool:
-        return not holders(name) and (options.dry_run or _reserve(tools, name, token))
+        if name in held or name in opened or create_render.paths(template, name) & present:
+            return False
+        if options.dry_run:
+            return not tools.redis.exists(f"{RESERVED}:{name}")
+        return _reserve(tools, name, token)
 
-    if given is None:
-        tried = set(held)
-        while not taken(name := names.fresh(tried)):
-            tried.add(name)
-        return name
-    if taken(given):
-        return given
-    found = holders(given) or ["another hive create run"]
-    raise auth.HiveError(
-        f"hive create refuses {given}: it is already held by {' and '.join(found)}; "
-        "pass --name with an unused hive name, or leave it out to get a random one"
-    )
+    tried = set(held)
+    while not taken(name := names.fresh(tried)):
+        tried.add(name)
+    return name
 
 
 def _save(tools: Tools) -> None:
@@ -379,7 +394,8 @@ def _ssh_keys(tools: Tools, options: Options) -> str:
 
 def _files(tools: Tools, options: Options, cwd: str) -> dict[str, str]:
     state = tools.state
-    hive = create_render.Hive(state["name"], state["record"], state["ssh_port"], state["node"], state["lan_ip"])
+    agents = state.get("max_agents", create_render.MAX_AGENTS)
+    hive = create_render.Hive(state["name"], state["record"], state["ssh_port"], state["node"], state["lan_ip"], agents)
     template = create_github.read(tools.run, options.repo, create_render.TEMPLATE_PATH, options.base, cwd)
     return create_render.render(template, hive)
 
@@ -436,6 +452,8 @@ def _required(tools: Tools, options: Options, url: str) -> None:
 
 
 def _settings(tools: Tools, options: Options) -> str:
+    if tools.state.get("finished"):
+        return f"kept OpenBao {openbao_kv.MOUNT}/{SETTINGS_PATH}"
     return setup.publish(tools.environ, SETTINGS_PATH, options.dry_run)
 
 
@@ -455,15 +473,17 @@ def _live(tools: Tools, options: Options) -> str:
 def _swarm_repos(tools: Tools) -> list[str]:
     """The repos of every swarm the new hive joins, as origin identities where a path has one."""
     from scripts.hive.daemon import origin
+    from scripts.swarm import readable_swarms
     from scripts.swarm.store import RedisStore
 
-    store: Any = RedisStore(tools.redis)
-    configs = [store.config(slug) for slug in store.slugs()]
+    configs = readable_swarms.configs(RedisStore(tools.redis)).values()
     repos = [origin(Path(config.repo)) if Path(config.repo).is_absolute() else config.repo for config in configs]
     return sorted(set(filter(None, repos)))
 
 
 def _registered(tools: Tools, options: Options) -> str:
+    if tools.state.get("finished"):
+        return f"kept {tools.state['name']} in the hive registry"
     repos = sorted(set(options.repos or tools.state.get("repos", ()))) or _swarm_repos(tools)
     name, listed = tools.state["name"], ", ".join(repos) or "no repos"
     if options.dry_run:
@@ -500,6 +520,8 @@ def _herdr(tools: Tools, options: Options) -> str:
 
 
 def _engineer(tools: Tools, options: Options) -> str:
+    if tools.state.get("finished"):
+        return "kept; an engineer worked on the hive when it was made"
     if options.dry_run:
         return "would wait for an engineer working on the hive"
     from scripts.swarm.store import RedisStore

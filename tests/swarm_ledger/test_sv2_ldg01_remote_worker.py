@@ -71,12 +71,12 @@ def test_a_refused_credential_on_a_remote_resource_read_is_unauthenticated(remot
         ledger.resource(SLUG, "metadata")
 
 
-def test_a_request_uses_the_bounded_timeout_by_default(remote: None) -> None:
+def test_a_whole_read_uses_the_bounded_export_timeout_by_default(remote: None) -> None:
     client = Mock()
     client.return_value.snapshot.return_value = {"tasks": []}
     with patch("scripts.tick.adapters.writer_client.client", client):
         assert ledger.request(SLUG) == {"tasks": []}
-    client.assert_called_once_with("https://hub.example", 10)
+    client.assert_called_once_with("https://hub.example", 30)
 
 
 @pytest.mark.parametrize("ops", [[{"op": "ack"}], []])

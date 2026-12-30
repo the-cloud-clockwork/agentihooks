@@ -1,9 +1,13 @@
 """A hub admission's own view of one swarm, read row by row instead of through the whole ledger export: the task, the
-rows it names, the running rows, its overview and phase, and the claim gate verdict the ledger judges over its stored
-state, so no gate is judged on a partial document."""
+rows it names, the running rows, its overview and phase, a plan task's dependency phases with their comments, tasks
+and artifacts, and the claim gate verdict the ledger judges over its stored state, so no gate is judged on a partial
+document."""
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from functools import cache
+from itertools import batched
 from typing import Any
 
 from scripts.swarm import change_class, freeze, lane_lines, readiness
@@ -36,7 +40,11 @@ WAITING_FIELDS = (
     "state",
     "workstation",
 )
-RELATED_FIELDS = tuple(sorted({*RUNNING_FIELDS, *WAITING_FIELDS, "title", "description"}))
+RELATED_FIELDS = tuple(sorted({*RUNNING_FIELDS, *WAITING_FIELDS, "title", "description", "proof"}))
+EVIDENCE_FIELDS = ("phase", "title", "state", "pr_url", "proof")
+EVIDENCE_ROWS = 50
+HANDOFF_ROWS = 100
+READERS = 8
 GONE = "the task is gone"
 DONE = "it is done"
 NO_TASK = "tasks/none"
@@ -94,19 +102,26 @@ def named(rows: list[dict[str, Any]]) -> set[str]:
     return listed | {str(row["merged_into"]) for row in rows if row.get("merged_into")}
 
 
+def in_groups[T](read: Callable[[tuple[str, ...]], T], ids: Sequence[str], size: int) -> list[T]:
+    groups = list(batched(ids, size))
+    if len(groups) < 2:
+        return [read(group) for group in groups]
+    with ThreadPoolExecutor(READERS) as pool:
+        return list(pool.map(read, groups))
+
+
 class Narrow:
-    """Builds an admission's view of one swarm from narrow ledger reads, the whole document kept only for the steering
-    evidence of a plan task."""
+    """Builds an admission's view of one swarm from narrow ledger reads, the steering evidence of a plan task
+    included."""
 
     def __init__(
         self,
         store: Callable[[], RedisStore],
         ledger: Any,
-        full: readiness.Source,
         claims: Claims = claimed,
         admitting: Admitting = admits,
     ) -> None:
-        self._store, self._ledger, self._full, self._claims = store, ledger, full, claims
+        self._store, self._ledger, self._claims = store, ledger, claims
         self._admitting = admitting
 
     def task(self, slug: str, task_id: str, mark: Mark) -> View:
@@ -163,6 +178,42 @@ class Narrow:
         startable = [task_id for task_id in waiting if not verdict(found, task_id) and checks(rows[task_id])]
         return sum(not snapshot.claimed(task_id) for task_id in startable)
 
+    def handoffs(self, slug: str, now_ms: int) -> list[dict[str, Any]]:
+        from scripts.swarm import offer_quota, swarm_priority
+
+        store = self._store()
+        fields = (*WAITING_FIELDS, "requires_harness", "profile")
+        opened = self._rows(slug, store.handoff_envelope_tasks(slug), HANDOFF_ROWS, states=("open",), fields=fields)
+        envelopes = store.handoff_envelopes(slug, [row["id"] for row in opened])
+        candidates = [row for row in opened if (envelopes.get(row["id"]) or {"reason": "exit"}).get("reason") != "exit"]
+        if not candidates:
+            return []
+        rows = self._related(slug, candidates) | {row["id"]: row for row in candidates}
+        view = self._snapshot(slug, rows)
+        view = replace(view, claimed=cache(view.claimed))
+        config = store.config(slug)
+
+        @cache
+        def permitted(lane: str, requires: str, profile: str) -> bool:
+            task = {"requires_harness": requires, "profile": profile}
+            return bool(offer_quota.permitted(config, lane, task))
+
+        candidates = [
+            row
+            for row in candidates
+            if readiness.offerable(row, view)
+            and permitted(row["lane"], row.get("requires_harness") or "", row.get("profile") or "")
+        ]
+        if not candidates:
+            return []
+        judged = self._verdicts(slug, [row["id"] for row in candidates])
+        ready = {row["id"]: row for row in candidates if not verdict(judged, row["id"])}
+
+        def admitted(task: dict[str, Any]) -> bool:
+            return task["id"] in ready
+
+        return swarm_priority.handoffs(store, replace(view, admits=admitted), now_ms, envelopes)
+
     def branched(self, slug: str, names: Iterable[str]) -> dict[str, dict[str, Any]]:
         """The tasks on any of the branches a continuation may take, cut to the fields its forbidden set reads."""
         wanted = sorted(set(names) - {""})
@@ -173,15 +224,70 @@ class Narrow:
 
     def _related(self, slug: str, found: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
         wanted = sorted(named(found) - {row["id"] for row in found})
-        rows: list[dict[str, Any]] = self._ledger.tasks_where(slug, ids=wanted, fields=RELATED_FIELDS) if wanted else []
+        rows = self._rows(slug, wanted, EVIDENCE_ROWS, fields=RELATED_FIELDS)
         return {row["id"]: row for row in rows}
 
+    def _rows(
+        self, slug: str, ids: Sequence[str], size: int, fields: Sequence[str], **filters: Any
+    ) -> list[dict[str, Any]]:
+        def read(group: tuple[str, ...]) -> list[dict[str, Any]]:
+            found: list[dict[str, Any]] = self._ledger.tasks_where(slug, ids=list(group), fields=fields, **filters)
+            return found
+
+        return [row for found in in_groups(read, ids, size) for row in found]
+
+    def _verdicts(self, slug: str, ids: Sequence[str]) -> dict[str, Any]:
+        def read(group: tuple[str, ...]) -> dict[str, Any] | None:
+            return self._ledger.focus_verdicts(slug, f"{focus_check.IDS}:{','.join(group)}")
+
+        found = [each for each in in_groups(read, ids, HANDOFF_ROWS) if each]
+        return {key: [row for each in found for row in each[key]] for key in ("done", "tasks")}
+
     def _doc(self, slug: str, row: dict[str, Any] | None, rows: dict[str, Any]) -> dict[str, Any]:
-        if row is not None and row.get("kind") == "plan":
-            return self._full.state(slug)
         phase = self._ledger.item(slug, f"phases/{row['phase']}") if row and row.get("phase") else None
         overview = self._ledger.metadata(slug).get("overview", "")
+        if row is not None and phase is not None and row.get("kind") == "plan":
+            return self._steering(slug, overview, phase, rows)
         return {"overview": overview, "tasks": list(rows.values()), "phases": [phase] if phase else []}
+
+    def _steering(self, slug: str, overview: str, phase: dict[str, Any], rows: dict[str, Any]) -> dict[str, Any]:
+        """A plan task's steering document: its phase, every phase it depends on with its comments, the tasks of those
+        phases laid over the rows the view already holds, and the artifact rows when its phase holds a published
+        plan."""
+        depending = self._dependencies(slug, phase)
+        listed = self._phase_tasks(slug, [each["id"] for each in depending]) if depending else []
+        merged = {each["id"]: {**rows.get(each["id"], {}), **each} for each in listed}
+        tasks = [*merged.values(), *(each for key, each in rows.items() if key not in merged)]
+        doc = {"overview": overview, "tasks": tasks, "phases": [phase, *depending]}
+        return doc | ({"artifacts": self._ledger.artifacts(slug)} if phase.get("plan_ref") else {})
+
+    def _phase_tasks(self, slug: str, phases: list[str]) -> list[dict[str, Any]]:
+        """The tasks of the phases in stored order: first their ids, then their rows a few at a time, because one reply
+        over the ledger's size limit is refused."""
+        found: list[dict[str, Any]] = self._ledger.tasks_where(slug, phases=phases, fields=("phase",))
+        rows: list[dict[str, Any]] = []
+        for batch in batched((each["id"] for each in found), EVIDENCE_ROWS):
+            rows += self._ledger.tasks_where(slug, ids=batch, fields=EVIDENCE_FIELDS)
+        return rows
+
+    def _dependencies(self, slug: str, phase: dict[str, Any]) -> list[dict[str, Any]]:
+        """The phases one phase depends on, walked breadth first as the plan evidence walks them, each with its
+        comment thread; the walk ends at a phase the ledger does not hold, which the evidence then refuses."""
+        pending: list[str] = list(phase.get("depends_on", []))
+        seen: set[str] = {phase["id"]}
+        found: list[dict[str, Any]] = []
+        while pending:
+            phase_id = pending.pop(0)
+            if phase_id in seen:
+                continue
+            seen.add(phase_id)
+            row: dict[str, Any] | None = self._ledger.item(slug, f"phases/{phase_id}")
+            if row is None:
+                return found
+            comments = self._ledger.thread_entries(slug, f"phases/{phase_id}", "comments")
+            found.append({**row, "comments": comments})
+            pending.extend(row.get("depends_on", []))
+        return found
 
     def _snapshot(self, slug: str, rows: dict[str, Any]) -> readiness.Snapshot:
         """The rows as the local checks judge them, marked trimmed so the feature hold, which needs the task's phase,

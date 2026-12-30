@@ -15,6 +15,7 @@ from scripts.codex_session.binding import CONNECTED, DEGRADED, BindingStore, Tra
 from scripts.inbox import cron_text
 from scripts.inbox.bus import FeedError, SeatFeed, feed_for
 from scripts.inbox.dispatch import Dispatcher, digest
+from scripts.inbox.look import look_for
 from scripts.inbox.receipts import MISMATCH, RELEASED, Delivery, DispatchError, InboxContention
 from scripts.inbox.store import NOTIFY, InboxStore, Item, now_ms, owner_ttl_s
 from scripts.swarm import stale_nudge
@@ -142,6 +143,11 @@ class Transport:
 
         transact(self.bindings.redis, update)
 
+    def watched(self) -> list[str]:
+        from scripts.swarm import fencing
+
+        return fencing.execution_keys(self.bindings.store, self.slug)
+
     def require(self, pipe: StorePipeline | None = None) -> TransportRecord:
         from scripts.codex_session.binding import EXITED, FAILED, STOOD_DOWN
 
@@ -227,6 +233,7 @@ class Pump:
     ) -> None:
         self.store = store
         self.feed = feed
+        self.look = look_for(store, binding.recipient) if feed is not None else None
         self.dispatcher = Dispatcher(store)
         self.receipts = self.dispatcher.receipts
         self.receipts.authority = binding.transport.require
@@ -298,8 +305,12 @@ class Pump:
 
     def _renew(self) -> None:
         binding = self.binding
-        if not self.dispatcher.renew(binding.recipient, binding.owner, ttl_s=self._lease_s()):
+        if self.dispatcher.renew(binding.recipient, binding.owner, ttl_s=self._lease_s()):
+            return
+        binding.transport.require()
+        if self.dispatcher.owner(binding.recipient):
             raise DispatchError(LOST_OWNER.format(binding.owner, binding.recipient))
+        self.dispatcher.own(binding.recipient, binding.owner, ttl_s=self._lease_s())
 
     def _degrade(self, failure: Exception) -> None:
         from scripts.storage.errors import StoreError
@@ -359,14 +370,24 @@ class Pump:
         binding.transport.mark(state=CONNECTED, last_error_class="")
 
     def step(self) -> None:
-        self.binding.transport.require()
+        if self.look is None:
+            self.binding.transport.require()
         self.binding.connection.poll(self.timing.poll_s)
         if self.state.refused:
             raise AccountRefused(self.state.refused)
-        woken = self._hinted()
-        if self.timing.clock() >= self.next_reconcile:
-            self._reconcile()
-            woken = True
+        if self.look is None:
+            woken = self._hinted()
+            if self.timing.clock() >= self.next_reconcile:
+                self._reconcile()
+                woken = True
+        else:
+            reconciled = self.timing.clock() >= self.next_reconcile
+            if reconciled:
+                self._reconcile()
+            woken = self.look.news() or reconciled
+            if woken:
+                self.binding.transport.require()
+                self._hinted()
         if woken:
             self.queue += self.dispatcher.reserve(self.binding.recipient, self.binding.owner)
         self._surface()
@@ -374,8 +395,14 @@ class Pump:
             self._submit_nudge()
         while self.queue and not self.state.requests and self.timing.clock() >= self.hold_until:
             self._submit(self.queue.pop(0))
-        if self.feed is not None:
+        if self.feed is not None and (self.look is None or woken):
             self._fed(self.feed.settle)
+            if self.look is not None:
+                self.look.follow(
+                    [*self.feed.held, *(delivery.item for delivery in self.queue)],
+                    self.timing.poll_s,
+                    self.binding.transport.watched(),
+                )
 
     def _submit_nudge(self) -> None:
         nudge = next((d for d in self.queue if d.ref.startswith(stale_nudge.REF) and self._jumps(d)), None)

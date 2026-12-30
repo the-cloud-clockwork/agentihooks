@@ -1,0 +1,12 @@
+{
+  "id": "lab-batch-text-fresh-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-scheduler-memory-cause",
+  "behaviour": "A registered fresh-session check replays a stored large batch text, rejects retained uncompressed copies, changed UTF-8 bytes and false duplicate storage success, accepts compact immutable retention, and counts no memory another thread allocates meanwhile.",
+  "seam": "registered lab-batch-text-compact check through fresh_proof.CHECKS",
+  "tests": [
+    "tests/swarm/test_fresh_proof.py::test_the_compact_batch_text_check_is_registered_and_passes",
+    "tests/swarm/test_fresh_proof.py::test_the_compact_batch_text_check_rejects_lost_compaction_or_storage",
+    "tests/swarm/test_fresh_proof.py::test_the_compact_batch_text_check_counts_no_memory_of_another_thread"
+  ]
+}

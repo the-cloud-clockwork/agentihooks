@@ -10,7 +10,9 @@ SLUG, TASK, PHASE, MESSAGE = "probe", "probe-task", "probe-phase", "probe-messag
 FRONT, SECOND, THIRD = f"master@{SLUG}", f"master-2@{SLUG}", f"master-3@{SLUG}"
 MASTER, SLAVE, HOLDER = "master@abcdef-0002", "slave@abcdef-0003", "engineer@abcdef-0004"
 HELD = {FRONT: "master@abcdef-0001", SECOND: MASTER, THIRD: "master@abcdef-0005"}
-DOC = {"phases": [{"id": PHASE}], "tasks": [{"id": TASK, "phase": PHASE}]}
+NAMED_LIKE_A_SLAVE = "slave-probe"
+TASKS = (TASK, NAMED_LIKE_A_SLAVE)
+DOC = {"phases": [{"id": PHASE}], "tasks": [{"id": task, "phase": PHASE} for task in TASKS]}
 
 
 def _same(name: str) -> str:
@@ -35,8 +37,9 @@ def _posted(record: tuple[str, str, str, str]) -> list[tuple[Any, ...]]:
         return [call.args[1:4] for call in channel.return_value.decision.call_args_list]
 
 
-def _sent(sender: str, held: dict[str, str]) -> tuple[Any, ...]:
-    """What a message of ``sender`` to the holder leaves behind: the refusal, or the inbox items, records and posts."""
+def _sent(sender: str, held: dict[str, str], task: str = TASK) -> tuple[Any, ...]:
+    """What a message of ``sender`` to the engineer who holds ``task`` leaves behind: the refusal, or the inbox items,
+    records and posts."""
     from scripts.inbox import seats as inbox_seats
     from scripts.inbox import store as inbox_store
     from scripts.swarm import ledger_client
@@ -45,7 +48,7 @@ def _sent(sender: str, held: dict[str, str]) -> tuple[Any, ...]:
 
     assert slave_seats.master_of_slave and masters_channel.MastersChannel, "loaded before the patches"
     inbox: Any = MagicMock()
-    inbox.receiver_task.return_value = TASK
+    inbox.receiver_task.return_value = task
     inbox.names.resolve.side_effect = _same
     inbox.names.slug_of.return_value = SLUG
     record = swarm_store.AgentRecord(MASTER, "master", "master", seat=SECOND)
@@ -75,14 +78,15 @@ def _sent(sender: str, held: dict[str, str]) -> tuple[Any, ...]:
         return told.return_value.send.call_count, records, posts
 
 
+def _crossed(sender: str, task: str) -> bool:
+    text = f"{SECOND} messaged the holder of tasks/{task} for {FRONT} in message {MESSAGE}"
+    return _sent(sender, HELD, task) == (0, [(SLUG, task, sender, MESSAGE)], [(SECOND, sender, text)])
+
+
 def crosses() -> bool:
     """Whether seat two and its slave reach the holder with one record, one post on the masters channel and no inbox
-    item for the owning seat, and an empty seat two does not."""
-    text = f"{SECOND} messaged the holder of tasks/{TASK} for {FRONT} in message {MESSAGE}"
-    crossed = [
-        _sent(sender, HELD) == (0, [(SLUG, TASK, sender, MESSAGE)], [(SECOND, sender, text)])
-        for sender in (MASTER, SLAVE)
-    ]
+    item for the owning seat, also when the holder's task is named like a slave seat, and an empty seat two does not."""
+    crossed = [_crossed(sender, task) for sender in (MASTER, SLAVE) for task in TASKS]
     empty = {seat: name for seat, name in HELD.items() if seat != SECOND}
     refused = (f"tasks/{TASK} belongs to {FRONT}, so {SECOND} cannot message its claimant",)
     return all(crossed) and _sent(MASTER, empty) == refused and _sent(SLAVE, empty) == refused

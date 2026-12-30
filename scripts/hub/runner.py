@@ -14,13 +14,15 @@ from pathlib import Path
 from time import monotonic, sleep
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 
+from hooks.prompt_budget import process_start
 from scripts.ci_lab import lab_records, verdict_bus
 from scripts.events.bus import Bus, Delivery, OpensSwarms, StateConflict, StateStore
 from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
+from scripts.events.nats import NatsBus
 from scripts.hive import auth, buckets
-from scripts.hub import exits, lease, master_grants, registry, slots
+from scripts.hub import exits, lease, master_grants, readers, registry, slots
 from scripts.hub.admission import Admission
 from scripts.hub.free_hub import FreeHub
 from scripts.hub.registry import Reactor, Registry
@@ -98,6 +100,8 @@ class HubRunner:
         self._main = [reactor for reactor in self._reactors if reactor.name not in apart]
         self._detached = [reactor for reactor in self._reactors if reactor.name in apart]
         self._loops: dict[str, threading.Thread] = {}
+        self._polls: dict[str, threading.Thread] = {}
+        self._poll_threads: set[threading.Thread] = set()
         self._cost = ThreadCost()
         self._detached_served: dict[str, list[str]] = {}
         self._served_lock = threading.Lock()
@@ -166,6 +170,9 @@ class HubRunner:
         finally:
             if not self.stopped.is_set():
                 print(f"hub: the loop of reactor {name} ended", file=sys.stderr)
+            poll = self._polls.get(name)
+            if poll is not None and poll.ident is not None:
+                poll.join()
             self._give_back(name)
 
     def _drain(self) -> dict[str, list[str]]:
@@ -244,14 +251,23 @@ class HubRunner:
             self.stopped.set()
             self._holding.clear()
         deadline = monotonic() + IDLE_S
+        current = threading.current_thread()
         for loop in self._loops.values():
-            loop.join(max(0.0, deadline - monotonic()))
+            if loop is not current:
+                loop.join(max(0.0, deadline - monotonic()))
+        with self._lock:
+            polls = list(self._poll_threads)
+        for poll in polls:
+            if poll.ident is not None and poll is not current:
+                poll.join(max(0.0, deadline - monotonic()))
         for name in self._leases:
             if name not in self._loops:
                 self._give_back(name)
 
     def _give_back(self, name: str) -> None:
         if name not in self._leases:
+            return
+        if self._polling(name):
             return
         try:
             with self._turns[name]:
@@ -271,7 +287,7 @@ class HubRunner:
     def _gives(self, name: str) -> bool:
         """Give the lease to the hub with the other loops when a split is ready to end. Only the loop of that reactor
         asks, before its round, so no handler is at work; the turn keeps a renewal from taking it back."""
-        if not self._split.due(name):
+        if self._polling(name) or not self._split.due(name):
             return False
         try:
             with self._turns[name]:
@@ -290,6 +306,44 @@ class HubRunner:
         self._split.gave(name, home)
         return True
 
+    def _polling(self, name: str) -> bool:
+        with self._lock:
+            return name in self._polls
+
+    def _start_poll(self, reactor: Reactor, guard: Callable[[], bool]) -> None:
+        poll = threading.Thread(
+            target=self._serve_poll,
+            args=(reactor, guard),
+            name=f"hub-poll-{reactor.name}",
+            daemon=True,
+        )
+        with self._lock:
+            if reactor.name in self._polls:
+                return
+            self._polls[reactor.name] = poll
+            self._poll_threads = {thread for thread in self._poll_threads if thread.ident is None or thread.is_alive()}
+            self._poll_threads.add(poll)
+        try:
+            poll.start()
+        except Exception:
+            with self._lock:
+                self._polls.pop(reactor.name, None)
+                self._poll_threads.discard(poll)
+            raise
+
+    def _serve_poll(self, reactor: Reactor, guard: Callable[[], bool]) -> None:
+        try:
+            if reactor.poll is not None and guard():
+                reactor.poll(guard)
+        except BaseException:
+            print(f"hub: reactor {reactor.name} timer callback failed", file=sys.stderr)
+            traceback.print_exc()
+        finally:
+            with self._lock:
+                self._polls.pop(reactor.name, None)
+            if self.stopped.is_set() and reactor.name not in self._loops:
+                self._give_back(reactor.name)
+
     def _pass(self, reactor: Reactor, batch: int, timeout_ms: int) -> list[str]:
         singleton = reactor.name in self._leases
         guard = functools.partial(self._hold, reactor.name) if singleton else lambda: True
@@ -306,7 +360,10 @@ class HubRunner:
             outcomes.append(self._deliver(reactor, delivery))
         if reactor.poll is not None and not self._waits(reactor.name):
             try:
-                reactor.poll(guard)
+                if reactor.background_poll:
+                    self._start_poll(reactor, guard)
+                else:
+                    reactor.poll(guard)
             except Exception:
                 print(f"hub: reactor {reactor.name} timer callback failed", file=sys.stderr)
                 traceback.print_exc()
@@ -438,6 +495,8 @@ def _interrupted(*_: object) -> NoReturn:
 def report_ready(bus: Bus, serving: str | None) -> None:
     """Open the bus of every swarm, so the first read waits for none, then create the serving file. A swarm that stays
     closed is named and never keeps the hub from turning ready."""
+    if isinstance(bus, NatsBus):
+        bus.reconcile_event_age()
     if isinstance(bus, OpensSwarms):
         began = monotonic()
         try:
@@ -457,7 +516,25 @@ def report_ready(bus: Bus, serving: str | None) -> None:
         Path(serving).touch()
 
 
+class _Start:
+    """The seconds each step of a hub's start took, from the moment its process began."""
+
+    def __init__(self) -> None:
+        self._began = self._last = process_start()
+        self._steps: list[str] = []
+        self.did("load")
+
+    def did(self, step: str) -> None:
+        now = monotonic()
+        self._steps.append(f"{step}={now - self._last:.1f}")
+        self._last = now
+
+    def said(self) -> str:
+        return f"hub: ready {self._last - self._began:.1f} seconds after its process began: {' '.join(self._steps)}"
+
+
 def main(argv: list[str]) -> int:
+    start = _Start()
     parser = argparse.ArgumentParser(prog="agentihooks hub")
     parser.add_argument("action", choices=("run",))
     parser.add_argument("--once", action="store_true")
@@ -477,9 +554,12 @@ def main(argv: list[str]) -> int:
     if issued:
         os.environ[CREDENTIAL_ENV] = issued[1]
         _renewal(*issued)
+    start.did("login")
     config = BusConfig.from_environ(os.environ)
     bus = open_bus(replace(config, reconnect=True) if config.backend == "nats" else config)
+    start.did("bus")
     buckets.provision(bus)
+    start.did("buckets")
     source = None if config.backend == "memory" else readiness.Source()
     admission = Admission(source=source)
     admission.seats = functools.partial(bus.state, "account-slots")
@@ -488,16 +568,23 @@ def main(argv: list[str]) -> int:
         admission.copy()
         copier = None if args.once else Interval(admission.copy, every=COPY_S)
         counter = None if args.once else Interval(admission.count_waiting, every=WAITING_S, at_once=True)
+    start.did("copies")
     free = None if args.once or config.backend == "memory" else FreeHub(bus, holder, LEASE_TTL_MS)
     slots.serve(bus, admitter=admission, free=free)
     exits.serve(bus)
     master_grants.serve(bus)
+    reactors = registry.configured(bus, source=source)
+    if isinstance(bus, NatsBus):
+        readers.configure(bus, reactors, lambda: admission.store)
+    start.did("answers")
     report_ready(bus, serving)
+    start.did("swarms")
+    print(start.said(), file=sys.stderr)
     verdict_bus.provision(bus)
     if config.backend == "nats":
         lab_records.provision(bus, config.replicas)
     known = None if free is None else lambda: free.known
-    hub = HubRunner(bus, registry.configured(bus, source=source), holder, detach=not args.once, free=known)
+    hub = HubRunner(bus, reactors, holder, detach=not args.once, free=known)
     keeper = None if args.once else Interval(functools.partial(_renew_leases, hub), every=LEASE_RENEW_S)
     settler = free and Interval(functools.partial(_settle_claims, hub, free), every=LEASE_RENEW_S)
     for beside in filter(None, (keeper, settler, copier, counter)):

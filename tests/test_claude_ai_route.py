@@ -15,6 +15,7 @@ from tests.renewing_machine import renewing_machine  # noqa: F401
 PREFERRED = {"emailAddress": "nestor.colt@gmail.com"}
 SECOND = {"emailAddress": "thecloudclockwork@gmail.com"}
 GRANT = {"accessToken": "access", "refreshToken": "refresh", "expiresAt": 2000}
+KEYLESS = {"accessToken": "access", "expiresAt": 2000}
 ORDER = "nestor.colt@gmail.com,thecloudclockwork@gmail.com"
 
 
@@ -23,7 +24,7 @@ def ah(tmp_path, monkeypatch):
     monkeypatch.setattr(login, "MANAGED", tmp_path / "no-managed-settings.json")
     monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", tmp_path / "ah")
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
-    monkeypatch.setattr(login, "renewal", lambda bao, number, now: login.stored(bao, number))
+    monkeypatch.setattr(login, "tend", lambda environ, number: login.CURRENT)
     monkeypatch.setenv(login.ORDER_ENV, ORDER)
     monkeypatch.chdir(tmp_path)
     return tmp_path / "ah"
@@ -285,7 +286,7 @@ def test_a_stored_copy_restores_into_a_free_slot_home(rendered, monkeypatch, che
     monkeypatch.setattr(login, "stored", lambda bao, number=None: copy if (bao, number) == ("bao", 3) else {})
     monkeypatch.setattr(master_logins, "left", lambda account, now: 50.0)
     claude_ai.launch_claude("/opt/claude", [], _environ(rendered, OPENBAO_URL="u"), "")
-    assert json.loads((login.home(3) / login.CREDENTIALS).read_text()) == {login.GRANT: GRANT}
+    assert json.loads((login.home(3) / login.CREDENTIALS).read_text()) == {login.GRANT: KEYLESS}
     assert executed[0][2][claude_ai.STORE] == str(login.home(3))
     assert checked == [("nestor_coltatgmail_com", str(login.home(3)), executed[0][2]["CLAUDE_CONFIG_DIR"])]
     assert login.home(3).stat().st_mode & 0o777 == login.PRIVATE_DIR
@@ -298,7 +299,7 @@ def test_a_stored_copy_restores_into_an_empty_slot_folder(rendered, monkeypatch,
     monkeypatch.setattr(login, "stored", lambda bao, number=None: copy if number == 1 else {})
     monkeypatch.setattr(master_logins, "left", lambda account, now: 50.0)
     claude_ai.launch_claude("/opt/claude", [], _environ(rendered), "")
-    assert json.loads((login.home(1) / login.CREDENTIALS).read_text()) == {login.GRANT: GRANT}
+    assert json.loads((login.home(1) / login.CREDENTIALS).read_text()) == {login.GRANT: KEYLESS}
 
 
 def test_a_stored_copy_never_restores_into_a_slot_a_master_holds(rendered, monkeypatch, checked, executed):
@@ -881,6 +882,33 @@ def test_a_front_door_launch_ignores_a_chosen_slot_and_never_passes_it_on(
     monkeypatch.setattr(claude_ai, "_front", lambda environ, cwd: (dict(environ), "nestor_coltatgmail_com", 1))
     claude_ai.launch_claude("/opt/claude", ["--name", "master 1 · rig", "--slot", "9"], environ, "")
     assert executed[0][1] == install._claude_command("/opt/claude", [*login.SETTINGS, "--name", "master 1 · rig"])
+
+
+@pytest.mark.feature("master-login-key-in-keeper-folder")
+@pytest.mark.parametrize("renewed", [True, False])
+def test_a_front_door_launch_gives_its_first_login_one_keeper_pass_and_moves_only_when_that_left_it_refused(
+    rendered: Path, monkeypatch: pytest.MonkeyPatch, checked: list[tuple[str, str, str]], renewed: bool
+) -> None:
+    target, other = _slot(1, PREFERRED), _slot(2, SECOND)
+    monkeypatch.setattr(login, "prepare", lambda environ, cwd: (target, "nestor_coltatgmail_com"))
+    monkeypatch.setattr(native_login, "rejected", lambda child, found: True)
+    healed: list[tuple[Path, str]] = []
+    moves: list[Path] = []
+
+    def heal(found: Path, environ: dict[str, str], account: str) -> bool:
+        healed.append((found, account))
+        return renewed
+
+    def move(environ: dict[str, str], cwd: Path, refused: Path) -> tuple[Path, str]:
+        moves.append(refused)
+        return other, "thecloudclockworkatgmail_com"
+
+    monkeypatch.setattr(login, "healed", heal, raising=False)
+    monkeypatch.setattr(login, "move", move)
+    child, _, number = claude_ai._front(_front_door(rendered), rendered.parent)
+    assert healed == [(target, "nestor_coltatgmail_com")]
+    assert moves == ([] if renewed else [target])
+    assert (child[claude_ai.STORE], number) == ((str(target), 1) if renewed else (str(other), 2))
 
 
 @pytest.mark.feature("master-login-no-token")

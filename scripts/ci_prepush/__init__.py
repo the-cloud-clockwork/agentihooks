@@ -14,7 +14,7 @@ from scripts.ci_changelog_fragments import expected_name
 from scripts.ci_gate_dispatch import PROMOTED
 from scripts.ci_mutation.scope import select_tests
 from scripts.ci_prepush import type_proof
-from scripts.module_groups import PAGE, coordination
+from scripts.module_groups import PAGE, contributor_page, coordination
 from scripts.swarm import hold_expiry
 from scripts.swarm import store as stores
 
@@ -33,6 +33,11 @@ FEATURE_GRADER = "scripts/feature_map.py"
 FRAGMENTS = "changelog.d"
 FRAGMENT_GRADER = "scripts/ci_changelog_fragments.py"
 FRAGMENT_STEP = "changelog fragments"
+SIZE_STEP = "size limits"
+COMMENT_STEP = "Python comments"
+ENTRY_STEP = "changed feature entries"
+RULE_FOLDERS = (".semgrep/", ".semgrep-incidents/")
+ENTRY_READS = (FEATURE_MAP, FEATURE_GRADER, "scripts/locked_tests.py", "scripts/__init__.py", *RULE_FOLDERS)
 PULL_READ_TIMEOUT = 3
 RELEASED = "origin/main"
 EXCEPTIONS = "tests/SWALLOWED_EXCEPTIONS_ALLOWLIST.json"
@@ -50,14 +55,25 @@ MODULE_PAGE_HOLD = "_module_page_step"
 DEAD_NAMES_GRADER = "scripts/ci_prepush/dead_names.py"
 DEAD_NAMES_LIST = "tests/DEAD_CODE_ALLOWLIST.json"
 DEAD_NAMES_HOLD = "_dead_names_step"
+PATCHED_GRADER = "scripts/ci_patched_names.py"
+PATCHED_HOLD = "_patched_names_step"
 PUBLIC_PAGES = ("docs", "evidence", "changelog.d", "README.md")
 WORDS_GRADER = "scripts/docs_sanity.py"
 WORDS_BASELINE = "tests/DOCS_SANITY_BASELINE.json"
 DOCS_WORDS_HOLD = "_docs_words_step"
 WALL_CLOCK_GRADER = "scripts/ci_wall_clock.py"
 WALL_CLOCK_HOLD = "_wall_clock_step"
+RUNNER_CLASSES_GRADER = "scripts/ci_runner_classes.py"
+RUNNER_CLASSES_HOLD = "_runner_classes_step"
+EXECUTOR_SOURCES = (
+    ".github/workflows/protected-execution.yml",
+    ".github/workflows/trusted-actors.json",
+    "scripts/ci_executor/",
+    "scripts/ci_runner_trust.py",
+)
 RELEASED_MAP_HOLD = "_released_map_step"
 FRESH_CHECKS_GRADER = "scripts/ci_prepush/fresh_checks_proof.py"
+FRESH_CHECKS_HOLD = "_fresh_checks_step"
 OWED = "ci_prepush.owed"
 
 
@@ -128,7 +144,7 @@ def _comment_step(root: Path, revision: str, grade: Path) -> list[tuple[str, lis
     grader = snapshot / "scripts/no_comments.py"
     if not grader.is_file():
         grader = root / "scripts/no_comments.py"
-    return [("Python comments", [sys.executable, "-I", str(grader), "--base", str(snapshot), "--head", str(root)])]
+    return [(COMMENT_STEP, [sys.executable, "-I", str(grader), "--base", str(snapshot), "--head", str(root)])]
 
 
 def _fragment_branch(root: Path, base: str) -> str:
@@ -297,7 +313,7 @@ def _size_step(root: Path, revision: str, grade: Path, own: set[str]) -> list[tu
     command = [sys.executable, "-I", str(grade / GRADER), "--base", str(grade), "--head", str(root)]
     if "--files" in (grade / GRADER).read_text():
         command += ["--files", *sorted(_size_files(root, grade, own))]
-    return [("size limits", command)]
+    return [(SIZE_STEP, command)]
 
 
 def _lint_steps(root: Path) -> list[tuple[str, list[str]]]:
@@ -307,23 +323,30 @@ def _lint_steps(root: Path) -> list[tuple[str, list[str]]]:
             f"ci_prepush: ruff check and ruff format skipped; the repository holds none of {', '.join(LINTED)} to lint."
         )
         return []
-    return [
+    steps = [
         ("ruff check", [sys.executable, "-m", "ruff", "check", *held]),
         ("ruff format", [sys.executable, "-m", "ruff", "format", "--check", *held]),
     ]
+    if (root / "scripts/fastmcp_lint.py").is_file():
+        steps.append(("FastMCP source contract", [sys.executable, "-m", "scripts.fastmcp_lint", "--root", str(root)]))
+    if (root / "scripts/ci_memory_room.py").is_file():
+        steps.append(("test memory room", [sys.executable, "-m", "scripts.ci_memory_room", "--root", str(root)]))
+    return steps
 
 
 def _feature_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
-    """Return the feature marker step over the test files added, changed, renamed or deleted since the merge base, or
-    none when no test file changed or the repository holds no feature map and validator to check them against."""
     if not (root / FEATURE_MAP).is_file() or not (root / FEATURE_GRADER).is_file():
         return []
     from scripts.feature_map import is_test_file
 
     touched = _git(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD").splitlines()
-    if not (names := [name for name in touched if is_test_file(name)]):
-        return []
-    return [("feature markers", [sys.executable, "-m", "scripts.feature_map", "--root", str(root), "--files", *names])]
+    command = [sys.executable, "-m", "scripts.feature_map", "--root", str(root)]
+    steps: list[tuple[str, list[str]]] = []
+    if names := [name for name in touched if is_test_file(name)]:
+        steps.append(("feature markers", [*command, "--files", *names]))
+    if any(name == FEATURE_MAP or name.startswith((f"{FEATURE_FRAGMENTS}/", ".semgrep/features/")) for name in touched):
+        steps.append(("feature rule ownership", [*command, "--rule-ownership"]))
+    return steps
 
 
 def _redis() -> Any:
@@ -410,19 +433,23 @@ def _gate_lint_step(root: Path, base: str, grade: Path) -> list[tuple[str, list[
     return [("gate lint", [*command, *names])]
 
 
-def _released_map_step(root: Path, merge_base: str, grade: Path) -> list[tuple[str, list[str]]]:
+def _released_map_step(
+    root: Path, merge_base: str, grade: Path, entries_stand: bool = False
+) -> list[tuple[str, list[str]]]:
     """Return the steps over the feature map, or none when the branch leaves the map alone or the repository holds no
-    validator. The entries the branch adds or changes are always checked, and that check does not retire. The comparison
-    with the released map is left out when this clone names no release or the hold is retired. The hold's number is the
-    red dev push runs per landing, a weak sign: a fault the comparison finds turns lint of the full gate red, not a dev
-    push run."""
+    validator. The entries the branch adds or changes are checked unless their last green check stands, and that check
+    does not retire. The comparison with the released map is left out when this clone names no release or the hold is
+    retired. The hold's number is the red dev push runs per landing, a weak sign: a fault the comparison finds turns
+    lint of the full gate red, not a dev push run."""
     parts = (FEATURE_MAP, FEATURE_FRAGMENTS)
     touched = _git(root, "diff", "--name-only", "--no-renames", merge_base, "HEAD", "--", *parts)
     if not touched or not (root / FEATURE_GRADER).is_file():
         return []
     grader = [sys.executable, "-m", "scripts.feature_map", "--root", str(root)]
-    before = _snapshot(root, merge_base, grade / "merge-base-map", *parts)
-    steps = [("changed feature entries", [*grader, "--changed", str(before)])]
+    steps: list[tuple[str, list[str]]] = []
+    if not entries_stand:
+        before = _snapshot(root, merge_base, grade / "merge-base-map", *parts)
+        steps.append((ENTRY_STEP, [*grader, "--changed", str(before)]))
     if (release := _release(root)) and hold_expiry.live(_redis(), RELEASED_MAP_HOLD):
         released = _snapshot(root, release, grade / "released-map", *parts)
         steps.append(("released feature map", [*grader, "--released", str(released)]))
@@ -441,11 +468,17 @@ def _untested_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
 
 
 def _module_page_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
-    """Return the step that refuses a push whose modules the module groups page does not match, or none when the branch
-    adds, removes and moves no module of that page, the repository holds no such check or page, or the hold is retired.
-    Its number is the red dev push runs per landing, which can be red for any cause, not only the page."""
-    turned = _git(root, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=AD", f"{base}...HEAD")
-    if not coordination(turned.split("\0")) or not all((root / name).is_file() for name in (MODULE_PAGE_GRADER, PAGE)):
+    """Return the step that refuses a push whose modules the module groups page does not match or that leaves a
+    contributor page naming a Python file or module that does not exist, or none when the branch adds, removes and moves
+    no module of that page, removes no Python file and touches no contributor page, the repository holds no such check
+    or page, or the hold is retired. Its number is the red dev push runs per landing, which can be red for any cause,
+    not only the page."""
+    listing = ("diff", "--name-only", "-z", "--no-renames")
+    turned, gone, touched = (
+        _git(root, *listing, f"--diff-filter={kind}", f"{base}...HEAD").split("\0") for kind in ("AD", "D", "AMD")
+    )
+    concerned = coordination(turned) or any(map(contributor_page, touched)) or any(n.endswith(".py") for n in gone)
+    if not concerned or not all((root / name).is_file() for name in (MODULE_PAGE_GRADER, PAGE)):
         return []
     if not hold_expiry.live(_redis(), MODULE_PAGE_HOLD):
         return []
@@ -465,6 +498,17 @@ def _dead_names_step(root: Path, merge_base: str, own: set[str]) -> list[tuple[s
         return []
     command = [sys.executable, "-m", "scripts.ci_prepush.dead_names", "--base", merge_base, *listed]
     return [("dead code list", command)]
+
+
+def _patched_names_step(root: Path, merge_base: str, own: set[str]) -> list[tuple[str, list[str]]]:
+    """Return the step that refuses a push which takes a name out of a module while a test still patches it there by its
+    name in text, or none when the branch changes no module, the repository holds no such check or the hold is retired.
+    Its number is the red dev push runs per landing, which can be red for any cause, not only a patched name."""
+    modules = sorted(name for name in own if name.startswith(("hooks/", "scripts/")) and name.endswith(".py"))
+    if not modules or not (root / PATCHED_GRADER).is_file() or not hold_expiry.live(_redis(), PATCHED_HOLD):
+        return []
+    command = [sys.executable, "-m", "scripts.ci_patched_names", "--base", merge_base, *modules]
+    return [("patched names", command)]
 
 
 def _docs_words_step(root: Path, merge_base: str, grade: Path) -> list[tuple[str, list[str]]]:
@@ -503,29 +547,45 @@ def _wall_clock_step(root: Path, own: set[str]) -> list[tuple[str, list[str]]]:
     return [("wall clock markers", [sys.executable, "-m", "scripts.ci_wall_clock", "--files", *names])]
 
 
+def _runner_classes_step(root: Path, own: set[str]) -> list[tuple[str, list[str]]]:
+    """Return the step that refuses a push whose protected executor breaks the runner policy, or none when the branch
+    changes neither that workflow nor what renders it, the repository holds no such check or the hold is retired. The
+    lint job of the gate runs the same check. Its number is the red dev push runs per landing, which can be red for any
+    cause, not only the policy."""
+    if not any(name.startswith(EXECUTOR_SOURCES) for name in own) or not (root / RUNNER_CLASSES_GRADER).is_file():
+        return []
+    if not hold_expiry.live(_redis(), RUNNER_CLASSES_HOLD):
+        return []
+    return [("runner policy", [sys.executable, "-m", "scripts.ci_runner_classes"])]
+
+
 def _fresh_checks_command(root: Path, base: str, branch: str) -> list[str]:
-    """Return the command that asks GitHub for the green run of the changed fresh session checks, or nothing when the
-    push changes none, dev holds HEAD already or the repository holds no such check or no GitHub origin. It only warns
-    and logs, so it is no step of the plan, whose steps are holds."""
+    """Return the command that asks GitHub for the green run of the test of each changed list, the fresh session checks
+    among them, or nothing when the push changes none, dev holds HEAD already or the repository holds no such check or
+    no GitHub origin. The landing asks it to refuse an unproven fresh session check while that hold is live."""
     from scripts.ci_prepush import fresh_checks_proof
     from scripts.swarm import publish_queue
 
-    own = _differing(root, _git(root, "merge-base", base, "HEAD"), "HEAD")
-    if not fresh_checks_proof.touches(own) or not (root / FRESH_CHECKS_GRADER).is_file():
+    if not (root / FRESH_CHECKS_GRADER).is_file():
+        return []
+    own = sorted(_differing(root, _git(root, "merge-base", base, "HEAD"), "HEAD"))
+    tests = fresh_checks_proof.needed(root, base, own)
+    if not tests:
         return []
     held = subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", "HEAD", BASE], capture_output=True)
     repository = publish_queue.github(_git(root, "ls-remote", "--get-url", "origin"))
     if not held.returncode or repository is None:
         return []
     command = [sys.executable, "-m", "scripts.ci_prepush.fresh_checks_proof", "--base", base]
-    return [*command, "--repository", "/".join(repository), "--branch", branch or _fragment_branch(root, base)]
+    command += ["--repository", "/".join(repository), "--branch", branch or _git(root, "branch", "--show-current")]
+    return [*command, "--tests", *tests]
 
 
-def _fresh_checks_notice(branch: str) -> str:
+def _fresh_checks_notice(command: list[str]) -> str:
     from scripts.ci_prepush import fresh_checks_proof
 
-    run = fresh_checks_proof.command(branch)
-    return f"this push changes a fresh session check; run its test and land on green: {run}"
+    branch, _, *tests = command[command.index("--branch") + 1 :]
+    return f"this push {fresh_checks_proof.notice(branch, tests)}"
 
 
 def _differing(root: Path, older: str, newer: str) -> set[str]:
@@ -548,10 +608,49 @@ def _moved(root: Path, merge_base: str) -> set[str] | None:
     return moved
 
 
-def _comments_stand(root: Path, moved: set[str], own: set[str]) -> bool:
-    """Whether the comment grade of the last green head holds: no moved file is one the branch changes, none is gone,
-    and the branch leaves the comment free list alone."""
-    return not moved & own and COMMENT_FREE not in own and all((root / name).exists() for name in moved)
+def _record(root: Path, base: str, merge_base: str, branch: str, head: str) -> None:
+    """Record the green head and its merge base for the next landing check, or nothing to reuse when the base holds the
+    fragment grader but the fragment step was skipped, since that head proves no fragment."""
+    record = stamp_path(root).with_name(GRADED)
+    graded = _git(root, "ls-tree", merge_base, FRAGMENTS) and (branch or _fragment_branch(root, base))
+    if graded or not _git(root, "ls-tree", base, FRAGMENT_GRADER):
+        record.write_text(f"{head} {merge_base}\n")
+    else:
+        record.unlink(missing_ok=True)
+
+
+def _fragment_stands(root: Path, base: str, merge_base: str, branch: str, moved: set[str]) -> bool:
+    """Whether the fragment grade holds: its grader did not move and the branch adds only the fragment its present name
+    asks for, so neither an opened pull request nor a merged dependency can turn it red."""
+    listing = ("diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", merge_base, "HEAD", "--", FRAGMENTS)
+    added = set(_git(root, *listing).split("\0")) - {""}
+    branch = branch or _fragment_branch(root, base)
+    return FRAGMENT_GRADER not in moved and bool(branch) and added == {expected_name(branch)}
+
+
+def _entries_stand(root: Path, own: set[str], moved: set[str]) -> bool:
+    """Whether the check of the changed feature entries holds: the validator, the map file and the rules did not move
+    and the entries the branch changes name no file that did."""
+    entries = [root / name for name in own if name.startswith(f"{FEATURE_FRAGMENTS}/")]
+    if not entries or FEATURE_MAP in own or any(name.startswith(ENTRY_READS) for name in moved):
+        return False
+    text = "".join(entry.read_text() for entry in entries if entry.is_file())
+    return not any(name in text for name in moved)
+
+
+def _standing(root: Path, base: str, merge_base: str, branch: str, own: set[str], moved: set[str] | None) -> set[str]:
+    """Return the steps whose verdict at the last green head holds for HEAD, none once a moved file is one the branch
+    changes. Each reads only the branch's files and what is named here; a step that reads the whole tree never stands."""
+    if moved is None or moved & own:
+        return set()
+    whole = all((root / name).exists() for name in moved)
+    stands = {
+        SIZE_STEP: ALLOWLIST not in own,
+        COMMENT_STEP: whole and COMMENT_FREE not in own,
+        FRAGMENT_STEP: _fragment_stands(root, base, merge_base, branch, moved),
+        ENTRY_STEP: whole and _entries_stand(root, own, moved),
+    }
+    return {step for step, held in stands.items() if held}
 
 
 def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = False) -> list[tuple[str, list[str]]]:
@@ -559,19 +658,26 @@ def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = F
     python = sys.executable
     moved = _moved(root, merge_base) if landing else None
     own = _differing(root, merge_base, "HEAD")
+    standing = _standing(root, base, merge_base, branch, own, moved)
+    if standing:
+        print(f"ci_prepush: left out, green since the last check: {', '.join(sorted(standing))}")
     steps = _lint_steps(root)
     steps.extend(_feature_step(root, base))
-    steps.extend(_size_step(root, merge_base, grade, own))
-    if moved is None or not _comments_stand(root, moved, own):
+    if SIZE_STEP not in standing:
+        steps.extend(_size_step(root, merge_base, grade, own))
+    if COMMENT_STEP not in standing:
         steps.extend(_comment_step(root, merge_base, grade))
-    steps.extend(_fragment_step(root, base, merge_base, grade, branch))
+    if FRAGMENT_STEP not in standing:
+        steps.extend(_fragment_step(root, base, merge_base, grade, branch))
     steps.extend(_gate_lint_step(root, base, grade))
-    steps.extend(_released_map_step(root, merge_base, grade))
+    steps.extend(_released_map_step(root, merge_base, grade, ENTRY_STEP in standing))
     steps.extend(_untested_step(root, base))
     steps.extend(_module_page_step(root, base))
     steps.extend(_dead_names_step(root, merge_base, own))
+    steps.extend(_patched_names_step(root, merge_base, own))
     steps.extend(_docs_words_step(root, merge_base, grade))
     steps.extend(_wall_clock_step(root, own))
+    steps.extend(_runner_classes_step(root, own))
     from hooks.context.local_test_guard import local_tests_allowed
 
     if not local_tests_allowed():
@@ -586,10 +692,31 @@ def _took(label: str, since: float) -> None:
     print(f"ci_prepush: {label} took {time.monotonic() - since:.2f}s")
 
 
+def _fresh_checks_step(
+    root: Path,
+    proof: list[str],
+    landing: bool,
+    execute: Callable[..., subprocess.CompletedProcess[Any]],
+    env: dict[str, str],
+) -> bool:
+    from scripts.ci_prepush import fresh_checks_proof
+    from scripts.swarm import hold_expiry
+
+    if not proof:
+        return True
+    if not landing:
+        print(f"{WARNED}{_fresh_checks_notice(proof)}")
+        return True
+    print("ci_prepush: fresh session checks")
+    sys.stdout.flush()
+    command = [*proof, "--refuse"] if hold_expiry.live(_redis(), FRESH_CHECKS_HOLD) else proof
+    return execute(command, cwd=root, env=env).returncode != fresh_checks_proof.REFUSED
+
+
 def run(
     root: Path,
     base: str,
-    execute: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+    execute: Callable[..., subprocess.CompletedProcess[Any]] = subprocess.run,
     branch: str = "",
     required: bool = False,
     landing: bool = False,
@@ -633,15 +760,12 @@ def run(
         return 1
     head = _git(root, "rev-parse", "HEAD")
     proof = _fresh_checks_command(root, base, branch)
-    if proof and landing:
-        print("ci_prepush: fresh session checks")
-        sys.stdout.flush()
-        execute(proof, cwd=root, env=env)
-    elif proof:
-        print(f"{WARNED}{_fresh_checks_notice(proof[-1])}")
+    if not _fresh_checks_step(root, proof, landing, execute, env):
+        print("ci_prepush: fresh session proof is missing; follow the command above and land again.")
+        return 1
     stamp.with_name(OWED).write_text(head if proof and not landing else "")
     stamp.write_text(head)
-    stamp.with_name(GRADED).write_text(f"{head} {merge_base}\n")
+    _record(root, base, merge_base, branch, head)
     print(f"ci_prepush: every cheap gate passed on {head[:12]}; push it.")
     return 0
 
@@ -651,8 +775,19 @@ def refresh_types(
 ) -> int:
     """Refresh the type baseline entries the pull request type gate grades against the merge base.
 
-    The head's own type gate measures them in the CI matched environment against a snapshot of the merge base.
+    The head's own type gate measures them in the CI matched environment against a snapshot of the merge base. Without
+    the opt in for local runs no checker starts.
     """
+    from hooks.context.local_test_guard import local_tests_allowed
+
+    if not local_tests_allowed():
+        print(
+            "ci_prepush: local type checks are disabled, so the baseline is not refreshed. Push the branch and run the "
+            "type proof: gh workflow run proofs.yml --ref BRANCH -f proof=type-gate. "
+            "Set AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true to opt in to local runs.",
+            file=sys.stderr,
+        )
+        return 1
     if base == BASE:
         _git(root, "fetch", "--no-tags", "origin", "dev")
     with tempfile.TemporaryDirectory() as grade:

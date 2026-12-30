@@ -1,6 +1,5 @@
 import hashlib
 import json
-import os
 import sys
 from collections.abc import Iterable
 from pathlib import Path
@@ -199,7 +198,7 @@ def test_the_selection_runner_orders_by_kills_and_records_them_only_for_mutants(
 
     class PytestRunner:
         def execute_pytest(self, params, **kwargs):
-            plugins = kwargs.get("plugins", [])
+            plugins = [plugin for plugin in kwargs.get("plugins", []) if hasattr(plugin, "pytest_runtest_logreport")]
             runs.append((list(params), len(plugins)))
             for plugin in plugins:
                 plugin.pytest_runtest_logreport(_report("tests/test_c.py::slow"))
@@ -215,6 +214,7 @@ def test_the_selection_runner_orders_by_kills_and_records_them_only_for_mutants(
         test_runner.run_tests(mutant_name=None, tests=["tests/test_x.py::t"])
 
     runner = SimpleNamespace(
+        status_by_exit_code={},
         Config=SimpleNamespace(get=lambda: SimpleNamespace(pytest_add_cli_args_test_selection=[])),
         collect_source_file_mutation_data=None,
         PytestRunner=PytestRunner,
@@ -232,7 +232,7 @@ def test_the_selection_runner_orders_by_kills_and_records_them_only_for_mutants(
         (["tests/test_x.py::t"], 0),
     ]
     assert (tmp_path / "killers" / _digest("scripts.a.x_f")).read_text() == "tests/test_c.py::slow"
-    assert not list((tmp_path / "killers").glob(f"*.{os.getpid()}"))
+    assert {path.suffix for path in (tmp_path / "killers").iterdir()} <= {"", ".split", ".cost"}
     assert Path.cwd() == tmp_path
 
 
@@ -257,7 +257,7 @@ def test_a_mutant_killed_only_by_a_branch_new_test_dies_on_the_first_test_run(tm
 
     class PytestRunner:
         def execute_pytest(self, params, **kwargs):
-            plugins = kwargs.get("plugins", [])
+            plugins = [plugin for plugin in kwargs.get("plugins", []) if hasattr(plugin, "pytest_runtest_logreport")]
             runs.append(list(params))
             for plugin in plugins:
                 for test in params:
@@ -271,6 +271,7 @@ def test_a_mutant_killed_only_by_a_branch_new_test_dies_on_the_first_test_run(tm
         PytestRunner().run_tests(mutant_name="scripts.a.x_f__mutmut_1", tests=tests)
 
     runner = SimpleNamespace(
+        status_by_exit_code={},
         Config=SimpleNamespace(get=lambda: SimpleNamespace(pytest_add_cli_args_test_selection=[])),
         collect_source_file_mutation_data=None,
         PytestRunner=PytestRunner,
@@ -304,7 +305,7 @@ def test_completed_mutant_cost_survives_a_kill_and_cache_reload(tmp_path, monkey
     assert restored.killer(mutant) == TESTS[0]
     assert restored.cost(mutant, TESTS[:1]) is None
     assert restored.cost("scripts.a.x_f__mutmut_2", TESTS) is None
-    assert not list(memory.folder.glob(f"*.{os.getpid()}"))
+    assert {path.suffix for path in memory.folder.iterdir()} <= {"", ".split", ".cost"}
 
 
 def test_only_completed_mutant_tests_record_cost(tmp_path, monkeypatch):
@@ -342,7 +343,7 @@ def test_kept_splits_survive_a_cache_reload_and_answer_only_for_the_same_tests(t
     assert restored.split("scripts.a.x_f", ["a", "b", "c", "fast", "d"]) is None
     assert restored.split("scripts.a.x_g", ["a", "b", "c", "fast"]) is None
     assert restored.killer("scripts.a.x_f__mutmut_1") is None
-    assert not list(memory.folder.glob(f"*.{os.getpid()}"))
+    assert {path.suffix for path in memory.folder.iterdir()} <= {"", ".split", ".cost"}
 
 
 def test_a_torn_cached_record_reads_as_missing(tmp_path, monkeypatch):

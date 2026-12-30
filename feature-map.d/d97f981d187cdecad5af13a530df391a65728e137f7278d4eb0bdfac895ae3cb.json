@@ -2,7 +2,7 @@
   "id": "one-landing-step",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-one-landing-step",
-  "behaviour": "agentihooks swarm <id> land fetches, rebases on dev, runs the prepush check, asks the guards of a typed push and pushes HEAD to dev; when dev moved it starts again, at most five times, and a conflict, a red check, a guard's refusal or a push refused with dev unmoved stops it with the reason and nothing pushed. It lands the worktree of the agent's claimed task, or the own worktree of an expert, who claims none, while that expert runs it from its own session and holds the seat of its running lineage; both are read again before every push, and any other agent is refused.",
+  "behaviour": "agentihooks swarm <id> land fetches, rebases on dev, runs the prepush check, asks the guards of a typed push and pushes HEAD to dev; when dev moved it starts again, at most five times, and a conflict, a red check, a guard's refusal or a push refused with dev unmoved stops it with the reason and nothing pushed. It lands the worktree of the agent's claimed task, or for an expert, who claims none, its own worktree or, run inside it, the one an earlier expert of the same lineage left, while that expert runs it from its own session and holds the seat of its running lineage; both are read again before every push, and any other agent and the tree of any other agent are refused.",
   "seam": "scripts.swarm.landing.onto_dev on a temporary repository whose remote moves between check and push, and the swarm land command run by an expert",
   "tests": [
     "tests/swarm/test_landing.py::test_a_push_refused_because_dev_moved_is_rebased_checked_again_and_landed",
@@ -24,7 +24,11 @@
     "tests/swarm/test_fresh_checks.py::test_the_landing_check_fails_once_a_landing_gives_up_at_once_or_never_or_skips_a_check",
     "tests/swarm/test_landing.py::test_an_expert_lands_its_own_worktree_with_no_task_while_it_holds_its_seat",
     "tests/swarm/test_landing.py::test_an_expert_lands_no_worktree_of_another_agent",
+    "tests/swarm/test_landing.py::test_an_expert_lands_the_worktree_an_earlier_expert_of_its_lineage_left",
+    "tests/swarm/test_landing.py::test_an_expert_lands_an_earlier_worktree_only_by_its_exact_name_and_from_inside_it",
+    "tests/swarm/test_landing.py::test_a_worktree_an_expert_left_is_refused_to_every_agent_outside_its_lineage",
     "tests/swarm/test_expert_worker_verbs.py::test_only_the_seated_expert_of_a_running_lineage_lands_from_its_own_session",
-    "tests/swarm/test_fresh_checks.py::test_the_expert_landing_check_fails_once_the_seat_is_ignored_or_a_note_is_always_or_never_asked_for"
+    "tests/swarm/test_fresh_checks.py::test_the_expert_landing_check_fails_once_the_seat_is_ignored_or_a_note_is_always_or_never_asked_for",
+    "tests/swarm/test_expert_earlier_tree.py::test_the_expert_landing_check_fails_once_an_earlier_tree_is_refused_or_a_strangers_is_taken"
   ]
 }

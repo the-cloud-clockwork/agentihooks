@@ -41,11 +41,13 @@ def quick() -> bool:
         patch.object(master_account, "load_live", live),
         patch.object(master_account, "load_logins", return_value=stored),
         patch.object(quota_policy, "time", clock),
+        patch.object(quota_policy, "log"),
     ):
         silent = [line("quiet", 0, "first"), *(line("quiet", 1 + after) for after in (0, SILENT_S - 1, SILENT_S))]
         early = [line("again", 0, "first"), line("again", 1), line("again", 2, "first")]
         again = [*early, *(line("again", SECOND_S + after) for after in (0, SILENT_S - 1, SILENT_S))]
-        named = [line("named", 0, "first"), line("named", 1, "second"), line("named", 2)]
+        after = 2 * SECOND_S
+        named = [line("named", after, "first"), line("named", after + 1, "second"), line("named", after + 2)]
         launch = reservation.slot_gate("claude", {}).accounts
     return (
         silent == [None, None, None, SAFETY_LINE]

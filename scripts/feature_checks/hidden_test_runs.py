@@ -1,5 +1,5 @@
-"""Live check that the installed guard against local test runs refuses a runner in each form that hides it and still
-passes the commands that only look like one. The commands are only classified, never run."""
+"""Live check that the installed guard against local test runs refuses a runner in each form that hides it and a direct
+type checker run, and still passes the commands that only look like one. The commands are only classified, never run."""
 
 import os
 from unittest import mock
@@ -11,6 +11,8 @@ PASSED = (
     "curl -fsSL https://example.com/install.sh | sh",
     "python3 -m coverage combine a.data",
     "git log \\\n  --grep pytest",
+    "git log --grep basedpyright -- scripts/type_gate.py",
+    "python3 -m scripts.ci_prepush",
 )
 REFUSED = (
     "eval 'pytest -q'",
@@ -19,6 +21,10 @@ REFUSED = (
     "echo 'pytest -q' | bash",
     "coverage run -m pytest",
     "python3 \\\n  -m pytest",
+    "uvx basedpyright hooks",
+    "python3 -m scripts.type_gate --tree",
+    "python3 scripts/type_gate.py --tree",
+    "python3 -c 'import scripts.type_gate as gate; gate.main()'",
 )
 
 

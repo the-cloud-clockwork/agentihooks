@@ -7,6 +7,7 @@ import pytest
 import yaml
 
 from scripts import ci_hive_nats_grants as grants
+from scripts.events.bus import StateStore
 from scripts.hive import nats_grant
 
 pytestmark = pytest.mark.unit
@@ -454,10 +455,11 @@ def test_the_controller_grants_render_the_controller_claims():
     }
 
 
+@pytest.mark.feature("hub-grant-names-every-reactor-store")
 def test_the_controller_grant_covers_every_bucket_and_queue_the_hub_opens():
     from scripts.events import nats, state
     from scripts.hive import buckets, execution_events, hive_state, presence
-    from scripts.hub import hive_loss, lease, master_grants, pulls, reconciler, runner, slots, timers
+    from scripts.hub import hive_loss, lease, master_grants, outages, pulls, reconciler, runner, slots, timers
     from scripts.routing import settings
     from scripts.scheduler import core
     from scripts.swarm import metrics, metrics_fleet, name_state
@@ -484,9 +486,9 @@ def test_the_controller_grant_covers_every_bucket_and_queue_the_hub_opens():
         timers.BUCKET,
         pulls.BUCKET,
         reconciler.BUCKET,
+        outages.BUCKET,
         "inbox",
         "inbox-wake",
-        "inbox_legacy",
     }
     assert set(nats_grant.CONTROLLER_BUCKETS) == opened
     publish = set(nats_grant.CONTROLLER_PUBLISH)
@@ -494,6 +496,43 @@ def test_the_controller_grant_covers_every_bucket_and_queue_the_hub_opens():
     assert {"$KV.account-slots.>", "$KV.hive-slot-accounts.>"} <= publish
     assert {"swarm.>", "dead.>", f"{nats.QUEUE_SUBJECT}.>", "$JS.ACK.>", "$JS.API.INFO"} <= publish
     assert not {">", "$JS.API.>", "$KV.>"} & publish
+
+
+@pytest.mark.feature("hub-grant-names-every-reactor-store")
+def test_the_controller_grant_names_every_store_the_hub_opens_for_its_reactors(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.events.config import BusConfig
+    from scripts.events.factory import open_bus
+    from scripts.hub import outages, registry, runner
+
+    bus = open_bus(BusConfig())
+    opened, state = set[str](), bus.state
+
+    def recorded(bucket: str) -> StateStore:
+        opened.add(bucket)
+        return state(bucket)
+
+    monkeypatch.setattr(bus, "state", recorded)
+    runner.HubRunner(bus, registry.configured(bus), "hub")
+    assert {outages.BUCKET, runner.VERSIONS} <= opened
+    assert opened - set(nats_grant.CONTROLLER_BUCKETS) == set()
+
+
+@pytest.mark.feature("hub-login-removes-own-readers")
+def test_the_controller_grant_deletes_exactly_the_lasting_readers_of_the_hub(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import openbao_kv
+    from scripts.events.config import BusConfig
+    from scripts.events.factory import open_bus
+    from scripts.events.subjects import consumer_name
+    from scripts.hub import master_grants, registry
+
+    monkeypatch.setenv(openbao_kv.URL_ENV, "http://openbao.invalid")
+    monkeypatch.setenv(master_grants.TOKEN_ENV, "unused")
+    readers = [consumer_name(registry.durable(one)) for one in registry.configured(open_bus(BusConfig()))]
+    assert "hub-master-grants" in readers
+    granted = [one for one in nats_grant.CONTROLLER_PUBLISH if "DELETE" in one]
+    assert sorted(granted) == sorted(
+        ["$JS.API.STREAM.MSG.DELETE.*", *(f"$JS.API.CONSUMER.DELETE.*.{reader}" for reader in readers)]
+    )
 
 
 def test_the_controller_grant_keeps_legacy_event_routing_and_swarm_discovery():

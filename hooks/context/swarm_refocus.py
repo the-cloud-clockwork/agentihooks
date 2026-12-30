@@ -1,6 +1,6 @@
 import json
 import os
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -8,6 +8,7 @@ from typing import Any
 from hooks.compat import fcntl
 from hooks.config import AGENTIHOOKS_HOME
 from hooks.context import master_coding, worker_mode
+from scripts.aicode_tokens import atomic_write
 from scripts.swarm_ledger import plan_read
 
 STATE_DIR = AGENTIHOOKS_HOME / "swarm-refocus"
@@ -70,24 +71,33 @@ def _phases(ledger: dict[str, Any]) -> str:
 
 
 def refocus_context(session_id: str, event: str, environ: Mapping[str, str] | None = None) -> str:
-    """The swarm intent block on the session's first prompt or tool call and once after each compaction."""
+    """The swarm intent block on the session's first prompt or tool call and once after each compaction; the ledger is
+    read only when the block is due."""
     env = os.environ if environ is None else environ
     binding = _binding(env)
     if not (binding and session_id) or worker_mode.active(env):
         return ""
+    with _session_state(session_id) as state:
+        if not _due(state, event):
+            state["last"] = event
+            return ""
     ledger = _read_ledger(_ledger_dir(env), *binding)
     cap = _int(env, "AGENTIHOOKS_REFOCUS_MAX_CHARS", DEFAULT_MAX_CHARS)
     block = build_block(ledger, binding[1], cap) if ledger else ""
     if not block:
         return ""
     with _session_state(session_id) as state:
-        fresh_compaction = event == "compact" and state.get("last") != "compact"
-        due = fresh_compaction or bool(state.get("compacted")) or not state.get("delivered")
+        due = _due(state, event)
         state.update(delivered=True, compacted=False, last=event)
     if not due:
         return ""
     lanes = _open_lanes(binding[0], env) if master_coding.MASTER_TASK.fullmatch(binding[1]) else []
     return build_block({**ledger, "swarm_lanes": lanes}, binding[1], cap) if lanes else block
+
+
+def _due(state: Mapping[str, Any], event: str) -> bool:
+    fresh_compaction = event == "compact" and state.get("last") != "compact"
+    return fresh_compaction or bool(state.get("compacted")) or not state.get("delivered")
 
 
 def _open_lanes(slug: str, env: Mapping[str, str]) -> list[str]:
@@ -141,13 +151,11 @@ def _read_json(path):
 
 
 @contextmanager
-def _session_state(session_id):
+def _session_state(session_id: str) -> Generator[dict[str, Any]]:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     path = STATE_DIR / f"{session_id}.json"
     with path.with_suffix(".lock").open("a+") as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
         state = _read_json(path) or {}
         yield state
-        tmp = path.with_suffix(f".{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(state), encoding="utf-8")
-        os.replace(tmp, path)
+        atomic_write(path, json.dumps(state).encode(), 0o600)

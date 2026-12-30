@@ -1,0 +1,17 @@
+{
+  "id": "exits-sweep-store-attribution",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-exits-sweep-one-write",
+  "behaviour": "The finished exits sweep log attributes actual store requests and their wait seconds to top level phases and settlement functions, inbox worlds and mailbox addresses while preserving mail outcomes and enclosing request totals. Nested function counts include their children; step thread counts are separate from concurrent requests, and unrelated timing records keep their prior fields.",
+  "seam": "exits.sweep and the finished timing.step JSON record",
+  "tests": [
+    "tests/inbox/test_exits_store_calls.py::test_attribution_preserves_mail_outcomes_and_request_totals",
+    "tests/inbox/test_exits_store_calls.py::test_finished_sweep_attributes_requests_to_each_function_and_address",
+    "tests/inbox/test_exits_store_calls.py::test_failed_mail_scope_keeps_actual_requests_and_restores_the_parent",
+    "tests/inbox/test_exits_store_calls.py::test_pool_return_is_attributed_and_operator_mail_stays_with_its_master",
+    "tests/inbox/test_exits_store_calls.py::test_world_moves_are_attributed_to_the_source_world_and_seat",
+    "tests/inbox/test_exits_store_calls.py::test_other_steps_keep_their_record_shape_without_exit_attribution",
+    "tests/inbox/test_exits_store_calls.py::test_sweep_phases_account_for_its_requests_separately_from_concurrent_work"
+  ],
+  "rules": []
+}

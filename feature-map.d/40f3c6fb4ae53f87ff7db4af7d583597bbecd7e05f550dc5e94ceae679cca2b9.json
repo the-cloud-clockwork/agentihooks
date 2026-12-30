@@ -2,8 +2,8 @@
   "id": "hive-count-past-unreadable-list",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3289",
-  "behaviour": "The live agents of a hive are counted past a swarm whose agent list cannot be read: with the last good list of that swarm and the processes the hive runs beside the listed agents, and a hive that reports neither is full. A healthy swarm launches below the cap and is refused at it, one log line names the swarm and the number used, and a store that is down still ends the count.",
-  "seam": "scripts.swarm.agent_lists.everywhere, read by launch.loaded_hives, reports.sessions_on, local_slots, Admission._full and lanes.HiveCount",
+  "behaviour": "The live agents of a hive are counted past a swarm whose agent list cannot be read: with the last good list of that swarm and the processes the hive runs beside the listed agents, and a hive that reports neither is full. A healthy swarm launches below the cap and is refused at it, one log line names the swarm and the number used, and a store that is down still ends the count. Hub expert waiting reuses the guarded admission snapshot, examines only running expert lineages and skips a swarm without readable or last good rows while preserving account eligibility and one hive per waiting expert.",
+  "seam": "scripts.swarm.agent_lists.everywhere, read by launch.loaded_hives, reports.sessions_on, local_slots, Admission._full sharing its Listed snapshot with Admission._expert_waiting, and lanes.HiveCount",
   "tests": [
     "tests/hive/test_unreadable_agent_list.py::test_a_healthy_swarm_launches_below_the_cap_beside_an_unreadable_list",
     "tests/hive/test_unreadable_agent_list.py::test_an_unreadable_list_with_no_count_at_all_fills_the_hive",

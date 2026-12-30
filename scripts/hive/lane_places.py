@@ -3,6 +3,7 @@
 While ``HOLDS`` is off the hub only logs the offers a full lane would hold, and no hive counts its lanes."""
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -37,14 +38,28 @@ class Places:
         return f"{self.live} of {self.cap} {self.lane} agents{kept}"
 
 
-def read(store: Any, slug: str, lane: str, agents: list[AgentRecord], now_ms: int, task: str = "") -> Places:
-    """The lane's places; an agent that still runs ``task`` is its predecessor and holds none against it."""
+def history(store: Any, slug: str) -> list[dict[str, Any]]:
+    """The swarm's last ENDED_ROWS history rows."""
+    return [json.loads(row) for row in store.redis.lrange(store.key(slug, HISTORY), -ENDED_ROWS, -1)]
+
+
+def read(
+    store: Any,
+    slug: str,
+    lane: str,
+    agents: list[AgentRecord],
+    now_ms: int,
+    task: str = "",
+    rows: Callable[[], list[dict[str, Any]]] | None = None,
+) -> Places:
+    """The lane's places; an agent that still runs ``task`` is its predecessor and holds none against it. ``rows`` gives
+    the swarm's history to lanes that share it, read here without it."""
     cap = _cap(store, slug, lane)
     running = [agent for agent in agents if agent.state not in TERMINAL_STATES]
     live = sum(agent.lane == lane and not (task and agent.task == task) for agent in running)
     if not cap or getattr(store, "redis", None) is None:
         return Places(lane, live, cap)
-    left = _Left(store, slug, lane, agents, now_ms)
+    left = _Left(store, slug, lane, agents, now_ms, rows() if rows else history(store, slug))
     return Places(lane, live, cap, (left.asked() | left.handed()) - {agent.task for agent in running})
 
 
@@ -57,9 +72,10 @@ def _cap(store: Any, slug: str, lane: str) -> int | None:
 class _Left:
     """The tasks an agent of the lane left its place to, read with the agents that ended in the last KEPT_MS."""
 
-    def __init__(self, store: Any, slug: str, lane: str, agents: list[AgentRecord], now_ms: int) -> None:
+    def __init__(
+        self, store: Any, slug: str, lane: str, agents: list[AgentRecord], now_ms: int, rows: list[dict[str, Any]]
+    ) -> None:
         self.store, self.slug, self.lane, self.agents, self.now_ms = store, slug, lane, agents, now_ms
-        rows = [json.loads(row) for row in store.redis.lrange(store.key(slug, HISTORY), -ENDED_ROWS, -1)]
         self.ended = [row for row in rows if now_ms - (row.get("ended_at") or 0) < KEPT_MS]
 
     def asked(self) -> frozenset[str]:

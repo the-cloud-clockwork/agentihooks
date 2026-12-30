@@ -1,0 +1,19 @@
+{
+  "id": "swarm-controller-pass-telemetry",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-controller-telemetry-back",
+  "behaviour": "The swarm image carries the OpenTelemetry SDK, the OTLP HTTP exporter and every package they need, so the controller sends the duration and the end of each pass to the collector. The end of a pass queues one flush and never waits for it, at most one flush waits behind a stuck export, and a normal exit gives the collector one second at most, so a collector that takes a connection and never answers holds neither a pass nor the exit.",
+  "seam": "docker/swarm/requirements.lock, scripts/packaging/swarm-smoke.sh, scripts.tick.metrics.pass_finished and hooks.observability.otel in a process of their own against a collector on a local port",
+  "tests": [
+    "tests/test_swarm_packaging.py::test_the_swarm_image_lock_pins_the_metrics_exporter_and_everything_it_needs",
+    "tests/test_swarm_packaging.py::test_the_swarm_smoke_asks_for_the_metrics_exporter_the_tick_uses",
+    "tests/tick/test_pass_collector.py::test_a_collector_that_never_answers_holds_no_pass",
+    "tests/tick/test_pass_collector.py::test_a_collector_that_never_answers_does_not_hold_the_exit",
+    "tests/tick/test_pass_collector.py::test_a_finished_pass_reaches_the_collector_before_the_next_export_is_due",
+    "tests/observability/test_flush_soon.py::test_one_flush_waits_behind_a_stuck_export_and_the_next_waits_once_it_ran",
+    "tests/observability/test_flush_soon.py::test_a_full_queue_drops_the_flush_and_a_later_one_still_waits",
+    "tests/observability/test_flush_soon.py::test_a_process_that_sent_nothing_queues_no_flush",
+    "tests/observability/test_flush_soon.py::test_the_exit_flushes_only_while_the_worker_lives",
+    "tests/swarm/test_pass_free_of_collector_check.py::test_the_registered_check_fails_once_a_pass_waits_or_sends_nothing"
+  ]
+}

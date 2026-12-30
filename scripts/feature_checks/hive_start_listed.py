@@ -3,6 +3,7 @@ held in memory. It runs in a process of its own, so no service that loads the re
 
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, patch
@@ -38,8 +39,21 @@ def _taken(**listed: list[str]) -> str:
     herdr = Mock(_quota_tasks={})
     herdr._profile_decision.return_value = ProfileDecision("master", "lane", "master")
     herdr._quota_accounts = [Account("claude", "account", "room", 0, 80, 80, 2)]
+
+    def run_step(body: Callable[[Any], Any], _keys: object) -> Any:
+        return body(store.redis)
+
     store = Mock()
     store.redis.get.return_value = None
+    store.redis.hgetall.return_value = {}
+    store.redis.now_ms.return_value = NOW
+    store.redis.time.return_value = (NOW // 1000, NOW % 1000 * 1000)
+    store.redis.zrangebyscore.return_value = []
+    store.redis.zcard.return_value = 0
+    store.redis.zscore.return_value = None
+    store.redis.run_step.side_effect = run_step
+    store.slugs.return_value = []
+    store.agents.return_value = []
     launcher: Any = launch.HiveLaunch(store, SWARM, Mock(), herdr)
     request = SpawnRequest(
         SwarmConfig(SWARM, SWARM, 1, 1), "master", "master@probe-0001", {"id": "master", "seat": "master@probe"}
@@ -55,6 +69,9 @@ def _taken(**listed: list[str]) -> str:
         patch.object(launch.placement_waits, "observe"),
         patch.object(launch, "hosted_profiles", return_value={name: frozenset({"master"}) for name in hives}),
         patch.object(launch.lease, "now_ms", return_value=NOW),
+        patch.object(
+            launch.headroom, "read", return_value={"cpus": 16, "load5": 0, "total_mb": 16_384, "available_mb": 16_000}
+        ),
     ):
         selected = launcher._admitted_selection(request)
     return selected.hive if isinstance(selected, launch.Selection) else selected.reason

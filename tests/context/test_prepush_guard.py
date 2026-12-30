@@ -487,7 +487,7 @@ def test_pre_tool_use_runs_the_guard_on_bash(repo, monkeypatch):
     from hooks import config, hook_manager
 
     monkeypatch.setattr(config, "SECRETS_MODE", "off")
-    for flag in ("QUOTA_POLICY_ENABLED", "BROADCAST_ENABLED", "ENFORCEMENT_INJECTION_ENABLED", "RETRY_BREAKER_ENABLED"):
+    for flag in ("QUOTA_POLICY_ENABLED", "ENFORCEMENT_INJECTION_ENABLED", "RETRY_BREAKER_ENABLED"):
         monkeypatch.setattr(config, flag, False)
 
     with pytest.raises(BlockAction, match="python -m scripts.ci_prepush"):

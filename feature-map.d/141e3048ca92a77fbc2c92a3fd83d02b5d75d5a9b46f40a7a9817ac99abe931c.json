@@ -1,0 +1,13 @@
+{
+  "id": "expert-seat-step-floor",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-expert-seat-step-floor",
+  "behaviour": "The expert seats step has a thirty second floor with empty or fast wall history, so ten seconds of store reads finish successfully. Live p95 headroom above the floor remains in force. The installed fresh session check refuses the old floor.",
+  "seam": "tick.steps.budgets.FLOORS and budget_of, the registered expert seats step through engine.run_step, and the expert-seat-step-floor fresh session check",
+  "tests": [
+    "tests/tick/test_expert_seat_floor.py::test_ten_seconds_of_store_reads_finish_successfully",
+    "tests/tick/test_expert_seat_floor.py::test_live_p95_above_twenty_seconds_is_preserved",
+    "tests/tick/test_expert_seat_floor.py::test_the_installed_check_accepts_the_floor_and_restores_the_live_context",
+    "tests/tick/test_expert_seat_floor.py::test_the_installed_check_refuses_the_old_floor"
+  ]
+}

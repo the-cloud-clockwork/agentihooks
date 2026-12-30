@@ -1,0 +1,13 @@
+{
+  "id": "session-end-waits-login-renewal",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-full-day-proof",
+  "behaviour": "Neither the command that ends an agent session nor the end of a retired or recycled seat sends a signal while Claude Code renews a login slot of this machine, since ending a renewal under way spends the one time key and loses the login. Each waits thirty seconds at most, so a lock left behind holds no session for ever, and the command waits for nothing before it ends a Codex session.",
+  "seam": "scripts.terminate_agent.main and scripts.swarm.reaper.end over scripts.master_claude_login.await_renewal",
+  "tests": [
+    "tests/test_terminate_agent.py::test_a_session_ends_only_after_a_running_login_renewal",
+    "tests/test_terminate_agent.py::test_a_lock_left_behind_holds_the_end_of_a_session_no_longer_than_the_limit",
+    "tests/test_terminate_agent.py::test_a_codex_session_waits_for_no_claude_login",
+    "tests/test_login_renewal_waits.py::test_a_retired_seat_gets_no_signal_while_a_login_renews"
+  ]
+}

@@ -2,9 +2,11 @@
   "id": "lab-load-reads-changes",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-load-from-kept-queue",
-  "behaviour": "On NATS records a load build of the lab scheduler takes the slots of the waiting units from the queue it keeps for the asks of workers and reads only the records of units with a new score, so a build with nothing changed reads no waiting unit. The figures equal those of a read of every record, whoever wrote the queue, a unit whose record is gone counts nowhere, and after a restart or a lost connection every waiting unit is read again.",
+  "behaviour": "On NATS records a cold load build reads only the slots of every waiting unit, without fetching unrelated split job payloads. Its ordered slot cache reuses full jobs already read for workers and refreshes units with a new score, so a build with nothing changed reads no waiting unit. Worker jobs remain complete. The figures equal those of a read of every record, whoever wrote the queue, a unit whose record is gone counts nowhere, and after a restart or a lost connection every waiting slot is read again.",
   "seam": "scripts.ci_lab.scheduler.Scheduler.load over a real nats-server, counting the messages its connection receives; the registered fresh session check lab-load-reads-changes over records in memory",
   "tests": [
+    "tests/ci_lab/test_load_reads_nats.py::test_the_live_sized_waiting_line_replay_preserves_demand_and_bounds_memory",
+    "tests/ci_lab/test_load_reads_nats.py::test_a_cold_load_reads_slots_without_the_waiting_records_payloads",
     "tests/ci_lab/test_load_reads_nats.py::test_a_second_load_build_with_nothing_changed_reads_no_waiting_unit",
     "tests/ci_lab/test_load_reads_nats.py::test_a_load_build_after_one_claim_and_one_new_unit_reads_a_few_records",
     "tests/ci_lab/test_load_reads_nats.py::test_the_waiting_figures_equal_a_read_of_every_record_after_every_change",

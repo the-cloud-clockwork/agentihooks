@@ -130,12 +130,14 @@ def judged(report: dict[str, Any] | None, agent: "AgentRecord") -> dict[str, Any
 
 
 def unlisted(report: dict[str, Any], agent: "AgentRecord", launched: int) -> bool:
-    """True when ``report`` no longer names ``agent`` while it names others or its pod started after ``launched``."""
+    """True when a hive census proves an execution absent after startup."""
     found: object = report.get("names")
     if not isinstance(found, list):
         return False
     names = cast("list[object]", found)
-    return agent.name not in names and (bool(names) or report.get("started_at", 0) > launched)
+    return agent.name not in names and (
+        bool(names) or report.get("started_at", 0) > launched or report.get("observed_at", 0) - launched >= STARTUP_MS
+    )
 
 
 class Reports:
@@ -179,7 +181,7 @@ class Reports:
         if report.get("started_at", 0) > launched:
             return True
         names = report.get("names")
-        if isinstance(names, list) and names and agent.name not in names and observed - launched >= STARTUP_MS:
+        if isinstance(names, list) and agent.name not in names and observed - launched >= STARTUP_MS:
             return True
         panes = report.get("pane_ids")
         if not isinstance(panes, list):
@@ -198,8 +200,7 @@ class Reports:
         return bool(report["names"]) and agent.name not in report["names"]
 
     def vanished(self, agent: "AgentRecord", now_ms: int) -> bool:
-        """True past startup when the beating hive that admitted ``agent`` no longer lists it, while it lists others
-        or its pod started after the launch, or when that hive left the hive index without a live heartbeat."""
+        """True past startup when the admitting hive reports the execution absent or left without a live heartbeat."""
         raw = agent_reads.get(self.redis, key(agent.hive)) if agent.hive else None
         launched = agent.launched_at or agent.started_at
         if not agent.hive or not launched or now_ms - launched < STARTUP_MS:

@@ -65,6 +65,17 @@ jobs:
           UV_CONSTRAINT: head/.github/test-constraints.txt
           SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
         run: uv pip install --system --excludes head/.github/test-excludes.txt -e './head[dev,all]'
+      - name: Lead the bare ledger names of the released replay to the package of the head
+        if: steps.base.outputs.changed == 'true'
+        run: |
+          if [[ -f "$GRADER/tests/swarm_ledger/package_names.py" ]]; then
+            echo 'The released replay loads the ledger through its package.'
+            exit 0
+          fi
+          site=$(python -c 'import site; print(site.getsitepackages()[0])')
+          cp head/tests/swarm_ledger/package_names.py "$site/package_names.py"
+          echo 'import package_names; package_names.install()' > "$site/package_names.pth"
+          python -I -c 'import sys; assert any(type(finder).__name__ == "PackageNames" for finder in sys.meta_path)'
       - name: Install the released side from its own lock
         if: steps.base.outputs.changed == 'true'
         env:

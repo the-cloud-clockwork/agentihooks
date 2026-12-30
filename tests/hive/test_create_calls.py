@@ -11,6 +11,7 @@ import scripts.swarm.store as swarm_store
 from scripts import openbao_kv
 from scripts.hive import auth, cli, create, create_github, create_render, invite, machine, nats_grant, registry
 from scripts.hive.bundle_origin import SETTINGS_PATH
+from scripts.swarm import lease
 from tests.codex_fakes import http_error
 from tests.hive.test_create import NAME, NOW, PR, RECORD, REPO, RESYNC, SIGNER, SWARM_REPO, TARGET, TEMPLATE, Run, Store
 from tests.hive.test_invite import LIKE, SWARM, URL, Bao, _bao
@@ -76,7 +77,8 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(create.setup, "publish", lambda *args: published.append(args) or "settings written")
     monkeypatch.setattr(swarm_store, "RedisStore", OneStore)
     Store.working = Store.placing = True
-    Store.swarm_state = "running"
+    Store.swarm_state, Store.led_by = "running", ""
+    monkeypatch.setattr(lease, "led_elsewhere", lambda store, slug: Store.led_by)
 
     def beat(at=NOW * 1000):
         member = invite._env(bao.records[RECORD]["credential"])[invite.HIVE_ID]
@@ -437,7 +439,9 @@ def test_a_hub_record_that_cannot_be_read_is_a_refusal_naming_it(world):
     world.tools.bao = openbao_kv.OpenBao(world.tools.bao.url, world.tools.bao.token, sealed)
     with pytest.raises(auth.HiveError) as refused:
         create.create(world.tools, create.Options(dry_run=True))
-    assert str(refused.value) == "OpenBao HTTP 503: sealed"
+    assert str(refused.value) == (
+        f"dry run of hive create {NAME}: nothing written, and a real run would refuse: OpenBao HTTP 503: sealed"
+    )
 
 
 def test_gh_keeps_leading_space_and_trims_only_trailing_newlines():
@@ -505,6 +509,7 @@ def test_cli_create_help_names_every_option(capsys):
         "branch the hive pull request merges into; defaults to dev",
         "OpenBao record to copy; defaults to the workstation hive's",
         "node the hive pod runs on; defaults to worker-001",
+        "most agents the hive runs at once; defaults to 28",
         "seconds each wait may take; defaults to 1800",
         "Print every step and file, and write nothing",
     ):

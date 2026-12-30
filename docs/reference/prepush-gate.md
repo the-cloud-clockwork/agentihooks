@@ -11,10 +11,12 @@ before a push, in this order: `ruff check`, `ruff format --check`, the size
 and complexity grader, the Python comment gate, the changelog fragment
 check, the gate lint stage, for a push that adds a Python file the
 [untested modules stage](#untested-modules-stage), for a push that adds or removes a
-coordination module, the [module groups page stage](#module-groups-page-stage), for a push that
-changes a file the list of allowed dead code counts, the [dead code list stage](#dead-code-list-stage), for a
-push that touches a public page, the [public page words stage](#public-page-words-stage) and, for a push that adds or
-changes a test file, the [wall clock markers stage](#wall-clock-markers-stage). The strict type gate and the touched tests run only with
+coordination module, removes a Python file or changes a contributor page, the [module groups page stage](#module-groups-page-stage), for a push that
+changes a file the list of allowed dead code counts, the [dead code list stage](#dead-code-list-stage), for a push that
+changes a module under `hooks` or `scripts`, the [patched names stage](#patched-names-stage), for a
+push that touches a public page, the [public page words stage](#public-page-words-stage), for a push that adds or
+changes a test file, the [wall clock markers stage](#wall-clock-markers-stage) and, for a push that changes the
+protected executor or what renders it, the [runner policy stage](#runner-policy-stage). The strict type gate and the touched tests run only with
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; CI grades types on every pull request
 and over the whole tree at promotion. `agentihooks swarm <id> publish` runs it after its
 commit with `--branch` set to the branch it pushes and, until `dev` holds the
@@ -81,7 +83,8 @@ branch, the changelog fragment stage alone runs with
 `GITHUB_EVENT_NAME=pull_request`, which turns on the check's required rule.
 Local tests run only when
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; see
-[Local test guard](local-test-guard.md).
+[Local test guard](local-test-guard.md). `--refresh-types` starts the type
+checker, so without that setting it exits 1 and names the type proof in GitHub.
 
 With that setting on, the strict types stage runs `python -m scripts.type_env`, which hands the type
 gate `AGENTIHOOKS_TYPE_WORKERS`: the gate's own checker count, sized from the
@@ -98,13 +101,28 @@ A pass also writes the graded commit and its merge base to `ci_prepush.graded` b
 gate reads that record and lists the files that differ between the recorded head and `HEAD`, and between the recorded
 merge base and the new one. Then:
 
-- the size stage grades the files the branch changes, as in a full check;
-- the Python comment stage is left out when the branch changes none of those files, none of them is gone and the branch
-  leaves `tests/COMMENT_FREE_PATHS.json` alone, since every other file then equals its copy at the merge base;
-- every other stage runs as in a full check.
+- when one of those files is one the branch changes, the whole check runs;
+- otherwise a stage in the table below is left out, and its last green result stands, unless the condition beside it asks
+  for it;
+- every other stage always runs, since it reads more of the tree than the pushed files or takes about a tenth of a second.
 
-The comment stage also runs when no record exists, or when one of those files is under `scripts/ci_prepush/` or is
-`scripts/size_limits.py`, `scripts/no_comments.py` or one of the two lists.
+| Stage | Runs again when |
+|---|---|
+| size limits | the branch changes `tests/SIZE_ALLOWLIST.json` |
+| Python comments | one of those files is gone, or the branch changes `tests/COMMENT_FREE_PATHS.json` |
+| changelog fragments | `scripts/ci_changelog_fragments.py` is one of those files, or the branch adds anything under `changelog.d` but the fragment named after it |
+| changed feature entries | one of those files is gone, is `feature-map.json`, a module of its validator or a Semgrep rule, or is named by an entry the branch changes |
+
+The check names what it left out:
+
+```text
+ci_prepush: left out, green since the last check: Python comments, changelog fragments, size limits
+```
+
+All of them also run when no record exists, or when one of those files is under `scripts/ci_prepush/` or is
+`scripts/size_limits.py`, `scripts/no_comments.py` or one of the two lists. A pass that skipped the changelog fragment
+stage, on no branch or with no `changelog.d` at the merge base, removes the record. Only `land` passes `--landing`; `publish` and
+a check by hand run every stage.
 
 On the workstation on 24 December, at a load of 11 to 14, a landing by hand took a 2.1 second fetch, a 0.1 second
 rebase, a 13 second check and a 3 second push, while `dev` took a push every 50 seconds at the median.
@@ -164,6 +182,21 @@ still runs on every pull request.
 | `<feature>: behaviour test requires matching feature marker` | Mark the listed test with that feature's id. |
 | `<feature>: missing behaviour test <test>` | Update the entry to the test's new name. |
 
+## Feature rule ownership stage
+
+When a push changes `.semgrep/features`, `feature-map.json` or `feature-map.d`, the gate adds a
+`feature rule ownership` stage, including when no test file changes:
+
+```bash
+python -m scripts.feature_map --root <repo root> --rule-ownership
+```
+
+It reuses the full CI validator's ownership check over all feature rules and map entries. Each rule needs an
+entry whose `semgrep_rule` owns it, or a place in the existing `unmapped_rules` list. An unowned rule fails with
+`unmapped rule: [...]`; an exclusion for a mapped or deleted rule also fails. The command reads no test files.
+It requires both the map and its validator and is left out when neither rules nor map metadata changed.
+It runs again on landing, so ownership changes on dev are checked too.
+
 ## Changed feature entries stage
 
 When the push touches `feature-map.json` or `feature-map.d`, the gate adds a `changed feature entries` stage. It gives
@@ -178,8 +211,11 @@ python -m scripts.feature_map --root <repo root> --changed <folder with the map 
 This refusal is no hold. It does not retire by itself, and it stays when the hold of the released feature map stage is
 retired. A `Dev push` run checks the entries in the same way, so a broken entry that lands turns that run red.
 
+A feature rule a changed entry lists under `rules` also needs an entry that owns it through `semgrep_rule`, or a place in
+`unmapped_rules`; otherwise the stage refuses with `unmapped rule: [...]`.
+
 These faults still reach the full gate, because the stage reads no unchanged entry and not the map as a whole: a feature
-rule no entry owns, a duplicate id, a marked test an entry drops or a skipped test it lists in a test file the push does
+duplicate id, a marked test an entry drops or a skipped test it lists in a test file the push does
 not change, an incident rule file that cannot be read while no changed entry lists `rules`, an unchanged entry whose rule or
 live check the push removes, and, where no release is known, what the comparison below refuses.
 
@@ -231,7 +267,38 @@ warnings of a green check too. Take the name out of each profile it lists; a liv
 see [Missing skills](progressive-disclosure.md#missing-skills). The check reads the linked checkouts as they stand on
 this host, so it says nothing where nothing is linked, as in CI. A skill only a plugin ships does not count.
 
+When repairing these manifests, retain each profile's own mandatory
+`otel.agent_class` in `profile.yml`; agentihub packages use `command.yml`:
+
+```yaml
+otel:
+  agent_class: engineer
+```
+
+Use lowercase words joined by dashes; `kind: overlay` declares none. Require
+the same declaration in creation, imports and reviews, then validate with
+`agentihooks profile classes CHECKOUT`.
+
 ## Type proof notice
+
+Use one focused landing proof to run the type and static checks beside the landing regression selection:
+
+```bash
+gh workflow run proofs.yml --ref BRANCH -f proof=landing
+```
+
+The jobs start in parallel. The final `landing` check requires successful type, dead-code, own-rule and admitted
+regression jobs. A green type child cannot stand in for a failed or unfinished landing proof. The separate
+`type-gate` and `tests` choices keep their existing behavior.
+
+The landing gate observes missing landing proofs until 30 December 2026 at 21:00 UTC, recording them without adding a
+hold. Its existing type protection remains during observation. After that deadline the same gate asks for the aggregate
+landing proof in place of its type proof. Tree matching, static findings and the handling of an unreachable GitHub stay
+the same.
+
+`tests/landing-set.txt` contains one regression test file per line. Whoever repairs a test that turned a dev round red
+after a landing adds its file. Keep the selection below five minutes in the focused proof; remove the slowest file first
+if the selection exceeds that budget. This proof runs no full suite or coverage and adds no review round before landing.
 
 No type check runs on this machine unless [local tests are on](local-test-guard.md), so a push that changes a Python
 file is graded by the type proof of its branch in GitHub:
@@ -271,8 +338,11 @@ when a change in another file repaired it. A landing goes when GitHub does not a
 
 `land` also refuses the push when the Python `dev` gained since the landed code was last proven touches that code and no
 type proof of the rebased tree is green. A gained file touches a landed one when it is the same file, a module the landed
-one imports, or a file that imports the landed one, which is what the type proof grades. The refusal names each pair and
-the commands of the proof. The rebased head goes to a branch of its own, since no guard lets an agent force its old one:
+one imports, or a file that imports the landed one. A package initializer that a file only passes through, as in
+`from pkg import module` or `from pkg.module import name`, touches nothing. It does when the file can take a name from it:
+`from pkg import NAME`, `from pkg import *`, `import pkg`, `import pkg.module` without `as`, or a module whose name the
+initializer binds itself. The refusal names each pair and the commands of the proof. The rebased head goes to a branch of
+its own, since no guard lets an agent force its old one:
 
 ```text
 helper.py touches caller.py
@@ -486,16 +556,19 @@ answers, the stage runs.
 ## Module groups page stage
 
 [Coordination module groups](module-groups.md) lists every Python module of nine folders under `scripts`, and its test
-turns the dev round red when a module is missing from it. For a push that adds, removes or moves a module of those
-folders this stage reads the page with the same functions the test calls, those of `scripts/module_groups.py`:
+turns the dev round red when a module is missing from it, or when any contributor page
+[names a Python file or module](module-groups.md#names-on-every-contributor-page) that does not exist. For a push that
+adds, removes or moves a module of those folders, removes any Python file or changes a contributor page, this stage
+reads the pages with the same functions the test calls, those of `scripts/module_groups.py`:
 
 ```bash
 python -m scripts.module_groups --base origin/dev
 ```
 
 ```text
-module groups page: 1 new faults
+module groups page: 2 new faults
 ::error::scripts/hub/fresh.py stands in no group; correct docs/reference/module-groups.md
+::error::docs/extending.md names scripts/lost.py, which does not exist; correct the page, or list a sample name or a name of another repository in tests/DOCS_ABSENT_NAMES.json
 ```
 
 It grades the committed `HEAD` and names only the faults the merge base does not have, so a module another push left out
@@ -530,6 +603,39 @@ When the command leaves the list as it was, the file gained another unused name 
 write the list again. The measurement itself stays with the [type proof](#type-proof-notice). The stage is left out of a
 push that touches no file of the list and of a repository without the list or without
 `scripts/ci_prepush/dead_names.py`.
+
+The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
+landing, and is judged and left out in the same way.
+
+## Patched names stage
+
+A test that patches a helper by its name in text fails once a push removes or renames that helper, and the type proof
+does not see it. This stage refuses the push and names the test:
+
+```text
+patched names: 1 errors in 2 changed modules
+::error::tests/test_tool.py:9 test_the_tool patches _helper of scripts.tool, which this push takes away; patch a name the module has now
+```
+
+It takes the names each changed module under `hooks` and `scripts` had at its top level at the merge base and has no
+more: functions, classes, values and imports. It then reads the tests that write one of them in a `patch`,
+`patch.object`, `setattr` or `delattr` call and resolves the patched module by the imports of the test. A name joined from
+plain text by an f-string or `+` is read as well, and so is one taken from a `for` loop over a literal tuple, list or
+set, row by row. It runs no test.
+
+| Not refused | Why |
+|---|---|
+| The same name patched in another module, also one with the same last name | The push leaves that module alone. |
+| A patch with `raising=False` or `create=True` | It allows a missing name. |
+| A name found as text anywhere in a module with a `__getattr__` of its own | The module can still answer it. |
+| Any name of a module with a star import | The module can still hold it. |
+| A built name with a part that is not plain text, or stored again in the loop | The check cannot know the name. |
+| A name from a loop that branches | A branch can leave that name out. |
+
+It does not see a name held in a variable, also a loop over one, a name from `parametrize`, a module whose
+own last name is split in parts, a module given a second name by an assignment (`gate = intent`) or by another
+module that imports it under that name, a member of a class or the built in `setattr`. The stage is left out of a push
+that changes no such module and of a repository without `scripts/ci_patched_names.py`.
 
 The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
 landing, and is judged and left out in the same way.
@@ -586,7 +692,36 @@ that. The stage is left out of a push that adds or changes no Python file under 
 The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
 landing, and is judged and left out in the same way.
 
-## Fresh session checks notice
+## Runner policy stage
+
+Only the installed protected executor may take its runner from admission. An edit of that workflow its renderer does not
+make, such as an `env` block for the whole file, takes that right away and every admitted job is refused. The lint job
+of the gate to `main` holds this with `scripts/ci_runner_classes.py`; this stage runs the same check before the push:
+
+```bash
+python -m scripts.ci_runner_classes
+```
+
+```text
+Runner classes: 53 workflows, 219 jobs, 17 problems
+::error::protected-execution.yml/execute: only the protected executor job takes its runner from admission
+```
+
+Take the edit out and put the setting on the jobs of the other workflows that need it, commit and run the check again.
+The check took 0.6 seconds on 29 December. It runs for a push that changes one of these:
+
+| File | Why |
+|---|---|
+| `.github/workflows/protected-execution.yml` | The installed executor |
+| `scripts/ci_executor/`, `scripts/ci_runner_trust.py` | The code that renders it |
+| `.github/workflows/trusted-actors.json` | The actors the rendered runner names |
+
+Every other push leaves the stage out, and so does a repository without `scripts/ci_runner_classes.py`.
+
+The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
+landing, and is judged and left out in the same way.
+
+## Fresh session checks proof
 
 Each fresh session check registers in a file of its own in `scripts/feature_checks/registered`. The file is named after
 the check, with underscores for dashes, so `lane-cap-at-hub-claim` stands in `lane_cap_at_hub_claim.py`:
@@ -614,26 +749,51 @@ A check with `--landing`, as `agentihooks swarm <id> land` runs it, asks GitHub 
 Any other landing asks nothing. It reads the last 30 `proofs.yml` runs of the branch and takes the test paths of a run
 from its `proof-reports` artifact, which GitHub keeps for 7 days. A run counts when this clone holds its commit, it ran
 the whole file, named itself or by its folder, and the commit makes the same change to those files as `HEAD`. The change
-is compared without the lines around it, so a rebase on a `dev` that registered another check keeps the proof.
+is compared without the lines around it, so a rebase on a `dev` that registered another check keeps the proof. A file
+already taken by `dev` also keeps the proof when its content still matches. If the branch run list omits the pushed
+commit, its check record supplies the missing runs. A red run counts as green for this test when its legs reached every
+collected case and none of this test's cases broke, even when another test failed. For older reports without broken
+file names, the exact run attempt logs supply the failure summary for the matching leg, with counts checked against
+the report. Missing or unreadable GitHub evidence remains a warning.
 
-Without a green run the landing prints one warning with the command:
+Four more lists are asked for in the same way. Each is read whole by one test, and a landing that extends one without
+the other turns `dev` red:
+
+| What the landing changes | Where it is seen | Test |
+|---|---|---|
+| A hold on the claim, stop, push or close path | A line that raises, returns a reason, asks one more refusal, adds a check step or registers a hold, in the files `HOLDS` of `scripts/ci_prepush/fresh_checks_proof.py` names | `tests/swarm/test_hold_registry.py` |
+| A tick step | `scripts/tick/steps`, the tick catalogue, registry and step modules, or `docs/reference/tick-step-catalogue.md` | `tests/test_docs_tick.py` |
+| A locked test | A file `LOCKED` of `scripts/locked_tests.py` names, that module, or `tests/LOCKED_MANIFEST.json` | `tests/test_locked_tests.py` |
+| A ledger task field | A line of `scripts/swarm_ledger/ledger_tasks.py` that holds one field name of a list | `tests/swarm_ledger/test_task_state_guard.py` |
+
+Any other edit of those files asks nothing. A hold written in another way is not seen here and is still found on `dev`.
+A landing that changes several lists gets one command with every test it still lacks:
+
+```bash
+gh workflow run proofs.yml --ref BRANCH -f proof=tests -f tests='tests/swarm/test_hold_registry.py tests/test_docs_tick.py'
+```
+
+Without a green run the landing prints the reason and the command. An unproven fresh session test refuses the landing
+while its hold is live; the other four lists print a warning:
 
 | Opening words | Action |
 |---|---|
 | `no green run of <test> on the branch` | Push the branch and run the command. |
 | `no green run of <test> yet; <link> has not ended` | Land when that run is green. |
 | `red run <link> of <test>` | Repair the check or its stand-in, push and run the command again. |
-| `stale run <link> of <test>: it held another change to the checks` | Push the branch and run the command again. |
-| `GitHub did not answer whether <test> ran green: <reason>` | Check `gh auth status` and the network. |
+| `stale run <link> of <test>: it held another change to <list>` | Push the branch and run the command again. |
+| `GitHub did not answer whether <tests> ran green: <reason>` | Check `gh auth status` and the network. |
 
-It is no hold: it never refuses the landing. Each landing it would have refused adds one row to the gate log of the swarm
-on the machine it ran on, `~/.agentihooks/swarm/<id>/gates/log.jsonl`, with the branch, the head and the reason:
+A GitHub that does not answer prints a warning and lets the landing go. A grader failure also lets it go. The fresh
+session hold is registered as `_fresh_checks_step`: it retires to a warning if red dev runs per landing do not fall in
+48 hours. A refusal writes no passing stamp. Every refusal or warning adds one row to the gate log of the swarm on the
+machine it ran on, `~/.agentihooks/swarm/<id>/gates/log.jsonl`, with the branch, the head and the reason:
 
 ```bash
 grep '"gate": "fresh-checks"' ~/.agentihooks/swarm/<id>/gates/log.jsonl
 ```
 
-`tool` is `landing` for a check with `--landing`. A landing that starts again because `dev` moved adds a row for each head
+`kind` is `deny` for a refusal and `observe` for a warning. `tool` is `landing` for a check with `--landing`. A landing that starts again because `dev` moved adds a row for each head
 it checked, so count the heads that are on `dev`. A check without `--landing` asks nothing: it prints the command and
 writes the head to `ci_prepush.owed` beside the stamp, so `land` runs the check again. A typed `git push origin HEAD:dev`
 of such a head goes too and adds a row with the tool `typed push`.

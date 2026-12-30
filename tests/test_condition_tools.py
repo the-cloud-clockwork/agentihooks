@@ -1,16 +1,18 @@
+from typing import Any
+
 """Session-created conditions: the runtime and directory layers, repo trust, and the agentihooks condition tools."""
 
 import json
 import os
 import subprocess
-from inspect import unwrap
 from pathlib import Path
 
 import pytest
 
 from hooks.context import conditions, profile_chain
+from tests.mcp_doubles import sync_tool
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
 SID = "sid-condition-tools"
 
@@ -176,12 +178,12 @@ class _CaptureMCP:
     def __init__(self):
         self.tools = {}
 
-    def tool(self, **_options: object):
+    def tool(self, function: Any = None, **_options: object) -> Any:
         def register(func):
-            self.tools[func.__name__] = unwrap(func)
+            self.tools[func.__name__] = sync_tool(func)
             return func
 
-        return register
+        return register(function) if function is not None else register
 
 
 @pytest.fixture

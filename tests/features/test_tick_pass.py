@@ -79,7 +79,9 @@ def test_a_failed_feature_job_files_one_promotion_fixer_on_real_backends(
         "head_sha": "c688145a04f6349a642c67617656da5b3e17d5d1",
         "html_url": "https://github.com/the-cloud-clockwork/agentihooks/actions/runs/41251658525",
     }
-    causes = [("feature-suite / features", "planted missing promotion feature dependency")]
+    causes = promotion_watch.FailureCauses(
+        [("feature-suite / features", "planted missing promotion feature dependency")]
+    )
     actions = promotion_watch._red(slug, store, ledger, ledger.state(slug), failed, causes, str(tmp_path))
     doc = ledger.state(slug)
     fixers = [task for task in doc["tasks"] if str(failed["id"]) in task["id"]]

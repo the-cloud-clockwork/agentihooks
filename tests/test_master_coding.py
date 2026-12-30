@@ -251,7 +251,6 @@ def test_a_failing_window_update_is_logged_with_its_error(master, monkeypatch):
 
 
 def test_every_typed_prompt_reaches_the_window(monkeypatch):
-    monkeypatch.setattr(config, "AMYGDALA_ENABLED", False)
     monkeypatch.setattr(config, "SECRETS_MODE", "off")
     for flag in (
         "QUOTA_POLICY_ENABLED",
@@ -259,7 +258,6 @@ def test_every_typed_prompt_reaches_the_window(monkeypatch):
         "CI_MANIFESTO_ENABLED",
         "VOICE_ENABLED",
         "CONTROLS_BYPASS_ENABLED",
-        "BROADCAST_ENABLED",
     ):
         monkeypatch.setattr(config, flag, False)
     for name in (
@@ -396,6 +394,7 @@ def judged(master: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str], Non
         (master / name).write_text(PROTECTION_CHANGE)
     (master / "change.json").write_text(json.dumps({"query": PROTECTION_CHANGE}))
     (master / "read.graphql").write_text(PROTECTION_READ)
+    (master / "login").write_text('header = "Authorization: Bearer x"\n')
 
     def judge(command: str) -> None:
         hook_manager._check_shell_guards(
@@ -831,6 +830,258 @@ def test_the_shell_guard_leaves_a_master_ordinary_eval_and_writes_with_a_plain_r
     judged: Callable[[str], None], command: str
 ) -> None:
     judged(command)
+
+
+@pytest.mark.feature("github-rule-hidden-forms")
+@pytest.mark.parametrize(
+    "command",
+    [
+        'curl -X DELETE -H "Authorization: Bearer $AH_TOKEN" "$AH_UNSET"',
+        'curl -X DELETE -H "authorization:token ${AH_PAT:-}" "https://$AH_UNSET"',
+        'curl --json @body.json --header="Authorization: Bearer $token" --url "$AH_UNSET"',
+        'curl -X DELETE -H "Authorization: Basic $(printf x:$AH_TOKEN | base64)" "$AH_UNSET"',
+        'curl -X DELETE -u "me:$AH_TOKEN" "$AH_UNSET"',
+        'curl -X DELETE --oauth2-bearer "$AH_TOKEN" "$AH_UNSET"',
+        'curl -X DELETE "https://x:$AH_TOKEN@$AH_UNSET"',
+        'T=$AH_TOKEN; curl -X DELETE -H "Authorization: Bearer $T" "$AH_UNSET"',
+        'A="Authorization: Bearer $AH_TOKEN"; curl -X DELETE -H "$A" "$AH_UNSET"',
+        'AH_TOKEN=$(cat word); curl -X DELETE -H "Authorization: Bearer $AH_TOKEN" "$AH_UNSET"',
+        'AH_TOKEN=$(cat /run/word); curl -X DELETE -H "Authorization: Bearer $AH_TOKEN" "$AH_UNSET"',
+        'curl -X DELETE -u "me:$AHPAT" "$AH_UNSET"',
+        'AH_TOKEN=`cat word`; curl -X DELETE -H "Authorization: Bearer $AH_TOKEN" "$AH_UNSET"',
+        'curl -n -X DELETE "$AH_UNSET"',
+        'curl -sSnX DELETE "$AH_UNSET"',
+        'curl -nd @body.json "$AH_UNSET"',
+        'curl --netrc -X DELETE "$AH_UNSET"',
+        'curl --netrc-optional -X DELETE "$AH_UNSET"',
+        'curl --netrc-file login -X DELETE "$AH_UNSET"',
+        'curl --netrc-file=login -X DELETE "$AH_UNSET"',
+        'curl -K login -X DELETE "$AH_UNSET"',
+        'curl -Klogin -X DELETE "$AH_UNSET"',
+        'curl --config login -d @body.json "$AH_UNSET"',
+        'cat login | curl -K - -X DELETE "$AH_UNSET"',
+        'curl -K <(cat login) -X DELETE "$AH_UNSET"',
+        'curl -X DELETE -H @login "$AH_UNSET"',
+        'curl -X DELETE --header "@$AH_WORD" "$AH_UNSET"',
+        'curl -X DELETE -H @<(cat login) "$AH_UNSET"',
+        'curl -X DELETE --variable t@login --expand-header "Authorization: Bearer {{t}}" "$AH_UNSET"',
+        'curl -X DELETE --variable t@login --expand-oauth2-bearer "{{t}}" "$AH_UNSET"',
+    ],
+)
+def test_the_shell_guard_blocks_a_master_change_to_a_hidden_address_whose_login_hides_too(
+    judged: Callable[[str], None], monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    opened = Mock(return_value="")
+    monkeypatch.setattr(master_coding, "_text", opened)
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(command)
+    assert str(refused.value) == master_coding.PROTECTION_REFUSAL
+    opened.assert_not_called()
+
+
+@pytest.mark.feature("github-rule-hidden-forms")
+@pytest.mark.parametrize(
+    "command",
+    [
+        'curl -X POST -H "Content-Type: application/json" "$AH_UNSET" -d @body.json',
+        'curl -X POST "$AH_UNSET" -d x | head -n 1',
+        'curl -X POST "$AH_UNSET" -d "token=$AH_TOKEN"',
+        'AH_TOKEN=$(cat word); curl -X POST "$AH_UNSET" -d "$AH_TOKEN"',
+        'curl -X POST -H "Authorization: Bearer $AH_WORD" "$AH_UNSET" -d @body.json',
+        'AH_WORD=$(cat word); curl -X POST -H "Authorization: Bearer $AH_WORD" "$AH_UNSET"',
+        'AH_TOKEN=glpat-0; curl -X POST -H "Authorization: Bearer $AH_TOKEN" "$AH_UNSET"',
+        'curl -X POST -H "PRIVATE-TOKEN: $AH_TOKEN" "$AH_UNSET" -d @body.json',
+        'curl -X POST -u "me:$AH_WORD" "$AH_UNSET"',
+        'curl -X POST -b jar -c jar "$AH_UNSET"',
+        'curl -X POST --cert login --key key "$AH_UNSET"',
+        'curl -X PUT --upload-file log.txt "$AH_UNSET"',
+        'curl -X POST -F "file=@log.txt" "$AH_UNSET"',
+        'curl -X POST -d @<(cat log.txt) "$AH_UNSET"',
+        'curl -X POST --variable t@log.txt --expand-data "{{t}}" "$AH_UNSET"',
+        'curl -X POST --variable u=me@example.com --expand-user "{{u}}" "$AH_UNSET"',
+        'curl -X POST "$AH_UNSET?token=$AH_TOKEN" -d @body.json',
+        'curl -H "Authorization: Bearer $AH_TOKEN" "$AH_UNSET"',
+        'curl -n "$AH_UNSET"',
+        'curl -K login "$AH_UNSET"',
+        'curl -H @login "$AH_UNSET"',
+        'curl -X DELETE -H "Authorization: Bearer $AH_TOKEN" "$AH_UNSET/items/$AH_UNSET"',
+        'curl -n -X DELETE "https://example.com/$AH_UNSET"',
+        f'curl -H "Authorization: Bearer $AH_TOKEN" {GITHUB}/repos/o/r/issues -d "$AH_UNSET"',
+        f"curl -n {GITHUB}/repos/o/r/issues -d @body.json",
+        f'U={GITHUB}/repos/o/r/issues; curl -K login "$U" -d @body.json',
+    ],
+)
+def test_the_shell_guard_leaves_a_master_webhooks_reads_and_logins_of_other_services(
+    judged: Callable[[str], None], command: str
+) -> None:
+    judged(command)
+
+
+RULE = f"{GITHUB}/repos/o/r/rulesets/7"
+HIDDEN_CHANGES = (
+    "request = DELETE",
+    'request = "DELETE"',
+    "request: delete",
+    "request DELETE",
+    "--request DELETE",
+    "-X DELETE",
+    "-sXDELETE",
+    "# a read\n\n  silent\n\trequest = PUT\r\n",
+    "\ufeffrequest = DELETE",
+    "req = DELETE",
+    'request = "D\\ELETE"',
+    "request",
+    "user-agent\nrequest = DELETE",
+    "data = @body.json",
+    "data-raw = x",
+    "json = {}",
+    "form = a=b",
+    "-T body.json",
+    "get\nnext\ndata = x",
+    "get\nno-get\ndata = x",
+    "get\njson = {}",
+    "get\ndata = x\nrequest = DELETE",
+    "config = other",
+    "-K other",
+    'variable = m=DELETE\nexpand-request = "{{m}}"',
+    "request-target = /repos/o/r/rulesets/7",
+)
+
+
+@pytest.mark.feature("github-rule-hidden-forms")
+@pytest.mark.parametrize("settings", HIDDEN_CHANGES)
+def test_the_shell_guard_blocks_a_master_curl_call_whose_settings_file_hides_a_change(
+    judged: Callable[[str], None], master: Path, settings: str
+) -> None:
+    (master / "settings").write_text(settings, encoding="utf-8")
+    (master / "whole").write_text(f"{settings}\nurl = {RULE}\n", encoding="utf-8")
+    for command in (f"curl -K settings {RULE}", "curl -K whole", 'curl -sK settings "$AH_UNSET"'):
+        with pytest.raises(hook_manager.BlockAction) as refused:
+            judged(command)
+        assert str(refused.value) == master_coding.SETTINGS_REFUSAL
+
+
+@pytest.mark.feature("github-rule-hidden-forms")
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"curl -K missing {RULE}",
+        "curl -K missing",
+        "curl --config missing > out 2>&1",
+        "curl --config=missing | head -n 1",
+        f"cat login | curl -K - {RULE}",
+        f"curl -K - {RULE} <<'EOF'\nrequest = DELETE\nEOF",
+        f"curl -K /dev/stdin {RULE} < login",
+        f"curl -K <(cat login) {RULE}",
+        f'curl -K "$(cat word)" {RULE}',
+        f'curl -K "$AH_UNSET" {RULE}',
+        f"curl -K sub {RULE}",
+        f"curl -K large {RULE}",
+        f"curl -K login -K missing {RULE}",
+        f"echo 'request = DELETE' > login; curl -K login {RULE}",
+        f"echo 'request = DELETE' >login; curl -K ./login {RULE}",
+        f"cp other login && curl -K login {RULE}",
+        f"cd sub && curl -K login {RULE}",
+        f"eval 'curl -K missing {RULE}'",
+        'curl -K missing "$AH_UNSET/repos/o/r/rulesets/7"',
+        "curl -K missing https://API.GitHub.com:443/repos/o/r",
+        "curl -K missing https://me@api.github.com/graphql",
+        "curl -K address -X DELETE",
+        "curl -K address -d @body.json",
+        'curl -K address -X "$AH_UNSET"',
+        "curl -K built -X DELETE",
+    ],
+)
+def test_the_shell_guard_blocks_a_master_curl_call_whose_settings_or_target_it_cannot_read(
+    judged: Callable[[str], None], master: Path, command: str
+) -> None:
+    (master / "large").write_text("#" * 70_000)
+    (master / "address").write_text(f'url = "{RULE}"\n')
+    (master / "built").write_text(f'variable = n=7\nexpand-url = "{GITHUB}/repos/o/r/rulesets/{{{{n}}}}"\n')
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(command)
+    assert str(refused.value) == master_coding.SETTINGS_REFUSAL
+
+
+@pytest.mark.feature("github-rule-hidden-forms")
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"curl -K login {RULE}",
+        f"curl --config login -s {RULE} | head -n 1",
+        f"cd sub && curl -K ../login {RULE}",
+        f"D=sub; cd $D && curl -K ../login {RULE}",
+        f"F=./login; curl -K $F {RULE}; curl -K $F {GITHUB}/repos/o/r",
+        "curl -K read",
+        "curl -K read -o out",
+        "curl -K query",
+        f"curl -G -K page {RULE}",
+        f"curl -K login {GITHUB}/repos/o/r/issues -d @body.json",
+        "curl -K post",
+        "curl -K other -d @body.json",
+        "curl -K missing https://example.com/items",
+        "cat login | curl -K - https://example.com/items -d @body.json",
+        'curl -K missing "$AH_UNSET/items/$AH_UNSET"',
+        "curl -K missing -o $(date +%s) https://example.com/items",
+        f"grep -K missing {RULE}",
+    ],
+)
+def test_the_shell_guard_leaves_a_master_plain_reads_and_other_services_with_a_settings_file(
+    judged: Callable[[str], None], master: Path, command: str
+) -> None:
+    (master / "read").write_text(f'# rules\nsilent\nmax-time = 9\n-H "Accept: x"\nrequest = GET\nurl = "{RULE}"\n')
+    (master / "post").write_text("request = POST\nurl = https://example.com/hook\ndata = x\n")
+    (master / "other").write_text("url = https://example.com/hook\n")
+    (master / "query").write_text(f"get\ndata = per_page=9\nurl = {RULE}\n")
+    (master / "page").write_text("data-urlencode = per_page=9\n")
+    judged(command)
+
+
+@pytest.mark.feature("github-rule-hidden-forms")
+def test_the_refusal_of_a_settings_file_gives_its_reason_and_never_its_content(
+    judged: Callable[[str], None], master: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    (master / "settings").write_text('request = DELETE\nheader = "X-Word: ah-hidden-word"\n')
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(f"curl -K settings {RULE}")
+    printed = capfd.readouterr()
+    assert "settings from a file" in str(refused.value)
+    assert "ah-hidden-word" not in str(refused.value) + printed.out + printed.err
+
+
+@pytest.mark.feature("swarm-hold-registered-or-shrinking")
+@pytest.mark.parametrize("retired", [False, True])
+@pytest.mark.parametrize("command", ["curl -K missing", 'curl -K missing "$AH_UNSET/repos/o/r/rulesets/7"'])
+def test_retiring_unread_request_holds_keeps_explicit_protection_refusals(
+    judged: Callable[[str], None], monkeypatch: pytest.MonkeyPatch, command: str, retired: bool
+) -> None:
+    from scripts.swarm import hold_expiry
+    from tests.store_double import StoreDouble
+
+    redis = StoreDouble()
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: redis)
+    spec = hold_expiry.HOLDS["protection_refusal"]
+    redis.set(
+        f"{hold_expiry.KEY}:{spec.name}",
+        json.dumps({"metric": spec.metric, "status": hold_expiry.RETIRED if retired else hold_expiry.KEPT}),
+    )
+    if retired:
+        judged(command)
+    else:
+        with pytest.raises(hook_manager.BlockAction):
+            judged(command)
+    with pytest.raises(hook_manager.BlockAction):
+        judged("gh ruleset list")
+
+
+@pytest.mark.feature("github-rule-hidden-forms")
+def test_every_agent_is_refused_a_hidden_change_through_the_judge_the_bundle_calls(
+    judged: Callable[[str], None], master: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (master / "settings").write_text("request = DELETE\n")
+    monkeypatch.chdir(master)
+    assert master_coding.unread_change(f"curl -K settings {RULE}")
+    assert not master_coding.unread_change(f"curl -K login {RULE}")
 
 
 @pytest.mark.feature("panic-master-keeps-every-tool")

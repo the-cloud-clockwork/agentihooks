@@ -90,16 +90,20 @@ def test_a_thread_that_never_connects_times_out():
     assert clock.now == 1.5
 
 
-def test_a_viewer_that_ran_and_closed_returns_without_another_attach():
+def test_a_viewer_refused_slower_than_the_old_early_exit_is_still_retried():
+    """A busy hive can take longer than the old 5-second early-exit window to answer thread/resume with "no
+    rollout found"; giving up after one such slow failure left a pane dead while its app-server kept running.
+    The retry budget is bounded in time, not shaped by how long one try happened to take."""
     clock, ran = Clock(100.0), []
 
     def run(command):
         ran.append(command)
-        clock.now += 5.0
+        clock.now += 8.0
         return 1
 
-    assert attach.attach(reads(RECORD), run, "codex", 10, clock, clock.sleep) == 1
-    assert ran == [attach.viewer_argv("codex", RECORD)]
+    code = attach.attach(reads(RECORD), run, "codex", 10, clock, clock.sleep)
+    assert code == 1
+    assert len(ran) > 1
 
 
 def test_a_closed_viewer_with_a_clean_exit_returns_at_once():
@@ -108,11 +112,19 @@ def test_a_closed_viewer_with_a_clean_exit_returns_at_once():
     assert len(ran) == 1 and clock.slept == []
 
 
-def test_a_viewer_refused_before_the_first_rollout_is_retried_a_bounded_number_of_times():
+def test_a_viewer_refused_before_the_first_rollout_is_retried_until_the_time_budget_runs_out():
     clock, ran = Clock(100.0), []
-    assert attach.attach(reads(RECORD), lambda command: ran.append(command) or 2, "codex", 10, clock, clock.sleep) == 2
-    assert len(ran) == 3
-    assert clock.slept == [0.5] * 3
+
+    def run(command):
+        ran.append(command)
+        clock.now += 3.0
+        return 2
+
+    code = attach.attach(reads(RECORD), run, "codex", 10, clock, clock.sleep)
+    assert code == 2
+    assert len(ran) >= 2
+    assert clock.now - 100.0 >= attach.RESUME_RETRY_BUDGET_S
+    assert clock.now - 100.0 < attach.RESUME_RETRY_BUDGET_S + 3.0 + attach.POLL_S
 
 
 def test_a_viewer_that_attaches_on_its_second_try_keeps_running():
@@ -127,7 +139,8 @@ def test_each_attach_waits_for_the_thread_with_the_given_sleep():
     assert clock.slept == [0.5]
 
 
-def test_main_attaches_the_named_agent_with_the_given_binary():
+def test_main_attaches_the_named_agent_with_the_given_binary(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(attach, "session_ready", lambda record: True)
     ran = []
     assert (
         attach.main(
@@ -163,6 +176,7 @@ def test_the_parser_needs_the_slug_and_the_agent(argv, capsys):
 
 
 def test_main_reads_the_named_agent_and_runs_the_viewer_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(attach, "session_ready", lambda record: True)
     asked, ran = [], []
     monkeypatch.setattr(attach, "recorded", lambda slug, name: asked.append((slug, name)) or reads(RECORD))
     monkeypatch.setattr(attach.subprocess, "Popen", lambda command: ran.append(command) or Viewer([0]))
@@ -273,6 +287,7 @@ def test_a_viewer_that_ignores_terminate_is_killed() -> None:
 
 @pytest.mark.feature("codex-viewer-ends-with-its-server")
 def test_main_ends_the_default_viewer_once_its_server_exits(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(attach, "session_ready", lambda record: True)
     viewer = Viewer([None, None, None, None])
     monkeypatch.setattr(attach, "recorded", lambda slug, name: reads(RECORD, RECORD, replace(RECORD, state=EXITED)))
     monkeypatch.setattr(attach.subprocess, "Popen", lambda command: viewer)
@@ -472,7 +487,9 @@ def test_reopen_refuses_an_execution_with_no_connected_thread(monkeypatch, recor
 @pytest.mark.parametrize(
     ("slug", "workspace"), [("proof-323133-cxc8-1", "proof-323133-cxc8-1"), ("sw", "agentihooks-323133")]
 )
-def test_the_local_terminal_opens_the_viewer_in_the_swarm_workspace(monkeypatch, slug, workspace):
+def test_the_local_terminal_opens_the_viewer_in_the_swarm_workspace(
+    monkeypatch: pytest.MonkeyPatch, slug: str, workspace: str
+) -> None:
     from pathlib import Path
     from types import SimpleNamespace
 
@@ -504,7 +521,7 @@ def test_the_local_terminal_opens_the_viewer_in_the_swarm_workspace(monkeypatch,
         (
             Path(config.repo),
             "sw-master-1",
-            attach.viewer_argv("codex", RECORD),
+            [sys.executable, "-m", "scripts.codex_session", "attach", "--slug", slug, "--agent", "sw-master-1"],
             workspace,
             environ,
         )

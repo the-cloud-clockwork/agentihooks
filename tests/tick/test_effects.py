@@ -121,6 +121,7 @@ def test_only_the_reap_and_spawn_steps_declare_their_effects_yet() -> None:
         "step starvation": frozenset({"inbox"}),
         "progress heads": frozenset({"source_control"}),
         "long waits": frozenset({"inbox", "ledger"}),
+        "restart check": frozenset({"ledger"}),
         "lab capacity": frozenset({"metrics"}),
         "focus unclaimed": frozenset({"coordination"}),
         "order waiting": frozenset({"coordination"}),

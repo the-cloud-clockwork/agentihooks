@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from hooks.context import project_cache, task_context
+from hooks.context import project_cache
 from hooks.memory.api.ingest import Grant
 from hooks.observability import consultation
 from scripts.gates import brain
@@ -24,10 +24,11 @@ def world(monkeypatch, tmp_path):
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "fixture-swarm")
     monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "fixture-task")
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
-    monkeypatch.delenv("AGENTIHOOKS_TASK_CONTEXT_OFF", raising=False)
-    monkeypatch.setattr(task_context.time, "time", lambda: NOW)
+    monkeypatch.delenv("AGENTIHOOKS_BRAIN_RECEIPT_TTL", raising=False)
+    monkeypatch.setattr("hooks.config.BRAIN_ENABLED", True)
+    monkeypatch.setattr(consultation.time, "time", lambda: NOW)
     bound = brain.bind("fixture-task", {"title": "Fixture", "claim_generation": 1}, namespace.brain)
-    monkeypatch.setattr(task_context, "binding", lambda *args: bound)
+    monkeypatch.setattr(consultation, "binding", lambda *args: bound)
     path = tmp_path / "brain/consultation.sqlite3"
     metrics = consultation.Metrics(path, namespace, operators=frozenset({INPUTS["operator"]}))
     grant = Grant("fixture-session", namespace.brain, frozenset({namespace.project}))
@@ -80,8 +81,7 @@ def test_a_fixture_separates_delivery_reference_and_reviewed_usefulness(world: t
 
 def test_b_http_success_without_target_delivery_is_never_context(world):
     metrics, grant, _, _, _, _ = world
-    case = INPUTS["cases"][2]
-    assert task_context.offer(grant.principal, "PreToolUse", case["pack"], injectable=False) is None
+    metrics.record(grant, INPUTS["cases"][2]["name"], delivery(delivery="unsupported_event"))
     report = metrics.report(grant)
     assert report["context_delivered"] == 0
     assert report["context_delivery_failures"] == 1
@@ -104,8 +104,8 @@ def test_b_http_success_without_target_delivery_is_never_context(world):
 def test_a_hook_delivery_records_only_metadata_and_deduplicates(world):
     metrics, grant, _, _, _, _ = world
     pack = INPUTS["cases"][0]["pack"]
-    assert task_context.offer(grant.principal, "PreToolUse", pack, injectable=True) == pack
-    assert task_context.offer(grant.principal, "PreToolUse", pack, injectable=True) is None
+    consultation.connector(grant.principal, pack, "task_transition")
+    consultation.connector(grant.principal, "", "refresh")
     report = metrics.report(grant)
     assert report["context_delivered"] == 1
     assert report["context_referenced"] == 0
@@ -142,13 +142,12 @@ def test_b_scope_and_operator_authority_come_from_grants(world):
 
 def test_c_outage_recovery_replay_and_observe_rollback_retain_history(world):
     metrics, grant, operator, _, path, namespace = world
-    failed = f"{project_cache.UNREACHABLE} unavailable"
-    assert task_context.offer(grant.principal, "PreToolUse", failed, injectable=True) == failed
+    consultation.connector(grant.principal, f"{consultation.UNREACHABLE} unavailable", "refresh")
     degraded = metrics.report(grant)
     assert degraded["degraded"] is True
     assert degraded["context_delivered"] == 0
     assert degraded["context_service_failures"] == 1
-    assert task_context.offer(grant.principal, "PreToolUse", "Recovered useful context", injectable=True)
+    consultation.connector(grant.principal, "Recovered useful context", "refresh")
     reopened = consultation.Metrics(path, namespace, operators=frozenset({operator.principal}))
     assert reopened.report(grant)["degraded"] is False
     assert reopened.report(grant)["context_service_failures"] == 1
@@ -189,7 +188,7 @@ def test_b_telemetry_failure_does_not_change_context_delivery(world, monkeypatch
         raise failure("private error contents")
 
     monkeypatch.setattr(consultation.Metrics, "record", unavailable)
-    assert task_context.offer(grant.principal, "PreToolUse", "context", injectable=True) == "context"
+    consultation.connector(grant.principal, "context", "refresh")
     assert "consultation metrics unavailable" in caplog.text
     assert "private error contents" not in caplog.text
 
@@ -200,16 +199,16 @@ def test_b_damaged_receipt_metrics_never_change_delivery(
     world: tuple, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, damaged: dict
 ) -> None:
     _, grant, _, _, _, _ = world
-    monkeypatch.setattr(task_context, "consultation", lambda _: damaged)
-    assert task_context.offer(grant.principal, "PreToolUse", "context", injectable=True) == "context"
+    monkeypatch.setattr(consultation, "consulted", lambda _: damaged)
+    consultation.connector(grant.principal, "context", "refresh")
     assert caplog.text.count("consultation metrics unavailable") == 1
     assert "private corrupt value" not in caplog.text
 
 
 def test_c_absent_refresh_after_a_current_delivery_is_not_a_failure(world):
     metrics, grant, _, _, _, _ = world
-    assert task_context.offer(grant.principal, "PreToolUse", "context", injectable=True)
-    assert task_context.offer(grant.principal, "PreToolUse", None, injectable=True) is None
+    consultation.connector(grant.principal, "context", "refresh")
+    consultation.connector(grant.principal, None, "refresh")
     assert metrics.report(grant)["context_delivery_failures"] == 0
     assert metrics.report(grant)["degraded"] is False
 
@@ -381,22 +380,71 @@ def test_c_deduplication_does_not_replace_latest_delivery_failure(world):
     assert report["context_delivered"] == 1
 
 
-@pytest.mark.parametrize("outcome", ["disabled", "unsupported_event", "deduplicated", "missing"])
-def test_a_hook_outcome_metadata_preserves_session_and_pack(world, monkeypatch, outcome):
+@pytest.mark.parametrize("outcome", ["deduplicated", "missing"])
+def test_a_hook_outcome_metadata_preserves_session_and_pack(world, outcome):
     metrics, grant, _, _, _, _ = world
-    pack = "context with ünicode"
     if outcome == "deduplicated":
-        assert task_context.offer(grant.principal, "PreToolUse", pack, injectable=True) == pack
-    if outcome == "disabled":
-        monkeypatch.setenv("AGENTIHOOKS_TASK_CONTEXT_OFF", "claude")
-    offered = None if outcome == "missing" else pack
-    assert task_context.offer(grant.principal, "PreToolUse", offered, injectable=outcome != "unsupported_event") is None
+        consultation.connector(grant.principal, "context with ünicode", "task_transition")
+        assert metrics.events(grant)[-1]["pack_bytes"] == len("context with ünicode".encode())
+    consultation.connector(grant.principal, "" if outcome == "deduplicated" else None, "refresh")
     row = metrics.events(grant)[-1]
     assert row["delivery"] == outcome
-    assert row["pack_bytes"] == len((offered or "").encode())
+    assert row["pack_bytes"] == 0
     assert row["retrieval"] == ("missing" if outcome == "missing" else "delivered")
     report = metrics.report(grant)
-    assert report["context_delivery_failures"] == int(outcome in {"disabled", "unsupported_event", "missing"})
+    assert report["context_delivery_failures"] == int(outcome == "missing")
+
+
+@pytest.mark.feature("connector-brain-counted")
+def test_each_session_keeps_its_own_receipt_for_the_time_the_setting_names(
+    world: tuple, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, grant, _, bound, _, _ = world
+    consultation.connector(grant.principal, "context", "refresh")
+    receipt = consultation.consulted(grant.principal)
+    assert {name: receipt[name] for name in bound} == bound
+    assert (receipt["result"], receipt["at"], receipt["expires"]) == ("delivered", NOW, NOW + 14400)
+    assert consultation.consulted("another-session") == {}
+    monkeypatch.setenv("AGENTIHOOKS_BRAIN_RECEIPT_TTL", "60")
+    consultation.connector(grant.principal, "context", "refresh")
+    assert consultation.consulted(grant.principal)["expires"] == NOW + 60
+
+
+@pytest.mark.feature("connector-brain-counted")
+@pytest.mark.parametrize("unset", ["AGENTIHOOKS_SWARM", "AGENTIHOOKS_SWARM_TASK"])
+def test_a_delivery_outside_a_swarm_task_reads_no_receipt_and_records_nothing(
+    world: tuple, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, unset: str
+) -> None:
+    metrics, grant, _, _, _, _ = world
+    monkeypatch.delenv(unset)
+    monkeypatch.setattr(consultation, "consulted", lambda _: pytest.fail("read a receipt without a swarm task"))
+    consultation.connector(grant.principal, "context", "refresh")
+    assert metrics.events(grant) == []
+    assert "consultation metrics unavailable" not in caplog.text
+
+
+@pytest.mark.feature("connector-brain-counted")
+def test_recalled_text_that_quotes_the_markers_is_still_a_delivery() -> None:
+    quoted = f"* {consultation.UNREACHABLE}\n* {consultation.NO_MEMORY}"
+    assert consultation.classify(quoted) == "delivered"
+    assert consultation.classify(f"title\n{consultation.UNREACHABLE}; since noon") == "failed"
+    assert consultation.classify(f"title\n{consultation.NO_MEMORY}") == "empty"
+
+
+@pytest.mark.feature("connector-brain-counted")
+def test_a_binding_names_the_task_row_and_reads_no_ledger_without_both_names(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from tests.swarm_ledger import legacy_page
+
+    row = {"id": "t-one", "title": "One", "claim_generation": 2}
+    legacy_page.store(tmp_path, "rig", {"tasks": [row]})
+    monkeypatch.setenv("LEDGER_DIR", str(tmp_path))
+    monkeypatch.setattr(project_cache, "namespace", lambda: Namespace("installation", "a-brain"))
+    assert consultation.binding("rig", "t-one") == brain.bind("t-one", row, "a-brain")
+    assert consultation.binding("rig", "t-gone") == {}
+    monkeypatch.setattr(brain, "task_row", lambda *_: pytest.fail("read a ledger without a swarm task"))
+    assert [consultation.binding(*names) for names in (("rig", None), (None, "t-one"), ("", ""))] == [{}, {}, {}]
 
 
 @pytest.mark.parametrize("project", ["", "unknown"])
@@ -513,7 +561,7 @@ def test_a_search_reads_tool_output_when_the_target_sends_no_tool_response(world
 
 def test_a_search_after_a_delivery_carries_the_session_receipt(world, monkeypatch):
     metrics, grant, _, _, _, _ = world
-    assert task_context.offer(grant.principal, "PreToolUse", "context", injectable=True) == "context"
+    consultation.connector(grant.principal, "context", "refresh")
     post_tool_use(
         monkeypatch, {"session_id": grant.principal, "tool_name": "mcp__agentibrain__kb_search", "tool_response": "hit"}
     )
@@ -533,25 +581,7 @@ def test_b_search_outside_a_swarm_task_records_nothing(world, monkeypatch, unset
     assert metrics.events(grant) == []
 
 
-def test_a_brain_feed_refresh_records_one_refresh_observation(world, monkeypatch):
-    from hooks.context import brain_adapter
-
-    metrics, grant, _, _, _, _ = world
-    pack = "private refresh pack"
-    monkeypatch.setattr("hooks.config.BRAIN_ENABLED", True)
-    monkeypatch.setattr("hooks.config.BRAIN_REFRESH_TOOL_CALLS", 20)
-    monkeypatch.setattr(brain_adapter, "_refresh", lambda: None)
-    monkeypatch.setattr(project_cache, "project_context", lambda session, cwd="": pack)
-    assert brain_adapter.maybe_refresh_on_tool_call(grant.principal, 20) == pack
-    rows = metrics.events(grant)
-    assert len(rows) == 1
-    assert rows[0]["purpose"] == "refresh"
-    assert rows[0]["delivery"] == "delivered"
-    assert rows[0]["pack_bytes"] == len(pack.encode())
-    assert pack not in json.dumps(rows)
-
-
 def test_a_session_start_delivery_keeps_task_transition_purpose(world):
     metrics, grant, _, _, _, _ = world
-    assert task_context.offer(grant.principal, "SessionStart", "context", injectable=True) == "context"
+    consultation.connector(grant.principal, "context", "task_transition")
     assert [row["purpose"] for row in metrics.events(grant)] == ["task_transition"]

@@ -1,0 +1,10 @@
+{
+  "id": "mcp-result-size-hint",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t3-5",
+  "behaviour": "doctrine_read, the generated read_resource and connector_status, and no other tool, tell the client to keep an answer over 8,000 characters out of the context.",
+  "seam": "the tool listing of hooks.mcp.build_server",
+  "tests": [
+    "tests/test_mcp_visibility.py::test_three_tools_and_no_other_ask_the_client_to_keep_a_long_answer_out_of_the_context"
+  ]
+}

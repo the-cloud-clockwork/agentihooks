@@ -1,0 +1,16 @@
+{
+  "id": "fix-close-asks-github-unlocked",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-agent-start-rush",
+  "behaviour": "Closing a fix asks GitHub whether its landing changed tests only before the write takes the ledger lock, and the locked write uses that answer alone. With no answer asked for that write the close is refused as one without a receipt, and a passed receipt asks GitHub nothing.",
+  "seam": "scripts.swarm_ledger.api.mutations.apply",
+  "tests": [
+    "tests/swarm/test_close_reads_github_unlocked.py::test_a_tests_only_fix_closes_with_every_github_read_before_the_lock",
+    "tests/swarm/test_close_reads_github_unlocked.py::test_a_refused_close_reads_github_before_the_lock_and_keeps_its_words",
+    "tests/swarm/test_close_reads_github_unlocked.py::test_a_product_landing_still_needs_its_check",
+    "tests/swarm/test_close_reads_github_unlocked.py::test_the_locked_check_without_an_answer_refuses_and_asks_nobody",
+    "tests/swarm/test_close_reads_github_unlocked.py::test_an_answer_serves_only_the_write_it_was_asked_for",
+    "tests/swarm/test_close_reads_github_unlocked.py::test_a_passed_receipt_asks_github_nothing",
+    "tests/swarm/test_close_reads_github_unlocked.py::test_a_receipt_of_a_check_nobody_lists_still_closes_on_the_green_tests"
+  ]
+}

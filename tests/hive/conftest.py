@@ -36,6 +36,14 @@ def no_clone_thread(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_counting_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The thread that counts the running agents never ends by itself and would outlive the loop a test runs."""
+    from scripts.hive import daemon
+
+    monkeypatch.setattr(daemon, "start_counting", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def no_front_door_lease(monkeypatch: pytest.MonkeyPatch) -> None:
     """A beat test hands over a bare object as its store, which holds no swarm to renew a lease for."""
     from scripts.hive import front_beat

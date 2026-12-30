@@ -3,7 +3,7 @@ import pytest
 from scripts.inbox import wake
 from scripts.inbox.store import InboxStore
 from scripts.swarm import idle
-from scripts.swarm.store import MASTER, AgentRecord
+from scripts.swarm.store import MASTER, AgentRecord, SwarmError
 
 W = 300_000
 MASTER_NAME = "sw-master-1"
@@ -36,6 +36,15 @@ class FakeLedger:
 
     def close_item_alerts(self, slug, item, outcome):
         self.cleared.append((slug, item, outcome))
+
+    def close_items_alerts(self, slug, items, outcome):
+        left = set()
+        for item in items:
+            try:
+                self.close_item_alerts(slug, item, outcome)
+            except SwarmError:
+                left.add(item)
+        return left
 
 
 AGENTS = [

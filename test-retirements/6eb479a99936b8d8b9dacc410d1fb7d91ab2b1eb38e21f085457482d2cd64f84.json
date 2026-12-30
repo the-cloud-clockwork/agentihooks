@@ -1,0 +1,6 @@
+{
+  "tests/test_hook_manager.py::test_amygdala_user_prompt_dispatch[False]": {
+    "reader": "Standards reader",
+    "reason": "It only tested the removed gate of the emergency signal; test_a_prompt_tells_no_emergency_signal_and_asks_no_brain_for_one now covers the prompt path."
+  }
+}

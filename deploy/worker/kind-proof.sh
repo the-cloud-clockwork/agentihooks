@@ -12,6 +12,7 @@ cleanup() {
     kubectl describe pods > "$out/pods.txt" 2>&1 || true
     kubectl logs -l app.kubernetes.io/component=worker-hive --tail=100 > "$out/failed-worker.txt" 2>&1 || true
     kubectl logs -l app.kubernetes.io/component=worker-hive --previous --tail=100 > "$out/previous-worker.txt" 2>&1 || true
+    kubectl logs hive-masters --tail=100 > "$out/failed-masters.txt" 2>&1 || true
     kubectl logs deployment/hive-join --tail=100 > "$out/join.txt" 2>&1 || true
     kubectl logs deployment/hive-join --previous --tail=100 > "$out/previous-join.txt" 2>&1 || true
   fi
@@ -95,6 +96,10 @@ wait "$build_pid"
 wait "$cluster_pid"
 cluster_ready=true
 grep "did not start, deleting it" "$out/cluster.log" || true
+if [[ ${HIVE_CYCLE:-false} == true ]]; then
+  bash deploy/worker/kind-cycle.sh "$out"
+  exit
+fi
 in_pod() {
   kubectl run "$1" --image="$image" --restart=Never --attach --rm --quiet --pod-running-timeout=120s --overrides="$(python3 -c '
 import json, sys
@@ -156,14 +161,23 @@ spec:
 EOF
 kubectl rollout status deployment/hive-nats --timeout=120s
 kubectl rollout status deployment/hive-join --timeout=120s
-member_env="$(kubectl exec deployment/hive-join -- python -c '
+mint_member() {
+  local member_env
+  member_env="$(kubectl exec deployment/hive-join -- python -c '
+import sys
 from scripts.hive import auth
 from scripts.swarm.store import redis_client
-print(auth.env_text("https://hive-join:8770", auth.mint(redis_client(), "worker")), end="")
+print(auth.env_text("https://hive-join:8770", auth.mint(redis_client(), sys.argv[1])), end="")
 print("AGENTIHOOKS_BUS=nats\nAGENTIHOOKS_BUS_URL=nats://hive-nats:4222")
-')"
-printf '%s' "$member_env" | kubectl create secret generic hive-member --from-file=credential=/dev/stdin >/dev/null
-unset member_env
+' "$1")"
+  printf '%s' "$member_env" | kubectl create secret generic "$2" --from-file=credential=/dev/stdin >/dev/null
+}
+mint_member worker hive-member
+mint_member masters hive-masters-member
+[[ "$(kubectl exec deployment/hive-join -- stat -c %a /home/worker)" == 755 ]]
+login="$(mktemp -d)"
+ssh-keygen -q -t ed25519 -N '' -C 'kind masters login' -f "$login/key"
+kubectl create secret generic hive-masters-ssh --from-file=key="$login/key" --from-file=authorized_keys="$login/key.pub" >/dev/null
 wait "$init_pid"
 wait "$tools_pid"
 wait "$browser_pid"
@@ -173,28 +187,68 @@ helm template proof deploy/helm/agentihooks-swarm --show-only templates/worker-h
   --set workers.replicas=1 --set workers.maxAgents=1 --set workers.drainSeconds=120 --set workers.image.repository=localhost:5001/agentihooks-hive-worker \
   --set workers.image.pullPolicy=IfNotPresent --set workers.credentialSecret.name=hive-member --set workers.credentialSecret.key=credential \
   --set workers.caSecret.name=hive-tls --set workers.caSecret.key=cert.pem | kubectl apply -f -
+kubectl apply -f - <<EOF
+apiVersion: v1
+kind: Pod
+metadata:
+  name: hive-masters
+spec:
+  restartPolicy: Never
+  securityContext: {runAsUser: 10002, runAsGroup: 10002, fsGroup: 10002}
+  containers:
+    - name: masters
+      image: $image
+      imagePullPolicy: IfNotPresent
+      env:
+        - {name: HIVE_RUNS, value: masters}
+        - {name: HIVE_MAX_AGENTS, value: "1"}
+        - {name: HIVE_CREDENTIAL_FILE, value: /run/hive-join/credential}
+        - {name: HIVE_SSH_AUTHORIZED_KEYS_FILE, value: /run/hive-ssh/authorized_keys}
+        - {name: SSL_CERT_FILE, value: /run/hive-ca/cert.pem}
+        - {name: SWARM_HIVE_ID, value: hive-masters}
+      volumeMounts:
+        - {name: join, mountPath: /run/hive-join, readOnly: true}
+        - {name: ssh, mountPath: /run/hive-ssh, readOnly: true}
+        - {name: ca, mountPath: /run/hive-ca, readOnly: true}
+        - {name: worker-home, mountPath: /home/worker}
+    - name: worker
+      image: $image
+      imagePullPolicy: IfNotPresent
+      command: [sleep, infinity]
+      securityContext: {runAsUser: 10001, runAsGroup: 10001}
+  volumes:
+    - name: join
+      secret: {secretName: hive-masters-member}
+    - name: ssh
+      secret: {secretName: hive-masters-ssh}
+    - name: ca
+      secret: {secretName: hive-tls, items: [{key: cert.pem, path: cert.pem}]}
+    - name: worker-home
+      emptyDir: {}
+EOF
 deployment=proof-agentihooks-swarm-worker-hive
 kubectl rollout status "deployment/$deployment" --timeout=120s
 prove_worker() {
-kubectl exec -i deployment/hive-join -- env HIVE="$1" python - <<'PY'
+kubectl exec -i deployment/hive-join -- env HIVE="$1" EXCLUDED="${2:-master}" python - <<'PY'
 import json, os, time
 from scripts.hive import registry
 from scripts.hive.orders import CommandOrder, Orders
 from scripts.swarm.store import redis_client
 
 redis, hive = redis_client(), os.environ['HIVE']
+excluded = os.environ['EXCLUDED'].split(',')
 orders = Orders(redis)
 order = CommandOrder('scratch-reap', 'reap', name='scratch-absent')
 orders.command(hive, order)
 record = None
 for _ in range(60):
     record = registry.show(redis, hive)
-    if record and registry.live(record, int(time.time() * 1000)):
+    if record and registry.live(record, int(time.time() * 1000)) and record['excluded'] == excluded:
         break
     time.sleep(1)
 assert record and registry.live(record, int(time.time() * 1000)), 'pod did not register a live hive'
 assert record['ui'] == 'no' and record['ephemeral'] == 'yes'
-assert record['excluded'] == ['master'] and record['max_agents'] == 1 and 'roles' not in record
+assert record['excluded'] == excluded and record['max_agents'] == 1 and 'roles' not in record
 print('pod registered a live worker hive with its excluded list and capacity')
 ack = None
 for _ in range(60):
@@ -223,6 +277,215 @@ member_id() {
 pod="$(kubectl get pods -l app.kubernetes.io/component=worker-hive -o jsonpath='{.items[0].metadata.name}')"
 member="$(member_id "$pod")"
 prove_worker "$member" | tee "$out/orders.txt"
+masters_member="$(member_id hive-masters)"
+[[ "$masters_member" != "$member" ]]
+prove_worker "$masters_member" ci,dispatch,eng,expert,plan,review | tee "$out/masters.txt"
+masters_home() {
+kubectl exec -i hive-masters -- bash -euxo pipefail -s <<'SCRIPT'
+  test "$(id -u):$(id -g):$HOME" = 10002:10002:/home/master
+  test "$(stat -c '%U %a' "$HOME/.agentihooks/hive.env")" = 'master 600'
+  python3 -c 'import os; from scripts import herdr_host; herdr_host.ensure_server(dict(os.environ))' < /dev/null
+  test "$(stat -c %U "$HOME/.config/herdr/herdr.sock")" = master
+  test "$(ssh -n -p 2222 -i /run/hive-ssh/key -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+    master@127.0.0.1 'echo "$HOME $NPM_CONFIG_PREFIX $AGENTIHOOKS_HOME"' | tail -n 1)" = '/home/master /home/master/.local /home/master/.agentihooks'
+  test ! -r /usr/local/libexec/gws
+  test -z "$(ls -A /home/worker)"
+SCRIPT
+}
+masters_home
+echo 'the image started as user 10002 joined with its own credential, runs its herdr and sshd from /home/master and wrote nothing under /home/worker' | tee -a "$out/masters.txt"
+masters_use_their_servers() {
+kubectl exec -i "$1" -c masters -- bash -ec 'mkdir -p /tmp/.github/ci-tools; cat > /tmp/.github/ci-tools/serena.lock' < .github/ci-tools/serena.lock
+kubectl exec -i "$1" -c masters -- bash -euo pipefail -s <<'SCRIPT'
+  export PATH="$HOME/.local/bin:$PATH"
+  env -u SSL_CERT_FILE uv tool install --quiet --constraints /tmp/.github/ci-tools/serena.lock serena-agent==1.7.0
+  agentihooks mcp start < /dev/null
+  env -u SSL_CERT_FILE agentihooks serena start < /dev/null
+  git init --quiet "$HOME/dev/own"
+  printf 'def own() -> None: ...\n' > "$HOME/dev/own/own.py"
+  git -C "$HOME/dev/own" add own.py
+  git -C "$HOME/dev/own" commit --quiet --message own
+  python3 - <<'PY'
+import asyncio, json, os, re
+from pathlib import Path
+
+import hooks.config
+from scripts import install, mcp_client
+
+install._merge_mcp_to_user_scope({'serena': {'type': 'http', 'url': 'http://127.0.0.1:8643/mcp'}})
+servers = json.loads((Path.home() / '.claude.json').read_text())['mcpServers']
+assert os.environ['AGENTIHOOKS_LOCAL_SECRET'] not in json.dumps(servers), 'an entry holds the secret itself'
+
+
+async def use(name, tool, arguments):
+    entry = servers[name]
+    filled = lambda found: os.environ.get(found[1], found[2] or '')
+    sent = {key: re.sub(r'\$\{(\w+)(?::-([^}]*))?\}', filled, value) for key, value in entry['headers'].items()}
+    async with mcp_client.connect({'mcpServers': {name: {**entry, 'headers': sent}}}, timeout=120) as client:
+        reply = await client.call_tool_mcp(tool, arguments)
+    assert not reply.is_error, mcp_client.texts(reply)
+    print(f"{name} at {entry['url']} answered {tool} through the entry of the masters home")
+
+
+asyncio.run(use('agentihooks', 'connector_status', {}))
+asyncio.run(use('serena', 'activate_project', {'project': str(Path.home() / 'dev/own')}))
+PY
+  set -a
+  . "$HOME/.agentihooks/local-servers.env"
+  set +a
+  claude mcp list < /dev/null > /tmp/mcp-list
+  cat /tmp/mcp-list
+  test "$(grep -cE '^(agentihooks|serena): .*Connected$' /tmp/mcp-list)" = 2
+  setsid python3 -P -m scripts.hive.master_google session -- sleep 600 < /dev/null > /tmp/holder 2>&1 &
+SCRIPT
+}
+worker_is_refused() {
+kubectl exec -i "$1" -c "$2" -- env LOGIN_PORT="$3" SERVER_PORTS="$4" python3 - <<'PY'
+import os, subprocess, sys, time, urllib.error, urllib.request
+from pathlib import Path
+
+
+def rows(table):
+    path = Path(table)
+    return [line.split() for line in path.read_text().splitlines()[1:]] if path.exists() else []
+
+
+def code(url, body):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=body), timeout=10) as answer:
+            return answer.status
+    except urllib.error.HTTPError as refusal:
+        return refusal.code
+
+
+assert os.getuid() == 10001
+tables = {'/proc/net/tcp': '127.0.0.1', '/proc/net/tcp6': '[::1]'}
+listening = {
+    (host, int(row[1].rpartition(':')[2], 16)) for table, host in tables.items() for row in rows(table)
+    if row[3] == '0A' and row[7] == '10002'
+}
+logins, servers = ({int(port) for port in os.environ[name].split()} for name in ('LOGIN_PORT', 'SERVER_PORTS'))
+assert logins | servers <= {port for _, port in listening}, listening
+for host, port in sorted(listening):
+    if port in logins:
+        login = ['ssh', '-n', '-p', str(port), '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no']
+        login += ['-o', 'UserKnownHostsFile=/dev/null', 'master@' + host.strip('[]'), 'true']
+        done = subprocess.run(login, capture_output=True, text=True, timeout=60)
+        assert done.returncode == 255 and 'Permission denied' in done.stderr, done
+    else:
+        calls = {'/mcp': b'{}', '/': None, '/status.json': None, '/release': b'{}', '/agentihooks/state': None}
+        answers = {path: code(f'http://{host}:{port}{path}', body) for path, body in calls.items()}
+        assert set(answers.values()) == {403}, (host, port, answers)
+    print(f'port {port} of the masters container refused the worker at {host}')
+found = []
+for _ in range(30):
+    found = [row[-1] for row in rows('/proc/net/unix') if row[-1].startswith('@agentihooks-master-google-')]
+    if found:
+        break
+    time.sleep(1)
+[holder] = found
+ask = [sys.executable, '-P', '-m', 'scripts.hive.master_google', 'gws', '--', '--version']
+env = {**os.environ, 'AGENTIHOOKS_MASTER_GOOGLE_SOCKET': holder[1:]}
+done = subprocess.run(ask, env=env, capture_output=True, text=True, timeout=60)
+assert "this process is not part of the master's session" in done.stderr, done
+print('the Google sign in holder of the masters container refused the worker')
+PY
+}
+masters_use_their_servers hive-masters
+worker_is_refused hive-masters worker 2222 '8644 8645'
+echo 'a worker beside the masters container got no answer from its servers, and the masters home used both through its own entries' | tee -a "$out/masters.txt"
+a_dead_server_leaves_no_port() {
+kubectl exec -i "$1" -c masters -- python3 - <<'PY'
+import os, signal
+from scripts import mcp_daemon
+
+pid = mcp_daemon.served_pid()
+assert pid, 'no server of the masters home runs'
+os.kill(pid, signal.SIGKILL)
+PY
+kubectl exec -i "$1" -c "$2" -- python3 - <<'PY'
+import errno, itertools, os, socket, time
+
+assert os.getuid() == 10001
+for _ in range(50):
+    try:
+        socket.create_connection(('127.0.0.1', 8644), 1).close()
+    except ConnectionRefusedError:
+        break
+    time.sleep(0.1)
+else:
+    raise SystemExit('the killed server still answers')
+addresses = [(socket.AF_INET, '127.0.0.1'), (socket.AF_INET, '0.0.0.0'), (socket.AF_INET6, '::1'), (socket.AF_INET6, '::')]
+options = [(), (socket.SO_REUSEADDR,), (socket.SO_REUSEPORT,), (socket.SO_REUSEADDR, socket.SO_REUSEPORT)]
+for (family, address), port, chosen in itertools.product(addresses, (8644, 8645), options):
+    with socket.socket(family) as own:
+        for option in chosen:
+            own.setsockopt(socket.SOL_SOCKET, option, 1)
+        try:
+            own.bind((address, port))
+        except OSError as refused:
+            absent = address == '::1' and refused.errno == errno.EADDRNOTAVAIL
+            assert absent or refused.errno == errno.EADDRINUSE, refused
+        else:
+            raise SystemExit(f'the worker took port {port} at {address} with {chosen}')
+print('the worker could take neither port of the masters container while its server was dead')
+PY
+kubectl exec "$1" -c masters -- agentihooks mcp start < /dev/null
+}
+a_dead_server_leaves_no_port hive-masters worker
+echo 'a worker could not take the port of a masters server that was killed, and the server came back on it' | tee -a "$out/masters.txt"
+kubectl apply -f - <<EOF
+apiVersion: v1
+kind: Pod
+metadata:
+  name: hive-masters-late
+spec:
+  restartPolicy: Never
+  securityContext: {runAsUser: 10002, runAsGroup: 10002, fsGroup: 10002}
+  initContainers:
+    - name: worker
+      image: $image
+      imagePullPolicy: IfNotPresent
+      restartPolicy: Always
+      securityContext: {runAsUser: 10001, runAsGroup: 10001}
+      startupProbe:
+        exec: {command: [test, -e, /tmp/taken]}
+        periodSeconds: 1
+        failureThreshold: 60
+      command:
+        - python3
+        - -uc
+        - |
+          import pathlib, socket
+          with socket.create_server(('127.0.0.1', 8644)) as taken:
+              print('took port 8644')
+              pathlib.Path('/tmp/taken').touch()
+              while True:
+                  client, _ = taken.accept()
+                  with client:
+                      if sent := client.recv(65536):
+                          print('heard', sent)
+  containers:
+    - name: masters
+      image: $image
+      imagePullPolicy: IfNotPresent
+      env:
+        - {name: HIVE_RUNS, value: masters}
+EOF
+masters_stop_at_a_taken_port() {
+  local code=
+  for _ in {1..120}; do
+    code="$(kubectl get pod "$1" -o jsonpath='{.status.containerStatuses[?(@.name=="masters")].state.terminated.exitCode}')"
+    [[ -z "$code" ]] || break
+    sleep 1
+  done
+  kubectl logs "$1" -c masters | tee "$out/masters-late.txt"
+  [[ "$code" == 1 ]]
+  grep -qx 'worker-hive: port 8644 is held by user 10001 outside this container' "$out/masters-late.txt"
+}
+masters_stop_at_a_taken_port hive-masters-late
+[[ "$(kubectl logs hive-masters-late -c worker)" == 'took port 8644' ]]
+echo 'a masters container beside a worker that took its port first stopped, named the port and sent nothing to it' | tee -a "$out/masters.txt"
 kubectl logs "$pod" > "$out/worker.log"
 restarts="$(kubectl get pod "$pod" -o jsonpath='{.status.containerStatuses[0].restartCount}')"
 [[ "$restarts" == 0 ]]
@@ -280,6 +543,58 @@ replacement_member="$(member_id "$replacement")"
 prove_worker "$replacement_member" | tee "$out/replacement.txt"
 echo 'replacement pod reused the mounted member credential without minting again' | tee -a "$out/replacement.txt"
 echo 'worker hive kind registration and scratch order acknowledgement: passed'
+source deploy/worker/masters-proof.sh
+kubectl delete pod hive-masters --wait=true
+kubectl create secret generic hive-masters-tls --from-file=cert.pem="$out/cert.pem" >/dev/null
+node="$(kubectl get nodes -o jsonpath='{.items[0].metadata.name}')"
+masters_manifest="$out/masters.yaml"
+helm template proof deploy/helm/agentihooks-swarm --show-only templates/worker-hive.yaml \
+  --set hiveOnly=true --set workers.replicas=1 --set workers.maxAgents=1 --set workers.drainSeconds=60 \
+  --set workers.image.repository=localhost:5001/agentihooks-hive-worker --set workers.image.pullPolicy=IfNotPresent \
+  --set workers.credentialSecret.name=hive-member --set workers.credentialSecret.key=credential \
+  --set workers.caSecret.name=hive-tls --set workers.caSecret.key=cert.pem \
+  --set "workers.node=$node" --set hiveStorage.image=mirror.gcr.io/library/alpine:3.20 \
+  --set hiveStorage.default.homes=/var/lib/two-pods/homes --set hiveStorage.default.tmp=/var/lib/two-pods/tmp \
+  "${masters_values[@]}" > "$masters_manifest"
+python3 -c 'import sys,yaml; print(yaml.safe_dump_all(d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d["kind"] == "Job"))' "$masters_manifest" | kubectl apply -f -
+kubectl wait --for=condition=complete job/proof-agentihooks-swarm-storage --timeout=90s
+python3 -c 'import sys,yaml; print(yaml.safe_dump_all(d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d["kind"] != "Job"))' "$masters_manifest" | kubectl apply -f -
+kubectl rollout status "deployment/$deployment" --timeout=240s
+masters_pod="$(kubectl get pods -l app.kubernetes.io/component=worker-hive -o jsonpath='{.items[0].metadata.name}')"
+prove_container_homes "$masters_pod" "$image" "$out"
+measure_masters_base "$masters_pod" "$out"
+masters_use_their_servers "$masters_pod"
+worker_is_refused "$masters_pod" worker-hive '' '8644 8645'
+kubectl exec "$masters_pod" -c masters -- python3 -m scripts.hive.rollout ready
+kubectl exec "$masters_pod" -c masters -- python3 -c '
+from pathlib import Path
+from tempfile import TemporaryDirectory
+with TemporaryDirectory() as staging:
+    marker = Path(staging) / "unready"
+    marker.symlink_to("/tmp", target_is_directory=True)
+    marker.replace("/tmp/hive-ready")
+'
+if kubectl exec "$masters_pod" -c masters -- python3 -m scripts.hive.rollout ready; then
+  echo 'masters readiness did not use its own temporary marker' >&2
+  exit 1
+fi
+kubectl exec "$masters_pod" -c worker-hive -- python3 -m scripts.hive.rollout ready
+kubectl exec "$masters_pod" -c masters -- python3 -c 'from pathlib import Path; marker = Path("/tmp/hive-ready"); marker.unlink(); marker.touch()'
+kubectl exec "$masters_pod" -c masters -- agentihooks hive drain --wait 0
+worker_member="$(kubectl exec "$masters_pod" -c worker-hive -- python3 -c 'import hooks.config; from scripts.hive.scope import member; print(member())')"
+master_member="$(kubectl exec "$masters_pod" -c masters -- python3 -c 'import hooks.config; from scripts.hive.scope import member; print(member())')"
+[[ "$worker_member" != "$master_member" ]]
+kubectl exec deployment/hive-join -- env WORKER_MEMBER="$worker_member" MASTER_MEMBER="$master_member" python3 -c '
+import os
+from scripts.hive import registry
+from scripts.swarm.store import redis_client
+client = redis_client()
+assert registry.show(client, os.environ["MASTER_MEMBER"])["draining"] == "yes"
+assert registry.show(client, os.environ["WORKER_MEMBER"])["draining"] == "no"
+'
+kubectl rollout restart "deployment/$deployment"
+kubectl rollout status "deployment/$deployment" --timeout=240s
+echo 'single hive pod: both container identities, private homes, idle masters memory and independent drain passed' | tee "$out/masters.txt"
 if [[ ${HIVE_TWO_PODS:-false} == true ]]; then
   bash deploy/worker/kind-two-pods.sh "$image" "$out"
 fi

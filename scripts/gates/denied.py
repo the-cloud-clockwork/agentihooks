@@ -6,7 +6,7 @@ from typing import Any
 from scripts.gates.base import Call, Who
 from scripts.gates.budget import Budget
 from scripts.gates.reruns import RerunBudget
-from scripts.gates.subagents import SubagentBudget
+from scripts.gates.subagents import SubagentBudget, release_readers
 
 
 def released(payload: dict[str, Any], home: Path | None = None) -> None:
@@ -14,3 +14,4 @@ def released(payload: dict[str, Any], home: Path | None = None) -> None:
     for gate in (RerunBudget(), SubagentBudget()):
         if gate.matches(call):
             Budget(Who.from_env().swarm, gate.name, home).refund(call.tool_use_id)  # pyright: ignore[reportUnknownMemberType]
+    release_readers(Who.from_env(), call.tool_use_id, home)  # pyright: ignore[reportUnknownMemberType]

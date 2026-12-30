@@ -9,6 +9,18 @@ on:
         description: Delete the listed versions, at most 400 a run, as the weekly run does; off prints the list only
         type: boolean
         default: false
+      build_tags:
+        description: Include old build tags with complete image references
+        type: boolean
+        default: false
+      reviewed_builds:
+        description: Confirm the prior nondeleting build listing was reviewed
+        type: boolean
+        default: false
+      image_references:
+        description: Fresh complete pod workload and runner set inventory as JSON
+        type: string
+        default: ''
 
 concurrency:
   group: ${{ format('hosted-lane-{0}', ((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id, '4') || endsWith(github.run_id, '5')) && 'b') || 'c') }}
@@ -28,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: dev
+          ref: ${{ github.ref }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -41,13 +53,30 @@ jobs:
           private-key: ${{ secrets.AGENTICORE_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           permission-actions: read
+          permission-contents: read
           permission-packages: read
+          permission-pull-requests: read
       - name: List the images nothing uses and delete them when asked
         env:
           READ_TOKEN: ${{ steps.app-token.outputs.token }}
           GITHUB_TOKEN: ${{ github.token }}
           APPLY: ${{ (github.event_name == 'schedule' || inputs.delete) && 'yes' || '' }}
-        run: python -m scripts.ci_image_cleanup ${APPLY:+--apply}
+          INCLUDE_BUILD_TAGS: ${{ inputs.build_tags && 'yes' || '' }}
+          IMAGE_REFERENCES: ${{ inputs.image_references }}
+          REVIEWED_BUILDS: ${{ inputs.reviewed_builds && 'yes' || '' }}
+        run: |
+          args=()
+          if [[ -n "$INCLUDE_BUILD_TAGS" ]]; then
+            args+=(--include-build-tags)
+          fi
+          if [[ -n "$IMAGE_REFERENCES" ]]; then
+            printf '%s' "$IMAGE_REFERENCES" > image-references.json
+            args+=(--image-references image-references.json)
+          fi
+          if [[ -n "$REVIEWED_BUILDS" ]]; then
+            args+=(--build-listing-reviewed)
+          fi
+          python -m scripts.ci_image_cleanup "${args[@]}" ${APPLY:+--apply}
       - name: Keep the list
         if: ${{ always() }}
         uses: actions/upload-artifact@v4

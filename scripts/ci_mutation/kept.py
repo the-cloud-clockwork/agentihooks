@@ -22,7 +22,7 @@ from functools import cache
 from importlib.metadata import version
 from itertools import accumulate, groupby
 from pathlib import Path
-from typing import Any, NamedTuple, cast
+from typing import Any, NamedTuple
 
 from scripts.ci_mutation import scope
 from scripts.ci_mutation.stats import SharedStats
@@ -263,11 +263,16 @@ def numbered(root: Path, wanted: Mapping[str, str], rows: Mapping[str, list[Row]
 
 
 def valid(entry: Any) -> bool:
-    """Tell whether a stored entry holds nothing but settled rows in the form the grader reads."""
+    """Validate settled rows and explicit pending names in a stored entry."""
     return isinstance(entry["path"], str) and all(
         isinstance(row["name"], str)
         and isinstance(row["fingerprint"], str)
-        and row["status"] in SETTLED
+        and (
+            row["status"] in SETTLED
+            or entry.get("partial") is True
+            and row.get("pending") is True
+            and row["status"] == "not checked"
+        )
         and all(type(line) is int for line in row["lines"])
         and all(type(row[name]) in (int, float) and 0 <= row[name] < math.inf for name in TIMES if name in row)
         for row in entry["rows"]
@@ -283,7 +288,8 @@ def handed_on(run: dict[str, Any], repository: str) -> bool:
 
 
 def records(repository: str) -> Iterator[bytes]:
-    """Yield the newest kept records of finished gates on dev, never one of a pull request or a fork."""
+    """Yield the newest kept records of finished gates on dev, never one of a pull request or a fork. A record whose
+    run or download cannot be read is named, passed over and counted as one of those read."""
     from scripts.ci_test_plan import _api  # pyright: ignore[reportPrivateUsage]
 
     actions = f"repos/{repository}/actions"
@@ -291,11 +297,20 @@ def records(repository: str) -> Iterator[bytes]:
     live = sorted((item for item in listed if not item["expired"]), key=lambda item: item["created_at"], reverse=True)
     read = 0
     for item in live[:CANDIDATES]:
-        if read < RECORDS_READ and handed_on(
-            json.loads(_api(f"{actions}/runs/{item['workflow_run']['id']}")), repository
-        ):
-            read += 1
-            yield _api(f"{actions}/artifacts/{item['id']}/zip")
+        if read >= RECORDS_READ:
+            return
+        record, origin = item["id"], item["workflow_run"]["id"]
+        try:
+            if not handed_on(json.loads(_api(f"{actions}/runs/{origin}")), repository):
+                continue
+            data = _api(f"{actions}/artifacts/{record}/zip")
+        except UNREADABLE as error:
+            said = f"Record {record} of run {origin} is lost, the others still count: {type(error).__name__}: {error}"
+            print(f"::warning title=Kept mutation results::{said}")
+            data = None
+        read += 1
+        if data is not None:
+            yield data
 
 
 def load(
@@ -318,8 +333,7 @@ def load(
 
 
 def merge_record(store: dict[str, list[Row]], data: bytes, earlier: dict[str, list[Row]] | None = None) -> None:
-    """Add the entries of one record under keys the store does not hold yet, and under paths earlier does not, or none
-    of them when one is malformed."""
+    """Merge partial rows by mutant, keeping the newest settled results and refusing malformed records."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             found: dict[str, Any] = json.loads(archive.read(RECORD))
@@ -328,8 +342,13 @@ def merge_record(store: dict[str, list[Row]], data: bytes, earlier: dict[str, li
     except UNREADABLE as error:
         print(f"::warning title=Kept mutation results::One record cannot be read: {type(error).__name__}: {error}")
         return
+    from scripts.ci_mutation.continuation import joined
+
     for key, entry in found.items():
-        store.setdefault(key, entry["rows"])
+        if entry.get("partial") or any(row.get("pending") for row in store.get(key, [])):
+            store[key] = joined(store.get(key, []), entry["rows"])
+        else:
+            store.setdefault(key, entry["rows"])
         if earlier is not None:
             earlier.setdefault(entry["path"], entry["rows"])
 
@@ -384,10 +403,11 @@ def fill(
 
 def write_plan(root: Path, wanted: Mapping[str, str], rows: Mapping[str, list[Row]], batch: list[str]) -> list[str]:
     """Write the plan each shard reads and return the files left for the next gate."""
-    left = sorted(wanted.keys() - rows.keys() - set(batch))
-    held = {path: key for path, key in wanted.items() if path not in left}
+    complete = {path for path, found in rows.items() if settled(found)}
+    left = sorted(wanted.keys() - complete - set(batch))
+    held = {path: key for path, key in wanted.items() if path not in left or path in rows}
     (root / PLAN).write_text(json.dumps({"keys": held, "rows": rows, "left": left}) + "\n")
-    print(summary(len(rows), len(batch), len(left)))
+    print(summary(len(complete), len(batch), len(left)))
     return left
 
 
@@ -403,16 +423,24 @@ def take(root: Path, changes: dict[str, set[int]], shard: int, stats: SharedStat
         return Share(changes, changes, {}, {}, {})
     plan = json.loads(path.read_text())
     rows: dict[str, list[Row]] = {path: found for path, found in plan["rows"].items() if path in changes}
+    complete = {path for path, found in rows.items() if settled(found)}
     reasons = {path: LEFT for path in plan["left"] if path in changes}
-    todo = {path: lines for path, lines in changes.items() if path not in rows and path not in reasons}
+    todo = {path: lines for path, lines in changes.items() if path not in complete and path not in reasons}
     if stats is not None and stats.part is not None:
         return Share(todo, todo, {}, {}, {})
     record = {
         "keys": plan["keys"],
-        "kept": sorted(rows),
+        "kept": sorted(complete),
         "planned": {path: len(found) for path, found in rows.items()},
+        "expected": {row["name"]: {"path": path, "units": 1} for path, found in rows.items() for row in found},
     }
-    return Share(changes, todo, {path: [] if shard else found for path, found in rows.items()}, reasons, record)
+    return Share(
+        changes,
+        todo,
+        {path: [] if shard else [row for row in found if row["status"] in SETTLED] for path, found in rows.items()},
+        reasons,
+        record,
+    )
 
 
 def note(report: Report, path: str) -> str:
@@ -424,13 +452,24 @@ def module(path: str) -> str:
 
 
 def planned(report: Report, plan: Mapping[str, Any] | None) -> Report:
-    """Count the rows all shards together owe for each file, so a merge can tell a file a lost shard left short."""
+    from typing import cast
+
     if plan is None or "keys" not in report:
         return {}
+    if "expected" not in report:
+        owed = Counter[str]()
+        for name, owner in plan["assignments"].items():
+            owed[name.rpartition(".")[0]] += len(cast("list[int]", owner)) if isinstance(owner, list) else 1
+        return {"planned": {**{path: owed[module(path)] for path in report["keys"]}, **report["planned"]}}
+    paths = {module(path): path for path in report["keys"]}
+    expected = dict(report.get("expected", {}))
+    for name, owner in plan["assignments"].items():
+        if (path := paths.get(name.rpartition(".")[0])) is not None:
+            expected[name] = {"path": path, "units": len(cast("list[int]", owner)) if isinstance(owner, list) else 1}
     owed = Counter[str]()
-    for name, shards in plan["assignments"].items():
-        owed[name.rpartition(".")[0]] += len(cast("list[int]", shards)) if isinstance(shards, list) else 1
-    return {"planned": {**{path: owed[module(path)] for path in report["keys"]}, **report["planned"]}}
+    for entry in expected.values():
+        owed[entry["path"]] += entry["units"]
+    return {"planned": {path: owed[path] for path in report["keys"]}, "expected": expected}
 
 
 def settled(rows: Collection[Row]) -> bool:
@@ -438,15 +477,24 @@ def settled(rows: Collection[Row]) -> bool:
 
 
 def save(root: Path, target: Path, reports: list[Report], whole: Mapping[str, list[Row]]) -> None:
-    """Write the rows of every completely graded file for the next gate, when the gate planned with kept results."""
+    """Write completed mutant rows and pending names under their file input key for the next gate."""
     wanted = {path: key for report in reports for path, key in report.get("keys", {}).items()}
     if not any("keys" in report for report in reports):
         return
-    done = {path: rows for path, rows in whole.items() if path in wanted and settled(rows)}
+    from scripts.ci_mutation.continuation import retained
+
+    available = retained(reports, whole)
+    done = {path: rows for path, rows in available.items() if path in wanted and settled(rows)}
     held = {path for report in reports for path in report.get("kept", ())} & done.keys()
     left = {entry["path"] for report in reports for entry in report["not_mutated"] if entry["reason"] == LEFT}
     entries = {
-        wanted[path]: {"path": path, "rows": placed(root, path, wanted[path], rows)} for path, rows in done.items()
+        wanted[path]: {
+            "path": path,
+            "rows": placed(root, path, wanted[path], rows),
+            **({"partial": True} if not settled(rows) else {}),
+        }
+        for path, rows in available.items()
+        if path in wanted
     }
     target.write_text(json.dumps(entries) + "\n")
     print(summary(len(held), len(done) - len(held), len(left)))
