@@ -235,3 +235,19 @@ def test_pending_transfer_current_unknown_and_recovery_guards_are_kept(store: Re
     transfers.prune(store, "sw", NOW)
 
     assert transfers.get(store, "sw", row["id"]) is not None
+
+
+@pytest.mark.feature("swarm-handoff-pending-superseded")
+@pytest.mark.parametrize("history", ["note", "outside-tail"])
+def test_pending_transfer_requires_occupancy_proof_in_a_bounded_history_tail(
+    store: RedisStore, history: str
+) -> None:
+    old = AgentRecord("sw-old", "eng", "t9", seat="eng-9@sw")
+    row = transfers.record(store, "sw", old, "recycle", DOC, 2)
+    store.seats.occupy(old.seat, "sw-later", 1 if history == "note" else 3)
+    for at in range(4, 44):
+        store.seats.note(old.seat, "observed", "unchanged occupant", at)
+
+    transfers.prune(store, "sw", NOW)
+
+    assert row["id"] in _ids(store)
