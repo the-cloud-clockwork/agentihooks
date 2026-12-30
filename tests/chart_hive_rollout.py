@@ -801,4 +801,5 @@ if __name__ == "__main__":
     test_the_move_to_two_members_keeps_the_deployment_untouched_until_pod_one_serves()
     test_the_hooks_watch_exactly_the_workers_a_release_of_mixed_hives_renders()
     test_only_hive_pods_take_the_fixed_host_entries()
+    test_only_hive_pods_ask_dotted_names_whole_first()
     print("Shared rollout hooks, sequential hive waves, readiness and bounded drain: passed")
