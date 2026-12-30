@@ -3,10 +3,12 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/drill-chaos-cluster",
   "behaviour": "The summary of a drill compare keeps its counts and adds what a reader needs to judge them without the full report: the lost rows by their identity, without payload, and the unproven rows counted by kind and reason. The compare command prints it and keeps its exit code.",
-  "seam": "scripts.drills.work_compare.summary and scripts.drills.work_ledger.main",
+  "seam": "scripts.drills.work_compare.summary, scripts.drills.work_ledger.main and the registered drill-compare-names-rows fresh session check",
   "tests": [
     "tests/drills/test_work_compare_summary.py::test_summary_keeps_the_counts_names_lost_rows_and_counts_unproven_by_kind_and_reason",
     "tests/drills/test_work_compare_summary.py::test_summary_of_a_compare_without_observation_times_has_no_unproven_part",
-    "tests/drills/test_work_compare_summary.py::test_the_compare_command_prints_that_summary_and_keeps_its_exit"
+    "tests/drills/test_work_compare_summary.py::test_the_compare_command_prints_that_summary_and_keeps_its_exit",
+    "tests/feature_checks/test_drill_compare_names_rows.py::test_registered_check_plays_the_summary_without_external_commands",
+    "tests/feature_checks/test_drill_compare_names_rows.py::test_registered_check_rejects_an_incomplete_or_leaking_summary"
   ]
 }
