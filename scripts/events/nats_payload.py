@@ -7,6 +7,7 @@ import secrets
 import urllib.parse
 import zlib
 from collections.abc import Awaitable, Callable
+from typing import cast
 
 from nats.aio.client import Client
 from nats.js import JetStreamContext
@@ -140,9 +141,12 @@ async def decode_bounded(read: Callable[[str], Awaitable[bytes]], value: bytes, 
 
 async def _bounded_pages(read: Callable[[str], Awaitable[bytes]], raw: bytes, max_bytes: int) -> bytes:
     manifest = json.loads(raw)
-    if not isinstance(manifest, list) or len(manifest) != 2:
+    if not isinstance(manifest, list):
         raise ValueError("invalid state page manifest")
-    token, count = manifest
+    items = cast(list[object], manifest)
+    if len(items) != 2:
+        raise ValueError("invalid state page manifest")
+    token, count = items
     if not isinstance(token, str) or len(token) != 32 or any(char not in "0123456789abcdef" for char in token):
         raise ValueError("invalid state page identity")
     if type(count) is not int or not 1 <= count <= 64:
