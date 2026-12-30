@@ -107,6 +107,7 @@ project-rules = "hooks.connectors.project_rules:connector"
 
 [project.scripts]
 agentihooks = "scripts.entry:main"
+agentihooks-pane-probe = "scripts.scheduler.pane_probe:main"
 agentihooks-skill-eval = "scripts.skill_eval:main"
 agentihooks-pr-body = "scripts.pr_body:main"
 
