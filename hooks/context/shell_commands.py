@@ -456,17 +456,21 @@ def _masked(quoted: re.Match[str]) -> str:
     return text if closes or text == "\\\n" else text.translate(_MASK)
 
 
+def _shell_tokens(command: str) -> list[str]:
+    lexer = shlex.shlex(_QUOTED.sub(_masked, command), posix=True, punctuation_chars=_SEPARATORS)
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    return list(lexer)
+
+
 def located(command: str, depth: int = 0, folders: list[str] | None = None) -> list[tuple[list[str], list[str]]]:
     if depth > 10:
         raise ValueError("Shell wrapper nesting exceeds ten levels")
     base = list(folders or [])
     command, scripts = _filled(command)
     command, result = _heredocs(command, depth, base)
-    lexer = shlex.shlex(_QUOTED.sub(_masked, command), posix=True, punctuation_chars=_SEPARATORS)
-    lexer.whitespace = " \t\r"
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    tokens = list(lexer)
+    tokens = _shell_tokens(command)
     current = sequence = pipeline = base
     piped, frames, words = False, [], []
     for position, token in enumerate(tokens):
@@ -549,11 +553,7 @@ def background_count(command: str, depth: int = 0) -> int:
     command, _ = _heredocs(command, depth, [])
     command, substitutions = _background_texts(command)
     scripts += substitutions
-    lexer = shlex.shlex(_QUOTED.sub(_masked, command), posix=True, punctuation_chars=_SEPARATORS)
-    lexer.whitespace = " \t\r"
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    tokens = list(lexer)
+    tokens = _shell_tokens(command)
     count = arithmetic = 0
     for position, token in enumerate(tokens):
         if not token or token.strip(_SEPARATORS):
