@@ -69,6 +69,13 @@ def report(store: RedisStore, slug: str) -> dict[str, Any]:
     }
 
 
+def status_lines(store: RedisStore, slug: str) -> list[str]:
+    forced = report(store, slug)
+    if forced["target"] is None:
+        return []
+    return [f"forced downscale  {forced['remaining']} still to leave  target {forced['target']}"]
+
+
 def waiting(store: RedisStore, slug: str, agents: list[AgentRecord], now_ms: int) -> frozenset[str]:
     held = idle.waits(store.redis, slug, [a.name for a in agents])
     return frozenset(name for name, row in held.items() if row and row.get("on") and row.get("until", 0) > now_ms)
@@ -165,9 +172,27 @@ def recover(
     transfers.record(store, slug, agent, "operator", text, at)
 
 
-def run(store: RedisStore, slug: str, doc: dict[str, Any], now_ms: int, ledger: Any, runtime: Any) -> list[str]:
+def retire(
+    store: RedisStore,
+    slug: str,
+    agent: AgentRecord,
+    rows: dict[str, Any],
+    request: dict[str, Any],
+    now_ms: int,
+    ledger: Any,
+    runtime: Any,
+) -> list[str]:
     from scripts.tick.steps.agents import _retire_ended
 
+    try:
+        return _retire_ended(slug, store, ledger, runtime, rows, agent, now_ms)
+    finally:
+        current = store.agents_named(slug, [agent.name])
+        if any((a.started_at, a.execution_id) == (agent.started_at, agent.execution_id) for a in current):
+            store.redis.hsetnx(store.key(slug, "master-retire-requests"), agent.name, json.dumps(request))
+
+
+def run(store: RedisStore, slug: str, doc: dict[str, Any], now_ms: int, ledger: Any, runtime: Any) -> list[str]:
     actions = reconcile(store, slug, doc, now_ms)
     rows = {row["id"]: row for row in doc.get("tasks", [])}
     pending = requests(store, slug)
@@ -183,6 +208,8 @@ def run(store: RedisStore, slug: str, doc: dict[str, Any], now_ms: int, ledger: 
         if not kept:
             actions.append(f"holding {agent.name}: work preservation is unconfirmed")
             continue
+        if not report(store, slug)["remaining"]:
+            break
         recover(store, slug, agent, rows.get(agent.task, {}), kept, now_ms)
-        actions.extend(_retire_ended(slug, store, ledger, runtime, rows, agent, now_ms))
+        actions.extend(retire(store, slug, agent, rows, request, now_ms, ledger, runtime))
     return actions
