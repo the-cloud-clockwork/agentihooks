@@ -437,13 +437,16 @@ def test_a_refused_grant_still_starts_the_master_and_names_the_reason(
 
 
 @pytest.mark.feature("master-google-launch")
-def test_a_store_that_never_answers_does_not_hold_the_launch(start: Start) -> None:
+def test_a_store_that_never_answers_does_not_hold_the_launch(start: Start, tmp_path: Path) -> None:
     master = start(calls=(("-c", f"{SHOW}; exit 4"),), WORLD_STUCK="1")
     seen = master.seen()
     status, printed = master.end()
 
     assert status == 7
-    assert "this master has no Google sign in: the hub gave no answer within 10 seconds\n" in printed
+    assert printed == ""
+    logs = list((tmp_path / "state" / "logs" / "master-google").glob("*.log"))
+    assert len(logs) == 1
+    assert json.loads(logs[0].read_text().splitlines()[0])["error"] == "TimeoutError"
     assert seen["calls"] == [[4, "", "gws: no Google sign in: the hub gave no answer within 10 seconds\n"]]
 
 
