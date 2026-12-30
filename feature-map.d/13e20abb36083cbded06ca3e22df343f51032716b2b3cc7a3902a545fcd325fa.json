@@ -23,6 +23,14 @@
     "tests/hive/test_daemon.py::test_each_pod_beat_reports_its_charted_terminal_address",
     "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_siblings_trusted_entry_does_not_create_another_numbered_entry",
     "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_operator_pod_entries_stay_unchanged_until_the_separate_switch",
-    "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_reachable_entry_of_another_hive_never_retires_the_legacy_entry"
+    "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_reachable_entry_of_another_hive_never_retires_the_legacy_entry",
+    "tests/hive/test_herdr_hive_sources.py::test_an_unavailable_member_does_not_hide_its_healthy_sibling",
+    "tests/hive/test_herdr_hive_sources.py::test_default_session_requires_an_explicit_dedicated_home",
+    "tests/hive/test_herdr_hive_sources.py::test_ended_records_and_reused_panes_do_not_create_stale_agent_viewers",
+    "tests/hive/test_herdr_hive_sources.py::test_every_entry_writer_refuses_numbered_hive_labels_before_side_effects",
+    "tests/hive/test_herdr_hive_sources.py::test_source_metadata_comes_from_the_remote_pane",
+    "tests/hive/test_herdr_hive_sources.py::test_store_members_route_colliding_terminal_ids_to_their_own_pods",
+    "tests/hive/test_herdr_hive_sources.py::test_viewer_ssh_is_strict_and_never_takes_over_or_stops_the_remote_agent",
+    "tests/hive/test_herdr_hive_sources.py::test_waiting_records_keep_their_kind_and_waiting_state"
   ]
 }

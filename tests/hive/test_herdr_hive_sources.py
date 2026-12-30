@@ -3,7 +3,7 @@ from __future__ import annotations
 import subprocess
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
@@ -109,8 +109,8 @@ def test_every_entry_writer_refuses_numbered_hive_labels_before_side_effects() -
     run = Mock()
     label = f"{HIVE}-0"
     writers = [
-        lambda: machine.add(None, "ui", TARGETS["0"], label, machine.Delivery("fixture"), run),
-        lambda: machine.save(None, "ui", TARGETS["0"], label, run),
+        lambda: machine.add(cast(Any, None), "ui", TARGETS["0"], label, machine.Delivery("fixture"), run),
+        lambda: machine.save(cast(Any, None), "ui", TARGETS["0"], label, run),
         lambda: machine._keep([], TARGETS["0"], label, run),
         lambda: machine.relabel({"id": "fixture"}, label, run),
         lambda: Catalog(run).add(label, TARGETS["0"], "default"),

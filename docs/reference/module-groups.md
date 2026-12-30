@@ -404,7 +404,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 - `scripts/hive`: `__init__`, `boot_clock`, `buckets`, `bundle_refresh`, `ceiling`, `config`, `config_inventory`, `config_probes`, `config_roles`, `daemon`, `daemon_failures`, `dispatch`, `fold`, `headroom`, `herdr_stats`, `hive_names`, `hive_state`, `linked_profiles`, `master_google`, `master_services`, `member_swarms`, `names`, `otel_presence`, `parts`, `pod_identity`, `presence`, `process_table`, `purge`, `quota_refresh`, `registry`, `repo_maintenance`, `reports`, `repositories`, `sweep`
 - `scripts/swarm`: `hive_ledger`
-- `scripts/swarm_v2/herdr`: `hive_lifecycle`
+- `scripts/swarm_v2/herdr`: `hive_agents`, `hive_lifecycle`, `hive_session`, `hive_view`
 
 ### Hive launches and execution events
 
