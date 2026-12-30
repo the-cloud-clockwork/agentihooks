@@ -6,6 +6,7 @@
   "seam": "A failing holder subprocess attached to a terminal and the real unsent input parser",
   "tests": [
     "tests/hive/test_master_google_logging.py::test_failed_renewals_leave_the_terminal_and_its_unsent_input_empty",
-    "tests/hive/test_master_google_logging.py::test_a_failed_log_write_never_falls_back_to_the_terminal"
+    "tests/hive/test_master_google_logging.py::test_a_failed_log_write_never_falls_back_to_the_terminal",
+    "tests/swarm/test_repaired_loops_check.py::test_the_check_refuses_holder_diagnostics_that_reach_the_terminal"
   ]
 }

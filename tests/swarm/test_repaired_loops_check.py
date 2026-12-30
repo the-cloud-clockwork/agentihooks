@@ -1,6 +1,7 @@
 """The fresh session check of the repaired service loops answers no once an error ends any of them."""
 
 import socket
+import sys
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -33,6 +34,16 @@ def test_the_check_fails_once_an_error_ends_the_sign_in_holder(monkeypatch: pyte
     assert repaired_loops.holder_outlives() is True
     monkeypatch.setattr(master_google.Holder, "serve", unguarded)
     assert repaired_loops.holder_outlives() is False
+
+
+@pytest.mark.feature("master-google-holder-terminal-silence")
+def test_the_check_refuses_holder_diagnostics_that_reach_the_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    def noisy(event: str, error: Exception) -> None:
+        print(type(error).__name__, file=sys.stderr)
+
+    monkeypatch.setattr(master_google, "_log", noisy)
+    assert repaired_loops.holder_outlives() is False
+    assert repaired_loops.owners_outlive() is False
 
 
 def _raises_upload(kept: spool.Spool, upload: Callable[[spool.Entry], None]) -> None:

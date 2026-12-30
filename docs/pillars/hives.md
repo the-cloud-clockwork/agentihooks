@@ -5692,9 +5692,12 @@ The token never enters a file, an argument or the session's environment. The ima
 `/usr/local/libexec/gws`, owned by root with mode 0711: a program its user cannot read runs as a private process too. The
 holder gives no token to a program others can read.
 
-A refused grant, or a hub that answers `not configured`, still starts the master. The pane prints
-`agentihooks: this master has no Google sign in: <reason>`, and every `gws` command prints the reason again and runs signed
-out. A session opened again under the same execution is refused, because one execution gets one token. `gws auth status`
+A refused grant, or a hub that answers `not configured`, still starts the master. The holder writes grant, renewal and
+caller failures only to `logs/master-google/<holder-pid>.log` under `AGENTIHOOKS_HOME`, with one backup after a mebibyte.
+Each JSON line records the exception class and, for OpenBao failures, the numeric HTTP status: 400 or 403 distinguishes
+an HTTP refusal from status 0, a transport or invalid-response failure. It records no exception message, token or body.
+A failed log write stays silent too. Each explicit `gws` command still prints its sign in reason and runs signed out.
+A session opened again under the same execution is refused, because one execution gets one token. `gws auth status`
 does not check a token it is handed, so prove the sign in with a read.
 
 | Who can read the Google record | |

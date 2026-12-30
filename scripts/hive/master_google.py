@@ -61,6 +61,26 @@ def _reason(error: Exception) -> str:
     return str(error) or type(error).__name__
 
 
+def log_path() -> Path:
+    from hooks import config
+
+    return Path(config.AGENTIHOOKS_HOME) / "logs" / "master-google" / f"{os.getpid()}.log"
+
+
+def _log(event: str, error: Exception) -> None:
+    record = {"at": int(time.time() * 1000), "event": event, "error": type(error).__name__}
+    if isinstance(error, openbao_kv.OpenBaoError):
+        record["status"] = error.status
+    with contextlib.suppress(OSError):
+        path = log_path()
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if path.exists() and path.stat().st_size >= 1_048_576:
+            path.replace(path.with_suffix(".log.1"))
+        path.touch(mode=0o600, exist_ok=True)
+        with path.open("a", encoding="utf-8") as target:
+            target.write(json.dumps(record) + "\n")
+
+
 def _hide() -> None:
     """Close this process's memory and environment to every other process of the user."""
     if ctypes.CDLL(None).prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0:
@@ -148,6 +168,8 @@ class Holder:
         asking = threading.Thread(target=self._ask, args=(environ,), daemon=True)
         asking.start()
         asking.join(ASK_S)
+        if asking.is_alive():
+            _log("grant", TimeoutError())
         return self.reason
 
     def _ask(self, environ: Mapping[str, str]) -> None:
@@ -157,6 +179,7 @@ class Holder:
             self.reason = ""
         except Exception as exc:
             self.reason = _reason(exc)
+            _log("grant", exc)
 
     def renew(self) -> None:
         """Extend the token's life; a renewal that fails is reported by its error's type alone, whose message may hold
@@ -166,8 +189,7 @@ class Holder:
         try:
             openbao_kv.renew_self(self._bao)
         except Exception as exc:
-            failed = type(exc).__name__
-            print(f"the Google sign in holder failed to renew its token: {failed}", file=sys.stderr, flush=True)
+            _log("renew", exc)
 
     def revoke(self) -> None:
         """End the token; the hub ends it too when the session's exit reaches it, so a failure here is left to that."""
@@ -219,8 +241,7 @@ class Holder:
             except Exception as exc:
                 if server.fileno() < 0:
                     return
-                reason = _reason(exc)
-                print(f"the Google sign in holder failed to take a caller: {reason}", file=sys.stderr, flush=True)
+                _log("accept", exc)
                 time.sleep(ACCEPT_RETRY_S)
 
 
@@ -231,8 +252,7 @@ def _outlive(number: int, frame: FrameType | None) -> None:
 def session(command: list[str]) -> int:
     """Run the session's command beside its holder and return its exit status as a shell reports it."""
     holder = Holder()
-    if reason := holder.ask(os.environ):
-        print(f"agentihooks: this master has no Google sign in: {reason}", file=sys.stderr, flush=True)
+    holder.ask(os.environ)
     for number in GROUP_SIGNALS:
         signal.signal(number, _outlive)
     name = f"agentihooks-master-google-{secrets.token_hex(8)}"

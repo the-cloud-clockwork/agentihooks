@@ -4,6 +4,7 @@ renewal, the memory upload and the lab's metrics upload. The server's packages l
 server runs on."""
 
 import asyncio
+import json
 import logging
 import subprocess
 import sys
@@ -11,6 +12,7 @@ import threading
 from contextlib import redirect_stderr, suppress
 from io import StringIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, cast
 from unittest.mock import Mock, patch
 
@@ -84,12 +86,20 @@ def holder_outlives() -> bool:
         patch.object(holder, "answer", answer),
         patch.object(master_google, "ACCEPT_RETRY_S", 0),
         redirect_stderr(said),
+        TemporaryDirectory(prefix="holder-check-") as folder,
+        patch.object(master_google, "log_path", lambda: Path(folder) / "holder.log"),
     ):
         try:
             holder.serve(server, 1)
         except OSError:
             return False
-        return answered.wait(SECONDS / 4) and ACCEPT_ERROR in said.getvalue()
+        log = Path(folder) / "holder.log"
+        return (
+            answered.wait(SECONDS / 4)
+            and not said.getvalue()
+            and log.is_file()
+            and json.loads(log.read_text().splitlines()[-1])["error"] == "OSError"
+        )
 
 
 class _Turn:
@@ -126,6 +136,8 @@ def owners_outlive() -> bool:
         patch.object(sink, "_post_waiting", post),
         patch.object(logging.getLogger(memory_sink.__name__), "error", note),
         patch.object(openbao_kv, "renew_self", renew),
+        TemporaryDirectory(prefix="renewal-check-") as folder,
+        patch.object(master_google, "log_path", lambda: Path(folder) / "holder.log"),
         redirect_stderr(said),
     ):
         intervals = [Interval(sink.flush, every=TURN_S), Interval(holder.renew, every=TURN_S)]
@@ -136,7 +148,14 @@ def owners_outlive() -> bool:
         for interval in intervals:
             with suppress(OSError):
                 interval.close()
-    return alive and said.getvalue().count(OSError.__name__) == len(turns) and TURN_ERROR not in said.getvalue()
+        log = Path(folder) / "holder.log"
+        recorded = log.read_text() if log.is_file() else ""
+    return (
+        alive
+        and said.getvalue().count(OSError.__name__) == len(turns) - 1
+        and recorded.count(OSError.__name__) == 1
+        and TURN_ERROR not in said.getvalue() + recorded
+    )
 
 
 def survives() -> bool:
