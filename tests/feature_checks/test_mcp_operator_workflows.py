@@ -12,6 +12,7 @@ from scripts import tool_deps
 pytestmark = pytest.mark.feature("mcp-operator-workflows")
 
 
+@pytest.mark.feature("mcp-operator-workflows")
 def test_workflow_check_is_registered_and_passes() -> None:
     from scripts.feature_checks import mcp_operator_workflows
     from scripts.swarm import fresh_proof
@@ -32,6 +33,7 @@ def test_workflow_check_is_registered_and_passes() -> None:
         "p.release_section = lambda: ''",
     ],
 )
+@pytest.mark.feature("mcp-operator-workflows")
 def test_workflow_check_refuses_removed_behavior(tmp_path: Path, removed: str) -> None:
     source = (
         "from dataclasses import replace; from hooks.mcp import prompts as p; "
