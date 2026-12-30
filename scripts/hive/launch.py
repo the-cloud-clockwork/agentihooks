@@ -1093,7 +1093,9 @@ class HiveLaunch:
 
         reading = headroom.read(self.store.redis, selected.hive, lease.now_ms(self.store))
         local = selected.hive == hive_id() and request.lane not in (placement.MASTER, SLAVE)
-        limit = self._hive_limit(request, selected, reading, admission.room(reading, first=selected.first).room)
+        front = request.lane == placement.MASTER and front_door.holds(self.slug, request.task.get("seat", ""))
+        room = admission.room(reading, first=selected.first, front_door=front)
+        limit = self._hive_limit(request, selected, reading, room.room)
         if local:
             running = local_slots.running(self.store, self.slug, request.task["id"])
             bound = local_slots.maximum(self.store, self.slug, running + limit, request.lane)
@@ -1108,7 +1110,8 @@ class HiveLaunch:
         if local:
             local_slots.release(self.store, selected.hive, self.slug, request.name)
         result = seat_priority.check(self.store.redis, identity, seat_priority.Room(resource, limit, held, waits=waits))
-        refused = admission.refusal(admission.room(reading, pending=held, first=selected.first)) or result.reason
+        room = admission.room(reading, pending=held, first=selected.first, front_door=front)
+        refused = admission.refusal(room) or result.reason
         return f"no hive for {request.lane} {placement.HAS_ROOM}: {selected.hive} {refused}"
 
     def admit(self, request: SpawnRequest, selected: Selection) -> AgentRecord:

@@ -109,9 +109,11 @@ def _per_agent(figure: AgentCpu) -> str:
     return f"{figure.centi / 100:g} CPU per agent {figure.source}"
 
 
-def _host(measured: dict[str, Any], pending: int, figure: AgentCpu) -> list[tuple[int, str, str]]:
+def _host(
+    measured: dict[str, Any], pending: int, figure: AgentCpu, front_door: bool = False
+) -> list[tuple[int, str, str]]:
     held = _held(pending)
-    limits = [_host_cpu(measured, pending, figure)]
+    limits = [_host_cpu(measured, pending, figure, front_door=front_door)]
     if all(field in measured for field in RAM_FIELDS):
         available, total = measured["available_mb"], measured["total_mb"]
         limits.append(
@@ -124,7 +126,9 @@ def _host(measured: dict[str, Any], pending: int, figure: AgentCpu) -> list[tupl
     return limits
 
 
-def _host_cpu(measured: dict[str, Any], pending: int, figure: AgentCpu) -> tuple[int, str, str]:
+def _host_cpu(
+    measured: dict[str, Any], pending: int, figure: AgentCpu, front_door: bool = False
+) -> tuple[int, str, str]:
     """The node CPU line: CPU used when the hive reads it, the five minute load only as a fallback and a guard that
     binds while the hive's own CPU is at or above the swarm share. A published CPU reservation the hive's own load
     has not spent floors the room at HOST_PERCENT of what is left of it, ahead of the node-wide reading and the
@@ -144,7 +148,7 @@ def _host_cpu(measured: dict[str, Any], pending: int, figure: AgentCpu) -> tuple
     own, measure = _own(used, used5, pod_load)
     reserved = reserved_room(measured, pending)
     kept = f", kept to its {reservation:g} CPU reservation" if reserved is not None else ""
-    if 100 * load5 > HOST_PERCENT * cpus and 100 * own >= SWARM_PERCENT * cpus:
+    if not front_door and 100 * load5 > HOST_PERCENT * cpus and 100 * own >= SWARM_PERCENT * cpus:
         if reserved is None:
             return 0, CPU, f"{shown} with {measure} at or above the {SWARM_PERCENT} percent swarm share, fits {{}} more"
         return (
@@ -270,6 +274,8 @@ def room(
     first: bool = False,
     swarm_running: int = 0,
     swarm_max_agents: int = 0,
+    *,
+    front_door: bool = False,
 ) -> Room:
     """``max_agents`` is the hive's cap, which lifts the swarm share limits; ``swarm_max_agents`` is the swarm's own cap
     on ``swarm_running``, its live workers across every hive, and zero leaves the swarm unlimited."""
@@ -281,7 +287,7 @@ def room(
     if free is not None and floor is not None and free < floor:
         return Room(0, DISK, f"{free} GB free on the agent home, below the {floor} GB worktree floor")
     figure = agent_cpu(measured)
-    limits = _host(measured, pending, figure) + _pod(measured, pending, figure)
+    limits = _host(measured, pending, figure, front_door=front_door) + _pod(measured, pending, figure)
     if first:
         limits = _first(measured, pending) + [limit for limit in limits if limit[1] == CPU]
     if swarm_agents is not None and all(field in measured for field in RAM_FIELDS):

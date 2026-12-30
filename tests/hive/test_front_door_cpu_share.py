@@ -91,3 +91,28 @@ def test_front_door_keeps_the_physical_hive_cap(setup: SimpleNamespace) -> None:
     write_hive(setup, max_agents=0)
     busy_hive(setup)
     assert setup.launcher.reserve_room(request, selected)
+
+
+@pytest.mark.feature("front-door-cpu-share")
+def test_fresh_check_exercises_front_door_and_protected_refusals() -> None:
+    from scripts.feature_checks.registered.front_door_cpu_share import check
+
+    assert check()
+
+
+@pytest.mark.feature("front-door-cpu-share")
+def test_fresh_check_detects_a_lost_front_door_exception(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks.registered.front_door_cpu_share import check
+    from scripts.swarm_v2 import front_door
+
+    monkeypatch.setattr(front_door, "holds", lambda _slug, _seat: False)
+    assert not check()
+
+
+@pytest.mark.feature("front-door-cpu-share")
+def test_fresh_check_detects_an_exemption_leaking_to_backend_masters(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks.registered.front_door_cpu_share import check
+    from scripts.swarm_v2 import front_door
+
+    monkeypatch.setattr(front_door, "holds", lambda _slug, _seat: True)
+    assert not check()
