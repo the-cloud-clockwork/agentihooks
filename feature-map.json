@@ -2,6 +2,17 @@
   "fragments": true,
   "features": [
     {
+      "id": "lab-private-test-fixtures",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-test-grade-fifteen-units",
+      "behaviour": "Ledger import probes use a short private UNIX socket home even under a nested lab test folder, and watch tests do not share running-step keys with another swarm.",
+      "seam": "Test socket-home fixture and test watch recording context",
+      "tests": [
+        "tests/test_entry_light_imports.py::test_a_long_pytest_folder_keeps_the_ledger_probe_socket_reachable",
+        "tests/tick/test_left_out_steps.py::test_a_foreign_swarm_watch_does_not_hold_this_tests_watch"
+      ]
+    },
+    {
       "id": "compiled-only-role-digests",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t2-6",

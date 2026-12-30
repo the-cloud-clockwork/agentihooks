@@ -2,7 +2,7 @@
 
 import json
 import time
-from threading import Event
+from threading import Event, Thread
 from typing import Any
 
 import pytest
@@ -59,6 +59,23 @@ def test_a_watch_that_ran_writes_no_line(capsys: pytest.CaptureFixture[str]) -> 
     with recording(Store()):
         engine.run_group("planted", context(), [named(name) for name in WATCHED])
     assert left_out(capsys) == []
+
+
+@pytest.mark.feature("lab-private-test-fixtures")
+def test_a_foreign_swarm_watch_does_not_hold_this_tests_watch(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    release = Event()
+    foreign = Thread(target=release.wait)
+    foreign.start()
+    monkeypatch.setitem(engine._RUNNING, ("sw", "stall watch"), foreign)
+    try:
+        with recording(Store()):
+            engine.run_group("planted", context(), [named("stall watch")])
+        assert left_out(capsys) == []
+    finally:
+        release.set()
+        foreign.join(10)
 
 
 @pytest.mark.feature("pass-time-told")

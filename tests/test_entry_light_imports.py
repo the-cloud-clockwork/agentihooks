@@ -12,6 +12,7 @@ from scripts import entry, install
 from scripts.feature_checks import ledger_light_imports
 from scripts.feature_checks.ledger_light_imports import fresh
 from scripts.swarm import fresh_proof
+from tests.socket_home import socket_home as socket_home
 
 pytestmark = [pytest.mark.unit]
 
@@ -44,8 +45,14 @@ def uncounted_mutmut(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.feature("ledger-command-light-imports")
 @pytest.mark.parametrize("command", ledger_light_imports.COMMANDS)
-def test_a_ledger_command_loads_no_heavy_module_before_its_first_request(tmp_path: Path, command: str) -> None:
-    assert ledger_light_imports.first_request(tmp_path, command) == ("ledger-writer.sock", [])
+def test_a_ledger_command_loads_no_heavy_module_before_its_first_request(socket_home: Path, command: str) -> None:
+    assert ledger_light_imports.first_request(socket_home, command) == ("ledger-writer.sock", [])
+
+
+@pytest.mark.feature("lab-private-test-fixtures")
+def test_a_long_pytest_folder_keeps_the_ledger_probe_socket_reachable(socket_home: Path) -> None:
+    assert ledger_light_imports.first_request(socket_home, "comment") == ("ledger-writer.sock", [])
+    assert len(str(socket_home / ".agentihooks" / "ledger-writer.sock").encode()) < 108
 
 
 @pytest.mark.feature("ledger-command-light-imports")
@@ -62,14 +69,14 @@ def test_the_registered_check_fails_once_a_command_loads_a_heavy_module(monkeypa
 @pytest.mark.feature("ledger-command-light-imports")
 @pytest.mark.parametrize("found", [[], ["yaml"]], ids=["alone", "beside-another"])
 def test_only_the_module_mutmut_loads_is_not_counted(
-    found: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    found: list[str], socket_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     imports = "".join(f"import {name}\n" for name in ["mutmut.mutation.trampoline", *found])
     code = ledger_light_imports.FIRST_REQUEST.replace(
         "from scripts import entry", f"{imports}from scripts import entry"
     )
     monkeypatch.setattr(ledger_light_imports, "FIRST_REQUEST", code)
-    assert ledger_light_imports.first_request(tmp_path, "comment") == (ledger_light_imports.SOCKET, found)
+    assert ledger_light_imports.first_request(socket_home, "comment") == (ledger_light_imports.SOCKET, found)
 
 
 @pytest.mark.feature("ledger-command-light-imports")
