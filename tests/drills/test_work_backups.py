@@ -108,7 +108,9 @@ def test_records_reader_stops_before_reading_any_login_header_or_body(tmp_path: 
         assert module.RecordsSet(path).get("plain") == "safe"
 
 
-@pytest.mark.parametrize("broken", ["missing_end", "login_first", "short_body", "missing_part"])
+@pytest.mark.parametrize(
+    "broken", ["missing_end", "login_first", "short_body", "missing_part", "bad_cut", "missing_cut"]
+)
 @pytest.mark.feature("drill-work-ledger")
 def test_records_reader_refuses_incomplete_or_login_sources(tmp_path: Path, broken: str) -> None:
     module = importlib.import_module("scripts.drills.work_backups")
@@ -120,6 +122,9 @@ def test_records_reader_refuses_incomplete_or_login_sources(tmp_path: Path, brok
         path.write_bytes(gzip.compress(frame({"bucket": "swarm-login-records", "config": {}})))
     elif broken == "short_body":
         path.write_bytes(gzip.compress(frame({"bucket": BUCKET, "config": {}}) + b'{"n":20}\nshort'))
+    elif broken in {"bad_cut", "missing_cut"}:
+        ending = {"end": BUCKET, **({"cut": 0} if broken == "bad_cut" else {})}
+        path.write_bytes(gzip.compress(frame({"bucket": BUCKET, "config": {}}) + content + frame(ending)))
     with pytest.raises(ValueError, match="incomplete|login|part|short|end"):
         store = module.RecordsSet(path)
         store.get("split")
@@ -335,3 +340,22 @@ def test_exit_normalization_preserves_uncertain_open_work(changed: int | None) -
     result = compare_snapshots(before, copy.deepcopy(before))
     assert result["unproven"][0]["key"] == "named-item"
     assert not result["lost"] and not result["settled"]
+
+
+@pytest.mark.feature("drill-work-ledger")
+def test_backup_file_completion_does_not_invent_a_records_cut_clock(tmp_path: Path) -> None:
+    module = importlib.import_module("scripts.drills.work_backups")
+    store = module.RecordsSet(made_set(tmp_path, record("plain", {"t": "string", "x": 0, "v": "safe"})))
+    expected = int(datetime(2026, 12, 30, 1, 7, tzinfo=UTC).timestamp() * 1000)
+    assert store.interval["cut_ms"] == expected
+    before = timed_snapshot(changed=expected + 180000)
+    before["observations"] = {
+        "records": store.interval,
+        "bus": {"started_ms": expected + 1800000, "ended_ms": expected + 1900000},
+        "ledger:drill": {"started_ms": expected + 2000000, "ended_ms": expected + 2100000},
+    }
+    after = copy.deepcopy(before)
+    after["work"] = []
+    result = compare_snapshots(before, after)
+    assert result["unproven"][0]["key"] == "named-item"
+    assert not result["lost"]
