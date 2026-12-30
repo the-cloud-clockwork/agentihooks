@@ -22,6 +22,7 @@ SKILLS = "disclosure:\n  skills: [swarm-engineer, eng-skill]\n"
 @pytest.fixture
 def doctrine_world(world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     from hooks.context import profile_chain
+    from hooks.doctrine import layers
 
     for name in ("CI_MANIFESTO_PATH", "MANIFESTOS_DIR", "CI_MANIFESTO_SKIP"):
         monkeypatch.delenv(name, raising=False)
@@ -30,6 +31,7 @@ def doctrine_world(world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.Mo
     _write(package / "skills" / "pkg-skill" / "SKILL.md", "---\nname: pkg-skill\ndescription: A package skill\n---\n")
     _write(package / "skills" / "pkg-skill" / "scripts" / "run.sh", "#!/usr/bin/env bash\ntrue\n")
     monkeypatch.setattr(world["install"], "PACKAGE_FEATURES_DIR", package)
+    monkeypatch.setattr(layers, "PACKAGE_FEATURES_DIR", package)
     roles = tmp_path / "package-roles"
     monkeypatch.setattr(profile_chain, "PACKAGE_ROLES", roles)
     _write(roles / "engineer" / "profile.yml", "name: engineer\n")
