@@ -823,6 +823,7 @@ class _LabRecords:
 
         self.bus = SimpleNamespace(_nc=SimpleNamespace(stats={"reconnects": 0}, is_connected=True))
         self.logins, self.sent, self._revision, self._held = self, 0, 0, dict[str, Any]()
+        self._notes: dict[str, dict[str, str]] = {}
 
     def put(self, key: str, value: bytes | None) -> None:
         from scripts.inbox.records import Record
@@ -850,6 +851,15 @@ class _LabRecords:
             [key for key, one in self._held.items() if key.startswith(f"{root}.") and one.revision > after]
         )
 
+    def notes(self, root: str) -> dict[str, dict[str, str]]:
+        found = {
+            key: self._notes.get(key, {})
+            for key, record in self._held.items()
+            if key.startswith(f"{root}.") and record.value is not None
+        }
+        self.sent += len(found)
+        return found
+
     def now_ms(self) -> int:
         return 1_800_000_000_000
 
@@ -859,6 +869,7 @@ class _LabRecords:
     def commit(self, step: Any) -> None:
         for key, write in {**step.fresh, **step.unchecked, **step.writes}.items():
             self.put(key, write.value)
+            self._notes[key] = dict(write.notes)
 
 
 def _lab_client(records: _LabRecords) -> Any:
