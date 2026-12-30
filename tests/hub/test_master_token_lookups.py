@@ -25,20 +25,16 @@ class Journal:
         self.ready = threading.Condition()
 
     def __call__(self, value: str, **kwargs: Any) -> None:
+        if json.loads(value).get("event") != "master_token_lookup":
+            return
         with self.ready:
             self.lines.append(value)
             self.ready.notify_all()
 
     def observations(self, count: int) -> list[dict[str, Any]]:
         with self.ready:
-
-            def found() -> list[dict[str, Any]]:
-                return [
-                    event for line in self.lines if (event := json.loads(line)).get("event") == "master_token_lookup"
-                ]
-
-            assert self.ready.wait_for(lambda: len(found()) >= count, timeout=10), self.lines
-            return found()
+            assert self.ready.wait_for(lambda: len(self.lines) >= count, timeout=10), self.lines
+            return [json.loads(line) for line in self.lines]
 
 
 @pytest.fixture
