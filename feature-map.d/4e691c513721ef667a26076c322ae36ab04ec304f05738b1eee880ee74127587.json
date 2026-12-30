@@ -9,6 +9,7 @@
     "tests/swarm/test_live_proof_handoff.py::test_declared_live_proof_goes_to_its_closing_seat_but_failed_repairs_go_to_builders",
     "tests/swarm/test_live_proof_handoff.py::test_a_later_handoff_keeps_the_live_declaration_and_its_single_message",
     "tests/swarm/test_live_proof_handoff.py::test_the_merge_pass_does_not_close_a_manual_live_proof",
+    "tests/swarm/test_live_proof_handoff.py::test_a_merged_first_step_with_old_commit_proof_keeps_declared_live_steps_open",
     "tests/swarm/test_live_proof_handoff.py::test_a_repair_arriving_at_the_declaration_write_is_not_hidden",
     "tests/swarm/test_live_proof_handoff.py::test_a_failed_seat_delivery_is_recovered_once_by_the_merge_pass",
     "tests/swarm/test_live_proof_handoff.py::test_a_concurrent_proof_contract_change_is_preserved"

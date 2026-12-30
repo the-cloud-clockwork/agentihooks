@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -124,6 +125,38 @@ def test_the_merge_pass_does_not_close_a_manual_live_proof(env: Any) -> None:
     check = ready.Pass(store, "sw", ledger, unexpected, unexpected, 1)
     assert ready.merge_pass(check, {"t1": row}) == []
     assert row["awaiting"] == "live" and not row.get("done")
+
+
+@pytest.mark.feature("declared-live-proof-handoff")
+def test_a_merged_first_step_with_old_commit_proof_keeps_declared_live_steps_open(env: Any) -> None:
+    store, ledger, _ = env
+    row = ledger.rows["t1"]
+    old_proof = {"evidence": "https://github.com/o/r/commit/" + "a" * 40}
+    contract = {
+        "must": "Both hives complete all four live steps",
+        "check": "Observe every live step before closure",
+        "judge": "Closing seat",
+        "proof_seat": "slave-2@sw",
+        "proof_landing": "https://github.com/o/r/pull/7",
+    }
+    row.update(
+        state="pr",
+        awaiting="live",
+        pr_url="https://github.com/o/r/pull/7",
+        description="Step one is merged; the remaining three live steps are still open",
+        proof=old_proof.copy(),
+        contract=contract.copy(),
+    )
+
+    def merged(*args: object) -> Any:
+        return SimpleNamespace(state="MERGED")
+
+    check = ready.Pass(store, "sw", ledger, merged, merged, 1)
+    assert ready.merge_pass(check, {"t1": row}) == []
+    assert row["state"] == "pr" and row["awaiting"] == "live" and not row.get("done")
+    assert row["proof"] == old_proof and row["contract"] == contract
+    messages = [item for item in InboxStore(store.redis).inbox("slave-2@sw") if item.task == "t1"]
+    assert len(messages) == 1
 
 
 @pytest.mark.feature("declared-live-proof-handoff")
