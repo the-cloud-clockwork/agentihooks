@@ -36,6 +36,8 @@
         "tests/swarm/test_prompt_gate_check.py::test_fresh_prompt_gate_check_is_registered_and_passes",
         "tests/swarm/test_prompt_gate_check.py::test_fresh_prompt_gate_check_rejects_lost_snapshot_and_missing_timing",
         "tests/test_prompt_budget.py::test_every_prompt_reports_one_metadata_only_completion_even_when_fast",
+        "tests/swarm_ledger/test_gate_read.py::test_gate_projection_bounds_transferred_rows_for_a_large_crew",
+        "tests/swarm_ledger/test_gate_read.py::test_gate_projection_preserves_nested_legacy_claims",
         "tests/swarm_ledger/test_gate_read.py::test_gate_does_not_decode_handled_events_or_other_members_progress",
         "tests/swarm_ledger/test_gate_read.py::test_gate_projection_matches_routing_for_every_member",
         "tests/swarm_ledger/test_gate_read.py::test_gate_projection_reads_new_orders_and_acknowledgements_without_a_cache"
