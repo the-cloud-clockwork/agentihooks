@@ -224,7 +224,7 @@ def test_native_critical_lanes_keep_worker_and_global_exemptions_when_the_hive_h
 ) -> None:
     native_root.store.redis.hset(
         native_root.store.key(native_root.config.slug, "config"),
-        mapping={"local_max_agents": "0", "max_agents": "1"},
+        mapping={"local_max_agents": "1", "max_agents": "1"},
     )
     agent = native_record(native_root, "eng", "task")
     native_root.reading["sessions"]["claude"] = [agent.name]
