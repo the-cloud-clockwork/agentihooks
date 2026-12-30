@@ -636,7 +636,8 @@ def _respawn_front(
     if refused := stand_in.refusal(store, slug, now_ms):
         return [refused]
 
-    live, actions = runtime.live_names(), []
+    live = runtime.live_names()
+    actions: list[str] = []
     for agent in store.agents(slug):
         gone = agent.state not in ("finished", "starting") and agent.name not in live
         if agent.lane == tick.MASTER and gone and tick.master_seats.is_lead(slug, agent):

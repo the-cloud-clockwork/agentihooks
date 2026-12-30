@@ -262,7 +262,12 @@ def master_fence_before_fallback() -> bool:
             return False
         return True
 
-    writes: dict[str, Any] = {"hset.side_effect": mark, "hexists.side_effect": marked, "get.return_value": None}
+    writes: dict[str, Any] = {
+        "hset.side_effect": mark,
+        "hexists.side_effect": marked,
+        "get.return_value": None,
+        "mget.return_value": [None, None],
+    }
     redis: Any = Mock(**writes)
     reads: dict[str, Any] = {
         "redis": redis,

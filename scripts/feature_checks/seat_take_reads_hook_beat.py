@@ -26,7 +26,7 @@ def play(path: str, age: int | None, state: str = "suspect", hive: str = "") -> 
     from scripts.swarm import fresh_proof
 
     lab = cast(Any, fresh_proof)
-    store = RedisStore(lab._lab_client(lab._LabRecords()))
+    store: Any = RedisStore(lab._lab_client(lab._LabRecords()))
     config = SwarmConfig(SLUG, "/repo", 1, 0)
     store.create(config)
     name = store.next_name(SLUG, MASTER)
@@ -39,6 +39,10 @@ def play(path: str, age: int | None, state: str = "suspect", hive: str = "") -> 
     if age is not None:
         key = idle.key(SLUG, "heartbeat", name, f"{scope.root(hive)}:swarm")
         store.redis.set(key, json.dumps({"state": idle.WORKING, "at": NOW - age}))
+
+    def drop(gone: str) -> None:
+        store.drop_agent(SLUG, gone)
+
     runtime = SimpleNamespace(live_names=lambda: set[str]())
     with patch.dict(os.environ, {"AGENTIHOOKS_MASTER_FALLBACK_MINUTES": "2"}):
         if path == "supersede":
@@ -50,9 +54,7 @@ def play(path: str, age: int | None, state: str = "suspect", hive: str = "") -> 
                 patch.object(tick, "_recover_master", return_value=[]) as adopt,
                 patch.object(tick, "_master", return_value=["launched"]) as launch,
             ):
-                actions = cast(Any, masters)._respawn_front(
-                    SLUG, config, store, runtime, NOW, lambda gone: store.drop_agent(SLUG, gone)
-                )
+                actions = cast(Any, masters)._respawn_front(SLUG, config, store, runtime, NOW, drop)
             changed = adopt.called or launch.called
         else:
             actions = cast(Any, tick_master)._finish_dead(store, SLUG, runtime, NOW)
