@@ -1,7 +1,7 @@
 {
   "id": "swarm-long-wait-frees-place",
   "origin": "inventory",
-  "behaviour": "A worker whose wait cannot end soon frees its place: a wait for a time more than thirty minutes away, on another task or a bare one of more than thirty minutes at once, any other once it passed one hour. A wait on checks or the lab is never long. Its task hangs on a waiting task, it is asked to park with its handoff once no other work is left and keeps its place until then, and the waiting task closes when the wait ends. Masters, slaves and experts are never asked. With a decided verdict, two and fifty waits make the same at most eight store requests and read no wait history; the request budget uses a coherent frozen wall and boot clock, independent of host speed. A quiet repeated pass over two or fifty decided waits uses at most three read request groups and preserves the same verdicts without history reads or new log writes.",
+  "behaviour": "A worker whose wait cannot end soon frees its place: a wait for a time more than thirty minutes away, on another task or a bare one of more than thirty minutes at once, any other once it passed one hour. A wait on checks or the lab is never long. Its task hangs on a waiting task, it is asked to park with its handoff once no other work is left and keeps its place until then, and the waiting task closes when the wait ends. Masters, slaves and experts are never asked. With a decided verdict, two and fifty waits make the same at most eight store requests and read no wait history; the request budget uses a coherent frozen wall and boot clock, independent of host speed. A quiet repeated pass over two or fifty decided waits uses at most three read request groups for canonical bus names or five with legacy alias lookups and preserves the same verdicts without history reads or new log writes.",
   "seam": "scripts.swarm.long_wait.run and the tick step long waits",
   "tests": [
     "tests/swarm/test_long_wait.py::test_a_wait_for_a_time_three_hours_away_hangs_the_task_and_asks_for_the_handoff",
@@ -37,6 +37,6 @@
     "tests/swarm/test_long_wait.py::test_a_history_nobody_can_read_costs_only_its_agent",
     "tests/swarm/test_long_wait_rule_check.py::test_the_check_of_the_reads_passes_on_one_batch",
     "tests/swarm/test_long_wait_rule_check.py::test_the_check_of_the_reads_fails_when_each_agent_is_read_alone",
-    "tests/swarm/test_long_wait.py::test_quiet_decided_waits_use_three_read_groups_for_two_or_fifty_agents"
+    "tests/swarm/test_long_wait.py::test_quiet_decided_waits_batch_reads_for_two_or_fifty_agents"
   ]
 }

@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from scripts.events import state as state_config
 from scripts.gates import log as gate_log
 from scripts.hive import auth, scope
 from scripts.inbox import records, store_calls
@@ -467,8 +468,16 @@ def test_fifty_waits_with_a_decided_verdict_read_no_history(
         (720, REPLY, 61, True),
     ],
 )
-def test_quiet_decided_waits_use_three_read_groups_for_two_or_fifty_agents(
-    rig: Callable[..., Rig], minutes: int, on: dict[str, Any] | None, age: int, long: bool
+@pytest.mark.parametrize(("native", "limit"), [(True, 3), (False, 5)])
+def test_quiet_decided_waits_batch_reads_for_two_or_fifty_agents(
+    rig: Callable[..., Rig],
+    monkeypatch: pytest.MonkeyPatch,
+    minutes: int,
+    on: dict[str, Any] | None,
+    age: int,
+    long: bool,
+    native: bool,
+    limit: int,
 ) -> None:
     made: dict[int, tuple[int, dict[str, int]]] = {}
     for count in (2, 50):
@@ -478,15 +487,20 @@ def test_quiet_decided_waits_use_three_read_groups_for_two_or_fifty_agents(
             name = f"engineer@a1b2c3-1{number:03}"
             idle.declare_wait(held.store.redis, "sw", name, NOW + minutes * MINUTE, "a build", NOW, on)
         now = NOW + age * MINUTE
-        assert len(held.run(now)) == (count if long else 0)
-        made[count] = held.asks(now + MINUTE)
+        with monkeypatch.context() as environment:
+            if native:
+                environment.setenv(
+                    state_config.BUS_BUCKETS_ENV, ",".join(sorted(state_config.bus_buckets() | {"names"}))
+                )
+            assert len(held.run(now)) == (count if long else 0)
+            made[count] = held.asks(now + MINUTE)
         assert not {command: calls for command, calls in made[count][1].items() if "wait-history" in command}
         assert not {
             command: calls for command, calls in made[count][1].items() if command.startswith(("HSET ", "HDEL "))
         }
         lines = long_wait.quiet.kept_lines(held.store, "sw", long_wait.LOGGED, NOW)
         assert len(lines) == (count if long else 0)
-    assert made[50][0] == made[2][0] <= 3, f"requests by kind: {made}"
+    assert made[50][0] == made[2][0] <= limit, f"requests by kind: {made}"
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
