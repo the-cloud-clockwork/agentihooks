@@ -75,15 +75,16 @@ def release_section() -> str:
     try:
         file = Path(_session.caller_folder()) / "CLAUDE.md"
     except ValueError as exc:
-        raise PromptError(str(exc)) from exc
+        raise PromptError(f"{exc}; source={_session.caller_folder_source()}") from exc
+    location = f"{str(file)!r}; source={_session.caller_folder_source()}"
     try:
         text = file.read_text()
     except OSError as exc:
-        raise PromptError("Missing repository CLAUDE.md release instructions") from exc
+        raise PromptError(f"Missing repository CLAUDE.md release instructions: {location}") from exc
     lines = text.splitlines()
     start = next((i for i, line in enumerate(lines) if heading(line)[1].casefold() == "release dance"), None)
     if start is None:
-        raise PromptError("Missing Release dance section in repository CLAUDE.md")
+        raise PromptError(f"Missing Release dance section in repository CLAUDE.md: {location}")
     level = heading(lines[start])[0]
     end = next((i for i in range(start + 1, len(lines)) if 0 < heading(lines[i])[0] <= level), len(lines))
     return "\n".join(lines[start:end])
