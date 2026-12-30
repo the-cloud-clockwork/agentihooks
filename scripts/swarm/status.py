@@ -24,6 +24,7 @@ from scripts.hive import (
     fold,
     hive_names,
     hive_state,
+    master_google_findings,
     master_hive_findings,
     placement_waits,
     registry,
@@ -274,6 +275,7 @@ def gather_findings(
         lambda: ordering_dependencies.findings(store, slug),  # pyright: ignore[reportUnknownArgumentType]
         lambda: placement_waits.findings(store, slug, now_ms()),
         lambda: master_hive_findings.findings(store, slug, config, now_ms()),
+        lambda: master_google_findings.findings(store, slug),
         lambda: standing.findings(store.redis, slug, now_ms()),
         lambda: pane_watch.findings(store.redis, slug, now_ms()),
         lambda: early_ends.findings(store, slug),  # pyright: ignore[reportUnknownArgumentType]

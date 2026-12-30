@@ -5697,6 +5697,8 @@ caller failures only to `logs/master-google/<holder-pid>.log` under `AGENTIHOOKS
 Each JSON line records the exception class and, for OpenBao failures, the numeric HTTP status: 400 or 403 distinguishes
 an HTTP refusal from status 0, a transport or invalid-response failure. It records no exception message, token or body.
 A failed log write stays silent too. Each explicit `gws` command still prints its sign in reason and runs signed out.
+The hive join heartbeat carries the consecutive renewal failure count and last safe class and HTTP status into swarm
+health. Successful renewal clears the count; ended or replaced sessions and dead holders leave no current finding.
 A session opened again under the same execution is refused, because one execution gets one token. `gws auth status`
 does not check a token it is handed, so prove the sign in with a read.
 

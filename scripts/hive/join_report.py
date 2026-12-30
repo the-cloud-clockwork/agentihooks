@@ -349,6 +349,7 @@ def clear_ended(redis: "StoreClient", hive: str, at: int) -> None:
 
 
 def heartbeat(redis: "StoreClient", hive: str, at: int) -> None:
+    from scripts.hive import master_google
     from scripts.storage.errors import Changed
 
     listed = listing(redis, hive)
@@ -366,7 +367,14 @@ def heartbeat(redis: "StoreClient", hive: str, at: int) -> None:
                 current = json.loads(raw) if raw else {}
                 if current != report:
                     continue
-                updated = graded({**report, "checks": {**report["checks"], **checks}, "heartbeat_at": at})
+                updated = graded(
+                    {
+                        **report,
+                        "checks": {**report["checks"], **checks},
+                        "heartbeat_at": at,
+                        "master_google": master_google.reported(report),
+                    }
+                )
                 pipe.multi()
                 pipe.hset(key(hive), report["execution_id"], json.dumps(updated))
                 pipe.execute()

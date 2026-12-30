@@ -20,8 +20,9 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
+from hashlib import sha256
 from http.client import HTTPException
 from pathlib import Path
 from types import FrameType
@@ -67,6 +68,34 @@ def log_path() -> Path:
     return Path(config.AGENTIHOOKS_HOME) / "logs" / "master-google" / f"{os.getpid()}.log"
 
 
+def _state_path(slug: str, execution: str, generation: int) -> Path:
+    from hooks import config
+
+    name = sha256(f"{slug}/{execution}/{generation}".encode()).hexdigest()
+    return Path(config.AGENTIHOOKS_HOME) / "master-google" / f"{name}.json"
+
+
+def reported(report: dict[str, Any]) -> dict[str, Any]:
+    try:
+        path = _state_path(report["slug"], report["execution_id"], report["generation"])
+        state = json.loads(path.read_text(encoding="utf-8"))
+        if not 0 <= time.time() * 1000 - state["at"] < 3 * RENEW_S * 1000:
+            return {}
+        if not isinstance(state["pid"], int) or state["pid"] <= 0:
+            return {}
+        if not isinstance(state["count"], int) or state["count"] < 0:
+            return {}
+        error = state["error"]
+        if not isinstance(error, str) or (error and not error.isidentifier()):
+            return {}
+        if state["status"] is not None and not isinstance(state["status"], int):
+            return {}
+        os.kill(state["pid"], 0)
+        return {key: state[key] for key in ("count", "error", "status")}
+    except (OSError, ValueError, TypeError, KeyError):
+        return {}
+
+
 def _log(event: str, error: Exception) -> None:
     record = {"at": int(time.time() * 1000), "event": event, "error": type(error).__name__}
     if isinstance(error, openbao_kv.OpenBaoError):
@@ -95,7 +124,9 @@ def _opened(key: X25519PrivateKey, answer: Mapping[str, str], bound: str) -> str
     return ChaCha20Poly1305(secret).decrypt(bytes(12), sealed, bound.encode()).decode()
 
 
-def _granted(environ: Mapping[str, str]) -> openbao_kv.OpenBao:
+def _granted(
+    environ: Mapping[str, str], identified: Callable[[str, str, int], None] | None = None
+) -> openbao_kv.OpenBao:
     """Ask the hub for the token of this launch on the hive's own subject."""
     url = environ.get(openbao_kv.URL_ENV)
     if not url:
@@ -105,6 +136,8 @@ def _granted(environ: Mapping[str, str]) -> openbao_kv.OpenBao:
     if not launched:
         raise NoSignIn(f"the swarm records no execution of {name}")
     agent = launched[0]
+    if identified is not None:
+        identified(swarm, agent.execution_id, agent.generation)
     key = X25519PrivateKey.generate()
     public = base64.b64encode(key.public_key().public_bytes_raw()).decode()
     asked = {"execution": agent.execution_id, "generation": agent.generation, "public_key": public}
@@ -162,6 +195,32 @@ class Holder:
     def __init__(self) -> None:
         self.reason = f"the hub gave no answer within {ASK_S} seconds"
         self._bao: openbao_kv.OpenBao | None = None
+        self._identity: tuple[str, str, int] | None = None
+        self._count = 0
+
+    def _identify(self, slug: str, execution: str, generation: int) -> None:
+        self._identity = slug, execution, generation
+
+    def _keep(self, error: Exception | None) -> None:
+        self._count = self._count + 1 if error is not None else 0
+        if self._identity is None:
+            return
+        state = {
+            "count": self._count,
+            "error": type(error).__name__ if error is not None else "",
+            "status": error.status if isinstance(error, openbao_kv.OpenBaoError) else None,
+            "pid": os.getpid(),
+            "at": int(time.time() * 1000),
+        }
+        try:
+            path = _state_path(*self._identity)
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            pending = path.with_suffix(".tmp")
+            pending.touch(mode=0o600, exist_ok=True)
+            pending.write_text(json.dumps(state), encoding="utf-8")
+            pending.replace(path)
+        except OSError as exc:
+            _log("state", exc)
 
     def ask(self, environ: Mapping[str, str]) -> str:
         """Ask for the token and return why there is none; a late answer still counts, but no launch waits for it."""
@@ -175,7 +234,7 @@ class Holder:
     def _ask(self, environ: Mapping[str, str]) -> None:
         try:
             _hide()
-            self._bao = _granted(environ)
+            self._bao = _granted(environ, self._identify)
             self.reason = ""
         except Exception as exc:
             self.reason = _reason(exc)
@@ -190,12 +249,20 @@ class Holder:
             openbao_kv.renew_self(self._bao)
         except Exception as exc:
             _log("renew", exc)
+            self._keep(exc)
+        else:
+            self._keep(None)
 
     def revoke(self) -> None:
         """End the token; the hub ends it too when the session's exit reaches it, so a failure here is left to that."""
-        if self._bao is not None:
-            with contextlib.suppress(openbao_kv.OpenBaoError, HTTPException):
-                openbao_kv.revoke_self(self._bao)
+        try:
+            if self._bao is not None:
+                with contextlib.suppress(openbao_kv.OpenBaoError, HTTPException):
+                    openbao_kv.revoke_self(self._bao)
+        finally:
+            if self._identity is not None:
+                with contextlib.suppress(OSError):
+                    _state_path(*self._identity).unlink(missing_ok=True)
 
     def _access_token(self) -> str:
         if self._bao is None:
