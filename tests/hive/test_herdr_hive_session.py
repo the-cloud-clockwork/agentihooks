@@ -75,6 +75,7 @@ def reports(herdr: Herdr) -> list[list[str]]:
     return [command for command in herdr.commands if command[:2] == ["pane", "report-agent"]]
 
 
+@pytest.mark.feature("herdr-follows-hive-pods")
 def test_both_pods_share_one_hive_group_and_ended_agents_lose_only_their_viewers() -> None:
     herdr = Herdr()
     projection = module().Projection(HIVE, herdr)
@@ -91,6 +92,7 @@ def test_both_pods_share_one_hive_group_and_ended_agents_lose_only_their_viewers
 
 @pytest.mark.parametrize("kind", ["codex", "claude"])
 @pytest.mark.parametrize("state", ["working", "waiting", "idle"])
+@pytest.mark.feature("herdr-follows-hive-pods")
 def test_reports_actual_agent_kind_and_state_instead_of_outer_shell_detection(kind: str, state: str) -> None:
     herdr = Herdr()
     projection = module().Projection(HIVE, herdr)
@@ -105,6 +107,7 @@ def test_reports_actual_agent_kind_and_state_instead_of_outer_shell_detection(ki
     assert reports(herdr)[-1][reports(herdr)[-1].index("--state") + 1] == "working"
 
 
+@pytest.mark.feature("herdr-follows-hive-pods")
 def test_pod_address_change_replaces_only_its_viewer_and_keeps_the_hive_session() -> None:
     herdr = Herdr()
     projection = module().Projection(HIVE, herdr)
@@ -115,10 +118,11 @@ def test_pod_address_change_replaces_only_its_viewer_and_keeps_the_hive_session(
     assert before["sibling"] in herdr.panes
     assert before["first"] not in herdr.panes
     assert len(herdr.workspaces) == 1
-    assert any("new-pod-a" in " ".join(command) for command in herdr.commands if command[:2] == ["pane", "run"]])
+    assert any("new-pod-a" in " ".join(command) for command in herdr.commands if command[:2] == ["pane", "run"])
     assert not any("stop" in command or "kill" in command for command in herdr.commands)
 
 
+@pytest.mark.feature("herdr-follows-hive-pods")
 def test_restart_reuses_live_views_and_server_loss_rebuilds_without_stopping_source_agents() -> None:
     herdr = Herdr()
     active = [agent("first", "pod-a"), agent("second", "pod-b")]
@@ -137,12 +141,14 @@ def test_restart_reuses_live_views_and_server_loss_rebuilds_without_stopping_sou
 
 
 @pytest.mark.parametrize("suffix", ["0", "1", "17"])
+@pytest.mark.feature("herdr-follows-hive-pods")
 def test_numeric_suffixes_behind_hive_codes_are_refused_before_any_entry_write(suffix: str) -> None:
     machine.check_entry_label(HIVE)
     with pytest.raises(HiveError, match="hive code"):
         machine.check_entry_label(f"{HIVE}-{suffix}")
 
 
+@pytest.mark.feature("herdr-follows-hive-pods")
 def test_unavailable_pod_retains_its_viewer_but_an_explicitly_ended_agent_does_not() -> None:
     herdr = Herdr()
     first, second = agent("first", "pod-a"), agent("second", "pod-b")
