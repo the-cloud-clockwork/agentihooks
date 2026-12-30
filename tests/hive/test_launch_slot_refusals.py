@@ -214,7 +214,7 @@ def test_the_slot_request_of_a_pane_keeps_to_the_launch_deadline_and_the_agent_n
 
     seen: list[int] = []
     bus = Mock()
-    bus.request.return_value = b"null"
+    bus.request.return_value = b'{"ok": true, "result": null}'
     monkeypatch.setattr(BusConfig, "from_environ", lambda: BusConfig(backend="nats"))
     monkeypatch.setattr(factory, "open_bus", lambda config: bus)
 
