@@ -202,12 +202,20 @@ spec:
       {{- include "swarm.selector" (dict "root" . "component" "controller") | nindent 6 }}
 ---
 {{- end }}
+{{- $reload := list }}
+{{- range (concat (default (list) .Values.secretEnv) (default (list) .Values.controller.secretEnv)) }}
+{{- $reload = append $reload .secretName }}
+{{- end }}
+{{- $reload = concat $reload (default (list) .Values.envFromSecrets) }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ include "swarm.fullname" . }}-controller
   annotations:
     argocd.argoproj.io/sync-wave: "1"
+    {{- with ($reload | uniq) }}
+    secret.reloader.stakater.com/reload: {{ join "," . | quote }}
+    {{- end }}
     {{- if and $workers.apiUrl $workers.podPolicyConfigMap }}
     configmap.reloader.stakater.com/reload: {{ $workers.podPolicyConfigMap | quote }}
     {{- end }}
