@@ -22,7 +22,6 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(1, str(HERE.parents[1]))
 LEDGER_DIR = Path(os.environ.get("LEDGER_DIR", Path.home() / "development-ledger")).expanduser()
 SESSIONS = LEDGER_DIR / ".sessions"
-GATE_READS = ("_meta.members", "_meta.events", "policy")
 SHOWN = 5
 CLI = "agentihooks api"
 VARIABLE = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
@@ -347,9 +346,9 @@ def gate_state(slug: str, name: str) -> dict[str, Any] | None:
     member's unhandled operator events target: never a whole tasks, phases or followups collection.
     """
     from scripts.swarm_ledger import ledger_gate
-    from scripts.swarm_ledger.storage import read_flags, read_ledger
+    from scripts.swarm_ledger.storage import read_flags, read_gate, read_ledger
 
-    state: dict[str, Any] | None = read_ledger(LEDGER_DIR, slug, *GATE_READS)
+    state = read_gate(LEDGER_DIR, slug, name)
     if not isinstance(state, dict) or not isinstance(state.get("_meta"), dict):
         return None
     if name not in state["_meta"].get("members", {}):
