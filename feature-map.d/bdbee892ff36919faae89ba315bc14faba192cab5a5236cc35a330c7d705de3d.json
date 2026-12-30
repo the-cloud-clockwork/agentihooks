@@ -6,7 +6,6 @@
   "seam": "tests.events.test_scoped_nats.test_hub_fans_in_scoped_stop_streams_and_the_legacy_events_stream consuming MergedConsumer.fetch",
   "tests": [
     "tests/events/test_stop_fan_in_first_run.py::test_stop_fan_in_consumes_separate_stream_batches_with_one_deadline",
-    "tests/events/test_stop_fan_in_first_run.py::test_stop_fan_in_reports_missing_streams_when_its_original_deadline_ends",
-    "tests/events/test_scoped_nats.py::test_hub_fans_in_scoped_stop_streams_and_the_legacy_events_stream"
+    "tests/events/test_stop_fan_in_first_run.py::test_stop_fan_in_reports_missing_streams_when_its_original_deadline_ends"
   ]
 }
