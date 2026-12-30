@@ -2,10 +2,13 @@ import contextlib
 import re
 from typing import Any
 
+from scripts.handoff import check as handoff_check
+from scripts.handoff import envelope as handoff_envelope
+from scripts.handoff import transfers
 from scripts.inbox.outbox import stable_id
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import DuplicateItem, InboxStore
-from scripts.swarm import fresh_proof, ledger_events
+from scripts.swarm import fresh_proof, hive_release, ledger_events, tasks_read
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 
 AWAITING = "live"
@@ -18,15 +21,15 @@ def hand_off(
     from scripts.swarm import cli
 
     recap = "\n\n".join(
-        f"## {heading}\n{cli.handoff_check.section(text, heading)}" for heading in ("Done", "Stopped at", "Next")
+        f"## {heading}\n{handoff_check.section(text, heading)}" for heading in ("Done", "Stopped at", "Next")
     )
-    rows = cli.tasks_read.own_rows(ledger, slug, agent.task)
+    rows = tasks_read.own_rows(ledger, slug, agent.task)
     row = declare(ledger, slug, agent, (rows or [{}])[0], proof_seat)
     if rows:
         rows = [row]
     cli.waits.settle_notices(InboxStore(store.redis), agent, "a handoff")
-    envelope = cli.handoff_envelope.build(store, slug, agent, handoff_reason, rows, cli.now_ms())
-    envelope = cli.handoff_envelope.with_orders(envelope, store, ledger, agent)
+    envelope = handoff_envelope.build(store, slug, agent, handoff_reason, rows, cli.now_ms())
+    envelope = handoff_envelope.with_orders(envelope, store, ledger, agent)
     if reason_for := reason(row):
         envelope["live_proof"] = {"awaiting": AWAITING, "seat": row["contract"][SEAT]}
     store.memory.add_recap(cli._seat(agent), agent.name, agent.task, recap, cli.now_ms())
@@ -35,9 +38,9 @@ def hand_off(
         store.release(slug, agent.task, agent.name)
         if reason_for:
             route(store, slug, row, agent.name)
-    elif cli.hive_release.release(ledger, slug, row, agent.name):
+    elif hive_release.release(ledger, slug, row, agent.name):
         store.release(slug, agent.task, agent.name)
-    transfer = cli.transfers.record(store, slug, agent, handoff_reason, text, cli.now_ms())
+    transfer = transfers.record(store, slug, agent, handoff_reason, text, cli.now_ms())
     cli.operator_grace.hand_off(store, slug, agent, cli.now_ms())
     return envelope, transfer
 

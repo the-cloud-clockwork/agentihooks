@@ -3,6 +3,7 @@ import argparse
 
 def build_parser() -> argparse.ArgumentParser:
     from scripts.gates import quiet
+    from scripts.handoff import envelope as handoff_envelope
     from scripts.inbox import warrant
     from scripts.swarm import cli as cli_module
     from scripts.swarm import (
@@ -28,7 +29,6 @@ def build_parser() -> argparse.ArgumentParser:
         cmd_renew,
         cmd_swarm_tick,
         expert_commands,
-        handoff_envelope,
         ledger_kinds,
         master_launch,
         prerequisite_wait,
