@@ -8,11 +8,13 @@ class Ledger:
     def __init__(self, rows: dict[str, Any]) -> None:
         self.rows = rows
 
-    def update_task(self, _slug: str, task: str, fields: dict[str, Any], **guard: Any) -> dict[str, Any]:
+    def update_task(
+        self, _slug: str, task: str, fields: dict[str, Any], *, if_state: Any, if_match: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         current = self.rows[task]
-        if current["state"] not in guard["if_state"]:
+        if current["state"] not in if_state:
             return current
-        if any(current.get(key) != value for key, value in guard.get("if_match", {}).items()):
+        if any(current.get(key) != value for key, value in (if_match or {}).items()):
             return current
         current.update(fields)
         return dict(current)
@@ -22,7 +24,7 @@ class Runtime:
     def __init__(self, store: Any, slug: str, retired: list[str]) -> None:
         self.store, self.slug, self.retired = store, slug, retired
 
-    def retire(self, agent: Any, **_kwargs: Any) -> bool:
+    def retire(self, agent: Any, *, homes: Any) -> bool:
         from scripts.handoff import transfers
 
         transfer = transfers.latest_for_seat(self.store, self.slug, agent.task, agent.seat)
