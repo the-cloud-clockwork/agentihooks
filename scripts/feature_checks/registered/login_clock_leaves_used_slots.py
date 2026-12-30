@@ -16,7 +16,7 @@ from scripts.routing import login_clock_state as state
 from scripts.swarm import typed_time
 
 
-def check() -> bool:
+def guarded() -> bool:
     now = 1_798_164_000.0
     ends = int((now + 7 * 86_400) * 1000)
     observed = [holders.Snapshot({}, {2: ("",)}, ())]
@@ -102,3 +102,6 @@ def _unreadable(collect: Callable[[], holders.Snapshot]) -> bool:
 
 def _guards(now: float, folder: str, observed: list[holders.Snapshot], collect: Callable[[], holders.Snapshot]) -> bool:
     return _occupied(now, observed) and _clearance(now) and _proof(now, folder, observed) and _unreadable(collect)
+
+
+check = guarded

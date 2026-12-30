@@ -132,4 +132,5 @@ def started() -> bool:
     lacking = [line for line in said.splitlines() if line.endswith(f"{NEEDED}, {COMMAND}")]
     named = [number for number in ends if any(f"slot {number} " in line for line in lacking)]
     started = (early, due, again, refused, gone) == ([], [NEAR], [], [FAR], [])
+    print(f"clock probe stages: {(early, due, again, refused, gone)}, quiet: {quiet}, missing: {named}")
     return started and quiet and named == [NEAR, FAR] and len(lacking) == len(ends) and VALUE not in said

@@ -312,7 +312,7 @@ def test_the_hourly_check_warns_first_then_starts_the_clock_and_calls_no_login_s
     monkeypatch.setattr(native_login, "answered", asked)
     monkeypatch.setattr(renewal, "renew", asked)
     monkeypatch.setattr(login, "_locked", asked)
-    monkeypatch.setattr(login_schedule.store, "connect", lambda: SimpleNamespace(slugs=lambda: []))
+    monkeypatch.setattr(login_schedule.store, "connect", lambda environ=None: SimpleNamespace(slugs=list, redis=None))
     monkeypatch.setattr(login_expiry, "warn_ahead", lambda slugs: order.append("warned"))
     started.side_effect = lambda *args, **kwargs: order.append("started")
     _stored(2, 1)
@@ -445,9 +445,10 @@ def test_a_hand_sign_in_cannot_unlock_another_occupied_slot(monkeypatch: pytest.
 
 @pytest.mark.feature("login-clock-leaves-used-slots")
 def test_slot_one_can_establish_clock_proof_during_a_quiet_hour(monkeypatch: pytest.MonkeyPatch) -> None:
-    _stored(1, 7)
+    at = _at("02:21")
+    _stored(1, 7 + (at - NOW) / DAY_S)
     _read_by_sessions(monkeypatch, 1)
-    assert login_clock.due(_at("02:21")) == [1]
+    assert login_clock.due(at) == [1]
 
 
 @pytest.mark.feature("login-clock-leaves-used-slots")
