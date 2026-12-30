@@ -1580,6 +1580,7 @@ def test_a_master_another_hive_reports_with_a_fresh_heartbeat_stays_live_when_it
     from scripts.swarm.tick import tick
 
     store, runtime, ledger = ticking
+    monkeypatch.setenv("AGENTIHOOKS_MASTER_FALLBACK_MINUTES", "10")
     tick("sw", store, ledger, runtime, 100)
     master = next(a for a in store.agents("sw") if a.lane == "master")
     store.put_agent("sw", replace(master, state="retiring", hive="", runtime_target={}))

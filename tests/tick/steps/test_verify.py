@@ -432,7 +432,7 @@ def test_verify_never_stops_a_master_with_a_fresh_own_beat(
     monkeypatch.setattr(tick, "_drop", lambda *args, **kwargs: "")
     with scope.one_pass():
         actions = observe._verify(SLUG, store, _Ledger(), runtime, {}, NOW)
-    if age == 1:
+    if age == 1 or not reported:
         assert actions == []
         retire.assert_not_called()
         stop.assert_not_called()
