@@ -1,7 +1,7 @@
 {
   "id": "turn-end-incremental-transcripts",
   "origin": "regression",
-  "task": "t-turn-end-jobs-read-new-lines",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-turn-end-jobs-read-new-lines",
   "behaviour": "End of turn brain writing, error notification and auto save resume independent conversation positions, preserve cumulative output and stay below 150 MB peak on a 120 MB conversation.",
   "seam": "hooks.context.brain_writer_hook.write_markers, hooks.hook_manager.notify_on_error, hooks.memory.auto_save.auto_save_session",
   "tests": [

@@ -102,6 +102,7 @@ class _CountedFile:
         return data
 
 
+@pytest.mark.feature("turn-end-incremental-transcripts")
 def test_existing_outputs(tmp_path: Path) -> None:
     path = tmp_path / "conversation.jsonl"
     _append(path, _entry("user", "Task\nmore"), _entry("assistant", MARKER), _entry("assistant", "Finished"))
@@ -122,6 +123,7 @@ def test_existing_outputs(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("job", JOBS)
+@pytest.mark.feature("turn-end-incremental-transcripts")
 def test_append_reads_only_new_lines_with_cumulative_output(job: str, tmp_path: Path) -> None:
     path = tmp_path / "conversation.jsonl"
     _append(path, _entry("user", "Task"), _entry("assistant", MARKER))
@@ -149,6 +151,7 @@ def test_append_reads_only_new_lines_with_cumulative_output(job: str, tmp_path: 
 
 @pytest.mark.parametrize("job", JOBS)
 @pytest.mark.parametrize("replacement", [False, True])
+@pytest.mark.feature("turn-end-incremental-transcripts")
 def test_replaced_or_truncated_conversation_resets(job: str, replacement: bool, tmp_path: Path) -> None:
     path = tmp_path / "conversation.jsonl"
     _append(path, _entry("user", "Task"), _entry("assistant", MARKER))
@@ -162,6 +165,7 @@ def test_replaced_or_truncated_conversation_resets(job: str, replacement: bool, 
     assert _run_job(job, path, home) == _run_job(job, path, tmp_path / "fresh")
 
 
+@pytest.mark.feature("turn-end-incremental-transcripts")
 def test_markers_cross_records_and_decoder_survives_append(tmp_path: Path) -> None:
     path = tmp_path / "conversation.jsonl"
     _append(path, _entry("assistant", "<!-- @lesson -->First"))
@@ -170,6 +174,7 @@ def test_markers_cross_records_and_decoder_survives_append(tmp_path: Path) -> No
     assert _run_job("brain_writer", path, tmp_path / "state") == _run_job("brain_writer", path, tmp_path / "fresh")
 
 
+@pytest.mark.feature("turn-end-incremental-transcripts")
 def test_codex_completion_split_between_reads(tmp_path: Path) -> None:
     path = tmp_path / "rollout.jsonl"
     _append(
@@ -189,6 +194,7 @@ def test_codex_completion_split_between_reads(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("job", JOBS)
+@pytest.mark.feature("turn-end-incremental-transcripts")
 def test_incomplete_line_is_consumed_after_append(job: str, tmp_path: Path) -> None:
     path = tmp_path / "conversation.jsonl"
     _append(path, _entry("user", "Task"))
@@ -207,6 +213,7 @@ def _probe(job: str, path: str, home: str) -> None:
 
 
 @pytest.mark.parametrize("job", JOBS)
+@pytest.mark.feature("turn-end-incremental-transcripts")
 def test_large_conversation_peak_and_output(job: str, tmp_path: Path) -> None:
     path = tmp_path / "conversation.jsonl"
     _append(path, _entry("user", "Task\nmore"), _entry("assistant", MARKER))
