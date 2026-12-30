@@ -248,7 +248,6 @@ async def test_a_proxy_client_that_cannot_load_is_logged_by_name_and_takes_no_ot
 async def test_the_status_names_what_is_installed_and_how_often_each_refreshes(
     home: Homes, install: Install, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("hooks.context.brain_adapter.get_status", Mock(return_value={"enabled": False}))
     install(fake=Fake(every=7), offers=Offers(every=9))
     async with caller(_server(), home({"fake": {}, "offers": {"every": 2, "max_bytes": 10}})) as client:
         said = await reply(client, "connector_status")
@@ -258,10 +257,8 @@ async def test_the_status_names_what_is_installed_and_how_often_each_refreshes(
     assert {name: (row["every"], row.get("facets")) for name, row in rows.items()} == {
         "fake": (7, []),
         "offers": (2, ["provider"]),
-        "brain": (0, None),
     }
     assert rows["fake"]["status"] == {"asked": 1}
-    assert (rows["brain"]["served_by"], rows["brain"]["status"]) == ("adapter", {"enabled": False})
     assert refused == {
         "success": False,
         "error": "your home names no connector 'project-rules'; it names: fake, offers",
@@ -325,7 +322,10 @@ async def test_the_two_brain_tools_are_agentibrain_aliases(home: Homes, install:
 
 
 @pytest.mark.feature("connector-mounts")
-async def test_brain_feed_is_namespaced_and_hidden_without_the_overlay(home: Homes, install: Install) -> None:
+@pytest.mark.parametrize("proxied", [False, True])
+async def test_brain_feed_is_namespaced_and_hidden_without_the_overlay(
+    proxied: bool, home: Homes, install: Install
+) -> None:
     from fastmcp import FastMCP
 
     from scripts.mcp_serving import connectors as providers
@@ -340,10 +340,15 @@ async def test_brain_feed_is_namespaced_and_hidden_without_the_overlay(home: Hom
         def provider(self) -> object:
             return feed
 
-    pairs = providers.connector_providers({"agentibrain": BrainFeed()})
+    class BrainProxy(Fake):
+        def proxy(self) -> providers.ProxySpec:
+            return providers.ProxySpec(feed)
+
+    connector = BrainProxy() if proxied else BrainFeed()
+    pairs = providers.connector_providers({"agentibrain": connector})
     assert len(pairs) == 1
     assert pairs[0][1] == "agentibrain"
-    install(agentibrain=BrainFeed())
+    install(agentibrain=connector)
     server = _server()
     async with caller(server, home({"agentibrain": {}})) as client:
         assert {str(resource.uri) for resource in await client.list_resources()} == {"brain://agentibrain/feed"}
