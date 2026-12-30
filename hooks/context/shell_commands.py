@@ -520,11 +520,35 @@ def _background_operators(token: str, arithmetic: int) -> tuple[int, int]:
     return count, arithmetic
 
 
+def _background_texts(command: str) -> tuple[str, list[str]]:
+    frames: list[str] = []
+    spans: list[tuple[int, int]] = []
+    start = position = 0
+    while found := _FRAME_TOKENS.get(frames[-1] if frames else "", _PLAIN).search(command, position):
+        token, position = found[0], found.end()
+        if frames and token == _CLOSERS[frames[-1]]:
+            if frames.pop() == "$(" and "$(" not in frames:
+                spans.append((start, position))
+        elif token in _FRAMES:
+            if token == "$(" and "$(" not in frames:
+                start = found.start()
+            frames += _FRAMES[token]
+    scripts = [command[start + 2 : end - 1] for start, end in spans]
+    for start, end in reversed(spans):
+        command = command[:start] + "SUBSTITUTION" + command[end:]
+    for script in _substitutions(command):
+        command = command.replace(f"`{script}`", "SUBSTITUTION")
+        scripts.append(script)
+    return command, scripts
+
+
 def background_count(command: str, depth: int = 0) -> int:
     if depth > 10:
         raise ValueError("Shell wrapper nesting exceeds ten levels")
     command, scripts = _filled(command)
     command, _ = _heredocs(command, depth, [])
+    command, substitutions = _background_texts(command)
+    scripts += substitutions
     lexer = shlex.shlex(_QUOTED.sub(_masked, command), posix=True, punctuation_chars=_SEPARATORS)
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
@@ -541,7 +565,7 @@ def background_count(command: str, depth: int = 0) -> int:
         if not redirect:
             found, arithmetic = _background_operators(token, arithmetic)
             count += found
-    for script in _substitutions(command) + scripts:
+    for script in scripts:
         count += background_count(script, depth + 1)
     return count
 

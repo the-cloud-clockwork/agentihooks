@@ -95,6 +95,7 @@ def test_repository_launch_inventory_is_complete_and_registered_in_prepush() -> 
     "text",
     [
         'curl "https://example.invalid/path?one=1&two=2"\n',
+        'value="$(gh api "repos/x?one=1&two=2")"\n',
         "value=$((7 & 3))\n",
         'printf "%s" "one&two"\n',
         "cat <<'TEXT'\nthis isn't a command & nothing starts\nTEXT\n",
