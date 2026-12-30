@@ -62,6 +62,8 @@ class FunctionCosts:
             if relative == "hooks/context/conditions.py" and frame.f_code.co_name == "execute":
                 entry = frame.f_locals.get("entry", {})
                 name += f"[{entry.get('id', Path(entry.get('path', 'unknown')).name)}]"
+            if relative == "scripts/inbox/record_client.py" and frame.f_code.co_name == "_one":
+                name += f"[{frame.f_locals['call'][0]}]"
             self.local.stack.append([name, time.thread_time(), time.perf_counter(), 0.0, 0.0])
         elif self.local.stack:
             self.close()
@@ -145,11 +147,21 @@ def environment(home: Path, target: str) -> dict[str, str]:
 
 
 def run_one(
-    folder: Path, target: str, event: str, concurrency: int, index: int, profiled: bool, refusal: str = ""
+    folder: Path,
+    target: str,
+    event: str,
+    concurrency: int,
+    index: int,
+    profiled: bool,
+    refusal: str = "",
+    setup: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     name = f"{target}-{event}-{concurrency}-{index}-{int(profiled)}-{refusal or 'benign'}"
     home = folder.parent.parent / "hook-replay-homes" / f"{target}-{concurrency}-{index}-{int(profiled)}-{refusal}"
     env = environment(home, target)
+    if setup is not None:
+        env.update(store_settings(setup["url"]))
+        env.update(AGENTIHOOKS_SWARM=setup["slug"], AGENTIHOOKS_AGENT_NAME=setup["agents"][index])
     workspace = home / "workspace"
     workspace.mkdir(exist_ok=True)
     transcript = home / "transcript.jsonl"
@@ -163,8 +175,8 @@ def run_one(
         command = "cat .env"
     elif refusal == "protected-push":
         command = "git push origin HEAD:main"
-    tool = "exec_command" if target == "codex" else "Bash"
-    args = {"cmd" if target == "codex" else "command": command}
+    tool = "shell" if target == "codex" else "Bash"
+    args = {"command": command}
     payload = {
         "hook_event_name": event,
         "session_id": name,
@@ -245,9 +257,9 @@ def table(report: dict[str, Any], folder: Path) -> None:
     text = [
         "# Hook cost controlled replay",
         "",
-        "Fresh Python processes, isolated package configuration, synthetic 500 entry transcript. "
+        "Fresh Python processes, isolated package configuration, synthetic 500 entry transcript and real local NATS records. "
         "Twenty agents means twenty concurrent hook sessions replayed on one CI runner. "
-        "No installed private bundle, production Redis or authenticated agents. "
+        "Twenty registered synthetic task holders use the real store protocol; no private bundle or production state is loaded. "
         "Timings include profiler overhead; unprofiled pairs give actual total CPU. "
         "Self CPU shares add; inclusive times overlap. Child CPU is measured separately.",
         "",
@@ -302,8 +314,57 @@ def table(report: dict[str, Any], folder: Path) -> None:
     (folder / "table.md").write_text("\n".join(text) + "\n")
 
 
+def store_settings(url: str) -> dict[str, str]:
+    return {
+        "AGENTIHOOKS_SWARM_STORE": "records",
+        "AGENTIHOOKS_BUS": "nats",
+        "AGENTIHOOKS_BUS_URL": url,
+        "AGENTIHOOKS_STATE_BACKEND": "bus",
+        "AGENTIHOOKS_SWARM_REDIS_URL": "redis://127.0.0.1:1/0",
+    }
+
+
+def seed(output: Path, url: str) -> None:
+    from scripts.inbox.record_client import BUCKET
+    from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.inbox.records_backend import opened
+
+    slug = "hook-cost-replay"
+    with opened(url, BUCKET) as client:
+        store = RedisStore(client)
+        store.create(SwarmConfig(slug=slug, repo=str(ROOT), max_eng=20, max_ci=1))
+        agents = []
+        for index in range(20):
+            name = store.names.next(slug, "eng")
+            task = f"t-replay-{index}"
+            assert store.claim(slug, task, name, 3_600_000)
+            store.put_agent(slug, AgentRecord(name=name, lane="eng", task=task))
+            agents.append(name)
+        output.write_text(json.dumps({"slug": slug, "agents": agents, "url": url}))
+
+
 def replay(folder: Path) -> dict[str, Any]:
+    from tests.events.nats_server import running
+
     folder.mkdir(parents=True, exist_ok=True)
+    home = folder.parent.parent / "hook-replay-store"
+    with running(home / "nats") as url:
+        env = environment(home, "claude") | store_settings(url)
+        setup_file = folder / "store-setup.json"
+        subprocess.run(
+            [sys.executable, "-m", "tests.performance.hook_cost_probe", "seed", str(setup_file), url],
+            cwd=ROOT,
+            env=env,
+            check=True,
+            timeout=60,
+            capture_output=True,
+            text=True,
+        )
+        setup = json.loads(setup_file.read_text())
+        return measured_replay(folder, setup)
+
+
+def measured_replay(folder: Path, setup: dict[str, Any]) -> dict[str, Any]:
     runs = []
     for target in ("claude", "codex"):
         for event in EVENTS:
@@ -311,12 +372,12 @@ def replay(folder: Path) -> dict[str, Any]:
                 for profiled in (False, True):
                     with ThreadPoolExecutor(max_workers=concurrency) as executor:
                         futures = [
-                            executor.submit(run_one, folder, target, event, concurrency, index, profiled)
-                            for index in range(3 if concurrency == 1 else 20)
+                            executor.submit(run_one, folder, target, event, concurrency, index, profiled, setup=setup)
+                            for index in range(concurrency)
                         ]
                         runs.extend(future.result() for future in futures)
     refusals = [
-        run_one(folder, target, "PreToolUse", 1, 0, True, refusal)
+        run_one(folder, target, "PreToolUse", 1, 0, True, refusal, setup)
         for target in ("claude", "codex")
         for refusal in ("credential", "protected-push")
     ]
@@ -336,4 +397,7 @@ def replay(folder: Path) -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    probe(Path(sys.argv[1]), bool(int(sys.argv[2])))
+    if sys.argv[1] == "seed":
+        seed(Path(sys.argv[2]), sys.argv[3])
+    else:
+        probe(Path(sys.argv[1]), bool(int(sys.argv[2])))
