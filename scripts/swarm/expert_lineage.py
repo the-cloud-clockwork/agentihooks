@@ -8,7 +8,7 @@ ends; this module is the only writer of the lineage records and of the saved mis
 import json
 from collections.abc import Callable, Iterable
 from dataclasses import MISSING, dataclass, fields, replace
-from typing import Any
+from typing import Any, cast
 
 from scripts.inbox.seats import seat_address  # pyright: ignore[reportUnknownVariableType]
 from scripts.swarm import expert_launch, expert_mission, naming
@@ -328,7 +328,7 @@ def launch_waited(store: Any, slug: str, name: str, reason: str, at: int) -> Non
 
     def write(pipe: Any) -> None:
         raw = pipe.hget(key, name)
-        previous = json.loads(raw) if raw else {}
+        previous = cast(dict[str, Any], json.loads(raw) if raw else {})
         since = previous.get("since", previous.get("at", at))
         pipe.multi()
         pipe.hset(key, name, json.dumps({"at": at, "since": since, "reason": reason}))
