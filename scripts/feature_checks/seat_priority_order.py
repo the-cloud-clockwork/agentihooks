@@ -26,11 +26,13 @@ def _identity(slug: str, kind: str, number: int) -> p.Request:
 def _store(register: bool = True) -> tuple[RedisStore, str, str]:
     lab = cast(Any, fresh_proof)
     store = RedisStore(lab._lab_client(lab._LabRecords()))
-    slug = naming.proof_slug(
-        {
-            "AGENTIHOOKS_AGENT_NAME": naming.build("engineer", "a1b2c3", 1),
-            "AGENTIHOOKS_SWARM_TASK": "seat-priority",
-        }
+    slug = str(
+        cast(Any, naming).proof_slug(
+            {
+                "AGENTIHOOKS_AGENT_NAME": naming.build("engineer", "a1b2c3", 1),
+                "AGENTIHOOKS_SWARM_TASK": "seat-priority",
+            }
+        )
     )
     store.create(SwarmConfig(slug, "/probe", 4, 2))
     hive = names.fresh(set())
@@ -107,7 +109,7 @@ def _account() -> bool:
     _, slug, hive = _store()
     other = names.fresh({hive})
     account = naming.seat_label("expert", 1)
-    report = {"slots": [{"harness": "claude", "account": account, "cap": 1}], "sessions": {}}
+    report: dict[str, Any] = {"slots": [{"harness": "claude", "account": account, "cap": 1}], "sessions": {}}
     with closing(open_bus(BusConfig(backend="memory", scoped=True))) as events:
         bus = cast(Bus, events)
         first = account_slots.Slots(bus, hive, lambda: report, lambda: 1000)
@@ -126,7 +128,7 @@ def _account() -> bool:
             return False
         if first.take(high.member, "claude", account, priority=high) != account:
             return False
-        first.heartbeat({"slots": [], "sessions": {}}, {high.member: {"pane": {"state": "exited"}}})
+        cast(Any, first).heartbeat({"slots": [], "sessions": {}}, {high.member: {"pane": {"state": "exited"}}})
         return second.take(lower.member, "claude", account, priority=lower) == account
 
 
