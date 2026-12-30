@@ -2,6 +2,7 @@ import itertools
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import Future
 from dataclasses import dataclass, replace
 from typing import cast
 
@@ -206,6 +207,11 @@ class MemoryConsumer:
 
     def ready(self, batch: int, timeout_ms: int) -> list[MemoryDelivery]:
         return self._pending.take(batch, 0)
+
+    def start_ready(self, batch: int, timeout_ms: int) -> Future[list[Delivery]]:
+        pending: Future[list[Delivery]] = Future()
+        pending.set_result(list(self.ready(batch, timeout_ms)))
+        return pending
 
     def _pull(self) -> list[Envelope]:
         entries = self._log.entries[self._cursor :]

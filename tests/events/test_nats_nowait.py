@@ -48,6 +48,38 @@ def test_ready_pull_keeps_partial_messages_when_its_reply_guard_ends() -> None:
     assert asyncio.run(nats_batch.available(cast(JetStreamContext.PullSubscription, sub), 3, 1)) == [message]
 
 
+@pytest.mark.unit
+@pytest.mark.feature("event-fetch-visits-every-log")
+def test_ready_skips_payload_chunks_within_its_shared_reply_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.events.config import QueuePolicy
+
+    chunk = Envelope("chunk", "dead_payload_chunk", "rig", "task", "key", 0, 0, "proof", {})
+    logical = Envelope("logical", "dead_lettered", "rig", "task", "key", 0, 0, "proof", {})
+    messages = [
+        SimpleNamespace(
+            data=event.encode(), metadata=SimpleNamespace(num_delivered=1, stream=nats.DEAD_STREAM), headers=None
+        )
+        for event in (chunk, logical)
+    ]
+    sub = subscription(messages)
+    terminate = AsyncMock()
+    monkeypatch.setattr(nats, "_term", terminate)
+    monkeypatch.setattr(nats, "_hydrate_dead", AsyncMock(return_value=logical))
+    loop = nats._Loop()
+    try:
+        consumer = nats.NatsConsumer(
+            loop,
+            cast(JetStreamContext.PullSubscription, sub),
+            cast(JetStreamContext, SimpleNamespace()),
+            QueuePolicy(),
+            "parts",
+        )
+        assert [delivery.event.id for delivery in consumer.ready(1, 100)] == ["logical"]
+        terminate.assert_awaited_once_with(messages[0])
+    finally:
+        loop.close()
+
+
 @pytest.mark.feature("event-fetch-visits-every-log")
 @pytest.mark.wall_clock
 def test_ready_nats_deliveries_preserve_order_acknowledgement_and_empty_round_bound(tmp_path: Path) -> None:

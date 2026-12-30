@@ -474,6 +474,12 @@ class NatsConsumer:
             self.recover()
             return self._loop.run(self._fetch(batch, timeout_ms, nowait=True))
 
+    def start_ready(self, batch: int, timeout_ms: int) -> Future[list[NatsDelivery]]:
+        coro = self._fetch(batch, timeout_ms, nowait=True)
+        self._loop._refuse_dead(coro)
+        request_counts.called()
+        return asyncio.run_coroutine_threadsafe(coro, self._loop._loop)
+
     def delivered(self) -> int:
         """The last stream sequence the consumer delivered; every message still stored up to it was taken once."""
         info: api.ConsumerInfo = self._loop.run(self._subscription.consumer_info())
@@ -520,7 +526,7 @@ class NatsConsumer:
                     attempts = self._policy.max_deliver
                 await _publish_dead(self._js, event, self._identity, attempts, self._swarm, self._credentials)
                 await _term(msg)
-            if deliveries or not parts or nowait:
+            if deliveries or not parts:
                 return deliveries
             timeout = max(deadline - loop.time(), 0.001)
         return []

@@ -99,3 +99,31 @@ def test_fresh_check_is_registered_and_refuses_a_lost_ready_visit(monkeypatch: p
     assert event_fetch_visits_every_log.holds()
     monkeypatch.setattr(scope.MergedConsumer, "fetch", lambda *_: [])
     assert not event_fetch_visits_every_log.holds()
+
+
+@pytest.mark.feature("event-fetch-visits-every-log")
+@pytest.mark.wall_clock
+def test_all_bound_pulls_start_before_one_shared_wait_and_keep_late_deliveries() -> None:
+    import time
+    from concurrent.futures import Future
+
+    started: list[Future[list[Delivery]]] = []
+
+    class Silent:
+        def start_ready(self, batch: int, timeout_ms: int) -> Future[list[Delivery]]:
+            pending: Future[list[Delivery]] = Future()
+            started.append(pending)
+            return pending
+
+    logs = cast(list[EventLog], [SimpleNamespace(consumer=lambda *_: Silent()) for _ in range(50)])
+    consumer = scope.MergedConsumer(lambda: logs, "shared-round", "swarm.>", None)
+    consumer.fetch(0, 0)
+    began = time.monotonic()
+    assert consumer.fetch(1, 20) == []
+    assert time.monotonic() - began < 0.1
+    assert len(started) == 50
+    first, second = cast(Delivery, object()), cast(Delivery, object())
+    started[0].set_result([first])
+    started[1].set_result([second])
+    assert consumer.fetch(1, 20) == [first]
+    assert consumer.fetch(1, 20) == [second]

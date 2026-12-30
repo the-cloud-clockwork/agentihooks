@@ -159,7 +159,7 @@ def test_aggregate_reuses_consumers_and_preserves_budget_and_batch(monkeypatch):
     first.consumer.assert_called_once_with("durable", "swarm.>", policy)
     second.consumer.assert_called_once_with("durable", "swarm.>", policy)
     first.consumer.return_value.fetch.assert_called_with(3, 1000)
-    second.consumer.return_value.fetch.assert_called_with(2, 1000)
+    second.consumer.return_value.fetch.assert_called_with(3, 1000)
     with pytest.raises(ValueError) as caught:
         routed.consumer("durable", "swarm.other.>")
     assert str(caught.value) == "durable consumer 'durable' already has another filter or policy"
@@ -167,14 +167,14 @@ def test_aggregate_reuses_consumers_and_preserves_budget_and_batch(monkeypatch):
     second.consumer.return_value.fetch.reset_mock()
     consumer.fetch(3, 1)
     first.consumer.return_value.fetch.assert_called_once_with(3, 1)
-    second.consumer.return_value.fetch.assert_called_once_with(2, 1)
+    second.consumer.return_value.fetch.assert_called_once_with(3, 1)
 
 
 def test_aggregate_deadline_uses_milliseconds(monkeypatch):
     from unittest.mock import Mock
 
     moments = iter([0.0, 0.9995])
-    monkeypatch.setattr(scope, "monotonic", lambda: next(moments))
+    monkeypatch.setattr(scope, "monotonic", lambda: next(moments, 0.9995))
     log = Mock()
     log.consumer.return_value.fetch.return_value = []
     assert scope.MergedConsumer(lambda: [log], "durable", "swarm.>", None).fetch(1, 1000) == []
@@ -227,10 +227,9 @@ def test_a_swarm_that_can_not_be_bound_drops_no_event_of_the_others_and_is_bound
             raise RuntimeError("no quorum")
 
     reader = _reader([Swarm("a"), Swarm("broken", refuse), Swarm("b")])
-    assert reader.fetch(10, 1_000) == ["a"]
+    assert reader.fetch(10, 1_000) == ["a", "b"]
     with pytest.raises(RuntimeError, match="no quorum"):
         reader.fetch(10, 1_000)
-    assert reader.fetch(10, 1_000) == ["b"]
     broken.clear()
     assert reader.fetch(10, 1_000) == ["broken"]
 

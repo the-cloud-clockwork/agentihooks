@@ -1,9 +1,11 @@
+from collections import deque
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextvars import copy_context
 from time import monotonic
+from typing import cast
 
-from .bus import Consumer, Delivery, EventLog, WorkQueue, calls_within
+from .bus import Consumer, Delivery, EventLog, ReadyConsumer, WorkQueue, calls_within
 from .config import QueuePolicy
 from .envelope import Envelope
 from .subjects import PREFIX, subject
@@ -85,6 +87,9 @@ class MergedConsumer:
         self._consumers: dict[int, Consumer] = {}
         self._tried: set[int] = set()
         self._cursor = 0
+        self._pending: dict[int, Future[list[Delivery]]] = {}
+        self._ready: dict[int, deque[Delivery]] = {}
+        self._errors: dict[int, BaseException] = {}
 
     @property
     def created(self) -> int | None:
@@ -113,26 +118,84 @@ class MergedConsumer:
         logs = self._logs()
         current = set(map(id, logs))
         self._consumers = {key: consumer for key, consumer in self._consumers.items() if key in current}
+        self._pending = {key: pending for key, pending in self._pending.items() if key in current}
+        self._ready = {key: ready for key, ready in self._ready.items() if key in current}
+        self._errors = {key: error for key, error in self._errors.items() if key in current}
         self._tried.intersection_update(current)
         self._bind_new(logs)
-        deliveries = []
+        if batch <= 0:
+            return []
         deadline = monotonic() + timeout_ms / 1000
-        for _ in logs:
+        self._start(logs, batch, deadline)
+        self._collect(deadline)
+        deliveries = self._take(logs, batch)
+        if deliveries:
+            return deliveries
+        if self._errors:
+            raise self._errors.pop(next(iter(self._errors)))
+        unbound = [log for log in logs if id(log) not in self._consumers]
+        if not unbound:
+            return []
+        for log in unbound:
+            self._bind(log)
+        self._start(unbound, batch, deadline)
+        self._collect(deadline)
+        return self._take(logs, batch)
+
+    def _start(self, logs: list[EventLog], batch: int, deadline: float) -> None:
+        for log in logs:
+            key = id(log)
+            if key in self._pending or len(self._ready.get(key, ())) >= batch or key not in self._consumers:
+                continue
+            consumer = self._consumers[key]
+            available = batch - len(self._ready.get(key, ()))
             remaining = deadline - monotonic()
+            timeout_ms = max(1, int(remaining * 1000)) if remaining > 0 else 0
+            starter = getattr(type(consumer), "start_ready", None)
+            if starter is not None:
+                self._pending[key] = cast(ReadyConsumer, consumer).start_ready(available, timeout_ms)
+            else:
+                pending: Future[list[Delivery]] = Future()
+                pending.set_result(consumer.fetch(available, max(1, timeout_ms // len(logs)) if timeout_ms else 0))
+                self._pending[key] = pending
+
+    def _collect(self, deadline: float) -> None:
+        while self._pending:
+            timeout = 0 if any(self._ready.values()) else max(0, deadline - monotonic())
+            done, _ = wait(self._pending.values(), timeout=timeout, return_when=FIRST_COMPLETED)
+            if not done:
+                return
+            for key, pending in list(self._pending.items()):
+                if pending not in done:
+                    continue
+                del self._pending[key]
+                error = pending.exception()
+                if error is not None:
+                    self._errors[key] = error
+                else:
+                    self._ready.setdefault(key, deque()).extend(pending.result())
+            if any(self._ready.values()):
+                return
+
+    def _take(self, logs: list[EventLog], batch: int) -> list[Delivery]:
+        deliveries: list[Delivery] = []
+        for _ in logs:
             if len(deliveries) >= batch:
                 break
             log = logs[self._cursor % len(logs)]
-            if deliveries and id(log) not in self._consumers:
-                break
             self._cursor = (self._cursor + 1) % len(logs)
-            consumer = self._bind(log)
-            wait_ms = max(1, int(remaining * 1000 / len(logs))) if remaining > 0 else 0
-            pull = consumer.fetch if remaining > 0 else consumer.ready
-            deliveries.extend(pull(batch - len(deliveries), wait_ms))
+            ready = self._ready.get(id(log))
+            while ready and len(deliveries) < batch:
+                deliveries.append(ready.popleft())
         return deliveries
 
     def ready(self, batch: int, timeout_ms: int) -> list[Delivery]:
         return self.fetch(batch, 0)
+
+    def start_ready(self, batch: int, timeout_ms: int) -> Future[list[Delivery]]:
+        pending: Future[list[Delivery]] = Future()
+        pending.set_result(self.ready(batch, timeout_ms))
+        return pending
 
 
 class RoutedLog:

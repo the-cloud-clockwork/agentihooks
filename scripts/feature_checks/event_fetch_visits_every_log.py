@@ -20,11 +20,17 @@ def holds() -> bool:
         visits.append("ready")
         return [delivery]
 
+    def empty_log(*_: object) -> SimpleNamespace:
+        return SimpleNamespace(fetch=empty, ready=empty)
+
+    def ready_log(*_: object) -> SimpleNamespace:
+        return SimpleNamespace(fetch=ready, ready=ready)
+
     logs = cast(
         list[EventLog],
         [
-            SimpleNamespace(consumer=lambda *_: SimpleNamespace(fetch=empty, ready=empty)),
-            SimpleNamespace(consumer=lambda *_: SimpleNamespace(fetch=ready, ready=ready)),
+            SimpleNamespace(consumer=empty_log),
+            SimpleNamespace(consumer=ready_log),
         ],
     )
     consumer = scope.MergedConsumer(lambda: logs, "event-round-proof", "swarm.>", None)

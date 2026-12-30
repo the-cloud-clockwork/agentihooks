@@ -1,5 +1,6 @@
 import time
 from collections.abc import Callable, Generator, Iterator
+from concurrent.futures import Future
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -84,7 +85,11 @@ class Consumer(Protocol):
 
     def fetch(self, batch: int, timeout_ms: int) -> list[Delivery]: ...
 
+
+class ReadyConsumer(Consumer, Protocol):
     def ready(self, batch: int, timeout_ms: int) -> list[Delivery]: ...
+
+    def start_ready(self, batch: int, timeout_ms: int) -> Future[list[Delivery]]: ...
 
 
 @runtime_checkable
