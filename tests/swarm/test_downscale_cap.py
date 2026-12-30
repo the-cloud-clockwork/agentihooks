@@ -1,0 +1,125 @@
+from datetime import UTC, datetime
+from types import SimpleNamespace
+
+import pytest
+
+from scripts import launch_admission
+from scripts.hive import lanes
+from scripts.swarm import seat_spawn
+from scripts.swarm.store import AgentRecord, RedisStore
+from tests.hub.test_admission import SLUG, ask, rig
+from tests.hub.test_admission_lane_cap import offered
+from tests.hub.test_admission_swarm_cap import execution
+from tests.swarm.expert_fixture import mission_file, store
+from tests.swarm.test_dispatch_seat import doc, priority, run, seats, swarm
+from tests.swarm.test_expert_seat import experts, go, handed_off, launched, rows, started
+from tests.swarm.test_tick import FakeRuntime
+
+pytestmark = [pytest.mark.unit, pytest.mark.feature("downscale-cap-counts-everyone")]
+_fixtures = rig, store, mission_file
+
+
+def leave_handoff(rig: SimpleNamespace, task: str, at: int) -> None:
+    rig.store.put_handoff(
+        SLUG,
+        task,
+        "where I stopped",
+        envelope={"agent": f"old-{task}", "reason": "recycle", "time": datetime.fromtimestamp(at, UTC).isoformat()},
+    )
+
+
+@pytest.mark.parametrize("cap", [1, 2])
+def test_dispatcher_waits_below_live_total_without_changing_running_agents(cap: int) -> None:
+    found, runtime = swarm(), FakeRuntime()
+    found.update(SLUG, max_agents=cap)
+    for lane in ("master", "slave"):
+        found.put_agent(SLUG, AgentRecord(f"{lane}-live", lane, lane))
+    before = found.agents(SLUG)
+    actions = run(found, runtime, doc(priority()))
+    assert len(actions) == 1 and "agents in the swarm" in actions[0] and "wait" in actions[0]
+    assert seats(found) == [] and runtime.spawned == []
+    assert found.agents(SLUG) == before
+
+
+def test_expert_successor_keeps_its_transfer_until_total_room_opens(store: RedisStore) -> None:
+    started(store)
+    store.update("sw", max_agents=10)
+    transfer = handed_off(store, launched(store, FakeRuntime()))
+    before = store.agents("sw")
+    store.update("sw", max_agents=len(before))
+    runtime = FakeRuntime()
+    actions = go(store, runtime)
+    assert len(actions) == 1 and "agents in the swarm" in actions[0]
+    assert experts(store) == [] and runtime.spawned == []
+    [kept] = rows(store)
+    assert (kept["id"], kept["successor"], kept["binding"]) == (transfer["id"], "", {"state": "pending"})
+    assert store.agents("sw") == before
+    store.update("sw", max_agents=len(before) + 1)
+    assert "spawned expert" in go(store, runtime)[0]
+
+
+@pytest.mark.parametrize("lane", ["eng", "ci", "plan", "dispatch", "expert"])
+def test_successor_limits_count_masters_and_slaves_and_zero(lane: str, store: RedisStore) -> None:
+    records = [("sw", row) for row in store.agents("sw")]
+    store.update("sw", max_agents=2)
+    scope = launch_admission.Scope("root", "sw", lane, "successor")
+    limits = launch_admission._lane_limits(store, scope, records)
+    total = next(limit for limit in limits if limit.name == "swarm max agents")
+    assert total.used == len(records)
+    budgets = launch_admission._budgets(store, scope, records)
+    total_budget = next(budget for budget in budgets if budget.name == "swarm max agents")
+    assert total_budget.members == frozenset(row.name for _, row in records)
+
+
+def test_nonterminal_agents_count_and_predecessor_is_excluded(store: RedisStore) -> None:
+    store.update("sw", max_agents=3)
+    found = store.agents("sw")
+    assert lanes.swarm_room(store, "sw", None) == (len(found), 3)
+    assert lanes.swarm_room(store, "sw", found[0].name) == (len(found) - 1, 3)
+
+
+def test_oldest_claimable_handoff_gets_the_first_cross_lane_place(rig: SimpleNamespace) -> None:
+    rig.store.update(SLUG, max_agents=1)
+    offered(rig, "younger", "plan")
+    leave_handoff(rig, "t1", 1)
+    leave_handoff(rig, "younger", 2)
+    assert "waiting handoff t1" in rig.admitter.admit(SLUG, ask("t2"))["held"]
+    assert "waiting handoff t1" in rig.admitter.admit(SLUG, ask("younger"))["held"]
+    admitted = rig.admitter.admit(SLUG, ask())
+    assert admitted["task"]["id"] == "t1"
+    assert rig.store.claimant(SLUG, "t2") is None
+
+
+@pytest.mark.parametrize("state", ["blocked", "done"])
+def test_unclaimable_handoffs_do_not_hold_a_place(rig: SimpleNamespace, state: str) -> None:
+    rig.store.update(SLUG, max_agents=1)
+    leave_handoff(rig, "t1", 1)
+    rig.rows["t1"].update(state=state)
+    assert rig.admitter.admit(SLUG, ask("t2"))["task"]["id"] == "t2"
+
+
+def test_hub_counts_a_pending_successor_before_claiming_the_last_place(rig: SimpleNamespace) -> None:
+    rig.store.update(SLUG, max_agents=1)
+    rig.store.redis.hset(
+        rig.store.key(SLUG, "successor-admission:total"), "successor", int(datetime.now(UTC).timestamp() * 1000)
+    )
+    assert rig.admitter.admit(SLUG, ask())["held"] == "1 of 1 agents in the swarm"
+
+
+@pytest.mark.parametrize("lane", ["dispatch", "expert"])
+def test_final_seat_launch_rechecks_total_before_recording_or_spawning(store: RedisStore, lane: str) -> None:
+    store.update("sw", max_agents=2)
+    runtime = FakeRuntime()
+    with pytest.raises(seat_spawn.SeatFailed) as refused:
+        seat_spawn.place_seat(
+            "sw", store.config("sw"), store, runtime, seat_spawn.Seat(lane, lane), 7_000, lambda _: {}
+        )
+    assert "agents in the swarm" in str(refused.value.error)
+    assert runtime.spawned == []
+
+
+def test_hub_counts_master_and_slave_against_lowered_cap(rig: SimpleNamespace) -> None:
+    rig.store.update(SLUG, max_agents=2)
+    execution(rig, "master", "working", "hive-b")
+    execution(rig, "slave", "working", "hive-c")
+    assert rig.admitter.admit(SLUG, ask())["held"] == "2 of 2 agents in the swarm"

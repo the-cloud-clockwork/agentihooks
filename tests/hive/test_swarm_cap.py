@@ -108,13 +108,13 @@ def test_kept_lane_spokes_read_live_counts_and_settings_across_hives() -> None:
     bus.for_swarm.return_value = bus
     held: dict[Any, Any] = {}
     first = lanes.spokes(store, bus, Mock(), "hive-a", ("eng",), held)
-    assert cast(Any, first[0].config).swarm_room("") == (2, 3)
-    assert cast(Any, first[0].config).swarm_room("two") == (1, 3)
+    assert cast(Any, first[0].config).swarm_room("") == (4, 3)
+    assert cast(Any, first[0].config).swarm_room("two") == (3, 3)
     store.agents.assert_called_with("a")
     configs["a"] = replace(configs["a"], max_agents=1)
     agents.append(AgentRecord("three", "plan", "", hive="hive-c"))
     second = lanes.spokes(store, bus, Mock(), "hive-a", ("eng",), held)
     assert second[0] is first[0]
-    assert cast(Any, second[0].config).swarm_room("") == (3, 1)
-    assert cast(Any, second[1].config).swarm_room("") == (3, 3)
+    assert cast(Any, second[0].config).swarm_room("") == (5, 1)
+    assert cast(Any, second[1].config).swarm_room("") == (5, 3)
     store.agents.assert_called_with("b")
