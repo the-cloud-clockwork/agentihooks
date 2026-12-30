@@ -227,8 +227,8 @@ def test_replacement_during_preservation_is_not_retired(monkeypatch: pytest.Monk
     old = store.agents_named(SLUG, ["engineer-4"])[0]
 
     def preserve(*args: Any) -> dict[str, Any]:
-        store.drop_agent(SLUG, old.name)
-        store.put_agent(SLUG, replace(old, started_at=NOW + 1, generation=2, execution_id="replacement"))
+        replacement = replace(old, started_at=NOW + 1, generation=2, execution_id="replacement")
+        monkeypatch.setattr(store, "agents_named", lambda *a: [replacement])
         return {"worktree": "/kept", "pushed": False}
 
     monkeypatch.setattr(downscale, "preserve", preserve)
@@ -260,8 +260,10 @@ def test_expert_worktree_is_preserved_without_losing_its_mission(
 
     store, _, _ = seeded()
     expert = replace(store.agents_named(SLUG, ["engineer-4"])[0], lane="expert")
-    monkeypatch.setattr(downscale.snapshot, "worktrees", lambda *a: {expert.name: str(tmp_path)})
-    monkeypatch.setattr(downscale.subprocess, "run", lambda *a, **kw: Namespace(returncode=0, stdout="abc\\n"))
+    monkeypatch.setattr(downscale.downscale_work.snapshot, "worktrees", lambda *a: {expert.name: str(tmp_path)})
+    monkeypatch.setattr(
+        downscale.downscale_work.subprocess, "run", lambda *a, **kw: Namespace(returncode=0, stdout="abc\\n")
+    )
     kept = downscale.preserve(store, SLUG, expert)
     assert kept["worktree"] == str(tmp_path)
     assert kept["head"] == "abc"
