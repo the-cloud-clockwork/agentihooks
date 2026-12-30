@@ -2367,6 +2367,28 @@ read failed, data was malformed, or a read exceeded its bound. A thread that dis
 that container unread; a missing counter is never reported as zero. Captured output is bounded while reading the
 pipe, with a timeout that kills an unfinished native client. Remote error output is not printed.
 
+## Known service store entry
+
+Read one known diagnostic entry through the authenticated ledger service:
+
+```bash
+agentihooks ledger --slug SLUG get diagnostics/store/execution-starts/KEY
+agentihooks ledger --slug SLUG get diagnostics/store/hive-presence/HIVE
+agentihooks ledger --slug SLUG get diagnostics/store/hub-outages/outages
+```
+
+Execution starts and hive presence use the named swarm's store; hub outages uses its fleet store. The response
+identifies the exact key, presence, revision and read time. It preserves only approved agent, hive, task, launch,
+source, presence and outage fields; other values become `set` or `unset`. Fields absent from the writer remain
+absent. For example, a presence beat cannot supply a build or agent count it never recorded. Read time is the
+time of the diagnostic request, separate from a recorded event or heartbeat time.
+
+The service opens a separate connection with provisioning and reconnect retries disabled. Reads share a five
+second deadline, allow at most 64 payload chunks and refuse wire or expanded values over 65,536 bytes before
+JSON parsing. Unknown stores, wildcard or traversal keys and query options refuse. A missing key is an explicit
+absence; malformed, oversized and unavailable reads fail with sanitized errors. The command lists no keys and
+starts no program in a pod. It leaves service program observation active.
+
 ## `agentihooks bus-backup`
 
 Copies streams of the message server into an object store and proves the copy: it reads the copy back from the store,
