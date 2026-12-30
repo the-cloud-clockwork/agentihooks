@@ -18,7 +18,7 @@ def store() -> RedisStore:
     from tests.store_double import StoreDouble
 
     saved = RedisStore(StoreDouble())
-    saved.create(SwarmConfig("sw", ".", 0, 0, state="paused", repo_origin="https://github.com/o/r.git"))
+    saved.create(SwarmConfig("sw", ".", 0, 0, state="paused", repo_origin="github.com/o/r"))
     return saved
 
 

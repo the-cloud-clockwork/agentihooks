@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import sys
 import sysconfig
@@ -11,9 +12,15 @@ import pytest
 def probe_wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
     output = tmp_path_factory.mktemp("pane-probe-wheel")
     root = Path(__file__).resolve().parents[2]
+    source = output / "source"
+    source.mkdir()
+    for name in ("pyproject.toml", "README.md", "LICENSE"):
+        shutil.copy2(root / name, source / name)
+    for name in ("hooks", "scripts", "profiles"):
+        shutil.copytree(root / name, source / name, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     built = subprocess.run(
-        ["uv", "build", "--wheel", "--out-dir", str(output)],
-        cwd=root,
+        ["uv", "build", "--wheel", "--no-build-isolation", "--python", sys.executable, "--out-dir", str(output)],
+        cwd=source,
         env={
             **os.environ,
             "SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS": "0.0.0",
