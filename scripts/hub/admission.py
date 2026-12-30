@@ -10,13 +10,13 @@ from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import copy_context
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
 from pathlib import Path
 from threading import get_native_id
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from packaging.version import InvalidVersion, Version
 
@@ -39,6 +39,9 @@ from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
 from scripts.swarm.master_start import DEADLINE_MS
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
 from scripts.swarm_ledger.ledger_workspace import WORK_FOLDER
+
+if TYPE_CHECKING:
+    from scripts.hub.seat_eligibility import Eligibility
 
 ADMITTED = "spoke-admission"
 # Long enough for every redelivery of one offer; a reopen raises the claim generation, so a new offer has a new key.
@@ -286,10 +289,44 @@ class Admission:
             print(f"hub: {failed}: {type(exc).__name__}: {exc}", file=sys.stderr)
         self._record_expert_room(self._expert_rooms_kept)
 
+    def _seat_eligibility(self, slugs: list[str] | None = None) -> "Eligibility":
+        from scripts.hive import launch
+        from scripts.hub.seat_eligibility import Eligibility
+
+        hives = launch.loaded_hives(self.store)
+        return Eligibility(
+            self._accounts(slugs if slugs is not None else cast(list[str], self.store.slugs())),
+            hives,
+            launch.hosted_profiles(self.store.redis, hives),
+            self.clock(),
+            self.seats,
+        )
+
+    def priority_wait(self, slug: str, request: dict[str, Any]) -> bool:
+        identity = seat_priority.Request(**request["priority"])
+        if not identity.member.startswith(f"{slug}/") or not identity.identity.startswith(f"{slug}/"):
+            raise PermissionError("priority wait belongs to another swarm")
+        hive, harness = request["hive"], request["harness"]
+        eligible = self._seat_eligibility()
+        eligible = replace(
+            eligible,
+            hives=[row for row in eligible.hives if row["id"] == hive and identity.applies_to(f"hive:{hive}")],
+        )
+        task = {"profile": identity.profile, "hive": hive, "requires_harness": harness}
+        qualified = identity.rank < 2 and bool(
+            eligible.candidates(self.store.config(slug), identity.lane, task, harness)
+        )
+        if not request.get("dry_run"):
+            for resource in (f"hive:{hive}", f"slots:{hive}"):
+                if qualified:
+                    seat_priority.remember(self.store.redis, resource, identity, request["reason"])
+                else:
+                    seat_priority.forget(self.store.redis, resource, identity.identity, expected_member=identity.member)
+        return qualified
+
     def _expert_waiting(self, listed: agent_lists.Listed | None = None) -> dict[str, list[tuple[str, str]]]:
-        from scripts.hive import launch, placement, registry
-        from scripts.routing.slots import account_key
-        from scripts.swarm import capacity, expert_launch, expert_lineage, profile_choice, seat_classes
+        from scripts.hive import registry
+        from scripts.swarm import expert_launch, expert_lineage, profile_choice
 
         slugs = cast(list[str], self.store.slugs())
         expert_slugs = [slug for slug in slugs if expert_lineage.running(self.store, slug)]
@@ -303,9 +340,9 @@ class Admission:
         ]
         if not waiting:
             return {}
-        rows, hives, now = self._accounts(slugs), launch.loaded_hives(self.store), self.clock()
-        advertised = launch.hosted_profiles(self.store.redis, hives)
-        hosted = frozenset().union(*advertised.values())
+        eligibility = self._seat_eligibility(slugs)
+        now = eligibility.now
+        hosted = frozenset().union(*eligibility.advertised.values())
         selected: dict[str, list[tuple[str, str]]] = {}
         for slug, lineage in waiting:
             config = self.store.config(slug)
@@ -317,54 +354,11 @@ class Admission:
             except profile_choice.ProfileUnresolved:
                 continue
             task["profile"] = profile
-            if expert_launch.HARNESS not in offer_quota.permitted(config, expert_launch.LANE, task):
-                continue
-            held = seat_classes.settings(config, expert_launch.LANE, profile)
-            candidates = placement.of_class(
-                launch.hosting(launch._by_origin(hives, config.repo), profile, advertised), seat_classes.tied(held)
+            eligible = replace(
+                eligibility,
+                hives=[hive for hive in eligibility.hives if expert_lineage.on_hive(self.store, [lineage], hive["id"])],
             )
-            candidates = [
-                hive
-                for hive in candidates
-                if registry.live(hive, now)
-                and placement.hosts(expert_launch.LANE, hive, (profile,))
-                and placement.repository(hive, config.repo)
-                and expert_lineage.on_hive(self.store, [lineage], hive["id"])
-            ]
-            if seat_classes.starts_on_slot(held):
-                candidates, eligible = launch.class_accounts(candidates, held, rows)
-                accounts = {account_key(row.name) for row in eligible}
-                available = [
-                    hive
-                    for hive in candidates
-                    if accounts.intersection(
-                        account_key(name) for name in placement.master_accounts(hive, expert_launch.HARNESS)
-                    )
-                ]
-            else:
-                accounts = {
-                    account_key(row.name)
-                    for row in rows
-                    if row.harness == expert_launch.HARNESS
-                    and capacity.free_seats(row)
-                    and offer_quota.available(config, expert_launch.LANE, task, [row], dict(os.environ))
-                }
-                available = []
-                for hive in candidates:
-                    slots = hive.get("slots")
-                    matching = [
-                        slot
-                        for slot in slots or ()
-                        if slot["harness"] == expert_launch.HARNESS and account_key(slot["account"]) in accounts
-                    ]
-                    if (
-                        accounts
-                        and (not slots or matching)
-                        and admission_seats.available(
-                            matching if slots else None, (expert_launch.HARNESS,), now, self.seats
-                        )
-                    ):
-                        available.append(hive)
+            available = eligible.candidates(config, expert_launch.LANE, task, expert_launch.HARNESS)
             if available:
                 chosen = min(
                     available,
@@ -1331,4 +1325,4 @@ class Admission:
         return True
 
 
-OPERATIONS = ("admit", "reopen", "failed", "launched")
+OPERATIONS = ("admit", "reopen", "failed", "launched", "priority_wait")
