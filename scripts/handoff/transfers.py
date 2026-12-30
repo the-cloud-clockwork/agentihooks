@@ -16,6 +16,10 @@ TRIES = 5
 LONGEST_PAUSE_S = 0.05
 
 
+PRUNE_AFTER_MS = 7 * 86400 * 1000
+PRUNE_BATCH = 500
+
+
 def now_ms() -> int:
     return int(time.time() * 1000)
 
@@ -351,3 +355,70 @@ def priming(slug: str, transfer: dict[str, Any] | None, *, seated: bool = True) 
         carried = f"\n{transfer['handoff']}"
     own = OWN_WORD if MASTER_TASK.fullmatch(str(transfer.get("seat")).partition("@")[0]) else ""
     return instruction + command + "\n" + CLAIMS + own + carried
+
+
+def _expired(row: dict[str, Any], now: int, agents: set[str], named: set[str]) -> bool:
+    binding = row.get("binding", {})
+    stamp = binding.get("at")
+    return (
+        binding.get("state") in ("live", "absent")
+        and isinstance(stamp, int)
+        and now - stamp > PRUNE_AFTER_MS
+        and row["id"] not in named
+        and not {row["predecessor"], row["successor"]} & agents
+    )
+
+
+def _prune_page(store: RedisStore, slug: str, cursor: int) -> list[dict[str, Any]]:
+    redis: Any = store.redis
+    return _rows(store, slug, redis.zrange(_index(store, slug, "at"), cursor, cursor + PRUNE_BATCH - 1))
+
+
+def _prune_indexes(pipe: Any, store: RedisStore, slug: str, rows: list[dict[str, Any]]) -> None:
+    indexes: dict[str, list[str]] = {}
+    seats: dict[str, int] = {}
+    for row in rows:
+        for part in ("at", f"task:{row.get('task', '')}", f"seat:{row['seat']}"):
+            indexes.setdefault(part, []).append(row["id"])
+        seats[row["seat"]] = seats.get(row["seat"], 0) + 1
+    with store.redis.pipeline(transaction=False) as read:
+        for seat in seats:
+            read.zcard(_index(store, slug, f"seat:{seat}"))
+        totals = read.execute()
+    for part, ids in indexes.items():
+        pipe.zrem(_index(store, slug, part), *ids)
+    empty = [seat for (seat, removed), total in zip(seats.items(), totals, strict=True) if removed == total]
+    if empty:
+        pipe.srem(_index(store, slug, "seats"), *empty)
+    pipe.srem(_index(store, slug, "unbound"), *(row["id"] for row in rows))
+
+
+def prune(store: RedisStore, slug: str, now: int) -> list[str]:
+    from scripts.storage.errors import Changed
+
+    _indexed(store, slug)
+    redis: Any = store.redis
+    key, mark = store.key(slug, "transfers"), _index(store, slug, "prune")
+    with redis.pipeline() as pipe:
+        try:
+            pipe.watch(key, mark, store.key(slug, "restored"))
+            cursor = int(pipe.get(mark) or 0)
+            rows = _prune_page(store, slug, cursor)
+            agents = {agent.name for agent in store.agents(slug)}
+            named = {str(entry.get("transfer", "")) for entry in store.restored(slug)}
+            ended = [row for row in rows if _expired(row, now, agents, named)]
+            following = cursor + len(rows) - len(ended) if len(rows) == PRUNE_BATCH else 0
+            if not ended and following == cursor:
+                return []
+            pipe.multi()
+            if ended:
+                _prune_indexes(pipe, store, slug, ended)
+                pipe.hdel(key, *(row["id"] for row in ended))
+            if following:
+                pipe.set(mark, following)
+            elif cursor:
+                pipe.delete(mark)
+            pipe.execute()
+        except Changed:
+            return []
+    return [f"removed {len(ended)} ended handoff transfers"] if ended else []
