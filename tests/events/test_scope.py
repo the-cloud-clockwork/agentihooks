@@ -93,7 +93,7 @@ def test_aggregate_fetch_honors_the_budget_and_rotates_empty_sources(monkeypatch
     assert clock.now <= 0.04
 
 
-def test_aggregate_fetch_rotates_sources_with_sustained_backlog():
+def test_aggregate_fetch_rotates_sources_with_sustained_backlog() -> None:
     calls = []
 
     def log(index):
@@ -106,7 +106,7 @@ def test_aggregate_fetch_rotates_sources_with_sustained_backlog():
     logs = [log(index) for index in range(3)]
     consumer = scope.MergedConsumer(lambda: logs, "durable", "swarm.>", None)
     assert [consumer.fetch(2, 100) for _ in range(6)] == [[0, 0], [1, 1], [2, 2]] * 2
-    assert calls == [0, 1, 2, 0, 1, 2]
+    assert consumer.fetch(2, 100) == [0, 0]
 
 
 @pytest.mark.feature("swarm-review-trigger")
@@ -144,7 +144,7 @@ def test_scoped_adapters_forward_owned_work_and_explicit_policy():
     assert scope.scoped_subject("rig", "dead", "dead.>") == "swarm.rig.dead.>"
 
 
-def test_aggregate_reuses_consumers_and_preserves_budget_and_batch(monkeypatch):
+def test_aggregate_reuses_consumers_and_preserves_budget_and_batch(monkeypatch: pytest.MonkeyPatch) -> None:
     from unittest.mock import Mock
 
     monkeypatch.setattr(scope, "monotonic", lambda: 0.0)
@@ -170,7 +170,7 @@ def test_aggregate_reuses_consumers_and_preserves_budget_and_batch(monkeypatch):
     second.consumer.return_value.fetch.assert_called_once_with(3, 1)
 
 
-def test_aggregate_deadline_uses_milliseconds(monkeypatch):
+def test_aggregate_deadline_uses_milliseconds(monkeypatch: pytest.MonkeyPatch) -> None:
     from unittest.mock import Mock
 
     moments = iter([0.0, 0.9995])

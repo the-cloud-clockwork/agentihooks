@@ -11,6 +11,7 @@ from nats.errors import TimeoutError as BusTimeout
 from nats.js import JetStreamContext
 
 from scripts.events import nats, nats_batch
+from scripts.events.bus import ReadyConsumer
 from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
 from tests.events import nats_server
@@ -86,7 +87,7 @@ def test_ready_nats_deliveries_preserve_order_acknowledgement_and_empty_round_bo
     with nats_server.running(tmp_path / "jetstream") as url:
         bus = nats.open_bus(BusConfig(url=url))
         try:
-            consumer = bus.events.consumer("ready-proof", "swarm.>")
+            consumer = cast(ReadyConsumer, bus.events.consumer("ready-proof", "swarm.>"))
             for index in range(3):
                 event = Envelope(str(index), "task", "rig", "task", str(index), index, 0, "proof", {})
                 assert bus.events.publish("swarm.rig.task", event)

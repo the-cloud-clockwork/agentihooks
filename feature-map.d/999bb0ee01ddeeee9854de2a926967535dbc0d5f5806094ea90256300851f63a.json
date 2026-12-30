@@ -2,7 +2,7 @@
   "id": "event-fetch-visits-every-log",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-event-fetch-visits-every-log",
-  "behaviour": "A ready bound event log is visited in the same round even when an earlier empty pull spends the round deadline. Empty logs share the round wait budget, and each log preserves delivery order, acknowledgement and the caller batch limit.",
+  "behaviour": "Every bound event log starts a nonwaiting pull before a merged round waits. Ready deliveries survive another log exhausting the shared deadline; empty logs share one wait bound. Excess and late deliveries stay buffered for later batches, preserving per log order and acknowledgement. Retired NATS readers recover through the same collection path.",
   "seam": "scripts.events.scope.MergedConsumer.fetch observed by its caller and Consumer.ready on the NATS adapter",
   "tests": [
     "tests/events/test_merged_round.py::test_a_ready_bound_log_is_read_after_an_empty_pull_spends_the_round",

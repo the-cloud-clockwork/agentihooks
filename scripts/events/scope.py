@@ -160,7 +160,7 @@ class MergedConsumer:
                 self._pending[key] = pending
 
     def _collect(self, deadline: float) -> None:
-        while self._pending:
+        for _ in range(len(self._pending)):
             timeout = 0 if any(self._ready.values()) else max(0, deadline - monotonic())
             done, _ = wait(self._pending.values(), timeout=timeout, return_when=FIRST_COMPLETED)
             if not done:

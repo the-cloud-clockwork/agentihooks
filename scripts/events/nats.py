@@ -475,10 +475,19 @@ class NatsConsumer:
             return self._loop.run(self._fetch(batch, timeout_ms, nowait=True))
 
     def start_ready(self, batch: int, timeout_ms: int) -> Future[list[NatsDelivery]]:
-        coro = self._fetch(batch, timeout_ms, nowait=True)
+        coro = self._ready_fetch(batch, timeout_ms)
         self._loop._refuse_dead(coro)
         request_counts.called()
         return asyncio.run_coroutine_threadsafe(coro, self._loop._loop)
+
+    async def _ready_fetch(self, batch: int, timeout_ms: int) -> list[NatsDelivery]:
+        try:
+            return await self._fetch(batch, timeout_ms, nowait=True)
+        except (NotFoundError, ServiceUnavailableError):
+            if self.recover is None:
+                raise
+            await asyncio.to_thread(self.recover)
+            return await self._fetch(batch, timeout_ms, nowait=True)
 
     def delivered(self) -> int:
         """The last stream sequence the consumer delivered; every message still stored up to it was taken once."""
