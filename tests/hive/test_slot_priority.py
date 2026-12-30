@@ -217,6 +217,19 @@ def test_a_native_master_and_remote_launch_share_the_last_physical_place(native_
     assert admission.pending(native_root.store.redis, "root") == 0
 
 
+@pytest.mark.feature("seat-priority-slot-order")
+def test_a_reported_native_execution_is_not_counted_again_as_a_pending_place(native_root: SimpleNamespace) -> None:
+    agent = native_record(native_root, "master")
+    native_root.reading["sessions"]["claude"] = [agent.name]
+    member = f"{native_root.config.slug}/{agent.name}/native-execution"
+    held = admission.reserve_successor(native_root.store.redis, "root", seat_priority.Request(member, "master"), 2)
+    assert held is not None
+    selected = SimpleNamespace(hive="root", master_placement=None, first=False)
+    worker = SimpleNamespace(name="next-worker", lane="eng", task={"id": "next-worker"})
+    assert native_root.launcher.reserve_room(worker, selected) == ""
+    assert admission.pending(native_root.store.redis, "root") == 2
+
+
 @pytest.mark.parametrize("lane", ["master", "slave"])
 @pytest.mark.feature("seat-priority-slot-order")
 def test_native_critical_lanes_keep_worker_and_global_exemptions_when_the_hive_has_room(
