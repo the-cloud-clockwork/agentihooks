@@ -307,3 +307,31 @@ def compare_snapshots(before: Record, after: Record) -> Record:
     _compare_starts(before, after, result, cutoffs)
     _compare_dead(before, after, result, cutoffs)
     return result
+
+
+def summary(result: Record) -> Record:
+    reasons: dict[str, int] = defaultdict(int)
+    for row in result.get("unproven", []):
+        reasons[f"{row['kind']}: {row['reason']}"] += 1
+    identity = (
+        "id",
+        "kind",
+        "swarm",
+        "key",
+        "state",
+        "name",
+        "owner",
+        "task",
+        "task_generation",
+        "execution",
+        "generation",
+        "event",
+        "source",
+        "revision",
+        "changed_ms",
+    )
+    return {
+        **{name: len(rows) for name, rows in result.items()},
+        "unproven_reasons": dict(sorted(reasons.items())),
+        "lost_rows": [{key: row[key] for key in identity if key in row} for row in result["lost"]],
+    }

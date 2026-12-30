@@ -10,7 +10,7 @@ from typing import Any, cast
 import nats
 
 from scripts.drills.work_backups import RecordsSet, select_set, set_interval
-from scripts.drills.work_compare import compare_snapshots
+from scripts.drills.work_compare import compare_snapshots, summary
 from scripts.drills.work_registry import registry_sources
 from scripts.drills.work_sources import (
     TIMESTAMPS,
@@ -179,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
             output.write(json.dumps(result, sort_keys=True, indent=2) + "\n")
         return 0
     result = compare(json.loads(args.before.read_text()), json.loads(args.after.read_text()))
-    report = {name: len(rows) for name, rows in result.items()} if args.summary else result
+    report = summary(result) if args.summary else result
     print(json.dumps(report, sort_keys=True, indent=2))
     if result.get("unproven"):
         return 2
