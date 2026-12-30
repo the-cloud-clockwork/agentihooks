@@ -87,6 +87,23 @@ def test_tick_final_refusal_clears_the_failed_attempt(up: Any, monkeypatch: pyte
 
 
 @pytest.mark.feature("one-kept-place-per-waiting-seat")
+def test_old_cleanup_keeps_the_successor_wait(up: Any) -> None:
+    from scripts.swarm import swarm_priority
+
+    store, _, _ = up
+    old = gone_master(store)
+    successor = store.next_name("sw", MASTER, 100)
+    record = AgentRecord(successor, MASTER, MASTER, seat="master@sw", started_at=100)
+    store.put_agent("sw", record)
+    store.seats.occupy("master@sw", successor, 100)
+    request = waiting(store, successor, owner="sw/master")
+    previous = AgentRecord(old, MASTER, MASTER, seat="master@sw", started_at=10)
+    swarm_priority.master_settled(store, "sw", previous, seated=True)
+    swarm_priority.master_settled(store, "sw", previous, seated=False)
+    assert kept(store, request)
+
+
+@pytest.mark.feature("one-kept-place-per-waiting-seat")
 def test_the_fresh_check_rejects_reserving_every_free_place(monkeypatch: pytest.MonkeyPatch) -> None:
     from dataclasses import replace
 
