@@ -1,0 +1,21 @@
+rules:
+  - id: keeper-test-setup-writes-again-what-no-server-took
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A stream of several copies can stand a moment without a leader right after it is made, and a write in that
+      moment is taken by no server: on 30 December 2026 the full gate went red on one such write of the keeper's
+      test setup, and no release came. Write the records of a stream made with a number of copies through a
+      helper that writes again what no server took, as written does in the keeper's alone tests.
+    paths:
+      include:
+        - /tests/stream_keeper/
+        - /tests/chaos/
+        - keeper-test-setup-writes-again-what-no-server-took.test.py
+    patterns:
+      - pattern: await $JS.publish(...)
+      - pattern-inside: |
+          async def $FILL(...):
+              ...
+              await $JS.add_stream(..., num_replicas=$COPIES, ...)
+              ...

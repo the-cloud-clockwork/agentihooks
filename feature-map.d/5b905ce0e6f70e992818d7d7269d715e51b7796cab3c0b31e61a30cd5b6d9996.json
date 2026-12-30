@@ -1,0 +1,11 @@
+{
+  "id": "keeper-test-setup-writes-again-what-no-server-took",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "The setup of the keeper's tests that fills a stream writes again a record no server took, until a deadline, and every key still ends on the same sequence, since such a write was never stored. A stream of several copies can stand a moment without a leader right after it is made. Before, the setup wrote each record once: on 30 December 2026 one write of five met that moment in the full gate on the head of 23:44 UTC, the test of a reader cut short on a stream of three copies failed in its setup, and the release was held by that one test.",
+  "seam": "the helper filled of the keeper's alone test module through the sequences it returns",
+  "semgrep_rule": "keeper-test-setup-writes-again-what-no-server-took",
+  "tests": [
+    "tests/stream_keeper/test_alone.py::test_a_write_no_server_took_is_written_again_and_every_key_ends_on_its_sequence"
+  ]
+}

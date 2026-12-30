@@ -68,6 +68,7 @@ def test_the_checksum_is_the_one_a_server_writes_beside_its_metadata(tmp_path: P
     assert alone.checksum(STREAM, meta.read_bytes()) == meta.with_name("meta.sum").read_text()
 
 
+@pytest.mark.feature("keeper-test-setup-writes-again-what-no-server-took")
 def test_a_write_no_server_took_is_written_again_and_every_key_ends_on_its_sequence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
