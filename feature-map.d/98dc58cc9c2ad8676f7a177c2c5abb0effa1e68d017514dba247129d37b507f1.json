@@ -22,6 +22,7 @@
     "tests/swarm/test_expert_workstation.py::test_a_named_wait_holds_no_other_hives_worker_room",
     "tests/swarm/test_expert_workstation.py::test_named_affinity_controls_actual_hive_selection",
     "tests/swarm/test_expert_workstation.py::test_named_affinity_is_rechecked_before_the_final_reservation",
-    "tests/swarm/test_expert_workstation.py::test_legacy_lineages_have_no_named_hive_affinity"
+    "tests/swarm/test_expert_workstation.py::test_legacy_lineages_have_no_named_hive_affinity",
+    "tests/swarm/test_expert_workstation.py::test_a_named_selection_wait_leaves_an_unrelated_hive_free"
   ]
 }
