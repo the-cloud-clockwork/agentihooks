@@ -241,3 +241,37 @@ def test_status_is_quiet_when_correctly_wired(brain_env, monkeypatch):
     status = _adapter_with_stub_source(monkeypatch).get_status()
 
     assert status["warnings"] == []
+
+
+@pytest.mark.feature("connector-tools")
+def test_brain_compatibility_reads_connector_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
+    from hooks import config
+    from hooks.connectors import host
+
+    settings = Mock(return_value={"BRAIN_ENABLED": True, "BRAIN_CHANNEL": "brain"})
+    monkeypatch.setattr(host, "connector_settings", settings, raising=False)
+    logged = Mock()
+    monkeypatch.setattr(config, "_BRAIN_COMPAT_WARNED", False, raising=False)
+    monkeypatch.setattr("hooks.common.log", logged)
+    assert "BRAIN_ENABLED" not in vars(config)
+    assert config.BRAIN_ENABLED is True
+    assert config.BRAIN_CHANNEL == "brain"
+    assert settings.call_count == 2
+    assert logged.call_count == 1
+    with pytest.raises(AttributeError):
+        getattr(config, "UNKNOWN_BRAIN_SETTING")
+
+
+@pytest.mark.feature("connector-tools")
+def test_brain_compatibility_reload_delegates_to_the_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
+    from hooks import config
+    from hooks.connectors import host
+
+    reload = Mock(return_value={"reloaded": True})
+    monkeypatch.setattr(host, "reload_settings", reload, raising=False)
+    assert config.reload_brain_env(force=True) == {"reloaded": True}
+    reload.assert_called_once_with(force=True)
