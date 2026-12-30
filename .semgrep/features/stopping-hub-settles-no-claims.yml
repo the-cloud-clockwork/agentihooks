@@ -1,0 +1,19 @@
+rules:
+  - id: feature-stopping-hub-settles-no-claims
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A hub that is stopping reads as free of loops once its held loops are cleared. Settle the claims lease only
+      after the stopped mark was read and the function returned on it, with at_work read before the mark. A stopping
+      hub that settles takes the lease claims, and the fresh hub of a roll then reads it as another hub that answers
+      the claims: it holds no sweep back and hands claims to a hub that is gone.
+    patterns:
+      - pattern: $FREE.settle(...)
+      - pattern-not-inside: |
+          if $HUB.stopped.is_set():
+              return
+          ...
+    paths:
+      include:
+        - /scripts/hub/runner.py
+        - 'stopping-hub-settles-no-claims.test.py'
