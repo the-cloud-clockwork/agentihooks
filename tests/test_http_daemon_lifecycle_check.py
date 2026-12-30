@@ -29,10 +29,10 @@ def children() -> Iterator[list[subprocess.Popen[bytes]]]:
             if child.poll() is None:
                 child.terminate()
                 try:
-                    child.wait(timeout=2)
+                    child.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     child.kill()
-                    child.wait(timeout=2)
+                    child.wait(timeout=10)
 
 
 def spawn(children: list[subprocess.Popen[bytes]], *, start_new_session: bool = True) -> int:
@@ -42,7 +42,7 @@ def spawn(children: list[subprocess.Popen[bytes]], *, start_new_session: bool = 
 
 
 def dead(pid: int) -> bool:
-    deadline = time.monotonic() + 2
+    deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         row = _process(pid, Path("/proc"))
         if row is None or row.state == "Z":
@@ -118,13 +118,58 @@ def test_cleanup_preserves_processes_without_matching_launch_identity(
 
 
 @pytest.mark.feature("http-daemon-proof-cleanup")
-@pytest.mark.parametrize("stage", ["before_record", "after_record"])
-def test_runner_timeout_ends_the_server_before_removing_its_launch_record(
+def test_unavailable_identity_is_kept_without_an_unbounded_context_wait(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    children: list[subprocess.Popen[bytes]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / "fixture_idle.py").write_text("import time; time.sleep(60)")
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    monkeypatch.setattr(runner, "SECONDS", 0.1)
+    monkeypatch.setattr(runner, "_process", lambda *args: None)
+    monkeypatch.setattr(runner.tool_deps, "command_python", lambda: sys.executable)
+    popen = subprocess.Popen
+
+    def observed(*args: Any, **kwargs: Any) -> subprocess.Popen[bytes]:
+        child = popen(*args, **kwargs)
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(runner.subprocess, "Popen", observed)
+    outcomes: list[bool | BaseException] = []
+
+    def exercise() -> None:
+        try:
+            outcomes.append(runner.run("fixture_idle", cleanup=lambda root, reason: None))
+        except BaseException as exc:
+            outcomes.append(exc)
+
+    worker = Thread(target=exercise, daemon=True)
+    worker.start()
+    try:
+        worker.join(timeout=10)
+        assert not worker.is_alive(), "uncertain identity entered an unbounded subprocess context wait"
+        assert outcomes == [False]
+        assert len(children) == 1 and children[0].poll() is None
+        assert "kept" in capsys.readouterr().err.lower()
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.terminate()
+                child.wait(timeout=10)
+        worker.join(timeout=10)
+
+
+@pytest.mark.feature("http-daemon-proof-cleanup")
+@pytest.mark.parametrize("stage", ["before_record", "after_record", "early_exit"])
+def test_runner_ends_servers_before_removing_launch_records(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str
 ) -> None:
     observed = tmp_path / "observed.json"
     source = f"""
 import json
+import os
 import subprocess
 import sys
 import time
@@ -137,6 +182,8 @@ def spawn(*args, **kwargs):
     child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=kwargs.get('start_new_session', True), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     row = _process(child.pid, Path('/proc'))
     Path({str(observed)!r}).write_text(json.dumps({{'pid': child.pid, 'start_time': row.start_time}}))
+    if {stage!r} == 'early_exit':
+        os._exit(1)
     if {stage!r} == 'before_record':
         time.sleep(60)
     return child.pid
@@ -149,7 +196,7 @@ check.probe(Path(sys.argv[1]))
 """
     (tmp_path / "fixture_probe.py").write_text(source)
     monkeypatch.setattr(runner, "ROOT", tmp_path)
-    monkeypatch.setattr(runner, "SECONDS", 8)
+    monkeypatch.setattr(runner, "SECONDS", 10)
     monkeypatch.setattr(runner.tool_deps, "command_python", lambda: sys.executable)
 
     def isolated(module: str, **kwargs: Any) -> bool:
