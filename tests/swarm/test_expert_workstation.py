@@ -278,13 +278,21 @@ def test_named_affinity_controls_actual_hive_selection(setup: Any, target: str) 
         assert "belongs to hive other" in selected.reason
 
 
+@pytest.mark.parametrize("old_wait", ["none", "same", "other"])
 @pytest.mark.feature("expert-workstation-lineage")
-def test_a_named_selection_wait_leaves_an_unrelated_hive_free(setup: Any) -> None:
+def test_a_named_selection_wait_leaves_an_unrelated_hive_free(setup: Any, old_wait: str) -> None:
+    from scripts import seat_priority
     from scripts.hive import placement
 
     setup.herdr._profile_decision.return_value = ProfileDecision("expert", "task", "expert")
     lineage = expert_lineage.start(setup.store, "fixture", GOOD, "mission", "xhigh", MASTER, 1_000)
     named = pin(setup.store, "fixture", lineage.id, "other")
+    if old_wait != "none":
+        member = f"fixture/{lineage.id}" if old_wait == "same" else "fixture/old-expert"
+        target = "remote" if old_wait == "same" else "other"
+        seat_priority.remember(
+            setup.store.redis, "hive:remote", seat_priority.Request(member, "expert", hive=target), "full"
+        )
     waiting = setup.launcher.select(setup.config, "expert", expert_lineage.placement_task(named))
     assert isinstance(waiting, placement.Wait)
     setup.herdr._profile_decision.return_value = ProfileDecision("engineer", "task", "engineer")
