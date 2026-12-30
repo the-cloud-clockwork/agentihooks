@@ -1,6 +1,8 @@
 import json
 import os
 import socket
+import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -95,6 +97,31 @@ def test_remote_probe_resolves_its_saved_session_socket(monkeypatch: pytest.Monk
     environ = pane_probe.session_environ({"HERDR_SOCKET_PATH": "/local/operator.sock"}, "swarm")
     assert environ["HERDR_SOCKET_PATH"] == "/remote/named/herdr.sock"
     assert called.call_args.args[0][-4:] == ["--session", "swarm", "status", "server"]
+
+
+@pytest.mark.parametrize("action", ["probe", "reopen", "close"])
+def test_remote_watch_uses_the_installed_package_command(monkeypatch: pytest.MonkeyPatch, action: str) -> None:
+    called = Mock(return_value="[]")
+    monkeypatch.setattr(pane_hosts, "run", called)
+    backend = pane_hosts.Hosts({})
+    backend.catalog = {"machine": {"target": "ssh://worker@automation:2222", "session": "named session"}}
+    incoming = None if action == "probe" else '{"pane": "w1:p1"}'
+    assert backend._remote("machine", action, incoming) == "[]"
+    assert called.call_args.args[0][-1] == f"agentihooks-pane-probe {action} --session 'named session'"
+    assert called.call_args.args[2] == incoming
+
+
+def test_pane_probe_runs_from_its_installed_command_without_system_python(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    command = Path(sys.executable).with_name("agentihooks-pane-probe")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    completed = subprocess.run(
+        [str(command), "--help"], cwd=tmp_path, capture_output=True, text=True, timeout=10, check=False
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert "probe" in completed.stdout
+    assert "--session" in completed.stdout
 
 
 def test_session_readiness_uses_persisted_thread_path_and_closes_connection(
