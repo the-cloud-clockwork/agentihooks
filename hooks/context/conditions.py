@@ -40,7 +40,7 @@ _RUNNERS = {".sh": ["bash"], ".bash": ["bash"], ".py": [sys.executable]}
 FILTER_SUFFIX = ".filter.yaml"
 JUDGE, LEDGER_WRITE, INBOX_SEND = "judge", "ledger_write", "inbox_send"
 SYNTHETIC_TOOLS = (JUDGE, LEDGER_WRITE, INBOX_SEND)
-_INDEX_VERSION = 5
+_INDEX_VERSION = 6
 _FRESH_NS = 2_000_000_000
 _CODE_ROOT = Path(__file__).resolve().parents[2]
 _UNSET = object()
@@ -375,7 +375,7 @@ def build_index(entries: list[dict]) -> dict:
                 bucket[alt.kind].append(entry)
             else:
                 key = {"tool": "exact", "mcp_server": "mcp_server", "cli": "cli"}[alt.kind]
-                bucket[key].setdefault(alt.value, []).append(entry)
+                bucket[key].setdefault(tool_matcher.spelled(alt.value), []).append(entry)
     return index
 
 
@@ -462,7 +462,7 @@ def matching(
     bucket = (index if index is not None else load_index(cwd)).get(step)
     if not bucket:
         return []
-    name = (tool_name or "").lower()
+    name = tool_matcher.spelled((tool_name or "").lower())
     found = list(bucket["any"]) + bucket["exact"].get(name, [])
     if name.startswith("mcp__"):
         found += bucket["mcp"] + bucket["mcp_server"].get("mcp__" + name.split("__")[1], [])

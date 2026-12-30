@@ -9,6 +9,9 @@ A matcher is one filename-safe token; ``+`` joins alternatives:
   mcp__<server>__<tool>     one MCP tool
   bash.<cli>                a Bash call where any simple command runs <cli>,
                             a script file run by bash or sh included
+
+A hyphen and an underscore in an MCP name read alike: Claude Code keeps a server's
+hyphens, Codex writes underscores.
 """
 
 from __future__ import annotations
@@ -46,16 +49,16 @@ class Matcher:
 
     def matches(self, tool_name: str, tool_input: dict | None = None) -> bool:
         name = (tool_name or "").lower()
-        names = {_spelled(one) for one in (name, brain.direct_name(name))}
+        names = {spelled(name), brain.direct_name(spelled(name))}
         heads: frozenset[str] | None = None
         for alt in self.alternatives:
             if alt.kind == "any":
                 return True
-            if alt.kind == "tool" and _spelled(alt.value) in names:
+            if alt.kind == "tool" and spelled(alt.value) in names:
                 return True
             if alt.kind == "mcp" and name.startswith("mcp__"):
                 return True
-            if alt.kind == "mcp_server" and any(one.startswith(_spelled(alt.value) + "__") for one in names):
+            if alt.kind == "mcp_server" and any(one.startswith(spelled(alt.value) + "__") for one in names):
                 return True
             if alt.kind == "cli" and name == "bash":
                 if heads is None:
@@ -77,7 +80,7 @@ def parse(token: str) -> Matcher:
     return Matcher(raw, tuple(alternatives))
 
 
-def _spelled(name: str) -> str:
+def spelled(name: str) -> str:
     return name.replace("-", "_") if name.startswith("mcp__") else name
 
 
