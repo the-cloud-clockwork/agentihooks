@@ -122,9 +122,7 @@ def test_independent_modes_keep_protected_inputs_and_failure_status(tmp_path: Pa
 def test_workflow_joins_the_scans_and_always_retains_the_thread_report() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/semgrep.yml").read_text())
     steps = workflow["jobs"]["gates"]["steps"]
-    joined = next(
-        step for step in steps if step.get("name") == "Shared Thread and outage scans run concurrently"
-    )
+    joined = next(step for step in steps if step.get("name") == "Shared Thread and outage scans run concurrently")
     assert joined["env"]["BASE"] == "${{ inputs.base }}"
     assert len(joined["env"]["RULES"].split()) >= 10
     assert joined["run"] == "exec bash .github/scripts/semgrep-guarded.sh parallel"
