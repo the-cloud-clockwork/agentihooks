@@ -1,0 +1,287 @@
+{{- define "swarm.hiveHerdr" -}}
+{{- $root := .root -}}
+{{- $workers := .workers -}}
+{{- $herdr := mergeOverwrite (deepCopy $root.Values.workers.herdr) (deepCopy ($workers.herdr | default dict)) -}}
+{{- $server := required "workers.herdr.serverSecret.name is required" $herdr.serverSecret.name -}}
+{{- $client := required "workers.herdr.clientSecret.name is required" $herdr.clientSecret.name -}}
+{{- $code := required "workers.herdr.hiveCode is required" $herdr.hiveCode -}}
+{{- if not (regexMatch "^[a-z0-9][a-z0-9-]*$" $code) -}}
+{{- fail "workers.herdr.hiveCode must be the canonical hive code" -}}
+{{- end -}}
+{{- if or (eq $server $client) (eq $server $workers.credentialSecret.name) (eq $client $workers.credentialSecret.name) -}}
+{{- fail "workers.herdr server and client secrets must be separate from each other and the worker credential" -}}
+{{- end -}}
+{{- if not $workers.ssh.enabled -}}
+{{- fail "workers.herdr needs workers.ssh.enabled" -}}
+{{- end -}}
+{{- if not (has $herdr.service.type (list "LoadBalancer" "ClusterIP")) -}}
+{{- fail "workers.herdr.service.type must be LoadBalancer or ClusterIP" -}}
+{{- end -}}
+{{- if not $herdr.service.loadBalancerSourceRanges -}}
+{{- fail "workers.herdr.service.loadBalancerSourceRanges must restrict the computer network" -}}
+{{- end -}}
+{{- range $range := $herdr.service.loadBalancerSourceRanges -}}
+{{- if or (not (regexMatch "^([0-9]{1,3}\\.){3}[0-9]{1,3}/([1-9]|[12][0-9]|3[0-2])$|^[0-9a-fA-F:]+/([1-9][0-9]?|1[01][0-9]|12[0-8])$" $range)) (has $range (list "0.0.0.0/0" "::/0")) -}}
+{{- fail "workers.herdr.service.loadBalancerSourceRanges needs explicit nonzero source ranges" -}}
+{{- end -}}
+{{- end -}}
+{{- $store := $herdr.store -}}
+{{- if or (not $store.secretName) (not $store.key) (not $store.namespace) (not $store.podLabels) (lt (int $store.port) 1) (gt (int $store.port) 65535) -}}
+{{- fail "workers.herdr.store needs a secret reference, namespace, nonempty podLabels and one valid port" -}}
+{{- end -}}
+{{- if or (not $herdr.dns.namespace) (not $herdr.dns.podLabels) -}}
+{{- fail "workers.herdr.dns needs a namespace and nonempty podLabels" -}}
+{{- end -}}
+{{- $suffix := .suffix -}}
+{{- $name := printf "%s-hive-herdr%s" (include "swarm.fullname" $root) $suffix -}}
+{{- $workerName := printf "%s-worker-hive%s" (include "swarm.fullname" $root) $suffix -}}
+{{- $component := printf "hive-herdr%s" $suffix -}}
+{{- $workerComponent := printf "worker-hive%s" $suffix -}}
+{{- $members := int (include "swarm.hiveMembers" $workers) -}}
+{{- $targets := dict -}}
+{{- range $ordinal := until $members -}}
+{{- $host := printf "%s.%s.svc" $workerName $root.Release.Namespace -}}
+{{- if gt $members 1 -}}
+{{- $host = printf "%s-%d.%s.%s.svc" $workerName $ordinal $workerName $root.Release.Namespace -}}
+{{- end -}}
+{{- $_ := set $targets (toString $ordinal) (printf "ssh://worker@%s:%d" $host (int $workers.ssh.port)) -}}
+{{- end -}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "swarm.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+data:
+  start.sh: |
+    {{- $root.Files.Get "files/hive-herdr-entrypoint.sh" | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "swarm.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "swarm.selector" (dict "root" $root "component" $component) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "swarm.podLabels" $root | nindent 8 }}
+        app.kubernetes.io/component: {{ $component }}
+      annotations:
+        checksum/bootstrap: {{ $root.Files.Get "files/hive-herdr-entrypoint.sh" | sha256sum }}
+    spec:
+      {{- include "swarm.podSecurity" $root | nindent 6 }}
+      {{- include "swarm.hivePlacement" (dict "workers" $workers "nodeOnly" true) | nindent 6 }}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: herdr
+          image: {{ include "swarm.hiveImage" (dict "root" $root "image" $workers.image) }}
+          imagePullPolicy: {{ $workers.image.pullPolicy }}
+          command: ["/usr/bin/tini", "--", "/bin/bash", "/opt/hive-herdr/start.sh"]
+          args: [{{ $code | quote }}]
+          {{- include "swarm.containerSecurity" $root | nindent 10 }}
+          env:
+            - name: HOME
+              value: /home/worker
+            - name: HIVE_HERDR_HOME
+              value: /home/worker
+            - name: AGENTIHOOKS_HOME
+              value: /home/worker/.agentihooks
+            - name: AGENTIHOOKS_SWARM_STORE
+              value: records
+            - name: AGENTIHOOKS_STATE_BUS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $store.secretName }}
+                  key: {{ $store.key }}
+            - name: HIVE_HERDR_TARGETS
+              value: {{ toJson $targets | quote }}
+            - name: HIVE_HERDR_IDENTITY_FILE
+              value: /home/worker/.ssh/worker_key
+            - name: HIVE_HERDR_KNOWN_HOSTS_FILE
+              value: /home/worker/.ssh/known_hosts
+          ports:
+            - name: ssh
+              containerPort: 2222
+          readinessProbe:
+            tcpSocket:
+              port: ssh
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: home
+              mountPath: /home/worker
+            - name: tmp
+              mountPath: /tmp
+            - name: bootstrap
+              mountPath: /opt/hive-herdr
+              readOnly: true
+            - name: server
+              mountPath: /run/herdr-server
+              readOnly: true
+            - name: client
+              mountPath: /run/herdr-client
+              readOnly: true
+      volumes:
+        - name: home
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        - name: bootstrap
+          configMap:
+            name: {{ $name }}
+        - name: server
+          secret:
+            secretName: {{ $server }}
+            defaultMode: 0440
+            items:
+              - key: host_key
+                path: host_key
+              - key: authorized_keys
+                path: authorized_keys
+        - name: client
+          secret:
+            secretName: {{ $client }}
+            defaultMode: 0440
+            items:
+              - key: worker_key
+                path: worker_key
+              - key: known_hosts
+                path: known_hosts
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "swarm.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+  {{- with $herdr.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $herdr.service.type }}
+  {{- if eq $herdr.service.type "LoadBalancer" }}
+  loadBalancerSourceRanges:
+    {{- toYaml $herdr.service.loadBalancerSourceRanges | nindent 4 }}
+  {{- end }}
+  selector:
+    {{- include "swarm.selector" (dict "root" $root "component" $component) | nindent 4 }}
+  ports:
+    - name: ssh
+      port: 2222
+      targetPort: ssh
+      protocol: TCP
+{{- if eq $members 1 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $workerName }}
+spec:
+  selector:
+    {{- include "swarm.selector" (dict "root" $root "component" $workerComponent) | nindent 4 }}
+  ports:
+    - name: ssh
+      port: {{ $workers.ssh.port }}
+      targetPort: ssh
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "swarm.selector" (dict "root" $root "component" $component) | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports:
+        - port: 2222
+          protocol: TCP
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "swarm.selector" (dict "root" $root "component" $workerComponent) | nindent 14 }}
+      ports:
+        - port: {{ $workers.ssh.port }}
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $herdr.dns.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml $herdr.dns.podLabels | nindent 14 }}
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $store.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml $store.podLabels | nindent 14 }}
+      ports:
+        - port: {{ $store.port }}
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "swarm.fullname" $root }}-herdr-workers{{ $suffix }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "swarm.selector" (dict "root" $root "component" $workerComponent) | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "swarm.selector" (dict "root" $root "component" $component) | nindent 14 }}
+      ports:
+        - port: {{ $workers.ssh.port }}
+          protocol: TCP
+{{- end -}}
+{{- $hives := list -}}
+{{- if gt (int .Values.workers.replicas) 0 -}}
+{{- $hives = append $hives (dict "workers" .Values.workers "suffix" "") -}}
+{{- end -}}
+{{- range .Values.workers.hives -}}
+{{- $hive := mergeOverwrite (deepCopy (omit $.Values.workers "hives")) (deepCopy (omit . "name")) -}}
+{{- $hives = append $hives (dict "workers" $hive "suffix" (printf "-%s" .name)) -}}
+{{- end -}}
+{{- $identities := dict -}}
+{{- range $hives -}}
+{{- if (.workers.herdr | default dict).enabled -}}
+{{- range $identity := list .workers.herdr.hiveCode .workers.herdr.serverSecret.name .workers.herdr.clientSecret.name -}}
+{{- if hasKey $identities $identity -}}
+{{- fail "each workers.herdr needs its own hiveCode, server Secret and client Secret" -}}
+{{- end -}}
+{{- $_ := set $identities $identity true -}}
+{{- end -}}
+{{- printf "\n%s\n" (include "swarm.hiveHerdr" (dict "root" $ "workers" .workers "suffix" .suffix)) }}
+{{- end -}}
+{{- end -}}

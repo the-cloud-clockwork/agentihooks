@@ -317,7 +317,7 @@ spec:
             {{- end }}
             {{- if $workers.ssh.enabled }}
             - name: HIVE_SSH_AUTHORIZED_KEYS_FILE
-              value: /run/hive-join/ssh/authorized_keys
+              value: /run/hive-join/ssh/authorized_keys{{ if ($workers.herdr | default dict).enabled }} /run/herdr-public/authorized_keys{{ end }}
             - name: HIVE_SSH_HOST_KEY_FILE
               value: /run/hive-join/ssh/host_key
             - name: HIVE_SSH_PORT
@@ -338,6 +338,11 @@ spec:
                 name: {{ . }}
             {{- end }}
           volumeMounts:
+            {{- if ($workers.herdr | default dict).enabled }}
+            - name: herdr-public
+              mountPath: /run/herdr-public
+              readOnly: true
+            {{- end }}
             {{- if $brain.secretName }}
             - name: swarm-brain
               mountPath: /run/swarm-brain
@@ -367,6 +372,15 @@ spec:
         {{- include "swarm.mastersContainer" (dict "root" $root "workers" $workers "suffix" $suffix "pair" $pair "share" $share "storage" $storage) | nindent 8 }}
         {{- end }}
       volumes:
+        {{- if ($workers.herdr | default dict).enabled }}
+        - name: herdr-public
+          secret:
+            secretName: {{ $workers.herdr.clientSecret.name }}
+            defaultMode: 0440
+            items:
+              - key: worker_key.pub
+                path: authorized_keys
+        {{- end }}
         {{- if $masters.enabled }}
         {{- include "swarm.mastersVolumes" (dict "workers" $workers "pair" $pair "storage" $storage "folder" $folder) | nindent 8 }}
         {{- end }}

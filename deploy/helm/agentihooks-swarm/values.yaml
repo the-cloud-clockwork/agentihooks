@@ -531,6 +531,27 @@ workers:
     enabled: false
     port: 2222
     targets: {}
+  herdr:
+    enabled: false
+    hiveCode: ""
+    serverSecret:
+      name: ""
+    clientSecret:
+      name: ""
+    service:
+      type: LoadBalancer
+      annotations: {}
+      loadBalancerSourceRanges: []
+    dns:
+      namespace: kube-system
+      podLabels:
+        k8s-app: kube-dns
+    store:
+      secretName: ""
+      key: AGENTIHOOKS_STATE_BUS_URL
+      namespace: ""
+      podLabels: {}
+      port: 4222
   # Memory in MiB per agent, multiplied by maxAgents into the pod's memory request and limit.
   memoryPerAgentMi:
     request: 700
