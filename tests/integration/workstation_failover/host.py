@@ -54,16 +54,17 @@ def dispatch_scheduler(scheduler: Scheduler, stale: lease.Lease | None = None) -
         next_due = min(float(entry["due"]) for entry in records())
         due_wait = wait_until_due(scheduler.state, held, next_due)
         lease.verify_lease(scheduler.state, held)
+        now = time.time()
 
         def claim_due(entry: dict[str, Any]) -> int:
-            return claim(entry, time.time())
+            return claim(entry, now)
 
         fired = change(claim_due, lease=held)
         occurrences: dict[str, str] = {}
         for entry_id, entry in document()["entries"].items():
             if entry["state"] == "pending":
                 occurrences[json.loads(entry["payload"])["duty"]] = entry["pending"]["id"]
-                deliver(entry_id, time.time(), held)
+                deliver(entry_id, now, held)
         lease.verify_lease(scheduler.state, held)
         current = scheduler.state.get(held.name)
         if current is None:
