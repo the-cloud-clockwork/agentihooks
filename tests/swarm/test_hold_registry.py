@@ -12,11 +12,16 @@ register entry, which gives its number, the way that number should move and the 
 """
 
 import ast
+from concurrent.futures import Future
+from types import SimpleNamespace
 
 import pytest
 
+from scripts import seat_priority
 from scripts.gates import catalog
 from scripts.swarm import claim_hold, hold_expiry
+from tests.hub.test_admission import SLUG
+from tests.hub.test_admission import rig as rig
 from tests.swarm import hold_discovery
 
 FEATURE = "swarm-hold-registered-or-shrinking"
@@ -301,7 +306,6 @@ def test_the_plants_cover_every_path() -> None:
 
 
 @pytest.mark.feature("swarm-hold-registered-or-shrinking")
-@pytest.mark.feature("seat-priority-standing-order")
 @pytest.mark.parametrize("path", PATHS)
 def test_every_hold_of_a_path_is_registered_or_on_the_list_that_only_shrinks(path: str) -> None:
     assert unregistered_on(path) == PATHS_PREDATE_RULE[path]
@@ -377,6 +381,26 @@ def test_each_shape_of_refusal_is_found_and_a_harmless_edit_is_not(
 @pytest.mark.feature("swarm-hold-registered-or-shrinking")
 def test_every_registered_hold_asks_whether_it_was_retired_before_it_holds() -> None:
     assert set(hold_expiry.HOLDS) - hold_discovery.asked_live() == set()
+
+
+@pytest.mark.feature("seat-priority-standing-order")
+def test_direct_class_order_survives_generic_hold_retirement(rig: SimpleNamespace) -> None:
+    store = rig.store
+    store.redis.hset(store.key(SLUG, "config"), "max_agents", "2")
+    seat_priority.remember(
+        store.redis, f"swarm:{SLUG}", seat_priority.Request("expert", "expert"), "expert awaiting a place"
+    )
+    temporary = hold_expiry.HoldSpec("temporary-class-control", "merged", hold_expiry.UP, hold_expiry.GITHUB)
+    holds = {**hold_expiry.HOLDS, temporary.name: temporary}
+    hold_expiry.evaluate(store.redis, 0, lambda metric, since, until: 1.0, holds)
+    hold_expiry.evaluate(store.redis, hold_expiry.WINDOW_MS, lambda metric, since, until: 1.0, holds)
+    assert not hold_expiry.live(store.redis, temporary.name)
+
+    ready: Future[dict[str, list[tuple[str, str]]]] = Future()
+    ready.set_result({})
+    held = rig.admitter._swarm_priority(SLUG, seat_priority.Request("worker", "eng"), ready, "t1")
+
+    assert "waiting expert" in held
 
 
 @pytest.mark.feature("swarm-hold-registered-or-shrinking")
