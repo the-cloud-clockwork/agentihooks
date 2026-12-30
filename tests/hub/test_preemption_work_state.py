@@ -123,6 +123,8 @@ def test_a_delayed_own_hive_receipt_is_read_on_the_next_pass_without_reusing_it_
     rig.store.redis.hset(Orders(rig.store.redis).command_receipt("remote", order.id), "ack", ack.encode())
 
     rig.now.ms += preemption.INTERVAL_MS
+    for record in rig.records.values():
+        record["heartbeat_at"] = rig.now.ms
     rig.reactor.poll()
 
     assert calls[-1].id != order.id
