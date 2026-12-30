@@ -60,88 +60,6 @@ def _clearing_all(enforcement_id: str = "", tag: str = "", local: bool = False, 
     return f"Clear all enforcements of {f'the repository of {_scope_cwd(cwd)}' if local else 'this machine'}?"
 
 
-async def enforcement_set(
-    message: str = "",
-    cadence: int = 5,
-    tag: str = "",
-    matcher: str = "",
-    local: bool = False,
-    cwd: str = "",
-    type: str = "message",
-    path: str = "",
-) -> str:
-    """Register an enforcement told once at session start and once after each compaction.
-
-    Global by default: every session on the machine sees it. A rule that
-    belongs to one repository must use local=True, which writes
-    <git-root>/.agentihooks/enforcements.json and reaches only sessions
-    inside that repository. Ends seven days after it is set (the operator sets a longer time
-    with the CLI's --ttl); with a hive configured a global entry goes to the root bundle.
-
-    Args:
-        message: Reminder text to inject for type=message.
-        cadence: Kept for compatibility and ignored; must be >= 1.
-        tag: Optional tag for grouping (lets you clear-by-tag later).
-        matcher: Optional tool matcher; the enforcement is then told on its first
-            matching tool call and once more on its first match after each compaction.
-            Grammar: any, bash, edit, mcp, mcp__<server>, mcp__<server>__<tool>,
-            bash.<cli> (e.g. bash.kubectl); join alternatives with "+".
-        local: Store it in the current repository only (see above).
-        cwd: Directory inside the target repository; defaults to the session's project directory.
-        type: Enforcement type: message (default), rule or section.
-        path: Absolute UTF-8 rule file path required for type=rule. Its complete
-            current contents are read on every injection. For type=section, the
-            doctrine id from doctrine_index, told as its digest and read command.
-
-    Returns:
-        JSON with success status and enforcement_id.
-    """
-
-    def action() -> str:
-        try:
-            from hooks.context.enforcement import add_enforcement
-
-            if not isinstance(cadence, int) or cadence < 1:
-                return json.dumps({"success": False, "error": "cadence must be int >= 1"})
-            named = _named(type, path, message)
-            if matcher:
-                from hooks.context.tool_matcher import parse
-
-                try:
-                    parse(matcher)
-                except ValueError as e:
-                    return json.dumps({"success": False, "error": f"invalid matcher: {e}"})
-            enforcement_id = add_enforcement(
-                message=message,
-                cadence=cadence,
-                tag=tag or None,
-                matcher=matcher or None,
-                local=local,
-                cwd=_scope_cwd(cwd) if local else None,
-                enforcement_type=type,
-                path=named,
-            )
-            if enforcement_id:
-                return json.dumps(
-                    {
-                        "success": True,
-                        "enforcement_id": enforcement_id,
-                        "cadence": cadence,
-                        "tag": tag or None,
-                        "matcher": matcher or None,
-                        "type": type,
-                        "path": str(named) if named else None,
-                        "scope": "local" if local else "global",
-                    }
-                )
-            return json.dumps({"success": False, "error": "Invalid enforcement"})
-        except Exception as e:
-            log("MCP enforcement_set failed", {"error": str(e)})
-            return json.dumps({"success": False, "error": str(e)})
-
-    return await anyio.to_thread.run_sync(action)
-
-
 async def enforcement_list(local: bool = False, cwd: str = "") -> str:
     """List active enforcements with their tag and their ignored compatibility cadence.
 
@@ -202,7 +120,6 @@ async def enforcement_clear(enforcement_id: str = "", tag: str = "", local: bool
 
 
 TOOLS = (
-    enforcement_set,
     enforcement_list,
     enforcement_clear,
 )
@@ -212,6 +129,94 @@ READERS = (enforcement_list,)
 def register(mcp: Any) -> None:
     from mcp.types import ToolAnnotations
 
+    async def enforcement_set(
+        message: str = "",
+        cadence: int = 5,
+        tag: str = "",
+        matcher: str = "",
+        local: bool = False,
+        cwd: str = "",
+        type: str = "message",
+        path: str = "",
+    ) -> str:
+        """Register an enforcement told once at session start and once after each compaction.
+
+        Global by default: every session on the machine sees it. A rule that
+        belongs to one repository must use local=True, which writes
+        <git-root>/.agentihooks/enforcements.json and reaches only sessions
+        inside that repository. Ends seven days after it is set (the operator sets a longer time
+        with the CLI's --ttl); with a hive configured a global entry goes to the root bundle.
+
+        Args:
+            message: Reminder text to inject for type=message.
+            cadence: Kept for compatibility and ignored; must be >= 1.
+            tag: Optional tag for grouping (lets you clear-by-tag later).
+            matcher: Optional tool matcher; the enforcement is then told on its first
+                matching tool call and once more on its first match after each compaction.
+                Grammar: any, bash, edit, mcp, mcp__<server>, mcp__<server>__<tool>,
+                bash.<cli> (e.g. bash.kubectl); join alternatives with "+".
+            local: Store it in the current repository only (see above).
+            cwd: Directory inside the target repository; defaults to the session's project directory.
+            type: Enforcement type: message (default), rule or section.
+            path: Absolute UTF-8 rule file path required for type=rule. Its complete
+                current contents are read on every injection. For type=section, the
+                doctrine id from doctrine_index, told as its digest and read command.
+
+        Returns:
+            JSON with success status and enforcement_id.
+        """
+
+        def action() -> str:
+            try:
+                from hooks.context.enforcement import add_enforcement
+
+                if not isinstance(cadence, int) or cadence < 1:
+                    return json.dumps({"success": False, "error": "cadence must be int >= 1"})
+                named = _named(type, path, message)
+                if matcher:
+                    from hooks.context.tool_matcher import parse
+
+                    try:
+                        parse(matcher)
+                    except ValueError as e:
+                        return json.dumps({"success": False, "error": f"invalid matcher: {e}"})
+                enforcement_id = add_enforcement(
+                    message=message,
+                    cadence=cadence,
+                    tag=tag or None,
+                    matcher=matcher or None,
+                    local=local,
+                    cwd=_scope_cwd(cwd) if local else None,
+                    enforcement_type=type,
+                    path=named,
+                )
+                if enforcement_id:
+                    return json.dumps(
+                        {
+                            "success": True,
+                            "enforcement_id": enforcement_id,
+                            "cadence": cadence,
+                            "tag": tag or None,
+                            "matcher": matcher or None,
+                            "type": type,
+                            "path": str(named) if named else None,
+                            "scope": "local" if local else "global",
+                        }
+                    )
+                return json.dumps({"success": False, "error": "Invalid enforcement"})
+            except Exception as e:
+                log("MCP enforcement_set failed", {"error": str(e)})
+                return json.dumps({"success": False, "error": str(e)})
+
+        return await anyio.to_thread.run_sync(action)
+
+    mcp.tool(
+        enforcement_set,
+        output_schema=None,
+        tags={OPERATOR},
+        annotations=ToolAnnotations(read_only_hint=False),
+        meta=None,
+    )
     for function in TOOLS:
         registered = asking(function, _clearing_all) if function is enforcement_clear else function
         mcp.tool(

@@ -90,10 +90,10 @@
   "C901": 24,
   "PLR0912": 26
  },
- "hooks/mcp/conditions.py::condition_set": {
+ "hooks/mcp/conditions.py::register.condition_set": {
   "PLR0913": 10
  },
- "hooks/mcp/enforcement.py::enforcement_set": {
+ "hooks/mcp/enforcement.py::register.enforcement_set": {
   "PLR0913": 8
  },
  "hooks/quota.py::fmt_quota": {
