@@ -347,7 +347,8 @@ def test_a_tab_measures_only_after_every_slow_swarm_part_read_answered(
 
 
 @pytest.mark.browser
-def test_phone_width_stacks_the_panels_hides_the_handles_and_ignores_saved_sizes(visit):
+@pytest.mark.feature("capacity-phone-natural-height")
+def test_phone_width_stacks_the_panels_hides_the_handles_and_ignores_saved_sizes(visit: Callable[..., Tab]) -> None:
     layout.write({"capacity-box": {"height": 640}, "agents-box": {"height": 90}})
     page = visit(width=390)
     assert page.tab.locator("[data-grip]").count() == len(HEIGHT_ROWS)
@@ -355,6 +356,12 @@ def test_phone_width_stacks_the_panels_hides_the_handles_and_ignores_saved_sizes
     full = page.box("swarm-box")["width"]
     for row in HEIGHT_ROWS:
         assert page.box(row)["width"] == pytest.approx(full, abs=1)
+    for role in ("expert", "slave"):
+        group = page.tab.get_by_role("group", name=f"{role} roles", exact=True)
+        assert group.is_visible()
+        assert group.locator(".sw-role-name").inner_text() == role
+        assert group.locator("[data-role-count]").inner_text() == "0"
+    assert page.tab.eval_on_selector("#capacity-box", "el => el.scrollHeight <= el.clientHeight + 1")
     assert page.box("capacity-box")["height"] < 640
     assert page.tab.eval_on_selector("#agents-box", "el => el.scrollHeight <= el.clientHeight + 1")
     assert page.stored() == layout.read()

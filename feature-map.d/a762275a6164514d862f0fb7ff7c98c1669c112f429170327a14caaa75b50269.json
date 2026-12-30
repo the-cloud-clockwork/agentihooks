@@ -1,0 +1,10 @@
+{
+  "id": "status-row-class-contract",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-red-dev-status-fields-phone-panel",
+  "behaviour": "Swarm status rows preserve their agent fields and observations while exposing the resolved agent class.",
+  "seam": "status_report agent rows",
+  "tests": [
+    "tests/test_swarm_v2_observe.py::test_status_report_rows_keep_their_fields_and_add_the_observation"
+  ]
+}
