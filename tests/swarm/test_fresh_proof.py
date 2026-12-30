@@ -1072,11 +1072,12 @@ def test_master_mail_check_refuses_lost_movement_or_forged_lines(monkeypatch: py
 def test_expected_agent_retirement_check_rejects_missing_or_unsafe_retirement(
     monkeypatch: pytest.MonkeyPatch, broken: str
 ) -> None:
+    from scripts.feature_checks import expected_retirement
     from scripts.feature_checks.registered import expected_agent_retirement
     from scripts.swarm.store import AgentRecord, RedisStore
 
     check = fresh_proof.CHECKS["expected-agent-retirement"]
-    assert check is expected_agent_retirement.check
+    assert check is expected_agent_retirement.check is expected_retirement.holds
     assert check()
     drop = RedisStore.drop_agent
 
