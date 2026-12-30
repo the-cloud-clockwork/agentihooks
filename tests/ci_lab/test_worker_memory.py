@@ -43,7 +43,7 @@ def require_complete_lease_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.feature("lab-worker-memory-admission")
 @pytest.mark.parametrize(
     ("kind", "lent", "fitting", "charge"),
-    [("stats", 7 * GIB, 2, 3 * GIB), ("mutant", 7 * GIB, 1, 4 * GIB), ("mutant", 31 * GIB // 2, 3, 4 * GIB)],
+    [("stats", 7 * GIB, 1, 4 * GIB), ("mutant", 7 * GIB, 1, 4 * GIB), ("mutant", 39 * GIB // 2, 4, 4 * GIB)],
 )
 def test_five_mutation_units_do_not_fit_an_eight_gib_worker(kind: str, lent: int, fitting: int, charge: int) -> None:
     from tests.store_double import StoreDouble
@@ -130,7 +130,7 @@ def test_http_leases_share_one_memory_budget_across_requests(monkeypatch: pytest
     from tests.store_double import StoreDouble
 
     jobs = queue.Queue(StoreDouble())
-    units = [Unit("stats", str(index), ()) for index in range(5)]
+    units = [Unit("static", str(index), ()) for index in range(5)]
     jobs.enqueue(units, "head", queue.charged(units))
     lab = leases.Leases(jobs, 120_000, lambda: 100, lambda _: None, 10)
     offers: list[tuple[int, int]] = []
@@ -196,7 +196,7 @@ def test_small_units_can_fill_the_memory_a_heavy_unit_leaves(capacity: int) -> N
     from tests.store_double import StoreDouble
 
     jobs = queue.Queue(StoreDouble())
-    units = [Unit("stats", "heavy", ()), Unit("test", "small", ()), Unit("stats", "too-big", ())]
+    units = [Unit("static", "heavy", ()), Unit("test", "small", ()), Unit("static", "too-big", ())]
     jobs.enqueue(units, "head", queue.charged(units))
     lab = leases.Leases(jobs, 120_000, lambda: 100, lambda _: None, 10)
     grants = lab.lease("pod", 5, frozenset(), 0, 4 * GIB, capacity)
@@ -206,7 +206,7 @@ def test_small_units_can_fill_the_memory_a_heavy_unit_leaves(capacity: int) -> N
 
 @pytest.mark.feature("lab-worker-memory-admission")
 @pytest.mark.parametrize(
-    ("kind", "expected"), [("static", 3 * GIB), ("test", GIB), ("stats", 3 * GIB), ("mutant", 4 * GIB)]
+    ("kind", "expected"), [("static", 3 * GIB), ("test", GIB), ("stats", 4 * GIB), ("mutant", 4 * GIB)]
 )
 def test_legacy_jobs_keep_a_positive_kind_charge(kind: str, expected: int) -> None:
     from tests.store_double import StoreDouble
@@ -312,7 +312,7 @@ def test_an_old_held_lease_without_a_charge_still_reserves_memory() -> None:
 
     redis = StoreDouble()
     jobs = queue.Queue(redis)
-    units = [Unit("stats", str(index), ()) for index in range(4)]
+    units = [Unit("static", str(index), ()) for index in range(4)]
     identities = jobs.enqueue(units, "head", {})
     old = jobs.job(identities[0])
     assert old is not None

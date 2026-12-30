@@ -106,11 +106,11 @@ unit is charged 1 GiB; a `semgrep` unit is charged 1.5 GiB; the `type-gate` and 
 their kind. On 24 December 2026 the reports of one day held no lint process above 536 MiB, and the size check, the one
 lint gate that starts a process pool, reached 681 MiB over its whole process tree on 32 processors, the count of the
 largest lab node, so the lint charge leaves a margin of 343 MiB, about half the measured figure. That pool starts one
-process per processor, so a node with more of them needs a new reading. A worker with the chart's 16 GiB limit lends at most
-15.5 GiB, so its five slots can fill with units of a 3 GiB charge. A `mutant` unit is charged 4 GiB, so that worker
-runs three of them at once, which use its five processors already: on 30 December 2026 the 22 units of one commit held
-3.4 GiB at the median and 5.0 GiB at most over their whole process tree, 15 of them more than the 3 GiB charged until
-then, and a worker with five of them came to 13.7 GB resident. The 254 Semgrep units read live in one hour of 26 December 2026 held
+process per processor, so a node with more of them needs a new reading. A worker with the chart's 20 GiB limit,
+16 GiB until 30 December 2026, lends at most 19.5 GiB. A `stats` or `mutant` unit is charged 4 GiB, 3 GiB until that
+day, so that worker runs four of them at once: the 22 mutant units of one commit held 3.4 GiB at the median and 5.0
+GiB at most over their whole process tree and 10 of the first 12 stats units of another held 4.0 GiB, and with up to five of
+them on a worker four workers were killed for memory that day. The 254 Semgrep units read live in one hour of 26 December 2026 held
 at most 1116 MiB over their whole process tree, so the Semgrep charge leaves a margin of 420 MiB, over a third of the
 measured figure. The own rules scan starts about one
 process per processor too, so a node with more than 32 needs a new reading. The test count held 1995 MiB at most in
