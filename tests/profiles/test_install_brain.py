@@ -23,6 +23,7 @@ def answer(monkeypatch: pytest.MonkeyPatch) -> Iterator[Mock]:
     yield asked
 
 
+@pytest.mark.feature("install-profiles-once")
 def test_equivalent_homes_share_discovery_within_one_install(tmp_path: Path, answer: Mock) -> None:
     with brain_server.install_answers():
         first = brain_server.proxied(_entry(), {}, tmp_path)
@@ -32,6 +33,7 @@ def test_equivalent_homes_share_discovery_within_one_install(tmp_path: Path, ans
     assert answer.call_count == 1
 
 
+@pytest.mark.feature("install-profiles-once")
 def test_later_install_asks_again(tmp_path: Path, answer: Mock) -> None:
     for _ in range(2):
         with brain_server.install_answers():
@@ -40,6 +42,7 @@ def test_later_install_asks_again(tmp_path: Path, answer: Mock) -> None:
     assert answer.call_count == 2
 
 
+@pytest.mark.feature("install-profiles-once")
 def test_distinct_entries_keep_their_own_answer(tmp_path: Path, answer: Mock) -> None:
     with brain_server.install_answers():
         brain_server.proxied(_entry(), {}, tmp_path)
@@ -49,6 +52,7 @@ def test_distinct_entries_keep_their_own_answer(tmp_path: Path, answer: Mock) ->
     assert answer.call_count == 3
 
 
+@pytest.mark.feature("install-profiles-once")
 def test_temporary_failure_is_retried_without_reusing_an_old_install_answer(tmp_path: Path, answer: Mock) -> None:
     answer.side_effect = [TimeoutError(), ["brain_feed"]]
     with brain_server.install_answers():
