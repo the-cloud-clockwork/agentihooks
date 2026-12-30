@@ -60,10 +60,12 @@ def play(path: str, age: int | None, state: str = "suspect", hive: str = "", rep
                 actions = cast(Any, masters)._respawn_front(SLUG, config, store, runtime, NOW, drop)
             changed = adopt.called or launch.called
         elif path == "verify":
+            from scripts.hub import reconciler
             from scripts.tick.steps import observe
 
             with (
                 scope.one_pass(),
+                patch.object(reconciler, "hub_started", return_value=frozenset()),
                 patch.object(tick, "_retire_or_stop", return_value=True) as retire,
                 patch.object(tick, "_stop_hive", return_value="") as stop,
                 patch.object(tick, "_drop", return_value=""),

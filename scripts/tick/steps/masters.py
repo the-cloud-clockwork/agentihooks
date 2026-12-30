@@ -645,9 +645,8 @@ def _respawn_front(
             if beat > 0 and now_ms - beat < master_fallback.minutes(os.environ) * 60_000:
                 return actions
             drop(agent.name)
-            actions.append(
-                f"dropped the gone master {agent.name} rule=respawn_front beat_age_ms={now_ms - beat if beat else 'never'}"
-            )
+            print(f"ended master {agent.name} rule=respawn_front beat_age_ms={now_ms - beat if beat else 'never'}")
+            actions.append(f"dropped the gone master {agent.name}")
     launch: Any = partial(master_tick_launch.start, forced=True) if forced else tick._master
     return actions + (
         tick._recover_master(slug, config, store, runtime, now_ms) or launch(slug, config, store, runtime, now_ms)

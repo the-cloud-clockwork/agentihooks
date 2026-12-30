@@ -127,9 +127,6 @@ def test_respawn_master_drops_a_gone_master_through_the_coordination_port(monkey
     monkeypatch.setattr(tick, "_under_tick_lock", lambda slug, store, act, caller, port: act("config", "held"))
     monkeypatch.setattr(tick, "_recover_master", lambda *args: [])
     monkeypatch.setattr(tick, "_master", lambda *args: ["spawned"])
-    assert masters.respawn_master("sw", store, "runtime", 1_000) == [
-        f"dropped the gone master {gone.name} rule=respawn_front beat_age_ms=never",
-        "spawned",
-    ]
+    assert masters.respawn_master("sw", store, "runtime", 1_000) == [f"dropped the gone master {gone.name}", "spawned"]
     writes = [c.args for c in cast(FakeCoordination, tools.coordination).calls if c.operation == "store_write"]
     assert writes == [("drop_agent", ("sw", gone.name), {})]

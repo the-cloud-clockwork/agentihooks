@@ -332,6 +332,7 @@ def test_a_front_door_whose_record_was_dropped_is_fenced_before_the_record_close
     play.fail_over()
     play.store.drop_agent("sw", play.front.name)
     gone(play, "spare")
+    play.after(20 * MINUTE)
     play.fail_over()
     assert (play.acting(), play.record().state) == (FRONT, "")
     assert seat_fence.replaced(play.store.redis, "sw", play.front.name)

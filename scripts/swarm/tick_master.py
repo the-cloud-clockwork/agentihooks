@@ -189,9 +189,8 @@ def _finish_dead(store: RedisStore, slug: str, runtime: Any, now_ms: int) -> lis
         if beat > 0 and now_ms - beat < master_fallback.minutes(os.environ) * 60_000:
             continue
         operator_grace.end(store, slug, lead)
-        actions.append(
-            f"finished dead lead {lead.name} ({lead.state}) rule=finish_dead beat_age_ms={now_ms - beat if beat else 'never'}"
-        )
+        print(f"ended master {lead.name} rule=finish_dead beat_age_ms={now_ms - beat if beat else 'never'}")
+        actions.append(f"finished dead lead {lead.name} ({lead.state})")
     return actions
 
 

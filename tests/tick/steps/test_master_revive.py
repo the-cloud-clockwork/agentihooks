@@ -794,10 +794,7 @@ def test_respawn_seat_drops_the_gone_front_door_master_and_forces_its_launch(
     dropped: list[str] = []
     actions = master_steps.respawn_seat(SLUG, swarm, Runtime(set()), "master", START_MS, {}, dropped.append)
     assert dropped == ["sw-master-1"] and forced == [True]
-    assert actions == [
-        "dropped the gone master sw-master-1 rule=respawn_front beat_age_ms=never",
-        "spawned master sw-master-3",
-    ]
+    assert actions == ["dropped the gone master sw-master-1", "spawned master sw-master-3"]
 
 
 @pytest.mark.feature("slave-revives-master")

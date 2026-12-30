@@ -22,7 +22,8 @@ def test_an_expired_master_is_replaced_and_the_rule_and_beat_age_are_logged(
 ) -> None:
     played = probe.play(path, age)
     assert not played.kept
-    output = " ".join(played.actions) + capsys.readouterr().err
+    captured = capsys.readouterr()
+    output = " ".join(played.actions) + captured.out + captured.err
     assert f"rule={path}" in output
     assert f"beat_age_ms={age if age is not None else 'never'}" in output
 
