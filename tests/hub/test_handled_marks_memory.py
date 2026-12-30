@@ -32,7 +32,9 @@ async def _measure(servers: Servers) -> list[dict[str, Any]]:
                 for index in range(first, min(first + 1024, end)):
                     digest = hashlib.sha256(f"swarm\0wake-{index}".encode()).hexdigest()
                     subject = f"$KV.hub-versions.inbox-wake.wake-request.{digest}"
-                    replies.append(await js.publish_async(subject, b"17"))
+                    replies.append(
+                        await js.publish_async(subject, b"17", headers={"Nats-Expected-Last-Subject-Sequence": "0"})
+                    )
                 await asyncio.gather(*replies)
             await connection.flush(timeout=30)
             info = await js.stream_info("KV_hub-versions")
