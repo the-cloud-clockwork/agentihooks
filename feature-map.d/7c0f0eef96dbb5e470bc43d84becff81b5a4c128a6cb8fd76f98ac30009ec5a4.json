@@ -1,0 +1,8 @@
+{
+  "id": "owned-resource-baseline",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-owned-process-collector",
+  "behaviour": "The existing lifecycle sweep shares its single snapshot and scope across cleanup adapters and defaults to report-only behavior.",
+  "seam": "hooks.lifecycle.run.sweep",
+  "tests": ["tests/lifecycle/test_owned.py::test_current_sweep_shares_snapshot_scope_and_report_only"]
+}
