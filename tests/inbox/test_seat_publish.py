@@ -184,3 +184,55 @@ def test_a_hanging_open_runs_on_a_daemon_thread_and_frees_the_sender() -> None:
     release.set()
     assert not held
     assert attempts == [True]
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("inbox-cold-first-wake")
+@pytest.mark.parametrize("address", [SEAT, "engineer@323133-0001"])
+def test_a_cold_publisher_sends_each_first_wake_before_the_sender_returns(address: str) -> None:
+    import threading
+
+    from scripts.events.bus import Bus
+    from scripts.inbox import bus
+    from scripts.inbox.store import Item
+
+    shared = memory.open_bus(BusConfig())
+    started = threading.Event()
+    release = threading.Event()
+    opened = []
+
+    def opening() -> Bus:
+        opened.append(threading.current_thread().daemon)
+        started.set()
+        assert release.wait(5)
+        return shared
+
+    publisher = bus.SeatPublisher(opening)
+    reader = shared.events.consumer("cold-wake-proof", "swarm.swarm.inbox-wake.requested")
+    items = [
+        Item(id=f"cold-{n}", sender="alice", address=address, text="work", state="pending", created_at=1, updated_at=1)
+        for n in range(2)
+    ]
+    senders = [threading.Thread(target=publisher.publish, args=(item, "swarm"), daemon=True) for item in items]
+    release_later = threading.Timer(0.35, release.set)
+    try:
+        senders[0].start()
+        assert started.wait(2)
+        senders[1].start()
+        release_later.start()
+        for sender in senders:
+            sender.join(2)
+        assert all(not sender.is_alive() for sender in senders)
+        events = [delivery.event for delivery in reader.fetch(10, 0)]
+        assert sorted(event.key for event in events) == ["cold-0", "cold-1"]
+        assert all(event.data == {"address": address} for event in events)
+        assert opened == [True]
+        publisher.publish(items[0], "swarm")
+        assert reader.fetch(10, 0) == []
+    finally:
+        release.set()
+        release_later.cancel()
+        for sender in senders:
+            if sender.ident is not None:
+                sender.join(2)
+        shared.close()
