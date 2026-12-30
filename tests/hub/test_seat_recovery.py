@@ -20,7 +20,7 @@ SLUG = "priority-proof"
 @pytest.fixture
 def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
     store = RedisStore(StoreDouble())
-    store.create(SwarmConfig(SLUG, "/repo", max_eng=2, engine="events"))
+    store.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1, engine="events"))
     ledger = SimpleNamespace(
         metadata=lambda slug: {"_meta": {"rev": 1}},
         state=lambda slug: {"tasks": [], "phases": [], "freezes": []},
