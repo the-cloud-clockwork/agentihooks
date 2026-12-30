@@ -283,3 +283,47 @@ def test_a_seated_successor_releases_its_predecessors_account_wait(rig: SimpleNa
     rig.first.release("new-execution", "claude", "a")
 
     assert rig.second.take("worker", "claude", "a", priority=p.Request("worker", "eng")) == "a"
+
+
+def older_hub(refused_op: str, reason: str, sent: list[str]) -> a.Remote:
+    def answer(subject: str, data: bytes, timeout_ms: int) -> bytes:
+        request = json.loads(data)
+        sent.append(request["op"])
+        if request["op"] == refused_op:
+            return json.dumps({"ok": False, "error": reason}).encode()
+        return json.dumps({"ok": True, "result": "a" if request["op"] == "take" else None}).encode()
+
+    bus = SimpleNamespace(request=answer)
+    return a.Remote(a.asker(bus, "rig", "one"), "one", lambda: {"slots": []})
+
+
+@pytest.mark.feature("seat-priority-account-order")
+def test_an_older_hub_without_seated_keeps_the_granted_launch_and_logs_it(caplog: pytest.LogCaptureFixture) -> None:
+    sent: list[str] = []
+    invoked: list[str] = []
+    remote = older_hub("seated", "unknown slot operation seated", sent)
+    result = remote.launch("next", "codex", "a", lambda account: invoked.append(account) or "started")
+    assert result == "started"
+    assert invoked == ["a"]
+    assert sent == ["take", "seated"]
+    assert "unknown slot operation seated" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "operation,reason",
+    [
+        ("take", "unknown slot operation seated"),
+        ("seated", "account scope refused"),
+        ("seated", "unknown slot operation wait"),
+        ("seated", "unknown slot operation seated for another request"),
+    ],
+)
+@pytest.mark.feature("seat-priority-account-order")
+def test_old_hub_compatibility_preserves_every_other_refusal(operation: str, reason: str) -> None:
+    sent: list[str] = []
+    invoked: list[str] = []
+    remote = older_hub(operation, reason, sent)
+    with pytest.raises(a.Unavailable):
+        remote.launch("next", "codex", "a", lambda account: invoked.append(account) or "started")
+    assert invoked == ([] if operation == "take" else ["a"])
+    assert sent == (["take"] if operation == "take" else ["take", "seated"])
