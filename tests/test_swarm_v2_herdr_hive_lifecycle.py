@@ -35,6 +35,10 @@ class Client(cases.Herdr):
         )
 
     def __call__(self, command: list[str]) -> subprocess.CompletedProcess[str]:
+        if command[0] == "ssh":
+            self.commands.append(list(command))
+            answered = command[5] in self.ready
+            return subprocess.CompletedProcess(command, 0 if answered else 1, "", "")
         if command[0] == "ssh-keygen":
             self.commands.append(list(command))
             return subprocess.CompletedProcess(command, 0, "", "")
@@ -937,6 +941,55 @@ def test_a_live_pod_is_discovered_from_its_siblings_trusted_entry(tmp_path: Path
     assert labels(client) == ["devbox", *PODS]
     assert [client.adds(label) for label in PODS] == [1, 0]
     assert "[10.10.30.207]:2230 ssh-ed25519 fixture\n" in known.read_text()
+
+
+@pytest.mark.feature("herdr-follows-hive-pods")
+@pytest.mark.parametrize("answers", [False, True])
+def test_an_existing_pod_follows_its_changed_address_only_after_the_new_address_answers(
+    tmp_path: Path, answers: bool
+) -> None:
+    service, client, store = two_pods(tmp_path, NOW)
+    known = tmp_path / ".ssh" / "known_hosts"
+    known.write_text("[10.10.30.207]:2230 ssh-ed25519 fixture\n")
+    registry.beat(
+        store.redis,
+        "hive-three",
+        {
+            "members": {
+                "worker-0": {"heartbeat_at": NOW, "draining": "no", "terminal_target": "ssh://worker@192.0.2.10:2250"}
+            }
+        },
+    )
+    if answers:
+        client.ready.add("ssh://worker@192.0.2.10:2250")
+
+    service.run_pass()
+    service.run_pass()
+
+    target = next(entry["target"] for entry in client.machines if entry["label"] == f"{LABEL}-0")
+    assert target == ("ssh://worker@192.0.2.10:2250" if answers else PODS[f"{LABEL}-0"])
+    assert client.adds(f"{LABEL}-0") == (1 if answers else 0)
+    assert not any("restart" in command or "kill" in command for command in client.commands)
+    if answers:
+        probe = next(command for command in client.commands if command[0] == "ssh")
+        assert probe[1:5] == ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes"]
+
+
+@pytest.mark.feature("herdr-follows-hive-pods")
+def test_a_reachable_entry_of_another_hive_never_retires_the_legacy_entry(tmp_path: Path) -> None:
+    service, client, store = setup(tmp_path, NOW)
+    reported_pods(store)
+    other = f"{LABEL}-0"
+    registry.register(store.redis, "other-hive", other, [])
+    registry.beat(store.redis, "other-hive", {"heartbeat_at": NOW})
+    client.machines.append({"id": "other", "label": other, "target": PODS[other], "enabled": True})
+    client.answers.add(other)
+
+    service.run_pass()
+
+    assert LABEL in labels(client)
+    assert other in labels(client)
+    assert ["herdr", "machine", "remove", "hive"] not in client.commands
 
 
 @pytest.mark.feature("herdr-follows-hive-pods")

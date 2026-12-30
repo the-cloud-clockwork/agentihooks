@@ -176,6 +176,45 @@ def discover(
             live[label] = hive
 
 
+def retarget(
+    live: dict[str, dict[str, Any]],
+    targets: dict[str, str],
+    saved: dict[str, SavedMachine],
+    known_hosts: Path,
+    run: Callable[..., subprocess.CompletedProcess[str]],
+    now_ms: int,
+) -> list[str]:
+    lines: list[str] = []
+    for label in sorted(targets.keys() & saved.keys() & live.keys()):
+        entry = saved[label]
+        if targets[label] == entry.target or pod_targets(live[label], now_ms).get(label) != entry.target:
+            continue
+        trust(known_hosts, entry.host_keys)
+        try:
+            machine.run_checked(
+                run,
+                [
+                    "ssh",
+                    "-o",
+                    "BatchMode=yes",
+                    "-o",
+                    "StrictHostKeyChecking=yes",
+                    entry.target,
+                    "herdr",
+                    *STATUS_SERVER,
+                ],
+                None,
+                machine.SSH_TIMEOUT_S,
+            )
+        except HiveError:
+            continue
+        listed = machine.saved_machines(run)
+        machine.run_checked(run, ["herdr", "machine", "remove", listed[label]["id"]], None, machine.HERDR_TIMEOUT_S)
+        del targets[label]
+        lines.append(f"moved herdr machine {label} from its old address")
+    return lines
+
+
 def retire_legacy(
     live: dict[str, dict[str, Any]],
     targets: dict[str, str],
@@ -191,7 +230,10 @@ def retire_legacy(
         if hive is None or machine.pod_hive(label) == hive["name"]:
             continue
         pods = pod_targets(hive, now_ms)
-        if not any(targets.get(pod) == target and reachable(pod, run) for pod, target in pods.items()):
+        if not any(
+            targets.get(pod) == target and live.get(pod, {}).get("id") == hive["id"] and reachable(pod, run)
+            for pod, target in pods.items()
+        ):
             continue
         machine.run_checked(run, ["herdr", "machine", "remove", listed[label]["id"]], None, machine.HERDR_TIMEOUT_S)
         saved.pop(label, None)
@@ -265,6 +307,7 @@ def reconcile(
                 lines.extend(machine.switch(entry, False, run, why))
                 outages.pop(label, None)
     discover(live, retired, saved, known_hosts, now_ms)
+    lines.extend(retarget(live, targets, saved, known_hosts, run, now_ms))
     lines.extend(restore(live, targets, retired, saved, known_hosts, run, now_ms))
     lines.extend(retire_legacy(live, targets, saved, outages, run, now_ms))
     return lines
