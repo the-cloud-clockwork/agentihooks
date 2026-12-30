@@ -82,6 +82,8 @@ def _asked(**rooms: int) -> list[tuple[str, int, int]]:
             preemption.Preemption(store, ledger, clock=lambda at=at: at).poll()
     found: list[tuple[str, int, int]] = []
     for line in shown.getvalue().splitlines():
+        if " decision=" not in line:
+            raise ValueError(f"unexpected hub output: {shown.getvalue()}")
         action, decision = line.split(" decision=", 1)
         lane = json.loads(decision)["lanes"]["ci"]
         found.append((action.split(" to hand off task ")[1].split()[0], lane["held"], lane["cap"]))
