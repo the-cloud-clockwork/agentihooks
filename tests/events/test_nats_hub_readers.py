@@ -125,11 +125,11 @@ def test_reopen_keeps_the_floor_without_a_legacy_position(signer: Any) -> None:
     states = {"ending": "running"}
     with closing(started(signer)) as old:
         publish(old, "ending", "acknowledged")
-        publish(old, "ending", "pending")
         selected(old, states)
         reader = old.events.consumer(DURABLE, TOPIC, POLICY)
         assert received(reader) == ["acknowledged"]
         counted(old, "ending", 1)
+        publish(old, "ending", "pending")
         states["ending"] = "stopped"
         assert reader.fetch(10, 2000) == []
         retired()
@@ -154,8 +154,7 @@ def test_resume_uses_only_the_lasting_position(signer: Any, legacy: int, lasting
         with closing(started(signer)) as hub:
             selected(hub, {"ending": "running"})
             reader = hub.events.consumer(DURABLE, TOPIC, POLICY)
-            for identity in identities[lasting:]:
-                assert received(reader) == [identity]
+            assert received(reader) == identities[lasting:]
 
 
 @pytest.mark.feature("handled-reader-positions")
