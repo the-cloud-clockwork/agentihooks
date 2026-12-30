@@ -398,7 +398,9 @@ def test_status_report_rows_keep_their_fields_and_add_the_observation() -> None:
         "route",
         "hive_join",
         "hive_name",
+        "agent_class",
     }
+    assert row["agent_class"] == "engineer"
     assert row["hive_join"] == {}
     assert (row["name"], row["observation"]["sources"]["heartbeat"]["observed_at"]) == (agent.name, NOW - 5.0)
 
