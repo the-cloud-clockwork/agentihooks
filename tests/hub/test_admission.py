@@ -79,7 +79,7 @@ def test_events_admission_admits_every_life_whatever_claims_mode_is_stored(
 
 
 @pytest.mark.feature("swarm-spawn-claim-before-launch")
-def test_the_hub_admits_an_offer_by_claiming_starting_seating_and_marking_it_claimed(rig):
+def test_the_hub_admits_an_offer_by_claiming_starting_seating_and_marking_it_claimed(rig: SimpleNamespace) -> None:
     admitted = rig.admitter.admit(SLUG, ask())
 
     name = admitted["name"]
@@ -101,7 +101,8 @@ def test_the_hub_admits_an_offer_by_claiming_starting_seating_and_marking_it_cla
     from scripts.swarm_ledger import ledger_workspace
 
     claimed = {"state": "claimed", "claimed_by": name, "workspace": ledger_workspace.portable(SLUG, "t1")}
-    assert rig.ledger.writes == [(SLUG, "t1", claimed, ("open",), {"claimed_by": "", "claim_generation": 0})]
+    expected = {"claimed_by": "", "claim_generation": 0, "awaiting": ""}
+    assert rig.ledger.writes == [(SLUG, "t1", claimed, ("open",), expected)]
     assert admitted["hive"] == "hive-a"
     spawned = admitted["task"]
     assert (spawned["id"], spawned["seat"], spawned["claimed_by"]) == ("t1", "eng-1@sw", name)

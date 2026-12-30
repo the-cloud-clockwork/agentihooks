@@ -23,7 +23,7 @@ def test_a_fresh_wait_arriving_after_the_offer_check_prevents_admission(
 
     assert rig.admitter.admit(SLUG, ask()) is None
     assert rig.rows["t1"]["state"] == "open"
-    assert rig.rows["t1"]["claimed_by"] == ""
+    assert rig.rows["t1"].get("claimed_by", "") == ""
     assert rig.rows["t1"]["awaiting"] == "fresh"
     assert rig.store.claimant(SLUG, "t1") is None
     assert rig.store.agents(SLUG) == []
