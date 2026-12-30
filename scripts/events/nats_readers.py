@@ -1,9 +1,9 @@
 import sys
 import threading
 import time
-from collections.abc import Callable, Coroutine, Generator, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Generator, Mapping
 from contextlib import contextmanager
-from typing import Any
+from typing import Any, cast
 
 from nats.js import JetStreamContext
 from nats.js.api import ConsumerInfo
@@ -24,10 +24,11 @@ def wall_ms() -> int:
 
 
 async def _position_rows(store: KeyValue) -> dict[str, bytes]:
-    watcher = await store.watch("reader-position.>", ignore_deletes=True)
+    watch = cast(Callable[..., Awaitable[KeyValue.KeyWatcher]], store.watch)
+    watcher = await watch("reader-position.>", ignore_deletes=True)
     try:
         rows: dict[str, bytes] = {}
-        while (entry := await watcher.updates(timeout=30)) is not None:
+        while (entry := cast(KeyValue.Entry | None, await watcher.updates(timeout=30))) is not None:
             rows[entry.key] = entry.value or b""
         return rows
     finally:
