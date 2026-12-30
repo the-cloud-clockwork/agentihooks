@@ -153,7 +153,10 @@ def test_a_native_master_counts_every_class_once_under_the_physical_hive_cap(nat
     from scripts.swarm.store import AgentRecord
 
     for name, lane in (("current-master", "master"), ("current-slave", "slave")):
-        native_root.store.put_agent(native_root.config.slug, AgentRecord(name, lane, "", hive="root", harness="claude"))
+        native_root.store.put_agent(
+            native_root.config.slug,
+            AgentRecord(name, lane, "", hive="root", harness="claude", seat=f"{lane}@{native_root.config.slug}"),
+        )
     native_root.reading["sessions"]["claude"] = ["current-master", "current-slave"]
     with pytest.raises(RuntimeError, match="hive"):
         launch_admission.check(native_root.environ, "next-master", "claude")
