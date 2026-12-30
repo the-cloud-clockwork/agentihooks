@@ -31,10 +31,6 @@
   "C901": 15,
   "PLR0912": 16
  },
- "hooks/hook_manager.py::notify_on_error": {
-  "C901": 15,
-  "PLR0912": 15
- },
  "hooks/hook_manager.py::on_post_tool_use": {
   "C901": 48,
   "PLR0912": 48

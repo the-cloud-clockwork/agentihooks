@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from hooks.memory.records import TranscriptRecord, TurnState, normalize_entries
+from hooks.memory.records import CODEX_TYPES, TranscriptRecord, TurnState, is_copilot_type, normalize_entries
 from hooks.memory.transcript_reader import _load_entries, detect_transcript_format
 
 
@@ -18,9 +18,24 @@ def _anchor(handle: BinaryIO, offset: int) -> str:
     return handle.read(min(offset, 64)).hex()
 
 
+def _array_complete(path: Path) -> bool:
+    with path.open("rb") as handle:
+        handle.seek(0, os.SEEK_END)
+        end = handle.tell()
+        while end:
+            start = max(0, end - 4096)
+            handle.seek(start)
+            tail = handle.read(end - start).rstrip()
+            if tail:
+                return tail.endswith(b"]")
+            end = start
+    return False
+
+
 class ConversationCheckpoint:
-    def __init__(self, path: Path, handle: BinaryIO, saved: dict[str, Any]) -> None:
+    def __init__(self, path: Path, handle: BinaryIO, saved: dict[str, Any], storage: Path) -> None:
         self.path = path
+        self.storage = storage
         self.handle = handle
         self.stat = os.fstat(handle.fileno())
         offset = saved.get("offset", 0)
@@ -35,6 +50,7 @@ class ConversationCheckpoint:
         self.state = self.saved.setdefault("state", {})
         self.offset = offset if same else 0
         self.fmt = self.saved.get("format") or detect_transcript_format(path)
+        self.detected = bool(self.saved.get("format"))
         handle.seek(self.offset)
 
     def lines(self) -> Iterator[str]:
@@ -56,15 +72,19 @@ class ConversationCheckpoint:
             self.saved["array"] = char == b"["
             self.handle.seek(0)
         if self.saved.get("array"):
-            if self.offset == 0:
+            if self.offset == 0 and _array_complete(self.path):
                 yield from _load_entries(self.path)
-                self.offset = self.stat.st_size
+                self.offset = self.stat.st_size if _array_complete(self.path) else 0
             return
         for line in self.lines():
             try:
-                yield json.loads(line)
+                entry = json.loads(line)
+                if isinstance(entry, dict):
+                    kind = entry.get("type")
+                    self.detected |= kind in CODEX_TYPES or kind in ("user", "assistant") or is_copilot_type(kind)
+                yield entry
             except ValueError:
-                continue
+                yield None
 
     def records(self) -> Iterator[TranscriptRecord]:
         turn = TurnState.from_dict(self.saved.get("turn", {}))
@@ -80,7 +100,7 @@ class ConversationCheckpoint:
             "mtime": self.stat.st_mtime_ns,
             "offset": self.offset,
             "anchor": _anchor(self.handle, self.offset),
-            "format": self.fmt,
+            "format": self.fmt if self.detected or self.saved.get("array") else "",
         }
 
 
@@ -99,7 +119,7 @@ def conversation_checkpoint(path: str | Path, consumer: str) -> Iterator[Convers
             saved = json.loads(state_path.read_text())
         except (OSError, ValueError):
             saved = {}
-        checkpoint = ConversationCheckpoint(source, handle, saved if isinstance(saved, dict) else {})
+        checkpoint = ConversationCheckpoint(source, handle, saved if isinstance(saved, dict) else {}, state_path)
         yield checkpoint
         temporary = state_path.with_suffix(".tmp")
         temporary.write_text(json.dumps(checkpoint.snapshot()))

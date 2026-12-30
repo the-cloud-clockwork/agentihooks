@@ -207,16 +207,95 @@ def test_incomplete_line_is_consumed_after_append(job: str, tmp_path: Path) -> N
     assert _run_job(job, path, tmp_path / "state") == _run_job(job, path, tmp_path / "fresh")
 
 
+@pytest.mark.feature("turn-end-incremental-transcripts")
+def test_checkpoint_retains_only_complete_appended_records(tmp_path: Path) -> None:
+    from hooks import config
+    from hooks.memory.transcript_checkpoint import conversation_checkpoint
+
+    path = tmp_path / "conversation.jsonl"
+    _append(path, _entry("user", "Task"))
+    with patch.object(config, "AGENTIHOOKS_HOME", tmp_path / "state"):
+        with conversation_checkpoint(path, "probe") as checkpoint:
+            assert [record["kind"] for record in checkpoint.records()] == ["user_text"]
+            checkpoint.state["seen"] = 1
+        with path.open("ab") as handle:
+            handle.write(b'{"type":')
+        with conversation_checkpoint(path, "probe") as checkpoint:
+            assert list(checkpoint.records()) == []
+            assert checkpoint.state["seen"] == 1
+        with path.open("ab") as handle:
+            handle.write(b'"assistant","message":"Answer"}\n')
+        with conversation_checkpoint(path, "probe") as checkpoint:
+            assert [record["text"] for record in checkpoint.records()] == ["Answer"]
+
+
+@pytest.mark.feature("turn-end-incremental-transcripts")
+@pytest.mark.parametrize("initial", [b"", b'{"type": "response_item"'])
+def test_empty_provider_start_is_detected_after_append(initial: bytes, tmp_path: Path) -> None:
+    path = tmp_path / "rollout.jsonl"
+    path.write_bytes(initial)
+    _run_job("auto_save", path, tmp_path / "state")
+    data = {
+        "type": "response_item",
+        "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Task"}]},
+    }
+    encoded = json.dumps(data).encode()
+    with path.open("ab") as handle:
+        handle.write(encoded[len(initial) :] + b"\n")
+    _append(path, {"type": "event_msg", "payload": {"type": "task_complete", "last_agent_message": "Answer"}})
+    assert _run_job("auto_save", path, tmp_path / "state") == _run_job("auto_save", path, tmp_path / "fresh")
+
+
+@pytest.mark.feature("turn-end-incremental-transcripts")
+@pytest.mark.parametrize("job", JOBS)
+def test_incomplete_array_is_retried_after_completion(job: str, tmp_path: Path) -> None:
+    path = tmp_path / "conversation.json"
+    path.write_text("[" + json.dumps(_entry("user", "Task")))
+    _run_job(job, path, tmp_path / "state")
+    with path.open("a") as handle:
+        handle.write("," + json.dumps(_entry("assistant", MARKER)) + "]")
+    assert _run_job(job, path, tmp_path / "state") == _run_job(job, path, tmp_path / "fresh")
+
+
+@pytest.mark.feature("turn-end-incremental-transcripts")
+def test_scope_write_failure_is_retried_without_append(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks import config
+    from hooks.context import project_sessions as scopes
+
+    path = tmp_path / "conversation.jsonl"
+    _append(path, {"cwd": str(tmp_path), "timestamp": STAMP})
+    monkeypatch.setattr(config, "AGENTIHOOKS_HOME", tmp_path / "state")
+    with (
+        patch.object(scopes, "transitions", return_value=[]),
+        patch.object(scopes, "_scope", return_value={}),
+        patch.object(scopes, "_observe", side_effect=[None, {}]) as observe,
+    ):
+        assert scopes.observe_transcript("session", str(path)) == 0
+        assert scopes.observe_transcript("session", str(path)) == 1
+        assert observe.call_count == 2
+
+
+@pytest.mark.feature("turn-end-incremental-transcripts")
+def test_outer_marker_completion_replaces_provisional_inner(tmp_path: Path) -> None:
+    path = tmp_path / "conversation.jsonl"
+    _append(path, _entry("assistant", "<!-- @unknown -->" + MARKER))
+    assert _run_job("brain_writer", path, tmp_path / "state") == _run_job("brain_writer", path, tmp_path / "fresh")
+    _append(path, _entry("assistant", "<!-- @/unknown -->"))
+    assert _run_job("brain_writer", path, tmp_path / "state") == {"markers": []}
+
+
 def _probe(job: str, path: str, home: str) -> None:
     output = _run_job(job, Path(path), Path(home))
     print(json.dumps({"output": output, "peak": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024}))
 
 
 @pytest.mark.parametrize("job", JOBS)
+@pytest.mark.parametrize("unclosed", [False, True])
 @pytest.mark.feature("turn-end-incremental-transcripts")
-def test_large_conversation_peak_and_output(job: str, tmp_path: Path) -> None:
+def test_large_conversation_peak_and_output(job: str, unclosed: bool, tmp_path: Path, record_property: Any) -> None:
     path = tmp_path / "conversation.jsonl"
-    _append(path, _entry("user", "Task\nmore"), _entry("assistant", MARKER))
+    marker = "<!-- @unknown -->" if unclosed else MARKER
+    _append(path, _entry("user", "Task\nmore"), _entry("assistant", marker))
     count = 0
     with path.open("ab") as handle:
         line = (json.dumps(_entry("assistant", "x" * 8192)) + "\n").encode()
@@ -225,11 +304,11 @@ def test_large_conversation_peak_and_output(job: str, tmp_path: Path) -> None:
             count += 1
     _append(path, _entry("assistant", "Finished"))
     small = tmp_path / "small.jsonl"
-    _append(small, _entry("user", "Task\nmore"), _entry("assistant", MARKER), _entry("assistant", "Finished"))
+    _append(small, _entry("user", "Task\nmore"), _entry("assistant", marker), _entry("assistant", "Finished"))
     expected = _run_job(job, small, tmp_path / "expected")
     if job == "auto_save":
         expected["content"] = expected["content"].replace("3 turns", f"{count + 3} turns")
-    elif job == "notify_on_error":
+    elif job == "notify_on_error" and expected:
         expected["content"] = expected["content"].replace(str(small), str(path))
     process = subprocess.run(
         [
@@ -246,4 +325,5 @@ def test_large_conversation_peak_and_output(job: str, tmp_path: Path) -> None:
     )
     observed = json.loads(process.stdout.splitlines()[-1])
     assert observed["output"] == expected
+    record_property("peak_bytes", observed["peak"])
     assert observed["peak"] < 150_000_000, observed

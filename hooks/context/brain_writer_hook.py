@@ -67,64 +67,102 @@ def _markers_at(text: str) -> list[tuple[dict[str, Any], int]]:
     return results
 
 
-def _append_markers(state: dict[str, Any], text: str, stamp: Any, maximum: int) -> None:
+def _stream_tag(handle: Any, pattern: re.Pattern[str], start: int) -> tuple[Any, int | None]:
+    import codecs
+
+    handle.seek(start)
+    decoder = codecs.getincrementaldecoder("utf-8")("surrogateescape")
+    buffer, base = "", start
+    while True:
+        chunk = handle.read(65536)
+        buffer += decoder.decode(chunk, final=not chunk)
+        match = pattern.search(buffer)
+        if match:
+            first = base + len(buffer[: match.start()].encode("utf-8", "surrogateescape"))
+            last = base + len(buffer[: match.end()].encode("utf-8", "surrogateescape"))
+            return (match.groups(), first, last), None
+        keep = buffer.rfind("<!--")
+        suffix = buffer[keep:] if keep >= 0 else ""
+        if keep < 0 or "-->" in suffix or not re.match(r"<!--\s*(?:@|$)", suffix):
+            keep = max(0, len(buffer) - 3)
+        if not chunk:
+            return None, base + keep if "<!--".startswith(buffer[keep:]) or buffer[keep:].startswith("<!--") else None
+        base += len(buffer[:keep].encode("utf-8", "surrogateescape"))
+        buffer = buffer[keep:]
+
+
+def _scan_marker_stream(
+    handle: Any, start: int, maximum: int, starts: list[int], stamps: list[Any]
+) -> tuple[list[Any], int]:
     from bisect import bisect_right
 
-    markers = state.setdefault("markers", [])
-    if len(markers) >= maximum:
-        return
-    pending = state.get("pending", "")
-    starts = state.get("starts", [])
-    stamps = state.get("stamps", [])
-    starts.append(len(pending) + (1 if pending else 0))
-    stamps.append(stamp)
-    combined = pending + ("\n" if pending else "") + text
-    consumed = 0
-    for match in _BLOCK_RE.finditer(combined):
-        consumed = match.end()
-        if match.group(1).lower() in _WRITER_TYPES and match.group(3).strip():
-            marker = {
-                "type": match.group(1).lower(),
-                "attrs": _parse_attrs(match.group(2)),
-                "content": match.group(3).strip(),
-            }
-            at = stamps[bisect_right(starts, match.start()) - 1]
-            if at:
-                marker["at"] = at
-            markers.append(marker)
-            if len(markers) >= maximum:
-                state.update(pending="", starts=[], stamps=[])
-                return
-    opening = re.search(_BLOCK_RE.pattern.partition("(.*?)")[0], combined[consumed:], re.DOTALL)
-    keep = consumed + opening.start() if opening else len(combined)
-    if not opening:
-        candidate = combined.rfind("<!--", consumed)
-        if candidate >= 0:
-            suffix = combined[candidate:]
-            prefix = r'<!--\s*(?:@\w+(?:\s+\w+=(?:[^\s>]+|"[^"]*"))*\s*(?:\w+="[^"]*)?)?'
-            if re.fullmatch(prefix, suffix, re.DOTALL):
-                keep = candidate
-    if keep == len(combined):
-        state.update(pending="", starts=[], stamps=[])
-        return
-    index = max(0, bisect_right(starts, keep) - 1)
-    state.update(
-        pending=combined[keep:],
-        starts=[0] + [start - keep for start in starts[index + 1 :]],
-        stamps=stamps[index:],
-    )
+    opening = re.compile(_BLOCK_RE.pattern.partition("(.*?)")[0], re.DOTALL)
+    markers = []
+    cursor, unresolved = start, None
+    while len(markers) < maximum:
+        found, partial = _stream_tag(handle, opening, cursor)
+        if not found:
+            if partial is not None:
+                unresolved = partial if unresolved is None else min(unresolved, partial)
+            break
+        groups, first, body = found
+        closing = re.compile(r"<!--\s*@/" + re.escape(groups[0]) + r"\s*-->", re.DOTALL)
+        closed, _ = _stream_tag(handle, closing, body)
+        if not closed:
+            unresolved = first if unresolved is None else min(unresolved, first)
+            cursor = first + 1
+            continue
+        _, end_body, cursor = closed
+        if groups[0].lower() in _WRITER_TYPES:
+            handle.seek(body)
+            content = handle.read(end_body - body).decode("utf-8", "replace").strip()
+            if content:
+                marker = {"type": groups[0].lower(), "attrs": _parse_attrs(groups[1]), "content": content}
+                stamp = stamps[bisect_right(starts, first) - 1]
+                if stamp:
+                    marker["at"] = stamp
+                markers.append((marker, first))
+    handle.seek(0, 2)
+    stable = unresolved if unresolved is not None else (cursor if len(markers) >= maximum else handle.tell())
+    return markers, stable
 
 
 def _parse_transcript_for_markers(transcript_path: str, max_markers: int) -> list[dict]:
+    from bisect import bisect_right
+
     from hooks.memory.transcript_checkpoint import conversation_checkpoint
 
     if not transcript_path or not Path(transcript_path).exists():
         return []
     with conversation_checkpoint(transcript_path, f"brain-markers:{max_markers}") as checkpoint:
-        for rec in checkpoint.records():
-            if rec.get("kind") in ("assistant_text", "turn_complete") and rec.get("text"):
-                _append_markers(checkpoint.state, rec["text"], (rec.get("raw") or {}).get("timestamp"), max_markers)
-        return list(checkpoint.state.get("markers", []))
+        state = checkpoint.state
+        kept = state.setdefault("markers", [])
+        starts, stamps = state.get("starts", []), state.get("stamps", [])
+        spool_path = checkpoint.storage.with_suffix(".text")
+        with spool_path.open("r+b" if spool_path.exists() else "w+b") as spool:
+            size = state.get("size", 0)
+            spool.truncate(size)
+            spool.seek(size)
+            for rec in checkpoint.records():
+                if (
+                    len(kept) >= max_markers
+                    or rec.get("kind") not in ("assistant_text", "turn_complete")
+                    or not rec.get("text")
+                ):
+                    continue
+                if spool.tell():
+                    spool.write(b"\n")
+                starts.append(spool.tell())
+                stamps.append((rec.get("raw") or {}).get("timestamp"))
+                spool.write(rec["text"].encode("utf-8"))
+            state["size"] = spool.tell()
+            scanned, stable = _scan_marker_stream(spool, state.get("start", 0), max_markers - len(kept), starts, stamps)
+            result = kept + [marker for marker, _ in scanned]
+            state["markers"] = kept + [marker for marker, at in scanned if at < stable]
+            state["start"] = stable
+            index = max(0, bisect_right(starts, stable) - 1)
+            state["starts"], state["stamps"] = starts[index:], stamps[index:]
+            return result
 
 
 def _destination() -> dict | None:

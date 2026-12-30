@@ -306,5 +306,7 @@ def observe_transcript(session_id: str, transcript_path: str, environ: Mapping[s
             if (cwd, branch) == seen:
                 continue
             seen = (cwd, branch)
-            recorded += _observe(session_id, _scope(resolve_project(cwd, env), cwd, branch, env), at) is not None
+            if _observe(session_id, _scope(resolve_project(cwd, env), cwd, branch, env), at) is None:
+                return recorded
+            recorded += 1
     return recorded
