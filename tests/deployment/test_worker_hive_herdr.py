@@ -1,0 +1,260 @@
+from __future__ import annotations
+
+import copy
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+CHART = ROOT / "deploy/helm/agentihooks-swarm"
+BASELINE = ROOT / "tests/deployment/fixtures/hive-herdr-off/worker-hive.yaml"
+pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-herdr-pod")]
+
+
+@pytest.fixture(autouse=True)
+def isolated_helm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    helm = shutil.which("helm")
+    assert helm is not None, "helm is required to prove the rendered chart"
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    shutil.copy2(helm, tools / "helm")
+    monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
+
+
+def values(members: int = 2, enabled: bool = True) -> dict[str, Any]:
+    return {
+        "hiveOnly": True,
+        "workers": {
+            "replicas": 1,
+            "members": members,
+            "maxAgents": 2,
+            "credentialSecret": {"name": "worker-member", "key": "credential"},
+            "envFromSecrets": ["account-settings"],
+            "rollout": {"enabled": True},
+            "ssh": {"enabled": True, "port": 2222},
+            "herdr": {
+                "enabled": enabled,
+                "hiveCode": "proof-hive",
+                "computerCidr": "192.0.2.7/32",
+                "serverSecret": {"name": "herdr-server"},
+                "clientSecret": {"name": "herdr-client"},
+                "store": {
+                    "secretName": "records-client",
+                    "key": "AGENTIHOOKS_STATE_BUS_URL",
+                    "namespace": "records",
+                    "podLabels": {"app": "records"},
+                    "port": 4222,
+                },
+            },
+        },
+    }
+
+
+def render(config: dict[str, Any], chart: Path = CHART) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["helm", "template", "proof", str(chart), "--namespace", "hive-proof", "-f", "-"],
+        input=yaml.safe_dump(config),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+
+def documents(config: dict[str, Any]) -> list[dict[str, Any]]:
+    result = render(config)
+    assert result.returncode == 0, result.stderr
+    return [doc for doc in yaml.safe_load_all(result.stdout) if doc]
+
+
+def resource(docs: list[dict[str, Any]], kind: str, suffix: str) -> dict[str, Any]:
+    matches = [doc for doc in docs if doc["kind"] == kind and doc["metadata"]["name"].endswith(suffix)]
+    assert len(matches) == 1, (kind, suffix, matches)
+    return matches[0]
+
+
+@pytest.mark.parametrize("members", [1, 2])
+@pytest.mark.parametrize("explicit", [False, True])
+def test_herdr_off_preserves_the_whole_original_render(tmp_path: Path, members: int, explicit: bool) -> None:
+    config = values(members, enabled=False)
+    if not explicit:
+        config["workers"].pop("herdr")
+    baseline = tmp_path / "chart"
+    shutil.copytree(CHART, baseline)
+    (baseline / "templates/hive-herdr.yaml").unlink(missing_ok=True)
+    shutil.copyfile(BASELINE, baseline / "templates/worker-hive.yaml")
+    original, current = render(config, baseline), render(config)
+    assert original.returncode == 0, original.stderr
+    assert current.returncode == 0, current.stderr
+    assert current.stdout == original.stdout
+
+
+def test_herdr_has_one_small_account_free_pod_and_a_stable_ssh_identity() -> None:
+    docs = documents(values())
+    helper = resource(docs, "Deployment", "-hive-herdr")
+    worker = resource(docs, "StatefulSet", "-worker-hive")
+    pod = helper["spec"]["template"]["spec"]
+    container = pod["containers"][0]
+    assert helper["spec"]["replicas"] == 1
+    assert len(pod["containers"]) == 1 and not pod.get("initContainers")
+    assert pod["automountServiceAccountToken"] is False
+    assert container["image"] == worker["spec"]["template"]["spec"]["containers"][0]["image"]
+    assert container["command"] == ["/usr/bin/tini", "--", "/bin/bash", "/opt/hive-herdr/start.sh"]
+    assert container["args"] == ["proof-hive"]
+    assert container["resources"]["requests"] == {"cpu": "100m", "memory": "256Mi"}
+    assert container["resources"]["limits"]["memory"] == "256Mi"
+    assert "envFrom" not in container
+    env = {item["name"]: item for item in container["env"]}
+    assert env["HOME"]["value"] == "/home/worker"
+    assert env["AGENTIHOOKS_SWARM_STORE"]["value"] == "records"
+    assert env["AGENTIHOOKS_STATE_BUS_URL"]["valueFrom"]["secretKeyRef"] == {
+        "name": "records-client",
+        "key": "AGENTIHOOKS_STATE_BUS_URL",
+    }
+    assert set(env) == {
+        "HOME",
+        "HIVE_HERDR_HOME",
+        "AGENTIHOOKS_HOME",
+        "AGENTIHOOKS_SWARM_STORE",
+        "AGENTIHOOKS_STATE_BUS_URL",
+        "HIVE_HERDR_TARGETS",
+        "HIVE_HERDR_IDENTITY_FILE",
+        "HIVE_HERDR_KNOWN_HOSTS_FILE",
+    }
+    targets = json.loads(env["HIVE_HERDR_TARGETS"]["value"])
+    assert targets == {
+        str(
+            i
+        ): f"ssh://worker@proof-agentihooks-swarm-worker-hive-{i}.proof-agentihooks-swarm-worker-hive.hive-proof.svc:2222"
+        for i in range(2)
+    }
+    volumes = {volume["name"]: volume for volume in pod["volumes"]}
+    assert volumes["home"] == {"name": "home", "emptyDir": {}}
+    assert all("hostPath" not in volume and "persistentVolumeClaim" not in volume for volume in volumes.values())
+    mounted = {v["secret"]["secretName"]: v["secret"]["items"] for v in volumes.values() if "secret" in v}
+    assert mounted == {
+        "herdr-server": [
+            {"key": "host_key", "path": "host_key"},
+            {"key": "authorized_keys", "path": "authorized_keys"},
+        ],
+        "herdr-client": [{"key": "worker_key", "path": "worker_key"}, {"key": "known_hosts", "path": "known_hosts"}],
+    }
+    service = resource(docs, "Service", "-hive-herdr")
+    assert service["spec"]["selector"] == helper["spec"]["selector"]["matchLabels"]
+    assert service["spec"]["ports"] == [{"name": "ssh", "port": 2222, "targetPort": "ssh", "protocol": "TCP"}]
+
+
+@pytest.mark.parametrize("members", [1, 2])
+def test_workers_keep_their_readiness_rollout_and_reservations_without_waiting_for_herdr(members: int) -> None:
+    original, enabled = documents(values(members, enabled=False)), documents(values(members))
+    kind = "StatefulSet" if members == 2 else "Deployment"
+    before = resource(original, kind, "-worker-hive")
+    after = copy.deepcopy(resource(enabled, kind, "-worker-hive"))
+    pod = after["spec"]["template"]["spec"]
+    public = next(volume for volume in pod["volumes"] if volume["name"] == "herdr-public")
+    assert public["secret"]["secretName"] == "herdr-client"
+    assert public["secret"]["items"] == [{"key": "worker_key.pub", "path": "authorized_keys"}]
+    pod["volumes"].remove(public)
+    container = pod["containers"][0]
+    mount = next(mount for mount in container["volumeMounts"] if mount["name"] == "herdr-public")
+    assert mount["readOnly"] is True
+    container["volumeMounts"].remove(mount)
+    env = next(item for item in container["env"] if item["name"] == "HIVE_SSH_AUTHORIZED_KEYS_FILE")
+    assert env["value"] == "/run/hive-join/ssh/authorized_keys /run/herdr-public/authorized_keys"
+    env["value"] = "/run/hive-join/ssh/authorized_keys"
+    assert after == before
+    if members == 2:
+        assert resource(original, "PodDisruptionBudget", "-worker-hive") == resource(
+            enabled, "PodDisruptionBudget", "-worker-hive"
+        )
+        assert after["spec"]["updateStrategy"] == {"type": "RollingUpdate"}
+
+
+def test_herdr_network_opens_only_the_computer_its_workers_dns_and_one_store() -> None:
+    docs = documents(values())
+    helper = resource(docs, "Deployment", "-hive-herdr")
+    worker = resource(docs, "StatefulSet", "-worker-hive")
+    spec = resource(docs, "NetworkPolicy", "-hive-herdr")["spec"]
+    helper_peer = {"podSelector": {"matchLabels": helper["spec"]["selector"]["matchLabels"]}}
+    worker_peer = {"podSelector": {"matchLabels": worker["spec"]["selector"]["matchLabels"]}}
+    assert spec["podSelector"] == helper_peer["podSelector"]
+    assert spec["policyTypes"] == ["Ingress", "Egress"]
+    assert spec["ingress"] == [
+        {"from": [{"ipBlock": {"cidr": "192.0.2.7/32"}}], "ports": [{"port": 2222, "protocol": "TCP"}]}
+    ]
+    assert spec["egress"] == [
+        {"to": [worker_peer], "ports": [{"port": 2222, "protocol": "TCP"}]},
+        {
+            "to": [
+                {
+                    "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
+                    "podSelector": {"matchLabels": {"k8s-app": "kube-dns"}},
+                }
+            ],
+            "ports": [{"port": 53, "protocol": "UDP"}, {"port": 53, "protocol": "TCP"}],
+        },
+        {
+            "to": [
+                {
+                    "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "records"}},
+                    "podSelector": {"matchLabels": {"app": "records"}},
+                }
+            ],
+            "ports": [{"port": 4222, "protocol": "TCP"}],
+        },
+    ]
+    assert resource(docs, "NetworkPolicy", "-herdr-workers")["spec"] == {
+        "podSelector": worker_peer["podSelector"],
+        "policyTypes": ["Ingress"],
+        "ingress": [{"from": [helper_peer], "ports": [{"port": 2222, "protocol": "TCP"}]}],
+    }
+
+
+@pytest.mark.parametrize(
+    ("field", "replacement"),
+    [
+        ("hiveCode", ""),
+        ("serverSecret.name", ""),
+        ("clientSecret.name", ""),
+        ("computerCidr", "0.0.0.0/0"),
+        ("store.podLabels", {}),
+        ("store.namespace", ""),
+        ("store.secretName", ""),
+        ("store.port", 0),
+        ("serverSecret.name", "worker-member"),
+        ("clientSecret.name", "worker-member"),
+        ("clientSecret.name", "herdr-server"),
+    ],
+)
+def test_herdr_refuses_missing_identity_shared_credentials_or_broad_network(field: str, replacement: Any) -> None:
+    config = values()
+    target = config["workers"]["herdr"]
+    parts = field.split(".")
+    for part in parts[:-1]:
+        target = target[part]
+    target[parts[-1]] = replacement
+    result = render(config)
+    assert result.returncode != 0, result.stdout
+    assert "herdr" in result.stderr.lower()
+
+
+def test_each_additional_hive_has_its_own_helper_targets_and_keys() -> None:
+    config = values()
+    extra = copy.deepcopy(config["workers"])
+    extra.pop("replicas")
+    extra.update(name="second", credentialSecret={"name": "second-member", "key": "credential"})
+    extra["herdr"].update(
+        hiveCode="second-code", serverSecret={"name": "second-server"}, clientSecret={"name": "second-client"}
+    )
+    config["workers"]["hives"] = [extra]
+    docs = documents(config)
+    container = resource(docs, "Deployment", "-hive-herdr-second")["spec"]["template"]["spec"]["containers"][0]
+    assert container["args"] == ["second-code"]
+    targets = json.loads(next(item["value"] for item in container["env"] if item["name"] == "HIVE_HERDR_TARGETS"))
+    assert all("-worker-hive-second-" in target for target in targets.values())
+    assert len([doc for doc in docs if doc["kind"] == "Deployment" and "-hive-herdr" in doc["metadata"]["name"]]) == 2
