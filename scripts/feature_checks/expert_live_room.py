@@ -21,6 +21,7 @@ def _pass(refusal: str = "", slot: bool = True, hives: bool = True) -> list[str]
         hive_launch=object() if hives else None,
     )
     store = MagicMock()
+    store.config.return_value.max_agents = 0
     store.agents.return_value = []
     store.redis.lrange.return_value = []
     with (

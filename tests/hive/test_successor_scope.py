@@ -12,6 +12,7 @@ from scripts.quick.member import DIR_ENV, SEAT_ENV
 from scripts.swarm import local_slots
 from scripts.swarm.store import AgentRecord
 from tests.hive.test_controller_launch import setup as setup
+from tests.store_double import StoreDouble
 
 
 @pytest.mark.feature("successor-launch-holds-agent-caps")
@@ -102,7 +103,8 @@ def test_quick_predecessor_requires_the_exact_folder_seat_name_and_session(
 @pytest.mark.parametrize("total", [0, 3])
 def test_lane_and_total_budgets_keep_their_own_swarm_members_and_keys(total: int) -> None:
     store = Mock()
-    store.config.return_value = SimpleNamespace(max_eng=2, **({"max_agents": total} if total else {}))
+    store.redis = StoreDouble()
+    store.config.return_value = SimpleNamespace(max_eng=2, max_agents=total)
     store.key.side_effect = lambda slug, name: f"{slug}:{name}"
     scope = guard.Scope("host", "mine", "eng", "next")
     records = [
@@ -115,7 +117,7 @@ def test_lane_and_total_budgets_keep_their_own_swarm_members_and_keys(total: int
     if total:
         expected.append(
             local_slots.Budget(
-                "mine:successor-admission:total", "swarm max agents", 3, frozenset({"worker", "ci-worker"})
+                "mine:successor-admission:total", "swarm max agents", 3, frozenset({"worker", "ci-worker", "master"})
             )
         )
     assert guard._budgets(store, scope, records) == tuple(expected)
@@ -123,8 +125,8 @@ def test_lane_and_total_budgets_keep_their_own_swarm_members_and_keys(total: int
     store.key.assert_called_once_with("mine", "successor-admission")
     store.config.reset_mock()
     limits = guard._lane_limits(store, scope, records)
-    assert limits == [guard.Limit("eng lane", 1, 2), *([guard.Limit("swarm max agents", 2, 3)] if total else [])]
-    store.config.assert_called_once_with("mine")
+    assert limits == [guard.Limit("eng lane", 1, 2), *([guard.Limit("swarm max agents", 3, 3)] if total else [])]
+    store.config.assert_called_with("mine")
 
 
 @pytest.mark.feature("successor-launch-holds-agent-caps")

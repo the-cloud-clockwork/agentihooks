@@ -31,6 +31,7 @@ def _launch(marked: bool, full: bool, generation: int) -> tuple[list[dict[str, A
         return task
 
     store = MagicMock()
+    store.config.return_value.max_agents = 0
     runtime = SimpleNamespace(
         hive_launch=object(), has_capacity=MagicMock(return_value=True), placement_refusal=refusal
     )

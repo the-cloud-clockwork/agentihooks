@@ -10,12 +10,14 @@ from scripts import launch_admission as guard
 from scripts.swarm import local_slots
 from scripts.swarm.store import AgentRecord
 from tests.hive.test_controller_launch import setup as setup
+from tests.store_double import StoreDouble
 
 
 @pytest.mark.feature("successor-launch-holds-agent-caps")
 @pytest.mark.parametrize("lane", ["eng", "ci", "plan", "review"])
 def test_live_successors_in_every_worker_lane_are_counted_once(monkeypatch: pytest.MonkeyPatch, lane: str) -> None:
     store = Mock()
+    store.redis = StoreDouble()
     known = AgentRecord("known", "eng", "task")
     store.slugs.return_value = ["mine"]
     store.agents.return_value = [
@@ -140,18 +142,20 @@ def test_successor_admission_preserves_non_worker_lane_exemptions(
 
 
 @pytest.mark.feature("successor-launch-holds-agent-caps")
-def test_slave_records_do_not_consume_worker_lane_or_total_reservations() -> None:
+def test_slave_records_consume_only_total_reservations() -> None:
     store = Mock()
+    store.redis = StoreDouble()
     store.config.return_value = SimpleNamespace(max_eng=1, max_agents=1)
     store.key.return_value = "mine:successor-admission"
     records = [("mine", AgentRecord("slave", "slave", ""))]
     scope = guard.Scope("host", "mine", "eng", "next")
     limits = guard._lane_limits(store, scope, records)
-    assert limits == [guard.Limit("eng lane", 0, 1), guard.Limit("swarm max agents", 0, 1)]
-    guard.require_room(limits)
+    assert limits == [guard.Limit("eng lane", 0, 1), guard.Limit("swarm max agents", 1, 1)]
+    with pytest.raises(RuntimeError, match="swarm max agents cap"):
+        guard.require_room(limits)
     assert guard._budgets(store, scope, records) == (
         local_slots.Budget("mine:successor-admission:eng", "eng lane", 1, frozenset()),
-        local_slots.Budget("mine:successor-admission:total", "swarm max agents", 1, frozenset()),
+        local_slots.Budget("mine:successor-admission:total", "swarm max agents", 1, frozenset({"slave"})),
     )
 
 

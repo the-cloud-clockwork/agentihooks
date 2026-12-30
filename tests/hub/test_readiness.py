@@ -50,7 +50,7 @@ def source() -> tuple[dict[str, Any], Mock, Mock]:
     store, ledger = Mock(), Mock()
     store.slugs.return_value = ["rig"]
     store.config.return_value = SimpleNamespace(
-        slug="rig", state="running", repo="", template="", engine="events", lane_weights=[60, 20, 20]
+        slug="rig", state="running", repo="", template="", engine="events", lane_weights=[60, 20, 20], max_agents=0
     )
     store.agents.return_value = []
     store.claimant.return_value = None
