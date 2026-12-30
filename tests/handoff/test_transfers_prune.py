@@ -272,7 +272,9 @@ def test_superseded_pending_prune_cleans_indexes_and_keeps_current_handoff(
     for part in ("at", "task:t9", f"seat:{old.seat}"):
         assert store.redis.zrange(transfers._index(store, "sw", part), 0, -1) == [kept["id"]]
     assert removed["id"] not in store.redis.smembers(transfers._index(store, "sw", "unbound"))
-    assert transfers.latest_for_seat(store, "sw", "t9", old.seat)["id"] == kept["id"]
+    latest = transfers.latest_for_seat(store, "sw", "t9", old.seat)
+    assert latest is not None
+    assert latest["id"] == kept["id"]
     assert transfers.last_handoff(store, "sw", "t9") == "current handoff"
 
 
