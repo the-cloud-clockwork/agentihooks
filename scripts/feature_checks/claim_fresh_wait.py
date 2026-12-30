@@ -6,10 +6,9 @@ from scripts.swarm import naming
 
 def _case(waiting: str, arriving: bool) -> bool:
     from scripts.hub.admission import Admission
-    from scripts.swarm_ledger import ledger_tasks
 
     name = naming.build("engineer", "a1b2c3", 1)
-    slug = naming.proof_slug({"AGENTIHOOKS_AGENT_NAME": name, "AGENTIHOOKS_SWARM_TASK": "claim-fresh-wait"})
+    slug = "claim-fresh-wait"
     offered: dict[str, Any] = {
         "id": "claim",
         "state": "open",
@@ -21,7 +20,8 @@ def _case(waiting: str, arriving: bool) -> bool:
     released: list[tuple[str, str, str]] = []
 
     def update_task(_slug: str, _task_id: str, fields: dict[str, Any], **guards: Any) -> dict[str, Any]:
-        if not ledger_tasks._guarded(live, guards):
+        matches = all(live.get(key) == value for key, value in guards["if_match"].items())
+        if live["state"] in guards["if_state"] and matches:
             live.update(fields)
         return dict(live)
 
@@ -34,7 +34,7 @@ def _case(waiting: str, arriving: bool) -> bool:
     hub = SimpleNamespace(
         store=SimpleNamespace(config=config), ledger=SimpleNamespace(update_task=update_task), _unclaim=unclaim
     )
-    found = Admission._mark(cast(Any, hub), slug, {"task": "claim", "lane": "eng", "generation": 0}, offered, name)
+    found = cast(Any, Admission)._mark(hub, slug, {"task": "claim", "lane": "eng", "generation": 0}, offered, name)
     if arriving:
         return (
             found is None

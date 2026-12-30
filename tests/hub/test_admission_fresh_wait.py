@@ -44,17 +44,26 @@ def test_an_unchanged_repair_or_proof_wait_still_admits_its_seat(rig: SimpleName
 @pytest.mark.feature("swarm-spawn-claim-before-launch")
 def test_the_registered_claim_check_rejects_an_ignored_wait_guard(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks import claim_fresh_wait
+    from scripts.hub.admission import Admission
     from scripts.swarm import fresh_proof
-    from scripts.swarm_ledger import ledger_tasks
 
     assert "claim-fresh-wait" in fresh_proof.CHECKS
     check = claim_fresh_wait.refused
     assert check() is True
-    guarded = ledger_tasks._guarded
+    mark = Admission._mark
 
-    def without_wait(task: dict[str, Any], op: dict[str, Any]) -> bool:
-        matched = {key: value for key, value in op.get("if_match", {}).items() if key != "awaiting"}
-        return guarded(task, {**op, "if_match": matched})
+    def without_wait(
+        hub: Any, slug: str, request: dict[str, Any], row: dict[str, Any], name: str
+    ) -> dict[str, Any] | None:
+        update = hub.ledger.update_task
 
-    monkeypatch.setattr(ledger_tasks, "_guarded", without_wait)
+        def unguarded(_slug: str, task_id: str, fields: dict[str, Any], **guards: Any) -> dict[str, Any]:
+            matched = {key: value for key, value in guards["if_match"].items() if key != "awaiting"}
+            return update(_slug, task_id, fields, **{**guards, "if_match": matched})
+
+        with monkeypatch.context() as patched:
+            patched.setattr(hub.ledger, "update_task", unguarded)
+            return mark(hub, slug, request, row, name)
+
+    monkeypatch.setattr(Admission, "_mark", without_wait)
     assert check() is False
