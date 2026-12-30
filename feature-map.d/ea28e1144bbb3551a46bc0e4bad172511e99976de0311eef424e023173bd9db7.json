@@ -8,6 +8,8 @@
     "tests/tick/steps/test_instruction_expiry.py::test_ended_culture_notes_and_runtime_entries_are_expired",
     "tests/tick/steps/test_instruction_expiry.py::test_nothing_ended_reports_nothing",
     "tests/tick/steps/test_instruction_expiry.py::test_the_host_job_deletes_ended_runtime_enforcements_and_conditions",
-    "tests/tick/steps/test_instruction_expiry.py::test_note_expiry_reads_the_learned_index_without_a_keyspace_scan_and_writes_only_due_seats"
+    "tests/tick/steps/test_instruction_expiry.py::test_note_expiry_reads_the_learned_index_without_a_keyspace_scan_and_writes_only_due_seats",
+    "tests/tick/steps/test_instruction_expiry.py::test_an_abandoned_expiry_deadline_leaves_the_pass_successful_and_the_rest_for_the_next_run",
+    "tests/tick/steps/test_instruction_expiry.py::test_an_expiry_error_with_time_left_still_fails_the_pass"
   ]
 }
