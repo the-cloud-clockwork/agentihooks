@@ -34,7 +34,7 @@ def release(
 ) -> bool:
     row: dict[str, Any] = (rows or [{}])[0]
     if not reason(row) and not requested:
-        return hive_release.release(ledger, slug, row, agent.name)
+        return bool(hive_release.release(ledger, slug, row, agent.name))
     if reason(row):
         route(store, slug, row, agent.name)
     return True
