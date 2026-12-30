@@ -85,7 +85,15 @@ def request(store: RedisStore, slug: str, agent: AgentRecord) -> dict[str, Any]:
     return json.loads(raw) if raw else {}
 
 
-def ask(store: RedisStore, slug: str, agent: AgentRecord, reason: str, text: str, now_ms: int) -> bool:
+def ask(
+    store: RedisStore,
+    slug: str,
+    agent: AgentRecord,
+    reason: str,
+    text: str,
+    now_ms: int,
+    metadata: dict[str, Any] | None = None,
+) -> bool:
     from scripts.inbox.store import new_item_id
 
     inbox = InboxStore(store.redis, keep_seat=True)
@@ -97,6 +105,7 @@ def ask(store: RedisStore, slug: str, agent: AgentRecord, reason: str, text: str
         "world": inbox.world or inbox.home(agent.name),
         "started_at": agent.started_at,
         "execution_id": agent.execution_id,
+        **(metadata or {}),
     }
     if not store.redis.hsetnx(_key(store, slug), agent.name, json.dumps(record)):
         return False
