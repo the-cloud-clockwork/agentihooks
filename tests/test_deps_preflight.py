@@ -667,25 +667,22 @@ def test_a_stamp_written_before_the_failed_list_is_stale(env: dict[str, Any]) ->
 
 
 @pytest.mark.feature("deps-ensure-retries-failed-installs")
-def test_a_stamp_with_a_failed_dependency_is_stale(env: dict[str, Any]) -> None:
+def test_a_stamp_with_a_failed_dependency_remains_fresh(env: dict[str, Any]) -> None:
     env["write"]([_tool(env)])
-    deps_preflight._stamp().parent.mkdir(parents=True, exist_ok=True)
-    deps_preflight._stamp().write_text(
-        json.dumps({"manifest_sha": deps_preflight._sha(env["manifest"]), "ok_at": time.time(), "failed": ["tool"]})
-    )
-    assert deps_preflight.stamp_fresh(env["manifest"]) is False
+    _write_stamp(env, ok_at=time.time(), failed=["tool"])
+    assert deps_preflight.stamp_fresh(env["manifest"]) is True
 
 
 @pytest.mark.feature("deps-ensure-retries-failed-installs")
-def test_a_dependency_that_keeps_failing_is_retried_on_every_explicit_ensure(env: dict[str, Any]) -> None:
+def test_a_dependency_that_keeps_failing_waits_between_retries(env: dict[str, Any]) -> None:
     env["write"]([_failing_tool(env)])
     counts = []
     for _ in range(3):
         assert deps_preflight.ensure(quiet=True) == 0
         counts.append(env["calls"].read_text().count("x"))
-    assert counts[0] < counts[1] < counts[2]
+    assert counts[0] == counts[1] == counts[2]
     logged = [json.loads(line) for line in deps_preflight.installs_log().read_text().splitlines()]
-    assert [entry["ok"] for entry in logged] == [False, False, False]
+    assert [entry["ok"] for entry in logged] == [False]
 
 
 def _write_stamp(env: dict[str, Any], **fields: object) -> None:

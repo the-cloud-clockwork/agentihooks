@@ -199,10 +199,9 @@ def _deps() -> list[str]:
     from scripts import deps_preflight
 
     try:
-        declared = deps_preflight.declared()
+        return sorted(dep.id for dep in deps_preflight.checked())
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return []
-    return sorted(dep.id for dep in declared if deps_preflight.satisfied(dep))
 
 
 def _graded(found: Mapping[str, Any], section: str, masterless: bool) -> set[str]:

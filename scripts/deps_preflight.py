@@ -13,6 +13,7 @@ import contextlib
 import hashlib
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -30,6 +31,7 @@ except ImportError:  # pragma: no cover - Windows
 
 KINDS = ("uv-tool", "npm", "pip", "claude-plugin", "system")
 STAMP_TTL_SECONDS = 6 * 3600
+FAILED_RETRY_SECONDS = 30 * 60
 CHECK_TIMEOUT_SECONDS = 10
 INSTALL_TIMEOUT_SECONDS = 600
 EXIT_MISSING_SYSTEM = 4
@@ -118,34 +120,82 @@ def installs_log() -> Path:
     return mcp_daemon.state_dir() / "deps-installs.jsonl"
 
 
+def checks_log() -> Path:
+    return mcp_daemon.state_dir() / "deps-checks.jsonl"
+
+
+def _check_event(entry: dict[str, object]) -> None:
+    try:
+        path = checks_log()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a") as stream:
+            stream.write(json.dumps({"ts": time.time(), **entry}) + "\n")
+    except OSError:
+        pass
+
+
 def _sha(*paths: Path) -> str:
-    digests = [hashlib.sha256(path.read_bytes()).hexdigest() for path in paths]
-    return digests[0] if len(digests) == 1 else hashlib.sha256("".join(digests).encode()).hexdigest()
+    digest = hashlib.sha256()
+    for path in paths:
+        digest.update(str(path).encode())
+        digest.update(path.read_bytes())
+    search_path = dependency_environment.environment().get("PATH", "")
+    commands = {argv[0] for dep in declared(list(paths)) for argv in (dep.check, dep.install) if argv}
+    commands.add(sys.executable)
+    for command in sorted(commands):
+        resolved = shutil.which(command, path=search_path)
+        identity: tuple[object, ...] = (command, resolved)
+        if resolved:
+            try:
+                path = Path(resolved).resolve()
+                stat = path.stat()
+                identity += (str(path), stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_mode)
+            except OSError:
+                identity += ("unreadable",)
+        digest.update(repr(identity).encode())
+    return digest.hexdigest()
 
 
 def stamp_fresh(*paths: Path) -> bool:
     try:
         stamp = json.loads(_stamp().read_text())
-    except (OSError, ValueError):
+        return (
+            isinstance(stamp.get("failed"), list)
+            and all(isinstance(item, str) for item in stamp["failed"])
+            and (not os.environ.get("AGENTIHOOKS_HIVE_ID") or stamp.get("hostname") == socket.gethostname())
+            and stamp.get("manifest_sha") == _sha(*paths)
+            and 0 <= time.time() - stamp.get("ok_at", 0) < STAMP_TTL_SECONDS
+        )
+    except (OSError, ValueError, TypeError, AttributeError):
         return False
-    return (
-        stamp.get("failed") == []
-        and (not os.environ.get("AGENTIHOOKS_HIVE_ID") or stamp.get("hostname") == socket.gethostname())
-        and stamp.get("manifest_sha") == _sha(*paths)
-        and time.time() - stamp.get("ok_at", 0) < STAMP_TTL_SECONDS
-    )
 
 
 def _run(argv: tuple[str, ...], timeout: float) -> bool:
+    started = time.monotonic()
+    exit_code: int | None = None
     try:
-        return (
-            subprocess.run(
-                argv, capture_output=True, timeout=timeout, check=False, env=dependency_environment.environment()
-            ).returncode
-            == 0
+        result = subprocess.run(
+            argv, capture_output=True, timeout=timeout, check=False, env=dependency_environment.environment()
         )
-    except (OSError, subprocess.SubprocessError):
-        return False
+        if result.returncode == 0:
+            return True
+        reason, exit_code = "exit", result.returncode
+    except subprocess.TimeoutExpired:
+        reason = "timeout"
+    except OSError:
+        reason = "exec"
+    except subprocess.SubprocessError:
+        reason = "subprocess"
+    _check_event(
+        {
+            "command": argv[0] if argv else "",
+            "reason": reason,
+            "exit_code": exit_code,
+            "elapsed_seconds": time.monotonic() - started,
+            "timeout_seconds": timeout,
+        }
+    )
+    return False
 
 
 def _tail(text: str, lines: int = 10) -> str:
@@ -255,43 +305,63 @@ def ensure(*, quiet: bool = False, force: bool = False) -> int:
 
     repair()
     refresh_codex_wrapper("deps")
-    paths = manifest_paths()
-    if not paths or (not force and stamp_fresh(*paths)):
-        return 0
-    with _lock():
-        if not force and stamp_fresh(*paths):
-            return 0
-        install_declared(quiet=quiet)
-        missing_system = []
-        failed: list[str] = []
-        for dep in declared(paths):
-            if satisfied(dep):
-                continue
-            if dep.kind == "system":
-                if dep.required:
-                    missing_system.append(dep)
-                continue
-            action = "removing" if not dep.present else "installing"
-            if not quiet:
-                print(f"[agentihooks] deps: {action} {dep.id}", file=sys.stderr)
-            ok, exit_code, stderr_tail = _fix(dep)
-            if not ok:
-                failed.append(dep.id)
-                _report_failure(dep, action, exit_code, stderr_tail, quiet=quiet)
-        for dep in missing_system:
-            print(
-                f"[agentihooks] deps: {dep.id} is missing: install it in a pane you open, the operator only types the "
-                f"sudo password: {dep.hint}",
-                file=sys.stderr,
-            )
-        if missing_system:
-            return EXIT_MISSING_SYSTEM
-        _stamp().write_text(
-            json.dumps(
-                {"manifest_sha": _sha(*paths), "ok_at": time.time(), "failed": failed, "hostname": socket.gethostname()}
-            )
+    missing_system = [
+        dep for dep in _checked(install=True, quiet=quiet, force=force) if dep.kind == "system" and dep.required
+    ]
+    for dep in missing_system:
+        print(
+            f"[agentihooks] deps: {dep.id} is missing: install it in a pane you open, the operator only types the "
+            f"sudo password: {dep.hint}",
+            file=sys.stderr,
         )
-        return 0
+    return EXIT_MISSING_SYSTEM if missing_system else 0
+
+
+def _checked(*, install: bool = False, quiet: bool = True, force: bool = False) -> list[Dep]:
+    paths = manifest_paths()
+    if not paths:
+        return []
+    with _lock():
+        deps = declared(paths)
+        fresh = not force and stamp_fresh(*paths)
+        stamp = json.loads(_stamp().read_text()) if fresh else {}
+        failed = set(stamp.get("failed", []))
+        now = time.time()
+        if fresh and (not failed or now - stamp.get("retry_at", stamp["ok_at"]) < FAILED_RETRY_SECONDS):
+            return [dep for dep in deps if dep.id in failed]
+        selected = [dep for dep in deps if dep.id in failed] if fresh else deps
+        if install:
+            install_declared(quiet=quiet)
+        for dep in selected:
+            ok = satisfied(dep)
+            if not ok and install and dep.kind != "system":
+                action = "removing" if not dep.present else "installing"
+                if not quiet:
+                    print(f"[agentihooks] deps: {action} {dep.id}", file=sys.stderr)
+                ok, exit_code, stderr_tail = _fix(dep)
+                if not ok:
+                    _report_failure(dep, action, exit_code, stderr_tail, quiet=quiet)
+            if ok:
+                failed.discard(dep.id)
+            else:
+                failed.add(dep.id)
+        record = {
+            "manifest_sha": _sha(*paths),
+            "ok_at": stamp["ok_at"] if fresh else now,
+            "retry_at": time.time(),
+            "failed": sorted(failed),
+            "hostname": socket.gethostname(),
+        }
+        temporary = _stamp().with_suffix(".pending")
+        temporary.write_text(json.dumps(record))
+        temporary.replace(_stamp())
+        _check_event({"run": "retry" if fresh else "full", "checked": len(selected), "failed": sorted(failed)})
+        return [dep for dep in deps if dep.id in failed]
+
+
+def checked() -> list[Dep]:
+    missing = {dep.id for dep in _checked()}
+    return [dep for dep in declared() if dep.id not in missing]
 
 
 def unsatisfied() -> list[Dep]:
