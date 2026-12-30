@@ -812,9 +812,26 @@ class RedisStore:
             lives = [AgentRecord(**row) for row in fencing.archived_lives(self, slug, name, started_at)]
 
         def end(doc: dict[str, Any]) -> Any:
-            current = {a.execution_id for a in occupants_of(doc).values() if a.name == name}
-            if current != live or (expected is not None and expected.execution_id not in current):
+            observed = [a for a in occupants_of(doc).values() if a.name == name]
+            current = {a.execution_id for a in observed}
+            if current != live:
                 return False
+            if expected is not None:
+                matches = any(
+                    (a.execution_id, a.generation, a.started_at, a.task)
+                    == (expected.execution_id, expected.generation, expected.started_at, expected.task)
+                    for a in observed
+                )
+                if not expected.execution_id and not current and previous:
+                    row: dict[str, Any] = json.loads(previous)
+                    matches = (
+                        row.get("execution_id", ""),
+                        row.get("generation", 0),
+                        row.get("started_at", 0),
+                        row.get("task", ""),
+                    ) == ("", expected.generation, expected.started_at, expected.task)
+                if not matches:
+                    return False
             for execution_id in live & set(doc["executions"]):
                 if doc["executions"][execution_id]["state"] != "finished":
                     doc["executions"][execution_id] = {**doc["executions"][execution_id], "state": "ended"}
