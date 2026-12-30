@@ -124,9 +124,10 @@ def test_each_machine_keeps_its_proof_day_when_other_machines_record_more(tmp_pa
 def test_a_failed_automatic_renewal_keeps_only_its_safe_reason(
     error: Exception, reason: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from scripts.routing import login_clock_holders
+    from scripts.routing import login_clock_holders, login_clock_state
 
     monkeypatch.setattr(login_clock_holders, "snapshot", lambda: login_clock_holders.Snapshot({}, {}, ()))
+    monkeypatch.setattr(login_clock_state, "_shared", lambda number, change=None: None)
     slot()
     (login.root(1) / login.OWNER).unlink()
     monkeypatch.setattr(master_login_browser, "held", lambda account, environ: True)
