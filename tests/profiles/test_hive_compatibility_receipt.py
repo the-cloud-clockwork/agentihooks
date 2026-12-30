@@ -1,3 +1,5 @@
+import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -26,6 +28,36 @@ def test_publication_stays_open_but_bundle_landing_requires_compatibility() -> N
     assert hive_profiles.needed("https://github.com/the-cloud-clockwork/agentihooks-bundle.git", True)
     assert not hive_profiles.needed("https://github.com/the-cloud-clockwork/agentihooks-bundle.git", False)
     assert not hive_profiles.needed("https://github.com/the-cloud-clockwork/agentihooks.git", True)
+
+
+@pytest.mark.feature("hive-profile-compatibility")
+def test_the_receipt_is_read_from_a_job_log_that_holds_escape_sequences(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.ci_prepush import hive_profiles
+
+    receipt = {"tree": "candidate-tree", "antoncore": "current-core", "hives": {"hive-three": ["image:new"]}}
+    answers = {
+        ("git", "rev-parse"): "candidate-tree",
+        ("git", "branch"): "candidate",
+        ("gh", "run"): json.dumps([{"databaseId": 7}]),
+        ("gh", "repos/the-cloud-clockwork/antoncore/commits/main"): "current-core",
+        ("gh", "repos/the-cloud-clockwork/agentihooks-bundle/actions/runs/7/jobs"): json.dumps(
+            {"jobs": [{"id": 9, "name": "hive-profiles", "conclusion": "success"}]}
+        ),
+    }
+
+    def gh(_root: Path, *args: str) -> str:
+        key = (args[0], args[2] if args[1] == "api" else args[1])
+        if key in answers:
+            return answers[key]
+        assert key == ("gh", "repos/the-cloud-clockwork/agentihooks-bundle/actions/jobs/9/logs")
+        if "--allow-escape-sequences" not in args:
+            raise subprocess.CalledProcessError(1, args, stderr="the response contains terminal escape sequences")
+        return f"\x1b[36mrender\x1b[0m\n2026-12-30T15:41:00Z {hive_profiles.MARKER}{json.dumps(receipt)}"
+
+    monkeypatch.setattr(hive_profiles, "command", gh)
+    assert hive_profiles.main(["--root", str(tmp_path)]) == 0
 
 
 @pytest.mark.feature("hive-profile-compatibility")
