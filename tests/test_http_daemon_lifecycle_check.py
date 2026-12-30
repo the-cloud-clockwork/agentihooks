@@ -9,7 +9,7 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 from threading import Thread
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -133,7 +133,7 @@ def test_unavailable_identity_is_kept_without_an_unbounded_context_wait(
     popen = subprocess.Popen
 
     def observed(*args: Any, **kwargs: Any) -> subprocess.Popen[bytes]:
-        child = popen(*args, **kwargs)
+        child = cast(subprocess.Popen[bytes], popen(*args, **kwargs))
         children.append(child)
         return child
 
