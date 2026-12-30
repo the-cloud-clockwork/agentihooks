@@ -240,7 +240,10 @@ def _inputs(change: Change, file: str) -> bool:
         or "manifestos" in parts
         or "templates" in parts
         or "skills" in parts
-        or any(parts[position : position + 2] == (".claude", "skills") for position in range(len(parts) - 1))
+        or any(
+            parts[position] == ".claude" and parts[position + 1] in ("skills", "rules")
+            for position in range(len(parts) - 1)
+        )
     )
 
 
@@ -252,7 +255,7 @@ def _belongs(file: str, layer: Path) -> bool:
     return bool(parts) and (
         parts == ("doctrine.yaml",)
         or parts[0] in ("manifestos", "templates", "skills")
-        or parts[:2] == (".claude", "skills")
+        or (len(parts) > 1 and parts[0] == ".claude" and parts[1] in ("skills", "rules"))
         or parts == (".claude",)
     )
 
@@ -263,9 +266,32 @@ def _memberships() -> dict[Path, tuple[Path, ...]]:
 
 def _watch_paths(members: dict[Path, tuple[Path, ...]]) -> tuple[Path, ...]:
     layers = tuple(dict.fromkeys((*source_layers(), *(root for roots in members.values() for root in roots))))
-    return tuple(
-        layer for layer in layers if not any(layer != parent and layer.is_relative_to(parent) for parent in layers)
+    paths = tuple(
+        dict.fromkeys(
+            path
+            for layer in layers
+            for name in ("doctrine.yaml", "manifestos", "templates", "skills", ".claude/skills", ".claude/rules")
+            if (path := layer / name).exists()
+        )
     )
+    return tuple(path for path in paths if not any(path != parent and path.is_relative_to(parent) for parent in paths))
+
+
+async def _source_changes(roots: tuple[Path, ...]) -> AsyncGenerator[set[tuple[Change, str]]]:
+    if roots:
+        async for batch in awatch(
+            *roots,
+            watch_filter=_inputs,
+            debounce=100,
+            poll_delay_ms=5000,
+            rust_timeout=2000,
+            yield_on_timeout=True,
+        ):
+            yield batch
+    else:
+        while True:
+            await scheduled_wait(_MEMBERSHIP_RECHECK_SECONDS)
+            yield set()
 
 
 async def _watch_sources(mcp: FastMCP[Any]) -> None:
@@ -277,31 +303,31 @@ async def _watch_sources(mcp: FastMCP[Any]) -> None:
             await asyncio.to_thread(loader.load, _layers())
             members = _memberships()
             roots = _watch_paths(members)
-            if not roots:
-                await scheduled_wait(0.2)
-                continue
             checked = time.monotonic()
-            async for batch in awatch(
-                *roots, watch_filter=_inputs, debounce=100, rust_timeout=200, yield_on_timeout=True
-            ):
+            async for batch in _source_changes(roots):
                 state.watching.set()
+                if not batch and time.monotonic() - checked < _MEMBERSHIP_RECHECK_SECONDS:
+                    continue
+                current = _memberships()
+                current_roots = _watch_paths(current)
+                batch |= {(Change.modified, str(path)) for path in set(roots) ^ set(current_roots)}
                 if batch:
-                    members = _memberships()
                     affected = frozenset(
                         home
-                        for home, layers in members.items()
-                        if any(_belongs(file, layer) for _, file in batch for layer in layers)
+                        for home in members.keys() | current.keys()
+                        if any(
+                            _belongs(file, layer)
+                            for _, file in batch
+                            for layer in (*members.get(home, ()), *current.get(home, ()))
+                        )
                     )
                     await asyncio.to_thread(LIBRARY.refresh)
                     invalidate(mcp)
                     await tell_changed(mcp, affected)
-                elif time.monotonic() - checked < _MEMBERSHIP_RECHECK_SECONDS:
-                    continue
                 checked = time.monotonic()
-                current = _memberships()
-                if _watch_paths(current) != roots:
-                    break
                 members = current
+                if current_roots != roots:
+                    break
         except Exception:
             logger.exception("the reload of the source layers failed")
             await scheduled_wait(1)
