@@ -307,8 +307,8 @@ def test_a_hive_leaves_offers_while_the_hub_counts_room_beside_the_waiting_exper
     _held_once(found, capsys)
     _measured(found.rig, "48", 2)
 
-    assert found.run("hive-a") == ["held"]
     found.rig.admitter.count_waiting()
+    assert registry.slots_kept(registry.show(found.rig.redis, "hive-a") or {}, found.wall, registry.EXPERT_ROOM) == 1
     assert found.run("hive-a") == ["started"]
     assert _refusals(capsys) == 0
 
