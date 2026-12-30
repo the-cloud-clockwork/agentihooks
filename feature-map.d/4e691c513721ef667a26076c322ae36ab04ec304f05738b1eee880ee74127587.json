@@ -2,9 +2,13 @@
   "id": "declared-live-proof-handoff",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-declared-no-code-wait-kept",
-  "behaviour": "A handoff preserves proof waiting state and keeps failed repairs available to builders.",
-  "seam": "The handoff CLI, durable closing seat inbox and engineering work offers",
+  "behaviour": "A handoff preserves declared live proof for its closing seat while failed checks return to builders and closure still requires proof.",
+  "seam": "The handoff CLI, durable closing seat inbox, engineering offers and merge closure",
   "tests": [
-    "tests/swarm/test_live_proof_handoff.py::test_ordinary_handoff_preserves_the_existing_proof_state"
+    "tests/swarm/test_live_proof_handoff.py::test_ordinary_handoff_preserves_the_existing_proof_state",
+    "tests/swarm/test_live_proof_handoff.py::test_declared_live_proof_goes_to_its_closing_seat_but_failed_repairs_go_to_builders",
+    "tests/swarm/test_live_proof_handoff.py::test_a_later_handoff_keeps_the_live_declaration_and_its_single_message",
+    "tests/swarm/test_live_proof_handoff.py::test_the_merge_pass_does_not_close_a_manual_live_proof",
+    "tests/swarm/test_live_proof_handoff.py::test_a_repair_arriving_at_the_declaration_write_is_not_hidden"
   ]
 }
