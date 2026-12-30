@@ -5,7 +5,7 @@
 {{- $server := required "workers.herdr.serverSecret.name is required" $herdr.serverSecret.name -}}
 {{- $client := required "workers.herdr.clientSecret.name is required" $herdr.clientSecret.name -}}
 {{- $code := required "workers.herdr.hiveCode is required" $herdr.hiveCode -}}
-{{- if not (regexMatch "^[a-z0-9]{4}$" $code) -}}
+{{- if not (regexMatch "^hive-[a-z0-9]{4}$" $code) -}}
 {{- fail "workers.herdr.hiveCode must be the canonical hive code" -}}
 {{- end -}}
 {{- if or (eq $server $client) (eq $server $workers.credentialSecret.name) (eq $client $workers.credentialSecret.name) -}}

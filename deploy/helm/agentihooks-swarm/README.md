@@ -11,7 +11,7 @@ environment or service-account token is mounted. Requests are 100m CPU and
 256 MiB memory, independently of the workers. Worker readiness, rolling update
 and disruption budget remain unchanged.
 
-Set `hiveCode` to the canonical code and provide two distinct existing Secrets.
+Set `hiveCode` to the full canonical name, such as `hive-8k2g`, and provide two distinct existing Secrets.
 `serverSecret.name` contains `host_key` and `authorized_keys` for the computer.
 Keep `host_key` unchanged across pod replacement. `clientSecret.name` contains
 `worker_key`, `worker_key.pub` and `known_hosts`; this key is unique to this hive.

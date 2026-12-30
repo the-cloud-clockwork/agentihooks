@@ -15,7 +15,7 @@ workers:
     enabled: true
   herdr:
     enabled: true
-    hiveCode: p7q9
+    hiveCode: hive-p7q9
     serverSecret:
       name: herdr-server
     clientSecret:

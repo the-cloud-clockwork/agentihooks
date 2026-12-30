@@ -102,7 +102,7 @@ from scripts.swarm.store import SwarmConfig, connect
 
 store = connect()
 store.create(SwarmConfig('herdr-proof', 'github.com/example/proof', 0, 0))
-registry.register(store.redis, 'proof-hive-id', 'p7q9', [])
+registry.register(store.redis, 'proof-hive-id', 'hive-p7q9', [])
 registry.join(store.redis, 'proof-hive-id', 'proof-worker-0', int(time.time() * 1000),
     started=True, target='ssh://worker@proof-agentihooks-swarm-worker-hive.hive-proof.svc:2222')
 PY
@@ -212,7 +212,7 @@ for attempt in range(20):
     time.sleep(2)
 assert ready.returncode == 0 and reply.get('result', reply).get('running') is True, ready.stdout + ready.stderr
 workspaces = ssh(helper, 'operator', 'helper_known_hosts', 'herdr --session default workspace list')
-assert workspaces.returncode == 0 and 'p7q9' in workspaces.stdout, workspaces.stdout + workspaces.stderr
+assert workspaces.returncode == 0 and 'hive-p7q9' in workspaces.stdout, workspaces.stdout + workspaces.stderr
 target = f'ssh -F /dev/null -i /home/worker/.ssh/worker_key -p 2222 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/home/worker/.ssh/known_hosts worker@{worker} true'
 routed = ssh(helper, 'operator', 'helper_known_hosts', target)
 assert routed.returncode == 0, routed.stderr
