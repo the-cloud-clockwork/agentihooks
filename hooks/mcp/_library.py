@@ -146,7 +146,7 @@ def _manifest(folder: Path) -> SkillManifest:
     return SkillManifest(frontmatter=head, files=files)
 
 
-def _skills(folders: Mapping[str, Path]) -> Iterator[tuple[str, Skill]]:
+def read_skills(folders: Mapping[str, Path]) -> Iterator[tuple[str, Skill]]:
     for name, folder in folders.items():
         try:
             manifest = _manifest(folder)
@@ -197,7 +197,7 @@ def _load(root: Path, reloaded: str) -> Home:
             instructions=str(sidecar.get("instructions", "")),
             documents=documents,
             assets=_assets(root, sections),
-            skills=dict(_skills(folders)),
+            skills=dict(read_skills(folders)),
             role=_role(root),
             connectors=frozenset(settings(root)),
             reloaded=reloaded,
