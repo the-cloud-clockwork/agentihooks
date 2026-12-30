@@ -1,5 +1,6 @@
 import json
 import sys
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any, cast
 
@@ -128,11 +129,12 @@ def started(store: Any, slug: str, request: seat_priority.Request) -> None:
 
 
 def master_settled(store: Any, slug: str, agent: AgentRecord, *, seated: bool) -> None:
-    if not master_seats.is_lead(slug, agent):
+    is_lead = cast(Callable[[str, AgentRecord], bool], master_seats.is_lead)
+    if not is_lead(slug, agent):
         return
     names = {agent.name}
     if seated:
-        names.update(record.name for record in store.agents(slug) if master_seats.is_lead(slug, record))
+        names.update(record.name for record in store.agents(slug) if is_lead(slug, record))
         history = (json.loads(row) for row in store.redis.lrange(store.key(slug, "history"), 0, -1))
         names.update(
             row["name"]

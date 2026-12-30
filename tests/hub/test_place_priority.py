@@ -11,7 +11,7 @@ from tests.hub.test_expert_room import _measured
 def test_a_waiting_master_prevents_the_hub_from_granting_a_worker_place(rig: SimpleNamespace) -> None:
     from scripts import seat_priority as p
 
-    _measured(rig, "8", 3)
+    _measured(rig, "1", 3)
     p.remember(rig.store.redis, "hive:hive-a", p.Request("fixture/master", "master"), "full")
     answer = rig.admitter.admit(SLUG, ask())
     assert answer is not None and "master" in answer.get("held", "")
